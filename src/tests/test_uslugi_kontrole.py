@@ -824,11 +824,13 @@ def test_ulga_90_dni_tylko_dla_toru_ksieg(
     d = next(p for p in wynik_spolka.pozycje if p.identyfikator == f"kontrola:dluznik-90:{rid}")
     assert d.kategoria == "Do decyzji"
     assert d.waga == "Wysoki"
-    assert "art. 26i ustawy o PIT" in d.zdanie
-    assert "art. 18f ustawy o CIT" in d.zdanie
+    # Podstawa CIT, nie PIT: art. 26i ustawy o PIT dotyczy podatników PIT.
+    assert "art. 18f ust. 1 pkt 2 ustawy o CIT" in d.zdanie
+    assert "art. 25 ust. 19 pkt 2" in d.zdanie
+    assert "art. 26i" not in d.zdanie
     assert "art. 89b ustawy o VAT" in d.zdanie
-    # Instytucja z art. 26i: dłużnik ZWIĘKSZA przychód, nie koszty.
-    assert "zwiększasz przychód" in d.zdanie
+    # Dłużnik ZWIĘKSZA podstawę opodatkowania, nie koszty.
+    assert "zwiększasz podstawę opodatkowania" in d.zdanie
     # Granica: decyzja i wyjątki po stronie człowieka, program nie każe.
     assert "po stronie właściciela" in d.zdanie
 
@@ -860,7 +862,8 @@ def test_ulga_90_dni_wierzyciel_ma_wariant_z_doradca(
     # Instytucje: wierzyciel OBNIŻA przychód albo podstawę (nie „zalicza
     # w koszty"), a dopisek o 1.01.2027 dotyczy ust. 3a (mały podatnik
     # kasowy), nie zasady 90 dni.
-    assert "obniżyć przychód" in w.zdanie
+    assert "obniżyć podstawę opodatkowania" in w.zdanie
+    assert "art. 18f ust. 1 pkt 1 ustawy o CIT" in w.zdanie
     assert "art. 89a ust. 3a" in w.zdanie
     assert "doradcą podatkowym" in w.zdanie
     assert "rekomendację" in w.naprawa

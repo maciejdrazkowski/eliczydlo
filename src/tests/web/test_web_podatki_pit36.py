@@ -1,0 +1,137 @@
+"""Zeznanie PIT-36 (skala podatkowa) na stronie Podatki.
+
+`POST /podatki/pit36-dane` zapisuje adres i małżonka (ta sama funkcja co okno
+i CLI `podatki pit36-dane ustaw`), `POST /podatki/pit36-xml` zapisuje plik
+zeznania (ta sama funkcja co CLI `podatki pit36-xml`). Oba POST-y idą przez
+token jednorazowy: powtórka z tym samym tokenem nie wykonuje operacji drugi raz.
+Spółka dostaje 404 przed zapisem, bo ekran Podatki jest tylko dla JDG.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, zasiej_przychod
+
+DANE_ADRESOWE = {
+    "wojewodztwo": "mazowieckie",
+    "powiat": "Testowy",
+    "gmina": "Testowo",
+    "miejscowosc": "Testowo",
+    "kod_pocztowy": "00-001",
+    "ulica": "Testowa",
+    "nr_domu": "1",
+    "nr_lokalu": "",
+}
+
+
+@pytest.fixture(autouse=True)
+def _zbieg_tytulow(baza_ksiegowa):
+    """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
+    zasiej_zbieg_tytulow(baza_ksiegowa)
+
+
+@pytest.fixture
+def skala(ustawienia, baza_ksiegowa):
+    """Profil skali od 2026 i kompletny rok z przychodem: PIT-36 liczy się tylko na skali."""
+    with transakcja(baza_ksiegowa):
+        podatki_profil.zapisz(
+            baza_ksiegowa,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    zasiej_pit11_bez_wyplat(baza_ksiegowa, rok=2026)
+
+
+def _post(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def _dane(klient, csrf, token=TOKEN, **zmiany):
+    return _post(klient, csrf, "/podatki/pit36-dane", token=token, rok="2026", **{**DANE_ADRESOWE, **zmiany})
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_dane_pit36_zapisuja_wiersz_i_pokazuja_potwierdzenie(klient, csrf_sesji, baza_ksiegowa):
+    odp = _dane(klient, csrf_sesji)
+
+    assert odp.status_code == 200, odp.text
+    assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(odp)
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wojewodztwo, gmina, nr_domu, nr_lokalu, malzonek_nip FROM zeznanie_pit36_dane WHERE rok = 2026"
+    ).fetchone()
+    # Pusty numer lokalu to brak lokalu (NULL), a brak małżonka to rozliczenie indywidualne.
+    assert wiersz == ("mazowieckie", "Testowo", "1", None, None)
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_malzonek_w_polowie_odmawia_bez_zapisu(klient, csrf_sesji, baza_ksiegowa):
+    odp = _dane(klient, csrf_sesji, token="pit36-dane-malzonek-polowa", malzonek_nip="1112223334")
+
+    assert odp.status_code == 200
+    assert "Dane małżonka są w komplecie" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, baza_ksiegowa):
+    token = "pit36-dane-powtorka-0001"
+    _dane(klient, csrf_sesji, token=token)
+
+    odp = _dane(klient, csrf_sesji, token=token, wojewodztwo="łódzkie")
+
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute("SELECT wojewodztwo FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (
+        "mazowieckie",
+    )
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_nie_dostaje_formularza_pit36(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    """Ekran Podatki jest tylko dla JDG: spółka dostaje 404, zanim cokolwiek zapisze."""
+    odp = _dane(klient, csrf_sesji, token="pit36-dane-spolka-0001")
+
+    assert odp.status_code == 404
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_xml_pit36")
+def test_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa, skala):
+    odp = _post(klient, csrf_sesji, "/podatki/pit36-xml", token="pit36-xml-bez-danych", rok="2026")
+
+    assert odp.status_code == 200
+    assert "Brak danych zeznania PIT-36 za 2026" in tekst_strony(odp)
+    # Odmowa nie tworzy wiersza danych ani pliku: program nie zgaduje adresu.
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml"
+    assert not plik.exists()
+
+
+@pokrywa_mutacje("zapisz_xml_pit36")
+def test_plik_xml_pit36_przechodzi_xsd_i_pokazuje_wydruk(klient, csrf_sesji, ustawienia, skala):
+    assert _dane(klient, csrf_sesji).status_code == 200
+
+    odp = _post(klient, csrf_sesji, "/podatki/pit36-xml", token="pit36-xml-plik-0001", rok="2026")
+
+    assert odp.status_code == 200, odp.text
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml"
+    assert plik.exists()
+    assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / "PIT-36(32)_v3-1E_schemat.xsd").waliduj(plik.read_bytes()).ok
+    tekst = tekst_strony(odp)
+    assert "2026-pit36.xml" in tekst
+    assert "Podatek należny (poz. 306)" in tekst

@@ -14,7 +14,7 @@ Z wpłaty klienta program umie powiedzieć DOKŁADNIE jedno: ile VAT-u
 niesie faktura, którą ta wpłata rozlicza (`faktura_sprzedazy.vat`,
 policzony przy wystawieniu). Zaliczka PIT i składka zdrowotna NIE DAJĄ
 się uczciwie przypisać do pojedynczej wpłaty: przychód wchodzi do KPiR
-z datą faktury, składka ma miesięczne minimum (432,54 zł w 2026 r.),
+z datą faktury, składka ma miesięczne minimum (432,54 zł w roku składkowym od 1.02.2026, za styczeń 2026 419,94 zł),
 a zaliczka zaokrągla się do pełnych złotych — każde „przyrostowe”
 dzielenie byłoby drugim silnikiem podatkowym albo zgadywaniem. Dlatego
 rezerwa PIT i zdrowotnej jest tu kwotą ZA CAŁY MIESIĄC wpłaty, liczoną

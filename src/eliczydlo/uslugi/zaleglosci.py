@@ -108,6 +108,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -396,11 +397,13 @@ def zaleglosci(
 
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Termin zaliczki PIT ma własną regułę (nie DRA), choć dziś oba to 20.
-        terminy_zaliczki = dict(
-            terminarz_model.wystapienia(
+        terminy_zaliczki = {
+            okres: termin
+            for okres, termin in terminarz_model.wystapienia(
                 start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT
             )
-        )
+            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres)
+        }
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):

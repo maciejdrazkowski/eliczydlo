@@ -80,7 +80,7 @@ def kontrahenci(request: Request) -> Response:
         okres = dzisiaj.strftime("%Y-%m")
         kontekst = kon.kontekst("kontrahenci")
         lista = polecenia.pobierz_kontrahentow(kon.cfg, kon.conn, kontekst=kontekst)
-        do_zaplaty = polecenia.pobierz_faktury_do_sprawdzenia_rachunku(kon.cfg, kon.conn, kontekst=kontekst)
+        do_zaplaty = polecenia.pobierz_do_zaplaty(kon.cfg, kon.conn, data_platnosci=dzisiaj, kontekst=kontekst)
         wiersze = polecenia.pobierz_wiersze_kontrahentow(kon.cfg, kon.conn, kontekst=kontekst)
         sprawdzone, ostrzezenie, niesprawdzone = polecenia.pobierz_liczniki_bialej_listy(
             kon.cfg, kon.conn, kontekst=kontekst, okres=okres
@@ -101,15 +101,17 @@ def kontrahenci(request: Request) -> Response:
             )
         widok_do_zaplaty = [
             {
-                "id": str(f.faktura_zakupu_id),
-                "faktura": f.numer_faktury,
-                "dostawca": f.sprzedawca_nazwa,
-                "nip": f.sprzedawca_nip,
-                "brutto": kwota(f.brutto),
-                "wystawiona": f.data_wystawienia,
+                "id": str(p.faktura.faktura_zakupu_id),
+                "faktura": p.faktura.numer_faktury,
+                "dostawca": p.faktura.sprzedawca_nazwa,
+                "nip": p.faktura.sprzedawca_nip,
+                "brutto": kwota(p.faktura.brutto),
+                "wystawiona": p.faktura.data_wystawienia,
+                "tytul": p.tytul_przelewu or "brak numeru KSeF: tytuł bez numeru KSeF",
+                "mpp": p.komunikat_mpp or "",
                 "token": operacje.nowy_token(),
             }
-            for f in do_zaplaty
+            for p in do_zaplaty
         ]
         rachunki = [
             {

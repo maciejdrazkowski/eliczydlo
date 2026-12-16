@@ -158,6 +158,10 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2026/1585": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT i ustawy o zryczałtowanym podatku dochodowym"),
     # Art. 38ae ustawy o CIT (próg przychodów roku poprzedniego, klucz CIT_ART38AE_PROG_PRZYCHODOW_EURO) wprowadza art. 24.
     "DU/2026/1584": AktBazowy("ustawa o wsparciu przedsiębiorców sektorów energochłonnych (art. 24: art. 38ae ustawy o CIT)"),
+    # Kwota zwolnienia z PCC w art. 9 pkt 6 (art. 3 tej ustawy) z reguły `pcc_ruchomosci_prog_zwolnienia`.
+    "DU/2026/1354": AktBazowy("ustawa o zmianie ustawy o podatkach i opłatach lokalnych, ustawy o PIT oraz ustawy o PCC"),
+    # Termin CRBR (14 dni, art. 40) i brzmienie art. 60 ust. 1 pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy z reguły `CRBR_TERMIN_DNI_ROBOCZYCH`.
+    "DU/2022/2185": AktBazowy("ustawa o zmianie niektórych ustaw w celu uproszczenia procedur administracyjnych"),
     "DU/2025/1815": AktBazowy("rozporządzenie o korzystaniu z Krajowego Systemu e-Faktur"),
     "DU/2025/1740": AktBazowy("rozporządzenie o przypadkach, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych"),
     "DU/2019/1988": AktBazowy("rozporządzenie o szczegółowym zakresie danych w deklaracjach podatkowych i ewidencji VAT"),
@@ -171,6 +175,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2018/723": AktBazowy("ustawa o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu"),
     "DU/2000/1037": AktBazowy("ustawa - Kodeks spółek handlowych"),
     "DU/2018/647": AktBazowy("ustawa o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy"),
+    # Limit wpłat na IKZE (art. 13a ust. 1a ustawy o IKE i IKZE).
+    "DU/2004/1205": AktBazowy("ustawa o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego"),
 }
 
 #: Statusy w rejestrze ELI, przy których akt daje zgłoszenie; reszta (uchylony,
@@ -251,6 +257,11 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "ustawa budżetowa na kolejny rok (klucze `fp_stawka`, `fs_stawka` i `fgsp_stawka`: składki "
         "na Fundusz Pracy, Fundusz Solidarnościowy i FGŚP wynikają z niej)",
         frozenset({"DU/2026/62", "DU/2025/63", "DU/2024/122", "DU/2023/256", "DU/2022/270"}),
+    ),
+    FrazaTytulow(
+        "wpłat na indywidualne konto zabezpieczenia emerytalnego",
+        "obwieszczenie MRPiPS o kwocie wpłat na IKZE w roku (klucz `pit_ikze_limit_jdg`)",
+        frozenset({"MP/2026/1062", "MP/2025/1156", "MP/2024/1055", "MP/2023/1339", "MP/2022/1006"}),
     ),
     FrazaTytulow(
         "o prowizorium budżetowym",
@@ -483,17 +494,25 @@ PLIK_SKROTOW = Path(__file__).resolve().parent / "przepisy_skroty.json"
 TEKST_JEDNOLITY = "Tekst jednolity dla aktu"
 #: Nowelizacje wydane po tekście jednolitym; gdy są, tekst jednolity nie jest już aktualny.
 NOWELIZACJE_PO_TJ = "Nowelizacje po tekście jednolitym"
-#: Jednostka z `podstawy` w zapisie polskim. Pkt i lit. nie są wycinane osobno: porównuje
-#: się cały ustęp, więc zmiana innego punktu tego ustępu też daje zgłoszenie.
-JEDNOSTKA = re.compile(r"art\. (\d+[a-z]*)(?: ust\. (\d+[a-z]*))?(?: pkt \d+[a-z]*)?(?: lit\. [a-z])?")
+#: Jednostka z `podstawy` w zapisie polskim: artykuł, po nim opcjonalnie paragraf (`art. 81 § 2b`),
+#: albo paragraf rozporządzenia bez artykułów (`§ 6 ust. 2`). Po nich opcjonalnie ustęp. Pkt i lit.
+#: nie są wycinane osobno: porównuje się cały ustęp (albo paragraf, gdy ustępu nie ma), więc zmiana
+#: innego punktu tego ustępu też daje zgłoszenie.
+JEDNOSTKA = re.compile(
+    r"(?:art\. (?P<artykul>\d+[a-z]*)(?: § (?P<paragraf_w_artykule>\d+[a-z]*))?|§ (?P<paragraf>\d+[a-z]*))"
+    r"(?: ust\. (?P<ustep>\d+[a-z]*))?(?: pkt \d+[a-z]*)?(?: lit\. [a-z])?"
+)
 #: Wiersze PDF, które nie są treścią przepisu: nagłówki i stopki stron oraz numery stron.
 SZUM_PDF = re.compile(r"\s*(Dziennik Ustaw\b|Dz\. U\. |Poz\. \d|-?\s*\d+\s*-?$)")
 #: Numer przypisu doklejony do poprzedniego znaku, np. „1.29)” albo „podatku29)”. Numeracja
 #: przypisów zmienia się między tekstami jednolitymi, więc zostawiona dawałaby fałszywe zmiany.
 PRZYPIS = re.compile(r"(?<=\S)\d{1,3}\)")
-#: Nagłówek artykułu i etykieta ustępu („2d.”) na początku wiersza.
+#: Nagłówek artykułu i etykieta ustępu („2d.”) na początku wiersza. Ustęp dodany przepisem,
+#: który jeszcze nie wszedł w życie, tekst jednolity drukuje w nawiasie ostrym („<1a.”).
 NAGLOWEK_ARTYKULU = re.compile(r"\s*Art\. (\d+[a-z]*)\.")
-ETYKIETA_USTEPU = re.compile(r"\s*(\d+[a-z]*)\.\s")
+ETYKIETA_USTEPU = re.compile(r"\s*<?(\d+[a-z]*)\.\s")
+#: Etykieta paragrafu („§ 2b.”) na początku wiersza; w artykule bywa w tym samym wierszu co nagłówek.
+ETYKIETA_PARAGRAFU = re.compile(r"\s*§ (\d+[a-z]*)\.(?:\s|$)")
 _ROK_POZ = re.compile(r"(?:DU|MP)/(\d{4})/(\d+)")
 
 
@@ -540,28 +559,57 @@ def _normalizuj(wiersze: Sequence[str]) -> str:
     return tekst_ustepu
 
 
-def wytnij_jednostke(tekst_aktu: str, jednostka: str) -> str | None:
-    """Znormalizowane brzmienie jednostki z tekstu aktu; None, gdy nie da się jej jednoznacznie wyciąć.
-
-    Ustęp to wiersze od etykiety `N.` do następnej etykiety albo nagłówka artykułu;
-    artykuł bez ustępu to cały artykuł. Brak jednoznacznego nagłówka albo ustępu
-    daje None: czujka nie zgaduje, tylko prosi o ręczne sprawdzenie.
-    """
-    dopasowanie = JEDNOSTKA.fullmatch(jednostka)
-    if dopasowanie is None:
-        return None
-    artykul, ustep = dopasowanie.group(1), dopasowanie.group(2)
-    wiersze = [PRZYPIS.sub("", wiersz) for wiersz in tekst_aktu.splitlines() if not SZUM_PDF.match(wiersz)]
+def _artykul(wiersze: Sequence[str], artykul: str) -> list[str] | None:
+    """Ciało artykułu bez nagłówka; None, gdy nagłówka tego numeru nie ma albo jest dwa."""
     poczatki = [i for i, wiersz in enumerate(wiersze) if (naglowek := NAGLOWEK_ARTYKULU.match(wiersz)) and naglowek.group(1) == artykul]
     if len(poczatki) != 1:
         return None
     start = poczatki[0]
     koniec = next((i for i in range(start + 1, len(wiersze)) if NAGLOWEK_ARTYKULU.match(wiersze[i])), len(wiersze))
-    cialo = [NAGLOWEK_ARTYKULU.sub("", wiersze[start], count=1), *wiersze[start + 1 : koniec]]
+    return [NAGLOWEK_ARTYKULU.sub("", wiersze[start], count=1), *wiersze[start + 1 : koniec]]
+
+
+def _paragraf(cialo: Sequence[str], paragraf: str) -> list[str] | None:
+    """Paragraf bez etykiety `§ N.`, od niej do następnego `§` albo końca ciała; None przy zero albo dwóch trafieniach."""
+    poczatki = [i for i, wiersz in enumerate(cialo) if (etykieta := ETYKIETA_PARAGRAFU.match(wiersz)) and etykieta.group(1) == paragraf]
+    if len(poczatki) != 1:
+        return None
+    start = poczatki[0]
+    koniec = next((i for i in range(start + 1, len(cialo)) if ETYKIETA_PARAGRAFU.match(cialo[i])), len(cialo))
+    return [ETYKIETA_PARAGRAFU.sub("", cialo[start], count=1), *cialo[start + 1 : koniec]]
+
+
+def wytnij_jednostke(tekst_aktu: str, jednostka: str) -> str | None:
+    """Znormalizowane brzmienie jednostki z tekstu aktu; None, gdy nie da się jej jednoznacznie wyciąć.
+
+    Zakres to artykuł (`art. N`) albo cały tekst rozporządzenia (`§ N` bez artykułu).
+    Paragraf (`§ N`) to wiersze od jego etykiety do następnego `§` w zakresie; ustęp to
+    wiersze od etykiety `N.` do następnej etykiety albo końca zakresu. Jednostka bez
+    paragrafu i ustępu to cały artykuł. Brak jednoznacznego nagłówka, paragrafu albo
+    ustępu daje None: czujka nie zgaduje, tylko prosi o ręczne sprawdzenie.
+    """
+    dopasowanie = JEDNOSTKA.fullmatch(jednostka)
+    if dopasowanie is None:
+        return None
+    wiersze = [PRZYPIS.sub("", wiersz) for wiersz in tekst_aktu.splitlines() if not SZUM_PDF.match(wiersz)]
+    artykul = dopasowanie.group("artykul")
+    if artykul is None:
+        zakres: list[str] | None = wiersze
+        paragraf = dopasowanie.group("paragraf")
+    else:
+        zakres = _artykul(wiersze, artykul)
+        paragraf = dopasowanie.group("paragraf_w_artykule")
+    if zakres is None:
+        return None
+    if paragraf is not None:
+        zakres = _paragraf(zakres, paragraf)
+        if zakres is None:
+            return None
+    ustep = dopasowanie.group("ustep")
     if ustep is None:
-        return _normalizuj(cialo)
+        return _normalizuj(zakres)
     ustepy: list[tuple[str, list[str]]] = []
-    for wiersz in cialo:
+    for wiersz in zakres:
         etykieta = ETYKIETA_USTEPU.match(wiersz)
         if etykieta:
             ustepy.append((etykieta.group(1), [wiersz]))

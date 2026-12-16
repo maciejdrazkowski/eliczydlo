@@ -12,13 +12,21 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtWidgets import QDialog
+
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui.screens.ryczalt import EkranRyczalt
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.gui.screens.ryczalt import _POL_PIT28_XML, EkranRyczalt, _PitDialog
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
+from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
+from tests.test_uslugi_ryczalt_pit28_xml import _ADRES
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -230,3 +238,35 @@ def test_przycisk_zeznania_pit28_xml_jest_obok_wydruku(qtbot, watek_gotowy):
     assert ekran._przycisk_pit28.text() == "Wydruk PIT-28…"
     assert ekran._przycisk_pit28_xml.text() == "Zeznanie PIT-28 (XML)…"
     assert ekran._przycisk_pit28_xml.isEnabled()
+
+
+def test_zeznanie_pit28_xml_z_okna_zapisuje_plik(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Zeznanie PIT-28 (XML) z okna idzie przez `zeznanie_pit28_ryczalt_xml` i zapisuje plik w `eksport`, który
+    przechodzi schemat wzoru. Przychód 10 000 zł w pkt 2b, stawka 12 % (ta sama baza co w testach usługi)."""
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, 2026, adres=_ADRES, malzonek=None)
+    finally:
+        conn.close()
+
+    watek = WatekBazy(cfg, tmp_path / "test.db")
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        ekran = EkranRyczalt(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+        monkeypatch.setattr(_PitDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(_PitDialog, "rok", lambda self: "2026")
+
+        with pomost_zadan.czekaj_na(qtbot, _POL_PIT28_XML, timeout=10000):
+            ekran._pit28_xml()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    plik = cfg.sciezka("eksport") / "2026-pit28.xml"
+    assert plik.is_file()
+    assert WalidatorXSD(XSD_DIR / pit28_xml.PLIK_XSD).waliduj(plik.read_bytes()).ok

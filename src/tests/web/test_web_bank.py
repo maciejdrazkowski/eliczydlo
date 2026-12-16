@@ -26,7 +26,7 @@ from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import mikrorachunek
 from eliczydlo.web.ekrany import LIMIT_MT940
-from tests.conftest import NIP_TESTOWY, REPO_ROOT
+from tests.conftest import NIP_TESTOWY, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, tekst_strony
@@ -183,6 +183,100 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     ).fetchall()
     assert [tuple(w) for w in wiersze] == [(zadekretowana.rozrachunek_id, pozycja_id)]
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
+
+
+# --- domknięcie zobowiązania w walucie obcej (art. 15a CIT) ------------------
+
+_IBAN_WLASNY = "PL61109010140000071219812874"
+_TERMIN_EUR = date(2027, 3, 24)
+_ZAPLATA_EUR = date(2027, 3, 20)
+
+
+def _zadekretowany_zakup_eur(cfg, conn) -> tuple[int, int]:
+    """Zakup 1000,00 EUR netto i 230,00 EUR VAT po kursie 4,3100 z dnia powstania
+    (zobowiązanie 1230 x 4,31 = 5301,30 zł), zadekretowany w spółce z rachunkiem w złotych."""
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+    from eliczydlo.uslugi import ksiegi_dokumenty
+    from tests.test_ksiegi_roznica_kursowa_zaplaty import _faktura_zakupu_eur
+
+    start, koniec = date(2027, 1, 1), date(2027, 12, 31)
+    uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst(), nazwa="2027", data_od=start, data_do=koniec)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst(), obowiazuje_od=start)
+    wstaw_rachunek_wlasny_domyslny(conn, iban=_IBAN_WLASNY)
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
+    conn.commit()
+    faktura_id = _faktura_zakupu_eur(conn)
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst(),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN_EUR,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    assert wynik.rozrachunek_id is not None
+    return faktura_id, wynik.rozrachunek_id
+
+
+def _wstaw_zaplate_eur(conn, *, faktura_id: int, kwota: str) -> None:
+    """Pozycja z rachunku w złotych, którą bank już związał z fakturą zakupu."""
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+            hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania
+        ) VALUES (?, ?, ?, 'Zapłata FZ EUR/2027', 'wyciag.mt940', 'mt940', ?, ?, 'pewne')
+        """,
+        (_IBAN_WLASNY, _ZAPLATA_EUR.isoformat(), kwota, f"hash-zakup-{kwota}", faktura_id),
+    )
+    conn.commit()
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_zobowiazania_eur_wyzsza_zaplata_ksieguje_roznice_na_755(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zapłata 5350,00 zł: faktura zamknięta, różnica 5350,00 - 5301,30 = 48,70 zł na koncie 755 Wn."""
+    from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    faktura_id, rozrachunek_id = _zadekretowany_zakup_eur(ustawienia.cfg, baza_ksiegowa)
+    _wstaw_zaplate_eur(baza_ksiegowa, faktura_id=faktura_id, kwota="-5350.00")
+
+    odp = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 1" in odp.text
+    assert ksiegi_rozrachunki.rozrachunek(baza_ksiegowa, rozrachunek_id).rozliczony
+    dekret_roznicy = int(baza_ksiegowa.execute("SELECT MAX(id) FROM dekret").fetchone()[0])
+    pozycje = [(p.konto_numer, p.strona, p.kwota) for p in ksiegi_dziennik.pozycje_dekretu(baza_ksiegowa, dekret_roznicy)]
+    assert pozycje == [("755", "Wn", Decimal("48.70")), ("130", "Ma", Decimal("48.70"))]
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_zobowiazania_eur_nizsza_zaplata_zostaje_w_wyciagu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zapłata 5250,00 zł poniżej zobowiązania: nic nie księguje, faktura zostaje otwarta,
+    a strona mówi, dlaczego pozycja została pominięta."""
+    faktura_id, rozrachunek_id = _zadekretowany_zakup_eur(ustawienia.cfg, baza_ksiegowa)
+    _wstaw_zaplate_eur(baza_ksiegowa, faktura_id=faktura_id, kwota="-5250.00")
+    przed = baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0]
+
+    odp = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 0" in odp.text
+    assert "mniejsza niż zobowiązanie" in odp.text
+    assert not ksiegi_rozrachunki.rozrachunek(baza_ksiegowa, rozrachunek_id).rozliczony
+    assert baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0] == przed
 
 
 # --- upload MT940 ------------------------------------------------------------

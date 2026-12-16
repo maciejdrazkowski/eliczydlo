@@ -91,6 +91,8 @@ ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 ZAKRES_CIT = "cit"
+#: Estoński CIT (ryczałt od dochodów spółek): osobny zakres, bo jego stawki nie wchodzą do stempla CIT.
+ZAKRES_CIT_ESTONSKI = "cit_estonski"
 #: Terminy zgłoszeń (zmiana danych w CEIDG i NIP-8), a nie kwoty podatku: poza
 #: stemplem `wersja_regul`, bo żaden podatek od nich nie zależy.
 ZAKRES_TERMINY = "terminy"
@@ -101,6 +103,17 @@ ZAKRES_TERMINY = "terminy"
 #: zapisują kwotę VAT w pozycji faktury, więc zamknięty miesiąc nie przelicza
 #: podatku z reguły. Dlatego stempel miesiąca zostaje bez tego zakresu.
 ZAKRES_VAT = "vat"
+#: Zryczałtowany podatek przy wypłacie (dywidenda, zaliczka, odsetki od pożyczki wspólnika):
+#: liczony przy wypłacie, a nie w miesięcznym stemplu, więc nowa stawka nie zmienia stempla
+#: zamkniętego miesiąca. Osobny zakres jak `ZAKRES_VAT`.
+ZAKRES_WYPLATY = "wyplaty"
+
+#: `MALY_PODATNIK`: progi małego podatnika (PIT i VAT). Nie kwota podatku, tylko
+#: odmowa albo dopuszczenie sposobu rozliczenia: zaliczki kwartalne i JPK_V7K.
+#: Próg nie zmienia ani jednej kwoty wyliczonego miesiąca, więc nie wchodzi do
+#: `wersja_regul`. Wejście do stempla zamkniętego miesiąca dopisałoby do skrótu
+#: klucz, który dla większości podatników nie ma żadnego znaczenia.
+ZAKRES_MALY_PODATNIK = "maly_podatnik"
 #: `AMORTYZACJA`: współczynniki i rok zmiany stawek amortyzacyjnych na rok (art. 22i ust. 2 i 9
 #: ustawy o PIT, art. 16i ust. 2 i 9 ustawy o CIT). Osobny zakres z tego samego powodu co `VAT`:
 #: dopisanie tych wartości nie może zmienić stempla zamkniętego miesiąca.
@@ -173,17 +186,31 @@ class Regula:
 #: liczenia zaliczki.
 PIT_LINIOWY_STAWKA = "pit_liniowy_stawka"
 PCC_UMOWA_SPOLKI_STAWKA = "pcc_umowa_spolki_stawka"
+PCC_RUCHOMOSCI_STAWKA = "pcc_ruchomosci_stawka"
+PCC_RUCHOMOSCI_PROG_ZWOLNIENIA = "pcc_ruchomosci_prog_zwolnienia"
+PCC_POZYCZKA_STAWKA = "pcc_pozyczka_stawka"
+PCC_POZYCZKA_PROG_ZWOLNIENIA = "pcc_pozyczka_prog_zwolnienia"
+DYWIDENDA_PIT_STAWKA = "dywidenda_pit_stawka"
+ODSETKI_POZYCZKA_PIT_STAWKA = "odsetki_pozyczka_pit_stawka"
+#: Estoński CIT: stawka ryczałtu od podzielonego zysku i ukrytych zysków (art. 28o ust. 1).
+CIT_EST_STAWKA_MALY = "cit_est_stawka_maly"
+CIT_EST_STAWKA_POZOSTALY = "cit_est_stawka_pozostaly"
+#: Udział ryczałtu od zysku podzielonego, o który pomniejsza się PIT wspólnika (art. 30a ust. 19).
+PIT_EST_POMNIEJSZENIE_MALY = "pit_est_pomniejszenie_maly"
+PIT_EST_POMNIEJSZENIE_POZOSTALY = "pit_est_pomniejszenie_pozostaly"
 SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
 SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
 SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
 PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
-#: Minimalne wynagrodzenie za pracę w roku KALENDARZOWYM z ustawy o
-#: minimalnym wynagrodzeniu za pracę (art. 2 ust. 4: ustala się je na
-#: okres roku kalendarzowego). Jedyny użytkownik to próg odsetek za
-#: zwłokę w ZUS: art. 23 ust. 1a ustawy o systemie ubezpieczeń
-#: społecznych (1% tej kwoty). Nie wolno go czytać z
-#: `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ`: tamta obowiązuje w roku
-#: składkowym od lutego do stycznia i służy kwocie składki.
+#: Minimalne wynagrodzenie za pracę w roku kalendarzowym (art. 2 ust. 4
+#: ustawy o minimalnym wynagrodzeniu za pracę: obwieszczenie; art. 2 ust. 5:
+#: rozporządzenie Rady Ministrów, gdy brak uzgodnienia). Kwota zmienia się
+#: od 1 stycznia, a przy wskaźniku cen co najmniej 105 % także od 1 lipca
+#: (art. 3 tej ustawy). Używa jej m.in. próg odsetek za zwłokę w ZUS
+#: (art. 23 ust. 1a ustawy o systemie ubezpieczeń społecznych, 1% tej kwoty).
+#: Nie wolno go czytać z `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ`: tamta
+#: obowiązuje w roku składkowym od lutego do stycznia i służy kwocie
+#: składki.
 MINIMALNE_WYNAGRODZENIE = "minimalne_wynagrodzenie"
 #: Minimalna stawka godzinowa umowy zlecenia w roku kalendarzowym (art. 8a ust. 1
 #: ustawy o minimalnym wynagrodzeniu za pracę, wartość z rozporządzenia RM o
@@ -202,11 +229,18 @@ RYCZALT_ZDROWOTNA_PROG_NISKI = "ryczalt_zdrowotna_prog_niski"
 RYCZALT_ZDROWOTNA_PROG_WYSOKI = "ryczalt_zdrowotna_prog_wysoki"
 RYCZALT_ZDROWOTNA_PROCENT_NISKI = "ryczalt_zdrowotna_procent_niski"
 RYCZALT_ZDROWOTNA_PROCENT_SREDNI = "ryczalt_zdrowotna_procent_sredni"
+#: Procent przeciętnego wynagrodzenia, od którego liczy się składkę zdrowotną wspólnika
+#: jedynego w spółce z o.o. (art. 81 ust. 2za): 100 %.
+ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO = "zdrowotna_wspolnika_procent_przecietnego"
 RYCZALT_ZDROWOTNA_PROCENT_WYSOKI = "ryczalt_zdrowotna_procent_wysoki"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
 #: Wniosek o zmianę wpisu w CEIDG w terminie 7 dni od zmiany danych, art. 15 ust. 1 pkt 1 lit. a.
 #: Ten wniosek aktualizuje też dane zgłoszenia NIP (art. 9 ust. 6 pkt 2 ustawy o NIP), więc drugiego terminu nie ma.
 ZMIANA_DANYCH_CEIDG_TERMIN_DNI = "zmiana_danych_ceidg_termin_dni"
+#: Zgłoszenie informacji do CRBR i ich aktualizacja (art. 60 ust. 1 i 1a ustawy o przeciwdziałaniu
+#: praniu pieniędzy), liczone w dniach roboczych. Liczba dni zmieniła się raz: 7 do 9.11.2022,
+#: 14 od 10.11.2022, więc reguła ma dwa okna dat.
+CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
 #: Najkrótsze zawieszenie działalności wpisane do CEIDG (art. 23 ust. 1 ustawy Prawo
 #: przedsiębiorców). Wyjątek z art. 23 ust. 3 (zawieszenie obejmujące wyłącznie pełny luty)
 #: nie jest osobną wartością: usługa zawieszenia liczy go z kalendarza, nie z rejestru.
@@ -219,11 +253,6 @@ JPK_ST_PIT_ZWOLNIENIE = "jpk_st_pit_zwolnienie"
 #: Ta sama konwencja wartości co `JPK_ST_PIT_ZWOLNIENIE`, a okno liczone od początku okresu
 #: obrotowego. Warunek z art. 9 ust. 1d CIT nie jest tu kluczem: program go nie zna w całości.
 KSIEGI_ST_CIT_ZWOLNIENIE = "ksiegi_st_cit_zwolnienie"
-
-#: Zgłoszenie i aktualizacja w Centralnym Rejestrze Beneficjentów Rzeczywistych: 14 dni roboczych od
-#: wpisu do KRS, od zmiany w KRS i od zmiany niewymagającej wpisu (zbycie udziałów). Art. 60 ust. 1 pkt 1,
-#: ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy.
-CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
@@ -291,6 +320,15 @@ CHOROBOWE_LIMIT_DNI_PO_50 = "chorobowe_limit_dni_po_50"
 CIT_STRATA_UDZIAL_ROCZNY = "cit_strata_udzial_roczny"
 CIT_STRATA_LIMIT_JEDNORAZOWY = "cit_strata_limit_jednorazowy"
 CIT_STRATA_LATA = "cit_strata_lata"
+#: Zeznanie PIT-36 (skala) za 2026: odliczenia i ulga na dzieci z załącznika PIT/O.
+PIT_IKZE_LIMIT_JDG = "pit_ikze_limit_jdg"
+PIT_ULGA_DZIECKO_KWOTA_1_2 = "pit_ulga_dziecko_kwota_1_2"
+PIT_ULGA_DZIECKO_KWOTA_3 = "pit_ulga_dziecko_kwota_3"
+PIT_ULGA_DZIECKO_KWOTA_4 = "pit_ulga_dziecko_kwota_4"
+PIT_ULGA_DZIECKO_PROG_MALZENSKI = "pit_ulga_dziecko_prog_malzenski"
+PIT_ULGA_DZIECKO_PROG_SAMOTNY = "pit_ulga_dziecko_prog_samotny"
+PIT_INTERNET_LIMIT = "pit_internet_limit"
+PIT_DAROWIZNA_PROCENT = "pit_darowizna_procent"
 # CIT klasyczny (decyzja budujemy CIT
 #: klasyczny, estońskiego nie). Dwie stawki, dwa klucze — to są dwie
 #: niezależne liczby z dwóch punktów tego samego ustępu i ustawa
@@ -324,6 +362,15 @@ UOR_BADANIE_ZATRUDNIENIE = "uor_badanie_zatrudnienie"
 #: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od daty tekstu jednolitego,
 #: bo w tekście nie ma daty wejścia tego ustępu.
 CIT_PROG_NIE_WPLACANIA_ZALICZKI = "cit_prog_nie_wplacania_zaliczki"
+#: Limit małego podatnika w euro dla PIT (art. 5a pkt 20) i VAT (art. 2 pkt 25 lit. a). Kwota
+#: w euro idzie przez `podatki.maly_podatnik`, która przelicza ją kursem z pierwszego dnia
+#: roboczego października roku poprzedzającego rok podatkowy.
+MALY_PODATNIK_PIT_EURO = "maly_podatnik_pit_euro"
+MALY_PODATNIK_VAT_EURO = "maly_podatnik_vat_euro"
+#: Limit dla pośrednika, agenta i zleceniobiorcy z art. 2 pkt 25 lit. b (45 000 euro zamiast 2 000 000).
+MALY_PODATNIK_VAT_POSREDNIK_EURO = "maly_podatnik_vat_posrednik_euro"
+#: Limit kwartalnego VAT dla spółki na ryczałcie od dochodów spółek (art. 99 ust. 3 pkt 2 ustawy o VAT).
+VAT_KWARTALNY_RYCZALT_SPOLKI_EURO = "vat_kwartalny_ryczalt_spolki_euro"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -418,7 +465,7 @@ ZUS_PREFERENCYJNE_MINIMUM_UDZIAL = "zus_preferencyjne_minimum_udzial"
 #: Podział składek społecznych między ubezpieczonego i płatnika (art. 16
 #: u.s.u.s.). Sumy stawek mają klucze ZUS_STAWKA_* wyżej; tu są połowy i
 #: części, z których składa się kwota za każdego ubezpieczonego na liście
-#: płac: emerytalne w równych częściach (ust. 1 pkt 12), rentowe 1,5%/6,5%
+# płac: emerytalne w równych częściach (ust. 1, część wspólna po pkt 12), rentowe 1,5%/6,5%
 #: (ust. 1b), chorobowe w całości finansowane przez ubezpieczonego (ust. 2 —
 #: kwota to stawka ZUS_STAWKA_CHOROBOWA).
 ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO = "zus_udzial_emerytalny_ubezpieczonego"
@@ -447,8 +494,8 @@ FS_STAWKA = "fs_stawka"
 #: etatu; zwolnienie wiekowe 55/60 patrz art. 9b ust. 2. Na rok bez ustawy
 #: budżetowej program odmawia, jak przy FP_STAWKA i FS_STAWKA.
 FGSP_STAWKA = "fgsp_stawka"
-#: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
-#: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
+#: Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 i ust. 7 u.s.u.s.),
+#: proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
 #: Wpłata podstawowa PPK finansowana przez podmiot zatrudniający (art. 26 ust. 1
 #: ustawy o pracowniczych planach kapitałowych): 1,5% wynagrodzenia, czyli podstawy
@@ -648,12 +695,25 @@ AMORT_PODWYZSZENIE_SZYBKI_POSTEP = "amort_podwyzszenie_szybki_postep"
 SAMOCHOD_LIMIT_UBEZPIECZENIE = "samochod_limit_ubezpieczenie"
 SAMOCHOD_UDZIAL_WYLACZONY_46A = "samochod_udzial_wylaczony_46a"
 SAMOCHOD_UDZIAL_POZA_MAJATKIEM = "samochod_udzial_poza_majatkiem"
+#: Limity CIT (art. 16 ust. 1 pkt 4 lit. a–c, pkt 49a i ust. 5e). Osobne klucze, bo ustawa o CIT
+#: zapisuje je osobno; wartości są równe limitom PIT, ale każdy ma własną podstawę prawną.
+CIT_SAMOCHOD_LIMIT_KAT_A = "cit_samochod_limit_kat_a"
+CIT_SAMOCHOD_LIMIT_KAT_B = "cit_samochod_limit_kat_b"
+CIT_SAMOCHOD_LIMIT_KAT_C = "cit_samochod_limit_kat_c"
+CIT_SAMOCHOD_UDZIAL_WYLACZONY_51 = "cit_samochod_udzial_wylaczony_51"
+#: Ulga na złe długi (art. 18f CIT): liczba dni od terminu płatności i okres, w którym wierzytelność można odnieść do ulgi.
+CIT_ZLE_DLUGI_DNI = "cit_zle_dlugi_dni"
+CIT_ZLE_DLUGI_LAT_OD_FAKTURY = "cit_zle_dlugi_lat_od_faktury"
 
 #: Próg nadpłaty, powyżej którego korekta deklaracji składa się z pisemnym
 #: uzasadnieniem przyczyn korekty (art. 81 § 2b OP). Czyta go wyłącznie
 #: `podatki/korekta.py`. Zakres INFORMACYJNY: kwota decyduje o przyjęciu
 #: korekty, nie wchodzi do żadnego obliczenia, więc nie zmienia stempla miesiąca.
 KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
+#: Lata przedawnienia zobowiązania podatkowego, licząc od końca roku, w którym upłynął termin
+#: płatności (art. 70 § 1 OP). Czyta go wyłącznie `podatki/przechowywanie.py`. Zakres
+#: INFORMACYJNY: liczba nie wchodzi do żadnego podatku, więc nie zmienia stempla miesiąca.
+PRZEDAWNIENIE_ZOBOWIAZANIA_LAT = "przedawnienie_zobowiazania_lat"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
 VAT_PREZENT_LIMIT_JEDNOSTKOWY = "vat_prezent_limit_jednostkowy"
@@ -1230,23 +1290,32 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 3"),
         ),
     ),
-    # Najwyższa stopa grup działalności, z której płatnik do 9 ubezpieczonych ma 50 %
-    # (art. 28 ust. 1 ustawy wypadkowej). W załączniku nr 2 do rozporządzenia (t.j. Dz.U. 2025
-    # poz. 1874) najwyższa stopa to 3,33 % (B-05, B-09). Data od 1.04.2018 jak wcześniej przyjmowana
-    # stawka: t.j. nie podaje wcześniejszego stanu.
+    # Stawka wypadkowa płatnika z do 9 ubezpieczonymi: 50% najwyższej stopy dla
+    # grup działalności (art. 28 ust. 1 ustawy wypadkowej). Od 10 ubezpieczonych
+    # stopę ustala ZUS (art. 28 ust. 2), więc tę wartość bierze się tylko przy
+    # dziewięciu albo mniej. Najwyższa stopa grupy to 3,33%, a połowa to 1,665%,
+    # które § 6 ust. 2 rozporządzenia zaokrągla matematycznie do 1,67%.
     Regula(
         klucz=ZUS_NAJWYZSZA_STOPA_WYPADKOWA,
         wartosc=Decimal("0.0333"),
         obowiazuje_od=date(2018, 4, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 28 ust. 1 ustawy z 30.10.2002 r. o ubezpieczeniu społecznym z tytułu wypadków "
-            "przy pracy i chorób zawodowych (t.j. Dz.U. 2025 poz. 1644): 50 % najwyższej stopy dla "
-            "grup działalności; § 3 i załącznik nr 2 rozporządzenia (t.j. Dz.U. 2025 poz. 1874): "
-            "najwyższa stopa 3,33 %; tekst t.j. sprawdzony w tej pracy"
+            "art. 28 ust. 1 ustawy z 30.10.2002 r. o ubezpieczeniu "
+            "społecznym z tytułu wypadków przy pracy i chorób zawodowych "
+            "(t.j. Dz.U. 2025 poz. 1644) — 50% najwyższej stopy dla grup "
+            "działalności; § 3 i załącznik nr 2 rozporządzenia MPiPS z 29.11.2002 r. "
+            "w sprawie różnicowania stopy procentowej składki wypadkowej (Dz.U. 2002 "
+            "nr 200 poz. 1692, tekst jednolity: obwieszczenie w Dz.U. 2025 poz. 1874) "
+            "podają najwyższą stopę 3,33%; "
+            "ZUS, poradnik „Ustalanie stopy procentowej składki na "
+            "ubezpieczenie wypadkowe”, stan prawny 1.01.2026 (zus.pl): "
+            "„stopa zryczałtowana ... od 1 kwietnia 2018 r. wynosi 1,67%”. "
+            "Sprawdzone 06.12.2026 (t.j. obu aktów i poradnik pobrane)"
         ),
         podstawy=(
             Podstawa("DU/2002/1673", "art. 28 ust. 1"),
+            Podstawa("DU/2002/1692", "§ 3 zał. 2"),
             Podstawa("DU/2002/1692", "§ 6 ust. 2"),
         ),
     ),
@@ -1290,7 +1359,7 @@ REGULY: tuple[Regula, ...] = (
     ),
     # Podział składek społecznych między ubezpieczonego i płatnika
     # (art. 16 u.s.u.s.) — t.j., strony 17-18: emerytalne finansują
-    # „w równych częściach" (ust. 1 pkt 12), czyli po połowie stawki
+    # „w równych częściach" (ust. 1, część wspólna po pkt 12), czyli po połowie stawki
     # 19,52% z art. 22 ust. 1 pkt 1; rentowe 1,5% ubezpieczony i 6,5%
     # płatnik (ust. 1b); chorobowe w całości finansuje ubezpieczony
     # (ust. 2, kwota to stawka ZUS_STAWKA_CHOROBOWA). Odczytuje je
@@ -1301,7 +1370,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+            "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
             "(t.j. Dz.U. 2026 poz. 1474, strona 17): składki emerytalne "
             "finansują ubezpieczeni i płatnicy w równych częściach — połowa "
             "stawki 19,52% (art. 22 ust. 1 pkt 1), czyli 9,76%. "
@@ -1318,7 +1387,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+            "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
             "(t.j. Dz.U. 2026 poz. 1474, strona 17): druga równa część "
             "stawki 19,52% — 9,76% po stronie płatnika. Sprawdzone 09.12.2026"
         ),
@@ -1504,7 +1573,7 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2006/1121", "art. 29 ust. 2"),
         ),
     ),
-    # Roczny limit dochodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
+    # Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
     # z proporcjonalnym skróceniem do dni prowadzenia działalności
     # (ust. 7). Stała ustawowa — data to początek obowiązywania art. 18c
     # (ustawa z 29.10.2021 r., Dz.U. poz. 1951, w mocy od 1.11.2021), nie
@@ -1516,7 +1585,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=None,
         zrodlo=(
             "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych "
-            "(t.j. Dz.U. 2026 poz. 1474, strony 23-24): roczny dochód nie "
+            "(t.j. Dz.U. 2026 poz. 1474, strony 23-24): roczny przychód nie "
             "wyższy niż 120 000 zł; limit proporcjonalny do dni — ust. 7"
         ),
         podstawy=(
@@ -1609,6 +1678,22 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 3"),
             Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 3"),
+        ),
+    ),
+    Regula(
+        klucz=ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2za ustawy o świadczeniach opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461): "
+            "podstawa wymiaru składki wspólnika jednoosobowej spółki z o.o. (art. 8 ust. 6 pkt 4 "
+            "ustawy o systemie ubezpieczeń społecznych) to kwota przeciętnego miesięcznego "
+            "wynagrodzenia w sektorze przedsiębiorstw w IV kwartale roku poprzedniego, czyli 100 %"
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2za"),
         ),
     ),
     # Nie kwota, tylko LICZBA MIESIĘCY — ale to jest przepis dokładnie w
@@ -1709,6 +1794,115 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/1991/350", "art. 27 ust. 1"),
         ),
+    ),
+    # Odliczenia i ulga na dzieci w zeznaniu PIT-36 za 2026. Zakres roczny: te wartości
+    # nie wchodzą do stempla miesięcznego, więc zamknięte miesiące się nie przeliczają.
+    Regula(
+        klucz=PIT_IKZE_LIMIT_JDG,
+        wartosc=Decimal("16956"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 13a ust. 1a ustawy o IKE i IKZE (DU/2004/1205) w "
+            "zw. z art. 26 ust. 1 pkt 2b ustawy o PIT: limit wpłat na IKZE osoby "
+            "prowadzącej pozarolniczą działalność, 2026 r. = 16 956 zł. Obwieszczenie "
+            "MRPiPS z 10.11.2025 (M.P. 2025 poz. 1156, pkt 2)."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/1205", "art. 13a ust. 1a"),
+            Podstawa("MP/2025/1156", "pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_KWOTA_1_2,
+        wartosc=Decimal("92.67"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 1 i pkt 2 i 3 lit. a ustawy o PIT (t.j. Dz.U. 2026 "
+            "poz. 592): kwota miesięczna na jedno dziecko albo na pierwsze i drugie "
+            "dziecko w rodzinie."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_KWOTA_3,
+        wartosc=Decimal("166.67"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 3 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "kwota miesięczna na trzecie dziecko."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 3"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_KWOTA_4,
+        wartosc=Decimal("225"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 3 lit. c ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "kwota miesięczna na czwarte i każde kolejne dziecko."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 3"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_PROG_MALZENSKI,
+        wartosc=Decimal("112000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "łączne dochody małżonków pozostających w związku małżeńskim przez cały "
+            "rok, nieprzekraczające kwoty 112 000 zł (dochody po składkach, ust. 2a). "
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_PROG_SAMOTNY,
+        wartosc=Decimal("56000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "dochody podatnika niepozostającego w związku małżeńskim, nieprzekraczające "
+            "56 000 zł."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
+    ),
+    Regula(
+        klucz=PIT_INTERNET_LIMIT,
+        wartosc=Decimal("760"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "wydatki na internet do 760 zł w roku, w dwóch kolejno po sobie "
+            "następujących latach. Ustawa z 2026 r. (Dz.U. 2026 poz. 1541) uchyla "
+            "pkt 6a od 1.01.2027, ale art. 5 ust. 1 zachowuje prawo w zeznaniu za 2027 "
+            "dla podatnika, który po raz pierwszy skorzystał w zeznaniu za 2026. "
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 26 ust. 1 pkt 6a"),),
+    ),
+    Regula(
+        klucz=PIT_DAROWIZNA_PROCENT,
+        wartosc=Decimal("0.06"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "łączna kwota darowizn na cele pkt 9 do 6 % dochodu."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 26 ust. 5"),),
     ),
     # Koszty uzyskania przychodu na liście płac. Kwoty miesięczne z
     # art. 22 ust. 2 ustawy o PIT (250/300 zł, od 1.01.2022 — Polski Ład,
@@ -2410,6 +2604,75 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=MALY_PODATNIK_PIT_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 5a pkt 20 ustawy o podatku dochodowym od osób fizycznych (t.j. Dz.U. 2026 poz. 592): "
+            "małym podatnikiem jest podatnik, którego przychód ze sprzedaży (wraz z VAT) "
+            "w poprzednim roku podatkowym nie przekroczył równowartości 2 000 000 euro. "
+            "Przelicza się średnim kursem NBP z pierwszego dnia roboczego października poprzedniego "
+            "roku podatkowego, w zaokrągleniu do 1000 zł. Brzmienie sprawdzone na 15.12.2026 i na 2027 "
+            "(tej jednostki nie zmieniały akty z 1.01.2027). Lata przed 2026 program nie liczy."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 5a pkt 20"),
+        ),
+    ),
+    Regula(
+        klucz=MALY_PODATNIK_VAT_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 2 pkt 25 lit. a ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "małym podatnikiem jest podatnik, którego wartość sprzedaży (wraz z podatkiem) "
+            "w poprzednim roku podatkowym nie przekroczyła równowartości 2 000 000 euro. "
+            "Przelicza się średnim kursem NBP z pierwszego dnia roboczego października poprzedniego "
+            "roku podatkowego, w zaokrągleniu do 1000 zł. Brzmienie sprawdzone na 15.12.2026 i na 2027. "
+            "Lata przed 2026 program nie liczy."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 2 pkt 25 lit. a"),
+        ),
+    ),
+    Regula(
+        klucz=MALY_PODATNIK_VAT_POSREDNIK_EURO,
+        wartosc=Decimal("45000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 2 pkt 25 lit. b ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "małym podatnikiem jest też podmiot prowadzący przedsiębiorstwo maklerskie, zarządzający funduszami "
+            "albo będący agentem, zleceniobiorcą lub inną osobą świadczącą usługi o podobnym charakterze "
+            "(z wyjątkiem komisu), jeśli kwota prowizji lub innej formy wynagrodzenia za wykonane usługi "
+            "(wraz z podatkiem) nie przekroczyła w poprzednim roku podatkowym 45 000 euro. Przeliczenie jak w lit. a: "
+            "kurs NBP z pierwszego dnia roboczego października, zaokrąglenie do 1000 zł. Brzmienie sprawdzone na 15.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 2 pkt 25 lit. b"),
+        ),
+        zakres=ZAKRES_MALY_PODATNIK,
+    ),
+    Regula(
+        klucz=VAT_KWARTALNY_RYCZALT_SPOLKI_EURO,
+        wartosc=Decimal("4000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 99 ust. 3 pkt 2 ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "podatnicy podlegający ryczałtowi od dochodów spółek (art. 28j ustawy o CIT) mogą składać "
+            "kwartalne deklaracje VAT, jeśli wartość sprzedaży (wraz z podatkiem) w poprzednim roku nie przekroczyła "
+            "równowartości 4 000 000 euro, po uprzednim zawiadomieniu naczelnika urzędu skarbowego. "
+            "Przeliczenie jak w art. 2 pkt 25: kurs NBP z pierwszego dnia roboczego października, zaokrąglenie do 1000 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 99 ust. 3 pkt 2"),
+        ),
+        zakres=ZAKRES_MALY_PODATNIK,
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -2451,6 +2714,56 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 113 ust. 1a"),
         ),
     ),
+    # Stawki 23 % i 8 % przed 2024 r. Okna przylegają bez przerwy: 2011-2018 z art. 146a,
+    # 2019-2022 z art. 146aa ust. 1 (ust. 1a kończy je niedłużej niż na końcu 2022 r.),
+    # 2023 z art. 146ea pkt 1 i 2, od 2024 z art. 146ef ust. 1. Wskaźników z ustawy
+    # o finansach publicznych program nie sprawdza.
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2011, 1, 1),
+        obowiazuje_do=date(2018, 12, 31),
+        zrodlo=(
+            "art. 146a pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2011 r. do 31 grudnia 2018 r. stawka z art. 41 ust. 1 "
+            "wynosi 23 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146a pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=date(2022, 12, 31),
+        zrodlo=(
+            "art. 146aa ust. 1 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2019 r. do końca roku następującego po roku wskaźników "
+            "stawka z art. 41 ust. 1 wynosi 23 %; wskaźników z ustawy o finansach publicznych "
+            "program nie sprawdza. Ust. 1a: „niedłużej niż do końca 2022 r.”. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146aa ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2023, 1, 1),
+        obowiazuje_do=date(2023, 12, 31),
+        zrodlo=(
+            "art. 146ea pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w roku 2023 stawka z art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110 i art. 138i "
+            "ust. 4 wynosi 23 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ea pkt 1"),
+        ),
+    ),
     Regula(
         klucz=VAT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.23"),
@@ -2467,6 +2780,52 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_VAT,
         podstawy=(
             Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2011, 1, 1),
+        obowiazuje_do=date(2018, 12, 31),
+        zrodlo=(
+            "art. 146a pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2011 r. do 31 grudnia 2018 r. stawka z art. 41 ust. 2 "
+            "wynosi 8 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146a pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=date(2022, 12, 31),
+        zrodlo=(
+            "art. 146aa ust. 1 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2019 r. do końca roku następującego po roku wskaźników "
+            "stawka z art. 41 ust. 2 wynosi 8 %; wskaźników z ustawy o finansach publicznych "
+            "program nie sprawdza. Ust. 1a: „niedłużej niż do końca 2022 r.”. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146aa ust. 1 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2023, 1, 1),
+        obowiazuje_do=date(2023, 12, 31),
+        zrodlo=(
+            "art. 146ea pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w roku 2023 stawka z art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytułu załącznika "
+            "nr 3 wynosi 8 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ea pkt 2"),
         ),
     ),
     Regula(
@@ -3106,6 +3465,70 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 46"),),
     ),
     Regula(
+        klucz=CIT_SAMOCHOD_LIMIT_KAT_A,
+        wartosc=Decimal("225000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 16 ust. 1 pkt 4 lit. a ustawy o CIT (t.j. Dz.U. 2026 poz. 554): samochód elektryczny lub wodorowy; ten sam limit dla pkt 49a (ust. 5e).",
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. a"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a ust. 5e")),
+    ),
+    Regula(
+        klucz=CIT_SAMOCHOD_LIMIT_KAT_B,
+        wartosc=Decimal("150000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (t.j. Dz.U. 2026 poz. 554): samochód osobowy "
+            "o emisji CO2 silnika spalinowego poniżej 50 g/km; limit dla pkt 49a."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. b"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a")),
+    ),
+    Regula(
+        klucz=CIT_SAMOCHOD_LIMIT_KAT_C,
+        wartosc=Decimal("100000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (t.j. Dz.U. 2026 poz. 554): samochód osobowy "
+            "o emisji CO2 silnika spalinowego równej lub wyższej niż 50 g/km; limit dla pkt 49a."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. c"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a")),
+    ),
+    Regula(
+        klucz=CIT_SAMOCHOD_UDZIAL_WYLACZONY_51,
+        wartosc=Decimal("0.25"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 16 ust. 1 pkt 51 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): 25 % wydatków na używanie samochodu osobowego w użytku mieszanym nie jest kosztem.",
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 51"),),
+    ),
+    Regula(
+        klucz=CIT_ZLE_DLUGI_DNI,
+        wartosc=Decimal("90"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): 90 dni od dnia upływu terminu zapłaty, liczonych od pierwszego dnia po terminie (ust. 11).",
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 1"),
+            Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 2"),
+            Podstawa("DU/1992/86", "art. 18f ust. 11"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
+        wartosc=Decimal("2"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 18f ust. 10 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): od daty wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku kalendarzowego wystawienia.",
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 18f ust. 10 pkt 2"),),
+    ),
+    Regula(
         klucz=KOREKTA_PROG_UZASADNIENIA,
         wartosc=Decimal("10000"),
         obowiazuje_od=date(2026, 1, 1),
@@ -3121,6 +3544,23 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1997/926", "art. 81 § 2b"),),
     ),
+    # Art. 70 § 1 OP (tekst jednolity Dz.U. 2026 poz. 622): zobowiązanie podatkowe przedawnia się z upływem
+    # 5 lat, licząc od końca roku kalendarzowego, w którym upłynął termin płatności. Okno od 1.01.2026 jak przy
+    # progu korekty. Zakres INFORMACYJNY: liczba nie wchodzi do podatku, wyznacza tylko, kiedy wolno usunąć
+    # dokument z ksiąg.
+    Regula(
+        klucz=PRZEDAWNIENIE_ZOBOWIAZANIA_LAT,
+        wartosc=Decimal("5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_INFORMACYJNY,
+        zrodlo=(
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 70 § 1: "
+            "zobowiązanie podatkowe przedawnia się z upływem 5 lat, licząc od końca roku kalendarzowego, w którym "
+            "upłynął termin płatności podatku. Okno od 1.01.2026 jak przy progu korekty."
+        ),
+        podstawy=(Podstawa("DU/1997/926", "art. 70 § 1"),),
+    ),
     Regula(
         klucz=PCC_UMOWA_SPOLKI_STAWKA,
         wartosc=Decimal("0.005"),
@@ -3133,6 +3573,172 @@ REGULY: tuple[Regula, ...] = (
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 9"),),
+    ),
+    Regula(
+        klucz=PCC_RUCHOMOSCI_STAWKA,
+        wartosc=Decimal("0.02"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 1 pkt 1 lit. a ustawy z dnia 9 września 2000 r. o podatku od czynności "
+            "cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): od sprzedaży rzeczy ruchomych 2 %. Tekst "
+            "z ELI, stawka bez zmian w tekście jednolitym 2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 1 lit. a"),),
+    ),
+    Regula(
+        klucz=PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
+        wartosc=Decimal("1000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 11, 2),
+        zrodlo=(
+            "art. 9 pkt 6 ustawy o podatku od czynności cywilnoprawnych: sprzedaż rzeczy ruchomych "
+            "jest zwolniona, gdy podstawa nie przekracza kwoty; przed 3.11.2026 ta kwota to 1000 zł "
+            "(DU/2026/1354 art. 3, zastępuje „1000 zł” na „3000 zł”). Okno od 1.01.2026: wcześniejsze "
+            "czynności nie były sprawdzone, więc program odmawia ich liczenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 9 pkt 6"), Podstawa("DU/2026/1354", "art. 3")),
+    ),
+    Regula(
+        klucz=PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
+        wartosc=Decimal("3000"),
+        obowiazuje_od=date(2026, 11, 3),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 9 pkt 6 ustawy o podatku od czynności cywilnoprawnych w brzmieniu DU/2026/1354 art. 3: "
+            "zwolnienie do 3000 zł od 3.11.2026 (art. 11: 14 dni po ogłoszeniu 19.10.2026). Czynności "
+            "sprzed tej daty idą według dawnego brzmienia (art. 10 tej ustawy)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 9 pkt 6"), Podstawa("DU/2026/1354", "art. 3")),
+    ),
+    Regula(
+        klucz=PCC_POZYCZKA_STAWKA,
+        wartosc=Decimal("0.005"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 1 pkt 4 ustawy o podatku od czynności cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): "
+            "od umowy pożyczki 0,5 %, z zastrzeżeniem ust. 5 (stawka 20 %, gdy podatek nie został "
+            "zapłacony i podatnik powołuje się na pożyczkę przed organem). Stawka z tekstu jednolitego 2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 4"),),
+    ),
+    Regula(
+        klucz=PCC_POZYCZKA_PROG_ZWOLNIENIA,
+        wartosc=Decimal("1000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 9 pkt 10 lit. d ustawy o podatku od czynności cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): "
+            "pożyczka między podmiotami innymi niż z lit. b i c jest zwolniona, gdy kwota nie przekracza "
+            "1000 zł. Ustawa z 2026 (DU/2026/1354) tej kwoty nie zmienia. Okno od 1.01.2026: wcześniejsze "
+            "czynności nie były sprawdzone, więc program odmawia ich liczenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 9 pkt 10 lit. d"),),
+    ),
+    Regula(
+        klucz=DYWIDENDA_PIT_STAWKA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 1 pkt 4 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "dywidendy i inne przychody z tytułu udziału w zyskach osób prawnych, 19 %, "
+            "pobierane przez płatnika przy wypłacie (art. 41 ust. 4). Zmiana z DU/2026/1585 "
+            "od 1.01.2027 (art. 30a ust. 19a) dotyczy pomniejszenia z ust. 19 przy zysku "
+            "z ryczałtu, nie stawki. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 1 pkt 4"),
+            Podstawa("DU/1991/350", "art. 41 ust. 4"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_EST_STAWKA_MALY,
+        wartosc=Decimal("0.10"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28o ust. 1 pkt 1 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
+            "10 % podstawy opodatkowania ryczałtem dla małego podatnika oraz podatnika rozpoczynającego "
+            "prowadzenie działalności. Data początku obowiązywania ustawiona na 1.01.2021; "
+            "zgodność z przepisem przejściowym do sprawdzenia przed rozliczeniem pierwszego roku"
+        ),
+        zakres=ZAKRES_CIT_ESTONSKI,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 28o ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_EST_STAWKA_POZOSTALY,
+        wartosc=Decimal("0.20"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28o ust. 1 pkt 2 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
+            "20 % podstawy opodatkowania ryczałtem dla podatnika innego niż mały i rozpoczynający. "
+            "Data początku obowiązywania ustawiona na 1.01.2021; zgodność z przepisem przejściowym "
+            "do sprawdzenia przed rozliczeniem pierwszego roku"
+        ),
+        zakres=ZAKRES_CIT_ESTONSKI,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 28o ust. 1 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=PIT_EST_POMNIEJSZENIE_MALY,
+        wartosc=Decimal("0.90"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 19 pkt 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "90 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
+            "stawką 10 % (art. 28o ust. 1 pkt 1 ustawy o CIT). Data początku obowiązywania ustawiona "
+            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_MALY"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 19 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=PIT_EST_POMNIEJSZENIE_POZOSTALY,
+        wartosc=Decimal("0.70"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 19 pkt 2 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "70 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
+            "stawką 20 % (art. 28o ust. 1 pkt 2 ustawy o CIT). Data początku obowiązywania ustawiona "
+            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_POZOSTALY"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 19 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_POZYCZKA_PIT_STAWKA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 1 pkt 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "odsetki od pożyczek, z wyjątkiem pożyczek udzielanych w ramach działalności "
+            "gospodarczej, 19 %, pobierane przez płatnika przy wypłacie (art. 41 ust. 4). "
+            "Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 1 pkt 1"),
+            Podstawa("DU/1991/350", "art. 41 ust. 4"),
+        ),
     ),
     Regula(
         klucz=PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
@@ -3209,6 +3815,47 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2018/647", "art. 15 ust. 1 pkt 1 lit. a"),
             Podstawa("DU/1995/702", "art. 9 ust. 1"),
             Podstawa("DU/1995/702", "art. 9 ust. 6 pkt 2"),
+        ),
+    ),
+    # CRBR: termin zgłoszenia zmiany informacji wynosi 7 dni do 9.11.2022 i 14 dni od 10.11.2022,
+    # zawsze w dniach roboczych (art. 60 ust. 2). Obowiązek ruszył 13.10.2019, bo wtedy weszła w życie
+    # rozdz. 6 (komentarz ELI do DU/2018/723). Zmianę na 14 dni wprowadził art. 40 DU/2022/2185.
+    Regula(
+        klucz=CRBR_TERMIN_DNI_ROBOCZYCH,
+        wartosc=Decimal("7"),
+        obowiazuje_od=date(2019, 10, 13),
+        obowiazuje_do=date(2022, 11, 9),
+        zrodlo=(
+            "ustawa z 1.03.2018 o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu, "
+            "art. 60 ust. 1 pkt 1 i ust. 1a pkt 1 w brzmieniu z tekstu ujednoliconego DU/2022/593 "
+            "(obwieszczenie Marszałka Sejmu z 24.02.2022): zgłoszenie informacji o beneficjentach "
+            "rzeczywistych do CRBR i ich aktualizacja w terminie 7 dni, bez sobót i dni ustawowo wolnych "
+            "(ust. 2). Obowiązek od 13.10.2019 (wejście w życie rozdz. 6, komentarz ELI do DU/2018/723). "
+            "Źródło sprawdzone w API ELI 16.12.2026."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/723", "art. 60 ust. 1 pkt 1"),
+            Podstawa("DU/2018/723", "art. 60 ust. 1a pkt 1"),
+            Podstawa("DU/2018/723", "art. 60 ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=CRBR_TERMIN_DNI_ROBOCZYCH,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2022, 11, 10),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 60 ust. 1 pkt 1 i ust. 1a pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy "
+            "(DU/2018/723) w brzmieniu z art. 40 ustawy z 7.10.2022 o zmianie niektórych ustaw "
+            "w celu uproszczenia procedur administracyjnych (DU/2022/2185): 14 dni zamiast 7. "
+            "Ustawa ogłoszona 26.10.2022, wchodzi w życie po upływie 14 dni (art. 81), czyli 10.11.2022. "
+            "Ust. 2 (bez sobót i dni ustawowo wolnych) bez zmian. Źródło sprawdzone w API ELI 16.12.2026."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2022/2185", "art. 40"),
+            Podstawa("DU/2018/723", "art. 60 ust. 2"),
         ),
     ),
     Regula(
@@ -3302,28 +3949,6 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_TERMINY,
         podstawy=(Podstawa("DU/1992/86", "art. 9 ust. 1c"),),
     ),
-
-    Regula(
-        klucz=CRBR_TERMIN_DNI_ROBOCZYCH,
-        wartosc=Decimal("14"),
-        obowiazuje_od=date(2019, 10, 13),
-        obowiazuje_do=None,
-        zrodlo=(
-            "ustawa z 1.03.2018 o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu, "
-            "art. 60 ust. 1 pkt 1 (zgłoszenie w 14 dni od wpisu do KRS), ust. 1a pkt 1 (aktualizacja w 14 dni "
-            "od zmiany w KRS albo od zmiany niewymagającej wpisu, w tym zbycia udziałów) i ust. 2 (do biegu "
-            "nie wlicza się sobót i dni ustawowo wolnych od pracy). Tekst jednolity DU/2025/644 z urzędowego "
-            "PDF, ze zmianami do DU/2026/1206, sprawdzono 16.12.2026. Rozdział 6 (art. 194 i 195) wchodzi w "
-            "życie 13.10.2019 (komentarz w API ELI do DU/2018/723); wcześniejsze zdarzenia nie rodzą obowiązku. "
-            "Do odwołania."
-        ),
-        zakres=ZAKRES_TERMINY,
-        podstawy=(
-            Podstawa("DU/2018/723", "art. 60 ust. 1 pkt 1"),
-            Podstawa("DU/2018/723", "art. 60 ust. 1a pkt 1"),
-            Podstawa("DU/2018/723", "art. 60 ust. 2"),
-        ),
-    ),
     # Okresy z art. 22m ust. 1 dotyczą każdej WNiP, także używanej. Program ich nie
     # wylicza, tylko sprawdza stawkę podaną przy przyjęciu, więc zakres INFORMACYJNY:
     # kwota odpisu nie zależy od tych reguł i stempel miesiąca się nie zmienia.
@@ -3390,6 +4015,28 @@ GDZIE_SZUKAC: dict[str, str] = {
     PCC_UMOWA_SPOLKI_STAWKA: (
         "art. 7 ust. 1 pkt 9 ustawy o PCC (stawka 0,5 % od umowy spółki)"
     ),
+    PCC_RUCHOMOSCI_STAWKA: (
+        "art. 7 ust. 1 pkt 1 lit. a ustawy o PCC (stawka 2 % od sprzedaży rzeczy ruchomych)"
+    ),
+    PCC_RUCHOMOSCI_PROG_ZWOLNIENIA: (
+        "art. 9 pkt 6 ustawy o PCC (kwota zwolnienia sprzedaży rzeczy ruchomych; od 3.11.2026 3000 zł)"
+    ),
+    PCC_POZYCZKA_STAWKA: (
+        "art. 7 ust. 1 pkt 4 ustawy o PCC (stawka 0,5 % od umowy pożyczki)"
+    ),
+    PCC_POZYCZKA_PROG_ZWOLNIENIA: (
+        "art. 9 pkt 10 lit. d ustawy o PCC (kwota zwolnienia pożyczki od osoby spoza I grupy)"
+    ),
+    DYWIDENDA_PIT_STAWKA: (
+        "art. 30a ust. 1 pkt 4 ustawy o PIT (stawka 19 % od dywidendy i zaliczki)"
+    ),
+    ODSETKI_POZYCZKA_PIT_STAWKA: (
+        "art. 30a ust. 1 pkt 1 ustawy o PIT (stawka 19 % od odsetek od pożyczki)"
+    ),
+    CIT_EST_STAWKA_MALY: "art. 28o ust. 1 pkt 1 ustawy o CIT (ryczałt 10 %)",
+    CIT_EST_STAWKA_POZOSTALY: "art. 28o ust. 1 pkt 2 ustawy o CIT (ryczałt 20 %)",
+    PIT_EST_POMNIEJSZENIE_MALY: "art. 30a ust. 19 pkt 1 ustawy o PIT (90 %)",
+    PIT_EST_POMNIEJSZENIE_POZOSTALY: "art. 30a ust. 19 pkt 2 ustawy o PIT (70 %)",
     SKLADKA_ZDROWOTNA_STAWKA: (
         "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej "
         "finansowanych ze środków publicznych (stawka 4,9% przy podatku "
@@ -3436,6 +4083,10 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 81 ust. 2e pkt 3 i ust. 2f pkt 3 ustawy o świadczeniach opieki "
         "zdrowotnej: 180 % przeciętnego wynagrodzenia"
     ),
+    ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO: (
+        "art. 81 ust. 2za ustawy o świadczeniach opieki zdrowotnej: 100 % "
+        "przeciętnego wynagrodzenia dla wspólnika jednoosobowej spółki z o.o."
+    ),
     ULGA_NA_START_LIMIT_MIESIECY: (
         "art. 18 ust. 1 ustawy Prawo przedsiębiorców"
     ),
@@ -3448,7 +4099,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CRBR_TERMIN_DNI_ROBOCZYCH: (
         "art. 60 ust. 1 pkt 1, ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy "
-        "(DU/2018/723): 14 dni roboczych, bez sobót i dni wolnych"
+        "(DU/2018/723): dni roboczych, bez sobót i dni wolnych; 7 dni do 9.11.2022, 14 dni od 10.11.2022 "
+        "(art. 40 ustawy DU/2022/2185)"
     ),
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",
@@ -3492,6 +4144,17 @@ GDZIE_SZUKAC: dict[str, str] = {
     CIT_STRATA_UDZIAL_ROCZNY: "art. 7 ust. 5 pkt 1 ustawy o CIT (udział 50% straty w roku)",
     CIT_STRATA_LIMIT_JEDNORAZOWY: "art. 7 ust. 5 pkt 2 ustawy o CIT (limit jednorazowego odliczenia)",
     CIT_STRATA_LATA: "art. 7 ust. 5 ustawy o CIT (liczba lat odliczenia straty)",
+    PIT_IKZE_LIMIT_JDG: (
+        "obwieszczenie MRPiPS o kwocie wpłat na IKZE w roku (M.P.); art. 13a ust. 1a "
+        "ustawy o IKE i IKZE (kwota z obwieszczenia MRPiPS)"
+    ),
+    PIT_ULGA_DZIECKO_KWOTA_1_2: "art. 27f ust. 2 pkt 1 i 3 lit. a ustawy o PIT",
+    PIT_ULGA_DZIECKO_KWOTA_3: "art. 27f ust. 2 pkt 3 lit. b ustawy o PIT",
+    PIT_ULGA_DZIECKO_KWOTA_4: "art. 27f ust. 2 pkt 3 lit. c ustawy o PIT",
+    PIT_ULGA_DZIECKO_PROG_MALZENSKI: "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT",
+    PIT_ULGA_DZIECKO_PROG_SAMOTNY: "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT",
+    PIT_INTERNET_LIMIT: "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT",
+    PIT_DAROWIZNA_PROCENT: "art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
     CHOROBOWE_LIMIT_DNI: "art. 92 § 1 pkt 1 Kodeksu pracy (33 dni w roku kalendarzowym)",
     CHOROBOWE_LIMIT_DNI_PO_50: (
@@ -3499,8 +4162,9 @@ GDZIE_SZUKAC: dict[str, str] = {
         "który ukończył 50 lat, w latach po roku ukończenia 50 lat)"
     ),
     MINIMALNE_WYNAGRODZENIE: (
-        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
-        "rok kalendarzowy (Dziennik Ustaw)"
+        "obwieszczenie Prezesa Rady Ministrów (Monitor Polski, art. 2 ust. 4 ustawy "
+        "o minimalnym wynagrodzeniu) albo rozporządzenie Rady Ministrów (art. 2 ust. 5) "
+        "na dany rok kalendarzowy"
     ),
     MINIMALNA_STAWKA_GODZINOWA: (
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
@@ -3546,8 +4210,9 @@ GDZIE_SZUKAC: dict[str, str] = {
         "ustawy o rynku pracy i służbach zatrudnienia). Na 2027 r. ustawy "
         "budżetowej w Dz.U. jeszcze nie ma (projekt budżetu to druk sejmowy "
         "3150, a druk nie jest aktem), więc stawka pozostaje nieznana i "
-        "program odmawia, czekając na ogłoszenie — spodziewane w styczniu "
-        "2027 r."
+        "program odmawia do ogłoszenia ustawy. Termin ogłoszenia nie wynika "
+        "z przepisów; art. 219 ust. 4 Konstytucji RP mówi tylko, co dzieje się, "
+        "gdy ustawa nie wejdzie w życie na początku roku budżetowego."
     ),
     FS_STAWKA: (
         "art. 26 ustawy budżetowej na dany rok (Fundusz Solidarnościowy; "
@@ -3562,11 +4227,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
     ),
     ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO: (
-        "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+        "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
         "(równe części, 9,76%)"
     ),
     ZUS_UDZIAL_EMERYTALNY_PLATNIKA: (
-        "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+        "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
         "(równe części, 9,76%)"
     ),
     ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO: (
@@ -3577,7 +4242,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ZUS_MZP_LIMIT_ROCZNEJ_BAZY: (
         "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych "
-        "(roczny limit dochodu/przychodu dla Małego ZUS Plus, "
+        "(roczny limit przychodu dla Małego ZUS Plus, "
         "proporcjonalny do dni — ust. 7); stała ustawowa, nie ogłaszana "
         "co roku"
     ),
@@ -3600,6 +4265,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     UOR_BADANIE_PRZYCHODY_EURO: "art. 64 ust. 1 pkt 4 lit. c ustawy o rachunkowości (przychody do badania)",
     UOR_BADANIE_ZATRUDNIENIE: "art. 64 ust. 1 pkt 4 lit. a ustawy o rachunkowości (zatrudnienie do badania)",
     CIT_PROG_NIE_WPLACANIA_ZALICZKI: "art. 25 ust. 18 ustawy o CIT",
+    MALY_PODATNIK_PIT_EURO: "art. 5a pkt 20 ustawy o PIT (2 000 000 euro)",
+    MALY_PODATNIK_VAT_EURO: "art. 2 pkt 25 lit. a ustawy o VAT (2 000 000 euro)",
+    MALY_PODATNIK_VAT_POSREDNIK_EURO: "art. 2 pkt 25 lit. b ustawy o VAT (45 000 euro)",
+    VAT_KWARTALNY_RYCZALT_SPOLKI_EURO: "art. 99 ust. 3 pkt 2 ustawy o VAT (4 000 000 euro)",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     KASY_LIMIT_SPRZEDAZY_KONSUMENTOM: "§ 3 ust. 1 pkt 1 rozporządzenia DU/2024/1902 (20 000 zł sprzedaży konsumentom w roku)",
@@ -3676,9 +4345,19 @@ GDZIE_SZUKAC: dict[str, str] = {
     SAMOCHOD_LIMIT_UBEZPIECZENIE: "art. 23 ust. 1 pkt 47 ustawy o PIT (limit składek na ubezpieczenie samochodu)",
     SAMOCHOD_UDZIAL_WYLACZONY_46A: "art. 23 ust. 1 pkt 46a ustawy o PIT (udział wyłączony z kosztu w użytku mieszanym)",
     SAMOCHOD_UDZIAL_POZA_MAJATKIEM: "art. 23 ust. 1 pkt 46 ustawy o PIT (samochód spoza majątku firmy, koszty w 20 %)",
+    CIT_SAMOCHOD_LIMIT_KAT_A: "art. 16 ust. 1 pkt 4 lit. a ustawy o CIT (samochód elektryczny lub wodorowy)",
+    CIT_SAMOCHOD_LIMIT_KAT_B: "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (samochód o emisji CO2 poniżej 50 g/km)",
+    CIT_SAMOCHOD_LIMIT_KAT_C: "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (samochód o emisji CO2 od 50 g/km)",
+    CIT_SAMOCHOD_UDZIAL_WYLACZONY_51: "art. 16 ust. 1 pkt 51 ustawy o CIT (udział wyłączony z kosztu w użytku mieszanym)",
+    CIT_ZLE_DLUGI_DNI: "art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (90 dni od terminu płatności)",
+    CIT_ZLE_DLUGI_LAT_OD_FAKTURY: "art. 18f ust. 10 pkt 2 ustawy o CIT (2 lata od końca roku wystawienia faktury)",
     KOREKTA_PROG_UZASADNIENIA: (
         "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
         "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
+    ),
+    PRZEDAWNIENIE_ZOBOWIAZANIA_LAT: (
+        "art. 70 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "zobowiązanie przedawnia się po 5 latach od końca roku, w którym upłynął termin płatności"
     ),
     ODSETKI_ZA_ZWLOKE_STAWKA: (
         "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "

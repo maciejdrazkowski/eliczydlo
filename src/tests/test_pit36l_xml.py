@@ -27,6 +27,8 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, pit36l_roczny, pit36l_xml, stawki, wplaty
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
@@ -83,7 +85,7 @@ def _zaliczki() -> list[pit36l_xml.ZaliczkaMiesiaca]:
 
 
 def _xml_recznie(rok: int) -> bytes:
-    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     return pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(rok), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
 
@@ -147,7 +149,7 @@ def test_nadplata_idzie_do_p146_i_p84():
         kwota_do_doplaty=_D("-965"),
     )
     zaliczki = [pit36l_xml.ZaliczkaMiesiaca(m, _D("2000"), _D("2000")) for m in range(8, 13)]
-    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
     assert _wartosc(xml, "P_84") == _D("965")
@@ -169,7 +171,7 @@ def test_dwa_przebiegi_bajt_w_bajt_i_zloty_plik_2025():
 def test_korekta_remanentowa_odmowa():
     dane = _dane(2026, remanent_koncowy=_D("500"), korekta_remanentowa=_D("500"))
     with pytest.raises(PodatkiError, match="korektę remanentową"):
-        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
+        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
 
 
 def test_strata_roku_idzie_do_poz_31_a_poz_30_jest_zerem_i_xml_przechodzi_xsd():
@@ -191,7 +193,7 @@ def test_strata_roku_idzie_do_poz_31_a_poz_30_jest_zerem_i_xml_przechodzi_xsd():
         kwota_do_doplaty=_D("0"),
     )
     zaliczki = [pit36l_xml.ZaliczkaMiesiaca(m, _D("0"), _D("0")) for m in range(1, 13)]
-    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
     assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / wzor_dla_roku(2026).plik_xsd).waliduj(xml).ok
@@ -214,7 +216,7 @@ def test_suma_zaliczek_miesiecznych_inna_niz_narastajaca_to_blad_programu():
     zaliczki = _zaliczki()
     zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1900"), _D("1600"))
     with pytest.raises(AssertionError, match="należnych"):
-        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
+        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
 
 
 def test_zaplacona_zaliczka_z_groszami_odmowa():
@@ -222,11 +224,11 @@ def test_zaplacona_zaliczka_z_groszami_odmowa():
     zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1807"), _D("1599.50"))
     zaliczki[1] = pit36l_xml.ZaliczkaMiesiaca(9, _D("1807"), _D("1600.50"))
     with pytest.raises(PodatkiError, match="grosze"):
-        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
+        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
 
 
 def test_xml_niezgodny_z_xsd_odmowa():
-    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     zly = pit36l_xml.DanePodatnika("123", "Jan", "Testowy", date(1990, 1, 1), "0202")
     with pytest.raises(PodatkiError, match="nie przechodzi"):
         pit36l_xml.buduj_xml(poz, zly, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
@@ -236,7 +238,7 @@ def test_xml_niezgodny_z_xsd_odmowa():
 def test_kod_urzedu_spoza_wzoru_odmowa_przez_xsd(rok: int):
     # Schematy PIT-36L importują wykaz ExWUS, w którym nie ma 0271, choć jest w pełnym
     # wykazie programu. Walidacja XSD zatrzymuje więc kod przed powstaniem pliku.
-    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     zly = dataclasses.replace(_PODATNIK, kod_urzedu="0271")
     with pytest.raises(PodatkiError, match="nie przechodzi") as blad:
         pit36l_xml.buduj_xml(poz, zly, wzor_dla_roku(rok), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
@@ -245,7 +247,7 @@ def test_kod_urzedu_spoza_wzoru_odmowa_przez_xsd(rok: int):
 
 @pytest.mark.parametrize("rok", [2025, 2026])
 def test_kod_urzedu_z_wykazu_wzoru_przechodzi_xsd(rok: int):
-    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     inny = dataclasses.replace(_PODATNIK, kod_urzedu="2210")
     xml = pit36l_xml.buduj_xml(poz, inny, wzor_dla_roku(rok), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
     assert etree.fromstring(xml).find("{*}Naglowek/{*}KodUrzedu").text == "2210"
@@ -655,7 +657,7 @@ def test_zaliczka_nalezna_z_groszami_odmowa_bez_slowa_o_wplacie():
     zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1806.50"), _D("1600"))
     zaliczki[1] = pit36l_xml.ZaliczkaMiesiaca(9, _D("1807.50"), _D("1600"))
     with pytest.raises(PodatkiError, match="grosze") as blad:
-        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
+        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
 
     tresc = str(blad.value)
     assert "silnika zaliczek" in tresc
@@ -690,7 +692,7 @@ def test_strata_z_lat_wpisana_w_poz_38_i_39_dla_wzoru_21():
     zaliczki = [pit36l_xml.ZaliczkaMiesiaca(8, _D("5700"), _D("0"))] + [
         pit36l_xml.ZaliczkaMiesiaca(m, _D("0"), _D("0")) for m in range(9, 13)
     ]
-    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
     assert _wartosc(xml, "P_39") == _D("50000")
@@ -710,7 +712,7 @@ def test_strata_z_lat_odmowa_dla_wzoru_bez_zweryfikowanych_pozycji(monkeypatch):
     monkeypatch.setattr(pit36l_xml, "wzor_dla_roku", lambda rok: bez)
     dane = _dane(2026, strata_odliczona=_D("50000.00"), dochod_roczny=_D("80000.00"))
     with pytest.raises(PodatkiError, match="nie są sprawdzone"):
-        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
+        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
 
 
 # --- łańcuch na bazie testowej: KPiR -> silnik -> XML ------------------------
@@ -763,12 +765,17 @@ def _ksiega_2026(conn: sqlite3.Connection, zdarzenia: list[tuple[str, str]]) -> 
 
 
 def _zeznanie_z_bazy(
-    conn: sqlite3.Connection,
+    conn: sqlite3.Connection, *, od_dzialalnosci: date | None = date(2026, 1, 1)
 ) -> tuple[DaneRoczneP36L, tuple[pit36l_xml.ZaliczkaMiesiaca, ...], bytes]:
-    dane = pit36l_roczny.wylicz(conn, 2026)
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, 2026)
+    dane = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=od_dzialalnosci)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, 2026, od_dzialalnosci=od_dzialalnosci)
     stawka = stawki.pobierz_modul_stawek(2026).PIT_LINIOWY_STAWKA
-    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=stawka)
+    poz = pit36l_xml.pozycje(
+        dane,
+        zaliczki,
+        stawka_pit=stawka,
+        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, 2026),
+    )
     xml = pit36l_xml.buduj_xml(
         poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )
@@ -911,3 +918,104 @@ def test_strata_roku_z_ksiag_zeznanie_powstaje_ze_strata_w_poz_31(conn):
     assert _wartosc(xml, "P_84") == _D("950")
     assert _wartosc(xml, "P_81") == _D("0")
     assert _wartosc(xml, "P_145") == _D("0")
+# --- sposób zaliczek w zeznaniu (art. 44 ust. 3i i 6d ustawy o PIT) ----------------------
+
+
+def _profil_sposob(conn: sqlite3.Connection, sposob: str | None) -> None:
+    # Profil obejmujący 1.01.2026 zakłada już fixtura; drugi profil na ten sam dzień odrzuca
+    # trigger nakładania, więc sposob zaliczek ustawia się w istniejącym wierszu.
+    obejmujace = conn.execute(
+        "SELECT COUNT(*) FROM profil_podatkowy WHERE obowiazuje_od <= '2026-01-01' "
+        "AND (obowiazuje_do IS NULL OR obowiazuje_do >= '2026-01-01')"
+    ).fetchone()[0]
+    if obejmujace:
+        conn.execute(
+            "UPDATE profil_podatkowy SET zaliczki_sposob = ? "
+            "WHERE obowiazuje_od <= '2026-01-01' AND (obowiazuje_do IS NULL OR obowiazuje_do >= '2026-01-01')",
+            (sposob,),
+        )
+        return
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        zaliczki_sposob=sposob,
+    )
+
+
+def _ksiega_sierpien_grudzien(conn: sqlite3.Connection) -> None:
+    _ksiega_2026(
+        conn,
+        [(m, "5000") for m in ("2026-08", "2026-09", "2026-10", "2026-11", "2026-12")],
+    )
+
+
+def test_zaliczki_kwartalne_zaznaczone_w_p17_przed_poz_28_i_raty_za_kwartaly(conn):
+    # Pierwszy rok działalności, więc kwartalne przysługują bez badania limitu. Dochód 5 000 zł
+    # co miesiąc: narastająco 10 000 zł w IX i 25 000 zł w XII. Podatek 19 %: 1 900 zł i 4 750 zł,
+    # czyli raty kwartalne 1 900 zł za IX i 4 750 − 1 900 = 2 850 zł za XII.
+    _profil_sposob(conn, "kwartalne")
+    _ksiega_sierpien_grudzien(conn)
+
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn)
+
+    assert [(z.miesiac, z.nalezna) for z in zaliczki] == [
+        (8, _D("0")),
+        (9, _D("1900")),
+        (10, _D("0")),
+        (11, _D("0")),
+        (12, _D("2850")),
+    ]
+    assert dane.podatek_nalezny_roczny == _D("4750")
+    szczegoly = etree.fromstring(xml).find("{*}PozycjeSzczegolowe")
+    # Schemat wymaga, żeby wybór P_17 stał przed P_28; sprawdza to też walidacja XSD w `buduj_xml`.
+    assert [e.tag.split("}")[1] for e in szczegoly][:2] == ["P_17", "P_28"]
+    assert szczegoly.find("{*}P_17").text == "1"
+    assert szczegoly.find("{*}P_18") is None
+    assert _wartosc(xml, "P_111") == _D("1900")
+    assert _wartosc(xml, "P_114") == _D("2850")
+
+
+def test_zaliczki_uproszczone_zaznaczone_w_p18_i_stale_jedna_dwunasta_podatku(conn):
+    # Zeznanie za 2025: dochód 120 000 zł, więc 19 % × 120 000 zł / 12 = 1 900 zł co miesiąc.
+    # Pięć miesięcy daje 9 500 zł należnych przy podatku rocznym 4 750 zł.
+    _profil_sposob(conn, "uproszczone")
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2026, dochod_r1=Decimal("120000"), dochod_r2=None)
+    _ksiega_sierpien_grudzien(conn)
+
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn, od_dzialalnosci=date(2020, 1, 1))
+
+    assert [z.nalezna for z in zaliczki] == [_D("1900")] * 5
+    assert dane.zaliczki_nalezne_rocznie == _D("9500")
+    szczegoly = etree.fromstring(xml).find("{*}PozycjeSzczegolowe")
+    assert szczegoly.find("{*}P_18").text == "1"
+    assert szczegoly.find("{*}P_17") is None
+    assert [_wartosc(xml, p) for p in ("P_110", "P_111", "P_112", "P_113", "P_114")] == [
+        _D("1900")
+    ] * 5
+
+
+def test_zaliczki_miesieczne_nie_zglaszaja_sposobu_w_zeznaniu(conn):
+    _ksiega_sierpien_grudzien(conn)
+
+    _, _, xml = _zeznanie_z_bazy(conn)
+
+    szczegoly = etree.fromstring(xml).find("{*}PozycjeSzczegolowe")
+    assert szczegoly.find("{*}P_17") is None
+    assert szczegoly.find("{*}P_18") is None
+
+
+def test_usluga_zeznanie_kwartalne_przekazuje_rok_startu_z_konfiguracji(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _profil_sposob(conn, "kwartalne")
+
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert etree.fromstring(wynik.xml).find("{*}PozycjeSzczegolowe/{*}P_17").text == "1"

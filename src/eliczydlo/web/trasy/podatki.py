@@ -334,6 +334,9 @@ def _strona(
     pit36l, odm_pit36l = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_dane_pit36l_roczny(kon.cfg, kon.conn, rok, kontekst=kp)
     )
+    dane_pit36, odm_dane_pit36 = odczyt_lub_odmowa(
+        lambda: polecenia.opis_dane_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
+    )
     progi, odm_progi = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_os_podatkow(kon.cfg, kon.conn, rok, kontekst=kp)
     )
@@ -364,6 +367,10 @@ def _strona(
         "odm_wplat": odm_wplat,
         "pit36l": _widok_pit36l(pit36l) if pit36l is not None else None,
         "odm_pit36l": odm_pit36l,
+        "dane_pit36": dane_pit36,
+        "odm_dane_pit36": odm_dane_pit36,
+        "token_pit36_xml": operacje.nowy_token(),
+        "token_pit36_dane": operacje.nowy_token(),
         "progi": _widok_progi(progi) if progi is not None else None,
         "odm_progi": odm_progi,
         "edeklaracje": {
@@ -386,8 +393,19 @@ def _strona(
         "kolumny_miesiecy": KOLUMNY_MIESIECY_SKLADKI,
         "token_wplaty": operacje.nowy_token(),
         "token_pit36l_xml": operacje.nowy_token(),  # 
+        "prog_uzasadnienia_korekty": kwota(
+            polecenia.pobierz_prog_uzasadnienia_korekty(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("Podatki: próg uzasadnienia korekty")
+            )
+        ),
         "zdanie_wysylki_xml": polecenia.ZDANIE_WYSYLKA_XML_PIT36L,  # 
         "token_dra_kedu": operacje.nowy_token(),  # 
+        "token_dra_kedu_korekta": operacje.nowy_token(),
+        "token_zgloszenia": operacje.nowy_token(),
+        "zgloszenia_zus": _formularz_zgloszen(kon),
+        "token_wspolnik_okres": operacje.nowy_token(),
+        "token_wspolnik_zamknij": operacje.nowy_token(),
+        "token_wspolnik_tytul": operacje.nowy_token(),
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
         "dra_rca": stan_panelu(kon, miesiac),
         "tokeny_wydrukow": {
@@ -675,6 +693,116 @@ def pobierz_xml_pit36l(
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 
+# --- PIT-36 (skala podatkowa): dane zeznania i plik XML ---
+#
+# `POST /podatki/pit36-dane` zapisuje adres i małżonka (ta sama funkcja co okno
+# i CLI `podatki pit36-dane ustaw`), `POST /podatki/pit36-xml` zapisuje plik
+# zeznania (ta sama funkcja co CLI `podatki pit36-xml`). Obie trasy idą przez
+# `operacje.jednorazowo`, więc powtórka z tym samym tokenem nie zapisuje drugi raz.
+# Wynik to ścieżka i kwoty z pozycji wzoru albo tekst zapisu, bez danych osobowych,
+# więc może trafić do `web.db`. Formę skali i JDG pilnuje usługa (odmowa domenowa).
+
+
+def _wynik_pit36(wynik: dict[str, Any]) -> dict[str, Any]:
+    return {"tekst": str(wynik.get("tekst", wynik.get("blad", ""))), "blad": "blad" in wynik}
+
+
+def _strona_pit36(
+    request: Request,
+    kon: KontekstEkranu,
+    rok: int,
+    *,
+    xml: dict[str, Any] | None = None,
+    dane: dict[str, Any] | None = None,
+    status: int = 200,
+) -> Response:
+    kontekst: dict[str, Any] = {
+        "rok": str(rok),
+        "xml": xml,
+        "dane": dane,
+        "token_pit36_xml": operacje.nowy_token(),
+        "token_pit36_dane": operacje.nowy_token(),
+        "powrot": "/podatki?" + urlencode({"karta": "roczne", "rok": str(rok)}),
+    }
+    return strona_ekranu(request, kon, "podatki/pit36.html", kontekst, status=status)
+
+
+@router.post("/podatki/pit36-dane")
+def dane_pit36(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+    wojewodztwo: str = Form(""),
+    powiat: str = Form(""),
+    gmina: str = Form(""),
+    miejscowosc: str = Form(""),
+    kod_pocztowy: str = Form(""),
+    nr_domu: str = Form(""),
+    ulica: str = Form(""),
+    nr_lokalu: str = Form(""),
+    malzonek_nip: str = Form(""),
+    malzonek_imie: str = Form(""),
+    malzonek_nazwisko: str = Form(""),
+    malzonek_data_urodzenia: str = Form(""),
+    malzonek_przychod: str = Form(""),
+    malzonek_koszty: str = Form(""),
+    malzonek_zaliczka: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_formularza(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zapisz_dane_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: dane zeznania PIT-36 za {rok_zeznania}"),
+                wojewodztwo=wojewodztwo,
+                powiat=powiat,
+                gmina=gmina,
+                miejscowosc=miejscowosc,
+                kod_pocztowy=kod_pocztowy,
+                nr_domu=nr_domu,
+                ulica=ulica,
+                nr_lokalu=nr_lokalu,
+                malzonek_nip=malzonek_nip,
+                malzonek_imie=malzonek_imie,
+                malzonek_nazwisko=malzonek_nazwisko,
+                malzonek_data_urodzenia=malzonek_data_urodzenia,
+                malzonek_przychod=malzonek_przychod,
+                malzonek_koszty=malzonek_koszty,
+                malzonek_zaliczka=malzonek_zaliczka,
+            )
+            return {"tekst": f"Dane zeznania PIT-36 za {rok_zeznania} zapisane."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_pit36_dane", token_operacji, wykonaj)
+        return _strona_pit36(
+            request, kon, rok_zeznania, dane=_wynik_pit36(wynik), status=409 if stan == "w_toku" else 200
+        )
+
+
+@router.post("/podatki/pit36-xml")
+def plik_xml_pit36(request: Request, rok: str = Form(""), token_operacji: str = Form("")) -> Response:
+    rok_zeznania = _rok_formularza(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zapisz_xml_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: plik XML PIT-36 za {rok_zeznania}"),
+            )
+            return {"tekst": polecenia.wydruk_kontrolny_xml_pit36(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_pit36_xml", token_operacji, wykonaj)
+        return _strona_pit36(
+            request, kon, rok_zeznania, xml=_wynik_pit36(wynik), status=409 if stan == "w_toku" else 200
+        )
+
+
 # --- DRA w KEDU 5.7 ---
 #
 # Plik KEDU z deklaracją ZUS DRA za miesiąc, ten sam kształt co plik XML
@@ -700,9 +828,11 @@ def _strona_dra(
     wynik: Any = None,
     blad: str = "",
     status: int = 200,
+    korekta: bool = False,
 ) -> Response:
     kontekst: dict[str, Any] = {
         "okres": okres,
+        "korekta": "1" if korekta else "",
         "blad": blad,
         "wydruk": polecenia.wydruk_kontrolny_dra_kedu(wynik) if wynik is not None else "",
         "sciezka": str(wynik.sciezka) if wynik is not None else "",
@@ -717,18 +847,25 @@ def _strona_dra(
 
 
 @router.post("/podatki/dra-kedu")
-def plik_dra_kedu(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
+def plik_dra_kedu(
+    request: Request, okres: str = Form(""), token_operacji: str = Form(""), korekta: str = Form("")
+) -> Response:
     okres_dra = okres_formularza(okres)
+    korekta_dra = korekta == "1"
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
             wynik = polecenia.zapisz_dra_kedu(
-                kon.cfg, kon.conn, okres_dra, kontekst=kon.kontekst(f"strona: plik DRA KEDU za {okres_dra}")
+                kon.cfg,
+                kon.conn,
+                okres_dra,
+                kontekst=kon.kontekst(f"strona: plik DRA KEDU za {okres_dra}"),
+                korekta=korekta_dra,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
-            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409)
-        return _strona_dra(request, kon, okres_dra, wynik=wynik)
+            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra)
+        return _strona_dra(request, kon, okres_dra, wynik=wynik, korekta=korekta_dra)
 
 
 @router.post("/podatki/dra-kedu/pobierz")
@@ -737,22 +874,28 @@ def pobierz_dra_kedu(
     okres: str = Form(""),
     sha256: str = Form(""),
     token_operacji: str = Form(""),
+    korekta: str = Form(""),
 ) -> Response:
     """Oddaje plik DRA zapisany na nowo tą samą funkcją; inny SHA-256 niż na
     wydruku, który widział właściciel, to 409 z nowym wydrukiem zamiast
     pliku (jak przy pliku XML PIT-36L)."""
     okres_dra = okres_formularza(okres)
+    korekta_dra = korekta == "1"
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
             wynik = polecenia.zapisz_dra_kedu(
-                kon.cfg, kon.conn, okres_dra, kontekst=kon.kontekst(f"strona: pobranie pliku DRA KEDU za {okres_dra}")
+                kon.cfg,
+                kon.conn,
+                okres_dra,
+                kontekst=kon.kontekst(f"strona: pobranie pliku DRA KEDU za {okres_dra}"),
+                korekta=korekta_dra,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
-            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409)
+            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra)
         if wynik.sha256 != sha256:
             return _strona_dra(
                 request,
@@ -764,6 +907,7 @@ def pobierz_dra_kedu(
                     "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
                 ),
                 status=409,
+                korekta=korekta_dra,
             )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -804,6 +948,264 @@ def odnotuj_dra_kedu(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dra_kedu_odnotuj", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
+
+
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA ---
+#
+# `POST /podatki/zgloszenie-zus` zapisuje plik tą samą usługą co CLI (`zus zgloszenie`, `zus wyrejestrowanie`,
+# `zus zgloszenie-platnika`) i pokazuje wydruk kontrolny z SHA-256. `POST /podatki/zgloszenie-zus/pobierz` oddaje
+# plik zapisany na nowo; inny SHA-256 niż na wydruku to 409, jak przy DRA. Wysyłkę i wpis w rejestrze robi człowiek.
+
+_ODMOWA_ZGLOSZENIA = "Zgłoszenie nie powstało. "
+_POLECENIE_CLI_ZGLOSZENIA = {
+    "ZUA": "zus zgloszenie",
+    "ZZA": "zus zgloszenie",
+    "ZWUA": "zus wyrejestrowanie",
+    "ZPA": "zus zgloszenie-platnika",
+}
+
+
+def _umowa_z_formularza(osoba: str) -> int | None:
+    """Pusty wybór albo „wlasciciel” to właściciel; liczba to id umowy z kartoteki płacowej."""
+    if osoba in ("", "wlasciciel"):
+        return None
+    if not osoba.isdigit():
+        raise HTTPException(status_code=400, detail="Zła osoba zgłoszenia.")
+    return int(osoba)
+
+
+def _pola_zgloszenia(
+    rodzaj: str, osoba: str, kod_przyczyny: str, data_wpisu: str, organ: str, data_skladek: str
+) -> dict[str, str]:
+    """Pola formularza w postaci, w jakiej wracają do przycisku „Pobierz” (ukryte pola)."""
+    return {
+        "rodzaj": rodzaj.strip(),
+        "osoba": osoba.strip(),
+        "kod_przyczyny": kod_przyczyny.strip(),
+        "data_wpisu": data_wpisu.strip(),
+        "organ": organ.strip(),
+        "data_skladek": data_skladek.strip(),
+    }
+
+
+def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
+    """Argumenty `polecenia.zapisz_zgloszenie_zus` z pól formularza; zła osoba to 400 przed zapisem.
+    Wybór „wspolnik” to wspólnik jednoosobowej spółki z o.o., bez umowy."""
+    wspolnik = pola["osoba"] == "wspolnik"
+    return {
+        "rodzaj": pola["rodzaj"],
+        "umowa_id": None if wspolnik else _umowa_z_formularza(pola["osoba"]),
+        "kod_przyczyny": pola["kod_przyczyny"],
+        "data_wpisu_tekst": pola["data_wpisu"],
+        "organ": pola["organ"],
+        "data_skladek_tekst": pola["data_skladek"],
+        "wspolnik": wspolnik,
+    }
+
+
+def _strona_zgloszenia(
+    request: Request,
+    kon: KontekstEkranu,
+    pola: dict[str, str],
+    *,
+    wynik: Any = None,
+    blad: str = "",
+    status: int = 200,
+) -> Response:
+    kontekst: dict[str, Any] = {
+        "blad": blad,
+        "wydruk": polecenia.wydruk_kontrolny_zgloszenia_zus(wynik) if wynik is not None else "",
+        "sciezka": str(wynik.sciezka) if wynik is not None else "",
+        "sha256": wynik.sha256 if wynik is not None else "",
+        "pola_pobrania": [*pola.items(), ("sha256", wynik.sha256 if wynik is not None else "")],
+        "token_pobrania": operacje.nowy_token(),
+        "powrot": "/podatki?karta=skladka",
+    }
+    return strona_ekranu(request, kon, "podatki/zgloszenie_zus.html", kontekst, status=status)
+
+
+@router.post("/podatki/zgloszenie-zus")
+def plik_zgloszenia_zus(
+    request: Request,
+    rodzaj: str = Form(""),
+    osoba: str = Form(""),
+    kod_przyczyny: str = Form(""),
+    data_wpisu: str = Form(""),
+    organ: str = Form(""),
+    data_skladek: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    argumenty = _argumenty_zgloszenia(pola)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_zgloszenie_zus(
+                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: zgłoszenie ZUS {pola['rodzaj']}"), **argumenty
+            )
+        except ODMOWY_DOMENOWE as blad:
+            odmowa = odmowa_xml(
+                blad,
+                wstep=_ODMOWA_ZGLOSZENIA,
+                polecenie_cli=_POLECENIE_CLI_ZGLOSZENIA.get(pola["rodzaj"], "zus zgloszenie"),
+            )
+            return _strona_zgloszenia(request, kon, pola, blad=odmowa, status=409)
+        return _strona_zgloszenia(request, kon, pola, wynik=wynik)
+
+
+@router.post("/podatki/zgloszenie-zus/pobierz")
+def pobierz_zgloszenie_zus(
+    request: Request,
+    rodzaj: str = Form(""),
+    osoba: str = Form(""),
+    kod_przyczyny: str = Form(""),
+    data_wpisu: str = Form(""),
+    organ: str = Form(""),
+    data_skladek: str = Form(""),
+    sha256: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Oddaje plik zgłoszenia zapisany na nowo tą samą usługą; inny SHA-256 niż na wydruku to 409 z nowym wydrukiem."""
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    argumenty = _argumenty_zgloszenia(pola)
+    if not SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_zgloszenie_zus(
+                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pobranie zgłoszenia ZUS {pola['rodzaj']}"), **argumenty
+            )
+        except ODMOWY_DOMENOWE as blad:
+            odmowa = odmowa_xml(
+                blad,
+                wstep=_ODMOWA_ZGLOSZENIA,
+                polecenie_cli=_POLECENIE_CLI_ZGLOSZENIA.get(pola["rodzaj"], "zus zgloszenie"),
+            )
+            return _strona_zgloszenia(request, kon, pola, blad=odmowa, status=409)
+        if wynik.sha256 != sha256:
+            return _strona_zgloszenia(
+                request,
+                kon,
+                pola,
+                wynik=wynik,
+                blad=(
+                    "Dane zmieniły się od wygenerowania pliku (inny SHA-256). Plik zapisano na nowo. "
+                    "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
+                ),
+                status=409,
+            )
+        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+# --- Wspólnik jednoosobowej spółki z o.o. (kod 05 43 00): wpis i wykreślenie w KRS, składka zdrowotna ---
+#
+# Każdy POST woła funkcję z `klienci/polecenia`, którą woła też CLI `podatki wspolnik-*`. Zapis to POST z tokenem
+# operacji (powtórka nie zapisuje drugi raz); odczyt składki nie zapisuje niczego.
+
+
+@router.post("/podatki/wspolnik/okres")
+def zapisz_okres_wspolnika_strona(
+    request: Request,
+    obowiazuje_od: str = Form(""),
+    obowiazuje_do: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_nowy = polecenia.zapisz_okres_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: wpis wspólnika do KRS"),
+                obowiazuje_od_tekst=obowiazuje_od.strip(),
+                obowiazuje_do_tekst=obowiazuje_do.strip() or None,
+            )
+            return {"tekst": f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_okres", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/zamknij")
+def zamknij_okres_wspolnika_strona(
+    request: Request,
+    obowiazuje_do: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_okresu = polecenia.zamknij_okres_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: wykreślenie wspólnika z KRS"),
+                obowiazuje_do_tekst=obowiazuje_do.strip(),
+            )
+            return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_zamknij", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/tytul")
+def ustaw_tytul_skladek_wspolnika_strona(
+    request: Request,
+    tytul_skladek: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_okresu = polecenia.ustaw_tytul_skladek_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: tytuł składek wspólnika"),
+                tytul_skladek_tekst=tytul_skladek.strip(),
+            )
+            return {"tekst": f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_tytul", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/skladka")
+def skladka_wspolnika_strona(request: Request, miesiac: str = Form("")) -> Response:
+    """Składka zdrowotna wspólnika za miesiąc. Odczyt: bez tokenu, bez zapisu."""
+    with otworz(request, EKRAN) as kon:
+        try:
+            tekst = polecenia.pobierz_skladke_zdrowotnej_wspolnika(
+                kon.cfg,
+                kon.conn,
+                miesiac.strip(),
+                kontekst=kon.kontekst("strona: składka zdrowotna wspólnika"),
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"blad": str(blad)}, "wykonano")
+    return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"tekst": tekst}, "wykonano")
+
+
+def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
+    """Wybory na karcie „Składka zdrowotna”: rodzaje, osoby z kartoteki płacowej (z kodem tytułu), kody przyczyny."""
+    umowy = polecenia.lista_umow_placowych(kon.cfg, kon.conn, kontekst=kon.kontekst("Podatki: zgłoszenia ZUS"))
+    return {
+        "rodzaje": [
+            ("ZUA", "ZUA (zgłoszenie do ubezpieczeń)"),
+            ("ZZA", "ZZA (zgłoszenie zmiany tytułu)"),
+            ("ZWUA", "ZWUA (wyrejestrowanie)"),
+            *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if kon.cfg.forma_prawna == "sp_zoo" else []),
+        ],
+        "umowy": [
+            {"id": umowa.id, "opis": f"{umowa.imie} {umowa.nazwisko}, umowa nr {umowa.id}, kod {umowa.kod_tytulu}"}
+            for umowa in umowy
+            if umowa.kod_tytulu is not None
+        ],
+        "przyczyny": polecenia.KODY_PRZYCZYN_WYREJESTROWANIA,
+        "spolka": kon.cfg.forma_prawna == "sp_zoo",
+    }
 
 
 def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie]) -> Response:
@@ -955,3 +1357,164 @@ def upo_edeklaracji(
         if zeznanie.sciezka_upo is None:
             raise HTTPException(status_code=404, detail="Bramka testowa nie wydała jeszcze UPO dla tego pliku.")
         return odpowiedz_plikiem(zeznanie.sciezka_upo, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+# --- XML PIT-36(32) za rok, z ulgami (migracja 0218) ---
+#
+# Strona zeznania PIT-36(32) w XML: `GET /podatki/pit36-xml` pokazuje ulgi za rok i
+# formularze; `POST /podatki/pit36-xml` zapisuje plik (ta sama funkcja co CLI
+# `podatki pit36-xml --rok`), `POST /podatki/pit36-xml/pobierz` oddaje zapisany plik
+# po sprawdzeniu SHA-256, a `POST /podatki/pit36-xml/ulga` i `.../ulga/usun` wpisują
+# i usuwają ulgi (ta sama funkcja co CLI `podatki pit36-ulgi`). Wszystkie POST z
+# tokenem operacji; strona niczego nie wysyła do urzędu.
+
+_POLECENIE_PIT36_ULGI = "podatki pit36-ulgi"
+
+
+def _strona_pit36_xml(
+    request: Request,
+    kon: KontekstEkranu,
+    rok: int,
+    *,
+    wynik: Any = None,
+    blad: str = "",
+    komunikat_ulgi: str = "",
+    status: int = 200,
+) -> Response:
+    ulgi = polecenia.pokaz_ulgi_pit36(kon.cfg, kon.conn, rok)
+    kontekst: dict[str, Any] = {
+        "rok": str(rok),
+        "blad": blad,
+        "komunikat_ulgi": komunikat_ulgi,
+        "wydruk": polecenia.wydruk_kontrolny_xml_pit36(wynik) if wynik is not None else "",
+        "sciezka": str(wynik.sciezka) if wynik is not None else "",
+        "sha256": wynik.sha256 if wynik is not None else "",
+        "ulgi": ulgi,
+        "token_pobrania": operacje.nowy_token(),
+        "token_zeznania": operacje.nowy_token(),
+        "token_ulgi": operacje.nowy_token(),
+        "powrot": "/podatki?" + urlencode({"karta": "roczne", "rok": str(rok)}),
+    }
+    return strona_ekranu(request, kon, "podatki/pit36_xml.html", kontekst, status=status)
+
+
+@router.get("/podatki/pit36-xml")
+def strona_pit36_xml(request: Request, rok: str = "") -> Response:
+    rok_zeznania = _rok_formularza(rok)
+    with otworz(request, EKRAN) as kon:
+        return _strona_pit36_xml(request, kon, rok_zeznania)
+
+
+@router.post("/podatki/pit36-xml/pobierz")
+def pobierz_xml_pit36(
+    request: Request,
+    rok: str = Form(""),
+    sha256: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Oddaje plik zapisany przez CLI/stronę. Plik powstaje na nowo z tych samych
+    funkcji; gdy dane zmieniły się od wydruku (inny SHA-256), plik nie jest oddawany."""
+    rok_zeznania = _rok_formularza(rok)
+    if not SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_xml_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: pobranie pliku XML PIT-36 za {rok_zeznania}"),
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_pit36_xml(
+                request, kon, rok_zeznania, blad=odmowa_xml(blad, polecenie_cli="podatki pit36-xml"), status=409
+            )
+        if wynik.sha256 != sha256:
+            return _strona_pit36_xml(
+                request,
+                kon,
+                rok_zeznania,
+                wynik=wynik,
+                blad=(
+                    "Dane zmieniły się od wygenerowania pliku (inny SHA-256) — plik zapisano na nowo. "
+                    "Sprawdź wydruk kontrolny i pobierz plik jeszcze raz."
+                ),
+                status=409,
+            )
+        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/podatki/pit36-xml/ulga")
+def dodaj_ulge_pit36_strona(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    imie: str = Form(""),
+    nazwisko: str = Form(""),
+    data_urodzenia: str = Form(""),
+    pesel: str = Form(""),
+    miesiace: str = Form(""),
+    odlicza: str = Form("podatnik"),
+    data_wplaty: str = Form(""),
+    kwota: str = Form(""),
+    rodzaj_darowizny: str = Form(""),
+    nazwa: str = Form(""),
+    identyfikator: str = Form(""),
+    kraj: str = Form("PL"),
+    wydatki: str = Form(""),
+    rok_pierwszego: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_formularza(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.dodaj_ulge_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                rodzaj,
+                imie=imie,
+                nazwisko=nazwisko,
+                data_urodzenia=data_urodzenia,
+                pesel=pesel,
+                miesiace=miesiace,
+                odlicza=odlicza,
+                data_wplaty=data_wplaty,
+                kwota=kwota,
+                rodzaj_darowizny=rodzaj_darowizny,
+                nazwa=nazwa,
+                identyfikator=identyfikator,
+                kraj=kraj,
+                wydatki=wydatki,
+                rok_pierwszego=rok_pierwszego,
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_pit36_xml(
+                request, kon, rok_zeznania, blad=odmowa_xml(blad, wstep="Ulgi nie zapisano. ", polecenie_cli=_POLECENIE_PIT36_ULGI), status=409
+            )
+        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=f"Zapisano ulgę ({rodzaj}) za {rok_zeznania}.")
+
+
+@router.post("/podatki/pit36-xml/ulga/usun")
+def usun_ulge_pit36_strona(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    id_wpisu: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_formularza(rok)
+    operacje.sprawdz_token(token_operacji)
+    if id_wpisu.strip() and not id_wpisu.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Numer wpisu ulgi: liczba.")
+    numer = int(id_wpisu) if id_wpisu.strip() else None
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.usun_ulge_pit36(kon.cfg, kon.conn, rok_zeznania, rodzaj, numer)
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_pit36_xml(
+                request, kon, rok_zeznania, blad=odmowa_xml(blad, wstep="Ulgi nie usunięto. ", polecenie_cli=_POLECENIE_PIT36_ULGI), status=409
+            )
+        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=f"Usunięto wpis ({rodzaj}) za {rok_zeznania}.")

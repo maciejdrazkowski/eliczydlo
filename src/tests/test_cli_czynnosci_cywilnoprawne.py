@@ -1,0 +1,123 @@
+"""Czynności cywilnoprawne JDG z wiersza poleceń (`czynnosci-cywilnoprawne`).
+
+Testy jadą przez `main(argv)`. Kod wyjścia: odmowa kończy się jedynką, a wpis w dzienniku
+powstaje tylko przy zielonym przebiegu. Kwoty i terminy jak w `test_uslugi_czynnosci_cywilnoprawne`.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db, dziennik
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+from tests.conftest import NIP_TESTOWY
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _liczba_wpisow(repo: Path) -> int:
+    baza = repo / "dane" / "k.db"
+    if not baza.exists():
+        return 0
+    conn = db.polacz(baza)
+    try:
+        return len([w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA])
+    finally:
+        conn.close()
+
+
+def test_zakup_3500_wypisuje_pcc_70_zl_i_termin_24_03_2027(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "PCC: 70 zł, zapłata do 24.03.2027" in wyjscie
+    assert _liczba_wpisow(repo) == 1
+
+
+def test_zakup_3000_nie_ma_pozycji_podatku(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3000",
+    )
+
+    assert kod == 0
+    assert "brak do zapłaty" in capsys.readouterr().out
+
+
+def test_pozyczka_20000_wypisuje_100_zl(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "20000",
+        "--pozyczkodawca", "inny",
+    )
+
+    assert kod == 0
+    assert "PCC: 100 zł, zapłata do 24.03.2027" in capsys.readouterr().out
+
+
+def test_pozyczka_od_osoby_z_i_grupy_konczy_sie_jedynka_bez_wpisu(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "20000",
+        "--pozyczkodawca", "i_grupa",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _liczba_wpisow(repo) == 0
+
+
+def test_lista_pokazuje_wpisane_czynnosci(repo, capsys):
+    _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "lista")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "10.03.2027" in wyjscie
+    assert "wartość 3500,00 zł, PCC 70 zł" in wyjscie

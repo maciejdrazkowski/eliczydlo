@@ -24,6 +24,7 @@ import pytest
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja
@@ -173,6 +174,7 @@ def _cfg(tmp_path, *, nip_pracodawcow=None) -> Konfiguracja:
             "sciezki": {
                 "biezace": "biezace",
                 "eksport": "eksport",
+                "baza_danych": "test.db",
                 # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
             },
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
@@ -397,6 +399,7 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     # Znacznik usługi budowlanej decyduje o miesiącu, w którym
     # faktura trafi do JPK_V7M. Zaznaczony tutaj, bo tylko ta ścieżka
     # przechodzi cały kreator — a bez niej wiedzielibyśmy jedynie, że
@@ -495,6 +498,7 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -563,6 +567,7 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -638,6 +643,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa dla pracodawcy", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
         dialog._przycisk_wystaw.click()
@@ -964,6 +970,7 @@ def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_miejsce.setText("Warszawa")
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa programistyczna", "1000,00")
 
 def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(
@@ -1507,3 +1514,152 @@ def test_dialog_wezwania_wymaga_dnia_publikacji_i_przekazuje_kurs(qtbot, watek_g
     assert wartosci["kurs_tekst"] == "4,2322"
     assert wartosci["tabela"] == "103/A/NBP/2026"
     assert wartosci["data_kursu_tekst"] == "2026-05-29"
+
+
+# --- Adnotacje kreatora: pośrednik WDT i „nabywca rozlicza podatek” (np I) ---
+#
+# Okno tylko zbiera wybory człowieka i podaje je do formularza. Brak wyboru
+# przy WDT albo np I ma być odmową PRZED oknem potwierdzenia i przed adapterem,
+# czyli przed rezerwacją numeru faktury. Adapter dostaje gotowe dane, więc test
+# podstawia go atrapą: buduje `zbuduj_dane` (czysta funkcja, bez numeru z bazy)
+# i kończy błędem domenowym, żeby nic nie poszło do KSeF.
+
+_NABYWCA_UE_NIP = "123456789"
+
+
+def _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, klient) -> KreatorFakturyDialog:
+    """Kreator z nabywcą z UE i fakturą w EUR. Kursy wpisane ręcznie, bo okno
+    przyjmuje je z pól, a nie z NBP; daty odpowiadają kursom (publikacja 24.08,
+    wystawienie 25.08), tak jak w testach formularza."""
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+        qtbot.addWidget(dialog)
+    _wypelnij_kreator(dialog)
+    dialog._pole_nip.setText(_NABYWCA_UE_NIP)
+    dialog._pole_kraj_nabywcy.setText("DE")
+    dialog._combo_rodzaj_id.setCurrentText("vat_ue")
+    dialog._pole_waluta.setText("EUR")
+    # Faktura w walucie obcej wymaga trybu VAT (domena odmawia zwolnienia z art. 113); domyślny tryb kreatora to zwolnienie.
+    dialog._combo_tryb_vat.setCurrentText("vat")
+    dialog._pole_kurs_vat.setText("4,2500")
+    dialog._pole_tabela_vat.setText("171/A/NBP/2026")
+    dialog._pole_data_kursu_vat.setText("2026-08-24")
+    dialog._pole_kurs_pit.setText("4,2600")
+    dialog._pole_tabela_pit.setText("172/A/NBP/2026")
+    dialog._pole_data_kursu_pit.setText("2026-08-24")
+    dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
+    dialog._data_sprzedazy.setDate(QDate(2026, 8, 25))
+    return dialog
+
+
+def _ustaw_stawke_pierwszej_pozycji(dialog: KreatorFakturyDialog, stawka: str) -> None:
+    dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_STAWKA).setCurrentText(stawka)
+
+
+def _atrapa_adaptera(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Zapisuje dane, które adapter zbudowałby z wyborów okna, i kończy błędem
+    domenowym. Błąd jest celowy: wątek nie wysyła nic do KSeF."""
+    zebrane: list = []
+
+    def atrapa(cfg, conn, zbuduj_dane, **_kwargs):
+        zebrane.append(zbuduj_dane("FV/2026/1"))
+        raise FakturyError("atrapa adaptera: wystawienie zatrzymane przed KSeF")
+
+    monkeypatch.setattr(polecenia, "wystaw_fakture", atrapa)
+    return zebrane
+
+
+def test_kreator_wdt_bez_posrednika_odmawia_przed_potwierdzeniem_i_numerem(
+    qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek = watek_gotowy
+    dialog = _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, mock_ksef_client)
+    _ustaw_stawke_pierwszej_pozycji(dialog, "0 WDT")
+    assert dialog._combo_posrednik.currentText() == ""
+    pokazano_potwierdzenie: list[object] = []
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog,
+        "exec",
+        lambda self: pokazano_potwierdzenie.append(self) or QDialog.DialogCode.Rejected,
+    )
+    zebrane = _atrapa_adaptera(monkeypatch)
+
+    dialog._przycisk_wystaw.click()
+
+    odmowy = [w for w in zapadka_okien_bledu.statyczne if w.tytul == "Nieprawidłowe dane faktury"]
+    assert len(odmowy) == 1
+    assert "pośrednik" in odmowy[0].tekst
+    assert pokazano_potwierdzenie == []
+    assert zebrane == []
+    liczba_faktur = _z_dysku(
+        cfg.sciezka("baza_danych"),
+        lambda conn: conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0],
+    )
+    assert liczba_faktur == 0
+
+
+def test_kreator_wdt_z_posrednikiem_przekazuje_flage_i_numer_vat_ue_do_adaptera(
+    qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    dialog = _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, mock_ksef_client)
+    _ustaw_stawke_pierwszej_pozycji(dialog, "0 WDT")
+    dialog._combo_posrednik.setCurrentText("tak")
+    dialog._pole_vat_ue_ostatni.setText("DE987654321")
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    zebrane = _atrapa_adaptera(monkeypatch)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
+        dialog._przycisk_wystaw.click()
+
+    assert len(zebrane) == 1
+    dane = zebrane[0]
+    assert dane.vat_ue_posrednik is True
+    assert dane.vat_ue_ostatni == "DE987654321"
+    assert len(dane.adnotacje_posrednika) == 3
+
+
+def test_kreator_np_i_bez_wskazania_odmawia_przed_potwierdzeniem(
+    qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek = watek_gotowy
+    dialog = _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, mock_ksef_client)
+    _ustaw_stawke_pierwszej_pozycji(dialog, "np I")
+    assert dialog._combo_rozlicza_podatek.currentText() == ""
+    pokazano_potwierdzenie: list[object] = []
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog,
+        "exec",
+        lambda self: pokazano_potwierdzenie.append(self) or QDialog.DialogCode.Rejected,
+    )
+    zebrane = _atrapa_adaptera(monkeypatch)
+
+    dialog._przycisk_wystaw.click()
+
+    odmowy = [w for w in zapadka_okien_bledu.statyczne if w.tytul == "Nieprawidłowe dane faktury"]
+    assert len(odmowy) == 1
+    assert "nabywca rozlicza podatek" in odmowy[0].tekst
+    assert pokazano_potwierdzenie == [] and zebrane == []
+
+
+@pytest.mark.parametrize(("wybor", "oczekiwane"), [("tak", True), ("nie", False)])
+def test_kreator_np_i_przekazuje_wskazanie_kto_rozlicza_podatek(
+    qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch, wybor, oczekiwane
+):
+    cfg, watek = watek_gotowy
+    dialog = _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, mock_ksef_client)
+    _ustaw_stawke_pierwszej_pozycji(dialog, "np I")
+    dialog._combo_rozlicza_podatek.setCurrentText(wybor)
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    zebrane = _atrapa_adaptera(monkeypatch)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
+        dialog._przycisk_wystaw.click()
+
+    assert len(zebrane) == 1
+    assert zebrane[0].nabywca_rozlicza_podatek is oczekiwane

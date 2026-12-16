@@ -94,8 +94,8 @@ from eliczydlo.terminarz.model import (
 #: następnego — art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej.
 MIESIAC_POCZATKU_ROKU_SKLADKOWEGO = 2
 
-# Grosze, zaokrąglenie w górę od połowy — ust. 2 rozporządzenia
-#: Ministra Rodziny, Pracy i Polityki Społecznej (Dz.U. 2017 poz. 1831).
+# Grosze, zaokrąglenie w górę od połowy — § 5 ust. 2 rozporządzenia
+#: Rady Ministrów z 21.09.2017 (Dz.U. 2017 poz. 1831, t.j. Dz.U. 2022 poz. 1771).
 #: Podstawy wymiaru NIE zaokrągla się do pełnych złotych: to reguła z
 #: ustawy o PIT i do składki zdrowotnej się nie stosuje.
 _GROSZE = Decimal("0.01")

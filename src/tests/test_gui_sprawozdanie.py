@@ -45,10 +45,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from lxml import etree
+from PySide6.QtWidgets import QDialog
 
 from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.gui.dialogi_sprawozdanie import PodpisDialog, TekstySprawozdaniaDialog, ZatrudnienieDialog
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens import sprawozdanie as sprawozdanie_modul
 from eliczydlo.gui.screens.sprawozdanie import EkranSprawozdanie
@@ -57,6 +61,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests import test_ksiegi_sprawozdanie_xml as sprawozdanie_xml_testy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 NIP_SPOLKA = "1132986013"
@@ -375,6 +380,146 @@ def test_eksport_zapisuje_plik_w_biezacych_nie_w_eksporcie(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _zamien_dialog(monkeypatch, klasa, wartosci) -> None:
+    """Dialog zatwierdzony bez `exec`: pola to te, które okno zbiera przez `wartosci()`, a klik to `exec`."""
+    monkeypatch.setattr(klasa, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(klasa, "wartosci", lambda self: wartosci)
+
+
+def _zapytanie(sciezka_bazy, sql: str) -> list[tuple[object, ...]]:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return [tuple(w) for w in baza.execute(sql).fetchall()]
+    finally:
+        baza.close()
+
+
+def test_zatrudnienie_z_okna_zapisuje_oswiadczenie(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Oświadczenie kierownika z okna idzie do usługi i nadpisuje zatrudnienie okresu w bazie: 5,50 etatu zamiast 3."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _zamien_dialog(monkeypatch, ZatrudnienieDialog, ("5,50", "Nowy Kierownik", "2027-01-21"))
+
+        with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_ZATRUDNIENIE):
+            ekran._wpisz_zatrudnienie()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert _zapytanie(
+        spolka.sciezka_bazy,
+        "SELECT zatrudnienie, oswiadczyl, oswiadczenie_data FROM sprawozdanie_zatrudnienie",
+    ) == [("5.50", "Nowy Kierownik", "2027-01-21")]
+
+
+def test_podpis_z_okna_zapisuje_wiersz(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Podpis sprawozdania z okna idzie do usługi: osoba, data i zarząd jednoosobowy trafiają do wiersza podpisu."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _zamien_dialog(
+            monkeypatch,
+            PodpisDialog,
+            {
+                "podpisal": "Nowy Prezes",
+                "dzien": "2028-03-20",
+                "dzialalnosc_dzien": "",
+                "badanie_firma": "",
+                "badanie_umowa_dzien": "",
+                "zarzad": "jednoosobowy",
+                "czlonkowie_tekst": "",
+            },
+        )
+
+        with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_PODPIS):
+            ekran._wpisz_podpis()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert _zapytanie(
+        spolka.sciezka_bazy,
+        "SELECT podpisal, data_podpisu, zarzad_jednoosobowy FROM sprawozdanie_podpis",
+    ) == [("Nowy Prezes", "2028-03-20", 1)]
+
+
+def test_teksty_z_okna_zapisuja_wiersz_roku(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Teksty e-Sprawozdania z okna idą do usługi i wracają jako teksty roku, które czyta e-Sprawozdanie."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _zamien_dialog(
+            monkeypatch,
+            TekstySprawozdaniaDialog,
+            {
+                "uproszczenia": "Nie stosowano uproszczeń wymagających opisu.",
+                "kontynuacja": "tak",
+                "zagrozenie": "nie",
+                "zagrozenie_opis": "",
+                "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym istotnych dla sprawozdania.",
+            },
+        )
+
+        with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_TEKSTY):
+            ekran._wpisz_teksty()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    baza = db.polacz(spolka.sciezka_bazy)
+    try:
+        teksty = uslugi_ksiegi.teksty_sprawozdania(baza, rok=ROK)
+    finally:
+        baza.close()
+    assert teksty.uproszczenia == "Nie stosowano uproszczeń wymagających opisu."
+    assert teksty.kontynuacja == "tak"
+    assert teksty.zagrozenie == "nie"
+    assert teksty.informacja_dodatkowa == "Brak zdarzeń po dniu bilansowym istotnych dla sprawozdania."
+
+
+def test_eksport_xml_z_okna_zapisuje_plik_przechodzacy_schemat(qtbot, tmp_path, pomost_zadan):
+    """e-Sprawozdanie XML z okna zapisuje ten sam plik co CLI: SFJMAZ(2) w `eksport`, po walidacji wzoru,
+    z wpisem `sprawozdanie_xml` w dzienniku zdarzeń."""
+    conn, kontekst, okres_2026, okres_2027, cfg = sprawozdanie_xml_testy._zaloz(tmp_path, "5")
+    sprawozdanie_xml_testy._rok_2027(conn, kontekst, okres_2026, okres_2027)
+    sprawozdanie_xml_testy._teksty(conn, kontekst)
+    sprawozdanie_xml_testy._podpis(conn, kontekst, okres_2027)
+    conn.close()
+
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranSprawozdanie(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._kurs_eur.setText("4,2500")
+
+        with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_XML, timeout=10000):
+            ekran._eksportuj_xml()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    plik = cfg.sciezka("eksport") / "e-sprawozdanie-SFJMAZ-2027.xml"
+    assert plik.is_file()
+    assert etree.fromstring(plik.read_bytes()).tag == f"{{{NS_MALA}}}Dokument"
+    assert _zapytanie(
+        cfg.sciezka("baza_danych"),
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'sprawozdanie_xml'",
+    ) == [(1,)]
 
 
 def test_dokumentacja_polityki_zapisuje_plik_w_ksiegach_roku(

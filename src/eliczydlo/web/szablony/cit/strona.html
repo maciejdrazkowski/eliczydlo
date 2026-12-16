@@ -58,6 +58,58 @@
       <button type="submit">Ujmij nkup</button>
     </form>
     <div id="wynik-nkup" aria-live="polite"></div>
+    <h3>Ulga na złe długi (art. 18f CIT)</h3>
+    <p class="przypis">Rozrachunki z terminem sprzed 90 dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>
+    {% if zle_dlugi %}
+    <ul>{% for k in zle_dlugi %}<li>{{ k.opis }}: {{ k.kwota }} zł, etap {{ k.etap }}</li>{% endfor %}</ul>
+    <form method="post" action="/cit/zle-dlugi/ujmij" hx-post="/cit/zle-dlugi/ujmij" hx-target="#wynik-zle-dlugi">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_zle_dlugi }}">
+      <div class="pole"><label for="zle-dlugi-rozrachunek">Numer rozrachunku</label>
+      <input type="text" id="zle-dlugi-rozrachunek" name="rozrachunek" inputmode="numeric" required></div>
+      <div class="pole"><label><input type="checkbox" name="potwierdzam" value="tak" required> Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT</label></div>
+      <button type="submit">Ujmij korektę</button>
+    </form>
+    {% else %}
+    <p>Brak rozrachunków, przy których ulga czeka na wpis.</p>
+    {% endif %}
+    <div id="wynik-zle-dlugi" aria-live="polite"></div>
+    <h3>Koszt samochodu osobowego: nkup z limitu</h3>
+    <p class="przypis">Leasing, najem i dzierżawa (pkt 49a): podaj wartość samochodu, napęd, emisję CO2 i część opłaty objętą limitem. Używanie w użytku mieszanym (pkt 51): program odejmuje 25 %. Bez danych program odmawia.</p>
+    <form method="post" action="/cit/samochod/nkup" hx-post="/cit/samochod/nkup" hx-target="#wynik-nkup-samochodu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_nkup_samochodu }}">
+      <div class="pole"><label for="samochod-okres">Okres obrotowy</label>
+      <select id="samochod-okres" name="okres_id" required>
+        {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+      </select></div>
+      <div class="pole"><label for="samochod-data">Data ujmowania</label>
+      <input type="date" id="samochod-data" name="data_ujecia" required></div>
+      <div class="pole"><label for="samochod-rodzaj">Rodzaj kosztu</label>
+      <select id="samochod-rodzaj" name="rodzaj" required>
+        <option value="leasing">leasing, najem, dzierżawa (pkt 49a)</option>
+        <option value="uzywanie">używanie w użytku mieszanym (pkt 51)</option>
+      </select></div>
+      <div class="pole"><label for="samochod-kwota">Koszt netto (zł)</label>
+      <input type="text" id="samochod-kwota" name="kwota" placeholder="np. 4000,00" required></div>
+      <div class="pole"><label for="samochod-opis">Opis</label>
+      <input type="text" id="samochod-opis" name="opis" required></div>
+      <div class="pole"><label for="samochod-naped">Napęd (tylko leasing)</label>
+      <select id="samochod-naped" name="naped">
+        <option value=""></option>
+        <option value="spalinowy">spalinowy</option>
+        <option value="elektryczny">elektryczny</option>
+        <option value="wodorowy">wodorowy</option>
+      </select></div>
+      <div class="pole"><label for="samochod-co2">Emisja CO2 w g/km (spalinowy, leasing)</label>
+      <input type="text" id="samochod-co2" name="emisja_co2" inputmode="numeric"></div>
+      <div class="pole"><label for="samochod-wartosc">Wartość samochodu (zł, tylko leasing)</label>
+      <input type="text" id="samochod-wartosc" name="wartosc"></div>
+      <div class="pole"><label for="samochod-czesc">Część opłaty objęta limitem (zł, tylko leasing)</label>
+      <input type="text" id="samochod-czesc" name="czesc"></div>
+      <button type="submit">Ujmij nkup z limitu samochodu</button>
+    </form>
+    <div id="wynik-nkup-samochodu" aria-live="polite"></div>
     {% endif %}
   </section>
 </div>

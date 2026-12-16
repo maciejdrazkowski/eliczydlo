@@ -426,7 +426,8 @@ def _odmowa_bez_skutku(cfg, conn, okres_id, kod: str) -> None:
 
 
 def test_zakres_niepotwierdzony_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
-    # Bez potwierdzenia CIT estońskiego i Załącznika nr 3 generator nie wie, czy pasuje.
+    # Bez potwierdzenia Załącznika nr 3 generator nie wie, czy pasuje. CIT estoński nie wymaga
+    # potwierdzenia: jest w kartotece CIT, a plik niesie z niej Znacznik_EST.
     cfg, conn, okres_id = spolka_jpk
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
@@ -436,17 +437,36 @@ def test_zakres_niepotwierdzony_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_zakres_niepotwierdzony")
 
 
-def test_zakres_potwierdzony_czesciowo_nadal_odmawia(spolka_jpk):
+def test_cit_estonski_nie_jest_juz_zakresem_do_potwierdzenia(spolka_jpk):
+    """CIT estoński wykrywa program z kartoteki CIT (Znacznik_EST), więc ręczne potwierdzenie nie istnieje."""
     cfg, conn, okres_id = spolka_jpk
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk_kr_pd.potwierdz_zakres(
+            cfg, conn, okres_id, ["cit_estonski"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
+        )
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_nieznany_zakres"
+
+
+def test_ryczalt_w_kartotece_daje_znacznik_est_w_pliku(spolka_jpk):
+    """Spółka na ryczałcie od dochodów spółek: `Znacznik_EST` = 1 w danych podmiotu, plik przechodzi XSD."""
+    cfg, conn, okres_id = spolka_jpk
+    podatki_cit.ustal_profil(
+        conn, obowiazuje_od=date(_ROK, 1, 1), status_podatnika="ryczalt",
+        czestotliwosc_zaliczek="miesieczna", podstawa="ZAW-RD z 20.01.2027: art. 28j ust. 1 pkt 7",
+    )
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
-    uslugi_jpk_kr_pd.potwierdz_zera(
-        cfg, conn, okres_id, list(kr_pd.POLA_RPD), kontekst=kontekst_testowy(_KONTEKST_TESTU)
-    )
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
     uslugi_jpk_kr_pd.potwierdz_zakres(
-        cfg, conn, okres_id, ["cit_estonski"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
+        cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
     )
-    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_zakres_niepotwierdzony")
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA
+    )
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    assert wynik.xml_bytes.count(b"<Znacznik_EST>1</Znacznik_EST>") == 1
 
 
 def test_nieznany_zakres_odmawia_przy_potwierdzeniu(spolka_jpk):

@@ -74,7 +74,9 @@ def _zloz_pit36l_2026(conn: sqlite3.Connection) -> None:
 
 
 def test_xml_korekty_ma_cel_2_przechodzi_xsd_i_zly_cel_odmowa():
-    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=Decimal("0.19"))
+    poz = pit36l_xml.pozycje(
+        _dane(2026), _zaliczki(), stawka_pit=Decimal("0.19"), sposob_zaliczek="miesieczne"
+    )
     xml = pit36l_xml.buduj_xml(
         poz,
         _PODATNIK,
@@ -95,6 +97,16 @@ def test_prog_jest_z_rejestru_z_podstawa_art_81_par_2b():
     regula = rejestr_regul.obowiazujaca(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, dzien)
     assert regula.podstawy == (Podstawa("DU/1997/926", "art. 81 § 2b"),)
     assert regula.zakres == rejestr_regul.ZAKRES_INFORMACYJNY
+
+
+def test_usluga_prog_uzasadnienia_czyta_regule_na_dzien(jdg):
+    """Okno i strona piszą ten próg przy polu; odczyt idzie z tego samego klucza co odmowa."""
+    cfg, conn = jdg
+    assert (
+        uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date(2026, 7, 1)) == Decimal("10000")
+    )
+    with pytest.raises(PodatkiError):
+        uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date(2025, 6, 1))
 
 
 def test_prog_przed_oknem_reguly_odmawia_zamiast_zgadywac():
@@ -187,7 +199,9 @@ def test_zeznanie_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmowa(jdg, mo
     monkeypatch.setattr(
         pit36l_roczny,
         "wylicz",
-        lambda c, rok: dataclasses.replace(prawdziwe(c, rok), kwota_do_doplaty=Decimal("-10000.01")),
+        lambda c, rok, **k: dataclasses.replace(
+            prawdziwe(c, rok, **k), kwota_do_doplaty=Decimal("-10000.01")
+        ),
     )
     with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2)

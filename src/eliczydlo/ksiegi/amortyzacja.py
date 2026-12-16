@@ -153,6 +153,42 @@ def ustal_stawke_bilansowa(
         )
 
 
+def ustaw_dane_samochodu(
+    conn: sqlite3.Connection,
+    *,
+    srodek_trwaly_id: int,
+    emisja_co2: int | None,
+    naped: str,
+) -> None:
+    """Wpisuje składnikowi rodzaj napędu i emisję CO2 samochodu osobowego.
+
+    Dane są wejściem człowieka: z dokumentu zakupu program ich nie zna, a limit odpisu z
+    art. 16 ust. 1 pkt 4 ustawy o CIT zależy od obu. Walidację (samochód, napęd z listy,
+    emisja przy spalinowym) robi usługa, która ma dostęp do słownika KŚT. Tu zapis i ślad
+    w dzienniku ze stanem przed i po; odpisy już zaksięgowane zostają nietknięte."""
+    with transakcja(conn):
+        wiersz = _skladnik(conn, srodek_trwaly_id)
+        przed = {
+            "emisja_co2": None if wiersz["emisja_co2"] is None else str(wiersz["emisja_co2"]),
+            "naped_samochodu": wiersz["naped_samochodu"],
+        }
+        conn.execute(
+            "UPDATE srodek_trwaly SET emisja_co2 = ?, naped_samochodu = ? WHERE id = ?",
+            (emisja_co2, naped, srodek_trwaly_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="ustawienie_danych_samochodu",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_przed=przed,
+            dane_po={
+                "emisja_co2": None if emisja_co2 is None else str(emisja_co2),
+                "naped_samochodu": naped,
+            },
+        )
+
+
 def rata_miesieczna(wartosc_poczatkowa: Decimal, stawka_roczna: Decimal) -> Decimal:
     """Amortyzacja liniowa: wartość początkowa razy stawka roczna, na
     dwanaście, do pełnych groszy (`ROUND_HALF_UP`).

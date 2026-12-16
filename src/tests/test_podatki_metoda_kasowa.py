@@ -86,11 +86,13 @@ def test_etykieta_pola_nie_udaje_odpowiedzi_przy_braku():
     assert profil.etykieta_metody_kasowej(False) == "nie"
 
 
-def test_tak_cytuje_art_21_i_99_ust_2_z_odeslaniem_do_kroku_3_28():
+def test_tak_cytuje_art_21_i_99_ust_2_i_mowi_o_rozliczeniu_poza_programem():
     tekst = profil.komunikat_metody_kasowej(True)
     assert "art. 21 ust. 1" in tekst
     assert "art. 99 ust. 2" in tekst
-    assert "krok 3.28" in tekst
+    assert "Program nie prowadzi metody kasowej VAT" in tekst
+    assert "rozlicz poza programem" in tekst
+    assert "3.28" not in tekst
 
 
 def test_brak_odpowiedzi_podaje_polecenie_wpisu():
@@ -190,6 +192,13 @@ def test_v7k_odmawia_przy_tak_cytujac_art_99_ust_2(conn):
     _profil(conn, czestotliwosc="kwartalna", metoda=True)
     with pytest.raises(uslugi_jpk.VatJpkError, match="art. 99 ust. 2"):
         uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7K")
+
+
+def test_v7k_przy_miesiecznym_profilu_odmawia_cytujac_art_99_ust_3(conn):
+    # Profil miesięczny: deklaracje kwartalne nie przysługują bez zawiadomienia (art. 99 ust. 3 ustawy o VAT).
+    _profil(conn, czestotliwosc="miesieczna", metoda=None)
+    with pytest.raises(uslugi_jpk.VatJpkError, match=r"art\. 99 ust\. 3"):
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, KONFIG, "2026-06")
 
 
 def test_v7k_odmawia_przy_kwartalnym_bez_odpowiedzi(conn):

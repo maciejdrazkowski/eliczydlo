@@ -1,0 +1,40 @@
+"""Okno Kontrahenci, „Do zapłaty” (3.8): kolumny „Tytuł przelewu” i „Komunikat MPP”.
+
+Okno pokazuje tekst z `uslugi.kontrahenci.do_zaplaty`, tej samej listy co CLI i strona. Test czyta
+komórki tabeli i porównuje je z napisem złożonym z numeru faktury i numeru KSeF w bazie.
+Faktura 18 450 zł brutto, więc jest na liście progu 15 000 zł.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
+from tests.test_gui_kontrahenci import (  # noqa: F401
+    _odswiez_i_poczekaj,
+    _zasiej_fakture_zakupu,
+    watek_gotowy,
+)
+
+
+def _kolumna(tabela, tytul: str) -> int:
+    naglowki = [tabela.horizontalHeaderItem(k).text() for k in range(tabela.columnCount())]
+    return naglowki.index(tytul)
+
+
+def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/1")
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    tabela = ekran._tabela_do_zaplaty
+    assert tabela.rowCount() == 1
+    tytul = tabela.item(0, _kolumna(tabela, "Tytuł przelewu")).text()
+    assert tytul == "Za fakturę FZ/1; nr KSeF KSEF-FZ/1"
+    # Treść komunikatu MPP zależy od P_18A faktury; tu sprawdzamy, że kolumna jest w tabeli.
+    assert tabela.item(0, _kolumna(tabela, "Komunikat MPP")) is not None

@@ -49,6 +49,7 @@ _ADAPTERY_WOLANE_PRZEZ_ODPOWIEDNIK: dict[str, str] = {
     "wystaw_fakture": "wystaw_fakture_z_formularza",
     "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
     "koryguj_fakture": "koryguj_fakture_z_formularza",
+    "zadekretuj_fakture_zakupu": "zadekretuj_fakture_zakupu_z_formularza",
 }
 
 
