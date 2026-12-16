@@ -235,6 +235,7 @@ def test_strata_z_lat_ubieglych_odliczona_w_zeznaniu_jest_w_pliku_i_na_stronie(
     """Strata z 2025 odliczona w 2026 (art. 9 ust. 3): poz. 38 i 39 wzoru 21 trafiają
     do pliku, a strona pokazuje ten sam plik co CLI. Ręcznie: dochód 2026 to 80 000 zł,
     odliczenie 50 000 zł (połowa straty 100 000 zł), podstawa 80 000 - 50 000 = 30 000 zł."""
+    oznacz_profil_vat(baza_ksiegowa, kod_urzedu_skarbowego="0202")
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True, kwota="80000.00")
     strata_id = polecenia.dodaj_strate(
         ustawienia.cfg,

@@ -236,6 +236,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_dane_firmy",
         # Stan zakończenia czyta datę z configu serwera, tak jak dane firmy.
         "pobierz_stan_zakonczenia",
+        # Stan przekształcenia czyta rodzaj ksiąg z configu serwera.
+        "pobierz_stan_przeksztalcenia",
         "pobierz_podmioty_rejestru",
         # Metoda podatnika (kwartalna albo miesięczna) leży w profilu z bazy
         # serwera; ekran czyta ją zawsze razem z rejestrami okresu.

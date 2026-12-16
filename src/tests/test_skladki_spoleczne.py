@@ -86,8 +86,8 @@ def _ulga(
     od: date = date(2026, 1, 1),
     do: date | None = date(2026, 12, 31),
 ) -> int:
-    # Odpowiedź o byłego pracodawcę ćwiczy test_podatki_ubezpieczenie; tu domyślnie „nie”, a przy
-    # Małym ZUS Plus pola nie ma.
+    # Odpowiedź o byłego pracodawcę ćwiczy test_podatki_ubezpieczenie; tu domyślnie „nie” tam, gdzie ulga ją niesie,
+    # a przy wakacjach i Małym ZUS Plus pola nie ma.
     return podatki_ubezpieczenie.zapisz_ulge(
         conn,
         okres_ubezpieczenia_id=okres_id,
@@ -95,7 +95,7 @@ def _ulga(
         obowiazuje_od=od,
         obowiazuje_do=do,
         podstawa_prawna="test",
-        byly_pracodawca=None if rodzaj == "maly_zus_plus" else False,
+        byly_pracodawca=False if rodzaj in ("ulga_na_start", "preferencyjne_skladki") else None,
     )
 
 

@@ -100,7 +100,8 @@ def test_lista_osob_dodaje_umowy_z_kodem_tytulu(qtbot, tmp_path, pomost_zadan, z
         ]
     )
 
-    assert panel._wybor_osoby.count() == 2
-    assert panel._wybor_osoby.findData(7) == 1
+    # Właściciel i wspólnik są zawsze pierwsze (indeksy 0 i 1), umowy z kodem tytułu idą za nimi.
+    assert panel._wybor_osoby.count() == 3
+    assert panel._wybor_osoby.findData(7) == 2
     assert panel._wybor_osoby.findData(8) == -1, "nieodpłatne powołanie nie ma kodu tytułu"
-    assert "umowa nr 7, kod 011000" in panel._wybor_osoby.itemText(1)
+    assert "umowa nr 7, kod 011000" in panel._wybor_osoby.itemText(2)
