@@ -1,4 +1,4 @@
--- Migracja 0190: przychody płatnika za wiersze PIT-8AR, po miesiącach wypłaty.
+-- Migracja 0200: przychody płatnika za wiersze PIT-8AR, po miesiącach wypłaty.
 --
 -- POWÓD. Zryczałtowany podatek od dywidend i odsetek (art. 30a ust. 1 ustawy o PIT) program
 -- liczy z kwot, które płatnik wpisuje w wierszu formularza i miesiącu wypłaty; dotąd nie było

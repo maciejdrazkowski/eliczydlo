@@ -2,7 +2,7 @@
 
 Liczy listę płac (wynagrodzenie, składki, zaliczkę PIT), PIT-11 i PIT-4R z zatwierdzonych list. Kartoteka i usługi są w `uslugi/place.py`, a ten moduł trzyma reguły i obliczenia bez zapisu do bazy.
 
-PIT-8AR nie wynika z listy płac, więc `pit8ar.py` zapisuje i czyta wpisane przychody wierszy 14–17 w tabeli `pit8ar_przychod` (migracja 0190). Podatek wiersza liczy `podatki/pit8ar.py`, a usługa `uslugi/place.py` łączy jedno z drugim.
+PIT-8AR nie wynika z listy płac, więc `pit8ar.py` zapisuje i czyta wpisane przychody wierszy 14–17 w tabeli `pit8ar_przychod` (migracja 0200). Podatek wiersza liczy `podatki/pit8ar.py`, a usługa `uslugi/place.py` łączy jedno z drugim.
 
 ## Pracownicze plany kapitałowe (PPK)
 
