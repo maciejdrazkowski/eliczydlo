@@ -1131,14 +1131,14 @@ def _sprawdz_progi(
     rok: int,
 ) -> None:
     """Progi kwotowe narastająco w roku: próg skali dla przychodów (art. 32
-    ust. 1 ustawy o PIT) i roczne ograniczenie podstawy E/R — 30-krotność
+    ust. 2 pkt 1 i 2 ustawy o PIT) i roczne ograniczenie podstawy E/R — 30-krotność
     (art. 19 ust. 1 u.s.u.s.). Obie odmowy nazywają kwotę narastającą; pełne
     liczenie ponad progami (32%/koniec naliczania składek) to późniejsza warstwa."""
     if przychod > prog_skali:
         raise NieprawidloweDaneError(
             f"Przychody tej osoby w roku {rok} po dodaniu pozycji wyniosłyby "
             f"{przychod} zł i przekroczyły próg skali {prog_skali} zł "
-            "(art. 32 ust. 1 ustawy o PIT). Program nie liczy zaliczki z dwiema "
+            "(art. 32 ust. 2 pkt 1 i 2 ustawy o PIT). Program nie liczy zaliczki z dwiema "
             "stawkami — rozliczenie ponad progiem jest poza zakresem.",
             kod="place.prog",
         )
@@ -3591,7 +3591,7 @@ def zbuduj_pit4r(
 ) -> tuple[bytes, str]:
     """Plik PIT-4R za `rok` z zatwierdzonych list płac z wypłatą w tym roku.
 
-    Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 42 ust. 1
+    Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 38 ust. 1 i art. 42 ust. 1
     ustawy o PIT), a wynagrodzenie płatnika (wiersz 11) liczy się z tego samego miesiąca.
     Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
     sumach), nie ma żadnej zatwierdzonej listy za rok, albo brakuje danych podmiotu lub
@@ -3603,7 +3603,7 @@ def zbuduj_pit4r(
         raise NieprawidloweDaneError(
             f"Rok {rok} się nie skończył (dziś {dzisiaj.strftime('%d.%m.%Y')}). PIT-4R wykazuje "
             f"zaliczki za cały rok, a roczna deklaracja składa się za zakończony rok podatkowy "
-            f"(art. 42 ust. 1a ustawy o PIT), więc zbuduj ją po 31 grudnia {rok}.",
+            f"(art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT), więc zbuduj ją po 31 grudnia {rok}.",
             kod="place.pit4r",
         )
     za_rok = [lista for lista in lista_plac.lista_list(conn) if lista.data_wyplaty.year == rok]

@@ -73,6 +73,6 @@ def zbierz_spis(wiersze: Sequence[WierszSpisu], *, spis_pusty: bool) -> SpisRema
     if not pozycje:
         raise NieprawidloweDaneError(
             "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis wykonany — nic nie było do wymienienia”. "
-            "Spis z natury wymienia towary, nie samą sumę (art. 24 ust. 2 ustawy o PIT) — "
+            "Spis z natury wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia DU/2025/1299) — "
             "remanent bez żadnego z nich nie jest sporządzonym spisem.", kod="remanent.brak_pozycji_spisu")
     return SpisRemanentu(pozycje=pozycje, wartosc=sum((p.wartosc for p in pozycje), parsuj_kwote("0")))

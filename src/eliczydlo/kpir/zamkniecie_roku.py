@@ -99,8 +99,8 @@ def zapisz_remanent_koncowy(
 ) -> int:
     """Zapisuje remanent końcowy roku podatkowego: na 31.12 albo, gdy działalność
     zakończyła się w tym roku, na dzień zakończenia (`dzien_zakonczenia` z configu).
-    Podstawa spisu na dzień zakończenia: art. 24 ust. 2 i 3a ustawy o PIT oraz art. 14
-    ust. 5 ustawy o VAT, więc każda pozycja takiego spisu niesie stawkę VAT. Spis na
+    Podstawa spisu na dzień zakończenia: § 20 ust. 1 rozporządzenia DU/2025/1299, art. 24
+    ust. 3a ustawy o PIT oraz art. 14 ust. 5 ustawy o VAT, więc każda pozycja takiego spisu niesie stawkę VAT. Spis na
     31.12 stawki nie niesie. Zwraca id wiersza `remanent` (w odróżnieniu od
     `zapisz_remanent_poczatkowy` NIE tworzy wpisu w `kpir_wpis` — wartość
     remanentu końcowego koryguje dochód roczny bezpośrednio (art. 24 ust.

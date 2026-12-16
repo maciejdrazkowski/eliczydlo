@@ -88,7 +88,7 @@ _GROSZ = Decimal("0.01")
 #: dochód narastająco do danego miesiąca.
 ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE = (
     "Zaliczki miesięczne za ten rok liczono narastająco od dochodu pomniejszonego o odliczoną stratę "
-    "z lat ubiegłych (art. 44 ust. 3f w związku z art. 26 ust. 1 i art. 30c ust. 2 ustawy o PIT). "
+    "z lat ubiegłych (art. 44 ust. 3f dla liniowego, ust. 3 pkt 2 i 3 dla skali, w związku z art. 26 ust. 1 i art. 30c ust. 2 ustawy o PIT). "
     "Podatek do zapłaty albo nadpłata to podatek należny po odliczeniu minus zaliczki zapłacone."
 )
 

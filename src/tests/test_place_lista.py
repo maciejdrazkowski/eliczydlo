@@ -506,7 +506,7 @@ def test_odmowa_brak_reguly_na_rok_2027(tmp_path, conn, kontekst):
 
 def test_odmowa_prog_skali_z_kwota_narastajaca(tmp_path, conn, kontekst):
     # Suma przychodów osoby narastająco w roku wypłaty 120 001 zł przekracza
-    # próg skali 120 000 (art. 32 ust. 1 ustawy o PIT): odmowa nazywa kwotę.
+    # próg skali 120 000 (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT): odmowa nazywa kwotę.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst)
     _stopa(cfg, conn, kontekst)

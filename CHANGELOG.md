@@ -76,6 +76,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Teksty dla użytkownika cytują właściwe jednostki przepisów: VIES i 0% dla WDT w art. 42 ust. 1 pkt 1 ustawy o VAT (dotąd pkt 3), PIT-4R w art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT, PIT-4 w art. 38 ust. 1 i art. 42 ust. 1, usługa budowlana w art. 19a ust. 5 pkt 3 lit. a ustawy o VAT zamiast uchylonego art. 28, spis z natury w § 20-22 rozporządzenia DU/2025/1299 zamiast art. 24 ust. 2 PIT (korekta remanentowa zostaje w art. 24 ust. 2), limit zasiłku opiekuńczego w art. 33 ust. 1 pkt 1a i wyjątek dla chorego dziecka w art. 34 zdanie drugie, a zasiłek ZUS w art. 61 ust. 1 i 2. Tekst ustawy o systemie ubezpieczeń społecznych cytuje tekst jednolity Dz.U. 2026 poz. 1474, a nie wygasłe poz. 199.
+- Składka zdrowotna liniowa cytuje art. 79a ust. 1 zamiast art. 81 ust. 2, a rozporządzenie o zaokrąglaniu składek zdrowotnych to rozporządzenie Rady Ministrów (Dz.U. 2017 poz. 1831). Mały ZUS Plus liczy roczny przychód (art. 18c ust. 1), a nie dochód. Stopa wypadkowa 1,67 % cytuje połowę 3,33 % zaokrągloną według § 6 ust. 2 rozporządzenia MPiPS (DU/2002/1692).
+
 - Zaliczka PIT przy skali w kroku 6 (Płatności) i w kodzie QR ma ten sam symbol `PIT` (wykaz, część II, Lp. 1), a przelew z tym tytułem rozpoznaje się w bankowej propozycji jako zaliczkę PIT, tak jak `PPL` przy podatku liniowym. Ekran i kod QR korzystają z jednej funkcji `symbol_zaliczki_pit`. Pozycja bez profilu ma pusty tytuł zamiast zgadniętego symbolu.
 
 - Zbieg tytułów (PIT-11 z umowy o pracę wymagany przy zeznaniu) wynika z okresu 05 10 z zapisaną podstawą z etatu albo z zakresem wyłącznie zdrowotnym bez podstawy. Dotąd każdy okres 05 10 w roku wymagał PIT-11, więc JDG z pełnym ZUS i bez etatu dostawała odmowę zeznania PIT-36 bez powodu.
@@ -95,6 +98,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Danina solidarnościowa: wydruk nazywa wprost, czego nie liczy: straty z art. 9, IP Box, dochód ze skali z innych źródeł niż działalność (w tym z umowy o pracę) i składki społeczne z działalności. Wyjaśnia też, że składka zdrowotna na skali nie jest odliczana zgodnie z ustawą (art. 30c ust. 2 pkt 2 lit. a obejmuje tylko działalność liniową). Dotychczasowe zdanie o składkach społecznych z błędnym ustępem art. 30h ust. 3 zostało usunięte. Kwoty nie zmieniają się. Od daniny za rok 2027 straty pomniejszają podstawę, a IP Box do niej wchodzi (Dz.U. 2026 poz. 1585). Program nie ewidencjonuje strat ani IP Box.
 - Profile ubezpieczeniowe (okno i strona): osoba z rolą „pracownik" widnieje teraz jako „Osoba zgłaszana przez płatnika". Ta sama rola kryje pracownika, zleceniobiorcę i członka zarządu z powołaniem — rodzaj stosunku pokazuje umowa w „Osobach i umowach", nie rola. Kwoty i liczby nie zmieniają się.
 - DRA płatnika z pracownikami i właścicielem JDG: wypadkowa właściciela idzie do kolumny ubezpieczonego (IV.23 i RCA III.B p10), a nie płatnika (IV.26 i RCA III.B p14), bo właściciel finansuje ją sam (art. 16 ust. 4 pkt 1 ustawy o systemie ubezpieczeń społecznych, Dz.U. 2026 poz. 1474). Wypadkowa pracownika bez zmian (art. 16 ust. 3). Sumy IV.37 i IX.02 się nie zmieniają.
+- Cytaty przepisów w komunikatach i opisach zgodne z tekstem ustaw: próg skali zaliczek płatnika (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT), opis grupy składek 05 11 wg załącznika nr 24 pkt I.1 rozporządzenia DU/2026/518, a stanowisko o Funduszu Pracy bez zgadywanego terminu ustawy budżetowej (art. 219 ust. 4 Konstytucji RP).
 
 ### Zmieniono
 

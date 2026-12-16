@@ -254,7 +254,7 @@ python -m eliczydlo kpir zamknij-rok --rok 2026
 python -m eliczydlo kpir remanent-koncowy --rok 2026 --data 2026-12-31 --wartosc 800.00 [--dokument ŚCIEŻKA]
     Zapisuje remanent końcowy (spis z natury na 31.12) — wymagany przed
     kpir zamknij-rok i jpk pkpir. Data musi być dokładnie 31.12 danego
-    roku (art. 24 ust. 2 ustawy o PIT — spis na koniec roku podatkowego).
+    roku (§ 20 ust. 1 rozporządzenia DU/2025/1299 — spis na koniec roku podatkowego).
 
 python -m eliczydlo podatki pit36l --rok 2026
     Wypisuje (i zapisuje do 20_BIEZACE/2026/podatki/PIT-36L_2026.md)

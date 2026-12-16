@@ -122,7 +122,7 @@ class SkladkiSpoleczne:
     ust. 1 u.s.u.s. wspólna podstawa; 0,00 przy tytułach bez składek),
     `podstawa_chorobowej` — po ucięciu do 250% prognozowanego
     przeciętnego wynagrodzenia, gdy chorobowa jest opłacana
-    (art. 19 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
+    (art. 20 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
     Fundusz Solidarnościowy (blok VII DRA, art. 259–261 ustawy o rynku
     pracy), `fgsp` — na FGŚP (dla przedsiębiorcy bez pracowników zawsze
     0,00, art. 9–10 ustawy o ochronie roszczeń pracowniczych)."""
@@ -600,7 +600,7 @@ def _kwoty_od_zadeklarowanej(
     chorobowe_oplacana: bool,
 ) -> SkladkiSpoleczne:
     """Składki E/R/W (+ chorobowa dobrowolna) od zadeklarowanej podstawy;
-    podstawa chorobowej ucięta do 250% prognozy (art. 19 ust. 3)."""
+    podstawa chorobowej ucięta do 250% prognozy (art. 20 ust. 3)."""
     stawka_emerytalna = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
     stawka_rentowa = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_RENTOWA, poczatek)
     stawka_wypadkowa = _stopa_wypadkowa_wlasciciela(conn, poczatek)

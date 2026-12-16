@@ -112,7 +112,7 @@ class Stawki:
             kup_podwyzszone=r.wartosc(r.KUP_PODWYZSZONE, na_dzien),
             kup_procent_zlecenia=r.wartosc(r.KUP_PROCENT_ZLECENIA, na_dzien),
             stawka_pit=r.wartosc(r.PIT_SKALA_STAWKA_I, na_dzien),
-            # 1/12 kwoty zmniejszającej (art. 32 ust. 6 ustawy o PIT, na
+            # 1/12 kwoty zmniejszającej (art. 31b ust. 1 ustawy o PIT, na
             # oświadczenie PIT-2); rok 3600 zł daje 300 zł miesięcznie.
             kwota_zmniejszajaca_miesieczna=_grosz(
                 r.wartosc(r.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, na_dzien) / 12
@@ -216,8 +216,9 @@ def wylicz(
     spoleczne_u = e_u + r_u + c_u
 
     # Podstawa składki zdrowotnej: przychód pomniejszony o potrącone składki
-    # społeczne (art. 81 ust. 1 u.ś.o.z.); przy powołaniu składki społeczne
-    # nie istnieją, więc podstawą jest samo wynagrodzenie (art. 81 ust. 5).
+    # społeczne (art. 81 ust. 6 u.ś.o.z.); przy powołaniu składki społeczne
+    # nie istnieją, a podstawą zdrowotnej jest wynagrodzenie z tytułu powołania
+    # (art. 81 ust. 8 pkt 11a u.ś.o.z.).
     podstawa_zdrowotnej = brutto - spoleczne_u
     zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej)
 

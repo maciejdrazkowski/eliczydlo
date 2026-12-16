@@ -71,7 +71,7 @@ WYKLUCZENIA_KWARTALNE = (
     "poprzedzających je kwartałach dostawy towarów z załącznika nr 15 przekroczyły "
     "50 000 zł w którymkolwiek miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c), po "
     "imporcie towarów na zasadach art. 33a ust. 1 — przez 12 miesięcy po "
-    "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 3d), "
+    "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 4a), "
     "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
     "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
     "na okresy miesięczne. Program nie ma danych o załączniku nr 15 ani o naruszeniach "

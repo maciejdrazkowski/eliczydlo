@@ -1,6 +1,6 @@
 """VIES (`ec.europa.eu`), potwierdzenie rejestracji VAT UE kontrahenta.
 
-Zwolnienie wewnątrzwspólnotowej dostawy towarów (art. 42 ust. 1 pkt 3
+Zwolnienie wewnątrzwspólnotowej dostawy towarów (art. 42 ust. 1 pkt 1
 ustawy o VAT) wymaga potwierdzenia, że nabywca jest zarejestrowanym
 podatnikiem VAT UE. Potwierdzeniem jest odpowiedź systemu VIES; jeśli
 system ją nadał, w wyniku jest numer referencyjny zapytania
@@ -79,7 +79,7 @@ class WynikVies:
             return (
                 f"NIE UDAŁO SIĘ sprawdzić {self.kod_vat} w VIES: {self.blad}\n"
                 "Brak potwierdzenia rejestracji VAT UE nie pozwala zastosować "
-                "zwolnienia z art. 42 ust. 1 pkt 3 ustawy o VAT. Ponów "
+                "zwolnienia z art. 42 ust. 1 pkt 1 ustawy o VAT. Ponów "
                 "sprawdzenie przed wystawieniem faktury."
             )
         if self.wazny:
@@ -95,7 +95,7 @@ class WynikVies:
         return (
             f"{self.kod_vat} NIE jest zarejestrowany jako podatnik VAT UE "
             f"(odpowiedź VIES na dzień {self.data_sprawdzenia}). "
-            "Brak podstawy do zwolnienia z art. 42 ust. 1 pkt 3 ustawy o VAT."
+            "Brak podstawy do zwolnienia z art. 42 ust. 1 pkt 1 ustawy o VAT."
         )
 
 

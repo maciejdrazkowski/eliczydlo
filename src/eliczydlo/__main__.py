@@ -507,8 +507,8 @@ def _polecenie_kpir_remanent(args: argparse.Namespace) -> int:
     if not args.pozycja and not args.spis_pusty:
         print(
             "BŁĄD: podaj --pozycja (co najmniej raz) albo --spis-pusty. "
-            "Spis z natury wymienia towary, nie samą sumę (art. 24 ust. 2 "
-            "ustawy o PIT) — remanent bez żadnego z nich nie jest "
+            "Spis z natury wymienia towary, nie samą sumę (§ 21 ust. 2 "
+            "rozporządzenia DU/2025/1299) — remanent bez żadnego z nich nie jest "
             "sporządzonym spisem."
         )
         return 1
@@ -3201,7 +3201,7 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
     wystąpienie na pozycję, `action="append"` w argparse — ten sam wzorzec
     co `_parsuj_pozycje` dla faktur wyżej) na listę `kpir.model.
     PozycjaRemanentu`. Bez stawki VAT/załącznika 15: spis z natury
-    wycenia towary wg cen zakupu/nabycia (art. 24 ust. 2 ustawy o PIT),
+    wycenia towary wg cen zakupu/nabycia (§ 22 ust. 1 rozporządzenia DU/2025/1299),
     nie sprzedaje ich.
 
     Wartość pozycji NIE jest polem konstruktora — `kpir.model.
@@ -12968,7 +12968,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "jedna pozycja spisu z natury, powtórz --pozycja dla każdej "
             "kolejnej. Podaj TO ALBO --spis-pusty, nigdy oba naraz — "
             "remanent bez żadnego z nich nie jest sporządzonym spisem "
-            "(art. 24 ust. 2 ustawy o PIT: spis wymienia towary, nie samą "
+            "(§ 21 ust. 2 rozporządzenia DU/2025/1299: spis wymienia towary, nie samą "
             "sumę), więc to polecenie odmawia zapisu bez wyboru między "
             "nimi. Format: 'Towar X:10:szt:12.50' (cena wg cen "
             "zakupu/nabycia — wartość pozycji liczy CLI jako ilość × cena "
@@ -13261,7 +13261,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data",
         required=True,
         metavar="YYYY-MM-DD",
-        help="data spisu; musi być 31.12 danego roku (art. 24 ust. 2 ustawy o PIT)",
+        help="data spisu; musi być 31.12 danego roku (§ 20 ust. 1 rozporządzenia DU/2025/1299)",
     )
     remanent_koncowy_parser.add_argument("--wartosc", required=True, help="wartość spisu w zł")
     remanent_koncowy_parser.add_argument(
@@ -13275,8 +13275,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "jedna pozycja spisu z natury na 31.12, powtórz --pozycja dla "
             "każdej kolejnej. Podaj TO ALBO --spis-pusty, nigdy oba naraz "
             "— spis nie da się sporządzić wstecz, więc bez wyboru między "
-            "nimi na TĘ datę to polecenie odmawia zapisu (art. 24 ust. 2 "
-            "ustawy o PIT: spis wymienia towary, nie samą sumę). Format: "
+            "nimi na TĘ datę to polecenie odmawia zapisu (§ 21 ust. 2 "
+            "rozporządzenia DU/2025/1299: spis wymienia towary, nie samą sumę). Format: "
             "'Towar X:10:szt:12.50' (cena wg cen zakupu/nabycia — wartość "
             "pozycji liczy CLI jako ilość × cena i musi się zsumować do "
             "--wartosc)."
@@ -15317,7 +15317,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--usluga-budowlana",
         dest="usluga_budowlana",
         action="store_true",
-        help="pozycje są usługą budowlaną (podatnik podatku odrobionego, art. 28 ustawy o VAT)",
+        help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT)",
     )
     cykliczne_dodaj_parser.add_argument(
         "--co-ile-miesiecy", type=int, required=True, metavar="N", help="cykl w miesiącach, co najmniej 1"
@@ -16567,7 +16567,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     vies_parser = kontrahenci_sub.add_parser(
         "sprawdz-vies",
-        help="sprawdź numer VAT UE w VIES (potwierdzenie dla art. 42 ust. 1 pkt 3 ustawy o VAT)",
+        help="sprawdź numer VAT UE w VIES (potwierdzenie dla art. 42 ust. 1 pkt 1 ustawy o VAT)",
     )
     vies_parser.add_argument("kod_vat", help="np. PL1234567890 albo DE123456789; same cyfry = PL")
 
@@ -17370,7 +17370,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
-        help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 42 ust. 1a u.p.d.o.f.)",
+        help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 38 ust. 1a i art. 42 ust. 1a u.p.d.o.f.)",
     )
     place_pit4r_sub = place_pit4r_parser.add_subparsers(dest="place_pit4r_polecenie", required=True)
     place_pit4r_zbuduj = place_pit4r_sub.add_parser(
@@ -17403,7 +17403,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="potwierdzenie przelewu (PDF, skan): kopia trafia do dane/zalaczniki/, nie do gita",
     )
     place_zasilek_parser = place_sub.add_parser(
-        "zasilek-zus", help="zasiłek ZUS (chorobowy, wypadkowy, macierzyński, opiekuńczy) w ZUSRSA; wypłacany przez ZUS albo przez płatnika (art. 61 ust. 2)"
+        "zasilek-zus", help="zasiłek ZUS (chorobowy, wypadkowy, macierzyński, opiekuńczy) w ZUSRSA; wypłacany przez ZUS albo przez płatnika (art. 61 ust. 1 i 2 ustawy zasiłkowej)"
     )
     place_zasilek_sub = place_zasilek_parser.add_subparsers(dest="place_zasilek_polecenie", required=True)
     place_zasilek_dodaj = place_zasilek_sub.add_parser("dodaj", help="wpisz zasiłek umowy za miesiąc pliku RSA")
@@ -17430,7 +17430,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument(
         "--inni-czlonkowie",
         choices=("tak", "nie"),
-        help="tylko 312: czy poza ubezpieczonym są w gospodarstwie inni członkowie mogący zapewnić opiekę (art. 34)",
+        help="tylko 312: czy poza ubezpieczonym są w gospodarstwie inni członkowie mogący zapewnić opiekę (art. 34 zdanie pierwsze)",
     )
     place_zasilek_dodaj.add_argument(
         "--wariant",
@@ -17440,7 +17440,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument(
         "--dziecko-do-2-lat",
         choices=("tak", "nie"),
-        help="tylko 312 przy innych członkach (art. 34) i rodzaju chore_dziecko_do_14: czy dziecko ma do 2 lat",
+        help="tylko 312 przy innych członkach (art. 34 zdanie drugie) i rodzaju chore_dziecko_do_14 albo dziecko_niepelnosprawne_2a: czy dziecko ma do 2 lat",
     )
     place_zasilek_dodaj.add_argument(
         "--data-porodu",
