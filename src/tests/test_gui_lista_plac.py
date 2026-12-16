@@ -225,3 +225,34 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_dialog_pozycji_niesie_natura_samochod_i_autorskie(qtbot):
+    """Okno przekazuje natura, samochód, dni prywatnego użycia i udział autorski do tej samej usługi co CLI."""
+    dialog = _DodajPozycjeDialog(())
+    qtbot.addWidget(dialog)
+    dialog._brutto.setText("6000,00")
+    dialog._natura.setText("300,00")
+    dialog._samochod.setCurrentIndex(dialog._samochod.findData("do_60kw"))
+    dialog._samochod_dni.setText("10")
+    dialog._autorskie.setText("1000,00")
+
+    dane = dialog.dane()
+
+    assert dane["natura_tekst"] == "300,00"
+    assert dane["samochod"] == "do_60kw"
+    assert dane["samochod_dni_tekst"] == "10"
+    assert dane["autorskie_tekst"] == "1000,00"
+
+
+def test_dialog_pozycji_bez_dodatkow_daje_puste_pola(qtbot):
+    dialog = _DodajPozycjeDialog(())
+    qtbot.addWidget(dialog)
+    dialog._brutto.setText("6000,00")
+
+    dane = dialog.dane()
+
+    assert dane["natura_tekst"] == ""
+    assert dane["samochod"] is None
+    assert dane["samochod_dni_tekst"] == ""
+    assert dane["autorskie_tekst"] == ""

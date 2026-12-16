@@ -221,3 +221,28 @@ def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_s
 
     assert "komunikat-blad" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT id FROM lista_plac") == []
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_sesji, ustawienia):
+    """Strona wpisuje natura, samochód i udział autorski tą samą drogą co CLI: wiersz ma kwoty z usługi."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "natura": "300,00",
+            "samochod": "do_60kw",
+            "samochod_dni": "10",
+            "autorskie": "",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("383.33",)]

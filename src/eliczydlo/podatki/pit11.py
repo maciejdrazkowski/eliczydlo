@@ -8,7 +8,7 @@ Mapowanie wierszy części E wg komentarzy w schemacie `PIT_11(29)_Z_v4-0E.xsd`:
 - wiersz 1 (stosunek pracy, art. 12): umowa o pracę;
 - wiersz 5 (działalność wykonywana osobiście, art. 13 pkt 2, 4-9): członek
   zarządu z wynagrodzeniem (art. 13 pkt 7);
-- wiersz 6 (umowa zlecenia, art. 13 pkt 8): zlecenie;
+- wiersz 6 (umowa zlecenia i umowa o dzieło, art. 13 pkt 8): zlecenie i dzieło;
 - wiersz 12 (zasiłki macierzyńskie, art. 20 ust. 1 i 2 w zw. z art. 31 ustawy zasiłkowej):
   zasiłek 311, 319 i 327 wypłacany przez płatnika;
 - wiersz 15 (inne źródła): zasiłek chorobowy 313, opiekuńczy 312 i wypadkowy 314.
@@ -63,6 +63,7 @@ WIERSZ_ZA_RODZAJEM: dict[str, int] = {
     "umowa_o_prace": 1,
     "powolanie": 5,
     "umowa_zlecenia": 6,
+    "umowa_o_dzielo": 6,
 }
 
 #: Kod zasiłku RSA (`place.zasilki`) -> numer wiersza części E. Zasiłki macierzyńskie idą
@@ -147,6 +148,16 @@ Platnik = PlatnikNiefizyczny | PlatnikFizyczny
 
 
 @dataclass(frozen=True)
+class ZwolnieniePit11:
+    """Przychód zwolniony z art. 21 ust. 1 pkt 148 (ulga dla młodych): wzór P_109 to suma,
+    P_110 i P_111 to jej części ze stosunku pracy i z umowy zlecenia."""
+
+    razem: Decimal
+    stosunek_pracy: Decimal
+    zlecenie: Decimal
+
+
+@dataclass(frozen=True)
 class InformacjaPit11:
     rok: int
     #: Kod urzędu według miejsca zamieszkania podatnika (art. 39 ust. 1 ustawy).
@@ -161,6 +172,8 @@ class InformacjaPit11:
     skladki_spoleczne: Decimal
     #: P_122: składka zdrowotna pobrana przez płatnika (do 9% podstawy).
     zdrowotna: Decimal
+    #: P_109-P_111: przychód zwolniony z art. 21 ust. 1 pkt 148; `None` albo same zera, gdy go nie ma.
+    zwolnione: ZwolnieniePit11 | None = None
 
 
 @functools.lru_cache(maxsize=4)
@@ -295,6 +308,15 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
         _el(pozycje, zaliczka, str(wiersz.zaliczka))
     if info.skladki_spoleczne > 0:
         _el(pozycje, "P_95", _grosze(info.skladki_spoleczne, "P_95"))
+    zwolnione = info.zwolnione
+    if zwolnione is not None and zwolnione.razem > 0:
+        # Przychód zwolniony nie jest w P_29 ani w P_58 (wzór: kwota przychodów bez przychodów wolnych
+        # od podatku), więc idzie osobną pozycją P_109; podział na pracę i zlecenie w P_110 i P_111.
+        _el(pozycje, "P_109", _grosze(zwolnione.razem, "P_109"))
+        if zwolnione.stosunek_pracy > 0:
+            _el(pozycje, "P_110", _grosze(zwolnione.stosunek_pracy, "P_110"))
+        if zwolnione.zlecenie > 0:
+            _el(pozycje, "P_111", _grosze(zwolnione.zlecenie, "P_111"))
     _el(pozycje, "P_121", "2")
     _el(pozycje, "P_122", _grosze(info.zdrowotna, "P_122"))
 

@@ -387,6 +387,8 @@ def test_brak_reguly_na_rok_2027_odmawia():
 
 
 def test_stawki_licza_kwote_zmniejszajaca_z_rocznej():
-    # 1/12 × 3600 = 300 zł — pomniejszenie zaliczki przy PIT-2 (art. 32 ust. 6
-    # ustawy o PIT, t.j. Dz.U. 2026 poz. 592; kwota roczna z art. 27 ust. 1).
-    assert STAWKI.kwota_zmniejszajaca_miesieczna == Decimal("300.00")
+    # 3600 zł rocznie (art. 27 ust. 1). Przy jednym płatniku 1/12 = 300 zł (art. 31b ust. 1 i 3 pkt 1),
+    # przy dwóch 1/24 = 150 zł, przy trzech 1/36 = 100 zł (art. 31b ust. 3 pkt 2 i 3).
+    assert STAWKI.pomniejszenie_miesieczne(1) == Decimal("300.00")
+    assert STAWKI.pomniejszenie_miesieczne(2) == Decimal("150.00")
+    assert STAWKI.pomniejszenie_miesieczne(3) == Decimal("100.00")

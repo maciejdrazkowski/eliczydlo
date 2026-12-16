@@ -4012,6 +4012,8 @@ def zapisz_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> int:
     """„+ Dodaj umowę płatną”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
@@ -4036,6 +4038,8 @@ def zapisz_umowe_placowa(
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=wymiar_etatu,
+        pit2_platnikow=pit2_platnikow,
+        wniosek_31c=wniosek_31c,
     )
 
 
@@ -4058,6 +4062,8 @@ def skoryguj_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -4079,6 +4085,8 @@ def skoryguj_umowe_placowa(
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=wymiar_etatu,
+        pit2_platnikow=pit2_platnikow,
+        wniosek_31c=wniosek_31c,
     )
 
 
@@ -4260,6 +4268,10 @@ def dodaj_pozycje_listy_plac(
     umowa_id: int,
     brutto_tekst: str,
     data_rachunku_tekst: str | None = None,
+    natura_tekst: str = "",
+    samochod: str | None = None,
+    samochod_dni_tekst: str = "",
+    autorskie_tekst: str = "",
 ) -> int:
     """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
     i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
@@ -4272,6 +4284,10 @@ def dodaj_pozycje_listy_plac(
         umowa_id=umowa_id,
         brutto_tekst=brutto_tekst,
         data_rachunku_tekst=data_rachunku_tekst,
+        natura_tekst=natura_tekst,
+        samochod=samochod,
+        samochod_dni_tekst=samochod_dni_tekst,
+        autorskie_tekst=autorskie_tekst,
     )
 
 

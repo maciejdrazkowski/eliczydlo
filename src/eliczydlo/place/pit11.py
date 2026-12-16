@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.place import obliczenia
 from eliczydlo.podatki.pit11 import Adres
 
 
@@ -32,6 +33,8 @@ class PozycjaRoku:
     skladki_spoleczne: Decimal
     zdrowotna: Decimal
     zaliczka: int
+    #: Przychód zwolniony z art. 21 ust. 1 pkt 148 (wzór P_109), 0 gdy brak.
+    zwolniony: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -101,7 +104,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     wiersze = conn.execute(
         "SELECT p.id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, p.kup, "
         "p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
-        "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka "
+        "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21 "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
@@ -118,9 +121,14 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             zasilek_platnika=Decimal(w[4]),
             zasilki=zasilki.get(int(w[0]), ()),
             kup=Decimal(w[5]),
-            skladki_spoleczne=Decimal(w[6]) + Decimal(w[7]) + Decimal(w[8]),
+            skladki_spoleczne=obliczenia.skladki_od_czesci_opodatkowanej(
+                Decimal(w[6]) + Decimal(w[7]) + Decimal(w[8]),
+                brutto=Decimal(w[3]),
+                zwolniony=Decimal(w[11]),
+            ),
             zdrowotna=Decimal(w[9]),
             zaliczka=int(Decimal(w[10])),
+            zwolniony=Decimal(w[11]),
         )
         for w in wiersze
     ]

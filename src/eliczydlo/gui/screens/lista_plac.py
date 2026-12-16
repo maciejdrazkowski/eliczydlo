@@ -89,6 +89,7 @@ _KOLUMNY_POZYCJI = (
 _RODZAJE = {
     "umowa_o_prace": "Umowa o pracę",
     "umowa_zlecenia": "Umowa zlecenia",
+    "umowa_o_dzielo": "Umowa o dzieło",
     "powolanie": "Powołanie (członek zarządu)",
 }
 
@@ -185,11 +186,26 @@ class _DodajPozycjeDialog(QDialog):
         self._brutto.setPlaceholderText("np. 6000,00")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("RRRR-MM-DD, tylko zlecenie i zarząd (nieobowiązkowa)")
+        self._natura = QLineEdit()
+        self._natura.setPlaceholderText("bez samochodu, np. 300,00")
+        self._samochod = QComboBox()
+        self._samochod.addItem("— brak —", None)
+        self._samochod.addItem("do 60 kW (250 zł miesięcznie)", "do_60kw")
+        self._samochod.addItem("powyżej 60 kW (400 zł miesięcznie)", "powyzej_60kw")
+        self._samochod.addItem("elektryczny albo wodorowy (250 zł)", "elektryczny")
+        self._samochod_dni = QLineEdit()
+        self._samochod_dni.setPlaceholderText("1-30; puste = cały miesiąc")
+        self._autorskie = QLineEdit()
+        self._autorskie.setPlaceholderText("część z praw autorskich (tylko KUP twórcy)")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
         uklad_formularza.addRow("Brutto (zł):", self._brutto)
         uklad_formularza.addRow("Data rachunku:", self._rachunek)
+        uklad_formularza.addRow("Świadczenie w naturze (zł):", self._natura)
+        uklad_formularza.addRow("Samochód służbowy (tylko pracownik):", self._samochod)
+        uklad_formularza.addRow("Dni prywatnego użytku:", self._samochod_dni)
+        uklad_formularza.addRow("Część z praw autorskich (zł):", self._autorskie)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -216,6 +232,10 @@ class _DodajPozycjeDialog(QDialog):
             "umowa_id": self._umowa.currentData(),
             "brutto_tekst": self._brutto.text().strip(),
             "data_rachunku_tekst": self._rachunek.text().strip() or None,
+            "natura_tekst": self._natura.text().strip(),
+            "samochod": self._samochod.currentData(),
+            "samochod_dni_tekst": self._samochod_dni.text().strip(),
+            "autorskie_tekst": self._autorskie.text().strip(),
         }
 
 

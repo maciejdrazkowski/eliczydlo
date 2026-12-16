@@ -9917,6 +9917,8 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             kod_tytulu=args.kod,
             kup=args.kup,
             pit2=args.pit2 == "tak",
+            pit2_platnikow=args.pit2_platnikow,
+            wniosek_31c=args.wniosek_31c == "tak",
             ppk=args.ppk,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
             wymiar_etatu=args.wymiar_etatu,
@@ -10233,6 +10235,8 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             kod_tytulu=args.kod,
             kup=args.kup,
             pit2=args.pit2 == "tak",
+            pit2_platnikow=args.pit2_platnikow,
+            wniosek_31c=args.wniosek_31c == "tak",
             ppk=args.ppk,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
             wymiar_etatu=args.wymiar_etatu,
@@ -10459,6 +10463,10 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             umowa_id=args.umowa,
             brutto_tekst=args.brutto,
             data_rachunku_tekst=args.data_rachunku,
+            natura_tekst=args.natura,
+            samochod=args.samochod,
+            samochod_dni_tekst=args.samochod_dni,
+            autorskie_tekst=args.autorskie,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14787,7 +14795,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_dodaj.add_argument(
         "--rodzaj",
         required=True,
-        choices=["umowa_o_prace", "umowa_zlecenia", "powolanie"],
+        choices=["umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"],
     )
     place_umowa_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_umowa_dodaj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
@@ -14797,9 +14805,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_dodaj.add_argument(
         "--kup",
         required=True,
-        choices=["podstawowe", "podwyzszone", "procent20", "brak"],
+        choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"],
+        help="tworca: KUP 50%% z praw autorskich; udział wpisuje się przy pozycji listy (--autorskie)",
     )
     place_umowa_dodaj.add_argument("--pit2", required=True, choices=["tak", "nie"])
+    place_umowa_dodaj.add_argument(
+        "--pit2-platnikow", type=int, default=1, choices=[1, 2, 3],
+        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+    )
+    place_umowa_dodaj.add_argument(
+        "--wniosek-31c", default="nie", choices=["tak", "nie"],
+        help="wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
+    )
     place_umowa_dodaj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
@@ -14843,15 +14860,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_skoryguj.add_argument(
-        "--rodzaj", required=True, choices=["umowa_o_prace", "umowa_zlecenia", "powolanie"]
+        "--rodzaj", required=True, choices=["umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"]
     )
     place_umowa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_umowa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
     place_umowa_skoryguj.add_argument("--kod", default=None, metavar="RRRRRR")
     place_umowa_skoryguj.add_argument(
-        "--kup", required=True, choices=["podstawowe", "podwyzszone", "procent20", "brak"]
+        "--kup", required=True, choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"]
     )
     place_umowa_skoryguj.add_argument("--pit2", required=True, choices=["tak", "nie"])
+    place_umowa_skoryguj.add_argument(
+        "--pit2-platnikow", type=int, default=1, choices=[1, 2, 3],
+        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--wniosek-31c", default="nie", choices=["tak", "nie"],
+        help="wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
+    )
     place_umowa_skoryguj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
@@ -15045,7 +15070,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycja.add_argument("--lista", type=int, required=True, help="numer z `place lista utworz`")
     place_lista_pozycja.add_argument("--umowa", type=int, required=True, help="numer z `place umowa lista`")
-    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="np. 6000,00")
+    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00")
+    place_lista_pozycja.add_argument(
+        "--natura", default="", metavar="KWOTA",
+        help="świadczenie w naturze bez samochodu (przychód, bez wypłaty gotówki); bez niego zostaw puste",
+    )
+    place_lista_pozycja.add_argument(
+        "--samochod", default=None, choices=["do_60kw", "powyzej_60kw", "elektryczny"],
+        help="samochód służbowy do celów prywatnych (art. 12 ust. 2a): silnik; tylko pracownik",
+    )
+    place_lista_pozycja.add_argument(
+        "--samochod-dni", default="", metavar="DNI",
+        help="dni prywatnego użycia w części miesiąca (1-30, 1/30 stawki za dzień); pusto = cały miesiąc",
+    )
+    place_lista_pozycja.add_argument(
+        "--autorskie", default="", metavar="KWOTA",
+        help="część gotówki z praw autorskich (KUP 50%%); tylko umowa z KUP tworca",
+    )
     place_lista_pozycja.add_argument(
         "--data-rachunku",
         default=None,

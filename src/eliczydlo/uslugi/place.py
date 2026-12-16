@@ -412,6 +412,51 @@ def _sprawdz_oswiadczenie(
     return dzien_oswiadczenia
 
 
+def _sprawdz_pit2_i_31c(*, pit2: bool, pit2_platnikow: int) -> None:
+    """Oświadczenie PIT-2 wobec jednego, dwóch albo trzech płatników (art. 31b ust. 2 i 3 ustawy
+    o PIT). Liczba płatników wybiera dzielnik pomniejszenia, więc bez oświadczenia musi zostać 1."""
+    if pit2_platnikow not in (1, 2, 3):
+        raise NieprawidloweDaneError(
+            "Oświadczenie PIT-2 obejmuje jednego, dwóch albo trzech płatników (art. 31b ust. 2 i 3 "
+            "ustawy o PIT).",
+            kod="place.pit2",
+        )
+    if not pit2 and pit2_platnikow != 1:
+        raise NieprawidloweDaneError(
+            "Liczba płatników dotyczy oświadczenia PIT-2. Bez oświadczenia zostaw jednego płatnika.",
+            kod="place.pit2",
+        )
+
+
+def _sprawdz_dzielo_u_pracodawcy(
+    conn: sqlite3.Connection,
+    ubezpieczony_id: int,
+    rodzaj: str,
+    od: date,
+    do: date | None,
+    *,
+    pomin_id: int | None,
+) -> None:
+    """Umowa o dzieło zawarta z pracodawcą, z którym osoba jest w stosunku pracy, podlega
+    ubezpieczeniom jak zatrudnienie (art. 8 ust. 2a ustawy o systemie ubezpieczeń społecznych).
+    Program tego nie liczy, więc taka umowa jest odmową."""
+    if rodzaj != "umowa_o_dzielo":
+        return
+    wiersz = conn.execute(
+        "SELECT 1 FROM umowa_placowa WHERE ubezpieczony_id = ? AND rodzaj = 'umowa_o_prace' "
+        "AND id IS NOT ? AND ? <= COALESCE(obowiazuje_do, '9999-12-31') AND ? >= obowiazuje_od LIMIT 1",
+        (ubezpieczony_id, pomin_id, od.isoformat(), (do or date.max).isoformat()),
+    ).fetchone()
+    if wiersz is not None:
+        raise NieprawidloweDaneError(
+            "Umowa o dzieło z własnym pracodawcą: ta osoba ma u tego płatnika umowę o pracę w tym "
+            "okresie. Dzieło wtedy podlega ubezpieczeniom jak zatrudnienie (art. 8 ust. 2a ustawy o "
+            "systemie ubezpieczeń społecznych), a program tego nie liczy. Wpisz wynagrodzenie jako "
+            "umowę o pracę.",
+            kod="place.dzielo",
+        )
+
+
 def _slownik_umowy(
     *,
     ubezpieczony_id: int,
@@ -428,6 +473,8 @@ def _slownik_umowy(
     zarzad_inny_platnik: bool | None,
     wymiar_etatu: str | None,
     zakres: tuple[str, ...],
+    pit2_platnikow: int,
+    wniosek_31c: bool,
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia."""
     return {
@@ -445,6 +492,8 @@ def _slownik_umowy(
         "zarzad_inny_platnik": zarzad_inny_platnik,
         "wymiar_etatu": wymiar_etatu,
         "zakres": list(zakres),
+        "pit2_platnikow": pit2_platnikow,
+        "wniosek_31c": wniosek_31c,
     }
 
 
@@ -569,6 +618,8 @@ def zapisz_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -595,6 +646,8 @@ def zapisz_umowe_placowa(
     )
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
+        _sprawdz_dzielo_u_pracodawcy(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
+    if osoba is not None:
         if osoba[3] != "pracownik":
             raise NieprawidloweDaneError(
                 f"Ten PESEL jest już w kartotece z rolą „{osoba[3]}”. Umowę płacową "
@@ -602,6 +655,7 @@ def zapisz_umowe_placowa(
                 kod="place.osoba",
             )
         _sprawdz_nakladanie(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
+    _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dra(conn, przed=None, po=(pola.od, pola.do))
 
     with operacja(conn, kontekst), transakcja(conn):
@@ -628,6 +682,8 @@ def zapisz_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła umowę: {blad}", kod="place.baza") from blad
@@ -651,6 +707,8 @@ def zapisz_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             ),
         )
         return id_nowy
@@ -675,6 +733,8 @@ def skoryguj_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -699,6 +759,8 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
     )
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
+    _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
+    _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
         _sprawdz_wymiar_w_zlozonej_dra(
             cfg,
@@ -728,6 +790,8 @@ def skoryguj_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła korektę: {blad}", kod="place.baza") from blad
@@ -751,6 +815,8 @@ def skoryguj_umowe_placowa(
                 zarzad_inny_platnik=stara.zarzad_inny_platnik,
                 wymiar_etatu=stara.wymiar_etatu,
                 zakres=stara.zakres,
+                pit2_platnikow=stara.pit2_platnikow,
+                wniosek_31c=stara.wniosek_31c,
             ),
             dane_po=_slownik_umowy(
                 ubezpieczony_id=stara.ubezpieczony_id,
@@ -767,6 +833,8 @@ def skoryguj_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             ),
         )
 
@@ -1141,6 +1209,9 @@ def _zwolnienie_mlodych(
     roku wypłaty. Zwolnienie idzie tylko z przychodu, składki liczy się od całego brutto."""
     if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) >= int(stawki.zwolnienie_wiek_do):
         return Decimal("0")
+    if umowa.rodzaj == "powolanie":
+        # Art. 21 ust. 1 pkt 148 wymienia pracę, zlecenie i dzieło (art. 13 pkt 8), nie członka zarządu.
+        return Decimal("0")
     wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
     )
@@ -1158,9 +1229,17 @@ def _licz_pozycje(
     pierwszy: date,
     ostatni: date,
     data_wyplaty: date,
+    natura_kwota: Decimal = Decimal("0"),
+    samochod: str | None = None,
+    samochod_dni: int | None = None,
+    autorskie: Decimal = Decimal("0"),
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
-    wyliczenie. Zwraca kwoty po zaokrągleniach."""
+    wyliczenie. Zwraca kwoty po zaokrągleniach.
+
+    `brutto` to wynagrodzenie w gotówce. Świadczenie w naturze (`natura_kwota` i samochód
+    służbowy) dochodzi do przychodu, ale nie do netto. `autorskie` to część gotówki z praw
+    autorskich, z KUP 50% dla umowy z `kup` = tworca."""
     if not umowa.wynagradzany:
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa.id} jest nieodpłatnym powołaniem: osoba nie dostaje "
@@ -1200,41 +1279,124 @@ def _licz_pozycje(
             kod="place.nieobecnosci",
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
+
+    # Samochód służbowy do celów prywatnych (art. 12 ust. 2a) to natura pracownika.
+    natura_samochodu = Decimal("0")
+    if samochod is not None:
+        if umowa.rodzaj != "umowa_o_prace":
+            raise NieprawidloweDaneError(
+                "Samochód służbowy do celów prywatnych dotyczy pracownika (art. 12 ust. 2a "
+                "ustawy o PIT). Dla tej umowy wpisz natury bez samochodu.",
+                kod="place.natura",
+            )
+        try:
+            natura_samochodu = obliczenia.natura_samochodu(stawki, samochod, samochod_dni)
+        except ValueError as blad:
+            raise NieprawidloweDaneError(str(blad), kod="place.natura") from blad
+    natura = natura_kwota + natura_samochodu
+    przychod = brutto + natura
+
+    if autorskie and umowa.kup != "tworca":
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} nie ma KUP twórcy. Udział z praw autorskich wymaga umowy "
+            "z KUP „tworca” (art. 22 ust. 9 pkt 3 ustawy o PIT).",
+            kod="place.kup",
+        )
+    if autorskie > brutto:
+        raise NieprawidloweDaneError(
+            f"Udział z praw autorskich ({autorskie} zł) jest większy od wynagrodzenia pozycji "
+            f"({brutto} zł).",
+            kod="place.kup",
+        )
+    # KUP twórcy łączy się z zwykłym KUP rodzaju umowy dla reszty przychodu (pracy: stała
+    # kwota, zlecenia i dzieła: 20%).
+    kup_bazowe = umowa.kup
+    if umowa.kup == "tworca":
+        kup_bazowe = "podstawowe" if umowa.rodzaj == "umowa_o_prace" else "procent20"
+
     pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
-    # Zlecenie do progu z rejestru (art. 30 ust. 1 pkt 5a) idzie ryczałtem 12%, bez KUP
-    # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem w tej samej pozycji.
-    ryczalt = umowa.rodzaj == "umowa_zlecenia" and brutto <= stawki.ryczalt_zlecenia_prog
+    # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
+    # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
+    ryczalt = umowa.rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= stawki.ryczalt_zlecenia_prog
     if ryczalt and zasilek_platnika:
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {brutto} zł idzie ryczałtem 12%, a w tej samej "
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, a w tej samej "
             f"pozycji jest zasiłek płatnika {zasilek_platnika} zł. Zasiłek nie łączy się "
             "z ryczałtem: program nie rozdzieli tej pozycji.",
+            kod="place.ryczalt",
+        )
+    if ryczalt and autorskie:
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, bez KUP. Udział z praw "
+            "autorskich nie łączy się z ryczałtem w tej samej pozycji.",
             kod="place.ryczalt",
         )
     zwolniony = _zwolnienie_mlodych(
         conn,
         umowa,
-        brutto=brutto,
+        brutto=przychod,
         data_wyplaty=data_wyplaty,
         urodzenie=urodzenie,
         stawki=stawki,
     )
-    wynik = obliczenia.wylicz(
-        brutto=brutto,
-        wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
-        zasilek_platnika=zasilek_platnika,
-        zakres=umowa.zakres,
-        kup=umowa.kup,
-        pit2=umowa.pit2,
-        stopa_wypadkowa=stopa,
-        plec=obliczenia.plec_z_pesel(pesel),
-        urodzenie=urodzenie,
-        pierwszy_dzien=pierwszy,
-        stawki=stawki,
-        zwolniony=zwolniony,
-        ryczalt=ryczalt,
-    )
+    # Roczny limit KUP twórcy (art. 22 ust. 9a): pierwszy przedział skali, pomniejszony o KUP
+    # twórcy już zatwierdzone w roku wypłaty. Przycięcie jest wynikiem przepisu, nie zgadywaniem.
+    limit_kup = None
+    if autorskie:
+        # Art. 22 ust. 9a: KUP z ust. 9 pkt 1–3 (pracownik i twórca) razem nie przekraczają pierwszego progu
+        # skali w roku. Art. 22 ust. 9aa dokłada przychód zwolniony ze stosunku pracy. Limit dla części
+        # autorskiej to to, co zostaje po KUP i zwolnieniu z innych pozycji oraz z tej pozycji.
+        zajete = lista_plac.obciazenie_limitu_kup_roku(
+            conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
+        )
+        stala_pracy = Decimal("0")
+        if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
+            stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
+        zwolniony_pracy = zwolniony if umowa.rodzaj == "umowa_o_prace" else Decimal("0")
+        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
+
+    def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
+        return obliczenia.wylicz(
+            brutto=przychod,
+            wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
+            zasilek_platnika=zasilek_platnika,
+            zakres=umowa.zakres,
+            kup=kup_bazowe,
+            pit2=pit2,
+            stopa_wypadkowa=stopa,
+            plec=obliczenia.plec_z_pesel(pesel),
+            urodzenie=urodzenie,
+            pierwszy_dzien=pierwszy,
+            stawki=stawki,
+            zwolniony=zwolniony,
+            ryczalt=ryczalt,
+            natura=natura,
+            autorskie=autorskie,
+            limit_kup_autorski=limit_kup,
+            pit2_platnikow=umowa.pit2_platnikow,
+            bez_zaliczki=bez_zaliczki,
+        )
+
+    wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
+    # Wniosek z art. 31c: dopóki dochód u tego płatnika w roku (łącznie z tą pozycją) nie przekroczy
+    # progu, zaliczki się nie pobiera. Po przekroczeniu zaliczki liczy się bez pomniejszenia z art. 31b.
+    if umowa.wniosek_31c and not ryczalt:
+        przed = lista_plac.suma_roku_wyplaty_osoby(
+            conn, umowa.ubezpieczony_id, rok=data_wyplaty.year, kolumna="podstawa_pit"
+        )
+        if przed + wynik.podstawa_pit <= stawki.wniosek_31c_prog_dochodu:
+            wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=True)
+        else:
+            wynik = wylicz(pit2=False, bez_zaliczki=False)
+
+    if wynik.netto < Decimal("0"):
+        raise NieprawidloweDaneError(
+            f"Gotówka z pozycji ({brutto} zł) nie wystarcza na składki i zaliczkę od świadczeń "
+            f"w naturze ({natura} zł). Natura nie jest wypłacana, więc składki i zaliczka idą z gotówki: "
+            "zmniejsz natura albo podnieś wynagrodzenie w gotówce.",
+            kod="place.natura",
+        )
 
     # Progi narastająco: stan z zatwierdzonych list plus TA pozycja. Rok wypłaty
     # podaje wołający (przychód narasta według roku wypłaty).
@@ -1242,7 +1404,7 @@ def _licz_pozycje(
         conn, umowa, rok_wyplaty=data_wyplaty.year, rok_naleznosci=pierwszy.year
     )
     _sprawdz_progi(
-        przychod=przychod_zatw + brutto + zasilek_platnika,
+        przychod=przychod_zatw + przychod + zasilek_platnika,
         podstawa_er=podstawa_zatw + wynik.podstawa_spoeczna,
         prog_skali=stawki.prog_skali,
         ograniczenie_roczne=stawki.ograniczenie_roczne,
@@ -1300,8 +1462,16 @@ def dodaj_pozycje_listy_plac(
     umowa_id: int,
     brutto_tekst: str,
     data_rachunku_tekst: str | None = None,
+    natura_tekst: str = "",
+    samochod: str | None = None,
+    samochod_dni_tekst: str = "",
+    autorskie_tekst: str = "",
 ) -> int:
-    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Odmowy: lista
+    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
+    w gotówce; `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
+    samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
+    w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
+    Pusta kwota to zero. Odmowy: lista
     zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, brak stopy, brak
     reguły na rok, progi narastająco, data rachunku przy wynagrodzeniu pracownika, zasiłek
     w pozycji ryczałtowej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
@@ -1335,6 +1505,20 @@ def dodaj_pozycje_listy_plac(
                 kod="place.ksiegowanie",
             )
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    natura_kwota = _kwota(natura_tekst, "Natura") if natura_tekst.strip() else Decimal("0")
+    autorskie = _kwota(autorskie_tekst, "Udział z praw autorskich") if autorskie_tekst.strip() else Decimal("0")
+    samochod_dni: int | None = None
+    if samochod_dni_tekst.strip():
+        if samochod is None:
+            raise NieprawidloweDaneError(
+                "Dni prywatnego użycia dotyczą samochodu służbowego: wpisz też jego silnik.",
+                kod="place.natura",
+            )
+        if not samochod_dni_tekst.strip().isdigit():
+            raise NieprawidloweDaneError(
+                "Dni prywatnego użycia to liczba całkowita od 1 do 30.", kod="place.natura"
+            )
+        samochod_dni = int(samochod_dni_tekst.strip())
     wynik = _licz_pozycje(
         conn,
         umowa=umowa,
@@ -1344,6 +1528,10 @@ def dodaj_pozycje_listy_plac(
         pierwszy=pierwszy,
         ostatni=ostatni,
         data_wyplaty=lista.data_wyplaty,
+        natura_kwota=natura_kwota,
+        samochod=samochod,
+        samochod_dni=samochod_dni,
+        autorskie=autorskie,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -3648,6 +3836,8 @@ def _informacja(
     kod_urzedu = _kod_urzedu(cfg, adres.kod_urzedu)
 
     sumy: dict[int, list[Decimal]] = {}
+    zwolnione_pracy = Decimal(0)
+    zwolnione_zlecenia = Decimal(0)
     for p in pozycje:
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
@@ -3657,7 +3847,13 @@ def _informacja(
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        s[0] += p.brutto
+        # Przychód zwolniony z art. 21 ust. 1 pkt 148 idzie do P_109 (P_110 pracy, P_111 zlecenia),
+        # w wierszu zostaje tylko przychód opodatkowany.
+        s[0] += p.brutto - p.zwolniony
+        if p.rodzaj == "umowa_o_prace":
+            zwolnione_pracy += p.zwolniony
+        else:
+            zwolnione_zlecenia += p.zwolniony
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
         for kod, kwota in p.zasilki:
@@ -3698,6 +3894,11 @@ def _informacja(
         wiersze=wiersze,
         skladki_spoleczne=sum((p.skladki_spoleczne for p in pozycje), Decimal(0)),
         zdrowotna=sum((p.zdrowotna for p in pozycje), Decimal(0)),
+        zwolnione=podatki_pit11.ZwolnieniePit11(
+            razem=zwolnione_pracy + zwolnione_zlecenia,
+            stosunek_pracy=zwolnione_pracy,
+            zlecenie=zwolnione_zlecenia,
+        ),
     )
 
 
