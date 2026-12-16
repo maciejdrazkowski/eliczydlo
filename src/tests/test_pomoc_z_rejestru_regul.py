@@ -124,3 +124,44 @@ def test_pomoc_stawek_cit_podaje_stawki_z_rejestru(monkeypatch, capsys):
     assert "dają stawkę 7% tylko po `cit stawka potwierdz`" in profil
     assert "„pozostaly” 23%. Dwa tytuły" in profil
     assert "warunki stawki 7% (art. 19 ust. 1 pkt 2" in stawka
+
+
+def test_pomoc_amortyzacji_podaje_limity_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.AMORT_JEDNORAZOWY_LIMIT_EURO, Decimal("60000"))
+
+    tekst = _pomoc(capsys, "srodki-trwale", "przyjmij", "--help")
+
+    # Jednorazowa amortyzacja do limitu w euro z art. 22k ust. 7 ustawy o PIT, przeliczanego kursem NBP.
+    assert "z limitem 60 000 euro w złotych po kursie NBP" in tekst
+
+
+def test_pomoc_zakupu_podaje_prog_amortyzacji_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL, Decimal("12000"))
+
+    zakup = _pomoc(capsys, "kpir", "zaksieguj", "zakup", "--help")
+    zagraniczny = _pomoc(capsys, "kpir", "zaksieguj", "zakup-zagraniczny", "--help")
+
+    # Art. 22d ust. 1 ustawy o PIT: powyżej progu koszt idzie odpisami, nie od razu do KPiR.
+    assert "powyżej 12 000 zł wartości początkowej (z VAT nieodliczonym)" in zakup
+    assert "powyżej 12 000 zł wartości początkowej koszt nie idzie do KPiR" in zagraniczny
+
+
+def test_pomoc_kategorii_samochodu_podaje_limity_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.SAMOCHOD_LIMIT_KAT_A, Decimal("230000"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.SAMOCHOD_LIMIT_KAT_B, Decimal("160000"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.SAMOCHOD_LIMIT_KAT_C, Decimal("110000"))
+
+    tekst = _pomoc(capsys, "kpir", "zaksieguj", "zakup", "--help")
+
+    assert "a (230 000 zł, także pojazd elektryczny), b (160 000), c (110 000)" in tekst
+
+
+def test_pomoc_kup_tworcy_podaje_procent_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.KUP_PROCENT_TWORCA, Decimal("0.40"))
+
+    umowa = _pomoc(capsys, "place", "umowa", "dodaj", "--help")
+    pozycja = _pomoc(capsys, "place", "lista", "pozycja", "--help")
+
+    # KUP twórcy z praw autorskich (art. 22 ust. 9 pkt 3 ustawy o PIT, zgodnie z rejestrem).
+    assert "tworca: KUP 40% z praw autorskich" in umowa
+    assert "część gotówki z praw autorskich (KUP 40%)" in pozycja

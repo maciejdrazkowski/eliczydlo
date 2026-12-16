@@ -3835,7 +3835,10 @@ def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}.")
-    print("Terminy zgłoszeń (7 dni od zmiany) są w skrzynce pracy i na pulpicie.")
+    print(
+        f"Terminy zgłoszeń ({_liczba_przepisowa(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data)} dni od zmiany) "
+        "są w skrzynce pracy i na pulpicie."
+    )
     conn.close()
     return 0
 
@@ -8774,7 +8777,8 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         default="liniowa",
         help=(
             "metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1); "
-            "jednorazowa (art. 22k ust. 7) z limitem 50 000 euro w złotych po kursie NBP "
+            "jednorazowa (art. 22k ust. 7) z limitem "
+            f"{_liczba_przepisowa(rejestr_regul.AMORT_JEDNORAZOWY_LIMIT_EURO, date.today())} euro w złotych po kursie NBP "
             "z art. 22k ust. 12, który program pobiera przy przyjęciu"
         ),
     )
@@ -12566,7 +12570,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
-            "powyżej 10 000 zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
+            f"powyżej {_liczba_przepisowa(rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL, date.today())} zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
             "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
         ),
     )
@@ -12583,7 +12587,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--leasing-kategoria",
         choices=["a", "b", "c"],
         default=None,
-        help="kategoria samochodu jak w pkt 4: a (225 000 zł, także pojazd elektryczny), b (150 000), c (100 000)",
+        help=(
+            f"kategoria samochodu jak w pkt 4: a ({_liczba_przepisowa(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, date.today())} zł, także pojazd elektryczny), "
+            f"b ({_liczba_przepisowa(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, date.today())}), "
+            f"c ({_liczba_przepisowa(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, date.today())})"
+        ),
     )
     zakup_parser.add_argument(
         "--leasing-czesc-objeta-limitem",
@@ -12732,7 +12740,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
-            "powyżej 10 000 zł wartości początkowej koszt nie idzie do KPiR, tylko odpisami"
+            f"powyżej {_liczba_przepisowa(rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL, date.today())} zł wartości początkowej koszt nie idzie do KPiR, tylko odpisami"
         ),
     )
 
@@ -16642,7 +16650,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kup",
         required=True,
         choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"],
-        help="tworca: KUP 50%% z praw autorskich; udział wpisuje się przy pozycji listy (--autorskie)",
+        help=f"tworca: KUP {_procent_przepisowy(rejestr_regul.KUP_PROCENT_TWORCA, date.today())}%% z praw autorskich; udział wpisuje się przy pozycji listy (--autorskie)",
     )
     place_umowa_dodaj.add_argument("--pit2", required=True, choices=["tak", "nie"])
     place_umowa_dodaj.add_argument(
@@ -17010,7 +17018,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycja.add_argument(
         "--autorskie", default="", metavar="KWOTA",
-        help="część gotówki z praw autorskich (KUP 50%%); tylko umowa z KUP tworca",
+        help=f"część gotówki z praw autorskich (KUP {_procent_przepisowy(rejestr_regul.KUP_PROCENT_TWORCA, date.today())}%%); tylko umowa z KUP tworca",
     )
     place_lista_pozycja.add_argument(
         "--data-rachunku",

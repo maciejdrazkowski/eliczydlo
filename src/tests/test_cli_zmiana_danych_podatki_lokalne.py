@@ -123,3 +123,22 @@ def test_podatki_lokalne_zapisz_bez_kwoty_konczy_sie_jedynka_i_nie_zapisuje(repo
     assert "BŁĄD" in capsys.readouterr().out
     assert _uruchom(repo, "podatki-lokalne", "stan", "--rok", "2027") == 0
     assert "nie ma wpisanej decyzji" in capsys.readouterr().out
+
+def test_zmiana_danych_termin_w_komunikacie_z_rejestru(repo, capsys, monkeypatch):
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.podatki import rejestr_regul
+
+    nowe = tuple(
+        replace(r, wartosc=Decimal("14")) if r.klucz == rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+    kod = _uruchom(repo, "podmiot", "zmiana-danych", "--data", "2027-03-03")
+
+    # Termin zgłoszenia zmiany danych w CEIDG liczy się od dnia zmiany; tekst idzie za rejestrem na ten dzień.
+    assert kod == 0
+    assert "Terminy zgłoszeń (14 dni od zmiany) są w skrzynce pracy i na pulpicie." in capsys.readouterr().out
+
