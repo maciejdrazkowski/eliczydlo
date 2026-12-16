@@ -1535,6 +1535,8 @@ def _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, klient) -> KreatorFakt
     dialog._pole_kraj_nabywcy.setText("DE")
     dialog._combo_rodzaj_id.setCurrentText("vat_ue")
     dialog._pole_waluta.setText("EUR")
+    # Faktura w walucie obcej wymaga trybu VAT (domena odmawia zwolnienia z art. 113); domyślny tryb kreatora to zwolnienie.
+    dialog._combo_tryb_vat.setCurrentText("vat")
     dialog._pole_kurs_vat.setText("4,2500")
     dialog._pole_tabela_vat.setText("171/A/NBP/2026")
     dialog._pole_data_kursu_vat.setText("2026-08-24")
