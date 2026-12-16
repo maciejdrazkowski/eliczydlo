@@ -58,6 +58,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
     QWidget,
 )
@@ -506,6 +507,66 @@ class PominFaktureZakupuDialog(QDialog):
 
     def powod(self) -> str:
         return self._pole_powod.text().strip()
+
+
+class UzupelnijKursZakupuDialog(QDialog):
+    """Zbiera tryb uzupełnienia kursu faktury zakupu w walucie bez kursu NBP PRZED wywołaniem
+    `polecenia.uzupelnij_kurs_zakupu`. Tryb NBP pobiera kurs w tle, wpis ręczny wymaga kursu i tabeli
+    z tabeli NBP. Nic nie jest wypełniane za użytkownika."""
+
+    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Uzupełnij kurs")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {wiersz.numer_faktury} jest w walucie {wiersz.waluta} i nie ma kursu NBP.\n"
+                "Bez kursu faktura nie wejdzie do KPiR."
+            )
+        )
+        self._nbp = QRadioButton("Pobierz kurs z NBP (ostatni dzień roboczy przed wystawieniem)")
+        self._reczny = QRadioButton("Wpisz kurs i tabelę z tabeli NBP")
+        self._nbp.setChecked(True)
+        uklad.addWidget(self._nbp)
+        uklad.addWidget(self._reczny)
+
+        formularz = QFormLayout()
+        self._pole_kurs = QLineEdit()
+        self._pole_kurs.setPlaceholderText("kurs, np. 4,3100")
+        self._pole_tabela = QLineEdit()
+        self._pole_tabela.setPlaceholderText("tabela, np. 173/A/NBP/2026")
+        formularz.addRow("Kurs:", self._pole_kurs)
+        formularz.addRow("Tabela:", self._pole_tabela)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Uzupełnij")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+        self._nbp.toggled.connect(self._odswiez)
+        self._pole_kurs.textChanged.connect(self._odswiez)
+        self._pole_tabela.textChanged.connect(self._odswiez)
+        self._odswiez()
+
+    def _odswiez(self, *_argumenty: object) -> None:
+        reczny = self._reczny.isChecked()
+        self._pole_kurs.setEnabled(reczny)
+        self._pole_tabela.setEnabled(reczny)
+        gotowe = self.z_nbp() or bool(self.kurs() and self.tabela())
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
+
+    def z_nbp(self) -> bool:
+        return self._nbp.isChecked()
+
+    def kurs(self) -> str:
+        return self._pole_kurs.text().strip()
+
+    def tabela(self) -> str:
+        return self._pole_tabela.text().strip()
 
 
 class ParametryZakupuZagranicznego(TypedDict):
