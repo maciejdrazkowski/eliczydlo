@@ -232,7 +232,7 @@ def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
         obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -263,7 +263,7 @@ def test_strona_v7k_ostrzega_o_12_miesiacach_od_rejestracji(
         obowiazuje_od=od,
         forma_opodatkowania="liniowy",
         status_vat="czynny",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -282,7 +282,7 @@ def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto,
         obowiazuje_od=date(2025, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -423,7 +423,7 @@ def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawien
         obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -559,3 +559,19 @@ def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ks
     assert "/vat-jpk/podglad-plik" in odp.text
     # Czynny podatnik miesięczny ma też sekcję wysyłki z podglądem UPO.
     assert "/vat-jpk/podglad?okres=2026-09&amp;typ=upo" in odp.text
+
+
+def test_v7m_uzasadnienie_bez_korekty_odmawia_i_strona_ma_pole_uzasadnienia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Pierwsze złożenie (brak JPK za okres, CelZlozenia 1) z uzasadnieniem to błąd:
+    odmowa 409 przed plikiem i bez wiersza. Strona odmowy ma pole uzasadnienia dla korekty."""
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja")
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES, uzasadnienie="Pomyłka"))
+
+    assert odp.status_code == 409
+    assert "Uzasadnienie dotyczy tylko korekty" in odp.text
+    assert 'name="uzasadnienie"' in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja") == przed

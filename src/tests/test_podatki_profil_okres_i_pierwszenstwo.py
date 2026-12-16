@@ -229,7 +229,7 @@ _OD_DZIALALNOSCI = date(2026, 1, 1)
 
 
 def test_jpk_kwartalny_caly_miesiac_kwartalny_daje_true(conn):
-    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, czestotliwosc_jpk="kwartalna")
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
 
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is True
 
@@ -245,7 +245,7 @@ def test_jpk_kwartalny_zmiana_metody_w_trakcie_miesiaca_daje_none(conn):
     program nie zgaduje (`None`). Stara reguła `kwartalna wygrywa` gubiła wpłatę
     cicho; teraz wołający odmawia z komunikatem."""
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
-            czestotliwosc_jpk="kwartalna")
+            czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
     _zapisz(conn, obowiazuje_od=date(2026, 8, 15), czestotliwosc_jpk="miesieczna")
 
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is None
@@ -260,7 +260,7 @@ def test_rejestracja_vat_w_srodku_kwartalu_nie_jest_zmiana_metody(conn):
         conn,
         obowiazuje_od=date(2026, 1, 1),
         status_vat="niezarejestrowany",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
     )
 
     profil.zaplanuj_zmiane(
@@ -279,7 +279,7 @@ def test_rejestracja_vat_w_srodku_kwartalu_nie_jest_zmiana_metody(conn):
 def test_zaplanuj_zmiane_metody_w_srodku_kwartalu_odmawia(conn):
     """Zmiana metody 15.08 (w trakcie kwartału) odrzucana przy zapisie: art. 99 ust. 3
     zmienia metodę tylko od początku kwartału. Profil zostaje bez zmian."""
-    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna")
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
 
     with pytest.raises(NieprawidloweDaneError, match="od pierwszego dnia kwartału"):
         profil.zaplanuj_zmiane(
@@ -296,7 +296,7 @@ def test_zaplanuj_zmiane_metody_w_srodku_kwartalu_odmawia(conn):
 
 
 def test_zaplanuj_zmiane_metody_od_poczatku_kwartalu_przechodzi(conn):
-    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna")
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
 
     profil.zaplanuj_zmiane(
         conn,
@@ -315,7 +315,7 @@ def test_zaplanuj_zmiane_metody_od_poczatku_kwartalu_przechodzi(conn):
 def test_jpk_kwartalny_dzien_bez_profilu_daje_none(conn):
     """Profil od 15.08 bez wcześniejszego: dni 1–14.08 nie mają profilu, więc
     metody nie da się rozstrzygnąć (`None`), nie zakłada się miesięcznej."""
-    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), czestotliwosc_jpk="kwartalna")
+    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
 
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is None
 
@@ -324,7 +324,7 @@ def test_jpk_kwartalny_dzien_nieczynny_nie_dokleda_metody(conn):
     """Zwolniony dzień nie ma metody: nie zmienia wyniku. Zwolniony od 15.08 przy
     kwartalnej przed nim daje `True` (metoda z dni czynnych), a nie `None`."""
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
-            czestotliwosc_jpk="kwartalna")
+            czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
     _zapisz(conn, obowiazuje_od=date(2026, 8, 15), status_vat="zwolniony",
             czestotliwosc_jpk="miesieczna")
 
@@ -341,7 +341,7 @@ def test_okres_przed_dzialalnoscia_vat_nie_dotyczy_a_metody_nie_ma(tmp_path, con
     działalności. Miesiąc rejestracji obejmuje cały miesiąc (True)."""
     cfg = _cfg(tmp_path, status_vat="czynny")
     _zapisz(conn, obowiazuje_od=date(2026, 8, 15), status_vat="czynny",
-            czestotliwosc_jpk="kwartalna")
+            czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
 
     assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", date(2026, 8, 15)) is True
     assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-07", date(2026, 8, 15)) is False

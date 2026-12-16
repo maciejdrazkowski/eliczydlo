@@ -58,6 +58,10 @@
                   <label for="f-{{ p.id }}">Id faktury (nie dotyczy przy braku dopasowania)</label>
                   <input type="number" id="f-{{ p.id }}" name="faktura_id" min="1" inputmode="numeric">
                 </div>
+                <div class="pole">
+                  <label for="k-{{ p.id }}">Kurs NBP z ostatniego dnia roboczego przed zapłatą (tylko rachunek w walucie faktury w walucie obcej; puste przy zapłacie w złotych)</label>
+                  <input type="text" id="k-{{ p.id }}" name="kurs" inputmode="decimal" placeholder="np. 4,2500">
+                </div>
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>

@@ -91,6 +91,7 @@ from typing import Literal
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
@@ -100,11 +101,14 @@ from eliczydlo.ksef.dosylka import (
 )
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
+from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
+from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -118,12 +122,16 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
@@ -516,6 +524,142 @@ def _termin_sprawozdania(dzien_bilansowy: date) -> date:
     return min(date(rok, miesiac, 1) + timedelta(days=dzien_bilansowy.day - 1), koniec)
 
 
+def _o_miesiace(dzien: date, miesiace: int) -> date:
+    """`dzien` przesunięty o `miesiace` arytmetycznie, dzień przycinany do
+    długości miesiąca docelowego (31.12 + 6 miesięcy = 30.06)."""
+    indeks = dzien.month - 1 + miesiace
+    rok, miesiac = dzien.year + indeks // 12, indeks % 12 + 1
+    return date(rok, miesiac, min(dzien.day, _koniec_miesiaca(rok, miesiac).day))
+
+
+def _termin_zatwierdzenia(dzien_bilansowy: date) -> date:
+    """Termin zatwierdzenia sprawozdania przez zgromadzenie: 6 miesięcy od
+    dnia bilansowego (art. 53 ust. 1 ustawy o rachunkowości)."""
+    return _o_miesiace(dzien_bilansowy, 6)
+
+
+def _termin_zestawienia_obrotow(dzien_bilansowy: date) -> date:
+    """Zestawienie obrotów i sald za rok obrotowy: do 85. dnia po dniu
+    bilansowym (art. 24 ust. 5 pkt 2 ustawy o rachunkowości)."""
+    return dzien_bilansowy + timedelta(days=85)
+
+
+def _terminy_zdarzen(
+    zdarzenia: tuple[uslugi_zdarzenia.Zdarzenie, ...],
+    zakonczony: ksiegi_model.OkresObrotowy | None,
+) -> tuple[list[tuple[date, str]], list[tuple[date, str]], list[_BrakTerminu]]:
+    """`(przesuwane, nieprzesuwane, braki)` z dat zdarzeń spółki.
+
+    Terminy rejestrowe (NIP, REGON, CRBR, KRS, otwarcie ksiąg) i PCC od umowy
+    spółki liczą się z dat wpisanych przez człowieka. Pozycji bez daty nie ma:
+    program nie wie, że zdarzenie zaszło, dopóki ktoś go nie wpisze.
+    Termin roczny (zatwierdzenie, KRS po uchwale) liczy się z dnia bilansowego
+    zakończonego okresu i wymaga uchwały z tym dniem bilansowym; bez niej
+    wraca brak, nie data z kalendarza."""
+    przesuwane: list[tuple[date, str]] = []
+    nieprzesuwane: list[tuple[date, str]] = []
+    braki: list[_BrakTerminu] = []
+
+    pierwsze = [z.data for z in zdarzenia if z.rodzaj in ("umowa_spolki", "wpis_krs")]
+    if pierwsze:
+        nieprzesuwane.append(
+            (
+                min(pierwsze) + timedelta(days=15),
+                "Otwarcie ksiąg rachunkowych: 15 dni od pierwszego zdarzenia",
+            )
+        )
+
+    for zdarzenie in zdarzenia:
+        if zdarzenie.rodzaj == "wpis_krs":
+            nieprzesuwane.append(
+                (
+                    zdarzenie.data + timedelta(days=21),
+                    f"NIP i REGON po wpisie do KRS z {zdarzenie.data.isoformat()}",
+                )
+            )
+            nieprzesuwane.append(
+                (
+                    dzien_roboczy_numer(zdarzenie.data, 14),
+                    f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
+                )
+            )
+        elif zdarzenie.rodzaj == "zbycie_udzialow":
+            nieprzesuwane.append(
+                (
+                    dzien_roboczy_numer(zdarzenie.data, 14),
+                    f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}",
+                )
+            )
+        elif zdarzenie.rodzaj == "zmiana_krs":
+            nieprzesuwane.append(
+                (
+                    zdarzenie.data + timedelta(days=7),
+                    f"Zgłoszenie zmiany do KRS z {zdarzenie.data.isoformat()}",
+                )
+            )
+        elif zdarzenie.rodzaj == "umowa_spolki" and zdarzenie.forma == "s24":
+            kwota = podatki_pcc.podatek_od_umowy_spolki(
+                zdarzenie.kapital_grosze or 0,
+                zdarzenie.oplaty_grosze or 0,
+                zdarzenie.data,
+            )
+            if kwota > 0:
+                przesuwane.append(
+                    (
+                        podatki_pcc.termin_zaplaty(zdarzenie.data),
+                        f"PCC od umowy spółki z {zdarzenie.data.isoformat()}: {kwota} zł",
+                    )
+                )
+
+    if zakonczony is None:
+        return przesuwane, nieprzesuwane, braki
+    uchwaly = [
+        z
+        for z in zdarzenia
+        if z.rodzaj == "uchwala_zatwierdzenia" and z.bilans == zakonczony.data_do
+    ]
+    nieprzesuwane.append(
+        (
+            _termin_zestawienia_obrotow(zakonczony.data_do),
+            f"Zestawienie obrotów i sald za okres obrotowy {zakonczony.nazwa}",
+        )
+    )
+    nieprzesuwane.append(
+        (
+            _termin_zatwierdzenia(zakonczony.data_do),
+            f"Zatwierdzenie sprawozdania za okres obrotowy {zakonczony.nazwa} przez zgromadzenie",
+        )
+    )
+    if uchwaly:
+        ostatnia = max(uchwaly, key=lambda z: z.data)
+        nieprzesuwane.append(
+            (
+                ostatnia.data + timedelta(days=15),
+                f"Złożenie sprawozdania w KRS za okres obrotowy {zakonczony.nazwa}, 15 dni od uchwały",
+            )
+        )
+    else:
+        braki.append(_brak_uchwaly(zakonczony))
+    return przesuwane, nieprzesuwane, braki
+
+
+def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
+    """Termin złożenia sprawozdania w KRS liczy się od uchwały, której nie ma."""
+    return _BrakTerminu(
+        identyfikator=f"termin:brak-uchwaly:{zakonczony.data_do.isoformat()}",
+        tytul="Brak uchwały zatwierdzającej: termin KRS niepoliczalny",
+        zdanie=(
+            f"Okres obrotowy {zakonczony.nazwa} nie ma wpisanej uchwały zatwierdzającej "
+            "sprawozdanie, więc termin złożenia w KRS nie jest policzalny."
+        ),
+        cel_nawigacji="",
+        naprawa=(
+            "python -m eliczydlo zdarzenia dodaj --rodzaj uchwala_zatwierdzenia "
+            f"--bilans {zakonczony.data_do.isoformat()} --data <data uchwały>"
+        ),
+    )
+
+
 def _pozycja_terminu(termin: terminarz_model.Termin, dzisiaj: date) -> PozycjaSkrzynki:
     dni = (termin.data - dzisiaj).days
     brak_generatora = _DOPISEK_BRAK_GENERATORA in termin.opis
@@ -610,7 +754,7 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
     # nie zna, jest gorsza od jej braku.
     naprawa=(
         "python -m eliczydlo cit profil ustal --od <RRRR-MM-DD> "
-        "--status <maly|rozpoczynajacy|pozostaly> "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
         "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
     ),
 )
@@ -724,6 +868,23 @@ def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return terminarz_model.pit4r_roczny(sorted(lata))
 
 
+def _terminy_pit11_na_wniosek(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin PIT-11 po wniosku pracownika (art. 39 ust. 2 ustawy o PIT) dla każdego wniosku,
+    na który informacja za ten rok jeszcze nie wyszła."""
+    return [terminarz_model.pit11_na_wniosek(data) for data in place_pit11.wnioski_bez_informacji(conn)]
+
+
+def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
+    w roku nie ma czego wykazać, więc nie ma terminu."""
+    lata = {
+        lista.data_wyplaty.year
+        for lista in place_lista.lista_list(conn)
+        if lista.status == place_lista.STATUS_ZATWIERDZONA
+    }
+    return terminarz_model.pit11_roczny(sorted(lata))
+
+
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin zaliczek PIT-4 (art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
     zatwierdzone listy niosą dodatnią sumę zaliczek. Bez zatwierdzonej listy nie ma terminu."""
@@ -757,6 +918,8 @@ def _terminy_spolki(
     if zaliczka is not None:
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
+    przesuwane.extend(_terminy_pit11(conn))
+    przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
     przesuwane.extend(_terminy_vat26(conn))
 
@@ -783,6 +946,13 @@ def _terminy_spolki(
                 f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
             )
         )
+
+    zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
+        uslugi_zdarzenia.odczytaj(conn), zakonczony
+    )
+    przesuwane.extend(zdarzeniowe_przesuwane)
+    nieprzesuwane.extend(zdarzeniowe_nieprzesuwane)
+    braki.extend(braki_zdarzen)
 
     terminy = najblizsze(
         dzisiaj,
@@ -873,6 +1043,94 @@ def _terminy_jpk_kr_pd(
     return terminy, braki
 
 
+#: Pierwszy rok, za który JPK_PKPiR i JPK_ST obowiązują podatnika składającego
+#: JPK_V7M (art. 66 ust. 1 pkt 1 ustawy zmieniającej, Dz.U. 2021 poz. 2105):
+#: rok podatkowy po 31.12.2025.
+_ROK_JPK_KPIR_MIESIECZNY = 2026
+
+#: Pierwszy rok dla pozostałych podatników, czyli składających JPK_V7K, zwolnionych
+#: z VAT i bez VAT (art. 66 ust. 1 pkt 2): rok podatkowy po 31.12.2026.
+_ROK_JPK_KPIR_POZOSTALI = 2027
+
+
+def _brak_jpk_kpir(rok: int) -> _BrakTerminu:
+    """JPK_PKPiR za `rok` może obowiązywać, ale profil nie mówi, czy firma składa
+    JPK_V7M, czy JPK_V7K. Termin zgadnięty z kalendarza byłby dokładnie tym, czego
+    program nie wpisuje."""
+    return _BrakTerminu(
+        identyfikator=f"termin:jpk-kpir-nieustalony:{rok}",
+        tytul=f"JPK_PKPiR za {rok} r. niepoliczalny: profil nie rozstrzyga metody JPK",
+        zdanie=(
+            f"Profil podatkowy nie mówi jednoznacznie, czy w {rok} r. w czynnych "
+            "miesiącach firma składa JPK_V7M czy JPK_V7K, a od tego zależy, czy za "
+            "ten rok składa się JPK_PKPiR i JPK_ST (art. 66 ust. 1 ustawy zmieniającej, "
+            "Dz.U. 2021 poz. 2105). Program nie wpisuje terminu zgadywanego."
+        ),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa="python -m eliczydlo podatki profil pokaz",
+    )
+
+
+def _obowiazek_jpk_kpir(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> tuple[bool | None, str]:
+    """`(obowiązek, uwaga)` JPK_PKPiR i JPK_ST za `rok`. `None`, gdy profil nie
+    rozstrzyga: wtedy program nie zgaduje i nie wpisuje terminu.
+
+    Rok 2026 zależy od miesięcy: wystarczy jeden czynny miesiąc składany jako JPK_V7M,
+    żeby obowiązek był (wariant wcześniejszy). Rok mieszany, czyli taki, w którym
+    obok miesięcy JPK_V7M jest kwartalna albo zwolniona część działalności, dostaje uwagę."""
+    if rok < _ROK_JPK_KPIR_MIESIECZNY:
+        return False, ""
+    if rok >= _ROK_JPK_KPIR_POZOSTALI:
+        return True, ""
+    poczatek = (cfg.data_rozpoczecia.year, cfg.data_rozpoczecia.month)
+    jest_miesieczny = False
+    jest_inny_tryb = False
+    for miesiac in range(1, 13):
+        okres = f"{rok:04d}-{miesiac:02d}"
+        dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia)
+        if dotyczy is None:
+            return None, ""
+        if dotyczy is False:
+            # Miesiąc z działalnością, w którym VAT nie dotyczy firmy, czyni rok mieszanym.
+            jest_inny_tryb = jest_inny_tryb or (rok, miesiac) >= poczatek
+            continue
+        kwartalna = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+        if kwartalna is None:
+            return None, ""
+        if kwartalna:
+            jest_inny_tryb = True
+        else:
+            jest_miesieczny = True
+    if not jest_miesieczny:
+        return False, ""
+    if jest_inny_tryb:
+        return (
+            True,
+            "Rok mieszany: w części miesięcy firma nie składa JPK_V7M (zwolniona, "
+            "niezarejestrowana albo kwartalna). Program przyjmuje wcześniejszy obowiązek "
+            "(art. 66 ust. 1 pkt 1 ustawy zmieniającej); rozstrzyga doradca.",
+        )
+    return True, ""
+
+
+def _termin_jpk_kpir(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[tuple[int, str] | None, _BrakTerminu | None]:
+    """`((rok, uwaga), None)` albo `(None, brak)` dla najbliższego JPK_PKPiR, którego
+    termin jeszcze nie minął. Lata bez obowiązku są pomijane, więc po roku z samym
+    JPK_V7K pierwszy plik wypada za następny rok."""
+    rok = terminarz_model.rok_jpk_kpir_nastepny(dzisiaj)
+    while True:
+        obowiazek, uwaga = _obowiazek_jpk_kpir(cfg, conn, rok)
+        if obowiazek is None:
+            return None, _brak_jpk_kpir(rok)
+        if obowiazek:
+            return (rok, uwaga), None
+        rok += 1
+
+
 def _reguly_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[tuple[int, str], ...]:
@@ -959,6 +1217,49 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     )
 
 
+def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
+    """Zgłoszenie VAT-R przed zmianą statusu VAT na czynny w profilu podatnika.
+
+    Art. 96 ust. 5 ustawy o VAT: zgłoszenie (aktualizację) składa się przed dniem, od którego status
+    się zmienia: przed pierwszą sprzedażą opodatkowaną, przed utratą zwolnienia albo przed początkiem
+    miesiąca rezygnacji ze zwolnienia. Zmiana profilu wchodzi zawsze od jego dnia początku, więc każdy
+    z tych terminów wypada w dniu poprzedzającym ten dzień. Termin nie przesuwa się na dzień roboczy: zgłoszenie
+    ma być złożone przed zdarzeniem, a przesunięcie wypadłoby już po nim."""
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    return tuple(
+        (
+            nowy.obowiazuje_od - timedelta(days=1),
+            f"zgłoszenie VAT-R przed {nowy.obowiazuje_od.isoformat()}: zmiana statusu VAT na czynny "
+            "(art. 96 ust. 5 ustawy o VAT)",
+        )
+        for poprzedni, nowy in zip(profile, profile[1:])
+        if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
+    )
+
+def _terminy_zawiadomienia_kwartalnego(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> list[terminarz_model.Termin]:
+    """Zawiadomienie przed pierwszym kwartałem na deklaracjach kwartalnych (art. 99 ust. 3 pkt 1
+    ustawy o VAT). Dotyczy profilu kwartalnego bez metody kasowej: mali podatnicy na metodzie
+    kasowej składają kwartalnie bez zawiadomienia (art. 99 ust. 2), a przy braku odpowiedzi
+    o metodę termin nie powstaje, bo odmowa właśnie wymaga tej odpowiedzi."""
+    wynik: list[terminarz_model.Termin] = []
+    for profil in podatki_profil.lista(conn):
+        if (
+            profil.status_vat != "czynny"
+            or profil.czestotliwosc_jpk != "kwartalna"
+            or profil.metoda_kasowa is not False
+        ):
+            continue
+        poczatek = profil.obowiazuje_od
+        if poczatek.day != 1 or poczatek.month not in (1, 4, 7, 10):
+            continue
+        termin = terminarz_model.termin_zawiadomienia_kwartalnego(poczatek)
+        if termin.data >= dzisiaj:
+            wynik.append(termin)
+    return wynik
+
+
 def terminy_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -974,9 +1275,14 @@ def terminy_podmiotu(
             [*_terminy_spolki(cfg, conn, dzisiaj)[0], *_terminy_zmian_ksef(dzisiaj)],
             key=lambda t: (t.data, t.opis),
         )
-    # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK tylko gdy
-    # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`.
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(dzisiaj)
+    # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK_V7 tylko gdy
+    # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`;
+    # JPK_PKPiR i JPK_ST wchodzą tylko za rok, którego obowiązek profil rozstrzyga.
+    jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
+    jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
+    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
+        dzisiaj, jpk_za_rok=jpk_za_rok, jpk_uwaga=jpk_uwaga
+    )
     return sorted(
         [
             *najblizsze(
@@ -987,16 +1293,23 @@ def terminy_podmiotu(
                     *_reguly_jpk(cfg, conn, dzisiaj),
                 ),
                 terminy_jednorazowe=(
-                    terminarz_model.TERMIN_JPK_PKPIR_2026,
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),
+                    *_terminy_pit11(conn),
+                    *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
                     *_terminy_vat26(conn),
+                    *uslugi_podatki_lokalne.terminy(conn),
                 ),
-                terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+                terminy_jednorazowe_nieprzesuwane=(
+                    *nieprzesuwane,
+                    *_terminy_vat_r(conn),
+                    *uslugi_zmiana_danych.terminy(conn),
+                ),
             ),
             *_terminy_zmian_ksef(dzisiaj),
+            *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
         ],
         key=lambda t: (t.data, t.opis),
     )
@@ -1006,13 +1319,14 @@ def uwaga_terminow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     """Jedno zdanie (albo kilka sklejonych) o tym, dlaczego lista
     `terminy_podmiotu` jest NIEPEŁNA — puste, gdy jest pełna.
 
-    Tor KPiR nigdy nie ma powodu: jego terminy liczą się z kalendarza i
-    z niczego więcej. Spółce brakuje terminów, gdy nie ma okresu
-    obrotowego albo kartoteki podatkowej — i to jest brak wiedzy
+    Tor KPiR ma powód tylko wtedy, gdy profil nie pozwala ustalić, czy za
+    rok składa się JPK_PKPiR i JPK_ST. Spółce brakuje terminów, gdy nie ma
+    okresu obrotowego albo kartoteki podatkowej — i to jest brak wiedzy
     programu, który ma być widoczny na ekranie, a nie zamilczany pustym
     miejscem (reguła twarda 5)."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return ""
+        brak = _termin_jpk_kpir(cfg, conn, dzisiaj)[1]
+        return brak.zdanie if brak is not None else ""
     return " ".join(brak.zdanie for brak in _terminy_spolki(cfg, conn, dzisiaj)[1])
 
 
@@ -1259,14 +1573,15 @@ def _pozycja_braku_terminu(brak: _BrakTerminu) -> PozycjaSkrzynki:
 def _pozycje_towarzyszace(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
-    """Pozycje spółki, które NIE SĄ terminami: opisy braków (`_Brak
-    Terminu`).
+    """Pozycje, które NIE SĄ terminami: opisy braków (`_BrakTerminu`) obu
+    torów ksiąg.
 
     Zostają w Skrzynce, a nie w `terminy_podmiotu`, bo Pulpit pokazuje
     DATY — powód niepełnej listy dostaje osobno, jednym zdaniem z
     `uwaga_terminow`."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return ()
+        brak = _termin_jpk_kpir(cfg, conn, dzisiaj)[1]
+        return () if brak is None else (_pozycja_braku_terminu(brak),)
     braki = _terminy_spolki(cfg, conn, dzisiaj)[1]
     return tuple(_pozycja_braku_terminu(b) for b in braki)
 
@@ -1568,6 +1883,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY,
+        # Termin wniosku o zmianę danych dotyczy wyłącznie JDG (CEIDG i NIP); spółka zgłasza do KRS.
+        rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI,
         rejestr_regul.RYCZALT_STAWKA_PKT_1,
         rejestr_regul.RYCZALT_STAWKA_PKT_2,
         rejestr_regul.RYCZALT_STAWKA_PKT_2A,
@@ -1610,7 +1927,12 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 #: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost
 #: z rejestru, nie przez moduł stawek roku.
 _KLUCZE_SPOLKI = frozenset(
-    {rejestr_regul.CIT_STAWKA_PODSTAWOWA, rejestr_regul.CIT_STAWKA_OBNIZONA}
+    {
+        rejestr_regul.CIT_STAWKA_PODSTAWOWA,
+        rejestr_regul.CIT_STAWKA_OBNIZONA,
+        rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+        rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,
+    }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
 #: czytają wprost z rejestru (`uslugi.zwolnienie_vat.limit_roku`), nie przez
@@ -1623,8 +1945,19 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+        rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.OPLATA_ZA_POLECENIE,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+        # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
+        rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
+        rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,
+        # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
+        rejestr_regul.VAT_STAWKA_PODSTAWOWA,
+        rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+        # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
+        rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
     }
 )
 
@@ -2259,13 +2592,12 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
                     f"Faktura zakupu {f.numer_faktury} ({f.sprzedawca_nazwa}, "
                     f"NIP {f.sprzedawca_nip}, {f.brutto} zł brutto, z "
                     f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
-                    "wykazie MF. Zapłata powyżej 15 000 zł na rachunek "
-                    "spoza wykazu oznacza brak kosztu (art. 22p ust. 1 "
-                    "ustawy o PIT, art. 15d ustawy o CIT), a ZAW-NR składa "
-                    "się w 7 dni od dnia zlecenia przelewu, przy pierwszej "
-                    "zapłacie na ten rachunek (art. 117ba § 3 pkt 2 "
-                    "Ordynacji podatkowej, na którą odsyła art. 22p ust. 4 "
-                    "pkt 1 ustawy o PIT)."
+                    "wykazie MF. "
+                    f"{ZDANIE_SKUTKU_SPOZA_WYKAZU} "
+                    "Zawiadomienie ZAW-NR składa się w 7 dni od dnia zlecenia "
+                    "przelewu, przy pierwszej zapłacie na ten rachunek "
+                    "(art. 117ba § 3 pkt 2 Ordynacji podatkowej, na którą "
+                    "odsyła art. 22p ust. 4 pkt 1 ustawy o PIT)."
                 ),
                 termin=None,
                 termin_tekst="",
@@ -2313,10 +2645,12 @@ def _pozycje_zaplat_zakupow(
                     zdanie=(
                         f"{wspolne} NIE jest w wykazie podatników VAT — "
                         "najświeższe sprawdzenie na białej liście dało wynik "
-                        "odmowny. Zapłata na rachunek spoza wykazu oznacza "
-                        "brak kosztu (art. 22p ust. 1 ustawy o PIT, art. 15d "
-                        "ustawy o CIT) przy transakcji powyżej 15 000 zł, a "
-                        "przede wszystkim może być przelewem na fałszywy "
+                        "odmowny. Zapłata na rachunek spoza wykazu grozi "
+                        "odpowiedzialnością solidarną (art. 117ba § 1 Ordynacji "
+                        "podatkowej), a dla faktury sprzed 1.01.2027 także "
+                        "brakiem kosztu (art. 22p ust. 1 ustawy o PIT) przy "
+                        "transakcji powyżej 15 000 zł. Zapłata może być też "
+                        "przelewem na fałszywy "
                         "rachunek. Zapłać dopiero po wyjaśnieniu rachunku z "
                         "dostawcą."
                     ),
@@ -2788,7 +3122,7 @@ def _pozycje_profilu_cit(
             cel_nawigacji="",
             naprawa=(
                 f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
-                "--status <maly|rozpoczynajacy|pozostaly> "
+                "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
                 "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
             ),
         ),
@@ -2830,6 +3164,39 @@ def _pozycje_monitoringu(
     )
 
 
+def _pozycje_podatkow_lokalnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Brak wpisu decyzji albo deklaracji za bieżący rok, gdy w poprzednich latach podatek
+    był wpisany (`uslugi.podatki_lokalne.braki`). Pozycja znika, gdy wpis za rok powstanie.
+
+    Spółka tego źródła nie dostaje: podatki lokalne w programie są dla JDG, a odmowę
+    wpisu wydaje sama usługa."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"podatek-lokalny-brak:{brak.podatek}:{brak.rok}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul=f"Brak wpisu: {uslugi_podatki_lokalne.PODATKI[brak.podatek]} za {brak.rok} r.",
+            zdanie=(
+                f"W poprzednich latach był wpisany {uslugi_podatki_lokalne.PODATKI[brak.podatek]}, "
+                f"za {brak.rok} r. wpisu nie ma. Wpisz decyzję gminy albo deklarację z ratami."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Podatki lokalne",
+            cel_nawigacji="Podatki lokalne",
+            naprawa=(
+                f"python -m eliczydlo podatki-lokalne zapisz --rok {brak.rok} --podatek {brak.podatek} "
+                "--dokument decyzja --rata RRRR-MM-DD;KWOTA"
+            ),
+        )
+        for brak in uslugi_podatki_lokalne.braki(conn, dzisiaj)
+    )
+
+
 # --- salda wyciągów bankowych (migracja 0059) ------------------------------
 
 
@@ -2861,6 +3228,48 @@ def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
             ),
         )
         for r in rozjazdy
+    )
+
+
+# --- kod PKD 2025 (od 1.01.2027) -----------------------------------------
+
+
+#: Identyfikator pozycji potwierdzenia PKD. Strona czyta go, żeby pokazać przycisk.
+IDENTYFIKATOR_PKD = "pkd:2025:potwierdzenie"
+
+
+def _pozycje_pkd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Od 1.01.2027 firma ma kod PKD 2025 (DU/2024/1936 § 2 ust. 1). Pozycja
+    czeka na potwierdzenie zapisane w dzienniku; po potwierdzeniu znika. Kod
+    zmieniony w konfiguracji wymaga potwierdzenia od nowa."""
+    if dzisiaj < date(2027, 1, 1) or uslugi_zdarzenia.pkd_potwierdzony(cfg, conn):
+        return ()
+    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    if pkd:
+        zdanie = (
+            f"Od 1.01.2027 obowiązuje PKD 2025. Potwierdź, że firma ma kod {pkd} "
+            "z konfiguracji, czyli jest to kod PKD 2025."
+        )
+    else:
+        zdanie = (
+            "Od 1.01.2027 obowiązuje PKD 2025, a w konfiguracji nie ma kodu PKD. "
+            "Wpisz kod firmy i potwierdź go."
+        )
+    return (
+        PozycjaSkrzynki(
+            identyfikator=IDENTYFIKATOR_PKD,
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="PKD 2025: potwierdź kod firmy",
+            zdanie=zdanie,
+            termin=None,
+            termin_tekst="",
+            zrodlo="Dziennik",
+            cel_nawigacji="",
+            naprawa="python -m eliczydlo zdarzenia pkd-potwierdz",
+        ),
     )
 
 
@@ -2954,7 +3363,9 @@ def skrzynka_pracy(
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
         ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
+        ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
+        ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

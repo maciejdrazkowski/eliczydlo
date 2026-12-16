@@ -117,7 +117,7 @@ from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K, ostrzezenie_kwartalne
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.klienci import formularze_faktury
-from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
+from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikRachunku, WynikWeryfikacji
 
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
@@ -152,7 +152,7 @@ from eliczydlo.podatki import pit37 as podatki_pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
-from eliczydlo.podatki.cit import RODZAJE_ROZNIC
+from eliczydlo.podatki.cit import PotwierdzenieStawki, RODZAJE_ROZNIC
 from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
@@ -192,8 +192,10 @@ from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
 from eliczydlo.uslugi import wezwania as uslugi_wezwania
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
@@ -248,6 +250,8 @@ from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
+from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
 
@@ -599,6 +603,9 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
         "kurs_pit",
         "tabela_pit",
         "data_publikacji_pit",
+        "nabywca_rozlicza_podatek",
+        "vat_ue_posrednik",
+        "vat_ue_ostatni",
     }
 )
 _POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
@@ -684,8 +691,12 @@ def _przygotuj_dane_z_formularza(
             kurs_pit=_napis_opcjonalny(pola.get("kurs_pit")),
             tabela_pit=_napis_opcjonalny(pola.get("tabela_pit")),
             data_publikacji_pit=_napis_opcjonalny(pola.get("data_publikacji_pit")),
+            nabywca_rozlicza_podatek=pola.get("nabywca_rozlicza_podatek"),
+            vat_ue_posrednik=pola.get("vat_ue_posrednik"),
+            vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
         ),
         pozycje_faktury,
+        rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
     )
     return zbuduj_dane, pozycje_faktury
 
@@ -1884,6 +1895,13 @@ def odrzuc_propozycje_reguly(
     uslugi_kpir.odrzuc_propozycje_reguly(cfg, conn, sprzedawca_nip, kontekst=kontekst)
 
 
+def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
+    """Dzień obowiązku podatkowego importu usług: od niego kurs VAT bierze się z
+    ostatniego dnia roboczego przed tym dniem. Okno i strona pobierają kurs VAT dla
+    tego dnia (ta sama funkcja usługowa co CLI, reguła 4)."""
+    return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
+
+
 def dodaj_zakup_zagraniczny(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1894,12 +1912,16 @@ def dodaj_zakup_zagraniczny(
     kraj_dostawcy: str,
     nr_vat_dostawcy: str,
     data_wystawienia: str,
+    data_wykonania: str,
     data_zaplaty: str,
     waluta: str,
     kwota_netto: str,
     kwota_vat: str | None = None,
     kurs_nbp: str | None = None,
     tabela_nbp: str | None = None,
+    kurs_vat: str | None = None,
+    tabela_vat: str | None = None,
+    usluga_zwolniona: bool | None = None,
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
     kolumna_kosztu: str = "15",
@@ -1918,16 +1940,52 @@ def dodaj_zakup_zagraniczny(
         kraj_dostawcy=kraj_dostawcy,
         nr_vat_dostawcy=nr_vat_dostawcy,
         data_wystawienia=data_wystawienia,
+        data_wykonania=data_wykonania,
         data_zaplaty=data_zaplaty,
         waluta=waluta,
         kwota_netto=kwota_netto,
         kwota_vat=kwota_vat,
         kurs_nbp=kurs_nbp,
         tabela_nbp=tabela_nbp,
+        kurs_vat=kurs_vat,
+        tabela_vat=tabela_vat,
+        usluga_zwolniona=usluga_zwolniona,
         vat_do_kosztow=vat_do_kosztow,
         opis=opis,
         kolumna_kosztu=kolumna_kosztu,
         srodek_trwaly=srodek_trwaly,
+    )
+
+
+def zapisz_dokument_wewnetrzny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data_zdarzenia: str,
+    nazwa_odbiorcy: str,
+    wartosc: str,
+    stawka: str,
+    ilosc: str | None = None,
+    odliczenie: str | None = None,
+    ewidencja: str | None = None,
+) -> uslugi_rejestr_vat.WynikDokumentuWewnetrznego:
+    """Dokument wewnętrzny VAT (art. 7 ust. 2, art. 8 ust. 2): ta sama funkcja co
+    `rejestr-vat dokument-wewnetrzny` i strona. `cfg` stoi pierwszy, bo wątek roboczy
+    okna woła każde zlecenie jako `(cfg, conn, ...)`; sama usługa go nie potrzebuje.
+    Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
+    return uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        data_zdarzenia=data_zdarzenia,
+        nazwa_odbiorcy=nazwa_odbiorcy,
+        wartosc=wartosc,
+        stawka=stawka,
+        ilosc=ilosc,
+        odliczenie=odliczenie,
+        ewidencja=ewidencja,
     )
 
 
@@ -2039,6 +2097,56 @@ def sprawdz_rachunek_dostawcy(
         kwota=kwota,
         client=client,
     )
+
+
+def zapisz_zawiadomienie_zaw_nr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nip: str,
+    rachunek: str,
+    data_zlozenia: date,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr` w wierszu poleceń."""
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=nip,
+        rachunek=rachunek,
+        data_zlozenia=data_zlozenia,
+        kontekst=kontekst,
+    )
+
+
+def zapisz_zaplate_bez_rachunku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota_tekst: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Kwota idzie napisem z formularza; parsuje ją usługa, bo `klienci/**`
+    nie importuje `decimal`. Zwraca kwotę zapisaną w bazie."""
+    return uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data=data,
+        kwota_tekst=kwota_tekst,
+        kontekst=kontekst,
+    )
+
+
+def komunikat_kosztu_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+) -> KomunikatKosztu:
+    """Odczyt z bazy: liczy usługa, okno i strona tylko pokazują `tekst`."""
+    return uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_zakupu_id)
 
 
 def sprawdz_kontrahenta_gus(
@@ -2188,6 +2296,41 @@ def oznacz_zakup_jako_nie_srodek(
         kontekst=kontekst,
         faktura_zakupu_id=faktura_zakupu_id,
         uzasadnienie=uzasadnienie,
+    )
+
+
+def zakupy_do_ksiegowania(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[uslugi_kpir.ZakupDoKsiegowania, ...]:
+    return uslugi_kpir.zakupy_do_ksiegowania(conn)
+
+
+def korekta_vat_po_utracie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+) -> uslugi_kpir.WynikKorektyVatPoUtracie:
+    return uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst, rok=rok
+    )
+
+
+def oznacz_zakup_jako_reprezentacje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    reprezentacja: bool,
+) -> None:
+    uslugi_kpir.oznacz_zakup_jako_reprezentacje(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        reprezentacja=reprezentacja,
     )
 
 
@@ -2445,6 +2588,8 @@ def zapisz_profil_podatkowy(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2464,6 +2609,8 @@ def zapisz_profil_podatkowy(
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
+        wylaczenia_art113=wylaczenia_art113,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -2480,6 +2627,8 @@ def zaplanuj_zmiane_profilu_podatkowego(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2499,6 +2648,27 @@ def zaplanuj_zmiane_profilu_podatkowego(
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
+        wylaczenia_art113=wylaczenia_art113,
+        metoda_kasowa=metoda_kasowa,
+    )
+
+
+def ustaw_metode_kasowa_profilu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    metoda_kasowa: bool,
+) -> None:
+    """Wpis odpowiedzi „metoda kasowa tak/nie” w istniejącym profilu. Okno, strona i CLI
+    wołają tę samą funkcję (reguła 4); odmowa dla profilu bez czynnego VAT pada tu."""
+    return uslugi_podatki.ustaw_metode_kasowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=profil_id,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -2567,6 +2737,7 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """„+ Dodaj okres ubezpieczenia" — CZYNNOŚĆ
     ODDZIELNA od „+ Dodaj profil ubezpieczonego": zakłada okres dla JUŻ
@@ -2585,6 +2756,7 @@ def zapisz_okres_ubezpieczenia(
         zakres_skladek=zakres_skladek,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
         podstawa_deklarowana=podstawa_deklarowana,
+        podstawa_er_z_etatu=podstawa_er_z_etatu,
     )
 
 
@@ -2868,11 +3040,15 @@ def generuj_jpk_v7m(
     *,
     kontekst: Kontekst,
     zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
 ) -> WynikGeneracji:
     """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
     wybiera, gdzie idzie nadwyżka z P_53: zwrot na rachunek zamiast przeniesienia (P_62).
-    Okno, strona i CLI `jpk v7m --zwrot` wołają tę samą funkcję."""
-    return uslugi_jpk.generuj_v7m(cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin)
+    `uzasadnienie` jest wymagane przy nadpłacie ponad próg z art. 81 § 2b OP, gdy JPK za
+    okres jest już złożony. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
+    return uslugi_jpk.generuj_v7m(
+        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+    )
 
 
 def wpisz_pojazd_vat(
@@ -3008,9 +3184,14 @@ def wykluczenia_jpk_v7k() -> str:
 
 
 def generuj_jpk_v7k(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str | None = None,
 ) -> WynikGeneracjiV7K:
-    return uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst)
+    return uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst, uzasadnienie=uzasadnienie)
 
 
 def generuj_jpk_pkpir(
@@ -3069,11 +3250,77 @@ def generuj_jpk_kr_pd(
     return uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, nadpisz=nadpisz)
 
 
+def zapisz_zdarzenie_podmiotu(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data: date,
+    kontekst: Kontekst,
+    forma: str | None = None,
+    kapital: str | None = None,
+    udzial: str | None = None,
+    oplaty: str | None = None,
+    bilans: date | None = None,
+) -> uslugi_zdarzenia.Zdarzenie:
+    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała) z okna, strony i CLI.
+    Ta sama usługa co `zdarzenia dodaj`; kwoty w złotych jako napisy, terminy
+    liczy skrzynka z dziennika."""
+    return uslugi_zdarzenia.zapisz_zdarzenie(
+        conn,
+        rodzaj=rodzaj,
+        data=data,
+        kontekst=kontekst,
+        forma=forma,
+        kapital=kapital,
+        udzial=udzial,
+        oplaty=oplaty,
+        bilans=bilans,
+    )
+
+
+def potwierdz_pkd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_zdarzenia.PotwierdzeniePkd:
+    """Potwierdzenie kodu PKD 2025 z konfiguracji z okna, strony i CLI
+    (`zdarzenia pkd-potwierdz`)."""
+    return uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=kontekst)
+
+
 def potwierdz_zera_jpk_kr_pd(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, pola: Sequence[str], *, kontekst: Kontekst
 ) -> StanZer:
     """Zapisuje w dzienniku potwierdzenie zer w podanych polach RPD."""
     return uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, pola, kontekst=kontekst)
+
+
+def zapisz_zmiane_danych_podmiotu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, kontekst: Kontekst
+) -> date:
+    """Wpisuje w dzienniku datę zmiany danych JDG: od niej liczy się termin 7 dni na wniosek w CEIDG."""
+    return uslugi_zmiana_danych.zapisz(cfg, conn, data_zmiany, kontekst=kontekst)
+
+
+def zapisz_decyzje_podatku_lokalnego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    podatek: str,
+    dokument: str,
+    raty_tekst: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_podatki_lokalne.Decyzja:
+    """Wpisuje decyzję albo deklarację podatku lokalnego za rok; raty to wiersze `termin;kwota`."""
+    return uslugi_podatki_lokalne.zapisz_decyzje(
+        cfg, conn, rok, podatek, dokument, raty_tekst, kontekst=kontekst
+    )
+
+
+def stan_podatkow_lokalnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> tuple[uslugi_podatki_lokalne.Decyzja, ...]:
+    """Wpisane decyzje i deklaracje podatków lokalnych za rok, z ratami."""
+    return uslugi_podatki_lokalne.decyzje(conn, rok)
 
 
 def potwierdz_zakres_jpk_kr_pd(
@@ -3735,6 +3982,7 @@ def zatwierdz_dopasowanie(
     faktura_id: int,
     typ: str,
     kontekst: Kontekst,
+    kurs_platnosci: str | None = None,
 ) -> list[Path]:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -3750,7 +3998,13 @@ def zatwierdz_dopasowanie(
     Pierwsza pozycja rozstrzygnięta w dwóch oknach naraz jest sytuacją
     normalną, nie awarią programu — nic tu nie ma jej łapać wcześniej."""
     return uslugi_bank.zatwierdz_dopasowanie(
-        cfg, conn, pozycja_id, faktura_id=faktura_id, typ=typ, kontekst=kontekst
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ=typ,
+        kontekst=kontekst,
+        kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
     )
 
 
@@ -4403,6 +4657,27 @@ def wystaw_pit11(
         rok=rok,
         katalog=cfg.sciezka("biezace") / str(rok) / "pit11",
         pesel=pesel,
+    )
+
+
+def zapisz_wniosek_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    pesel: str,
+    data_wniosku: date,
+) -> date:
+    """„Wniosek o PIT-11”: zapisuje datę wniosku pracownika (art. 39 ust. 2 ustawy o PIT)
+    i zwraca termin wystawienia informacji, 14 dni od tej daty. `cfg` jest tu tylko dla
+    jednolitego kształtu adapterów; wniosek nie zależy od konfiguracji."""
+    return uslugi_place.zapisz_wniosek_pit11(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        pesel=pesel,
+        data_wniosku=data_wniosku,
     )
 
 
@@ -5792,6 +6067,8 @@ class WierszSprawozdania:
     pozycja: str
     tytul: str
     kwota: str
+    #: "brak", gdy nie ma roku porównawczego (pierwszy okres ksiąg).
+    kwota_poprzedni: str
 
 
 @dataclass(frozen=True)
@@ -5813,6 +6090,8 @@ class DaneSprawozdania:
     #: samego powodu, co przy `ObrotyISalda.zgadza_sie`: niezgodność jest
     #: treścią, po którą ekran istnieje, a nie stanem do zablokowania.
     zgadza_sie: bool
+    #: Nazwa okresu roku poprzedniego; pusty napis znaczy brak roku porównawczego.
+    okres_poprzedni: str = ""
 
 
 def _wiersze_sprawozdania(
@@ -5823,6 +6102,11 @@ def _wiersze_sprawozdania(
             pozycja=wiersz.pozycja,
             tytul=wiersz.tytul,
             kwota=formatuj_kwote(wiersz.kwota),
+            kwota_poprzedni=(
+                "brak"
+                if wiersz.kwota_poprzedni is None
+                else formatuj_kwote(wiersz.kwota_poprzedni)
+            ),
         )
         for wiersz in zrodlo
     )
@@ -5851,6 +6135,9 @@ def pobierz_sprawozdanie(
         suma_aktywow=formatuj_kwote(sprawozdanie.suma_aktywow),
         suma_pasywow=formatuj_kwote(sprawozdanie.suma_pasywow),
         zgadza_sie=sprawozdanie.zgadza_sie,
+        okres_poprzedni=(
+            "" if sprawozdanie.okres_poprzedni is None else sprawozdanie.okres_poprzedni.nazwa
+        ),
     )
 
 
@@ -5895,6 +6182,7 @@ _ETYKIETY_STATUS_PODATNIKA: dict[str, str] = {
     "maly": "Mały podatnik",
     "rozpoczynajacy": "Podatnik rozpoczynający działalność",
     "pozostaly": "Pozostały podatnik",
+    "ryczalt": "Ryczałt od dochodów spółek (estoński CIT)",
 }
 
 _ETYKIETY_CZESTOTLIWOSC_ZALICZEK: dict[str, str] = {
@@ -5918,6 +6206,21 @@ class DaneProfiluCit:
     status_podatnika: str
     czestotliwosc_zaliczek: str
     podstawa: str
+
+
+@dataclass(frozen=True)
+class DanePotwierdzeniaStawkiCit:
+    """Ostatnie potwierdzenie warunków stawki 9% okresu, już jako napisy dla
+    okna i strony: liczby z dziennika (kurs) klient dostaje w postaci tekstu,
+    bez przeliczania po swojej stronie."""
+
+    ust_1a: bool
+    ust_1c: bool
+    zyski_kapitalowe: bool
+    dzien_kursu: str
+    kurs: str
+    tabela: str
+    data_publikacji: str
 
 
 @dataclass(frozen=True)
@@ -6006,6 +6309,54 @@ def pobierz_profil_cit(
             profil.czestotliwosc_zaliczek
         ],
         podstawa=profil.podstawa,
+    )
+
+
+def _dane_potwierdzenia_cit(p: PotwierdzenieStawki) -> DanePotwierdzeniaStawkiCit:
+    return DanePotwierdzeniaStawkiCit(
+        ust_1a=p.ust_1a,
+        ust_1c=p.ust_1c,
+        zyski_kapitalowe=p.zyski_kapitalowe,
+        dzien_kursu=p.dzien_kursu.isoformat(),
+        kurs=str(p.kurs).replace(".", ","),
+        tabela=p.tabela,
+        data_publikacji=p.data_publikacji.isoformat(),
+    )
+
+
+def pobierz_potwierdzenie_stawki_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> DanePotwierdzeniaStawkiCit | None:
+    """Ostatnie potwierdzenie warunków stawki 9% okresu albo `None`, gdy go
+    jeszcze nie ma. Czysty odczyt."""
+    wynik = uslugi_cit.potwierdzenie_stawki(conn, okres_id=okres_id)
+    return None if wynik is None else _dane_potwierdzenia_cit(wynik)
+
+
+def potwierdz_stawke_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    ust_1a: bool,
+    ust_1c: bool,
+    zyski_kapitalowe: bool,
+    client: httpx.Client | None = None,
+) -> DanePotwierdzeniaStawkiCit:
+    """Zapis odpowiedzi człowieka na warunki stawki 9% i kursu NBP z pierwszego
+    dnia roboczego roku podatkowego — ten sam zapis co CLI `cit stawka
+    potwierdz`. Brak kursu odmawia i nic nie zapisuje."""
+    return _dane_potwierdzenia_cit(
+        uslugi_cit.potwierdz_stawke(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_id,
+            ust_1a=ust_1a,
+            ust_1c=ust_1c,
+            zyski_kapitalowe=zyski_kapitalowe,
+            client=client,
+        )
     )
 
 
@@ -6223,6 +6574,11 @@ def pobierz_straty_na_rok(
     return uslugi_straty.wiersze_roku(cfg, conn, rok)
 
 
+def wskazowka_strat(rok: int) -> str:
+    """Zdanie o limitach nad tabelą strat za `rok` dla okna i strony: liczby z rejestru reguł."""
+    return uslugi_straty.wskazowka_strat(rok)
+
+
 def dodaj_strate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6307,7 +6663,13 @@ ZDANIE_WYSYLKA_XML_PIT36L = uslugi_wydruk_pit36l_xml.ZDANIE_WYSYLKA_WLASCICIELA
 
 
 def zapisz_xml_pit36l(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    cel_zlozenia: int = 1,
+    uzasadnienie: str | None = None,
 ) -> uslugi_podatki.ZeznaniePit36LXml:
     """Plik XML zeznania PIT-36L za `rok` (okno i strona): ta sama funkcja
     co `eliczydlo.__main__._polecenie_podatki_pit36l_xml` (CLI `podatki
@@ -6316,7 +6678,9 @@ def zapisz_xml_pit36l(
     (`podatki.zeznanie_nieobslugiwane`, brak klucza configu, rok bez wzoru)
     wychodzi wyjątkiem domenowym z komunikatem pod odbiorcę, bez pliku.
     Operacja lokalna — bez sieci, więc bez rodzaju w kolejce."""
-    return uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, rok, dzis=date.today())
+    return uslugi_podatki.zeznanie_pit36l_xml(
+        cfg, conn, rok, dzis=date.today(), cel_zlozenia=cel_zlozenia, uzasadnienie=uzasadnienie
+    )
 
 
 def wydruk_kontrolny_xml_pit36l(wynik: uslugi_podatki.ZeznaniePit36LXml) -> str:
@@ -6404,6 +6768,7 @@ KOD_ZASILKU_ZUS = uslugi_place.KOD_ZASILKU_ZUS
 OPISY_KODOW_ZASILKU_ZUS = uslugi_place.OPISY_KODOW_ZASILKU_ZUS
 OPISY_RODZAJOW_OPIEKI = uslugi_place.OPISY_RODZAJOW_OPIEKI
 OPISY_PRZYPADKOW_ART_31 = uslugi_place.OPISY_PRZYPADKOW_ART_31
+OPISY_PRZYCZYN_ART_11_2 = uslugi_place.OPISY_PRZYCZYN_ART_11_2
 
 
 def dodaj_nieobecnosc_zus_rsa(
@@ -6425,6 +6790,8 @@ def dodaj_nieobecnosc_zus_rsa(
     przypadek_art_31: str | None = None,
     pobiera_zasilek_dla_bezrobotnych: bool | None = None,
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
+    przyczyna_100: str | None = None,
+    czas_pracy_tekst: str | None = None,
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
@@ -6452,6 +6819,8 @@ def dodaj_nieobecnosc_zus_rsa(
         przypadek_art_31=przypadek_art_31,
         pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
         kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego_tekst,
+        przyczyna_100=przyczyna_100,
+        czas_pracy_tekst=czas_pracy_tekst,
     )
 
 

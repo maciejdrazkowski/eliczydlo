@@ -99,7 +99,9 @@ PROG_ALARMU = Decimal("0.95")
 
 #: Podstawy netto rejestru sprzedaży wliczane do limitu. Kolumn podatku
 #: (K_16, K_18, K_20) nie ma w limicie: liczy się sprzedaż bez podatku.
-_KOLUMNY_SPRZEDAZY = ("k_10", "k_13", "k_15", "k_17", "k_19")
+#: K_21 (WDT) i K_22 (eksport) wchodzą do sprzedaży z art. 2 pkt 22, na którą
+#: patrzy art. 113 ust. 1, więc limit je liczy także przy zwolnieniu.
+_KOLUMNY_SPRZEDAZY = ("k_10", "k_13", "k_15", "k_17", "k_19", "k_21", "k_22")
 
 #: Przejście 2025→2026 (art. 2 ust. 1 i 2 ustawy z 24.06.2025 r., Dz.U.
 #: 2025 poz. 896): suma 2025 r. do 240 000 zł nie odbiera zwolnienia w 2026 r.
@@ -323,6 +325,24 @@ class _Wiersz:
     netto: Decimal
 
 
+def _wylaczenie_srodka_sql(alias: str) -> str:
+    """Warunek SQL: wiersz rejestru NIE jest dostawą środka trwałego z art. 113 ust. 2 pkt 3.
+
+    Dostawę poznaje się po wyłączeniu z podstawy składki, które zbycie składnika zapisuje
+    (`wylaczenie_ze_skladki`): przy sprzedaży fakturą wskazuje ono wpis KPiR tej faktury. Wtedy
+    wyłączona jest cała faktura, ale tylko gdy ma jedną pozycję. Faktura z kilkoma pozycjami
+    zostaje w sumie, bo program nie zapisuje kwoty samego składnika, a zawyżona suma jest tu
+    bezpieczniejsza niż zaniżona."""
+    return (
+        "NOT (EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+        "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
+        "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
+        f"AND k.zrodlo_id = {alias}.faktura_sprzedazy_id) "
+        "AND (SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p "
+        f"WHERE p.faktura_id = {alias}.faktura_sprzedazy_id) = 1)"
+    )
+
+
 def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     """Wiersze rejestru sprzedaży roku w kolejności dnia obowiązku VAT.
 
@@ -337,7 +357,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
         f"f.usluga_budowlana, {', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
-        "WHERE r.okres LIKE ?",
+        f"WHERE r.okres LIKE ? AND {_wylaczenie_srodka_sql('r')}",
         (f"{rok:04d}-%",),
     ).fetchall()
     wyniki: list[_Wiersz] = []
@@ -389,7 +409,7 @@ def sprzedaz_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decim
     znaki = ", ".join("?" for _ in okresy)
     wiersze = conn.execute(
         f"SELECT {', '.join(_KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz "
-        f"WHERE okres IN ({znaki})",
+        f"WHERE okres IN ({znaki}) AND {_wylaczenie_srodka_sql('rejestr_vat_sprzedaz')}",
         tuple(okresy),
     ).fetchall()
     return _suma_wierszy_sprzedazy(wiersze)
@@ -911,6 +931,38 @@ def naliczony_przed_utrata(
             )
         )
     return tuple(wynik)
+
+
+@dataclass(frozen=True)
+class KorektaKosztowVat:
+    """VAT zakupów sprzed utraty zwolnienia, który właściciel odlicza w miesiącu utraty
+    (art. 91 ust. 7d ustawy o VAT). Ten VAT był w kosztach KPiR, bo w okresie zwolnienia nie
+    było czego odliczać, więc jego koszt trzeba skorygować (objaśnienie 15 do rozporządzenia
+    o KPiR). `miesiac_utraty` to miesiąc dnia utraty, `kwota` to suma VAT tych zakupów."""
+
+    miesiac_utraty: str
+    kwota: Decimal
+    faktury: tuple[int, ...]
+
+
+def korekta_kosztow_vat(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> KorektaKosztowVat | None:
+    """Wyzwalacz korekty kosztu VAT po utracie zwolnienia w `rok`: `None`, gdy zwolnienie
+    nie straciło mocy albo żaden zakup sprzed utraty nie został ustalony do odliczenia.
+    Liczy te same zbiory co P_48 miesiąca utraty, więc kwota zgadza się z deklaracją."""
+    dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, rok)
+    if dzien_utraty is None:
+        return None
+    miesiac = dzien_utraty.isoformat()[:7]
+    dopisane = korekty_zakupu(cfg, conn, miesiac).dopisane
+    if not dopisane:
+        return None
+    wybrane = [w for w in naliczony_przed_utrata(cfg, conn, rok) if w.faktura_zakupu_id in dopisane]
+    kwota = sum((w.vat for w in wybrane), _ZERO).quantize(_GROSZ)
+    return KorektaKosztowVat(
+        miesiac_utraty=miesiac,
+        kwota=kwota,
+        faktury=tuple(sorted(w.faktura_zakupu_id for w in wybrane)),
+    )
 
 
 def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> KorektyZakupu:

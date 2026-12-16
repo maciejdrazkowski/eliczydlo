@@ -49,6 +49,7 @@ from eliczydlo.jpk.dane import (
     WierszZakupu,
     pole_deklaracji,
 )
+from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import profil as podatki_profil
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
@@ -465,6 +466,7 @@ def generuj(
     korekty: jpk_dane.KorektyZakupu = jpk_dane.BRAK_KOREKT,
     data_wytworzenia: datetime | None = None,
     zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
 ) -> WynikGeneracji:
     """Orkiestracja pełnego łańcucha `jpk v7m --okres`: zbiera dane
     z rejestrów VAT (`jpk.dane.zbierz`, czysty
@@ -490,6 +492,12 @@ def generuj(
     with transakcja(conn):
         dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()
+        tekst_uzasadnienia = podatki_korekta.sprawdz(
+            cel_zlozenia=dane.cel_zlozenia,
+            nadplata=dane.p_53_nadwyzka_naliczonego,
+            uzasadnienie=uzasadnienie,
+            na_dzien=wytworzenie.date(),
+        )
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
 
@@ -565,6 +573,15 @@ def generuj(
         # tego, co poszło do urzędu, i nie wolno go nadpisać.
         sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
         sciezka_xml = katalog / f"JPK_V7M_{okres}{sufiks}.xml"
+
+        if tekst_uzasadnienia is not None:
+            podatki_korekta.zapisz(
+                conn,
+                rodzaj="JPK_V7M",
+                okres=okres,
+                nadplata=dane.p_53_nadwyzka_naliczonego,
+                uzasadnienie=tekst_uzasadnienia,
+            )
 
         zapisz_wpis_z_plikiem(
             conn,

@@ -16,10 +16,17 @@
   {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
+  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
   {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}
   {{ pole("nip_urzedu", "NIP urzędu", wymagane=False, podpowiedz="opcjonalnie", prefiks=prefiks) }}
+  {#- Aktywne tylko przy statusie zwolniony: skrypt ui.js wyłącza pole przy innym statusie. -#}
+  <p class="pole"><label for="{{ prefiks }}wylaczenia_art113">Wyłączenia z art. 113 ust. 13</label>
+  <input type="text" id="{{ prefiks }}wylaczenia_art113" name="wylaczenia_art113" placeholder="brak albo kody po przecinku" autocomplete="off" data-przy-statusie="zwolniony"></p>
+  <details class="sekcja"><summary>Kody wyłączeń z art. 113 ust. 13</summary>
+    <ul>{% for kod, opis in wylaczenia_kody %}<li><code>{{ kod }}</code> — {{ opis }}</li>{% endfor %}</ul>
+  </details>
 {% endmacro %}
 {% block tresc %}
 <div class="kafelki kafelki-wiersz">
@@ -60,5 +67,15 @@
       {{ pola_profilu("zaplanuj-") }}
     {% endcall %}
   </details>
+  {% if profile_do_historii %}
+  <details class="sekcja">
+    <summary>Metoda kasowa w istniejącym profilu</summary>
+    <p class="przytlumiony">Odpowiedź „tak” albo „nie” wpisuje podatnik. Profil kwartalny bez odpowiedzi nie wystawi faktury i nie wygeneruje JPK za swój okres; profil miesięczny jej nie wymaga.</p>
+    {% call formularz("/profile-podatkowe/metoda-kasowa", "wynik-metoda", token_metoda, "Zapisz metodę kasową") %}
+      {{ wybor("profil_id", "Profil", profile_do_historii) }}
+      {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21)", metody_kasowe, radio_do=0, pusta="— wybierz —") }}
+    {% endcall %}
+  </details>
+  {% endif %}
 </section>
 {% endblock %}

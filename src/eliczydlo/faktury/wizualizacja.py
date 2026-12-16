@@ -53,6 +53,8 @@ from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.faktury.model import (
 
     STAWKI_DOPUSZCZONE,
+    TEKST_ADNOTACJI_POSREDNIKA,
+    TEKST_STWIERDZENIA_POSREDNIKA,
     DaneFaktury,
     Podmiot,
     PozycjaFaktury,
@@ -337,7 +339,8 @@ class _Uklad:
 
         self._wypelnij(c, _LEWY, 14 * mm, _PRAWY - _LEWY, 0.6 * mm)
         nazwa = self.dane.sprzedawca.nazwa
-        reszta = f"  ·  NIP {self.dane.sprzedawca.nip}"
+        prefiks = "PL" if self.dane.wymaga_prefiksu_pl else ""
+        reszta = f"  ·  NIP {prefiks}{self.dane.sprzedawca.nip}"
         if self.marka.regon:
             reszta += f"  ·  REGON {self.marka.regon}"
         szer_nazwy = c.stringWidth(nazwa, _POGRUBIONA, 7)
@@ -669,20 +672,36 @@ class _Uklad:
             y -= 9 * mm
 
         if d.czy_odwrotne_obciazenie:
-            # Napis wymagany art. 106e ust. 1 pkt 18 ustawy o VAT: np II, podatek rozlicza nabywca.
+            # Napis wymagany art. 106e ust. 1 pkt 18 ustawy o VAT: np II, albo np I z wskazaniem nabywcy.
             y -= 1.5 * mm
             y = self._akapit(
                 c, _LEWY, y, "odwrotne obciążenie", _POGRUBIONA, 8.5, szer, 4 * mm,
             )
 
+        for tekst_adnotacji in self._adnotacje_posrednika(d):
+            y -= 1.5 * mm
+            y = self._akapit(c, _LEWY, y, tekst_adnotacji, _POGRUBIONA, 8.5, szer, 4 * mm)
+
         if d.tryb_vat == "zwolniony_113":
             y -= 1.5 * mm
             c.setFillColor(_SZARY)
+            podstawa = "art. 113 ust. 9" if d.zwolnienie_ust_9 else "art. 113 ust. 1"
             y = self._akapit(
-                c, _LEWY, y, "Sprzedaż zwolniona z VAT na podstawie art. 113 ust. 1 ustawy o VAT.",
+                c, _LEWY, y, f"Sprzedaż zwolniona z VAT na podstawie {podstawa} ustawy o VAT.",
                 _POCHYLA, 8.5, szer, 4 * mm,
             )
         return y
+
+    @staticmethod
+    def _adnotacje_posrednika(d: DaneFaktury) -> tuple[str, ...]:
+        """Teksty na wydruku dla pośrednika w procedurze trójstronnej (art. 136 ust. 1 pkt 1, 2 i 4)."""
+        if not d.vat_ue_posrednik:
+            return ()
+        return (
+            TEKST_ADNOTACJI_POSREDNIKA,
+            TEKST_STWIERDZENIA_POSREDNIKA,
+            f"Numer VAT UE ostatniego w kolejności podatnika: {d.vat_ue_ostatni}",
+        )
 
     def _sumy(self, c: canvas.Canvas, y: float) -> float:
         d = self.dane

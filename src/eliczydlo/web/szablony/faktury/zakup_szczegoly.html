@@ -69,6 +69,28 @@
 </section>
 {% endif %}
 
+{% if f.mozna_reprezentacja %}
+<section>
+  <h3>Reprezentacja</h3>
+  <p>Wydatek na reprezentację (gastronomia, żywność, napoje) nie jest kosztem uzyskania przychodów (art. 23 ust. 1 pkt 23 PIT). Oznaczenie działa tylko przed zaksięgowaniem: wpis KPiR nie ma przeksięgowania.</p>
+  {% if f.reprezentacja %}
+  <form method="post" action="/faktury-zakup/{{ f.id }}/reprezentacja" hx-post="/faktury-zakup/{{ f.id }}/reprezentacja" hx-target="#wynik-reprezentacja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_reprezentacja }}">
+    <input type="hidden" name="cofnij" value="1">
+    <button type="submit">Cofnij oznaczenie reprezentacji</button>
+  </form>
+  {% else %}
+  <form method="post" action="/faktury-zakup/{{ f.id }}/reprezentacja" hx-post="/faktury-zakup/{{ f.id }}/reprezentacja" hx-target="#wynik-reprezentacja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_reprezentacja }}">
+    <button type="submit">Oznacz jako reprezentację</button>
+  </form>
+  {% endif %}
+  <div id="wynik-reprezentacja" aria-live="polite"></div>
+</section>
+{% endif %}
+
 {% if f.pominieta %}
 <section>
   <h3>Jednak księguję</h3>

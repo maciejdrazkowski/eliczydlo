@@ -18,7 +18,7 @@ from decimal import Decimal
 _KOLUMNY = (
     "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
     "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu, "
-    "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego"
+    "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100"
 )
 
 
@@ -49,6 +49,8 @@ class ZasilekZus:
     pobiera_zasilek_dla_bezrobotnych: bool | None
     #: Kwota zasiłku dla bezrobotnych po zaliczce na PIT (art. 17c ust. 6), wpisana przy „tak”; None w pozostałych.
     kwota_zasilku_bezrobotnego: Decimal | None
+    #: Przyczyna z art. 11 ust. 2 przy 313 (`brak` to 80 %, pozostałe 100 %); None dla pozostałych kodów.
+    przyczyna_100: str | None
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -69,6 +71,7 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         data_porodu=None if w[13] is None else date.fromisoformat(w[13]),
         pobiera_zasilek_dla_bezrobotnych=None if w[14] is None else bool(w[14]),
         kwota_zasilku_bezrobotnego=None if w[15] is None else Decimal(w[15]),
+        przyczyna_100=w[16],
     )
 
 
@@ -90,13 +93,14 @@ def wstaw(
     data_porodu: date | None,
     pobiera_zasilek_dla_bezrobotnych: bool | None,
     kwota_zasilku_bezrobotnego: Decimal | None,
+    przyczyna_100: str | None,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa "
         "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
         "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu, "
-        "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             umowa_id,
             miesiac_naleznosci,
@@ -113,6 +117,7 @@ def wstaw(
             None if data_porodu is None else data_porodu.isoformat(),
             None if pobiera_zasilek_dla_bezrobotnych is None else int(pobiera_zasilek_dla_bezrobotnych),
             None if kwota_zasilku_bezrobotnego is None else str(kwota_zasilku_bezrobotnego),
+            przyczyna_100,
         ),
     )
     return int(kursor.lastrowid or 0)

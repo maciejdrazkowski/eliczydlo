@@ -71,6 +71,7 @@ def _zbuduj_baze(
         forma_opodatkowania=forma,
         status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",

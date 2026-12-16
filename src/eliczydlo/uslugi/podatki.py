@@ -50,6 +50,7 @@ from eliczydlo.podatki import (
 
     danina_solidarnosciowa,
     deklaracja,
+    korekta,
     obliczenia,
     pit36_roczny,
     pit36l_roczny,
@@ -66,6 +67,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.deklaracja import WynikMiesiaca
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 from eliczydlo.terminarz import model as terminarz_model
@@ -1406,8 +1408,8 @@ def dane_platnosci(
 # Treść opisuje tylko to, co dziś naprawdę nie jest pokryte: WYDRUK ZALICZKI
 #: MIESIĘCZNEJ jest liniowy-only (roczny PIT-36 dla skali istnieje,
 #: `podatki.pit36_roczny.formatuj_wydruk`), a roczne rozliczenie SKŁADKI
-#: (`podatki.skladka_roczna.wylicz`) jest liniowy-only świadomie (patrz jej
-#: docstring; `dane_skladki_zdrowotnej` rozstrzyga formę). Stała zostaje pod tą
+#: (`podatki.skladka_roczna.wylicz`) liczy się dla jednej formy w roku
+#: (liniowy albo skala); `dane_skladki_zdrowotnej` rozstrzyga formę. Stała zostaje pod tą
 #: samą nazwą (test na BEZWARUNKOWOŚĆ jej obecności,
 #: `test_ostrzezenie_silnika_zawsze_obecne_takze_gdy_profil_jest_liniowy`,
 # nie zmienia się) — zmienia się treść, tak jak zmieniała się przy,
@@ -1422,9 +1424,9 @@ OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM = (
     "istnieje wyłącznie dla liniowego — dla skali tę jedną kwotę trzeba na "
     "razie policzyć ręcznie z ekranu (roczne rozliczenie PIT dla skali ma "
     "już osobny, własny wydruk — to inny dokument niż ten, o którym mowa "
-    "tutaj); (3) roczne rozliczenie składki zdrowotnej liczy dziś "
-    "wyłącznie dla liniowca — dla roku obejmującego skalę program odmawia "
-    "policzenia, zamiast zrobić to niewłaściwym wzorem. Zapisanie profilu "
+    "tutaj); (3) roczne rozliczenie składki zdrowotnej liczy się dla roku w "
+    "jednej formie, liniowym albo skali; rok z mieszanką form i ryczałt program "
+    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Zapisanie profilu "
     "nie jest też potwierdzeniem, że wybrana forma jest w ogóle skutecznie "
     "wybrana w urzędzie — to decyzja właściciela, nie ta kartoteka."
 )
@@ -1466,6 +1468,7 @@ class ProfilPodatkowy:
     nazwa_urzedu: str
     adres_urzedu: str
     nip_urzedu: str | None
+    metoda_kasowa: bool | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
     #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
@@ -1499,6 +1502,7 @@ def dane_profili_podatkowych(
             nazwa_urzedu=p.nazwa_urzedu,
             adres_urzedu=p.adres_urzedu,
             nip_urzedu=p.nip_urzedu,
+            metoda_kasowa=p.metoda_kasowa,
             biezacy=p.obowiazuje(na_dzien),
         )
         for p in podatki_profil.lista(conn)
@@ -1580,6 +1584,34 @@ def _ostrzezenia_urzedu_profilu(
     )
 
 
+def wylaczenia_art113_z_tekstu(tekst: str | None) -> tuple[str, ...] | None:
+    """Odpowiedź o wyłączenia z art. 113 ust. 13 z pola tekstowego (CLI, okno, strona).
+
+    Brak tekstu albo same odstępy to brak odpowiedzi (`None`), nie „brak wyłączeń”: program nie
+    zgaduje odpowiedzi za podatnika. `brak` to pusta krotka, reszta to kody po przecinku.
+    Kodów tu nie sprawdza, robi to `podatki.profil` przy zapisie."""
+    if tekst is None or not tekst.strip():
+        return None
+    if tekst.strip() == "brak":
+        return ()
+    return tuple(k.strip() for k in tekst.split(",") if k.strip())
+
+
+def _wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...] | None) -> None:
+    """Podatnik zwolniony musi odpowiedzieć, czy jego działalność jest wyłączona z art. 113 ust. 13.
+
+    Pytanie dotyczy tylko zwolnienia: przy VAT czynnym przepis go nie wymaga, więc profil bez
+    odpowiedzi zapisuje się bez zmian. Odmowa podaje, jak odpowiedzieć, a wiersze zapisane przed tą
+    zmianą zostają bez odpowiedzi i działają dalej."""
+    if status_vat == "zwolniony" and wylaczenia_art113 is None:
+        raise NieprawidloweDaneError(
+            "Status VAT „zwolniony” wymaga odpowiedzi, czy działalność jest wyłączona z art. 113 ust. 13 "
+            "ustawy o VAT. Wpisz „brak”, gdy wyłączeń nie ma, albo rodzaje działalności po przecinku: "
+            + ", ".join(WYLACZENIA_ART113_UST13) + ".",
+            kod="podatki.profil.brak_odpowiedzi_art113",
+        )
+
+
 def zapisz_profil_podatkowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1593,6 +1625,8 @@ def zapisz_profil_podatkowy(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -1603,6 +1637,7 @@ def zapisz_profil_podatkowy(
     nazwy urzędu z wykazem `podatki.urzedy`, gdy kod w wykazie jest,
     patrz `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -1619,6 +1654,8 @@ def zapisz_profil_podatkowy(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wylaczenia_art113=wylaczenia_art113,
+            metoda_kasowa=metoda_kasowa,
         )
         dziennik.zapisz(
             conn,
@@ -1636,6 +1673,28 @@ def zapisz_profil_podatkowy(
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 
+def ustaw_metode_kasowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    metoda_kasowa: bool,
+) -> None:
+    """Wpisuje decyzję o metodzie kasowej (art. 21 ust. 1 ustawy o VAT) w profilu.
+    Jedyna droga wpisu dla okna, strony i CLI; zmiana trafia do dziennika zdarzeń."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        podatki_profil.ustaw_metode_kasowa(conn, profil_id=profil_id, metoda_kasowa=metoda_kasowa)
+        dziennik.zapisz(
+            conn,
+            operacja="profil_podatkowy_metoda_kasowa",
+            encja="profil_podatkowy",
+            encja_id=profil_id,
+            dane_po={"metoda_kasowa": "tak" if metoda_kasowa else "nie"},
+        )
+
+
 def zaplanuj_zmiane_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1649,6 +1708,8 @@ def zaplanuj_zmiane_profilu(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -1660,6 +1721,7 @@ def zaplanuj_zmiane_profilu(
     `zapisz_profil_podatkowy`, patrz jej docstring i
     `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -1676,6 +1738,8 @@ def zaplanuj_zmiane_profilu(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wylaczenia_art113=wylaczenia_art113,
+            metoda_kasowa=metoda_kasowa,
         )
         dziennik.zapisz(
             conn,
@@ -1865,6 +1929,7 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """`+ Dodaj okres ubezpieczenia` — `kod_tytulu` przyjmuje dowolny
     zapis (`'05 70 00'` albo `'057000'`), normalizacja do postaci
@@ -1872,6 +1937,9 @@ def zapisz_okres_ubezpieczenia(
     `podstawa_deklarowana` to kwota składki standardowej/preferencyjnej/
     Małego ZUS Plus (art. 18 ust. 8, 18a, 18c u.s.u.s.) albo `None` —
     tryb jej wymagający odmówi wyliczenia, dopóki jej nie zapisano.
+    `podstawa_er_z_etatu` to emerytalna i rentowa podstawa z etatu w tym
+    okresie (art. 9 ust. 1a u.s.u.s.) albo `None`; zbieg w miesiącu otwartym
+    bez niej odmówi wyliczenia.
     Odmawia przy nakładających się okresach tej samej osoby (baza,
     `podatki.nakladanie_okresow_ubezpieczenia`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -1898,6 +1966,7 @@ def zapisz_okres_ubezpieczenia(
             obowiazuje_do=obowiazuje_do,
             podstawa_zdrowotnej=podstawa_zdrowotnej,
             podstawa_deklarowana=podstawa_deklarowana,
+            podstawa_er_z_etatu=podstawa_er_z_etatu,
             zakres_skladek=zakres_skladek,
         )
         dziennik.zapisz(
@@ -1911,6 +1980,7 @@ def zapisz_okres_ubezpieczenia(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_zdrowotnej": podstawa_zdrowotnej,
                 "podstawa_deklarowana": podstawa_deklarowana,
+                "podstawa_er_z_etatu": podstawa_er_z_etatu,
                 "zakres_skladek": list(zakres_skladek),
             },
         )
@@ -2858,10 +2928,17 @@ class ZeznaniePit36LXml:
     podatnik: pit36l_xml.DanePodatnika
     adres_zamieszkania: str
     pozycje: pit36l_xml.PozycjeZeznania
+    cel_zlozenia: int = 1
 
 
 def zeznanie_pit36l_xml(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzis: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzis: date,
+    cel_zlozenia: int = 1,
+    uzasadnienie: str | None = None,
 ) -> ZeznaniePit36LXml:
     """Zeznanie PIT-36L z załącznikiem PIT/B za `rok` jako plik XML wzoru
     z CRD (`podatki.wzory_pit36l`), zwalidowany XSD PRZED zapisem (README,
@@ -2889,11 +2966,29 @@ def zeznanie_pit36l_xml(
     nie zostawia uciętego pliku. Po KAŻDEJ odmowie, błędzie i przerwaniu
     (też `KeyboardInterrupt`) poprzedni plik z tego roku dostaje nazwę `{rok}-pit36l.xml.nieaktualny` (nadpisuje poprzedni
     o tej nazwie), żeby stare kwoty nie leżały pod nazwą aktualnego
-    zeznania; wyjątek niesie o tym notatkę (`__notes__`)."""
+    wyjątek niesie o tym notatkę (`__notes__`).
+
+    `cel_zlozenia` 2 to korekta zeznania, które za `rok` już jest złożone (art. 81 § 1
+    OP). Plik korekty idzie obok złożonego, do `{rok}-pit36l_korekta.xml`, żeby nie
+    nadpisać dokumentu, który poszedł do urzędu. Przy nadpłacie ponad próg z art. 81
+    § 2b OP korekta wymaga `uzasadnienie` (`podatki.korekta`), które zapisuje się w
+    bazie przy korekcie."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / f"{rok}-pit36l.xml"
+    if cel_zlozenia == 2 and not zlozenia_model.zlozono_warunkiem(
+        conn, zlozenia_model.WARUNEK_PIT36L, str(rok)
+    ):
+        raise PodatkiError(
+            f"Korekta zeznania za {rok} wymaga złożonego zeznania PIT-36L (art. 81 § 1 OP). "
+            f"Za {rok} nie ma złożenia w dzienniku: odnotuj je poleceniem `zlozenia dodaj` "
+            "albo złóż zeznanie pierwotne.",
+            kod="podatki.korekta_bez_zlozenia",
+        )
+    nazwa = f"{rok}-pit36l.xml" if cel_zlozenia == 1 else f"{rok}-pit36l_korekta.xml"
+    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / nazwa
     try:
-        return _zeznanie_pit36l_xml_zapisz(cfg, conn, rok, dzis, sciezka_pliku)
+        return _zeznanie_pit36l_xml_zapisz(
+            cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
+        )
     except BaseException as e:
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
@@ -2917,6 +3012,8 @@ def _zeznanie_pit36l_xml_zapisz(
     rok: int,
     dzis: date,
     sciezka_pliku: Path,
+    cel_zlozenia: int,
+    uzasadnienie: str | None,
 ) -> ZeznaniePit36LXml:
     wzor = wzor_dla_roku(rok)
 
@@ -2947,6 +3044,13 @@ def _zeznanie_pit36l_xml_zapisz(
             "silnik programu ich nie rozdziela — złóż zeznanie ręcznie z wydruku "
             "`podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
         )
+    nadplata = max(-dane.kwota_do_doplaty, Decimal("0"))
+    tekst_uzasadnienia = korekta.sprawdz(
+        cel_zlozenia=cel_zlozenia,
+        nadplata=nadplata,
+        uzasadnienie=uzasadnienie,
+        na_dzien=dzis,
+    )
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
     pozycje = pit36l_xml.pozycje(
         dane, zaliczki, stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA
@@ -2958,17 +3062,30 @@ def _zeznanie_pit36l_xml_zapisz(
         data_urodzenia=data_urodzenia,
         kod_urzedu=kod_urzedu,
     )
-    xml = pit36l_xml.buduj_xml(pozycje, podatnik, wzor, katalog_xsd=cfg.sciezka("xsd"))
+    xml = pit36l_xml.buduj_xml(
+        pozycje, podatnik, wzor, katalog_xsd=cfg.sciezka("xsd"), cel_zlozenia=cel_zlozenia
+    )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
     tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    try:
-        tymczasowy.write_bytes(xml)
-        os.replace(tymczasowy, sciezka_pliku)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            tymczasowy.unlink(missing_ok=True)
-        raise
+    # Uzasadnienie i plik idą w jednej transakcji: wiersz bez pliku albo plik bez
+    # wiersza byłby dowodem czegoś, czego nie ma.
+    with transakcja(conn):
+        if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
+            korekta.zapisz(
+                conn,
+                rodzaj="PIT-36L",
+                okres=str(rok),
+                nadplata=nadplata,
+                uzasadnienie=tekst_uzasadnienia,
+            )
+        try:
+            tymczasowy.write_bytes(xml)
+            os.replace(tymczasowy, sciezka_pliku)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tymczasowy.unlink(missing_ok=True)
+            raise
     return ZeznaniePit36LXml(
         rok=rok,
         sciezka=sciezka_pliku,
@@ -2978,4 +3095,5 @@ def _zeznanie_pit36l_xml_zapisz(
         podatnik=podatnik,
         adres_zamieszkania=adres,
         pozycje=pozycje,
+        cel_zlozenia=cel_zlozenia,
     )

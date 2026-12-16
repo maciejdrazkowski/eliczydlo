@@ -270,6 +270,25 @@ class KreatorFakturyDialog(QDialog):
         formularz_kontrahent.addRow("Identyfikator nabywcy:", pasek_nip)
         formularz_kontrahent.addRow("Kraj nabywcy (ISO):", self._pole_kraj_nabywcy)
         formularz_kontrahent.addRow("Rodzaj identyfikatora:", self._combo_rodzaj_id)
+        # Wybór człowieka, bez domyślnej wartości: pusty napis to odmowa tam, gdzie pole jest wymagane.
+        self._combo_rozlicza_podatek = QComboBox()
+        self._combo_rozlicza_podatek.addItems(["", "tak", "nie"])
+        self._combo_rozlicza_podatek.setToolTip(
+            "Wymagane przy np I: tak, gdy nabywca rozlicza podatek (odwrotne obciążenie). Dla innych stawek zostaw puste."
+        )
+        self._combo_posrednik = QComboBox()
+        self._combo_posrednik.addItems(["", "tak", "nie"])
+        self._combo_posrednik.setToolTip(
+            "Wymagane przy WDT: tak, gdy wystawiasz jako pośrednik w uproszczonej procedurze trójstronnej. Dla innych stawek zostaw puste."
+        )
+        self._pole_vat_ue_ostatni = QLineEdit()
+        self._pole_vat_ue_ostatni.setPlaceholderText("np. DE123456789")
+        self._pole_vat_ue_ostatni.setToolTip(
+            "Tylko dla pośrednika: numer VAT UE ostatniego w kolejności podatnika (art. 136 ust. 1 pkt 4)."
+        )
+        formularz_kontrahent.addRow("Nabywca rozlicza podatek (np I):", self._combo_rozlicza_podatek)
+        formularz_kontrahent.addRow("Pośrednik w trójstronnej procedurze (WDT):", self._combo_posrednik)
+        formularz_kontrahent.addRow("VAT UE ostatniego w kolejności:", self._pole_vat_ue_ostatni)
         formularz_kontrahent.addRow("", self._etykieta_weryfikacji)
         formularz_kontrahent.addRow("Nazwa:", self._pole_nazwa)
         formularz_kontrahent.addRow("Adres, linia 1:", self._pole_adres_l1)
@@ -646,8 +665,12 @@ class KreatorFakturyDialog(QDialog):
                 kurs_pit=self._pole_kurs_pit.text(),
                 tabela_pit=self._pole_tabela_pit.text(),
                 data_publikacji_pit=self._pole_data_kursu_pit.text(),
+                nabywca_rozlicza_podatek=self._combo_rozlicza_podatek.currentText(),
+                vat_ue_posrednik=self._combo_posrednik.currentText(),
+                vat_ue_ostatni=self._pole_vat_ue_ostatni.text(),
             ),
             pozycje,
+            rok_rozpoczecia_dzialalnosci=self._cfg.data_rozpoczecia.year,
         )
 
     # --- wznowienie szkicu ---
@@ -831,6 +854,9 @@ class KreatorFakturyDialog(QDialog):
             "kurs_pit": self._pole_kurs_pit.text(),
             "tabela_pit": self._pole_tabela_pit.text(),
             "data_publikacji_pit": self._pole_data_kursu_pit.text(),
+            "nabywca_rozlicza_podatek": self._combo_rozlicza_podatek.currentText(),
+            "vat_ue_posrednik": self._combo_posrednik.currentText(),
+            "vat_ue_ostatni": self._pole_vat_ue_ostatni.text(),
         }
 
     def _pobierz_kurs(self, tryb: str) -> None:
@@ -1186,6 +1212,12 @@ class KreatorFakturyDialog(QDialog):
                 self,
                 "Faktura wystawiona — limit zwolnienia z VAT",
                 "\n\n".join(wystawienie.ostrzezenia_limitu_vat),
+            )
+        if wystawienie.ostrzezenia_terminu:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona: termin wystawienia",
+                "\n\n".join(wystawienie.ostrzezenia_terminu),
             )
         self.faktura_wystawiona.emit()
         self.accept()

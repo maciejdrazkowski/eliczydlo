@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
-from eliczydlo.podatki import pit4r
+from eliczydlo.podatki import pit4r, rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
@@ -177,8 +178,10 @@ def test_dwa_miesiace_pracownika_daja_582_w_wierszu_stosunku_pracy(tmp_path, con
     assert pola["P_80"] == "291" and pola["P_81"] == "291"
     # Liczba podatników z umową o pracę: 1 w XI (P_26) i w XII (P_27).
     assert pola["P_26"] == "1" and pola["P_27"] == "1"
-    # Wiersz 12 i część E: podatek do przekazania równa się sumie (wynagrodzenie nie wykazane).
-    assert pola["P_157"] == "291" and pola["P_182"] == "291.00"
+    # Wiersz 11 za XII: 0,3 % z 291 zł = 0,873 zł, zaokrąglone do 1 zł (art. 63 § 1 OP).
+    # Wiersz 12 = wiersz 10 minus wiersz 11; część E zostaje w sumie zaliczek.
+    assert pola["P_145"] == "1"
+    assert pola["P_157"] == "290" and pola["P_182"] == "291.00"
     # Styczeń bez listy: zero w wierszu 12 (wymagane przez schemat każdego miesiąca).
     assert pola["P_146"] == "0"
     assert pola["P_158"] == "2"
@@ -195,7 +198,9 @@ def test_zleceniobiorca_w_grudniu_dodaje_sie_do_sumy_wierszy(tmp_path, conn, kon
     assert pola["P_57"] == "256"  # wiersz 3 (art. 41), XII
     assert pola["P_33"] == "291"  # wiersz 1 (art. 32), XII
     assert pola["P_81"] == "547"  # suma wierszy 1–4, XII
-    assert pola["P_157"] == "547" and pola["P_182"] == "547.00"
+    # 547 zł × 0,003 = 1,641 zł → 2 zł; wiersz 12 = 547 − 2.
+    assert pola["P_145"] == "2"
+    assert pola["P_157"] == "545" and pola["P_182"] == "547.00"
     assert pola["P_32"] == "291"  # XI bez zlecenia
 
 
@@ -231,7 +236,9 @@ def test_zarzad_w_grudniowej_liscie_wchodzi_do_wiersza_art_41(tmp_path, conn, ko
     pola = _pola(xml)
     assert pola["P_57"] == "570"
     assert pola["P_81"] == "570"
-    assert pola["P_157"] == "570"
+    # 570 zł × 0,003 = 1,71 zł → 2 zł; wiersz 12 = 570 − 2.
+    assert pola["P_145"] == "2"
+    assert pola["P_157"] == "568"
 
 
 def test_odmowa_za_rok_niezakonczony_nawet_z_zatwierdzonymi_listami(tmp_path, conn, kontekst):
@@ -302,7 +309,7 @@ def test_odmowa_bez_kodu_urzedu_w_configu(tmp_path, conn, kontekst):
 
 
 def test_xsd_odrzuca_kod_urzedu_spoza_slownika():
-    miesiace = [pit4r.MiesiacPit4R(0, 0, 0)] * 12
+    miesiace = [pit4r.MiesiacPit4R(0, 0, 0, 0)] * 12
     with pytest.raises(PodatkiError, match="KodUrzedu"):
         pit4r.buduj_xml(
             rok=2026,
@@ -314,7 +321,7 @@ def test_xsd_odrzuca_kod_urzedu_spoza_slownika():
 
 
 def test_xsd_przyjmuje_osobe_fizyczna_jdg_w_podmiot1():
-    miesiace = [pit4r.MiesiacPit4R(1, 291, 0)] * 12
+    miesiace = [pit4r.MiesiacPit4R(1, 291, 0, 1)] * 12
     xml = pit4r.buduj_xml(
         rok=2026,
         platnik=pit4r.PlatnikFizyczny(
@@ -333,7 +340,7 @@ def test_xsd_przyjmuje_osobe_fizyczna_jdg_w_podmiot1():
 
 def test_wiersze_wymagaja_dwunastu_miesiecy():
     with pytest.raises(PodatkiError, match="12 miesięcy"):
-        pit4r.wiersze_formularza([pit4r.MiesiacPit4R(0, 0, 0)] * 11)
+        pit4r.wiersze_formularza([pit4r.MiesiacPit4R(0, 0, 0, 0)] * 11)
 
 
 # --- rejestr złożeń: skrót z pliku, nie od człowieka --------------------------
@@ -409,3 +416,37 @@ def test_termin_pit4r_nie_istnieje_bez_zatwierdzonej_listy(tmp_path, conn, konte
     assert terminarz_model.pit4r_roczny([]) == []
     terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 9))
     assert not [t for t in terminy if "PIT-4R" in t.opis]
+
+
+# --- wynagrodzenie płatnika (art. 28 § 1 Ordynacji podatkowej, wiersz 11) -----------------------
+
+def test_stawka_wynagrodzenia_platnika_0_3_procent_od_2024_a_przed_odmowa():
+    # Dz.U. 2022 poz. 1377 § 1 pkt 1: 0,3 % kwoty podatków pobranych. Okres 1.07.2022-31.12.2023
+    # ma stawkę 0,6 % z § 3 dla PIT od dochodu ze skali, więc program tego okresu nie liczy.
+    assert rejestr_regul.wartosc(
+        rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(2026, 12, 31)
+    ) == Decimal("0.003")
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(2023, 12, 31))
+    assert blad.value.kod == "podatki.brak_reguly"
+
+
+def test_wynagrodzenie_platnika_zaokragla_do_zlotego_jak_art_63():
+    # Art. 63 § 1 OP: końcówki poniżej 50 groszy pomija się, 50 groszy i więcej podwyższa się.
+    # 150 zł × 0,003 = 0,45 zł → 0 zł; 167 zł × 0,003 = 0,501 zł → 1 zł; 291 zł × 0,003 = 0,873 zł → 1 zł.
+    stawka = Decimal("0.003")
+    assert uslugi_place._wynagrodzenie_platnika(150, stawka) == 0
+    assert uslugi_place._wynagrodzenie_platnika(167, stawka) == 1
+    assert uslugi_place._wynagrodzenie_platnika(291, stawka) == 1
+
+
+def test_wiersz_12_to_wiersz_10_minus_wiersz_11_za_kazdy_miesiac():
+    # Adnotacja schematu PIT-4R przy P_146: od kwot wiersza 10 odejmuje się kwoty wiersza 11.
+    miesiace = [pit4r.MiesiacPit4R(1, 300, 0, 4)] * 12
+    pola = pit4r.wiersze_formularza(miesiace)
+    assert pola[122] == "300"  # wiersz 10, I
+    assert pola[134] == "4"  # wiersz 11, I
+    assert pola[146] == "296"  # wiersz 12, I = 300 − 4
+    assert pola[157] == "296"  # wiersz 12, XII
+    assert pola[182] == "300.00"  # część E w sumie zaliczek, bez pomniejszenia
+

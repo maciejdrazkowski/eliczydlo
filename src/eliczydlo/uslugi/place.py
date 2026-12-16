@@ -17,7 +17,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from typing import Callable
@@ -52,6 +52,7 @@ from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -1392,6 +1393,8 @@ OPISY_RODZAJOW_OPIEKI: tuple[tuple[str, str], ...] = (
 
 #: Przypadki art. 31, których program nie liczy, z opisami dla okna i formularza.
 OPISY_PRZYPADKOW_ART_31: tuple[tuple[str, str], ...] = tuple(place_zasilki.PRZYPADKI_ART_31.items())
+#: Przyczyny z art. 11 ust. 2 dla zasiłku chorobowego 313, z opisami dla okna i formularza.
+OPISY_PRZYCZYN_ART_11_2: tuple[tuple[str, str], ...] = tuple(place_zasilki.PRZYCZYNY_ART_11_2.items())
 
 
 def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, str]:
@@ -1424,16 +1427,26 @@ def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, st
     return liczba, f"pierwszy miesiąc zgłoszenia {od:%Y-%m}"
 
 
+_MIESIAC_RRRR_MM = re.compile(r"\d{4}-\d{2}")
+
+
+def _miesiace_podstawy(miesiac: str) -> list[str]:
+    """12 miesięcy kalendarzowych przed `miesiac`, od najstarszego (art. 36 ust. 1)."""
+    rok, miesiac_nr = int(miesiac[:4]), int(miesiac[5:7])
+    wynik: list[str] = []
+    for wstecz in range(12, 0, -1):
+        rok_m, nr_m = divmod(rok * 12 + miesiac_nr - 1 - wstecz, 12)
+        wynik.append(f"{rok_m:04d}-{nr_m + 1:02d}")
+    return wynik
+
+
 def _wynagrodzenia_12_miesiecy(conn: sqlite3.Connection, umowa_id: int, miesiac: str) -> list[Decimal]:
     """Wynagrodzenia z zatwierdzonych list za 12 miesięcy kalendarzowych przed `miesiac`
     (art. 36 ust. 1), każde po odliczeniu składek (art. 3 pkt 3). Miesiąc bez pozycji tej umowy
-    daje zero, a `place.zasilki.podstawa_wymiaru` takie zero odrzuca."""
-    rok, miesiac_nr = int(miesiac[:4]), int(miesiac[5:7])
+    daje zero. Które miesiące wchodzą do średniej, rozstrzyga `place.zasilki.podstawa_wymiaru`."""
     zatwierdzone = [lista for lista in lista_plac.lista_list(conn) if lista.status == STATUS_ZATWIERDZONA]
     wynik: list[Decimal] = []
-    for wstecz in range(12, 0, -1):
-        rok_m, nr_m = divmod(rok * 12 + miesiac_nr - 1 - wstecz, 12)
-        miesiac_m = f"{rok_m:04d}-{nr_m + 1:02d}"
+    for miesiac_m in _miesiace_podstawy(miesiac):
         suma = Decimal("0")
         for lista in zatwierdzone:
             if lista.miesiac_naleznosci != miesiac_m:
@@ -1450,13 +1463,72 @@ def _wynagrodzenia_12_miesiecy(conn: sqlite3.Connection, umowa_id: int, miesiac:
     return wynik
 
 
+def _odpowiedzi_czasu_pracy(
+    tekst: str | None, miesiace: list[str]
+) -> dict[str, tuple[bool, Decimal | None]]:
+    """Odpowiedzi „przepracował co najmniej połowę czasu pracy” za 12 miesięcy podstawy (art. 38 ust. 2 pkt 1 i 2)
+    z jednego pola: `RRRR-MM:tak:KWOTA` albo `RRRR-MM:nie[:KWOTA]`, rozdzielone średnikami. KWOTA to uzupełnienie
+    z art. 37 ust. 2 (0,00 albo więcej). Brak miesiąca z listy, miesiąc obcy, powtórzony, zły zapis albo
+    ujemna kwota to odmowa."""
+    if tekst is None or not tekst.strip():
+        raise NieprawidloweDaneError(
+            "Zasiłek z podstawy wymaga odpowiedzi za 12 miesięcy przed miesiącem niezdolności: "
+            "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]. Brak odpowiedzi to odmowa.",
+            kod="place.zasilek",
+        )
+    odpowiedzi: dict[str, tuple[bool, Decimal | None]] = {}
+    for czesc in tekst.split(";"):
+        if not czesc.strip():
+            continue
+        pola = [pole.strip() for pole in czesc.split(":")]
+        if len(pola) not in (2, 3) or not _MIESIAC_RRRR_MM.fullmatch(pola[0]) or pola[1] not in ("tak", "nie"):
+            raise NieprawidloweDaneError(
+                f"Odpowiedź „{czesc.strip()}” nie pasuje do RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA].",
+                kod="place.zasilek",
+            )
+        miesiac = pola[0]
+        if miesiac in odpowiedzi:
+            raise NieprawidloweDaneError(f"Miesiąc {miesiac} jest w odpowiedziach dwa razy.", kod="place.zasilek")
+        uzupelnienie: Decimal | None = None
+        if len(pola) == 3:
+            try:
+                uzupelnienie = Decimal(pola[2].replace(" ", "").replace(",", "."))
+            except ArithmeticError as blad:
+                raise NieprawidloweDaneError(
+                    f"Uzupełnienie za {miesiac}: „{pola[2]}” nie jest kwotą dziesiętną.", kod="place.kwota"
+                ) from blad
+            if not uzupelnienie.is_finite() or uzupelnienie < 0 or uzupelnienie != uzupelnienie.quantize(Decimal("0.01")):
+                raise NieprawidloweDaneError(
+                    f"Uzupełnienie za {miesiac} musi być kwotą nieujemną z dwoma miejscami po przecinku.",
+                    kod="place.kwota",
+                )
+        odpowiedzi[miesiac] = (pola[1] == "tak", uzupelnienie)
+    brak = [m for m in miesiace if m not in odpowiedzi]
+    if brak:
+        raise NieprawidloweDaneError(
+            f"Brak odpowiedzi o czas pracy za: {', '.join(brak)}. Bez tego program nie liczy podstawy.",
+            kod="place.zasilek",
+        )
+    obce = [m for m in odpowiedzi if m not in miesiace]
+    if obce:
+        raise NieprawidloweDaneError(
+            f"Miesiące {', '.join(obce)} nie należą do 12 miesięcy podstawy.", kod="place.zasilek"
+        )
+    return odpowiedzi
+
+
 def _podstawa_zasilku(
-    conn: sqlite3.Connection, umowa_id: int, miesiac: str, na_dzien: date
+    conn: sqlite3.Connection,
+    umowa_id: int,
+    miesiac: str,
+    na_dzien: date,
+    czas_pracy_tekst: str | None,
 ) -> Decimal:
-    """Podstawa wymiaru zasiłku pracownika z 12 miesięcy list (art. 36, 38 ust. 1, 45 ust. 1).
+    """Podstawa wymiaru zasiłku pracownika z 12 miesięcy list (art. 36, 38 ust. 1-3, 45 ust. 1).
 
     Minimum z art. 45 ust. 1 jest na dzień początku niezdolności i dotyczy wyłącznie pracy w pełnym
-    wymiarze czasu pracy, więc wymiar bierze się z umowy. Brak wymiaru to odmowa, a nie domyślny pełny etat."""
+    wymiarze czasu pracy, więc wymiar bierze się z umowy. Brak wymiaru to odmowa, a nie domyślny pełny etat.
+    Odpowiedzi o połowie czasu pracy i uzupełnienia z art. 37 ust. 2 wpisuje płatnik (`czas_pracy_tekst`)."""
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None or umowa.wymiar_etatu is None:
         raise NieprawidloweDaneError(
@@ -1465,8 +1537,13 @@ def _podstawa_zasilku(
             kod="place.wymiar",
         )
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
+    miesiace = _miesiace_podstawy(miesiac)
+    odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, miesiace)
     return place_zasilki.podstawa_wymiaru(
-        _wynagrodzenia_12_miesiecy(conn, umowa_id, miesiac),
+        [
+            place_zasilki.MiesiacPodstawy(m, w, odpowiedzi[m][0], odpowiedzi[m][1])
+            for m, w in zip(miesiace, _wynagrodzenia_12_miesiecy(conn, umowa_id, miesiac), strict=True)
+        ],
         minimalne_wynagrodzenie=minimalne,
         # Wymiar zapisany w umowie jest zredukowany (`normalizuj_wymiar`), więc pełny etat to dokładnie "1/1".
         pelny_wymiar=umowa.wymiar_etatu == "1/1",
@@ -1501,8 +1578,14 @@ def dodaj_nieobecnosc_zus_rsa(
     przypadek_art_31: str | None = None,
     pobiera_zasilek_dla_bezrobotnych: bool | None = None,
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
+    przyczyna_100: str | None = None,
+    czas_pracy_tekst: str | None = None,
 ) -> int:
     """Zgłasza w ZUSRSA zasiłek ZUS: chorobowy 313, wypadkowy 314, macierzyński 311, 319, 327, opiekuńczy 312.
+
+    Przy 313 `przyczyna_100` (art. 11 ust. 2: `brak`, `ciaza`, `dawca`, `wypadek_w_drodze`) jest wymagana: bez niej
+    odmowa, a przy innych kodach nie wolno jej podać. Przy zasiłku płatnika (ponad 20 ubezpieczonych) podstawa
+    wymaga `czas_pracy_tekst`: odpowiedzi za 12 miesięcy przed miesiącem należności (art. 38 ust. 2 i 3).
 
     `rodzaj_opieki` i `inni_czlonkowie_moga_opiekowac` są wymagane przy 312 (art. 32 ust. 1 i art. 34),
     a `wariant_wniosku` przy 311 i 319 (art. 31 ust. 1-3). Przy innych kodach są puste.
@@ -1576,7 +1659,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     _sprawdz_pola_kodu(kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat)
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
-    stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku)
+    stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100)
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
@@ -1586,8 +1669,10 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     kwota: Decimal | None = None
     podwyzszenie_art_31: Decimal | None = None
     if platnik_wyplaca:
-        liczba_dni = place_zasilki.liczba_dni_zasilkowych(okres_od, okres_do)
-        podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od)
+        liczba_dni = place_zasilki.liczba_dni_zasilkowych(
+            okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia)
+        )
+        podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od, czas_pracy_tekst)
         kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             # Art. 31 ust. 3a i 3c: miesięczna kwota zasiłku poniżej świadczenia rodzicielskiego podwyższana do tej kwoty,
@@ -1655,6 +1740,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             data_porodu=porod,
             pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
             kwota_zasilku_bezrobotnego=kwota_bezrobotnego,
+            przyczyna_100=przyczyna_100,
         )
         dziennik.zapisz(
             conn,
@@ -1681,6 +1767,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "pobiera_zasilek_dla_bezrobotnych": pobiera_zasilek_dla_bezrobotnych,
                 "kwota_zasilku_bezrobotnego": None if kwota_bezrobotnego is None else str(kwota_bezrobotnego),
                 "podwyzszenie_art_31_3a": None if podwyzszenie_art_31 is None else str(podwyzszenie_art_31),
+                "przyczyna_100": przyczyna_100,
+                "czas_pracy_podstawy": czas_pracy_tekst if platnik_wyplaca else None,
             },
         )
     return id_nowy
@@ -1850,9 +1938,11 @@ def _sprawdz_limit_opieki(
     for istniejacy in place_zasilek_zus.dla_umowy_w_roku(conn, umowa_id, okres_od.year):
         if istniejacy.kod_swiadczenia == "312" and istniejacy.rodzaj_opieki is not None:
             dni[istniejacy.rodzaj_opieki] = dni.get(istniejacy.rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
-                istniejacy.okres_od, istniejacy.okres_do
+                istniejacy.okres_od, istniejacy.okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312")
             )
-    dni[rodzaj_opieki] = dni.get(rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(okres_od, okres_do)
+    dni[rodzaj_opieki] = dni.get(rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
+        okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312")
+    )
     place_zasilki.sprawdz_limit_opieki(dni)
 
 
@@ -3194,13 +3284,21 @@ def _cala_zlotowka(kwota: Decimal, pole: str, rok: int) -> int:
     return int(kwota)
 
 
+def _wynagrodzenie_platnika(pobrany_podatek: int, stawka: Decimal) -> int:
+    """Wynagrodzenie z art. 28 § 1 Ordynacji podatkowej: stawka z rejestru razy pobrany podatek
+    miesiąca, zaokrąglony do pełnych złotych (art. 63 § 1: końcówki poniżej 50 groszy
+    się pomija, 50 groszy i więcej podwyższa się do pełnego złotego)."""
+    return int((Decimal(pobrany_podatek) * stawka).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
 def zbuduj_pit4r(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
 ) -> tuple[bytes, str]:
     """Plik PIT-4R za `rok` z zatwierdzonych list płac z wypłatą w tym roku.
 
     Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 42 ust. 1
-    ustawy o PIT). Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
+    ustawy o PIT), a wynagrodzenie płatnika (wiersz 11) liczy się z tego samego miesiąca.
+    Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
     sumach), nie ma żadnej zatwierdzonej listy za rok, albo brakuje danych podmiotu lub
     kodu urzędu skarbowego. `dzisiaj` wybiera profil urzędu tak jak przy JPK.
 
@@ -3247,14 +3345,23 @@ def zbuduj_pit4r(
             else:
                 zlecenia[miesiac] += pozycja.zaliczka
 
-    miesiace = [
-        pit4r.MiesiacPit4R(
-            liczba_pracownikow=len(osoby[m]),
-            zaliczka_pracownicy=_cala_zlotowka(etat[m], "umowa o pracę", rok),
-            zaliczka_zlecenie_zarzad=_cala_zlotowka(zlecenia[m], "zlecenie i zarząd", rok),
+    miesiace: list[pit4r.MiesiacPit4R] = []
+    for m in range(12):
+        zaliczka_pracownicy = _cala_zlotowka(etat[m], "umowa o pracę", rok)
+        zaliczka_zlecenie_zarzad = _cala_zlotowka(zlecenia[m], "zlecenie i zarząd", rok)
+        stawka = rejestr_regul.wartosc(
+            rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)
         )
-        for m in range(12)
-    ]
+        miesiace.append(
+            pit4r.MiesiacPit4R(
+                liczba_pracownikow=len(osoby[m]),
+                zaliczka_pracownicy=zaliczka_pracownicy,
+                zaliczka_zlecenie_zarzad=zaliczka_zlecenie_zarzad,
+                wynagrodzenie_platnika=_wynagrodzenie_platnika(
+                    zaliczka_pracownicy + zaliczka_zlecenie_zarzad, stawka
+                ),
+            )
+        )
 
     platnik: pit4r.Platnik
     if cfg.forma_prawna == "jdg":
@@ -3496,20 +3603,45 @@ def _informacja(
 
     sumy: dict[int, list[Decimal]] = {}
     for p in pozycje:
+        if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
+            raise NieprawidloweDaneError(
+                f"{imie} {nazwisko}: zasiłki na liście za {rok} r. nie zgadzają się z kartoteką "
+                "zasiłków. PIT-11 nie powstaje z rozjechanych danych.",
+                kod="place.pit11",
+            )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        s[0] += p.brutto + p.zasilek_platnika
+        s[0] += p.brutto
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
+        for kod, kwota in p.zasilki:
+            if kod not in podatki_pit11.WIERSZ_ZA_ZASILKIEM:
+                raise NieprawidloweDaneError(
+                    f"Zasiłek {kod} nie ma wiersza w PIT-11. Program nie zgaduje wiersza.",
+                    kod="place.pit11",
+                )
+            zasilek = sumy.setdefault(
+                podatki_pit11.WIERSZ_ZA_ZASILKIEM[kod], [Decimal(0), Decimal(0), Decimal(0)]
+            )
+            zasilek[0] += kwota
     wiersze = {
         numer: podatki_pit11.Wiersz(przychod=s[0], kup=s[1], zaliczka=int(s[2]))
         for numer, s in sumy.items()
     }
+    platnik: podatki_pit11.Platnik
+    if cfg.forma_prawna == "jdg":
+        platnik = podatki_pit11.PlatnikFizyczny(
+            nip=cfg.firma_nip,
+            imie=cfg.podatnik_imie,
+            nazwisko=cfg.podatnik_nazwisko,
+            data_urodzenia=cfg.podatnik_data_urodzenia,
+        )
+    else:
+        platnik = podatki_pit11.PlatnikNiefizyczny(nip=cfg.firma_nip, pelna_nazwa=cfg.firma_nazwa)
     return podatki_pit11.InformacjaPit11(
         rok=rok,
         kod_urzedu=kod_urzedu,
-        platnik_nip=cfg.firma_nip,
-        platnik_nazwa=cfg.firma_nazwa,
+        platnik=platnik,
         podatnik=podatki_pit11.OsobaFizyczna(
             imie=imie,
             nazwisko=nazwisko,
@@ -3614,6 +3746,53 @@ def wystaw_pit11(
                 sciezka.unlink(missing_ok=True)
         raise
     return wyniki
+
+
+def zapisz_wniosek_pit11(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    pesel: str,
+    data_wniosku: date,
+) -> date:
+    """Wpis wniosku pracownika o PIT-11 za `rok` (art. 39 ust. 2 ustawy o PIT). Zwraca termin:
+    14 dni od daty wniosku, dzień w dzień (`terminarz.model.pit11_na_wniosek`).
+
+    Odmowa, gdy osoby nie ma w kartotece, nie ma jej zatwierdzonej wypłaty w `rok` (nie ma
+    czego wykazać), informacja za ten rok już wyszła albo wniosek za ten rok jest. Program
+    nie sprawdza, czy pobór zaliczek rzeczywiście ustal w ciągu roku: to ocenia płatnik."""
+    osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
+    if osoba is None:
+        raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+    ubezpieczony_id = osoba[0]
+    if not any(p.ubezpieczony_id == ubezpieczony_id for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok)):
+        raise NieprawidloweDaneError(
+            f"Ta osoba nie ma zatwierdzonej wypłaty w {rok} r.: nie ma PIT-11 do wystawienia na wniosek.",
+            kod="place.pit11",
+        )
+    if place_pit11.informacja_wydana(conn, rok, ubezpieczony_id):
+        raise NieprawidloweDaneError(
+            f"PIT-11 za {rok} r. dla tej osoby jest już wydany; wniosek nie zmienia wydanej informacji.",
+            kod="place.pit11",
+        )
+    wczesniej = place_pit11.wniosek_osoby(conn, rok, ubezpieczony_id)
+    if wczesniej is not None:
+        raise NieprawidloweDaneError(
+            f"Wniosek o PIT-11 za {rok} r. dla tej osoby już jest (z {wczesniej.strftime('%d.%m.%Y')}).",
+            kod="place.pit11",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_pit11.zapisz_wniosek(conn, rok, ubezpieczony_id, data_wniosku)
+        dziennik.zapisz(
+            conn,
+            operacja="pit11_wniosek",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_po={"rok": rok, "data_wniosku": data_wniosku.isoformat()},
+        )
+    termin, _opis = terminarz_model.pit11_na_wniosek(data_wniosku)
+    return termin
 
 
 @dataclass(frozen=True)

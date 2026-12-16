@@ -284,6 +284,10 @@ def test_ekran_pokazuje_bilans_ktory_sie_domyka(qtbot, dwie_formy, pomost_zadan)
         assert ekran._tabela_aktywa.rowCount() > 0
         assert ekran._tabela_pasywa.rowCount() > 0
         assert ekran._tabela_rzis.rowCount() > 0
+        # Czwarta kolumna to rok poprzedni. Spółka ma jeden okres, więc brak
+        # roku porównawczego pokazuje się jako „brak”, a nie jako zero.
+        assert ekran._tabela_rzis.horizontalHeaderItem(3).text() == "Rok poprzedni"
+        assert ekran._tabela_rzis.item(0, 3).text() == "brak"
         assert ekran._etykieta_werdykt.text().startswith("Aktywa = pasywa")
         assert ekran._przycisk_eksport.isEnabled()
     finally:

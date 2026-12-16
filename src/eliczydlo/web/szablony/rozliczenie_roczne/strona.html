@@ -52,10 +52,10 @@
 
 <section aria-labelledby="naglowek-straty">
   <div class="karta-naglowek"><h2 id="naglowek-straty">Straty z lat ubiegłych (art. 9 ust. 3)</h2></div>
-  {{ komunikat("uwaga", "Strata obniża dochód tego źródła w kolejnych pięciu latach: w każdym roku najwyżej 50% straty, albo jednorazowo do 5 000 000 zł (wtedy 50% dotyczy pozostałych lat). Stratę wpisuje się z zeznania albo wylicza z zamkniętych ksiąg; program nie zgaduje.") }}
+  {{ komunikat("uwaga", straty.wskazowka ~ " Stratę wpisuje się z zeznania albo wylicza z zamkniętych ksiąg; program nie zgaduje.") }}
   {% if straty.wiersze %}
   <table>
-    <thead><tr><th>Rok powstania</th><th>Strata</th><th>Skąd</th><th>Odliczono przed programem</th><th>Pozostało</th><th>Najwyżej za {{ rok }} (do 50%)</th><th>Najwyżej za {{ rok }} (jednorazowo)</th><th>Odliczenia</th><th></th></tr></thead>
+    <thead><tr><th>Rok powstania</th><th>Strata</th><th>Skąd</th><th>Odliczono przed programem</th><th>Pozostało</th><th>Najwyżej za {{ rok }} (pkt 1: do udziału)</th><th>Najwyżej za {{ rok }} (pkt 2: jednorazowo)</th><th>Odliczenia</th><th></th></tr></thead>
     <tbody>
     {% for w in straty.wiersze %}
       <tr>
@@ -121,7 +121,7 @@
     <input type="hidden" name="rok" value="{{ rok }}">
     <label>Numer straty (z tabeli) <input name="strata" required inputmode="numeric"></label>
     <label>Kwota odliczenia (zł) <input name="kwota" required inputmode="decimal"></label>
-    <label><input type="checkbox" name="jednorazowe" value="1"> jednorazowo do 5 000 000 zł (art. 9 ust. 3 pkt 2)</label>
+    <label><input type="checkbox" name="jednorazowe" value="1"> jednorazowo (art. 9 ust. 3 pkt 2), zamiast odliczenia do udziału z pkt 1</label>
     <button type="submit">Odlicz</button>
   </form>
 </section>

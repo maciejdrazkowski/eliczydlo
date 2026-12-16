@@ -9,7 +9,8 @@ wyliczeniowe P_37..P_62 wprost z adnotacji `JPK_V7M(3)_schemat.xsd`
 zakupu krajowego oraz importu usług (K_27-K_30, migracja 0050;
 planu: B2B/B2G, bez WDT/eksportu/importu towarów/marży/kas rejestrujących),
 więc pola tych procedur (P_11-P_36 poza P_13/15/17/19/27-30, P_40-P_47 poza
-P_41/P_43) zawsze wychodzą zerowe/pominięte."""
+P_41/P_43) zawsze wychodzą zerowe/pominięte. Dokumenty wewnętrzne
+(art. 7 ust. 2, art. 8 ust. 2 ustawy o VAT, migracja 0169) wchodzą do K_15-K_20 jak sprzedaż."""
 
 from __future__ import annotations
 
@@ -348,6 +349,7 @@ _KOLUMNY_SPRZEDAZ_K = (
     "k_21", "k_22",
 )
 _KOLUMNY_IMPORT_USLUG_K = ("k_27", "k_28", "k_29", "k_30")
+_KOLUMNY_WEWNETRZNE_K = ("k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
 _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
 
@@ -439,6 +441,33 @@ def zbierz(
                 tp=False,
                 kwoty=kwoty,
                 kod_kraju_tin=w["kod_kraju_tin"],
+                bfk=True,
+            )
+        )
+
+    # Dokumenty wewnętrzne (art. 7 ust. 2, art. 8 ust. 2 ustawy o VAT): dowód bez
+    # faktury, więc BFK i TypDokumentu WEW. Dokument bez kwot (VAT nie powstał) nie
+    # wchodzi do ewidencji.
+    wiersze_wewnetrzne = conn.execute(
+        "SELECT * FROM rejestr_vat_wewnetrzny WHERE okres = ? AND powod_braku_vat IS NULL "
+        "ORDER BY id",
+        (okres,),
+    ).fetchall()
+    for w in wiersze_wewnetrzne:
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_WEWNETRZNE_K if w[k] is not None}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta="BRAK",
+                nazwa_kontrahenta=w["nazwa_odbiorcy"],
+                dowod_sprzedazy=w["dowod_sprzedazy"],
+                data_wystawienia=w["data_zdarzenia"],
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu="WEW",
+                gtu=(),
+                tp=False,
+                kwoty=kwoty,
                 bfk=True,
             )
         )

@@ -16,7 +16,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
 
-from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit
+from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit, termin_wystawienia_faktury
 from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 
 TrybVAT = Literal["vat", "zwolniony_113"]
@@ -73,6 +73,20 @@ STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
 #: świadczenie usług, o których mowa w załączniku nr 15 do ustawy [...]
 #: należy podać wartość '1', w przeciwnym przypadku - wartość '2'".
 PROG_MPP_OBOWIAZKOWY_BRUTTO: Decimal = Decimal("15000.00")
+
+#: Podstawy zwolnienia w `P_19A` (art. 106e ust. 1 pkt 19 lit. a). Ust. 9 dotyczy roku rozpoczęcia.
+PODSTAWA_ZWOLNIENIA_UST_1 = "art. 113 ust. 1 ustawy o podatku od towarów i usług"
+PODSTAWA_ZWOLNIENIA_UST_9 = "art. 113 ust. 9 ustawy o podatku od towarów i usług"
+
+#: Klucze i teksty `DodatkowyOpis` dla pośrednika w procedurze trójstronnej (art. 136 ust. 1).
+KLUCZ_ADNOTACJA_POSREDNIKA = "adnotacja art. 136 ust. 1 pkt 1"
+TEKST_ADNOTACJI_POSREDNIKA = "VAT: Faktura WE uproszczona na mocy art. 135–138 ustawy o ptu"
+KLUCZ_STWIERDZENIE_POSREDNIKA = "stwierdzenie art. 136 ust. 1 pkt 2"
+TEKST_STWIERDZENIA_POSREDNIKA = (
+    "podatek z tytułu dokonanej dostawy zostanie rozliczony przez ostatniego w kolejności "
+    "podatnika podatku od wartości dodanej"
+)
+KLUCZ_NR_VAT_UE_OSTATNIEGO = "numer VAT UE ostatniego w kolejności art. 136 ust. 1 pkt 4"
 
 _GROSZ = Decimal("0.01")
 
@@ -617,12 +631,25 @@ class DaneFaktury:
     #: Pusta krotka dla każdej innej faktury. Pozycje ROZ są PEŁNYM zamówieniem, a sumy
     #: są pomniejszone o te zaliczki (`podsumuj_rozliczenie`).
     rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = ()
+    #: Czy nabywca rozlicza podatek (`P_18`, „odwrotne obciążenie”). Wymagane przy np I:
+    #: program nie zgaduje, kto rozlicza podatek od usługi poza terytorium kraju. Przy np II
+    #: zawsze prawda, więc pole zostaje `None`. Dla pozostałych stawek musi być `None`.
+    nabywca_rozlicza_podatek: bool | None = None
+    #: Sprzedawca jest drugim w kolejności podatnikiem w uproszczonej procedurze trójstronnej
+    #: (art. 135 ust. 1 pkt 4 lit. b i c). Dotyczy wyłącznie WDT; wtedy `P_23` = 1 i art. 136.
+    vat_ue_posrednik: bool = False
+    #: Numer VAT UE ostatniego w kolejności podatnika (art. 136 ust. 1 pkt 4). Tylko z `vat_ue_posrednik`.
+    vat_ue_ostatni: str | None = None
+    #: Zwolnienie z art. 113 ust. 9 (rozpoczęcie działalności w roku sprzedaży) zamiast ust. 1.
+    #: Tylko dla `zwolniony_113`; wybiera `P_19A`.
+    zwolnienie_ust_9: bool = False
 
     def __post_init__(self) -> None:
         if not self.pozycje:
             raise ValueError("Faktura musi mieć co najmniej jedną pozycję.")
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
+        self._sprawdz_adnotacje()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
             if self.zaliczka is not None or (self.korekta is not None and not kor_roz):
@@ -707,9 +734,48 @@ class DaneFaktury:
 
     @property
     def czy_odwrotne_obciazenie(self) -> bool:
-        """Usługa z art. 100 ust. 1 pkt 4 (np II): podatek rozlicza usługobiorca, więc
-        na fakturze jest napis „odwrotne obciążenie” (art. 106e ust. 1 pkt 18) i P_18 = 1."""
-        return any(p.stawka_vat == "np II" for p in self.pozycje)
+        """Podatek rozlicza nabywca, więc na fakturze jest napis „odwrotne obciążenie”
+        (art. 106e ust. 1 pkt 18) i P_18 = 1. Przy np II zawsze (art. 100 ust. 1 pkt 4);
+        przy np I tylko gdy użytkownik wskazał, że nabywca rozlicza podatek."""
+        if any(p.stawka_vat == "np II" for p in self.pozycje):
+            return True
+        return self.nabywca_rozlicza_podatek is True
+
+    @property
+    def wymaga_prefiksu_pl(self) -> bool:
+        """NIP sprzedawcy idzie z kodem PL (`PrefiksPodatnika`) przy WDT i np II (art. 97 ust. 10
+        pkt 2 i 3 ustawy o VAT, art. 106e ust. 1 pkt 4 i 24 lit. a) oraz przy pośredniku
+        w procedurze trójstronnej (art. 136 ust. 1 pkt 3)."""
+        stawki = {p.stawka_vat for p in self.pozycje}
+        return bool({"0 WDT", "np II"} & stawki) or self.vat_ue_posrednik
+
+    @property
+    def adnotacje_posrednika(self) -> tuple[tuple[str, str], ...]:
+        """Pary `(klucz, wartość)` DodatkowyOpis dla pośrednika (art. 136 ust. 1 pkt 1, 2 i 4).
+        Numer z pkt 3 idzie prefiksem PL w `Podmiot1`, nie tutaj."""
+        if not self.vat_ue_posrednik:
+            return ()
+        return (
+            (KLUCZ_ADNOTACJA_POSREDNIKA, TEKST_ADNOTACJI_POSREDNIKA),
+            (KLUCZ_STWIERDZENIE_POSREDNIKA, TEKST_STWIERDZENIA_POSREDNIKA),
+            (KLUCZ_NR_VAT_UE_OSTATNIEGO, str(self.vat_ue_ostatni)),
+        )
+
+    @property
+    def ostrzezenia_terminu(self) -> tuple[str, ...]:
+        """Faktura wystawiona po terminie z art. 106i ust. 1 i 3. Ostrzeżenie, nie odmowa: wynik
+        niesie informację o spóźnieniu, a to, czy fakturę wystawić, rozstrzyga użytkownik.
+        Korekta wystawiana jest w innym momencie niż faktura podstawowa, więc jej nie dotyczy."""
+        if self.korekta is not None:
+            return ()
+        termin = termin_wystawienia_faktury(self.data_sprzedazy, usluga_budowlana=self.usluga_budowlana)
+        if self.data_wystawienia <= termin:
+            return ()
+        return (
+            f"faktura wystawiona {self.data_wystawienia.isoformat()} po terminie "
+            f"{termin.isoformat()} (art. 106i ustawy o VAT, dostawa lub wykonanie "
+            f"{self.data_sprzedazy.isoformat()}).",
+        )
 
     @property
     def ostrzezenia_vat_ue(self) -> tuple[str, ...]:
@@ -733,6 +799,42 @@ class DaneFaktury:
                 "do 25. dnia miesiąca następującego po okresie (art. 100 ust. 3)."
             )
         return tuple(ostrzezenia)
+
+    def _sprawdz_adnotacje(self) -> None:
+        """Pola, które człowiek musi wskazać albo które nie mają sensu dla tej faktury.
+        Brak wskazania przy np I to odmowa, nie domyślne „nie”."""
+        stawki = {p.stawka_vat for p in self.pozycje}
+        if "np I" in stawki and self.nabywca_rozlicza_podatek is None:
+            raise ValueError(
+                "Faktura z np I wymaga wskazania, czy nabywca rozlicza podatek (odwrotne obciążenie, "
+                "art. 106e ust. 1 pkt 18 ustawy o VAT). Program tego nie zgaduje."
+            )
+        if "np I" not in stawki and self.nabywca_rozlicza_podatek is not None:
+            raise ValueError("Wskazanie, kto rozlicza podatek, dotyczy wyłącznie faktury z np I.")
+        if self.vat_ue_posrednik:
+            if stawki != {"0 WDT"}:
+                raise ValueError(
+                    "Pośrednik w uproszczonej procedurze trójstronnej dotyczy wyłącznie faktury z samą WDT "
+                    "(art. 135 ust. 1 pkt 4 ustawy o VAT)."
+                )
+            if self.nabywca.rodzaj_id != "vat_ue":
+                raise ValueError(
+                    "Pośrednik wystawia fakturę pierwszemu nabywcy z numerem VAT UE (art. 136 ust. 1)."
+                )
+            if self.vat_ue_ostatni is None or not re.fullmatch(r"[A-Z]{2}[0-9A-Z]{2,12}", self.vat_ue_ostatni):
+                raise ValueError(
+                    "Pośrednik musi podać numer VAT UE ostatniego w kolejności podatnika "
+                    "(art. 136 ust. 1 pkt 4 ustawy o VAT), np. DE123456789."
+                )
+            if self.korekta is not None or self.zaliczka is not None or self.rozliczone_zaliczki:
+                raise ValueError(
+                    "Faktura pośrednika w procedurze trójstronnej jest zwykłą fakturą WDT, "
+                    "bez korekty i bez zaliczek."
+                )
+        elif self.vat_ue_ostatni is not None:
+            raise ValueError("Numer VAT UE ostatniego w kolejności dotyczy wyłącznie pośrednika.")
+        if self.zwolnienie_ust_9 and self.tryb_vat != "zwolniony_113":
+            raise ValueError("Podstawa z art. 113 ust. 9 dotyczy wyłącznie faktury zwolnionej.")
 
     def _sprawdz_walute(self) -> None:
         if not re.fullmatch(r"[A-Z]{3}", self.waluta):

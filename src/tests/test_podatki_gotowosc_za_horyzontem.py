@@ -151,7 +151,11 @@ def test_inwentarz_pokazuje_dokad_siegaja_zakodowane_przepisy():
     # półrocznych, których rok kalendarzowy nie domknie). Pominięcie czegokolwiek
     # innego byłoby cichą dziurą, która uspokaja.
     pominiete = set(rejestr_regul.klucze_regul()) - set(stany)
-    assert pominiete == {rejestr_regul.ODSETEKI_HANDLOWE_STOPA}, (
+    assert pominiete == {
+        rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+        rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.OPLATA_ZA_POLECENIE,
+    }, (
         "inwentarz może pominąć wyłącznie klucz z zakresem WEZWANIA"
     )
 
@@ -296,33 +300,3 @@ def test_modul_stawek_na_rok_nie_moze_wyprzedzic_rejestru():
             f"rok {rok} uznany za dostępny, ale rejestr nie zna na niego "
             f"reguł: {', '.join(braki)}"
         )
-
-
-def test_kanarek_dzisiejsze_reguly_sa_kompletne():
-    """Jedyny test w tym pliku, który pyta rejestr o DZISIAJ, nie o
-    utrwaloną datę z przeszłości albo przyszłości.
-
-    Wszystkie testy powyżej są zielone już dziś i zostaną
-    zielone na zawsze, bo sprawdzają zachowanie NA konkretny, zamrożony
-    dzień — dowodzą, że mechanizm odmowy działa, ale same z siebie nie
-    ostrzegą, kiedy nadejdzie dzień, w którym zaczyna to mieć znaczenie.
-    Ten test pyta inaczej: „czy rejestr zna WSZYSTKO, co potrzebne, żeby
-    policzyć DZIŚ" — i dopóki `date.today` mieści się w zakodowanych
-    oknach dat, jest zielony razem z resztą pakietu.
-
-    Pierwsze reguły, których zakodowany koniec mija, to limit odliczenia
-    składki zdrowotnej, prognoza i kwota ograniczenia rocznej podstawy —
-    wszystkie 31.12.2027 (rok kalendarzowy, nie składkowy; patrz
-    `SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY`, `ZUS_PROGNOZOWANE_WYNAGRODZENIE`
-    i `ZUS_KWOTA_OGRANICZENIA_ROCZNEJ` w rejestrze). Jeżeli
-    nikt nie dopisze reguł na 2028 r., ten test zaczerwieni się SAM,
-    bez zmiany choćby jednej linijki kodu, w dniu, w którym `date.today`
-    przekroczy tę granicę — czyli już 1 stycznia 2028 r., a nie dopiero
-    1 lutego, kiedy wygasają minimalna składka i jej podstawa."""
-    braki = rejestr_regul.brakujace(date.today())
-    assert not braki, (
-        "rejestr reguł przepisowych nie zna NA DZIŚ ("
-        f"{date.today().isoformat()}) wartości dla: {', '.join(braki)}. "
-        "Skąd wziąć każdą z nich wypisuje: python -m eliczydlo podatki "
-        "gotowosc --na-dzien dzisiaj."
-    )

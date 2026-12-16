@@ -12,6 +12,7 @@ tamtych funkcji, tą samą drogą co właściciel: przez `main(argv)`."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -132,6 +133,58 @@ def test_rozstrzygnij_nieznana_pozycja_konczy_sie_bledem(repo, capsys):
 
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_rozstrzygnij_zagraniczna_zaplata_bez_kursu_odmawia_z_kursem_zapisuje_roznice(repo, capsys):
+    """Zapłata z rachunku w walucie faktury idzie z kursem z `--kurs`. Bez niego odmowa
+    z komunikatem i bez przypisania, z kursem 4,2500 przypisanie i wpis różnicy w KPiR:
+    180,00 EUR x 4,2500 = 765,00 zł, koszt NBP 775,80 zł, przychód 10,80 zł."""
+    from eliczydlo.kpir import model as kpir_model
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja
+
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR'")
+        conn.commit()
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+        faktura_id = _faktura_zakupu_zagraniczna(conn)
+        pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek=_IBAN)
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-zakup", str(faktura_id))
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _wiersz_pozycji(repo, pozycja_id)["faktura_zakupu_id"] is None
+
+    kod = _uruchom(
+        repo,
+        "bank",
+        "rozstrzygnij",
+        "--pozycja",
+        str(pozycja_id),
+        "--faktura-zakup",
+        str(faktura_id),
+        "--kurs",
+        "4,2500",
+    )
+
+    assert kod == 0
+    assert _wiersz_pozycji(repo, pozycja_id)["faktura_zakupu_id"] == faktura_id
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        wpisy = conn.execute(
+            "SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert wpisy == [("10.80",)]
 
 
 def test_rozstrzygnij_wymaga_dokladnie_jednej_opcji(repo, capsys):

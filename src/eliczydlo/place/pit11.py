@@ -1,5 +1,5 @@
 """Dane bazodanowe PIT-11 płatnika: adres podatnika, sumy z list płac roku,
-rejestr wydanych informacji (migracja 0076).
+rejestr wydanych informacji (migracja 0076) i wnioski pracowników (migracja 0160).
 
 Funkcje tu tylko czytają i zapisują wiersze. Składanie wzoru i kwoty
 sumuje `podatki.pit11` i `uslugi.place`; sumy liczone są w Pythonie na
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
@@ -25,6 +26,8 @@ class PozycjaRoku:
     brutto: Decimal
     #: Zasiłek płatnika (przychód z innych źródeł, art. 20 ust. 2 ustawy o PIT), 0 gdy brak.
     zasilek_platnika: Decimal
+    #: Ten sam zasiłek rozbity na kody RSA (kod, kwota), tak jak nalicza go lista; suma daje `zasilek_platnika`.
+    zasilki: tuple[tuple[str, Decimal], ...]
     kup: Decimal
     skladki_spoleczne: Decimal
     zdrowotna: Decimal
@@ -96,7 +99,7 @@ def dane_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str
 def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaRoku]:
     """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty)."""
     wiersze = conn.execute(
-        "SELECT u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, p.kup, "
+        "SELECT p.id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, p.kup, "
         "p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka "
         "FROM pozycja_listy_plac AS p "
@@ -106,19 +109,42 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "ORDER BY u.ubezpieczony_id, p.id",
         (str(rok),),
     ).fetchall()
+    zasilki = _zasilki_pozycji(conn, rok)
     return [
         PozycjaRoku(
-            ubezpieczony_id=int(w[0]),
-            rodzaj=w[1],
-            brutto=Decimal(w[2]),
-            zasilek_platnika=Decimal(w[3]),
-            kup=Decimal(w[4]),
-            skladki_spoleczne=Decimal(w[5]) + Decimal(w[6]) + Decimal(w[7]),
-            zdrowotna=Decimal(w[8]),
-            zaliczka=int(Decimal(w[9])),
+            ubezpieczony_id=int(w[1]),
+            rodzaj=w[2],
+            brutto=Decimal(w[3]),
+            zasilek_platnika=Decimal(w[4]),
+            zasilki=zasilki.get(int(w[0]), ()),
+            kup=Decimal(w[5]),
+            skladki_spoleczne=Decimal(w[6]) + Decimal(w[7]) + Decimal(w[8]),
+            zdrowotna=Decimal(w[9]),
+            zaliczka=int(Decimal(w[10])),
         )
         for w in wiersze
     ]
+
+
+def _zasilki_pozycji(conn: sqlite3.Connection, rok: int) -> dict[int, tuple[tuple[str, Decimal], ...]]:
+    """Zasiłki z kwotą przypisane do pozycji zatwierdzonych list roku, z kodem RSA.
+
+    Zasiłek wchodzi do pozycji tak samo jak w `uslugi.place._zasilek_platnika_umowy`: ten
+    sam pracownik i ten sam miesiąc należności. Zasiłek bez kwoty (wypłacany przez ZUS)
+    do listy nie wchodzi, więc tu też go nie ma."""
+    wiersze = conn.execute(
+        "SELECT p.id, z.kod_swiadczenia, z.kwota FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN nieobecnosc_zus_rsa AS z ON z.umowa_placowa_id = p.umowa_placowa_id "
+        "AND z.miesiac_naleznosci = l.miesiac_naleznosci "
+        "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
+        "AND z.kwota IS NOT NULL ORDER BY p.id, z.id",
+        (str(rok),),
+    ).fetchall()
+    grupy: dict[int, list[tuple[str, Decimal]]] = {}
+    for pozycja_id, kod, kwota in wiersze:
+        grupy.setdefault(int(pozycja_id), []).append((str(kod), Decimal(kwota)))
+    return {pozycja: tuple(pary) for pozycja, pary in grupy.items()}
 
 
 def informacja_wydana(conn: sqlite3.Connection, rok: int, ubezpieczony_id: int) -> bool:
@@ -139,3 +165,32 @@ def zapisz_informacje_wydana(
         (rok, ubezpieczony_id, sha256),
     )
     return wymagany_lastrowid(kursor)
+
+
+def wniosek_osoby(conn: sqlite3.Connection, rok: int, ubezpieczony_id: int) -> date | None:
+    """Data wniosku o PIT-11 za `rok` tej osoby, `None` gdy wniosku nie ma."""
+    w = conn.execute(
+        "SELECT data_wniosku FROM wniosek_pit11 WHERE rok = ? AND ubezpieczony_id = ?",
+        (rok, ubezpieczony_id),
+    ).fetchone()
+    return None if w is None else date.fromisoformat(w[0])
+
+
+def zapisz_wniosek(conn: sqlite3.Connection, rok: int, ubezpieczony_id: int, data_wniosku: date) -> int:
+    kursor = conn.execute(
+        "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) VALUES (?, ?, ?)",
+        (rok, ubezpieczony_id, data_wniosku.isoformat()),
+    )
+    return wymagany_lastrowid(kursor)
+
+
+def wnioski_bez_informacji(conn: sqlite3.Connection) -> list[date]:
+    """Daty wniosków, na które informacja PIT-11 za ten rok jeszcze nie wyszła. Wniosek
+    z wydaną informacją to zrealizowany obowiązek, więc nie ma już terminu w skrzynce."""
+    wiersze = conn.execute(
+        "SELECT w.data_wniosku FROM wniosek_pit11 w "
+        "WHERE NOT EXISTS (SELECT 1 FROM informacja_pit11_wydana i "
+        "WHERE i.rok = w.rok AND i.ubezpieczony_id = w.ubezpieczony_id) "
+        "ORDER BY w.data_wniosku",
+    ).fetchall()
+    return [date.fromisoformat(w[0]) for w in wiersze]

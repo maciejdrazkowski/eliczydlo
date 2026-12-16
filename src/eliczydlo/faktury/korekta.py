@@ -84,6 +84,11 @@ def _sprawdz_naglowek(
         raise FakturyError(
             f"{korygowana.numer} jest fakturą korygującą. Korekty korekty program nie "
             "wystawia — koryguje się fakturę podstawową.", kod="faktury.korekta_niedozwolona")
+    if korygowana.vat_ue_posrednik:
+        raise FakturyError(
+            f"{korygowana.numer} jest fakturą pośrednika w procedurze trójstronnej. Program nie wystawia "
+            "jej korekty, bo art. 136 wymaga danych, których korekta nie niesie.",
+            kod="faktury.korekta_niedozwolona")
     if not przyczyna.strip():
         raise FakturyError("Podaj przyczynę korekty (PrzyczynaKorekty w FA(3)).", kod="faktury.korekta_niedozwolona")
     if typ_korekty not in (1, 2):
@@ -189,6 +194,8 @@ def przygotuj_korekte_zaliczki(
             pozycje=pozycje,
             termin_platnosci=termin_platnosci,
             usluga_budowlana=korygowana.usluga_budowlana,
+            nabywca_rozlicza_podatek=korygowana.nabywca_rozlicza_podatek,
+            zwolnienie_ust_9=korygowana.zwolnienie_ust_9,
             zaliczka=zaliczka_po,
             korekta=korekta,
         )
@@ -255,6 +262,8 @@ def przygotuj_korekte(
             pozycje=pozycje,
             termin_platnosci=termin_platnosci,
             usluga_budowlana=korygowana.usluga_budowlana,
+            nabywca_rozlicza_podatek=korygowana.nabywca_rozlicza_podatek,
+            zwolnienie_ust_9=korygowana.zwolnienie_ust_9,
             rozliczone_zaliczki=korygowana.rozliczone_zaliczki,
             korekta=korekta,
         )

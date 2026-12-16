@@ -79,8 +79,8 @@ from hashlib import sha256
 #: 1 stycznia do 31 grudnia), bo o tym, czy kwota „obowiązuje" w danym
 #: roku, rozstrzyga rok podatkowy, nie rok składkowy.
 ZAKRES_INFORMACYJNY = "informacyjny"
-#: `WEZWANIA` — reguła czytana wyłącznie przy sporządzaniu wezwania do
-#: zapłaty (`faktury.wezwanie`). Okna są PÓŁROCZNE, jak obwieszczenia M.P.,
+#: `WEZWANIA` — reguła czytana przy odsetkach od zaległości i przy wezwaniu do
+#: zapłaty (`faktury.wezwanie`). Okna są obwieszczeniami M.P. (półrocznymi albo od dnia ogłoszenia),
 #: więc roku kalendarzowego nie da się mieć kompletnego w grudniu poprzedzającym.
 #: Dlatego reguła nie wchodzi do inwentarza gotowości roku (`inwentarz`).
 #: Kompletności pilnuje `obowiazujaca`: dzień bez obwieszczenia to odmowa
@@ -91,6 +91,15 @@ ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 ZAKRES_CIT = "cit"
+#: Terminy zgłoszeń (zmiana danych w CEIDG i NIP-8), a nie kwoty podatku: poza
+#: stemplem `wersja_regul`, bo żaden podatek od nich nie zależy.
+ZAKRES_TERMINY = "terminy"
+#: `VAT`: stawki podatku od towarów i usług (art. 146ef ust. 1 ustawy o VAT,
+#: okres warunku obronnego). Osobny zakres, nie `MIESIECZNY`: dopisanie
+#: stawki nie może zmienić stempla zamkniętego miesiąca, dopóki żaden miesięczny
+#: moduł jej nie liczy. Gdy moduł faktur zacznie ją czytać, zakres trzeba ocenić
+#: od nowa, bo wtedy stempel miesiąca powinien ją zawierać.
+ZAKRES_VAT = "vat"
 
 
 @dataclass(frozen=True)
@@ -157,6 +166,7 @@ class Regula:
 #: się kończyć błędem importu, a nie cichym `podatki.brak_reguly` w dniu
 #: liczenia zaliczki.
 PIT_LINIOWY_STAWKA = "pit_liniowy_stawka"
+PCC_UMOWA_SPOLKI_STAWKA = "pcc_umowa_spolki_stawka"
 SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
 SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
 SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
@@ -182,6 +192,9 @@ RYCZALT_ZDROWOTNA_PROCENT_NISKI = "ryczalt_zdrowotna_procent_niski"
 RYCZALT_ZDROWOTNA_PROCENT_SREDNI = "ryczalt_zdrowotna_procent_sredni"
 RYCZALT_ZDROWOTNA_PROCENT_WYSOKI = "ryczalt_zdrowotna_procent_wysoki"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
+#: Wniosek o zmianę wpisu w CEIDG w terminie 7 dni od zmiany danych, art. 15 ust. 1 pkt 1 lit. a.
+#: Ten wniosek aktualizuje też dane zgłoszenia NIP (art. 9 ust. 6 pkt 2 ustawy o NIP), więc drugiego terminu nie ma.
+ZMIANA_DANYCH_CEIDG_TERMIN_DNI = "zmiana_danych_ceidg_termin_dni"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
@@ -204,6 +217,9 @@ KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
 #: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
 PIT_DANINA_SOLIDARNOSCIOWA_PROG = "pit_danina_solidarnosciowa_prog"
 PIT_DANINA_SOLIDARNOSCIOWA_STAWKA = "pit_danina_solidarnosciowa_stawka"
+#: Wynagrodzenie płatnika za terminowe wpłacanie pobranego PIT (art. 28 § 1 Ordynacji
+#: podatkowej). Zakres ROCZNY: liczy je PIT-4R, miesięczne moduły nie.
+PIT_WYNAGRODZENIE_PLATNIKA_STAWKA = "pit_wynagrodzenie_platnika_stawka"
 #: Ewidencja strat z lat ubiegłych — art. 9 ust. 3 ustawy o PIT. Trzy klucze,
 #: bo udział w roku, limit jednorazowego odliczenia i liczba lat to trzy
 #: niezależne liczby tego samego ustępu. Zakres ROCZNY: liczą je wyłącznie
@@ -217,20 +233,16 @@ PIT_STRATA_LATA = "pit_strata_lata"
 #: zmieniała już jedną bez drugiej (15% → 9% w 2019 r., przy
 #: niezmienionych 19%).
 #:
-#: LIMITU MAŁEGO PODATNIKA W REJESTRZE NIE MA — świadomie.
-#: `[WIEDZA]` limit jest wyrażony w EURO i przeliczany kursem NBP z
-#: pierwszego dnia roboczego października roku poprzedniego, więc
-#: reguła „2 000 000 EUR" bez tego kursu nie odpowiada na żadne
-#: pytanie, a z kursem byłaby regułą, której program i tak nie umie
-#: zweryfikować (nie zna przychodu spółki za rok poprzedni — pierwszy
-#: rok nie ma poprzednika, a lata dalsze mogą mieć księgi prowadzone
-#: gdzie indziej). Status podatnika wpisuje więc CZŁOWIEK do
-#: `profil_cit` i podaje w kolumnie `podstawa`, skąd go ma. Klucz
-#: zakodowany „na wszelki wypadek" trafiłby do `inwentarz` i
-#: `raport_gotowosci` jako pozycja do zdobycia co roku — czyli praca
-#: zlecona właścicielowi dla reguły, której nikt nie czyta.
+#: STATUS małego podatnika (art. 4a pkt 10) program NIE sprawdza: jego
+#: limit dotyczy przychodu POPRZEDNIEGO roku, którego ta baza nie zna,
+#: więc status wpisuje CZŁOWIEK w `profil_cit` i podaje w kolumnie
+#: `podstawa`, skąd go ma.
+#: LIMIT ROKU z art. 19 ust. 1 pkt 2 lit. a to co innego: program sprawdza
+#: go sam, bo przychód bieżącego roku ma w księgach. Kwota w euro leży tutaj;
+#: złote liczy `kursy.nbp.przelicz_euro` kursem z dnia, który wskazuje przepis.
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
+CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -240,6 +252,12 @@ CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 #: i pozycja skrzynki (`uslugi.skrzynka`), więc zakres INFORMACYJNY:
 #: żadna kwota podatkowa i żaden stempel nie zależą od tej reguły.
 LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
+#: Stawki VAT z art. 146ef ust. 1 pkt 1 i 2 ustawy o VAT: 23 % i 8 % w okresie
+#: warunku obronnego. Dwa klucze, bo to dwa punkty tego ustępu. Koniec okresu
+#: ustala obwieszczenie z ust. 2, które w rejestrze nie jest zapisane, więc
+#: reguła nie ma daty końca i liczy się do odwołania.
+VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
+VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -273,6 +291,17 @@ RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
 #: obwieszczeń (1 stycznia do 30 czerwca, 1 lipca do 31 grudnia). Dzień bez
 #: obwieszczenia odmawia `obowiazujaca`; gotowość roku ich nie liczy.
 ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
+#: Stawka odsetek za zwłokę od zaległości podatkowych i składek (art. 56 § 1 OP,
+#: obwieszczenie w M.P. z art. 56d). Czyta ją `uslugi.zaleglosci` przy odsetkach
+#: od pozycji zaległości. Okno nie ma końca: stawka obowiązuje do ogłoszenia
+#: następnego obwieszczenia. Art. 56c OP zmienia stawkę już od dnia zmiany stopy
+#: lombardowej NBP, więc między taką zmianą a obwieszczeniem program liczy starą
+#: stawkę; czujka przepisów pilnuje obwieszczeń, a nie kursu NBP.
+ODSETKI_ZA_ZWLOKE_STAWKA = "odsetki_za_zwloke_stawka"
+#: Opłata operatora wyznaczonego za traktowanie przesyłki listowej jako poleconej
+#: (art. 54 § 1 pkt 5 OP): odsetek nie nalicza się, jeżeli nie przekraczają jej
+#: trzykrotności. Wartość z cennika usług powszechnych, nie z ustawy.
+OPLATA_ZA_POLECENIE = "oplata_za_polecenie"
 
 #: Składki społeczne przedsiębiorcy — stawki składek (art. 22 ust. 1
 #: u.s.u.s.), prognozowane przeciętne wynagrodzenie i roczny limit
@@ -326,7 +355,54 @@ FGSP_STAWKA = "fgsp_stawka"
 #: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
 #: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
+#: Próg nadpłaty, powyżej którego korekta deklaracji składa się z pisemnym
+#: uzasadnieniem przyczyn korekty (art. 81 § 2b OP). Czyta go wyłącznie
+#: `podatki/korekta.py`. Zakres INFORMACYJNY: kwota decyduje o przyjęciu
+#: korekty, nie wchodzi do żadnego obliczenia, więc nie zmienia stempla miesiąca.
+KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
+#: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
+VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
+VAT_PREZENT_LIMIT_JEDNOSTKOWY = "vat_prezent_limit_jednostkowy"
 REGULY: tuple[Regula, ...] = (
+    # Art. 7 ust. 4 pkt 1 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263, stan prawny na 15.12.2026): prezent o małej
+    # wartości przekazany na cele działalności wyłączony z art. 7 ust. 2, gdy łączna wartość prezentów tej
+    # osoby w roku podatkowym, przy prowadzonej ewidencji, nie przekracza 100 zł bez podatku. Kwota bez
+    # waloryzacji, więc reguła jest bezterminowa. Zakres ROCZNY: czyta ją rejestr VAT dokumentu wewnętrznego,
+    # a nie miesięczny wynik KPiR, który stempluje `wersja_regul`. Zakres miesięczny zmieniłby skrót każdego
+    # zamkniętego miesiąca bez jednej zmienionej kwoty KPiR.
+    Regula(
+        klucz=VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
+        wartosc=Decimal("100.00"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_ROCZNY,
+        zrodlo=(
+            "art. 7 ust. 4 pkt 1 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263): łączna wartość w roku "
+            "podatkowym nieprzekraczająca 100 zł bez podatku, przy ewidencji pozwalającej ustalić "
+            "tożsamość osób. Stan prawny na 15.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 7 ust. 4 pkt 1"),
+        ),
+    ),
+    # Art. 7 ust. 4 pkt 2 ustawy o VAT: prezent, którego nie ujęto w ewidencji z pkt 1, wyłączony z art. 7 ust. 2,
+    # gdy jednostkowa cena nabycia (bez podatku) nie przekracza 20 zł. Kwota bez waloryzacji, reguła bezterminowa.
+    # Zakres ROCZNY z tego samego powodu co próg roczny wyżej.
+    Regula(
+        klucz=VAT_PREZENT_LIMIT_JEDNOSTKOWY,
+        wartosc=Decimal("20.00"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_ROCZNY,
+        zrodlo=(
+            "art. 7 ust. 4 pkt 2 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263): jednostkowa cena nabycia "
+            "towaru (bez podatku) nieprzekraczająca 20 zł, których przekazania nie ujęto w ewidencji. "
+            "Stan prawny na 15.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 7 ust. 4 pkt 2"),
+        ),
+    ),
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
     # 1000,00 zł miesięcznie, bez wskaźnika waloryzacji, więc reguła jest bezterminowa: nie wymaga wpisu na
     # każdy rok, a rok 2027 nie jest luką. Zmiana tej kwoty w ustawie wymaga ręcznego domknięcia reguły datą
@@ -1462,6 +1538,27 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CIT_LIMIT_PRZYCHODOW_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 19 ust. 1 pkt 2 lit. a ustawy o podatku dochodowym od osób "
+            "prawnych (t.j. Dz.U. 2026 poz. 554) — kwota 2 000 000 euro, do której "
+            "przychody roku podatkowego uprawniają do stawki 9%. Przelicza się ją "
+            "na złote kursem NBP ogłoszonym na pierwszy dzień roboczy roku "
+            "podatkowego, w zaokrągleniu do 1000 zł (lit. b: przy roku innym niż "
+            "12-miesięczny ułamek 1/12 razy liczba pełnych miesięcy). Ta sama kwota "
+            "jest w art. 4a pkt 10 (status małego podatnika), ale tam chodzi o "
+            "przychód POPRZEDNIEGO roku i program jej nie sprawdza. Sprawdzone "
+            "15.12.2026 w tekście jednolitym, art. 19 ust. 1 pkt 2 lit. a i b."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2 lit. a"),
+        ),
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -1501,6 +1598,41 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2004/535", "art. 113 ust. 1"),
             Podstawa("DU/2004/535", "art. 113 ust. 1a"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 146ef ust. 1 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 "
+            "poz. 1263): w okresie od 1 stycznia 2024 r. do końca roku, w którym "
+            "wydatki na obronę przekroczą 3 % PKB, stawka z art. 41 ust. 1 i 13 "
+            "wynosi 23 %. Koniec okresu ustala obwieszczenie MF z art. 146ef ust. 2; "
+            "w M.P. takiego obwieszczenia nie ma (wyszukanie ELI 15.12.2026), więc "
+            "reguła nie ma daty końca. Sprawdzone 15.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 146ef ust. 1 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 "
+            "poz. 1263): w tym samym okresie stawka z art. 41 ust. 2 wynosi 8 %. "
+            "Koniec okresu ustala obwieszczenie MF z art. 146ef ust. 2; w M.P. "
+            "takiego obwieszczenia nie ma (wyszukanie ELI 15.12.2026), więc reguła "
+            "nie ma daty końca. Sprawdzone 15.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 2"),
         ),
     ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
@@ -1790,6 +1922,112 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    Regula(
+        klucz=KOREKTA_PROG_UZASADNIENIA,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), "
+            "art. 81 § 2b: korektę deklaracji, z której wynika nadpłata w wysokości większej niż "
+            "10 000 zł, składa się wraz z pisemnym uzasadnieniem przyczyn korekty. Tekst odczytany z "
+            "tekstu jednolitego stan prawny 21.04.2026. Okno od 1.01.2026: data wejścia tego brzmienia "
+            "nie była ustalana, więc "
+            "korekty z wcześniejszych lat dostają odmowę brakującej reguły."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/926", "art. 81 § 2b"),),
+    ),
+    Regula(
+        klucz=PCC_UMOWA_SPOLKI_STAWKA,
+        wartosc=Decimal("0.005"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 1 pkt 9 ustawy z dnia 9 września 2000 r. o podatku od czynności "
+            "cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): od umowy spółki 0,5 %. Ustawa wchodzi "
+            "w życie 1 stycznia 2001 r. (art. 16)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 9"),),
+    ),
+    Regula(
+        klucz=PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
+        wartosc=Decimal("0.003"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28 § 1 ustawy z 29.08.1997 Ordynacja podatkowa oraz rozporządzenie MF z 28.06.2022 "
+            "w sprawie wynagrodzenia płatnika i inkasenta (Dz.U. 2022 poz. 1377), § 1 pkt 1: 0,3% kwoty "
+            "podatków pobranych przez płatnika, od 1.07.2022. Okres 1.07.2022-31.12.2023 ma osobną stawkę "
+            "0,6% dla PIT od dochodu ze skali (§ 3), więc program liczy od 2024 r. Tekst aktu z API ELI "
+            "(api.sejm.gov.pl/eli/acts/DU/2022/1377): akt obowiązujący, bez zmiany w metadanych. "
+            "Sprawdzone 15.12.2026"
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2022/1377", "§ 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.105"),
+        obowiazuje_od=date(2026, 3, 10),
+        obowiazuje_do=None,
+        zrodlo=(
+            "obwieszczenie Ministra Finansów i Gospodarki z 6.03.2026 r. w sprawie "
+            "stawki odsetek za zwłokę od zaległości podatkowych (M.P. 2026 poz. 269, "
+            "ogłoszone 10.03.2026), pkt 1: 10,50 % kwoty zaległości w stosunku rocznym. "
+            "Obwieszczenie nie podaje dnia wejścia w życie, więc program przyjmuje dzień "
+            "ogłoszenia i odmawia dni wcześniejszych. Stawka obowiązuje do ogłoszenia "
+            "następnego obwieszczenia (art. 56d Ordynacji podatkowej). Tekst z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2026/269)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("MP/2026/269", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=OPLATA_ZA_POLECENIE,
+        wartosc=Decimal("2.90"),
+        obowiazuje_od=date(2025, 3, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "Cennik usług powszechnych w obrocie krajowym i zagranicznym, Poczta Polska "
+            "S.A., obowiązuje od 1.03.2025 r., przypis * do poz. 3: opłata za traktowanie "
+            "przesyłki listowej jako poleconej w wysokości 2,90 zł. Plik pobrany 15.12.2026 "
+            "z poczta-polska.pl (strona listu poleconego krajowego, zmieniona 18.08.2026, "
+            "cennik_uslug_powszechnych_w_obrocie_krajowym_i_zagranicznym_022025.pdf). "
+            "Do odwołania: program nie zna późniejszego cennika"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(Podstawa("DU/1997/926", "art. 54 § 1 pkt 5"),),
+    ),
+    Regula(
+        klucz=ZMIANA_DANYCH_CEIDG_TERMIN_DNI,
+        wartosc=Decimal("7"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 6.03.2018 o Centralnej Ewidencji i Informacji o Działalności Gospodarczej "
+            "i Punkcie Informacji dla Przedsiębiorcy, art. 15 ust. 1 pkt 1 lit. a: wniosek o zmianę "
+            "wpisu w terminie 7 dni od dnia zmiany danych z art. 5 ust. 1 pkt 1. Tekst jednolity "
+            "z API ELI (api.sejm.gov.pl/eli/acts/DU/2018/647, DU/2026/30); obowiazuje_od to dzień "
+            "wejścia w życie aktu wg ELI (30.04.2018); w 2027 brak zmiany tego ustępu. "
+            "Ten sam wniosek aktualizuje dane zgłoszenia NIP: ustawa o zasadach ewidencji i "
+            "identyfikacji podatników i płatników, art. 9 ust. 1 (7 dni od zmiany danych) i ust. 6 pkt 2 "
+            "(formularz wniosku o wpis do CEIDG), tekst jednolity DU/2026/151. Od 1.11.2028 ust. 6 pkt 2 "
+            "dopisze wniosek z art. 42b ust. 1 (spółka cywilna); dla JDG bez zmiany"
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/647", "art. 15 ust. 1 pkt 1 lit. a"),
+            Podstawa("DU/1995/702", "art. 9 ust. 1"),
+            Podstawa("DU/1995/702", "art. 9 ust. 6 pkt 2"),
+        ),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -1800,6 +2038,9 @@ REGULY: tuple[Regula, ...] = (
 GDZIE_SZUKAC: dict[str, str] = {
     PIT_LINIOWY_STAWKA: (
         "art. 30c ust. 1 ustawy o PIT (stawka podatku liniowego)"
+    ),
+    PCC_UMOWA_SPOLKI_STAWKA: (
+        "art. 7 ust. 1 pkt 9 ustawy o PCC (stawka 0,5 % od umowy spółki)"
     ),
     SKLADKA_ZDROWOTNA_STAWKA: (
         "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej "
@@ -1850,6 +2091,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     ULGA_NA_START_LIMIT_MIESIECY: (
         "art. 18 ust. 1 ustawy Prawo przedsiębiorców"
     ),
+    ZMIANA_DANYCH_CEIDG_TERMIN_DNI: (
+        "art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG (DU/2018/647) oraz art. 9 ust. 1 i 6 pkt 2 "
+        "ustawy o zasadach ewidencji i identyfikacji podatników i płatników (DU/1995/702)"
+    ),
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",
     PIT_SKALA_PROG: "art. 27 ust. 1 ustawy o PIT (próg skali)",
@@ -1867,6 +2112,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
+    PIT_WYNAGRODZENIE_PLATNIKA_STAWKA: (
+        "art. 28 § 1 Ordynacji podatkowej i rozporządzenie MF z 28.06.2022 (Dz.U. 2022 poz. 1377), § 1 pkt 1"
+    ),
     PIT_STRATA_UDZIAL_ROCZNY: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)",
     PIT_STRATA_LIMIT_JEDNORAZOWY: "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)",
     PIT_STRATA_LATA: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)",
@@ -1954,9 +2202,20 @@ GDZIE_SZUKAC: dict[str, str] = {
         "ustawy zasiłkowej"
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
+    CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
+    VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"
+    ),
+    VAT_STAWKA_PODSTAWOWA: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 23 %, art. 146ef ust. 1 pkt 1)"
+    ),
+    VAT_STAWKA_OBNIZONA_8: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
     ),
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",
@@ -1973,6 +2232,19 @@ GDZIE_SZUKAC: dict[str, str] = {
         "opóźnieniom w transakcjach handlowych); stawka dla transakcji, "
         "w których dłużnikiem nie jest podmiot publiczny będący podmiotem "
         "leczniczym — pkt 2 obwieszczenia"
+    ),
+    KOREKTA_PROG_UZASADNIENIA: (
+        "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
+    ),
+    ODSETKI_ZA_ZWLOKE_STAWKA: (
+        "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
+        "zaległości podatkowych (M.P., na podstawie art. 56d Ordynacji podatkowej), "
+        "pkt 1; obowiązuje do ogłoszenia następnego obwieszczenia"
+    ),
+    OPLATA_ZA_POLECENIE: (
+        "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "
+        "poz. 3: opłata za traktowanie przesyłki listowej jako poleconej"
     ),
 }
 

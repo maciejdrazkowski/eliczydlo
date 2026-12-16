@@ -10,6 +10,7 @@ płatnik sam, więc ekran nie wysyła niczego do urzędu.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -51,6 +52,7 @@ _POL_ZAPISZ = "deklaracje_place_zapisz_pit4r"
 _POL_ODNOTUJ = "deklaracje_place_odnotuj_pit4r"
 _POL_ADRES = "deklaracje_place_adres_pit11"
 _POL_WYSTAW = "deklaracje_place_wystaw_pit11"
+_POL_WNIOSEK = "deklaracje_place_wniosek_pit11"
 
 _KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
 
@@ -159,6 +161,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_adres.clicked.connect(self._ustaw_adres)
         self._przycisk_wystaw = QPushButton("Wystaw PIT-11…")
         self._przycisk_wystaw.clicked.connect(self._wystaw_pit11)
+        self._przycisk_wniosek = QPushButton("Wniosek o PIT-11…")
+        self._przycisk_wniosek.clicked.connect(self._wniosek_pit11)
 
         pasek_pit4r = QHBoxLayout()
         pasek_pit4r.addWidget(self._przycisk_zapisz)
@@ -168,6 +172,7 @@ class EkranDeklaracjePlace(QWidget):
         pasek_pit11 = QHBoxLayout()
         pasek_pit11.addWidget(self._przycisk_adres)
         pasek_pit11.addWidget(self._przycisk_wystaw)
+        pasek_pit11.addWidget(self._przycisk_wniosek)
         pasek_pit11.addStretch()
 
         pasek_roku = QHBoxLayout()
@@ -220,7 +225,7 @@ class EkranDeklaracjePlace(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_STAN, _POL_ZAPISZ, _POL_ODNOTUJ, _POL_ADRES, _POL_WYSTAW):
+        for id_polecenia in (_POL_STAN, _POL_ZAPISZ, _POL_ODNOTUJ, _POL_ADRES, _POL_WYSTAW, _POL_WNIOSEK):
             router.zarejestruj(id_polecenia, self._blad)
 
         self._odswiez_przyciski()
@@ -286,6 +291,13 @@ class EkranDeklaracjePlace(QWidget):
         elif id_polecenia == _POL_WYSTAW:
             self._pokaz_wystawione(wynik)  # type: ignore[arg-type]
             self._czytaj_stan()
+        elif id_polecenia == _POL_WNIOSEK:
+            self._pokaz_wniosek(wynik)  # type: ignore[arg-type]
+
+    def _pokaz_wniosek(self, termin: date) -> None:
+        self._werdykt_wyniku.setText(
+            f"Wniosek o PIT-11 zapisany. Informacja do {termin.strftime('%d.%m.%Y')} (urząd i podatnik)."
+        )
 
     def _pokaz_stan(self, stan: tuple[WierszPit11, ...]) -> None:
         self._stan = stan
@@ -336,6 +348,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_odnotuj.setEnabled(wolne)
         self._przycisk_adres.setEnabled(wolne)
         self._przycisk_wystaw.setEnabled(wolne)
+        self._przycisk_wniosek.setEnabled(wolne)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
@@ -399,6 +412,37 @@ class EkranDeklaracjePlace(QWidget):
             polecenia.ustaw_adres_pit11,
             opis="Adres do PIT-11.",
             **dialog.dane(),
+        )
+
+    def _wniosek_pit11(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        pesel, ok = QInputDialog.getText(self, "Wniosek o PIT-11", "PESEL pracownika:")
+        if not ok:
+            return
+        if not pesel.strip():
+            QMessageBox.warning(self, "Wniosek o PIT-11", "Uzupełnij: PESEL pracownika.")
+            return
+        tekst, ok = QInputDialog.getText(
+            self, "Wniosek o PIT-11", "Data złożenia wniosku na piśmie (RRRR-MM-DD):"
+        )
+        if not ok:
+            return
+        try:
+            data_wniosku = date.fromisoformat(tekst.strip())
+        except ValueError:
+            QMessageBox.warning(self, "Wniosek o PIT-11", "Data w formacie RRRR-MM-DD, np. 2027-03-03.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WNIOSEK,
+            polecenia.zapisz_wniosek_pit11,
+            opis=f"Wniosek o PIT-11 za {rok} r.",
+            rok=rok,
+            pesel=pesel.strip(),
+            data_wniosku=data_wniosku,
         )
 
     def _wystaw_pit11(self) -> None:

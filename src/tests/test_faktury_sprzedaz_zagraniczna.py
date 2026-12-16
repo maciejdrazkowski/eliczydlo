@@ -91,7 +91,10 @@ def _faktura(
     kurs_pit: KursNbp | None = _KURS_PIT,
     data: date = date(2026, 8, 25),
     data_sprzedazy: date | None = None,
+    nabywca_rozlicza: bool = False,
 ) -> DaneFaktury:
+    # Przy np I wskazanie, kto rozlicza podatek, jest obowiązkowe; test podaje je jawnie.
+    np_i = any(p.stawka_vat == "np I" for p in pozycje)
     return DaneFaktury(
         numer="FV/2026/1",
         data_wystawienia=data,
@@ -104,6 +107,7 @@ def _faktura(
         waluta=waluta,
         kurs=kurs,
         kurs_pit=kurs_pit,
+        nabywca_rozlicza_podatek=nabywca_rozlicza if np_i else None,
     )
 
 
@@ -289,6 +293,8 @@ def _pola(**nadpisania: Any) -> PolaFaktury:
         sprzedawca_nazwa="kowalski.example Jan Kowalski",
         sprzedawca_adres_l1="ul. Testowa 1",
         sprzedawca_adres_l2="00-001 Warszawa",
+        # Sprzedaż WDT: wskazanie pośrednika jest obowiązkowe; te testy dotyczą zwykłej WDT.
+        vat_ue_posrednik="nie",
         nabywca_nip="123456789",
         nabywca_nazwa="Muster GmbH",
         nabywca_adres_l1="Hauptstr. 1",
@@ -315,7 +321,7 @@ def _pozycje_wdt() -> tuple[PozycjaFaktury, ...]:
 
 
 def test_formularz_przelicza_kursy_z_napisow():
-    dane = przygotuj_dane_faktury(_pola(), _pozycje_wdt())("FV/2026/1")
+    dane = przygotuj_dane_faktury(_pola(), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=2026)("FV/2026/1")
 
     assert dane.kurs is not None and dane.kurs.kurs == Decimal("4.2500")
     assert dane.kurs_pit is not None and dane.kurs_pit.tabela == "172/A/NBP/2026"
@@ -324,12 +330,12 @@ def test_formularz_przelicza_kursy_z_napisow():
 
 def test_formularz_kurs_bez_tabeli_to_odmowa():
     with pytest.raises(BladFormularzaFakturyError, match="trzech pól"):
-        przygotuj_dane_faktury(_pola(tabela_vat=None), _pozycje_wdt())
+        przygotuj_dane_faktury(_pola(tabela_vat=None), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=2026)
 
 
 def test_formularz_nieznany_rodzaj_identyfikatora_to_odmowa():
     with pytest.raises(BladFormularzaFakturyError, match="rodzaj identyfikatora"):
-        przygotuj_dane_faktury(_pola(nabywca_rodzaj_id="PESEL"), _pozycje_wdt())
+        przygotuj_dane_faktury(_pola(nabywca_rodzaj_id="PESEL"), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=2026)
 
 
 def test_kurs_nbp_nieskonczony_albo_nan_to_odmowa_z_komunikatem():

@@ -352,6 +352,7 @@ def generuj_v7m(
     token_operacji: str = Form(""),
     okres: str = Form(""),
     zwrot_termin: str = Form(""),
+    uzasadnienie: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
@@ -370,6 +371,7 @@ def generuj_v7m(
                 napis,
                 kontekst=kon.kontekst(f"strona: JPK_V7M za {napis}"),
                 zwrot_termin=zwrot,
+                uzasadnienie=uzasadnienie.strip() or None,
             ).sciezka_xml,
         )
 
@@ -606,7 +608,12 @@ def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form
 
 
 @router.post("/vat-jpk/generuj-v7k")
-def generuj_v7k(request: Request, token_operacji: str = Form(""), okres: str = Form("")) -> Response:
+def generuj_v7k(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     with otworz(request, EKRAN) as kon:
@@ -616,7 +623,11 @@ def generuj_v7k(request: Request, token_operacji: str = Form(""), okres: str = F
             napis,
             kon.rok_biezacy,
             lambda: polecenia.generuj_jpk_v7k(
-                kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"strona: JPK_V7K za {napis}")
+                kon.cfg,
+                kon.conn,
+                napis,
+                kontekst=kon.kontekst(f"strona: JPK_V7K za {napis}"),
+                uzasadnienie=uzasadnienie.strip() or None,
             ).sciezka_xml,
         )
 

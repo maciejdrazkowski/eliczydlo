@@ -9,6 +9,10 @@ nie jest kosztem tylko w tej części, w której przysługuje jego odliczenie.
 Odliczenie `brak` daje VAT cały w kosztach, `częściowe` (proporcja, np. 50% dla
 pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
 
+Faktura KSeF w PLN wchodzi do kosztu z netto. W innej walucie wchodzi netto w złotych
+(`faktura_zakupu.netto_pln`) z kursem NBP z dnia przed wystawieniem (art. 11a ust. 2 PIT).
+Brak kursu daje odmowę `kpir.brak_kursu_nbp`.
+
 Środek trwały (flaga `srodek_trwaly`) dzieli się progiem `PROG_SRODKA_TRWALEGO`
 (10 000 zł) z art. 22d ust. 1 PIT, liczonym od wartości początkowej (netto plus
 VAT nieodliczony, art. 22g ust. 3):
@@ -24,6 +28,21 @@ do kosztu tylko przez `vat_obcy_do_kosztow` (odmowa kodem
 Korekta zakupu bez flagi środka ma ujemny VAT nieodliczony i zmniejsza koszt
 razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapisem.
 
+## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
+
+Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
+w miesiącu, w którym ją otrzymano: dzień przyjęcia w KSeF, liczony w dniu polskim,
+to ten sam okres, który rejestr VAT bierze do prawa do odliczenia. Inny miesiąc
+jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
+miesiąca otrzymania, nie rok jej wystawienia.
+
+Zmniejszenie kosztu nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
+miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
+przychodu w kol. 10 (art. 22 ust. 7d). Część, którą koszty miesiąca pokrywają, odejmuje się
+od kolumny kosztu wybranej przy księgowaniu korekty. Późniejszy zakup w tym
+miesiącu nie przelicza już zapisanej korekty: dochód wychodzi taki sam, zmienia się
+tylko podział między kol. 10 a kol. 12 do 16.
+
 ## Reguły księgowania zakupu (`kpir reguly-zakupu`)
 
 Reguła na sprzedawcę (NIP): kolumna KPiR, prawo do odliczenia VAT i flaga środka.
@@ -34,6 +53,42 @@ Propozycja zapisania reguły pojawia się po N jednakowych decyzjach dla tego
 samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
 nie sprzedawcy.
+
+## Reprezentacja (art. 23 ust. 1 pkt 23 ustawy o PIT)
+
+Zakup, który człowiek oznaczy jako reprezentację (`kpir reprezentacja --faktura-id N`,
+przycisk w oknie i w szczegółach faktury zakupu), nie wchodzi do kosztu: kolumny 12
+do 15 zostają zerowe razem z VAT nieodliczonym. Program nie rozpoznaje reprezentacji
+sam, bo rodzaju wydatku nie zna z dokumentu.
+
+Oznaczenie działa tylko przed zaksięgowaniem faktury. Po zaksięgowaniu odmowa kodem
+`kpir.faktura_zakupu_juz_zaksiegowana`, bo wpis KPiR nie ma przeksięgowania. Cofnięcie
+przed zaksięgowaniem: `kpir reprezentacja --faktura-id N --cofnij`.
+
+## Termin zapisu przychodów (§ 11 ust. 2 i § 14 rozporządzenia o KPiR)
+
+Przychód za miesiąc zapisany po 20. dniu następnego miesiąca dostaje ostrzeżenie
+(`OSTRZEŻENIE` w `kpir zaksieguj przychod`). Wpis zostaje, bo program nie blokuje
+zapisu. Termin przypadający na sobotę, niedzielę albo święto przechodzi na dzień
+roboczy (art. 12 § 5 Ordynacji podatkowej): za 11.2026 to 21.12.2026, bo 20.12.2026
+to niedziela.
+
+Ta sama reguła działa przy wystawieniu faktury (`faktury wystaw`): wpis przychodu dostaje
+ostrzeżenie, gdy dzień zapisu jest po terminie. CLI wypisuje je jako `OSTRZEŻENIE`. Okno
+i strona wystawiania faktur tego zdania jeszcze nie pokazują.
+
+## Korekta kosztu o VAT po utracie zwolnienia (art. 113 ust. 5 VAT, objaśnienie 15)
+
+`kpir korekta-vat --rok R`, przycisk w oknie KPiR i na stronie KPiR, zmniejsza koszty o VAT zakupów sprzed utraty
+zwolnienia, które właściciel ustalił do odliczenia w miesiącu utraty (art. 91 ust. 7d
+ustawy o VAT). Ten VAT był kosztem, bo w okresie zwolnienia nie było czego odliczać.
+
+Wpis dowodu wewnętrznego idzie do miesiąca PO miesiącu utraty, bo objaśnienie każe
+skorygować koszty po zakończeniu miesiąca. Koszty tego miesiąca zmniejszają się
+najwyżej do zera. Nadwyżka idzie do przychodu w kol. 10, tak jak przy korekcie kosztu
+(art. 22 ust. 7d PIT). Drugi wpis za ten sam miesiąc odmawia kodem
+`kpir.korekta_vat_juz_zaksiegowana`. Wyzwalacz to `uslugi.zwolnienie_vat
+.korekta_kosztow_vat`, który liczy te same zbiory co P_48 miesiąca utraty.
 
 ## Wynagrodzenie w naturze (`kpir natura`)
 
@@ -47,6 +102,18 @@ roczny i P_3 w JPK_PKPiR, a pieczęć zamkniętego roku ją obejmuje.
 
 Program nie wykrywa, czy świadczenie w naturze jest na liście płac: kwotę podaje
 użytkownik przy wpisie.
+
+## Różnice kursowe (art. 24c PIT, `kpir/roznice_kursowe.py`)
+
+Przypisanie pozycji wyciągu do faktury w walucie obcej (`bank rozstrzygnij`, okno, strona)
+liczy różnicę między częścią netto faktury po kursie NBP z dnia powstania a tą samą częścią
+po kursie dnia zapłaty albo wpływu. Różnica wchodzi do KPiR w miesiącu zapłaty jako dowód
+wewnętrzny (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol. 10, ujemna
+(koszt) do kol. 15. Wiersz `roznica_kursowa` (migracja 0133) wiąże pozycję z wpisem.
+
+Faktura w złotych nie ma różnicy i nic się nie zmienia. Zapłata przed wystawieniem faktury,
+kurs bez którego nie da się policzyć różnicy, zapłata częściowa i druga pozycja tej samej
+faktury są odmawiane przed zapisem. Automat `bank dopasuj` różnic nie liczy.
 
 ## Samochód osobowy w użytku mieszanym
 

@@ -31,6 +31,10 @@ from eliczydlo.kpir import kolumny
 #: zapisuje reguły księgowania zakupu).
 _KOLUMNY_KOSZTU = set(kolumny.KOLUMNY_KOSZTU)
 
+#: `RodzajFaktury` faktur korygujących w FA(3) (`faktury.fa3._RODZAJ_KOREKTY`).
+#: Korekta zakupu ma koszt w miesiącu otrzymania, a nie zakupu (art. 22 ust. 7c).
+RODZAJE_KOREKTY_ZAKUPU = frozenset({"KOR", "KOR_ZAL", "KOR_ROZ"})
+
 #: Sprzedawca syntetycznej faktury testowej trwale obecnej na
 # api-test.ksef.mf.gov.pl (AGENTS.md: "Nie może
 #: trafić do KPIR — odfiltruj ją jawnie i przetestuj, że jest
@@ -459,6 +463,9 @@ class WynikKsiegowaniaFaktury:
     #: Czy wartość przekracza `PROG_SRODKA_TRWALEGO`. Bez oznaczenia środka
     #: liczone jest samo netto, bo VAT nieodliczony wtedy nie jest znany.
     wartosc_powyzej_progu: bool
+    #: Przychód z nadwyżki korekty kosztu ponad koszty miesiąca (art. 22 ust. 7d
+    #: ustawy o PIT). Zero poza korektą zmniejszającą koszt.
+    przychod_w_kpir: Decimal = Decimal("0")
 
 
 def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
@@ -493,6 +500,12 @@ def zaksieguj_fakture_zakupu(
     ustawy o PIT) przekracza `PROG_SRODKA_TRWALEGO`, wpis zostaje z zerowymi
     kolumnami kosztów, a koszt liczą odpisy z ewidencji środków trwałych. Do
     progu włącznie koszt wchodzi jak dotąd.
+
+    Korekta zakupu (`RODZAJE_KOREKTY_ZAKUPU`) wchodzi do KPIR w miesiącu, który
+    podaje wołający: ten sam miesiąc, w którym otrzymano korektę (art. 22 ust. 7c
+    ustawy o PIT). Miesiąc otrzymania liczy warstwa usług, bo to podatkowy moment
+    z daty przyjęcia w KSeF. Zmniejszenie kosztu ponad koszty tego miesiąca nie daje
+    ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
 
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
@@ -550,7 +563,9 @@ def zaksieguj_fakture_zakupu(
         if row["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
 
-        rok = int(row["data_wystawienia"][:4])
+        korekta = row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU
+        # Korekta ma wpis w roku miesiąca otrzymania, nie w roku wystawienia korekty.
+        rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
 
@@ -577,7 +592,17 @@ def zaksieguj_fakture_zakupu(
             if row["vat_obcy_do_kosztow"]:
                 kwota_netto += _dec(row["vat_obcy_pln"])
         else:
-            kwota_netto = _dec(row["netto"])
+            if row["waluta"] == "PLN":
+                kwota_netto = _dec(row["netto"])
+            else:
+                if row["netto_pln"] is None or row["kurs_nbp"] is None:
+                    raise KpirError(
+                        f"Faktura KSeF {row['numer_faktury']} w walucie {row['waluta']} nie ma kursu NBP "
+                        "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT). Kurs nie został zapisany "
+                        "przy odbiorze, więc koszt w złotych nie jest znany; program nie zgaduje kursu.",
+                        kod="kpir.brak_kursu_nbp",
+                    )
+                kwota_netto = _dec(row["netto_pln"])
         zero = Decimal("0")
         wartosc_do_progu = kwota_netto + (vat_nieodliczony if srodek_trwaly else zero)
         wartosc_powyzej_progu = wartosc_do_progu > PROG_SRODKA_TRWALEGO
@@ -585,15 +610,29 @@ def zaksieguj_fakture_zakupu(
         # VAT nieodliczony idzie do kosztu razem z netto (art. 23 ust. 1 pkt 43
         # lit. a tiret drugie ustawy o PIT). Przy środku powyżej progu koszt jest
         # zerem: ten VAT wchodzi wtedy do wartości początkowej (art. 22g ust. 3).
-        kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir else zero
+        # Reprezentacja (art. 23 ust. 1 pkt 23 ustawy o PIT) nie jest kosztem uzyskania
+        # przychodów, więc cały zakup, także jego VAT nieodliczony, zostaje poza kosztem.
+        reprezentacja = bool(row["reprezentacja"])
+        kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir and not reprezentacja else zero
+        przychod_z_korekty = zero
+        if korekta and kwota_kosztu < zero:
+            # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,
+            # idzie do przychodu (art. 22 ust. 7d ustawy o PIT).
+            koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+            redukcja = min(-kwota_kosztu, koszty_miesiaca)
+            przychod_z_korekty = -kwota_kosztu - redukcja
+            kwota_kosztu = -redukcja
         kol12 = kwota_kosztu if kolumna_kosztu == "12" else zero
         kol13 = kwota_kosztu if kolumna_kosztu == "13" else zero
         kol14 = kwota_kosztu if kolumna_kosztu == "14" else zero
         kol15 = kwota_kosztu if kolumna_kosztu == "15" else zero
         kol16 = kol14 + kol15
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
+        kolumny.waliduj_razem_przychod(zero, przychod_z_korekty, przychod_z_korekty)
 
         ogon_progu = "" if koszt_w_kpir else _OPIS_SRODKA_POWYZEJ_PROGU
+        if reprezentacja:
+            ogon_progu += ", reprezentacja, nie jest kosztem (art. 23 ust. 1 pkt 23 ustawy o PIT)"
         # Koszt KPiR z VAT nieodliczonym: opis wpisu podaje tę kwotę, bo kolumna
         # kosztu jest wyższa od netto faktury.
         ogon_vat = (
@@ -601,6 +640,11 @@ def zaksieguj_fakture_zakupu(
             if koszt_w_kpir and vat_nieodliczony != 0
             else ""
         )
+        ogon_korekty = ""
+        if korekta:
+            ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+            if przychod_z_korekty:
+                ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:
             kol3 = None
             kol5 = row["dostawca_nr_vat"]
@@ -619,8 +663,14 @@ def zaksieguj_fakture_zakupu(
         else:
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
+            # Opis podaje kurs, z którego wyszła kwota w złotych, tak jak przy zakupie spoza KSeF.
+            ogon_kurs = (
+                ""
+                if row["waluta"] == "PLN"
+                else f", {_fmt(_dec(row['netto']))} {row['waluta']} × {row['kurs_nbp']} (tabela {row['tabela_nbp']})"
+            )
             opis_zdarzenia = _opis_zakupu(
-                "Zakup — ", _nazwa_sprzedawcy(row), ogon_vat + ogon_progu
+                "Zakup — ", _nazwa_sprzedawcy(row), ogon_kurs + ogon_vat + ogon_progu + ogon_korekty
             )
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
@@ -648,8 +698,8 @@ def zaksieguj_fakture_zakupu(
                 kol5,
                 opis_zdarzenia,
                 _fmt(zero),
-                _fmt(zero),
-                _fmt(zero),
+                _fmt(przychod_z_korekty),
+                _fmt(przychod_z_korekty),
                 _fmt(kol12),
                 _fmt(kol13),
                 _fmt(kol14),
@@ -674,6 +724,7 @@ def zaksieguj_fakture_zakupu(
                 "kolumna_kosztu": kolumna_kosztu,
                 "kwota": _fmt(kwota_netto),
                 "koszt_w_kpir": _fmt(kwota_kosztu),
+                "przychod_z_korekty": _fmt(przychod_z_korekty),
                 "srodek_trwaly": srodek_trwaly,
                 "vat_nieodliczony": _fmt(vat_nieodliczony),
             },
@@ -683,7 +734,87 @@ def zaksieguj_fakture_zakupu(
         koszt_w_kpir=kwota_kosztu,
         wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
         wartosc_powyzej_progu=wartosc_powyzej_progu,
+        przychod_w_kpir=przychod_z_korekty,
     )
+
+
+@dataclass(frozen=True)
+class WynikKorektyKosztuVat:
+    wpis_id: int
+    #: O tyle zmniejszono koszty miesiąca (kol. 15, wpis ujemny).
+    redukcja: Decimal
+    #: Nadwyżka ponad koszty miesiąca, idzie do przychodu w kol. 10.
+    przychod: Decimal
+
+
+def zaksieguj_korekte_kosztu_vat(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    kwota_vat: Decimal,
+    opis: str,
+) -> WynikKorektyKosztuVat:
+    """Korekta kosztu o VAT odliczony po utracie zwolnienia (objaśnienie 15 do rozporządzenia
+    o KPiR). Zmniejsza koszty miesiąca o `kwota_vat`, ale nie poniżej zera: to, czego koszty
+    miesiąca nie pokrywają, idzie do przychodu w kol. 10, tak jak przy korekcie kosztu
+    (art. 22 ust. 7d ustawy o PIT). Ujemny koszt w KPiR jest tylko tą korektą, nie zakupem."""
+    if kwota_vat <= Decimal("0"):
+        raise ValueError(f"Korekta kosztu o VAT musi być dodatnia: {kwota_vat}")
+    zero = Decimal("0")
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+        koszty = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+        redukcja = min(kwota_vat, koszty)
+        przychod = kwota_vat - redukcja
+        kol15 = zero - redukcja
+        kolumny.waliduj_razem_wydatki(zero, kol15, kol15)
+        kolumny.waliduj_razem_przychod(zero, przychod, przychod)
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+                kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
+                kol18_koszty_br, zrodlo_typ
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny')
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                opis,
+                _fmt(zero),
+                _fmt(przychod),
+                _fmt(przychod),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(kol15),
+                _fmt(kol15),
+                _fmt(zero),
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="korekta_kosztu_vat_po_utracie",
+            encja="kpir_wpis",
+            encja_id=wpis_id,
+            dane_po={
+                "miesiac": miesiac,
+                "kwota_vat": _fmt(kwota_vat),
+                "redukcja": _fmt(redukcja),
+                "przychod": _fmt(przychod),
+            },
+        )
+    return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
 def zaksieguj_przychod(
@@ -926,6 +1057,40 @@ def zaksieguj_wynagrodzenie_platnika(
         zrodlo_id=None,
         operacja="ksiegowanie_wynagrodzenia_platnika_kpir",
         dane_dziennika={"kol10": _fmt(kwota)},
+    )
+
+
+def zaksieguj_roznice_kursowa(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol10: Decimal,
+    kol15: Decimal,
+) -> int:
+    """Jeden wpis KPiR za różnicę kursową z art. 24c ustawy o PIT. Dodatnia różnica
+    przychodu idzie do kol. 10 („pozostałe przychody”), ujemna, czyli koszt, do kol. 15.
+    Miesiąc wpisu to miesiąc zapłaty albo wpływu, bo tam różnica powstaje. Źródłem jest
+    para faktura i pozycja wyciągu; wiąże ją wiersz `roznica_kursowa`, więc `zrodlo_id`
+    zostaje pusty.
+    """
+    return _zapisz_wpis(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol9=Decimal("0"),
+        kol10=kol10,
+        kol14=Decimal("0"),
+        kol15=kol15,
+        zrodlo_id=None,
+        operacja="ksiegowanie_roznicy_kursowej_kpir",
+        dane_dziennika={"kol10": _fmt(kol10), "kol15": _fmt(kol15)},
     )
 
 

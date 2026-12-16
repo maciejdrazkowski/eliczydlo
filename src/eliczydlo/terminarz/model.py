@@ -30,10 +30,12 @@ ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) — patrz
 
 from __future__ import annotations
 
+import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 
@@ -188,29 +190,31 @@ def termin_pit4(okres: str) -> Termin:
     )
 
 
-#: (data ustawowa, opis) — JPK_PKPiR za 2026 r.; termin toru podatkowej
-#: księgi przychodów i rozchodów.
-TERMIN_JPK_PKPIR_2026: tuple[date, str] = (
-    date(2027, 4, 30),
-    "JPK_PKPiR za 2026 r. — wysyłka do urzędu skarbowego",
-)
-
 #: Zestaw liczony, gdy wołający nie poda własnego — DOKŁADNIE ten, który
-# ten moduł liczył przed, czyli tor podatkowej księgi
-#: przychodów i rozchodów. Domyślnik jest tu ZGODNY z regułą „program nie
-#: zgaduje": nie zastępuje brakującej danej wymyśloną wartością, tylko
-#: zachowuje zastane zachowanie jedynego wołającego, który zestawu nie
-#: podaje (`uslugi.pulpit`). Wołający, który rozgałęzia się po rodzaju
-#: prowadzonej księgi, MUSI podać zestaw jawnie — robi to
-#: `uslugi.skrzynka._pozycje_terminow`.
+#: liczył ten moduł przed rozgałęzieniem po formie prawnej. Domyślnik jest
+#: tu ZGODNY z regułą „program nie zgaduje": nie zastępuje brakującej
+#: danej wymyśloną wartością, tylko zachowuje zastane zachowanie jedynego
+#: wołającego, który zestawu nie podaje (`uslugi.pulpit`). Wołający, który
+#: rozgałęzia się po rodzaju prowadzonej księgi, MUSI podać zestaw jawnie:
+#: robi to `uslugi.skrzynka._pozycje_terminow`.
 _REGULY_CYKLICZNE: tuple[tuple[int, str], ...] = (
     REGULA_DRA,
     REGULA_ZALICZKA_PIT,
     REGULA_JPK_VAT,
 )
 
-#: (data ustawowa, opis) — terminy jednorazowe zestawu domyślnego.
-_TERMINY_JEDNORAZOWE: tuple[tuple[date, str], ...] = (TERMIN_JPK_PKPIR_2026,)
+def termin_zawiadomienia_kwartalnego(poczatek_kwartalu: date) -> Termin:
+    """Zawiadomienie naczelnika US o przejściu na deklaracje kwartalne VAT (art. 99 ust. 3 pkt 1
+    ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): najpóźniej do 25. dnia drugiego miesiąca
+    kwartału, za który po raz pierwszy będzie złożona kwartalna deklaracja. Przesunięcie na
+    dzień roboczy jak przy pozostałych terminach ustawowych (`przesun_na_dzien_roboczy`).
+    Dla podatnika na metodzie kasowej (art. 99 ust. 2) zawiadomienia nie ma."""
+    ustawowa = date(poczatek_kwartalu.year, poczatek_kwartalu.month + 1, 25)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis="Zawiadomienie o kwartalnych deklaracjach VAT (art. 99 ust. 3 ustawy o VAT)",
+        data_ustawowa=ustawowa,
+    )
 
 
 def przesun_na_dzien_roboczy(dzien: date) -> date:
@@ -230,6 +234,28 @@ def przesun_na_dzien_roboczy(dzien: date) -> date:
     while dzien.weekday() >= 5 or dzien in swieta_zakres:
         dzien += timedelta(days=1)
     return dzien
+
+
+def termin_zapisu_przychodu(okres: str) -> date:
+    """Ostatni dzień zapisu przychodów za `okres` ('RRRR-MM') w KPiR: 20. dzień miesiąca
+    następującego po miesiącu uzyskania (§ 11 ust. 2 i § 14 rozporządzenia o KPiR,
+    Dz.U. 2025 poz. 1299). Przypadający na sobotę, niedzielę albo święto przesuwa się na
+    dzień roboczy (art. 12 § 5 Ordynacji podatkowej)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    nastepny_rok, nastepny_miesiac = _nastepny_miesiac(rok, miesiac)
+    return przesun_na_dzien_roboczy(date(nastepny_rok, nastepny_miesiac, 20))
+
+
+def ostrzezenie_zapisu_przychodu(okres: str, dzisiaj: date) -> str | None:
+    """Zdanie o zapisie przychodu po terminie (`termin_zapisu_przychodu`), `None`, gdy
+    termin jeszcze nie minął. Wpis zostaje w księdze: to tylko ostrzeżenie dla wołającego."""
+    termin = termin_zapisu_przychodu(okres)
+    if dzisiaj <= termin:
+        return None
+    return (
+        f"Przychód za {okres} zapisano po terminie: do {termin.strftime('%d.%m.%Y')} "
+        "(§ 11 ust. 2 rozporządzenia o KPiR, Dz.U. 2025 poz. 1299). Wpis został zapisany."
+    )
 
 
 def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple[date, date]:
@@ -252,6 +278,12 @@ def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple
 
 def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
     return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+
+
+def _miesiac_pozniej(dzien: date) -> date:
+    """Ten sam dzień miesiąca następnego; gdy go brak (31 → kwiecień), ostatni dzień."""
+    rok, miesiac = _nastepny_miesiac(dzien.year, dzien.month)
+    return date(rok, miesiac, min(dzien.day, calendar.monthrange(rok, miesiac)[1]))
 
 
 def wystapienia(
@@ -305,11 +337,49 @@ def _rok_nastepnego(od_daty: date, miesiac: int, dzien: int, *, przesuwany: bool
         rok += 1
 
 
-def roczne_kpir(od_daty: date) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
+def rok_jpk_kpir_nastepny(od_daty: date) -> int:
+    """Najbliższy rok `R`, dla którego termin JPK_PKPiR (30 kwietnia `R+1`,
+    przesuwany na dzień roboczy) jeszcze nie minął. Czy za ten rok JPK
+    obowiązuje, rozstrzyga wołający."""
+    return _rok_nastepnego(od_daty, 4, 30, przesuwany=True) - 1
+
+
+def termin_jpk_kpir(rok: int, uwaga: str = "") -> tuple[date, str]:
+    """`(data ustawowa, opis)` JPK_PKPiR, JPK_ST i dla ryczałtu JPK_EWP za
+    `rok`. Termin to dzień upływu terminu złożenia zeznania (art. 24a ust. 1e pkt 1
+    ustawy o PIT, art. 15 ust. 12 pkt 2 ustawy o ryczałcie), czyli 30 kwietnia
+    roku następującego po roku podatkowym. Przesuwany jak inne terminy
+    podatkowe (art. 12 § 5 Ordynacji podatkowej).
+
+    Obowiązek za `rok` ustala wołający według art. 66 ust. 1 ustawy zmieniającej
+    (Dz.U. 2021 poz. 2105, brzmienie po Dz.U. 2022 poz. 1265 i Dz.U. 2023 poz. 1059):
+    od roku 2026 dla podatnika składającego JPK_V7M, od roku 2027 dla pozostałych.
+    `uwaga` dokłada się do opisu w roku mieszanym."""
+    opis = f"JPK_PKPiR i JPK_ST (ryczałt: JPK_EWP) za {rok} r.: wysyłka do urzędu skarbowego"
+    if uwaga:
+        opis = f"{opis}. {uwaga}"
+    return date(rok + 1, 4, 30), opis
+
+
+def termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu: int) -> date:
+    """Termin wniosku RZS-R o zwrot nadpłaty z rozliczenia rocznego składki
+    zdrowotnej za rok dochodu `rok_dochodu` (art. 81 ust. 2m–2o ustawy o
+    świadczeniach): w terminie miesiąca od upływu terminu złożenia zeznania
+    PIT za ten rok. Upływ to dzień po przesunięciu na dzień roboczy (art. 12
+    Ordynacji podatkowej), więc miesiąc liczy się od tej daty, nie od 30.04
+    ustawowego. Zwraca datę po przesunięciu."""
+    zeznanie = przesun_na_dzien_roboczy(date(rok_dochodu + 1, 4, 30))
+    return przesun_na_dzien_roboczy(_miesiac_pozniej(zeznanie))
+
+
+def roczne_kpir(
+    od_daty: date, *, jpk_za_rok: int | None, jpk_uwaga: str = ""
+) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
     """`(przesuwane, nieprzesuwane)` — najbliższe nieminione terminy
     roczne toru KPiR, w postaci gotowej dla `najblizsze`
     (`terminy_jednorazowe`, `terminy_jednorazowe_nieprzesuwane`).
-    Podstawy — komentarz wyżej."""
+    `jpk_za_rok` to rok, za który JPK jest obowiązkowy i którego termin
+    jeszcze nie minął (`None`, gdy nie ma takiego roku). Podstawy — komentarz wyżej."""
     rok_pit = _rok_nastepnego(od_daty, 4, 30, przesuwany=True)
     rok_dra = _rok_nastepnego(od_daty, 5, 20, przesuwany=True)
     rok_spisu = _rok_nastepnego(od_daty, 12, 31, przesuwany=False)
@@ -325,7 +395,14 @@ def roczne_kpir(od_daty: date) -> tuple[list[tuple[date, str]], list[tuple[date,
             "Roczne rozliczenie składki zdrowotnej za rok składkowy "
             f"02.{rok_dra - 1}–01.{rok_dra} — w ZUS DRA za kwiecień {rok_dra}",
         ),
+        (
+            termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dra - 1),
+            f"Wniosek o zwrot nadpłaty składki zdrowotnej za {rok_dra - 1} r. "
+            "(RZS-R na eZUS) — tylko gdy wyszła nadpłata",
+        ),
     ]
+    if jpk_za_rok is not None:
+        przesuwane.append(termin_jpk_kpir(jpk_za_rok, jpk_uwaga))
     nieprzesuwane = [
         (
             date(rok_spisu, 12, 31),
@@ -384,6 +461,87 @@ def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     ]
 
 
+def pit11_roczny(lata_z_wyplata: Sequence[int]) -> list[tuple[date, str]]:
+    """Terminy PIT-11 (data ustawowa, opis) za lata z zatwierdzoną wypłatą.
+
+    Art. 42g ust. 1 ustawy o PIT: informację przesyła się urzędowi skarbowemu do końca stycznia
+    roku następującego po roku podatkowym (pkt 1), a podatnikowi do końca lutego (pkt 2).
+    Przesunięcie na dzień roboczy robi `najblizsze` (art. 12 Ordynacji podatkowej)."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(set(lata_z_wyplata)):
+        wynik.extend(_informacje_42g(rok, "PIT-11"))
+    return wynik
+
+
+def pit8c_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
+    """Terminy PIT-8C (data ustawowa, opis) za lata podatkowe.
+
+    Art. 42a ust. 1 w zw. z art. 42g ust. 1 ustawy o PIT: ten sam podział terminu co przy PIT-11.
+    Przesunięcie na dzień roboczy robi `najblizsze` (art. 12 Ordynacji podatkowej)."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(set(lata)):
+        wynik.extend(_informacje_42g(rok, "PIT-8C"))
+    return wynik
+
+
+def _informacje_42g(rok: int, nazwa: str) -> list[tuple[date, str]]:
+    """Dwa terminy informacji z art. 42g ust. 1: urząd do 31 stycznia, podatnik do końca lutego."""
+    koniec_lutego = date(rok + 1, 3, 1) - timedelta(days=1)
+    return [
+        (date(rok + 1, 1, 31), f"{nazwa} za {rok} r.: informacja o dochodach do urzędu skarbowego"),
+        (koniec_lutego, f"{nazwa} za {rok} r.: informacja o dochodach do podatnika"),
+    ]
+
+
+def pit8ar_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
+    """Termin PIT-8AR (data ustawowa, opis) za lata podatkowe.
+
+    Art. 42 ust. 1a ustawy o PIT: płatnicy z art. 41 składają deklarację do końca stycznia
+    roku następującego po roku podatkowym. Przesunięcie na dzień roboczy robi `najblizsze`."""
+    return [
+        (
+            date(rok + 1, 1, 31),
+            f"PIT-8AR za {rok} r.: roczna deklaracja o zryczałtowanym podatku (urząd skarbowy)",
+        )
+        for rok in sorted(set(lata))
+    ]
+
+
+def pit4r_przy_zaprzestaniu(rok: int, data_zakonczenia: date) -> tuple[date, str]:
+    """Termin PIT-4R za `rok` przy zaprzestaniu prowadzenia działalności (art. 38 ust. 1b ustawy o PIT).
+
+    Płatnik, który zaprzestaje działalności przed końcem stycznia roku następującego po roku
+    podatkowym, składa roczną deklarację w terminie do dnia zaprzestania. Ten dzień jest samym
+    terminem, więc nie przesuwa się na dzień roboczy (zob. `terminy_jednorazowe_nieprzesuwane`).
+
+    Data spoza okna od 1 stycznia `rok` do 31 stycznia `rok+1` to odmowa: wtedy obowiązuje zwykły
+    termin z `pit4r_roczny`, a ta funkcja nie zgaduje."""
+    if not date(rok, 1, 1) <= data_zakonczenia < date(rok + 1, 2, 1):
+        raise NieprawidloweDaneError(
+            f"Zaprzestanie {data_zakonczenia.strftime('%d.%m.%Y')} nie wchodzi w tryb PIT-4R "
+            f"za {rok} r. przy zaprzestaniu (art. 38 ust. 1b). Obowiązuje zwykły termin 31 stycznia "
+            f"{rok + 1} r.",
+            kod="terminarz.pit4r_zaprzestanie",
+        )
+    return (
+        data_zakonczenia,
+        f"PIT-4R za {rok} r. przy zaprzestaniu działalności: złożyć do dnia zaprzestania "
+        "(art. 38 ust. 1b ustawy o PIT)",
+    )
+
+
+def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
+    """Termin PIT-11 po wniosku podatnika (data ustawowa, opis).
+
+    Art. 39 ust. 2 ustawy o PIT: po ustaniu poboru zaliczek w ciągu roku płatnik w terminie 14 dni
+    od złożenia wniosku sporządza i przekazuje informację (urząd i podatnik). Data wniosku
+    to dzień jego złożenia, więc termin to ta data plus 14 dni."""
+    return (
+        data_wniosku + timedelta(days=14),
+        f"PIT-11 po wniosku z {data_wniosku.strftime('%d.%m.%Y')}: informacja w 14 dni (art. 39 ust. 2)",
+    )
+
+
 def najblizsze(
     od_daty: date,
     *,
@@ -412,8 +570,9 @@ def najblizsze(
     warunek o formie prawnej stałby w dwóch warstwach naraz, a pilnuje
     tego test `test_terminarz_neutralny_wobec_formy_prawnej`.
 
-    Pominięcie obu argumentów daje zestaw zastany (`_REGULY_CYKLICZNE`,
-    `_TERMINY_JEDNORAZOWE`) — patrz komentarz przy tych stałych."""
+    Pominięcie `reguly_cykliczne` daje zestaw zastany (`_REGULY_CYKLICZNE`),
+    patrz komentarz przy tej stałej. Terminów jednorazowych nie ma domyślnie:
+    roczne i jednorazowe daty podaje wołający, który zna ich podstawę."""
     terminy: list[Termin] = []
 
     for dzien_miesiaca, opis in (
@@ -422,9 +581,7 @@ def najblizsze(
         ustawowa, efektywna = _nastepne_wystapienie_cykliczne(od_daty, dzien_miesiaca)
         terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
 
-    for ustawowa, opis in (
-        _TERMINY_JEDNORAZOWE if terminy_jednorazowe is None else terminy_jednorazowe
-    ):
+    for ustawowa, opis in terminy_jednorazowe or ():
         efektywna = przesun_na_dzien_roboczy(ustawowa)
         if efektywna >= od_daty:
             terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))

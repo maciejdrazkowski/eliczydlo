@@ -1,0 +1,298 @@
+"""Metoda kasowa (art. 21 ust. 1 ustawy o VAT) w profilu podatnika VAT czynnego.
+
+Odpowiedź jest potrzebna tylko przy kwartalnym JPK: mały podatnik na metodzie kasowej składa
+deklaracje kwartalne (art. 99 ust. 2), więc profil miesięczny jej nie wymaga i nie blokuje
+faktury ani JPK_V7M. Dla kwartalnego „tak” odmawia fakturę i JPK z cytatem, a brak odpowiedzi
+(wiersz sprzed migracji 0163) też odmawia z poleceniem wpisu. Termin zawiadomienia z art. 99
+ust. 3 pkt 1 liczy się z dnia 25. drugiego miesiąca kwartału, z przesunięciem na dzień roboczy.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.podatki import profil
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import skrzynka
+
+KONFIG = SimpleNamespace(data_rozpoczecia=date(2026, 1, 1))
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _profil(conn, *, czestotliwosc="miesieczna", metoda=False, od=date(2026, 1, 1), status="czynny"):
+    """Zapis przez walidację profilu. `metoda=None` zostawia NULL tylko dla profilu, który wolno
+    zapisać bez odpowiedzi (miesięczny); kwartalny bez odpowiedzi ustawiamy wprost w bazie, jak
+    wiersz sprzed migracji 0163, bo walidacja zapisu go nie przepuszcza."""
+    pid = profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat=status,
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+        metoda_kasowa=metoda,
+    )
+    return pid
+
+
+def _wiersz_bez_odpowiedzi(conn, pid):
+    conn.execute("UPDATE profil_podatkowy SET metoda_kasowa = NULL WHERE id = ?", (pid,))
+    conn.commit()
+
+
+DNI_CZERWCA = [date(2026, 6, 1), date(2026, 6, 30)]
+
+
+# --- termin zawiadomienia (art. 99 ust. 3 pkt 1) ---
+
+
+def test_zawiadomienie_przed_kwartalem_po_zmianie_na_kwartalne_w_2027():
+    # Profil kwartalny od 1.10.2027: 25.11.2027 (czwartek). III kwartał 2027: 25.08.2027 (środa),
+    # nie 26.07.2027 — dzień 25. liczony od drugiego miesiąca kwartału.
+    assert terminarz_model.termin_zawiadomienia_kwartalnego(date(2027, 10, 1)).data == date(2027, 11, 25)
+    assert terminarz_model.termin_zawiadomienia_kwartalnego(date(2027, 7, 1)).data == date(2027, 8, 25)
+
+
+def test_zawiadomienie_z_niedzieli_przesuwa_sie_na_poniedzialek():
+    # 25.05.2025 to niedziela: termin ustawowy przesuwa się na 26.05.2025 (art. 12 § 5 OP).
+    termin = terminarz_model.termin_zawiadomienia_kwartalnego(date(2025, 4, 1))
+    assert termin.data_ustawowa == date(2025, 5, 25)
+    assert termin.data == date(2025, 5, 26)
+
+
+# --- napisy odpowiedzi ---
+
+
+def test_etykieta_pola_nie_udaje_odpowiedzi_przy_braku():
+    assert profil.etykieta_metody_kasowej(None) == "brak odpowiedzi"
+    assert profil.etykieta_metody_kasowej(True) == "tak"
+    assert profil.etykieta_metody_kasowej(False) == "nie"
+
+
+def test_tak_cytuje_art_21_i_99_ust_2_z_odeslaniem_do_kroku_3_28():
+    tekst = profil.komunikat_metody_kasowej(True)
+    assert "art. 21 ust. 1" in tekst
+    assert "art. 99 ust. 2" in tekst
+    assert "krok 3.28" in tekst
+
+
+def test_brak_odpowiedzi_podaje_polecenie_wpisu():
+    assert "podatki profil ustaw-metode-kasowa" in profil.komunikat_metody_kasowej(None)
+
+
+def test_nie_nie_blokuje():
+    assert profil.komunikat_metody_kasowej(False) is None
+
+
+# --- stan z dni okresu: profil kwartalny ---
+
+
+def test_kwartalny_bez_odpowiedzi_daje_none(conn):
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False)
+    _wiersz_bez_odpowiedzi(conn, pid)
+    assert profil.metoda_kasowa_w_dniach(conn, DNI_CZERWCA) is None
+
+
+def test_kwartalny_tak_daje_true(conn):
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    assert profil.metoda_kasowa_w_dniach(conn, DNI_CZERWCA) is True
+
+
+def test_kwartalny_nie_daje_false(conn):
+    _profil(conn, czestotliwosc="kwartalna", metoda=False)
+    assert profil.metoda_kasowa_w_dniach(conn, DNI_CZERWCA) is False
+
+
+# --- stan z dni okresu: profil miesięczny i reszta ---
+
+
+def test_miesieczny_bez_odpowiedzi_nie_blokuje(conn):
+    pid = _profil(conn, czestotliwosc="miesieczna", metoda=False)
+    _wiersz_bez_odpowiedzi(conn, pid)
+    assert profil.metoda_kasowa_w_dniach(conn, DNI_CZERWCA) is False
+
+
+def test_miesieczny_tak_jest_sprzeczny_i_blokuje(conn):
+    # Mały podatnik na metodzie kasowej składa kwartalne deklaracje (art. 99 ust. 2).
+    pid = _profil(conn, czestotliwosc="miesieczna", metoda=False)
+    conn.execute("UPDATE profil_podatkowy SET metoda_kasowa = 1 WHERE id = ?", (pid,))
+    conn.commit()
+    assert profil.metoda_kasowa_w_dniach(conn, DNI_CZERWCA) is True
+
+
+def test_zwolniony_nie_potrzebuje_odpowiedzi(conn):
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False, status="zwolniony")
+    _wiersz_bez_odpowiedzi(conn, pid)
+    assert profil.metoda_kasowa_w_dniach(conn, DNI_CZERWCA) is False
+
+
+def test_dzien_bez_profilu_nie_blokuje_metoda_tylko_rozstrzyga_status(conn):
+    # Brak jakiegokolwiek profilu: pola do odpowiedzi nie ma, a status VAT dnia rozstrzyga config.toml.
+    assert profil.metoda_kasowa_w_dniach(conn, [date(2026, 6, 1)]) is False
+
+
+# --- odmowy faktury ---
+
+
+def test_faktura_odmowana_przy_tak_kwartalnym(conn):
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    with pytest.raises(FakturyError, match="art. 21 ust. 1"):
+        faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, date(2026, 6, 1))
+
+
+def test_faktura_odmowana_przy_kwartalnym_bez_odpowiedzi_z_poleceniem(conn):
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False)
+    _wiersz_bez_odpowiedzi(conn, pid)
+    with pytest.raises(FakturyError, match="ustaw-metode-kasowa"):
+        faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, date(2026, 6, 1))
+
+
+def test_faktura_przechodzi_przy_miesiecznym_bez_odpowiedzi(conn):
+    pid = _profil(conn, czestotliwosc="miesieczna", metoda=False)
+    _wiersz_bez_odpowiedzi(conn, pid)
+    faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, date(2026, 6, 1))
+
+
+def test_faktura_odmowana_przy_miesiecznym_tak(conn):
+    pid = _profil(conn, czestotliwosc="miesieczna", metoda=False)
+    conn.execute("UPDATE profil_podatkowy SET metoda_kasowa = 1 WHERE id = ?", (pid,))
+    conn.commit()
+    with pytest.raises(FakturyError, match="art. 99 ust. 2"):
+        faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, date(2026, 6, 1))
+
+
+def test_faktura_przechodzi_przy_kwartalnym_nie(conn):
+    _profil(conn, czestotliwosc="kwartalna", metoda=False)
+    faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, date(2026, 6, 1))
+
+
+# --- odmowy JPK ---
+
+
+def test_v7k_odmawia_przy_tak_cytujac_art_99_ust_2(conn):
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    with pytest.raises(uslugi_jpk.VatJpkError, match="art. 99 ust. 2"):
+        uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7K")
+
+
+def test_v7k_odmawia_przy_kwartalnym_bez_odpowiedzi(conn):
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False)
+    _wiersz_bez_odpowiedzi(conn, pid)
+    with pytest.raises(uslugi_jpk.VatJpkError, match="ustaw-metode-kasowa"):
+        uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7K")
+
+
+def test_v7m_przechodzi_przy_miesiecznym_bez_odpowiedzi(conn):
+    pid = _profil(conn, czestotliwosc="miesieczna", metoda=False)
+    _wiersz_bez_odpowiedzi(conn, pid)
+    uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7M")
+
+
+def test_v7m_odmawia_przy_miesiecznym_tak(conn):
+    pid = _profil(conn, czestotliwosc="miesieczna", metoda=False)
+    conn.execute("UPDATE profil_podatkowy SET metoda_kasowa = 1 WHERE id = ?", (pid,))
+    conn.commit()
+    with pytest.raises(uslugi_jpk.VatJpkError, match="art. 99 ust. 2"):
+        uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7M")
+
+
+# --- zapis i zmiana profilu: wymagana odpowiedź tylko dla kwartalnego ---
+
+
+def test_zapis_kwartalnego_bez_odpowiedzi_odmawia(conn):
+    with pytest.raises(NieprawidloweDaneError, match="--metoda-kasowa"):
+        _profil(conn, czestotliwosc="kwartalna", metoda=None)
+
+
+def test_zapis_miesiecznego_bez_odpowiedzi_przechodzi(conn):
+    _profil(conn, czestotliwosc="miesieczna", metoda=None)
+
+
+def test_zapis_miesiecznego_tak_odmawia_z_cytatem(conn):
+    with pytest.raises(NieprawidloweDaneError, match="art. 99 ust. 2"):
+        _profil(conn, czestotliwosc="miesieczna", metoda=True)
+
+
+def test_zapis_zwolnionego_bez_odpowiedzi_przechodzi(conn):
+    _profil(conn, czestotliwosc="kwartalna", metoda=None, status="zwolniony")
+
+
+# --- wpis odpowiedzi ---
+
+
+def test_ustaw_metode_zapisuje_odpowiedz_kwartalnego(conn):
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False)
+    profil.ustaw_metode_kasowa(conn, profil_id=pid, metoda_kasowa=True)
+    assert profil.obowiazujacy(conn, date(2026, 6, 1)).metoda_kasowa is True
+
+
+def test_ustaw_metode_odmawia_dla_miesiecznego_tak(conn):
+    pid = _profil(conn, czestotliwosc="miesieczna", metoda=False)
+    with pytest.raises(NieprawidloweDaneError, match="art. 99 ust. 2"):
+        profil.ustaw_metode_kasowa(conn, profil_id=pid, metoda_kasowa=True)
+
+
+def test_ustaw_metode_odmawia_dla_zwolnionego(conn):
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False, status="zwolniony")
+    with pytest.raises(NieprawidloweDaneError, match="czynnego podatnika VAT"):
+        profil.ustaw_metode_kasowa(conn, profil_id=pid, metoda_kasowa=True)
+
+
+def test_ustaw_metode_odmawia_dla_nieistniejacego_profilu(conn):
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma profilu"):
+        profil.ustaw_metode_kasowa(conn, profil_id=999, metoda_kasowa=False)
+
+
+# --- termin w terminarzu ---
+
+
+def test_terminarz_pokazuje_zawiadomienie_dla_kwartalnego_bez_kasowej(conn):
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 10, 1))
+    terminy = skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1))
+    assert [t.data for t in terminy] == [date(2027, 11, 25)]
+
+    profil.ustaw_metode_kasowa(conn, profil_id=pid, metoda_kasowa=True)
+    assert skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1)) == []
+
+
+# --- R2-046: dostawy z załącznika nr 15 (art. 99 ust. 3a pkt 2) ---
+
+
+def test_zal15_prog_50000_nie_wylacza_bo_nie_przekracza():
+    assert profil.kwartalne_wylaczone_dostawami_zal15({"2026-05": Decimal("50000.00")}) is False
+
+
+def test_zal15_powyzej_progu_w_jednym_miesiacu_wylacza():
+    assert profil.kwartalne_wylaczone_dostawami_zal15({"2026-05": Decimal("50000.01")}) is True
+
+
+def test_zal15_suma_kwartalu_nie_wylacza_gdy_zaden_miesiac_nie_przekracza():
+    # 40 000 + 40 000 + 40 000 = 120 000 w kwartale, ale w żadnym miesiącu nie ma 50 000 zł ponad próg.
+    sumy = {"2026-01": Decimal("40000"), "2026-02": Decimal("40000"), "2026-03": Decimal("40000")}
+    assert profil.kwartalne_wylaczone_dostawami_zal15(sumy) is False
+
+
+def test_zal15_miesiac_z_poprzednich_kwartalow_wylacza():
+    # Okno to kwartał i 4 poprzedzające: przekroczenie 4 kwartały wstecz też wyłącza.
+    assert profil.kwartalne_wylaczone_dostawami_zal15({"2025-07": Decimal("60000")}) is True
+
+
+def test_zal15_brak_dostaw_nie_wylacza():
+    assert profil.kwartalne_wylaczone_dostawami_zal15({}) is False

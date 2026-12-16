@@ -14,7 +14,9 @@ migracja 0056); kwoty pochodzą z `podatki.rejestr_regul`.
   wyłącznie zdrowotną. Program rozstrzyga po kartotece: okres z
   zapisaną podstawą albo z zakresem zawierającym emerytalne liczy się
   jako pełny ZUS, okres z zakresem tylko zdrowotnym jako zbieg.
-  05 12 = ten sam tryb, z ustalonym prawem do renty.
+  05 12 = ten sam tryb, z ustalonym prawem do renty. Zbieg wymaga jeszcze
+  podstawy emerytalnej i rentowej z etatu w tym okresie (art. 9 ust. 1a,
+  `wymagaj_zbiegu_art_9_ust_1a`).
 * `05 40` — ulga na start (art. 18 ust. 1 Prawa przedsiębiorców):
   tylko zdrowotna, społeczne zerowe; wymaga zapisu ulgi.
 * `05 70` / `05 72` — preferencyjna podstawa (art. 18a u.s.u.s.,
@@ -77,6 +79,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.place import kartoteka as place_kartoteka
@@ -295,6 +298,67 @@ def _zakres_jeden_w_miesiacu(
         )
 
 
+def wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu: Decimal | None, miesiac: str) -> None:
+    """Odmowa, gdy zbieg tytułów (składki z działalności tylko zdrowotne)
+    nie jest potwierdzony za miesiąc `miesiac` ('RRRR-MM').
+
+    Art. 9 ust. 1a u.s.u.s.: gdy podstawa wymiaru emerytalnego i rentowego
+    z etatu za miesiąc jest niższa od minimalnego wynagrodzenia (art. 18 ust.
+    4 pkt 5a), osoba podlega też z działalności emerytalnemu i rentowym.
+    Wtedy zbieg z samą zdrowotną nie zachodzi, a program tych składek z
+    działalności nie liczy, więc odmawia. Minimum bierze się z rejestru na
+    pierwszy dzień miesiąca. Brak podstawy też odmawia: zbiegu nie wolno
+    przyjąć za twierdzenie bez pokrycia. Podstawa równa minimum albo wyższa
+    potwierdza zbieg i funkcja nic nie zwraca.
+
+    Podstawa jest kwotą za miesiąc; `None` znaczy, że podstawy z etatu nie
+    zapisano. Wołają ją składki z działalności (`tryb_skladek_w_miesiacu`)
+    i kolejne wyliczenia opierające się na zbiegu."""
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    minimum = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(rok, mies, 1)
+    )
+    if podstawa_etatu is None:
+        raise PodatkiError(
+            f"Miesiąc {miesiac} ma zbieg tytułów (składki z działalności tylko "
+            "zdrowotne), a program nie zna podstawy emerytalnej i rentowej z "
+            "etatu. Bez niej nie wie, czy działalność podlega też tym "
+            "ubezpieczeniom (art. 9 ust. 1a u.s.u.s.). Zapisz podstawę w okresie "
+            "ubezpieczenia (CLI: `podatki okres-ubezpieczenia --podstawa-etat`).",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+    if podstawa_etatu < minimum:
+        raise PodatkiError(
+            f"Podstawa emerytalna i rentowa z etatu {podstawa_etatu} zł za "
+            f"miesiąc {miesiac} jest niższa niż minimalne wynagrodzenie {minimum} zł "
+            "(art. 18 ust. 4 pkt 5a). Wtedy art. 9 ust. 1a u.s.u.s. obejmuje "
+            "osobę także z działalności emerytalnym i rentowym, a program tych "
+            "składek nie liczy. Składki za ten miesiąc rozlicz w e-Płatniku albo "
+            "w PUE ZUS.",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+
+
+def _wymagaj_zbiegu_w_miesiacu(
+    okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...], miesiac: str
+) -> None:
+    """Warunek art. 9 ust. 1a dla zbiegu w miesiącu otwartym. Liczy się go z
+    jednej podstawy z etatu na miesiąc: zmiana pensji w połowie miesiąca to
+    odmowa, tak jak zmiana podstawy działalności."""
+    podstawy = {o.podstawa_er_z_etatu for o in okresy}
+    if len(podstawy) > 1:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} okresy ubezpieczenia mają różne podstawy "
+            "emerytalne i rentowe z etatu. Warunek zbiegu liczy się z jednej "
+            "podstawy na miesiąc, więc miesiąc ze zmianą pensji złóż w e-Płatniku "
+            "albo w PUE ZUS.", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
+    podstawa = okresy[0].podstawa_er_z_etatu
+    wymagaj_zbiegu_art_9_ust_1a(
+        None if podstawa is None else Decimal(podstawa), miesiac
+    )
+
+
 def _ulga_nadajaca(
     conn: sqlite3.Connection, okres_id: int, rodzaj: str, poczatek: date, koniec: date
 ) -> podatki_ubezpieczenie.UlgaSkladkowa | None:
@@ -478,6 +542,14 @@ def _kwoty_od_zadeklarowanej(
     )
 
 
+def dolna_granica_pelnego_zus(na_dzien: date) -> Decimal:
+    """Dolna granica podstawy pełnego ZUS: 60% prognozowanego przeciętnego
+    wynagrodzenia z rejestru, zaokrąglona do grosza (art. 18 ust. 8 u.s.u.s.).
+    Odmawia (`podatki.brak_reguly`), gdy prognozy na ten rok program nie zna."""
+    prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, na_dzien)
+    return (prognoza * Decimal("0.6")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
 def _podstawa_chorobowej(podstawa: Decimal, poczatek: date) -> Decimal:
     """Podstawa chorobowej dobrowolnej ucięta do 250% prognozowanego
     przeciętnego wynagrodzenia (art. 20 ust. 3 i 4 u.s.u.s.). Cap wynika z
@@ -618,6 +690,24 @@ def dni_dzialalnosci_w_roku(conn: sqlite3.Connection, rok: int) -> int:
     """Dni działalności JEDYNEGO aktywnego właściciela w `rok` — do
     wyliczenia podstawy MZP (CLI/usługi), gdy użytkownik ich nie podał."""
     return dni_dzialalnosci_wlasciciela(conn, _id_wlasciciela(conn), rok)
+
+
+def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
+    """Miesiące kalendarzowe `rok`, w których JEDYNY aktywny właściciel podlega
+    ubezpieczeniu wg kartoteki okresów. Miesiąc liczy się, gdy okres nachodzi
+    na niego choćby jednym dniem; zbiór par (rok, miesiąc) sprawia, że okresy
+    stykające się w tym samym miesiącu liczą go raz.
+
+    Liczba miesięcy roku kalendarzowego dochodu jest podstawą minimalnej
+    rocznej składki (art. 81 ust. 2b), a nie liczba miesięcy roku składkowego."""
+    miesiace: set[tuple[int, int]] = set()
+    for o in podatki_ubezpieczenie.okresy_osoby(conn, _id_wlasciciela(conn)):
+        poczatek = max(o.obowiazuje_od, date(rok, 1, 1))
+        koniec = min(o.obowiazuje_do or date(rok, 12, 31), date(rok, 12, 31))
+        if koniec < poczatek:
+            continue
+        miesiace.update((rok, m) for m in range(poczatek.month, koniec.month + 1))
+    return len(miesiace)
 
 def _warunki_mzp_ust11(
     conn: sqlite3.Connection, wlasciciel: int, rok_poprzedni: int, poczatek: date
@@ -793,6 +883,11 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                     "--podstawa-deklarowana`) albo zawęź zakres do "
                     "zdrowotnej, jeśli społeczne idą z innego tytułu.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
+            # Miesiąc zamknięty w KPiR zostaje taki, jaki był: jego składki już
+            # wyszły, a wynik nie zmienia się po fakcie. W miesiącu otwartym
+            # zbieg wymaga podstawy z etatu.
+            if not kpir_model.czy_miesiac_zamkniety(conn, miesiac):
+                _wymagaj_zbiegu_w_miesiacu(okresy, miesiac)
             return _zlote_bez_skladki(okres.kod_tytulu)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         if okres.podstawa_deklarowana is None:
@@ -814,9 +909,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         prognoza = rejestr_regul.wartosc(
             rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, poczatek
         )
-        dolna_granica = (prognoza * Decimal("0.6")).quantize(
-            _GROSZ, rounding=ROUND_HALF_UP
-        )
+        dolna_granica = dolna_granica_pelnego_zus(poczatek)
         # Górnej granicy miesięcznej tu NIE ma: 30-krotność prognozy
         # (art. 19 ust. 1 u.s.u.s.) liczy się NARASTAJĄCO w roku
         # kalendarzowym i jej pilnuje ZUS w DRA (blok X, pole o

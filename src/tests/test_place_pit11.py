@@ -23,9 +23,13 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka
+from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.podatki import pit11 as podatki_pit11
+from eliczydlo.podatki import pit8ar
 from eliczydlo.podatki import urzedy
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 
@@ -69,8 +73,7 @@ def _informacja(**zmiany) -> podatki_pit11.InformacjaPit11:
     dane = {
         "rok": 2026,
         "kod_urzedu": "0202",
-        "platnik_nip": NIP_TESTOWY,
-        "platnik_nazwa": "Testowa Spółka",
+        "platnik": podatki_pit11.PlatnikNiefizyczny(nip=NIP_TESTOWY, pelna_nazwa="Testowa Spółka"),
         "podatnik": podatki_pit11.OsobaFizyczna(
             imie="Anna",
             nazwisko="Testowa",
@@ -122,8 +125,9 @@ def test_zleceniobiorca_wiersz_6_ma_sumy_z_planu():
 
 
 def test_nip_platnika_spoza_wzoru_to_odmowa_bez_xml():
+    platnik = podatki_pit11.PlatnikNiefizyczny(nip="123", pelna_nazwa="Testowa Spółka")
     with pytest.raises(NieprawidloweDaneError) as blad:
-        podatki_pit11.buduj_xml(_informacja(platnik_nip="123"), katalog_xsd=KATALOG_XSD)
+        podatki_pit11.buduj_xml(_informacja(platnik=platnik), katalog_xsd=KATALOG_XSD)
     assert blad.value.kod == "pit11.niezgodne_z_schematem"
 
 
@@ -330,3 +334,300 @@ def test_kod_urzedu_spoza_wykazu_to_odmowa(tmp_path, conn, kontekst):
             kod_urzedu="0000",
         )
     assert blad.value.kod == "place.urzad"
+
+
+# --- zasiłki płatnika w PIT-11 (wiersze 12 i 15) i JDG jako płatnik -------------------
+#
+# Liczby z przepisów: wynagrodzenie 60 000 zł w wierszu 1 (przychód brutto, bez zasiłku);
+# zasiłek chorobowy 313 albo opiekuńczy 312 to przychód z innych źródeł (art. 20 ust. 1 i 2
+# ustawy o PIT), więc idzie do wiersza 15 jako P_90 (przychód) i P_92 (dochód, bez KUP).
+# Zasiłek macierzyński 311 idzie do wiersza 12 (P_81, P_82). Zaliczka od obu źródeł
+# płatnik wykazuje raz, w wierszu wynagrodzenia (uwaga przy wierszu 1 w XSD), więc P_94 i P_83 to 0.
+
+
+def _cfg_jdg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa JDG", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "podatnik": {
+                "imie": "Anna",
+                "nazwisko": "Testowa",
+                "data_urodzenia": date(1980, 5, 5),
+            },
+            "sciezki": {
+                "eksport": "eksport",
+                "biezace": "biezace",
+                "xsd": str(KATALOG_XSD),
+            },
+        },
+    )
+
+
+def _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, *, kod: str, kwota: str = "3000") -> None:
+    """Umowa o pracę, zasiłek `kod` za 11.2026 (wpisany jak z ZUS-owej kartoteki) i lista z
+    wynagrodzeniem 60 000 zł. Zasiłek musi istnieć przed pozycją: lista bierze go przy zapisie."""
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pit2=True)
+    place_zasilek_zus.wstaw(
+        conn,
+        umowa_id=umowa,
+        miesiac_naleznosci="2026-11",
+        kod_swiadczenia=kod,
+        okres_od=date(2026, 11, 1),
+        okres_do=date(2026, 11, 30),
+        liczba_dni=30,
+        kwota=Decimal(kwota),
+        pobiera_wynagrodzenie=False,
+        rodzaj_opieki=None,
+        wariant_wniosku="standard" if kod in ("311", "319") else None,
+        dziecko_do_2_lat=None,
+        wniosek_30a_data=None,
+        data_porodu=None,
+        pobiera_zasilek_dla_bezrobotnych=None,
+        kwota_zasilku_bezrobotnego=None,
+        przyczyna_100="brak" if kod == "313" else None,
+    )
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="60000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+
+def _adres_pracownika(cfg, conn, kontekst) -> None:
+    dzis = date.today()
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
+    uslugi_place.ustaw_adres_podatnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_PRACOWNIK,
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-950",
+        kod_urzedu=kod,
+        ulica="Testowa",
+        nr_domu="1",
+    )
+
+
+def _xml_pracownika(tmp_path, conn, kontekst, cfg) -> bytes:
+    _adres_pracownika(cfg, conn, kontekst)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    assert len(wyniki) == 1
+    return wyniki[0].sciezka.read_bytes()
+
+
+def test_zasilek_chorobowy_313_idzie_do_wiersza_15_a_wynagrodzenie_do_wiersza_1(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    zaliczka = conn.execute("SELECT zaliczka FROM pozycja_listy_plac").fetchone()[0]
+    xml = _xml_pracownika(tmp_path, conn, kontekst, cfg)
+    assert _wartosc(xml, "P_29") == "60000.00"
+    assert _wartosc(xml, "P_33") == str(int(Decimal(zaliczka)))  # zaliczka łączna w wierszu 1
+    assert _wartosc(xml, "P_90") == "3000.00"
+    assert _wartosc(xml, "P_92") == "3000.00"
+    assert _wartosc(xml, "P_91") is None  # zasiłek bez KUP
+    assert _wartosc(xml, "P_94") == "0"
+    assert _wartosc(xml, "P_81") is None  # wiersz 12 nie wystąpił
+
+
+def test_zasilek_macierzynski_311_idzie_do_wiersza_12_nie_15(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="311")
+    xml = _xml_pracownika(tmp_path, conn, kontekst, cfg)
+    assert _wartosc(xml, "P_81") == "3000.00"
+    assert _wartosc(xml, "P_82") == "3000.00"
+    assert _wartosc(xml, "P_83") == "0"
+    assert _wartosc(xml, "P_90") is None  # wiersz 15 nie wystąpił
+    assert _wartosc(xml, "P_29") == "60000.00"
+
+
+def test_jdg_platnik_idzie_jako_osoba_fizyczna_z_nip(tmp_path, conn, kontekst):
+    cfg = _cfg_jdg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    xml = _xml_pracownika(tmp_path, conn, kontekst, cfg)
+    korzen = etree.fromstring(xml)
+    platnik = korzen.find(f"{NS}Podmiot1")
+    assert platnik.find(f"{NS}OsobaNiefizyczna") is None
+    osoba = platnik.find(f"{NS}OsobaFizyczna")
+    etd = "{" + podatki_pit11.NS_ETD + "}"
+    assert osoba.find(f"{etd}NIP").text == NIP_TESTOWY
+    assert osoba.find(f"{etd}ImiePierwsze").text == "Anna"
+    assert osoba.find(f"{etd}Nazwisko").text == "Testowa"
+    assert osoba.find(f"{etd}DataUrodzenia").text == "1980-05-05"
+
+
+def test_zasilek_dopisany_po_zatwierdzeniu_rozjezdza_liste_i_to_odmowa(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    umowa = conn.execute("SELECT umowa_placowa_id FROM pozycja_listy_plac").fetchone()[0]
+    place_zasilek_zus.wstaw(
+        conn,
+        umowa_id=umowa,
+        miesiac_naleznosci="2026-11",
+        kod_swiadczenia="312",
+        okres_od=date(2026, 11, 1),
+        okres_do=date(2026, 11, 3),
+        liczba_dni=3,
+        kwota=Decimal("100"),
+        pobiera_wynagrodzenie=False,
+        rodzaj_opieki="dziecko_do_8",
+        wariant_wniosku=None,
+        dziecko_do_2_lat=None,
+        wniosek_30a_data=None,
+        data_porodu=None,
+        pobiera_zasilek_dla_bezrobotnych=None,
+        kwota_zasilku_bezrobotnego=None,
+        przyczyna_100=None,
+    )
+    _adres_pracownika(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    assert blad.value.kod == "place.pit11"
+    assert not any((tmp_path / "pit11").glob("*.xml"))
+
+
+def test_terminy_pit11_za_2026_urzad_i_podatnik_po_przesunieciu(tmp_path, conn, kontekst):
+    # 31.01.2027 to niedziela (urząd 1.02.2027), 28.02.2027 to niedziela (podatnik 1.03.2027).
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 9))
+    pit11 = sorted((t for t in terminy if t.opis.startswith("PIT-11 za 2026")), key=lambda t: t.data)
+    assert [(t.data, t.data_ustawowa) for t in pit11] == [
+        (date(2027, 2, 1), date(2027, 1, 31)),
+        (date(2027, 3, 1), date(2027, 2, 28)),
+    ]
+
+
+def test_terminy_informacji_i_wniosku_bez_zatwierdzonej_wyplaty_nie_ma_pit11(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 9))
+    assert not [t for t in terminy if "PIT-11" in t.opis]
+    assert terminarz_model.pit11_roczny([]) == []
+
+
+def test_terminy_pit8ar_i_pit8c_za_2026_z_art_42a_i_42g():
+    # PIT-8AR: art. 42 ust. 1a, do końca stycznia. PIT-8C: art. 42a ust. 1 w zw. z art. 42g ust. 1:
+    # urząd do końca stycznia, podatnik do końca lutego.
+    pit8ar = terminarz_model.najblizsze(
+        date(2027, 1, 1), reguly_cykliczne=(), terminy_jednorazowe=terminarz_model.pit8ar_roczny([2026])
+    )
+    assert [(t.data, t.data_ustawowa) for t in pit8ar] == [(date(2027, 2, 1), date(2027, 1, 31))]
+    pit8c = terminarz_model.najblizsze(
+        date(2027, 1, 1), reguly_cykliczne=(), terminy_jednorazowe=terminarz_model.pit8c_roczny([2026])
+    )
+    assert [(t.data, t.data_ustawowa) for t in pit8c] == [
+        (date(2027, 2, 1), date(2027, 1, 31)),
+        (date(2027, 3, 1), date(2027, 2, 28)),
+    ]
+
+
+def test_pit11_po_wniosku_wypada_w_14_dni_od_zlozenia():
+    # Wniosek z 3.03.2027 (środa): 14 dni to 17.03.2027, dzień roboczy, bez przesunięcia.
+    termin = terminarz_model.najblizsze(
+        date(2027, 3, 1), reguly_cykliczne=(), terminy_jednorazowe=[terminarz_model.pit11_na_wniosek(date(2027, 3, 3))]
+    )
+    assert [(t.data, t.data_ustawowa) for t in termin] == [(date(2027, 3, 17), date(2027, 3, 17))]
+    assert "03.03.2027" in termin[0].opis
+
+
+def test_wiersz_pit8ar_zaokragla_podatek_do_zlotych():
+    # 126,32 zł × 19 % = 24,0008 zł → 24 zł (art. 63 § 1 OP). Połówka w górę: 2,5 × 20 % = 0,5 → 1.
+    assert pit8ar.wiersz_pit8ar(Decimal("126.32"), Decimal("0.19")).podatek == Decimal("24")
+    assert pit8ar.wiersz_pit8ar(Decimal("2.5"), Decimal("0.2")).podatek == Decimal("1")
+
+
+def test_wiersz_pit8ar_ujemny_przychod_i_stawka_spoza_zakresu_to_odmowa():
+    with pytest.raises(NieprawidloweDaneError) as ujemny:
+        pit8ar.wiersz_pit8ar(Decimal("-1"), Decimal("0.19"))
+    assert ujemny.value.kod == "pit8ar.przychod"
+    with pytest.raises(NieprawidloweDaneError) as stawka:
+        pit8ar.wiersz_pit8ar(Decimal("10"), Decimal("19"))
+    assert stawka.value.kod == "pit8ar.stawka"
+
+
+def _liczba(conn, zapytanie: str) -> int:
+    return conn.execute(zapytanie).fetchone()[0]
+
+
+def test_wniosek_pit11_zapisuje_date_i_termin_14_dni_w_skrzynce(tmp_path, conn, kontekst):
+    # Art. 39 ust. 2 ustawy o PIT: wniosek z 3.03.2027 daje informację w 14 dni, czyli do 17.03.2027.
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    termin = uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+    )
+    assert termin == date(2027, 3, 17)
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 4))
+    na_wniosek = [t for t in terminy if t.opis.startswith("PIT-11 po wniosku z 03.03.2027")]
+    assert [(t.data, t.data_ustawowa) for t in na_wniosek] == [(date(2027, 3, 17), date(2027, 3, 17))]
+
+
+def test_wniosek_pit11_bez_wyplaty_w_roku_i_nieznana_osoba_to_odmowa(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    with pytest.raises(NieprawidloweDaneError) as bez_wyplaty:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2025, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+        )
+    assert bez_wyplaty.value.kod == "place.pit11"
+    with pytest.raises(NieprawidloweDaneError) as nieznana:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2026, pesel=PESEL_ZLECENIUSZ, data_wniosku=date(2027, 3, 3)
+        )
+    assert nieznana.value.kod == "place.osoba"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 0
+
+
+def test_drugi_wniosek_za_ten_sam_rok_to_odmowa(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 5)
+        )
+    assert blad.value.kod == "place.pit11"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 1
+
+
+def test_wydana_informacja_gasi_termin_wniosku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+    )
+    _adres_pracownika(cfg, conn, kontekst)
+    uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 4))
+    assert not [t for t in terminy if "PIT-11 po wniosku" in t.opis]
+
+
+def test_pit4r_przy_zaprzestaniu_wypada_w_dniu_zaprzestania():
+    # Art. 38 ust. 1b: zaprzestanie 15.01.2027 (piątek) to termin 15.01.2027 za 2026, bez przesunięcia.
+    termin, opis = terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2027, 1, 15))
+    assert termin == date(2027, 1, 15)
+    assert "art. 38 ust. 1b" in opis
+    # Zaprzestanie w sobotę (12.12.2026) też wypada tego dnia: termin to dzień zaprzestania.
+    assert terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2026, 12, 12))[0] == date(2026, 12, 12)
+
+
+def test_pit4r_przy_zaprzestaniu_spoza_okna_to_odmowa():
+    # Po 31 stycznia roku następnego obowiązuje zwykły termin z pit4r_roczny, nie ten tryb.
+    with pytest.raises(NieprawidloweDaneError) as po_terminie:
+        terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2027, 2, 1))
+    assert po_terminie.value.kod == "terminarz.pit4r_zaprzestanie"
+    with pytest.raises(NieprawidloweDaneError):
+        terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2025, 12, 31))
+

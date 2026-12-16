@@ -49,7 +49,7 @@ from datetime import date
 from decimal import ROUND_DOWN, Decimal
 
 from eliczydlo.bledy import PodatkiError
-from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import rejestr_regul
 
@@ -124,7 +124,7 @@ class StanStraty:
         return self.strata.kwota - self.strata.odliczono_przed_programem - self.odliczono_w_programie
 
 
-def _reguly(rok_odliczenia: int) -> tuple[Decimal, Decimal, int]:
+def reguly(rok_odliczenia: int) -> tuple[Decimal, Decimal, int]:
     """(udział w 50%, limit jednorazowy, liczba lat) obowiązujące 1 grudnia
     roku odliczenia. Brak reguły na ten rok to `podatki.brak_reguly`."""
     dzien = date(rok_odliczenia, 12, 1)
@@ -135,7 +135,7 @@ def _reguly(rok_odliczenia: int) -> tuple[Decimal, Decimal, int]:
 
 
 def _w_oknie(strata: Strata, rok: int) -> bool:
-    _, _, lata = _reguly(rok)
+    _, _, lata = reguly(rok)
     return strata.rok_powstania < rok <= strata.rok_powstania + lata
 
 
@@ -214,7 +214,7 @@ def maks_odliczenie(
     istnieć (jedno odliczenie na rok i stratę pilnuje `sprawdz_odliczenia`)."""
     if not _w_oknie(strata, rok):
         return _ZERO
-    udzial, limit, _ = _reguly(rok)
+    udzial, limit, _ = reguly(rok)
     pozostalo = strata.kwota - strata.odliczono_przed_programem - sum((o.kwota for o in istniejace), _ZERO)
     if pozostalo <= _ZERO or dochod_roku <= _ZERO:
         return _ZERO
@@ -249,13 +249,13 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
         if o.kwota <= _ZERO:
             raise PodatkiError("Kwota odliczenia musi być dodatnia.", kod="podatki.strata_kwota")
         if not _w_oknie(strata, o.rok):
-            _, _, lata_okna = _reguly(o.rok)
+            _, _, lata_okna = reguly(o.rok)
             raise PodatkiError(
                 f"Odliczenie za {o.rok} rok jest poza pięcioletnim okresem straty z {strata.rok_powstania} "
                 f"(art. 9 ust. 3: {lata_okna} lata po roku powstania).",
                 kod="podatki.strata_poza_okresem",
             )
-        udzial, limit, _ = _reguly(o.rok)
+        udzial, limit, _ = reguly(o.rok)
         if o.jednorazowe:
             if strata.odliczono_przed_programem > _ZERO:
                 raise PodatkiError(
@@ -268,14 +268,14 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
             if o.kwota > dopuszczalne:
                 raise PodatkiError(
                     f"Odliczenie jednorazowe za {o.rok} rok: najwyżej {formatuj_kwote(dopuszczalne)} zł "
-                    "(limit 5 000 000 zł i nieodliczona część straty).",
+                    f"(limit {formatuj_kwote(limit)} zł i nieodliczona część straty).",
                     kod="podatki.strata_limit_jednorazowy",
                 )
         else:
             dopuszczalne = _limit_udzialu(strata.kwota, udzial)
             if o.kwota > dopuszczalne:
                 raise PodatkiError(
-                    f"Odliczenie za {o.rok} rok: najwyżej {formatuj_kwote(dopuszczalne)} zł, czyli 50% straty "
+                    f"Odliczenie za {o.rok} rok: najwyżej {formatuj_kwote(dopuszczalne)} zł, czyli {formatuj_procent(udzial)} straty "
                     f"z {strata.rok_powstania} (art. 9 ust. 3 pkt 1 i 2).",
                     kod="podatki.strata_limit_udzialu",
                 )

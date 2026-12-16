@@ -72,10 +72,19 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kpir", "zakupy_do_ksiegowania"): (
+        "odczyt listy zakupów jeszcze niezaksięgowanych z flagą reprezentacji; okno i strona "
+        "pokazują z niej wybór faktury. Tylko odczyt, CLI wybiera fakturę po `--faktura-id`."
+    ),
     ("eliczydlo.uslugi.zus", "wymog_dra_rca"): (
         "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
+    ),
+    ("eliczydlo.uslugi.zakupy_zagraniczne", "dzien_obowiazku"): (
+        "dzień obowiązku podatkowego importu usług (tylko odczyt daty); okno i strona liczą z niego "
+        "dzień kursu VAT przed pobraniem kursu. CLI nie potrzebuje tej funkcji: zakup zagraniczny "
+        "odmawia bez kursu VAT i podaje w komunikacie ten sam dzień, a `kurs nbp --data` przyjmuje go od użytkownika."
     ),
     ("eliczydlo.uslugi.place", "wiersze_pit11"): (
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
@@ -100,6 +109,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.straty", "wiersze_roku"): (
         "zestawienie wierszy strat dla okna i strony, złożone z `lista_strat` i "
         "`maks_dla_roku`; tylko odczyt, bez skutku"
+    ),
+    ("eliczydlo.uslugi.straty", "wskazowka_strat"): (
+        "zdanie o limitach nad tabelą strat dla okna i strony; tylko odczyt z rejestru reguł, "
+        "a te same liczby CLI pokazuje w `podatki reguly`"
     ),
     ("eliczydlo.uslugi.kpir", "zakupy_bez_przyjetego_srodka"): (
         "odczyt listy zakupów do wyboru przy przyjęciu środka w oknie i na stronie; "
@@ -514,6 +527,13 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
         (_MODUL_ADAPTERA, "koryguj_fakture"),
+        (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
+        (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
+        (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
+        (_MODUL_ADAPTERA, "zastosuj_ulge_zle_dlugi_vat"),
+        (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),
+        (_MODUL_ADAPTERA, "zdania_proporcji_vat"),
+        (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
     }
 )
 

@@ -136,3 +136,56 @@ wołający:
 - **Zmiana przeznaczenia towaru innego niż środek trwały** (art. 91 ust. 7b do
   7d): `zmiana_przeznaczenia` odmawia (kod `korekty.nie_srodek_trwaly`), bo program
   liczy tylko korektę środka z ust. 7a.
+
+### Okres odliczenia zakupu z KSeF
+
+Dzień wpływu zakupu z KSeF to dzień przydzielenia numeru KSeF (`data_nadania_numeru`, art.
+106na ust. 3 ustawy o VAT), a nie moment przyjęcia do systemu. Okres odliczenia to późniejszy
+z miesiąca wpływu i miesiąca wykonania (`data_wykonania`: P_6, a przy OkresFa koniec P_6_Do;
+bez obu wykonanie w dniu wystawienia). Wykonanie więcej niż trzy okresy po wpływie daje odmowę
+`rejestr_vat.okres_po_trzech_okresach` (art. 86 ust. 11). Zakup spoza KSeF zostaje przy dniu
+przyjęcia.
+
+## Import usług spoza KSeF: dzień obowiązku i dwa kursy
+
+- Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
+- Kurs kosztu PIT to kurs z dnia roboczego przed wystawieniem, a miesiąc KPiR to miesiąc wystawienia (art. 22 ust. 6b ustawy o PIT). Oba kursy są zapisane osobno: `faktura_zakupu.kurs_nbp` (PIT) oraz `kurs_vat` (VAT, także w obu wierszach rejestru VAT).
+- Od obowiązku z 1.01.2027 program pyta o zwolnienie u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1). „Tak” to art. 17 ust. 1k ustawy o VAT: nie ma wierszy importu w rejestrze ani w JPK_V7M, a koszt w KPiR zostaje.
+- Brak daty wykonania, kursu VAT dla waluty obcej albo odpowiedzi o zwolnieniu (od 2027) to odmowa z podaniem daty, dla której trzeba kursu.
+- Zapłata przed wykonaniem jest traktowana jak zapłata całej faktury: program nie dzieli faktury na zaliczkę i resztę.
+- Nieobsługiwane: import usług budowlanych, dla których obowiązek powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a). Program nie ma tu znacznika, więc taką fakturę trzeba sprawdzić ręcznie.
+
+### Dokument wewnętrzny — nieodpłatne przekazanie i świadczenie bez faktury
+
+`rejestr_vat.wewnetrzny` i polecenie `rejestr-vat dokument-wewnetrzny` wpisują
+VAT należny od nieodpłatnego przekazania albo świadczenia (art. 7 ust. 2 i art. 8
+ust. 2 ustawy o VAT). Nie ma faktury, więc nie ma wiersza `rejestr_vat_sprzedaz`.
+Dokument idzie do `rejestr_vat_wewnetrzny` (migracja 0169) i do JPK jako
+SprzedazWiersz z `TypDokumentu` WEW, `BFK` i `NrKontrahenta` BRAK.
+
+- `przekazanie`: towar na cele osobiste wspólnika, pracownika itd. Podstawa to
+  cena nabycia (art. 29a ust. 2). Wymaga prawa do odliczenia z nabycia.
+- `prezent`: prezent o małej wartości na cele działalności. Wyłączony z art. 7
+  ust. 2, gdy: w ewidencji, łącznie w roku tej osoby do 100 zł bez podatku
+  (art. 7 ust. 4 pkt 1); albo poza ewidencją, jednostkowa cena nabycia do 20 zł
+  (art. 7 ust. 4 pkt 2). Progi są w `podatki/rejestr_regul.py`. Wymaga prawa do
+  odliczenia i liczby sztuk.
+- `uzycie`: użycie towaru z przedsiębiorstwa na cele inne niż działalność (art. 8
+  ust. 2 pkt 1). Podstawa to koszt świadczenia (art. 29a ust. 5). Wymaga prawa do
+  odliczenia.
+- `usluga`: nieodpłatne świadczenie usługi na cele osobiste albo inne niż
+  działalność (art. 8 ust. 2 pkt 2). Podstawa to koszt świadczenia. Bez prawa do
+  odliczenia.
+
+Każdy dokument dostaje numer `WEW/RRRR/NNNN` w roku zdarzenia, także gdy VAT nie
+powstaje (prezent w wyłączeniu, brak prawa do odliczenia). Taki wiersz ma puste
+K_xx i powód w `powod_braku_vat`, a do JPK nie wchodzi.
+
+Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymagane;
+częściowe prawo do odliczenia (wyliczenie tej części nie jest w programie); prezent
+bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
+
+Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
+rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży
+(`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
+dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).

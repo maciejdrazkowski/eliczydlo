@@ -206,6 +206,11 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "waluta"): "PLN",
     ("DaneFaktury", "kurs"): None,
     ("DaneFaktury", "kurs_pit"): None,
+    # Wybory przy wystawieniu: prawda bez np I, pośrednika albo zwolnienia odrzuca `__post_init__`.
+    ("DaneFaktury", "nabywca_rozlicza_podatek"): None,
+    ("DaneFaktury", "vat_ue_posrednik"): False,
+    ("DaneFaktury", "vat_ue_ostatni"): None,
+    ("DaneFaktury", "zwolnienie_ust_9"): False,
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.
@@ -545,12 +550,14 @@ def test_golden_wynik_z_kwotami_krotkami_i_sciezkami():
         rejestr_import_id=13,
         rejestr_zakup_id=14,
         okres="2026-10",
+        okres_vat="2026-10",
         pola_jpk="K_25",
         netto_pln=Decimal("1000.10"),
         koszt_pln=Decimal("1000.10"),
         podatek_import_pln=Decimal("230.02"),
         eksport=[Path("/var/lib/eliczydlo/dane/eksport/kpir_2026.csv")],
         opis_kosztu="Koszt w KPiR: 1000.10 zł.",
+        opis_vat="Import usług w rejestrze VAT za 2026-10: K_25, VAT należny = naliczony 230.02 zł.",
     )
     surowe = json.loads(do_json(wartosc))
     assert surowe["v"]["netto_pln"] == {"$t": "decimal", "v": "1000.10"}

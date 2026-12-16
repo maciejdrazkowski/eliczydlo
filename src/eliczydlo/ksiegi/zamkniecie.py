@@ -136,6 +136,33 @@ def salda_wynikowe(
     return [(str(w["numer"]), int(w["saldo_g"])) for w in wiersze]
 
 
+def przychody_ma_groszy(conn: sqlite3.Connection, *, od: date, na_dzien: date) -> int:
+    """Przychód okresu w groszach: suma obrotów Ma na kontach wynikowych
+    zespołu 7 od `od` do `na_dzien` włącznie.
+
+    Strona Ma, a nie saldo: zamknięcie okresu przeksięgowuje konta
+    wynikowe Wn-em (salda zerują się), a obrót Ma tego nie rusza, więc ta
+    suma daje ten sam przychód przed zamknięciem i po nim. Korekta
+    przychodu księgowana Wn-em tej sumy nie zmniejsza — to ograniczenie
+    zapisane tutaj, nie ukryte."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        f"""
+        SELECT COALESCE(SUM(z.kwota_grosze), 0) AS suma_g
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN konto AS k ON k.numer = z.konto_numer
+         WHERE k.rodzaj = 'wynikowe'
+           AND z.konto_numer LIKE '7%'
+           AND z.strona = 'Ma'
+           AND d.status IN ({_STATUSY_SQL})
+           AND d.data_operacji BETWEEN ? AND ?
+        """,
+        (*STATUSY_W_KSIEGACH, od.isoformat(), na_dzien.isoformat()),
+    ).fetchone()
+    return int(wiersz["suma_g"])
+
+
 def _saldo_konta_groszy(
     conn: sqlite3.Connection, *, konto_numer: str, na_dzien: date
 ) -> int:

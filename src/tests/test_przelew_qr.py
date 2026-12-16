@@ -376,7 +376,7 @@ def test_vat_kwartalny_kod_niesie_kwartal_i_jpk_v7k(tmp_path):
             obowiazuje_od=date(2026, 1, 1),
             forma_opodatkowania="liniowy",
             status_vat="czynny",
-            czestotliwosc_jpk="kwartalna",
+            czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
             kod_urzedu_skarbowego="0202",
             nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
             adres_urzedu="ul. Testowa 1, 00-001 Warszawa",

@@ -1,0 +1,170 @@
+"""Koszt zapłat faktury zakupu z wiersza poleceń.
+
+Testy jadą przez `main(argv)`, tą samą drogą co właściciel. Sprawdzane są
+wypisane komunikaty i kody wyjścia. Sieci nie ma: `httpx.Client` jest na czas
+testu podmieniony na `httpx.MockTransport`, tak jak w
+`test_cli_kontrahenci_rachunek.py`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import httpx
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+_NIP_DOSTAWCY = "1111111111"
+_RACHUNEK = "61 1090 1014 0000 0712 1981 2874"
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _zasiej_fakture_zakupu(repo: Path, brutto: str = "18450.00", numer: str = "FZ/1") -> int:
+    conn = db.polacz(repo / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto,
+             sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
+        VALUES (?, ?, ?, 'Dostawca sp. z o.o.', ?, '2026-08-20',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', 'PLN', ?, '0.00', ?,
+                'x.xml', 'hash', 'ok')
+        """,
+        (f"KSEF-{numer}", numer, _NIP_DOSTAWCY, NIP_TESTOWY, brutto, brutto),
+    )
+    conn.commit()
+    id_faktury = int(kursor.lastrowid)
+    conn.close()
+    return id_faktury
+
+
+def _odpowiedz_mf_nie() -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "accountAssigned": "NIE",
+                    "requestId": "MF-CLI-KOSZT",
+                    "requestDateTime": "27-08-2026 09:15:00",
+                }
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def _bez_sieci(monkeypatch, transport: httpx.MockTransport) -> None:
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+
+
+def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, capsys):
+    """Gotówka 20 000 zł za fakturę z 20.08.2026 zapisana 1.03.2027: koszt
+    wyłączony w 03.2027 (art. 22p ust. 1 pkt 1 PIT, płatność bez rachunku
+    wyklucza koszt niezależnie od daty faktury)."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku",
+        "--faktura",
+        str(id_faktury),
+        "--kwota",
+        "20000",
+        "--data",
+        "2027-03-01",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Zmniejsz koszty w miesiącu 03.2027 o 20000,00 zł" in wyjscie
+
+
+def test_zaw_nr_z_wiersza_polecen_zapisany_i_odrzucony_przy_zlym_rachunku(repo, capsys):
+    assert _uruchom(
+        repo,
+        "kontrahenci",
+        "zaw-nr",
+        "--nip",
+        _NIP_DOSTAWCY,
+        "--rachunek",
+        _RACHUNEK,
+        "--data",
+        "2027-02-13",
+    ) == 0
+    assert "Zapisano ZAW-NR" in capsys.readouterr().out
+
+    assert _uruchom(
+        repo,
+        "kontrahenci",
+        "zaw-nr",
+        "--nip",
+        _NIP_DOSTAWCY,
+        "--rachunek",
+        "PL 12 3456",
+        "--data",
+        "2027-02-13",
+    ) == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_sprawdzenie_z_faktura_podaje_komunikat_kosztu_przed_zaplata_spoza_wykazu(
+    repo, capsys, monkeypatch
+):
+    """Rachunek spoza wykazu daje kod 1 i, dla faktury sprzed 1.01.2027,
+    informację o przepisie, który obowiązuje dla tej faktury. Bez zapłat
+    w bazie koszt nie wymaga korekty."""
+    _bez_sieci(monkeypatch, _odpowiedz_mf_nie())
+    id_faktury = _zasiej_fakture_zakupu(repo)
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "sprawdz-rachunek",
+        "--nip",
+        _NIP_DOSTAWCY,
+        "--rachunek",
+        _RACHUNEK,
+        "--faktura",
+        str(id_faktury),
+        "--kwota",
+        "18450",
+        "--data",
+        "2026-08-27",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "w brzmieniu do 31.12.2026" in wyjscie
+    assert "Koszt nie wymaga korekty" in wyjscie

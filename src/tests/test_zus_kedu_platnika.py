@@ -51,7 +51,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
+from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, jak w test_place_lista.py
@@ -753,6 +753,9 @@ def _zasilek(umowa_id: int, **zmiany) -> dict:
         "okres_do_tekst": "2026-11-04",
     }
     dane.update(zmiany)
+    if dane["kod_swiadczenia"] == "313":
+        dane.setdefault("przyczyna_100", "brak")
+    dane.setdefault("czas_pracy_tekst", czas_pracy_tak(dane["miesiac_naleznosci"]))
     return dane
 
 
@@ -879,7 +882,7 @@ def test_art_61_ust_2_dwadziescia_jeden_osob_bez_dwunastu_list_odmawia(tmp_path,
     # zatwierdzonych list (art. 36 ust. 1). Bez list nie ma podstawy, więc odmowa przed zapisem.
     cfg = _cfg(tmp_path)
     umowy = _zatrudnij(cfg, conn, kontekst, ile=21)
-    with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+    with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
     assert _liczba_zasilkow(conn) == 0
 
@@ -915,7 +918,7 @@ def test_zlecenie_liczy_sie_tylko_z_dobrowolnym_chorobowym(tmp_path, conn, konte
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
         assert _dziennik_zasilku(conn)["zgloszonych_do_chorobowego"] == 20
     else:
-        with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+        with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
             uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
         assert _liczba_zasilkow(conn) == 0
 
@@ -928,7 +931,7 @@ def test_art_61_ust_2_zdanie_drugie_gdy_na_30_listopada_nikogo_pierwszy_miesiac_
     # więc program idzie w ścieżkę kwoty, a bez 12 list odmawia.
     cfg = _cfg(tmp_path)
     umowy = _zatrudnij(cfg, conn, kontekst, ile=21, od="2025-12-01")
-    with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+    with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
     assert _liczba_zasilkow(conn) == 0
 
@@ -1381,13 +1384,14 @@ def _wlasciciel_zbieg_od_2025(conn: sqlite3.Connection) -> None:
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
+        podstawa_er_z_etatu="5000.00",
     )
 
 
 def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn, kontekst):
     # Bez monkeypatch: roczne rozliczenie liczy `rozliczenie_roczne_skladki` z księgi 2025 w bazie testowej
     # (`zasiej_ksiege_2025_z_nadplata`: dochód 60000,00, miesięcy 5000,00 po 12). Ręcznie:
-    # III.F p16 = 60000,00 (większa z dochodu i minimum 38494,50), p17 = 3464,51, p18 = 3779,52, p20 = p29 = 315,01.
+    # III.F p16 = 60000,00 (większa z dochodu i minimum 41994,00 = 12 × 3499,50), p17 = 3779,46, p18 = 3779,52, p20 = p29 = 0,06.
     # Miesięczne kwoty jak w `test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika`, ale bez składek właściciela (zbieg):
     # IV.37 = Anna 1898,40; VI.07 = 432,54 (właściciel) + 465,97 (Anna) = 898,51; VII.03 = 147,00 + 6,00 = 153,00;
     # IX.02 = 1898,40 + 898,51 + 153,00 = 2949,91. Nadpłata nie zmienia VI ani IX (poradnik ZUS DRA, przypis 8).
@@ -1404,7 +1408,7 @@ def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn
     assert wynik.skladki_spoleczne == Decimal("1898.40")
     assert wynik.zdrowotna == Decimal("898.51")
     assert wynik.doplata_roczna == Decimal("0.00")
-    assert wynik.zwrot_roczny == Decimal("315.01")
+    assert wynik.zwrot_roczny == Decimal("0.06")
     assert wynik.fp_fs_fgsp == Decimal("153.00")
     assert wynik.do_zaplaty == Decimal("2949.91")
 
@@ -1416,10 +1420,10 @@ def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn
     assert _pole(wlasciciel, "k:F/k:p1") == "2025"
     assert _pole(wlasciciel, "k:F/k:p14") == "60000.00"
     assert _pole(wlasciciel, "k:F/k:p16") == "60000.00"
-    assert _pole(wlasciciel, "k:F/k:p17") == "3464.51"
+    assert _pole(wlasciciel, "k:F/k:p17") == "3779.46"
     assert _pole(wlasciciel, "k:F/k:p18") == "3779.52"
-    assert _pole(wlasciciel, "k:F/k:p20") == "315.01"
-    assert _pole(wlasciciel, "k:F/k:p29") == "315.01"
+    assert _pole(wlasciciel, "k:F/k:p20") == "0.06"
+    assert _pole(wlasciciel, "k:F/k:p29") == "0.06"
     assert wlasciciel.xpath("k:F/k:p19", namespaces=NS) == []
     assert wlasciciel.xpath("k:F/k:p28", namespaces=NS) == []
 

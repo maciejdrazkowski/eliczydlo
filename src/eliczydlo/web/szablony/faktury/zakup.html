@@ -14,7 +14,7 @@
 {% if tor_kpir %}
 <section>
   <h2>Dodaj fakturę zagraniczną (poza KSeF)</h2>
-  <p>Import usług od zagranicznego usługodawcy: koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony (23%) w rejestrze VAT i JPK_V7M. Data zapłaty musi być równa dacie wystawienia. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
+  <p>Import usług od zagranicznego usługodawcy: koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony (23%) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
@@ -31,18 +31,31 @@
     <input type="date" id="z_wystawienia" name="data_wystawienia" required>
     <label for="z_zaplaty">Data zapłaty</label>
     <input type="date" id="z_zaplaty" name="data_zaplaty" required>
+    <label for="z_wykonania">Data wykonania usługi</label>
+    <input type="date" id="z_wykonania" name="data_wykonania" required>
     <label for="z_waluta">Waluta</label>
     <input type="text" id="z_waluta" name="waluta" placeholder="EUR, USD, PLN" required>
     <label for="z_netto">Netto w walucie faktury</label>
     <input type="text" id="z_netto" name="kwota_netto" inputmode="decimal" required>
     <label for="z_vat">Polski VAT z faktury (opcjonalnie)</label>
     <input type="text" id="z_vat" name="kwota_vat" inputmode="decimal">
-    <label for="z_kurs">Kurs NBP (puste dla PLN)</label>
+    <label for="z_kurs">Kurs NBP, koszt PIT (dzień przed wystawieniem; puste dla PLN)</label>
     <input type="text" id="z_kurs" name="kurs_nbp" inputmode="decimal" placeholder="np. 4,3100">
     <label for="z_tabela">Numer tabeli NBP</label>
     <input type="text" id="z_tabela" name="tabela_nbp" placeholder="np. 123/A/NBP/2026">
-    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP</button>
-    <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP); wynik pojawi się poniżej i tylko TY przepisujesz go do pól kursu i tabeli. Przepis: kurs średni NBP z ostatniego dnia roboczego przed dniem powstania obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT); przy fakturze wystawionej przed powstaniem obowiązku — z ostatniego dnia roboczego przed dniem jej wystawienia (art. 31a ust. 2). Program szuka tabeli A ogłoszonej w ostatnim dniu roboczym przed datą wystawienia z formularza i przyjmuje zapłatę w dniu wystawienia, a usługę wykonaną po zapłacie (art. 19a ust. 8 ustawy o VAT): dzień wystawienia jest wtedy dniem obowiązku podatkowego i dniem poniesienia kosztu (art. 22 ust. 6b ustawy o PIT; ten sam kurs z art. 11a ust. 2 ustawy o PIT). Faktura za usługę wykonaną przed zapłatą wymaga kursu sprzed dnia wykonania usługi — tej wersji nie obsługujemy.</p>
+    <label for="z_kurs_vat">Kurs NBP VAT (dzień przed obowiązkiem; puste dla PLN)</label>
+    <input type="text" id="z_kurs_vat" name="kurs_vat" inputmode="decimal" placeholder="np. 4,2000">
+    <label for="z_tabela_vat">Numer tabeli NBP VAT</label>
+    <input type="text" id="z_tabela_vat" name="tabela_vat" placeholder="np. 123/A/NBP/2026">
+    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "pit"}' hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP (koszt PIT)</button>
+    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "vat"}' hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP (VAT)</button>
+    <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP); wynik pojawi się poniżej i tylko TY przepisujesz go do pól kursu i tabeli. Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia (art. 11a ust. 2 ustawy o PIT). Kurs VAT: średni NBP z ostatniego dnia roboczego przed dniem obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT); dzień obowiązku to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT). Od 1.01.2027 zwolnienie u usługodawcy wyłącza import (art. 17 ust. 1k ustawy o VAT); wtedy kurs VAT nie jest potrzebny.</p>
+    <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
+    <select id="z_zwolniona" name="usluga_zwolniona">
+      <option value="" selected>— wybierz —</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
     <label for="z_vat_koszty">Wliczyć obcy VAT do kosztów (tylko gdy podano polski VAT)</label>
     <select id="z_vat_koszty" name="vat_do_kosztow">
       <option value="" selected>— wybierz —</option>
@@ -154,5 +167,52 @@
     <button type="submit">Pobierz z KSeF</button>
   </form>
   <div id="zadanie-pull" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Dokument wewnętrzny (VAT bez faktury)</h2>
+  <p>Nieodpłatne przekazanie towaru, użycie towaru z firmy albo nieodpłatna usługa rodzą VAT należny bez faktury (art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Żadne pole nie ma wartości domyślnej: brak odliczenia, ewidencji albo stawki to odmowa.</p>
+  <form method="post" action="/faktury-zakup/dokument-wewnetrzny" hx-post="/faktury-zakup/dokument-wewnetrzny" hx-target="#wynik-wewnetrzny">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wewnetrzny }}">
+    <label for="w_rodzaj">Rodzaj zdarzenia</label>
+    <select id="w_rodzaj" name="rodzaj" required>
+      <option value="" selected>— wybierz —</option>
+      <option value="przekazanie">Towar przekazany na cele osobiste (art. 7 ust. 2)</option>
+      <option value="prezent">Prezent o małej wartości na cele działalności (art. 7 ust. 3 i 4)</option>
+      <option value="uzycie">Towar z firmy użyty na cele inne niż działalność (art. 8 ust. 2 pkt 1)</option>
+      <option value="usluga">Nieodpłatna usługa (art. 8 ust. 2 pkt 2)</option>
+    </select>
+    <label for="w_data">Data przekazania, użycia albo świadczenia</label>
+    <input type="date" id="w_data" name="data_zdarzenia" required>
+    <label for="w_odbiorca">Kto dostał nieodpłatnie</label>
+    <input type="text" id="w_odbiorca" name="nazwa_odbiorcy" required>
+    <label for="w_wartosc">Cena nabycia albo koszt bez VAT w zł (cała pozycja)</label>
+    <input type="text" id="w_wartosc" name="wartosc" inputmode="decimal" required>
+    <label for="w_stawka">Stawka VAT</label>
+    <select id="w_stawka" name="stawka" required>
+      <option value="" selected>— wybierz —</option>
+      <option value="23">23%</option>
+      <option value="8">8%</option>
+      <option value="5">5%</option>
+    </select>
+    <label for="w_ilosc">Liczba sztuk (tylko prezent)</label>
+    <input type="text" id="w_ilosc" name="ilosc" inputmode="numeric">
+    <label for="w_odliczenie">Przysługiwało prawo do odliczenia VAT z nabycia (nie dotyczy usługi)</label>
+    <select id="w_odliczenie" name="odliczenie">
+      <option value="" selected>— wybierz —</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+      <option value="czesciowe">Częściowe</option>
+    </select>
+    <label for="w_ewidencja">Prowadzisz ewidencję prezentów (tylko prezent)</label>
+    <select id="w_ewidencja" name="ewidencja">
+      <option value="" selected>— wybierz —</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <button type="submit">Zapisz dokument</button>
+  </form>
+  <div id="wynik-wewnetrzny" aria-live="polite"></div>
 </section>
 {% endblock %}
