@@ -13,6 +13,7 @@ from eliczydlo.bledy import (
     BankError,
     BazaError,
     BladFormularzaFakturyError,
+    BladProgramuError,
     DokumentyError,
     DuplikatDokumentuError,
     FakturaOdrzuconaError,
@@ -146,9 +147,9 @@ def _odmowa_po_otwarciu_bazy(conn: sqlite3.Connection, blad: Exception) -> int:
     `spzoo`): jedno z dwóch pytań, na które odpowiada, brzmi „której
     księgi ten podmiot nie prowadzi” i program nie zgaduje odpowiedzi.
 
-    `main` łapie wyłącznie trzy wyjątki bazy, więc bez tej gałęzi
-    literówka kończyła się śladem stosu i połączeniem z bazą
-    zostawionym otwartym. Kształt zdania i kodu wyjścia jest ten sam, co
+    `main` zamienia odmowę na zdanie, ale nie zamyka połączenia, które
+    polecenie już otworzyło, więc bez tej gałęzi literówka zostawiała je
+    otwarte. Kształt zdania i kodu wyjścia jest ten sam, co
     w `_brama_rodzaju_ksiegi` — różnicą jest tylko `conn.close`,
     którego brama nie potrzebuje, bo odmawia przed otwarciem bazy."""
     conn.close()
@@ -8705,12 +8706,9 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
     """Gałąź bilansowa: rata amortyzacji jako dekret w dzienniku i wiersz
     w `odpis_amortyzacyjny` — ZERO wierszy w `kpir_wpis`.
 
-    Komunikaty błędu mają kształt grupy `srodki-trwale` (`BŁĄD:` i kod
-    1), a nie grupy `ksiegi` (wyjątek na wierzch): to jest JEDNO
-    polecenie właściciela i nie wolno mu odpowiadać raz zdaniem, a raz
-    śladem stosu, zależnie od formy prawnej podmiotu. Ujednolicenie
-    samej grupy `ksiegi` zostaje jej wypisanym punktem odłożonym
-    (`test_cli_ksiegi_amortyzacja.py`)."""
+    Komunikaty błędu mają kształt `BŁĄD:` i kod 1 jak odmowy pozostałych
+    poleceń: to jest JEDNO polecenie właściciela i nie wolno mu odpowiadać
+    raz zdaniem, a raz śladem stosu, zależnie od formy prawnej podmiotu."""
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     try:
@@ -12703,18 +12701,16 @@ def _polecenie_pit37_zestawienie(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Odmowa otwarcia cudzej bazy — albo bazy, która ZNIKNĘŁA, albo bazy,
-    która WYPRZEDZIŁA tę instalację programu — zamieniana na komunikat i
-    kod wyjścia.
+    """Odmowa domenowa zamieniana na komunikat i kod wyjścia 1, zamiast śladu stosu.
 
-    `BazaError`, `BazaError` i
-    `BazaError` lecą z `_otworz_baze`,
-    czyli z każdego polecenia dotykającego bazy — łapanie ich osobno w
-    każdym z nich byłoby dwudziestoma kopiami tych samych trzech linii."""
+    Każda odmowa programu dziedziczy po `BladProgramuError`. Polecenia, które łapią
+    swoje odmowy same, kończą się przed tą klauzulą, a jedna tutaj obejmuje resztę
+    bez dublowania `try` przy każdym poleceniu.
+    Zwykły wyjątek (usterka programu) nie jest odmową i zostaje z tracebackiem."""
 
     try:
         return _uruchom(argv)
-    except (BazaError, KonfiguracjaError) as e:
+    except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         return 1
 

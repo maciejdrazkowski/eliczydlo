@@ -6,10 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import KsiegiError
 from tests.test_cli_ksiegi_sprawozdanie_werdykt import spolka  # noqa: F401  (fixture)
 from tests.test_ksiegi_sprawozdanie_xml import _uzupelnij_config
 
@@ -21,9 +18,11 @@ def test_xml_w_cli_odmawia_bez_tekstow_a_po_nich_podaje_wskazowke_zlozenia(spolk
     ]) == 0
     capsys.readouterr()
 
-    with pytest.raises(KsiegiError) as blad:
-        main(["--config", str(spolka), "ksiegi", "sprawozdanie", "xml", "--rok", "2027"])
-    assert "uproszczenia (P_4)" in str(blad.value)
+    assert main(["--config", str(spolka), "ksiegi", "sprawozdanie", "xml", "--rok", "2027"]) == 1
+    wydruk = capsys.readouterr().out
+    assert wydruk.startswith("BŁĄD: ")
+    assert "uproszczenia (P_4)" in wydruk
+    assert "Traceback" not in wydruk
 
     assert main([
         "--config", str(spolka), "ksiegi", "sprawozdanie", "tekst", "--rok", "2027",
