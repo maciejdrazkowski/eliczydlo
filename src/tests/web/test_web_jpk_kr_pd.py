@@ -105,9 +105,9 @@ def test_potwierdzenie_zakresu_zostawia_wpis_w_dzienniku(
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
     przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)
-    odp = _potwierdz_zakres(klient, csrf_sesji, okres_id, ["cit_estonski"])
+    odp = _potwierdz_zakres(klient, csrf_sesji, okres_id, ["zalacznik_3"])
     assert odp.status_code == 200
-    assert "Potwierdzono zakres w dzienniku: cit_estonski." in odp.text
+    assert "Potwierdzono zakres w dzienniku: zalacznik_3." in odp.text
     assert liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id) == przed + 1
 
 

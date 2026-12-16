@@ -91,6 +91,8 @@ ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 ZAKRES_CIT = "cit"
+#: Estoński CIT (ryczałt od dochodów spółek): osobny zakres, bo jego stawki nie wchodzą do stempla CIT.
+ZAKRES_CIT_ESTONSKI = "cit_estonski"
 #: Terminy zgłoszeń (zmiana danych w CEIDG i NIP-8), a nie kwoty podatku: poza
 #: stemplem `wersja_regul`, bo żaden podatek od nich nie zależy.
 ZAKRES_TERMINY = "terminy"
@@ -173,6 +175,12 @@ PIT_LINIOWY_STAWKA = "pit_liniowy_stawka"
 PCC_UMOWA_SPOLKI_STAWKA = "pcc_umowa_spolki_stawka"
 DYWIDENDA_PIT_STAWKA = "dywidenda_pit_stawka"
 ODSETKI_POZYCZKA_PIT_STAWKA = "odsetki_pozyczka_pit_stawka"
+#: Estoński CIT: stawka ryczałtu od podzielonego zysku i ukrytych zysków (art. 28o ust. 1).
+CIT_EST_STAWKA_MALY = "cit_est_stawka_maly"
+CIT_EST_STAWKA_POZOSTALY = "cit_est_stawka_pozostaly"
+#: Udział ryczałtu od zysku podzielonego, o który pomniejsza się PIT wspólnika (art. 30a ust. 19).
+PIT_EST_POMNIEJSZENIE_MALY = "pit_est_pomniejszenie_maly"
+PIT_EST_POMNIEJSZENIE_POZOSTALY = "pit_est_pomniejszenie_pozostaly"
 SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
 SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
 SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
@@ -1976,6 +1984,70 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CIT_EST_STAWKA_MALY,
+        wartosc=Decimal("0.10"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28o ust. 1 pkt 1 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
+            "10 % podstawy opodatkowania ryczałtem dla małego podatnika oraz podatnika rozpoczynającego "
+            "prowadzenie działalności. Data początku obowiązywania ustawiona na 1.01.2021; "
+            "zgodność z przepisem przejściowym do sprawdzenia przed rozliczeniem pierwszego roku"
+        ),
+        zakres=ZAKRES_CIT_ESTONSKI,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 28o ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_EST_STAWKA_POZOSTALY,
+        wartosc=Decimal("0.20"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28o ust. 1 pkt 2 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
+            "20 % podstawy opodatkowania ryczałtem dla podatnika innego niż mały i rozpoczynający. "
+            "Data początku obowiązywania ustawiona na 1.01.2021; zgodność z przepisem przejściowym "
+            "do sprawdzenia przed rozliczeniem pierwszego roku"
+        ),
+        zakres=ZAKRES_CIT_ESTONSKI,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 28o ust. 1 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=PIT_EST_POMNIEJSZENIE_MALY,
+        wartosc=Decimal("0.90"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 19 pkt 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "90 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
+            "stawką 10 % (art. 28o ust. 1 pkt 1 ustawy o CIT). Data początku obowiązywania ustawiona "
+            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_MALY"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 19 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=PIT_EST_POMNIEJSZENIE_POZOSTALY,
+        wartosc=Decimal("0.70"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 19 pkt 2 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "70 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
+            "stawką 20 % (art. 28o ust. 1 pkt 2 ustawy o CIT). Data początku obowiązywania ustawiona "
+            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_POZOSTALY"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 19 pkt 2"),
+        ),
+    ),
+    Regula(
         klucz=ODSETKI_POZYCZKA_PIT_STAWKA,
         wartosc=Decimal("0.19"),
         obowiazuje_od=date(2004, 1, 1),
@@ -2089,6 +2161,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     ODSETKI_POZYCZKA_PIT_STAWKA: (
         "art. 30a ust. 1 pkt 1 ustawy o PIT (stawka 19 % od odsetek od pożyczki)"
     ),
+    CIT_EST_STAWKA_MALY: "art. 28o ust. 1 pkt 1 ustawy o CIT (ryczałt 10 %)",
+    CIT_EST_STAWKA_POZOSTALY: "art. 28o ust. 1 pkt 2 ustawy o CIT (ryczałt 20 %)",
+    PIT_EST_POMNIEJSZENIE_MALY: "art. 30a ust. 19 pkt 1 ustawy o PIT (90 %)",
+    PIT_EST_POMNIEJSZENIE_POZOSTALY: "art. 30a ust. 19 pkt 2 ustawy o PIT (70 %)",
     SKLADKA_ZDROWOTNA_STAWKA: (
         "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej "
         "finansowanych ze środków publicznych (stawka 4,9% przy podatku "
