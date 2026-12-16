@@ -461,6 +461,21 @@ def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     ]
 
 
+def zus_iwa_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
+    """Terminy informacji ZUS-IWA (data ustawowa, opis) za lata, w których płatnik ma co najmniej
+    10 ubezpieczonych do wypadkowego (art. 28 ust. 2 i art. 31 ust. 6 ustawy o ubezpieczeniach
+    wypadkowych). Informację przekazuje się do 31 stycznia roku następującego po roku, za który
+    jest. Przesunięcie na dzień roboczy robi `najblizsze`, tak jak przy PIT-4R."""
+    return [
+        (
+            date(rok + 1, 1, 31),
+            f"Informacja ZUS-IWA za {rok} r.: liczba ubezpieczonych zgłoszonych do wypadkowego "
+            "(art. 31 ust. 6 ustawy o ubezpieczeniach wypadkowych)",
+        )
+        for rok in sorted(set(lata))
+    ]
+
+
 def pit11_roczny(lata_z_wyplata: Sequence[int]) -> list[tuple[date, str]]:
     """Terminy PIT-11 (data ustawowa, opis) za lata z zatwierdzoną wypłatą.
 

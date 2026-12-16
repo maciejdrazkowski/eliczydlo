@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul
 
 GROSZ = Decimal("0.01")
@@ -60,6 +61,28 @@ def wiek_na_dzien(urodzenie: date, dzien: date) -> int:
     )
 
 
+def _z_ustawy_budzetowej(klucze: tuple[str, ...], na_dzien: date) -> Decimal | None:
+    """Suma stawek z ustawy budżetowej albo `None`, gdy któraś nie jest ogłoszona na ten rok."""
+    try:
+        return sum((rejestr_regul.wartosc(klucz, na_dzien) for klucz in klucze), Decimal(0))
+    except PodatkiError as blad:
+        if blad.kod == "podatki.brak_reguly":
+            return None
+        raise
+
+
+def _wymagana_stawka_budzetowa(
+    stawka: Decimal | None, klucze: tuple[str, ...], pierwszy_dzien: date
+) -> Decimal:
+    """Stawka budżetowa, bez której pozycja z podstawą E/R nie może być policzona. Brak
+    ogłoszonej ustawy odmawia tym samym błędem, który podnosi rejestr."""
+    if stawka is not None:
+        return stawka
+    for klucz in klucze:
+        rejestr_regul.wartosc(klucz, pierwszy_dzien)
+    raise PodatkiError("Brak stawki z ustawy budżetowej na ten rok.", kod="podatki.brak_reguly")
+
+
 @dataclass(frozen=True)
 class Stawki:
     """Stawki i kwoty na jeden miesiąc, wszystkie przeczytane z rejestru reguł
@@ -71,8 +94,10 @@ class Stawki:
     udzial_rentowy_platnika: Decimal
     udzial_chorobowy_ubezpieczonego: Decimal
     stawka_zdrowotnej: Decimal
-    stawka_fp_fs: Decimal
-    stawka_fgsp: Decimal
+    #: `None`, gdy ustawa budżetowa na ten rok nie jest ogłoszona. Pozycja bez podstawy E/R
+    #: (zlecenie tylko zdrowotne) tych stawek nie potrzebuje, więc nie odmawia z ich powodu.
+    stawka_fp_fs: Decimal | None
+    stawka_fgsp: Decimal | None
     kup_podstawowe: Decimal
     kup_podwyzszone: Decimal
     kup_procent_zlecenia: Decimal
@@ -90,7 +115,7 @@ class Stawki:
         r = rejestr_regul
         # FP i FS liczy się jedną kwotą sumy stóp (art. 5 ust. 2 ustawy o
         # Funduszu Solidarnościowym), jak w bloku VII DRA.
-        fp_fs = r.wartosc(r.FP_STAWKA, na_dzien) + r.wartosc(r.FS_STAWKA, na_dzien)
+        fp_fs = _z_ustawy_budzetowej((r.FP_STAWKA, r.FS_STAWKA), na_dzien)
         return cls(
             udzial_emerytalny_ubezpieczonego=r.wartosc(
                 r.ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO, na_dzien
@@ -105,7 +130,7 @@ class Stawki:
             udzial_chorobowy_ubezpieczonego=r.wartosc(r.ZUS_STAWKA_CHOROBOWA, na_dzien),
             stawka_zdrowotnej=r.wartosc(r.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, na_dzien),
             stawka_fp_fs=fp_fs,
-            stawka_fgsp=r.wartosc(r.FGSP_STAWKA, na_dzien),
+            stawka_fgsp=_z_ustawy_budzetowej((r.FGSP_STAWKA,), na_dzien),
             kup_podstawowe=r.wartosc(r.KUP_PODSTAWOWE, na_dzien),
             kup_podwyzszone=r.wartosc(r.KUP_PODWYZSZONE, na_dzien),
             kup_procent_zlecenia=r.wartosc(r.KUP_PROCENT_ZLECENIA, na_dzien),
@@ -128,6 +153,9 @@ class WynikPozycji:
 
     brutto: Decimal
     podstawa_spoeczna: Decimal
+    #: Podstawa emerytalna i rentowa po limicie rocznym; narasta do limitu w roku. Równa
+    #: `podstawa_spoeczna`, dopóki limit nie został przekroczony.
+    podstawa_er: Decimal
     emerytalne_ubezpieczonego: Decimal
     rentowe_ubezpieczonego: Decimal
     chorobowe_ubezpieczonego: Decimal
@@ -161,6 +189,7 @@ def wylicz(
     urodzenie: date,
     pierwszy_dzien: date,
     stawki: Stawki,
+    limit_er: Decimal | None = None,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -171,6 +200,11 @@ def wylicz(
     (powołanie, student) wynosi zero i FP, FS i FGŚP wychodzą zero. `stopa_wypadkowa`
     jest wymagana, gdy zakres zawiera wypadkowe, i przychodzi z kartoteki
     płatnika na ostatni dzień miesiąca należności.
+
+    `limit_er` to kwota, którą jeszcze można dopisać do podstawy emerytalnej i rentowej
+    w roku (30-krotność minus narastanie z zatwierdzonych list i tej roboczej). `None`
+    znaczy brak limitu. Powyżej niego składki emerytalne i rentowe nie liczą się od
+    nadwyżki, a chorobowe, wypadkowe i FGŚP liczą się od całej podstawy.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -195,9 +229,22 @@ def wylicz(
     # czas niezdolności. Kwotę wylicza wypłacający (art. 92 KP), program jej nie zgaduje.
     podstawa = brutto - wynagrodzenie_chorobowe if skladki_spoeczne else ZERO
 
-    e_u = _grosz(podstawa * stawki.udzial_emerytalny_ubezpieczonego) \
+    # Art. 19 ust. 1 u.s.u.s.: składki emerytalne i rentowe nie liczą się od kwoty ponad
+    # roczne ograniczenie podstawy. Chorobowe i wypadkowe mają podstawę E+R bez tego
+    # ograniczenia (art. 20 ust. 2 u.s.u.s.), a FGŚP liczy się od wypłat bez limitu.
+    # FP też liczy się bez limitu (art. 259 ust. 1 u.r.p.s.s.), więc jego podstawą jest `podstawa`.
+    if "emerytalne" not in zakres and "rentowe" not in zakres:
+        podstawa_er = ZERO
+    elif limit_er is None:
+        podstawa_er = podstawa
+    else:
+        if limit_er < ZERO:
+            raise ValueError("Pozostały limit podstawy E i R nie może być ujemny.")
+        podstawa_er = min(podstawa, limit_er)
+
+    e_u = _grosz(podstawa_er * stawki.udzial_emerytalny_ubezpieczonego) \
         if "emerytalne" in zakres else ZERO
-    r_u = _grosz(podstawa * stawki.udzial_rentowy_ubezpieczonego) \
+    r_u = _grosz(podstawa_er * stawki.udzial_rentowy_ubezpieczonego) \
         if "rentowe" in zakres else ZERO
     c_u = _grosz(podstawa * stawki.udzial_chorobowy_ubezpieczonego) \
         if "chorobowe" in zakres else ZERO
@@ -231,9 +278,9 @@ def wylicz(
     zaliczka = max(ZERO, _zlote(podstawa_pit * stawki.stawka_pit - pomniejszenie))
     netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
 
-    e_p = _grosz(podstawa * stawki.udzial_emerytalny_platnika) \
+    e_p = _grosz(podstawa_er * stawki.udzial_emerytalny_platnika) \
         if "emerytalne" in zakres else ZERO
-    r_p = _grosz(podstawa * stawki.udzial_rentowy_platnika) \
+    r_p = _grosz(podstawa_er * stawki.udzial_rentowy_platnika) \
         if "rentowe" in zakres else ZERO
     if "wypadkowe" in zakres:
         if stopa_wypadkowa is None:
@@ -255,7 +302,10 @@ def wylicz(
     # składek ... wynosi co najmniej minimalne wynagrodzenie za pracę”),
     # jedną kwotą sumy stóp; po progu wiekowym nie nalicza się (art. 261).
     if podstawa >= stawki.minimalne_wynagrodzenie and not zwolnienie_wiekowe:
-        fp_fs = _grosz(podstawa * stawki.stawka_fp_fs)
+        stawka_fp_fs = _wymagana_stawka_budzetowa(
+            stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
+        )
+        fp_fs = _grosz(podstawa * stawka_fp_fs)
     else:
         fp_fs = ZERO
 
@@ -268,7 +318,10 @@ def wylicz(
     # stawka z ustawy budżetowej (art. 29 ust. 2). Zero przy braku E/R
     # (powołanie, student — art. 10) i po progu wiekowym (art. 9b ust. 2).
     if podstawa > ZERO and not zwolnienie_wiekowe:
-        fgsp = _grosz(podstawa * stawki.stawka_fgsp)
+        stawka_fgsp = _wymagana_stawka_budzetowa(
+            stawki.stawka_fgsp, (rejestr_regul.FGSP_STAWKA,), pierwszy_dzien
+        )
+        fgsp = _grosz(podstawa * stawka_fgsp)
     else:
         fgsp = ZERO
 
@@ -276,6 +329,7 @@ def wylicz(
     return WynikPozycji(
         brutto=brutto,
         podstawa_spoeczna=podstawa,
+        podstawa_er=podstawa_er,
         emerytalne_ubezpieczonego=e_u,
         rentowe_ubezpieczonego=r_u,
         chorobowe_ubezpieczonego=c_u,

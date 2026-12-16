@@ -232,7 +232,7 @@ def test_zlecenie_3000_fp_zero_i_koszt_3540_90(tmp_path, conn, kontekst):
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        brutto_tekst="3000.00",
+        brutto_tekst="3000.00", godziny_tekst="90",
     )
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["fp_fs"] == "0.00"
@@ -389,7 +389,7 @@ def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        brutto_tekst="1500",
+        brutto_tekst="1500", godziny_tekst="40",
     )
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["podstawa_spoeczna"] == "0.00"

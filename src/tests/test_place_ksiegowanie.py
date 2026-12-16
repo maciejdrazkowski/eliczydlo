@@ -65,6 +65,15 @@ _MIESIAC = "2026-11"
 _DZIS = date(2026, 12, 9)
 
 
+def _godziny_zlecenia(conn, umowa_id: int, brutto_tekst: str) -> str | None:
+    """Godziny pozycji zlecenia w teście: brutto // 40, czyli stawka 40 zł za godzinę (powyżej
+    minimum 31,40 zł z 2026 r. i 32,30 zł z 2027 r.). Dla umowy innej niż zlecenie None."""
+    rodzaj = conn.execute("SELECT rodzaj FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0]
+    if rodzaj != "umowa_zlecenia":
+        return None
+    return str(int(Decimal(brutto_tekst.replace(",", ".")) // 40))
+
+
 def _cfg_jdg(tmp_path: Path) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -195,6 +204,7 @@ def _lista_zatwierdzona(
             lista_id=lista_id,
             umowa_id=umowa_id,
             brutto_tekst=brutto,
+            godziny_tekst=_godziny_zlecenia(conn, umowa_id, brutto),
             data_rachunku_tekst=(rachunki or {}).get(umowa_id),
         )
     uslugi_place.zatwierdz_liste_plac(
@@ -514,7 +524,7 @@ def test_rachunek_przy_wynagrodzeniu_pracownika_to_odmowa_przy_dodawaniu(jdg):
     with pytest.raises(NieprawidloweDaneError, match="nie ma rachunku"):
         uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id,
-            umowa_id=umowa, brutto_tekst="6000,00", data_rachunku_tekst="2026-12-03",
+            umowa_id=umowa, brutto_tekst="6000,00", godziny_tekst=_godziny_zlecenia(conn, umowa, "6000,00"), data_rachunku_tekst="2026-12-03",
         )
     assert uslugi_place.pozycje_listy_plac(conn, lista_id) == []
 
@@ -566,7 +576,7 @@ def test_robocza_lista_nie_jest_ksiegowana(jdg):
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id,
-        umowa_id=umowa, brutto_tekst="6000,00",
+        umowa_id=umowa, brutto_tekst="6000,00", godziny_tekst=_godziny_zlecenia(conn, umowa, "6000,00"),
     )
 
     with pytest.raises(NieprawidloweDaneError, match="robocza"):

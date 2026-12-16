@@ -75,7 +75,8 @@ def _utworz(klient, csrf, token, ustawienia, nieobecnosci: str = "brak") -> int:
     return wiersze(ustawienia, "SELECT id FROM lista_plac")[0][0]
 
 
-def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek=""):
+def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek="",
+             podstawa_etatu="", godziny=""):
     return klient.post(
         f"{URL}/pozycja",
         data={
@@ -85,6 +86,8 @@ def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek
             "umowa_id": str(umowa_id),
             "brutto": brutto,
             "data_rachunku": rachunek,
+            "podstawa_etatu": podstawa_etatu,
+            "godziny": godziny,
         },
     )
 
@@ -221,3 +224,20 @@ def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_s
 
     assert "komunikat-blad" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT id FROM lista_plac") == []
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pole_godzin_i_podstawy_z_etatu_idzie_do_uslugi(klient, konto, csrf_sesji, ustawienia):
+    # Umowa w tym teście to umowa o pracę: usługa odmawia godzin i podstawy z etatu (nie są jej),
+    # więc odmowa z ich nazwą dowodzi, że pola z formularza dotarły do liczenia.
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "g", lista_id, _id_umowy(ustawienia), godziny="90")
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Liczba godzin dotyczy wyłącznie umowy zlecenia" in odp.text
+
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "e", lista_id, _id_umowy(ustawienia), podstawa_etatu="4950")
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Podstawa z etatu dotyczy wyłącznie zlecenia" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac") == []

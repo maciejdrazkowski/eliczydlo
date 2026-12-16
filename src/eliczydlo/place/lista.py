@@ -38,6 +38,7 @@ KOD_SWIADCZENIA_CHOROBA = "331"
 KWOTY_POZYCJI: tuple[str, ...] = (
     "brutto",
     "podstawa_spoeczna",
+    "podstawa_er",
     "emerytalne_ubezpieczonego",
     "rentowe_ubezpieczonego",
     "chorobowe_ubezpieczonego",
@@ -94,6 +95,7 @@ class PozycjaListy:
 
     brutto: Decimal
     podstawa_spoeczna: Decimal
+    podstawa_er: Decimal
     emerytalne_ubezpieczonego: Decimal
     rentowe_ubezpieczonego: Decimal
     chorobowe_ubezpieczonego: Decimal
@@ -200,20 +202,25 @@ def wstaw_pozycje(
     umowa_id: int,
     kwoty: dict[str, Decimal],
     data_rachunku: date | None,
+    podstawa_etatu: Decimal | None,
+    godziny: Decimal | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
-    po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie."""
+    po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
+    `podstawa_etatu` i `godziny` to wejścia pozycji, zapisane z dwoma miejscami po przecinku."""
     kolumny = ", ".join(KWOTY_POZYCJI)
     placeholdery = ", ".join("?" for _ in KWOTY_POZYCJI)
     wartosci = [str(kwoty[nazwa]) for nazwa in KWOTY_POZYCJI]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku) VALUES (?, ?, {placeholdery}, ?)",
+        f"data_rachunku, podstawa_etatu, godziny) VALUES (?, ?, {placeholdery}, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
             *wartosci,
             None if data_rachunku is None else data_rachunku.isoformat(),
+            None if podstawa_etatu is None else f"{podstawa_etatu:.2f}",
+            None if godziny is None else f"{godziny:.2f}",
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -259,8 +266,8 @@ def narastajaco_osoby(
     rok: int,
     wedlug: str,
 ) -> tuple[Decimal, Decimal]:
-    """(suma przychodu = brutto + zasiłek płatnika, suma podstawy społecznej) osoby z POZYCJI LIST
-    ZATWIERDZONYCH, narastająco w roku kalendarzowym. Zasiłek płatnika to przychód z innych źródeł
+    """(suma przychodu = brutto + zasiłek płatnika, suma podstawy emerytalnej i rentowej po limicie)
+    osoby z POZYCJI LIST ZATWIERDZONYCH, narastająco w roku kalendarzowym. Zasiłek płatnika to przychód z innych źródeł
     (art. 20 ust. 2 ustawy o PIT), więc przychód narasta z nim razem; podstawy składek go nie ma.
 
     `wedlug` rozstrzyga, który rok liczy dana kwota: 'data_wyplaty' dla
@@ -275,7 +282,7 @@ def narastajaco_osoby(
     # Suma kwot dziesiętnych idzie w Pythonie: SUM() w SQLite zamienia
     # teksty na liczby binarne i grosze mogłyby się rozjechać.
     wiersze = conn.execute(
-        "SELECT p.brutto, p.zasilek_platnika, p.podstawa_spoeczna "
+        "SELECT p.brutto, p.zasilek_platnika, p.podstawa_er "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.status = 'zatwierdzona' "
         f"AND substr(l.{wedlug}, 1, 4) = ? "

@@ -1,0 +1,351 @@
+"""Lista płac: zbieg z etatem, stawka godzinowa zlecenia, limit 30-krotności i ZUS-IWA.
+
+Liczby oczekiwane policzone ręcznie z przepisu (rachunek w komentarzu przy każdym teście).
+Stawki 2026: emerytalne 9,76 %, rentowe 1,5 % (ubezpieczony) i 6,5 % (płatnik), chorobowe
+2,45 %, FP i FS razem 2,45 %, FGŚP 0,10 %, zdrowotna 9 % (rejestr reguł). Stawki 2027 FP,
+FS i FGŚP nie są ogłoszone (ustawa budżetowa), więc test 2027 sprawdza tylko pozycję, która
+ich nie potrzebuje.
+
+Dane fikcyjne: PESEL-e mają poprawną cyfrę kontrolną, nazwiska wymyślone.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.place import obliczenia
+from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Spółka", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _umowa(cfg, conn, kontekst, *, pesel=PESEL_ZLECENIUSZ, od="2027-01-01", do=None, **kw) -> int:
+    argumenty = {
+        "imie": "Anna",
+        "nazwisko": "Testowa",
+        "pesel": pesel,
+        "rodzaj": "umowa_zlecenia",
+        "obowiazuje_od_tekst": od,
+        "obowiazuje_do_tekst": do,
+        "wynagradzany": True,
+        "kod_tytulu": "041100",
+        "kup": "procent20",
+        "zarzad_inny_platnik": None,
+        "pit2": False,
+        "ppk": "nie_uczestniczy",
+        "dobrowolne_chorobowe": False,
+        "wymiar_etatu": None,
+    }
+    argumenty.update(kw)
+    return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
+
+
+def _stopa(cfg, conn, kontekst) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+def _lista(cfg, conn, kontekst, *, miesiac: str, data_wyplaty: str) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=miesiac,
+    )
+
+
+def _pozycje(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0]
+
+
+def _kolumna(conn, pozycja_id: int, kolumna: str) -> str | None:
+    # Nazwy kolumn są stałe w tym teście (nie z wejścia), więc składanie SQL jest bezpieczne.
+    return conn.execute(
+        f"SELECT {kolumna} FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0]
+
+
+def _pesel_z_numerem(nr: int) -> str:
+    """PESEL z poprawną cyfrą kontrolną: urodzony 1985-01-01, numer seryjny `nr`."""
+    cyfry = [int(c) for c in f"850101{nr:04d}"]
+    wagi = [1, 3, 7, 9, 1, 3, 7, 9, 1, 3]
+    kontrolna = (10 - sum(c * w for c, w in zip(cyfry, wagi)) % 10) % 10
+    return "".join(map(str, cyfry)) + str(kontrolna)
+
+
+# --- zbieg z etatem (art. 9 ust. 1a u.s.u.s.) --------------------------------
+
+def test_zbieg_4950_w_2027_zlecenie_tylko_zdrowotna(tmp_path, conn, kontekst):
+    # Etat u innego płatnika 4950,00 zł = minimalne wynagrodzenie 2027 (art. 9 ust. 1a):
+    # zlecenie 3000 zł niesie tylko zdrowotną, 9 % x 3000 = 270,00 zł (art. 79a ust. 1 pkt 1).
+    # Emerytalne, rentowe, FP, FGŚP i ich podstawa to zero: bez E/R nie ma czego liczyć, więc
+    # brak stawek FP, FS i FGŚP na 2027 r. nie blokuje tej pozycji.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, od="2027-01-01",
+        oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
+    )
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="3000", godziny_tekst="90", podstawa_etatu_tekst="4950",
+    )
+    assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "0.00"
+    assert _kolumna(conn, pozycja_id, "rentowe_ubezpieczonego") == "0.00"
+    assert _kolumna(conn, pozycja_id, "emerytalne_platnika") == "0.00"
+    assert _kolumna(conn, pozycja_id, "rentowe_platnika") == "0.00"
+    assert _kolumna(conn, pozycja_id, "fp_fs") == "0.00"
+    assert _kolumna(conn, pozycja_id, "fgsp") == "0.00"
+    assert _kolumna(conn, pozycja_id, "podstawa_er") == "0.00"
+    assert _kolumna(conn, pozycja_id, "zdrowotna") == "270.00"
+    assert _kolumna(conn, pozycja_id, "podstawa_etatu") == "4950.00"
+    assert _kolumna(conn, pozycja_id, "godziny") == "90.00"
+
+
+def test_zbieg_4949_99_w_2027_odmawia_bez_zapisu(tmp_path, conn, kontekst):
+    # 4949,99 zł < 4950,00 zł (art. 18 ust. 4 pkt 5a): zlecenie obejmuje też E i R, więc
+    # program tego nie liczy i odmawia. Lista zostaje bez pozycji.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, od="2027-01-01",
+        oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
+    )
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="3000", godziny_tekst="90", podstawa_etatu_tekst="4949.99",
+        )
+    assert blad.value.kod == "place.zbieg"
+    assert "niższa" in str(blad.value)
+    assert _pozycje(conn) == 0
+
+
+def test_zbieg_bez_podstawy_z_etatu_odmawia(tmp_path, conn, kontekst):
+    # Brak podstawy z etatu to nie „zero”: zbiegu nie wolno przyjąć bez pokrycia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, od="2027-01-01",
+        oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
+    )
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="3000", godziny_tekst="90",
+        )
+    assert blad.value.kod == "place.zbieg"
+    assert "podstawa z etatu" in str(blad.value)
+    assert _pozycje(conn) == 0
+
+
+def test_podstawa_z_etatu_bez_zbiegu_odmawia(tmp_path, conn, kontekst):
+    # Podstawa z etatu ma sens tylko przy oświadczeniu zbieg_z_etatem.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="3000", godziny_tekst="90", podstawa_etatu_tekst="4950",
+        )
+    assert blad.value.kod == "place.zbieg"
+    assert _pozycje(conn) == 0
+
+
+# --- stawka godzinowa zlecenia (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu) ---
+
+def test_zlecenie_100_godzin_za_3000_w_2027_odmawia(tmp_path, conn, kontekst):
+    # 3000 zł / 100 godz. = 30,00 zł za godzinę < 32,30 zł (rozporządzenie na 2027 r., § 2).
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="3000", godziny_tekst="100",
+        )
+    assert blad.value.kod == "place.stawka_godzinowa"
+    assert "30,00 zł" in str(blad.value)
+    assert "32,30 zł" in str(blad.value)
+    assert _pozycje(conn) == 0
+
+
+def test_zlecenie_bez_godzin_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="3000",
+        )
+    assert blad.value.kod == "place.godziny"
+    assert _pozycje(conn) == 0
+
+
+def test_godziny_przy_umowie_o_prace_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, rodzaj="umowa_o_prace", od="2027-01-01",
+        kod_tytulu="011000", kup="podstawowe", wymiar_etatu="1/1", pesel=PESEL_ZLECENIUSZ,
+    )
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="6000", godziny_tekst="160",
+        )
+    assert blad.value.kod == "place.godziny"
+
+
+@pytest.mark.parametrize(
+    ("brutto", "zapisana"),
+    [("3140", True), ("3139.99", False)],
+)
+def test_stawka_godzinowa_2026_granica_31_40(tmp_path, conn, kontekst, brutto, zapisana):
+    # 100 godz. x 31,40 zł = 3140,00 zł: równa stawka przechodzi, 1 grosz mniej odmawia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    if zapisana:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst=brutto, godziny_tekst="100",
+        )
+        assert _pozycje(conn) == 1
+    else:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+                brutto_tekst=brutto, godziny_tekst="100",
+            )
+        assert blad.value.kod == "place.stawka_godzinowa"
+        assert _pozycje(conn) == 0
+
+
+# --- podstawa E i R po limicie rocznym (art. 19 ust. 1 u.s.u.s.) ------------------
+
+def test_limit_er_obcina_tylko_emerytalne_i_rentowe():
+    # Brutto 6000 zł, pozostało 4000 zł limitu (art. 19 ust. 1), stawki 2026, stopa wypadkowa 1,67 %.
+    # Podstawa E i R = 4000,00 zł. Emerytalne 4000 x 9,76 % = 390,40 zł; rentowe 4000 x 1,5 % = 60,00 zł.
+    # Chorobowe 6000 x 2,45 % = 147,00 zł i wypadkowe 6000 x 1,67 % = 100,20 zł (art. 20 ust. 2).
+    # FP+FS 6000 x 2,45 % = 147,00 zł (bez limitu, art. 259 ust. 1 u.r.p.s.s.), FGŚP 6000 x 0,10 % = 6,00 zł.
+    # Płatnik: emerytalne 4000 x 9,76 % = 390,40 zł, rentowe 4000 x 6,5 % = 260,00 zł.
+    # Zdrowotna od 6000 - (390,40 + 60,00 + 147,00) = 5402,60 zł, x 9 % = 486,234 zł -> 486,23 zł.
+    # Koszt pracodawcy 6000 + 390,40 + 260,00 + 100,20 + 147,00 + 6,00 = 6903,60 zł.
+    dzien = date(2026, 11, 1)
+    wynik = obliczenia.wylicz(
+        brutto=Decimal("6000"),
+        wynagrodzenie_chorobowe=Decimal("0"),
+        zasilek_platnika=Decimal("0"),
+        zakres=("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne"),
+        kup="brak",
+        pit2=False,
+        stopa_wypadkowa=Decimal("0.0167"),
+        plec="mezczyzna",
+        urodzenie=date(1985, 1, 1),
+        pierwszy_dzien=dzien,
+        stawki=obliczenia.Stawki.z_rejestru(dzien),
+        limit_er=Decimal("4000"),
+    )
+    assert wynik.podstawa_er == Decimal("4000.00")
+    assert wynik.podstawa_spoeczna == Decimal("6000.00")
+    assert wynik.emerytalne_ubezpieczonego == Decimal("390.40")
+    assert wynik.rentowe_ubezpieczonego == Decimal("60.00")
+    assert wynik.chorobowe_ubezpieczonego == Decimal("147.00")
+    assert wynik.emerytalne_platnika == Decimal("390.40")
+    assert wynik.rentowe_platnika == Decimal("260.00")
+    assert wynik.wypadkowe_platnika == Decimal("100.20")
+    assert wynik.fp_fs == Decimal("147.00")
+    assert wynik.fgsp == Decimal("6.00")
+    assert wynik.zdrowotna == Decimal("486.23")
+    assert wynik.koszt_pracodawcy == Decimal("6903.60")
+
+
+def test_bez_limitu_er_podstawa_w_calosci():
+    # Ten sam przypadek bez limitu: emerytalne 6000 x 9,76 % = 585,60 zł, podstawa E i R 6000 zł.
+    dzien = date(2026, 11, 1)
+    wynik = obliczenia.wylicz(
+        brutto=Decimal("6000"),
+        wynagrodzenie_chorobowe=Decimal("0"),
+        zasilek_platnika=Decimal("0"),
+        zakres=("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne"),
+        kup="brak",
+        pit2=False,
+        stopa_wypadkowa=Decimal("0.0167"),
+        plec="mezczyzna",
+        urodzenie=date(1985, 1, 1),
+        pierwszy_dzien=dzien,
+        stawki=obliczenia.Stawki.z_rejestru(dzien),
+    )
+    assert wynik.podstawa_er == Decimal("6000.00")
+    assert wynik.emerytalne_ubezpieczonego == Decimal("585.60")
+
+
+# --- ZUS-IWA (art. 31 ust. 6 ustawy o ubezpieczeniach wypadkowych) -----------------
+
+def _umowy_wypadkowe(cfg, conn, kontekst, liczba: int, *, do: str | None = "2027-12-31") -> None:
+    for nr in range(1, liczba + 1):
+        _umowa(
+            cfg, conn, kontekst, pesel=_pesel_z_numerem(nr), od="2027-01-01", do=do,
+        )
+
+
+def test_iwa_dla_platnika_z_10_ubezpieczonymi_za_2027(tmp_path, conn, kontekst):
+    # 10 osób zgłoszonych przez cały 2027 r.: średnia 10 >= 10 (art. 28 ust. 2 i 3), więc
+    # informacja ZUS-IWA za 2027 r. do 31.01.2028 (poniedziałek, bez przesunięcia).
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 10)
+    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10)) == (2027,)
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2028, 1, 10))
+    iwa = [t for t in terminy if "ZUS-IWA za 2027" in t.opis]
+    assert [t.data for t in iwa] == [date(2028, 1, 31)]
+
+
+def test_iwa_nie_powstaje_przy_9_ubezpieczonych(tmp_path, conn, kontekst):
+    # 9 osób: średnia 9 < 10, więc płatnik nie przekazuje ZUS-IWA (art. 28 ust. 1 wypadkowej).
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 9)
+    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10)) == ()

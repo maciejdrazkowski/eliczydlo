@@ -488,21 +488,28 @@ def test_student_bez_daty_konca_to_odmowa_bo_zakres_nie_jest_jednoznaczny(conn, 
     assert _stan(conn) == przed
 
 
-def test_zbieg_z_etatem_to_odmowa_z_podaniem_przepisu(conn, kontekst, tmp_path):
+def test_zbieg_z_etatem_zostawia_zlecenie_przy_zdrowotnej(conn, kontekst, tmp_path):
+    # Zbieg (art. 9 ust. 1a u.s.u.s.) nie jest już odmową kartoteki: zakres zlecenia to zdrowotna,
+    # a warunek z etatu (podstawa z etatu za miesiąc) sprawdza każda pozycja listy.
     cfg = _cfg(tmp_path)
-    przed = _stan(conn)
-    with pytest.raises(NieprawidloweDaneError, match="art. 9 ust. 1a"):
-        _umowa(
-            cfg,
-            conn,
-            kontekst,
-            pesel=PESEL_B,
-            rodzaj="umowa_zlecenia",
-            od="2026-01-01",
-            oswiadczenie="zbieg_z_etatem",
-            oswiadczenie_data_tekst="2026-01-01",
+    _umowa(
+        cfg,
+        conn,
+        kontekst,
+        pesel=PESEL_B,
+        rodzaj="umowa_zlecenia",
+        od="2026-01-01",
+        oswiadczenie="zbieg_z_etatem",
+        oswiadczenie_data_tekst="2026-01-01",
+    )
+    zakres = [
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT skladka FROM zakres_skladek_umowy WHERE umowa_placowa_id = "
+            "(SELECT MAX(id) FROM umowa_placowa)"
         )
-    assert _stan(conn) == przed
+    ]
+    assert zakres == ["zdrowotne"]
 
 
 def test_oswiadczenie_bez_daty_to_odmowa(conn, kontekst, tmp_path):

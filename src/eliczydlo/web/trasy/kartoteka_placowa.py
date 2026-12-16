@@ -50,7 +50,7 @@ _PIT2 = (("tak", "Tak"), ("nie", "Nie"))
 _PPK = (("nie_uczestniczy", "Nie uczestniczy"), ("uczestniczy", "Uczestniczy"))
 _OSWIADCZENIA = (
     ("student_do_26", "Student do 26 lat (bez emerytalnego, rentowego i wypadkowego)"),
-    ("zbieg_z_etatem", "Zbieg z etatem (odmowa: brak stałego zakresu)"),
+    ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu w każdej pozycji)"),
 )
 
 KOLUMNY_UMOW = (

@@ -867,6 +867,12 @@ def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return terminarz_model.pit4r_roczny(sorted(lata))
 
 
+def _terminy_iwa(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+    """Termin informacji ZUS-IWA za każdy rok, w którym płatnik ma co najmniej 10 ubezpieczonych
+    do wypadkowego. Liczy to kartoteka umów płacowych (`place_kartoteka.lata_z_informacja_iwa`)."""
+    return terminarz_model.zus_iwa_roczny(place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj))
+
+
 def _terminy_pit11_na_wniosek(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin PIT-11 po wniosku pracownika (art. 39 ust. 2 ustawy o PIT) dla każdego wniosku,
     na który informacja za ten rok jeszcze nie wyszła."""
@@ -917,6 +923,7 @@ def _terminy_spolki(
     if zaliczka is not None:
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
+    przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
@@ -1294,6 +1301,7 @@ def terminy_podmiotu(
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),
+                    *_terminy_iwa(conn, dzisiaj),
                     *_terminy_pit11(conn),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
@@ -1879,6 +1887,9 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        # Minimalna stawka godzinowa (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu) z tego samego
+        # corocznego rozporządzenia RM co minimalne wynagrodzenie; braki zamykają pozycję stawek.
+        rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
         rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY,
         # Termin wniosku o zmianę danych dotyczy wyłącznie JDG (CEIDG i NIP); spółka zgłasza do KRS.
         rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI,

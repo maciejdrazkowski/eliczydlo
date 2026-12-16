@@ -579,8 +579,9 @@ def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
 def _dodaj_pozycje(
     zbior: _ZbiorOsoby, pozycja: place_lista.PozycjaListy, zakres: tuple[str, ...]
 ) -> None:
+    # Podstawa E i R po limicie rocznym; chorobowe i wypadkowe mają podstawę bez limitu.
     if "emerytalne" in zakres or "rentowe" in zakres:
-        zbior.podstawa_er += pozycja.podstawa_spoeczna
+        zbior.podstawa_er += pozycja.podstawa_er
     if "chorobowe" in zakres:
         zbior.podstawa_chorobowa += pozycja.podstawa_spoeczna
     if "wypadkowe" in zakres:

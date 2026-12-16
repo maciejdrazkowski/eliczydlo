@@ -10459,6 +10459,8 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             umowa_id=args.umowa,
             brutto_tekst=args.brutto,
             data_rachunku_tekst=args.data_rachunku,
+            podstawa_etatu_tekst=args.podstawa_etatu,
+            godziny_tekst=args.godziny,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -15051,6 +15053,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="RRRR-MM-DD",
         help="data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); bez niej dowódem dzień zatwierdzenia listy",
+    )
+    place_lista_pozycja.add_argument(
+        "--podstawa-etatu",
+        default=None,
+        metavar="KWOTA",
+        help="zbieg z etatem: podstawa emerytalna i rentowa z etatu u innego płatnika za miesiąc (np. 4950,00); wymagana tylko przy oświadczeniu zbieg_z_etatem",
+    )
+    place_lista_pozycja.add_argument(
+        "--godziny",
+        default=None,
+        metavar="GODZINY",
+        help="liczba godzin zlecenia za miesiąc (np. 100); wymagana przy umowie zlecenia, bo z niej program liczy stawkę za godzinę",
     )
     place_lista_nieobecnosc = place_lista_sub.add_parser(
         "nieobecnosc",

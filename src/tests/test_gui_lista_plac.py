@@ -225,3 +225,24 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_dialog_pozycji_przekazuje_podstawe_z_etatu_i_godziny(qtbot):
+    # Okno nie liczy niczego: pola zbiegu i godzin trafiają do usługi takie, jak je wpisano.
+    dialog = _DodajPozycjeDialog(())
+    qtbot.addWidget(dialog)
+    dialog._brutto.setText("3000,00")
+    dialog._etat.setText("4950,00")
+    dialog._godziny.setText("90")
+    dane = dialog.dane()
+    assert dane["brutto_tekst"] == "3000,00"
+    assert dane["podstawa_etatu_tekst"] == "4950,00"
+    assert dane["godziny_tekst"] == "90"
+
+
+def test_dialog_pozycji_bez_pol_zbiegu_i_godzin_przekazuje_brak(qtbot):
+    dialog = _DodajPozycjeDialog(())
+    qtbot.addWidget(dialog)
+    dane = dialog.dane()
+    assert dane["podstawa_etatu_tekst"] is None
+    assert dane["godziny_tekst"] is None

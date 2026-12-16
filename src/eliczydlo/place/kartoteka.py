@@ -50,14 +50,6 @@ PARY_DOPUSZCZALNE_NAKLADANIE: frozenset[frozenset[str]] = frozenset(
 #: (art. 6 ust. 4 u.s.u.s.).
 WIEK_STUDENTA_GRANICA = 26
 
-#: Zbieg z etatem nie ma w kartotece stałego zakresu, więc program go nie zapisuje.
-KOMUNIKAT_ZBIEG_Z_ETATEM = (
-    "Zbieg z etatem nie ma stałego zakresu składek: art. 9 ust. 1a i 2c u.s.u.s. "
-    "wyłączają składki od miesięcznej podstawy względem progu z art. 18 ust. 4 pkt 5a, "
-    "a program nie zna kwot z etatu u innego płatnika. Odmowa do czasu, aż lista płac "
-    "policzy to miesiąc po miesiącu."
-)
-
 _KONIEC_SWIATA = "9999-12-31"
 _OKRES = re.compile(r"[0-9]{4}-[0-9]{2}")
 _STOPA = re.compile(r"[0-9]{1,2}(\.[0-9]{1,2})?")
@@ -148,12 +140,13 @@ def zakres_skladek_dla(
     z wynagrodzeniem podlega tylko zdrowotnemu: art. 66 ust. 1 pkt 35a ustawy o świadczeniach
     opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461). Ustawa o systemie ubezpieczeń społecznych
     (t.j. Dz.U. 2026 poz. 1474) nie wymienia członka zarządu w art. 6 ust. 1 ani w art. 8."""
-    if oswiadczenie == "zbieg_z_etatem":
-        raise NieprawidloweDaneError(KOMUNIKAT_ZBIEG_Z_ETATEM, kod="place.oswiadczenie")
     if rodzaj == "umowa_o_prace":
         return SKLADKI
     if rodzaj == "umowa_zlecenia":
-        if oswiadczenie == "student_do_26":
+        # Zbieg z etatem (art. 9 ust. 1a u.s.u.s.) zostawia zlecenie tylko przy zdrowotnej, o ile
+        # podstawa z etatu za miesiąc nie jest niższa od minimalnego wynagrodzenia. Ten warunek
+        # sprawdza się w każdej pozycji listy, a nie w zakresie umowy.
+        if oswiadczenie in ("student_do_26", "zbieg_z_etatem"):
             return ("zdrowotne",)
         bazowy = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
         return (*bazowy, "chorobowe") if dobrowolne_chorobowe else bazowy
@@ -597,6 +590,47 @@ def pobierz_stope(conn: sqlite3.Connection, stopa_id: int) -> StopaWypadkowa | N
         (stopa_id,),
     ).fetchone()
     return None if w is None else _z_wiersza_stopy(w)
+
+
+#: Próg z art. 28 ust. 2 ustawy o ubezpieczeniach wypadkowych: płatnik zgłaszający co najmniej
+#: tylu ubezpieczonych ma stopę ustalaną przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
+PROG_IWA_UBEZPIECZONYCH = 10
+
+
+def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int, ...]:
+    """Lata, za które płatnik przekazuje informację ZUS-IWA (art. 31 ust. 6 ustawy o
+    ubezpieczeniach wypadkowych), czyli te, w których średnia liczba ubezpieczonych podlegających
+    wypadkowemu wynosi co najmniej 10 (art. 28 ust. 2 i 3).
+
+    Średnia to suma ubezpieczonych w miesiącach z co najmniej jednym zgłoszonym dniem, podzielona
+    przez liczbę tych miesięcy. Zgłoszenie to umowa z kodem tytułu, a ubezpieczony podlega
+    wypadkowemu, gdy jego umowa niesie składkę wypadkową. Nieprzerwanego zgłoszenia od 1 stycznia
+    do 31 grudnia (art. 31 ust. 7) kartoteka nie pokazuje, więc program tego nie sprawdza.
+    Rok bieżący liczy się ze stanu na dzisiaj."""
+    zgloszone = [u for u in lista_umow(conn) if u.kod_tytulu is not None]
+    if not zgloszone:
+        return ()
+    wynik: list[int] = []
+    for rok in range(min(u.obowiazuje_od.year for u in zgloszone), dzisiaj.year + 1):
+        miesiace = 0
+        ubezpieczonych = 0
+        for miesiac in range(1, 13):
+            pierwszy, ostatni = granice_miesiaca(f"{rok:04d}-{miesiac:02d}")
+            nachodzace = [
+                u
+                for u in zgloszone
+                if u.obowiazuje_od <= ostatni
+                and (u.obowiazuje_do is None or u.obowiazuje_do >= pierwszy)
+            ]
+            if not nachodzace:
+                continue
+            miesiace += 1
+            ubezpieczonych += len(
+                {u.ubezpieczony_id for u in nachodzace if "wypadkowe" in u.zakres}
+            )
+        if miesiace and ubezpieczonych >= PROG_IWA_UBEZPIECZONYCH * miesiace:
+            wynik.append(rok)
+    return tuple(wynik)
 
 
 def stopa_na_dzien(conn: sqlite3.Connection, dzien: date) -> StopaWypadkowa | None:

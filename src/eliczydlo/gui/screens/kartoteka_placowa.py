@@ -110,7 +110,7 @@ _PPK: tuple[tuple[str, str], ...] = (
 )
 _OSWIADCZENIA: tuple[tuple[str, str], ...] = (
     ("student_do_26", "Student do 26 lat (bez emerytalnego, rentowego i wypadkowego)"),
-    ("zbieg_z_etatem", "Zbieg z etatem (odmowa: brak stałego zakresu)"),
+    ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu w każdej pozycji)"),
 )
 
 

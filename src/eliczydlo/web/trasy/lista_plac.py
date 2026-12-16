@@ -205,6 +205,8 @@ def dodaj_pozycje(
     umowa_id: str = Form(""),
     brutto: str = Form(""),
     data_rachunku: str = Form(""),
+    podstawa_etatu: str = Form(""),
+    godziny: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"umowa": umowa_id, "brutto": brutto})
@@ -217,6 +219,8 @@ def dodaj_pozycje(
             umowa_id=_id(umowa_id, "umowa"),
             brutto_tekst=brutto.strip(),
             data_rachunku_tekst=data_rachunku.strip() or None,
+            podstawa_etatu_tekst=podstawa_etatu.strip() or None,
+            godziny_tekst=godziny.strip() or None,
         )
         return f"Dodano pozycję do listy nr {lid}."
 

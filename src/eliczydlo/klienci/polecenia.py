@@ -4260,6 +4260,8 @@ def dodaj_pozycje_listy_plac(
     umowa_id: int,
     brutto_tekst: str,
     data_rachunku_tekst: str | None = None,
+    podstawa_etatu_tekst: str | None = None,
+    godziny_tekst: str | None = None,
 ) -> int:
     """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
     i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
@@ -4272,6 +4274,8 @@ def dodaj_pozycje_listy_plac(
         umowa_id=umowa_id,
         brutto_tekst=brutto_tekst,
         data_rachunku_tekst=data_rachunku_tekst,
+        podstawa_etatu_tekst=podstawa_etatu_tekst,
+        godziny_tekst=godziny_tekst,
     )
 
 

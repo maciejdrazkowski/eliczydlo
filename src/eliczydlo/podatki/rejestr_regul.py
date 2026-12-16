@@ -179,6 +179,12 @@ PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
 #: `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ`: tamta obowiązuje w roku
 #: składkowym od lutego do stycznia i służy kwocie składki.
 MINIMALNE_WYNAGRODZENIE = "minimalne_wynagrodzenie"
+#: Minimalna stawka godzinowa umowy zlecenia w roku kalendarzowym (art. 8a ust. 1
+#: ustawy o minimalnym wynagrodzeniu za pracę, wartość z rozporządzenia RM o
+#: minimalnym wynagrodzeniu na dany rok, § 2). Wynagrodzenie za każdą godzinę
+#: zlecenia nie może być niższe od niej, więc program czyta ją przy każdej
+#: pozycji zlecenia.
+MINIMALNA_STAWKA_GODZINOWA = "minimalna_stawka_godzinowa"
 SWIADCZENIE_RODZICIELSKIE_MIESIECZNE = "swiadczenie_rodzicielskie_miesieczne"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
 #: Składka zdrowotna ryczałtu, art. 81 ust. 2e i 2f ustawy o świadczeniach.
@@ -650,6 +656,38 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2002/1679", "art. 2 ust. 5"),
             Podstawa("DU/2026/1213", "§ 1"),
+        ),
+    ),
+    Regula(
+        klucz=MINIMALNA_STAWKA_GODZINOWA,
+        wartosc=Decimal("31.40"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "§ 2 rozporządzenia Rady Ministrów z 11.09.2025 r. w sprawie "
+            "wysokości minimalnego wynagrodzenia za pracę w 2026 r. (Dz.U. "
+            "2025 poz. 1242): od dnia 1 stycznia 2026 r. minimalna stawka "
+            "godzinowa 31,40 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2025/1242", "§ 2"),
+        ),
+    ),
+    Regula(
+        klucz=MINIMALNA_STAWKA_GODZINOWA,
+        wartosc=Decimal("32.30"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zrodlo=(
+            "§ 2 rozporządzenia Rady Ministrów z 14.09.2026 r. w sprawie "
+            "wysokości minimalnego wynagrodzenia za pracę w 2027 r. (Dz.U. "
+            "2026 poz. 1213): od dnia 1 stycznia 2027 r. minimalna stawka "
+            "godzinowa 32,30 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2026/1213", "§ 2"),
         ),
     ),
     Regula(
@@ -2122,6 +2160,11 @@ GDZIE_SZUKAC: dict[str, str] = {
     MINIMALNE_WYNAGRODZENIE: (
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
         "rok kalendarzowy (Dziennik Ustaw)"
+    ),
+    MINIMALNA_STAWKA_GODZINOWA: (
+        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
+        "rok kalendarzowy, § 2 (Dziennik Ustaw); art. 2 ust. 5 ustawy o "
+        "minimalnym wynagrodzeniu za pracę"
     ),
     ZUS_PROGNOZOWANE_WYNAGRODZENIE: (
         "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o "

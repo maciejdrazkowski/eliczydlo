@@ -17,12 +17,12 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from typing import Callable
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -49,6 +49,7 @@ from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import pit11 as podatki_pit11
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
@@ -384,7 +385,14 @@ def _sprawdz_oswiadczenie(
         )
     dzien_oswiadczenia = _data(oswiadczenie_data_tekst, "Data oświadczenia")
     if oswiadczenie == "zbieg_z_etatem":
-        raise NieprawidloweDaneError(kartoteka.KOMUNIKAT_ZBIEG_Z_ETATEM, kod="place.oswiadczenie")
+        # Zbieg nie ma daty granicznej jak student: zakres to sama zdrowotna, a warunek
+        # z etatem sprawdza się miesiąc po miesiącu na liście płac.
+        if dobrowolne_chorobowe:
+            raise NieprawidloweDaneError(
+                "Zbieg z etatem nie ma dobrowolnego chorobowego w tym programie.",
+                kod="place.oswiadczenie",
+            )
+        return dzien_oswiadczenia
     if dobrowolne_chorobowe:
         raise NieprawidloweDaneError(
             "Student do 26 lat nie ma dobrowolnego chorobowego w tym programie.",
@@ -1109,12 +1117,13 @@ def _sprawdz_progi(
             kod="place.prog",
         )
     if podstawa_er > ograniczenie_roczne:
+        # Pozycja dostaje tylko resztę limitu, więc wyjście ponad niego oznacza, że inna
+        # lista zatwierdzona w międzyczasie zużyła ten limit.
         raise NieprawidloweDaneError(
-            f"Podstawa składki emerytalno-rentowej tej osoby w roku {rok} po "
-            f"dodaniu pozycji wyniosłaby {podstawa_er} zł i przekroczyła roczne "
-            f"ograniczenie {ograniczenie_roczne} zł (30-krotność, art. 19 ust. 1 "
-            "u.s.u.s.). Za miesiąc ponad limitem składki nie nalicza się — "
-            "program tego miesiąca nie policzy.",
+            f"Podstawa składki emerytalno-rentowej tej osoby w roku {rok} wyniosłaby "
+            f"{podstawa_er} zł i przekroczyłaby roczne ograniczenie {ograniczenie_roczne} zł "
+            "(30-krotność, art. 19 ust. 1 u.s.u.s.). Inna lista zatwierdzona w międzyczasie "
+            "zużyła resztę limitu. Otwórz nową listę i dodaj pozycję ponownie.",
             kod="place.prog",
         )
 
@@ -1132,6 +1141,85 @@ def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_nal
     )
 
 
+def _kwota_grosze(tekst: str, pole: str) -> Decimal:
+    """Kwota dodatnia z dokładnie dwoma miejscami po przecinku: wejście pozycji zapisuje się w groszach."""
+    kwota = _kwota(tekst, pole)
+    if kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"{pole} podaje się z groszami (dwa miejsca po przecinku), a jest „{tekst}”.",
+            kod="place.kwota",
+        )
+    return kwota
+
+
+def _sprawdz_zbieg(umowa: UmowaPlacowa, podstawa_etatu: Decimal | None, pierwszy: date) -> None:
+    """Zbieg z etatem (art. 9 ust. 1a u.s.u.s.): zlecenie niesie tylko zdrowotną, gdy podstawa
+    emerytalna i rentowa z etatu za miesiąc nie jest niższa od minimalnego wynagrodzenia. Warunek
+    sprawdza ta sama funkcja, którą czytają składki z działalności, więc obie drogi odmawiają tak samo."""
+    miesiac = pierwszy.strftime("%Y-%m")
+    if umowa.oswiadczenie != "zbieg_z_etatem":
+        if podstawa_etatu is not None:
+            raise NieprawidloweDaneError(
+                "Podstawa z etatu dotyczy wyłącznie zlecenia w zbiegu z etatem (art. 9 ust. 1a "
+                "u.s.u.s.). Ta umowa nie ma takiego oświadczenia.",
+                kod="place.zbieg",
+            )
+        return
+    if podstawa_etatu is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} ma zbieg z etatem, a pozycja za {miesiac} nie ma podstawy "
+            "emerytalnej i rentowej z etatu u innego płatnika. Podaj ją w polu "
+            "„podstawa z etatu” (CLI: `--podstawa-etatu`): bez niej program nie wie, czy zlecenie "
+            "podlega też emerytalnemu i rentowym.",
+            kod="place.zbieg",
+        )
+    try:
+        podatki_skladki_spoleczne.wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu, miesiac)
+    except PodatkiError as blad:
+        if blad.kod != "podatki.zakres_skladek_nieobslugiwany":
+            raise
+        # Komunikat z K2.10 jest o działalności; tu chodzi o zlecenie na liście płac.
+        raise NieprawidloweDaneError(
+            f"Podstawa z etatu {podstawa_etatu} zł za {miesiac} jest niższa niż minimalne "
+            "wynagrodzenie (art. 18 ust. 4 pkt 5a): wtedy zlecenie podlega też emerytalnemu i "
+            "rentowemu, a umowa ma zakres tylko zdrowotny. Pozycja nie zostanie zapisana.",
+            kod="place.zbieg",
+        ) from blad
+
+
+def _sprawdz_stawke_godzinowa(
+    umowa: UmowaPlacowa, brutto: Decimal, godziny: Decimal | None, pierwszy: date
+) -> None:
+    """Art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu za pracę: wynagrodzenie za każdą godzinę
+    zlecenia nie może być niższe od minimalnej stawki godzinowej. Program porównuje brutto z
+    liczbą godzin wpisaną do pozycji, bo bez godzin nie ma czego porównać."""
+    if umowa.rodzaj != "umowa_zlecenia":
+        if godziny is not None:
+            raise NieprawidloweDaneError(
+                "Liczba godzin dotyczy wyłącznie umowy zlecenia (art. 8a ust. 1 ustawy o minimalnym "
+                "wynagrodzeniu za pracę). Ta umowa nie ma godzin.",
+                kod="place.godziny",
+            )
+        return
+    if godziny is None:
+        raise NieprawidloweDaneError(
+            f"Zlecenie nr {umowa.id} wymaga liczby godzin w pozycji za {pierwszy:%Y-%m} (art. 8a ust. 1 "
+            "ustawy o minimalnym wynagrodzeniu za pracę: stawka za godzinę nie może być niższa od "
+            "minimalnej). Podaj godziny w polu „godziny” (CLI: `--godziny`).",
+            kod="place.godziny",
+        )
+    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNA_STAWKA_GODZINOWA, pierwszy)
+    if brutto < minimum * godziny:
+        stawka = (brutto / godziny).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {_kwota_tekst(godziny)} godz. to "
+            f"{_kwota_tekst(stawka)} zł za godzinę, poniżej minimalnej stawki godzinowej "
+            f"{_kwota_tekst(minimum)} zł (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu za pracę). "
+            "Pozycja nie zostanie zapisana.",
+            kod="place.stawka_godzinowa",
+        )
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -1142,6 +1230,8 @@ def _licz_pozycje(
     pierwszy: date,
     ostatni: date,
     rok_wyplaty: int,
+    podstawa_etatu: Decimal | None,
+    godziny: Decimal | None,
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
     wyliczenie. Zwraca kwoty po zaokrągleniach."""
@@ -1167,6 +1257,8 @@ def _licz_pozycje(
             kod="place.ryczalt",
         )
     _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+    _sprawdz_zbieg(umowa, podstawa_etatu, pierwszy)
+    _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy)
 
     stopa: Decimal | None = None
     if "wypadkowe" in umowa.zakres:
@@ -1193,6 +1285,12 @@ def _licz_pozycje(
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
     pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+    # Narastanie roku ze zatwierdzonych list: przychód według roku wypłaty podaje wołający.
+    # Podstawa emerytalna i rentowa dostaje tylko resztę rocznego limitu, a nadwyżka nie idzie
+    # do składek emerytalnej i rentowej (art. 19 ust. 1 u.s.u.s.).
+    przychod_zatw, podstawa_zatw = _narastajaco(
+        conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
+    )
     wynik = obliczenia.wylicz(
         brutto=brutto,
         wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
@@ -1205,16 +1303,11 @@ def _licz_pozycje(
         urodzenie=kartoteka.data_urodzenia_z_pesel(pesel),
         pierwszy_dzien=pierwszy,
         stawki=stawki,
-    )
-
-    # Progi narastająco: stan z zatwierdzonych list plus TA pozycja. Rok wypłaty
-    # podaje wołający (przychód narasta według roku wypłaty).
-    przychod_zatw, podstawa_zatw = _narastajaco(
-        conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
+        limit_er=max(Decimal(0), stawki.ograniczenie_roczne - podstawa_zatw),
     )
     _sprawdz_progi(
         przychod=przychod_zatw + brutto + zasilek_platnika,
-        podstawa_er=podstawa_zatw + wynik.podstawa_spoeczna,
+        podstawa_er=podstawa_zatw + wynik.podstawa_er,
         prog_skali=stawki.prog_skali,
         ograniczenie_roczne=stawki.ograniczenie_roczne,
         rok=pierwszy.year,
@@ -1271,8 +1364,12 @@ def dodaj_pozycje_listy_plac(
     umowa_id: int,
     brutto_tekst: str,
     data_rachunku_tekst: str | None = None,
+    podstawa_etatu_tekst: str | None = None,
+    godziny_tekst: str | None = None,
 ) -> int:
-    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Odmowy: lista
+    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `podstawa_etatu_tekst` (zbieg z
+    etatem) i `godziny_tekst` (zlecenie) są wejściem pozycji, wymaganym tylko tam, gdzie przepis je
+    wymaga. Odmowy: lista
     zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, zlecenie
     pod ryczałtem, brak stopy, brak reguły na rok, progi narastająco, data rachunku
     przy wynagrodzeniu pracownika. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
@@ -1305,6 +1402,14 @@ def dodaj_pozycje_listy_plac(
                 "więc pozycja pracownika nie ma rachunku.",
                 kod="place.ksiegowanie",
             )
+    podstawa_etatu = (
+        None
+        if podstawa_etatu_tekst is None or not podstawa_etatu_tekst.strip()
+        else _kwota_grosze(podstawa_etatu_tekst, "Podstawa z etatu")
+    )
+    godziny = (
+        None if godziny_tekst is None or not godziny_tekst.strip() else _kwota_grosze(godziny_tekst, "Godziny")
+    )
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
     wynik = _licz_pozycje(
         conn,
@@ -1315,6 +1420,8 @@ def dodaj_pozycje_listy_plac(
         pierwszy=pierwszy,
         ostatni=ostatni,
         rok_wyplaty=lista.data_wyplaty.year,
+        podstawa_etatu=podstawa_etatu,
+        godziny=godziny,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -1325,6 +1432,8 @@ def dodaj_pozycje_listy_plac(
                 umowa_id=umowa_id,
                 kwoty=kwoty,
                 data_rachunku=data_rachunku,
+                podstawa_etatu=podstawa_etatu,
+                godziny=godziny,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -1341,6 +1450,8 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
+                "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
+                "godziny": None if godziny is None else str(godziny),
             },
         )
         return id_nowy
@@ -2366,7 +2477,7 @@ def zatwierdz_liste_plac(
         )
         po_osobie[umowa.ubezpieczony_id] = (
             przychod + pozycja.brutto + pozycja.zasilek_platnika,
-            podstawa + pozycja.podstawa_spoeczna,
+            podstawa + pozycja.podstawa_er,
         )
     for ubezpieczony_id, (przychod, podstawa) in po_osobie.items():
         przychod_zatw, podstawa_zatw = lista_plac.narastajaco_osoby(
