@@ -25,6 +25,10 @@ from dataclasses import dataclass
 TOR_OBA = "oba"
 TOR_KPIR = "kpir"
 TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
+#: Ekran PIT-u osoby fizycznej: tylko JDG. Spółka cywilna prowadzi KPiR, ale PIT płacą wspólnicy.
+TOR_JDG = "jdg"
+#: Ekran wspólników: tylko spółka cywilna.
+TOR_SPOLKA_CYWILNA = "sp_cywilna"
 
 # "w3": bramka TESTOWA e-Deklaracji na
 #: karcie Podatki (wysyłka, status, UPO). Etap otwarty: nie jest w
@@ -113,7 +117,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("wyliczenia_miesiaca", "wyliczenia", "Wyliczenia", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("wysylki_miesiaca", "wysylki", "Wysyłki", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("platnosci_miesiaca", "platnosci", "Płatności", "Rozliczenie miesiąca", TOR_OBA, "3"),
-    EkranGui("podsumowanie_miesiaca", "podsumowanie_miesiaca", "Podsumowanie", "Rozliczenie miesiąca", TOR_KPIR, "3"),
+    EkranGui("podsumowanie_miesiaca", "podsumowanie_miesiaca", "Podsumowanie", "Rozliczenie miesiąca", TOR_JDG, "3"),
     EkranGui("zamkniecie_krok7", "zamkniecie_krok7", "Zamknięcie", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("ksiega", "ksiega", "KPiR", "Księgowość", TOR_KPIR, "1e"),
     EkranGui("srodki_trwale", "srodki_trwale", "Środki trwałe", "Księgowość", TOR_OBA, "4"),
@@ -123,21 +127,22 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("ksiegi_obroty_salda", "obroty_salda", "Obroty i salda", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("sprawozdanie", "sprawozdanie", "Sprawozdanie finansowe", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("zamkniecia", "zamkniecia", "Zamknięcia", "Księgowość", TOR_OBA, "4"),
-    EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_KPIR, "3"),
-    EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_KPIR, "2"),
+    EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_JDG, "3"),
+    EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_JDG, "2"),
     EkranGui("cit", "cit", "Podatek CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
     EkranGui("estonski", "estonski", "Estoński CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "5e"),
     EkranGui("jpk_kr_pd", "jpk_kr_pd", "JPK_KR_PD", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
-    EkranGui("podatki_lokalne", "podatki_lokalne", "Podatki lokalne", "Podatki i deklaracje", TOR_KPIR, "3"),
+    EkranGui("podatki_lokalne", "podatki_lokalne", "Podatki lokalne", "Podatki i deklaracje", TOR_JDG, "3"),
     EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
     EkranGui("ile_odlozyc", "ile_odlozyc", "Ile odłożyć", "Podatki i deklaracje", TOR_OBA, "3"),
     EkranGui("vat_ue", "vat_ue", "VAT-UE", "Podatki i deklaracje", TOR_OBA, "4"),
-    EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_KPIR, "4"),
-    EkranGui("pit11_danina", "pit11_danina", "PIT-11 i danina", "Podatki i deklaracje", TOR_KPIR, "4"),
+    EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_JDG, "4"),
+    EkranGui("pit11_danina", "pit11_danina", "PIT-11 i danina", "Podatki i deklaracje", TOR_JDG, "4"),
     EkranGui("kontrahenci", "kontrahenci", "Kontrahenci", "Kartoteki", TOR_OBA, "2"),
     EkranGui("rachunki_bankowe", "rachunki_bankowe", "Rachunki bankowe", "Kartoteki", TOR_OBA, "5"),
-    EkranGui("profile_podatkowe", "profile_podatkowe", "Profile podatkowe", "Kartoteki", TOR_KPIR, "5"),
-    EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_KPIR, "5"),
+    EkranGui("wspolnicy_spolki", "wspolnicy_spolki", "Wspólnicy spółki cywilnej", "Kartoteki", TOR_SPOLKA_CYWILNA, "5"),
+    EkranGui("profile_podatkowe", "profile_podatkowe", "Profile podatkowe", "Kartoteki", TOR_JDG, "5"),
+    EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_JDG, "5"),
     EkranGui("kartoteka_placowa", "kartoteka_placowa", "Osoby i umowy", "Kartoteki", TOR_OBA, "5"),
     EkranGui("import_historii", "import_historii", "Import historii", "Kartoteki", TOR_OBA, "5"),
     EkranGui("lista_plac", "lista_plac", "Lista płac", "Płace", TOR_OBA, "5b"),

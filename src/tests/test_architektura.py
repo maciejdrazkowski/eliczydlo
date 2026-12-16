@@ -1354,6 +1354,8 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
 #: od „zapomniano bramy”.
 _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "wymagaj_kpir": "to JEST brama, nie funkcja pod nią",
+    "wymagaj_ksiege_podatkowej": "to JEST brama KPiR, nie funkcja pod nią",
+    "placi_pit_osoby_fizycznej": "predykat formy prawnej dla nawigacji: nic nie czyta z bazy ani nie zapisuje",
     "wymagaj_przed_zakonczeniem": (
         "brama daty zakończenia: odmawia wpisowi z datą po dniu zakończenia i sama niczego nie "
         "zapisuje; wołający sprawdzają ją przed zapisem KPiR, a `wymagaj_kpir` stoi obok"
@@ -1507,7 +1509,7 @@ def test_regula_8_faktury_pod_brama_odmawia_spolce(nazwa, spolka_r8):
 @pytest.mark.parametrize(
     ("modul", "bez_bramy", "wywolanie_bramy"),
     [
-        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_kpir("),
+        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_ksiege_podatkowej("),
         (uslugi_faktury, _R8_FAKTURY_BEZ_BRAMY, "_wymagaj_kpir("),
     ],
     ids=["uslugi.kpir", "uslugi.faktury"],
@@ -1521,7 +1523,8 @@ def test_regula_8_funkcje_bez_bramy_naprawde_jej_nie_maja(
     ewidencji środków trwałych, którą spółka realnie prowadzi) przeszłoby
     niezauważone."""
     for nazwa in sorted(bez_bramy):
-        if nazwa == wywolanie_bramy.rstrip("(").lstrip("_"):
+        if nazwa in ("wymagaj_kpir", wywolanie_bramy.rstrip("(").lstrip("_")):
+            # `wymagaj_kpir` (PIT) jest bramą osobną od bramy KPiR i sam deleguje do niej dla spółki cywilnej.
             # Sama brama zawiera swoją nazwę w linii `def` — pytanie
             # „czy woła bramę” nie ma dla niej sensu.
             continue
@@ -3438,7 +3441,9 @@ def test_regula_8_panel_vat_spolki_osadzony_tylko_w_ekranach_z_listy():
 
 #: Klucz ekranu -> tor (wartości `TOR_KPIR` i `TOR_OBA` z `web/ekrany_gui.py`).
 _R22_EKRANY_Z_PANELEM: dict[str, str] = {
-    "podatki": "kpir",
+    # Podatki to ekran PIT-u osoby fizycznej (tor JDG). Spółka cywilna nie ma go w nawigacji,
+    # a panel DRA i RCA ma ten sam ekran na torze obu ksiąg (`dra_rca_platnika`).
+    "podatki": "jdg",
     "dra_rca_platnika": "oba",
 }
 

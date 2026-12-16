@@ -26,6 +26,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
@@ -70,7 +71,17 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
 }
 
 
-def klucz_celu(etykieta: str, handlowe: bool) -> str | None:
+#: Nadpisania dla spółki cywilnej (lustro `_CELE_SKRZYNKI_SPOLKA_CYWILNA`): prowadzi KPiR,
+#: ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
+CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
+    "Podatki i deklaracje": "vat_jpk",
+    "Rozliczenie roczne": None,
+}
+
+
+def klucz_celu(etykieta: str, handlowe: bool, spolka_cywilna: bool) -> str | None:
+    if spolka_cywilna and etykieta in CELE_SKRZYNKI_SPOLKA_CYWILNA:
+        return CELE_SKRZYNKI_SPOLKA_CYWILNA[etykieta]
     if handlowe and etykieta in CELE_SKRZYNKI_KSIEGI_HANDLOWE:
         return CELE_SKRZYNKI_KSIEGI_HANDLOWE[etykieta]
     return CELE_SKRZYNKI.get(etykieta)
@@ -121,10 +132,11 @@ def skrzynka(request: Request) -> Response:
         except ValueError as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
         handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
+        spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
         pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
         widoki = []
         for p in pozycje:
-            klucz = klucz_celu(p.cel_nawigacji, handlowe) if p.cel_nawigacji else None
+            klucz = klucz_celu(p.cel_nawigacji, handlowe, spolka_cywilna) if p.cel_nawigacji else None
             widoki.append(
                 {
                     "termin": p.termin_tekst or BRAK,

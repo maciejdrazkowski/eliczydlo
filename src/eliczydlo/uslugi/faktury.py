@@ -51,8 +51,8 @@ from eliczydlo.uslugi.wejscie import operacja
 
 
 def _wymagaj_kpir(cfg: Konfiguracja) -> None:
-    """Brama toru KPiR — `uslugi.kpir.wymagaj_kpir`, wołana
-    przez import LOKALNY.
+    """Brama toru KPiR — `uslugi.kpir.wymagaj_ksiege_podatkowej`, wołana
+    przez import LOKALNY. Spółka cywilna księguje faktury w tej samej KPiR co JDG.
 
     Import na górze pliku domknąłby cykl `uslugi.faktury -> uslugi.kpir
     -> uslugi.rozliczenie -> uslugi.ksef -> uslugi.faktury` i wywrócił
@@ -62,9 +62,9 @@ def _wymagaj_kpir(cfg: Konfiguracja) -> None:
 
     Osobna funkcja zamiast trzech identycznych importów lokalnych, żeby
     powód stał w jednym miejscu, a nie w trzech kopiach komentarza."""
-    from eliczydlo.uslugi.kpir import wymagaj_kpir
+    from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej
 
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
 
 
 def _wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> None:

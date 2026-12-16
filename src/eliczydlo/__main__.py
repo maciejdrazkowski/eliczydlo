@@ -157,11 +157,24 @@ def _odmowa_po_otwarciu_bazy(conn: sqlite3.Connection, blad: Exception) -> int:
 
 
 def _brama_kpir(args: argparse.Namespace, prefiks: str = "BŁĄD") -> int | None:
-    """Tor KPiR: księga podatkowa, remanenty, zamknięcia miesiąca i roku,
-    PIT-36L/PIT-36, składka zdrowotna przedsiębiorcy, JPK_PKPiR."""
+    """Podatek dochodowy osoby fizycznej i grupy, które go liczą: `podatki`, `pit37`, `straty`,
+    `wyposazenie`, `podsumowanie`.
+
+    Spółka cywilna ma tę samą KPiR, ale tego podatku nie płaci, więc dostaje odmowę."""
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     return _brama_rodzaju_ksiegi(args, uslugi_kpir.wymagaj_kpir, prefiks)
+
+
+def _brama_ksiege_kpir(args: argparse.Namespace, prefiks: str = "BŁĄD") -> int | None:
+    """Tor KPiR jako księga: wpisy, remanenty, zamknięcia, eksport i wydruk.
+
+    Dla JDG i spółki cywilnej to ta sama księga (`rodzaj_ksiegi == "kpir"`),
+    więc obie formy przechodzą. PIT i składka właściciela idą osobną bramą
+    `_brama_kpir`."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    return _brama_rodzaju_ksiegi(args, uslugi_kpir.wymagaj_ksiege_podatkowej, prefiks)
 
 
 def _brama_ksiegi_handlowe(args: argparse.Namespace) -> int | None:
@@ -8503,7 +8516,7 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
         args.srodek_polecenie is not None
         and args.srodek_polecenie not in _SRODEK_TRWALY_POZA_BRAMA
     ):
-        odmowa = _brama_kpir(args)
+        odmowa = _brama_ksiege_kpir(args)
         if odmowa is not None:
             return odmowa
 
@@ -13947,6 +13960,37 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zdarzenia_pkd_parser.set_defaults(zdarzenia_polecenie="pkd-potwierdz")
 
+    spolka_parser = subparsers.add_parser(
+        "spolka", help="spółka cywilna: wspólnicy, udziały i zaliczki PIT wspólników"
+    )
+    spolka_sub = spolka_parser.add_subparsers(dest="spolka_polecenie")
+    spolka_wspolnik_parser = spolka_sub.add_parser("wspolnik", help="wspólnicy spółki i ich udziały")
+    spolka_wspolnik_sub = spolka_wspolnik_parser.add_subparsers(dest="spolka_wspolnik_polecenie")
+    spolka_wspolnik_dodaj_parser = spolka_wspolnik_sub.add_parser(
+        "dodaj", help="dodaj wspólnika z udziałem jako ułamkiem, np. 1/2"
+    )
+    spolka_wspolnik_dodaj_parser.add_argument("--nazwa", required=True, help="imię i nazwisko albo firma wspólnika")
+    spolka_wspolnik_dodaj_parser.add_argument(
+        "--udzial", required=True, metavar="L/M", help="udział w dochodzie spółki jako ułamek, np. 1/2 albo 1/3"
+    )
+    spolka_wspolnik_dodaj_parser.add_argument(
+        "--forma",
+        required=True,
+        choices=("liniowy", "skala"),
+        help="forma opodatkowania wspólnika: liniowy (zaliczka liczona w programie) albo skala",
+    )
+    spolka_wspolnik_sub.add_parser("lista", help="pokaż wspólników i udziały")
+    spolka_zaliczki_parser = spolka_sub.add_parser("zaliczki", help="zaliczki PIT wspólników")
+    spolka_zaliczki_sub = spolka_zaliczki_parser.add_subparsers(dest="spolka_zaliczki_polecenie")
+    spolka_zaliczki_policz_parser = spolka_zaliczki_sub.add_parser(
+        "policz", help="policz i zapisz zaliczki wspólników za miesiąc z KPiR spółki"
+    )
+    spolka_zaliczki_policz_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
+    spolka_zaliczki_lista_parser = spolka_zaliczki_sub.add_parser(
+        "lista", help="pokaż zapisane zaliczki wspólników za miesiąc"
+    )
+    spolka_zaliczki_lista_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
+
     podatki_parser = subparsers.add_parser("podatki", help="wyliczenia PIT-36L i dane do DRA")
     podatki_sub = podatki_parser.add_subparsers(dest="podatki_polecenie")
 
@@ -16354,7 +16398,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "forma prawna podmiotu: 'jdg' (jednoosobowa działalność, KPiR) "
-            "albo 'sp_zoo' (spółka z o.o., pełne księgi rachunkowe). BEZ "
+            "albo 'sp_zoo' (spółka z o.o., pełne księgi rachunkowe), 'sp_cywilna' (spółka cywilna, KPiR, PIT płacą wspólnicy). BEZ "
             "wartości domyślnej — od formy zależy cała treść config.toml i "
             "to, jaką księgę podmiot prowadzi, a zmienić jej później nie "
             "można"
@@ -17585,7 +17629,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         else:
             pod_brama = args.kpir_polecenie is not None
         if pod_brama:
-            odmowa = _brama_kpir(args)
+            odmowa = _brama_ksiege_kpir(args)
             if odmowa is not None:
                 return odmowa
 
@@ -18108,7 +18152,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # `jpk/st.py`). Okno mówi to samo: `VAT i JPK` ma domyślne
         # `OBIE_KSIEGI`.
         if args.jpk_polecenie == "pkpir":
-            odmowa = _brama_kpir(args)
+            odmowa = _brama_ksiege_kpir(args)
             if odmowa is not None:
                 return odmowa
 
@@ -18464,6 +18508,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_edeklaracje(args)
     # --- edeklaracje (koniec dyspozytora) ---
 
+    if args.polecenie == "spolka" and args.spolka_polecenie is not None:
+        odmowa = _brama_spolki_cywilnej(args)
+        if odmowa is not None:
+            return odmowa
+        if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "dodaj":
+            return _polecenie_spolka_wspolnik_dodaj(args)
+        if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "lista":
+            return _polecenie_spolka_wspolnik_lista(args)
+        if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "policz":
+            return _polecenie_spolka_zaliczki_policz(args)
+        if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "lista":
+            return _polecenie_spolka_zaliczki_lista(args)
+
     if args.polecenie == "podmiot" and args.podmiot_polecenie == "zmiana-danych":
         return _polecenie_podmiot_zmiana_danych(args)
     if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "zapisz":
@@ -18476,6 +18533,104 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     parser.print_help()
     return 0
+
+
+def _brama_spolki_cywilnej(args: argparse.Namespace) -> int | None:
+    """Grupa `spolka` tylko dla spółki cywilnej. Odmowa pada przed otwarciem bazy."""
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    return _brama_rodzaju_ksiegi(args, uslugi_spolka.wymagaj_spolki_cywilnej)
+
+
+def _polecenie_spolka_wspolnik_dodaj(args: argparse.Namespace) -> int:
+    """`spolka wspolnik dodaj --nazwa N --udzial L/M --forma F`: udział wpisuje człowiek."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wspolnik = uslugi_spolka.dodaj_wspolnika_z_napisu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "spolka wspolnik dodaj"),
+            nazwa=args.nazwa,
+            udzial=args.udzial,
+            forma_opodatkowania=args.forma,
+        )
+    except (ValueError, NieprawidloweDaneError, KonfiguracjaError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Wspólnik id={wspolnik.id} {wspolnik.nazwa}: udział {wspolnik.udzial.numerator}/"
+        f"{wspolnik.udzial.denominator}, {wspolnik.forma_opodatkowania}."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_wspolnik_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KonfiguracjaError
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        lista = uslugi_spolka.wspolnicy(cfg, conn)
+    except KonfiguracjaError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    if not lista:
+        print("Brak wspólników. Dodaj: spolka wspolnik dodaj --nazwa N --udzial L/M --forma liniowy")
+    for w in lista:
+        print(f"{w.id}  {w.nazwa}  udział {w.udzial.numerator}/{w.udzial.denominator}  {w.forma_opodatkowania}")
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_zaliczki_policz(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_spolka.policz_zaliczki(
+            cfg, conn, kontekst=_kontekst(cfg, "spolka zaliczki policz"), miesiac=args.miesiac
+        )
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    for z in wynik:
+        print(
+            f"{z.miesiac}  {z.nazwa}  dochód udziału {formatuj_kwote(z.dochod_udzialu)} zł, "
+            f"podstawa narastająco {z.podstawa_narastajaco_zl} zł, "
+            f"zaliczka {formatuj_kwote(z.zaliczka)} zł (stawka {z.stawka * 100}%)"
+        )
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_zaliczki_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KonfiguracjaError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_spolka.zaliczki(cfg, conn, args.miesiac)
+    except KonfiguracjaError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    if not wynik:
+        print(f"Brak zapisanych zaliczek wspólników za {args.miesiac}.")
+    for z in wynik:
+        print(f"{z.miesiac}  {z.nazwa}  zaliczka {formatuj_kwote(z.zaliczka)} zł")
+    conn.close()
+    return 0
+
 
 
 if __name__ == "__main__":

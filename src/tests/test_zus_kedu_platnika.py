@@ -44,11 +44,12 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
-from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
+from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
@@ -1615,3 +1616,66 @@ def test_roczne_rozliczenie_poza_kodem_0510_odmawia(tmp_path, conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054000")
     assert blad.value.kod == "zus.dra_rca_roczne_kod"
+
+
+NAZWA_SPOLKI_CYWILNEJ = "PRZYKLAD SP CYWILNA"
+
+
+def test_spolka_cywilna_dra_platnikiem_jest_spolka_bez_osoby_fizycznej(tmp_path, conn, kontekst):
+    """Spółka cywilna nie ma osobowości prawnej, ale płatnikiem składek jest ona sama: II.p6 niesie
+    nazwę skróconą spółki, a II.p3 i p7–p9 (osoba fizyczna) zostają puste. Składek wspólników w pliku nie
+    ma, więc sumy są takie jak dla samych pracowników i zleceniobiorców z listy."""
+    cfg = _cfg(tmp_path, forma="sp_cywilna", nazwa=NAZWA_SPOLKI_CYWILNEJ)
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p6") == NAZWA_SPOLKI_CYWILNEJ
+    for pole in ("p3", "p7", "p8", "p9"):
+        assert xml.xpath(f"/k:KEDU/k:ZUSDRA/k:II/k:{pole}", namespaces=NS) == []
+    kody = sorted(
+        "".join(b.xpath(f"string(k:B/k:p1/k:{czesc})", namespaces=NS) for czesc in ("p1", "p2", "p3"))
+        for b in xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)
+    )
+    # Trzy osoby z listy i żadnego bloku właściciela (kod 05 10 00 nie występuje w pliku spółki).
+    assert kody == ["011000", "041100", "225000"]
+    assert wynik.skladki_spoleczne == Decimal("2774.10")  # IV.37, bez składek wspólników
+    assert wynik.do_zaplaty == Decimal("3815.67")  # IX.02
+
+
+def test_spolka_cywilna_bez_nazwy_skroconej_odmowa_bez_pliku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_cywilna", nazwa=None)
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "konfiguracja.zus_nazwa_skrocona_brak"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_spolka_cywilna_nie_dostaje_dra_wlasciciela_bo_nie_placi_skladek_za_siebie(tmp_path, conn):
+    """DRA właściciela (`dra_kedu`) to składki JDG za siebie. Spółka cywilna ich nie płaci, więc
+    odmowa idzie przed zapisem pliku, z kodem bramy księgi podatkowej spółki."""
+    cfg = _cfg(tmp_path, forma="sp_cywilna", nazwa=NAZWA_SPOLKI_CYWILNEJ)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "konfiguracja.forma_prawna_bez_pit_spolki"
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-12").exists()
+
+
+def test_spolka_cywilna_platnosci_maja_dra_platnika_bez_pit(tmp_path, conn, kontekst):
+    """Krok 6 spółki cywilnej niesie DRA płatnika z zatwierdzonej listy (tak jak spółka z o.o.),
+    a nie PIT-36L ani składkę zdrowotną wspólnika."""
+    cfg = _cfg(tmp_path, forma="sp_cywilna", nazwa=NAZWA_SPOLKI_CYWILNEJ)
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
+
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=DZIS)
+
+    rodzaje = [p.rodzaj for p in wynik.pozycje]
+    assert wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA in rodzaje
+    assert wplaty.RODZAJ_ZALICZKA_PIT not in rodzaje
+    assert wplaty.RODZAJ_SKLADKA_ZDROWOTNA not in rodzaje

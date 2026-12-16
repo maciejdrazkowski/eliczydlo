@@ -78,6 +78,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -1164,6 +1165,8 @@ class DanePlatnosci:
     #: `do_zaplaty_razem` i `po_terminie_razem` jako `Decimal`.
     do_zaplaty_razem_dec: Decimal | None = None
     po_terminie_razem_dec: Decimal | None = None
+    #: Zdania informacyjne spółki cywilnej (zaliczki wspólników), nie zobowiązania.
+    informacje: tuple[str, ...] = ()
 
 
 def _pozycja_kwotowa(
@@ -1327,7 +1330,12 @@ def dane_platnosci(
     KWARTALNEJ z `jpk.dane.zbierz_kwartal` (art. 103 ust. 2 ustawy o VAT);
     brak profilu obejmującego okres — kwota „—” z powodem, co uzupełnić.
     Symbol formularza w wierszu idzie za metodą (JPK_V7M albo JPK_V7K)."""
-    uslugi_kpir.wymagaj_kpir(cfg)
+    sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
+    if sp_cywilna:
+        # Spółka cywilna prowadzi KPiR, ale PIT i składkę płacą wspólnicy: brama księgi, nie brama PIT.
+        uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
+    else:
+        uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     rok = int(okres[:4])
     nip = cfg.firma_nip
@@ -1358,17 +1366,16 @@ def dane_platnosci(
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     miesiac_3_kwartalu = metoda is True and int(okres[5:7]) % 3 == 0
 
-    kwota_pit: Decimal | None
-    kwota_skladka: Decimal | None
-    try:
-        wynik = dane_zaliczki(cfg, conn, okres).wynik
-        kwota_pit = wynik.zaliczka_biezaca
-        kwota_skladka = wynik.skladka_zdrowotna
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_stawek_dla_roku":
-            raise
-        kwota_pit = None
-        kwota_skladka = None
+    kwota_pit: Decimal | None = None
+    kwota_skladka: Decimal | None = None
+    if not sp_cywilna:
+        try:
+            wynik = dane_zaliczki(cfg, conn, okres).wynik
+            kwota_pit = wynik.zaliczka_biezaca
+            kwota_skladka = wynik.skladka_zdrowotna
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_stawek_dla_roku":
+                raise
 
     wplacono_pit = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
@@ -1497,6 +1504,11 @@ def dane_platnosci(
         ),
     )
 
+    if sp_cywilna:
+        # PIT-36L i składka zdrowotna to zobowiązania wspólników (art. 8 ust. 1 ustawy o PIT),
+        # więc zostaje VAT spółki; zaliczki wspólników idą do `informacje`, bez kodu QR.
+        zobowiazania = tuple(z for z in zobowiazania if z.rodzaj == "vat")
+
     do_zaplaty_razem = Decimal("0")
     po_terminie_razem = Decimal("0")
     for kwota, wplacono, termin in (
@@ -1519,6 +1531,7 @@ def dane_platnosci(
         zobowiazania=zobowiazania,
         do_zaplaty_razem_dec=do_zaplaty_razem,
         po_terminie_razem_dec=po_terminie_razem,
+        informacje=uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres) if sp_cywilna else (),
     )
 
 
