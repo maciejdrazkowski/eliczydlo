@@ -163,7 +163,7 @@ def test_zaplata_nizsza_w_zlotych_zostaje_pominieta_i_faktura_otwarta(spolka) ->
 
     assert wynik.domkniete == ()
     assert len(wynik.pominiete) == 1
-    assert "mniejsza od zobowiązania" in wynik.pominiete[0].powod
+    assert "mniejsza niż zobowiązanie" in wynik.pominiete[0].powod
     assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
 
 
