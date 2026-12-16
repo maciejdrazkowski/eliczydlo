@@ -2171,6 +2171,12 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
         rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY,
         rejestr_regul.CIT_STRATA_LATA,
+        rejestr_regul.CIT_EST_STAWKA_MALY,
+        rejestr_regul.CIT_EST_STAWKA_POZOSTALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_MALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_POZOSTALY,
+        rejestr_regul.DYWIDENDA_PIT_STAWKA,
+        rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA,
         rejestr_regul.UOR_MIKRO_AKTYWA_ZL,
         rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL,
         rejestr_regul.UOR_MIKRO_ZATRUDNIENIE,
@@ -2193,6 +2199,7 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
