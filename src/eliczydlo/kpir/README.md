@@ -140,8 +140,15 @@ funkcje co CLI (`klienci.polecenia.wspolnicy_spolki`, `dodaj_wspolnika_spolki`, 
 `TOR_JDG` w `web/ekrany_gui.py`) nie powstają przy spółce cywilnej, a przy odmowie PIT w usłudze
 taka sama odmowa wskazuje drogę do wspólników.
 
-Płatności miesiąca (`dane_platnosci`) i DRA (`zus.dra_kedu`) nadal odmawiają spółce cywilnej bramą PIT
-w usłudze: ekran jest w nawigacji, a odmowa przychodzi przy wejściu (patrz raport kroku).
+Płatności miesiąca spółki (krok 6, `uslugi.rozliczenie.platnosci_miesiaca`, i `uslugi.podatki.dane_platnosci`)
+nioszą VAT spółki z jej NIP-em i mikrorachunkiem. PIT-36L i składka zdrowotna wspólników nie są pozycjami
+spółki. Zaliczki wspólników to zdania w informacjach, bez kodu QR i bez sumy; przed `spolka zaliczki policz`
+mówią, że zaliczki nie są policzone, a nie podają zera.
+
+DRA płatnika spółki (gdy zatrudnia) idzie jak w spółce z o.o.: płatnikiem jest spółka, nazwa skrócona z
+`[zus] nazwa_skrocona_platnika` w II.p6, a II.p3 oraz p7 do p9 (osoba fizyczna) są puste. Składek wspólników w pliku
+nie ma. DRA właściciela (`zus.dra_kedu`) odmawia spółce kodem `konfiguracja.forma_prawna_bez_pit_spolki`, bo
+składek za siebie spółka nie płaci.
 
 ## Samochód osobowy w użytku mieszanym
 

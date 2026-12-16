@@ -13,6 +13,7 @@ from fractions import Fraction
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 from eliczydlo.podatki.wspolnicy import Wspolnik, ZaliczkaWspolnika
 
@@ -155,5 +156,25 @@ def policz_zaliczki(
 def zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str) -> tuple[ZaliczkaWspolnika, ...]:
     wymagaj_spolki_cywilnej(cfg)
     return podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
+
+
+def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[str, ...]:
+    """Zaliczki PIT wspólników za `miesiac` jako zdania informacyjne ekranu Płatności.
+
+    Zaliczkę płaci wspólnik sam, na własny mikrorachunek podatkowy, więc spółka nie ma dla niej
+    kodu QR ani pozycji w sumie: to informacja, nie zobowiązanie spółki. Brak policzonych zaliczek
+    jest powodem, a nie zerem: kwota nieznana nie może wyglądać na zapłaconą."""
+    zaliczki_miesiaca = podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
+    if not zaliczki_miesiaca:
+        return (
+            f"Zaliczki PIT wspólników za {miesiac} nie są policzone: `spolka zaliczki policz` "
+            "liczy je od dochodu spółki z KPiR.",
+        )
+    return tuple(
+        f"Zaliczka PIT wspólnika {z.nazwa} ({z.udzial.numerator}/{z.udzial.denominator}) za {miesiac}: "
+        f"{formatuj_kwote(z.zaliczka)} zł. Wpłaca ją wspólnik na swój mikrorachunek podatkowy, "
+        "kwota nie wchodzi do zobowiązań spółki."
+        for z in zaliczki_miesiaca
+    )
 
 

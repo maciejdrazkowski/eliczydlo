@@ -116,6 +116,7 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -2915,6 +2916,82 @@ def _platnosci_miesiaca_ksiegi(
     )
 
 
+def _platnosci_miesiaca_spolki_cywilnej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzisiaj: date | None,
+) -> PlatnosciMiesiaca:
+    """Krok 6 spółki cywilnej: wyłącznie VAT spółki, z jej NIP-em i mikrorachunkiem.
+
+    PIT-36L i składka zdrowotna należą do wspólników, bo każdy z nich rozlicza PIT od swojego
+    udziału (art. 8 ust. 1 ustawy o PIT). Spółka nie ma tych pozycji i ich nie liczy. Zaliczki
+    wspólników idą do informacji (`uslugi.spolka_cywilna.zdania_zaliczek_wspolnikow`), bez kodu QR
+    i bez sumy, bo płaci je wspólnik na własny mikrorachunek."""
+    rok = int(okres[:4])
+    miesiac = int(okres[5:7])
+    nip = cfg.firma_nip
+
+    try:
+        mikrorachunek = podatki_mikrorachunek.numer_z_odstepami(nip)
+    except NieprawidloweDaneError:
+        mikrorachunek = ""
+
+    dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
+    pierwszy_dzien_okresu, ostatni_dzien_okresu = _granice_miesiaca(okres)
+    odbiorca_urzedu = uslugi_podatki.odbiorca_urzedu_skarbowego(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=pierwszy_dzien_okresu,
+        ostatni_dzien_okresu=ostatni_dzien_okresu,
+        data_wytworzenia=dzien_wytworzenia,
+    )
+
+    termin_vat = _termin_kolejnego_miesiaca(rok, miesiac, 25).isoformat()
+    wplacono_vat = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok).get(
+        okres, Decimal("0")
+    )
+    vat = _zobowiazanie_vat(
+        conn,
+        cfg,
+        okres,
+        nip=nip,
+        termin=termin_vat,
+        odbiorca=odbiorca_urzedu,
+        rachunek=mikrorachunek,
+        wplacono=wplacono_vat,
+    )
+    # Kwartalnik poza miesiącem 3 kwartału nie ma wpłaty (`vat` = None): zero jest wtedy
+    # prawdziwą sumą. Kwota nieznana unieważnia sumę, tak jak w kroku 6 spółki z o.o.
+    kwota_vat = vat.kwota if vat is not None else Decimal("0")
+    razem: Decimal | None = None
+    pozostalo: Decimal | None = None
+    if kwota_vat is not None:
+        razem = kwota_vat
+        pozostalo = max(kwota_vat - wplacono_vat, Decimal("0"))
+
+    stan = stan_miesiaca(cfg, conn, okres)
+    krok5 = stan.kroki[4]
+
+    return PlatnosciMiesiaca(
+        okres=okres,
+        pozycje=() if vat is None else (vat,),
+        razem_tekst=_KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł",
+        zarejestrowano_tekst=f"{formatuj_kwote(wplacono_vat)} zł",
+        pozostalo_tekst=_KWOTA_NIEZNANA if pozostalo is None else f"{formatuj_kwote(pozostalo)} zł",
+        zablokowane=krok5.status == "Zablokowane",
+        powod_blokady=krok5.powod_blokady,
+        razem=razem,
+        zarejestrowano=wplacono_vat,
+        pozostalo=pozostalo,
+        informacje=(
+            *_informacja_vat(conn, cfg, okres),
+            *uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres),
+        ),
+    )
+
+
 #: Zobowiązania płatnika z wypłat: zaliczka PIT-4 i składki ZUS (DRA). Dochodzą do
 #: krok 6 w każdej księdze, bo wypłata z zatwierdzonej listy to zaliczka pobrana przez
 #: płatnika niezależnie od rodzaju księgi (art. 42 ust. 1 ustawy o PIT).
@@ -3124,8 +3201,9 @@ def platnosci_miesiaca(
     ## Gałąź spółki
 
     Wszystko, co powyżej dotyczy PIT-36L i składki zdrowotnej, jest
-    zobowiązaniem OSOBY FIZYCZNEJ. Spółka płaci zaliczkę CIT i VAT —
-    `_platnosci_miesiaca_ksiegi` niżej. Wspólne zostają trzy rzeczy i to
+    zobowiązaniem OSOBY FIZYCZNEJ. Spółka z o.o. płaci zaliczkę CIT i VAT —
+    `_platnosci_miesiaca_ksiegi` niżej. Spółka cywilna nie płaci PIT ani składki
+    wspólników, więc zostaje jej VAT — `_platnosci_miesiaca_spolki_cywilnej`. Wspólne zostają trzy rzeczy i to
     nie przypadkiem: mikrorachunek podatkowy (ten sam numer dla CIT, PIT
     i VAT), `uslugi.podatki.odbiorca_urzedu_skarbowego` (ten sam urząd) i
     reguła terminu (`_termin_kolejnego_miesiaca`). Drugi zestaw tych
@@ -3138,7 +3216,9 @@ def platnosci_miesiaca(
     pozycji nie dostaje. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
-    if _prowadzi_ksiegi(cfg):
+    if uslugi_spolka.jest_spolka_cywilna(cfg):
+        bazowe = _platnosci_miesiaca_spolki_cywilnej(cfg, conn, okres, dzisiaj=dzisiaj)
+    elif _prowadzi_ksiegi(cfg):
         bazowe = _platnosci_miesiaca_ksiegi(cfg, conn, okres, dzisiaj=dzisiaj)
     else:
         bazowe = _platnosci_miesiaca_jdg(cfg, conn, okres, dzisiaj=dzisiaj)
