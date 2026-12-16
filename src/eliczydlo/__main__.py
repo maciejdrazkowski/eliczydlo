@@ -2585,7 +2585,7 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
 
 
 def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
-    """`podatki zawieszenie dodaj|lista|usun`: okresy zawieszenia z CEIDG
+    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe`: okresy zawieszenia z CEIDG
     (`uslugi.zawieszenie`). Odmowy (krótszy niż minimum z rejestru, nakładanie, pracownik w
     umowie) wychodzą jako `BŁĄD:` przed jakimkolwiek zapisem."""
     from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -2610,10 +2610,28 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 cfg, conn, _kontekst(cfg, f"podatki zawieszenie usun {args.id}"), args.id
             )
             print(f"Usunięto zawieszenie nr {args.id}.")
+        elif args.zawieszenie_polecenie == "ustaw-kasowe":
+            uslugi_zawieszenie.ustaw_przychody_kasowe(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie ustaw-kasowe {args.id}"),
+                args.id,
+                kasowe=args.przychody_kasowe == "tak",
+            )
+            print(
+                f"Zapisano odpowiedź dla zawieszenia nr {args.id}: przychody kasowe "
+                f"{args.przychody_kasowe}."
+            )
         else:
             for z in uslugi_zawieszenie.lista(conn):
                 do_tekst = z.do.isoformat() if z.do else "odwołania"
-                print(f"{z.id}: od {z.od.isoformat()} do {do_tekst}, podstawa: {z.podstawa}")
+                kasowe_tekst = {True: "tak", False: "nie", None: "brak odpowiedzi"}[
+                    z.przychody_kasowe
+                ]
+                print(
+                    f"{z.id}: od {z.od.isoformat()} do {do_tekst}, podstawa: {z.podstawa}, "
+                    f"metoda kasowa (art. 14c): {kasowe_tekst}"
+                )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -13833,6 +13851,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")
     zawieszenie_usun = zawieszenie_sub.add_parser("usun", help="usuń błędnie wpisany okres")
     zawieszenie_usun.add_argument("--id", required=True, type=int)
+    zawieszenie_kasowe = zawieszenie_sub.add_parser(
+        "ustaw-kasowe",
+        help="odpowiedz, czy przychody i koszty okresu są z metody kasowej (art. 14c PIT)",
+    )
+    zawieszenie_kasowe.add_argument("--id", required=True, type=int)
+    zawieszenie_kasowe.add_argument(
+        "--przychody-kasowe",
+        required=True,
+        choices=["tak", "nie"],
+        help=(
+            "tak: rozliczane metodą kasową, zostają w podstawie składki; nie: wyłączone "
+            "z podstawy (art. 81 ust. 2zd pkt 1 ustawy o świadczeniach opieki zdrowotnej)"
+        ),
+    )
 
     profil_parser = podatki_sub.add_parser(
         "profil",
@@ -17504,6 +17536,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.zawieszenie_polecenie == "usun":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "lista":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "ustaw-kasowe":
                 return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":

@@ -282,25 +282,166 @@ def skladki_miesieczne(
     return tuple(wynik)
 
 
+def _wpisy_zbycia_roku(conn: sqlite3.Connection, rok: int) -> tuple[dict[int, Decimal], set[int]]:
+    """Wpisy KPiR roku `rok`, które niosą zbycie składnika majątku: przychód
+    wyłączony z podstawy przez `wylaczenie_ze_skladki` (po `kpir_wpis_id`, także
+    faktura, z której zbycie wzięło przychód) oraz wpis kosztowy zbycia z
+    `srodek_trwaly.kpir_wpis_zbycia_id`. Zwraca `({wpis: przychód wyłączony},
+    {wpisy kosztowe zbycia})`."""
+    przychod_wyl: dict[int, Decimal] = {}
+    for wpis_id, przychod in conn.execute(
+        "SELECT kpir_wpis_id, przychod FROM wylaczenie_ze_skladki "
+        "WHERE rok = ? AND kpir_wpis_id IS NOT NULL",
+        (rok,),
+    ).fetchall():
+        przychod_wyl[wpis_id] = przychod_wyl.get(wpis_id, Decimal("0")) + Decimal(przychod)
+    koszt_zbycia = {
+        w[0]
+        for w in conn.execute(
+            "SELECT kpir_wpis_zbycia_id FROM srodek_trwaly WHERE kpir_wpis_zbycia_id IS NOT NULL"
+        ).fetchall()
+    }
+    return przychod_wyl, koszt_zbycia
+
+
+def _ma_identyfikator_kontrahenta(kol5: str | None) -> bool:
+    """Kol. 5 to kod kraju i identyfikator podatkowy (dla PL: „PL” + NIP). Sam kod
+    kraju oznacza kontrahenta bez identyfikatora, czyli osobę, która nie prowadzi
+    działalności."""
+    return kol5 is not None and len(kol5.strip()) > 2
+
+
 def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
-    """Przychody i koszty KPiR roku `rok` zapisane w dniach zawieszenia działalności.
-    Koszt liczy `kpir.kolumny.koszty_do_dochodu`, tak jak `dochod_roczny`."""
+    """`(przychód, koszt)` KPiR roku `rok` z okresów zawieszenia, które art. 81 ust. 2zd
+    pkt 1 ustawy o świadczeniach wyłącza z podstawy rocznej. Zwracane kwoty to te,
+    które WYCHODZĄ z podstawy: przychód się odejmuje, koszt dodaje z powrotem.
+
+    Przynależność wpisu do zawieszenia wyznacza jego data. Odpis amortyzacyjny ma
+    datę pierwszego dnia swojego miesiąca, więc należy do zawieszenia tylko wtedy,
+    gdy ten pierwszy dzień leży w zawieszeniu. Zawieszenie od 2.09 nie obejmuje
+    odpisu za wrzesień (1.09), a zawieszenie od 1.09 go obejmuje.
+
+    Zbycie składników majątku z tych dni tu NIE wchodzi: wyłącza je pkt 3, a
+    `_sumy_zbycia_majatku_roku` odejmuje je raz, w całości. Gdyby wpis zbycia
+    trafił tu też, koszt zbycia wróciłby do podstawy dwa razy.
+
+    Odpowiedź „nie” wyłącza z podstawy cały przychód i koszt okresu.
+
+    Odpowiedź „tak” (metoda kasowa, art. 14c PIT) zostawia w podstawie:
+    - koszty okresu poza odpisami: art. 22 ust. 4a i 4b PIT potrąca tylko koszty
+      kasowe, a ust. 4a wyłącza z nich koszty z ust. 8, czyli odpisy amortyzacyjne.
+      Program nie rozdziela pozostałych kosztów na kasowe i niekasowe, więc przyjmuje
+      je jako kasowe. Odpis wychodzi z podstawy zawsze;
+    - przychody z art. 14c ust. 4 i 5 PIT: z transakcji z przedsiębiorcą, udokumentowane
+      fakturą, bez podmiotów powiązanych. Przychód od kontrahenta bez identyfikatora
+      (osoba nieprowadząca działalności) albo wpis, który nie jest sprzedażą, nie spełnia
+      ust. 4 i wychodzi z podstawy jak przy „nie”. Przychód przedsiębiorcy z NIP wymaga
+      ustalenia, czy jest udokumentowany fakturą, czy kontrahent nie jest podmiotem
+      powiązanym (ust. 5 pkt 1) i czy terminy faktury są dopuszczalne (ust. 4 pkt 2).
+      Program tego nie wie, więc odmawia i wymienia wpisy do ustalenia.
+
+    Okres bez odpowiedzi z przychodem albo kosztem poza zbyciem to odmowa: program
+    nie wie, czy to metoda kasowa, a od tego zależy kwota."""
+    przychod_wyl, koszt_zbycia = _wpisy_zbycia_roku(conn, rok)
     wiersze = conn.execute(
-        "SELECT w.kol11_razem_przychod, w.kol12_zakup_towarow, "
-        "w.kol13_koszty_uboczne_zakupu, w.kol16_razem_wydatki FROM kpir_wpis AS w "
-        "WHERE w.rok = ? AND EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
+        "SELECT w.id, w.lp, w.kol5_id_podatkowy_kraj, w.zrodlo_typ, "
+        "w.kol11_razem_przychod, w.kol12_zakup_towarow, "
+        "w.kol13_koszty_uboczne_zakupu, w.kol16_razem_wydatki, w.data_zdarzenia, "
+        "EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
+        "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31') "
+        "AND z.przychody_kasowe = 1) AS kasowe, "
+        "EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
+        "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31') "
+        "AND z.przychody_kasowe IS NULL) AS bez_odpowiedzi "
+        "FROM kpir_wpis AS w WHERE w.rok = ? AND EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31'))",
         (rok,),
     ).fetchall()
-    przychod = sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
-    koszty = sum(
-        (
-            kolumny.koszty_do_dochodu(Decimal(w[1]), Decimal(w[2]), Decimal(w[3]))
-            for w in wiersze
-        ),
-        Decimal("0"),
-    )
-    return przychod, koszty
+    wykluczony_przychod = Decimal("0")
+    wykluczony_koszt = Decimal("0")
+    nieustalone: list[tuple[str, str, Decimal]] = []
+    for (
+        wpis_id,
+        lp,
+        kol5,
+        zrodlo_typ,
+        kol11,
+        kol12,
+        kol13,
+        kol16,
+        data_zdarzenia,
+        kasowe,
+        bez_odpowiedzi,
+    ) in wiersze:
+        przychod_wpisu = Decimal(kol11) - przychod_wyl.get(wpis_id, Decimal("0"))
+        koszt_wpisu = (
+            Decimal("0")
+            if wpis_id in koszt_zbycia
+            else kolumny.koszty_do_dochodu(Decimal(kol12), Decimal(kol13), Decimal(kol16))
+        )
+        if bez_odpowiedzi and (przychod_wpisu != 0 or koszt_wpisu != 0):
+            zawieszenie = conn.execute(
+                "SELECT id, od, do FROM okres_zawieszenia "
+                "WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
+                (data_zdarzenia,),
+            ).fetchone()
+            okres = (
+                f"nr {zawieszenie[0]}, od {zawieszenie[1]} "
+                f"do {zawieszenie[2] or 'odwołania'}"
+            )
+            raise PodatkiError(
+                f"Okres zawieszenia {okres} ma wpisy w KPiR, a program nie wie, czy "
+                "przychody i koszty z tego okresu są rozliczane metodą kasową (art. 14c "
+                "i art. 22 ust. 4a–4b ustawy o PIT). Od tego zależy, czy zostają w podstawie "
+                "składki (art. 81 ust. 2zd pkt 1 ustawy o świadczeniach opieki zdrowotnej). "
+                "Rozstrzygnij "
+                f"poleceniem: podatki zawieszenie ustaw-kasowe --id {zawieszenie[0]} "
+                "--przychody-kasowe tak|nie",
+                kod="podatki.zawieszenie_metoda_kasowa_nierozstrzygnieta",
+            )
+        if not kasowe:
+            wykluczony_przychod += przychod_wpisu
+            wykluczony_koszt += koszt_wpisu
+            continue
+        # Odpowiedź „tak”: koszty zostają w podstawie, z wyjątkiem odpisów (ust. 8),
+        # których art. 22 ust. 4a nie obejmuje.
+        if zrodlo_typ == "odpis_amortyzacyjny":
+            wykluczony_koszt += koszt_wpisu
+        if przychod_wpisu == 0:
+            continue
+        # Sprzedaż dla przedsiębiorcy z NIP: o jej wejściu do art. 14c rozstrzyga powiązanie
+        # i termin faktury, których wpis nie niesie. Wszystko inne (bez NIP, nie sprzedaż)
+        # jest poza art. 14c już z samych danych wpisu.
+        if zrodlo_typ == "faktura_sprzedazy" and _ma_identyfikator_kontrahenta(kol5):
+            nieustalone.append((str(data_zdarzenia), kol5 or "", przychod_wpisu))
+        else:
+            wykluczony_przychod += przychod_wpisu
+    if nieustalone:
+        zaw_ids: set[int] = set()
+        opisy: list[str] = []
+        for data, kontrahent, kwota in nieustalone:
+            zawieszenie = conn.execute(
+                "SELECT id FROM okres_zawieszenia WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
+                (data,),
+            ).fetchone()
+            zaw_ids.add(zawieszenie[0])
+            opisy.append(f"{data}, kontrahent {kontrahent}, przychód {kwota} zł")
+        polecenia = " albo ".join(
+            f"podatki zawieszenie ustaw-kasowe --id {zaw} --przychody-kasowe nie"
+            for zaw in sorted(zaw_ids)
+        )
+        raise PodatkiError(
+            "Okres zawieszenia ma przychody od przedsiębiorców z NIP. Metoda kasowa "
+            "obejmuje je tylko wtedy, gdy spełniają art. 14c ust. 4–5 PIT, a program nie "
+            "wie, czy przychód jest udokumentowany fakturą, czy kontrahent nie jest podmiotem "
+            "powiązanym (ust. 5 pkt 1) i czy terminy faktury są dopuszczalne (ust. 4 pkt 2). "
+            "Do ustalenia: "
+            + "; ".join(opisy)
+            + ". Przy odpowiedzi „tak” roczna podstawa nie zostanie policzona, dopóki to nie "
+            f"będzie ustalone. Odpowiedź „nie” wyłącza te przychody z podstawy: {polecenia}.",
+            kod="podatki.zawieszenie_kasowe_nieustalone",
+        )
+    return wykluczony_przychod, wykluczony_koszt
 
 
 def _sumy_zbycia_majatku_roku(
