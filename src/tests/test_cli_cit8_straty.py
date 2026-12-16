@@ -1,0 +1,71 @@
+"""Straty CIT-8 przez `main(argv)` na prawdziwej bazie spółki: wpis, odliczenie i odmowa.
+
+CLI woła te same funkcje co okno i strona (`klienci.polecenia`), więc liczby i odmowy są jak w
+`test_uslugi_cit8_straty.py`; tu sprawdzamy kod wyjścia, komunikat i wiersz w bazie."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> Path:
+    inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    return tmp_path / "spolka"
+
+
+def _uruchom(katalog: Path, *argv: str) -> int:
+    return main(["--config", str(katalog / "config.toml"), *argv])
+
+
+def _wiersze(katalog: Path, sql: str) -> list[tuple]:
+    conn = db.polacz(core_config.wczytaj(katalog).sciezka("baza_danych"))
+    try:
+        return conn.execute(sql).fetchall()
+    finally:
+        conn.close()
+
+
+def test_cli_strata_i_odliczenie_zapisuja_sie_w_bazie(spolka, capsys):
+    assert _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "100000,00") == 0
+    assert _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "50000,00"
+    ) == 0
+    assert _wiersze(spolka, "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty") == [(2027, 5000000, 0)]
+    assert "zapisane" in capsys.readouterr().out
+
+
+def test_cli_odliczenie_ponad_polowe_odmowa_z_kodem_1_bez_zapisu(spolka, capsys):
+    _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "100000,00")
+    capsys.readouterr()
+    kod = _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "50001,00"
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie
+    assert "50000.00 zł" in wyjscie
+    assert _wiersze(spolka, "SELECT COUNT(*) FROM cit_odliczenie_straty") == [(0,)]
+
+
+def test_cli_strata_bez_podpolecenia_nie_odlicza(spolka):
+    # Bez `dodaj` ani `odlicz` polecenie nie może wejść w odliczenie z brakującymi argumentami.
+    with pytest.raises(SystemExit, match="brak podpolecenia"):
+        _uruchom(spolka, "cit", "cit8", "strata")
+    assert _wiersze(spolka, "SELECT COUNT(*) FROM cit_odliczenie_straty") == [(0,)]

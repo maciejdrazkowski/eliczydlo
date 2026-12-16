@@ -164,6 +164,8 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0168_dowod_wdt_eksportu",
         "0169_rejestr_vat_wewnetrzny",
         "0170_polityka_bez_rowna_podatkowej",
+        "0171_cit8_odpowiedzi",
+        "0172_cit_straty",
         "0173_sprawozdanie_zatrudnienie",
         "0174_polityka_konto_emerytalne",
         "0175_sprawozdanie_podpis_badanie",
