@@ -257,6 +257,12 @@ MAPA: dict[str, Wpis] = {
     "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
+    "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
+    "zloz_zawiadomienie_estonski": Wpis("estonski", "5e"),
+    "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
+    "zaplac_podstawe_estonski": Wpis("estonski", "5e"),
+    "cit8e_estonski": Wpis("estonski", "5e"),
 }
 
 

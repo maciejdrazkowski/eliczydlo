@@ -36,7 +36,7 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 #: Testy w `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika.py`.
 # "5d": PIT-4R i PIT-11 (E5d): okno i strona, testy w `test_gui_deklaracje_place.py`
 #: i `web/test_web_deklaracje_place.py`.
-ETAPY = ("1e", "2", "3", "4", "5", "5b", "5c", "5d", "w3")
+ETAPY = ("1e", "2", "3", "4", "5", "5b", "5c", "5d", "5e", "w3")
 
 #: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
 # stronie; test egzekwuje to dla każdego etapu z tego zbioru (ekran
@@ -126,6 +126,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_KPIR, "3"),
     EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_KPIR, "2"),
     EkranGui("cit", "cit", "Podatek CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
+    EkranGui("estonski", "estonski", "Estoński CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "5e"),
     EkranGui("jpk_kr_pd", "jpk_kr_pd", "JPK_KR_PD", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
     EkranGui("podatki_lokalne", "podatki_lokalne", "Podatki lokalne", "Podatki i deklaracje", TOR_KPIR, "3"),
     EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
