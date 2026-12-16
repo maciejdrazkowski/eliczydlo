@@ -36,9 +36,9 @@ _POL_PROPORCJA = "proporcja"
 _POL_HARMONOGRAM = "harmonogram"
 _UDZIALY = ((50, "50 % VAT"), (100, "100 % VAT"))
 _PRAWA = (
-    ("pelne", "Pełne"),
+    ("pelne", "Pełne (czynności opodatkowane)"),
     ("czesciowe", "Częściowe (proporcja)"),
-    ("brak", "Brak"),
+    ("brak", "Brak (czynności zwolnione albo niepodlegające)"),
 )
 
 
@@ -83,6 +83,9 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_rok = QLineEdit()
         self._zmiana_rok.setObjectName("korekty_zmiana_rok_oddania")
         self._zmiana_rok.setPlaceholderText("RRRR, tylko gdy środka nie ma w ewidencji")
+        self._zmiana_miesiac = QLineEdit()
+        self._zmiana_miesiac.setObjectName("korekty_zmiana_miesiac_oddania")
+        self._zmiana_miesiac.setPlaceholderText("MM, tylko do 15 000 zł bez ewidencji")
         self._zmiana_nieruchomosc = QComboBox()
         self._zmiana_nieruchomosc.setObjectName("korekty_zmiana_nieruchomosc")
         self._zmiana_nieruchomosc.addItem("wybierz", "")
@@ -143,6 +146,11 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana_srodek.addWidget(QLabel("Nieruchomość (okres korekty):"))
         uklad_zmiana_srodek.addWidget(self._zmiana_nieruchomosc)
 
+        uklad_zmiana_miesiac = QHBoxLayout()
+        uklad_zmiana_miesiac.addWidget(QLabel("Miesiąc oddania (do 15 000 zł, bez ewidencji):"))
+        uklad_zmiana_miesiac.addWidget(self._zmiana_miesiac)
+        uklad_zmiana_miesiac.addStretch()
+
         uklad_zmiana_proporcja = QHBoxLayout()
         uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
         uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
@@ -168,6 +176,7 @@ class PanelKorektVat(QGroupBox):
         uklad.addLayout(uklad_pojazd_cechy)
         uklad.addLayout(uklad_zmiana)
         uklad.addLayout(uklad_zmiana_srodek)
+        uklad.addLayout(uklad_zmiana_miesiac)
         uklad.addLayout(uklad_zmiana_proporcja)
         uklad.addLayout(uklad_ulga)
         uklad.addLayout(uklad_proporcja)
@@ -216,6 +225,7 @@ class PanelKorektVat(QGroupBox):
             prawo_do_odliczenia=str(self._zmiana_prawo.currentData()),
             proporcja_tekst=self._zmiana_proporcja.text(),
             rok_oddania_tekst=self._zmiana_rok.text(),
+            miesiac_oddania_tekst=self._zmiana_miesiac.text(),
             nieruchomosc_tekst=str(self._zmiana_nieruchomosc.currentData() or ""),
             opis="Zmiana prawa do odliczenia środka trwałego",
         )

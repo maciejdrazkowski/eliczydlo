@@ -39,14 +39,15 @@
     <div id="wynik-korekty-pojazd" aria-live="polite"></div>
   </details>
   <details class="sekcja" id="korekty-zmiana">
-    <summary>Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a)</summary>
-    <p class="przytlumiony">Korekta wartości powyżej 15 000 zł idzie do K_44 w pierwszym okresie roku następnego, przez pozostałe lata okresu: 5 lat od roku oddania do użytkowania, a 10 lat dla nieruchomości i prawa wieczystego użytkowania gruntu. Rok oddania wpisz tylko, gdy środka nie ma w ewidencji.</p>
+    <summary>Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a i 7b)</summary>
+    <p class="przytlumiony">Korekta wartości powyżej 15 000 zł idzie do K_44 w pierwszym okresie roku następnego, przez pozostałe lata okresu: 5 lat od roku oddania do użytkowania, a 10 lat dla nieruchomości i prawa wieczystego użytkowania gruntu. Wartość do 15 000 zł daje jedną korektę w deklaracji za miesiąc zmiany, jeśli zmiana jest wyłączna i wypada w 12 miesiącach od końca okresu oddania (art. 91 ust. 7c). Rok oddania wpisz tylko, gdy środka nie ma w ewidencji; miesiąc oddania także, gdy wartość do 15 000 zł.</p>
     {% call formularz("/vat-jpk/korekty/zmiana", "wynik-korekty-zmiana", token_zmiana, "Zapisz zmianę") %}
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", tryb="numeric", podpowiedz="numer faktury zakupu", prefiks="korekty-zmiana-") }}
       {{ pole("data_zmiany", "Data zmiany", typ="date", prefiks="korekty-zmiana-") }}
-      {{ wybor("prawo", "Prawo do odliczenia po zmianie", [("pelne", "Pełne"), ("czesciowe", "Częściowe (proporcja)"), ("brak", "Brak")], prefiks="korekty-zmiana-") }}
+      {{ wybor("prawo", "Prawo do odliczenia po zmianie", [("pelne", "Pełne (czynności opodatkowane)"), ("czesciowe", "Częściowe (proporcja)"), ("brak", "Brak (czynności zwolnione albo niepodlegające)")], prefiks="korekty-zmiana-") }}
       {{ pole("proporcja", "Proporcja po zmianie (tylko częściowe)", wymagane=False, podpowiedz="np. 80", prefiks="korekty-zmiana-") }}
       {{ pole("rok_oddania", "Rok oddania do użytkowania (bez ewidencji środka)", wymagane=False, podpowiedz="np. 2024", prefiks="korekty-zmiana-") }}
+      {{ pole("miesiac_oddania", "Miesiąc oddania (bez ewidencji, tylko do 15 000 zł)", wymagane=False, podpowiedz="np. 3", prefiks="korekty-zmiana-") }}
       {{ wybor("nieruchomosc", "Nieruchomość albo prawo wieczystego użytkowania gruntu", [("tak", "tak, 10 lat"), ("nie", "nie, 5 lat")], pusta="wybierz", radio_do=0, prefiks="korekty-zmiana-") }}
     {% endcall %}
     <div id="wynik-korekty-zmiana" aria-live="polite"></div>

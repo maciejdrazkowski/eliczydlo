@@ -194,6 +194,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0189_stawka_vat_spisu_zakonczenia",
         "0203_zawieszenie_pelny_luty",
         "0204_srodek_korekty_vat",
+        "0214_srodek_korekty_do_15000",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -560,6 +561,46 @@ def test_wpis_migracji_odmawia_nazwy_spoza_wzorca(wersja):
 
 
 def test_wszystkie_pliki_migracji_maja_poprawna_nazwe():
-    """Asercja nie może odrzucić żadnej migracji z repo."""
+    """Asercja nie może odrzucić każdej migracji z repo."""
     for plik in db.dostepne_migracje():
         assert db._WERSJA_MIGRACJI.fullmatch(plik.stem), plik.name
+
+
+def test_migracja_0214_przebudowa_zachowuje_wiersze_i_dopuszcza_brak_nieruchomosci(tmp_path):
+    """0214 przebudowuje `rejestr_vat_srodek_korekty`. Wiersz z rokiem i rodzajem zostaje bez zmian,
+    a nowy wiersz środka do 15 000 zł może mieć rodzaj NULL i miesiąc oddania. Miesiąc spoza 1-12
+    odrzuca CHECK."""
+    katalog = tmp_path / "przed0214"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0214_srodek_korekty_do_15000":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0214.db")
+    db.migruj(conn, katalog=katalog)
+    # Wiersze bez faktury zakupu: klucz obcy nie ma tu znaczenia, a test dotyczy samej tabeli.
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, nieruchomosc) "
+        "VALUES (7, 2024, 1)"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT faktura_zakupu_id, rok_oddania, miesiac_oddania, nieruchomosc "
+        "FROM rejestr_vat_srodek_korekty"
+    ).fetchall() == [(7, 2024, None, 1)]
+    # Migracja 0214 zapala klucze obce z powrotem, a ten wiersz też nie ma faktury zakupu.
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, miesiac_oddania, nieruchomosc) "
+        "VALUES (8, 2026, 3, NULL)"
+    )
+    assert conn.execute(
+        "SELECT miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = 8"
+    ).fetchone() == (3, None)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, miesiac_oddania) VALUES (9, 13)"
+        )

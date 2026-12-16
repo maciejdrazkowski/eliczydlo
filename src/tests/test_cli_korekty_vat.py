@@ -17,7 +17,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
 _START = date(2027, 1, 1)
@@ -123,3 +123,52 @@ def test_zmiana_z_zla_data_to_odmowa_przed_zapisem(jdg, capsys):
     ) == 1
 
     assert "ODMOWA" in capsys.readouterr().out
+
+
+def _srodek_do_15000_w_bazie(plik: Path) -> int:
+    # Zakup w 2027 za 12 000 zł netto i 2 760 zł VAT, odliczony w całości; wartość początkowa 12 000 zł.
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        oznacz_profil_vat(conn)
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="12000.00", vat="2760.00", data="2027-01-15", przyjecie_ksef="2027-01-15"
+        )
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+        conn.commit()
+    finally:
+        conn.close()
+    return faktura
+
+
+def test_srodek_do_15000_zmiana_wypisuje_jednorazowa_korekte_k44(jdg, capsys):
+    # Oddany w 03.2027, zmiana w 10.2027 na czynności zwolnione: korekta w dół o cały VAT, 2 760 zł,
+    # w deklaracji za 2027-10 (art. 91 ust. 7b i 7c). Miesiąc oddania podany, bo środka nie ma w ewidencji.
+    faktura = _srodek_do_15000_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "zmiana-przeznaczenia", "--faktura-zakup", str(faktura), "--od", "2027-10-01",
+        "--prawo", "brak", "--rok-oddania", "2027", "--miesiac-oddania", "3",
+    ) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "K_44 -2760.00 zł w deklaracji za 2027-10" in wyjscie
+
+
+def test_srodek_do_15000_bez_miesiaca_oddania_to_odmowa(jdg, capsys):
+    faktura = _srodek_do_15000_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "zmiana-przeznaczenia", "--faktura-zakup", str(faktura), "--od", "2027-10-01",
+        "--prawo", "brak", "--rok-oddania", "2027",
+    ) == 1
+
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie
+    assert "Brak miesiąca oddania" in wyjscie
+    cfg = core_config.wczytaj(sciezka_config=jdg)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    finally:
+        conn.close()
