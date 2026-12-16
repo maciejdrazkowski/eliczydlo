@@ -103,6 +103,10 @@ def spolka(tmp_path: Path) -> Path:
         "--przeplywy", "pominiety",
     ]) == 0
     assert main([
+        "--config", str(plik), "ksiegi", "zatrudnienie", "--okres", "1",
+        "--etaty", "3", "--oswiadczyl", "Testowy Kierownik", "--dzien", "2027-01-20",
+    ]) == 0
+    assert main([
         "--config", str(plik), "ksiegi", "bilans-otwarcia", "--okres", "1",
         "--pozycja", "130:Wn:1000,00", "--pozycja", "800:Ma:1000,00",
     ]) == 0
@@ -199,3 +203,20 @@ def test_werdykt_zgadza_sie_na_tym_samym_zestawie_ksiag(
     assert kod == 0
     assert "zgadza się" in wyjscie
     assert "Wynik netto: 1000,00" in wyjscie
+
+
+def test_progi_cli_podaje_kategorie_zatrudnienie_i_pozycje(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Kategoria z progów (1000 zł aktywów, 1000 zł przychodów, 3 etaty) to mikro.
+    Brak podpisu i sprawozdania z działalności to pozycje do zrobienia: program je wymienia,
+    a nie zgaduje."""
+    kod = main([
+        "--config", str(spolka), "ksiegi", "progi", "--okres", "1",
+    ])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 0
+    assert "Kategoria jednostki: mikro" in wyjscie
+    assert "zatrudnienie 3 (źródło: oswiadczenie)" in wyjscie
+    assert "do zrobienia: podpis sprawozdania: brak" in wyjscie

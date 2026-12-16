@@ -308,6 +308,15 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
     )
+    # Załącznik nr 5 wymaga zatrudnienia do progów; kartoteka tej spółki nie ma umów o pracę.
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        zatrudnienie=Decimal("0"),
+        oswiadczyl="Kierownik spółki",
+        dzien=date(2027, 1, 20),
+    )
 
     # --- Bilans otwarcia: kapitał zakładowy z UMOWY SPÓŁKI ---
     uslugi_ksiegi.wprowadz_bilans_otwarcia(

@@ -118,6 +118,11 @@ Wplyw = Literal["przychod", "koszt"]
 #: przełączenie na inny załącznik ma być wymianą pliku.
 MAPOWANIE_ZAL5 = Path(__file__).parent / "sprawozdanie_zal5.csv"
 
+#: Załączniki, dla których program liczy pozycje. Zwykłe sprawozdanie (wydruk CSV,
+#: ekran) bierze tylko zał. 5. e-Sprawozdanie mikro (zał. 4) bierze te same
+#: pozycje zał. 5 i sumuje je do pozycji zał. 4 — stąd parametr `zalaczniki`.
+ZALACZNIKI_MAPOWANE: tuple[str, ...] = ("5",)
+
 #: Oznaczenie i tytuł pozycji wyniku netto w pasywach. Jedyna pozycja
 #: bilansu spoza pliku mapowania — uzasadnienie w nagłówku modułu.
 POZYCJA_WYNIK_NETTO = "A.VI"
@@ -590,15 +595,15 @@ def _kolumna(
 
 
 def _polityka_sprawozdania(
-    conn: sqlite3.Connection, dzien: date
+    conn: sqlite3.Connection, dzien: date, zalaczniki: tuple[str, ...]
 ) -> polityka.PolitykaRachunkowosci:
     """Polityka dnia, o ile program ma dla niej mapowanie — albo odmowa."""
     polityka_okresu = polityka.obowiazujaca(conn, dzien)
-    if polityka_okresu.zalacznik_sprawozdania != "5":
+    if polityka_okresu.zalacznik_sprawozdania not in zalaczniki:
         raise KsiegiError(
             f"Polityka rachunkowości wskazuje załącznik nr "
             f"{polityka_okresu.zalacznik_sprawozdania}, a program ma mapowanie "
-            "wyłącznie dla załącznika nr 5 (jednostka mała). Przełączenie jest "
+            f"dla załączników {', '.join(zalaczniki)}. Przełączenie jest "
             "wymianą pliku mapowania, nie zmianą programu — ale plik dla tego "
             "załącznika musi najpierw powstać.", kod="ksiegi.wariant_bez_mapowania"
         )
@@ -686,6 +691,7 @@ def sporzadz(
     okres: OkresObrotowy,
     na_dzien: date | None = None,
     sciezka_mapowania: Path = MAPOWANIE_ZAL5,
+    zalaczniki: tuple[str, ...] = ZALACZNIKI_MAPOWANE,
 ) -> Sprawozdanie:
     """Bilans i RZiS okresu — wariant i załącznik z polityki rachunkowości.
 
@@ -703,7 +709,7 @@ def sporzadz(
             f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
             f"{okres.data_do.isoformat()})."
         )
-    polityka_okresu = _polityka_sprawozdania(conn, koniec)
+    polityka_okresu = _polityka_sprawozdania(conn, koniec, zalaczniki)
     reguly = wczytaj_mapowanie(sciezka_mapowania)
     biezaca = _kolumna(
         conn,
@@ -719,7 +725,7 @@ def sporzadz(
         okres_poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
     polityka_poprzednia: polityka.PolitykaRachunkowosci | None = None
     if okres_poprzedni is not None:
-        polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do)
+        polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do, zalaczniki)
         poprzednia = _kolumna(
             conn,
             okres=okres_poprzedni,
@@ -778,3 +784,88 @@ def sporzadz(
         okres_poprzedni=okres_poprzedni,
         kontrole_poprzedniego=None if poprzednia is None else poprzednia.kontrole(),
     )
+
+
+#: Wielkości, po których liczy się status jednostki (art. 3 ust. 1 pkt 1a i 1b
+#: i art. 64 ust. 1 pkt 4): aktywa, przychody netto i średnioroczne zatrudnienie
+#: w etatach. Wartości progów przychodzą od wołającego z rejestru reguł; ten
+#: moduł nie zna żadnej liczby z przepisu.
+@dataclass(frozen=True)
+class DaneProgow:
+    aktywa: Decimal
+    przychody: Decimal
+    zatrudnienie: Decimal
+
+
+@dataclass(frozen=True)
+class Progi:
+    aktywa: Decimal
+    przychody: Decimal
+    zatrudnienie: Decimal
+
+
+KategoriaJednostki = Literal["mikro", "mala", "inna"]
+
+_POZYCJA_PRZYCHODOW_NETTO = "A.I"
+
+
+def aktywa_i_przychody(sprawozdanie: Sprawozdanie, *, poprzedni: bool) -> tuple[Decimal, Decimal]:
+    """Suma aktywów bilansu i przychody netto ze sprzedaży roku bieżącego albo
+    poprzedniego. Pozycja zerowa znikła ze sprawozdania (`_bez_zer`), więc brak
+    wiersza to zero, a brak kwoty roku poprzedniego to też zero."""
+
+    def kwota(w: WierszSprawozdania) -> Decimal:
+        wartosc = w.kwota_poprzedni if poprzedni else w.kwota
+        return _ZERO if wartosc is None else wartosc
+
+    aktywa = sum((kwota(w) for w in sprawozdanie.aktywa), start=_ZERO)
+    przychody = sum(
+        (kwota(w) for w in sprawozdanie.rzis if w.pozycja == _POZYCJA_PRZYCHODOW_NETTO),
+        start=_ZERO,
+    )
+    return aktywa, przychody
+
+
+def przekroczenia(dane: DaneProgow, progi: Progi) -> int:
+    """Ile z trzech wielkości PRZEKRACZA próg. Próg równy wartości to nie przekroczenie."""
+    return (
+        (dane.aktywa > progi.aktywa)
+        + (dane.przychody > progi.przychody)
+        + (dane.zatrudnienie > progi.zatrudnienie)
+    )
+
+
+def spelnienia(dane: DaneProgow, progi: Progi) -> int:
+    """Ile z trzech wielkości osiąga próg (co najmniej równą wartość)."""
+    return (
+        (dane.aktywa >= progi.aktywa)
+        + (dane.przychody >= progi.przychody)
+        + (dane.zatrudnienie >= progi.zatrudnienie)
+    )
+
+
+def kategoria_jednostki(
+    biezacy: DaneProgow,
+    poprzedni: DaneProgow | None,
+    *,
+    mikro: Progi,
+    mala: Progi,
+) -> KategoriaJednostki:
+    """Status z art. 3 ust. 1 pkt 1a i 1b: jednostka mikro (odpowiednio mała),
+    jeżeli w roku bieżącym ORAZ w poprzedzającym nie przekroczyła co najmniej
+    dwóch z trzech wielkości. Jednostka rozpoczynająca działalność (brak roku
+    poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
+    lata = (biezacy,) if poprzedni is None else (biezacy, poprzedni)
+    if all(przekroczenia(d, mikro) <= 1 for d in lata):
+        return "mikro"
+    if all(przekroczenia(d, mala) <= 1 for d in lata):
+        return "mala"
+    return "inna"
+
+
+def obowiazek_badania(poprzedni: DaneProgow | None, badanie: Progi) -> bool:
+    """Art. 64 ust. 1 pkt 4: w poprzedzającym roku obrotowym spełnione co najmniej
+    dwa z trzech warunków. Bez roku poprzedniego warunku nie da się spełnić."""
+    if poprzedni is None:
+        return False
+    return spelnienia(poprzedni, badanie) >= 2

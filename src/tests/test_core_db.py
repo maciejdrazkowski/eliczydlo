@@ -164,13 +164,17 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0168_dowod_wdt_eksportu",
         "0169_rejestr_vat_wewnetrzny",
         "0170_polityka_bez_rowna_podatkowej",
+        "0173_sprawozdanie_zatrudnienie",
         "0174_polityka_konto_emerytalne",
+        "0175_sprawozdanie_podpis_badanie",
         "0179_profil_cit_forma_ryczalt",
         "0182_osoba_odpowiedzialna_ksiag",
         "0183_typ_dowodu_dekretu",
         "0184_metoda_wyceny_polityki",
         "0185_okres_zawieszenia",
+        "0186_sprawozdanie_zarzad",
         "0187_podatki_lokalne",
+        "0188_sprawozdanie_teksty",
         "0189_stawka_vat_spisu_zakonczenia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania

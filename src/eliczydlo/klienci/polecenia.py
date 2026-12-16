@@ -89,7 +89,7 @@ from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoP
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, liczba_dziesietna, parsuj_kwote, parsuj_procent
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
@@ -6430,6 +6430,160 @@ def wydruk_dokumentacji_polityki(
 
 
 # ---------------------------------------------------------------------
+# Sprawozdanie: progi, zatrudnienie i podpis — adaptery nad `uslugi.ksiegi`
+# dla okna i strony. Liczby i daty przychodzą jako napisy, tu się parsują,
+# więc ekran i strona nie widzą `Decimal` ani `date`. Dotyczą ostatniego
+# okresu obrotowego, tak jak `pobierz_sprawozdanie`.
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DaneProgowSprawozdania:
+    """Kategoria jednostki i pozycje do zrobienia, już jako napisy. Pusty
+    `okres_nazwa` znaczy „nie ma okresu obrotowego", jak w `DaneSprawozdania`."""
+
+    okres_nazwa: str
+    kategoria: str
+    rok_biezacy: str
+    rok_poprzedni: str
+    badanie: str
+    pozycje: tuple[str, ...]
+
+
+def _data_z_napisu(tekst: str, pole: str) -> date:
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” nie jest datą: {tekst!r}.\nCO ZROBIĆ: wpisz datę w formacie RRRR-MM-DD.",
+            kod="ksiegi.zla_data",
+        ) from blad
+
+
+def _data_opcjonalna(tekst: str, pole: str) -> date | None:
+    return None if not tekst.strip() else _data_z_napisu(tekst, pole)
+
+
+def pobierz_progi(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, kurs_eur: str = ""
+) -> DaneProgowSprawozdania:
+    """Kategoria jednostki i pozycje do zrobienia dla ostatniego okresu.
+
+    `kurs_eur` to kurs NBP z dnia bilansowego roku poprzedniego; pusty oznacza brak, a wtedy
+    badanie nie jest oceniane (`uslugi.ksiegi.progi_jednostki`)."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        return DaneProgowSprawozdania("", "", "", "", "", ())
+    kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres.id, kurs_eur=kurs)
+    biezacy = ocena.biezacy
+    rok_biezacy = (
+        f"aktywa {formatuj_kwote(biezacy.aktywa)}, przychody {formatuj_kwote(biezacy.przychody)}, "
+        f"zatrudnienie {biezacy.zatrudnienie} (źródło: {ocena.zrodlo_zatrudnienia})"
+    )
+    rok_poprzedni = ""
+    if ocena.poprzedni is not None:
+        rok_poprzedni = (
+            f"aktywa {formatuj_kwote(ocena.poprzedni.aktywa)}, przychody "
+            f"{formatuj_kwote(ocena.poprzedni.przychody)}, zatrudnienie {ocena.poprzedni.zatrudnienie} "
+            f"(źródło: {ocena.zrodlo_zatrudnienia_poprzedniego})"
+        )
+    badanie = {True: "tak", False: "nie", None: "nie ustalono (brak kursu)"}[ocena.obowiazek_badania]
+    return DaneProgowSprawozdania(
+        okres_nazwa=okres.nazwa,
+        kategoria=ocena.kategoria,
+        rok_biezacy=rok_biezacy,
+        rok_poprzedni=rok_poprzedni,
+        badanie=badanie,
+        pozycje=ocena.pozycje,
+    )
+
+
+def _okres_do_zapisu(conn: sqlite3.Connection) -> OkresObrotowy:
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        raise KsiegiError(
+            "Nie ma żadnego okresu obrotowego, więc nie ma czego zapisać. Okres zakłada "
+            "polecenie `ksiegi okres otworz`.",
+            kod="ksiegi.brak_okresu",
+        )
+    return okres
+
+
+def zapisz_zatrudnienie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    etaty: str,
+    oswiadczyl: str,
+    dzien: str,
+) -> None:
+    """Oświadczenie kierownika o średnim zatrudnieniu, gdy kartoteka płac nie ma umów o pracę."""
+    okres = _okres_do_zapisu(conn)
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres.id,
+        zatrudnienie=liczba_dziesietna(etaty, "zatrudnienie w etatach"),
+        oswiadczyl=oswiadczyl,
+        dzien=_data_z_napisu(dzien, "data oświadczenia"),
+    )
+
+
+ZARZADY_PODPISU: tuple[str, ...] = ("", "jednoosobowy", "wieloosobowy")
+
+
+def czlonkowie_zarzadu_z_tekstu(tekst: str) -> tuple[uslugi_ksiegi.CzlonekZarzadu, ...]:
+    """Jeden członek na wiersz, w postaci `NAZWISKO:oswiadczenie` albo `NAZWISKO:odmowa`.
+    Puste wiersze się pomijają."""
+    return tuple(
+        uslugi_ksiegi.czlonek_zarzadu_z_wpisu(wiersz)
+        for wiersz in tekst.splitlines()
+        if wiersz.strip()
+    )
+
+
+def zapisz_podpis(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    podpisal: str,
+    dzien: str,
+    dzialalnosc_dzien: str = "",
+    badanie_firma: str = "",
+    badanie_umowa_dzien: str = "",
+    zarzad: str = "",
+    czlonkowie_tekst: str = "",
+) -> None:
+    """Podpis, data sprawozdania z działalności, umowa o badanie i zarząd.
+
+    `zarzad` to jeden z `ZARZADY_PODPISU`: pusty znaczy „nie wpisano”. `czlonkowie_tekst`
+    to pozostali członkowie zarządu wieloosobowego, po jednym w wierszu."""
+    if zarzad not in ZARZADY_PODPISU:
+        raise NieprawidloweDaneError(
+            f"Nieznany rodzaj zarządu {zarzad!r}.\nCO ZROBIĆ: wybierz jeden z: {', '.join(ZARZADY_PODPISU[1:])}.",
+            kod="ksiegi.zarzad_nieznany",
+        )
+    okres = _okres_do_zapisu(conn)
+    uslugi_ksiegi.zapisz_podpis_i_badanie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres.id,
+        podpisal=podpisal,
+        data_podpisu=_data_z_napisu(dzien, "data podpisu"),
+        dzialalnosc_data=_data_opcjonalna(dzialalnosc_dzien, "data sprawozdania z działalności"),
+        badanie_firma=badanie_firma.strip() or None,
+        badanie_umowa_data=_data_opcjonalna(badanie_umowa_dzien, "data umowy o badanie"),
+        zarzad_jednoosobowy={"": None, "jednoosobowy": True, "wieloosobowy": False}[zarzad],
+        czlonkowie=czlonkowie_zarzadu_z_tekstu(czlonkowie_tekst),
+    )
+
+
+# ---------------------------------------------------------------------
 # CIT — pięć adapterów
 # nad `uslugi.cit`, wyłącznie dla podmiotu na księgach handlowych.
 # ---------------------------------------------------------------------
@@ -7535,3 +7689,67 @@ def potwierdz_monitoring(
     (`gui/watek_bazy.py`)."""
     return uslugi_monitoring.potwierdz(conn, identyfikator, cfg=cfg, kontekst=kontekst)
 
+
+# ---------------------------------------------------------------------
+# e-Sprawozdanie w XML: teksty roku i eksport. Dotyczą ostatniego okresu
+# obrotowego, tak jak reszta sprawozdania; okno i strona wołają je zamiast
+# CLI `ksiegi sprawozdanie xml` i `ksiegi sprawozdanie tekst`.
+# ---------------------------------------------------------------------
+
+
+def zapisz_teksty_sprawozdania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    uproszczenia: str,
+    kontynuacja: str,
+    zagrozenie: str,
+    zagrozenie_opis: str,
+    informacja_dodatkowa: str,
+) -> None:
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        raise RuntimeError(
+            "Nie ma żadnego okresu obrotowego, więc nie ma roku, do którego wpisać teksty. "
+            "Okres zakłada polecenie `ksiegi okres otworz`."
+        )
+    uslugi_ksiegi.zapisz_teksty_sprawozdania(
+        conn,
+        kontekst=kontekst,
+        rok=okres.data_do.year,
+        uproszczenia=uproszczenia,
+        kontynuacja=kontynuacja,
+        zagrozenie=zagrozenie,
+        zagrozenie_opis=zagrozenie_opis,
+        informacja_dodatkowa=informacja_dodatkowa,
+    )
+
+
+@dataclass(frozen=True)
+class WynikXmlSprawozdania:
+    """Zapisany plik e-Sprawozdania i polecenie, którym odnotuje się jego złożenie."""
+
+    sciezka: Path
+    wskazowka_zlozenia: str
+
+
+def eksportuj_sprawozdanie_xml(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, kurs_eur: str = ""
+) -> WynikXmlSprawozdania:
+    """Ten sam zapis, co CLI `ksiegi sprawozdanie xml --rok`, dla roku ostatniego okresu.
+    Kurs wpisany w polu okna albo strony to tekst, parsuje go usługa."""
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        raise RuntimeError(
+            "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "
+            "polecenie `ksiegi okres otworz`."
+        )
+    kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
+    wynik = uslugi_ksiegi.sprawozdanie_xml(
+        cfg, conn, rok=okres.data_do.year, kurs_eur=kurs, kontekst=kontekst
+    )
+    return WynikXmlSprawozdania(
+        sciezka=wynik.sciezka,
+        wskazowka_zlozenia=uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs),
+    )

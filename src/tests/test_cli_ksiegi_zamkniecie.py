@@ -55,6 +55,10 @@ def spolka(tmp_path: Path) -> Path:
         "--przeplywy", "pominiety",
     ]) == 0
     assert main([
+        "--config", str(plik), "ksiegi", "zatrudnienie", "--okres", "1",
+        "--etaty", "3", "--oswiadczyl", "Testowy Kierownik", "--dzien", "2027-01-20",
+    ]) == 0
+    assert main([
         "--config", str(plik), "ksiegi", "bilans-otwarcia", "--okres", "1",
         "--pozycja", "130:Wn:5000,00", "--pozycja", "800:Ma:5000,00",
     ]) == 0

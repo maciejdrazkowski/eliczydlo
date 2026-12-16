@@ -1,0 +1,193 @@
+"""Strona „Sprawozdanie finansowe": progi, zatrudnienie i podpis przez te same funkcje co CLI.
+
+Skutek sprawdzany w bazie (wiersze tabel), nie tylko w HTML. Wartości oczekiwane są wpisane
+wprost; zarząd wieloosobowy ma dwóch pozostałych członków, jeden z odmową.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
+from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, zasiej_ksiegi
+
+
+def _wiersze(conn, zapytanie: str, parametry: tuple = ()) -> list[tuple]:
+    return [tuple(w) for w in conn.execute(zapytanie, parametry).fetchall()]
+
+
+def _okres_id(conn) -> int:
+    return int(conn.execute("SELECT id FROM okres_obrotowy ORDER BY id DESC LIMIT 1").fetchone()[0])
+
+
+@pytest.fixture
+def spolka_z_okresem(klient, konto, baza_ksiegowa, ustawienia):
+    """Księgi z okresem i zatrudnieniem: bez oświadczenia sprawozdanie odmawia (brak zatrudnienia
+    to odmowa, a nie zero), więc strona sprawozdania wymaga go w tym samym stanie co w produkcji."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("zatrudnienie strony"),
+        okres_id=_okres_id(baza_ksiegowa),
+        zatrudnienie=Decimal("5"),
+        oswiadczyl="Testowy Kierownik",
+        dzien=date(2027, 1, 20),
+    )
+    return baza_ksiegowa
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_pokazuje_formularze_i_progi(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    strona = klient.get("/sprawozdanie", params={"kurs_eur": "4,3100"})
+    assert strona.status_code == 200
+    tekst = tekst_widoczny(strona.text)
+    assert "Kategoria jednostki" in tekst
+    assert "Zatrudnienie w etatach" in tekst
+    assert 'action="/sprawozdanie/podpis"' in strona.text
+    assert 'name="czlonkowie_tekst"' in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zly_kurs_pokazuje_komunikat_a_nie_blad_strony(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    strona = klient.get("/sprawozdanie", params={"kurs_eur": "cztery"})
+    assert strona.status_code == 200
+    assert "nie jest liczbą" in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zatrudnienie_zapisuje_wiersz_przez_wspolna_usluge(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    odp = klient.post(
+        "/sprawozdanie/zatrudnienie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "etaty": "12,5",
+            "oswiadczyl": "Testowy Kierownik",
+            "dzien": "2027-01-20",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zatrudnienie zapisany." in odp.text
+    zatrudnienie = _wiersze(
+        spolka_z_okresem,
+        "SELECT zatrudnienie, oswiadczyl FROM sprawozdanie_zatrudnienie WHERE okres_id = ?",
+        (_okres_id(spolka_z_okresem),),
+    )
+    assert zatrudnienie == [("12.5", "Testowy Kierownik")]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_podpis_wieloosobowego_zarzadu_zapisuje_czlonkow(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    odp = klient.post(
+        "/sprawozdanie/podpis",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "podpisal": "Testowy Prezes",
+            "dzien": "2027-03-15",
+            "zarzad": "wieloosobowy",
+            "czlonkowie_tekst": "Anna Nowak: oswiadczenie\nPiotr Kowal: odmowa",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Podpis sprawozdania zapisany." in odp.text
+    czlonkowie = _wiersze(
+        spolka_z_okresem,
+        "SELECT nazwisko, oswiadczenie FROM sprawozdanie_czlonek_zarzadu WHERE okres_id = ? ORDER BY nazwisko",
+        (_okres_id(spolka_z_okresem),),
+    )
+    assert czlonkowie == [("Anna Nowak", "oswiadczenie"), ("Piotr Kowal", "odmowa")]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zla_odpowiedz_czlonka_odmawia_zapisu_z_komunikatem(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    odp = klient.post(
+        "/sprawozdanie/podpis",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "podpisal": "Testowy Prezes",
+            "dzien": "2027-03-15",
+            "zarzad": "wieloosobowy",
+            "czlonkowie_tekst": "Anna Nowak: tak",
+        },
+    )
+    assert "oczekiwano oswiadczenie albo odmowa" in odp.text
+    assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_podpis") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "etaty": "3",
+        "oswiadczyl": "Testowy Kierownik",
+        "dzien": "2027-01-20",
+    }
+    klient.post("/sprawozdanie/zatrudnienie", data=dane)
+    klient.post("/sprawozdanie/zatrudnienie", data={**dane, "etaty": "7"})
+    assert _wiersze(
+        spolka_z_okresem,
+        "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?",
+        (_okres_id(spolka_z_okresem),),
+    ) == [("3",)]
+
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_pokazuje_teksty_i_plik_xml(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    strona = klient.get("/sprawozdanie")
+    assert strona.status_code == 200
+    assert 'action="/sprawozdanie/teksty"' in strona.text
+    assert 'action="/sprawozdanie/xml"' in strona.text
+    assert 'name="kurs_eur"' in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_teksty_zapisuja_wiersz_roku_przez_wspolna_usluge(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    odp = klient.post(
+        "/sprawozdanie/teksty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "uproszczenia": "Nie stosowano uproszczeń.",
+            "kontynuacja": "tak",
+            "zagrozenie": "nie",
+            "zagrozenie_opis": "",
+            "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Teksty e-Sprawozdania zapisany." in odp.text
+    teksty = _wiersze(
+        spolka_z_okresem,
+        "SELECT uproszczenia, kontynuacja, zagrozenie, informacja_dodatkowa FROM sprawozdanie_teksty",
+    )
+    assert teksty == [("Nie stosowano uproszczeń.", "tak", "nie", "Brak zdarzeń po dniu bilansowym.")]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    # Podpis jest sprawdzany przed tekstami, więc bez podpisu odmowa mówi o podpisie.
+    odp = klient.post(
+        "/sprawozdanie/xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "kurs_eur": "4,3100"},
+    )
+    # Odmowa operacji plikowej to strona z komunikatem i statusem 409, nie załącznik.
+    assert odp.status_code == 409
+    assert "Brak podpisu sprawozdania" in odp.text

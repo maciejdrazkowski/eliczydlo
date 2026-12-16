@@ -4,7 +4,78 @@
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Bilans i rachunek zysków i strat na podstawie ksiąg{% if okres %} — okres obrotowy: {{ okres }}{% endif %}.</p>{% endblock %}
 {% block tresc %}
-{{ komunikat("info", "To NIE jest e-Sprawozdanie w strukturze logicznej Ministerstwa Finansów — takiego pliku program nie wytwarza.") }}
+{{ komunikat("info", "Bilans i RZiS poniżej to wydruk do przeglądu. Plik e-Sprawozdania w XML wzoru MF (SFJMAZ(2) albo SFJMIZ(2)) powstaje z sekcji Wydruk, po wpisaniu tekstów roku.") }}
+{% if wynik_tekst %}{{ komunikat(wynik_rodzaj, wynik_tekst) }}{% endif %}
+<section aria-labelledby="naglowek-progi">
+  <div class="karta-naglowek"><h2 id="naglowek-progi">Kategoria jednostki</h2></div>
+  <form method="get" action="/sprawozdanie">
+    <label for="kurs-eur">Kurs EUR NBP z dnia bilansowego roku poprzedniego (do badania)</label>
+    <input id="kurs-eur" name="kurs_eur" value="{{ kurs_eur }}" inputmode="decimal" placeholder="np. 4,3100">
+    <button type="submit">Oceń progi</button>
+  </form>
+  {% if progi_blad %}{{ komunikat("blad", progi_blad) }}{% endif %}
+  {% if progi.okres_nazwa %}
+  <p>Kategoria jednostki: <strong>{{ progi.kategoria }}</strong>. Rok bieżący: {{ progi.rok_biezacy }}.{% if progi.rok_poprzedni %} Rok poprzedni: {{ progi.rok_poprzedni }}.{% endif %} Obowiązek badania: {{ progi.badanie }}.</p>
+  {% for pozycja in progi.pozycje %}{{ komunikat("uwaga", "Do zrobienia: " ~ pozycja) }}{% endfor %}
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-zatrudnienie">
+  <div class="karta-naglowek"><h2 id="naglowek-zatrudnienie">Zatrudnienie w etatach</h2></div>
+  <p class="przytlumiony">Liczone z kartoteki płac, gdy są umowy o pracę w okresie. Bez nich wpisz oświadczenie kierownika.</p>
+  <form method="post" action="/sprawozdanie/zatrudnienie">
+    <input type="hidden" name="token_operacji" value="{{ token_zatrudnienia }}">
+    <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <label for="etaty">Średnioroczne zatrudnienie w etatach</label>
+    <input id="etaty" name="etaty" inputmode="decimal" required>
+    <label for="oswiadczyl">Składa oświadczenie (imię i nazwisko)</label>
+    <input id="oswiadczyl" name="oswiadczyl" required>
+    <label for="dzien-oswiadczenia">Data oświadczenia</label>
+    <input id="dzien-oswiadczenia" name="dzien" placeholder="RRRR-MM-DD" required>
+    <button type="submit">Zapisz zatrudnienie</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-podpis">
+  <div class="karta-naglowek"><h2 id="naglowek-podpis">Podpis, sprawozdanie z działalności i badanie</h2></div>
+  <form method="post" action="/sprawozdanie/podpis">
+    <input type="hidden" name="token_operacji" value="{{ token_podpisu }}">
+    <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <label for="podpisal">Podpisał (imię i nazwisko)</label>
+    <input id="podpisal" name="podpisal" required>
+    <label for="dzien-podpisu">Data podpisu</label>
+    <input id="dzien-podpisu" name="dzien" placeholder="RRRR-MM-DD" required>
+    <label for="dzialalnosc">Sprawozdanie z działalności sporządzono (data, jeśli dotyczy)</label>
+    <input id="dzialalnosc" name="dzialalnosc_dzien" placeholder="RRRR-MM-DD">
+    <label for="badanie-firma">Firma audytorska (gdy badanie)</label>
+    <input id="badanie-firma" name="badanie_firma">
+    <label for="badanie-umowa">Data umowy o badanie</label>
+    <input id="badanie-umowa" name="badanie_umowa_dzien" placeholder="RRRR-MM-DD">
+    <label for="zarzad">Zarząd</label>
+    <select id="zarzad" name="zarzad">{% for wartosc, etykieta in zarzady %}<option value="{{ wartosc }}">{{ etykieta }}</option>{% endfor %}</select>
+    <label for="czlonkowie">Pozostali członkowie zarządu wieloosobowego, jeden w wierszu (Nazwisko: oswiadczenie albo Nazwisko: odmowa)</label>
+    <textarea id="czlonkowie" name="czlonkowie_tekst" rows="4"></textarea>
+    <button type="submit">Zapisz podpis</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-teksty">
+  <div class="karta-naglowek"><h2 id="naglowek-teksty">Teksty e-Sprawozdania</h2></div>
+  <p class="przytlumiony">Wpisuje je człowiek raz w roku. Program ich nie wymyśla; pusty tekst to odmowa eksportu XML.</p>
+  <form method="post" action="/sprawozdanie/teksty">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_tekstow }}">
+    <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <label for="teksty-uproszczenia">Zastosowane uproszczenia (P_4)</label>
+    <textarea id="teksty-uproszczenia" name="uproszczenia" rows="3" required></textarea>
+    <label for="teksty-kontynuacja">Sprawozdanie sporządzono przy założeniu kontynuacji (P_5A)</label>
+    <select id="teksty-kontynuacja" name="kontynuacja"><option value="tak">tak</option><option value="nie">nie</option></select>
+    <label for="teksty-zagrozenie">Okoliczności zagrażające kontynuacji (P_5B)</label>
+    <select id="teksty-zagrozenie" name="zagrozenie"><option value="nie">nie</option><option value="tak">tak</option></select>
+    <label for="teksty-zagrozenie-opis">Opis okoliczności (P_5C, tylko przy „tak”)</label>
+    <textarea id="teksty-zagrozenie-opis" name="zagrozenie_opis" rows="2"></textarea>
+    <label for="teksty-informacja">Informacja dodatkowa i objaśnienia</label>
+    <textarea id="teksty-informacja" name="informacja_dodatkowa" rows="4" required></textarea>
+    <button type="submit">Zapisz teksty</button>
+  </form>
+</section>
 {% if not okres %}
 <section aria-labelledby="naglowek-brak">
   <div class="karta-naglowek"><h2 id="naglowek-brak">Brak okresu obrotowego</h2></div>
@@ -41,6 +112,8 @@
   <p class="przytlumiony">Wydruk liczy sprawozdanie od nowa, zapisuje plik w dokumentach bieżących roku (nadpisuje poprzedni wydruk tego okresu, ślad w dzienniku zdarzeń) i pobiera go.</p>
   {{ przycisk_pobrania("/sprawozdanie/eksport", token_eksportu, "Eksportuj sprawozdanie") }}
   {{ przycisk_pobrania("/sprawozdanie/dokumentacja-polityki", token_dokumentacji, "Dokumentacja polityki") }}
+  <p class="przytlumiony">Plik e-Sprawozdania XML przechodzi schemat MF przed zapisem. Kurs EUR NBP z dnia bilansowego roku poprzedniego jest potrzebny do oceny obowiązku badania.</p>
+  {{ przycisk_pobrania("/sprawozdanie/xml", token_xml, "Pobierz e-Sprawozdanie XML", pola_tekst=[("kurs_eur", "Kurs EUR NBP (obowiązek badania)")]) }}
 </section>
 {% endif %}
 {% endblock %}

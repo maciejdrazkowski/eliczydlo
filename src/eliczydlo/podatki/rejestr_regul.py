@@ -254,6 +254,15 @@ CHOROBOWE_LIMIT_DNI_PO_50 = "chorobowe_limit_dni_po_50"
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
+UOR_MIKRO_AKTYWA_ZL = "uor_mikro_aktywa_zl"
+UOR_MIKRO_PRZYCHODY_ZL = "uor_mikro_przychody_zl"
+UOR_MIKRO_ZATRUDNIENIE = "uor_mikro_zatrudnienie"
+UOR_MALA_AKTYWA_ZL = "uor_mala_aktywa_zl"
+UOR_MALA_PRZYCHODY_ZL = "uor_mala_przychody_zl"
+UOR_MALA_ZATRUDNIENIE = "uor_mala_zatrudnienie"
+UOR_BADANIE_AKTYWA_EURO = "uor_badanie_aktywa_euro"
+UOR_BADANIE_PRZYCHODY_EURO = "uor_badanie_przychody_euro"
+UOR_BADANIE_ZATRUDNIENIE = "uor_badanie_zatrudnienie"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -1828,6 +1837,134 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=UOR_MIKRO_AKTYWA_ZL,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 29.09.1994 o rachunkowości, art. 3 ust. 1 pkt 1a lit. a: suma aktywów "
+            "bilansu jednostki mikro, 2 000 000 zł na koniec roku obrotowego. Wartość z tekstu "
+            "jednolitego z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
+            "obowiazuje_od to przyjęty początek 1.01.2016, NIE potwierdzona w tekście: przed "
+            "użyciem dla lat wcześniejszych trzeba ją ustalić z nowelizacji tego przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. a"),),
+    ),
+    Regula(
+        klucz=UOR_MIKRO_PRZYCHODY_ZL,
+        wartosc=Decimal("4000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. b: przychody netto ze sprzedaży "
+            "towarów i produktów jednostki mikro, 4 000 000 zł za rok obrotowy. Tekst jednolity "
+            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
+            "jak w regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. b"),),
+    ),
+    Regula(
+        klucz=UOR_MIKRO_ZATRUDNIENIE,
+        wartosc=Decimal("10"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. c: średnioroczne zatrudnienie "
+            "w przeliczeniu na pełne etaty jednostki mikro, 10 osób. Tekst jednolity z ELI "
+            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
+            "regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. c"),),
+    ),
+    Regula(
+        klucz=UOR_MALA_AKTYWA_ZL,
+        wartosc=Decimal("33000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. a: suma aktywów bilansu jednostki "
+            "małej, 33 000 000 zł na koniec roku obrotowego. Tekst jednolity z ELI (DU/1994/591, "
+            "t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: "
+            "przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. a"),),
+    ),
+    Regula(
+        klucz=UOR_MALA_PRZYCHODY_ZL,
+        wartosc=Decimal("66000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. b: przychody netto ze sprzedaży "
+            "towarów i produktów jednostki małej, 66 000 000 zł za rok obrotowy. Tekst jednolity "
+            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
+            "jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. b"),),
+    ),
+    Regula(
+        klucz=UOR_MALA_ZATRUDNIENIE,
+        wartosc=Decimal("50"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. c: średnioroczne zatrudnienie "
+            "w przeliczeniu na pełne etaty jednostki małej, 50 osób. Tekst jednolity z ELI "
+            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
+            "regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. c"),),
+    ),
+    Regula(
+        klucz=UOR_BADANIE_AKTYWA_EURO,
+        wartosc=Decimal("3125000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. b: suma aktywów bilansu "
+            "równowartość co najmniej 3 125 000 euro, przeliczona kursem NBP z dnia bilansowego "
+            "(art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone "
+            "16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. b"),),
+    ),
+    Regula(
+        klucz=UOR_BADANIE_PRZYCHODY_EURO,
+        wartosc=Decimal("6250000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. c: przychody netto ze sprzedaży "
+            "towarów i produktów co najmniej 6 250 000 euro, przeliczone kursem NBP z dnia "
+            "bilansowego (art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, "
+            "sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, "
+            "do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. c"),),
+    ),
+    Regula(
+        klucz=UOR_BADANIE_ZATRUDNIENIE,
+        wartosc=Decimal("50"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. a: średnioroczne zatrudnienie "
+            "w przeliczeniu na pełne etaty co najmniej 50 osób w poprzednim roku obrotowym. "
+            "Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
+            "obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. a"),),
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -2724,6 +2861,15 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    UOR_MIKRO_AKTYWA_ZL: "art. 3 ust. 1 pkt 1a lit. a ustawy o rachunkowości (suma aktywów mikro)",
+    UOR_MIKRO_PRZYCHODY_ZL: "art. 3 ust. 1 pkt 1a lit. b ustawy o rachunkowości (przychody mikro)",
+    UOR_MIKRO_ZATRUDNIENIE: "art. 3 ust. 1 pkt 1a lit. c ustawy o rachunkowości (zatrudnienie mikro)",
+    UOR_MALA_AKTYWA_ZL: "art. 3 ust. 1 pkt 1b lit. a ustawy o rachunkowości (suma aktywów małej)",
+    UOR_MALA_PRZYCHODY_ZL: "art. 3 ust. 1 pkt 1b lit. b ustawy o rachunkowości (przychody małej)",
+    UOR_MALA_ZATRUDNIENIE: "art. 3 ust. 1 pkt 1b lit. c ustawy o rachunkowości (zatrudnienie małej)",
+    UOR_BADANIE_AKTYWA_EURO: "art. 64 ust. 1 pkt 4 lit. b ustawy o rachunkowości (aktywa do badania)",
+    UOR_BADANIE_PRZYCHODY_EURO: "art. 64 ust. 1 pkt 4 lit. c ustawy o rachunkowości (przychody do badania)",
+    UOR_BADANIE_ZATRUDNIENIE: "art. 64 ust. 1 pkt 4 lit. a ustawy o rachunkowości (zatrudnienie do badania)",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     KASY_LIMIT_SPRZEDAZY_KONSUMENTOM: "§ 3 ust. 1 pkt 1 rozporządzenia DU/2024/1902 (20 000 zł sprzedaży konsumentom w roku)",
