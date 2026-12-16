@@ -1,29 +1,41 @@
-"""Przypomnienie o informacji o cenach transferowych (TPR) w terminarzu
-toru JDG/PIT.
+"""Przypomnienie o informacji o cenach transferowych (TPR) w terminarzu.
 
-Reguła: w roku R istnieje co najmniej jeden wiersz `rejestr_vat_sprzedaz`
-ze znacznikiem `tp = 1` (nabywca powiązany) → pozycja z terminem
-30.11.R+1. Brak takiego wiersza → pozycji nie ma. Spółka (CIT, inna
-podstawa) nie dostaje nic. Podstawa prawna i zastrzeżenia: komentarz przy
-`terminarz.model.tpr_jdg`. Rok bierze się z `okres` wiersza (rok
-obowiązku podatkowego wg daty sprzedaży). Wiersze faktur korygujących
-(`faktura_sprzedazy.koryguje_fakture_id`) są pomijane: korekta dziedziczy
-`tp` z faktury korygowanej, ale przy `TypKorekty` = 2 dostaje okres z daty
-wystawienia korekty, więc korekta wystawiona w styczniu R+1 wskazałaby
-rok R+1, w którym sprzedaży TP nie było. Rok R niesie wiersz faktury
-pierwotnej.
+Tor JDG/PIT: w roku R istnieje co najmniej jeden wiersz `rejestr_vat_sprzedaz`
+ze znacznikiem `tp = 1` (nabywca powiązany) → pozycja z terminem 30.11.R+1.
+Brak takiego wiersza → pozycji nie ma. Podstawa prawna i zastrzeżenia:
+komentarz przy `terminarz.model.tpr_jdg`. Rok bierze się z `okres` wiersza
+(rok obowiązku podatkowego wg daty sprzedaży).
+
+Tor spółki (księgi handlowe, CIT): okres obrotowy, w którym jest sprzedaż
+z `tp = 1`, daje pozycję z terminem koniec jedenastego miesiąca po `data_do`
+okresu (`terminarz.model.tpr_spolka`). Okres przypisuje się po dacie sprzedaży
+(a bez niej wystawienia), tak jak dekret przypisuje się do okresu po dacie
+operacji. Sprzedaż z `tp = 1` spoza każdego okresu nie ma terminu, więc
+`terminy_tpr_spolki` zwraca ją osobno jako brak.
+
+Wiersze faktur korygujących (`faktura_sprzedazy.koryguje_fakture_id`) są pomijane:
+korekta dziedziczy `tp` z faktury korygowanej, ale przy `TypKorekty` = 2 dostaje
+okres z daty wystawienia korekty, więc korekta wystawiona w styczniu R+1 wskazałaby
+rok R+1, w którym sprzedaży TP nie było. Rok R niesie wiersz faktury pierwotnej.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from datetime import date
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
-__all__ = ["lata_ze_znacznikiem_tp", "terminy_tpr"]
+__all__ = [
+    "daty_sprzedazy_tp",
+    "lata_ze_znacznikiem_tp",
+    "terminy_tpr",
+    "terminy_tpr_spolki",
+]
 
 
 def lata_ze_znacznikiem_tp(conn: sqlite3.Connection) -> list[int]:
@@ -37,10 +49,40 @@ def lata_ze_znacznikiem_tp(conn: sqlite3.Connection) -> list[int]:
     return [int(w[0]) for w in wiersze]
 
 
+def daty_sprzedazy_tp(conn: sqlite3.Connection) -> list[date]:
+    """Rosnąco, bez powtórzeń: dzień sprzedaży (a bez niego wystawienia) każdej
+    faktury z `tp = 1`, z pominięciem korekt."""
+    wiersze = conn.execute(
+        "SELECT DISTINCT COALESCE(r.data_sprzedazy, r.data_wystawienia) "
+        "FROM rejestr_vat_sprzedaz r "
+        "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
+        "WHERE r.tp = 1 AND f.koryguje_fakture_id IS NULL ORDER BY 1"
+    ).fetchall()
+    return [date.fromisoformat(w[0]) for w in wiersze]
+
+
 def terminy_tpr(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Terminy TPR (data ustawowa, opis) dla `terminarz.najblizsze(
-    terminy_jednorazowe=...)`; puste dla spółki i dla JDG bez znacznika
-    TP. Terminy już minięte odfiltruje `najblizsze`, tu nie."""
+    """Terminy TPR toru JDG (data ustawowa, opis) dla `terminarz.najblizsze(
+    terminy_jednorazowe=...)`; puste dla spółki (jej terminy liczy
+    `terminy_tpr_spolki`) i dla JDG bez znacznika TP. Terminy już minięte
+    odfiltruje `najblizsze`, tu nie."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return []
     return terminarz_model.tpr_jdg(lata_ze_znacznikiem_tp(conn))
+
+
+def terminy_tpr_spolki(
+    conn: sqlite3.Connection, okresy: Sequence[OkresObrotowy]
+) -> tuple[list[tuple[date, str]], date | None]:
+    """`(terminy, najwcześniejsza sprzedaż bez okresu)` dla spółki.
+
+    Termin dostaje każdy okres z `okresy`, w którym jest sprzedaż z TP.
+    Sprzedaż z TP, której data nie wpada w żaden z `okresy`, nie ma terminu:
+    zwraca się jej najwcześniejszą datę, żeby wołający pokazał brak zamiast
+    milczeć. `okresy` przychodzą przycięte do dnia zakończenia podmiotu, tak jak
+    dla CIT-8."""
+    daty = daty_sprzedazy_tp(conn)
+    z_tp = [o for o in okresy if any(o.data_od <= d <= o.data_do for d in daty)]
+    bez_okresu = [d for d in daty if not any(o.data_od <= d <= o.data_do for o in okresy)]
+    terminy = terminarz_model.tpr_spolka([(o.nazwa, o.data_do) for o in z_tp])
+    return terminy, min(bez_okresu, default=None)

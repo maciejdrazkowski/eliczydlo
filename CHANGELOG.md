@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Informacja o cenach transferowych spółki w skrzynce (art. 11t ust. 1 ustawy o CIT): okres obrotowy ze sprzedażą z podmiotem powiązanym (znacznik TP) dostaje termin koniec 11. miesiąca po końcu okresu, przesuwany na dzień roboczy, z poleceniem sprawdzenia progów z art. 11k ust. 2 i 2a. Pozycja wraca w `rozliczenie skrzynka`, na stronie i w oknie Skrzynka. Sprzedaż z TP poza okresem obrotowym to brak z datą, a spółka bez TP pozycji nie ma. Bez migracji.
 - Obowiązki likwidatorów po otwarciu w skrzynce: otwarcie ksiąg w 15 dni od dnia otwarcia (UoR art. 12 ust. 1 pkt 5), zamknięcie ksiąg w 3 miesiące od dnia otwarcia (UoR art. 12 ust. 2 pkt 6), a bez terminu w ustawie bilans otwarcia i sprawozdania likwidatorów do zatwierdzenia (KSH art. 281), sprawozdanie likwidacyjne, przechowanie ksiąg (KSH art. 288) i zamknięcie ksiąg na dzień zakończenia likwidacji (UoR art. 12 ust. 2 pkt 2).
 - Ogłoszenie o otwarciu likwidacji i wezwaniu wierzycieli (`ksiegi likwidacja ogloszenie --data RRRR-MM-DD`, okno Skrzynka, strona skrzynki): data ogłoszenia (KSH art. 279) wpisywana raz po otwarciu; skrzynka pokazuje najwcześniejszy dzień podziału majątku, dzień po upływie sześciu miesięcy od ogłoszenia (art. 286 § 1 KSH, termin według art. 112 KC), do tego dnia (migracja 0202).
 - Dywidenda i zaliczka wypłacana w okresie likwidacji są odmawiane przed zapisem, z cytatem art. 275 § 2 KSH (`place dywidenda`, okno i strona).
