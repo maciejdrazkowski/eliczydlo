@@ -11,6 +11,8 @@ Art. 28 ustawy o VAT jest uchylony, więc nie może być cytowany jako podstawa.
 
 from __future__ import annotations
 
+import ast
+import functools
 import re
 from datetime import date
 from decimal import Decimal
@@ -25,7 +27,9 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 KATALOG_PAKIETU = Path(__file__).resolve().parents[1] / "eliczydlo"
 #: Poz. 199 bez kolejnej cyfry (poz. 1990 to inny akt).
@@ -72,6 +76,32 @@ def _pliki_tekstowe_pakietu():
         if sciezka.suffix not in {".py", ".md", ".html", ".js", ".css", ".sql", ".txt", ".toml", ".json"}:
             continue
         yield sciezka, sciezka.read_text(encoding="utf-8", errors="replace")
+
+
+def _napisy_pliku(sciezka: Path, tekst: str) -> list[str]:
+    """Napisy, w których może stać zakazana fraza.
+
+    Dla .py to wartości literałów: parser łączy sąsiednie literały w jeden, więc fraza
+    rozbita między nimi w kodzie jest widoczna dopiero tutaj. Stałe części f-napisów
+    (`ast.JoinedStr`) są węzłami `ast.Constant`, więc `ast.walk` je obejmuje. Komentarze
+    do tego nie należą. Pozostałe pliki (.md, .html, .sql) sprawdzamy surowym tekstem.
+    """
+    if sciezka.suffix != ".py":
+        return [tekst]
+    return [
+        wezel.value
+        for wezel in ast.walk(ast.parse(tekst))
+        if isinstance(wezel, ast.Constant) and isinstance(wezel.value, str)
+    ]
+
+
+@functools.lru_cache(maxsize=None)
+def _napisy_pakietu() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Dla każdego pliku tekstowego pakietu napisy, w których szukamy zakazanych fraz."""
+    return tuple(
+        (str(sciezka.relative_to(KATALOG_PAKIETU)), tuple(_napisy_pliku(sciezka, tekst)))
+        for sciezka, tekst in _pliki_tekstowe_pakietu()
+    )
 
 
 # --- pomoc CLI (--help) ------------------------------------------------------
@@ -171,12 +201,40 @@ def test_odmowa_spisu_bez_pozycji_cytuje_par_21_ust_2():
 
 @pytest.mark.parametrize("zakazana", ZAKAZANE_FRAZY)
 def test_zakazane_frazy_nie_wystepuja_w_pakiecie(zakazana):
-    trafienia = []
-    for sciezka, tekst in _pliki_tekstowe_pakietu():
-        if zakazana in tekst or zakazana in " ".join(tekst.split()):
-            trafienia.append(str(sciezka.relative_to(KATALOG_PAKIETU)))
+    trafienia = [
+        plik
+        for plik, napisy in _napisy_pakietu()
+        if any(zakazana in napis or zakazana in " ".join(napis.split()) for napis in napisy)
+    ]
 
     assert trafienia == []
+
+
+def test_odmowa_remanentu_koncowego_bez_pozycji_cytuje_par_21_ust_2(tmp_path, capsys):
+    """Brak --pozycja i --spis-pusty to odmowa z jednostką § 21 ust. 2, nie z art. 24 ust. 2 przy spisie.
+
+    Odmowa pada przed zapisem, więc wystarczy zwykła spółka JDG bez danych w bazie.
+    """
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie podmiotu jdg"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowy Podmiot",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+    capsys.readouterr()
+
+    kod = main([
+        "--config", str(wynik.plik_config),
+        "kpir", "remanent-koncowy", "--rok", "2026", "--data", "2026-12-31", "--wartosc", "0",
+    ])
+
+    wydruk = " ".join(capsys.readouterr().out.split())
+    assert kod == 1
+    assert "BŁĄD: podaj --pozycja (co najmniej raz) albo --spis-pusty." in wydruk
+    assert SPIS_ZAWARTOSC in wydruk
+    assert "art. 24 ust. 2 ustawy o PIT: spis" not in wydruk
 
 
 def test_poz_199_tylko_w_zdaniach_o_wygasnieciu():

@@ -427,8 +427,8 @@ FS_STAWKA = "fs_stawka"
 #: etatu; zwolnienie wiekowe 55/60 patrz art. 9b ust. 2. Na rok bez ustawy
 #: budżetowej program odmawia, jak przy FP_STAWKA i FS_STAWKA.
 FGSP_STAWKA = "fgsp_stawka"
-#: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
-#: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
+#: Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 i ust. 7 u.s.u.s.),
+#: proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
 #: Wpłata podstawowa PPK finansowana przez podmiot zatrudniający (art. 26 ust. 1
 #: ustawy o pracowniczych planach kapitałowych): 1,5% wynagrodzenia, czyli podstawy
@@ -1441,7 +1441,7 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2006/1121", "art. 29 ust. 2"),
         ),
     ),
-    # Roczny limit dochodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
+    # Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
     # z proporcjonalnym skróceniem do dni prowadzenia działalności
     # (ust. 7). Stała ustawowa — data to początek obowiązywania art. 18c
     # (ustawa z 29.10.2021 r., Dz.U. poz. 1951, w mocy od 1.11.2021), nie
@@ -3333,7 +3333,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ZUS_MZP_LIMIT_ROCZNEJ_BAZY: (
         "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych "
-        "(roczny limit dochodu/przychodu dla Małego ZUS Plus, "
+        "(roczny limit przychodu dla Małego ZUS Plus, "
         "proporcjonalny do dni — ust. 7); stała ustawowa, nie ogłaszana "
         "co roku"
     ),

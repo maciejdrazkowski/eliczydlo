@@ -6332,9 +6332,9 @@ def _polecenie_kpir_remanent_koncowy(args: argparse.Namespace) -> int:
     if not args.pozycja and not args.spis_pusty:
         print(
             "BŁĄD: podaj --pozycja (co najmniej raz) albo --spis-pusty. "
-            "Spis na 31.12 nie da się sporządzić wstecz — remanent bez "
-            "żadnego z nich nie jest spisem sporządzonym na tę datę (art. "
-            "24 ust. 2 ustawy o PIT: spis wymienia towary, nie samą sumę)."
+            "Spis na 31.12 nie da się sporządzić wstecz, a remanent bez "
+            "żadnego z nich nie jest spisem sporządzonym na tę datę (§ 21 ust. 2 "
+            "rozporządzenia DU/2025/1299: spis wymienia towary, nie samą sumę)."
         )
         return 1
     if args.pozycja and args.spis_pusty:
