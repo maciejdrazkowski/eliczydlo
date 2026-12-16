@@ -232,12 +232,10 @@ def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
     with pytest.raises(FakturyError, match="P_18A"):
         sprawdz_odtworzenie(odtworzone_zle, xml)
 
-def test_nabywca_bez_nip_odtwarza_sie_pusto_a_straz_nadal_odmawia():
-    """Nabywca bez NIP niesie w FA(3) `BrakID` zamiast `NIP`. Odtworzenie daje
-    pusty NIP, żeby odmowa `wezwanie.brak_nip` mogła w ogóle zajść. Straż
-    bajt w bajt nadal odmawia: `<NIP></NIP>` nie jest tym samym co `BrakID`,
-    więc wizualizacja i korekta nie odtworzą ręcznie podmienionego dokumentu.
-    Sprzedawca bez NIP to dalej błąd dokumentu."""
+def test_nabywca_z_brakid_odtwarza_sie_jako_brak_id_bajt_w_bajt():
+    """Nabywca krajowy bez NIP niesie w FA(3) `BrakID` zamiast `NIP`. Odtworzenie daje
+    rodzaj `brak_id` i pusty NIP, więc ponowne złożenie XML daje ten sam dokument
+    bajt w bajt. Sprzedawca bez NIP to dalej błąd dokumentu."""
     dane = DaneFaktury(
         numer="FV/2026/9",
         data_wystawienia=date(2026, 8, 25),
@@ -263,9 +261,8 @@ def test_nabywca_bez_nip_odtwarza_sie_pusto_a_straz_nadal_odmawia():
     odtworzone = dane_z_fa3(bez_nip, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
 
     assert odtworzone.nabywca.nip == ""
-    with pytest.raises(FakturyError) as blad:
-        sprawdz_odtworzenie(odtworzone, bez_nip)
-    assert blad.value.kod == "faktury.odtworzenie_niepewne"
+    assert odtworzone.nabywca.rodzaj_id == "brak_id"
+    sprawdz_odtworzenie(odtworzone, bez_nip)
 
     sprzedawca_bez_nip = xml.replace(b"<NIP>1122003017</NIP>", b"<BrakID>1</BrakID>")
     assert sprzedawca_bez_nip != xml

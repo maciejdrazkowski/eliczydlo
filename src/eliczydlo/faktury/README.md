@@ -22,24 +22,19 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
 - **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
 
-## Model sprzedaży: wyłącznie B2B/B2G
+## Model sprzedaży: B2B/B2G i sprzedaż konsumentom
 
-Klienci to wyłącznie firmy i instytucje publiczne (`config.toml`: `[dzialalnosc].model_sprzedazy
-= "B2B_B2G"`). Konsekwencje dla tego modułu:
+Klienci to przede wszystkim firmy i instytucje publiczne (`config.toml`: `[dzialalnosc].model_sprzedazy
+= "B2B_B2G"`). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w ograniczonym zakresie:
 
-- **Brak kasy fiskalnej.** Moduł nie implementuje ewidencji sprzedaży bezrachunkowej.
-- **Brak oznaczeń `RO`/`FP`** w rejestrze VAT / JPK_V7M — te ścieżki nie są budowane.
-
-### Pierwsza sprzedaż do osoby prywatnej (B2C) = STOP i decyzja
-
-Jeśli kiedykolwiek pojawi się klient będący osobą fizyczną nieprowadzącą działalności, **nie
-wystawiać faktury tym modułem bez wcześniejszej decyzji użytkownika**. Sprzedaż B2C uruchamia:
-
-1. obowiązek ewidencji na kasie fiskalnej (chyba że zwolnienie przedmiotowe/podmiotowe — do
-   ustalenia w momencie zdarzenia, nie z góry),
-2. zmiany w JPK_V7M (oznaczenia `RO`, ewentualnie `FP` przy fakturze do paragonu).
-
-Ten moduł zakłada sprzedaż B2B/B2G.
+- **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
+  w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
+- **Faktura do paragonu (FP)** wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT); bez NIP to odmowa.
+  FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
+- **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
+  `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
+- **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko
+  ostrzega przy zapisie raportu; decyzję podejmuje człowiek.
 
 ## Zależności
 

@@ -32,7 +32,7 @@
     <div class="formularz-kolumny">
       <div class="pole">
         <label for="nabywca_nip">Identyfikator nabywcy (NIP, numer VAT UE albo identyfikator spoza UE)</label>
-        <input type="text" id="nabywca_nip" name="nabywca_nip" value="{{ nip }}" list="lista-kontrahentow" autocomplete="off" data-wypelnij="nabywca_nazwa" required>
+        <input type="text" id="nabywca_nip" name="nabywca_nip" value="{{ nip }}" list="lista-kontrahentow" autocomplete="off" data-wypelnij="nabywca_nazwa">
         <datalist id="lista-kontrahentow">
           {% for k in kontrahenci %}<option value="{{ k.nip }}" label="{{ k.nazwa }}" data-nazwa="{{ k.nazwa }}"></option>{% endfor %}
         </datalist>
@@ -47,6 +47,9 @@
           {% for r in rodzaje_id %}<label><input type="radio" name="nabywca_rodzaj_id" value="{{ r.wartosc }}"{% if r.wartosc == p.nabywca_rodzaj_id %} checked{% endif %} required><span>{{ r.etykieta }}</span></label>{% endfor %}
         </div>
       </fieldset>
+      <div class="pole">
+        <label><input type="checkbox" name="faktura_do_paragonu" value="tak"{% if p.faktura_do_paragonu == "tak" %} checked{% endif %}> Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, wymaga NIP nabywcy</label>
+      </div>
       <div class="pole">
         <label for="nabywca_rozlicza_podatek">Nabywca rozlicza podatek (wymagane przy np I)</label>
         <select id="nabywca_rozlicza_podatek" name="nabywca_rozlicza_podatek">

@@ -68,6 +68,7 @@ ETYKIETY_RODZAJOW_ID = {
     "nip": "NIP krajowy",
     "vat_ue": "Numer VAT UE (nabywca z UE)",
     "nr_id": "Identyfikator podatkowy spoza UE",
+    "brak_id": "Bez NIP (krajowy nabywca bez identyfikatora)",
 }
 
 
@@ -108,6 +109,7 @@ class FormularzFaktury:
     def pola_widoku(self) -> dict[str, str]:
         widok = {k: str(v) for k, v in self.pola.items() if k != "usluga_budowlana"}
         widok["usluga_budowlana"] = "tak" if self.pola.get("usluga_budowlana") else "nie"
+        widok["faktura_do_paragonu"] = "tak" if self.pola.get("faktura_do_paragonu") else "nie"
         return widok
 
 
@@ -147,6 +149,7 @@ async def formularz_faktury(
     nabywca_rozlicza_podatek: str = Form(""),
     vat_ue_posrednik: str = Form(""),
     vat_ue_ostatni: str = Form(""),
+    faktura_do_paragonu: str = Form("nie"),
     kurs_vat: str = Form(""),
     tabela_vat: str = Form(""),
     data_publikacji_vat: str = Form(""),
@@ -187,6 +190,7 @@ async def formularz_faktury(
         "nabywca_rozlicza_podatek": nabywca_rozlicza_podatek.strip(),
         "vat_ue_posrednik": vat_ue_posrednik.strip(),
         "vat_ue_ostatni": vat_ue_ostatni.strip(),
+        "faktura_do_paragonu": _tak_nie(faktura_do_paragonu.strip(), "faktura do paragonu"),
         "kurs_vat": kurs_vat,
         "tabela_vat": tabela_vat,
         "data_publikacji_vat": data_publikacji_vat,

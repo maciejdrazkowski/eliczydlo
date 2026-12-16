@@ -174,8 +174,36 @@ def faktury_sprzedaz(request: Request) -> Response:
             "liczba": str(len(wiersze)),
             "liczba_prob": str(len(proby)),
             "liczba_planow": str(len(plany)),
+            "token_raport_kasy": operacje.nowy_token(),
         },
     )
+
+
+@router.post("/faktury-sprzedaz/raport-kasy")
+def dodaj_raport_kasy(
+    request: Request,
+    token_operacji: str = Form(""),
+    data_raportu: str = Form(""),
+    brutto: str = Form(""),
+    stawka: str = Form(""),
+) -> Response:
+    """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy` i okno (reguła 4).
+    Pola idą jako napisy; pusty wybór zostaje pusty, a usługa odmawia zamiast zgadywać (reguła 5)."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zapisz_raport_kasy(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: raport kasy (RO)"),
+                data_raportu=data_raportu.strip(),
+                brutto=brutto,
+                stawka=stawka.strip(),
+            )
+            return {"wynik": wynik.opis}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
 
 
 @router.get("/faktury-sprzedaz/proby")
@@ -885,8 +913,9 @@ def kreator_usun_pozycje_bez_js(
 
 def fraza_wysylki(srodowisko: str, nip: str) -> str:
     """Pisemne potwierdzenie wysyłki do KSeF: środowisko i NIP nabywcy, budowane
-    po stronie serwera (wysyłka na produkcję jest nieodwracalna)."""
-    return f"WYSLIJ {srodowisko.upper()} {nip}"
+    po stronie serwera (wysyłka na produkcję jest nieodwracalna). Nabywca bez NIP (BrakID)
+    daje frazę bez końcowego członu: pusty człon z końcową spacją nie dałby się wpisać dokładnie."""
+    return f"WYSLIJ {srodowisko.upper()} {nip}".rstrip()
 
 
 def _termin_formularza(f: FormularzFaktury, tor_ksiegi: bool) -> date | None:
@@ -1006,13 +1035,15 @@ def kreator_wystaw(
             )
         parametry: dict[str, Any] = {
             "rok": rok,
-            "nabywca_nip": f.nabywca_nip,
             "srodowisko": srodowisko,
             "pola": f.pola,
             "pozycje": f.pozycje,
             "potwierdzono_9a": bool(podsumowanie.ostrzezenie_9a),
             "tp": f.tp,
         }
+        # Nabywca bez NIP (BrakID): klucza nie ma wcale, bo kolejka odmawia pustego napisu.
+        if f.nabywca_nip:
+            parametry["nabywca_nip"] = f.nabywca_nip
         if termin is not None:
             parametry["termin"] = termin.isoformat()
         if f.gtu:

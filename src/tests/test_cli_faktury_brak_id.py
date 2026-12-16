@@ -1,0 +1,107 @@
+"""Faktura dla nabywcy krajowego bez NIP (BrakID) i faktura do paragonu (FP) przez CLI.
+
+1. Nabywca `brak_id` (bez NIP) dostaje w bazie rodzaj `brak_id` i pusty NIP, a w XML FA(3)
+   element `BrakID` zamiast `NIP`. Wiersz rejestru VAT dostaje numer kontrahenta BRAK.
+2. Faktura do paragonu (FP) bez NIP nabywcy jest odmówiona przed rezerwacją numeru: ani faktury,
+   ani wiersza rejestru VAT (art. 106b ust. 5 ustawy o VAT).
+
+Faktura 1 000,00 zł netto, stawka 23 %: VAT 230,00 zł (1000 × 23 / 100). Wystawienie w trybie
+offline, żeby nic nie poszło do KSeF. Dowody czytane z bazy i z pliku XML, nie z komunikatu."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_IBAN_WLASNY = "PL61109010140000071219812874"
+_FS = "{http://crd.gov.pl/wzor/2025/06/25/13775/}"
+
+
+@pytest.fixture
+def jdg(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[ksef]\nsrodowisko_domyslne = "test"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    plik = tmp_path / "config.toml"
+    assert main(["--config", str(plik), "bank", "rachunek", "dodaj", "--nazwa", "Jan Kowalski",
+                 "--iban", _IBAN_WLASNY, "--domyslny"]) == 0
+    # Księgowanie przychodu z faktury wymaga remanentu początkowego jako pozycji nr 1 księgi.
+    assert main(["--config", str(plik), "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+                 "--wartosc", "0", "--spis-pusty"]) == 0
+    return plik
+
+
+def _baza(plik: Path) -> sqlite3.Connection:
+    return db.polacz(plik.parent / "dane" / "k.db")
+
+
+def _wystaw(plik: Path, *dodatkowe: str) -> int:
+    return main([
+        "--config", str(plik), "faktury", "wystaw",
+        "--rok", "2026",
+        "--data", "2026-10-01",
+        "--miejsce", "Warszawa",
+        "--sprzedawca-adres-l1", "ul. Testowa 1",
+        "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--nazwa", "Anna Nowak",
+        "--adres-l1", "ul. Lipowa 2",
+        "--adres-l2", "00-002 Kraków",
+        "--pozycja", "Usługa:1:szt:1000,00:23",
+        "--tryb-vat", "vat",
+        "--tryb", "offline",
+        "--termin", "2026-10-15",
+        "--nabywca-rodzaj-id", "brak_id",
+        *dodatkowe,
+    ])
+
+
+def test_brak_id_zapisuje_brakid_w_xml_i_rejestrze_bez_nip(jdg, capsys):
+    assert _wystaw(jdg) == 0
+    capsys.readouterr()
+
+    conn = _baza(jdg)
+    try:
+        wiersz = conn.execute(
+            "SELECT numer, nabywca_nip, nabywca_rodzaj_id, faktura_do_paragonu, brutto, sciezka_xml "
+            "FROM faktura_sprzedazy"
+        ).fetchone()
+    finally:
+        conn.close()
+    numer, nip, rodzaj, fp, brutto, sciezka = wiersz
+    assert (nip, rodzaj, fp, brutto) == ("", "brak_id", 0, "1230.00")
+
+    drzewo = etree.parse(str(Path(sciezka)))
+    dane = drzewo.find(f"{_FS}Podmiot2/{_FS}DaneIdentyfikacyjne")
+    assert dane.find(f"{_FS}NIP") is None
+    assert dane.find(f"{_FS}BrakID").text == "1"
+
+
+def test_fp_bez_nip_nabywcy_to_odmowa_bez_faktury_i_bez_wiersza_rejestru(jdg, capsys):
+    kod = _wystaw(jdg, "--fp")
+    komunikat = capsys.readouterr().out
+
+    assert kod == 1
+    assert "art. 106b ust. 5" in komunikat
+    conn = _baza(jdg)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+    finally:
+        conn.close()

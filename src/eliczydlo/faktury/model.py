@@ -23,9 +23,10 @@ TrybVAT = Literal["vat", "zwolniony_113"]
 
 #: Rodzaj identyfikatora nabywcy w `Podmiot2/DaneIdentyfikacyjne` FA(3):
 #: `nip` (krajowy NIP), `vat_ue` (`KodUE` + `NrVatUE`, nabywca z UE),
-#: `nr_id` (`KodKraju` + `NrID`, nabywca spoza UE albo bez numeru VAT UE).
-RodzajIdentyfikatora = Literal["nip", "vat_ue", "nr_id"]
-RODZAJE_IDENTYFIKATORA: tuple[str, ...] = ("nip", "vat_ue", "nr_id")
+#: `nr_id` (`KodKraju` + `NrID`, nabywca spoza UE albo bez numeru VAT UE),
+#: `brak_id` (`BrakID`, nabywca krajowy bez NIP, np. osoba fizyczna nieprowadząca działalności).
+RodzajIdentyfikatora = Literal["nip", "vat_ue", "nr_id", "brak_id"]
+RODZAJE_IDENTYFIKATORA: tuple[str, ...] = ("nip", "vat_ue", "nr_id", "brak_id")
 
 #: Państwa członkowskie UE (kod ISO 3166-1 alfa-2, w tym PL). Greckim prefiksem
 #: VAT UE jest "EL", a nie kod ISO "GR" — mapowanie w `prefiks_vat_ue`.
@@ -504,7 +505,15 @@ class Podmiot:
     def __post_init__(self) -> None:
         if self.rodzaj_id not in RODZAJE_IDENTYFIKATORA:
             raise ValueError(f"Nieznany rodzaj identyfikatora {self.rodzaj_id!r}.")
-        if self.kod_kraju == "PL" and self.rodzaj_id != "nip":
+        if self.rodzaj_id == "brak_id":
+            if self.kod_kraju != "PL":
+                raise ValueError(
+                    "Brak identyfikatora (BrakID) dotyczy nabywcy krajowego. Nabywca spoza Polski "
+                    "podaje numer VAT UE albo inny identyfikator podatkowy."
+                )
+            if self.nip:
+                raise ValueError("Nabywca bez identyfikatora (BrakID) nie ma NIP. Wybierz rodzaj „nip” albo wyczyść pole.")
+        elif self.kod_kraju == "PL" and self.rodzaj_id != "nip":
             raise ValueError("Podmiot krajowy (PL) ma NIP, nie zagraniczny identyfikator.")
         if self.kod_kraju != "PL" and self.rodzaj_id == "nip":
             raise ValueError(
@@ -643,12 +652,16 @@ class DaneFaktury:
     #: Zwolnienie z art. 113 ust. 9 (rozpoczęcie działalności w roku sprzedaży) zamiast ust. 1.
     #: Tylko dla `zwolniony_113`; wybiera `P_19A`.
     zwolnienie_ust_9: bool = False
+    #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
+    #: więc faktura nie zwiększa sum deklaracji. Paragon z kasy niesie NIP nabywcy, stąd wymóg NIP.
+    faktura_do_paragonu: bool = False
 
     def __post_init__(self) -> None:
         if not self.pozycje:
             raise ValueError("Faktura musi mieć co najmniej jedną pozycję.")
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
+        self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
@@ -900,6 +913,13 @@ class DaneFaktury:
             raise ValueError(
                 "Załącznik nr 15 w fakturze w walucie obcej nie jest obsługiwany "
                 "(próg MPP liczy się w złotych)."
+            )
+
+    def _sprawdz_fakture_do_paragonu(self) -> None:
+        if self.faktura_do_paragonu and self.nabywca.rodzaj_id != "nip":
+            raise ValueError(
+                "Faktury do paragonu bez NIP nabywcy nie wystawia się: paragon z kasy niesie NIP, "
+                "którego nie ma (art. 106b ust. 5 ustawy o VAT). Wystaw zwykłą fakturę bez oznaczenia FP."
             )
 
     def _sprawdz_nabywce_wzgledem_stawek(self) -> None:

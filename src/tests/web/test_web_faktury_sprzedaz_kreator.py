@@ -634,3 +634,33 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
         odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html, **zle))
         assert odp.status_code == 400, zle
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@JDG
+def test_fp_bez_nip_nabywcy_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Faktura do paragonu wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT): bez NIP to odmowa."""
+    dane = _formularz(csrf_sesji, nabywca_rodzaj_id="brak_id", nabywca_nip="", faktura_do_paragonu="tak")
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 400 and "art. 106b ust. 5" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@JDG
+def test_nabywca_bez_nip_wystawia_sie_z_brakid(klient, csrf_sesji, ustawienia, forma_prawna):
+    dane = _formularz(csrf_sesji, nabywca_rodzaj_id="brak_id", nabywca_nip="")
+    html = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane).text
+
+    # Fraza bez NIP to „WYSLIJ TEST”; `_srodowisko_na_stronie` szuka cyfr NIP, więc podajemy ją wprost.
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/wystaw",
+        data=_dane_wystawienia(
+            csrf_sesji, html, nabywca_rodzaj_id="brak_id", nabywca_nip="", potwierdzenie="WYSLIJ TEST"
+        ),
+    )
+
+    assert odp.status_code == 200, odp.text
+    parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
+    assert "nabywca_nip" not in parametry
+    assert parametry["pola"]["nabywca_rodzaj_id"] == "brak_id"

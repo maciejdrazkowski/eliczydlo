@@ -119,7 +119,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
     "faktura_wystaw": {
         "rok": "int",
-        "nabywca_nip": "str",
+        # Brak NIP (rodzaj `brak_id`, BrakID): klucz nie idzie wcale, bo pusty napis odmawia.
+        "nabywca_nip": "str?",
         "srodowisko": "str?",
         "pola": "obiekt",
         "pozycje": "lista_obiektow",
