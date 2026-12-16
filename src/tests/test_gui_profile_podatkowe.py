@@ -574,6 +574,31 @@ def test_dialog_wylaczenia_art113_aktywne_tylko_przy_zwolnieniu(qtbot):
     assert dialog.wylaczenia_art113() is None
 
 
+def test_dialog_kwartalny_bez_metody_kasowej_odmawia_a_tak_przechodzi(qtbot, monkeypatch):
+    """Kwartalny JPK bez odpowiedzi o metodę kasową (art. 21 ust. 1 ustawy o VAT) to odmowa „Uzupełnij" w oknie.
+    Odpowiedź „tak” przechodzi i wraca jako `True` (art. 99 ust. 2: mały podatnik na metodzie kasowej składa
+    deklaracje kwartalne)."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._czestotliwosc_jpk.setCurrentIndex(dialog._czestotliwosc_jpk.findData("kwartalna"))
+    dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
+    dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+    dialog._sprobuj_zaakceptowac()
+    assert ostrzezenia and "metoda kasowa" in ostrzezenia[0]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._metoda_kasowa.setCurrentIndex(dialog._metoda_kasowa.findData("tak"))
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.metoda_kasowa() is True
+
+
 def _zawieszenie_wprost(conn: sqlite3.Connection, od: str, do: str) -> None:
     conn.execute(
         "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
