@@ -188,6 +188,36 @@ def test_dodaj_ulge_dla_bylego_pracodawcy_odmawia(klient, konto, csrf_sesji, ust
     assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
 
 
+@pokrywa_mutacje("zapisz_ulge_skladkowa")
+def test_wakacje_skladkowe_tylko_caly_miesiac(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+
+    def zapis(token: str, od: str, do: str):
+        return klient.post(
+            f"{URL}/ulga",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": token,
+                "okres_id": str(okres),
+                "rodzaj": "wakacje_skladkowe",
+                "obowiazuje_od": od,
+                "obowiazuje_do": do,
+                "podstawa_prawna": "art. 17a ustawy o systemie ubezpieczeń społecznych",
+            },
+        )
+
+    odp = zapis(TOKEN + "w1", "2026-12-02", "2026-12-31")
+    assert "jednego pełnego miesiąca" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
+    odp = zapis(TOKEN + "w2", "2026-12-01", "2026-12-31")
+    assert "Zapisano ulgę składkową" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj, obowiazuje_do FROM ulga_skladkowa") == [
+        ("wakacje_skladkowe", "2026-12-31")
+    ]
+
+
 def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _osoba(klient, csrf_sesji)
     _okres(klient, csrf_sesji, _id_osoby(ustawienia))

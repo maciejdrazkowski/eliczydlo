@@ -90,7 +90,7 @@ from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
-from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import BladFormularzaFakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -137,6 +137,7 @@ from eliczydlo.kpir.srodki_trwale import (
     wszystkie_srodki_trwale as kpir_wszystkie_srodki_trwale,
 )
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
@@ -249,6 +250,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
@@ -1533,7 +1535,9 @@ def pobierz_plan_faktury(
     """Podgląd JEDNEGO planu z sumami (okno i strona); brak planu to
     odmowa usługi, nie pusty ekran."""
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
-    netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+    netto, vat, brutto = uslugi_kartoteka.suma_planu(
+        plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+    )
     return PodgladPlanu(
         plan=plan,
         netto=netto,
@@ -1640,7 +1644,7 @@ def podsumuj_fakture_z_formularza(
     _zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
-    sumy = podsumuj_pozycje(pozycje_faktury)
+    sumy = podsumuj_pozycje(pozycje_faktury, date.fromisoformat(str(pola["data_sprzedazy"])))
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
     return PodsumowanieFaktury(
         per_stawka=tuple(
@@ -1798,6 +1802,10 @@ def zaksieguj_fakture_zakupu(
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
+    # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
+    leasing_wartosc_samochodu: Decimal | None = None,
+    leasing_kategoria: str | None = None,
+    leasing_czesc_objeta_limitem: Decimal | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
@@ -1809,6 +1817,9 @@ def zaksieguj_fakture_zakupu(
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
+            leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
+        ),
     )
 
 
@@ -2253,8 +2264,12 @@ def przyjmij_srodek_trwaly(
     data_przyjecia: date,
     # Kwoty gotowe z ekranu (`core.kwoty`), tu tylko przekazywane.
     wartosc_poczatkowa: Decimal,
-    stawka_amortyzacji_roczna: Decimal,
+    stawka_amortyzacji_roczna: Decimal | None = None,
     faktura_zakupu_id: int | None = None,
+    metoda: str = "liniowa",
+    kategoria_samochodu: str | None = None,
+    uzywany: bool = False,
+    uprawnienie_jednorazowe: bool = False,
 ) -> int:
     return uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
         cfg,
@@ -2266,6 +2281,10 @@ def przyjmij_srodek_trwaly(
         wartosc_poczatkowa=wartosc_poczatkowa,
         stawka_amortyzacji_roczna=stawka_amortyzacji_roczna,
         faktura_zakupu_id=faktura_zakupu_id,
+        metoda=metoda,
+        kategoria_samochodu=kategoria_samochodu,
+        uzywany=uzywany,
+        uprawnienie_jednorazowe=uprawnienie_jednorazowe,
     ).srodek_trwaly_id
 
 
@@ -2368,6 +2387,49 @@ def zaksieguj_odpis(
         )
     return uslugi_kpir.zaksieguj_odpis_i_eksportuj(
         cfg, conn, srodek_trwaly_id, miesiac, kontekst=kontekst
+    )
+
+
+@dataclass(frozen=True)
+class PrzypadekStawki:
+    """Przypadek podwyższenia z art. 22i ust. 2 dla okna i strony: kod do zapisu i opis."""
+
+    kod: str
+    opis: str
+
+
+def przypadki_podwyzszenia_stawki() -> tuple[PrzypadekStawki, ...]:
+    """Przypadki podwyższenia stawki z art. 22i ust. 2 (CIT: art. 16i ust. 2), w kolejności reguły."""
+    from eliczydlo.podatki.amortyzacja_stawki import PODSTAWY_PODWYZSZENIA
+
+    return tuple(
+        PrzypadekStawki(kod=kod, opis=przypadek.opis)
+        for kod, przypadek in PODSTAWY_PODWYZSZENIA.items()
+    )
+
+
+def zmien_stawke_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    rok: int,
+    stawka: Decimal,
+    *,
+    podstawa: str | None = None,
+    kontekst: Kontekst,
+) -> None:
+    """Stawka amortyzacyjna składnika na rok podatkowy (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT).
+
+    Tor KPiR albo ksiąg wybiera `uslugi.kpir.zmien_stawke_roku` po formie prawnej; okno i
+    strona tylko zbierają dane, termin i granice stawki sprawdza usługa."""
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=srodek_trwaly_id,
+        rok=rok,
+        stawka=stawka,
+        podstawa=podstawa,
     )
 
 
@@ -5424,6 +5486,49 @@ def zapisz_remanent_poczatkowy(
         wartosc=wartosc,
         pozycje=pozycje,
     )
+
+
+# --- Zakończenie działalności: data, spis z natury na ten dzień, wykaz ---
+#
+# Te same funkcje co `python -m eliczydlo dzialalnosc ...` (`uslugi.zakonczenie`).
+# Spis przyjmuje pozycje jako teksty `NAZWA:ILOSC:JM:CENA:STAWKA_VAT`, nie obiekty:
+# tekst przechodzi przez łącze zdalne bez rejestru typów, a parsuje go ta sama
+# funkcja usługi, co w CLI.
+
+
+def pobierz_stan_zakonczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_zakonczenie.StanZakonczenia:
+    return uslugi_zakonczenie.stan_zakonczenia(cfg)
+
+
+def zapisz_zakonczenie_dzialalnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_zakonczenia: date,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_zakonczenie.WynikZakonczenia:
+    return uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, data_zakonczenia, kontekst=kontekst)
+
+
+def zapisz_spis_zakonczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wiersze: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    spis_pusty: bool,
+) -> uslugi_zakonczenie.WynikSpisu:
+    return uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg, conn, wiersze, kontekst=kontekst, spis_pusty=spis_pusty
+    )
+
+
+def pobierz_wykaz_zakonczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
+    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
 
 
 def zapisz_remanent_koncowy(

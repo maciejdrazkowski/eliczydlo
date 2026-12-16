@@ -60,7 +60,9 @@ from eliczydlo.podatki.kody_tytulu import sformatuj_do_czytania, znormalizuj
 ROLE: tuple[str, ...] = ("wlasciciel", "osoba_wspolpracujaca", "pracownik")
 PODSTAWY_ZDROWOTNEJ: tuple[str, ...] = ("dochod", "przychod", "ryczalt")
 SKLADKI: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
-RODZAJE_ULG: tuple[str, ...] = ("ulga_na_start", "preferencyjne_skladki", "maly_zus_plus")
+RODZAJE_ULG: tuple[str, ...] = (
+    "ulga_na_start", "preferencyjne_skladki", "maly_zus_plus", "wakacje_skladkowe",
+)
 #: Ulgi, przy których zapis wymaga odpowiedzi, czy działalność jest wykonywana na rzecz byłego
 #: pracodawcy (art. 18 ust. 1 ustawy Prawo przedsiębiorców, art. 18a ust. 2 pkt 2 u.s.u.s.).
 _ULGI_Z_ODPOWIEDZIA_O_PRACODAWCE: tuple[str, ...] = ("ulga_na_start", "preferencyjne_skladki")
@@ -546,9 +548,11 @@ def zapisz_ulge(
     obowiazuje_od: date,
     obowiazuje_do: date | None,
     podstawa_prawna: str,
-    byly_pracodawca: bool | None,
+    byly_pracodawca: bool | None = None,
 ) -> int:
     """Zapisuje ulgę składkową i zwraca jej `id`.
+
+    `byly_pracodawca=None` to brak odpowiedzi: dla ulg z tym pytaniem odmawia, a dla pozostałych jest bez znaczenia.
 
     Dla `rodzaj='ulga_na_start'` wymaga podanej daty końca i odmawia,
     gdy okres przekracza limit z `rejestr_regul.ULGA_NA_START_LIMIT
@@ -599,6 +603,17 @@ def zapisz_ulge(
             f"„{rodzaj}” jej nie ma. Zostaw ją pustą.",
             kod="podatki.ulga",
         )
+    if rodzaj == "wakacje_skladkowe":
+        # Zwolnienie z art. 17a dotyczy wskazanego miesiąca kalendarzowego i
+        # tylko takiego: zapis obejmujący część miesiąca albo dwa miesiące
+        # nie ma odpowiednika w przepisie, więc odmowa zamiast domysłu.
+        koniec_miesiaca = _dodaj_miesiace(obowiazuje_od.replace(day=1), 1) - timedelta(days=1)
+        if obowiazuje_od.day != 1 or obowiazuje_do != koniec_miesiaca:
+            raise NieprawidloweDaneError(
+                "Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych) "
+                "dotyczą jednego pełnego miesiąca kalendarzowego: podaj pierwszy i ostatni "
+                "dzień tego samego miesiąca. Każdy miesiąc zgłasza się osobno.", kod="podatki.ulga"
+            )
 
     if rodzaj == "ulga_na_start":
         # Brak reguły na `obowiazuje_od` (np. ulga zgłoszona przed

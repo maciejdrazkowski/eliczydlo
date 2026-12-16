@@ -35,12 +35,11 @@ rachunkowości ustaloną przez program.
 ## Dlaczego ten moduł nie importuje `kpir.srodki_trwale`
 
 Bo tor KPiR i tor ksiąg rachunkowych są rozłączne i żaden nie importuje
-drugiego (`ksiegi/__init__.py`). Liniowa rata — wartość początkowa razy
-stawka, na dwanaście, z resztą w ostatnim miesiącu — jest tu policzona
-drugi raz i to jest świadome powtórzenie CZTERECH LINII arytmetyki, a
-nie zapożyczenie tysiąca linii ewidencji podatkowej razem z
-`kpir_model.wymagaj_remanent`, którego spółka nie ma czym spełnić.
-Wspólna byłaby wtedy nie arytmetyka, tylko cała ścieżka księgowania.
+drugiego (`ksiegi/__init__.py`). Arytmetyka liniowego rozkładu (rata,
+reszta w ostatnim miesiącu, zmiana stawki na rok) jest wspólna, ale leży
+w `podatki.amortyzacja_stawki`, nie w KPiR: ten moduł nie ma nic wspólnego
+z ewidencją podatkową, a jej ścieżka księgowania (`kpir_model.wymagaj_remanent`)
+spółce nie wolno. Wspólna byłaby wtedy tylko liczba, nie ścieżka księgowania.
 
 Ta sama tabela `srodek_trwaly` obsługuje oba tory i to NIE jest sprzeczne
 z rozłącznością: ewidencja środków trwałych jest jedna, bo składnik
@@ -75,6 +74,7 @@ from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dekretacja
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu
+from eliczydlo.podatki import amortyzacja_stawki
 
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
@@ -181,7 +181,10 @@ def miesiac_pierwszej_raty(data_przyjecia: date) -> str:
 
 
 def _harmonogram(
-    wartosc_poczatkowa: Decimal, stawka_roczna: Decimal | None, pierwszy: str
+    wartosc_poczatkowa: Decimal,
+    stawka_roczna: Decimal | None,
+    pierwszy: str,
+    stawki_lat: Mapping[int, Decimal],
 ) -> dict[str, Decimal]:
     """Miesiąc → rata, do zrównania sumy z wartością początkową.
 
@@ -192,18 +195,12 @@ def _harmonogram(
     pusty: nie ma czego rozpisać, a rata zero udawałaby wyliczenie."""
     if stawka_roczna is None:
         return {}
-    rata = rata_miesieczna(wartosc_poczatkowa, stawka_roczna)
-    if rata <= _ZERO:
-        return {}
     rok, miesiac = int(pierwszy[:4]), int(pierwszy[5:7])
-    plan: dict[str, Decimal] = {}
-    pozostalo = wartosc_poczatkowa
-    while pozostalo > _ZERO:
-        kwota = rata if pozostalo > rata else pozostalo
-        plan[f"{rok:04d}-{miesiac:02d}"] = kwota
-        pozostalo -= kwota
-        rok, miesiac = _nastepny_miesiac(rok, miesiac)
-    return plan
+    return dict(
+        amortyzacja_stawki.rozklad_liniowy(
+            wartosc_poczatkowa, stawka_roczna, stawki_lat, rok, miesiac
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -269,8 +266,12 @@ def plan_amortyzacji(
     podatkowa, bilansowa = _stawki(wiersz)
     pierwszy = miesiac_pierwszej_raty(date.fromisoformat(str(wiersz["data_przyjecia"])))
 
-    plan_bilansowy = _harmonogram(wartosc, bilansowa, pierwszy)
-    plan_podatkowy = _harmonogram(wartosc, podatkowa, pierwszy)
+    # Zmiana stawki na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) dotyczy wyłącznie
+    # podatkowej; bilansowa stawka roku nie ma wyjątków.
+    plan_bilansowy = _harmonogram(wartosc, bilansowa, pierwszy, {})
+    plan_podatkowy = _harmonogram(
+        wartosc, podatkowa, pierwszy, amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id)
+    )
 
     zaksiegowane = {
         str(w["miesiac"]): w

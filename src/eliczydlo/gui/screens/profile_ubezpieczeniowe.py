@@ -165,6 +165,7 @@ _RODZAJE_ULG: tuple[tuple[str, str], ...] = (
     ("ulga_na_start", "Ulga na start"),
     ("preferencyjne_skladki", "Preferencyjne składki"),
     ("maly_zus_plus", "Mały ZUS Plus"),
+    ("wakacje_skladkowe", "Wakacje składkowe (art. 17a)"),
 )
 #: Pierwsza pozycja to brak odpowiedzi i jest domyślna: bez tego formularz zapisałby „nie”
 #: bez świadomego wyboru właściciela.

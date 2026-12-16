@@ -36,6 +36,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 
 #: Kanały, którymi dokument trafia do urzędu poza torami JPK i KSeF.
 #: Kanały, którymi dokument trafia do urzędu poza torami JPK i KSeF, plus
@@ -347,5 +348,20 @@ def czy_zlozono(
         "SELECT 1 FROM zlozenie WHERE kanal = ? AND rodzaj = ? "
         "AND okres = ? AND status <> 'odrzucone' LIMIT 1",
         (kanal, rodzaj.strip(), okres),
+    ).fetchone()
+    return wiersz is not None
+
+
+def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: date) -> bool:
+    """Czy dokument bezokresowy (VAT-Z, CEIDG-1) złożono w dniu `od` albo później i nieodrzucono.
+
+    Rodzaj porównuje się bez spacji i myślników, jak w `WARUNEK_PIT36L`: „VAT-Z” i „VATZ”
+    to ten sam dokument. Kanał nie wchodzi do warunku, bo VAT-Z i wniosek do CEIDG mogą
+    być odnotowane różnie (`inny`, `ceidg`)."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM zlozenie WHERE okres IS NULL "
+        "AND upper(replace(replace(rodzaj, ' ', ''), '-', '')) = upper(replace(replace(?, ' ', ''), '-', '')) "
+        "AND zlozono >= ? AND status <> 'odrzucone' LIMIT 1",
+        (rodzaj, od.isoformat()),
     ).fetchone()
     return wiersz is not None

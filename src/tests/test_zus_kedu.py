@@ -24,6 +24,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -704,6 +705,34 @@ def test_niezgodny_z_xsd_odmowa():
         kedu.buduj_xml(_dane_dra(nip="123"), katalog_xsd=XSD_DIR)
 
 
+def test_wakacje_skladki_z_budzetu_w_kolumnie_budzetu():
+    """Wakacje 12.2026 przy pełnym ZUS (art. 18d, art. 16 ust. 4a): należne E 1 103,27 zł,
+    R 452,16 zł i W 94,39 zł finansuje budżet. Ubezpieczony (p4, p5, p22, p23) ma zero,
+    kwoty idą do kolumny budżetu (p10–p12, p28–p30), a IV.37 (p37) nie zawiera
+    składek z budżetu, więc IX.02 niesie tylko zdrowotną 432,54 zł."""
+    xml = kedu.buduj_xml(
+        _dane_dra(
+            okres="2026-12",
+            podstawa_spol=Decimal("5652.00"),
+            emerytalne=Decimal("1103.27"),
+            rentowe=Decimal("452.16"),
+            wypadkowe=Decimal("94.39"),
+            budzet_emerytalne=Decimal("1103.27"),
+            budzet_rentowe=Decimal("452.16"),
+            budzet_wypadkowe=Decimal("94.39"),
+        ),
+        katalog_xsd=XSD_DIR,
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p1") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p4") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p5") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p10") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p29") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
 # --- SHA-256 pliku złożonego w rejestrze złożeń ---
 
 
@@ -1063,3 +1092,196 @@ def test_kod_tytulu_bez_sześciu_cyfr_odmawia():
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zgloszenie(kod_tytulu="0110")
     assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+# --- DRA cz. II (ZUSDRA2) przy Małym ZUS Plus: art. 18c ust. 9 pkt 2 u.s.u.s. ---
+#
+# Dane programu za 2026: przychód 100 000,00 zł i dochód 60 000,00 zł z zamkniętego roku KPiR,
+# forma liniowa. Podstawa na 2027: 60 000 × 30 / 365 = 4 931,5068… → 4 931,51 zł przeciętnego
+# miesięcznego dochodu (ust. 4), × 0,5 = 2 465,755 → 2 465,76 zł (ust. 3). Mieści się w widełkach
+# 2027-01 (30 % minimum 4 806 zł = 1 441,80 zł; 60 % prognozy 9 420 zł = 5 652,00 zł).
+
+ROK_DRA_CZ2 = "2027-01"
+ZUSDRA2_DZIS = date(2027, 2, 10)
+PODSTAWA_MZP = "2465.76"
+ZAKRES_MZP = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+
+
+def _baza_mzp(tmp_path: Path, *, forma: str = "liniowy"):
+    """Właściciel na Małym ZUS Plus od 1.01.2025: okres 05 90 00 z pełnym zakresem i podstawą
+    2 465,76 zł, ulga maly_zus_plus, profil `forma` od 1.01.2025."""
+    plik_config, cfg, conn = _baza(
+        tmp_path,
+        kod_tytulu="05 90 00",
+        zakres=ZAKRES_MZP,
+        podstawa_deklarowana=PODSTAWA_MZP,
+        od=date(2025, 1, 1),
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    return plik_config, cfg, conn
+
+
+def _zamkniety_rok_2026(conn: sqlite3.Connection) -> None:
+    """Rok 2026 w KPiR: przychód 100 000,00 zł, koszty 40 000,00 zł, zapieczętowany dochód 60 000,00 zł."""
+    _wpis_kpir(conn, "2026-06", "100000.00", "40000.00")
+    conn.execute(
+        "INSERT INTO zamkniecie_roku (rok, suma_kontrolna, dochod_roczny, "
+        "remanent_poczatkowy, remanent_koncowy) VALUES (2026, 'test', '60000.00', '0.00', '0.00')"
+    )
+    conn.commit()
+
+
+def test_dra_za_styczen_mzp_niesie_zusdra2_z_danych_programu(tmp_path: Path):
+    _plik_config, cfg, conn = _baza_mzp(tmp_path)
+    _zamkniety_rok_2026(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, ROK_DRA_CZ2, dzis=ZUSDRA2_DZIS)
+    conn.close()
+
+    assert wynik.dra_cz2 == kedu.DaneDraCz2(
+        przychod=Decimal("100000.00"),
+        dochod=Decimal("60000.00"),
+        podstawa=Decimal(PODSTAWA_MZP),
+        forma="liniowy",
+    )
+    cz2 = "/k:KEDU/k:ZUSDRA2"
+    assert wynik.xml.count(b"<ZUSDRA2") == 1 and b'id_dokumentu="2"' in wynik.xml
+    assert _pole(wynik.xml, cz2 + "/k:I/k:p1") == "01"
+    assert _pole(wynik.xml, cz2 + "/k:I/k:p2") == "2027"
+    assert _pole(wynik.xml, cz2 + "/k:III/k:p1") == "100000.00"
+    assert _pole(wynik.xml, cz2 + "/k:III/k:p2") == PODSTAWA_MZP
+    assert _pole(wynik.xml, cz2 + "/k:III/k:p3") == "60000.00"
+    assert _pole(wynik.xml, cz2 + "/k:IV/k:p5") == "100000.00"
+    assert _pole(wynik.xml, cz2 + "/k:IV/k:p6") == "60000.00"
+    assert _pole(wynik.xml, cz2 + "/k:V/k:p1") == ZUSDRA2_DZIS.isoformat()
+    # Blok ZUSDRA (deklaracja za styczeń) zostaje jak był: ten sam okres i ta sama podstawa składek.
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:I/k:p2/k:p2") == ROK_DRA_CZ2
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == PODSTAWA_MZP
+    from eliczydlo.core.xsd import WalidatorXSD
+
+    assert WalidatorXSD(XSD_DIR / kedu.PLIK_XSD).waliduj(wynik.xml).ok
+    assert "DRA cz. II (ZUSDRA2" in uslugi_zus.opis_wyniku(wynik)
+
+
+def test_dra_cz2_nie_ma_w_lutym_gdy_mzp_trwa_od_stycznia(tmp_path: Path):
+    _plik_config, cfg, conn = _baza_mzp(tmp_path)
+    _zamkniety_rok_2026(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2027-02", dzis=date(2027, 3, 10))
+    conn.close()
+
+    assert wynik.dra_cz2 is None
+    assert b"ZUSDRA2" not in wynik.xml
+
+
+def test_pierwszy_miesiac_mzp_po_przerwie_w_kartotece(tmp_path: Path):
+    """Okres Małego ZUS Plus zaczyna się 1 marca 2027: marzec to pierwszy miesiąc MZP, kwiecień
+    już nie (dzień przed nim jest w okresie MZP)."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path, kod_tytulu="05 90 00", podstawa_deklarowana=PODSTAWA_MZP, od=date(2027, 3, 1)
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    conn.close()
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert uslugi_zus._pierwszy_miesiac_mzp(conn, uid, "2027-01") is True
+        assert uslugi_zus._pierwszy_miesiac_mzp(conn, uid, "2027-03") is True
+        assert uslugi_zus._pierwszy_miesiac_mzp(conn, uid, "2027-04") is False
+    finally:
+        conn.close()
+
+
+def test_dra_cz2_rok_niezamkniety_odmawia_bez_pliku(tmp_path: Path):
+    _plik_config, cfg, conn = _baza_mzp(tmp_path)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, ROK_DRA_CZ2, dzis=ZUSDRA2_DZIS)
+    conn.close()
+
+    assert blad.value.kod == "zus.dra_cz2_rok_niezamkniety"
+    assert "kpir zamknij-rok" in str(blad.value)
+    assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
+
+
+def test_ryczałt_nie_ma_dra_wiec_zusdra2_nie_powstaje(tmp_path: Path):
+    """Silnik składki zdrowotnej nie liczy ryczałtu, więc odmowa wychodzi przed blokiem ZUSDRA2
+    i bez pliku. Dopóki silnik nie obsługuje tej formy, program nie wpisuje jej kwot z domysłu."""
+    _plik_config, cfg, conn = _baza_mzp(tmp_path, forma="ryczalt")
+    _zamkniety_rok_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, ROK_DRA_CZ2, dzis=ZUSDRA2_DZIS)
+    conn.close()
+
+    assert blad.value.kod == "podatki.forma_opodatkowania_nieobslugiwana"
+    assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
+
+
+def test_dra_cz2_zmiana_formy_w_roku_odmawia(tmp_path: Path):
+    """Forma zmieniona 1 lipca 2026: przychód i dochód z roku są jedną sumą, bez podziału na formy."""
+    _plik_config, cfg, conn = _baza_mzp(tmp_path)
+    conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = '2026-06-30'")
+    conn.commit()
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    _zamkniety_rok_2026(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, ROK_DRA_CZ2, dzis=ZUSDRA2_DZIS)
+    conn.close()
+
+    assert blad.value.kod == "zus.dra_cz2_zmiana_formy"
+    assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
+
+
+def test_cli_styczen_mzp_wypisuje_zusdra2(tmp_path: Path, capsys):
+    plik_config, cfg, conn = _baza_mzp(tmp_path)
+    _zamkniety_rok_2026(conn)
+    conn.close()
+
+    kod = main(["--config", str(plik_config), "zus", "dra-kedu", "--okres", ROK_DRA_CZ2])
+
+    wyjscie = capsys.readouterr().out
+    plik = _sciezka(cfg, ROK_DRA_CZ2)
+    assert kod == 0, wyjscie
+    assert f"SHA-256: {hashlib.sha256(plik.read_bytes()).hexdigest()}" in wyjscie
+    assert "DRA cz. II (ZUSDRA2, art. 18c ust. 9 pkt 2): przychód za 2026 100000.00 zł" in wyjscie
+    assert b"<ZUSDRA2" in plik.read_bytes()
+
+
+def test_dra_cz2_w_generatorze_odmawia_formy_spoza_zasad_ogolnych():
+    dane = _dane_dra(
+        okres=ROK_DRA_CZ2,
+        dra_cz2=kedu.DaneDraCz2(
+            przychod=Decimal("100000.00"),
+            dochod=Decimal("60000.00"),
+            podstawa=Decimal(PODSTAWA_MZP),
+            forma="karta",
+        ),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+    assert blad.value.kod == "zus.dra_cz2_forma"

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -33,6 +34,7 @@ __all__ = [
     "Zlozenie",
     "NieprawidloweDaneError",
     "czy_zlozono",
+    "czy_zlozono_bezokresowo_od",
     "lista",
     "odnotuj",
     "zestawienie",
@@ -164,3 +166,8 @@ def czy_zlozono(
 ) -> bool:
     """Czy za dany okres jest złożenie nieodrzucone."""
     return model.czy_zlozono(conn, kanal=kanal, rodzaj=rodzaj, okres=okres)
+
+
+def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: date) -> bool:
+    """Czy dokument bezokresowy (VAT-Z, CEIDG-1) złożono od dnia `od` i nieodrzucono."""
+    return model.czy_zlozono_bezokresowo_od(conn, rodzaj=rodzaj, od=od)

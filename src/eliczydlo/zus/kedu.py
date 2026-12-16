@@ -157,6 +157,19 @@ class ZdrowotnaWspolnika:
     skladka: Decimal
 
 
+class DaneDraCz2:
+    """Blok ZUSDRA2 (DRA cz. II) dla osoby opłacającej składki wyłącznie za siebie w
+    Małym ZUS Plus: przychód i dochód z pozarolniczej działalności za rok poprzedni,
+    forma opodatkowania za ten sam rok i podstawa wymiaru na rok DRA (art. 18c ust. 9
+    pkt 2 i art. 46 ust. 4 pkt 3a u.s.u.s.). `forma` to 'liniowy' albo 'skala': obie
+    wpisują się w „opodatkowanie na zasadach ogólnych” (EWD 2.27, blok IV)."""
+
+    przychod: Decimal
+    dochod: Decimal
+    podstawa: Decimal
+    forma: str
+
+
 @dataclass(frozen=True)
 class DaneDRA:
     """Wszystko, co wchodzi do deklaracji. `forma` to 'liniowy' albo
@@ -183,17 +196,24 @@ class DaneDRA:
     symbol: str
     wersja: str
     #: Składki społeczne z działalności (kod 05 70); dla 05 10 i 05 40
-    #: wszystkie zerowe. Kwoty NALOŻNE za `okres` — blok IV DRA to
+    #: wszystkie zerowe. Kwoty NALEŻNE za `okres` — blok IV DRA to
     #: „zestawienie należnych składek”. Przedsiębiorca finansuje własne
-    #: składki w całości ze środków ubezpieczonego (art. 14 ust. 5–6
-    #: u.s.u.s.), więc wypełniane są kolumny „finansowana przez
-    #: ubezpieczonych”, kolumny płatnika i budżetu zostają zerowe.
+    #: składki ze środków ubezpieczonego (art. 16 ust. 4 pkt 1 u.s.u.s.),
+    #: więc kolumny „finansowana przez ubezpieczonych” dostają należne minus
+    #: część z budżetu, a kolumny płatnika zostają zerowe.
     podstawa_spol: Decimal = Decimal("0.00")
     podstawa_chorobowej_spol: Decimal = Decimal("0.00")
     emerytalne: Decimal = Decimal("0.00")
     rentowe: Decimal = Decimal("0.00")
     chorobowe: Decimal = Decimal("0.00")
     wypadkowe: Decimal = Decimal("0.00")
+    #: Część należnych składek finansowana z budżetu państwa za wakacje
+    #: składkowe (art. 16 ust. 4a u.s.u.s.). Idzie do kolumny budżetu bloku IV,
+    #: nie do kolumny ubezpieczonego.
+    budzet_emerytalne: Decimal = Decimal("0.00")
+    budzet_rentowe: Decimal = Decimal("0.00")
+    budzet_chorobowe: Decimal = Decimal("0.00")
+    budzet_wypadkowe: Decimal = Decimal("0.00")
     #: Blok VII DRA: FP i FS ŁĄCZNIE (VII.01/VII.03; stawka z ustawy
     #: budżetowej — art. 260 ustawy o rynku pracy i służbach zatrudnienia,
     #: art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). FGŚP (VII.02)
@@ -208,6 +228,9 @@ class DaneDRA:
     #: Składka zdrowotna wspólnika jednoosobowej spółki z o.o. (VI.02 i blok XI „bez formy opodatkowania”),
     #: odrębna od składki JDG. `None`, gdy okres wspólnika nie obejmuje miesiąca.
     zdrowotna_wspolnika: ZdrowotnaWspolnika | None = None
+    #: Blok ZUSDRA2 w tym samym KEDU: tylko w DRA za styczeń albo za pierwszy miesiąc Małego
+    #: ZUS Plus w roku (art. 18c ust. 9 pkt 2 u.s.u.s.); `None` poza tymi miesiącami.
+    dra_cz2: DaneDraCz2 | None = None
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -290,10 +313,57 @@ def numer_deklaracji_z_xml(tresc: bytes) -> int | None:
     return int(numer)
 
 
+def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
+    """Blok ZUSDRA2 (DRA cz. II, numer 02 w kolekcji) obok ZUSDRA. Układ wg EWD 2.27,
+    „ZAKRES INFORMACYJNY DOKUMENTU ZUS DRA cz.II” (`ewd227.txt`:467-583): I p1 numer
+    deklaracji i p2 rok podstawy, II dane płatnika, III p1 przychód za rok poprzedni,
+    p2 podstawa na rok, p3 dochód za rok poprzedni, IV kolumny formy opodatkowania
+    (zasady ogólne: p5 przychód, p6 dochód), V data wypełnienia. Typy kwot i zakresy
+    lat sprawdza schemat przy `buduj_xml`."""
+    cz2 = dane.dra_cz2
+    if cz2 is None:
+        raise NieprawidloweDaneError("Brak danych bloku ZUSDRA2.", kod="zus.dra_kedu")
+    if cz2.forma not in ("liniowy", "skala"):
+        raise NieprawidloweDaneError(
+            f"DRA cz. II obsługuje formę zasady ogólne (skala albo liniowy), a podano {cz2.forma!r}.",
+            kod="zus.dra_cz2_forma",
+        )
+    dra2 = etree.SubElement(root, f"{{{PRZESTRZEN_NAZW}}}ZUSDRA2", id_dokumentu="2")
+
+    blok_i = _el(dra2, "I")
+    _el(blok_i, "p1", "01")
+    _el(blok_i, "p2", dane.okres[:4])
+
+    blok_ii = _el(dra2, "II")
+    _el(blok_ii, "p1", dane.nip)
+    if dane.regon:
+        _el(blok_ii, "p2", dane.regon)
+    _el(blok_ii, "p3", dane.pesel)
+    _el(blok_ii, "p7", dane.nazwisko.upper())
+    _el(blok_ii, "p8", dane.imie.upper())
+    _el(blok_ii, "p9", dane.data_urodzenia.isoformat())
+
+    blok_iii = _el(dra2, "III")
+    _el(blok_iii, "p1", _kwota("Przychód za rok poprzedni (III.1)", cz2.przychod))
+    _el(blok_iii, "p2", _kwota("Podstawa na rok (III.2)", cz2.podstawa))
+    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", cz2.dochod))
+
+    # Karta i ryczałt (p1-p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
+    blok_iv = _el(dra2, "IV")
+    zero = _kwota("zero", _ZERO)
+    for nr in range(1, 5):
+        _el(blok_iv, f"p{nr}", zero)
+    _el(blok_iv, "p5", _kwota("Przychód zasady ogólne (IV.5)", cz2.przychod))
+    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", cz2.dochod))
+
+    _el(_el(dra2, "V"), "p1", dane.data_wypelnienia.isoformat())
+
+
 def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
-    """KEDU z jedną deklaracją DRA o numerze `dane.numer` (01 pierwotna, 02 i dalej korekty),
-    zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
-    Deterministyczny: te same dane dają te same bajty."""
+    """KEDU z deklaracją DRA o numerze `dane.numer` (01 pierwotna, 02 i dalej korekty) i, gdy
+    `dane.dra_cz2` jest podane, z blokiem ZUSDRA2 (DRA cz. II, numer 02) w tym samym pliku.
+    Zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8). Deterministyczny: te same
+    dane dają te same bajty."""
     if not 1 <= dane.numer <= 99:
         raise NieprawidloweDaneError(
             f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
@@ -424,15 +494,15 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     for nr in range(1, 38):
         el(blok_iv, f"p{nr}", zero)
     if ze_skladkami:
-        # EWD 2.27, Załącznik 1, opisy pól bloku IV: p1 kwota emerytalna,
-        # p2 rentowa, p3 ich suma; kolumny „finansowana przez
-        # ubezpieczonych” p4 (emerytalna), p5 (rentowa), p6 (suma);
-        # chorobowa p19 i wypadkowa p20, suma chorobowej i wypadkowej p21,
-        # przez ubezpieczonych p22/p23/p24; p37 = kwota składek
-        # społecznych, którą powinien przekazać płatnik. Kolumny płatnika
-        # (p7–p9, p25–p27), budżetu państwa, PFRON-u i Funduszu
-        # Kościelnego zostają zerowe: przedsiębiorca finansuje składki
-        # wyłącznie ze środków ubezpieczonego (art. 14 ust. 5–6 u.s.u.s.).
+        # Blok IV to sześć grup po trzy pola (emerytalna, rentowa, suma;
+        # chorobowa, wypadkowa, suma): należne (p1–p3, p19–p21), finansowane
+        # przez ubezpieczonego (p4–p6, p22–p24), przez płatnika (p7–p9,
+        # p25–p27), z budżetu państwa (p10–p12, p28–p30), PFRON (p13–p15,
+        # p31–p33) i Fundusz Kościelny (p16–p18, p34–p36). Układ wynika z
+        # numeracji bloku w XSD; przy zmianie wzoru EWD sprawdzić go od nowa.
+        # Przedsiębiorca finansuje składki ze środków ubezpieczonego (art. 16
+        # ust. 4 pkt 1 u.s.u.s.); za wakacje składkowe część należną finansuje
+        # budżet (art. 16 ust. 4a), więc ubezpieczony ma tam zero.
         emerytalna = _kwota("Składka emerytalna (IV.01)", dane.emerytalne)
         rentowa = _kwota("Składka rentowa (IV.02)", dane.rentowe)
         chorobowa = _kwota("Składka chorobowa (IV.19)", dane.chorobowe)
@@ -446,26 +516,30 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         _wpisz("p1", emerytalna)
         _wpisz("p2", rentowa)
         _wpisz("p3", _kwota("IV.03", _suma(blok_iv, "p1", "p2")))
-        _wpisz("p4", emerytalna)
-        _wpisz("p5", rentowa)
+        _wpisz("p4", _kwota("IV.04", dane.emerytalne - dane.budzet_emerytalne))
+        _wpisz("p5", _kwota("IV.05", dane.rentowe - dane.budzet_rentowe))
         _wpisz("p6", _kwota("IV.06", _suma(blok_iv, "p4", "p5")))
+        _wpisz("p10", _kwota("IV.10", dane.budzet_emerytalne))
+        _wpisz("p11", _kwota("IV.11", dane.budzet_rentowe))
+        _wpisz("p12", _kwota("IV.12", _suma(blok_iv, "p10", "p11")))
         _wpisz("p19", chorobowa)
         _wpisz("p20", wypadkowa)
         _wpisz("p21", _kwota("IV.21", _suma(blok_iv, "p19", "p20")))
-        _wpisz("p22", chorobowa)
-        _wpisz("p23", wypadkowa)
+        _wpisz("p22", _kwota("IV.22", dane.chorobowe - dane.budzet_chorobowe))
+        _wpisz("p23", _kwota("IV.23", dane.wypadkowe - dane.budzet_wypadkowe))
         _wpisz("p24", _kwota("IV.24", _suma(blok_iv, "p22", "p23")))
+        _wpisz("p28", _kwota("IV.28", dane.budzet_chorobowe))
+        _wpisz("p29", _kwota("IV.29", dane.budzet_wypadkowe))
+        _wpisz("p30", _kwota("IV.30", _suma(blok_iv, "p28", "p29")))
         _wpisz(
             "p37",
             _kwota(
                 "IV.37",
-                # IV.37 to kwota do przekazania, więc składki liczone RAZ:
-                # p3/p6 (i p21/p24) to te same pieniądze w dwóch kolumnach
-                # (należna i finansowana przez ubezpieczonych), nie dodatkowe
-                # kwoty. Kolumny płatnika (p7–p9, p25–p27) i budżetu zostają
-                # zerowe — patrz komentarz wyżej — więc suma p1+p2+p19+p20
-                # pokrywa całość.
-                _suma(blok_iv, "p1", "p2", "p19", "p20"),
+                # IV.37 to kwota do przekazania przez ubezpieczonego i płatnika:
+                # kolumny ubezpieczonego (p6, p24) i płatnika (p9, p27). Część z
+                # budżetu (p12, p30) do niej nie wchodzi, bo nie płaci jej
+                # ubezpieczony.
+                _suma(blok_iv, "p6", "p9", "p24", "p27"),
             ),
         )
 
@@ -585,6 +659,9 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
 
     blok_xiii = el(dra, "XIII")
     el(blok_xiii, "p1", dane.data_wypelnienia.isoformat())
+
+    if dane.dra_cz2 is not None:
+        _zapisz_dra_cz2(root, dane)
 
     tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
     wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)
