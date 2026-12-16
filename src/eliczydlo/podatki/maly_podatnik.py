@@ -23,6 +23,8 @@ from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.cit import pierwszy_dzien_roboczy
 
 OPERACJA_KURS_MALEGO = "kurs_maly_podatnik"
@@ -161,20 +163,54 @@ def czy_maly_podatnik(
     return obrot_roku_poprzedniego <= limit_zl(conn, klucz=klucz, rok=rok)
 
 
-def wymagaj_maly_podatnik_vat(conn: sqlite3.Connection, *, rok: int) -> None:
-    """Odmowa, gdy w roku `rok` podatnik nie jest małym podatnikiem VAT: JPK_V7K (rozliczenie
-    kwartalne) przysługuje tylko małemu podatnikowi, a status ustala sprzedaż roku poprzedniego.
+#: Opis limitu w komunikacie odmowy: każdy klucz ma inną podstawę i inną kwotę.
+_OPIS_LIMITU_VAT: dict[str, str] = {
+    rejestr_regul.MALY_PODATNIK_VAT_EURO: "limitu małego podatnika (2 000 000 euro, art. 2 pkt 25 lit. a ustawy o VAT)",
+    rejestr_regul.MALY_PODATNIK_VAT_POSREDNIK_EURO: (
+        "limitu pośrednika, agenta albo zleceniobiorcy (45 000 euro, art. 2 pkt 25 lit. b ustawy o VAT)"
+    ),
+    rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO: (
+        "limitu kwartalnego VAT spółki na ryczałcie (4 000 000 euro, art. 99 ust. 3 pkt 2 ustawy o VAT)"
+    ),
+}
 
-    Zerowa sprzedaż mieści się w każdym dodatnim limicie, więc przy niej nie trzeba kursu
-    (brak kursu nie blokuje podatnika bez obrotu). Przy każdej innej wartości kurs jest wymagany."""
+
+def klucz_limitu_vat(conn: sqlite3.Connection, *, rok: int) -> str:
+    """Klucz limitu VAT za rok `rok`, wybrany po cesze podatnika, nie po kwocie.
+
+    Spółka na ryczałcie od dochodów spółek (art. 28j CIT) rozlicza kwartalnie do 4 000 000 euro,
+    więc jej limit jest wyższy od progu małego podatnika. Pośrednik z art. 2 pkt 25 lit. b ma
+    próg 45 000 euro, a flagę wpisuje człowiek w profilu. Pozostali mają 2 000 000 euro.
+
+    Ryczałt i flagę sprawdza się na 1 stycznia roku: zawiadomienie o kwartalnym rozliczaniu
+    składa się przed pierwszym kwartałem, więc zmiana w trakcie roku nie zmienia odpowiedzi.
+    Brak profilu to brak flagi, czyli próg standardowy, jak przed wyborem cech."""
+    poczatek = date(rok, 1, 1)
+    karta = podatki_cit.profil_lub_brak(conn, poczatek)
+    if karta is not None and karta.status_podatnika == "ryczalt":
+        return rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO
+    try:
+        profil = podatki_profil.obowiazujacy(conn, poczatek)
+    except PodatkiError:
+        profil = None
+    if profil is not None and profil.posrednik_art2pkt25b:
+        return rejestr_regul.MALY_PODATNIK_VAT_POSREDNIK_EURO
+    return rejestr_regul.MALY_PODATNIK_VAT_EURO
+
+
+def wymagaj_maly_podatnik_vat(conn: sqlite3.Connection, *, rok: int) -> None:
+    """Odmowa, gdy w roku `rok` podatnik nie może rozliczać VAT kwartalnie (JPK_V7K).
+
+    Status ustala sprzedaż roku poprzedniego wobec limitu z `klucz_limitu_vat`. Zerowa sprzedaż
+    mieści się w każdym dodatnim limicie, więc przy niej nie trzeba kursu (brak kursu nie blokuje
+    podatnika bez obrotu). Przy każdej innej wartości kurs jest wymagany."""
     obrot = obrot_sprzedazy_vat_roku(conn, rok - 1)
     if obrot == 0:
         return
-    if not czy_maly_podatnik(
-        conn, klucz=rejestr_regul.MALY_PODATNIK_VAT_EURO, rok=rok, obrot_roku_poprzedniego=obrot
-    ):
+    klucz = klucz_limitu_vat(conn, rok=rok)
+    if not czy_maly_podatnik(conn, klucz=klucz, rok=rok, obrot_roku_poprzedniego=obrot):
         raise PodatkiError(
-            f"Sprzedaż z VAT w {rok - 1} r. wynosi {obrot} zł, powyżej limitu małego podatnika "
+            f"Sprzedaż z VAT w {rok - 1} r. wynosi {obrot} zł, powyżej {_OPIS_LIMITU_VAT[klucz]} "
             f"na {rok} r., więc JPK_V7K (rozliczenie kwartalne) nie zostaje wygenerowany. "
             "Rozlicz za ten rok miesięcznie (JPK_V7M).",
             kod="jpk.v7k_nie_maly_podatnik",

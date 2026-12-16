@@ -100,6 +100,12 @@ ZAKRES_TERMINY = "terminy"
 #: moduł jej nie liczy. Gdy moduł faktur zacznie ją czytać, zakres trzeba ocenić
 #: od nowa, bo wtedy stempel miesiąca powinien ją zawierać.
 ZAKRES_VAT = "vat"
+#: `MALY_PODATNIK`: progi małego podatnika (PIT i VAT). Nie kwota podatku, tylko
+#: odmowa albo dopuszczenie sposobu rozliczenia: zaliczki kwartalne i JPK_V7K.
+#: Próg nie zmienia ani jednej kwoty wyliczonego miesiąca, więc nie wchodzi do
+#: `wersja_regul`. Wejście do stempla zamkniętego miesiąca dopisałoby do skrótu
+#: klucz, który dla większości podatników nie ma żadnego znaczenia.
+ZAKRES_MALY_PODATNIK = "maly_podatnik"
 
 
 @dataclass(frozen=True)
@@ -248,6 +254,10 @@ CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
 #: roboczego października roku poprzedzającego rok podatkowy.
 MALY_PODATNIK_PIT_EURO = "maly_podatnik_pit_euro"
 MALY_PODATNIK_VAT_EURO = "maly_podatnik_vat_euro"
+#: Limit dla pośrednika, agenta i zleceniobiorcy z art. 2 pkt 25 lit. b (45 000 euro zamiast 2 000 000).
+MALY_PODATNIK_VAT_POSREDNIK_EURO = "maly_podatnik_vat_posrednik_euro"
+#: Limit kwartalnego VAT dla spółki na ryczałcie od dochodów spółek (art. 99 ust. 3 pkt 2 ustawy o VAT).
+VAT_KWARTALNY_RYCZALT_SPOLKI_EURO = "vat_kwartalny_ryczalt_spolki_euro"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -1598,6 +1608,41 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=MALY_PODATNIK_VAT_POSREDNIK_EURO,
+        wartosc=Decimal("45000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 2 pkt 25 lit. b ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "małym podatnikiem jest też podmiot prowadzący przedsiębiorstwo maklerskie, zarządzający funduszami "
+            "albo będący agentem, zleceniobiorcą lub inną osobą świadczącą usługi o podobnym charakterze "
+            "(z wyjątkiem komisu), jeśli kwota prowizji lub innej formy wynagrodzenia za wykonane usługi "
+            "(wraz z podatkiem) nie przekroczyła w poprzednim roku podatkowym 45 000 euro. Przeliczenie jak w lit. a: "
+            "kurs NBP z pierwszego dnia roboczego października, zaokrąglenie do 1000 zł. Brzmienie sprawdzone na 15.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 2 pkt 25 lit. b"),
+        ),
+        zakres=ZAKRES_MALY_PODATNIK,
+    ),
+    Regula(
+        klucz=VAT_KWARTALNY_RYCZALT_SPOLKI_EURO,
+        wartosc=Decimal("4000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 99 ust. 3 pkt 2 ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "podatnicy podlegający ryczałtowi od dochodów spółek (art. 28j ustawy o CIT) mogą składać "
+            "kwartalne deklaracje VAT, jeśli wartość sprzedaży (wraz z podatkiem) w poprzednim roku nie przekroczyła "
+            "równowartości 4 000 000 euro, po uprzednim zawiadomieniu naczelnika urzędu skarbowego. "
+            "Przeliczenie jak w art. 2 pkt 25: kurs NBP z pierwszego dnia roboczego października, zaokrąglenie do 1000 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 99 ust. 3 pkt 2"),
+        ),
+        zakres=ZAKRES_MALY_PODATNIK,
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -2244,6 +2289,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
     MALY_PODATNIK_PIT_EURO: "art. 5a pkt 20 ustawy o PIT (2 000 000 euro)",
     MALY_PODATNIK_VAT_EURO: "art. 2 pkt 25 lit. a ustawy o VAT (2 000 000 euro)",
+    MALY_PODATNIK_VAT_POSREDNIK_EURO: "art. 2 pkt 25 lit. b ustawy o VAT (45 000 euro)",
+    VAT_KWARTALNY_RYCZALT_SPOLKI_EURO: "art. 99 ust. 3 pkt 2 ustawy o VAT (4 000 000 euro)",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (

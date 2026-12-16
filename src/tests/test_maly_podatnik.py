@@ -195,3 +195,44 @@ def test_cli_zapisuje_kurs_i_pokazuje_go_bez_sieci(tmp_path, monkeypatch, capsys
     capsys.readouterr()
     assert main(["--config", plik, "maly-podatnik", "kurs", "pokaz", "--rok", "2027"]) == 0
     assert "Kurs euro na rok 2027: 4,3770 (tabela 193/A/NBP/2026" in capsys.readouterr().out
+
+
+def test_v7k_spolka_na_ryczalcie_ma_limit_4_mln_euro(conn):
+    # Spółka na ryczałcie od dochodów spółek (art. 28j CIT) rozlicza VAT kwartalnie do 4 mln euro.
+    # Sprzedaż 13 mln zł brutto przy kursie 4,30 to ok. 3,02 mln euro: powyżej limitu zwykłego małego
+    # podatnika (2 mln euro, czyli 8,6 mln zł), ale poniżej limitu dla spółki na ryczale (4 mln euro, 17,2 mln zł).
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT ryczałt"),
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="ryczalt",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="spółka na ryczałcie od dochodów spółek (art. 28j CIT)",
+    )
+    _potwierdz(conn, "4.30")
+    _sprzedaz_2026(conn, "13000000.00")
+    assert (
+        podatki_maly.klucz_limitu_vat(conn, rok=2027)
+        == rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO
+    )
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+
+
+def test_v7k_spolka_bez_ryczaltu_odmawia_przy_sprzedazy_ponad_2_mln_euro(conn):
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT bez ryczaltu"),
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="spółka poza ryczałtem",
+    )
+    _potwierdz(conn, "4.30")
+    _sprzedaz_2026(conn, "13000000.00")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+    assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
