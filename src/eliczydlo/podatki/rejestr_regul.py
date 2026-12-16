@@ -212,6 +212,12 @@ PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
 #: obowiązuje w roku składkowym od lutego do stycznia i służy kwocie
 #: składki.
 MINIMALNE_WYNAGRODZENIE = "minimalne_wynagrodzenie"
+#: Minimalna stawka godzinowa umowy zlecenia w roku kalendarzowym (art. 8a ust. 1
+#: ustawy o minimalnym wynagrodzeniu za pracę, wartość z rozporządzenia RM o
+#: minimalnym wynagrodzeniu na dany rok, § 2). Wynagrodzenie za każdą godzinę
+#: zlecenia nie może być niższe od niej, więc program czyta ją przy każdej
+#: pozycji zlecenia.
+MINIMALNA_STAWKA_GODZINOWA = "minimalna_stawka_godzinowa"
 SWIADCZENIE_RODZICIELSKIE_MIESIECZNE = "swiadczenie_rodzicielskie_miesieczne"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
 #: Składka zdrowotna ryczałtu, art. 81 ust. 2e i 2f ustawy o świadczeniach.
@@ -252,6 +258,30 @@ PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit_skala_kwota_zmniejszajaca_roczna"
 KUP_PODSTAWOWE = "kup_podstawowe"
 KUP_PODWYZSZONE = "kup_podwyzszone"
 KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
+RYCZALT_ZLECENIA_STAWKA = "ryczalt_zlecenia_stawka"
+RYCZALT_ZLECENIA_PROG = "ryczalt_zlecenia_prog"
+ZWOLNIENIE_MLODYCH_LIMIT = "zwolnienie_mlodych_limit"
+ZWOLNIENIE_MLODYCH_WIEK = "zwolnienie_mlodych_wiek"
+#: Zwolnienia z art. 21 ust. 1 pkt 152–154: liczba lat z pkt 152 (od roku powrotu), liczba dzieci z pkt 153
+#: i wiek z pkt 154 (60 lat kobieta, 65 mężczyzna). Limit wspólny z pkt 148 to ZWOLNIENIE_MLODYCH_LIMIT.
+ZWOLNIENIE_POWROT_LAT = "zwolnienie_powrot_lat"
+ZWOLNIENIE_RODZINA_DZIECI = "zwolnienie_rodzina_dzieci"
+ZWOLNIENIE_EMERYT_WIEK_KOBIETA = "zwolnienie_emeryt_wiek_kobieta"
+ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA = "zwolnienie_emeryt_wiek_mezczyzna"
+#: Samochód służbowy do celów prywatnych (art. 12 ust. 2a pkt 1 i 2): wartość miesięczna
+#: natury, zależna od mocy silnika albo napędu elektrycznego.
+SAMOCHOD_PRYWATNY_DO_60KW = "samochod_prywatny_do_60kw"
+SAMOCHOD_PRYWATNY_POZOSTALE = "samochod_prywatny_pozostale"
+#: KUP 50% przychodu z praw autorskich (art. 22 ust. 9 pkt 3). Roczny limit tych kosztów
+#: to pierwszy przedział skali (art. 22 ust. 9a), czytany z PIT_SKALA_PROG.
+KUP_PROCENT_TWORCA = "kup_procent_tworca"
+#: Dzielniki kwoty zmniejszającej z art. 31b ust. 1 i 3: 1/12 u jednego płatnika, 1/24 u dwóch,
+#: 1/36 u trzech. Roczna kwota zmniejszająca dzielona przez dzielnik daje miesięczne pomniejszenie.
+PIT2_DZIELNIK_1 = "pit2_dzielnik_1"
+#: Próg dochodu u płatnika, po którym wniosek o niepobieranie zaliczek przestaje działać (art. 31c ust. 2 i 3).
+WNIOSEK_31C_PROG_DOCHODU = "wniosek_31c_prog_dochodu"
+PIT2_DZIELNIK_2 = "pit2_dzielnik_2"
+PIT2_DZIELNIK_3 = "pit2_dzielnik_3"
 #: Danina solidarnościowa — art. 30h ustawy o PIT. Dwa klucze, nie
 #: jeden, z tego samego powodu co skala wyżej: próg i stawka to dwie
 #: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
@@ -395,7 +425,11 @@ ZUS_KWOTA_OGRANICZENIA_ROCZNEJ = "zus_kwota_ograniczenia_rocznej"
 ZUS_STAWKA_EMERYTALNA = "zus_stawka_emerytalna"
 ZUS_STAWKA_RENTOWA = "zus_stawka_rentowa"
 ZUS_STAWKA_CHOROBOWA = "zus_stawka_chorobowa"
-ZUS_STAWKA_WYPADKOWA_DZIALALNOSC = "zus_stawka_wypadkowa_dzialalnosc"
+ZUS_NAJWYZSZA_STOPA_WYPADKOWA = "zus_najwyzsza_stopa_wypadkowa"
+#: Zakres stopy składki wypadkowej płatnika, który program przyjmuje przy wpisie (art. 22 ust. 1 pkt 4
+#: ustawy o systemie ubezpieczeń społecznych).
+ZUS_STOPA_WYPADKOWA_MIN = "zus_stopa_wypadkowa_min"
+ZUS_STOPA_WYPADKOWA_MAX = "zus_stopa_wypadkowa_max"
 #: Dolna granica podstawy preferencyjnej jako udział w minimalnym
 #: wynagrodzeniu (art. 18a ust. 1 u.s.u.s.).
 ZUS_PREFERENCYJNE_MINIMUM_UDZIAL = "zus_preferencyjne_minimum_udzial"
@@ -969,6 +1003,38 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=MINIMALNA_STAWKA_GODZINOWA,
+        wartosc=Decimal("31.40"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "§ 2 rozporządzenia Rady Ministrów z 11.09.2025 r. w sprawie "
+            "wysokości minimalnego wynagrodzenia za pracę w 2026 r. (Dz.U. "
+            "2025 poz. 1242): od dnia 1 stycznia 2026 r. minimalna stawka "
+            "godzinowa 31,40 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2025/1242", "§ 2"),
+        ),
+    ),
+    Regula(
+        klucz=MINIMALNA_STAWKA_GODZINOWA,
+        wartosc=Decimal("32.30"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zrodlo=(
+            "§ 2 rozporządzenia Rady Ministrów z 14.09.2026 r. w sprawie "
+            "wysokości minimalnego wynagrodzenia za pracę w 2027 r. (Dz.U. "
+            "2026 poz. 1213): od dnia 1 stycznia 2027 r. minimalna stawka "
+            "godzinowa 32,30 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2026/1213", "§ 2"),
+        ),
+    ),
+    Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         wartosc=Decimal("4950.00"),
         obowiazuje_od=date(2027, 2, 1),
@@ -1197,8 +1263,8 @@ REGULY: tuple[Regula, ...] = (
     # dziewięciu albo mniej. Najwyższa stopa grupy to 3,33%, a połowa to 1,665%,
     # które § 6 ust. 2 rozporządzenia zaokrągla matematycznie do 1,67%.
     Regula(
-        klucz=ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
-        wartosc=Decimal("0.0167"),
+        klucz=ZUS_NAJWYZSZA_STOPA_WYPADKOWA,
+        wartosc=Decimal("0.0333"),
         obowiazuje_od=date(2018, 4, 1),
         obowiazuje_do=None,
         zrodlo=(
@@ -1219,6 +1285,26 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2002/1692", "§ 3 zał. 2"),
             Podstawa("DU/2002/1692", "§ 6 ust. 2"),
         ),
+    ),
+    # Zakres stopy płatnika przy wpisie: 0,40 % do 8,12 % (art. 22 ust. 1 pkt 4 ustawy o systemie
+    # ubezpieczeń społecznych, t.j. Dz.U. 2026 poz. 1474). Brzmienia z wcześniejszych lat nie
+    # sprawdzono, więc zakres liczy się od wejścia ustawy (1.01.1999), by nie odrzucać wpisów za lata
+    # wcześniejsze.
+    Regula(
+        klucz=ZUS_STOPA_WYPADKOWA_MIN,
+        wartosc=Decimal("0.0040"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 1474): od 0,40 %",
+        podstawy=(Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 4"),),
+    ),
+    Regula(
+        klucz=ZUS_STOPA_WYPADKOWA_MAX,
+        wartosc=Decimal("0.0812"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 1474): do 8,12 %",
+        podstawy=(Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 4"),),
     ),
     # Dolna granica podstawy preferencyjnej (art. 18a ust. 1 u.s.u.s.).
     Regula(
@@ -1727,6 +1813,217 @@ REGULY: tuple[Regula, ...] = (
         ),
         podstawy=(
             Podstawa("DU/1991/350", "art. 22 ust. 9 pkt 4"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_ZLECENIA_STAWKA,
+        wartosc=Decimal("0.12"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30 ust. 1 pkt 5a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "zaliczka 12% przychodu z umów z art. 13 pkt 2 i 5–9, gdy należność "
+            "z umowy zawartej z osobą niebędącą pracownikiem płatnika nie "
+            "przekracza progu z tego przepisu. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30 ust. 1 pkt 5a"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_ZLECENIA_PROG,
+        wartosc=Decimal("200.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30 ust. 1 pkt 5a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "należność z umowy do 200 zł, zawartej z osobą niebędącą pracownikiem "
+            "płatnika. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30 ust. 1 pkt 5a"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_MLODYCH_LIMIT,
+        wartosc=Decimal("85528.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "suma przychodów zwolnionych od podatku w roku podatkowym nie może "
+            "przekroczyć 85 528 zł. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 148"),
+            Podstawa("DU/1991/350", "art. 21 ust. 44"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_MLODYCH_WIEK,
+        wartosc=Decimal("26"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 148 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "przychody otrzymane do ukończenia 26. roku życia. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 148"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_POWROT_LAT,
+        wartosc=Decimal("4"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 152 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): przychody podatnika, "
+            "który przeniósł miejsce zamieszkania do Polski, w czterech kolejno po sobie następujących "
+            "latach podatkowych, licząc od roku przeniesienia albo od roku następnego. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 152"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_RODZINA_DZIECI,
+        wartosc=Decimal("4"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 153 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): rodzic co najmniej "
+            "czworga dzieci w rozumieniu art. 6 ust. 4c. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 153"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_EMERYT_WIEK_KOBIETA,
+        wartosc=Decimal("60"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 154 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): przychody po ukończeniu "
+            "60. roku życia przez kobietę. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 154"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA,
+        wartosc=Decimal("65"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 154 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): przychody po ukończeniu "
+            "65. roku życia przez mężczyznę. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 154"),
+        ),
+    ),
+    Regula(
+        klucz=SAMOCHOD_PRYWATNY_DO_60KW,
+        wartosc=Decimal("250.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 2a pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 250 zł miesięcznie "
+            "dla samochodu o mocy silnika do 60 kW albo pojazdu elektrycznego lub wodorowego. "
+            "Część miesiąca: 1/30 za każdy dzień (ust. 2b). Brak zmiany na 2027 w t.j. "
+            "(DU/2026/1585, 1586, 1541, 1609 nie dotyczą art. 12). Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 12 ust. 2a pkt 1"),
+            Podstawa("DU/1991/350", "art. 12 ust. 2b"),
+        ),
+    ),
+    Regula(
+        klucz=SAMOCHOD_PRYWATNY_POZOSTALE,
+        wartosc=Decimal("400.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 2a pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 400 zł miesięcznie "
+            "dla samochodu innego niż z pkt 1. Część miesiąca: 1/30 za każdy dzień (ust. 2b). "
+            "Brak zmiany na 2027 w t.j. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 12 ust. 2a pkt 2"),
+            Podstawa("DU/1991/350", "art. 12 ust. 2b"),
+        ),
+    ),
+    Regula(
+        klucz=KUP_PROCENT_TWORCA,
+        wartosc=Decimal("0.50"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 9 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 50% przychodu "
+            "z praw autorskich (ust. 9b wyznacza rodzaje działalności), od przychodu "
+            "pomniejszonego o składki emerytalne, rentowe i chorobowe. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22 ust. 9 pkt 3"),
+            Podstawa("DU/1991/350", "art. 22 ust. 9b"),
+        ),
+    ),
+    Regula(
+        klucz=WNIOSEK_31C_PROG_DOCHODU,
+        wartosc=Decimal("30000.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31c ust. 2 i 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): wniosek o niepobieranie "
+            "zaliczek, dopóki dochody u płatnika w roku nie przekroczą 30 000 zł. Wartość z tekstu "
+            "jednolitego DU/2026/592; od kiedy obowiązuje, program nie sprawdził i przyjmuje 1.01.2022 jak pozostałe "
+            "reguły PIT"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31c ust. 2"),
+            Podstawa("DU/1991/350", "art. 31c ust. 3"),
+        ),
+    ),
+    Regula(
+        klucz=PIT2_DZIELNIK_1,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31b ust. 3 pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 1/12 kwoty "
+            "zmniejszającej podatek. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31b ust. 3 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=PIT2_DZIELNIK_2,
+        wartosc=Decimal("24"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31b ust. 3 pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 1/24 kwoty "
+            "zmniejszającej podatek (oświadczenie dla dwóch płatników). Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31b ust. 3 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=PIT2_DZIELNIK_3,
+        wartosc=Decimal("36"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31b ust. 3 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 1/36 kwoty "
+            "zmniejszającej podatek (oświadczenie dla trzech płatników). Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31b ust. 3 pkt 3"),
         ),
     ),
     # Danina solidarnościowa — rozdział 6a ustawy o PIT (art. 30h),
@@ -3458,6 +3755,21 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 22 ust. 9 pkt 4 ustawy o PIT (20% przychodu z umowy zlecenia "
         "pomniejszonego o składki społeczne)"
     ),
+    RYCZALT_ZLECENIA_STAWKA: "art. 30 ust. 1 pkt 5a ustawy o PIT (12% przychodu)",
+    RYCZALT_ZLECENIA_PROG: "art. 30 ust. 1 pkt 5a ustawy o PIT (należność do 200 zł)",
+    ZWOLNIENIE_MLODYCH_LIMIT: "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (roczny limit 85 528 zł)",
+    ZWOLNIENIE_MLODYCH_WIEK: "art. 21 ust. 1 pkt 148 ustawy o PIT (wiek 26 lat)",
+    ZWOLNIENIE_POWROT_LAT: "art. 21 ust. 1 pkt 152 ustawy o PIT (cztery lata od powrotu)",
+    ZWOLNIENIE_RODZINA_DZIECI: "art. 21 ust. 1 pkt 153 ustawy o PIT (co najmniej czworo dzieci)",
+    ZWOLNIENIE_EMERYT_WIEK_KOBIETA: "art. 21 ust. 1 pkt 154 ustawy o PIT (wiek 60 lat, kobieta)",
+    ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA: "art. 21 ust. 1 pkt 154 ustawy o PIT (wiek 65 lat, mężczyzna)",
+    SAMOCHOD_PRYWATNY_DO_60KW: "art. 12 ust. 2a pkt 1 ustawy o PIT (250 zł miesięcznie)",
+    SAMOCHOD_PRYWATNY_POZOSTALE: "art. 12 ust. 2a pkt 2 ustawy o PIT (400 zł miesięcznie)",
+    KUP_PROCENT_TWORCA: "art. 22 ust. 9 pkt 3 ustawy o PIT (50% przychodu z praw autorskich)",
+    WNIOSEK_31C_PROG_DOCHODU: "art. 31c ust. 2 i 3 ustawy o PIT (30 000 zł dochodu u płatnika)",
+    PIT2_DZIELNIK_1: "art. 31b ust. 3 pkt 1 ustawy o PIT (1/12 kwoty zmniejszającej)",
+    PIT2_DZIELNIK_2: "art. 31b ust. 3 pkt 2 ustawy o PIT (1/24 kwoty zmniejszającej)",
+    PIT2_DZIELNIK_3: "art. 31b ust. 3 pkt 3 ustawy o PIT (1/36 kwoty zmniejszającej)",
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
     PIT_WYNAGRODZENIE_PLATNIKA_STAWKA: (
@@ -3479,6 +3791,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie Prezesa Rady Ministrów (Monitor Polski, art. 2 ust. 4 ustawy "
         "o minimalnym wynagrodzeniu) albo rozporządzenie Rady Ministrów (art. 2 ust. 5) "
         "na dany rok kalendarzowy"
+    ),
+    MINIMALNA_STAWKA_GODZINOWA: (
+        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
+        "rok kalendarzowy, § 2 (Dziennik Ustaw); art. 2 ust. 5 ustawy o "
+        "minimalnym wynagrodzeniu za pracę"
     ),
     ZUS_PROGNOZOWANE_WYNAGRODZENIE: (
         "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o "
@@ -3504,11 +3821,12 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych "
         "(stawka chorobowa 2,45%)"
     ),
-    ZUS_STAWKA_WYPADKOWA_DZIALALNOSC: (
+    ZUS_NAJWYZSZA_STOPA_WYPADKOWA: (
         "art. 28 ust. 1 ustawy wypadkowej (50% najwyższej stopy grup) i "
-        "rozporządzenie o różnicowaniu stopy wypadkowej; stawka "
-        "zryczałtowana ogłoszona w poradniku ZUS"
+        "załącznik nr 2 rozporządzenia o różnicowaniu stopy wypadkowej"
     ),
+    ZUS_STOPA_WYPADKOWA_MIN: "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (od 0,40 %)",
+    ZUS_STOPA_WYPADKOWA_MAX: "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (do 8,12 %)",
     ZUS_PREFERENCYJNE_MINIMUM_UDZIAL: (
         "art. 18a ust. 1 ustawy o systemie ubezpieczeń społecznych "
         "(dolna granica podstawy preferencyjnej)"

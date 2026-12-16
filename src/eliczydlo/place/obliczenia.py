@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul
 
 GROSZ = Decimal("0.01")
@@ -53,11 +54,51 @@ def plec_z_pesel(pesel: str) -> str:
     return "kobieta" if int(pesel[9]) % 2 == 0 else "mezczyzna"
 
 
+def skladki_od_czesci_opodatkowanej(spoleczne: Decimal, *, brutto: Decimal, zwolniony: Decimal) -> Decimal:
+    """Składki E/R/C przypadające na część opodatkowaną przychodu. Część zwolniona z art. 21 ust. 1
+    pkt 148 nie zmniejsza podstawy (art. 26 ust. 1 pkt 2 lit. b ustawy o PIT), więc składki dzielą się
+    w proporcji przychodu opodatkowanego do brutto. Ta sama formuła liczy pozycję i wzór PIT-11."""
+    if not zwolniony:
+        return spoleczne
+    udzial = (brutto - zwolniony) / brutto
+    return _grosz(spoleczne * udzial)
+
+
+def minimalne_za_okres(minimalne: Decimal, dni: int | None, dni_kalendarzowe: int) -> Decimal:
+    """Minimalne wynagrodzenie za okres: pełny miesiąc daje `minimalne`, część miesiąca proporcję
+    dni przepracowanych do dni kalendarzowych miesiąca (zaokrąglenie do grosza)."""
+    if dni is None:
+        return minimalne
+    return _grosz(minimalne * dni / dni_kalendarzowe)
+
+
 def wiek_na_dzien(urodzenie: date, dzien: date) -> int:
     """Wiek ukończony w dniu `dzien`."""
     return dzien.year - urodzenie.year - (
         (dzien.month, dzien.day) < (urodzenie.month, urodzenie.day)
     )
+
+
+def _z_ustawy_budzetowej(klucze: tuple[str, ...], na_dzien: date) -> Decimal | None:
+    """Suma stawek z ustawy budżetowej albo `None`, gdy któraś nie jest ogłoszona na ten rok."""
+    try:
+        return sum((rejestr_regul.wartosc(klucz, na_dzien) for klucz in klucze), Decimal(0))
+    except PodatkiError as blad:
+        if blad.kod == "podatki.brak_reguly":
+            return None
+        raise
+
+
+def _wymagana_stawka_budzetowa(
+    stawka: Decimal | None, klucze: tuple[str, ...], pierwszy_dzien: date
+) -> Decimal:
+    """Stawka budżetowa, bez której pozycja z podstawą E/R nie może być policzona. Brak
+    ogłoszonej ustawy odmawia tym samym błędem, który podnosi rejestr."""
+    if stawka is not None:
+        return stawka
+    for klucz in klucze:
+        rejestr_regul.wartosc(klucz, pierwszy_dzien)
+    raise PodatkiError("Brak stawki z ustawy budżetowej na ten rok.", kod="podatki.brak_reguly")
 
 
 @dataclass(frozen=True)
@@ -71,18 +112,49 @@ class Stawki:
     udzial_rentowy_platnika: Decimal
     udzial_chorobowy_ubezpieczonego: Decimal
     stawka_zdrowotnej: Decimal
-    stawka_fp_fs: Decimal
-    stawka_fgsp: Decimal
+    #: `None`, gdy ustawa budżetowa na ten rok nie jest ogłoszona. Pozycja bez podstawy E/R
+    #: (zlecenie tylko zdrowotne) tych stawek nie potrzebuje, więc nie odmawia z ich powodu.
+    stawka_fp_fs: Decimal | None
+    stawka_fgsp: Decimal | None
     kup_podstawowe: Decimal
     kup_podwyzszone: Decimal
     kup_procent_zlecenia: Decimal
     stawka_pit: Decimal
-    kwota_zmniejszajaca_miesieczna: Decimal
+    stawka_pit_ii: Decimal
+    kwota_zmniejszajaca_roczna: Decimal
+    pit2_dzielnik_1: Decimal
+    pit2_dzielnik_2: Decimal
+    pit2_dzielnik_3: Decimal
     minimalne_wynagrodzenie: Decimal
     prog_skali: Decimal
     ograniczenie_roczne: Decimal
+    ryczalt_zlecenia_stawka: Decimal
+    ryczalt_zlecenia_prog: Decimal
+    zwolnienie_limit: Decimal
+    zwolnienie_wiek_do: Decimal
+    zwolnienie_powrot_lat: Decimal
+    zwolnienie_rodzina_dzieci: Decimal
+    zwolnienie_emeryt_wiek_kobieta: Decimal
+    zwolnienie_emeryt_wiek_mezczyzna: Decimal
+    samochod_do_60kw: Decimal
+    samochod_pozostale: Decimal
+    kup_procent_tworca: Decimal
+    wniosek_31c_prog_dochodu: Decimal
     stawka_ppk_pracodawcy: Decimal
     stawka_ppk_uczestnika: Decimal
+
+    def pomniejszenie_miesieczne(self, platnikow: int) -> Decimal:
+        """Miesięczne pomniejszenie zaliczki z art. 31b ust. 1 (na oświadczenie PIT-2): roczna kwota
+        zmniejszająca podzielona przez dzielnik z rejestru (12 u jednego płatnika, 24 u dwóch, 36 u trzech).
+        Przy jednym płatniku rok 3600 zł daje 300 zł miesięcznie."""
+        dzielnik = {
+            1: self.pit2_dzielnik_1,
+            2: self.pit2_dzielnik_2,
+            3: self.pit2_dzielnik_3,
+        }.get(platnikow)
+        if dzielnik is None:
+            raise ValueError(f"Oświadczenie PIT-2 obejmuje 1-3 płatników, nie {platnikow}.")
+        return _grosz(self.kwota_zmniejszajaca_roczna / dzielnik)
 
     @classmethod
     def z_rejestru(cls, na_dzien: date) -> "Stawki":
@@ -92,7 +164,7 @@ class Stawki:
         r = rejestr_regul
         # FP i FS liczy się jedną kwotą sumy stóp (art. 5 ust. 2 ustawy o
         # Funduszu Solidarnościowym), jak w bloku VII DRA.
-        fp_fs = r.wartosc(r.FP_STAWKA, na_dzien) + r.wartosc(r.FS_STAWKA, na_dzien)
+        fp_fs = _z_ustawy_budzetowej((r.FP_STAWKA, r.FS_STAWKA), na_dzien)
         return cls(
             udzial_emerytalny_ubezpieczonego=r.wartosc(
                 r.ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO, na_dzien
@@ -107,19 +179,35 @@ class Stawki:
             udzial_chorobowy_ubezpieczonego=r.wartosc(r.ZUS_STAWKA_CHOROBOWA, na_dzien),
             stawka_zdrowotnej=r.wartosc(r.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, na_dzien),
             stawka_fp_fs=fp_fs,
-            stawka_fgsp=r.wartosc(r.FGSP_STAWKA, na_dzien),
+            stawka_fgsp=_z_ustawy_budzetowej((r.FGSP_STAWKA,), na_dzien),
             kup_podstawowe=r.wartosc(r.KUP_PODSTAWOWE, na_dzien),
             kup_podwyzszone=r.wartosc(r.KUP_PODWYZSZONE, na_dzien),
             kup_procent_zlecenia=r.wartosc(r.KUP_PROCENT_ZLECENIA, na_dzien),
             stawka_pit=r.wartosc(r.PIT_SKALA_STAWKA_I, na_dzien),
-            # 1/12 kwoty zmniejszającej (art. 31b ust. 1 ustawy o PIT, na
-            # oświadczenie PIT-2); rok 3600 zł daje 300 zł miesięcznie.
-            kwota_zmniejszajaca_miesieczna=_grosz(
-                r.wartosc(r.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, na_dzien) / 12
+            stawka_pit_ii=r.wartosc(r.PIT_SKALA_STAWKA_II, na_dzien),
+            # Kwota zmniejszająca z art. 27 ust. 1 (roczna); miesięczne pomniejszenie
+            # z art. 31b zależy od liczby płatników, patrz `pomniejszenie_miesieczne`.
+            kwota_zmniejszajaca_roczna=r.wartosc(
+                r.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, na_dzien
             ),
+            pit2_dzielnik_1=r.wartosc(r.PIT2_DZIELNIK_1, na_dzien),
+            pit2_dzielnik_2=r.wartosc(r.PIT2_DZIELNIK_2, na_dzien),
+            pit2_dzielnik_3=r.wartosc(r.PIT2_DZIELNIK_3, na_dzien),
             minimalne_wynagrodzenie=r.wartosc(r.MINIMALNE_WYNAGRODZENIE, na_dzien),
             prog_skali=r.wartosc(r.PIT_SKALA_PROG, na_dzien),
             ograniczenie_roczne=r.wartosc(r.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, na_dzien),
+            ryczalt_zlecenia_stawka=r.wartosc(r.RYCZALT_ZLECENIA_STAWKA, na_dzien),
+            ryczalt_zlecenia_prog=r.wartosc(r.RYCZALT_ZLECENIA_PROG, na_dzien),
+            zwolnienie_limit=r.wartosc(r.ZWOLNIENIE_MLODYCH_LIMIT, na_dzien),
+            zwolnienie_wiek_do=r.wartosc(r.ZWOLNIENIE_MLODYCH_WIEK, na_dzien),
+            zwolnienie_powrot_lat=r.wartosc(r.ZWOLNIENIE_POWROT_LAT, na_dzien),
+            zwolnienie_rodzina_dzieci=r.wartosc(r.ZWOLNIENIE_RODZINA_DZIECI, na_dzien),
+            zwolnienie_emeryt_wiek_kobieta=r.wartosc(r.ZWOLNIENIE_EMERYT_WIEK_KOBIETA, na_dzien),
+            zwolnienie_emeryt_wiek_mezczyzna=r.wartosc(r.ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA, na_dzien),
+            samochod_do_60kw=r.wartosc(r.SAMOCHOD_PRYWATNY_DO_60KW, na_dzien),
+            samochod_pozostale=r.wartosc(r.SAMOCHOD_PRYWATNY_POZOSTALE, na_dzien),
+            kup_procent_tworca=r.wartosc(r.KUP_PROCENT_TWORCA, na_dzien),
+            wniosek_31c_prog_dochodu=r.wartosc(r.WNIOSEK_31C_PROG_DOCHODU, na_dzien),
             stawka_ppk_pracodawcy=r.wartosc(r.PPK_WPLATA_PRACODAWCY_STAWKA, na_dzien),
             stawka_ppk_uczestnika=r.wartosc(r.PPK_WPLATA_UCZESTNIKA_STAWKA, na_dzien),
         )
@@ -132,6 +220,9 @@ class WynikPozycji:
 
     brutto: Decimal
     podstawa_spoeczna: Decimal
+    #: Podstawa emerytalna i rentowa po limicie rocznym; narasta do limitu w roku. Równa
+    #: `podstawa_spoeczna`, dopóki limit nie został przekroczony.
+    podstawa_er: Decimal
     emerytalne_ubezpieczonego: Decimal
     rentowe_ubezpieczonego: Decimal
     chorobowe_ubezpieczonego: Decimal
@@ -150,6 +241,16 @@ class WynikPozycji:
     #: Zasiłek wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT): przychód z innych źródeł,
     #: bez składek społecznych i zdrowotnej, bez KUP. Wchodzi do podstawy zaliczki i do netto.
     zasilek_platnika: Decimal
+    #: Przychód zwolniony od podatku z art. 21 ust. 1 pkt 148 (ulga dla młodych); nie zmniejsza
+    #: składek ani zdrowotnej, tylko podstawę zaliczki.
+    zwolniony_art21: Decimal
+    #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (powrót, rodzina 4+, praca po wieku emerytalnym);
+    #: ten sam limit z ust. 44 co pkt 148, ale w PIT-11 osobna pozycja (P_114).
+    zwolniony_152_154: Decimal
+    #: Świadczenie w naturze (także samochód służbowy): część brutto, której nie wypłaca się w gotówce.
+    natura: Decimal
+    #: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) w części KUP pozycji; 0 bez udziału.
+    kup_autorski: Decimal
     #: Wpłata podstawowa pracodawcy (1,5%, art. 26 ust. 1 ustawy o PPK). Przychód pracownika
     #: (art. 12 ust. 1 ustawy o PIT), więc wchodzi do podstawy zaliczki; nie wchodzi do podstawy E/R
     #: (art. 26 ust. 5), a przez to do zdrowotnej (art. 81 ust. 1 ustawy o świadczeniach).
@@ -157,6 +258,33 @@ class WynikPozycji:
     #: Wpłata podstawowa uczestnika (2%, art. 27 ust. 1). Potrącana z wynagrodzenia po
     #: opodatkowaniu (art. 27 ust. 9), więc nie zmienia podstawy zaliczki, tylko netto.
     ppk_uczestnika: Decimal
+
+
+#: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
+#: stawkę 250 zł, pozostałe w 400 zł.
+SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
+
+
+def natura_samochodu(
+    stawki: Stawki, silnik: str, dni: int | None, odplatnosc: Decimal = ZERO
+) -> Decimal:
+    """Przychód z prywatnego użytku samochodu służbowego (art. 12 ust. 2a–2c).
+
+    `dni` to None przy użyciu przez cały miesiąc (stawka miesięczna). Przy części miesiąca
+    wartość to 1/30 stawki za każdy dzień prywatnego użycia, zaokrąglona do grosza.
+    `odplatnosc` to część płatna przez pracownika za ten sam okres (ust. 2c): przychodem jest
+    różnica, nigdy poniżej zera. Silnik spoza `SILNIKI_SAMOCHODU` to ValueError: program nie zgaduje stawki."""
+    if silnik not in SILNIKI_SAMOCHODU:
+        raise ValueError(f"Nieznany silnik samochodu: {silnik!r}.")
+    if odplatnosc < ZERO:
+        raise ValueError("Odpłatność za samochód nie może być ujemna.")
+    stawka = stawki.samochod_pozostale if silnik == "powyzej_60kw" else stawki.samochod_do_60kw
+    wartosc = stawka
+    if dni is not None:
+        if not 1 <= dni <= 30:
+            raise ValueError("Dni prywatnego użycia w części miesiąca to liczba od 1 do 30.")
+        wartosc = _grosz(stawka * dni / 30)
+    return max(ZERO, wartosc - odplatnosc)
 
 
 def wylicz(
@@ -172,6 +300,17 @@ def wylicz(
     urodzenie: date,
     pierwszy_dzien: date,
     stawki: Stawki,
+    limit_er: Decimal | None = None,
+    dochod_narastajaco_przed: Decimal = ZERO,
+    zwolniony: Decimal = ZERO,
+    zwolniony_152_154: Decimal = ZERO,
+    ryczalt: bool = False,
+    natura: Decimal = ZERO,
+    autorskie: Decimal = ZERO,
+    limit_kup_autorski: Decimal | None = None,
+    pit2_platnikow: int = 1,
+    bez_zaliczki: bool = False,
+    minimum_za_okres: Decimal | None = None,
     ppk_uczestniczy: bool,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
@@ -183,6 +322,27 @@ def wylicz(
     (powołanie, student) wynosi zero i FP, FS i FGŚP wychodzą zero. `stopa_wypadkowa`
     jest wymagana, gdy zakres zawiera wypadkowe, i przychodzi z kartoteki
     płatnika na ostatni dzień miesiąca należności.
+
+    `limit_er` to kwota, którą jeszcze można dopisać do podstawy emerytalnej i rentowej
+    w roku (30-krotność minus narastanie z zatwierdzonych list i tej roboczej). `None`
+    znaczy brak limitu. Powyżej niego składki emerytalne i rentowe nie liczą się od
+    nadwyżki, a chorobowe, wypadkowe i FGŚP liczą się od całej podstawy.
+
+    `dochod_narastajaco_przed` to dochód narastająco z zatwierdzonych list tego roku przed tym
+    miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
+
+    `zwolniony` to przychód z art. 21 ust. 1 pkt 148, a `zwolniony_152_154` z pkt 152–154; oba liczy usługa
+    z jednego rocznego limitu i oba zmniejszają podstawę zaliczki.
+    `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata pracodawcy wchodzi do
+    przychodu i podstawy zaliczki, wpłata uczestnika tylko do netto.
+    `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
+
+    `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
+    i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
+    `limit_kup_autorski` to pozostały roczny limit tego KUP z art. 22 ust. 9a. `pit2_platnikow`
+    (1-3) wybiera dzielnik pomniejszenia z art. 31b. `bez_zaliczki` to wniosek z art. 31c.
+    `minimum_za_okres` to minimalne wynagrodzenie za okres pozycji (proporcjonalne, gdy pracownik
+    pracował część miesiąca); `None` to pełny miesiąc. Od niego zależy próg podstawy FP.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -207,9 +367,22 @@ def wylicz(
     # czas niezdolności. Kwotę wylicza wypłacający (art. 92 KP), program jej nie zgaduje.
     podstawa = brutto - wynagrodzenie_chorobowe if skladki_spoeczne else ZERO
 
-    e_u = _grosz(podstawa * stawki.udzial_emerytalny_ubezpieczonego) \
+    # Art. 19 ust. 1 u.s.u.s.: składki emerytalne i rentowe nie liczą się od kwoty ponad
+    # roczne ograniczenie podstawy. Chorobowe i wypadkowe mają podstawę E+R bez tego
+    # ograniczenia (art. 20 ust. 2 u.s.u.s.), a FGŚP liczy się od wypłat bez limitu.
+    # FP też liczy się bez limitu (art. 259 ust. 1 u.r.p.s.s.), więc jego podstawą jest `podstawa`.
+    if "emerytalne" not in zakres and "rentowe" not in zakres:
+        podstawa_er = ZERO
+    elif limit_er is None:
+        podstawa_er = podstawa
+    else:
+        if limit_er < ZERO:
+            raise ValueError("Pozostały limit podstawy E i R nie może być ujemny.")
+        podstawa_er = min(podstawa, limit_er)
+
+    e_u = _grosz(podstawa_er * stawki.udzial_emerytalny_ubezpieczonego) \
         if "emerytalne" in zakres else ZERO
-    r_u = _grosz(podstawa * stawki.udzial_rentowy_ubezpieczonego) \
+    r_u = _grosz(podstawa_er * stawki.udzial_rentowy_ubezpieczonego) \
         if "rentowe" in zakres else ZERO
     c_u = _grosz(podstawa * stawki.udzial_chorobowy_ubezpieczonego) \
         if "chorobowe" in zakres else ZERO
@@ -220,38 +393,110 @@ def wylicz(
     # nie istnieją, a podstawą zdrowotnej jest wynagrodzenie z tytułu powołania
     # (art. 81 ust. 8 pkt 11a u.ś.o.z.).
     podstawa_zdrowotnej = brutto - spoleczne_u
-    zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej)
+    # Bez zakresu składek nie ma ubezpieczenia (umowa o dzieło): zdrowotna też nie idzie.
+    zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej) if zakres else ZERO
 
     # Wpłaty PPK liczy się od podstawy wymiaru E/R uczestnika (art. 2 pkt 40 ustawy o PPK), czyli bez
     # wynagrodzenia za czas choroby; przy samym zdrowotnym podstawa wynosi zero i wpłat nie ma.
     ppk_pracodawcy = _grosz(podstawa * stawki.stawka_ppk_pracodawcy) if ppk_uczestniczy else ZERO
     ppk_uczestnika = _grosz(podstawa * stawki.stawka_ppk_uczestnika) if ppk_uczestniczy else ZERO
 
-    if kup == "podstawowe":
-        kwota_kup = stawki.kup_podstawowe
-    elif kup == "podwyzszone":
-        kwota_kup = stawki.kup_podwyzszone
+    if natura < ZERO or natura > brutto:
+        raise ValueError("Świadczenie w naturze musi mieścić się w brutto pozycji.")
+    if autorskie < ZERO or autorskie > brutto:
+        raise ValueError("Przychód z praw autorskich musi mieścić się w brutto.")
+    if autorskie and ryczalt:
+        raise ValueError("KUP twórcy nie łączy się z ryczałtem 12%.")
+
+    # Składki i KUP dzielą się między część z praw autorskich a resztę według przychodu:
+    # składki przypadające na część autorską to proporcja składek E/R/C pozycji.
+    spoleczne_autorskie = _grosz(spoleczne_u * autorskie / brutto) if autorskie else ZERO
+    spoleczne_reszty = spoleczne_u - spoleczne_autorskie
+    reszta = brutto - autorskie
+    if kup == "podstawowe" or kup == "podwyzszone":
+        stala = stawki.kup_podstawowe if kup == "podstawowe" else stawki.kup_podwyzszone
+        # Stały KUP nie idzie od samego udziału autorskiego: przy całym przychodzie z praw
+        # autorskich reszta jest zero i KUP reszty też.
+        kup_reszty = stala if (reszta > ZERO or not autorskie) else ZERO
     elif kup == "procent20":
         # Art. 22 ust. 9 pkt 4 ustawy o PIT: 20% przychodu POMNIESZONEGO
         # o potrącone składki emerytalne, rentowe i chorobowe.
-        kwota_kup = _grosz(podstawa_zdrowotnej * stawki.kup_procent_zlecenia)
+        kup_reszty = _grosz((reszta - spoleczne_reszty) * stawki.kup_procent_zlecenia)
     elif kup == "brak":
-        kwota_kup = ZERO
+        kup_reszty = ZERO
     else:
         raise ValueError(f"Nieznany rodzaj KUP: {kup!r}.")
 
-    # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
-    # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
-    # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
-    # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
-    podstawa_pit = _zlote(brutto + zasilek_platnika + ppk_pracodawcy - spoleczne_u - kwota_kup)
-    pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
-    zaliczka = max(ZERO, _zlote(podstawa_pit * stawki.stawka_pit - pomniejszenie))
-    netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka - ppk_uczestnika
+    # Art. 22 ust. 9 pkt 3 ustawy o PIT: 50% przychodu z praw autorskich, od przychodu pomniejszonego
+    # o składki przypadające na tę część. Roczny limit (ust. 9a) przycina wołający.
+    kup_autorski = ZERO
+    if autorskie:
+        kup_autorski = _grosz((autorskie - spoleczne_autorskie) * stawki.kup_procent_tworca)
+        if limit_kup_autorski is not None:
+            kup_autorski = min(kup_autorski, max(ZERO, limit_kup_autorski))
+    kwota_kup = kup_reszty + kup_autorski
 
-    e_p = _grosz(podstawa * stawki.udzial_emerytalny_platnika) \
+    zwolniony_razem = zwolniony + zwolniony_152_154
+    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto:
+        raise ValueError("Przychód zwolniony musi mieścić się w brutto.")
+    przychod_opodatkowany = brutto - zwolniony_razem
+    if ryczalt:
+        if zasilek_platnika:
+            raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
+        # Art. 30 ust. 1 pkt 5a: 12% przychodu bez KUP i bez składek. Pomniejszenie z PIT-2
+        # nie dotyczy ryczałtu, bo art. 31b ust. 1 wymienia tylko art. 32, 34 ust. 3,
+        # 35 ust. 1 pkt 1–4 i 7–9 oraz art. 41 ust. 1.
+        kwota_kup = ZERO
+        kup_autorski = ZERO
+        podstawa_pit = _zlote(przychod_opodatkowany)
+        zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
+    else:
+        # Składki społeczne i KUP przypadające na część zwolnioną nie zmniejszają
+        # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą
+        # składek, których podstawę wymiaru stanowi przychód zwolniony). Część opodatkowaną
+        # obciążają w proporcji przychodu opodatkowanego do brutto.
+        if zwolniony_razem:
+            udzial = przychod_opodatkowany / brutto
+            spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
+            kwota_kup = _grosz(kwota_kup * udzial)
+            kup_autorski = _grosz(kup_autorski * udzial)
+        else:
+            spoleczne_pit = spoleczne_u
+        # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
+        # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
+        # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
+        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Wpłata PPK
+        # pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc też wchodzi do podstawy.
+        podstawa_pit = _zlote(
+            przychod_opodatkowany + zasilek_platnika + ppk_pracodawcy - spoleczne_pit - kwota_kup
+        )
+        # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
+        # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
+        # z art. 31b dotyczy tylko miesiąca w całości w pierwszym przedziale, bo ust. 3 pkt 1 mówi
+        # o zaliczkach 12 %.
+        w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed))
+        nadwyzka_ponad_prog = podstawa_pit - w_pierwszym_przedziale
+        if nadwyzka_ponad_prog > ZERO:
+            pomniejszenie = ZERO
+        else:
+            pomniejszenie = stawki.pomniejszenie_miesieczne(pit2_platnikow) if pit2 else ZERO
+        zaliczka = max(
+            ZERO,
+            _zlote(
+                w_pierwszym_przedziale * stawki.stawka_pit
+                + nadwyzka_ponad_prog * stawki.stawka_pit_ii
+                - pomniejszenie
+            ),
+        )
+        if bez_zaliczki:
+            zaliczka = ZERO
+    # Netto to gotówka: natura nie jest wypłacana, więc odejmuje się ją od brutto. Wpłata PPK
+    # uczestnika potrącana jest z wynagrodzenia po opodatkowaniu (art. 27 ust. 9 ustawy o PPK).
+    netto = brutto - natura + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka - ppk_uczestnika
+
+    e_p = _grosz(podstawa_er * stawki.udzial_emerytalny_platnika) \
         if "emerytalne" in zakres else ZERO
-    r_p = _grosz(podstawa * stawki.udzial_rentowy_platnika) \
+    r_p = _grosz(podstawa_er * stawki.udzial_rentowy_platnika) \
         if "rentowe" in zakres else ZERO
     if "wypadkowe" in zakres:
         if stopa_wypadkowa is None:
@@ -272,8 +517,12 @@ def wylicz(
     # Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru
     # składek ... wynosi co najmniej minimalne wynagrodzenie za pracę”),
     # jedną kwotą sumy stóp; po progu wiekowym nie nalicza się (art. 261).
-    if podstawa >= stawki.minimalne_wynagrodzenie and not zwolnienie_wiekowe:
-        fp_fs = _grosz(podstawa * stawki.stawka_fp_fs)
+    prog_fp = stawki.minimalne_wynagrodzenie if minimum_za_okres is None else minimum_za_okres
+    if podstawa >= prog_fp and not zwolnienie_wiekowe:
+        stawka_fp_fs = _wymagana_stawka_budzetowa(
+            stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
+        )
+        fp_fs = _grosz(podstawa * stawka_fp_fs)
     else:
         fp_fs = ZERO
 
@@ -286,7 +535,10 @@ def wylicz(
     # stawka z ustawy budżetowej (art. 29 ust. 2). Zero przy braku E/R
     # (powołanie, student — art. 10) i po progu wiekowym (art. 9b ust. 2).
     if podstawa > ZERO and not zwolnienie_wiekowe:
-        fgsp = _grosz(podstawa * stawki.stawka_fgsp)
+        stawka_fgsp = _wymagana_stawka_budzetowa(
+            stawki.stawka_fgsp, (rejestr_regul.FGSP_STAWKA,), pierwszy_dzien
+        )
+        fgsp = _grosz(podstawa * stawka_fgsp)
     else:
         fgsp = ZERO
 
@@ -294,6 +546,7 @@ def wylicz(
     return WynikPozycji(
         brutto=brutto,
         podstawa_spoeczna=podstawa,
+        podstawa_er=podstawa_er,
         emerytalne_ubezpieczonego=e_u,
         rentowe_ubezpieczonego=r_u,
         chorobowe_ubezpieczonego=c_u,
@@ -310,6 +563,10 @@ def wylicz(
         fgsp=fgsp,
         koszt_pracodawcy=koszt_pracodawcy,
         zasilek_platnika=zasilek_platnika,
+        zwolniony_art21=zwolniony,
+        zwolniony_152_154=zwolniony_152_154,
+        natura=natura,
+        kup_autorski=kup_autorski,
         ppk_pracodawcy=ppk_pracodawcy,
         ppk_uczestnika=ppk_uczestnika,
     )

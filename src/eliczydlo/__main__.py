@@ -11543,6 +11543,8 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             kod_tytulu=args.kod,
             kup=args.kup,
             pit2=args.pit2 == "tak",
+            pit2_platnikow=args.pit2_platnikow,
+            wniosek_31c=args.wniosek_31c == "tak",
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
@@ -11602,6 +11604,75 @@ def _polecenie_place_umowa_zakoncz(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zakończono umowę nr {args.id} z dniem {args.do}.")
+    return 0
+
+
+def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place umowa zwolnienie"),
+            umowa_id=args.id,
+            rodzaj=args.rodzaj,
+            data_tekst=args.data,
+            rok_od_tekst=args.rok_od,
+            dzieci_tekst=args.dzieci,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if args.rodzaj is None:
+        print(f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {args.id}.")
+    else:
+        print(f"Zapisano zwolnienie {args.rodzaj} w umowie nr {args.id} (oświadczenie z {args.data}).")
+    return 0
+
+
+def _polecenie_place_iwa_potwierdz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.potwierdz_ciaglosc_zgloszenia_iwa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place iwa potwierdz"),
+            rok_tekst=args.rok,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Potwierdzono ciągłość zgłoszenia w ZUS za {args.rok} r. (art. 31 ust. 7).")
+    return 0
+
+
+def _polecenie_place_osoba_status(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zapisz_status_osoby(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place osoba status"),
+            pesel_tekst=args.pesel,
+            prawo_emerytury_renty=args.prawo,
+            stopien_tekst=args.stopien,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano status osoby: prawo {args.prawo}, stopień niepełnosprawności {args.stopien}.")
     return 0
 
 
@@ -11815,17 +11886,17 @@ def _polecenie_place_pit8(args: argparse.Namespace) -> int:
 def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
-        stopy = uslugi_place.lista_stop_wypadkowych(conn)
+        stan = uslugi_place.stan_stop_wypadkowych(cfg, conn, dzisiaj=date.today())
     finally:
         conn.close()
-    if not stopy:
-        print("Brak stopy wypadkowej płatnika w kartotece.")
-        return 0
-    for s in stopy:
+    if stan.komunikat is not None:
+        print(stan.komunikat)
+    for s in stan.stopy:
         do = "trwa" if s.obowiazuje_do is None else s.obowiazuje_do.isoformat()
         print(f"#{s.id}  od {s.obowiazuje_od.isoformat()} do {do}  {s.stopa} %  źródło: {s.podstawa}")
+    print(f"Zakres stopy wypadkowej z rejestru reguł: {stan.zakres}.")
     return 0
 
 
@@ -11955,6 +12026,8 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             kod_tytulu=args.kod,
             kup=args.kup,
             pit2=args.pit2 == "tak",
+            pit2_platnikow=args.pit2_platnikow,
+            wniosek_31c=args.wniosek_31c == "tak",
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
@@ -12241,6 +12314,14 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             umowa_id=args.umowa,
             brutto_tekst=args.brutto,
             data_rachunku_tekst=args.data_rachunku,
+            podstawa_etatu_tekst=args.podstawa_etatu,
+            godziny_tekst=args.godziny,
+            dni_przepracowane_tekst=args.dni_przepracowane,
+            natura_tekst=args.natura,
+            samochod=args.samochod,
+            samochod_dni_tekst=args.samochod_dni,
+            samochod_odplatnosc_tekst=args.samochod_odplatnosc,
+            autorskie_tekst=args.autorskie,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -17257,7 +17338,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_dodaj.add_argument(
         "--rodzaj",
         required=True,
-        choices=["umowa_o_prace", "umowa_zlecenia", "powolanie"],
+        choices=["umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"],
     )
     place_umowa_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_umowa_dodaj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
@@ -17267,9 +17348,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_dodaj.add_argument(
         "--kup",
         required=True,
-        choices=["podstawowe", "podwyzszone", "procent20", "brak"],
+        choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"],
+        help="tworca: KUP 50%% z praw autorskich; udział wpisuje się przy pozycji listy (--autorskie)",
     )
     place_umowa_dodaj.add_argument("--pit2", required=True, choices=["tak", "nie"])
+    place_umowa_dodaj.add_argument(
+        "--pit2-platnikow", type=int, default=1, choices=[1, 2, 3],
+        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+    )
+    place_umowa_dodaj.add_argument(
+        "--wniosek-31c", default="nie", choices=["tak", "nie"],
+        help="wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
+    )
     place_umowa_dodaj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
@@ -17311,21 +17401,48 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_zakoncz.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_zakoncz.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_umowa_zwolnienie = place_umowa_sub.add_parser(
+        "zwolnienie",
+        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; bez --rodzaj kasuje je",
+    )
+    place_umowa_zwolnienie.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
+    place_umowa_zwolnienie.add_argument(
+        "--rodzaj", default=None, choices=["powrot_152", "rodzina_153", "emeryt_154"],
+        help="pkt 152 powrót z zagranicy, pkt 153 rodzina 4+, pkt 154 praca po wieku emerytalnym",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--data", default=None, metavar="RRRR-MM-DD", help="data oświadczenia pracownika",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--rok-od", default=None, metavar="RRRR",
+        help="pkt 152: pierwszy rok z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny)",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--dzieci", default=None, metavar="LICZBA", help="pkt 153: liczba dzieci w roku, co najmniej 4",
+    )
     place_umowa_skoryguj = place_umowa_sub.add_parser(
         "skoryguj",
         help="zmień pola umowy (daty, kod, KUP, oświadczenie); odmowa, gdy dotyka okresu w DRA",
     )
     place_umowa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_skoryguj.add_argument(
-        "--rodzaj", required=True, choices=["umowa_o_prace", "umowa_zlecenia", "powolanie"]
+        "--rodzaj", required=True, choices=["umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"]
     )
     place_umowa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_umowa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
     place_umowa_skoryguj.add_argument("--kod", default=None, metavar="RRRRRR")
     place_umowa_skoryguj.add_argument(
-        "--kup", required=True, choices=["podstawowe", "podwyzszone", "procent20", "brak"]
+        "--kup", required=True, choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"]
     )
     place_umowa_skoryguj.add_argument("--pit2", required=True, choices=["tak", "nie"])
+    place_umowa_skoryguj.add_argument(
+        "--pit2-platnikow", type=int, default=1, choices=[1, 2, 3],
+        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--wniosek-31c", default="nie", choices=["tak", "nie"],
+        help="wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
+    )
     place_umowa_skoryguj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
@@ -17368,6 +17485,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
     place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
+    place_iwa_parser = place_sub.add_parser(
+        "iwa", help="informacja ZUS-IWA: potwierdzenie ciągłości zgłoszenia w ZUS"
+    )
+    place_iwa_sub = place_iwa_parser.add_subparsers(dest="place_iwa_polecenie")
+    place_iwa_potwierdz = place_iwa_sub.add_parser(
+        "potwierdz", help="potwierdź, że płatnik był zgłoszony w ZUS cały rok (art. 31 ust. 7)"
+    )
+    place_iwa_potwierdz.add_argument("--rok", required=True, metavar="RRRR")
+    place_osoba_parser = place_sub.add_parser(
+        "osoba", help="karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności"
+    )
+    place_osoba_sub = place_osoba_parser.add_subparsers(dest="place_osoba_polecenie")
+    place_osoba_status = place_osoba_sub.add_parser(
+        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA)"
+    )
+    place_osoba_status.add_argument("--pesel", required=True, metavar="PESEL")
+    place_osoba_status.add_argument(
+        "--prawo",
+        required=True,
+        choices=("nie", "emerytura", "renta"),
+        help="ustalone prawo do emerytury lub renty: nie, emerytura albo renta",
+    )
+    place_osoba_status.add_argument(
+        "--stopien",
+        required=True,
+        choices=("0", "1", "2", "3", "4"),
+        help="stopień niepełnosprawności z orzeczenia: 0 brak, 1 lekki, 2 umiarkowany, 3 znaczny, 4 do 16. roku życia",
+    )
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 38 ust. 1a i art. 42 ust. 1a u.p.d.o.f.)",
@@ -17520,12 +17665,50 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycja.add_argument("--lista", type=int, required=True, help="numer z `place lista utworz`")
     place_lista_pozycja.add_argument("--umowa", type=int, required=True, help="numer z `place umowa lista`")
-    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="np. 6000,00")
+    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00")
+    place_lista_pozycja.add_argument(
+        "--natura", default="", metavar="KWOTA",
+        help="świadczenie w naturze bez samochodu (przychód, bez wypłaty gotówki); bez niego zostaw puste",
+    )
+    place_lista_pozycja.add_argument(
+        "--samochod", default=None, choices=["do_60kw", "powyzej_60kw", "elektryczny"],
+        help="samochód służbowy do celów prywatnych (art. 12 ust. 2a): silnik; tylko pracownik",
+    )
+    place_lista_pozycja.add_argument(
+        "--samochod-dni", default="", metavar="DNI",
+        help="dni prywatnego użycia w części miesiąca (1-30, 1/30 stawki za dzień); pusto = cały miesiąc",
+    )
+    place_lista_pozycja.add_argument(
+        "--samochod-odplatnosc", default="", metavar="KWOTA",
+        help="odpłatność pracownika za prywatny użytek samochodu (art. 12 ust. 2c): zmniejsza natura; pusto = bez odpłatności",
+    )
+    place_lista_pozycja.add_argument(
+        "--autorskie", default="", metavar="KWOTA",
+        help="część gotówki z praw autorskich (KUP 50%%); tylko umowa z KUP tworca",
+    )
     place_lista_pozycja.add_argument(
         "--data-rachunku",
         default=None,
         metavar="RRRR-MM-DD",
         help="data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); bez niej dowódem dzień zatwierdzenia listy",
+    )
+    place_lista_pozycja.add_argument(
+        "--podstawa-etatu",
+        default=None,
+        metavar="KWOTA",
+        help="zbieg z etatem: podstawa emerytalna i rentowa z etatu u innego płatnika za miesiąc (np. 4950,00); wymagana tylko przy oświadczeniu zbieg_z_etatem",
+    )
+    place_lista_pozycja.add_argument(
+        "--godziny",
+        default=None,
+        metavar="GODZINY",
+        help="liczba godzin zlecenia za miesiąc (np. 100); wymagana przy umowie zlecenia, bo z niej program liczy stawkę za godzinę",
+    )
+    place_lista_pozycja.add_argument(
+        "--dni-przepracowane",
+        default=None,
+        metavar="DNI",
+        help="dni przepracowane w miesiącu (1-31) dla umowy o pracę zatrudnionej przez część miesiąca; minimalne wynagrodzenie idzie proporcjonalnie",
     )
     place_lista_nieobecnosc = place_lista_sub.add_parser(
         "nieobecnosc",
@@ -18883,6 +19066,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_umowa_lista(args)
             if args.place_umowa_polecenie == "zakoncz":
                 return _polecenie_place_umowa_zakoncz(args)
+            if args.place_umowa_polecenie == "zwolnienie":
+                return _polecenie_place_umowa_zwolnienie(args)
             if args.place_umowa_polecenie == "skoryguj":
                 return _polecenie_place_umowa_skoryguj(args)
         if args.place_polecenie == "stopa-wypadkowa":
@@ -18894,6 +19079,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_stopa_skoryguj(args)
             if args.place_stopa_polecenie == "lista":
                 return _polecenie_place_stopa_lista(args)
+        if args.place_polecenie == "iwa":
+            if args.place_iwa_polecenie == "potwierdz":
+                return _polecenie_place_iwa_potwierdz(args)
+        if args.place_polecenie == "osoba":
+            if args.place_osoba_polecenie == "status":
+                return _polecenie_place_osoba_status(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "zasilek-zus":

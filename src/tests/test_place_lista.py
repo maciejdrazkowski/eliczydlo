@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
@@ -232,7 +232,7 @@ def test_zlecenie_3000_fp_zero_i_koszt_3540_90(tmp_path, conn, kontekst):
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        brutto_tekst="3000.00",
+        brutto_tekst="3000.00", godziny_tekst="90",
     )
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["fp_fs"] == "0.00"
@@ -389,7 +389,7 @@ def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        brutto_tekst="1500",
+        brutto_tekst="1500", godziny_tekst="40",
     )
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["podstawa_spoeczna"] == "0.00"
@@ -450,41 +450,44 @@ def test_odmowa_nieobecnosci_inne_niz_brak(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM lista_plac").fetchone()[0] == 0
 
 
-def test_odmowa_zlecenie_do_200_zl_ryczalt(tmp_path, conn, kontekst):
-    # Należność zlecenia co najwyżej 200 zł: ryczałt 12% (art. 30 ust. 1
-    # pkt 5a ustawy o PIT), którego program nie liczy — odmowa.
+def test_zlecenie_do_200_zl_ryczalt_12_procent(tmp_path, conn, kontekst):
+    # Należność zlecenia do 200 zł od osoby niebędącej pracownikiem płatnika: zaliczka
+    # 12% przychodu (art. 30 ust. 1 pkt 5a ustawy o PIT), bez KUP i bez pomniejszenia.
+    # Ręcznie: 200 zł × 12% = 24 zł; 150 zł × 12% = 18 zł; podstawa PIT to całe 200 zł.
+    # Powyżej progu (200,01 zł) wchodzi zwykłe liczenie z KUP 20%, więc KUP jest wyższy od zera.
+    # Zlecenie wymaga godzin (art. 8a ust. 1): 4 godziny daje 50 zł za godzinę przy 200 zł i 37,50 zł
+    # przy 150 zł, czyli powyżej minimalnej stawki godzinowej 31,40 zł.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
     _stopa(cfg, conn, kontekst)
-    lista_id = _lista(cfg, conn, kontekst)
-    for brutto in ("200", "150"):
-        with pytest.raises(NieprawidloweDaneError) as blad:
-            uslugi_place.dodaj_pozycje_listy_plac(
-                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-                brutto_tekst=brutto,
-            )
-        assert blad.value.kod == "place.ryczalt"
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+    wyniki = {}
+    for numer, brutto in enumerate(("200", "150", "200,01"), start=1):
+        # Jedna umowa ma jedną pozycję na liście, więc każdy przypadek ma własną listę.
+        lista_id = _lista(cfg, conn, kontekst, numer=f"{numer}/2026")
+        pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst=brutto, godziny_tekst="4",
+        )
+        wyniki[brutto] = _kwoty(conn, pozycja_id)
+    assert Decimal(wyniki["200"]["zaliczka"]) == Decimal("24")
+    assert Decimal(wyniki["200"]["kup"]) == Decimal("0")
+    assert Decimal(wyniki["200"]["podstawa_pit"]) == Decimal("200")
+    assert Decimal(wyniki["150"]["zaliczka"]) == Decimal("18")
+    assert Decimal(wyniki["200,01"]["kup"]) > Decimal("0")
 
 
-def test_odmowa_brak_stopy_wypadkowej(tmp_path, conn, kontekst):
-    # Pracownik wymaga stopy wypadkowej płatnika na koniec miesiąca należności;
-    # w tej bazie stopę dopiero dodano, ale po okresie... — stopa obowiązuje od
-    # 2027, więc na 30.11.2026 jej nie ma.
+def test_do_9_ubezpieczonych_stopa_z_rozporzadzenia_bez_wpisu(tmp_path, conn, kontekst):
+    # Płatnik z jedną osobą (do 9 ubezpieczonych) nie wpisuje stopy. 50 % najwyższej stopy 3,33 %
+    # daje 1,665 %, a zasada matematyczna z § 6 ust. 2 rozporządzenia zaokrągla do 1,67 %.
+    # Składka wypadkowa: 6000 zł x 1,67 % = 100,20 zł.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst)
-    uslugi_place.zapisz_stope_wypadkowa(
-        cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2027-01-01",
-        obowiazuje_do_tekst=None, stopa_tekst="1,67", podstawa="informacja ZUS 2027",
-    )
     lista_id = _lista(cfg, conn, kontekst)
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.dodaj_pozycje_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-            brutto_tekst="6000",
-        )
-    assert blad.value.kod == "place.stopa"
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000",
+    )
+    assert _kwoty(conn, pozycja_id)["wypadkowe_platnika"] == "100.20"
 
 
 def test_odmowa_brak_reguly_na_rok_2027(tmp_path, conn, kontekst):
@@ -504,21 +507,64 @@ def test_odmowa_brak_reguly_na_rok_2027(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
 
 
-def test_odmowa_prog_skali_z_kwota_narastajaca(tmp_path, conn, kontekst):
-    # Suma przychodów osoby narastająco w roku wypłaty 120 001 zł przekracza
-    # próg skali 120 000 (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT): odmowa nazywa kwotę.
+def test_zaliczka_nad_progiem_skali_liczy_32_proc_od_nadwyzki(tmp_path, conn, kontekst):
+    # Pierwsza lista wypłacona w roku przy dochodzie PIT pod progiem. Druga lista w tym samym
+    # roku wypłaty przekracza 120 000 zł narastająco w swoim miesiącu: art. 32 ust. 2 pkt 2
+    # ustawy o PIT daje 12 % od części do progu i 32 % od nadwyżki. Oczekiwaną zaliczkę liczy
+    # test z zapisanej podstawy PIT obu list, a nie z funkcji, którą sprawdza.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst)
     _stopa(cfg, conn, kontekst)
-    lista_id = _lista(cfg, conn, kontekst)
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.dodaj_pozycje_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-            brutto_tekst="120001",
+    lista_1 = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    pozycja_1 = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_1, umowa_id=umowa_id, brutto_tekst="119000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_1)
+    lista_2 = _lista(cfg, conn, kontekst)
+    pozycja_2 = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_2, umowa_id=umowa_id, brutto_tekst="30000",
+    )
+    dochod_przed = Decimal(_kwoty(conn, pozycja_1)["podstawa_pit"])
+    podstawa = Decimal(_kwoty(conn, pozycja_2)["podstawa_pit"])
+    zaliczka = Decimal(_kwoty(conn, pozycja_2)["zaliczka"])
+    w_progu = Decimal("120000") - dochod_przed
+    assert dochod_przed < Decimal("120000") < dochod_przed + podstawa
+    oczekiwana = (w_progu * Decimal("0.12") + (podstawa - w_progu) * Decimal("0.32")).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP
+    )
+    assert zaliczka == oczekiwana
+    assert zaliczka > (podstawa * Decimal("0.12")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
+def test_limit_30_krotnosci_przez_caly_rok_zatrzymuje_er_a_reszta_biegnie(tmp_path, conn, kontekst):
+    # Pracownik 28 000 zł brutto co miesiąc w 2026 r. Limit E i R to 282 600 zł (art. 19 ust. 1
+    # u.s.u.s.): po 10 miesiącach podstawa E i R wynosi 280 000 zł, w 11. miesiącu zostaje
+    # 2 600 zł, w 12. zero. Chorobowe, wypadkowe i FGŚP liczą się od całej podstawy co miesiąc.
+    # Stawki 2026: emerytalne 9,76 %, rentowe 1,5 %, chorobowe 2,45 %, wypadkowe 1,67 %, FGŚP 0,10 %.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    pozycje = []
+    for miesiac in range(1, 13):
+        rok_wyplaty, miesiac_wyplaty = (2026, miesiac + 1) if miesiac < 12 else (2027, 1)
+        lista_id = _lista(
+            cfg, conn, kontekst, miesiac=f"2026-{miesiac:02d}",
+            data_wyplaty=f"{rok_wyplaty}-{miesiac_wyplaty:02d}-10", numer=f"{miesiac}/2026",
         )
-    assert blad.value.kod == "place.prog"
-    assert "120001" in str(blad.value)
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+        pozycje.append(uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="28000",
+        ))
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    jedenasta = _kwoty(conn, pozycje[10])
+    dwunasta = _kwoty(conn, pozycje[11])
+    assert Decimal(jedenasta["emerytalne_ubezpieczonego"]) == Decimal("253.76")  # 2600 x 9,76 %
+    assert Decimal(jedenasta["rentowe_ubezpieczonego"]) == Decimal("39.00")  # 2600 x 1,5 %
+    assert Decimal(dwunasta["emerytalne_ubezpieczonego"]) == 0
+    assert Decimal(dwunasta["rentowe_ubezpieczonego"]) == 0
+    assert Decimal(dwunasta["emerytalne_platnika"]) == 0
+    assert Decimal(dwunasta["chorobowe_ubezpieczonego"]) == Decimal("686.00")  # 28000 x 2,45 %
+    assert Decimal(dwunasta["wypadkowe_platnika"]) == Decimal("467.60")  # 28000 x 1,67 %
+    assert Decimal(dwunasta["fgsp"]) == Decimal("28.00")  # 28000 x 0,10 %
 
 
 def test_odmowa_zatwierdzenia_gdy_dra_zlozona_za_miesiac_wyplaty(tmp_path, conn, kontekst):

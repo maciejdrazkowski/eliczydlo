@@ -27,9 +27,12 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
 from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
 
-RODZAJE_UMOWY: tuple[str, ...] = ("umowa_o_prace", "umowa_zlecenia", "powolanie")
-KUP_ZNANE: tuple[str, ...] = ("podstawowe", "podwyzszone", "procent20", "brak")
+RODZAJE_UMOWY: tuple[str, ...] = ("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo")
+#: `tworca`: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) z resztą według rodzaju umowy.
+KUP_ZNANE: tuple[str, ...] = ("podstawowe", "podwyzszone", "procent20", "tworca", "brak")
 PPK_ZNANE: tuple[str, ...] = ("nie_uczestniczy", "uczestniczy")
+#: Zwolnienia z art. 21 ust. 1 pkt 152–154 ustawy o PIT, które płatnik stosuje po oświadczeniu pracownika.
+ZWOLNIENIA_ART21: tuple[str, ...] = ("powrot_152", "rodzina_153", "emeryt_154")
 #: Informacja o ponownym zapisie (art. 23 ust. 5 ustawy o PPK) wypada co 4 lata do ostatniego dnia lutego.
 #: Obowiązek wszedł w życie 1.01.2023 (art. 144 pkt 4 tej ustawy), więc cykle wypadają w latach 2023 + 4k.
 PPK_LAT_W_CYKLU_REZYGNACJI = 4
@@ -54,14 +57,6 @@ PARY_DOPUSZCZALNE_NAKLADANIE: frozenset[frozenset[str]] = frozenset(
 #: (art. 6 ust. 4 u.s.u.s.).
 WIEK_STUDENTA_GRANICA = 26
 
-#: Zbieg z etatem nie ma w kartotece stałego zakresu, więc program go nie zapisuje.
-KOMUNIKAT_ZBIEG_Z_ETATEM = (
-    "Zbieg z etatem nie ma stałego zakresu składek: art. 9 ust. 1a i 2c u.s.u.s. "
-    "wyłączają składki od miesięcznej podstawy względem progu z art. 18 ust. 4 pkt 5a, "
-    "a program nie zna kwot z etatu u innego płatnika. Odmowa do czasu, aż lista płac "
-    "policzy to miesiąc po miesiącu."
-)
-
 _KONIEC_SWIATA = "9999-12-31"
 _OKRES = re.compile(r"[0-9]{4}-[0-9]{2}")
 _STOPA = re.compile(r"[0-9]{1,2}(\.[0-9]{1,2})?")
@@ -78,8 +73,10 @@ _SQL_UMOWY = (
     "SELECT u.id, u.ubezpieczony_id, p.imie, p.nazwisko, p.pesel, u.rodzaj, "
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
-    "u.zarzad_inny_platnik, u.wymiar_etatu, u.ppk_rezygnacja "
+    "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja, "
+    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
+    "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
 )
 _SQL_KOLEJNOSC_UMOW = " ORDER BY p.nazwisko, p.imie, u.obowiazuje_od, u.id"
 
@@ -111,6 +108,17 @@ class UmowaPlacowa:
     #: Data deklaracji rezygnacji z PPK (art. 23 ust. 2 ustawy o PPK); `None`, gdy jej nie ma.
     ppk_rezygnacja: date | None
     zakres: tuple[str, ...]
+    #: Ilu płatników obejmuje oświadczenie PIT-2 (art. 31b ust. 3): 1, 2 albo 3.
+    pit2_platnikow: int = 1
+    #: Wniosek o niepobieranie zaliczek (art. 31c ust. 1) w tym roku.
+    wniosek_31c: bool = False
+    #: Zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; `None`, gdy go nie ma.
+    zwolnienie_art21: str | None = None
+    zwolnienie_data: date | None = None
+    #: Pierwszy rok czterech lat z pkt 152 (tylko dla `powrot_152`).
+    zwolnienie_rok_od: int | None = None
+    #: Liczba dzieci z pkt 153 (tylko dla `rodzina_153`).
+    zwolnienie_dzieci: int | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +142,9 @@ def kod_tytulu_dla(rodzaj: str, *, wynagradzany: bool) -> str | None:
         return KOD_ZLECENIA
     if rodzaj == "powolanie":
         return KOD_POWOLANIA_Z_WYNAGRODZENIEM if wynagradzany else None
+    if rodzaj == "umowa_o_dzielo":
+        # Umowa o dzieło nie podlega ubezpieczeniom (art. 6 ust. 1 pkt 4 u.s.u.s.), więc nie ma kodu tytułu.
+        return None
     raise NieprawidloweDaneError(f"Rodzaj umowy „{rodzaj}” jest nieznany.", kod="place.rodzaj")
 
 
@@ -154,12 +165,13 @@ def zakres_skladek_dla(
     z wynagrodzeniem podlega tylko zdrowotnemu: art. 66 ust. 1 pkt 35a ustawy o świadczeniach
     opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461). Ustawa o systemie ubezpieczeń społecznych
     (t.j. Dz.U. 2026 poz. 1474) nie wymienia członka zarządu w art. 6 ust. 1 ani w art. 8."""
-    if oswiadczenie == "zbieg_z_etatem":
-        raise NieprawidloweDaneError(KOMUNIKAT_ZBIEG_Z_ETATEM, kod="place.oswiadczenie")
     if rodzaj == "umowa_o_prace":
         return SKLADKI
     if rodzaj == "umowa_zlecenia":
-        if oswiadczenie == "student_do_26":
+        # Zbieg z etatem (art. 9 ust. 1a u.s.u.s.) zostawia zlecenie tylko przy zdrowotnej, o ile
+        # podstawa z etatu za miesiąc nie jest niższa od minimalnego wynagrodzenia. Ten warunek
+        # sprawdza się w każdej pozycji listy, a nie w zakresie umowy.
+        if oswiadczenie in ("student_do_26", "zbieg_z_etatem"):
             return ("zdrowotne",)
         bazowy = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
         return (*bazowy, "chorobowe") if dobrowolne_chorobowe else bazowy
@@ -177,9 +189,12 @@ def kup_dozwolone(rodzaj: str, *, wynagradzany: bool) -> tuple[str, ...]:
     koszty są z mocy ustawy, a nie z wyboru płatnika.
     """
     if rodzaj == "umowa_o_prace":
-        return ("podstawowe", "podwyzszone")
+        return ("podstawowe", "podwyzszone", "tworca")
     if rodzaj == "umowa_zlecenia":
-        return ("procent20", "brak")
+        return ("procent20", "brak", "tworca")
+    if rodzaj == "umowa_o_dzielo":
+        # Dzieło: 20% (art. 22 ust. 9 pkt 4) albo 50% z praw autorskich (pkt 3), bez KUP stałego.
+        return ("procent20", "tworca")
     if rodzaj == "powolanie" and wynagradzany:
         return ("podstawowe",)
     return ("brak",)
@@ -245,13 +260,14 @@ def sprawdz_pesel(pesel: str) -> str:
     return oczyszczony
 
 
-def normalizuj_stope(tekst: str) -> str:
+def normalizuj_stope(tekst: str, *, najmniejsza: Decimal, najwieksza: Decimal) -> str:
     """`'1,67'` -> `'1.67'`. Odmowa dla wszystkiego, co nie jest procentem
-    z najwyżej dwoma miejscami po przecinku i z zakresem (0, 10)."""
+    z najwyżej dwoma miejscami po przecinku i spoza zakresu z rejestru (w procentach)."""
     kanoniczna = tekst.strip().replace(",", ".")
-    if not _STOPA.fullmatch(kanoniczna) or not Decimal(0) < Decimal(kanoniczna) < Decimal(10):
+    if not _STOPA.fullmatch(kanoniczna) or not najmniejsza <= Decimal(kanoniczna) <= najwieksza:
         raise NieprawidloweDaneError(
-            f"Stopa wypadkowa „{tekst}” nie jest procentem z zakresu 0–10 (np. 1,67).",
+            f"Stopa wypadkowa „{tekst}” nie jest procentem z zakresu od {najmniejsza} do {najwieksza} % "
+            "(art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych, np. 1,67).",
             kod="place.stopa",
         )
     return kanoniczna
@@ -309,8 +325,14 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         oswiadczenie_data=None if w[14] is None else date.fromisoformat(w[14]),
         zarzad_inny_platnik=None if w[15] is None else bool(w[15]),
         wymiar_etatu=w[16],
-        ppk_rezygnacja=None if w[17] is None else date.fromisoformat(w[17]),
+        ppk_rezygnacja=None if w[19] is None else date.fromisoformat(w[19]),
         zakres=_zakres(conn, umowa_id),
+        pit2_platnikow=int(w[17]),
+        wniosek_31c=bool(w[18]),
+        zwolnienie_art21=w[20],
+        zwolnienie_data=None if w[21] is None else date.fromisoformat(w[21]),
+        zwolnienie_rok_od=None if w[22] is None else int(w[22]),
+        zwolnienie_dzieci=None if w[23] is None else int(w[23]),
     )
 
 
@@ -320,6 +342,40 @@ def znajdz_osobe(conn: sqlite3.Connection, pesel: str) -> tuple[int, str, str, s
         "SELECT id, imie, nazwisko, rola FROM ubezpieczony WHERE pesel = ?", (pesel,)
     ).fetchone()
     return None if wiersz is None else (int(wiersz[0]), wiersz[1], wiersz[2], wiersz[3])
+
+
+#: Prawo do emerytury lub renty w kodzie tytułu (zał. nr 24 cz. I pkt 2 DU 2026 poz. 518).
+PRAWO_EMERYTURY_RENTY: tuple[str, ...] = ("0", "1", "2")
+#: Stopień niepełnosprawności w kodzie tytułu (zał. nr 24 cz. I pkt 3 DU 2026 poz. 518).
+STOPNIE_NIEPELNOSPRAWNOSCI: tuple[str, ...] = ("0", "1", "2", "3", "4")
+
+
+def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str]:
+    """`(prawo emerytury lub renty, stopień niepełnosprawności)` z karty osoby."""
+    wiersz = conn.execute(
+        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony WHERE id = ?",
+        (ubezpieczony_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    return str(wiersz[0]), str(wiersz[1])
+
+
+def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str) -> str:
+    """Kod tytułu z DRA albo RCA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
+    to status z karty osoby. Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
+    Zakres składek z tego się nie wylicza: status tylko opisuje osobę w dokumencie."""
+    prawo, stopien = status_osoby(conn, ubezpieczony_id)
+    return kod[:4] + prawo + stopien
+
+
+def ustaw_status_osoby(
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, prawo: str, stopien: str
+) -> None:
+    conn.execute(
+        "UPDATE ubezpieczony SET prawo_emerytury_renty = ?, stopien_niepelnosprawnosci = ? WHERE id = ?",
+        (prawo, stopien, ubezpieczony_id),
+    )
 
 
 def pesel_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> str:
@@ -470,6 +526,8 @@ def wstaw_umowe(
     wymiar_etatu: str | None,
     ppk_rezygnacja: date | None,
     zakres: tuple[str, ...],
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
     w jednej transakcji z osobą i dziennikiem."""
@@ -477,8 +535,8 @@ def wstaw_umowe(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
         "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
-        "ppk_rezygnacja) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pit2_platnikow, wniosek_31c, ppk_rezygnacja) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -493,6 +551,8 @@ def wstaw_umowe(
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
             None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
             wymiar_etatu,
+            pit2_platnikow,
+            int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
         ),
     )
@@ -522,6 +582,8 @@ def aktualizuj_umowe(
     wymiar_etatu: str | None,
     ppk_rezygnacja: date | None,
     zakres: tuple[str, ...],
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
     i rodzaju; usługa pilnuje reszty przed zapisem. Zakres wymienia się w całości."""
@@ -529,7 +591,7 @@ def aktualizuj_umowe(
         "UPDATE umowa_placowa SET rodzaj = ?, obowiazuje_od = ?, obowiazuje_do = ?, "
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
-        "wymiar_etatu = ?, ppk_rezygnacja = ? WHERE id = ?",
+        "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -543,6 +605,8 @@ def aktualizuj_umowe(
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
             None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
             wymiar_etatu,
+            pit2_platnikow,
+            int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             umowa_id,
         ),
@@ -564,6 +628,29 @@ def termin_ponownego_zapisu_ppk(dzien: date) -> date:
             if koniec >= dzien:
                 return koniec
         rok += 1
+
+
+def ustaw_zwolnienie_umowy(
+    conn: sqlite3.Connection,
+    umowa_id: int,
+    *,
+    rodzaj: str | None,
+    data: date | None,
+    rok_od: int | None,
+    dzieci: int | None,
+) -> None:
+    """Zapisuje albo kasuje (`rodzaj` None) zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie.
+    Zgodność z rodzajem i wiekiem sprawdza usługa; CHECK w tabeli pilnuje pary rodzaj i data."""
+    if rodzaj is None:
+        conn.execute("DELETE FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa_id,))
+        return
+    if data is None:
+        raise ValueError("Zwolnienie z art. 21 wymaga daty oświadczenia pracownika.")
+    conn.execute(
+        "INSERT OR REPLACE INTO umowa_zwolnienie_art21 "
+        "(umowa_placowa_id, rodzaj, data_oswiadczenia, rok_od, dzieci) VALUES (?, ?, ?, ?, ?)",
+        (umowa_id, rodzaj, data.isoformat(), rok_od, dzieci),
+    )
 
 
 def zakoncz_umowe(conn: sqlite3.Connection, umowa_id: int, do: date) -> None:
@@ -625,6 +712,59 @@ def pobierz_stope(conn: sqlite3.Connection, stopa_id: int) -> StopaWypadkowa | N
         (stopa_id,),
     ).fetchone()
     return None if w is None else _z_wiersza_stopy(w)
+
+
+#: Próg z art. 28 ust. 2 ustawy o ubezpieczeniach wypadkowych: płatnik zgłaszający co najmniej
+#: tylu ubezpieczonych ma stopę ustalaną przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
+PROG_IWA_UBEZPIECZONYCH = 10
+
+
+def lata_z_potwierdzona_ciagloscia(conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Lata, za które człowiek potwierdził ciągłość zgłoszenia w ZUS (art. 31 ust. 7)."""
+    return tuple(
+        int(w[0])
+        for w in conn.execute("SELECT rok FROM iwa_ciaglosc_zgloszenia ORDER BY rok").fetchall()
+    )
+
+
+def wstaw_ciaglosc_zgloszenia(conn: sqlite3.Connection, rok: int) -> None:
+    conn.execute("INSERT INTO iwa_ciaglosc_zgloszenia (rok) VALUES (?)", (rok,))
+
+
+def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int, ...]:
+    """Lata, za które płatnik przekazuje informację ZUS-IWA (art. 31 ust. 6 ustawy o
+    ubezpieczeniach wypadkowych), czyli te, w których średnia liczba ubezpieczonych podlegających
+    wypadkowemu wynosi co najmniej 10 (art. 28 ust. 2 i 3).
+
+    Średnia to suma ubezpieczonych w miesiącach z co najmniej jednym zgłoszonym dniem, podzielona
+    przez liczbę tych miesięcy. Zgłoszenie to umowa z kodem tytułu, a ubezpieczony podlega
+    wypadkowemu, gdy jego umowa niesie składkę wypadkową. Nieprzerwanego zgłoszenia od 1 stycznia
+    do 31 grudnia (art. 31 ust. 7) kartoteka nie pokazuje, więc program tego nie sprawdza.
+    Rok bieżący liczy się ze stanu na dzisiaj."""
+    zgloszone = [u for u in lista_umow(conn) if u.kod_tytulu is not None]
+    if not zgloszone:
+        return ()
+    wynik: list[int] = []
+    for rok in range(min(u.obowiazuje_od.year for u in zgloszone), dzisiaj.year + 1):
+        miesiace = 0
+        ubezpieczonych = 0
+        for miesiac in range(1, 13):
+            pierwszy, ostatni = granice_miesiaca(f"{rok:04d}-{miesiac:02d}")
+            nachodzace = [
+                u
+                for u in zgloszone
+                if u.obowiazuje_od <= ostatni
+                and (u.obowiazuje_do is None or u.obowiazuje_do >= pierwszy)
+            ]
+            if not nachodzace:
+                continue
+            miesiace += 1
+            ubezpieczonych += len(
+                {u.ubezpieczony_id for u in nachodzace if "wypadkowe" in u.zakres}
+            )
+        if miesiace and ubezpieczonych >= PROG_IWA_UBEZPIECZONYCH * miesiace:
+            wynik.append(rok)
+    return tuple(wynik)
 
 
 def stopa_na_dzien(conn: sqlite3.Connection, dzien: date) -> StopaWypadkowa | None:

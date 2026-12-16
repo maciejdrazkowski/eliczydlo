@@ -566,20 +566,33 @@ def wylicz_podstawe_mzp(
 
 #: Od tej liczby ubezpieczonych stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy
 #: wypadkowej); do dziewięciu obowiązuje stawka zryczałtowana (art. 28 ust. 1).
-_PROG_STOPY_Z_ZAWIADOMIENIA = 10
+PROG_STOPY_Z_ZAWIADOMIENIA = 10
 
 
-def _stopa_wypadkowa_wlasciciela(conn: sqlite3.Connection, poczatek: date) -> Decimal:
-    """Stopa składki wypadkowej właściciela za miesiąc `poczatek` (ułamek, np. 0.0167).
+def stopa_wypadkowa_do_dziewieciu(dzien: date) -> Decimal:
+    """Stopa płatnika z do dziewięciu ubezpieczonymi: 50 % najwyższej stopy grup działalności
+    (art. 28 ust. 1 ustawy wypadkowej), zaokrąglona do setnych procenta zasadą matematyczną
+    (§ 6 ust. 2 rozporządzenia o różnicowaniu stopy). Z 3,33 % wychodzi 1,665 %, czyli 1,67 %."""
+    najwyzsza_procent = rejestr_regul.wartosc(rejestr_regul.ZUS_NAJWYZSZA_STOPA_WYPADKOWA, dzien) * 100
+    procent = (najwyzsza_procent / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return procent / 100
 
-    Właściciel JDG płaci wypadkową według stopy płatnika (art. 28 ust. 1 i 2), więc liczy
-    się do liczby ubezpieczonych razem z osobami z kartoteki. Do dziewięciu ubezpieczonych
-    obowiązuje stawka zryczałtowana z rejestru. Od dziesięciu bierze się stopę zapisaną w
-    kartotece na ostatni dzień miesiąca; brak takiej stopy to odmowa, program nie zgaduje."""
+
+def stopa_wypadkowa_platnika(
+    conn: sqlite3.Connection, poczatek: date, *, dolicz_wlasciciela: bool
+) -> Decimal:
+    """Stopa składki wypadkowej płatnika za miesiąc `poczatek` (ułamek, np. 0.0167).
+
+    Liczy się liczba ubezpieczonych do wypadkowego w miesiącu, a właściciel JDG (bez umowy w
+    kartotece) dolicza się osobno. Do dziewięciu ubezpieczonych obowiązuje stopa z rozporządzenia
+    (`stopa_wypadkowa_do_dziewieciu`). Od dziesięciu bierze się stopę zapisaną w kartotece na
+    ostatni dzień miesiąca; brak takiej stopy to odmowa, program nie zgaduje."""
     _, koniec = place_kartoteka.granice_miesiaca(poczatek.strftime("%Y-%m"))
-    liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec) + 1
-    if liczba < _PROG_STOPY_Z_ZAWIADOMIENIA:
-        return rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_WYPADKOWA_DZIALALNOSC, poczatek)
+    liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
+    if dolicz_wlasciciela:
+        liczba += 1
+    if liczba < PROG_STOPY_Z_ZAWIADOMIENIA:
+        return stopa_wypadkowa_do_dziewieciu(poczatek)
     stopa = place_kartoteka.stopa_na_dzien(conn, koniec)
     if stopa is None:
         raise PodatkiError(
@@ -603,7 +616,7 @@ def _kwoty_od_zadeklarowanej(
     podstawa chorobowej ucięta do 250% prognozy (art. 20 ust. 3)."""
     stawka_emerytalna = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
     stawka_rentowa = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_RENTOWA, poczatek)
-    stawka_wypadkowa = _stopa_wypadkowa_wlasciciela(conn, poczatek)
+    stawka_wypadkowa = stopa_wypadkowa_platnika(conn, poczatek, dolicz_wlasciciela=True)
     podstawa_chorobowej = (
         _podstawa_chorobowej(podstawa, poczatek) if chorobowe_oplacana else Decimal("0.00")
     )
