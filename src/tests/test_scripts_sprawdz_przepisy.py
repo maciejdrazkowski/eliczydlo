@@ -806,11 +806,16 @@ def test_skrypt_help_w_izolowanym_pythonie_bez_site() -> None:
 
 # --- Brak wartości w rejestrze: kanarki przeniesione z testów na datach stałych ---
 
-#: Rejestr testowy: okno roczne z końcem 31.12, klucz bezterminowy, odsetki z oknami półrocznymi.
+#: Rejestr testowy: okna roczne z końcem 31.12 (w tym przeciętne wynagrodzenie GUS), klucz bezterminowy,
+#: odsetki z oknami półrocznymi.
 REGULY_BRAKOW = (
     sprawdz_przepisy.rr.Regula(
         "fp_stawka", Decimal("0.0245"), date(2027, 1, 1), date(2027, 12, 31), "test",
         podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2025/620", "art. 1"),),
+    ),
+    sprawdz_przepisy.rr.Regula(
+        "ryczalt_zdrowotna_przecietne_iv_kw", Decimal("9000.00"), date(2027, 1, 1), date(2027, 12, 31), "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2004/2135", "art. 5 pkt 31"),),
     ),
     sprawdz_przepisy.rr.Regula(
         "fs_stawka", Decimal("0.0100"), date(2026, 1, 1), None, "test",
@@ -830,7 +835,6 @@ REGULY_BRAKOW = (
 @pytest.fixture
 def rejestr_z_brakami(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sprawdz_przepisy.rr, "REGULY", REGULY_BRAKOW)
-    monkeypatch.setattr(sprawdz_przepisy.ryczalt, "PRZECIETNE_WYNAGRODZENIE_IV_KW", {2027: Decimal("9000.00")})
 
 
 def _tytuly_braku(dzien: date) -> list[str]:
@@ -840,10 +844,14 @@ def _tytuly_braku(dzien: date) -> list[str]:
 
 
 def test_brak_na_nowy_rok_i_odsetki_zglaszane_z_grudnia(rejestr_z_brakami: None) -> None:
-    """15.12.R: dwa zgłoszenia (klucz z końcem 31.12.R i odsetki); 18.12.R ma te same tytuły."""
-    dwa = {"Przepisy: brak fp_stawka na 2028-01-01", "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01"}
-    assert set(_tytuly_braku(date(2027, 12, 15))) == dwa
-    assert set(_tytuly_braku(date(2027, 12, 18))) == dwa
+    """15.12.R: zgłoszenia na klucze z końcem 31.12.R (w tym przeciętne wynagrodzenie) i odsetki; 18.12.R ma te same tytuły."""
+    trzy = {
+        "Przepisy: brak fp_stawka na 2028-01-01",
+        "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01",
+        "Przepisy: brak ryczalt_zdrowotna_przecietne_iv_kw na 2028-01-01",
+    }
+    assert set(_tytuly_braku(date(2027, 12, 15))) == trzy
+    assert set(_tytuly_braku(date(2027, 12, 18))) == trzy
 
 
 def test_brak_wartosci_nie_zglasza_w_oknach_z_pokryciem(rejestr_z_brakami: None) -> None:
@@ -852,10 +860,10 @@ def test_brak_wartosci_nie_zglasza_w_oknach_z_pokryciem(rejestr_z_brakami: None)
     assert _tytuly_braku(date(2027, 5, 15)) == []
 
 
-def test_brak_przecietnego_wynagrodzenia_od_lutego_roku(rejestr_z_brakami: None) -> None:
-    """2.02.R+1: kwota GUS za nowy rok jeszcze nie jest w programie, więc trzecie zgłoszenie."""
+def test_brak_przecietnego_wynagrodzenia_na_nowy_rok_jak_inne_klucze(rejestr_z_brakami: None) -> None:
+    """2.02.R+1: kwota GUS za nowy rok jeszcze nie jest w rejestrze, więc zgłoszenie jak dla każdego klucza."""
     tytuly = _tytuly_braku(date(2028, 2, 2))
-    assert "Przepisy: brak przecietne_wynagrodzenie_iv_kw na 2028-01-01" in tytuly
+    assert "Przepisy: brak ryczalt_zdrowotna_przecietne_iv_kw na 2028-01-01" in tytuly
     assert "Przepisy: brak fp_stawka na 2028-01-01" in tytuly
     assert "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01" in tytuly
     assert len(tytuly) == 3
@@ -866,7 +874,7 @@ def test_otwarte_zgloszenie_blokuje_ponowne_w_kolejnym_biegu(rejestr_z_brakami: 
     sprawdz_przepisy.sprawdz_brak_wartosci(raport, dzisiaj=date(2028, 2, 2))
     gh = FikcyjnyGh(otwarte=["Przepisy: brak fp_stawka na 2028-01-01", "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01"])
     utworzone = _czujka.zglos(raport, gh, etykieta="przepisy")
-    assert utworzone == ["Przepisy: brak przecietne_wynagrodzenie_iv_kw na 2028-01-01"]
+    assert utworzone == ["Przepisy: brak ryczalt_zdrowotna_przecietne_iv_kw na 2028-01-01"]
 
 
 def test_brak_wartosci_nie_daje_ostrzezenia_kod_zero(rejestr_z_brakami: None, monkeypatch: pytest.MonkeyPatch) -> None:

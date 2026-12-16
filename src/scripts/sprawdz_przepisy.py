@@ -44,9 +44,8 @@ oraz wydania API KSeF.
    wdrożeniu (harmonogram środowisk, certyfikaty).
 5. Rejestr reguł programu: klucze bez wartości na dzień biegu, na 1.01 roku
    następnego od 1.11 (`nieznane_przepisy`), odsetki handlowe na początek
-   następnego półrocza od 1.05 i 1.11, przeciętne wynagrodzenie GUS (kwota roku
-   w `ryczalt`) od 1.02. Tytuł zgłoszenia niesie datę, od której wartości brak,
-   więc ten sam brak w kolejnych biegach nie otwiera nowego zgłoszenia.
+   następnego półrocza od 1.05 i 1.11. Tytuł zgłoszenia niesie datę, od której
+   wartości brak, więc ten sam brak w kolejnych biegach nie otwiera nowego zgłoszenia.
 
 Brzmienie jednostek z `podstawy` (skróty w `przepisy_skroty.json`): zmiana tekstu
 jednolitego porównuje skrót wyciętej z PDF jednostki z zapisanym, a nowelizacja
@@ -70,7 +69,7 @@ akt, klucze rejestru reguł i to, co zrobić.
 monitoringu w programie; identyfikatory ELI pochodzą z zapytań do API ELI
 zapisanych w `src/tests/dane/czujka_przepisy/eli-akty-bazowe-weryfikacja.json`.
 Workflow nie instaluje pakietu programu: moduły rejestru reguł
-(`eliczydlo.podatki.rejestr_regul`, `ryczalt`, `bledy`) czytane są z `src/`
+(`eliczydlo.podatki.rejestr_regul`, `bledy`) czytane są z `src/`
 przez `sys.path`, a test architektury pilnuje, że importują tylko bibliotekę
 standardową i siebie. Listy źródeł (`AKTY_BAZOWE`, `FRAZY_TYTULOW`) leżą w tym
 skrypcie, bo to lista do pilnowania, nie wartość liczona przez program.
@@ -100,9 +99,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, pobierz, tekst, wypisz, zglos  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from eliczydlo.bledy import PodatkiError  # noqa: E402
 from eliczydlo.podatki import rejestr_regul as rr  # noqa: E402
-from eliczydlo.podatki import ryczalt  # noqa: E402
 
 # --- ELI Sejmu ---
 
@@ -265,7 +262,7 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
     FrazaTytulow(
         "przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw",
         "obwieszczenie GUS o przeciętnym wynagrodzeniu w sektorze przedsiębiorstw; to za IV kwartał "
-        "liczy się składka zdrowotna ryczałtu (`ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW`); fraza łapie "
+        "liczy się składka zdrowotna ryczałtu (klucz `ryczalt_zdrowotna_przecietne_iv_kw`); fraza łapie "
         "też obwieszczenia za pozostałe kwartały",
         frozenset({"MP/2026/1032", "MP/2026/720", "MP/2026/406", "MP/2026/118", "MP/2026/117"}),
     ),
@@ -1216,18 +1213,6 @@ def _zgloszenie_braku(klucz: str, od_dnia: date) -> Zmiana:
     )
 
 
-def _zgloszenie_gus(blad: PodatkiError, rok: int) -> Zmiana:
-    return Zmiana(
-        zrodlo="Ryczałt: przeciętne wynagrodzenie (GUS)",
-        tytul=f"Przepisy: brak przecietne_wynagrodzenie_iv_kw na {rok}-01-01",
-        tresc=(
-            f"{blad}\n\n"
-            "Co zrobić: dopisać kwotę z obwieszczenia Prezesa GUS do `PRZECIETNE_WYNAGRODZENIE_IV_KW` "
-            "w `src/eliczydlo/podatki/ryczalt.py` i zamknąć zgłoszenie."
-        ),
-    )
-
-
 def _cel_odsetek(dzisiaj: date) -> date | None:
     """Początek następnego półrocza, którego okno odsetek handlowych czujka sprawdza:
     od 1.05 pytanie o 1.07, od 1.11 o 1.01 roku następnego. Okna są półroczne, więc
@@ -1243,8 +1228,7 @@ def sprawdz_brak_wartosci(raport: Raport, *, dzisiaj: date) -> None:
     """Braki rejestru i przeciętnego wynagrodzenia: zgłoszenia z kodem 0, nie ostrzeżenia.
 
     Braki na dziś czytane są w każdym biegu. Od 1.11 czujka pyta o 1.01 roku następnego,
-    od 1.05 i 1.11 o odsetki na początek następnego półrocza, a od 1.02 o przeciętne
-    wynagrodzenie za bieżący rok, bo GUS ogłasza je w styczniu. Tytuł niesie datę, od
+    a od 1.05 i 1.11 o odsetki na początek następnego półrocza. Tytuł niesie datę, od
     której wartości brak, więc ten sam brak w każdym biegu ma ten sam tytuł i otwarte
     zgłoszenie go blokuje."""
     zgloszenia: dict[str, Zmiana] = {}
@@ -1262,11 +1246,6 @@ def sprawdz_brak_wartosci(raport: Raport, *, dzisiaj: date) -> None:
         for klucz, od_dnia in _brakujace_na(cel):
             if klucz == rr.ODSETEKI_HANDLOWE_STOPA:
                 dodaj(_zgloszenie_braku(klucz, od_dnia))
-    if dzisiaj >= date(dzisiaj.year, 2, 1):
-        try:
-            ryczalt.przecietne_wynagrodzenie_iv_kw(dzisiaj.year)
-        except PodatkiError as blad:
-            dodaj(_zgloszenie_gus(blad, dzisiaj.year))
     raport.zmiany.extend(zgloszenia.values())
     raport.sprawdzone.append(f"rejestr reguł na {dzisiaj.isoformat()}: braki zgłoszone {len(zgloszenia)}")
 

@@ -782,7 +782,7 @@ def test_rozliczenie_zdrowotnej_2027_odmawia_bez_przecietnego_wynagrodzenia(baza
     _cfg, conn = baza
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2027, miesiace=12)
-    assert blad.value.kod == "ryczalt.brak_przecietnego_wynagrodzenia"
+    assert blad.value.kod == "podatki.brak_reguly"
 
 
 def test_pit28_roczny_sumuje_zaliczki_miesieczne_i_polowe_skladki(baza):
