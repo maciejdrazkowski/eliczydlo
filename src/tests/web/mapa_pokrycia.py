@@ -93,6 +93,9 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
     "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),
+    # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
+    "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
+    "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
     "oznacz_dokument_duplikatem": Wpis("dokumenty", "2"),
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
@@ -177,6 +180,7 @@ MAPA: dict[str, Wpis] = {
     # --- etap: kartoteki, księgi handlowe, centrum ---
     "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
+    "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),

@@ -1,0 +1,364 @@
+"""Różnice kursowe z art. 24c ustawy o PIT przy przypisaniu pozycji wyciągu do faktury
+w walucie obcej (`bank.dopasowanie.zatwierdz_dopasowanie`).
+
+Oczekiwane kwoty policzone RĘCZNIE z przepisu, nie funkcją programu:
+- zakup: koszt po kursie NBP z dnia faktury 180,00 EUR x 4,3100 = 775,80 zł; zapłata
+  783,00 zł z rachunku w złotych, 180 x 783 / 180 = 783,00 zł; zapłacono więcej niż
+  koszt NBP, więc ujemna różnica i koszt 783,00 - 775,80 = 7,20 zł (art. 24c ust. 3 pkt 2),
+- sprzedaż: przychód po kursie NBP 1 000,00 EUR x 4,3100 = 4 310,00 zł; wpływ na rachunek
+  w euro po kursie 4,2500 to 1 000,00 x 4,2500 = 4 250,00 zł; wpłynęło mniej, więc koszt
+  4 250,00 - 4 310,00 = -60,00 zł, czyli koszt 60,00 zł (art. 24c ust. 3 pkt 1).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bank import dopasowanie as dop
+from eliczydlo.bank import model as bank_model
+from eliczydlo.bledy import BankError
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from tests.conftest import oznacz_podmiot
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _rachunek(polaczenie, "PL0", "PLN")
+    _rachunek(polaczenie, "PL1", "EUR")
+    yield polaczenie
+    polaczenie.close()
+
+
+def _rachunek(conn: sqlite3.Connection, iban: str, waluta: str | None) -> None:
+    conn.execute(
+        """
+        INSERT INTO rachunek_bankowy
+            (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban,
+             nazwa_banku, waluta, zrodlo, aktywny, domyslny)
+        VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, ?, 'recznie', 1, 0)
+        """,
+        (iban, waluta),
+    )
+    conn.commit()
+
+
+def _faktura_zakupu_zagraniczna(
+    conn: sqlite3.Connection,
+    *,
+    numer: str = "DA-0001",
+    waluta: str = "EUR",
+    netto: str = "180.00",
+    brutto: str | None = None,
+    netto_pln: str | None = "775.80",
+    kurs: str = "4.3100",
+    data: str = "2026-09-08",
+) -> int:
+    """Faktura spoza KSeF tak, jak ją zapisuje `rejestr_vat.import_uslug.zapisz_fakture`
+    (migracja 0050): kurs NBP i kwota netto w złotych na fakturze."""
+    nr_ksef = f"POZA-KSEF/IE1234567FA/{numer}"
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            zrodlo, kraj_dostawcy, dostawca_nr_vat, kurs_nbp, tabela_nbp,
+            data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
+            podatek_import_pln
+        ) VALUES (?, ?, NULL, 'Dostawca Alfa Ireland, Limited', '1122003017',
+                  ?, ?, ?, ?, ?, '0.00', ?, ?, '', 'poza_ksef', 'IE', 'IE1234567FA',
+                  ?, '173/A/NBP/2026', ?, ?, '0.00', NULL, '0.00')
+        """,
+        (
+            nr_ksef,
+            numer,
+            data,
+            data,
+            data,
+            data,
+            netto,
+            netto if brutto is None else brutto,
+            waluta,
+            None if netto_pln is None else kurs,
+            data,
+            netto_pln,
+        ),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _faktura_sprzedazy_zagraniczna(conn: sqlite3.Connection, *, numer: str = "FV/2026/1") -> int:
+    """Faktura sprzedaży w euro: 1 000,00 EUR, przychód w złotych po kursie NBP 4,3100."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer=numer,
+        data="2026-09-08",
+        pozycje=(("23", "1000.00", "0.00"),),
+        waluta="EUR",
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET netto_pln_kpir = '4310.00', kurs_pit_nbp = '4.3100' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _pozycja(conn, *, kwota: str, data: str, rachunek: str = "PL0", opis: str = "przelew") -> int:
+    pozycja = bank_model.PozycjaWyciagu(
+        rachunek_wlasny=rachunek,
+        data_waluty=data,
+        kwota=Decimal(kwota),
+        opis=opis,
+        zrodlo_pliku="test.sta",
+        typ_zrodla="mt940",
+    )
+    return bank_model.importuj(conn, [pozycja]).zaimportowane[0]
+
+
+def _kpir(conn: sqlite3.Connection) -> list[tuple[str, Decimal, Decimal, str]]:
+    """Wpisy różnic kursowych (dowód wewnętrzny); remanent początkowy to inny wiersz KPiR."""
+    wiersze = conn.execute(
+        "SELECT miesiac, kol10_pozostale_przychody, kol15_pozostale_wydatki, zrodlo_typ "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
+    ).fetchall()
+    return [(m, Decimal(k10), Decimal(k15), typ) for m, k10, k15, typ in wiersze]
+
+
+def _roznice(conn: sqlite3.Connection) -> list[tuple]:
+    wiersze = conn.execute(
+        "SELECT pozycja_id, data_platnosci, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci "
+        "FROM roznica_kursowa ORDER BY id"
+    ).fetchall()
+    return [tuple(w) for w in wiersze]
+
+
+def _przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> tuple:
+    return tuple(
+        conn.execute(
+            "SELECT faktura_zakupu_id, faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?",
+            (pozycja_id,),
+        ).fetchone()
+    )
+
+
+def test_zakup_zaplata_w_zlotych_daje_koszt_7_20_w_miesiacu_zaplaty(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "783.00", None)]
+    # Koszt 7,20 zł w kol. 15 w październiku, nie we wrześniu z datą faktury.
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
+
+
+def test_zakup_w_usd_zaplacony_w_zlotych_nie_jest_odmawiany(conn):
+    """Dziewięć z dziesięciu zakupów w walucie to USD, zapłacone z konta w złotych. Koszt
+    5,18 USD x 3,9251 = 20,33 zł (NBP); zapłata 21,00 zł, różnica 21,00 - 20,33 = 0,67 zł kosztu."""
+    faktura_id = _faktura_zakupu_zagraniczna(
+        conn, numer="DB-0001", waluta="USD", netto="5.18", netto_pln="20.33", kurs="3.9251", data="2026-10-31"
+    )
+    pozycja_id = _pozycja(conn, kwota="-21.00", data="2026-11-02")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert _roznice(conn) == [(pozycja_id, "2026-11-02", "20.33", "21.00", None)]
+    assert _kpir(conn) == [("2026-11", Decimal("0"), Decimal("0.67"), "dowod_wewnetrzny")]
+
+
+def test_zakup_zaplata_nizsza_niz_koszt_nbp_daje_przychod_5_80(conn):
+    """Zapłacono 770,00 zł, a koszt po kursie NBP to 775,80 zł: dodatnia różnica,
+    czyli przychód 5,80 zł w kol. 10 (art. 24c ust. 2 pkt 2)."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-770.00", data="2026-10-12")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert _kpir(conn) == [("2026-10", Decimal("5.80"), Decimal("0"), "dowod_wewnetrzny")]
+
+
+def test_zakup_zaplata_rowna_kosztowi_nbp_nie_daje_wpisu(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-775.80", data="2026-10-12")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_sprzedaz_wplyw_na_rachunek_eur_daje_koszt_60_w_miesiacu_wplywu(conn):
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FV/2026/1")
+
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kurs_platnosci=Decimal("4.2500")
+    )
+
+    assert _przypisanie(conn, pozycja_id) == (None, faktura_id)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-15", "4310.00", "4250.00", "4.2500")]
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("60.00"), "dowod_wewnetrzny")]
+
+
+def test_sprzedaz_wplyw_wyzszy_niz_przychod_nbp_daje_przychod(conn):
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FV/2026/1")
+
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kurs_platnosci=Decimal("4.3500")
+    )
+
+    # 1 000,00 x 4,3500 = 4 350,00 zł, różnica 4 350,00 - 4 310,00 = 40,00 zł przychodu.
+    assert _kpir(conn) == [("2026-10", Decimal("40.00"), Decimal("0"), "dowod_wewnetrzny")]
+
+
+def test_zaplata_przed_faktura_zatrzymuje_przypisanie(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn, data="2026-09-08")
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-09-05")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.roznica_przed_faktura"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _kpir(conn) == []
+    assert _roznice(conn) == []
+
+
+def test_faktura_w_zlotych_bez_zmian_nawet_gdy_zaplata_przed_wystawieniem(conn):
+    """Różnica kursowa dotyczy tylko faktur w walucie obcej: faktura w złotych przypisuje
+    się jak dawniej, bez kursu i bez wpisu w KPiR."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-09-08")
+    pozycja_id = _pozycja(conn, kwota="1230.00", data="2026-09-05", opis="FV/2026/2")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert _przypisanie(conn, pozycja_id) == (None, faktura_id)
+    assert _kpir(conn) == []
+    assert _roznice(conn) == []
+
+
+def test_zakup_w_walucie_bez_kursu_na_rachunku_eur_odmowa(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.roznica_brak_kursu_platnosci"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+
+
+def test_zakup_w_walucie_z_kursem_na_rachunku_eur_daje_roznice(conn):
+    """Zapłata 180,00 EUR z rachunku w euro po kursie 4,2500: 180 x 4,2500 = 765,00 zł,
+    koszt NBP 775,80 zł, więc przychód 10,80 zł (art. 24c ust. 2 pkt 2)."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.2500")
+    )
+
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "765.00", "4.2500")]
+    assert _kpir(conn) == [("2026-10", Decimal("10.80"), Decimal("0"), "dowod_wewnetrzny")]
+
+
+def test_zaplata_czesciowa_w_walucie_faktury_odmowa(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="180.00")
+    pozycja_id = _pozycja(conn, kwota="-100.00", data="2026-10-12", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.2500")
+        )
+
+    assert blad.value.kod == "bank.roznica_zaplata_czesciowa"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+
+
+def test_kurs_przy_zlotych_na_rachunku_pln_odmowa(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.3500")
+        )
+
+    assert blad.value.kod == "bank.roznica_kurs_zbedny"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+
+
+def test_kurs_przy_fakturze_w_zlotych_odmowa(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/3", data="2026-09-08")
+    pozycja_id = _pozycja(conn, kwota="1230.00", data="2026-10-12", opis="FV/2026/3")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kurs_platnosci=Decimal("4.2500")
+        )
+
+    assert blad.value.kod == "bank.roznica_kurs_zbedny"
+
+
+def test_druga_zaplata_tej_samej_faktury_w_walucie_odmowa(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pierwsza = _pozycja(conn, kwota="-783.00", data="2026-10-12")
+    druga = _pozycja(conn, kwota="-783.00", data="2026-10-13")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="zakup")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.roznica_wiele_pozycji"
+    assert _przypisanie(conn, druga) == (None, None)
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
+
+
+def test_rachunek_bez_waluty_odmowa_zamiast_zgadywania_zlotych(conn):
+    _rachunek(conn, "PL9", None)
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", rachunek="PL9")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.roznica_brak_waluty_rachunku"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+
+
+def test_faktura_w_walucie_bez_kursu_w_bazie_odmowa(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto_pln=None)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.roznica_brak_kursu_faktury"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+
+
+def test_znak_kwoty_nie_pasuje_do_typu_faktury_odmowa(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="783.00", data="2026-10-12")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.roznica_znak_kwoty"

@@ -862,3 +862,46 @@ def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_rozstrzygniecie_z_kursem_z_ekranu_przekazuje_kurs_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Pole kursu z okna rozstrzygnięcia idzie do `polecenia.zatwierdz_dopasowanie` jako
+    tekst `kurs_platnosci` (parsuje go usługa, jak kwotę). Rachunek w walucie faktury wymaga
+    tego kursu, więc okno ma go przekazać, a nie zgubić."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("500.00"), opis="przelew w euro"
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+        return []
+
+    monkeypatch.setattr(gui_polecenia, "zatwierdz_dopasowanie", _zapamietaj)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(_DialogRozstrzygniecia, "kurs", lambda self: "4,2500")
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        _monkeypatch_dialog_wybor(monkeypatch, ("zakup", 1))
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozstrzygnij()
+
+        qtbot.waitUntil(lambda: przekazane.get("kurs_platnosci") == "4,2500", timeout=5000)
+        assert przekazane["typ"] == "zakup"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

@@ -1391,7 +1391,7 @@ def _wlasciciel_zbieg_od_2025(conn: sqlite3.Connection) -> None:
 def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn, kontekst):
     # Bez monkeypatch: roczne rozliczenie liczy `rozliczenie_roczne_skladki` z księgi 2025 w bazie testowej
     # (`zasiej_ksiege_2025_z_nadplata`: dochód 60000,00, miesięcy 5000,00 po 12). Ręcznie:
-    # III.F p16 = 60000,00 (większa z dochodu i minimum 38494,50), p17 = 3464,51, p18 = 3779,52, p20 = p29 = 315,01.
+    # III.F p16 = 60000,00 (większa z dochodu i minimum 41994,00 = 12 × 3499,50), p17 = 3779,46, p18 = 3779,52, p20 = p29 = 0,06.
     # Miesięczne kwoty jak w `test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika`, ale bez składek właściciela (zbieg):
     # IV.37 = Anna 1898,40; VI.07 = 432,54 (właściciel) + 465,97 (Anna) = 898,51; VII.03 = 147,00 + 6,00 = 153,00;
     # IX.02 = 1898,40 + 898,51 + 153,00 = 2949,91. Nadpłata nie zmienia VI ani IX (poradnik ZUS DRA, przypis 8).
@@ -1408,7 +1408,7 @@ def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn
     assert wynik.skladki_spoleczne == Decimal("1898.40")
     assert wynik.zdrowotna == Decimal("898.51")
     assert wynik.doplata_roczna == Decimal("0.00")
-    assert wynik.zwrot_roczny == Decimal("315.01")
+    assert wynik.zwrot_roczny == Decimal("0.06")
     assert wynik.fp_fs_fgsp == Decimal("153.00")
     assert wynik.do_zaplaty == Decimal("2949.91")
 
@@ -1420,10 +1420,10 @@ def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn
     assert _pole(wlasciciel, "k:F/k:p1") == "2025"
     assert _pole(wlasciciel, "k:F/k:p14") == "60000.00"
     assert _pole(wlasciciel, "k:F/k:p16") == "60000.00"
-    assert _pole(wlasciciel, "k:F/k:p17") == "3464.51"
+    assert _pole(wlasciciel, "k:F/k:p17") == "3779.46"
     assert _pole(wlasciciel, "k:F/k:p18") == "3779.52"
-    assert _pole(wlasciciel, "k:F/k:p20") == "315.01"
-    assert _pole(wlasciciel, "k:F/k:p29") == "315.01"
+    assert _pole(wlasciciel, "k:F/k:p20") == "0.06"
+    assert _pole(wlasciciel, "k:F/k:p29") == "0.06"
     assert wlasciciel.xpath("k:F/k:p19", namespaces=NS) == []
     assert wlasciciel.xpath("k:F/k:p28", namespaces=NS) == []
 

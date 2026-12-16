@@ -35,6 +35,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import st
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.podatki import amortyzacja_stawki
 from tests.conftest import REPO_ROOT
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
 
@@ -459,6 +460,20 @@ def test_zbyty_skladnik_wypelnia_G18_G19_G20_i_przechodzi_walidacje(conn, cfg):
     # G_21 (numer KSeF zbycia) świadomie nieobsługiwany — `srodek_trwaly`
     # nie trzyma numeru KSeF, więc element `KSeF` nie może się pojawić.
     assert korzen.find("jpk:PKPIR/jpk:Wiersz/jpk:KSeF", namespaces=_NS) is None
+
+
+def test_G_10_za_rok_zmiany_stawki_pokazuje_stawke_tego_roku(conn, cfg):
+    """Zmiana stawki na 2027 (art. 22i ust. 9 PIT) zmienia G_10 tylko w pliku tego roku;
+    plik za 2026 dalej pokazuje stawkę bazową."""
+    srodek_id = _przyjmij_laptop(conn)
+    amortyzacja_stawki.zapisz_zmiane(
+        conn, srodek_trwaly_id=srodek_id, rok=2027, stawka=Decimal("0.20"), podstawa=None
+    )
+
+    za_2027 = etree.fromstring(st.generuj(conn, cfg, 2027, data_wytworzenia=_ZNACZNIK).xml_bytes)
+    za_2026 = etree.fromstring(st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK).xml_bytes)
+    assert _tekst(za_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "20.00"
+    assert _tekst(za_2026, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
 
 
 def test_niezbyty_skladnik_nie_ma_G18_G19_G20_ani_pustych_elementow(conn):

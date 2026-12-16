@@ -8,6 +8,7 @@ podatek liniowy, zbieg tytułów (składki społeczne z działalności zerowe).
 from __future__ import annotations
 
 from eliczydlo.bledy import PodatkiError
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -19,6 +20,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, skladka_roczna, wplaty
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import skladki_spoleczne
 from tests.conftest import zasiej_zbieg_tytulow
 
 #: Dzień po końcu roku składkowego 2026/2027 — od niego rozliczenie w
@@ -30,7 +32,10 @@ PO_KONCU_OKRESU = date(2027, 2, 1)
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
-    zasiej_zbieg_tytulow(polaczenie)
+    # Kartoteka od pierwszego dnia miesiąca startu: minimum roczne liczy
+    # miesiące podlegania z kartoteki, a okres zaczynający się w trakcie
+    # miesiąca program odmawia (art. 18 ust. 9 u.s.u.s.).
+    zasiej_zbieg_tytulow(polaczenie, od=date(2026, 7, 1))
     yield polaczenie
     polaczenie.close()
 
@@ -392,19 +397,105 @@ def test_skladki_miesieczne_uzywa_stawki_skala_gdy_profil_wskazuje_skale(
     assert sierpien.skladka != kwota_gdyby_liniowy
 
 
-def test_wylicz_odmawia_gdy_caly_rok_jest_na_skali(conn: sqlite3.Connection):
-    """Rozliczenie ROCZNE (art. 79a ust. 1 pkt 2) jest dziś napisane
-    wyłącznie pod liniowca (nieukończone) — tylko naprawia tor
-    miesięczny, więc rozliczenie roczne dla skali musi ODMÓWIĆ, zamiast
-    po cichu zmieszać sumę miesięczną liczoną wg profilu ze wzorem
-    rocznym, który wciąż zakłada 4,9%."""
-    _rok_2026_z_dochodami(conn, {"2026-07": "40000"})
-    _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala")
+def _polacz_z_kartoteka_od(tmp_path, od: date) -> sqlite3.Connection:
+    """Baza z jednym właścicielem, którego okres ubezpieczenia zaczyna się `od`."""
+    polaczenie = db.polacz(tmp_path / "pelny.db")
+    db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie, od=od)
+    return polaczenie
 
-    with pytest.raises(PodatkiError, match="skala"):
-        skladka_roczna.wylicz(
-            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+
+def _rok_2026_pelny(conn: sqlite3.Connection, dochody: dict[str, str]) -> None:
+    """Księga całego roku 2026 od stycznia: wszystkie miesiące zamknięte,
+    remanenty zerowe, przychody z `dochody`."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    for miesiac, kwota in dochody.items():
+        _przychod(conn, miesiac, kwota)
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+
+
+def test_pelny_rok_liczy_dwanascie_miesiecy_z_kartoteki(tmp_path):
+    """Art. 81 ust. 2b: minimum to liczba miesięcy podlegania w roku
+    KALENDARZOWYM dochodu. Okres od 1.01.2026 daje 12, także styczeń, który
+    należy do roku składkowego 2025/2026 i nie wchodzi do sumy miesięcznej.
+
+    Ręcznie: minimum 12 × 4 806,00 = 57 672,00; 9% z tego = 5 190,48.
+    Dochód 50 000 × 4,9% = 2 450,00 < 5 190,48, więc minimum wiąże.
+    Liczenie z miesięcy roku składkowego (11) dałoby 4 757,94."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    try:
+        _rok_2026_pelny(conn, {"2026-06": "50000"})
+        r = skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU
         )
+    finally:
+        conn.close()
+
+    assert r.miesiecy_podlegania_w_roku_dochodu == 12
+    assert r.minimalna_roczna_podstawa == Decimal("57672.00")
+    assert r.skladka_od_dochodu == Decimal("2450.00")
+    assert r.skladka_roczna == Decimal("5190.48")
+
+
+def test_miesiace_podlegania_z_kartoteki_licza_miesiac_z_okresem_od_polowy(tmp_path):
+    """Okres od 14.07.2026 nachodzi na lipiec choćby jednym dniem: lipiec,
+    sierpień … grudzień to 6 miesięcy. Rok bez okresu to 0, nie błąd."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 7, 14))
+    try:
+        assert skladki_spoleczne.miesiace_podlegania_w_roku(conn, 2026) == 6
+        assert skladki_spoleczne.miesiace_podlegania_w_roku(conn, 2025) == 0
+    finally:
+        conn.close()
+
+
+def test_skala_liczy_dziewiec_procent_podstawy_zamiast_odmowy(tmp_path):
+    """Art. 79 ust. 1: składka 9% podstawy. Minimum z art. 81 ust. 2b obowiązuje
+    tak samo jak przy liniowym.
+
+    Ręcznie: dochód 100 000 × 9% = 9 000,00 > minimum 5 190,48, więc 9 000,00."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    try:
+        _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala")
+        _rok_2026_pelny(conn, {"2026-06": "100000"})
+        r = skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU
+        )
+    finally:
+        conn.close()
+
+    assert {m.forma for m in r.miesiace} == {"skala"}
+    assert r.roczna_podstawa == Decimal("100000.00")
+    assert r.skladka_od_dochodu == Decimal("9000.00")
+    assert r.skladka_roczna == Decimal("9000.00")
+
+
+def test_termin_rozliczenia_i_wniosku_przesuwaja_sie_na_dzien_roboczy(tmp_path):
+    """Rozliczenie za 2026: 20.05.2027 (czwartek). Wniosek RZS-R: zeznanie do
+    30.04.2027 (piątek), miesiąc później 30.05.2027 (niedziela), więc 31.05.2027.
+
+    Rozliczenie za 2027: 20.05.2028 to sobota, więc 22.05.2028. Zeznanie
+    za 2027 do 30.04.2028 (niedziela): 1.05.2028 jest świętem, więc zeznanie
+    upływa 2.05.2028 (wtorek); miesiąc później to 2.06.2028 (piątek)."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    try:
+        _rok_2026_pelny(conn, {"2026-06": "50000"})
+        r = skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU
+        )
+    finally:
+        conn.close()
+
+    assert r.termin_rozliczenia == date(2027, 5, 20)
+    assert r.termin_wniosku == date(2027, 5, 31)
+    za_2027 = dataclasses.replace(r, rok_dochodu=2027)
+    assert za_2027.termin_rozliczenia == date(2028, 5, 22)
+    assert za_2027.termin_wniosku == date(2028, 6, 2)
 
 
 def test_wylicz_odmawia_gdy_forma_zmienia_sie_w_trakcie_roku(conn: sqlite3.Connection):

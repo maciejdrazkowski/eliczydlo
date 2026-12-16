@@ -1,0 +1,219 @@
+"""Komunikat kosztu faktury zakupu na podstawie zapisów w bazie.
+
+Zapłaty to pozycje wyciągu przypięte do faktury (`faktura_zakupu_id`) oraz
+zapisy `zaplata_bez_rachunku`. Wykaz MF potwierdza rachunek tylko wtedy,
+gdy istnieje pozytywne sprawdzenie z dnia zapłaty. Wartości oczekiwane są
+policzone ręcznie z przepisu (art. 22p ust. 1, 2 i 4 ustawy o PIT,
+art. 3 ust. 2 DU/2026/1371)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+_NIP_DOSTAWCY = "1111111111"
+_RACHUNEK_WYKAZ = "61109010140000071219812874"
+_RACHUNEK_SPOZA = "10203040506070809010111213"
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zasiej_fakture(conn, brutto: str, data_wystawienia: str, numer: str) -> int:
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto,
+             sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
+        VALUES (?, ?, ?, 'Dostawca sp. z o.o.', ?, ?,
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', 'PLN', ?, '0.00', ?,
+                'x.xml', 'hash', 'ok')
+        """,
+        (f"KSEF-{numer}", numer, _NIP_DOSTAWCY, NIP_TESTOWY, data_wystawienia, brutto, brutto),
+    )
+    conn.commit()
+    return int(kursor.lastrowid)
+
+
+def _zasiej_zaplate_z_wyciagu(
+    conn, faktura_id: int, kwota: str, data_waluty: str, rachunek: str, hash_: str
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+             typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
+             pewnosc_dopasowania)
+        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne')
+        """,
+        (data_waluty, f"-{kwota}", hash_, rachunek, faktura_id),
+    )
+    conn.commit()
+
+
+def _zasiej_pozytywne_sprawdzenie(conn, rachunek: str, dzien: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO weryfikacja_rachunku
+            (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia,
+             przypisany, request_id)
+        VALUES (?, ?, ?, ?, 1, 'MF-TEST-0001')
+        """,
+        (_NIP_DOSTAWCY, rachunek, rachunek, dzien),
+    )
+    conn.commit()
+
+
+def test_mieszana_zaplata_z_wyciagu_wyklucza_tylko_czesc_spoza_wykazu(conn):
+    """Faktura 15.12.2026 na 20 000 zł: 12 000 zł na rachunek potwierdzony
+    tego samego dnia i 8 000 zł na rachunek bez potwierdzenia. Koszt
+    wypada z 8 000 zł w miesiącu zapłaty 12.2026."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/1")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_WYKAZ, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "12000.00", "2026-12-15", _RACHUNEK_WYKAZ, "h1")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "8000.00", "2026-12-15", _RACHUNEK_SPOZA, "h2")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("8000.00")),)
+
+
+def test_zaw_nr_zapisany_przywraca_koszt_zaplaty_spoza_wykazu(conn):
+    """Zapłata 10.02.2027 na 20 000 zł, rachunek spoza wykazu, faktura z
+    15.12.2026. Bez ZAW-NR koszt wypada w 02.2027. Po zapisaniu ZAW-NR
+    z 13.02.2027 (3 dni od zlecenia przelewu) koszt wraca."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/2")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-02-10", _RACHUNEK_SPOZA, "h3")
+
+    przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    assert przed.wylaczenia == ((2027, 2, Decimal("20000.00")),)
+
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek="PL 10 2030 4050 6070 8090 1011 1213",
+        data_zlozenia=date(2027, 2, 13),
+        kontekst=kontekst_testowy("zaw-nr test"),
+    )
+
+    po = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    assert po.wylaczenia == ()
+
+
+def test_faktura_2027_zaplata_spoza_wykazu_nie_wyklucza_kosztu(conn):
+    """Faktura 4.01.2027 na 20 000 zł, przelew na rachunek spoza wykazu:
+    koszt zostaje, jest tylko ostrzeżenie z art. 117ba OP."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-01-04", "FZ/3")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-01-05", _RACHUNEK_SPOZA, "h4")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ()
+    assert len(wynik.ostrzezenia) == 1
+
+
+def test_gotowka_zapisana_w_bazie_wyklucza_koszt(conn):
+    """Gotówka 20 000 zł w 03.2027 za fakturę z 20.02.2027 (zapis
+    `zaplata_bez_rachunku`, bo płatność nie przechodzi przez wyciąg):
+    koszt wyłączony w 03.2027."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/4")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("gotowka test"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2027, 3, Decimal("20000.00")),)
+
+
+def test_wplyw_z_wyciagu_nie_jest_zaplata_dostawcy(conn):
+    """Dodatnia pozycja wyciągu przypięta do faktury zakupu nie jest zapłatą."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/5")
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+             typ_zrodla, hash_pozycji, faktura_zakupu_id)
+        VALUES ('PL00', '2026-12-15', '20000.00', 'Zwrot', 'wyciag.csv', 'csv', 'h5', ?)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+@pytest.mark.parametrize("kwota_tekst", ["0", "-5", "12,345", "abc", "", "NaN", "1E+30"])
+def test_zaplata_bez_rachunku_odrzuca_zero_ujemne_ulamek_grosza_i_smieci(conn, kwota_tekst):
+    """Kwota zapisana w bazie wchodzi do wyliczenia kosztu, więc zero, minus,
+    ułamek grosza i napis spoza liczby to odmowa przed jakimkolwiek zapisem."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/6")
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=faktura_id,
+            data=date(2027, 3, 1),
+            kwota_tekst=kwota_tekst,
+            kontekst=kontekst_testowy("gotowka odmowa"),
+        )
+    wiersze = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    assert wiersze == 0
+
+
+def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
+    """Napis z przecinkiem i spacją tysięcy (zapis z okna) daje tę samą kwotę
+    co `1234.56`; zwrot to kwota zapisana w bazie."""
+    faktura_id = _zasiej_fakture(conn, "2000.00", "2027-02-20", "FZ/7")
+
+    zwrot = uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="1 234,56",
+        kontekst=kontekst_testowy("gotowka z napisu"),
+    )
+
+    assert zwrot == Decimal("1234.56")
+    zapisana = conn.execute("SELECT kwota FROM zaplata_bez_rachunku").fetchone()[0]
+    assert zapisana == "1234.56"
+
+
+def test_zaw_nr_odrzuca_rachunek_bez_26_cyfr(conn):
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=_NIP_DOSTAWCY,
+            rachunek="PL 12 3456",
+            data_zlozenia=date(2027, 2, 13),
+            kontekst=kontekst_testowy("zaw-nr krotki"),
+        )
+
+
+def test_komunikat_kosztu_nieistniejacej_faktury_to_odmowa(conn):
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_kontrahenci.komunikat_kosztu_faktury(conn, 999)

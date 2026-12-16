@@ -30,6 +30,7 @@ ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) — patrz
 
 from __future__ import annotations
 
+import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -201,6 +202,19 @@ _REGULY_CYKLICZNE: tuple[tuple[int, str], ...] = (
     REGULA_JPK_VAT,
 )
 
+def termin_zawiadomienia_kwartalnego(poczatek_kwartalu: date) -> Termin:
+    """Zawiadomienie naczelnika US o przejściu na deklaracje kwartalne VAT (art. 99 ust. 3 pkt 1
+    ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): najpóźniej do 25. dnia drugiego miesiąca
+    kwartału, za który po raz pierwszy będzie złożona kwartalna deklaracja. Przesunięcie na
+    dzień roboczy jak przy pozostałych terminach ustawowych (`przesun_na_dzien_roboczy`).
+    Dla podatnika na metodzie kasowej (art. 99 ust. 2) zawiadomienia nie ma."""
+    ustawowa = date(poczatek_kwartalu.year, poczatek_kwartalu.month + 1, 25)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis="Zawiadomienie o kwartalnych deklaracjach VAT (art. 99 ust. 3 ustawy o VAT)",
+        data_ustawowa=ustawowa,
+    )
+
 
 def przesun_na_dzien_roboczy(dzien: date) -> date:
     """Przesuwa `dzien` na najbliższy dzień roboczy, jeśli przypada w
@@ -241,6 +255,12 @@ def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple
 
 def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
     return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+
+
+def _miesiac_pozniej(dzien: date) -> date:
+    """Ten sam dzień miesiąca następnego; gdy go brak (31 → kwiecień), ostatni dzień."""
+    rok, miesiac = _nastepny_miesiac(dzien.year, dzien.month)
+    return date(rok, miesiac, min(dzien.day, calendar.monthrange(rok, miesiac)[1]))
 
 
 def wystapienia(
@@ -318,6 +338,17 @@ def termin_jpk_kpir(rok: int, uwaga: str = "") -> tuple[date, str]:
     return date(rok + 1, 4, 30), opis
 
 
+def termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu: int) -> date:
+    """Termin wniosku RZS-R o zwrot nadpłaty z rozliczenia rocznego składki
+    zdrowotnej za rok dochodu `rok_dochodu` (art. 81 ust. 2m–2o ustawy o
+    świadczeniach): w terminie miesiąca od upływu terminu złożenia zeznania
+    PIT za ten rok. Upływ to dzień po przesunięciu na dzień roboczy (art. 12
+    Ordynacji podatkowej), więc miesiąc liczy się od tej daty, nie od 30.04
+    ustawowego. Zwraca datę po przesunięciu."""
+    zeznanie = przesun_na_dzien_roboczy(date(rok_dochodu + 1, 4, 30))
+    return przesun_na_dzien_roboczy(_miesiac_pozniej(zeznanie))
+
+
 def roczne_kpir(
     od_daty: date, *, jpk_za_rok: int | None, jpk_uwaga: str = ""
 ) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
@@ -340,6 +371,11 @@ def roczne_kpir(
             date(rok_dra, 5, 20),
             "Roczne rozliczenie składki zdrowotnej za rok składkowy "
             f"02.{rok_dra - 1}–01.{rok_dra} — w ZUS DRA za kwiecień {rok_dra}",
+        ),
+        (
+            termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dra - 1),
+            f"Wniosek o zwrot nadpłaty składki zdrowotnej za {rok_dra - 1} r. "
+            "(RZS-R na eZUS) — tylko gdy wyszła nadpłata",
         ),
     ]
     if jpk_za_rok is not None:

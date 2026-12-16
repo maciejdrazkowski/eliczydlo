@@ -7,7 +7,7 @@
 
 BEGIN;
 
-ALTER TABLE faktura_zakupu ADD COLUMN data_wykonania TEXT;
+-- Kolumnę `data_wykonania` dodaje wcześniejsza migracja 0121 (zakup z KSeF).
 ALTER TABLE faktura_zakupu ADD COLUMN data_obowiazku TEXT;
 ALTER TABLE faktura_zakupu ADD COLUMN kurs_vat TEXT;
 ALTER TABLE faktura_zakupu ADD COLUMN tabela_vat TEXT;

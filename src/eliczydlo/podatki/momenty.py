@@ -108,6 +108,18 @@ def data_obowiazku_vat(
     return min(data_wystawienia, data_wykonania + TERMIN_FAKTURY_BUDOWLANEJ)
 
 
+def termin_wystawienia_faktury(data_sprzedazy: date, *, usluga_budowlana: bool) -> date:
+    """Ostatni dzień, w którym faktura może być wystawiona według art. 106i ust. 1 i 3
+    ustawy o VAT: 15. dzień miesiąca następującego po miesiącu dostawy lub wykonania usługi.
+    Usługa budowlana: 30 dni od dnia wykonania (ust. 3 pkt 1). Terminu nie przesuwa się na dzień
+    roboczy."""
+    if usluga_budowlana:
+        return data_sprzedazy + TERMIN_FAKTURY_BUDOWLANEJ
+    if data_sprzedazy.month == 12:
+        return date(data_sprzedazy.year + 1, 1, 15)
+    return date(data_sprzedazy.year, data_sprzedazy.month + 1, 15)
+
+
 def obowiazek_wdt(data_dostawy: date, data_wystawienia: date) -> date:
     """Obowiązek podatkowy w wewnątrzwspólnotowej dostawie towarów — art. 20 ust. 1
     ustawy o VAT: z chwilą wystawienia faktury, najpóźniej 15. dnia miesiąca

@@ -239,13 +239,25 @@ def ustaw_posrednika(
 ) -> None:
     """Oznacza fakturę WDT jako dostawę pośrednika w uproszczonej procedurze
     trójstronnej (P_Dd=2). Flaga dotyczy wyłącznie WDT z numerem VAT UE
-    nabywcy; na innej fakturze to odmowa, nie cicha zmiana."""
+    nabywcy; na innej fakturze to odmowa, nie cicha zmiana.
+
+    Flaga jest też w XML (`P_23`, adnotacje art. 136), więc po zapisaniu XML
+    nie zmienia się jej wartości: taka zmiana rozjechałaby rejestr VAT UE z
+    dokumentem, a poprawia się ją korektą."""
     with operacja(conn, kontekst), transakcja(conn):
         faktura = conn.execute(
-            "SELECT numer, nabywca_rodzaj_id FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            "SELECT numer, nabywca_rodzaj_id, sciezka_xml, vat_ue_posrednik "
+            "FROM faktura_sprzedazy WHERE id = ?",
+            (faktura_id,),
         ).fetchone()
         if faktura is None:
             raise VatUeError(f"Brak faktury sprzedaży id={faktura_id}.", kod="vat_ue.faktura_nieznana")
+        if faktura[2] is not None and bool(faktura[3]) != posrednik:
+            raise VatUeError(
+                f"Faktura {faktura[0]} ma zapisany XML, a P_23 w nim jest już ustawione: flagi "
+                "pośrednika nie zmienia się po wystawieniu.",
+                kod="vat_ue.posrednik_po_wystawieniu",
+            )
         if posrednik:
             ma_wdt = conn.execute(
                 "SELECT 1 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = '0 WDT' LIMIT 1",

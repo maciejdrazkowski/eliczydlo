@@ -62,6 +62,7 @@ def _profil(conn, *, od: date, do: date | None = None, jpk: str) -> None:
         obowiazuje_do=do,
         status_vat="czynny",
         czestotliwosc_jpk=jpk,
+        metoda_kasowa=False,
         **_WSPOLNE,
     )
 
@@ -171,6 +172,7 @@ def test_cli_skrzynka_pokazuje_termin_jpk_za_2027_dla_kwartalnej(tmp_path, capsy
         "--forma-opodatkowania", "liniowy",
         "--status-vat", "czynny",
         "--czestotliwosc-jpk", "kwartalna",
+        "--metoda-kasowa", "nie",
         "--kod-urzedu-skarbowego", "1471",
         "--nazwa-urzedu", "Urząd Skarbowy Testowy",
         "--adres-urzedu", "ul. Testowa 1, 00-001 Warszawa",

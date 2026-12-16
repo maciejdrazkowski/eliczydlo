@@ -59,6 +59,7 @@ from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import roznice_kursowe
 
 _GROSZ = Decimal("0.01")
 
@@ -730,7 +731,12 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
 
 
 def zatwierdz_dopasowanie(
-    conn: sqlite3.Connection, pozycja_id: int, *, faktura_id: int, typ: str
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    faktura_id: int,
+    typ: str,
+    kurs_platnosci: Decimal | None = None,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -756,11 +762,23 @@ def zatwierdz_dopasowanie(
         raise ValueError(f"typ musi być 'sprzedaz' albo 'zakup', dostano {typ!r}")
 
     with transakcja(conn):
-        _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         conn.execute(
             f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
             (faktura_id, pozycja_id),
+        )
+        # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
+        # przypisanie też nie zostaje zapisane.
+        roznice_kursowe.zaksieguj_pare(
+            conn,
+            pozycja_id=pozycja_id,
+            faktura_id=faktura_id,
+            typ=typ,
+            kwota=_dec(pozycja["kwota"]),
+            data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
+            waluta_rachunku=_waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+            kurs_platnosci=kurs_platnosci,
         )
         dziennik.zapisz(
             conn,

@@ -117,7 +117,7 @@ from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K, ostrzezenie_kwartalne
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.klienci import formularze_faktury
-from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
+from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikRachunku, WynikWeryfikacji
 
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
@@ -598,6 +598,9 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
         "kurs_pit",
         "tabela_pit",
         "data_publikacji_pit",
+        "nabywca_rozlicza_podatek",
+        "vat_ue_posrednik",
+        "vat_ue_ostatni",
     }
 )
 _POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
@@ -683,8 +686,12 @@ def _przygotuj_dane_z_formularza(
             kurs_pit=_napis_opcjonalny(pola.get("kurs_pit")),
             tabela_pit=_napis_opcjonalny(pola.get("tabela_pit")),
             data_publikacji_pit=_napis_opcjonalny(pola.get("data_publikacji_pit")),
+            nabywca_rozlicza_podatek=pola.get("nabywca_rozlicza_podatek"),
+            vat_ue_posrednik=pola.get("vat_ue_posrednik"),
+            vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
         ),
         pozycje_faktury,
+        rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
     )
     return zbuduj_dane, pozycje_faktury
 
@@ -2062,6 +2069,56 @@ def sprawdz_rachunek_dostawcy(
     )
 
 
+def zapisz_zawiadomienie_zaw_nr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nip: str,
+    rachunek: str,
+    data_zlozenia: date,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr` w wierszu poleceń."""
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=nip,
+        rachunek=rachunek,
+        data_zlozenia=data_zlozenia,
+        kontekst=kontekst,
+    )
+
+
+def zapisz_zaplate_bez_rachunku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota_tekst: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Kwota idzie napisem z formularza; parsuje ją usługa, bo `klienci/**`
+    nie importuje `decimal`. Zwraca kwotę zapisaną w bazie."""
+    return uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data=data,
+        kwota_tekst=kwota_tekst,
+        kontekst=kontekst,
+    )
+
+
+def komunikat_kosztu_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+) -> KomunikatKosztu:
+    """Odczyt z bazy: liczy usługa, okno i strona tylko pokazują `tekst`."""
+    return uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_zakupu_id)
+
+
 def sprawdz_kontrahenta_gus(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2518,6 +2575,7 @@ def zapisz_profil_podatkowy(
     adres_urzedu: str,
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2538,6 +2596,7 @@ def zapisz_profil_podatkowy(
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -2555,6 +2614,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     adres_urzedu: str,
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2575,6 +2635,26 @@ def zaplanuj_zmiane_profilu_podatkowego(
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
+        metoda_kasowa=metoda_kasowa,
+    )
+
+
+def ustaw_metode_kasowa_profilu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    metoda_kasowa: bool,
+) -> None:
+    """Wpis odpowiedzi „metoda kasowa tak/nie” w istniejącym profilu. Okno, strona i CLI
+    wołają tę samą funkcję (reguła 4); odmowa dla profilu bez czynnego VAT pada tu."""
+    return uslugi_podatki.ustaw_metode_kasowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=profil_id,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -3716,6 +3796,7 @@ def zatwierdz_dopasowanie(
     faktura_id: int,
     typ: str,
     kontekst: Kontekst,
+    kurs_platnosci: str | None = None,
 ) -> list[Path]:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -3731,7 +3812,13 @@ def zatwierdz_dopasowanie(
     Pierwsza pozycja rozstrzygnięta w dwóch oknach naraz jest sytuacją
     normalną, nie awarią programu — nic tu nie ma jej łapać wcześniej."""
     return uslugi_bank.zatwierdz_dopasowanie(
-        cfg, conn, pozycja_id, faktura_id=faktura_id, typ=typ, kontekst=kontekst
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ=typ,
+        kontekst=kontekst,
+        kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
     )
 
 

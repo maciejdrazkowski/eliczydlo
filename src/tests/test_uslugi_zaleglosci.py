@@ -565,16 +565,25 @@ def test_cli_zaleglosci_zla_data_to_czytelny_blad(tmp_path, capsys):
 def test_roczne_terminy_kpir_maja_daty_z_przepisow():
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(date(2026, 10, 27), jpk_za_rok=None)
 
-    assert [d for d, _ in przesuwane] == [date(2027, 4, 30), date(2027, 5, 20)]
+    # Wniosek RZS-R za 2026: zeznanie do 30.04.2027, miesiąc później to 30.05 (niedziela), więc 31.05.
+    assert [d for d, _ in przesuwane] == [date(2027, 4, 30), date(2027, 5, 20), date(2027, 5, 31)]
     assert [d for d, _ in nieprzesuwane] == [date(2026, 12, 31), date(2027, 1, 14)]
     assert "PIT-36L za 2026" in przesuwane[0][1]
     assert "w ZUS DRA za kwiecień 2027" in przesuwane[1][1]
+    assert "Wniosek o zwrot nadpłaty składki zdrowotnej za 2026" in przesuwane[2][1]
 
 
 def test_roczne_terminy_po_30_kwietnia_ida_na_nastepny_rok():
     przesuwane, _ = terminarz_model.roczne_kpir(date(2027, 5, 1), jpk_za_rok=None)
 
-    assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2027, 5, 20)]
+    assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2027, 5, 20), date(2027, 5, 31)]
+
+
+def test_pit36l_za_2027_wypada_2_05_2028():
+    """30.04.2028 to niedziela, 1.05 to święto, więc zeznanie upływa 2.05.2028 (wtorek)."""
+    przesuwane, _ = terminarz_model.roczne_kpir(date(2028, 1, 1), jpk_za_rok=None)
+
+    assert terminarz_model.przesun_na_dzien_roboczy(przesuwane[0][0]) == date(2028, 5, 2)
 
 
 def test_terminarz_jdg_ma_osobne_dra_pit_i_roczne(tmp_path, conn):
@@ -589,6 +598,7 @@ def test_terminarz_jdg_ma_osobne_dra_pit_i_roczne(tmp_path, conn):
     assert any(o.startswith("Zaliczka PIT-36L") for o in opisy)
     assert any(o.startswith("Zeznanie PIT-36L za 2026") for o in opisy)
     assert any(o.startswith("Roczne rozliczenie składki zdrowotnej") for o in opisy)
+    assert any(o.startswith("Wniosek o zwrot nadpłaty składki zdrowotnej") for o in opisy)
     assert any(o.startswith("Spis z natury") for o in opisy)
     assert any(o.startswith("Wycena spisu z natury") for o in opisy)
     assert any(o.startswith("JPK_V7") for o in opisy)
@@ -667,7 +677,7 @@ def _profil_kwartalny(conn: sqlite3.Connection) -> None:
         obowiazuje_od=date(2026, 7, 14),
         status_vat="czynny",
         forma_opodatkowania="liniowy",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",

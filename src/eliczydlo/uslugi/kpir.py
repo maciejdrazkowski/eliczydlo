@@ -40,7 +40,6 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model

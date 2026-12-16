@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
 
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -547,7 +548,7 @@ class EkranSrodkiTrwale(QWidget):
         if wiersz is None:
             return
         dialog = ZmienStawkeDialog(wiersz, parent=self)
-        if dialog.exec() != ZmienStawkeDialog.DialogCode.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
             rok = dialog.rok()

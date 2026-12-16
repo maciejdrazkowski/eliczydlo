@@ -48,6 +48,26 @@
         </div>
       </fieldset>
       <div class="pole">
+        <label for="nabywca_rozlicza_podatek">Nabywca rozlicza podatek (wymagane przy np I)</label>
+        <select id="nabywca_rozlicza_podatek" name="nabywca_rozlicza_podatek">
+          <option value=""{% if not p.nabywca_rozlicza_podatek %} selected{% endif %}>(wybierz)</option>
+          <option value="tak"{% if p.nabywca_rozlicza_podatek == 'tak' %} selected{% endif %}>tak (odwrotne obciążenie)</option>
+          <option value="nie"{% if p.nabywca_rozlicza_podatek == 'nie' %} selected{% endif %}>nie</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="vat_ue_posrednik">Pośrednik w trójstronnej procedurze (wymagane przy WDT)</label>
+        <select id="vat_ue_posrednik" name="vat_ue_posrednik">
+          <option value=""{% if not p.vat_ue_posrednik %} selected{% endif %}>(wybierz)</option>
+          <option value="tak"{% if p.vat_ue_posrednik == 'tak' %} selected{% endif %}>tak</option>
+          <option value="nie"{% if p.vat_ue_posrednik == 'nie' %} selected{% endif %}>nie</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="vat_ue_ostatni">VAT UE ostatniego w kolejności (tylko pośrednik, np. DE123456789)</label>
+        <input type="text" id="vat_ue_ostatni" name="vat_ue_ostatni" value="{{ p.vat_ue_ostatni }}">
+      </div>
+      <div class="pole">
         <label for="nabywca_nazwa">Nazwa</label>
         <input type="text" id="nabywca_nazwa" name="nabywca_nazwa" value="{{ p.nabywca_nazwa }}" required>
       </div>

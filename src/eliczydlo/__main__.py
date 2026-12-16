@@ -2217,6 +2217,12 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
+    """`tak`/`nie` z wiersza poleceń. Brak argumentu zostaje brakiem odpowiedzi (`None`), a o tym,
+    czy profil go wymaga, decyduje usługa."""
+    return None if wartosc is None else wartosc == "tak"
+
+
 def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
     """`podatki profil zapisz` — zakłada PIERWSZY (albo kolejny, gdy w tej
     chwili nie ma żadnego otwartego) profil podatkowy.
@@ -2246,6 +2252,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2288,6 +2295,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2305,12 +2313,36 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_ustaw_metode_kasowa(args: argparse.Namespace) -> int:
+    """`podatki profil ustaw-metode-kasowa --id N --metoda-kasowa tak|nie` — odpowiedź
+    o metodzie kasowej w profilu. Ta sama funkcja co okno i strona."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_podatki.ustaw_metode_kasowa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki profil ustaw-metode-kasowa nr {args.id}"),
+            profil_id=args.id,
+            metoda_kasowa=args.metoda_kasowa == "tak",
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zapisano metodę kasową w profilu nr {args.id}: {args.metoda_kasowa}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     """`podatki profil pokaz` — czysty odczyt, ta sama funkcja
     (`uslugi.podatki.dane_profili_podatkowych`) co kartoteka ekranu 21,
     gdy ten kiedyś powstanie."""
     from datetime import date as _date
 
+    from eliczydlo.podatki import profil as podatki_profil
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -2328,7 +2360,10 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
         wyroznik = "  <-- BIEŻĄCY" if p.id == dane.biezacy_id else ""
         do = p.obowiazuje_do.isoformat() if p.obowiazuje_do else "nadal"
         print(f"  nr {p.id}: {p.obowiazuje_od.isoformat()} – {do}{wyroznik}")
-        print(f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}")
+        print(
+            f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}, "
+            f"metoda kasowa: {podatki_profil.etykieta_metody_kasowej(p.metoda_kasowa)}"
+        )
         print(f"      urząd {p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}, {p.adres_urzedu}")
 
     print()
@@ -2696,6 +2731,8 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
@@ -2773,8 +2810,12 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 kurs_pit=args.kurs_pit,
                 tabela_pit=args.tabela_pit,
                 data_publikacji_pit=args.data_kursu_pit,
+                nabywca_rozlicza_podatek=args.nabywca_rozlicza_podatek,
+                vat_ue_posrednik=args.vat_ue_posrednik,
+                vat_ue_ostatni=args.vat_ue_ostatni,
             ),
             pozycje,
+            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
         )
     except BladFormularzaFakturyError as e:
         conn.close()
@@ -2898,6 +2939,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
@@ -3011,6 +3054,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 termin_platnosci=None,
             ),
             pozycje,
+            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
         )
     except (BladFormularzaFakturyError, FakturyError, ValueError) as e:
         conn.close()
@@ -3177,6 +3221,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
         print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
@@ -3800,10 +3846,17 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             faktura_zakupu_id=args.faktura,
             kwota=kwota,
         )
+        koszt = (
+            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+            if args.faktura is not None
+            else None
+        )
     finally:
         conn.close()
 
     print(wynik.komunikat)
+    if koszt is not None:
+        print(koszt.tekst)
     return 0 if wynik.wolno_placic else 1
 
 
@@ -3875,6 +3928,63 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         komunikat = komunikaty[pozycja.faktura_zakupu_id]
         if komunikat is not None:
             print("    " + komunikat)
+    return 0
+
+
+def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
+    """`kontrahenci zaw-nr --nip --rachunek [--data]`: zapisuje, że złożono
+    zawiadomienie ZAW-NR dla rachunku. Bez tego zapisu program wykluczałby
+    koszt z zapłaty, którą zawiadomienie przywraca (faktura sprzed 1.01.2027)."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=args.nip,
+            rachunek=args.rachunek,
+            data_zlozenia=dzien,
+            kontekst=_kontekst(cfg, "kontrahenci zaw-nr"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano ZAW-NR dla NIP {args.nip}, rachunek {args.rachunek}, z dnia {dzien.isoformat()}.")
+    return 0
+
+
+def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int:
+    """`kontrahenci zaplata-bez-rachunku --faktura --kwota [--data]`: zapisuje
+    zapłatę bez rachunku płatniczego i od razu pokazuje komunikat kosztu
+    dla faktury. Taka zapłata nie przechodzi przez wyciąg, więc bez zapisu
+    nie istnieje dla programu."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        kwota = uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=args.faktura,
+            data=dzien,
+            kwota_tekst=args.kwota,
+            kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku"),
+        )
+        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Zapisano zapłatę bez rachunku {formatuj_kwote(kwota)} zł z dnia "
+        f"{dzien.isoformat()} za fakturę id={args.faktura}."
+    )
+    print(koszt.tekst)
     return 0
 
 
@@ -6531,6 +6641,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     kandydatem, `--brak-dopasowania` zapisuje, że żaden nie pasuje (to
     też jest 
     zapisana, żeby pozycja nie wracała do przejrzenia w nieskończoność)."""
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -6551,8 +6662,9 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             faktura_id=faktura_id,
             typ=typ,
             kontekst=_kontekst(cfg, powod),
+            kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
         )
-    except (BankError, NieprawidloweDaneError) as e:
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -12107,6 +12219,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
     )
+    profil_zapisz.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -12142,6 +12258,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
     )
+    profil_zaplanuj.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
 
     profil_pokaz = profil_sub.add_parser(
         "pokaz", help="pokaż profile i wskaż, który obejmuje wskazany dzień"
@@ -12149,6 +12269,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_pokaz.add_argument(
         "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
     )
+
+    profil_ustaw = profil_sub.add_parser(
+        "ustaw-metode-kasowa",
+        help="wpisz odpowiedź o metodzie kasowej (art. 21 ust. 1 ustawy o VAT) w profilu",
+    )
+    profil_ustaw.add_argument("--id", type=int, required=True, help="nr profilu z `podatki profil pokaz`")
+    profil_ustaw.add_argument("--metoda-kasowa", required=True, choices=["tak", "nie"])
 
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
     profil_historia.add_argument("--id", type=int, required=True)
@@ -12553,6 +12680,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default="nip",
         choices=["nip", "vat_ue", "nr_id"],
         help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE",
+    )
+    wystaw_parser.add_argument(
+        "--nabywca-rozlicza-podatek",
+        default=None,
+        choices=["tak", "nie"],
+        help="wymagane przy np I: tak, gdy nabywca rozlicza podatek (odwrotne obciążenie, art. 106e ust. 1 pkt 18)",
+    )
+    wystaw_parser.add_argument(
+        "--vat-ue-posrednik",
+        default=None,
+        choices=["tak", "nie"],
+        help="wymagane przy WDT: tak, gdy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej",
+    )
+    wystaw_parser.add_argument(
+        "--vat-ue-ostatni",
+        default=None,
+        metavar="NR_VAT_UE",
+        help="przy pośrednikiem: numer VAT UE ostatniego w kolejności podatnika, np. DE123456789",
     )
     wystaw_parser.add_argument(
         "--kurs-vat", default=None, metavar="KURS",
@@ -13457,6 +13602,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="żaden kandydat nie pasuje — zapisz rozstrzygnięcie, żeby pozycja nie wracała do przejrzenia",
     )
+    bank_rozstrzygnij_parser.add_argument(
+        "--kurs",
+        default=None,
+        metavar="KURS",
+        help=(
+            "kurs NBP z ostatniego dnia roboczego przed zapłatą; tylko przy rachunku w walucie faktury "
+            "(art. 24c ust. 4 ustawy o PIT), przy zapłacie w złotych kurs wynika z kwoty"
+        ),
+    )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
@@ -13726,6 +13880,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="RRRR-MM-DD",
         help="dzień planowanej zapłaty (domyślnie dziś); od 1.01.2027 r. komunikat MPP podaje numer KSeF",
+    )
+
+    zaw_nr_parser = kontrahenci_sub.add_parser(
+        "zaw-nr",
+        help="zapisz złożenie zawiadomienia ZAW-NR (art. 117ba § 3 pkt 2 Ordynacji) dla rachunku",
+    )
+    zaw_nr_parser.add_argument("--nip", required=True, help="NIP dostawcy, do którego zapłacono")
+    zaw_nr_parser.add_argument("--rachunek", required=True, metavar="NRB", help="rachunek, na który zapłacono")
+    zaw_nr_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień złożenia zawiadomienia (domyślnie dziś)",
+    )
+
+    zaplata_parser = kontrahenci_sub.add_parser(
+        "zaplata-bez-rachunku",
+        help="zapisz zapłatę faktury zakupu bez rachunku płatniczego (gotówką), wyklucza koszt",
+    )
+    zaplata_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    zaplata_parser.add_argument("--kwota", required=True, help="kwota zapłaty, dodatnia")
+    zaplata_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień zapłaty (domyślnie dziś)",
     )
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
@@ -15157,6 +15337,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_zaplanuj_zmiane(args)
             if args.profil_polecenie == "pokaz":
                 return _polecenie_podatki_profil_pokaz(args)
+            if args.profil_polecenie == "ustaw-metode-kasowa":
+                return _polecenie_podatki_profil_ustaw_metode_kasowa(args)
             if args.profil_polecenie == "historia":
                 return _polecenie_podatki_profil_historia(args)
             if args.profil_polecenie == "status":
@@ -15374,6 +15556,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "do-zaplaty"
     ):
         return _polecenie_kontrahenci_do_zaplaty(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaw-nr"
+    ):
+        return _polecenie_kontrahenci_zaw_nr(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku"
+    ):
+        return _polecenie_kontrahenci_zaplata_bez_rachunku(args)
 
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
         return _polecenie_kurs_nbp(args)

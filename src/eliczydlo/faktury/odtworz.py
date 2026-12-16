@@ -66,6 +66,8 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
+    KLUCZ_NR_VAT_UE_OSTATNIEGO,
+    PODSTAWA_ZWOLNIENIA_UST_9,
     STAWKI_ZALICZKI,
     TYPY_KOREKTY,
     DaneFaktury,
@@ -315,6 +317,18 @@ def dane_z_fa3(
             f"XML FA(3): {_tekst(fa, 'f:RodzajFaktury')} wymaga zaliczek do rozliczenia z bazy "
             "(`rozliczone_zaliczki`)."
         )
+    # Wybory człowieka przy wystawieniu (np I, pośrednik, podstawa z art. 113) XML już niesie:
+    # odtwarza się je z tych elementów, a nie z bazy, żeby stara faktura regenerowała się tak,
+    # jak wysłano ją do KSeF.
+    adnotacje = _wymagany(fa.find("f:Adnotacje", _NS), "Adnotacje")
+    ma_np_i = any(p.stawka_vat == "np I" for p in pozycje)
+    nabywca_rozlicza = (_tekst(adnotacje, "f:P_18") == "1") if ma_np_i else None
+    vat_ue_posrednik = _tekst(adnotacje, "f:P_23") == "1"
+    opisy = {
+        _tekst(opis, "f:Klucz"): _tekst(opis, "f:Wartosc")
+        for opis in fa.findall("f:DodatkowyOpis", _NS)
+    }
+    podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" else None
     return DaneFaktury(
         numer=_tekst(fa, "f:P_2"),
         data_wystawienia=data_wystawienia,
@@ -331,6 +345,10 @@ def dane_z_fa3(
         korekta=_korekta_z_fa(fa),
         zaliczka=_zaliczka_z_fa(fa),
         rozliczone_zaliczki=rozliczone_zaliczki,
+        nabywca_rozlicza_podatek=nabywca_rozlicza,
+        vat_ue_posrednik=vat_ue_posrednik,
+        vat_ue_ostatni=opisy.get(KLUCZ_NR_VAT_UE_OSTATNIEGO) if vat_ue_posrednik else None,
+        zwolnienie_ust_9=podstawa == PODSTAWA_ZWOLNIENIA_UST_9,
     )
 
 

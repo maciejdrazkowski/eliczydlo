@@ -599,7 +599,17 @@ def zaksieguj_fakture_zakupu(
             if row["vat_obcy_do_kosztow"]:
                 kwota_netto += _dec(row["vat_obcy_pln"])
         else:
-            kwota_netto = _dec(row["netto"])
+            if row["waluta"] == "PLN":
+                kwota_netto = _dec(row["netto"])
+            else:
+                if row["netto_pln"] is None or row["kurs_nbp"] is None:
+                    raise KpirError(
+                        f"Faktura KSeF {row['numer_faktury']} w walucie {row['waluta']} nie ma kursu NBP "
+                        "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT). Kurs nie został zapisany "
+                        "przy odbiorze, więc koszt w złotych nie jest znany; program nie zgaduje kursu.",
+                        kod="kpir.brak_kursu_nbp",
+                    )
+                kwota_netto = _dec(row["netto_pln"])
         zero = Decimal("0")
         wartosc_do_progu = kwota_netto + (vat_nieodliczony if srodek_trwaly else zero)
         wartosc_powyzej_progu = wartosc_do_progu > PROG_SRODKA_TRWALEGO
@@ -663,8 +673,14 @@ def zaksieguj_fakture_zakupu(
         else:
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
+            # Opis podaje kurs, z którego wyszła kwota w złotych, tak jak przy zakupie spoza KSeF.
+            ogon_kurs = (
+                ""
+                if row["waluta"] == "PLN"
+                else f", {_fmt(_dec(row['netto']))} {row['waluta']} × {row['kurs_nbp']} (tabela {row['tabela_nbp']})"
+            )
             opis_zdarzenia = _opis_zakupu(
-                "Zakup — ", _nazwa_sprzedawcy(row), ogon_vat + ogon_progu + ogon_korekty
+                "Zakup — ", _nazwa_sprzedawcy(row), ogon_kurs + ogon_vat + ogon_progu + ogon_korekty
             )
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
@@ -972,6 +988,40 @@ def zaksieguj_wynagrodzenie_platnika(
         zrodlo_id=None,
         operacja="ksiegowanie_wynagrodzenia_platnika_kpir",
         dane_dziennika={"kol10": _fmt(kwota)},
+    )
+
+
+def zaksieguj_roznice_kursowa(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol10: Decimal,
+    kol15: Decimal,
+) -> int:
+    """Jeden wpis KPiR za różnicę kursową z art. 24c ustawy o PIT. Dodatnia różnica
+    przychodu idzie do kol. 10 („pozostałe przychody”), ujemna, czyli koszt, do kol. 15.
+    Miesiąc wpisu to miesiąc zapłaty albo wpływu, bo tam różnica powstaje. Źródłem jest
+    para faktura i pozycja wyciągu; wiąże ją wiersz `roznica_kursowa`, więc `zrodlo_id`
+    zostaje pusty.
+    """
+    return _zapisz_wpis(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol9=Decimal("0"),
+        kol10=kol10,
+        kol14=Decimal("0"),
+        kol15=kol15,
+        zrodlo_id=None,
+        operacja="ksiegowanie_roznicy_kursowej_kpir",
+        dane_dziennika={"kol10": _fmt(kol10), "kol15": _fmt(kol15)},
     )
 
 

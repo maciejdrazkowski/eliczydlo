@@ -9,6 +9,10 @@ nie jest kosztem tylko w tej części, w której przysługuje jego odliczenie.
 Odliczenie `brak` daje VAT cały w kosztach, `częściowe` (proporcja, np. 50% dla
 pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
 
+Faktura KSeF w PLN wchodzi do kosztu z netto. W innej walucie wchodzi netto w złotych
+(`faktura_zakupu.netto_pln`) z kursem NBP z dnia przed wystawieniem (art. 11a ust. 2 PIT).
+Brak kursu daje odmowę `kpir.brak_kursu_nbp`.
+
 Środek trwały (flaga `srodek_trwaly`) dzieli się progiem `PROG_SRODKA_TRWALEGO`
 (10 000 zł) z art. 22d ust. 1 PIT, liczonym od wartości początkowej (netto plus
 VAT nieodliczony, art. 22g ust. 3):
@@ -62,6 +66,25 @@ roczny i P_3 w JPK_PKPiR, a pieczęć zamkniętego roku ją obejmuje.
 
 Program nie wykrywa, czy świadczenie w naturze jest na liście płac: kwotę podaje
 użytkownik przy wpisie.
+
+## Różnice kursowe (art. 24c PIT, `kpir/roznice_kursowe.py`)
+
+Przypisanie pozycji wyciągu do faktury w walucie obcej (`bank rozstrzygnij`, okno, strona)
+liczy różnicę między częścią netto faktury po kursie NBP z dnia powstania a tą samą częścią
+po kursie dnia zapłaty albo wpływu. Różnica wchodzi do KPiR w miesiącu zapłaty jako dowód
+wewnętrzny (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol. 10, ujemna
+(koszt) do kol. 15. Wiersz `roznica_kursowa` (migracja 0133) wiąże pozycję z wpisem.
+
+Faktura w złotych nie ma różnicy i nic się nie zmienia. Zapłata przed wystawieniem faktury,
+kurs bez którego nie da się policzyć różnicy, zapłata częściowa i druga pozycja tej samej
+faktury są odmawiane przed zapisem. Automat `bank dopasuj` różnic nie liczy.
+
+## Samochód osobowy w użytku mieszanym
+
+Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
+pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
+niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
+a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
 
 ## Samochód osobowy (KŚT 741)
 
