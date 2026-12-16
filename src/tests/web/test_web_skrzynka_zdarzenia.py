@@ -101,22 +101,22 @@ def test_dzien_bilansu_uchwaly_idzie_do_dziennika(klient, csrf_sesji, ustawienia
 @pokrywa_mutacje("zapisz_zdarzenie_podmiotu")
 def test_wykreslenie_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia):
     """POST z datą wykreślenia z KRS przekierowuje na skrzynkę (303) i zapisuje dokładnie jeden
-    wpis `podmiot.zdarzenie.wykreslenie_krs`. Skrzynka po nim nie pokazuje terminu CRBR (test CLI)."""
-    przed = liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie_krs")
+    wpis `podmiot.zdarzenie.wykreslenie`. Skrzynka po nim nie pokazuje terminu CRBR (test CLI)."""
+    przed = liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie")
 
     odp = klient.post(
         _AKCJA_ZDARZENIE,
         data={
             "csrf": csrf_sesji,
             "token_operacji": _token_zdarzenia(klient),
-            "rodzaj": "wykreslenie_krs",
+            "rodzaj": "wykreslenie",
             "data": "2027-03-01",
         },
         follow_redirects=False,
     )
 
     assert odp.status_code == 303
-    assert liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie_krs") == przed + 1
+    assert liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie") == przed + 1
 
 
 def test_umowa_z_kapitalem_ponizej_minimum_daje_409_bez_wpisu(klient, csrf_sesji, ustawienia):
@@ -260,7 +260,7 @@ def test_wykreslenie_z_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawie
 
     odp = klient.post(
         _AKCJA_ZDARZENIE,
-        data={"csrf": csrf_sesji, "rodzaj": "wykreslenie", "data": "2028-03-20"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_zdarzenia(klient), "rodzaj": "wykreslenie", "data": "2028-03-20"},
         follow_redirects=False,
     )
 

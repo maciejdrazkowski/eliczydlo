@@ -220,11 +220,11 @@ def test_wykreslenie_z_krs_nie_daje_terminu_crbr(spolka):
     cfg, conn = spolka
     uslugi_zdarzenia.zapisz_zdarzenie(
         conn,
-        rodzaj="wykreslenie_krs",
+        rodzaj="wykreslenie",
         data=date(2028, 3, 1),
         kontekst=kontekst_testowy("wykreślenie", nip=NIP_TESTOWY_SPOLKA),
     )
-    assert _dziennik(conn, "podmiot.zdarzenie.wykreslenie_krs") == 1
+    assert _dziennik(conn, "podmiot.zdarzenie.wykreslenie") == 1
     assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2028, 3, 2)))
 
 

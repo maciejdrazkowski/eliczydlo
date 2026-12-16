@@ -1,4 +1,4 @@
-"""`zdarzenia dodaj --rodzaj wykreslenie_krs` w wierszu poleceń: data idzie do dziennika,
+"""`zdarzenia dodaj --rodzaj wykreslenie` w wierszu poleceń: data idzie do dziennika,
 a skrzynka nie pokazuje zgłoszenia do CRBR po wykreśleniu.
 
 Ustawa o przeciwdziałaniu praniu pieniędzy (art. 59) nie wymienia wykreślenia wśród informacji
@@ -35,20 +35,20 @@ def spolka(tmp_path: Path) -> inicjacja.WynikZalozenia:
     )
 
 
-def test_cli_wpisuje_wykreslenie_krs_bez_terminu_crbr(
+def test_cli_wpisuje_wykreslenie_bez_terminu_crbr(
     spolka, capsys: pytest.CaptureFixture[str]
 ) -> None:
     kod = main([
         "--config", str(spolka.plik_config),
-        "zdarzenia", "dodaj", "--rodzaj", "wykreslenie_krs", "--data", "2027-03-01",
+        "zdarzenia", "dodaj", "--rodzaj", "wykreslenie", "--data", "2027-03-01",
     ])
 
     assert kod == 0
-    assert "Zapisano zdarzenie wykreslenie_krs z dnia 2027-03-01." in capsys.readouterr().out
+    assert "Zapisano zdarzenie wykreslenie z dnia 2027-03-01." in capsys.readouterr().out
     conn: sqlite3.Connection = db.polacz(spolka.sciezka_bazy)
     try:
         wpisy = conn.execute(
-            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'podmiot.zdarzenie.wykreslenie_krs'"
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'podmiot.zdarzenie.wykreslenie'"
         ).fetchall()
     finally:
         conn.close()
