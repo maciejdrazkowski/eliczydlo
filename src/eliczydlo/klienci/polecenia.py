@@ -1946,11 +1946,13 @@ def dodaj_zakup_zagraniczny(
     opis: str | None = None,
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
+    odliczenie: str | None = None,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
     Kwoty i kurs idą jako napisy z formularza — parsuje je usługa.
-    `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d) — jak przy KSeF."""
+    `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d), jak przy KSeF.
+    `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak)."""
     return uslugi_zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -1974,6 +1976,22 @@ def dodaj_zakup_zagraniczny(
         opis=opis,
         kolumna_kosztu=kolumna_kosztu,
         srodek_trwaly=srodek_trwaly,
+        odliczenie=odliczenie,
+    )
+
+
+def ustaw_odliczenie_zakupu_zagranicznego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    odliczenie: str | None,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
+    albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona."""
+    uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=kontekst, faktura_zakupu_id=faktura_zakupu_id, odliczenie=odliczenie
     )
 
 

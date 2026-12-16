@@ -14,6 +14,7 @@ import dataclasses
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from lxml import etree
@@ -23,12 +24,14 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -93,6 +96,8 @@ def _kontekst() -> Kontekst:
 
 def _dodaj(cfg, conn, faktura, **dodatkowe):
     data, numer, (nazwa, kraj, nr_vat), waluta, netto, kurs, tabela, _koszt, _vat = faktura
+    if dodatkowe.get("usluga_zwolniona") is not True:
+        dodatkowe.setdefault("odliczenie", "pelne")
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -357,6 +362,8 @@ def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
 
 
 def _dodaj_z_datami(cfg, conn, *, wystawienia, wykonania, zaplaty, numer, waluta="EUR", netto="1000.00", **kursy):
+    if kursy.get("usluga_zwolniona") is not True:
+        kursy.setdefault("odliczenie", "pelne")
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -531,6 +538,7 @@ def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
             cfg,
             conn,
             kontekst=_kontekst(),
+            odliczenie="pelne",
             numer_faktury=faktura[1],
             nazwa_dostawcy=faktura[2][0],
             kraj_dostawcy="IE",
@@ -564,7 +572,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
         "--kraj", "IE", "--nr-vat", "IE1234567FA",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
-        "--waluta", "EUR", "--netto", "180,00", "--kurs", "4,3100",
+        "--waluta", "EUR", "--netto", "180,00", "--kurs", "4,3100", "--odliczenie", "pelne",
         "--tabela", "173/A/NBP/2026", "--kurs-vat", "4,3100", "--tabela-vat", "173/A/NBP/2026",
     ])
 
@@ -598,10 +606,115 @@ def test_cli_zakup_zagraniczny_odmowa_zdaniem_bez_tracebacku(cfg, tmp_path, caps
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
         "--kraj", "IE", "--nr-vat", "IE1234567FA",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
-        "--waluta", "EUR", "--netto", "180,00",
+        "--waluta", "EUR", "--netto", "180,00", "--odliczenie", "pelne",
     ])
 
     wydruk = capsys.readouterr().out
     assert kod == 1
     assert "BŁĄD" in wydruk and "kurs" in wydruk
     assert "Traceback" not in wydruk
+
+
+_IMPORT_10000 = ("2026-09-08", "DA-ODL-1", _DOSTAWCA_A, "PLN", "10000.00", None, None, "10000.00", "0")
+
+
+def test_import_uslugi_pelne_odliczenie_daje_naliczony_rowny_naleznemu(cfg, conn):
+    # Import usługi 10 000 zł netto w PLN, stawka 23 %: należny 10 000 × 23 % = 2 300 zł (art. 28b i 41 ust. 1).
+    # Przy pełnym prawie naliczony też 2 300 zł (art. 86 ust. 2 pkt 4 lit. a), K_42 to 10 000 zł.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    assert wynik.podatek_import_pln == Decimal("2300.00")
+    assert [tuple(w) for w in conn.execute(
+        "SELECT okres, k_42, k_43, prawo_do_odliczenia FROM rejestr_vat_zakup"
+    ).fetchall()] == [("2026-09", "10000.00", "2300.00", "pelne")]
+    assert "do odliczenia 2300.00 zł (K_43)" in wynik.opis_vat
+
+
+def test_import_uslugi_proporcja_40_proc_daje_920_naliczonego(cfg, conn, monkeypatch):
+    # Proporcja z art. 90 ust. 4 (zaokrąglona w górę) podana jako 40 %. Naliczony z 2 300 zł:
+    # 2 300 × 40 % = 920 zł (art. 90 ust. 2). K_42 zostaje w pełnej wysokości, 10 000 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.40")))
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="proporcja-art90")
+    assert [tuple(w) for w in conn.execute(
+        "SELECT k_42, k_43, prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup"
+    ).fetchall()] == [("10000.00", "920.00", "czesciowe", "0.40")]
+    assert "do odliczenia 920.00 zł (K_43)" in wynik.opis_vat
+
+
+def test_import_uslugi_bez_wyboru_odliczenia_to_odmowa_bez_zapisu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz prawo do odliczenia") as blad:
+        _dodaj(cfg, conn, _IMPORT_10000, odliczenie=None)
+    assert blad.value.kod == "rejestr_vat.nabycie_odliczenie"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+
+
+def test_usluga_zwolniona_z_prawem_do_odliczenia_to_odmowa(cfg, conn):
+    _remanent_2027(conn)
+    with pytest.raises(NieprawidloweDaneError, match="zbędne") as blad:
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
+            numer="DA-FIN-3", waluta="PLN", netto="500.00", usluga_zwolniona=True, odliczenie="pelne",
+        )
+    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+
+def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
+    # Faktura zapisana przed migracją 0216 nie ma wyboru (NULL): program nie zgaduje prawa, więc JPK za jej
+    # okres odmawia i podaje polecenie. Po wyborze JPK ma K_42/K_43 jak przy zapisie z wyborem.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    conn.execute(
+        "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE id = ?", (wynik.faktura_zakupu_id,)
+    )
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        jpk_dane.zbierz(conn, "2026-09")
+    assert blad.value.kod == "rejestr_vat.import_uslug_bez_odliczenia"
+    assert f"--faktura {wynik.faktura_zakupu_id} --odliczenie" in str(blad.value)
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+    )
+    assert jpk_dane.zbierz(conn, "2026-09").k_43 == Decimal("0")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+    dane = jpk_dane.zbierz(conn, "2026-09")
+    assert (dane.k_29, dane.k_30, dane.k_42, dane.k_43) == (
+        Decimal("10000.00"), Decimal("2300.00"), Decimal("10000.00"), Decimal("2300.00"),
+    )
+
+
+def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_path):
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="niezarejestrowany")
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="pelne")
+    baza.execute(
+        "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE id = ?", (wynik.faktura_zakupu_id,)
+    )
+    baza.commit()
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        "rejestr-vat", "import-uslug-odliczenie", "--faktura", str(wynik.faktura_zakupu_id), "--odliczenie", "pelne",
+    ])
+    assert kod == 0
+    baza = db.polacz(sciezka_bazy)
+    assert baza.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] == "pelne"
+    assert tuple(baza.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("pelne", "2300.00")
+    baza.close()
