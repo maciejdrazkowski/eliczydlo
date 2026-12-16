@@ -574,6 +574,7 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2024/1915", "art. 4 pkt 1 lit. b"),
             Podstawa("DU/2024/1915", "art. 4 pkt 1 lit. c"),
             Podstawa("DU/2024/1915", "art. 4 pkt 2 lit. a"),
+            Podstawa("DU/2004/2135", "art. 81"),
         ),
     ),
     Regula(
@@ -591,6 +592,7 @@ REGULY: tuple[Regula, ...] = (
         ),
         podstawy=(
             Podstawa("DU/2025/1242", "§ 1"),
+            Podstawa("DU/2004/2135", "art. 81"),
         ),
     ),
     # Okna tego klucza biegną od 1 stycznia do 31 grudnia, bo tak ustala
@@ -667,6 +669,7 @@ REGULY: tuple[Regula, ...] = (
         ),
         podstawy=(
             Podstawa("DU/2026/1213", "§ 1"),
+            Podstawa("DU/2004/2135", "art. 81"),
         ),
     ),
     Regula(
