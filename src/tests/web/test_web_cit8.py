@@ -148,7 +148,7 @@ def test_powtorka_straty_nie_zapisuje_drugi_raz(klient, konto, zegar, ustawienia
 @pokrywa_mutacje("odpowiedz_cit8")
 def test_kazde_pytanie_ma_wlasny_token(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     # Jeden token na całą stronę zamknąłby po pierwszym zapisie resztę pytań jako „powtórkę”.
-    zaloguj(klient, zegar)
+    csrf = zaloguj(klient, zegar)
     tresc = klient.get("/cit/cit8?rok=2026").text
     tokeny = re.findall(
         r'action="/cit/cit8/odpowiedz">\s*<input type="hidden" name="csrf" value="[^"]*">\s*'
@@ -157,3 +157,9 @@ def test_kazde_pytanie_ma_wlasny_token(klient, konto, zegar, ustawienia, baza_ks
     )
     assert len(tokeny) == len(polecenia.ETYKIETY_ODPOWIEDZI_CIT8)
     assert len(set(tokeny)) == len(tokeny)
+    # Skutek: pierwszy zapis tym tokenem zostaje, a powtórne wysłanie tego samego formularza
+    # nie dopisuje drugiego wiersza.
+    dane = {"csrf": csrf, "rok": "2026", "pole": "P_20", "wartosc": "2", "token_operacji": tokeny[0]}
+    assert klient.post("/cit/cit8/odpowiedz", data=dane).status_code == 200
+    klient.post("/cit/cit8/odpowiedz", data=dane)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit8_odpowiedz WHERE rok = 2026 AND pole = 'P_20'") == 1
