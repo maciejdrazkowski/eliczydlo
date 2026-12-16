@@ -250,6 +250,8 @@ from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.podatki.wspolnicy import ZaliczkaWspolnika
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
@@ -3141,6 +3143,45 @@ def generuj_jpk_kr_pd(
     """JPK_KR_PD za zamknięty okres. Odmawia z przyczyną, gdy cokolwiek nie
     przechodzi (okres, dekrety, konta, adres, zera bez potwierdzenia)."""
     return uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, nadpisz=nadpisz)
+
+
+def wspolnicy_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[uslugi_spolka.Wspolnik, ...]:
+    """Wspólnicy spółki cywilnej z okna, strony i CLI (`uslugi.spolka_cywilna.wspolnicy`)."""
+    return uslugi_spolka.wspolnicy(cfg, conn)
+
+
+def dodaj_wspolnika_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    udzial: str,
+    forma_opodatkowania: str,
+) -> uslugi_spolka.Wspolnik:
+    """Dodaje wspólnika z udziałem jako napisem `L/M`: ta sama usługa co `spolka wspolnik dodaj`."""
+    return uslugi_spolka.dodaj_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        nazwa=nazwa,
+        udzial=udzial,
+        forma_opodatkowania=forma_opodatkowania,
+    )
+
+
+def policz_zaliczki_wspolnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, miesiac: str
+) -> tuple[ZaliczkaWspolnika, ...]:
+    """Liczy i zapisuje zaliczki wspólników za miesiąc: ta sama usługa co `spolka zaliczki policz`."""
+    return uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+
+
+def zaliczki_wspolnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str
+) -> tuple[ZaliczkaWspolnika, ...]:
+    """Zapisane zaliczki wspólników za miesiąc (okno, strona, `spolka zaliczki lista`)."""
+    return uslugi_spolka.zaliczki(cfg, conn, miesiac)
 
 
 def zapisz_zdarzenie_podmiotu(

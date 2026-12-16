@@ -1304,6 +1304,7 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
 #: od „zapomniano bramy”.
 _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "wymagaj_kpir": "to JEST brama, nie funkcja pod nią",
+    "wymagaj_ksiege_podatkowej": "to JEST brama KPiR, nie funkcja pod nią",
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
@@ -1446,7 +1447,7 @@ def test_regula_8_faktury_pod_brama_odmawia_spolce(nazwa, spolka_r8):
 @pytest.mark.parametrize(
     ("modul", "bez_bramy", "wywolanie_bramy"),
     [
-        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_kpir("),
+        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_ksiege_podatkowej("),
         (uslugi_faktury, _R8_FAKTURY_BEZ_BRAMY, "_wymagaj_kpir("),
     ],
     ids=["uslugi.kpir", "uslugi.faktury"],
@@ -1460,7 +1461,8 @@ def test_regula_8_funkcje_bez_bramy_naprawde_jej_nie_maja(
     ewidencji środków trwałych, którą spółka realnie prowadzi) przeszłoby
     niezauważone."""
     for nazwa in sorted(bez_bramy):
-        if nazwa == wywolanie_bramy.rstrip("(").lstrip("_"):
+        if nazwa in ("wymagaj_kpir", wywolanie_bramy.rstrip("(").lstrip("_")):
+            # `wymagaj_kpir` (PIT) jest bramą osobną od bramy KPiR i sam deleguje do niej dla spółki cywilnej.
             # Sama brama zawiera swoją nazwę w linii `def` — pytanie
             # „czy woła bramę” nie ma dla niej sensu.
             continue

@@ -115,6 +115,24 @@ Faktura w złotych nie ma różnicy i nic się nie zmienia. Zapłata przed wysta
 kurs bez którego nie da się policzyć różnicy, zapłata częściowa i druga pozycja tej samej
 faktury są odmawiane przed zapisem. Automat `bank dopasuj` różnic nie liczy.
 
+## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
+
+Spółka cywilna prowadzi KPiR jak JDG. Wpisy, remanenty, zamknięcia, eksport i JPK_PKPiR
+idą tą samą drogą, a JPK_PKPiR idzie pod NIP-em spółki (`Podmiot1/OsobaNiefizyczna`).
+Podatku dochodowego spółka nie płaci. Dochód dzielą wspólnicy według udziałów, a PIT
+rozlicza każdy z nich. PIT-36L, PIT-37, straty i zaliczki właściciela odmawiają spółce
+kodem `konfiguracja.forma_prawna_bez_pit_spolki`.
+
+Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy`
+(udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`
+liczy zaliczkę każdego wspólnika: dochód narastająco z KPiR, udział, 19 % narastająco,
+minus zaliczki zapisane wcześniej w roku. Zaliczka jest zapisana, więc drugi zapis za ten
+sam miesiąc odmawia. Wspólnik na skali odmawia: jego zaliczka łączy dochód ze spółki z
+innymi dochodami, a program ich nie zna.
+
+Zaliczka liniowa nie odlicza składki zdrowotnej wspólnika, bo program nie prowadzi składek
+wspólników. Wspólnik płacący zdrowotną dostaje zaliczkę wyższą o 19 % tej składki.
+
 ## Samochód osobowy w użytku mieszanym
 
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1

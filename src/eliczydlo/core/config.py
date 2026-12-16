@@ -36,21 +36,23 @@ ZMIENNA_SRODOWISKOWA_CONFIG = "ELICZYDLO_CONFIG"
 #: w zbudowanym kole (dokładnie ten defekt, który zgłosiła dystrybucja2).
 SCHEMATY_XSD_DOMYSLNE = Path(__file__).parent / "schematy_xsd"
 
-# Dopuszczalne wartości `config.toml [firma] forma_prawna`. Dwie, bo
-#: dwie są obsłużone: JDG i spółka z o.o. Rozszerzanie tej krotki jest
-#: decyzją, nie uzupełnieniem — każda nowa forma pociąga własną gałąź
-#: szablonu `config.toml` i własną odpowiedź na pytanie „jaką księgę
-#: prowadzi".
-FORMY_PRAWNE: tuple[str, ...] = ("jdg", "sp_zoo")
+# Dopuszczalne wartości `config.toml [firma] forma_prawna`. Każda nowa forma
+#: pociąga własną gałąź szablonu `config.toml` i własną odpowiedź na pytanie
+#: „jaką księgę prowadzi".
+FORMY_PRAWNE: tuple[str, ...] = ("jdg", "sp_zoo", "sp_cywilna")
 
 #: Jaką księgę prowadzi podmiot danej formy prawnej. To jest MAPA, nie
 #: łańcuch `if`-ów, i leży tutaj (a nie w `uslugi/`) świadomie: jest
 #: odczytem cechy podmiotu, a nie rozgałęzieniem zachowania. Rozgałęzienie
 #: zachowania — którą procedurę uruchomić, który ekran pokazać — zostaje w
 # warstwie usług i w nawigacji GUI, zgodnie z.
+#: Spółka cywilna prowadzi KPiR (art. 24a ust. 1 ustawy o PIT), jak JDG, ale
+#: PIT za nią płacą wspólnicy. Tor KPiR jest więc ten sam, a odmowy podatku
+#: dochodowego osoby fizycznej rozstrzyga `forma_prawna` w `uslugi.kpir`.
 RODZAJ_KSIEGI: dict[str, str] = {
     "jdg": "kpir",
     "sp_zoo": "ksiegi_handlowe",
+    "sp_cywilna": "kpir",
 }
 
 #: Wartość pola `producent` nagłówka KEDU deklaracji ZUS DRA, gdy config

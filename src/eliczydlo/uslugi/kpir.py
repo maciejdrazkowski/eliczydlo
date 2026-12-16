@@ -55,7 +55,33 @@ RODZAJ_KSIEGI_PODATKOWEJ = "kpir"
 
 
 def wymagaj_kpir(cfg: Konfiguracja) -> None:
-    """Odmawia toru KPiR podmiotowi, który prowadzi księgi rachunkowe.
+    """Odmawia podatku dochodowego osoby fizycznej podmiotowi, który go nie płaci.
+
+    Rodzaj księgi tu nie wystarcza: spółka cywilna prowadzi tę samą KPiR co JDG
+    (`RODZAJ_KSIEGI`), ale PIT za nią płacą wspólnicy od swoich udziałów (art. 8
+    ust. 1 ustawy o PIT). Zaliczka, PIT-36L, PIT-37, straty i składka właściciela
+    liczą się więc tylko dla JDG. Odmowa spółce cywilnej wskazuje drogę do
+    wspólników, a nie wystawia ogólnej odmowy KPiR."""
+    if cfg.forma_prawna == "jdg":
+        return
+    if cfg.forma_prawna == "sp_cywilna":
+        raise KonfiguracjaError(
+            "Podmiot o forma_prawna = 'sp_cywilna' nie płaci podatku dochodowego: "
+            "dochód spółki dzielą wspólnicy według udziałów, a PIT liczy każdy "
+            "wspólnik osobno (art. 8 ust. 1 ustawy o PIT).\n"
+            "CO ZROBIĆ: udziały wspólników wpisz `spolka wspolnik dodaj`, a zaliczki "
+            "`spolka zaliczki policz`. PIT właściciela JDG liczy osobna baza "
+            "(`podmiot zaloz --forma jdg`).", kod="konfiguracja.forma_prawna_bez_pit_spolki"
+        )
+    wymagaj_ksiege_podatkowej(cfg)
+
+
+def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
+    """Odmawia wpisu do KPiR podmiotowi, który prowadzi księgi rachunkowe.
+
+    Brama dla operacji na KPiR, wspólna dla JDG i spółki cywilnej (obie mają
+    `rodzaj_ksiegi == "kpir"`). Dla spółki z o.o. i innych podmiotów na księgach
+    handlowych odmawia.
 
     Lustro `uslugi.ksiegi_dokumenty.wymagaj_ksiegi_handlowe` — ta sama
     para: tam odmowa dekretacji podmiotowi bez ksiąg, tu odmowa KPiR
@@ -116,7 +142,7 @@ def zapisz_remanent_i_eksportuj(
     # remanentu`.
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
 ) -> WynikRemanentu:
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zapisz_remanent_poczatkowy(
             conn,
@@ -319,7 +345,7 @@ def oznacz_zakup_jako_reprezentacje(
 
     Oznaczenie idzie tylko przed zaksięgowaniem: wpis KPiR zapisany z kosztem nie
     ma przeksięgowania, więc zmiana po księgowaniu byłaby rozjazdem z księgą."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     wiersz = conn.execute(
         "SELECT status_ksiegowania, numer_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
@@ -454,7 +480,7 @@ def zaksieguj_zakup_i_eksportuj(
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
     # deklarację niezgodną z księgą, a program nie ma czym takiej
     # rozbieżności wykryć.
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
@@ -602,7 +628,7 @@ def dodaj_regule_zakupu(
     """Dopisuje regułę księgowania zakupu (`regula_zakupu`) i zostawia
     wpis w dzienniku. Walidacja NIP, kolumny, odliczenia i proporcji w
     `kpir.reguly.wstaw_regule`, przed zapisem."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
             regula_id = kpir_reguly.wstaw_regule(
@@ -635,7 +661,7 @@ def usun_regule_zakupu(
     """Usuwa regułę księgowania i zostawia wpis w dzienniku z jej pełnym
     stanem sprzed usunięcia (`dane_przed` jest jedynym egzemplarzem tej
     treści po skasowaniu wiersza)."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
             usunieta = next(
@@ -668,7 +694,7 @@ def odrzuc_propozycje_reguly(
     w bazie, ta sama propozycja nie wraca na listę. Dziennik zapisuje
     treść odrzuconej propozycji, żeby po fakcie dało się stwierdzić, CO
     odrzucono."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
             propozycja = kpir_reguly.odrzuc(conn, sprzedawca_nip, prog=cfg.prog_reguly_zakupu)
@@ -733,7 +759,7 @@ def zaksieguj_przychod_i_eksportuj(
     dokładnie to, o co go poproszono. `__main__.py` (`kpir zaksieguj
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zaksieguj_przychod(
             conn,
@@ -785,7 +811,7 @@ def zaksieguj_korekte_vat_po_utracie_i_eksportuj(
     objaśnienie 15 do rozporządzenia o KPiR). Wpis idzie do miesiąca NASTĘPUJĄCEGO
     po miesiącu utraty, bo objaśnienie każe ją dokonać po zakończeniu tego miesiąca.
     Kwotę liczy `uslugi.zwolnienie_vat.korekta_kosztow_vat` z tych samych zbiorów co P_48."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     korekta = uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=rok)
     if korekta is None or korekta.kwota <= Decimal("0"):
         raise NieprawidloweDaneError(
@@ -889,7 +915,7 @@ def zamknij_miesiac_i_eksportuj(
     częściowo z nią zbieżna, dawałaby dwa różne komunikaty na ten sam
     stan i furtkę osiągalną tylko wtedy, gdy druga brama zdążyła
     pierwsza. Dlatego jest jedna brama, a furtka i ślad w dzienniku są w niej."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         obchodzone = uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
             cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
@@ -933,7 +959,7 @@ def zaksieguj_odpis_i_eksportuj(
     i wymóg remanentu (`kpir.remanent_wymagany`) są już
     wymuszone WEWNĄTRZ `srodki_trwale.zaksieguj_odpis` — ta funkcja
     dokłada wyłącznie brakujący eksport."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         wpis_id = kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_trwaly_id, miesiac)
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
@@ -961,7 +987,7 @@ def zbadz_skladnik_i_eksportuj(
     """Zbycie składnika majątku razem z eksportem audytowym — ten sam
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
     do księgi, więc nie wolno mu ominąć eksportu."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         wynik = kpir_srodki_trwale.zbadz_skladnik(
             conn,
@@ -1006,7 +1032,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
     Remanent końcowy jest daną księgową — koryguje dochód roczny (art. 24
     ust. 2 ustawy o PIT) — więc jego zapis podlega temu samemu
     inwariantowi co każda inna mutacja księgi: po nim powstaje eksport."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
     with operacja(conn, kontekst):
@@ -1074,7 +1100,7 @@ def zamknij_rok_i_eksportuj(
     to, co jest, jest pewne. Bez niej próba wysyłki otwarta
     PO zamknięciu miesiąca przechodziłaby przez zamknięcie roku bez słowa,
     bo miesięcznej bramki nikt już wtedy nie woła."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
     with operacja(conn, kontekst):
@@ -1154,7 +1180,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     tego wywołania plik zostawał nieaktualny aż do najbliższego
     księgowania — ewidencja w bazie rozjeżdżała się ze śladem na dysku.
 
-    BEZ bramy `wymagaj_kpir`: ewidencja środków
+    BEZ bramy `wymagaj_ksiege_podatkowej`: ewidencja środków
     trwałych jest JEDNA dla obu form prawnych i spółka wprowadza do niej
     majątek dokładnie tą drogą, żeby mieć co amortyzować bilansowo — to
     samo mówi wyjątek `__main__._SRODEK_TRWALY_POZA_BRAMA` i domyślne
@@ -1219,7 +1245,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     bieżący, a to katalog tego roku ma zawierać aktualny
     `srodki-trwale.csv`.
 
-    BEZ bramy `wymagaj_kpir` z tego samego powodu co
+    BEZ bramy `wymagaj_ksiege_podatkowej` z tego samego powodu co
     `przyjmij_srodek_trwaly_i_eksportuj` wyżej — uzupełnienie kartoteki
     nie jest księgowaniem."""
     with operacja(conn, kontekst):
@@ -1245,7 +1271,7 @@ def ustaw_wynagrodzenie_natura(
     """Zapisuje wynagrodzenie w naturze wpisu KPiR, którego koszt jest też w innej kolumnie
     (objaśnienie 22 pkt 2 lit. b). `kwota` to tekst z formularza (przecinek albo kropka), bo
     klienci nie importują `decimal`. Zasady i odmowy robi `kpir.model.ustaw_wynagrodzenie_natura`."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_id, parsuj_kwote(kwota))
 
@@ -1311,7 +1337,7 @@ def drukuj_ksiege(
     Zwraca ``None``, gdy księga roku nie ma wpisów: PDF z samym nagłówkiem
     i zerami wyglądałby jak twierdzenie „w tym roku nic nie zaksięgowano”,
     a program nie ma prawa go wystawić milcząco."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     dane = kpir_wydruk.przygotuj_dane(
         conn, rok, podmiot=f"{cfg.firma_nazwa}, NIP {cfg.firma_nip}"
     )

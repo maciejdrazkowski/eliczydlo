@@ -198,7 +198,7 @@ Przykładowa konfiguracja z danymi fikcyjnymi leży w `config.toml` w korzeniu r
 
 | Sekcja | Zawartość |
 |---|---|
-| `[firma]` | nazwa, NIP, REGON, PKD, forma prawna (`jdg` albo `sp_zoo`), adres |
+| `[firma]` | nazwa, NIP, REGON, PKD, forma prawna (`jdg`, `sp_zoo` albo `sp_cywilna`), adres |
 | `[podatnik]` | dane osoby fizycznej prowadzącej działalność |
 | `[dzialalnosc]` | data rozpoczęcia, model sprzedaży, status VAT |
 | `[sciezki]` | baza, eksporty, katalog dokumentów bieżących |
