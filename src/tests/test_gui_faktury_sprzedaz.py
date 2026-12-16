@@ -966,6 +966,7 @@ def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_miejsce.setText("Warszawa")
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa programistyczna", "1000,00")
 
 def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(

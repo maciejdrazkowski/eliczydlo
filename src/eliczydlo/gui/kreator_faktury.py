@@ -328,7 +328,9 @@ class KreatorFakturyDialog(QDialog):
             self._termin_platnosci = QDateEdit(QDate.currentDate())
             self._termin_platnosci.setCalendarPopup(True)
         self._combo_tryb_vat = QComboBox()
-        self._combo_tryb_vat.addItems(["zwolniony_113", "vat"])
+        # Bez wartości z góry: tryb decyduje o JPK_V7M, więc program nie wybiera go za użytkownika.
+        # Pusty wybór odmawia przed rezerwacją numeru (domena: „Pole tryb VAT”).
+        self._combo_tryb_vat.addItems(["", "zwolniony_113", "vat"])
         # Decyduje o miesiącu, w którym faktura trafi do JPK_V7M
         # — dlatego stoi w nagłówku obok dat, a nie przy
         # pozycjach: dotyczy całej faktury, tak jak moment powstania
