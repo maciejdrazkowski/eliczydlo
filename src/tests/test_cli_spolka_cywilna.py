@@ -13,6 +13,7 @@ from pathlib import Path
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
@@ -112,3 +113,17 @@ def test_cli_liczy_zaliczke_wspolnikow_z_kpir_spolki(tmp_path: Path, capsys) -> 
     kod = main(["--config", str(config), "spolka", "zaliczki", "lista", "--miesiac", "2027-01"])
     assert kod == 0
     assert capsys.readouterr().out.count("zaliczka 1900,00 zł") == 2
+
+
+def test_cli_kod_qr_pit_wspolnikow_odmawia_bez_bramy_pit(tmp_path: Path, capsys) -> None:
+    """PIT-36L płacą wspólnicy, więc krok 6 spółki cywilnej go nie ma. Kod QR tego rodzaju to odmowa
+    z usługi (`przelew_qr.brak_pozycji`), a nie komunikat o bramie PIT: spółka dostaje VAT, nie PIT."""
+    config, _ = _zaloz(tmp_path / "spolka", "sp_cywilna")
+
+    kod = main(
+        ["--config", str(config), "podatki", "qr-przelew", "--okres", "2027-01",
+         "--rodzaj", wplaty.RODZAJ_ZALICZKA_PIT]
+    )
+
+    assert kod == 1
+    assert "nie istnieje za 2027-01" in capsys.readouterr().out
