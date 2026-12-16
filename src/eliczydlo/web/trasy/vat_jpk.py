@@ -29,7 +29,6 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
-from eliczydlo.web import ekrany
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (

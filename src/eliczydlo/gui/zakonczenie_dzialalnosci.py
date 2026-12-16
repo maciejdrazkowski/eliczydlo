@@ -1,0 +1,278 @@
+"""Zakończenie działalności JDG na ekranie Remanenty: data, spis z natury na ten dzień
+ze stawką VAT i wykaz składników majątku (art. 24 ust. 3a ustawy o PIT).
+
+Każdy przycisk woła tę samą funkcję co `python -m eliczydlo dzialalnosc ...` i strona
+(`klienci.polecenia`). Okno niczego nie liczy: pozycje spisu idą jako tekst
+`NAZWA:ILOSC:JM:CENA:STAWKA_VAT`, który parsuje usługa, a kwoty wracają gotowe do pokazania.
+Data zakończenia trafia do dziennika, a config.toml zmienia człowiek, więc okno pokazuje
+blok do wklejenia zamiast go zapisywać."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDateEdit,
+    QDialog,
+    QDialogButtonBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import pokaz_blad_domenowy
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir.srodki_trwale import WierszWykazu
+from eliczydlo.uslugi.zakonczenie import StanZakonczenia, WynikSpisu, WynikZakonczenia
+
+_POL_STAN = "zakonczenie_stan"
+_POL_ZAPISZ_ZAKONCZENIE = "zakonczenie_zapisz"
+_POL_ZAPISZ_SPIS = "zakonczenie_zapisz_spis"
+_POL_WYKAZ = "zakonczenie_wykaz"
+_IDY = (_POL_STAN, _POL_ZAPISZ_ZAKONCZENIE, _POL_ZAPISZ_SPIS, _POL_WYKAZ)
+
+_PODPOWIEDZ_SPISU = (
+    "Jedna pozycja w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT, stawka 23, 8, 5, 0 albo zw. "
+    "Nazwa nie może zawierać dwukropka."
+)
+
+
+class _DialogDaty(QDialog):
+    """Ostatni dzień działalności. Data bez zgody na zapis nic nie zmienia."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zakończenie działalności")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel("Ostatni dzień działalności (włącznie):"))
+        self._data = QDateEdit(QDate.currentDate())
+        self._data.setCalendarPopup(True)
+        self._data.setDisplayFormat("yyyy-MM-dd")
+        uklad.addWidget(self._data)
+        uklad.addWidget(
+            QLabel(
+                "Zapis trafia do dziennika zdarzeń. Blok do config.toml pokaże się po zapisie; "
+                "wklejenie go do configu zostaje po stronie właściciela."
+            )
+        )
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def data(self) -> date:
+        return date(self._data.date().year(), self._data.date().month(), self._data.date().day())
+
+
+class _DialogSpisu(QDialog):
+    """Pozycje spisu z natury na dzień zakończenia albo jawny spis bez towarów."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Spis z natury na dzień zakończenia")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel(_PODPOWIEDZ_SPISU))
+        self._pozycje = QPlainTextEdit()
+        uklad.addWidget(self._pozycje)
+        self._pusty = QCheckBox("Spis wykonany, nic nie było do wymienienia (wartość 0,00 zł)")
+        uklad.addWidget(self._pusty)
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def wiersze(self) -> tuple[str, ...]:
+        return tuple(linia.strip() for linia in self._pozycje.toPlainText().splitlines() if linia.strip())
+
+    def spis_pusty(self) -> bool:
+        return self._pusty.isChecked()
+
+
+class SekcjaZakonczenia(QGroupBox):
+    """Blok „Zakończenie działalności” pod remanentami. Stan (data z configu i skutki) czyta się
+    przy każdym odświeżeniu ekranu; przyciski zapisu są dostępne tylko tam, gdzie mają sens."""
+
+    def __init__(self, kontekst, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__("Zakończenie działalności", parent)
+        self._kontekst = kontekst
+        self._watek = watek
+        self._stan: StanZakonczenia | None = None
+
+        uklad = QVBoxLayout(self)
+        self._opis = QLabel("Wczytywanie stanu zakończenia…")
+        self._opis.setWordWrap(True)
+        uklad.addWidget(self._opis)
+
+        wiersz = QHBoxLayout()
+        self._przycisk_zapisz = QPushButton("Zapisz zakończenie…")
+        self._przycisk_spis = QPushButton("Spis na dzień zakończenia…")
+        self._przycisk_wykaz = QPushButton("Wykaz składników…")
+        for przycisk in (self._przycisk_zapisz, self._przycisk_spis, self._przycisk_wykaz):
+            wiersz.addWidget(przycisk)
+        wiersz.addStretch(1)
+        uklad.addLayout(wiersz)
+
+        self._przycisk_zapisz.clicked.connect(self._zapisz_zakonczenie)
+        self._przycisk_spis.clicked.connect(self._zapisz_spis)
+        self._przycisk_wykaz.clicked.connect(self._pokaz_wykaz)
+
+        for id_polecenia in _IDY:
+            watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        self._ustaw_przyciski(zajety=True)
+
+    # --- stan i blokady ---
+
+    def odswiez(self) -> None:
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_stan_zakonczenia, opis="Stan zakończenia.")
+
+    def _ustaw_przyciski(self, zajety: bool) -> None:
+        stan = self._stan
+        ma_date = stan is not None and stan.data_zakonczenia is not None
+        gotowe = not zajety and stan is not None
+        self._przycisk_zapisz.setEnabled(gotowe and not ma_date)
+        self._przycisk_zapisz.setToolTip(
+            "Data jest już w configu: zmiana wymaga ręcznej edycji config.toml." if ma_date else ""
+        )
+        self._przycisk_spis.setEnabled(gotowe and ma_date)
+        self._przycisk_spis.setToolTip("" if ma_date else "Najpierw zapisz datę zakończenia.")
+        self._przycisk_wykaz.setEnabled(gotowe and ma_date)
+        self._przycisk_wykaz.setToolTip("" if ma_date else "Wykaz liczy się na dzień zakończenia.")
+
+    def _pokaz_stan(self, stan: StanZakonczenia) -> None:
+        self._stan = stan
+        if stan.data_zakonczenia is None:
+            self._opis.setText(
+                "Działalność trwa: w configu nie ma daty zakończenia. Zapisz ją, a program poda blok do "
+                "wklejenia do config.toml."
+            )
+        else:
+            zdania = "<br>".join(stan.konsekwencje)
+            self._opis.setText(
+                f"Działalność kończy się {stan.data_zakonczenia.isoformat()}. Z tej daty wynika:<br>{zdania}"
+            )
+        self._ustaw_przyciski(zajety=False)
+
+    # --- akcje ---
+
+    def _zapisz_zakonczenie(self) -> None:
+        dialog = _DialogDaty(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        koniec = dialog.data()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapisać zakończenie działalności?",
+            f"Zapisać {koniec.isoformat()} jako ostatni dzień działalności? Zapis idzie do dziennika "
+            "zdarzeń i nie cofa się przyciskiem.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPISZ_ZAKONCZENIE,
+            polecenia.zapisz_zakonczenie_dzialalnosci,
+            koniec,
+            opis=f"Zakończenie działalności {koniec.isoformat()}.",
+        )
+
+    def _zapisz_spis(self) -> None:
+        dialog = _DialogSpisu(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wiersze = dialog.wiersze()
+        pusty = dialog.spis_pusty()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapisać spis na dzień zakończenia?",
+            f"Zapisać spis z natury ({len(wiersze)} pozycji"
+            + (", spis bez towarów" if pusty else "")
+            + ")? Remanent końcowy zapisuje się nieodwracalnie.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPISZ_SPIS,
+            polecenia.zapisz_spis_zakonczenia,
+            wiersze,
+            spis_pusty=pusty,
+            opis="Spis z natury na dzień zakończenia.",
+        )
+
+    def _pokaz_wykaz(self) -> None:
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYKAZ,
+            polecenia.pobierz_wykaz_zakonczenia,
+            opis="Wykaz składników majątku na dzień zakończenia.",
+        )
+
+    # --- wyniki ---
+
+    def obsluguje(self, id_polecenia: object) -> bool:
+        return id_polecenia in _IDY
+
+    def wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        """Wołane przez ekran Remanenty dla własnych identyfikatorów: `przyjmij` zużywa kolejkę
+        rewizji, więc jedną odpowiedź odbiera dokładnie jeden właściciel."""
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_STAN:
+            assert isinstance(wynik, StanZakonczenia)
+            self._pokaz_stan(wynik)
+            return
+        if id_polecenia == _POL_ZAPISZ_ZAKONCZENIE:
+            assert isinstance(wynik, WynikZakonczenia)
+            QMessageBox.information(
+                self,
+                "Zakończenie zapisane",
+                "Zakończenie zapisane w dzienniku zdarzeń.\n\n"
+                f"Wklej do config.toml:\n{wynik.do_recznego_wklejenia}\n\n"
+                + "\n".join(wynik.konsekwencje),
+            )
+        elif id_polecenia == _POL_ZAPISZ_SPIS:
+            assert isinstance(wynik, WynikSpisu)
+            QMessageBox.information(
+                self,
+                "Spis zapisany",
+                f"Spis z natury na {wynik.dzien.isoformat()} zapisany.\n"
+                f"Wartość: {formatuj_kwote(wynik.wartosc)} zł. "
+                f"Podatek należny VAT: {formatuj_kwote(wynik.podatek_vat)} zł.",
+            )
+        elif id_polecenia == _POL_WYKAZ:
+            assert isinstance(wynik, tuple)
+            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
+        self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_stan_zakonczenia, opis="Stan zakończenia.")
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_przyciski(zajety=False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+
+def _tekst_wykazu(wiersze: tuple[WierszWykazu, ...]) -> str:
+    """Wykaz jako tekst: jeden składnik w wierszu. Brak składników to zdanie, nie pusta lista."""
+    lista = wiersze
+    if not lista:
+        return "Na dzień zakończenia nie ma składników majątku w ewidencji."
+    linie = [
+        f"{w.lp}. {w.nazwa}; nabycie {w.data_nabycia.isoformat()}; wartość początkowa "
+        f"{formatuj_kwote(w.wartosc_poczatkowa)} zł; metoda {w.metoda_amortyzacji}; "
+        f"odpisy {formatuj_kwote(w.suma_odpisow)} zł"
+        for w in lista
+    ]
+    return "\n".join(linie)

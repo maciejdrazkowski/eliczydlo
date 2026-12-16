@@ -20,12 +20,14 @@ from __future__ import annotations
 
 import csv
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
@@ -376,3 +378,109 @@ def test_eksport_z_nowej_grupy_odswieza_ten_sam_plik(repo: Path, capsys) -> None
     # cokolwiek dotknie bazy.
     with pytest.raises(SystemExit):
         _uruchom(repo, "kpir", "srodek-trwaly", "eksportuj")
+
+
+def test_stawka_bez_podania_idzie_z_wykazu(repo, capsys):
+    # KŚT 487 (zespoły komputerowe) ma 30 % w Wykazie; bez --stawka odpis za wrzesień
+    # 6000 × 0.30 / 12 = 150,00 zł.
+    _remanent(repo)
+    assert (
+        _uruchom(
+            repo, "kpir", "srodek-trwaly", "przyjmij",
+            "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01", "--wartosc", "6000",
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-09") == 0
+    kpir = _wiersze_csv(repo / "dane/eksport/kpir-2026.csv")
+    assert len([w for w in kpir if w["Pozostałe wydatki"] == "150.00"]) == 1
+
+
+def test_samochod_z_kategoria_ksieguje_koszt_po_limicie(repo, capsys):
+    # Samochód 200 000 zł, kategoria c (limit 100 000 zł), stawka 20 %:
+    # odpis 3 333,33 zł, koszt w KPiR 3 333,33 × 100 000 / 200 000 = 1 666,67 zł.
+    _remanent(repo)
+    assert (
+        _uruchom(
+            repo, "kpir", "srodek-trwaly", "przyjmij",
+            "--nazwa", "Samochód", "--kst", "741", "--data", "2026-07-15", "--wartosc", "200000",
+            "--stawka", "0.20", "--kategoria-samochodu", "c",
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-08") == 0
+    kpir = _wiersze_csv(repo / "dane/eksport/kpir-2026.csv")
+    assert len([w for w in kpir if w["Pozostałe wydatki"] == "1666.67"]) == 1
+
+
+def test_jednorazowa_bez_potwierdzenia_uprawnienia_jest_odmowa(repo, capsys):
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Maszyna", "--kst", "491", "--data", "2026-08-01", "--wartosc", "9000",
+        "--metoda", "jednorazowa",
+    )
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_wnip_stawka_za_wysoka_pokazuje_okres_minimalny(repo, capsys):
+    # Art. 22m ust. 1 pkt 4: pozostałe WNiP, minimum 60 miesięcy. Stawka 25 % daje 48 miesięcy.
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Know-how", "--kst", "491", "--data", "2026-08-01",
+        "--wartosc", "9000", "--stawka", "0.25", "--rodzaj", "wnip", "--rodzaj-wnip", "pozostale",
+    )
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie and "60 miesięcy" in wyjscie
+
+
+def test_wnip_bez_rodzaju_mowi_co_podac(repo, capsys):
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Know-how", "--kst", "491", "--data", "2026-08-01",
+        "--wartosc", "9000", "--stawka", "0.20", "--rodzaj", "wnip",
+    )
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie and "Podaj rodzaj: licencja_program" in wyjscie
+
+
+def test_uzywana_licencja_na_programy_przyjeta_zamiast_odmowy_cli(repo, capsys):
+    # Art. 22m ust. 1 pkt 1: licencja na programy 24 miesiące. 50 % × 24 = 12, dopuszczalne.
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Licencja", "--kst", "491", "--data", "2026-08-01",
+        "--wartosc", "9000", "--stawka", "0.50", "--uzywany",
+        "--rodzaj", "wnip", "--rodzaj-wnip", "licencja_program",
+    )
+    assert kod == 0
+    assert "Przyjęto środek trwały id=1" in capsys.readouterr().out
+
+
+def test_jednorazowy_limit_50_000_euro_po_kursie_nbp_w_cli(repo, capsys, monkeypatch):
+    # Kurs 4,3770 z pierwszego dnia roboczego października 2025 (art. 22k ust. 12).
+    # 50 000 euro × 4,3770 = 218 850 zł, zaokrąglone do 1000 zł: 219 000 zł.
+    def kurs_z_dnia(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        assert dzien == date(2025, 10, 1)
+        return nbp.WynikKursu(waluta=waluta, na_dzien=dzien, kurs=Decimal("4.3770"), tabela="x", data_publikacji=dzien)
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_z_dnia)
+    _remanent(repo)
+    przyjecie = [
+        "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Maszyna", "--kst", "487", "--data", "2026-08-01",
+        "--metoda", "jednorazowa", "--potwierdzam-uprawnienie-jednorazowe",
+    ]
+    assert _uruchom(repo, *przyjecie, "--wartosc", "120000") == 0
+    capsys.readouterr()
+    assert _uruchom(repo, *przyjecie, "--wartosc", "110000") == 1
+    wyjscie = capsys.readouterr().out
+    # Suma 120 000 + 110 000 = 230 000 zł > 219 000 zł.
+    assert "BŁĄD" in wyjscie and "219000" in wyjscie

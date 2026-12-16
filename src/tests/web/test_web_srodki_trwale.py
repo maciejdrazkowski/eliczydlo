@@ -24,7 +24,9 @@ import pytest
 from eliczydlo.ksiegi import osoba
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
+from eliczydlo.worker import petla
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_ekranow import ROK, liczba
@@ -320,3 +322,70 @@ def test_strona_podaje_zakup_do_wyboru_i_znika_po_przyjeciu_z_ta_faktura(klient,
         faktura_zakupu_id=faktura,
     )
     assert f'<option value="{faktura}"' not in klient.get("/srodki-trwale").text
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_przyjecie_degresywne_bez_stawki_bierze_wykaz(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Pusta stawka: Wykaz dla KŚT 491 (po przekodowaniu 487) daje 30 %.
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf, nazwa="Serwer", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00",
+        stawka="", metoda="degresywna",
+    )
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 200, odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT metoda_amortyzacji, stawka_amortyzacji_roczna FROM srodek_trwaly"
+    ).fetchone()
+    assert wiersz[0] == "degresywna"
+    assert Decimal(wiersz[1]) == Decimal("0.30")
+
+
+def test_przyjecie_jednorazowe_bez_potwierdzenia_nie_zapisuje_srodka(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00",
+        stawka="", metoda="jednorazowa",
+    )
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 202, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad"
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+
+
+def test_przyjecie_jednorazowe_pobiera_kurs_i_pilnuje_limitu_50_000_euro(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Kurs 4,3770 (art. 22k ust. 12) daje limit 50 000 euro = 219 000 zł. Odpis 230 000 zł przekracza
+    # limit i nie zapisuje środka; odpis 100 000 zł mieści się i zostaje zapisany.
+    def kurs_z_dnia(waluta, dzien, client=None):
+        return nbp.WynikKursu(waluta=waluta, na_dzien=dzien, kurs=Decimal("4.3770"), tabela="x", data_publikacji=dzien)
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_z_dnia)
+    csrf = zaloguj(klient, zegar)
+    odmowa = _dane(
+        csrf, token="token-jednorazowy-odmowa-0123456789", nazwa="Prasa", kst="487",
+        data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="230 000,00", stawka="", metoda="jednorazowa",
+        potwierdzam_uprawnienie_jednorazowe="1",
+    )
+    odp = klient.post("/srodki-trwale/przyjmij", data=odmowa)
+    assert odp.status_code == 202, odp.text
+    # Strona nie ma sieci: kurs i limit liczy worker z zadania, więc po POST środka jeszcze nie ma.
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad"
+    assert "219000" in zadanie.wynik["blad"]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+
+    przyjecie = _dane(
+        csrf, token="token-jednorazowy-przyjecie-0123456789", nazwa="Prasa", kst="487",
+        data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="100 000,00", stawka="", metoda="jednorazowa",
+        potwierdzam_uprawnienie_jednorazowe="1",
+    )
+    odp = klient.post("/srodki-trwale/przyjmij", data=przyjecie)
+    assert odp.status_code == 202, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone"
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE metoda_amortyzacji = 'jednorazowa'") == 1

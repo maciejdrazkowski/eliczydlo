@@ -218,13 +218,18 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
     assert ekran._wybor_rodzaju_wplaty.count() == 0
     with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
         ekran.odswiez()
-    assert ekran._wybor_rodzaju_wplaty.count() == 4
-    rodzaje_okna = {
-        ekran._wybor_rodzaju_wplaty.itemData(i)
-        for i in range(ekran._wybor_rodzaju_wplaty.count())
+    # Czwarta: składki społeczne właściciela (migracja 0135). Odliczane w zeznaniu
+    # rocznym, ale wpłacane z tego samego ekranu, więc są na liście toru PIT.
+    # Piąta: dopłata z zeznania, okres roczny, poza podsumowaniem miesiąca.
+    assert ekran._wybor_rodzaju_wplaty.count() == 5
+    kody_wyboru = {ekran._wybor_rodzaju_wplaty.itemData(i) for i in range(ekran._wybor_rodzaju_wplaty.count())}
+    assert kody_wyboru == {
+        "skladka_zdrowotna",
+        "zaliczka_pit",
+        "vat",
+        "skladki_spoleczne_wlasciciela",
+        "doplata_z_zeznania",
     }
-    assert "zaliczka_cit" not in rodzaje_okna
-    assert "doplata_z_zeznania" in rodzaje_okna
 
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")
@@ -517,6 +522,33 @@ def test_tabele_platnosci_i_skladki_przed_policzeniem_maja_zdanie_nie_gola_ramke
         ekran._przycisk_przelicz_skladke.click()
     assert ekran._tabela_wyliczenie_skladki.rowCount() > 0  # kontrola pozytywna
     assert ekran._etykieta_wyliczenie_skladki_puste.text() == ""
+
+
+def test_ekran_zapisuje_skladki_spoleczne_wlasciciela_do_rejestru(qtbot, watek_gotowy, pomost_zadan):
+    """Nowy rodzaj wybrany w oknie trafia do rejestru wpłat tą samą usługą co CLI i strona."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranPodatki(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
+        ekran.odswiez()
+
+    indeks = ekran._wybor_rodzaju_wplaty.findData("skladki_spoleczne_wlasciciela")
+    assert indeks >= 0
+    ekran._wybor_rodzaju_wplaty.setCurrentIndex(indeks)
+    ekran._pole_data_wplaty.setText("2026-01-20")
+    ekran._pole_okres_wplaty.setText("2026-01")
+    ekran._pole_kwota_wplaty.setText("1788,29")
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == "podatki_wplaty_lista",
+    ):
+        ekran._przycisk_zapisz_wplate.click()
+
+    zapisane = wplaty.lista(watek.conn, rodzaj="skladki_spoleczne_wlasciciela")
+    assert [(w.okres, w.kwota) for w in zapisane] == [("2026-01", Decimal("1788.29"))]
 
 
 def test_zapis_wplaty_mowi_ze_platnosci_sa_nieaktualne_nie_ze_ich_nie_ma(

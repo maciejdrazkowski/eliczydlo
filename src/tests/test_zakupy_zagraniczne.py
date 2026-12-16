@@ -10,6 +10,7 @@ programu."""
 from __future__ import annotations
 
 from eliczydlo.bledy import NieprawidloweDaneError
+import dataclasses
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -25,6 +26,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import zakupy_zagraniczne
@@ -437,9 +439,18 @@ def test_zaplata_przed_wykonaniem_przesuwa_okres_vat_i_wymaga_kursu_z_tego_dnia(
 
 def test_zmiana_stawki_importu_zmienia_podatek_w_tym_samym_scenariuszu(cfg, conn, monkeypatch):
     """Ten sam scenariusz co w teście 11.2026 (netto VAT 1000 x 4,2000 = 4200,00 zł). Ze stawką 23%
-    VAT to 966,00 zł; z podmienioną stawką 22% ma wyjść 4200,00 x 22% = 924,00 zł. Dowód, że
-    wynik czyta klucz, a nie stałą wpisaną w kod."""
-    monkeypatch.setattr(import_uslug, "STAWKA_IMPORTU_USLUG_PROC", Decimal("22"))
+    VAT to 966,00 zł; z podmienioną wartością klucza 22% ma wyjść 4200,00 x 22% = 924,00 zł.
+    Dowód, że wynik czyta rejestr, a nie stałą wpisaną w kod."""
+    monkeypatch.setattr(
+        rejestr_regul,
+        "REGULY",
+        tuple(
+            dataclasses.replace(r, wartosc=Decimal("0.22"))
+            if r.klucz == rejestr_regul.VAT_STAWKA_PODSTAWOWA
+            else r
+            for r in rejestr_regul.REGULY
+        ),
+    )
     wynik = _dodaj_z_datami(
         cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-03",
         numer="DA-VAT-STAWKA", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",

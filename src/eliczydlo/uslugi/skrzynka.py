@@ -41,6 +41,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Dosyłki offline | zapytanie o `faktura_sprzedazy` ze `status='offline'` (kolumny `offline_przypadek`, `offline_przypadek_zakonczono`, migracja 0052 i 0053) | obowiązek dosyłki do KSeF: otwarty dla zadeklarowanej awarii i niedostępności bez daty zakończenia, po terminie dla przypadków z datą |
 | Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą |
 | KSeF | `uslugi.ksef.otwarte_proby` | przerwane wysyłki bez znanego wyniku |
+| Certyfikat KSeF | `uslugi.diagnostyka.stan_sekretow` | certyfikat KSeF środowiska domyślnego wygasa w ciągu 30 dni: pozycja z terminem końca ważności, bo nowy certyfikat wymaga wniosku przed tym dniem |
 | Dziennik | `uslugi.diagnostyka.nieudane_operacje` | nieudane biegi backupu, eksportu, pobrań |
 | Automat KSeF | `uslugi.harmonogram.ostrzezenie_dla_pulpitu` | milczący albo przerwany automat pobierania |
 | Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
@@ -129,11 +130,14 @@ from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zus.kedu import termin_wyrejestrowania
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 __all__ = [
@@ -857,16 +861,29 @@ def _ostatni_zakonczony_okres(
     return max(zakonczone, key=lambda o: o.data_do)
 
 
-def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Termin PIT-4R za każdy rok, w którym jest zatwierdzona lista płac z wypłatą.
-
-    Bez zatwierdzonej listy za rok nie ma czego wykazać, więc nie ma i terminu."""
-    lata = {
+def _lata_wyplat_zatwierdzonych(conn: sqlite3.Connection) -> set[int]:
+    """Lata, w których jest zatwierdzona lista płac z wypłatą."""
+    return {
         lista.data_wyplaty.year
         for lista in place_lista.lista_list(conn)
         if lista.status == place_lista.STATUS_ZATWIERDZONA
     }
+
+
+def _terminy_pit4r(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
+    """Termin PIT-4R za każdy rok, w którym jest zatwierdzona lista płac z wypłatą.
+
+    Bez zatwierdzonej listy za rok nie ma czego wykazać, więc nie ma i terminu. Rok, w którym płatnik
+    zaprzestał działalności, ma termin z dnia zaprzestania (`_terminy_zakonczenia`), nie zwykły."""
+    lata = _lata_wyplat_zatwierdzonych(conn)
+    if koniec is not None:
+        lata = {rok for rok in lata if not _zaprzestanie_w_roku_pit4r(rok, koniec)}
     return terminarz_model.pit4r_roczny(sorted(lata))
+
+
+def _zaprzestanie_w_roku_pit4r(rok: int, koniec: date) -> bool:
+    """Czy zaprzestanie wypada w oknie PIT-4R za `rok`: od 1.01 roku do końca stycznia roku następnego."""
+    return date(rok, 1, 1) <= koniec < date(rok + 1, 2, 1)
 
 
 def _terminy_pit11_na_wniosek(conn: sqlite3.Connection) -> list[tuple[date, str]]:
@@ -1245,6 +1262,35 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     )
 
 
+def _terminy_zakonczenia(conn: sqlite3.Connection, koniec: date) -> tuple[tuple[date, str], ...]:
+    """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec` (nieprzesuwalne).
+
+    ZWUA liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`).
+    Wycena spisu z natury biegnie 14 dni od jego zakończenia; znika, gdy spis z tego dnia już
+    zapisano z pozycjami i wartościami."""
+    zwua = termin_wyrejestrowania(
+        koniec,
+        "ZUS ZWUA: wyrejestrowanie z ubezpieczeń po zakończeniu działalności (7 dni od ostatniego dnia tytułu)",
+    )
+    wynik = [zwua]
+    spis_zapisany = conn.execute(
+        "SELECT 1 FROM remanent WHERE rok = ? AND typ = 'koncowy'", (koniec.year,)
+    ).fetchone()
+    if spis_zapisany is None:
+        wynik.append(
+            (
+                koniec + timedelta(days=terminarz_model.DNI_NA_WYCENE_SPISU),
+                f"Wycena spisu z natury na dzień zakończenia {koniec.isoformat()}: najpóźniej "
+                f"{terminarz_model.DNI_NA_WYCENE_SPISU} dni od zakończenia spisu",
+            )
+        )
+    # Termin PIT-4R przy zaprzestaniu to dzień zaprzestania, nieprzesuwalny (art. 38 ust. 1b ustawy o PIT).
+    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
+        if _zaprzestanie_w_roku_pit4r(rok, koniec):
+            wynik.append(terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec))
+    return tuple(wynik)
+
+
 def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
     """Zgłoszenie VAT-R przed zmianą statusu VAT na czynny w profilu podatnika.
 
@@ -1306,24 +1352,32 @@ def terminy_podmiotu(
     # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK_V7 tylko gdy
     # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`;
     # JPK_PKPiR i JPK_ST wchodzą tylko za rok, którego obowiązek profil rozstrzyga.
+    koniec = cfg.data_zakonczenia
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
-        dzisiaj, jpk_za_rok=jpk_za_rok, jpk_uwaga=jpk_uwaga
+        dzisiaj, jpk_za_rok=jpk_za_rok, jpk_uwaga=jpk_uwaga, po_zakonczeniu=koniec
     )
+    reguly_cykliczne: tuple[tuple[int, str], ...] = (
+        terminarz_model.REGULA_DRA,
+        terminarz_model.REGULA_ZALICZKA_PIT,
+        *_reguly_jpk(cfg, conn, dzisiaj),
+    )
+    if koniec is not None:
+        reguly_cykliczne = tuple(
+            r for r in reguly_cykliczne if terminarz_model.regula_obowiazuje_do(r, dzisiaj, koniec)
+        )
+        nieprzesuwane = [*nieprzesuwane, *_terminy_zakonczenia(conn, koniec)]
     return sorted(
         [
             *najblizsze(
                 dzisiaj,
-                reguly_cykliczne=(
-                    terminarz_model.REGULA_DRA,
-                    terminarz_model.REGULA_ZALICZKA_PIT,
-                    *_reguly_jpk(cfg, conn, dzisiaj),
-                ),
+                reguly_cykliczne=reguly_cykliczne,
                 terminy_jednorazowe=(
+
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
-                    *_terminy_pit4r(conn),
+                    *_terminy_pit4r(conn, koniec),
                     *_terminy_pit11(conn),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
@@ -1577,6 +1631,55 @@ def _pozycje_terminow(
         )
         + _pozycje_towarzyszace(cfg, conn, dzisiaj)
         + _pozycja_konca_poza_ksef(dzisiaj)
+        + _pozycje_wyrejestrowania_vat(cfg, conn)
+    )
+
+
+def _pozycje_wyrejestrowania_vat(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Wyrejestrowanie z VAT po zakończeniu JDG: do 2026 VAT-Z, od 2027 wniosek o wykreślenie z CEIDG
+    zamiast VAT-Z (art. 96 ust. 6, 6a i 6b ustawy o VAT, DU/2026/1270).
+
+    Ustawa nie podaje terminu zgłoszenia, więc pozycja nie ma daty i nie wynika z niej żadna data. Znika,
+    gdy w rejestrze złożeń jest odnotowane złożenie tego dokumentu od dnia zakończenia."""
+    koniec = cfg.data_zakonczenia
+    if koniec is None or uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    if koniec.year >= uslugi_zakonczenie.ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
+        rodzaje: tuple[str, ...] = ("CEIDG-1", "VAT-Z")
+        rodzaj_pozycji = "CEIDG-1"
+        kanal = "ceidg"
+        tytul = "Wniosek o wykreślenie z CEIDG zamiast VAT-Z"
+        zdanie = (
+            "Od 1.01.2027 wniosek o wykreślenie z CEIDG zastępuje VAT-Z (art. 96 ust. 6a i 6b ustawy o VAT); "
+            "bez takiego wniosku trzeba złożyć VAT-Z. Ustawa nie podaje terminu, więc program nie liczy daty."
+        )
+    else:
+        rodzaje = ("VAT-Z",)
+        rodzaj_pozycji = "VAT-Z"
+        kanal = "inny"
+        tytul = "Zgłoszenie zaprzestania VAT-Z"
+        zdanie = (
+            "Zgłoszenie zaprzestania działalności w VAT (art. 96 ust. 6 ustawy o VAT). "
+            "Ustawa nie podaje terminu, więc program nie liczy daty."
+        )
+    if any(uslugi_zlozenia.czy_zlozono_bezokresowo_od(conn, rodzaj=r, od=koniec) for r in rodzaje):
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"wyrejestrowanie-vat:{rodzaj_pozycji}:{koniec.isoformat()}",
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul=tytul,
+            zdanie=zdanie,
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa=(
+                f"python -m eliczydlo zlozenia dodaj --kanal {kanal} --rodzaj {rodzaj_pozycji} "
+                f"--zlozono RRRR-MM-DD"
+            ),
+        ),
     )
 
 
@@ -1738,6 +1841,45 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 # --- źródło 6: automat pobierania KSeF -------------------------------------
 
 
+#: Od ilu dni przed końcem ważności certyfikatu KSeF pozycja trafia do skrzynki. Nowy
+#: certyfikat wymaga wniosku i czasu na obsługę, a po wygaśnięciu uwierzytelnienie się nie uda.
+DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
+
+
+def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Certyfikat KSeF w środowisku domyślnym wygasa w ciągu `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`
+    dni. Brak certyfikatu w sekretach to brak pozycji, nie zgadywany termin. Config bez sekcji
+    `[ksef]` oznacza, że program nie korzysta z KSeF, więc nie ma czego pilnować."""
+    try:
+        srodowisko = cfg.ksef_srodowisko_domyslne
+    except KeyError:
+        return ()
+    stan = uslugi_diagnostyka.stan_sekretow(cfg, srodowisko)
+    if not stan.certyfikat_wygasa_tekst:
+        return ()
+    wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+    dni = (wygasa - dzisiaj).days
+    if dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
+            kategoria="Terminy",
+            waga="Wysoki" if dni <= 7 else "Średni",
+            tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
+            zdanie=(
+                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
+                f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+            ),
+            termin=wygasa,
+            termin_tekst=_termin_tekst(wygasa, dzisiaj),
+            zrodlo="KSeF",
+            cel_nawigacji="Centrum systemu",
+            naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+        ),
+    )
+
+
 def _pozycje_automatu(
     conn: sqlite3.Connection, *, teraz: datetime
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -1890,6 +2032,19 @@ def _pozycje_umow(
 _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
     {
         rejestr_regul.PIT_LINIOWY_STAWKA,
+        rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+        rejestr_regul.AMORT_JEDNORAZOWY_LIMIT_EURO,
+        rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL,
+        rejestr_regul.WNIP_OKRES_LICENCJA_PROGRAM,
+        rejestr_regul.WNIP_OKRES_LICENCJA_FILM_EMISJA,
+        rejestr_regul.WNIP_OKRES_PRACE_ROZWOJOWE,
+        rejestr_regul.WNIP_OKRES_POZOSTALE,
+        rejestr_regul.SAMOCHOD_LIMIT_KAT_A,
+        rejestr_regul.SAMOCHOD_LIMIT_KAT_B,
+        rejestr_regul.SAMOCHOD_LIMIT_KAT_C,
+        rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE,
+        rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A,
+        rejestr_regul.SAMOCHOD_UDZIAL_POZA_MAJATKIEM,
         rejestr_regul.PIT_SKALA_STAWKA_I,
         rejestr_regul.PIT_SKALA_STAWKA_II,
         rejestr_regul.PIT_SKALA_PROG,
@@ -1995,6 +2150,13 @@ _KLUCZE_WSPOLNE = frozenset(
         # dotyczy każdego pracodawcy, więc listy płac JDG i spółki czytają go tak samo.
         rejestr_regul.CHOROBOWE_LIMIT_DNI,
         rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50,
+        # Podwyższenie i zmiana stawki amortyzacji z art. 22i ustawy o PIT oraz art. 16i ustawy o CIT:
+        # obie formy liczą odpisy z tych współczynników.
+        rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU,
+        rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_POGORSZONE,
+        rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_ZLE,
+        rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
+        rejestr_regul.AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
     }
 )
 
@@ -3431,6 +3593,7 @@ def skrzynka_pracy(
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
         ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
+        ("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),

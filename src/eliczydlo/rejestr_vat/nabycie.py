@@ -31,7 +31,7 @@ from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.faktury.model import STAWKI_Z_VAT
+from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import obowiazek_wdt, okres_miesieczny
 from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
@@ -85,8 +85,13 @@ def _zaokr(kwota: Decimal) -> Decimal:
     return kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
+#: Stawki, z których liczy się VAT od nabycia: 23 i 8 z rejestru reguł, 5 jako stała (patrz
+#: `faktury.model.procent_stawki`).
+_STAWKI_Z_VAT = (*KLUCZE_STAWEK_VAT, "5")
+
+
 def _stawka(stawka_vat: str) -> Decimal:
-    if stawka_vat not in STAWKI_Z_VAT:
+    if stawka_vat not in _STAWKI_Z_VAT:
         raise NieprawidloweDaneError(
             f"Stawka {stawka_vat!r} nie jest stawką podstawową ani obniżoną: wpisz 23, 8 albo 5 "
             "(stawka wynika z rodzaju towaru).",

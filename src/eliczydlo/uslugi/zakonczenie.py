@@ -1,0 +1,245 @@
+"""Zakończenie działalności JDG: data, spis z natury na ten dzień, wykaz składników majątku
+i zdarzenia, które z niej wynikają (ZWUA, wycena spisu, ostatnia zaliczka, VAT).
+
+Datę zakończenia czyta `Konfiguracja.data_zakonczenia` z `config.toml [dzialalnosc]`. Ta funkcja
+jej NIE zapisuje do pliku: zostawia ślad w dzienniku zdarzeń i zwraca tekst do ręcznego wklejenia.
+Dopóki tekst nie trafi do configu, program traktuje działalność jako trwającą, a ślad w dzienniku
+jest dowodem zgłoszenia, nie stanem programu.
+
+Spis z natury i wykaz liczą się z danych w bazie. Brak stawki VAT przy pozycji spisu to odmowa, nie
+wartość domyślna (reguła 5)."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
+
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi.kpir import wymagaj_kpir
+from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zus.kedu import termin_wyrejestrowania
+
+#: Pierwszy rok, od którego VAT-Z zastępuje wniosek o wykreślenie z CEIDG (DU/2026/1270, art. 96
+#: ust. 6a i 6b ustawy o VAT).
+ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z = 2027
+
+
+@dataclass(frozen=True)
+class WynikZakonczenia:
+    data_zakonczenia: date
+    #: Blok do wklejenia do config.toml; program go nie zapisuje sam.
+    do_recznego_wklejenia: str
+    #: Co z dnia zakończenia wynika (terminy, zaliczki, VAT). Tekst gotowy dla ekranu i CLI.
+    konsekwencje: tuple[str, ...]
+    dziennik_id: int
+
+
+@dataclass(frozen=True)
+class StanZakonczenia:
+    """Odczyt bez zapisu: data z configu i to, co z niej wynika. `None`, gdy działalność trwa."""
+
+    data_zakonczenia: date | None
+    konsekwencje: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class WynikSpisu:
+    remanent_id: int
+    rok: int
+    dzien: date
+    wartosc: Decimal
+    podatek_vat: Decimal
+
+
+def _wymagaj_zakonczenia(cfg: Konfiguracja) -> date:
+    koniec = cfg.data_zakonczenia
+    if koniec is None:
+        raise KonfiguracjaError(
+            "Brak [dzialalnosc] data_zakonczenia w config.toml: działalność trwa. Najpierw wpisz "
+            "zakończenie: `python -m eliczydlo dzialalnosc zakonczenie --data RRRR-MM-DD`.",
+            kod="konfiguracja.brak_data_zakonczenia",
+        )
+    return koniec
+
+
+def konsekwencje_zakonczenia(koniec: date) -> tuple[str, ...]:
+    """Zdania o tym, co z dnia `koniec` wynika. Terminy liczy terminarz, nie ten tekst."""
+    zwua, _ = termin_wyrejestrowania(koniec, "ZWUA")
+    wycena = koniec + timedelta(days=terminarz_model.DNI_NA_WYCENE_SPISU)
+    rok_zaliczki, miesiac_zaliczki = (koniec.year + 1, 1) if koniec.month == 12 else (koniec.year, koniec.month + 1)
+    zaliczka = terminarz_model.przesun_na_dzien_roboczy(
+        date(rok_zaliczki, miesiac_zaliczki, terminarz_model.REGULA_ZALICZKA_PIT[0])
+    )
+    pit_termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec.year + 1, 4, 30))
+    zdania = [
+        f"Spis z natury na dzień {koniec.isoformat()}: remanent końcowy z pozycjami i stawkami VAT "
+        "(`python -m eliczydlo dzialalnosc spis`).",
+        f"ZWUA (wyrejestrowanie z ubezpieczeń) do {zwua.isoformat()}: ostatni dzień tytułu {koniec.isoformat()}.",
+        f"Wycena spisu z natury do {wycena.isoformat()}.",
+        f"Zaliczka PIT za {koniec.year}-{koniec.month:02d} do {zaliczka.isoformat()} zostaje; "
+        "za kolejne miesiące zaliczki nie ma.",
+        f"PIT-36L i JPK_PKPiR za rok zakończenia do {pit_termin.isoformat()} (ustawowo 30 kwietnia).",
+    ]
+    zdania.append(
+        f"Podatek od spisu z natury wchodzi do P_33 deklaracji VAT za okres obejmujący {koniec.isoformat()} "
+        "(art. 14 ust. 5 ustawy o VAT); za miesiąc to JPK_V7M, za kwartał JPK_V7K."
+    )
+    if koniec.year < ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
+        zdania.append(
+            "Informacja o spisie (art. 14 ust. 5 zdanie drugie w brzmieniu obowiązującym do 31.12.2026) "
+            "nie jest wytwarzana przez program."
+        )
+    if koniec.year >= ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
+        zdania.append(
+            "Wykreślenie z rejestru VAT: od 1.01.2027 wniosek o wykreślenie z CEIDG zastępuje VAT-Z "
+            "(art. 96 ust. 6a i 6b ustawy o VAT, DU/2026/1270); VAT-Z składa się tylko bez takiego wniosku."
+        )
+    else:
+        zdania.append(
+            "Wykreślenie z rejestru VAT: zgłoszenie zaprzestania, VAT-Z (art. 96 ust. 6 ustawy o VAT). "
+            "Ustawa nie podaje terminu, więc program go nie liczy."
+        )
+    return tuple(zdania)
+
+
+def stan_zakonczenia(cfg: Konfiguracja) -> StanZakonczenia:
+    """Czysty odczyt: data z configu i zdania o skutkach. Bez zapisu i bez wymagania KPiR,
+    więc ekran spółki też może pokazać, że działalność nie ma daty zakończenia."""
+    koniec = cfg.data_zakonczenia
+    return StanZakonczenia(
+        data_zakonczenia=koniec,
+        konsekwencje=konsekwencje_zakonczenia(koniec) if koniec is not None else (),
+    )
+
+
+def zapisz_zakonczenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_zakonczenia: date,
+    *,
+    kontekst: Kontekst,
+) -> WynikZakonczenia:
+    """Zapisuje w dzienniku datę zakończenia i zwraca blok do wklejenia do config.toml.
+
+    Odmawia, gdy działalność nie jest JDG (spółka ma inne zakończenie), gdy data wypada przed
+    rozpoczęciem, albo gdy config już ją ma: druga data to decyzja, której program nie podejmuje."""
+    wymagaj_kpir(cfg)
+    if cfg.data_zakonczenia is not None:
+        raise KonfiguracjaError(
+            f"config.toml ma już data_zakonczenia = {cfg.data_zakonczenia.isoformat()}. "
+            "Zmiana zakończenia wymaga ręcznej edycji configu.",
+            kod="konfiguracja.data_zakonczenia_juz_jest",
+        )
+    if data_zakonczenia < cfg.data_rozpoczecia:
+        raise NieprawidloweDaneError(
+            f"Data zakończenia {data_zakonczenia.isoformat()} wypada przed rozpoczęciem działalności "
+            f"({cfg.data_rozpoczecia.isoformat()}).",
+            kod="zakonczenie.data_przed_startem",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wpis_id = dziennik.zapisz(
+                conn,
+                "dzialalnosc_zakonczenie",
+                "dzialalnosc",
+                dane_po={"data_zakonczenia": data_zakonczenia.isoformat()},
+            )
+    return WynikZakonczenia(
+        data_zakonczenia=data_zakonczenia,
+        do_recznego_wklejenia=f"[dzialalnosc]\ndata_zakonczenia = {data_zakonczenia.isoformat()}",
+        konsekwencje=konsekwencje_zakonczenia(data_zakonczenia),
+        dziennik_id=wpis_id,
+    )
+
+
+def pozycje_spisu_z_wierszy(wiersze: tuple[str, ...]) -> tuple[kpir_model.PozycjaRemanentu, ...]:
+    """Pozycje spisu z tekstu `NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT`, jedna w wierszu.
+
+    Stawka VAT jest obowiązkowa w każdej pozycji (art. 14 ust. 5 ustawy o VAT); jej dozwolone
+    wartości pilnuje `kpir.model.zapisz_pozycje_remanentu`. Nazwa nie może zawierać `:`."""
+    pozycje: list[kpir_model.PozycjaRemanentu] = []
+    for numer, wiersz in enumerate(wiersze, start=1):
+        czesci = wiersz.split(":")
+        if len(czesci) != 5:
+            raise NieprawidloweDaneError(
+                f"Pozycja spisu nr {numer} ma zły format. Oczekiwano "
+                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT' (nazwa bez dwukropka).",
+                kod="zakonczenie.spis_zly_format",
+            )
+        nazwa, ilosc, jm, cena, stawka = (czesc.strip() for czesc in czesci)
+        try:
+            ilosc_dec = Decimal(ilosc)
+            cena_dec = Decimal(cena)
+        except InvalidOperation as blad:
+            raise NieprawidloweDaneError(
+                f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami.",
+                kod="zakonczenie.spis_nieliczbowa",
+            ) from blad
+        pozycje.append(
+            kpir_model.PozycjaRemanentu(
+                nazwa=nazwa,
+                ilosc=ilosc_dec,
+                jm=jm,
+                cena_jednostkowa=cena_dec,
+                stawka_vat=stawka,
+            )
+        )
+    return tuple(pozycje)
+
+
+def zapisz_spis_zakonczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wiersze: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    spis_pusty: bool,
+) -> WynikSpisu:
+    """Remanent końcowy na dzień zakończenia: wartość to suma pozycji (nie wpisana z zewnątrz),
+    a każda pozycja niesie stawkę VAT. Zapis idzie przez `uslugi.kpir.zapisz_remanent_koncowy_i_
+    eksportuj`, więc obowiązują tam te same odmowy i ten sam eksport co przy spisie na 31.12.
+    Spis bez towarów (wartość zero) wymaga jawnego `spis_pusty=True`; brak pozycji bez tej zgody
+    to pomyłka formularza, nie spis, więc odmowa."""
+    wymagaj_kpir(cfg)
+    koniec = _wymagaj_zakonczenia(cfg)
+    if bool(wiersze) == spis_pusty:
+        raise NieprawidloweDaneError(
+            "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "
+            "nie idą razem, a brak obu to pomyłka, nie spis.",
+            kod="zakonczenie.spis_bez_pozycji_ani_zgody",
+        )
+    pozycje = pozycje_spisu_z_wierszy(wiersze)
+    wartosc = sum((p.wartosc for p in pozycje), Decimal("0"))
+    podatek_vat = sum((p.podatek_vat for p in pozycje), Decimal("0"))
+    wynik = uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=koniec.year,
+        data_spisu=koniec,
+        wartosc=wartosc,
+        pozycje=list(pozycje),
+    )
+    return WynikSpisu(
+        remanent_id=wynik.remanent_id,
+        rok=koniec.year,
+        dzien=koniec,
+        wartosc=wartosc,
+        podatek_vat=podatek_vat,
+    )
+
+
+def wykaz_skladnikow(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
+    """Wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT). Czysty odczyt."""
+    wymagaj_kpir(cfg)
+    return kpir_srodki_trwale.wykaz_skladnikow_na_dzien(conn, _wymagaj_zakonczenia(cfg))

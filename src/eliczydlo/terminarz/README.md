@@ -1,0 +1,25 @@
+# Terminarz
+
+Moduł liczy terminy podatkowe, składkowe i rejestrowe na podstawie danych podmiotu. Nie zna
+stawek ani kwot: rok bez wzoru albo bez stawki to odmowa w module, który liczy wartość.
+
+## Co tu jest
+
+- `model.py`: terminy miesięczne, kwartalne i roczne (zaliczka PIT `REGULA_ZALICZKA_PIT`, PIT-4R,
+  VAT-UE, roczne KPiR `roczne_kpir`), terminy cykliczne (`wystapienia`), najbliższy termin
+  (`najblizsze`) i przesuwanie na dzień roboczy (`przesun_na_dzien_roboczy`).
+- `swieta.py`: Wielkanoc, święta ustawowe i ostatni dzień roboczy przed datą.
+- `ics.py`: eksport terminów do pliku kalendarza (`buduj`).
+
+## Zakończenie działalności
+
+Po dniu `data_zakonczenia` z `[dzialalnosc]` terminy przestają wynikać z działalności. Zostają:
+
+- zaliczka PIT za miesiąc zakończenia, płatna do 20. dnia następnego miesiąca;
+- ZWUA do 7 dni od ostatniego dnia tytułu ubezpieczeń (`zus/kedu.py`, `termin_wyrejestrowania`);
+- wycena spisu z natury do 14 dni od jego zakończenia (`DNI_NA_WYCENE_SPISU`, § 22 ust. 7 rozporządzenia, DU/2025/1299);
+- PIT-36L i JPK_PKPiR za rok zakończenia do 30 kwietnia następnego roku.
+
+Nie ma już miesięcznych zaliczek ani deklaracji za kolejne miesiące, a spis z natury nie pojawia się
+jako termin po dacie zakończenia. Wyliczenie robi `uslugi.skrzynka.terminy_podmiotu`, a tekst
+dla okna i strony bierze `uslugi.zakonczenie.konsekwencje_zakonczenia`.

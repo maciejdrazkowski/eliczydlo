@@ -147,6 +147,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.kontrahenci.vies:WynikVies",
     "eliczydlo.kpir.model:CiaglaoscRemanentow",
     "eliczydlo.kpir.model:PozycjaRemanentu",
+    "eliczydlo.kpir.srodki_trwale:WierszWykazu",
     "eliczydlo.kpir.srodki_trwale:WynikZbycia",
     "eliczydlo.kpir.reguly:PropozycjaReguly",
     "eliczydlo.kpir.reguly:RegulaZakupu",
@@ -231,6 +232,9 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.wezwania:PropozycjaWezwania",
     "eliczydlo.uslugi.wezwania:WynikWezwania",
     "eliczydlo.uslugi.wynagrodzenie_platnika:WynikZlozeniaDra",
+    "eliczydlo.uslugi.zakonczenie:StanZakonczenia",
+    "eliczydlo.uslugi.zakonczenie:WynikSpisu",
+    "eliczydlo.uslugi.zakonczenie:WynikZakonczenia",
     "eliczydlo.uslugi.zdarzenia_podmiotu:PotwierdzeniePkd",
     "eliczydlo.uslugi.zdarzenia_podmiotu:Zdarzenie",
     "eliczydlo.uslugi.zus:PlikDraKedu",
@@ -238,6 +242,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.zus:WymogDraRca",
     "eliczydlo.uslugi.jpk_kr_pd:StanZer",
     "eliczydlo.uslugi.jpk_kr_pd:WynikGeneracjiKrPd",
+    "eliczydlo.zus.kedu:DaneDraCz2",
 )
 
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.

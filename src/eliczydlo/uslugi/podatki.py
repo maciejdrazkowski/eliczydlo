@@ -341,7 +341,7 @@ def dane_ewidencji_wplat(
     `None` (domyślnie) zachowuje dotychczasowe zachowanie — cała ewidencja
     roku, jak dziś woła `gui.polecenia.pobierz_dane_ewidencji_wplat`."""
     pozycje = wplaty.lista(conn, rok=rok, rodzaj=rodzaj)
-    # `RODZAJE_TORU_PIT`, a nie `RODZAJE` (komplet) — od w którym
+    # `RODZAJE_EWIDENCJI_PIT`, a nie `RODZAJE` (komplet) — od w którym
     # doszła `zaliczka_cit`. Ten moduł jest torem PIT osoby fizycznej i
     # jego jedyny czytelnik, ekran „Podatki", też nim jest: lista wyboru
     # z pozycją „zaliczka CIT" oferowałaby przedsiębiorcy zapis wpłaty
@@ -349,8 +349,10 @@ def dane_ewidencji_wplat(
     # wiersz „zaliczka CIT: 0,00 zł" pod każdą ewidencją jednoosobowej
     # działalności. Sam ZAPIS waliduje się dalej pełnym `RODZAJE` —
     # tabela `wplata` jest jedna dla obu torów i tak ma zostać.
+    # Składki społeczne właściciela są w tym zbiorze, a nie w `RODZAJE_TORU_PIT`,
+    # bo ten drugi to krok zaliczki miesiąca (patrz `wplaty.RODZAJE_EWIDENCJI_PIT`).
     rodzaje_do_podsumowania = (
-        (rodzaj,) if rodzaj is not None else wplaty.RODZAJE_TORU_PIT
+        (rodzaj,) if rodzaj is not None else wplaty.RODZAJE_EWIDENCJI_PIT
     )
 
     czesci = []
@@ -377,7 +379,7 @@ def dane_ewidencji_wplat(
         # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
-            for kod in (*wplaty.RODZAJE_TORU_PIT, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
+            for kod in (*rodzaje_do_podsumowania, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
         ),
     )
 
@@ -635,6 +637,14 @@ def _zeznanie_obejmujace_wplate(
             return None
         rok = okres_obrotowy.data_od.year
         kandydaci = ((zlozenia_model.WARUNEK_CIT8, "CIT-8"),)
+    elif rodzaj == wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA:
+        # Odliczenie kasowe: składka wchodzi do zeznania roku dnia wpłaty, obu
+        # wersji zeznania (skala i liniowiec) ten sam przepis art. 26 ust. 1 pkt 2.
+        rok = data_wplaty.year
+        kandydaci = (
+            (zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),
+            (zlozenia_model.WARUNEK_PIT36, "PIT-36"),
+        )
     else:
         return None
     for warunek, nazwa in kandydaci:

@@ -63,7 +63,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, stawki, straty
+from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, skladki_spoleczne, stawki, straty
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,10 @@ class DaneRoczneP36:
     remanent_koncowy: Decimal
     korekta_remanentowa: Decimal
     dochod_roczny: Decimal
-    #: Dochód z DZIAŁALNOŚCI do podstawy: `dochod_roczny` nie mniej niż zero,
+    #: Składki społeczne właściciela zapłacone w roku (kasowo), odejmowane od
+    #: `dochod_roczny` przed podstawą (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT).
+    odliczenie_skladek_spolecznych: Decimal
+    #: Dochód z DZIAŁALNOŚCI do podstawy: `dochod_roczny` po składkach społecznych nie mniej niż zero,
     #: NIE zaokrąglony. Strata nie kompensuje dochodu z pracy. Danina bierze
     #: tę liczbę, żeby zaokrąglić sumę z PIT-11 raz (art. 63 Ordynacji).
     dochod_dzialalnosci: Decimal
@@ -187,14 +190,18 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
 
-    # Sanity (nie test — asercja architektoniczna, ten sam wzorzec co
-    # `pit36l_roczny.wylicz`): baza dochodu BEZ korekty remanentowej,
-    # policzona jednym strzałem SQL (kpir.zamkniecie_roku), musi się
-    # zgadzać z akumulacją miesiąc po miesiącu (podatki.deklaracja).
-    dochod_bez_korekty = przychod_roczny - koszty_roczne
-    assert dochod_bez_korekty == wynik_grudzien.dochod_narastajaco, (
-        f"Rozjazd sum: kpir.zamkniecie_roku={dochod_bez_korekty} vs "
-        f"podatki.deklaracja narastająco={wynik_grudzien.dochod_narastajaco}"
+    # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
+    # (kpir.zamkniecie_roku) muszą się zgadzać z akumulacją miesiąc po miesiącu
+    # (podatki.deklaracja). Dochodu narastająco nie porównujemy wprost: przebieg
+    # miesięczny odejmuje już składki społeczne z kartoteki, więc dochód miesięczny
+    # jest pomniejszony o nie, a dochód roczny z KPiR nie.
+    assert przychod_roczny == wynik_grudzien.przychod_narastajaco, (
+        f"Rozjazd przychodu: kpir.zamkniecie_roku={przychod_roczny} vs "
+        f"podatki.deklaracja narastająco={wynik_grudzien.przychod_narastajaco}"
+    )
+    assert koszty_roczne == wynik_grudzien.koszty_narastajaco, (
+        f"Rozjazd kosztów: kpir.zamkniecie_roku={koszty_roczne} vs "
+        f"podatki.deklaracja narastająco={wynik_grudzien.koszty_narastajaco}"
     )
 
     # Progi skali czytane na ten sam dzień, na który `wylicz_narastajaco`
@@ -222,7 +229,10 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     # Dochód z działalności (nie mniej niż zero, strata nie kompensuje pracy)
     # plus składnik z PIT-11: jedna podstawa, zaokrąglona RAZ przez `podstawa_skali`
     # (art. 63 § 1 Ordynacji). Zaokrąglenie składowej osobno dałoby podwójne.
-    dochod_dzialalnosci = max(dochod_roczny, Decimal("0"))
+    odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
+        conn, rok=rok, miesiac_startowy=miesiac_startowy
+    )
+    dochod_dzialalnosci = max(dochod_roczny - odliczenie_skladek_spolecznych, Decimal("0"))
     podstawa_przed_strata = obliczenia.podstawa_skali(dochod_dzialalnosci + skladnik.podstawa)
     podstawa_opodatkowania = obliczenia.podstawa_skali(
         dochod_dzialalnosci + skladnik.podstawa - strata_odliczona
@@ -255,6 +265,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
         remanent_koncowy=remanent_koncowy,
         korekta_remanentowa=korekta_remanentowa,
         dochod_roczny=dochod_roczny,
+        odliczenie_skladek_spolecznych=odliczenie_skladek_spolecznych,
         dochod_dzialalnosci=dochod_dzialalnosci,
         podstawa_przed_strata=podstawa_przed_strata,
         strata_odliczona=strata_odliczona,
@@ -318,7 +329,8 @@ odliczenie składki zdrowotnej dotyczy wyłącznie podatku liniowego (art.
 
 | Pozycja | Kwota |
 |---|---|
-| Dochód z działalności (nie mniej niż zero) | {dane.dochod_dzialalnosci} zł |
+| Odliczenie składek społecznych zapłaconych w roku (art. 26 ust. 1 pkt 2 lit. a) | {dane.odliczenie_skladek_spolecznych} zł |
+| Dochód z działalności po składkach społecznych (nie mniej niż zero) | {dane.dochod_dzialalnosci} zł |
 {wiersz_straty}| Dochód ze stosunku pracy z PIT-11 po składkach (art. 27 ust. 1) | {dane.podstawa_z_pracy} zł |
 | Podstawa przed odliczeniem straty (zaokrąglona do pełnych zł) | {dane.podstawa_przed_strata} zł |
 | Strata z lat ubiegłych odliczona (art. 9 ust. 3) | {dane.strata_odliczona} zł |

@@ -146,6 +146,9 @@ class RozliczenieRoczneSkladki:
     #: Rok kalendarzowy, z którego bierze się roczna podstawa wymiaru.
     rok_dochodu: int
     roczna_podstawa: Decimal
+    #: Składki społeczne właściciela zapłacone w roku dochodu (kasowo), odjęte od
+    #: dochodu przed `roczna_podstawa` (art. 81 ust. 2 ustawy o świadczeniach).
+    skladki_spoleczne_odliczone: Decimal
     #: Przychód ze zbycia składników majątku za rok dochodu — art. 14
     #: ust. 2 pkt 1 i 19 ustawy o PIT. Wyłączony z `roczna_podstawa`,
     #: chyba że `zbycie_wliczone`.
@@ -400,6 +403,14 @@ def wylicz(
     przychod_zbycia, koszt_zbycia = _sumy_zbycia_majatku_roku(conn, rok_dochodu)
     if not wlicz_zbycie_majatku:
         roczna_podstawa = roczna_podstawa - przychod_zbycia + koszt_zbycia
+    # Składki społeczne opłacone w roku dochodu pomniejszają roczną podstawę
+    # (art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej), kasowo.
+    skladki_spoleczne_odliczone = skladki_spoleczne.odliczenie_zaplacone_w_roku(
+        conn,
+        rok=rok_dochodu,
+        miesiac_startowy=zamkniecie_roku.miesiac_startowy_roku(conn, rok_dochodu),
+    )
+    roczna_podstawa = roczna_podstawa - skladki_spoleczne_odliczone
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
 
     miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(conn, rok_dochodu)
@@ -440,6 +451,7 @@ def wylicz(
         suma_skladek_zaplaconych=_suma_zaplaconych(conn, miesiace),
         rok_dochodu=rok_dochodu,
         roczna_podstawa=roczna_podstawa,
+        skladki_spoleczne_odliczone=skladki_spoleczne_odliczone,
         przychod_zbycia_majatku=przychod_zbycia,
         koszt_zbycia_majatku=koszt_zbycia,
         zbycie_wliczone=wlicz_zbycie_majatku,
@@ -549,7 +561,8 @@ do sumy. Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
 
 | Pozycja | Kwota |
 |---|---:|
-| Dochód za rok kalendarzowy {r.rok_dochodu} (roczna podstawa wymiaru) | {r.roczna_podstawa} zł |
+| Składki społeczne zapłacone w roku {r.rok_dochodu} (odliczone od dochodu) | {r.skladki_spoleczne_odliczone} zł |
+| Dochód za rok kalendarzowy {r.rok_dochodu} po odliczeniach (roczna podstawa wymiaru) | {r.roczna_podstawa} zł |
 | Miesięcy podlegania w {r.rok_dochodu} r. | {r.miesiecy_podlegania_w_roku_dochodu} |
 | Minimalna roczna podstawa | {r.minimalna_roczna_podstawa} zł |
 | Składka od dochodu | {r.skladka_od_dochodu} zł |

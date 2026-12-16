@@ -37,7 +37,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, stawki, straty
+from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, skladki_spoleczne, stawki, straty
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,10 @@ class DaneRoczneP36L:
     remanent_koncowy: Decimal
     korekta_remanentowa: Decimal
     dochod_roczny: Decimal
+    #: Składki społeczne właściciela zapłacone w roku (kasowo). Odejmują się od
+    #: dochodu PRZED składką zdrowotną i stratą (art. 26 ust. 1 pkt 2 lit. a i
+    #: art. 30c ust. 2 pkt 1 ustawy o PIT).
+    odliczenie_skladek_spolecznych: Decimal
     #: Składka NALEŻNA za miesiące roku KALENDARZOWEGO, wyliczona z księgi
     #: — do porównania z tym, co faktycznie zapłacono. Do zeznania NIE
     #: wchodzi.
@@ -184,16 +188,26 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
 
-    # Sanity (nie test — asercja architektoniczna): baza dochodu BEZ
-    # korekty remanentowej licząca się w jednym strzale wprost z sum SQL
-    # (kpir.zamkniecie_roku) musi się zgadzać z akumulacją miesiąc po
-    # miesiącu (podatki.deklaracja) — kryterium akceptacji 
-    # "suma dochodu rocznego = suma miesięcznych narastająco".
-    dochod_bez_korekty = przychod_roczny - koszty_roczne
-    assert dochod_bez_korekty == wynik_grudzien.dochod_narastajaco, (
-        f"Rozjazd sum: kpir.zamkniecie_roku={dochod_bez_korekty} vs "
-        f"podatki.deklaracja narastająco={wynik_grudzien.dochod_narastajaco}"
+    # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
+    # (kpir.zamkniecie_roku) muszą się zgadzać z akumulacją miesiąc po miesiącu
+    # (podatki.deklaracja). Dochodu narastająco nie porównujemy wprost: przebieg
+    # miesięczny odejmuje już składki społeczne z kartoteki, więc dochód miesięczny
+    # jest pomniejszony o nie, a dochód roczny z KPiR nie.
+    assert przychod_roczny == wynik_grudzien.przychod_narastajaco, (
+        f"Rozjazd przychodu: kpir.zamkniecie_roku={przychod_roczny} vs "
+        f"podatki.deklaracja narastająco={wynik_grudzien.przychod_narastajaco}"
     )
+    assert koszty_roczne == wynik_grudzien.koszty_narastajaco, (
+        f"Rozjazd kosztów: kpir.zamkniecie_roku={koszty_roczne} vs "
+        f"podatki.deklaracja narastająco={wynik_grudzien.koszty_narastajaco}"
+    )
+
+    # Składki społeczne zapłacone w roku odejmują się od dochodu przed składką
+    # zdrowotną i przed stratą (art. 26 ust. 1 pkt 2 lit. a, art. 30c ust. 2 pkt 1).
+    odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
+        conn, rok=rok, miesiac_startowy=miesiac_startowy
+    )
+    dochod_po_skladkach = dochod_roczny - odliczenie_skladek_spolecznych
 
     skladka_zdrowotna_roczna = wynik_grudzien.skladka_zdrowotna_narastajaco
     skladka_zaplacona = wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco
@@ -209,7 +223,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     # Dochód po odliczeniu składki, NIE zaokrąglony: danina solidarnościowa
     # dodaje do niego składnik z PIT-11 i zaokrągla sumę raz.
     dochod_po_odliczeniu = obliczenia.dochod_po_odliczeniu_skladki(
-        dochod_roczny,
+        dochod_po_skladkach,
         skladka_zaplacona,
         limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
@@ -224,12 +238,12 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     # ksiąg, limitów i dochodu roku.
     strata_odliczona = straty.odliczone_w_roku(conn, rok)
     podstawa_przed_strata = obliczenia.podstawa_zaliczki(
-        dochod_roczny,
+        dochod_po_skladkach,
         skladka_zaplacona,
         limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
     podstawa_opodatkowania = obliczenia.podstawa_zaliczki(
-        dochod_roczny - strata_odliczona,
+        dochod_po_skladkach - strata_odliczona,
         skladka_zaplacona,
         limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
@@ -255,6 +269,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
         remanent_koncowy=remanent_koncowy,
         korekta_remanentowa=korekta_remanentowa,
         dochod_roczny=dochod_roczny,
+        odliczenie_skladek_spolecznych=odliczenie_skladek_spolecznych,
         skladka_zdrowotna_roczna=skladka_zdrowotna_roczna,
         skladka_zdrowotna_zaplacona_w_roku=skladka_zaplacona,
         odliczenie_skladki_zdrowotnej=odliczenie,
@@ -319,6 +334,7 @@ albo e-Urzędzie Skarbowym.
 
 | Pozycja | Kwota |
 |---|---|
+| Odliczenie składek społecznych zapłaconych w roku (art. 26 ust. 1 pkt 2 lit. a) | {dane.odliczenie_skladek_spolecznych} zł |
 | Składka zdrowotna należna w roku | {dane.skladka_zdrowotna_roczna} zł |
 | Składka zdrowotna ZAPŁACONA w roku (ewidencja wpłat, kasowo) | {dane.skladka_zdrowotna_zaplacona_w_roku} zł |
 | Odliczenie składki zdrowotnej (limit roczny {modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY} zł) | {dane.odliczenie_skladki_zdrowotnej} zł |

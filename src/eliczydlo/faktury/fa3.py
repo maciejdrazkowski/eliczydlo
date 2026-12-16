@@ -274,7 +274,7 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
         _el(wiersz, "P_11", str(pozycja.wartosc_netto))
         # Kwota podatku pozycji (`P_11Vat`) tylko przy stawkach z podatkiem, tak jak `P_14` w grupach.
         if _GRUPA_STAWKI[pozycja.stawka_vat][1]:
-            _el(wiersz, "P_11Vat", str(pozycja.kwota_vat))
+            _el(wiersz, "P_11Vat", str(pozycja.kwota_vat(dane.data_sprzedazy)))
         _el(wiersz, "P_12", _kod_stawki_linii(pozycja.stawka_vat))
         # `KursWaluty` na wierszu (sekwencja `FaWiersz`: po `Procedura`, przed
         # `StanPrzed`) — kurs, po którym liczy się podstawa w złotych
@@ -351,7 +351,7 @@ def _zamowienie(fa: etree._Element, dane: DaneFaktury) -> None:
     zamowienie = etree.SubElement(fa, "Zamowienie")
     # Wiersze `stan_przed` (korekta ZAL) nie wchodzą do wartości zamówienia po korekcie.
     po_korekcie = tuple(p for p in dane.pozycje if not p.stan_przed)
-    _el(zamowienie, "WartoscZamowienia", str(podsumuj_pozycje(po_korekcie).brutto))
+    _el(zamowienie, "WartoscZamowienia", str(podsumuj_pozycje(po_korekcie, dane.data_sprzedazy).brutto))
     for lp, pozycja in enumerate(dane.pozycje, start=1):
         wiersz = etree.SubElement(zamowienie, "ZamowienieWiersz")
         _el(wiersz, "NrWierszaZam", str(lp))
@@ -360,7 +360,7 @@ def _zamowienie(fa: etree._Element, dane: DaneFaktury) -> None:
         _el(wiersz, "P_8BZ", str(pozycja.ilosc))
         _el(wiersz, "P_9AZ", str(pozycja.cena_netto))
         _el(wiersz, "P_11NettoZ", str(pozycja.wartosc_netto))
-        _el(wiersz, "P_11VatZ", str(pozycja.kwota_vat))
+        _el(wiersz, "P_11VatZ", str(pozycja.kwota_vat(dane.data_sprzedazy)))
         _el(wiersz, "P_12Z", _kod_stawki_linii(pozycja.stawka_vat))
         if pozycja.stan_przed:
             # Ostatni element `ZamowienieWiersz` w schemie (po `P_12Z`), jak `StanPrzed` w `FaWiersz`.

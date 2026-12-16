@@ -88,6 +88,12 @@ RODZAJ_ZALICZKA_PIT4 = "zaliczka_pit4"
 #: `RRRR-12`: ewidencja liczy okresy po miesiącach, a dopłata nie należy do
 #: żadnego miesiąca.
 RODZAJ_DOPLATA_Z_ZEZNANIA = "doplata_z_zeznania"
+#: Składki na ubezpieczenie społeczne właściciela JDG (emerytalne, rentowe,
+#: chorobowe, wypadkowe) wpłacone na rachunek składkowy ZUS. Odliczenie w
+#: zeznaniu rocznym działa kasowo (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT),
+#: więc liczy się dzień wpłaty; okres to miesiąc, za który składka się należy.
+#: Migracja 0135.
+RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA = "skladki_spoleczne_wlasciciela"
 
 RODZAJE = (
     RODZAJ_SKLADKA_ZDROWOTNA,
@@ -97,6 +103,7 @@ RODZAJE = (
     RODZAJ_SKLADKI_ZUS_PLATNIKA,
     RODZAJ_ZALICZKA_PIT4,
     RODZAJ_DOPLATA_Z_ZEZNANIA,
+    RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
 )
 
 #: Rodzaje należące do TORU PIT — czyli te, o które w ogóle może
@@ -118,6 +125,12 @@ RODZAJE_TORU_PIT = (RODZAJ_SKLADKA_ZDROWOTNA, RODZAJ_ZALICZKA_PIT, RODZAJ_VAT)
 #: spółka jej nie płaci, płaci ją osoba fizyczna prowadząca działalność.
 RODZAJE_TORU_CIT = (RODZAJ_VAT, RODZAJ_ZALICZKA_CIT)
 
+#: Rodzaje, które ekran „Podatki” pokazuje w wyborze wpłaty i zlicza w ewidencji
+#: roku. Składki społeczne właściciela nie wchodzą do `RODZAJE_TORU_PIT`, bo
+#: ten zbiór to krok zaliczki każdego miesiąca: przy zbiegu z etatem składki
+#: są zerowe i krok nie może na nie czekać.
+RODZAJE_EWIDENCJI_PIT = RODZAJE_TORU_PIT + (RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,)
+
 #: Nazwy pod odbiorcę w oknie i w wydruku — GUI nie ma tłumaczyć kodów
 #: technicznych na polszczyznę własnym słownikiem.
 NAZWY_RODZAJOW = {
@@ -128,6 +141,7 @@ NAZWY_RODZAJOW = {
     RODZAJ_SKLADKI_ZUS_PLATNIKA: "składki ZUS płatnika (DRA, rachunek składkowy)",
     RODZAJ_ZALICZKA_PIT4: "zaliczka PIT-4 (mikrorachunek)",
     RODZAJ_DOPLATA_Z_ZEZNANIA: "dopłata z zeznania (mikrorachunek)",
+    RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA: "składki społeczne właściciela (ZUS, rachunek składkowy)",
 }
 
 
@@ -372,6 +386,24 @@ def sumy_po_okresach(
     rows = conn.execute(
         "SELECT okres, kwota FROM wplata WHERE rodzaj = ? AND okres LIKE ? ORDER BY okres",
         (rodzaj, f"{rok:04d}-%"),
+    ).fetchall()
+    wynik: dict[str, Decimal] = {}
+    for okres, kwota in rows:
+        wynik[okres] = wynik.get(okres, Decimal("0")) + Decimal(kwota)
+    return wynik
+
+
+def sumy_za_okresy_wplaconych_w_roku(
+    conn: sqlite3.Connection, *, rodzaj: str, rok: int
+) -> dict[str, Decimal]:
+    """Ile z wpłat danego rodzaju, których DZIEŃ WPŁATY mieści się w roku `rok`,
+    poszło ZA każdy okres (klucz to `okres`). To jest wejście odliczenia kasowego:
+    wpłata za grudzień zrobiona w styczniu wchodzi do roku wpłaty, nie okresu."""
+    _sprawdz_rodzaj(rodzaj)
+    rows = conn.execute(
+        "SELECT okres, kwota FROM wplata "
+        "WHERE rodzaj = ? AND data_wplaty >= ? AND data_wplaty <= ? ORDER BY okres",
+        (rodzaj, f"{rok:04d}-01-01", f"{rok:04d}-12-31"),
     ).fetchall()
     wynik: dict[str, Decimal] = {}
     for okres, kwota in rows:

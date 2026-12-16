@@ -249,6 +249,10 @@ def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> Non
     if kwoty.k_29 or kwoty.k_30:
         element(pozycje, "P_29", kwota_deklaracji(kwoty.k_29))
         element(pozycje, "P_30", kwota_deklaracji(kwoty.k_30))
+    # P_33 po P_30, przed P_37 (kolejność ze schemy). Pojawia się tylko w okresie zakończenia
+    # działalności, gdy spis z natury niesie podatek należny (art. 14 ust. 5 ustawy o VAT).
+    if kwoty.p_33_spis_zaprzestania:
+        element(pozycje, "P_33", kwota_deklaracji(kwoty.p_33_spis_zaprzestania))
     element(pozycje, "P_37", kwota_deklaracji(kwoty.p_37_suma_podstaw))
     element(pozycje, "P_38", kwota_deklaracji(kwoty.p_38_podatek_nalezny))
     if kwoty.p_39_nadwyzka_z_poprzedniej:

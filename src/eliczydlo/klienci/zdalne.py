@@ -77,6 +77,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "dzien_obowiazku_importu",
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "pobierz_wykaz_zakonczenia",
         "stan_podatkow_lokalnych",
         "nieobecnosci_miesiaca_dra",
         "lista_list_plac",
@@ -185,6 +186,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_xml_pit36l",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
+        "przypadki_podwyzszenia_stawki",
     }
 )
 
@@ -192,6 +194,7 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         "stan_metody_jpk",
         "pobierz_dane_firmy",
+        "pobierz_stan_zakonczenia",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
@@ -327,6 +330,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
     "skoryguj_umowe_placowa",
+    "zapisz_spis_zakonczenia",
     "zapisz_stope_wypadkowa",
     "zapisz_ulge_skladkowa",
     "zapisz_umowe_placowa",
@@ -344,6 +348,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
     "zapisz_xml_pit36l",
+    "zapisz_zakonczenie_dzialalnosci",
     "zapisz_zmiane_danych_podmiotu",
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
@@ -355,6 +360,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zbadz_skladnik",
     "zbuduj_teke_ksiegowa",
     "zmien_srodowisko_ksef",
+    "zmien_stawke_roku",
     "zrob_kopie_przed_aktualizacja",
     "zrob_kopie_zapasowa",
 )

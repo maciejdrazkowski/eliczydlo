@@ -832,6 +832,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa proporcja", str(e))
             return
+        try:
+            leasing_wartosc, leasing_kategoria, leasing_czesc = dialog.leasing_samochodu()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowy limit leasingu", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -848,6 +853,9 @@ class EkranFakturyZakupu(QWidget):
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
             srodek_trwaly=dialog.srodek_trwaly(),
+            leasing_wartosc_samochodu=leasing_wartosc,
+            leasing_kategoria=leasing_kategoria,
+            leasing_czesc_objeta_limitem=leasing_czesc,
         )
 
     def _dodaj_zagraniczny(self) -> None:
