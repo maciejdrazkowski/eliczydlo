@@ -241,6 +241,10 @@ ZMIANA_DANYCH_CEIDG_TERMIN_DNI = "zmiana_danych_ceidg_termin_dni"
 #: praniu pieniędzy), liczone w dniach roboczych. Liczba dni zmieniła się raz: 7 do 9.11.2022,
 #: 14 od 10.11.2022, więc reguła ma dwa okna dat.
 CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
+#: Najkrótsze zawieszenie działalności wpisane do CEIDG (art. 23 ust. 1 ustawy Prawo
+#: przedsiębiorców). Wyjątek z art. 23 ust. 3 (zawieszenie obejmujące wyłącznie pełny luty)
+#: nie jest osobną wartością: usługa zawieszenia liczy go z kalendarza, nie z rejestru.
+ZAWIESZENIE_MINIMALNY_OKRES_DNI = "zawieszenie_minimalny_okres_dni"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
@@ -3592,6 +3596,26 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2018/723", "art. 60 ust. 2"),
         ),
     ),
+    Regula(
+        klucz=ZAWIESZENIE_MINIMALNY_OKRES_DNI,
+        wartosc=Decimal("30"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 6.03.2018 Prawo przedsiębiorców, art. 23 ust. 1: zawieszenie wykonywania "
+            "działalności wpisanej do CEIDG na czas nieokreślony albo określony, niekrótszy jednak "
+            "niż 30 dni. Art. 23 ust. 3 (okres obejmujący wyłącznie pełny luty ma minimum równe "
+            "liczbie dni lutego) nie zmienia tej wartości, usługa zawieszenia stosuje go osobno. "
+            "Stan wg tekstu jednolitego DU/2026/1484 (API ELI, api.sejm.gov.pl/eli/acts/DU/2018/646); "
+            "obowiazuje_od to dzień wejścia w życie ustawy wg ELI (30.04.2018), jak przy wpisie "
+            "zmiany danych w CEIDG. Do odwołania."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/646", "art. 23 ust. 1"),
+            Podstawa("DU/2018/646", "art. 23 ust. 3"),
+        ),
+    ),
     # Okresy z art. 22m ust. 1 dotyczą każdej WNiP, także używanej. Program ich nie
     # wylicza, tylko sprawdza stawkę podaną przy przyjęciu, więc zakres INFORMACYJNY:
     # kwota odpisu nie zależy od tych reguł i stempel miesiąca się nie zmienia.
@@ -3739,6 +3763,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CRBR_TERMIN_DNI_ROBOCZYCH: (
         "art. 60 ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy (DU/2018/723)"
+    ),
+    ZAWIESZENIE_MINIMALNY_OKRES_DNI: (
+        "art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646), najkrótszy okres zawieszenia w CEIDG"
     ),
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",

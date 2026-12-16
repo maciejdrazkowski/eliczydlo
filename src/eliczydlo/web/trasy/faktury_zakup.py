@@ -699,14 +699,14 @@ def zadekretuj(
         _wymagaj_toru(kon, TOR_KSIEGI_HANDLOWE, "Dekretacja")
 
         def wykonaj() -> dict[str, Any]:
-            wynik = polecenia.zadekretuj_fakture_zakupu(
+            wynik = polecenia.zadekretuj_fakture_zakupu_z_formularza(
                 kon.cfg,
                 kon.conn,
-                faktura_id,
+                faktura_zakupu_id=faktura_id,
                 kontekst=kon.kontekst(f"strona: zadekretowanie faktury zakupu id {faktura_id}"),
                 konto_kosztu=konto,
                 termin=date.fromisoformat(termin_iso),
-                odliczenie=prawo,  # type: ignore[arg-type]
+                odliczenie=prawo,
                 proporcja=ulamek,
                 srodek_trwaly=trwaly,
             )

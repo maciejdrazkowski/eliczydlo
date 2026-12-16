@@ -67,6 +67,7 @@ RODZAJE: frozenset[str] = frozenset(
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
         "faktura_kurs_uzupelnij",
+        "faktura_zakup_zadekretuj",
         "maly_podatnik_kurs",
         "srodek_przyjmij",
         "cit_stawka_potwierdz",
@@ -203,6 +204,15 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "z_nbp": "bool?",
     },
     # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.
+    # Dekret zakupu w walucie obcej bierze kurs NBP dnia operacji, więc zapis idzie przez kolejkę.
+    "faktura_zakup_zadekretuj": {
+        "faktura_zakupu_id": "int",
+        "konto_kosztu": "str",
+        "termin": "data",
+        "odliczenie": "str",
+        "proporcja": "procent?",
+        "srodek_trwaly": "bool",
+    },
     "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
     "srodek_przyjmij": {

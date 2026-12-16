@@ -53,7 +53,9 @@ def _rok_zysku(napis: str) -> int | None:
 def estonski(request: Request, rok: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
         rok_wybrany = int(rok) if rok.strip().isdigit() else kon.teraz.year
-        zestawienie = polecenia.zestawienie_estonski(kon.cfg, kon.conn, rok=rok_wybrany)
+        zestawienie = polecenia.zestawienie_estonski(
+            kon.cfg, kon.conn, rok=rok_wybrany, kontekst=kon.kontekst("strona: zestawienie estoński CIT")
+        )
         widok = {
             "rok": rok_wybrany,
             "warunki": [(o.kod, o.tekst, o.podstawa) for o in podatki_estonski.OSWIADCZENIA],

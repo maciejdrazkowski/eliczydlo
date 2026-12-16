@@ -793,8 +793,9 @@ def test_dane_samochodu_odmowa_pokazuje_blad_i_nic_nie_zapisuje(
     monkeypatch.setattr(
         ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek))
     )
-    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_SAMOCHOD, timeout=5000):
-        ekran._przycisk_samochod.click()
+    ekran._przycisk_samochod.click()
+    # Odmowa idzie sygnałem `blad`, a `czekaj_na` czeka na `wynik_gotowy`, więc czekamy na skutek w oknie.
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
 
     assert len(bledy) == 1
     assert "emisji CO2" in bledy[0]

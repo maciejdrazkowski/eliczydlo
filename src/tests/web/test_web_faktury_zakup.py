@@ -429,7 +429,7 @@ def _dane_dekretu(csrf: str, **zmiany: str) -> dict[str, str]:
     return dane
 
 
-@pokrywa_mutacje("zadekretuj_fakture_zakupu")
+@pokrywa_mutacje("zadekretuj_fakture_zakupu", "zadekretuj_fakture_zakupu_z_formularza")
 @SPOLKA
 def test_dekretacja_zostawia_dekret_i_rejestr_vat_jeden_raz_na_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -808,7 +808,7 @@ def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
 @pokrywa_mutacje("usun_regule_zakupu")
 @JDG
 def test_regula_usunieta_na_stronie_znika_i_zostawia_pelny_stan_w_dzienniku(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     polecenia.dodaj_regule_zakupu(
         ustawienia.cfg,

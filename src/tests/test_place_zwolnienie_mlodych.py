@@ -72,7 +72,7 @@ def rejestr_2027(monkeypatch):
     monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
 
 
-def _umowa(cfg, conn, *, pesel: str) -> int:
+def _umowa(cfg, conn, *, pesel: str, ppk: str = "nie_uczestniczy") -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -87,7 +87,7 @@ def _umowa(cfg, conn, *, pesel: str) -> int:
         kod_tytulu="011000",
         kup="podstawowe",
         pit2=False,
-        ppk="nie_uczestniczy",
+        ppk=ppk,
         dobrowolne_chorobowe=False,
         wymiar_etatu="1/1",
     )
@@ -238,3 +238,86 @@ def test_wyplata_stycznia_2027_po_terminie_kol14_w_lutym(jdg, rejestr_2027):
     rok, miesiac, data_zdarzenia, kol14 = wpisy[0]
     assert (rok, miesiac, data_zdarzenia) == (2027, "2027-02", "2027-02-11")
     assert Decimal(kol14) == Decimal("6000")
+
+
+def _umowa_dzielo(cfg, conn, *, pesel: str) -> int:
+    """Umowa o dzieło bez składek: bez kodu tytułu i bez zakresu (art. 6 ust. 1 pkt 4 u.s.u.s.)."""
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+    )
+
+
+def _zaliczka(conn, pozycja_id: int) -> Decimal:
+    return Decimal(
+        conn.execute("SELECT zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()[0]
+    )
+
+
+def test_dzielo_mlodego_bez_zwolnienia_z_pkt_148(jdg, rejestr_2027):
+    """Umowa o dzieło 5000 zł, 22 lata: pkt 148 wymienia pracę, pracę nakładczą i zlecenie z art. 13 pkt 8,
+    a nie dzieło, więc zwolnienia nie ma. Rachunek ręczny: KUP 20 % × 5000 = 1000 zł (art. 22 ust. 9 pkt 4),
+    podstawa 5000 − 1000 = 4000 zł, zaliczka 12 % × 4000 = 480 zł. Ryczałt 12 % z art. 30 ust. 1 pkt 5a
+    dotyczy należności do 200 zł, więc tu nie wchodzi."""
+    cfg, conn = jdg
+    umowa = _umowa_dzielo(cfg, conn, pesel=PESEL_MLODY)
+    lista_id = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
+    # Pozycja dzieła liczy się przy dodaniu; zatwierdzenie listy odrzuca umowę bez kodu tytułu (brak DRA).
+    pozycja = _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="5000")
+
+    assert _zwolnienie_i_brutto(conn, pozycja) == (Decimal("5000"), Decimal("0"))
+    assert _zaliczka(conn, pozycja) == Decimal("480")
+
+
+def test_oswiadczenie_152_154_dla_dziela_odmowa(jdg, rejestr_2027):
+    """Oświadczenie z pkt 152–154 przy umowie o dzieło to odmowa z cytatem; nic nie zostaje zapisane."""
+    cfg, conn = jdg
+    umowa = _umowa_dzielo(cfg, conn, pesel=PESEL_MLODY)
+    with pytest.raises(NieprawidloweDaneError, match="Umowa o dzieło nie korzysta z art. 21 ust. 1 pkt 152–154"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwolnienie"),
+            umowa_id=umowa,
+            rodzaj="powrot_152",
+            data_tekst="2027-01-05",
+            rok_od_tekst="2027",
+        )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa,)
+    ).fetchone()[0] == 0
+
+
+def test_wplata_ppk_pracodawcy_wchodzi_do_zwolnienia_z_pkt_148(jdg, rejestr_2027):
+    """Pracownica 22 lata, wynagrodzenie 9000 zł, PPK: wpłata pracodawcy 1,5 % = 135 zł (art. 26 ust. 1
+    ustawy o PPK). To świadczenie ponoszone za pracownika (art. 12 ust. 1 ustawy o PIT), czyli przychód
+    ze stosunku pracy, więc mieści się w limicie 85 528 zł z pkt 148 razem z wynagrodzeniem: zwolnione
+    9 135 zł, zaliczka 0 zł. Przed zmianą wpłata wchodziła do podstawy: 12 % × 135 = 16,20 → 16 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MLODY, ppk="uczestniczy")
+    lista_id = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
+    pozycja = _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="9000")
+    _zatwierdz(cfg, conn, lista_id, date(2027, 3, 10))
+
+    ppk, zwolniony, zaliczka = conn.execute(
+        "SELECT ppk_pracodawcy, zwolniony_art21, zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja,)
+    ).fetchone()
+    assert (Decimal(str(ppk)), Decimal(str(zwolniony)), Decimal(str(zaliczka))) == (
+        Decimal("135"),
+        Decimal("9135"),
+        Decimal("0"),
+    )

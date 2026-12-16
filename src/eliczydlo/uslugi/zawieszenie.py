@@ -3,10 +3,9 @@ migracje 0185 i 0198).
 
 Ta warstwa zapisuje i odczytuje okresy oraz odmawia zapisu, gdy program
 wie, że zawieszenie byłoby nieważne: krótsze niż 30 dni (art. 23 ust. 1
-ustawy Prawo przedsiębiorców), nakładające się na inny okres, albo w czasie,
-gdy przedsiębiorca ma pracownika w umowie placowej (art. 22 tej ustawy).
-Spółka wpisuje zawieszenie do KRS (art. 23 ust. 2): okres ma wtedy koniec,
-bo trwa od 30 dni do 24 miesięcy.
+ustawy Prawo przedsiębiorców; wyjątek dla pełnego lutego z art. 23 ust. 3),
+nakładające się na inny okres, albo w czasie, gdy przedsiębiorca ma pracownika
+w umowie placowej (art. 22 tej ustawy).
 Skutki zawieszenia (JPK, składki, zaliczki, faktury, odpis) liczą moduły
 domenowe przez `podatki.profil.czy_zawieszona` i `zawieszony_caly_okres`.
 """
@@ -24,14 +23,24 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 
-#: Najkrótsze zawieszenie wpisywane do CEIDG (art. 23 ust. 1 ustawy Prawo
-#: przedsiębiorców) i do KRS (art. 23 ust. 2). Dni liczą się włącznie z pierwszym i ostatnim.
-MINIMALNY_OKRES_DNI = 30
+
+def _minimalny_okres_dni(na_dzien: date) -> int:
+    """Najkrótsze zawieszenie wpisywane do CEIDG, z rejestru reguł (art. 23 ust. 1)."""
+    return int(rejestr_regul.wartosc(rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, na_dzien))
+
+
+def _pelny_luty(od: date, do: date) -> bool:
+    """Art. 23 ust. 3 ustawy Prawo przedsiębiorców: zawieszenie obejmujące wyłącznie
+    pełny miesiąc luty danego roku ma minimum równe liczbie dni lutego, czyli zawsze
+    przechodzi, gdy zaczyna się 1 lutego i kończy ostatnim dniem lutego."""
+    koniec_lutego = date(od.year, 3, 1) - timedelta(days=1)
+    return od == date(od.year, 2, 1) and do == koniec_lutego
 
 #: Najdłuższe zawieszenie w KRS: 24 miesiące (art. 23 ust. 2 ustawy Prawo przedsiębiorców).
 #: W KRS zawieszenie nie bywa bezterminowe, więc ten limit obowiązuje zawsze.
@@ -144,11 +153,15 @@ def sprawdz(
                 f"{od.isoformat()}."
             )
         dni = (do - od).days + 1
-        if dni < MINIMALNY_OKRES_DNI:
+        minimum = _minimalny_okres_dni(od)
+        if dni < minimum and not _pelny_luty(od, do):
             raise NieprawidloweDaneError(
                 f"Zawieszenie od {od.isoformat()} do {do.isoformat()} trwa {dni} dni. "
-                f"Najkrótsze zawieszenie wpisywane do {_nazwa_rejestru(rejestr)} to {MINIMALNY_OKRES_DNI} dni "
-                "(art. 23 ust. 1 ustawy Prawo przedsiębiorców). Wpisz dłuższy okres."
+                f"Najkrótsze zawieszenie wpisywane do CEIDG to {minimum} dni: "
+                f"„niekrótszy jednak niż {minimum} dni” (art. 23 ust. 1 ustawy Prawo "
+                "przedsiębiorców). Wpisz dłuższy okres albo, gdy zawieszenie ma objąć "
+                "cały luty, okres od 1.02 do ostatniego dnia lutego: art. 23 ust. 3 mówi "
+                "o zawieszeniu „wyłącznie pełny miesiąc luty danego roku kalendarzowego”."
             )
     if rejestr == REJESTR_KRS:
         if do is None:

@@ -121,7 +121,9 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
                 "kwota": formatuj_kwote(k.pozostalo),
                 "etap": k.etap,
             }
-            for k in polecenia.pobierz_kandydatow_zlych_dlugow(kon.cfg, kon.conn)
+            for k in polecenia.pobierz_kandydatow_zlych_dlugow(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: kandydaci do ulgi na złe długi")
+            )
         ],
         "token_stawka": operacje.nowy_token(),
         "zaliczka": None,

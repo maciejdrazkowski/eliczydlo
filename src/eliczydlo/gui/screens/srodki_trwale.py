@@ -283,6 +283,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_plan.setEnabled(wiersz is not None)
         self._przycisk_zaksieguj.setEnabled(wiersz is not None)
         self._przycisk_stawka.setEnabled(wiersz is not None)
+        self._przycisk_samochod.setEnabled(wiersz is not None)
         # „Zbądź" wyłączony Z POWODEM, gdy składnik jest już zbyty —
         # `zbadz_skladnik` i tak by odmówił (`KpirError`, kod `kpir.zbycie_niemozliwe`,
         # ewidencja nie zna cofania), ale bramka widoczna PRZED

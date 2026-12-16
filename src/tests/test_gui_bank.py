@@ -289,6 +289,7 @@ def _zobowiazanie_eur_w_spolce(cfg: Konfiguracja, conn: sqlite3.Connection, kwot
     """Spółka z zakupem 1000,00 EUR zadekretowanym po kursie 4,3100 (zobowiązanie 5301,30 zł)
     i pozycją wyciągu z rachunku w złotych o kwocie `kwota`, której rozrachunek jeszcze nie zamknął."""
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+    from eliczydlo.ksiegi import osoba
     from eliczydlo.uslugi import ksiegi_dokumenty
     from tests.test_ksiegi_roznica_kursowa_zaplaty import _faktura_zakupu_eur
 
@@ -298,6 +299,8 @@ def _zobowiazanie_eur_w_spolce(cfg: Konfiguracja, conn: sqlite3.Connection, kwot
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst_testowy(), obowiazuje_od=start)
     wstaw_rachunek_wlasny_domyslny(conn)
+    # Spółka prowadzi księgi handlowe, więc dekret odmawia bez osoby odpowiedzialnej (UoR art. 14 ust. 4).
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(1990, 1, 1))
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
     conn.commit()
     faktura_id = _faktura_zakupu_eur(conn)

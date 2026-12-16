@@ -56,12 +56,36 @@ def plec_z_pesel(pesel: str) -> str:
 
 def skladki_od_czesci_opodatkowanej(spoleczne: Decimal, *, brutto: Decimal, zwolniony: Decimal) -> Decimal:
     """Składki E/R/C przypadające na część opodatkowaną przychodu. Część zwolniona z art. 21 ust. 1
-    pkt 148 nie zmniejsza podstawy (art. 26 ust. 1 pkt 2 lit. b ustawy o PIT), więc składki dzielą się
-    w proporcji przychodu opodatkowanego do brutto. Ta sama formuła liczy pozycję i wzór PIT-11."""
-    if not zwolniony:
+    pkt 148 i 152–154 nie zmniejsza podstawy (art. 26 ust. 1 pkt 2 lit. b ustawy o PIT), więc składki
+    dzielą się w proporcji przychodu opodatkowanego do brutto. Składki liczą się od wynagrodzenia, więc
+    zwolnienie wchodzi w tę proporcję tylko do wysokości wynagrodzenia; nadwyżka to wpłata PPK pracodawcy,
+    która składek nie niesie. Ta sama formuła liczy pozycję i wzór PIT-11."""
+    zwolniony_z_wynagrodzenia = min(zwolniony, brutto)
+    if not zwolniony_z_wynagrodzenia:
         return spoleczne
-    udzial = (brutto - zwolniony) / brutto
+    udzial = (brutto - zwolniony_z_wynagrodzenia) / brutto
     return _grosz(spoleczne * udzial)
+
+
+def ppk_pracodawcy_kwota(
+    stawki: Stawki,
+    *,
+    brutto: Decimal,
+    wynagrodzenie_chorobowe: Decimal,
+    zakres: tuple[str, ...],
+    ppk_uczestniczy: bool,
+) -> Decimal:
+    """Wpłata podstawowa pracodawcy (art. 26 ust. 1 ustawy o PPK) od podstawy wymiaru E/R bez wynagrodzenia
+    za czas choroby. Usługa płacowa liczy od niej zwolnienie z art. 21 ust. 1 pkt 148 i 152–154, więc
+    ten sam wzór stoi w jednym miejscu."""
+    skladki_spoleczne = (
+        "emerytalne" in zakres
+        or "rentowe" in zakres
+        or "wypadkowe" in zakres
+        or "chorobowe" in zakres
+    )
+    podstawa = brutto - wynagrodzenie_chorobowe if skladki_spoleczne else ZERO
+    return _grosz(podstawa * stawki.stawka_ppk_pracodawcy) if ppk_uczestniczy else ZERO
 
 
 def minimalne_za_okres(minimalne: Decimal, dni: int | None, dni_kalendarzowe: int) -> Decimal:
@@ -332,7 +356,8 @@ def wylicz(
     miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
 
     `zwolniony` to przychód z art. 21 ust. 1 pkt 148, a `zwolniony_152_154` z pkt 152–154; oba liczy usługa
-    z jednego rocznego limitu i oba zmniejszają podstawę zaliczki.
+    z jednego rocznego limitu i oba zmniejszają podstawę zaliczki. Limit obejmuje też wpłatę PPK pracodawcy
+    (przychód pracownika, art. 12 ust. 1 ustawy o PIT): najpierw zwolnienie idzie z wynagrodzenia, reszta z tej wpłaty.
     `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata pracodawcy wchodzi do
     przychodu i podstawy zaliczki, wpłata uczestnika tylko do netto.
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
@@ -398,7 +423,13 @@ def wylicz(
 
     # Wpłaty PPK liczy się od podstawy wymiaru E/R uczestnika (art. 2 pkt 40 ustawy o PPK), czyli bez
     # wynagrodzenia za czas choroby; przy samym zdrowotnym podstawa wynosi zero i wpłat nie ma.
-    ppk_pracodawcy = _grosz(podstawa * stawki.stawka_ppk_pracodawcy) if ppk_uczestniczy else ZERO
+    ppk_pracodawcy = ppk_pracodawcy_kwota(
+        stawki,
+        brutto=brutto,
+        wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
+        zakres=zakres,
+        ppk_uczestniczy=ppk_uczestniczy,
+    )
     ppk_uczestnika = _grosz(podstawa * stawki.stawka_ppk_uczestnika) if ppk_uczestniczy else ZERO
 
     if natura < ZERO or natura > brutto:
@@ -437,12 +468,17 @@ def wylicz(
     kwota_kup = kup_reszty + kup_autorski
 
     zwolniony_razem = zwolniony + zwolniony_152_154
-    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto:
-        raise ValueError("Przychód zwolniony musi mieścić się w brutto.")
-    przychod_opodatkowany = brutto - zwolniony_razem
+    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto + ppk_pracodawcy:
+        raise ValueError("Przychód zwolniony musi mieścić się w brutto i wpłacie PPK pracodawcy.")
+    # Zwolnienie idzie najpierw z wynagrodzenia (od niego liczą się składki), reszta z wpłaty PPK.
+    zwolniony_z_wynagrodzenia = min(zwolniony_razem, brutto)
+    przychod_opodatkowany = brutto - zwolniony_z_wynagrodzenia
+    ppk_opodatkowany = ppk_pracodawcy - (zwolniony_razem - zwolniony_z_wynagrodzenia)
     if ryczalt:
         if zasilek_platnika:
             raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
+        if ppk_pracodawcy:
+            raise ValueError("Ryczałt 12% nie łączy się z wpłatą PPK pracodawcy w tej samej pozycji.")
         # Art. 30 ust. 1 pkt 5a: 12% przychodu bez KUP i bez składek. Pomniejszenie z PIT-2
         # nie dotyczy ryczałtu, bo art. 31b ust. 1 wymienia tylko art. 32, 34 ust. 3,
         # 35 ust. 1 pkt 1–4 i 7–9 oraz art. 41 ust. 1.
@@ -468,18 +504,15 @@ def wylicz(
         # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Wpłata PPK
         # pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc też wchodzi do podstawy.
         podstawa_pit = _zlote(
-            przychod_opodatkowany + zasilek_platnika + ppk_pracodawcy - spoleczne_pit - kwota_kup
+            przychod_opodatkowany + zasilek_platnika + ppk_opodatkowany - spoleczne_pit - kwota_kup
         )
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
-        # z art. 31b dotyczy tylko miesiąca w całości w pierwszym przedziale, bo ust. 3 pkt 1 mówi
-        # o zaliczkach 12 %.
+        # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także
+        # w miesiącu przekroczenia progu i po nim.
         w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed))
         nadwyzka_ponad_prog = podstawa_pit - w_pierwszym_przedziale
-        if nadwyzka_ponad_prog > ZERO:
-            pomniejszenie = ZERO
-        else:
-            pomniejszenie = stawki.pomniejszenie_miesieczne(pit2_platnikow) if pit2 else ZERO
+        pomniejszenie = stawki.pomniejszenie_miesieczne(pit2_platnikow) if pit2 else ZERO
         zaliczka = max(
             ZERO,
             _zlote(
