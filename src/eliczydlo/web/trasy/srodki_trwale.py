@@ -130,6 +130,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_przyjecia": operacje.nowy_token(),
         "token_nie_srodek": operacje.nowy_token(),
         "token_odpisu": operacje.nowy_token(),
+        "token_samochodu": operacje.nowy_token(),
         "token_zbycia": operacje.nowy_token(),
         "token_stawki": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
@@ -302,6 +303,35 @@ def nie_srodek(
         wynik, stan = operacje.jednorazowo(kon.ust, "srodek_nie_srodek", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Zakup oznaczony jako towar")
         return _strona(request, kon, None, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/samochod")
+def ustaw_dane_samochodu(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    naped: str = Form(""),
+    emisja_co2: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.ustaw_dane_samochodu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: dane samochodu środka {srodek}"),
+                srodek_trwaly_id=srodek,
+                emisja_co2_tekst=emisja_co2,
+                naped=naped,
+            )
+            return {"tekst": f"Zapisano napęd {naped} i emisję CO2 samochodu."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_samochod", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Dane samochodu")
+        return _strona(request, kon, srodek, wynik=opis, status=kod)
 
 
 @router.post("/srodki-trwale/odpis")

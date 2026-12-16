@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo import __version__
-from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.config import FORMY_PRAWNE, Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
@@ -45,8 +45,11 @@ from eliczydlo.gui.screens.centrum_diagnostyka import EkranCentrumDiagnostyka
 from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieniaFirmy
 from eliczydlo.gui.screens.cit import EkranCit
+from eliczydlo.gui.screens.estonski import EkranEstonski
 from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
 from eliczydlo.gui.screens.podatki_lokalne import EkranPodatkiLokalne
+from eliczydlo.gui.screens.wspolnicy_spolki import EkranWspolnicySpolki
+from eliczydlo.gui.screens.czynnosci_cywilnoprawne import EkranCzynnosciCywilnoprawne
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace
 from eliczydlo.gui.screens.dra_rca_platnika import EkranDraRcaPlatnika
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
@@ -64,6 +67,7 @@ from eliczydlo.gui.screens.ksiega import EkranKsiega
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
 from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont
+from eliczydlo.gui.screens.ksiegi_polityka import EkranPolityka
 from eliczydlo.gui.screens.lista_plac import EkranListaPlac
 from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
 from eliczydlo.gui.screens.podatki import EkranPodatki
@@ -91,18 +95,20 @@ from eliczydlo.gui.screens.zamkniecie_krok7 import EkranZamkniecieKrok7
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import ZrzutLokalny
 
 #: Rodzaje ksiąg, które program zna — te same dwa napisy, które oddaje
 #: `Konfiguracja.rodzaj_ksiegi` (mapa `core.config.RODZAJ_KSIEGI`).
 #:
-#: Nawigacja pyta o RODZAJ KSIĘGI, nie o formę prawną, i to jest wybór:
-#: ekran istnieje albo nie istnieje dlatego, że podmiot prowadzi KPiR
-#: albo księgi handlowe, a nie dlatego, że jest osobą fizyczną albo
-#: spółką. Gdyby jutro doszła trzecia forma prawna prowadząca księgi
-# handlowe (decyzja mówi wprost, że rozszerzenie `FORMY_PRAWNE` jest
-#: decyzją), dostałaby te same ekrany bez dotykania tego pliku.
+#: Pierwsza oś nawigacji to RODZAJ KSIĘGI: ekran istnieje albo nie istnieje
+#: dlatego, że podmiot prowadzi KPiR albo księgi handlowe. Druga oś to FORMA
+#: PRAWNA (pole `formy`), i jest potrzebna tylko tam, gdzie rodzaj księgi nie
+#: wystarcza: spółka cywilna prowadzi KPiR jak JDG, ale jej PIT płacą wspólnicy.
+#: Ekrany PIT-u osoby fizycznej mają `formy=TYLKO_JDG`, ekran wspólników
+#: `formy=TYLKO_SPOLKA_CYWILNA`. Obie osie czyta ten sam filtr, `grupy_nawigacji`.
 KPIR = "kpir"
 KSIEGI_HANDLOWE = "ksiegi_handlowe"
 
@@ -122,6 +128,15 @@ TYLKO_KPIR: tuple[str, ...] = (KPIR,)
 #: kont, dziennik, obroty i salda).
 TYLKO_KSIEGI_HANDLOWE: tuple[str, ...] = (KSIEGI_HANDLOWE,)
 
+#: Formy prawne, które program zna, w kolejności z `core.config.FORMY_PRAWNE`.
+FORMY_WSZYSTKIE: tuple[str, ...] = FORMY_PRAWNE
+
+#: Wyłącznie JDG — ekran PIT-u osoby fizycznej. Spółka cywilna nie płaci tego podatku.
+TYLKO_JDG: tuple[str, ...] = ("jdg",)
+
+#: Wyłącznie spółka cywilna — ekran wspólników i ich zaliczek.
+TYLKO_SPOLKA_CYWILNA: tuple[str, ...] = ("sp_cywilna",)
+
 
 class Pozycja(NamedTuple):
     """Liść nawigacji — pozycja prowadząca do jednego ekranu."""
@@ -136,6 +151,9 @@ class Pozycja(NamedTuple):
     #: nie ma, w ogóle nie powstaje (patrz `OknoGlowne.__init__`), więc
     #: nie ma czego wyszarzyć.
     ksiegi: tuple[str, ...] = OBIE_KSIEGI
+    #: Formy prawne, dla których pozycja ISTNIEJE (oś druga, obok `ksiegi`).
+    #: Domyślnie wszystkie, więc pozycja bez pola jest jednakowa dla każdej formy.
+    formy: tuple[str, ...] = FORMY_WSZYSTKIE
 
 
 class Grupa(NamedTuple):
@@ -153,8 +171,8 @@ class Grupa(NamedTuple):
     ksiegi: tuple[str, ...] = OBIE_KSIEGI
 
 
-#: Nawigacja boczna — PEŁNA tablica, obie formy naraz. Nawigację
-#: konkretnego okna daje `grupy_nawigacji(rodzaj_ksiegi)` niżej; ta stała
+#: Nawigacja boczna — PEŁNA tablica, wszystkie formy naraz. Nawigację
+#: konkretnego okna daje `grupy_nawigacji(rodzaj_ksiegi, forma_prawna)` niżej; ta stała
 #: jest źródłem, nie tym, co widać.
 #:
 #: ## Dlaczego drzewo, a nie płaska lista
@@ -240,7 +258,7 @@ _GRUPY: tuple[Grupa, ...] = (
             # 1–7 w tekst prostym językiem, więc czyta się je po ich
             # zebraniu. Ekran jest tylko do odczytu (PDF i e-mail to jego
             # jedyne akcje) — pieczęcią miesiąca jest krok 7 wyżej.
-            Pozycja("Podsumowanie", "rozliczenie", "podsumowanie_miesiaca", TYLKO_KPIR),
+            Pozycja("Podsumowanie", "rozliczenie", "podsumowanie_miesiaca", formy=TYLKO_JDG),
             # Krok 7 procesu — OSOBNY ekran od `Księgowość > Zamknięcia`
             # („Czego ten widok NIE
             # robi”): tamten jest katalogiem historii zamknięć całego
@@ -284,6 +302,12 @@ _GRUPY: tuple[Grupa, ...] = (
                 "sprawozdanie",
                 TYLKO_KSIEGI_HANDLOWE,
             ),
+            Pozycja(
+                "Polityka rachunkowości",
+                "eliczydlo",
+                "polityka",
+                TYLKO_KSIEGI_HANDLOWE,
+            ),
             Pozycja("Zamknięcia", "zamkniecie", "zamkniecia"),
         ),
     ),
@@ -297,14 +321,16 @@ _GRUPY: tuple[Grupa, ...] = (
             # FIZYCZNEJ. Spółka płaci CIT i dostanie własny ekran w
             # do tego czasu nie ma w nawigacji żadnego, bo pozycja
             # prowadząca do PIT-u byłaby gorsza niż jej brak.
-            Pozycja("Podatki", "podatki", "podatki", TYLKO_KPIR),
-            Pozycja("Ryczałt", "podatki", "ryczalt", TYLKO_KPIR),
+            Pozycja("Podatki", "podatki", "podatki", formy=TYLKO_JDG),
+            Pozycja("Ryczałt", "podatki", "ryczalt", formy=TYLKO_JDG),
             # Podatek dochodowy od osób prawnych — odpowiednik pozycji
             # „Podatki" powyżej, tylko dla spółki.
             Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
+            Pozycja("Estoński CIT", "podatki", "estonski", TYLKO_KSIEGI_HANDLOWE),
             Pozycja("JPK_KR_PD", "podatki", "jpk_kr_pd", TYLKO_KSIEGI_HANDLOWE),
             # Decyzje i deklaracje podatków lokalnych JDG wpisuje człowiek; spółka ich jeszcze nie ma.
-            Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", TYLKO_KPIR),
+            Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", formy=TYLKO_JDG),
+            Pozycja("Czynności cywilnoprawne (PCC)", "podatki", "czynnosci_cywilnoprawne", formy=TYLKO_JDG),
             Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
             # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
             # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
@@ -315,7 +341,7 @@ _GRUPY: tuple[Grupa, ...] = (
                 "Rozliczenie roczne",
                 "kalendarz",
                 "rozliczenie_roczne",
-                TYLKO_KPIR,
+                formy=TYLKO_JDG,
             ),
             # Informacje od płatnika (PIT-11, PIT-11A, PIT-40A) i danina
             # solidarnościowa liczona z nich razem z działalnością: obie
@@ -324,7 +350,7 @@ _GRUPY: tuple[Grupa, ...] = (
                 "PIT-11 i danina",
                 "podatki",
                 "pit11_danina",
-                TYLKO_KPIR,
+                formy=TYLKO_JDG,
             ),
         ),
     ),
@@ -335,17 +361,19 @@ _GRUPY: tuple[Grupa, ...] = (
         (
             Pozycja("Kontrahenci", "kartoteki", "kontrahenci"),
             Pozycja("Rachunki bankowe", "bank", "rachunki_bankowe"),
+            # Wspólnicy i ich zaliczki PIT: ekran tylko dla spółki cywilnej. JDG i spółka z o.o. go nie widzą.
+            Pozycja("Wspólnicy spółki cywilnej", "kartoteki", "wspolnicy_spolki", formy=TYLKO_SPOLKA_CYWILNA),
             # Formy opodatkowania PIT (skala, liniowy, ryczałt) i ZUS
             # przedsiębiorcy — obie kartoteki opisują OSOBĘ prowadzącą
             # działalność, nie podmiot. Spółka nie ma czego w nich wpisać.
             Pozycja(
-                "Profile podatkowe", "podatki", "profile_podatkowe", TYLKO_KPIR
+                "Profile podatkowe", "podatki", "profile_podatkowe", formy=TYLKO_JDG
             ),
             Pozycja(
                 "Profile ubezpieczeniowe",
                 "kartoteki",
                 "profile_ubezpieczeniowe",
-                TYLKO_KPIR,
+                formy=TYLKO_JDG,
             ),
             Pozycja("Osoby i umowy", "kartoteki", "kartoteka_placowa"),
             Pozycja("Import historii", "historia", "import_historii"),
@@ -429,14 +457,27 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
 }
 
+#: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
+#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
+_CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
+    "Podatki i deklaracje": "vat_jpk",
+    "Rozliczenie roczne": None,
+}
 
-def cele_skrzynki(rodzaj_ksiegi: str) -> dict[str, str]:
-    """`PozycjaSkrzynki.cel_nawigacji` -> klucz ekranu, dla podmiotu
-    prowadzącego wskazany rodzaj księgi."""
-    if rodzaj_ksiegi != KSIEGI_HANDLOWE:
-        return dict(_CELE_SKRZYNKI)
+
+def cele_skrzynki(rodzaj_ksiegi: str, forma_prawna: str) -> dict[str, str]:
+    """`PozycjaSkrzynki.cel_nawigacji` -> klucz ekranu, dla podmiotu o wskazanej formie prawnej.
+
+    Rodzaj księgi wybiera nadpisania dla ksiąg handlowych, forma wybiera nadpisania dla
+    spółki cywilnej (ta prowadzi KPiR, ale PIT-owe ekrany nie są jej)."""
+    if forma_prawna == uslugi_spolka.FORMA_SPOLKI_CYWILNEJ:
+        nadpisania: dict[str, str | None] = _CELE_SKRZYNKI_SPOLKA_CYWILNA
+    elif rodzaj_ksiegi == KSIEGI_HANDLOWE:
+        nadpisania = _CELE_SKRZYNKI_KSIEGI_HANDLOWE
+    else:
+        nadpisania = {}
     cele = dict(_CELE_SKRZYNKI)
-    for etykieta, klucz in _CELE_SKRZYNKI_KSIEGI_HANDLOWE.items():
+    for etykieta, klucz in nadpisania.items():
         if klucz is None:
             cele.pop(etykieta, None)
         else:
@@ -465,25 +506,28 @@ _GRUPY_DOLNE: tuple[Grupa, ...] = (
 
 
 def grupy_nawigacji(
-    rodzaj_ksiegi: str, grupy: tuple[Grupa, ...] | None = None
+    rodzaj_ksiegi: str, forma_prawna: str, grupy: tuple[Grupa, ...] | None = None
 ) -> tuple[Grupa, ...]:
-    """Nawigacja podmiotu prowadzącego wskazany rodzaj księgi — czyli to,
+    """Nawigacja podmiotu o wskazanym rodzaju księgi i formie prawnej — czyli to,
     czym `_GRUPY` przestało być: stałą.
 
-    Grupa BEZLIŚCIOWA (sama jest ekranem) odpada, gdy jej `ksiegi` nie
-    obejmują tego rodzaju. Grupa Z LIŚĆMI odpada wtedy i tylko wtedy, gdy
+    Pozycja zostaje, gdy jej `ksiegi` obejmują rodzaj księgi ORAZ jej `formy` obejmują
+    formę prawną. Grupa BEZLIŚCIOWA (sama jest ekranem) odpada, gdy jej `ksiegi` nie
+    obejmują tego rodzaju. Grupa Z LIŚCIAMI odpada wtedy i tylko wtedy, gdy
     odpadły wszystkie jej liście — nagłówek bez ani jednego ekranu pod
     spodem byłby pozycją prowadzącą donikąd, czyli dokładnie tym, czego
     ten plik od początku odmawia.
 
     Funkcja jest czysta i publiczna, żeby test mógł zapytać o nawigację
-    OBU form bez budowania dwóch okien."""
+    każdej formy bez budowania okna."""
     wynik: list[Grupa] = []
     for grupa in _GRUPY if grupy is None else grupy:
         if rodzaj_ksiegi not in grupa.ksiegi:
             continue
         dzieci = tuple(
-            pozycja for pozycja in grupa.dzieci if rodzaj_ksiegi in pozycja.ksiegi
+            pozycja
+            for pozycja in grupa.dzieci
+            if rodzaj_ksiegi in pozycja.ksiegi and forma_prawna in pozycja.formy
         )
         if not grupa.klucz and not dzieci:
             continue
@@ -625,6 +669,10 @@ class OknoGlowne(QMainWindow):
         self._rodzaj_ksiegi = cfg.rodzaj_ksiegi
         kpir = self._rodzaj_ksiegi == KPIR
         ksiegi_handlowe = self._rodzaj_ksiegi == KSIEGI_HANDLOWE
+        # Ekrany PIT-u osoby fizycznej i ekran wspólników pytają predykatów z usług, nie porównują formy.
+        jdg = uslugi_kpir.placi_pit_osoby_fizycznej(cfg)
+        spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
+        forma_prawna = cfg.forma_prawna
 
         # Forma prawna do paska górnego (brama 6: „JDG i spółka pokazują
         # właściwą nawigację i formę prawną"). Ustawiana TUTAJ, a nie w
@@ -659,14 +707,14 @@ class OknoGlowne(QMainWindow):
         self._ekran_wysylki_miesiaca = EkranWysylkiMiesiaca(cfg, watek, stan)
         self._ekran_platnosci_miesiaca = EkranPlatnosciMiesiaca(cfg, watek)
         self._ekran_podsumowanie_miesiaca = (
-            EkranPodsumowanieMiesiaca(cfg, watek) if kpir else None
+            EkranPodsumowanieMiesiaca(cfg, watek) if jdg else None
         )
         self._ekran_zamkniecie_krok7 = EkranZamkniecieKrok7(cfg, watek)
         self._ekran_remanenty = EkranRemanenty(cfg, watek) if kpir else None
         self._ekran_rozliczenie_roczne = (
-            EkranRozliczenieRoczne(cfg, watek) if kpir else None
+            EkranRozliczenieRoczne(cfg, watek) if jdg else None
         )
-        self._ekran_pit11_danina = EkranPit11Danina(cfg, watek) if kpir else None
+        self._ekran_pit11_danina = EkranPit11Danina(cfg, watek) if jdg else None
         self._ekran_faktury = EkranFakturySprzedazy(cfg, watek, stan)
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan)
@@ -675,15 +723,18 @@ class OknoGlowne(QMainWindow):
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_ile_odlozyc = EkranIleOdlozyc(cfg, watek)
-        self._ekran_podatki = EkranPodatki(cfg, watek, stan) if kpir else None
-        self._ekran_ryczalt = EkranRyczalt(cfg, watek, stan) if kpir else None
+        self._ekran_podatki = EkranPodatki(cfg, watek, stan) if jdg else None
+        self._ekran_ryczalt = EkranRyczalt(cfg, watek, stan) if jdg else None
         self._ekran_rachunki_bankowe = EkranRachunkiBankowe(cfg, watek)
         self._ekran_prognoza_gotowki = EkranPrognozaGotowki(cfg, watek)
         self._ekran_profile_podatkowe = (
-            EkranProfilePodatkowe(cfg, watek) if kpir else None
+            EkranProfilePodatkowe(cfg, watek) if jdg else None
         )
         self._ekran_profile_ubezpieczeniowe = (
-            EkranProfileUbezpieczeniowe(cfg, watek) if kpir else None
+            EkranProfileUbezpieczeniowe(cfg, watek) if jdg else None
+        )
+        self._ekran_wspolnicy_spolki = (
+            EkranWspolnicySpolki(cfg, watek) if spolka_cywilna else None
         )
         self._ekran_kartoteka_placowa = EkranKartotekaPlacowa(cfg, watek)
         self._ekran_lista_plac = EkranListaPlac(cfg, watek)
@@ -711,9 +762,14 @@ class OknoGlowne(QMainWindow):
         self._ekran_sprawozdanie = (
             EkranSprawozdanie(cfg, watek) if ksiegi_handlowe else None
         )
+        self._ekran_polityka = (
+            EkranPolityka(cfg, watek) if ksiegi_handlowe else None
+        )
         self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
+        self._ekran_estonski = EkranEstonski(cfg, watek) if ksiegi_handlowe else None
         self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
-        self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if not ksiegi_handlowe else None
+        self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if jdg else None
+        self._ekran_czynnosci_cywilnoprawne = EkranCzynnosciCywilnoprawne(cfg, watek) if jdg else None
 
         # Klucz -> widget. Zastępuje dwudziestotrzygałęziowy łańcuch
         # `if nazwa == "..."`, który stał tu wcześniej: łańcuch dopasowywał
@@ -773,9 +829,13 @@ class OknoGlowne(QMainWindow):
             "dziennik": self._ekran_dziennik,
             "obroty_salda": self._ekran_obroty_salda,
             "sprawozdanie": self._ekran_sprawozdanie,
+            "polityka": self._ekran_polityka,
             "cit": self._ekran_cit,
+            "estonski": self._ekran_estonski,
             "jpk_kr_pd": self._ekran_jpk_kr_pd,
             "podatki_lokalne": self._ekran_podatki_lokalne,
+            "wspolnicy_spolki": self._ekran_wspolnicy_spolki,
+            "czynnosci_cywilnoprawne": self._ekran_czynnosci_cywilnoprawne,
         }
         ekrany: dict[str, QWidget] = {
             klucz: widget
@@ -811,8 +871,8 @@ class OknoGlowne(QMainWindow):
                 opis.append((grupa.etykieta, grupa.ikona, dzieci_opis))
             return opis
 
-        grupy_gorne = grupy_nawigacji(self._rodzaj_ksiegi)
-        grupy_dolne = grupy_nawigacji(self._rodzaj_ksiegi, _GRUPY_DOLNE)
+        grupy_gorne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna)
+        grupy_dolne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna, _GRUPY_DOLNE)
 
         # ZAPADKA wprost: „pozycja nawigacji dla ekranu
         # nieistniejącego w danej formie prawnej ma wywalać test, nie
@@ -823,9 +883,9 @@ class OknoGlowne(QMainWindow):
         klucze_nawigacji = klucze_ekranow(grupy_gorne + grupy_dolne)
         bez_widgetu = sorted(k for k in klucze_nawigacji if k not in ekrany)
         assert not bez_widgetu, (
-            f"nawigacja podmiotu na księgach {self._rodzaj_ksiegi!r} prowadzi do "
+            f"nawigacja podmiotu na księgach {self._rodzaj_ksiegi!r} i formie {forma_prawna!r} prowadzi do "
             f"ekranów, których to okno nie zbudowało: {bez_widgetu} — porównaj "
-            "pole `ksiegi` w `_GRUPY` z warunkami budowy ekranów wyżej"
+            "pola `ksiegi` i `formy` w `_GRUPY` z warunkami budowy ekranów wyżej"
         )
         # I w drugą stronę: ekran zbudowany, ale nieosiągalny z nawigacji,
         # jest kodem, który tylko wygląda na działający.
@@ -860,7 +920,7 @@ class OknoGlowne(QMainWindow):
         # `_CELE_SKRZYNKI`. Sprawdzana przy BUDOWIE okna, nie przy
         # kliknięciu: literówka w kluczu daje inaczej przycisk, który po
         # naciśnięciu nie robi nic, i nikt się o tym nie dowie.
-        self._cele_skrzynki = cele_skrzynki(self._rodzaj_ksiegi)
+        self._cele_skrzynki = cele_skrzynki(self._rodzaj_ksiegi, forma_prawna)
         cele_bez_ekranu = sorted(
             klucz
             for klucz in self._cele_skrzynki.values()
@@ -1056,6 +1116,8 @@ class OknoGlowne(QMainWindow):
             self._ekran_dziennik.odswiez()
         if self._ekran_obroty_salda is not None:
             self._ekran_obroty_salda.odswiez()
+        if self._ekran_polityka is not None:
+            self._ekran_polityka.odswiez()
         self._ekran_centrum_podmioty.odswiez()
         self._ekran_centrum_ustawienia_firmy.odswiez()
         self._ekran_centrum_backup.odswiez()

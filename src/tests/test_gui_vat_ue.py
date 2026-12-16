@@ -16,9 +16,18 @@ pytestmark = pytest.mark.gui
 
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
+from eliczydlo.gui.screens.vat_ue import (  # noqa: E402
+    _POL_DOWOD,
+    _POL_IMPORT,
+    _POL_STAN,
+    _POL_STAWKA,
+    _POL_WNT,
+    EkranVatUe,
+)
 from eliczydlo.gui.screens.vat_ue import _POL_ODLICZENIE, _POL_STAN, _POL_WNT, EkranVatUe  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
-from tests.conftest import NIP_TESTOWY  # noqa: E402
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
+from tests.test_rejestr_vat_nabycie_towarow import _faktura  # noqa: E402
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -158,3 +167,93 @@ def test_stawka_krajowa_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy
 
     assert "Podaj numer id faktury sprzedaży" in ekran._wynik.toPlainText()
     assert ekran._przycisk_stawka.isEnabled()
+
+
+def _faktura_w_bazie(sciezka_bazy, *, nr: int, kod: str, pozycje) -> int:
+    """Faktura sprzedaży zasilająca rejestr VAT, tak jak w produkcji. Okno pracuje na tej samej bazie."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        oznacz_podmiot(conn)
+        return _faktura(conn, nr, data="2026-09-15", kod=kod, pozycje=pozycje)
+    finally:
+        conn.close()
+
+
+def _wiersze(sciezka_bazy, zapytanie: str) -> list[tuple[object, ...]]:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return [tuple(w) for w in conn.execute(zapytanie).fetchall()]
+    finally:
+        conn.close()
+
+
+def test_import_z_okna_zapisuje_wiersz_nabycia(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Import towarów z okna idzie przez `zapisz_import_ue` do rejestru VAT: jeden wiersz IMP z podstawą i VAT."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    pola = ekran._import.pola
+    for nazwa, tekst in (
+        ("dowod", "23PL123456789012ABC"),
+        ("dostawca", "Shenzhen Parts Ltd"),
+        ("data_dopuszczenia", "2026-09-05"),
+        ("waluta", "EUR"),
+        ("kwota", "1000"),
+        ("kurs", "4,30"),
+        ("tabela", "173/A/NBP/2026"),
+    ):
+        pola[nazwa].setText(tekst)
+    ekran._import.stawka.setCurrentIndex(ekran._import.stawka.findText("23"))
+    ekran._import.odliczenie.setCurrentIndex(ekran._import.odliczenie.findData("pelne"))
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_IMPORT, timeout=5000):
+        ekran.zapisz_import()
+
+    # 1000 EUR x 4,30 = 4300,00 zł (podstawa, K_25 i K_42); 23 % z 4300 = 989,00 zł (VAT, K_26 i K_43).
+    assert "podstawa 4300.00 zł, VAT 989.00 zł" in ekran._wynik.toPlainText()
+    assert _wiersze(
+        tmp_path / "test.db",
+        "SELECT rodzaj, dowod, netto_pln, podatek_pln, stawka_vat FROM rejestr_vat_nabycie_towarow",
+    ) == [("IMP", "23PL123456789012ABC", "4300.00", "989.00", "23")]
+
+
+def test_dowod_wywozu_z_okna_zapisuje_wiersz(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Dowód wywozu z okna idzie przez `zapisz_dowod_wdt_ue` i zostaje przy fakturze eksportu, z rodzajem EKS."""
+    cfg, watek = watek_gotowy
+    faktura_id = _faktura_w_bazie(tmp_path / "test.db", nr=1, kod="US", pozycje=(("0 EX", "2000.00"),))
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._dowod.pola["faktura"].setText(str(faktura_id))
+    ekran._dowod.pola["data_otrzymania"].setText("2026-12-01")
+    ekran._dowod.pola["dokument"].setText("MRN 26PL1")
+    ekran._dowod.rodzaj.setCurrentIndex(ekran._dowod.rodzaj.findText("EKS"))
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_DOWOD, timeout=5000):
+        ekran.zapisz_dowod()
+
+    assert "Dowód wywozu zapisany" in ekran._wynik.toPlainText()
+    assert _wiersze(
+        tmp_path / "test.db",
+        "SELECT faktura_sprzedazy_id, rodzaj, data_otrzymania, dokument FROM dowod_wdt_eksportu",
+    ) == [(faktura_id, "EKS", "2026-12-01", "MRN 26PL1")]
+
+
+def test_stawka_krajowa_z_okna_zapisuje_wiersz(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Stawka krajowa z okna idzie przez `zapisz_stawke_krajowa_ue`: wiersz niesie stawkę wybraną w oknie, nie domyślną 23."""
+    cfg, watek = watek_gotowy
+    faktura_id = _faktura_w_bazie(tmp_path / "test.db", nr=1, kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._stawka_krajowa.pola["faktura"].setText(str(faktura_id))
+    ekran._stawka_krajowa.stawka.setCurrentIndex(ekran._stawka_krajowa.stawka.findText("8"))
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_STAWKA, timeout=5000):
+        ekran.zapisz_stawke_krajowa()
+
+    assert "Stawka krajowa zapisana" in ekran._wynik.toPlainText()
+    assert _wiersze(
+        tmp_path / "test.db", "SELECT faktura_sprzedazy_id, stawka_vat FROM stawka_krajowa_wywozu"
+    ) == [(faktura_id, "8")]

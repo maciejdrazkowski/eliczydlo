@@ -264,6 +264,27 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# kwalifikowanym albo pieczęcią, nie kwotą przychodu z PIT."
         ),
     },
+    "sp_cywilna": {
+        "blok_tozsamosc": (
+            "# Spółka cywilna nie ma KRS ani kapitału zakładowego. Jej wspólnicy i udziały\n"
+            "# wpisuje się poleceniem `spolka wspolnik dodaj` (albo w oknie i na stronie).\n"
+            "# PIT płacą wspólnicy od swojej części dochodu, nie spółka.\n"
+        ),
+        "opis_daty_rozpoczecia": (
+            "# Data rozpoczęcia działalności — podana przy zakładaniu podmiotu.\n"
+            "# Wyznacza datę remanentu początkowego (pozycja 1 KPIR) i początek\n"
+            "# okresu pobierania faktur zakupowych z KSeF."
+        ),
+        "blok_rok_obrotowy": "",
+        "blok_podatki": (
+            "# [podatki] nip_pracodawcow celowo NIE MA: art. 9a ust. 3 ustawy o PIT dotyczy\n"
+            "# osoby fizycznej, a PIT płacą wspólnicy.\n"
+        ),
+        "blok_jpk_autoryzacja": (
+            "# [podatnik] i [jpk] kwota_przychodu_2024 celowo NIE MA: JPK_PKPiR spółki\n"
+            "# idzie pod NIP spółki (Podmiot1/OsobaNiefizyczna), bez danych osoby fizycznej."
+        ),
+    },
 }
 
 
@@ -341,7 +362,7 @@ def zbuduj_config(
             f"{', '.join(repr(f) for f in core_config.FORMY_PRAWNE)}.\n"
             '"jdg" to jednoosobowa działalność gospodarcza (KPiR), "sp_zoo" '
             "to spółka z ograniczoną odpowiedzialnością (pełne księgi "
-            "rachunkowe).", kod="inicjacja.forma_prawna_nieznana"
+            "rachunkowe), \"sp_cywilna\" to spółka cywilna (KPiR, PIT płacą wspólnicy).", kod="inicjacja.forma_prawna_nieznana"
         )
     bloki = {
         klucz: wartosc.format(data_rozpoczecia=data_rozpoczecia.isoformat())
@@ -435,6 +456,9 @@ _POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, str], ...]] = {
         ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", "firma_siedziba"),
         ("[firma] osoba_odpowiedzialna", "firma_osoba_odpowiedzialna"),
     ),
+    # Spółka cywilna nie ma własnych danych osoby fizycznej ani KRS, a jej JPK_PKPiR idzie
+    # pod NIP-em spółki, więc żadne pole nie jest brakiem tej formy.
+    "sp_cywilna": (),
 }
 
 
@@ -719,7 +743,7 @@ def zaloz_podmiot(
             "rachunkowe). To nie jest ustawienie, które da się poprawić "
             "później: forma prawna jest tożsamością podmiotu, a jej zmiana "
             "znaczy nowy podmiot, nową bazę i nowy wpis w rejestrze.\n"
-            "CO ZROBIĆ: dodaj --forma jdg albo --forma sp_zoo.", kod="inicjacja.forma_prawna_brak"
+            "CO ZROBIĆ: dodaj --forma jdg, --forma sp_zoo albo --forma sp_cywilna.", kod="inicjacja.forma_prawna_brak"
         )
     # Nieznana forma odrzucona TU, a nie dopiero w `zbuduj_config` niżej:
     # tamto wołanie jest już po `mkdir`, a odmowa po utworzeniu katalogu

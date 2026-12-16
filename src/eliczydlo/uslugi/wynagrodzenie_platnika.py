@@ -124,7 +124,7 @@ def ujmij_po_zlozeniu_dra(
             )
             dekret_id = wynik.dekret_id
         else:
-            wymagaj_przed_zakonczeniem(cfg, zlozono)
+            wymagaj_przed_zakonczeniem(cfg, conn, zlozono)
             kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
                 conn,
                 rok=zlozono.year,

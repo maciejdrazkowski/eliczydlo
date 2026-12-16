@@ -93,7 +93,7 @@ KODY_POZA_ZAKRESEM: dict[str, str] = {
 RODZAJE_OPIEKI: dict[str, str] = {
     "dziecko_do_8": "A",
     "chore_dziecko_do_14": "A",
-    # Pkt 2a: chore dziecko z orzeczeniem; wyjątek z art. 34 dotyczy go przy wieku do 2 lat ("chorym dzieckiem").
+    # Pkt 2a: chore dziecko z orzeczeniem; wyjątek z art. 34 zdanie drugie dotyczy go przy wieku do 2 lat ("chorym dzieckiem").
     # Pkt 2b: dziecko z orzeczeniem bez słowa o chorobie; wyjątek z art. 34 go nie obejmuje.
     "dziecko_niepelnosprawne_2a": "B",
     "dziecko_niepelnosprawne_2b": "B",

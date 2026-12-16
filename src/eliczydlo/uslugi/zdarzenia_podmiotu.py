@@ -78,6 +78,25 @@ def kwota_grosze(tekst: str, pole: str) -> int:
         ) from blad
 
 
+def _tekst_lub_brak(tekst: str | None) -> str | None:
+    """Pole formularza bez wpisu to brak danej, nie zero ani pusty napis."""
+    if tekst is None or not tekst.strip():
+        return None
+    return tekst.strip()
+
+
+def _data_bilansu(tekst: str | None) -> date | None:
+    napis = _tekst_lub_brak(tekst)
+    if napis is None:
+        return None
+    try:
+        return date.fromisoformat(napis)
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            "Dzień bilansowy musi mieć postać RRRR-MM-DD.", kod="podmiot.zle_dane"
+        ) from blad
+
+
 def _wymagaj_rodzaju(rodzaj: str) -> None:
     if rodzaj not in RODZAJE:
         raise NieprawidloweDaneError(
@@ -132,15 +151,20 @@ def zapisz_zdarzenie(
     kapital: str | None = None,
     udzial: str | None = None,
     oplaty: str | None = None,
-    bilans: date | None = None,
+    bilans_tekst: str | None = None,
 ) -> Zdarzenie:
-    """Zapisuje datę zdarzenia podmiotu w dzienniku. Kwoty przychodzą jako
-    napisy w złotych (tak wpisuje je człowiek). Odmowa przed zapisem, gdy dane
-    są niepełne albo wykluczone przez ustawę."""
+    """Zapisuje datę zdarzenia podmiotu w dzienniku. Kwoty i dzień bilansowy
+    przychodzą jako napisy, tak jak wpisuje je człowiek; pusty napis to brak
+    danej. Odmowa przed zapisem, gdy dane są niepełne albo wykluczone przez ustawę."""
     _wymagaj_rodzaju(rodzaj)
-    kapital_grosze = None if kapital is None else kwota_grosze(kapital, "kapitał")
-    udzial_grosze = None if udzial is None else kwota_grosze(udzial, "udział")
-    oplaty_grosze = None if oplaty is None else kwota_grosze(oplaty, "opłaty")
+    forma = _tekst_lub_brak(forma)
+    kapital_tekst = _tekst_lub_brak(kapital)
+    udzial_tekst = _tekst_lub_brak(udzial)
+    oplaty_tekst = _tekst_lub_brak(oplaty)
+    kapital_grosze = None if kapital_tekst is None else kwota_grosze(kapital_tekst, "kapitał")
+    udzial_grosze = None if udzial_tekst is None else kwota_grosze(udzial_tekst, "udział")
+    oplaty_grosze = None if oplaty_tekst is None else kwota_grosze(oplaty_tekst, "opłaty")
+    bilans = _data_bilansu(bilans_tekst)
     if rodzaj == "umowa_spolki":
         _wymagaj_umowy(forma, kapital_grosze, udzial_grosze, oplaty_grosze)
     if rodzaj == "uchwala_zatwierdzenia" and bilans is None:

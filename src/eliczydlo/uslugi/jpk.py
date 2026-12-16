@@ -935,7 +935,13 @@ def generuj_pkpir(
     ponowić (`eliczydlo plik ponow`). Odwrotna kolejność dawałaby wpis o
     dokumencie, którego nie ma, albo dokument bez wpisu."""
     with operacja(conn, kontekst):
-        wynik = jpk_pkpir.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
+        wynik = jpk_pkpir.generuj(
+            conn,
+            cfg,
+            rok,
+            data_wytworzenia=data_wytworzenia,
+            nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
+        )
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_pkpir",

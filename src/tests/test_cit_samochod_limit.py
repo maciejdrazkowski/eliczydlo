@@ -1,0 +1,358 @@
+"""Limit kosztu samochodu osobowego w CIT: odpis (art. 16 ust. 1 pkt 4), leasing (pkt 49a)
+i używanie w użytku mieszanym (pkt 51).
+
+Każda wartość oczekiwana jest policzona ręcznie z przepisu, w komentarzu przy asercji:
+* odpis podatkowy ponad limit NIE jest kosztem, więc nadwyżka wchodzi do ewidencji różnic
+  jako nkup (rodzaj `nkup`, podstawa z art. 16 ust. 1 pkt 4);
+* test sprawdza skutek w bazie (wiersz różnicy, wiersz odpisu, odmowę bez zapisu), a nie
+  to, że funkcja istnieje.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.kpir import srodki_trwale
+from eliczydlo.ksiegi import osoba
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+_PRZYJECIE = date(2027, 1, 15)
+#: Odpis luty 2027 (druga rata po przyjęciu w styczniu).
+_MIESIAC = "2027-02"
+_DZIEN_ODPISU = date(2027, 2, 28)
+_KST_SAMOCHOD_OSOBOWY = "741"
+_KST_SERWER = "491"
+_DZIEN = date(2027, 6, 10)
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z o.o. z okresem obrotowym i planem kont (wzór z `test_ksiegi_amortyzacja`)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
+    yield conn, okres_id
+    conn.close()
+
+
+def _przyjmij(conn: sqlite3.Connection, *, kst: str, wartosc: str, stawka: str) -> int:
+    """Składnik wstawiony wprost (jak w `test_ksiegi_amortyzacja`), ze stawką bilansową równą
+    podatkowej: ta równość jest tu danymi testu, nie założeniem programu."""
+    cur = conn.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa,
+            stawka_amortyzacji_roczna, rodzaj_skladnika
+        ) VALUES (?, ?, ?, ?, ?, 'srodek_trwaly')
+        """,
+        ("Składnik testowy", kst, _PRZYJECIE.isoformat(), wartosc, stawka),
+    )
+    conn.commit()
+    srodek_id = int(cur.lastrowid or 0)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id,
+        stawka=Decimal(stawka),
+    )
+    return srodek_id
+
+
+def _samochod(conn: sqlite3.Connection, *, wartosc: str, stawka: str, naped: str, co2: int | None) -> int:
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc=wartosc, stawka=stawka)
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek_id,
+        emisja_co2=co2, naped=naped,
+    )
+    return srodek_id
+
+
+def _nkupy(conn: sqlite3.Connection, okres_id: int) -> list:
+    return [r for r in uslugi_cit.roznice(conn, okres_id=okres_id) if r.rodzaj == "nkup"]
+
+
+# ---------------------------------------------------------------------
+# Limit odpisu: wartości z przepisu liczone ręcznie
+# ---------------------------------------------------------------------
+
+
+def test_auto_200k_120gkm_odpis_40k_koszt_20k_nkup_20k() -> None:
+    # Kategoria c (120 g/km ≥ 50 g): limit 100 000 zł. Udział 100 000 / 200 000 = 0,5.
+    # Koszt 40 000 × 0,5 = 20 000 zł; nkup 40 000 − 20 000 = 20 000 zł.
+    kategoria = podatki_cit.kategoria_limitu_samochodu("spalinowy", 120)
+    assert kategoria == "c"
+    klucz = podatki_cit.KLUCZE_LIMITU_CIT[kategoria]
+    koszt = srodki_trwale.koszt_samochodu(
+        Decimal("40000"), Decimal("200000"), klucz, _DZIEN_ODPISU
+    )
+    assert koszt == Decimal("20000.00")
+    assert Decimal("40000") - koszt == Decimal("20000.00")
+
+
+def test_elektryczny_300k_odpis_60k_koszt_45k() -> None:
+    # Kategoria a (elektryczny): limit 225 000 zł. Udział 225 000 / 300 000 = 0,75.
+    # Koszt 60 000 × 0,75 = 45 000 zł.
+    kategoria = podatki_cit.kategoria_limitu_samochodu("elektryczny", None)
+    assert kategoria == "a"
+    koszt = srodki_trwale.koszt_samochodu(
+        Decimal("60000"), Decimal("300000"),
+        podatki_cit.KLUCZE_LIMITU_CIT[kategoria], _DZIEN_ODPISU,
+    )
+    assert koszt == Decimal("45000.00")
+
+
+def test_limity_cit_z_wlasnymi_podstawami_w_rejestrze() -> None:
+    # Limity CIT są osobnymi kluczami z własną podstawą, nie kopią kluczy PIT.
+    assert rejestr_regul.wartosc(rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_A, _DZIEN) == Decimal("225000")
+    assert rejestr_regul.wartosc(rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_B, _DZIEN) == Decimal("150000")
+    assert rejestr_regul.wartosc(rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C, _DZIEN) == Decimal("100000")
+    assert rejestr_regul.wartosc(rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51, _DZIEN) == Decimal("0.25")
+    regula = next(r for r in rejestr_regul.REGULY if r.klucz == rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_A)
+    assert regula.zakres == rejestr_regul.ZAKRES_CIT
+    assert "art. 16 ust. 1 pkt 4 lit. a ustawy o CIT" in regula.zrodlo
+
+
+def test_kategoria_spalinowy_54gkm_to_b_i_50gkm_to_c() -> None:
+    # Granica z przepisu: poniżej 50 g/km to lit. b, równo 50 g/km i wyżej to lit. c.
+    assert podatki_cit.kategoria_limitu_samochodu("spalinowy", 49) == "b"
+    assert podatki_cit.kategoria_limitu_samochodu("spalinowy", 50) == "c"
+
+
+def test_spalinowy_bez_emisji_odmowa() -> None:
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.kategoria_limitu_samochodu("spalinowy", None)
+    assert blad.value.kod == "cit.samochod_bez_emisji"
+
+
+def test_brak_napedu_odmowa() -> None:
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.kategoria_limitu_samochodu(None, None)
+    assert blad.value.kod == "cit.samochod_bez_napedu"
+
+
+# ---------------------------------------------------------------------
+# Odpis w księgach spółki: nkup w ewidencji różnic, w tej samej transakcji co dekret
+# ---------------------------------------------------------------------
+
+
+def test_odpis_spalinowy_wpisuje_nkup_z_podstawa(spolka) -> None:
+    conn, okres_id = spolka
+    # Stawka roczna 20 %, wartość 200 000 zł: rata luty 200 000 × 0,20 / 12 = 3 333,33 zł.
+    # Koszt 3 333,33 × 0,5 = 1 666,665, zaokrąglone do grosza w górę: 1 666,67 zł.
+    # Nkup 3 333,33 − 1 666,67 = 1 666,66 zł.
+    srodek_id = _samochod(conn, wartosc="200000", stawka="0.20", naped="spalinowy", co2=120)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    nkupy = _nkupy(conn, okres_id)
+    assert len(nkupy) == 1
+    assert nkupy[0].kwota == Decimal("1666.66")
+    assert nkupy[0].data_ujecia == _DZIEN_ODPISU
+    assert "pkt 4" in nkupy[0].podstawa_prawna
+    assert nkupy[0].dekret_id is not None
+
+
+def test_odpis_elektryczny_300k_nkup_z_limitu_225k(spolka) -> None:
+    conn, okres_id = spolka
+    # Wartość 300 000, stawka 20 %: rata 5 000,00 zł. Udział 225 000 / 300 000 = 0,75,
+    # koszt 3 750,00 zł, nkup 1 250,00 zł.
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    nkupy = _nkupy(conn, okres_id)
+    assert [n.kwota for n in nkupy] == [Decimal("1250.00")]
+
+
+def test_samochod_ponizej_limitu_bez_nkup(spolka) -> None:
+    conn, okres_id = spolka
+    # Wartość 90 000 zł nie przekracza limitu 100 000 zł: udział 1, nkup zero, brak wiersza.
+    srodek_id = _samochod(conn, wartosc="90000", stawka="0.20", naped="spalinowy", co2=120)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_odpis_bez_emisji_odmawia_i_nic_nie_zapisuje(spolka) -> None:
+    conn, okres_id = spolka
+    # Usługa wpisu nie przyjmie spalinowego bez emisji, więc stan „napęd bez emisji” powstaje
+    # tylko w bazie sprzed zmiany: wpisujemy go wprost, żeby sprawdzić odmowę odpisu.
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    conn.execute("UPDATE srodek_trwaly SET naped_samochodu = 'spalinowy' WHERE id = ?", (srodek_id,))
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+        )
+    assert blad.value.kod == "cit.samochod_bez_emisji"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_odpis_samochodu_bez_napedu_odmawia(spolka) -> None:
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+        )
+    assert blad.value.kod == "cit.samochod_bez_napedu"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+
+
+def test_skladnik_nie_bedacy_samochodem_bez_nkup(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SERWER, wartosc="200000", stawka="0.20")
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    assert _nkupy(conn, okres_id) == []
+
+
+# ---------------------------------------------------------------------
+# Dane samochodu wpisywane przez człowieka
+# ---------------------------------------------------------------------
+
+
+def test_ustaw_dane_zapisuje_napedz_co2(spolka) -> None:
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane"), srodek_trwaly_id=srodek_id, emisja_co2=120, naped="spalinowy"
+    )
+    wiersz = conn.execute(
+        "SELECT emisja_co2, naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()
+    assert (wiersz[0], wiersz[1]) == (120, "spalinowy")
+
+
+@pytest.mark.parametrize(
+    ("kst", "naped", "co2", "kod"),
+    [
+        (_KST_SERWER, "spalinowy", 120, "ksiegi.nie_samochod"),
+        (_KST_SAMOCHOD_OSOBOWY, "diesel", 120, "ksiegi.naped_samochodu"),
+        (_KST_SAMOCHOD_OSOBOWY, "elektryczny", 0, "ksiegi.emisja_co2"),
+        (_KST_SAMOCHOD_OSOBOWY, "spalinowy", -1, "ksiegi.emisja_co2"),
+        (_KST_SAMOCHOD_OSOBOWY, "spalinowy", None, "cit.samochod_bez_emisji"),
+    ],
+)
+def test_ustaw_dane_odmawia_bez_zapisu(spolka, kst: str, naped: str, co2: int | None, kod: str) -> None:
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=kst, wartosc="200000", stawka="0.20")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.ustaw_dane_samochodu(
+            conn, kontekst=kontekst_testowy("dane"), srodek_trwaly_id=srodek_id,
+            emisja_co2=co2, naped=naped,
+        )
+    assert blad.value.kod == kod
+    wiersz = conn.execute(
+        "SELECT emisja_co2, naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()
+    assert (wiersz[0], wiersz[1]) == (None, None)
+
+
+# ---------------------------------------------------------------------
+# Leasing (pkt 49a) i używanie w użytku mieszanym (pkt 51)
+# ---------------------------------------------------------------------
+
+
+def test_leasing_kat_c_nkup_1500(spolka) -> None:
+    # Wartość 200 000 zł, kategoria c (100 000 zł), spłata 3 000 zł. Udział 0,5.
+    # Poza kosztem 3 000 × (1 − 0,5) = 1 500 zł. Ta sama liczba, co test kpir_srodki_metody_limity
+    # dla kategorii c (2 500 zł kosztu z 4 000 zł opłaty).
+    conn, okres_id = spolka
+    uslugi_cit.ujmij_nkup_samochodu(
+        conn, kontekst=kontekst_testowy("leasing"), okres_id=okres_id, data_ujecia=_DZIEN,
+        rodzaj="leasing", kwota=Decimal("4000"), opis="Leasing samochodu",
+        naped="spalinowy", emisja_co2=120, wartosc_samochodu=Decimal("200000"),
+        czesc_objeta_limitem=Decimal("3000"),
+    )
+    nkupy = _nkupy(conn, okres_id)
+    assert [n.kwota for n in nkupy] == [Decimal("1500.00")]
+    assert "pkt 49a" in nkupy[0].podstawa_prawna
+
+
+def test_najem_cala_oplata_pod_limitem_elektryczny(spolka) -> None:
+    # Najem elektrycznego za 250 000 zł, cała opłata 4 000 zł objęta limitem.
+    # Kategoria a: udział 225 000 / 250 000 = 0,9. Poza kosztem 4 000 × 0,1 = 400 zł.
+    conn, okres_id = spolka
+    uslugi_cit.ujmij_nkup_samochodu(
+        conn, kontekst=kontekst_testowy("najem"), okres_id=okres_id, data_ujecia=_DZIEN,
+        rodzaj="leasing", kwota=Decimal("4000"), opis="Najem samochodu elektrycznego",
+        naped="elektryczny", wartosc_samochodu=Decimal("250000"),
+        czesc_objeta_limitem=Decimal("4000"),
+    )
+    assert [n.kwota for n in _nkupy(conn, okres_id)] == [Decimal("400.00")]
+
+
+def test_uzywanie_mieszane_25_procent(spolka) -> None:
+    # Pkt 51: 25 % z 1 000 zł kosztów używania nie jest kosztem, nkup 250 zł.
+    conn, okres_id = spolka
+    uslugi_cit.ujmij_nkup_samochodu(
+        conn, kontekst=kontekst_testowy("paliwo"), okres_id=okres_id, data_ujecia=_DZIEN,
+        rodzaj="uzywanie", kwota=Decimal("1000"), opis="Paliwo samochodu służbowego i prywatnego",
+    )
+    nkupy = _nkupy(conn, okres_id)
+    assert [n.kwota for n in nkupy] == [Decimal("250.00")]
+    assert "pkt 51" in nkupy[0].podstawa_prawna
+
+
+def test_leasing_bez_danych_odmawia(spolka) -> None:
+    conn, okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_nkup_samochodu(
+            conn, kontekst=kontekst_testowy("leasing"), okres_id=okres_id, data_ujecia=_DZIEN,
+            rodzaj="leasing", kwota=Decimal("4000"), opis="Leasing",
+            naped="spalinowy", emisja_co2=120,
+        )
+    assert blad.value.kod == "cit.leasing_dane_niepelne"
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_uzywanie_z_danymi_leasingu_odmawia(spolka) -> None:
+    conn, okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_nkup_samochodu(
+            conn, kontekst=kontekst_testowy("paliwo"), okres_id=okres_id, data_ujecia=_DZIEN,
+            rodzaj="uzywanie", kwota=Decimal("1000"), opis="Paliwo", naped="spalinowy",
+        )
+    assert blad.value.kod == "cit.samochod_dane_zbedne"
+
+
+def test_leasing_w_limicie_bez_nkup(spolka) -> None:
+    # Wartość 90 000 zł poniżej limitu kat. c: udział 1, poza kosztem zero, nic do ujęcia.
+    conn, okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_nkup_samochodu(
+            conn, kontekst=kontekst_testowy("leasing"), okres_id=okres_id, data_ujecia=_DZIEN,
+            rodzaj="leasing", kwota=Decimal("4000"), opis="Leasing",
+            naped="spalinowy", emisja_co2=120, wartosc_samochodu=Decimal("90000"),
+            czesc_objeta_limitem=Decimal("3000"),
+        )
+    assert blad.value.kod == "cit.samochod_bez_nkup"
+    assert _nkupy(conn, okres_id) == []

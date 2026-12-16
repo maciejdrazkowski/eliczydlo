@@ -155,6 +155,35 @@ def test_wpis_krs_daje_nip_i_crbr_nieprzesuwane(spolka):
     assert any(d == date(2027, 3, 19) and opis.startswith("Zgłoszenie do CRBR") for d, opis in terminy)
 
 
+def test_crbr_7_dni_roboczych_dla_zdarzen_do_9_11_2022(spolka):
+    """Zbycie 9.11.2022 (środa): reguła sprzed ustawy z 7.10.2022 daje 7 dni roboczych. Ręcznie:
+    10.11 (czwartek), 11.11 to święto, potem 14, 15, 16, 17, 18 i 21.11, czyli 21.11.2022."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zbycie_udzialow", data=date(2022, 11, 9), kontekst=_kontekst())
+    assert (date(2022, 11, 21), "Zgłoszenie do CRBR po zbyciu udziałów z 2022-11-09") in _terminy(
+        cfg, conn, date(2022, 11, 1)
+    )
+
+
+def test_crbr_14_dni_roboczych_od_10_11_2022(spolka):
+    """Zbycie 10.11.2022 (czwartek): od tej daty art. 40 ustawy DU/2022/2185 daje 14 dni roboczych.
+    Ręcznie: 11.11 to święto, więc 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 28, 29, 30.11 i 1.12.2022,
+    czyli 1.12.2022."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zbycie_udzialow", data=date(2022, 11, 10), kontekst=_kontekst())
+    assert (date(2022, 12, 1), "Zgłoszenie do CRBR po zbyciu udziałów z 2022-11-10") in _terminy(
+        cfg, conn, date(2022, 11, 1)
+    )
+
+
+def test_crbr_przed_13_10_2019_bez_pozycji(spolka):
+    """Wpis 12.10.2019: rozdz. 6 ustawy o przeciwdziałaniu praniu pieniędzy wchodzi w życie 13.10.2019,
+    więc przed tą datą reguły terminu nie ma i program nie wiąże pozycji CRBR z żadną datą."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2019, 10, 12), kontekst=_kontekst())
+    assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2019, 10, 1)))
+
+
 def test_zbycie_udzialow_crbr_14_dni_roboczych(spolka):
     """Zbycie 3.03.2027: 14 dni roboczych = 23.03.2027 (bez przesunięcia)."""
     cfg, conn = spolka
@@ -209,7 +238,7 @@ def test_uchwala_daje_zatwierdzenie_zois_i_krs(spolka):
         rodzaj="uchwala_zatwierdzenia",
         data=date(2027, 6, 30),
         kontekst=_kontekst(),
-        bilans=date(2026, 12, 31),
+        bilans_tekst="2026-12-31",
     )
     terminy = _terminy(cfg, conn, date(2027, 3, 1))
     assert any(d == date(2027, 3, 26) and "Zestawienie obrotów" in opis for d, opis in terminy)
@@ -232,6 +261,39 @@ def test_uchwala_bez_dnia_bilansowego_odmawia(spolka):
             conn, rodzaj="uchwala_zatwierdzenia", data=date(2027, 6, 30), kontekst=_kontekst()
         )
     assert blad.value.kod == "podmiot.uchwala_brak_bilansu"
+
+
+def test_pusty_tekst_pola_to_brak_danej_a_nie_zle_dane(spolka):
+    """Pusty kapitał z okna albo strony to brak danej (`umowa_brak_danych`),
+    a nie napis, którego nie da się odczytać jako kwoty (`zle_dane`)."""
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="umowa_spolki",
+            data=date(2027, 2, 20),
+            kontekst=_kontekst(),
+            forma="notarialna",
+            kapital="  ",
+            udzial="50",
+        )
+    assert blad.value.kod == "podmiot.umowa_brak_danych"
+    assert _wpisy_zdarzen(conn) == 0
+
+
+def test_dzien_bilansu_z_zlym_napisem_odmawia(spolka):
+    """Dzień bilansowy w postaci innej niż RRRR-MM-DD to odmowa przed zapisem."""
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="uchwala_zatwierdzenia",
+            data=date(2027, 6, 30),
+            kontekst=_kontekst(),
+            bilans_tekst="31.12.2026",
+        )
+    assert blad.value.kod == "podmiot.zle_dane"
+    assert _wpisy_zdarzen(conn) == 0
 
 
 def test_nieznany_rodzaj_odmawia(spolka):
@@ -287,7 +349,7 @@ def test_uchwala_2028_krs_w_sobote_bez_przesuniecia(spolka):
         rodzaj="uchwala_zatwierdzenia",
         data=date(2028, 6, 30),
         kontekst=_kontekst(),
-        bilans=date(2027, 12, 31),
+        bilans_tekst="2027-12-31",
     )
     assert date(2028, 7, 15).weekday() == 5
     assert any(d == date(2028, 7, 15) and "Złożenie sprawozdania w KRS" in opis for d, opis in _terminy(cfg, conn, date(2028, 7, 1)))

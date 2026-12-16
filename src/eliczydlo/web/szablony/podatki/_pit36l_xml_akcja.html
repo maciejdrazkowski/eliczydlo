@@ -2,6 +2,6 @@
     Zapis pliku to POST (token operacji), wynik na osobnej stronie. -#}
 {% from "wspolne/makra.html" import przycisk_pobrania with context %}
 <div class="plik-xml-pit36l">
-  {{ przycisk_pobrania("/podatki/pit36l-xml", token_pit36l_xml, "Plik XML PIT-36L za rok " ~ rok, [("rok", rok)], [("uzasadnienie", "Uzasadnienie korekty (przy nadpłacie ponad 10 000 zł, art. 81 § 2b OP)")], [("korekta", "Korekta złożonego zeznania (CelZlozenia 2, plik obok złożonego)", "1")]) }}
+  {{ przycisk_pobrania("/podatki/pit36l-xml", token_pit36l_xml, "Plik XML PIT-36L za rok " ~ rok, [("rok", rok)], [("uzasadnienie", "Uzasadnienie korekty (przy nadpłacie ponad " ~ prog_uzasadnienia_korekty ~ ", art. 81 § 2b OP)")], [("korekta", "Korekta złożonego zeznania (CelZlozenia 2, plik obok złożonego)", "1")]) }}
   <p class="przytlumiony">Program zapisuje plik XML zeznania i pokazuje wydruk kontrolny. {{ zdanie_wysylki_xml }}</p>
 </div>

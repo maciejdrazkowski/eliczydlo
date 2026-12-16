@@ -306,5 +306,26 @@
     "displayAddress": "Dz.U. 2026 poz. 1585",
     "status": "obowiązujący",
     "ma_tekst_jednolity": false
+  },
+  "DU/2026/1354": {
+    "opis_programowy": "kwota zwolnienia z PCC w art. 9 pkt 6 (art. 3 ustawy o zmianie ustawy o podatkach i opłatach lokalnych, PIT oraz PCC)",
+    "tytul": "Ustawa z dnia 18 września 2026 r. o zmianie ustawy o podatkach i opłatach lokalnych, ustawy o podatku dochodowym od osób fizycznych oraz ustawy o podatku od czynności cywilnoprawnych",
+    "displayAddress": "Dz.U. 2026 poz. 1354",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2022/2185": {
+    "opis_programowy": "termin CRBR 14 dni (art. 40 ustawy z 7.10.2022, zmiana brzmienia art. 60 ust. 1 pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy)",
+    "tytul": "Ustawa z dnia 7 października 2022 r. o zmianie niektórych ustaw w celu uproszczenia procedur administracyjnych dla obywateli i przedsiębiorców",
+    "displayAddress": "Dz.U. 2022 poz. 2185",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2004/1205": {
+    "opis_programowy": "ustawa o IKE i IKZE",
+    "tytul": "Ustawa z dnia 20 kwietnia 2004 r. o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego",
+    "displayAddress": "Dz.U. 2004 nr 116 poz. 1205",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
   }
 }

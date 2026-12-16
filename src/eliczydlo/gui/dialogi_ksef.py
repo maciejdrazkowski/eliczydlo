@@ -58,6 +58,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
     QWidget,
 )
@@ -73,6 +74,7 @@ from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.kpir.reguly import RegulaZakupu
 from eliczydlo.ksef.widok import WierszFakturyZakupu
 from eliczydlo.kursy.nbp import WynikKursu
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
 #: (kod kolumny KPIR, etykieta) — te same cztery kody co
@@ -87,14 +89,24 @@ _KOLUMNY_KOSZTU: tuple[tuple[str, str], ...] = (
     ("15", "15 — pozostałe wydatki"),
 )
 
-#: (kod, etykieta) — trzy wartości `PrawoDoOdliczenia` z
-#: `rejestr_vat.model.zasilanie_zakup`.
-#: Kategorie samochodu z art. 23 ust. 1 pkt 4, których limit stosuje też pkt 47a (ust. 5e dla a).
-_KATEGORIE_LEASINGU: tuple[tuple[str, str], ...] = (
-    ("a", "a — 225 000 zł (także pojazd elektryczny i wodorowy)"),
-    ("b", "b — 150 000 zł (emisja CO2 poniżej 50 g/km)"),
-    ("c", "c — 100 000 zł (emisja CO2 od 50 g/km)"),
-)
+#: (kod, etykieta) — kategorie samochodu z art. 23 ust. 1 pkt 4, których limit stosuje też pkt 47a
+#: (ust. 5e dla a). Limity z rejestru reguł na dzień okna.
+def _kategorie_leasingu(dzis: date) -> tuple[tuple[str, str], ...]:
+    limit_a = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, dzis)
+    limit_b = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, dzis)
+    limit_c = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, dzis)
+    return (
+        ("a", f"a — {limit_a} zł (także pojazd elektryczny i wodorowy)"),
+        ("b", f"b — {limit_b} zł (emisja CO2 poniżej 50 g/km)"),
+        ("c", f"c — {limit_c} zł (emisja CO2 od 50 g/km)"),
+    )
+
+
+def _wybor_stawek_vat(dzis: date) -> list[tuple[str, str]]:
+    """Stawki VAT do wyboru: 23 i 8 % z rejestru reguł. Stawki 5 % rejestr nie ma, więc zostaje ta jedna liczba w tekście."""
+    podstawowa = rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzis)
+    obnizona = rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzis)
+    return [("", "— wybierz —"), (podstawowa, f"{podstawowa} %"), (obnizona, f"{obnizona} %"), ("5", "5 %")]
 
 _ODLICZENIA: tuple[tuple[str, str], ...] = (
     ("pelne", "pełne"),
@@ -234,7 +246,7 @@ class ZaksiegujZakupDialog(QDialog):
         self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu w zł, np. 200000")
         self._combo_leasing_kategoria = QComboBox()
         self._combo_leasing_kategoria.addItem("— wybierz —", None)
-        for kod, etykieta in _KATEGORIE_LEASINGU:
+        for kod, etykieta in _kategorie_leasingu(date.today()):
             self._combo_leasing_kategoria.addItem(etykieta, kod)
         self._pole_leasing_czesc = QLineEdit()
         self._pole_leasing_czesc.setPlaceholderText(
@@ -508,6 +520,66 @@ class PominFaktureZakupuDialog(QDialog):
         return self._pole_powod.text().strip()
 
 
+class UzupelnijKursZakupuDialog(QDialog):
+    """Zbiera tryb uzupełnienia kursu faktury zakupu w walucie bez kursu NBP PRZED wywołaniem
+    `polecenia.uzupelnij_kurs_zakupu`. Tryb NBP pobiera kurs w tle, wpis ręczny wymaga kursu i tabeli
+    z tabeli NBP. Nic nie jest wypełniane za użytkownika."""
+
+    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Uzupełnij kurs")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {wiersz.numer_faktury} jest w walucie {wiersz.waluta} i nie ma kursu NBP.\n"
+                "Bez kursu faktura nie wejdzie do KPiR."
+            )
+        )
+        self._nbp = QRadioButton("Pobierz kurs z NBP (ostatni dzień roboczy przed wystawieniem)")
+        self._reczny = QRadioButton("Wpisz kurs i tabelę z tabeli NBP")
+        self._nbp.setChecked(True)
+        uklad.addWidget(self._nbp)
+        uklad.addWidget(self._reczny)
+
+        formularz = QFormLayout()
+        self._pole_kurs = QLineEdit()
+        self._pole_kurs.setPlaceholderText("kurs, np. 4,3100")
+        self._pole_tabela = QLineEdit()
+        self._pole_tabela.setPlaceholderText("tabela, np. 173/A/NBP/2026")
+        formularz.addRow("Kurs:", self._pole_kurs)
+        formularz.addRow("Tabela:", self._pole_tabela)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Uzupełnij")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+        self._nbp.toggled.connect(self._odswiez)
+        self._pole_kurs.textChanged.connect(self._odswiez)
+        self._pole_tabela.textChanged.connect(self._odswiez)
+        self._odswiez()
+
+    def _odswiez(self, *_argumenty: object) -> None:
+        reczny = self._reczny.isChecked()
+        self._pole_kurs.setEnabled(reczny)
+        self._pole_tabela.setEnabled(reczny)
+        gotowe = self.z_nbp() or bool(self.kurs() and self.tabela())
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
+
+    def z_nbp(self) -> bool:
+        return self._nbp.isChecked()
+
+    def kurs(self) -> str:
+        return self._pole_kurs.text().strip()
+
+    def tabela(self) -> str:
+        return self._pole_tabela.text().strip()
+
+
 class ParametryZakupuZagranicznego(TypedDict):
     """Argumenty `polecenia.dodaj_zakup_zagraniczny` z formularza (poza
     `cfg`, `conn`, `kontekst` i `kolumna_kosztu`), z typami tej funkcji."""
@@ -594,7 +666,7 @@ class DokumentWewnetrznyDialog(QDialog):
         self._odbiorca.setPlaceholderText("kto dostał nieodpłatnie")
         self._wartosc = QLineEdit()
         self._wartosc.setPlaceholderText("cena nabycia albo koszt bez VAT, w zł (cała pozycja)")
-        self._stawka = _lista_wyboru([("", "— wybierz —"), ("23", "23 %"), ("8", "8 %"), ("5", "5 %")])
+        self._stawka = _lista_wyboru(_wybor_stawek_vat(date.today()))
         self._ilosc = QLineEdit()
         self._ilosc.setPlaceholderText("tylko prezent: liczba sztuk")
         self._odliczenie = _lista_wyboru(
@@ -662,7 +734,7 @@ class RaportKasyDialog(QDialog):
         self._data.setPlaceholderText("RRRR-MM-DD: dzień, którego dotyczy raport")
         self._brutto = QLineEdit()
         self._brutto.setPlaceholderText("suma brutto z raportu, w zł (z VAT)")
-        self._stawka = _lista_wyboru([("", "— wybierz —"), ("23", "23 %"), ("8", "8 %"), ("5", "5 %")])
+        self._stawka = _lista_wyboru(_wybor_stawek_vat(date.today()))
         formularz.addRow("Data raportu", self._data)
         formularz.addRow("Suma brutto z raportu", self._brutto)
         formularz.addRow("Stawka VAT", self._stawka)
@@ -733,7 +805,7 @@ class ZakupZagranicznyDialog(QDialog):
         uklad.addWidget(
             QLabel(
                 "Import usług: koszt w KPIR w złotych po kursie NBP, a w rejestrze\n"
-                "VAT i JPK_V7M podatek należny i naliczony (23%) po obu stronach.\n"
+                f"VAT i JPK_V7M podatek należny i naliczony ({rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, date.today())}%) po obu stronach.\n"
                 "Dzień obowiązku to wcześniejsza z dat wykonania i zapłaty: kurs VAT z dnia przed nim,\n"
                 "kurs kosztu PIT z dnia przed wystawieniem."
             )

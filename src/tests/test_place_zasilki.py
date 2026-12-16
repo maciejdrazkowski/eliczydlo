@@ -171,6 +171,30 @@ def test_31_dzien_miesiaca_daje_zasilek_art_11_ust_4():
     assert z.kwota_zasilku(D("6000.00"), 31, D("0.80"), na_dzien=NA_DZIEN) == D("4960.00")
 
 
+def test_313_marzec_2027_31_dni_po_33_dniach_wynagrodzenia_daje_4960():
+    # Przykład: 33 dni wynagrodzenia za czas choroby (art. 92 § 1 KP) już wypłacone, więc cały marzec
+    # 2027 to zasiłek: 31 dni (art. 11 ust. 4), 80 % podstawy 6000,00 (art. 11 ust. 1, przyczyna „brak”).
+    # Ręcznie: 6000,00 / 30 × 31 × 0,80 = 200 × 24,8 = 4960,00.
+    na_dzien = date(2027, 3, 1)
+    dni = z.liczba_dni_zasilkowych(date(2027, 3, 1), date(2027, 3, 31), maks_dni=z.maks_dni_w_miesiacu("313", na_dzien=na_dzien))
+    stopa = z.stopa_zasilku("313", None, "brak", na_dzien=na_dzien)
+    assert dni == 31
+    assert stopa == D("0.80")
+    assert z.kwota_zasilku(D("6000.00"), dni, stopa, na_dzien=na_dzien) == D("4960.00")
+
+
+def test_311_wariant_standard_31_dni_lipca_2027_daje_6200():
+    # Art. 31 ust. 1 ustawy zasiłkowej: miesięczny zasiłek macierzyński (311, wariant standard) to 100 % podstawy.
+    # Przykład: podstawa 6000,00, lipiec 2027 ma 31 dni zasiłkowych (art. 11 ust. 4 przez art. 31 ust. 5).
+    # Ręcznie: 6000,00 / 30 × 31 × 1,00 = 200 × 31 = 6200,00.
+    na_dzien = date(2027, 7, 1)
+    dni = z.liczba_dni_zasilkowych(date(2027, 7, 1), date(2027, 7, 31), maks_dni=z.maks_dni_w_miesiacu("311", na_dzien=na_dzien))
+    stopa = z.stopa_zasilku("311", "standard", na_dzien=na_dzien)
+    assert dni == 31
+    assert stopa == D("1.00")
+    assert z.kwota_zasilku(D("6000.00"), dni, stopa, na_dzien=na_dzien) == D("6200.00")
+
+
 def test_dni_zasilkowe_odwrotny_okres_odmawia():
     with pytest.raises(NieprawidloweDaneError, match="przed jego początkiem"):
         z.liczba_dni_zasilkowych(date(2026, 11, 4), date(2026, 11, 2), maks_dni=31)

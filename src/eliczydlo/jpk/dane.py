@@ -475,9 +475,8 @@ def zbierz(
             (okres,),
         ).fetchall()
     ]
-    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
-    )
+    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
+    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
     wiersze_sprzedaz.extend(wywoz)
     sprzedaz = []
     for lp, (w, kwoty) in enumerate(wiersze_sprzedaz, start=1):

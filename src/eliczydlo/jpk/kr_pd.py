@@ -237,6 +237,8 @@ class DaneKrPd:
     #: Pola RPD równe zero: wymagają potwierdzenia w dzienniku zdarzeń.
     zera: tuple[str, ...]
     ostrzezenia: tuple[str, ...]
+    #: Spółka na ryczałcie od dochodów spółek: `Znacznik_EST` w danych podmiotu (XSD JPK_KR_PD).
+    znacznik_est: bool = False
 
 
 @dataclass(frozen=True)
@@ -584,6 +586,7 @@ def zbierz(
     okres: OkresObrotowy,
     podmiot: Podmiot,
     sciezka_xsd: Path,
+    znacznik_est: bool = False,
 ) -> DaneKrPd:
     """Dane pliku za okres albo odmowa z przyczyną. Bez zapisu do bazy."""
     _sprawdz_okres(conn, okres)
@@ -617,6 +620,7 @@ def zbierz(
         rpd_grosze=rpd,
         zera=zera,
         ostrzezenia=(OSTRZEZENIE_VAT_KWARTALNY, *ostrzezenia_rpd),
+        znacznik_est=znacznik_est,
     )
 
 
@@ -668,6 +672,8 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
     if podmiot.regon:
         _el(identyfikator, f"{{{ETD}}}REGON", podmiot.regon)
     _adres(podmiot1, podmiot.siedziba)
+    if dane.znacznik_est:
+        _el(podmiot1, "Znacznik_EST", "1")
 
     for nip in dane.kontrahenci:
         kontrahent = etree.SubElement(root, "Kontrahent")
