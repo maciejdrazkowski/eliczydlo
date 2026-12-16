@@ -250,6 +250,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
@@ -5476,6 +5477,41 @@ def pobierz_wykaz_zakonczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
     return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+
+
+def pobierz_stan_przeksztalcenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_przeksztalcenie.StanPrzeksztalcenia:
+    return uslugi_przeksztalcenie.stan(cfg, conn)
+
+
+def zapisz_przeksztalcenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_wpisu: date,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_przeksztalcenie.WynikPrzeksztalcenia:
+    return uslugi_przeksztalcenie.zapisz(cfg, conn, data_wpisu, kontekst=kontekst)
+
+
+def zapisz_spis_przeksztalcenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wiersze: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    spis_pusty: bool,
+) -> uslugi_zakonczenie.WynikSpisu:
+    return uslugi_przeksztalcenie.zapisz_spis(
+        cfg, conn, wiersze, kontekst=kontekst, spis_pusty=spis_pusty
+    )
+
+
+def pobierz_wykaz_przeksztalcenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
+    return uslugi_przeksztalcenie.wykaz(cfg, conn)
 
 
 def zapisz_remanent_koncowy(

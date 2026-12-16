@@ -16,7 +16,7 @@ import json
 from collections.abc import Callable
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -35,6 +35,7 @@ from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.kpir import stan as kpir_stan
@@ -96,19 +97,33 @@ def wymagaj_kpir(cfg: Konfiguracja) -> None:
     )
 
 
-def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, data: date) -> None:
+def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> None:
     """Odmawia wpisu KPiR z datą po dniu zakończenia działalności.
 
     Po zakończeniu zostaje zeznanie i JPK_PKPiR za rok zakończenia; nowy wpis w księdze
     nie ma podstawy. Spis z natury na dzień zakończenia nie jest wpisem KPiR (idzie do
     tabeli remanentów), więc ta bramka go nie dotyczy. Bez daty zakończenia działalność
-    trwa i bramka przepuszcza każdą datę."""
+    trwa i bramka przepuszcza każdą datę.
+
+    Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
+    dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
+    wpis przekształcenia tej bramki nie dotyczy."""
     koniec = cfg.data_zakonczenia
+    przeksztalcenie = None
+    if cfg.rodzaj_ksiegi == "kpir":
+        wpis = podatki_cit.wpis_przeksztalcenia(conn)
+        if wpis is not None:
+            przeksztalcenie = wpis - timedelta(days=1)
+            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
     if koniec is not None and data > koniec:
+        zrodlo = (
+            "dnia przed wpisem przekształcenia w spółkę"
+            if przeksztalcenie is not None and koniec == przeksztalcenie
+            else "zakończenia działalności"
+        )
         raise KpirError(
-            f"Wpis KPiR z datą {data.isoformat()} jest po zakończeniu działalności "
-            f"({koniec.isoformat()}). Po zakończeniu nie dopisuje się wpisów do księgi; "
-            "zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
+            f"Wpis KPiR z datą {data.isoformat()} jest po {zrodlo} ({koniec.isoformat()}). "
+            "Po tym dniu nie dopisuje się wpisów do księgi; zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
             kod="kpir.po_zakonczeniu",
         )
 
@@ -140,7 +155,7 @@ def zapisz_remanent_i_eksportuj(
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
 ) -> WynikRemanentu:
     wymagaj_kpir(cfg)
-    wymagaj_przed_zakonczeniem(cfg, data_spisu)
+    wymagaj_przed_zakonczeniem(cfg, conn, data_spisu)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zapisz_remanent_poczatkowy(
             conn,
@@ -518,7 +533,7 @@ def zaksieguj_zakup_i_eksportuj(
         "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if wiersz_faktury is not None:
-        wymagaj_przed_zakonczeniem(cfg, date.fromisoformat(wiersz_faktury[0]))
+        wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
@@ -799,7 +814,7 @@ def zaksieguj_przychod_i_eksportuj(
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
     wymagaj_kpir(cfg)
-    wymagaj_przed_zakonczeniem(cfg, data_zdarzenia)
+    wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zaksieguj_przychod(
             conn,
@@ -1198,12 +1213,16 @@ def zapisz_remanent_koncowy_i_eksportuj(
     # — patrz `zapisz_remanent_i_eksportuj` wyżej dla pełnego
     # wyjaśnienia `None`/odmowy na punkcie wejścia.
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
+    dzien_zakonczenia: date | None = None,
 ) -> WynikRemanentuKoncowego:
     """Remanent końcowy na 31.12 + eksport audytowy.
 
     Remanent końcowy jest daną księgową — koryguje dochód roczny (art. 24
     ust. 2 ustawy o PIT) — więc jego zapis podlega temu samemu
-    inwariantowi co każda inna mutacja księgi: po nim powstaje eksport."""
+    inwariantowi co każda inna mutacja księgi: po nim powstaje eksport.
+
+    `dzien_zakonczenia` to dzień spisu z natury przy zakończeniu albo przekształceniu JDG; brak
+    oznacza `cfg.data_zakonczenia`."""
     wymagaj_kpir(cfg)
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
@@ -1216,7 +1235,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             sciezka_dokumentu=sciezka_dokumentu,
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
-            dzien_zakonczenia=cfg.data_zakonczenia,
+            dzien_zakonczenia=cfg.data_zakonczenia if dzien_zakonczenia is None else dzien_zakonczenia,
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.

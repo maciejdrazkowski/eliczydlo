@@ -124,6 +124,25 @@ Skutki w KPiR:
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
   (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt.
 
+## Przekształcenie JDG w spółkę (`przeksztalcenie`)
+
+Data wpisu do KRS zapisuje się w tabeli `przeksztalcenie` (migracja 0199) przez
+`python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD`; druga data to odmowa. Ten sam wpis czyta
+baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
+
+- W bazie JDG ostatni dzień KPiR to dzień przed wpisem. Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem`
+  odmawia wpisu z datą po tym dniu (kod `kpir.po_zakonczeniu`), a dzień wpisu sam jest już zamknięty.
+- Wykaz składników majątku (`przeksztalcenie wykaz`, art. 24 ust. 3f ustawy o PIT) i spis z natury
+  (`przeksztalcenie spis --pozycja ...`, stawka VAT każdej pozycji) liczą się na dzień wpisu tą samą
+  funkcją co spis przy zakończeniu (`uslugi.zakonczenie.zapisz_spis_na_dzien`). Spis wymaga remanentu
+  początkowego roku wpisu.
+- W bazie spółki termin otwarcia ksiąg to 15 dni od wpisu (art. 12 ust. 1 pkt 3 ustawy o rachunkowości);
+  pozycja w skrzynce znika, gdy okres obrotowy obejmuje dzień wpisu.
+- Stawka CIT w roku wpisu i w roku następnym to 19 % (art. 19 ust. 1a pkt 2 ustawy o CIT), bez
+  potwierdzenia człowieka. Od kolejnego roku 9 % wraca tylko po potwierdzeniu warunków.
+- Sukcesja praw i obowiązków (art. 93a § 4 Ordynacji podatkowej) i tytuł wspólnika to komunikat;
+  program nie przenosi zobowiązań i nie ustala tytułu ubezpieczenia.
+
 - Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
   albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
 - Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027

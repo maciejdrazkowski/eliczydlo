@@ -2635,7 +2635,7 @@ def zaksieguj_liste_plac(
     # dowolnego z dwóch wpisów zatrzymuje obie księgowania.
     for wpis in (wpis_pracownikow, wpis_zlecen):
         if wpis is not None:
-            wymagaj_przed_zakonczeniem(cfg, wpis.dzien)
+            wymagaj_przed_zakonczeniem(cfg, conn, wpis.dzien)
             _odmow_gdy_zamkniety(cfg, conn, wpis.dzien.strftime("%Y-%m"), lista_id)
     with operacja(conn, kontekst), transakcja(conn):
         id_pracownikow = (
@@ -3064,7 +3064,7 @@ def _zaplac_skladki_jdg(
 
     kol15 = _skladki_platnika_listy(conn, listy)
     with operacja(conn, kontekst), transakcja(conn):
-        wymagaj_przed_zakonczeniem(cfg, data)
+        wymagaj_przed_zakonczeniem(cfg, conn, data)
         kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
             conn,
             rok=int(miesiac_wpisu[:4]),
