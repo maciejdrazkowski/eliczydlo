@@ -80,6 +80,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
@@ -948,6 +949,24 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "wylicz_podstawe_mzp": lambda cfg, conn: uslugi_podatki.wylicz_podstawe_mzp(
         cfg, conn, rok=2027
     ),
+    # Wspólnik jednoosobowej spółki z o.o. to osoba fizyczna z JDG: okres i składka zdrowotna wspólnika
+    # idą przez bramę JDG (`wymagaj_kpir`) przed jakimkolwiek zapisem.
+    "zapisz_okres_wspolnika": lambda cfg, conn: uslugi_podatki.zapisz_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        obowiazuje_od_tekst="2027-03-01",
+        obowiazuje_do_tekst=None,
+    ),
+    "zamknij_okres_wspolnika": lambda cfg, conn: uslugi_podatki.zamknij_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        obowiazuje_do_tekst="2027-06-30",
+    ),
+    "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
+        cfg, conn, miesiac="2027-03"
+    ),
 }
 
 #: Lista B z założeń: funkcje `uslugi.podatki` JAWNIE WSPÓLNE dla obu form.
@@ -957,6 +976,12 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
 #: skarbowego` dotyczy PIT-36L **i VAT** i woła ją krok 6 obu form
 #: (`uslugi.rozliczenie`).
 _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    # Tekst wyniku składki wspólnika z gotowego wyniku domenowego; nie czyta bazy ani formy prawnej.
+    "opis_skladki_zdrowotnej_wspolnika": lambda cfg, conn: uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(
+        podatki_wspolnik.SkladkaWspolnika(
+            miesiac="2027-03", podstawa=Decimal("9000.00"), skladka=Decimal("810.00")
+        )
+    ),
     # Zamienia tekst z okna, strony albo CLI na odpowiedź; nie liczy nic o formie prawnej.
     "wylaczenia_art113_z_tekstu": lambda cfg, conn: uslugi_podatki.wylaczenia_art113_z_tekstu("brak"),
     "dane_ewidencji_wplat": lambda cfg, conn: uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027),
@@ -1176,8 +1201,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 23 and len(_R8_JAWNIE_WSPOLNE) == 8, (
-        "Zestawienie wylicza 23 funkcje pod bramą i 8 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 26 and len(_R8_JAWNIE_WSPOLNE) == 9, (
+        "Zestawienie wylicza 26 funkcji pod bramą i 9 jawnie wspólnych; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "

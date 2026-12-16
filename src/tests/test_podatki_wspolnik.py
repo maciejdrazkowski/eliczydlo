@@ -1,0 +1,272 @@
+"""Wspólnik jednoosobowej spółki z o.o.: okres w kartotece właściciela, składka zdrowotna za miesiąc
+i zgłoszenia ZUA oraz ZWUA z kodem 05 43 00.
+
+Liczby policzone ręcznie:
+
+* składka zdrowotna za marzec 2027: przeciętne wynagrodzenie z IV kwartału 2026 r. to 9 000,00 zł (wartość
+  z fikstury, bo program nie ma kwoty na 2027 r.); 100 % z art. 81 ust. 2za to podstawa 9 000,00 zł;
+  9 % z art. 79 ust. 1 to 810,00 zł. Składka JDG jest osobna i w tym teście jej nie ma;
+* ZUA od 1.03.2027 (poniedziałek): 1.03 + 7 dni = 8.03.2027 (poniedziałek), art. 36 ust. 4 ustawy o systemie
+  ubezpieczeń społecznych;
+* ZWUA z ostatnim dniem tytułu 30.06.2027 (środa): wyrejestrowanie z 1.07.2027, termin 30.06 + 7 dni = 7.07.2027
+  (środa), art. 36 ust. 11.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.podatki import rejestr_regul as rr
+from eliczydlo.podatki import ryczalt
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
+from tests.conftest import oznacz_podmiot
+from tests.test_zus_kedu_platnika import _cfg
+
+PESEL_WLASCICIELA = "75031500005"
+NS = {"k": PRZESTRZEN_NAZW}
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _wlasciciel(conn, *, z_jdg: bool = True) -> int:
+    """Właściciel w kartotece. Z `z_jdg` ma okres działalności 05 10 00 od 14.07.2026, jak w gotowej firmie."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA, rola="wlasciciel"
+    )
+    if z_jdg:
+        podatki_ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=uid,
+            kod_tytulu="05 10 00",
+            obowiazuje_od=date(2026, 7, 14),
+            obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod",
+            podstawa_deklarowana=None,
+            zakres_skladek=("zdrowotne",),
+        )
+    conn.commit()
+    return uid
+
+
+def _zxsd_ok(cfg, plik) -> None:
+    from eliczydlo.core.xsd import WalidatorXSD
+
+    wynik = WalidatorXSD(cfg.sciezka("xsd") / "kedu_5_7.xsd").waliduj(plik.read_bytes())
+    assert wynik.ok, wynik.bledy
+
+
+def test_skladka_zdrowotna_wspolnika_to_9_procent_przecietnego_bez_skladki_jdg(tmp_path, conn, monkeypatch):
+    """Podstawa z fikstury 9 000,00 zł: 9 000,00 × 100 % × 9 % = 810,00 zł za marzec 2027. JDG zostaje z jednym okresem."""
+    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))
+    uid = _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+
+    wynik = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 3, 1))
+
+    assert wynik is not None
+    assert wynik.miesiac == "2027-03"
+    assert wynik.podstawa == Decimal("9000.00")
+    assert wynik.skladka == Decimal("810.00")
+    assert len(podatki_ubezpieczenie.okresy_osoby(conn, uid)) == 1
+
+
+def test_skladka_wspolnika_bez_wartosci_na_rok_odmawia(tmp_path, conn):
+    """Brak kwoty przeciętnego wynagrodzenia na 2027 r.: odmowa, a nie wartość z innego roku."""
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 3, 1))
+    assert odmowa.value.kod == "ryczalt.brak_przecietnego_wynagrodzenia"
+
+
+def test_procent_przecietnego_wspolnika_jest_w_rejestrze_z_podstawa(tmp_path):
+    """Art. 81 ust. 2za: 100 %. Wartość idzie z rejestru reguł, nie ze stałej w kodzie."""
+    reguła = rr.obowiazujaca(rr.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO, date(2027, 1, 1))
+    assert reguła.wartosc == Decimal("1")
+    assert [(p.eli, p.jednostka) for p in reguła.podstawy] == [("DU/2004/2135", "art. 81 ust. 2za")]
+
+
+def test_wspolnik_bez_jdg_odmawia_z_kodem_i_nie_zapisuje_okresu(tmp_path, conn):
+    _wlasciciel(conn, z_jdg=False)
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+
+    assert odmowa.value.kod == "podatki.wspolnik_bez_jdg"
+    assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+
+
+def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+    )
+
+    assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
+    assert wynik.data == date(2027, 3, 1)
+    assert wynik.termin == date(2027, 3, 8) and not wynik.po_terminie
+    assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.sciezka.read_bytes())
+    assert root.findtext("k:ZUSZUA/k:I/k:p3", namespaces=NS) == "2027-03-01"
+    assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0543"
+
+
+def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=date(2027, 6, 30))
+    conn.commit()
+
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
+    )
+
+    assert wynik.rodzaj == "ZWUA" and wynik.kod_tytulu == "054300"
+    assert wynik.data == date(2027, 7, 1)
+    assert wynik.termin == date(2027, 7, 7)
+    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zwua_przy_trwajacym_okresie_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
+            data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
+        )
+    assert odmowa.value.kod == "zus.zgloszenie_tytul_trwa"
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_nakladajacy_sie_okres_wspolnika_odmawia(tmp_path, conn):
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
+    assert odmowa.value.kod == "podatki.nakladanie_okresow_wspolnika"
+
+
+def test_okres_wspolnika_nie_koliduje_z_okresem_jdg(tmp_path, conn):
+    """Okres wspólnika i okres JDG tej samej osoby nakładają się w tym samym dniu: obie wpisy przechodzą."""
+    uid = _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 7, 14), obowiazuje_do=None)
+    conn.commit()
+
+    assert len(podatki_ubezpieczenie.okresy_osoby(conn, uid)) == 1
+    assert len(podatki_wspolnik.okresy(conn)) == 1
+
+
+def test_miesiac_niepelny_odmawia_a_miesiac_bez_okresu_daje_brak(tmp_path, conn):
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 15), obowiazuje_do=None)
+    conn.commit()
+
+    assert podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 2, 1)) is None
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 3, 1))
+    assert odmowa.value.kod == "podatki.wspolnik_miesiac_niepelny"
+
+
+def test_zamkniecie_bez_otwartego_okresu_odmawia(tmp_path, conn):
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=date(2027, 6, 30))
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=date(2027, 7, 1))
+    assert odmowa.value.kod == "podatki.wspolnik_brak_otwartego"
+
+
+def test_zgloszenie_wspolnika_odmawia_zza_i_osoby_z_umowa(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as zza:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
+            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+        )
+    assert zza.value.kod == "zus.zgloszenie_dane"
+
+    with pytest.raises(NieprawidloweDaneError) as dwie_osoby:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=7, kod_przyczyny="", data_wpisu_tekst="", organ="",
+            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+        )
+    assert dwie_osoby.value.kod == "zus.zgloszenie_dane"
+
+
+def test_usluga_zapisu_okresu_wpisuje_dziennik_i_odmawia_bez_kpir(tmp_path, conn, kontekst):
+    """Usługa (ta sama dla CLI, okna i strony): zapis z dziennikiem zdarzeń; bez KPiR (spółka) odmowa z bramy."""
+    _wlasciciel(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    id_okresu = uslugi_podatki.zapisz_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2027-03-01", obowiazuje_do_tekst=None
+    )
+    conn.commit()
+
+    assert id_okresu == 1
+    wpisy = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_zapisany'"
+    ).fetchall()
+    assert len(wpisy) == 1
+
+    with pytest.raises(KonfiguracjaError):
+        uslugi_podatki.zapisz_okres_wspolnika(
+            _cfg(tmp_path / "spolka", forma="sp_zoo"), conn, kontekst=kontekst,
+            obowiazuje_od_tekst="2027-03-01", obowiazuje_do_tekst=None,
+        )
+
+
+def test_opis_skladki_podaje_kwote_i_odrebnosc_od_jdg(tmp_path, conn, monkeypatch):
+    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    wynik = uslugi_podatki.skladka_zdrowotna_wspolnika(cfg, conn, miesiac="2027-03")
+    assert wynik is not None
+    tekst = uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(wynik)
+
+    assert tekst.startswith("Składka zdrowotna wspólnika za 2027-03: 810,00 zł")
+    assert "Odrębnie od składki JDG" in tekst
+    assert uslugi_podatki.skladka_zdrowotna_wspolnika(cfg, conn, miesiac="2027-02") is None

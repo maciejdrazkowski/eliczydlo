@@ -1,0 +1,141 @@
+"""Panel „Wspólnik jednoosobowej spółki z o.o.” na ekranie Podatki, pod zgłoszeniami ZUS.
+
+Trzy przyciski: wpis spółki do KRS, wykreślenie z KRS i składka zdrowotna wspólnika za miesiąc. Każdy woła
+funkcję z `klienci/polecenia.py` (`zapisz_okres_wspolnika`, `zamknij_okres_wspolnika`,
+`pobierz_skladke_zdrowotnej_wspolnika`), czyli tę samą co CLI `podatki wspolnik-okres`, `podatki
+wspolnik-zamknij` i `podatki wspolnik-skladka`. Panel niczego nie liczy: wynik przychodzi z usługi jako tekst albo
+odmowa domenowa, którą pokazuje pod przyciskiem i w oknie błędu."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.watek_bazy import WatekBazy
+
+_POL_OKRES = "wspolnik_zapisz_okres"
+_POL_ZAMKNIJ = "wspolnik_zamknij_okres"
+_POL_SKLADKA = "wspolnik_skladka"
+
+_ZDANIE_PUSTE = (
+    "Wpis spółki do KRS zakłada okres wspólnika w kartotece właściciela. Wykreślenie zamyka okres, który trwa. "
+    "Składka zdrowotna wspólnika jest odrębna od składki JDG."
+)
+
+
+class PanelWspolnika(QGroupBox):
+    """Grupa „Wspólnik jednoosobowej spółki z o.o.”: daty KRS, składka za miesiąc, komunikat."""
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__("Wspólnik jednoosobowej spółki z o.o. (kod 05 43 00)", parent)
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
+
+        self._pole_wpis = QLineEdit()
+        self._pole_wpis.setObjectName("wspolnik_data_wpisu")
+        self._pole_wpis.setPlaceholderText("wpis do KRS (RRRR-MM-DD)")
+        self._przycisk_wpis = QPushButton("Zapisz wpis do KRS")
+        self._przycisk_wpis.setObjectName("wspolnik_wpis_przycisk")
+
+        self._pole_wykreslenie = QLineEdit()
+        self._pole_wykreslenie.setObjectName("wspolnik_data_wykreslenia")
+        self._pole_wykreslenie.setPlaceholderText("wykreślenie z KRS (RRRR-MM-DD)")
+        self._przycisk_wykreslenie = QPushButton("Zapisz wykreślenie z KRS")
+        self._przycisk_wykreslenie.setObjectName("wspolnik_wykreslenie_przycisk")
+
+        self._pole_miesiac = QLineEdit()
+        self._pole_miesiac.setObjectName("wspolnik_miesiac")
+        self._pole_miesiac.setPlaceholderText("miesiąc składki (RRRR-MM)")
+        self._przycisk_skladka = QPushButton("Pokaż składkę zdrowotną wspólnika")
+        self._przycisk_skladka.setObjectName("wspolnik_skladka_przycisk")
+
+        self._komunikat = QLabel(_ZDANIE_PUSTE)
+        self._komunikat.setObjectName("wspolnik_komunikat")
+        self._komunikat.setWordWrap(True)
+        self._komunikat.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        uklad_wpis = QHBoxLayout()
+        uklad_wpis.addWidget(QLabel("Wpis do KRS:"))
+        uklad_wpis.addWidget(self._pole_wpis)
+        uklad_wpis.addWidget(self._przycisk_wpis)
+        uklad_wpis.addStretch()
+
+        uklad_wykreslenie = QHBoxLayout()
+        uklad_wykreslenie.addWidget(QLabel("Wykreślenie:"))
+        uklad_wykreslenie.addWidget(self._pole_wykreslenie)
+        uklad_wykreslenie.addWidget(self._przycisk_wykreslenie)
+        uklad_wykreslenie.addStretch()
+
+        uklad_skladka = QHBoxLayout()
+        uklad_skladka.addWidget(QLabel("Składka za miesiąc:"))
+        uklad_skladka.addWidget(self._pole_miesiac)
+        uklad_skladka.addWidget(self._przycisk_skladka)
+        uklad_skladka.addStretch()
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_wpis)
+        uklad.addLayout(uklad_wykreslenie)
+        uklad.addLayout(uklad_skladka)
+        uklad.addWidget(self._komunikat)
+
+        self._przycisk_wpis.clicked.connect(self._zapisz_wpis)
+        self._przycisk_wykreslenie.clicked.connect(self._zapisz_wykreslenie)
+        self._przycisk_skladka.clicked.connect(self._pokaz_skladke)
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        self._watek.router_bledow.zarejestruj(_POL_OKRES, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_SKLADKA, self._blad)
+
+    def wyczysc(self) -> None:
+        """Stan jak tuż po zbudowaniu, też po przełączeniu podmiotu."""
+        self._pole_wpis.clear()
+        self._pole_wykreslenie.clear()
+        self._pole_miesiac.clear()
+        self._komunikat.setText(_ZDANIE_PUSTE)
+
+    def _zapisz_wpis(self) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OKRES,
+            polecenia.zapisz_okres_wspolnika,
+            obowiazuje_od_tekst=self._pole_wpis.text().strip(),
+            obowiazuje_do_tekst=self._pole_wykreslenie.text().strip() or None,
+            opis="Wpis wspólnika do KRS",
+        )
+
+    def _zapisz_wykreslenie(self) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ,
+            polecenia.zamknij_okres_wspolnika,
+            obowiazuje_do_tekst=self._pole_wykreslenie.text().strip(),
+            opis="Wykreślenie wspólnika z KRS",
+        )
+
+    def _pokaz_skladke(self) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKLADKA,
+            polecenia.pobierz_skladke_zdrowotnej_wspolnika,
+            miesiac=self._pole_miesiac.text().strip(),
+            opis="Składka zdrowotna wspólnika",
+        )
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if id_polecenia not in (_POL_OKRES, _POL_ZAMKNIJ, _POL_SKLADKA) or not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_SKLADKA:
+            self._komunikat.setText(str(wynik))
+        elif id_polecenia == _POL_OKRES:
+            self._komunikat.setText(f"Zapisano wpis wspólnika do KRS (okres nr {wynik}).")
+        else:
+            self._komunikat.setText(f"Zapisano wykreślenie wspólnika z KRS (okres nr {wynik}).")
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._komunikat.setText(f"Nie wykonano. {wyjatek}")
+        pokaz_blad_domenowy(self, wyjatek)

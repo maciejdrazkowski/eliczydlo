@@ -37,6 +37,8 @@ _POL_ZGLOSZENIE = "zgloszenie_zus"
 _POL_UMOWY = "zgloszenie_zus_umowy"
 
 _OSOBA_WLASCICIEL = "wlasciciel"
+#: Wspólnik jednoosobowej spółki z o.o.: kartoteka okresów wspólnika, bez umowy (ZUA albo ZWUA).
+_OSOBA_WSPOLNIK = "wspolnik"
 
 _ZDANIE_PUSTE = (
     "Wybierz rodzaj zgłoszenia i osobę. Program zapisuje plik KEDU 5.7 z danymi z kartoteki, "
@@ -182,7 +184,7 @@ class PanelZgloszeniaZus(QGroupBox):
 
     def _zapisz(self) -> None:
         rodzaj = self._rodzaj()
-        umowa_id = self._wybor_osoby.currentData()
+        osoba = self._wybor_osoby.currentData()
         self._przycisk.setEnabled(False)
         self.ostatni_plik = None
         self._otworz_plik.ustaw_plik(None)
@@ -191,7 +193,8 @@ class PanelZgloszeniaZus(QGroupBox):
             _POL_ZGLOSZENIE,
             polecenia.zapisz_zgloszenie_zus,
             rodzaj=rodzaj,
-            umowa_id=None if umowa_id in (None, _OSOBA_WLASCICIEL) else int(umowa_id),
+            umowa_id=None if osoba in (None, _OSOBA_WLASCICIEL, _OSOBA_WSPOLNIK) else int(osoba),
+            wspolnik=osoba == _OSOBA_WSPOLNIK,
             kod_przyczyny=str(self._wybor_przyczyny.currentData() or ""),
             data_wpisu_tekst=self._pole_data_wpisu.text(),
             organ=self._pole_organ.text().strip(),
@@ -217,10 +220,11 @@ class PanelZgloszeniaZus(QGroupBox):
         self._pokaz_wynik(True)
 
     def _wypelnij_osoby(self, wynik: object) -> None:
-        """Lista osób: właściciel zawsze, potem umowy z kodem tytułu (nieodpłatne powołanie go nie ma)."""
+        """Lista osób: właściciel i wspólnik zawsze, potem umowy z kodem tytułu (nieodpłatne powołanie go nie ma)."""
         biezacy = self._wybor_osoby.currentData()
         self._wybor_osoby.clear()
         self._wybor_osoby.addItem("Właściciel", _OSOBA_WLASCICIEL)
+        self._wybor_osoby.addItem("Wspólnik jednoosobowej spółki z o.o. (kod 05 43 00)", _OSOBA_WSPOLNIK)
         for umowa in wynik if isinstance(wynik, list) else []:
             if umowa.kod_tytulu is None:
                 continue

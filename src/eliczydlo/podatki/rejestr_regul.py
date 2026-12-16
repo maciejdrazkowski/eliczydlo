@@ -190,6 +190,9 @@ RYCZALT_ZDROWOTNA_PROG_NISKI = "ryczalt_zdrowotna_prog_niski"
 RYCZALT_ZDROWOTNA_PROG_WYSOKI = "ryczalt_zdrowotna_prog_wysoki"
 RYCZALT_ZDROWOTNA_PROCENT_NISKI = "ryczalt_zdrowotna_procent_niski"
 RYCZALT_ZDROWOTNA_PROCENT_SREDNI = "ryczalt_zdrowotna_procent_sredni"
+#: Procent przeciętnego wynagrodzenia, od którego liczy się składkę zdrowotną wspólnika
+#: jedynego w spółce z o.o. (art. 81 ust. 2za): 100 %.
+ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO = "zdrowotna_wspolnika_procent_przecietnego"
 RYCZALT_ZDROWOTNA_PROCENT_WYSOKI = "ryczalt_zdrowotna_procent_wysoki"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
 #: Wniosek o zmianę wpisu w CEIDG w terminie 7 dni od zmiany danych, art. 15 ust. 1 pkt 1 lit. a.
@@ -1245,6 +1248,22 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 3"),
         ),
     ),
+    Regula(
+        klucz=ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2za ustawy o świadczeniach opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461): "
+            "podstawa wymiaru składki wspólnika jednoosobowej spółki z o.o. (art. 8 ust. 6 pkt 4 "
+            "ustawy o systemie ubezpieczeń społecznych) to kwota przeciętnego miesięcznego "
+            "wynagrodzenia w sektorze przedsiębiorstw w IV kwartale roku poprzedniego, czyli 100 %"
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2za"),
+        ),
+    ),
     # Nie kwota, tylko LICZBA MIESIĘCY — ale to jest przepis dokładnie w
     # tym samym sensie co stawka: ma źródło, ma datę początku i może
     # kiedyś dostać datę końca, gdyby ustawa się zmieniła. Wartość
@@ -2087,6 +2106,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     RYCZALT_ZDROWOTNA_PROCENT_WYSOKI: (
         "art. 81 ust. 2e pkt 3 i ust. 2f pkt 3 ustawy o świadczeniach opieki "
         "zdrowotnej: 180 % przeciętnego wynagrodzenia"
+    ),
+    ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO: (
+        "art. 81 ust. 2za ustawy o świadczeniach opieki zdrowotnej: 100 % "
+        "przeciętnego wynagrodzenia dla wspólnika jednoosobowej spółki z o.o."
     ),
     ULGA_NA_START_LIMIT_MIESIECY: (
         "art. 18 ust. 1 ustawy Prawo przedsiębiorców"

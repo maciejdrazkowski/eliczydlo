@@ -93,6 +93,11 @@ _OPISY: dict[str, str] = {
         "podstawa wymiaru składek społecznych uzależniona jest od dochodu "
         "(Mały ZUS plus, art. 18c u.s.u.s.)"
     ),
+    "054300": (
+        "Wspólnik jednoosobowej spółki z ograniczoną odpowiedzialnością "
+        "(art. 8 ust. 6 pkt 4 i art. 13 pkt 4a ustawy o systemie ubezpieczeń "
+        "społecznych); składka zdrowotna z art. 81 ust. 2za"
+    ),
     "011000": "Pracownik podlegający ubezpieczeniom społecznym i zdrowotnemu",
     "041100": (
         "Osoba wykonująca umowę agencyjną, zlecenia lub o świadczenie usług"

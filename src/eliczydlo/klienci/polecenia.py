@@ -2778,6 +2778,45 @@ def zapisz_skladke_reczna(
     )
 
 
+def zapisz_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None = None,
+) -> int:
+    """Okno i strona: wpis do KRS jedynego wspólnika (`uslugi.podatki.zapisz_okres_wspolnika`), ta sama
+    usługa co CLI `podatki wspolnik-okres`."""
+    return uslugi_podatki.zapisz_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst or None,
+    )
+
+
+def zamknij_okres_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_do_tekst: str
+) -> int:
+    """Okno i strona: wykreślenie z KRS w otwartym okresie wspólnika (`uslugi.podatki.zamknij_okres_wspolnika`)."""
+    return uslugi_podatki.zamknij_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst=obowiazuje_do_tekst
+    )
+
+
+def pobierz_skladke_zdrowotnej_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
+) -> str:
+    """Okno i strona: składka zdrowotna wspólnika za miesiąc jako jedno zdanie (`uslugi.podatki
+    .opis_skladki_zdrowotnej_wspolnika`); bez okresu wspólnika w tym miesiącu wynik to tekst o braku."""
+    wynik = uslugi_podatki.skladka_zdrowotna_wspolnika(cfg, conn, miesiac=miesiac)
+    if wynik is None:
+        return f"Wspólnik nie podlega składce zdrowotnej w miesiącu {miesiac}: brak okresu wspólnika."
+    return uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(wynik)
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6673,10 +6712,12 @@ def zapisz_zgloszenie_zus(
     data_wpisu_tekst: str = "",
     organ: str = "",
     data_skladek_tekst: str = "",
+    wspolnik: bool = False,
 ) -> uslugi_zus.PlikZgloszeniaKedu:
     """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA, ZWUA albo ZPA dla okna i strony. Woła tę samą usługę co CLI
     (`uslugi.zus.zgloszenie_zus`). Zapisuje plik w `dane/eksport/`, waliduje XSD i niczego nie wysyła.
-    Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste."""
+    Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste.
+    `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA albo ZWUA, bez `umowa_id`)."""
     return uslugi_zus.zgloszenie_zus(
         cfg,
         conn,
@@ -6687,6 +6728,7 @@ def zapisz_zgloszenie_zus(
         organ=organ,
         data_skladek_tekst=data_skladek_tekst,
         dzis=date.today(),
+        wspolnik=wspolnik,
     )
 
 

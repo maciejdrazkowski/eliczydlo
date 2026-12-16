@@ -6155,6 +6155,37 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
+    """`zus zgloszenie-wspolnika --rodzaj ZUA|ZWUA [--przyczyna KOD]`: plik KEDU 5.7 dla wspólnika z kartoteki
+    okresów wspólnika. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`, `wspolnik=True`)."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zus.zgloszenie_zus(
+            cfg,
+            conn,
+            rodzaj=args.rodzaj,
+            umowa_id=None,
+            kod_przyczyny=args.przyczyna,
+            data_wpisu_tekst="",
+            organ="",
+            data_skladek_tekst="",
+            dzis=date.today(),
+            wspolnik=True,
+        )
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        print("Plik zgłoszenia NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_zus.opis_zgloszenia(wynik))
+    return 0
+
+
 def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
     """`zus zgloszenie-platnika --data-wpisu --organ --data-skladek`: plik KEDU 5.7 ZPA społki z KRS. Nazwa, NIP i KRS
     z configu, resztę podaje człowiek. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
@@ -8211,6 +8242,69 @@ def _polecenie_podatki_profil_ubezpieczonego(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zapisano ubezpieczonego nr {nowy_id}: {args.imie} {args.nazwisko}, rola {args.rola}.")
+    return 0
+
+
+def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
+    """`podatki wspolnik-okres --od RRRR-MM-DD [--do RRRR-MM-DD]`: wpis do KRS jedynego wspólnika w kartotece
+    właściciela. Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki wspolnik-okres od {args.od}"),
+            obowiazuje_od_tekst=args.od,
+            obowiazuje_do_tekst=args.do,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano okres wspólnika nr {nowy_id} od {args.od}.")
+    return 0
+
+
+def _polecenie_podatki_wspolnik_zamknij(args: argparse.Namespace) -> int:
+    """`podatki wspolnik-zamknij --do RRRR-MM-DD`: wykreślenie z KRS w okresie wspólnika, który trwa."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_okresu = uslugi_podatki.zamknij_okres_wspolnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki wspolnik-zamknij do {args.do}"),
+            obowiazuje_do_tekst=args.do,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zamknięto okres wspólnika nr {id_okresu} wykreśleniem {args.do}.")
+    return 0
+
+
+def _polecenie_podatki_wspolnik_skladka(args: argparse.Namespace) -> int:
+    """`podatki wspolnik-skladka --miesiac RRRR-MM`: składka zdrowotna wspólnika za miesiąc, odrębna od JDG."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.skladka_zdrowotna_wspolnika(cfg, conn, miesiac=args.miesiac)
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    if wynik is None:
+        print(f"Wspólnik nie podlega składce zdrowotnej w miesiącu {args.miesiac}: brak okresu wspólnika.")
+        return 0
+    print(uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(wynik))
     return 0
 
 
@@ -14474,6 +14568,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zus_platnik_parser.add_argument(
         "--data-skladek", required=True, metavar="RRRR-MM-DD", help="data powstania obowiązku opłacania składek"
     )
+    zus_wspolnik_parser = zus_sub.add_parser(
+        "zgloszenie-wspolnika",
+        help="zgłoszenie wspólnika jednoosobowej spółki z o.o. z kartoteki okresów wspólnika (ZUA od wpisu do KRS, "
+        "ZWUA po wykreśleniu, kod 05 43 00) jako plik KEDU 5.7; program nie wysyła",
+    )
+    zus_wspolnik_parser.add_argument("--rodzaj", required=True, choices=["ZUA", "ZWUA"])
+    zus_wspolnik_parser.add_argument(
+        "--przyczyna",
+        default="",
+        metavar="KOD",
+        help="kod przyczyny wyrejestrowania (ZWUA) z załącznika nr 24 do DU/2026/518; bez niego ZWUA odmawia",
+    )
     zus_dra_rca_kedu_parser = zus_sub.add_parser(
         "dra-rca-kedu",
         help="DRA płatnika z osobami zgłoszonymi (ZUSDRA, ZUSRCA i ZUSRSA, gdy są) z zatwierdzonych "
@@ -14682,6 +14788,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "art. 9 ust. 1a u.s.u.s.: nie niższa niż minimalne wynagrodzenie miesiąca); "
         "pusta = nie zapisana, a zbieg w miesiącu otwartym odmówi",
     )
+
+    wspolnik_okres_parser = podatki_sub.add_parser(
+        "wspolnik-okres",
+        help="wpis spółki do KRS jedynego wspólnika w kartotece właściciela (okres z kodem 05 43 00)",
+    )
+    wspolnik_okres_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień wpisu do KRS")
+    wspolnik_okres_parser.add_argument(
+        "--do", default=None, metavar="RRRR-MM-DD",
+        help="dzień wykreślenia z KRS, włącznie; pusta, gdy spółka istnieje (wykreślenie wpisuje `wspolnik-zamknij`)",
+    )
+    wspolnik_zamknij_parser = podatki_sub.add_parser(
+        "wspolnik-zamknij", help="wykreślenie z KRS w okresie wspólnika, który trwa"
+    )
+    wspolnik_zamknij_parser.add_argument("--do", required=True, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie")
+    wspolnik_skladka_parser = podatki_sub.add_parser(
+        "wspolnik-skladka",
+        help="składka zdrowotna wspólnika za miesiąc (art. 81 ust. 2za), odrębna od składki JDG",
+    )
+    wspolnik_skladka_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
 
     ulga_parser = podatki_sub.add_parser(
         "ulga-skladkowa", help="dodaj ulgę składkową do okresu ubezpieczenia"
@@ -15923,6 +16048,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_zus_wyrejestrowanie(args)
         if getattr(args, "zus_polecenie", None) == "zgloszenie-platnika":
             return _polecenie_zus_zgloszenie_platnika(args)
+        if getattr(args, "zus_polecenie", None) == "zgloszenie-wspolnika":
+            return _polecenie_zus_zgloszenie_wspolnika(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu":
             return _polecenie_zus_dra_rca_kedu(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu-zlozenie":
@@ -16128,6 +16255,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_profil_ubezpieczonego(args)
         if args.podatki_polecenie == "okres-ubezpieczenia":
             return _polecenie_podatki_okres_ubezpieczenia(args)
+        if args.podatki_polecenie == "wspolnik-okres":
+            return _polecenie_podatki_wspolnik_okres(args)
+        if args.podatki_polecenie == "wspolnik-zamknij":
+            return _polecenie_podatki_wspolnik_zamknij(args)
+        if args.podatki_polecenie == "wspolnik-skladka":
+            return _polecenie_podatki_wspolnik_skladka(args)
         if args.podatki_polecenie == "ulga-skladkowa":
             return _polecenie_podatki_ulga_skladkowa(args)
         if args.podatki_polecenie == "skladka-reczna":

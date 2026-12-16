@@ -391,6 +391,8 @@ def _strona(
         "token_dra_kedu_korekta": operacje.nowy_token(),
         "token_zgloszenia": operacje.nowy_token(),
         "zgloszenia_zus": _formularz_zgloszen(kon),
+        "token_wspolnik_okres": operacje.nowy_token(),
+        "token_wspolnik_zamknij": operacje.nowy_token(),
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
         "dra_rca": stan_panelu(kon, miesiac),
         "tokeny_wydrukow": {
@@ -863,14 +865,17 @@ def _pola_zgloszenia(
 
 
 def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
-    """Argumenty `polecenia.zapisz_zgloszenie_zus` z pól formularza; zła osoba to 400 przed zapisem."""
+    """Argumenty `polecenia.zapisz_zgloszenie_zus` z pól formularza; zła osoba to 400 przed zapisem.
+    Wybór „wspolnik” to wspólnik jednoosobowej spółki z o.o., bez umowy."""
+    wspolnik = pola["osoba"] == "wspolnik"
     return {
         "rodzaj": pola["rodzaj"],
-        "umowa_id": _umowa_z_formularza(pola["osoba"]),
+        "umowa_id": None if wspolnik else _umowa_z_formularza(pola["osoba"]),
         "kod_przyczyny": pola["kod_przyczyny"],
         "data_wpisu_tekst": pola["data_wpisu"],
         "organ": pola["organ"],
         "data_skladek_tekst": pola["data_skladek"],
+        "wspolnik": wspolnik,
     }
 
 
@@ -967,6 +972,74 @@ def pobierz_zgloszenie_zus(
                 status=409,
             )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+# --- Wspólnik jednoosobowej spółki z o.o. (kod 05 43 00): wpis i wykreślenie w KRS, składka zdrowotna ---
+#
+# Każdy POST woła funkcję z `klienci/polecenia`, którą woła też CLI `podatki wspolnik-*`. Zapis to POST z tokenem
+# operacji (powtórka nie zapisuje drugi raz); odczyt składki nie zapisuje niczego.
+
+
+@router.post("/podatki/wspolnik/okres")
+def zapisz_okres_wspolnika_strona(
+    request: Request,
+    obowiazuje_od: str = Form(""),
+    obowiazuje_do: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_nowy = polecenia.zapisz_okres_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: wpis wspólnika do KRS"),
+                obowiazuje_od_tekst=obowiazuje_od.strip(),
+                obowiazuje_do_tekst=obowiazuje_do.strip() or None,
+            )
+            return {"tekst": f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_okres", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/zamknij")
+def zamknij_okres_wspolnika_strona(
+    request: Request,
+    obowiazuje_do: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_okresu = polecenia.zamknij_okres_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: wykreślenie wspólnika z KRS"),
+                obowiazuje_do_tekst=obowiazuje_do.strip(),
+            )
+            return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_zamknij", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/skladka")
+def skladka_wspolnika_strona(request: Request, miesiac: str = Form("")) -> Response:
+    """Składka zdrowotna wspólnika za miesiąc. Odczyt: bez tokenu, bez zapisu."""
+    with otworz(request, EKRAN) as kon:
+        try:
+            tekst = polecenia.pobierz_skladke_zdrowotnej_wspolnika(
+                kon.cfg,
+                kon.conn,
+                miesiac.strip(),
+                kontekst=kon.kontekst("strona: składka zdrowotna wspólnika"),
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"blad": str(blad)}, "wykonano")
+    return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"tekst": tekst}, "wykonano")
 
 
 def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:

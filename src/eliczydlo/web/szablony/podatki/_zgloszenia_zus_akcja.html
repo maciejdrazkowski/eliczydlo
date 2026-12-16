@@ -14,6 +14,7 @@
     <label>Osoba (nie dotyczy ZPA)
       <select name="osoba">
         <option value="wlasciciel">Właściciel</option>
+        <option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA albo ZWUA, kod 05 43 00)</option>
         {% for umowa in zgloszenia_zus.umowy %}<option value="{{ umowa.id }}">{{ umowa.opis }}</option>{% endfor %}
       </select>
     </label>

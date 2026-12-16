@@ -94,14 +94,30 @@ dzień roboczy, więc para idzie do `terminarz.najblizsze(terminy_jednorazowe_ni
 Przykład: umowa od 4.01.2027 daje termin 11.01.2027; od 2.01.2027 daje 9.01.2027, sobota, która
 zostaje bez przesunięcia.
 
+## Wspólnik jednoosobowej spółki z o.o.
+
+`zgloszenie_wspolnika(cfg, conn, rodzaj, kod_przyczyny, dzis)` (wybór `wspolnik=True` w `zgloszenie_zus`) bierze
+okres z `okres_wspolnika` właściciela (`podatki/wspolnik.py`, kod 05 43 00):
+
+- ZUA: data powstania obowiązku to dzień wpisu do KRS, termin 7 dni od niego (art. 36 ust. 4 u.s.u.s.);
+- ZWUA: ostatni dzień tytułu to dzień wykreślenia z KRS, włącznie; wyrejestrowanie idzie z dniem następnym, termin
+  7 dni od wykreślenia (art. 36 ust. 11). Okres, który trwa, odmawia: najpierw wpis wykreślenia;
+- ZZA i ZPA dla wspólnika odmawiają; wspólnik i osoba z umowy naraz odmawiają.
+
+Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD.xml`), żeby nie nadpisać ZUA właściciela z tej samej daty.
+Składki społeczne wspólnika i zbieg z JDG nie są tu liczone: należą do DRA.
+
 ## Klienci
 
 Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
 - CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID]`,
-  `zus zgloszenie-platnika --data-wpisu --organ --data-skladek`;
-- okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie Podatki, pod panelem DRA (`gui/dialogi_zgloszenia_zus.py`);
-- strona: formularz na karcie „Składka zdrowotna” ekranu Podatki (`POST /podatki/zgloszenie-zus`).
+  `zus zgloszenie-platnika --data-wpisu --organ --data-skladek`, `zus zgloszenie-wspolnika --rodzaj ZUA|ZWUA [--przyczyna KOD]`;
+- okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie Podatki, pod panelem DRA (`gui/dialogi_zgloszenia_zus.py`),
+  z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; obok panel „Wspólnik jednoosobowej spółki z o.o.”
+  (`gui/dialogi_wspolnik.py`): wpis i wykreślenie w KRS oraz składka za miesiąc;
+- strona: formularz na karcie „Składka zdrowotna” ekranu Podatki (`POST /podatki/zgloszenie-zus`, wybór osoby
+  `wspolnik`), a obok formularze `POST /podatki/wspolnik/okres`, `/podatki/wspolnik/zamknij` i `/podatki/wspolnik/skladka`.
 
 Okno i strona wołają `klienci/polecenia.zapisz_zgloszenie_zus`, czyli `uslugi.zus.zgloszenie_zus`, który dla
 rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi człowiek.

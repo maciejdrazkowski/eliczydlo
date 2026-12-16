@@ -65,6 +65,7 @@ from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.deklaracja import WynikMiesiaca
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
@@ -1985,6 +1986,85 @@ def zapisz_okres_ubezpieczenia(
             },
         )
         return id_nowy
+
+
+def zapisz_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+) -> int:
+    """`podatki wspolnik-okres`, okno i strona: wpis spółki do KRS jedynego wspólnika w kartotece właściciela.
+    Data wykreślenia jest pusta, dopóki spółka istnieje. Odmowa bez JDG w kartotece (`podatki.wspolnik`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wpis do KRS"
+    )
+    obowiazuje_do = (
+        _parsuj_date_pola(obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS")
+        if obowiazuje_do_tekst
+        else None
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_wspolnik.zapisz_okres(
+            conn, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_zapisany",
+            encja="okres_wspolnika",
+            encja_id=id_nowy,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+            },
+        )
+        return id_nowy
+
+
+def zamknij_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_do_tekst: str,
+) -> int:
+    """`podatki wspolnik-zamknij`, okno i strona: wykreślenie z KRS w okresie wspólnika, który trwa."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_do = _parsuj_date_pola(
+        obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS"
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=obowiazuje_do)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_zamkniety",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"obowiazuje_do": obowiazuje_do.isoformat()},
+        )
+        return id_okresu
+
+
+def skladka_zdrowotna_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, miesiac: str
+) -> podatki_wspolnik.SkladkaWspolnika | None:
+    """Składka zdrowotna wspólnika za miesiąc RRRR-MM, odrębna od składki JDG. `None`, gdy w tym miesiącu
+    wspólnik nie podlega. Czysty odczyt."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    pierwszy = _parsuj_date_pola(f"{miesiac}-01", blad=NieprawidloweDaneError, nazwa_pola="Miesiąc")
+    return podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy)
+
+
+def opis_skladki_zdrowotnej_wspolnika(wynik: podatki_wspolnik.SkladkaWspolnika) -> str:
+    """Jeden wiersz dla konsoli, okna i strony: składka wspólnika za miesiąc z podstawą i przepisem."""
+    return (
+        f"Składka zdrowotna wspólnika za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł "
+        f"(podstawa {formatuj_kwote(wynik.podstawa)} zł: przeciętne wynagrodzenie z IV kwartału "
+        f"{int(wynik.miesiac[:4]) - 1} r., art. 81 ust. 2za ustawy o świadczeniach). Odrębnie od składki JDG."
+    )
 
 
 def zapisz_ulge_skladkowa(

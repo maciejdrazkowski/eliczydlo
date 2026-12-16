@@ -28,6 +28,7 @@ from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -1337,11 +1338,13 @@ def zgloszenie_do_ubezpieczen(
     dzis: date,
     kod_tytulu: str | None = None,
     data: date | None = None,
+    klucz_pliku: str | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
     obowiązku to początek okresu albo umowy; termin 7 dni nie przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
-    Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. Odmowa bez pliku: brak kodu tytułu, brak osoby,
-    rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
+    Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. `klucz_pliku` zmienia tylko nazwę pliku,
+    żeby tytuł wspólnika nie nadpisał ZUA właściciela z tej samej daty. Odmowa bez pliku: brak kodu tytułu,
+    brak osoby, rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
     if rodzaj not in RODZAJE_ZGLOSZENIA_OSOBY:
         raise NieprawidloweDaneError(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
@@ -1360,7 +1363,7 @@ def zgloszenie_do_ubezpieczen(
     )
     termin, _opis = kedu.termin_zgloszenia(od, rodzaj)
     return _zapisz_zgloszenie(
-        cfg, rodzaj=rodzaj, klucz=klucz, xml=xml, kod_tytulu=kod, data=od, termin=termin, dzis=dzis
+        cfg, rodzaj=rodzaj, klucz=klucz_pliku or klucz, xml=xml, kod_tytulu=kod, data=od, termin=termin, dzis=dzis
     )
 
 
@@ -1373,6 +1376,7 @@ def wyrejestrowanie_zwua(
     dzis: date,
     kod_tytulu: str | None = None,
     data: date | None = None,
+    klucz_pliku: str | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZWUA z wyrejestrowaniem osoby (właściciela albo z umowy) z ostatniego dnia tytułu z kartoteki. Dzień
     wyrejestrowania to dzień następny po ostatnim dniu; termin 7 dni liczy `kedu.termin_wyrejestrowania`. Tytuł bez
@@ -1399,7 +1403,7 @@ def wyrejestrowanie_zwua(
     return _zapisz_zgloszenie(
         cfg,
         rodzaj="ZWUA",
-        klucz=klucz,
+        klucz=klucz_pliku or klucz,
         xml=xml,
         kod_tytulu=kod,
         data=do + timedelta(days=1),
@@ -1455,6 +1459,44 @@ def data_z_tekstu(tekst: str, pole: str) -> date:
         ) from blad
 
 
+#: Kod tytułu wspólnika jednoosobowej spółki z o.o. (05 43 00), ten sam co w kartotece wspólnika.
+KOD_TYTULU_WSPOLNIKA = podatki_wspolnik.KOD_TYTULU
+
+
+def zgloszenie_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    kod_przyczyny: str,
+    dzis: date,
+) -> PlikZgloszeniaKedu:
+    """ZUA od dnia wpisu do KRS albo ZWUA z ostatniego dnia wspólnika (dzień wykreślenia, włącznie) z kartoteki
+    `okres_wspolnika` właściciela, z kodem 05 43 00. Termin 7 dni liczy ta sama funkcja co dla innych osób.
+    ZZA i ZPA nie dotyczą wspólnika; ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
+    if rodzaj not in ("ZUA", "ZWUA"):
+        raise NieprawidloweDaneError(
+            f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA albo ZWUA, nie {rodzaj!r}.",
+            kod="zus.zgloszenie_dane",
+        )
+    okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+    if rodzaj == "ZUA":
+        return zgloszenie_do_ubezpieczen(
+            cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
+            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik",
+        )
+    if okres.obowiazuje_do is None:
+        raise NieprawidloweDaneError(
+            "Okres wspólnika trwa, bo nie wpisano wykreślenia z KRS, więc nie ma ostatniego dnia do "
+            "wyrejestrowania. Wpisz wykreślenie (`podatki wspolnik-zamknij --do`), a potem zgłoś ZWUA.",
+            kod="zus.zgloszenie_tytul_trwa",
+        )
+    return wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny=kod_przyczyny, dzis=dzis,
+        kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_do, klucz_pliku="wspolnik",
+    )
+
+
 def zgloszenie_zus(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1466,10 +1508,17 @@ def zgloszenie_zus(
     organ: str,
     data_skladek_tekst: str,
     dzis: date,
+    wspolnik: bool = False,
 ) -> PlikZgloszeniaKedu:
     """Jedno wejście dla CLI (`zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-platnika`), okna i strony:
     rodzaj wybiera właściwą funkcję zgłoszenia. Daty przychodzą tekstem RRRR-MM-DD. Pola, których rodzaj nie używa,
-    są puste."""
+    są puste. `wspolnik=True` zgłasza wspólnika z kartoteki okresów wspólnika (bez `umowa_id`)."""
+    if wspolnik:
+        if umowa_id is not None:
+            raise NieprawidloweDaneError(
+                "Wspólnik i osoba z umowy to dwie różne osoby: podaj jedno z nich.", kod="zus.zgloszenie_dane"
+            )
+        return zgloszenie_wspolnika(cfg, conn, rodzaj=rodzaj, kod_przyczyny=kod_przyczyny, dzis=dzis)
     if rodzaj in RODZAJE_ZGLOSZENIA_OSOBY:
         return zgloszenie_do_ubezpieczen(cfg, conn, rodzaj=rodzaj, umowa_id=umowa_id, dzis=dzis)
     if rodzaj == "ZWUA":
