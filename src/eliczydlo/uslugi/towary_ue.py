@@ -17,6 +17,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.podatki.momenty import obowiazek_wdt
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi.wejscie import operacja
@@ -42,7 +43,7 @@ def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
 
 def _prawo_do_odliczenia(
     conn: sqlite3.Connection, wybor: str | None, rok: int
-) -> tuple[str, Decimal | None]:
+) -> tuple[rv.PrawoDoOdliczenia, Decimal | None]:
     """Prawo i proporcja zapisywane w `rejestr_vat.nabycie` według wyboru z formularza.
 
     `pojazd-50` to połowa VAT z art. 86a ust. 1. `proporcja-art90` to współczynnik z obrotu roku

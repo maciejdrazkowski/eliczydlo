@@ -105,12 +105,14 @@ def _zaokr(kwota: Decimal) -> Decimal:
 PRAWA_DO_ODLICZENIA = ("pelne", "czesciowe", "brak")
 
 
-def _vat_do_odliczenia(prawo: str | None, proporcja: Decimal | None, podatek: Decimal) -> Decimal | None:
+def _vat_do_odliczenia(
+    prawo: rv.PrawoDoOdliczenia | None, proporcja: Decimal | None, podatek: Decimal
+) -> Decimal | None:
     """VAT wchodzący do K_43 po prawie do odliczenia; None, gdy prawa nie ma.
 
     Netto do K_42 idzie zawsze w pełnej wysokości, jak przy zakupie (rejestr_vat/README.md).
     Brak wyboru to odmowa, nie wartość domyślna."""
-    if prawo not in PRAWA_DO_ODLICZENIA:
+    if prawo is None or prawo not in PRAWA_DO_ODLICZENIA:
         raise NieprawidloweDaneError(
             "Wybierz prawo do odliczenia VAT: pełne, częściowe z proporcją albo brak (art. 86 i 90 ustawy o VAT).",
             kod="rejestr_vat.nabycie_odliczenie",
@@ -197,7 +199,7 @@ def _zapisz(
     stawka_vat: str,
     kurs: Decimal | None,
     tabela_nbp: str | None,
-    prawo_do_odliczenia: str | None,
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
 ) -> WynikNabycia:
     nazwa = (nazwa_kontrahenta or "").strip()
@@ -260,7 +262,7 @@ def zapisz_wnt(
     waluta: str,
     kwota: Decimal,
     stawka_vat: str,
-    prawo_do_odliczenia: str | None,
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None = None,
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
@@ -306,7 +308,7 @@ def zapisz_import(
     waluta: str,
     kwota: Decimal,
     stawka_vat: str,
-    prawo_do_odliczenia: str | None,
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None = None,
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
@@ -349,7 +351,7 @@ def ustaw_odliczenie(
     conn: sqlite3.Connection,
     *,
     nabycie_id: int,
-    prawo_do_odliczenia: str | None,
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
 ) -> None:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)

@@ -7421,27 +7421,26 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
 
 def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
     """`rejestr-vat nabycie-wnt`: WNT z faktury dostawcy z UE. Ta sama funkcja co
-    okno i strona (`klienci.polecenia`)."""
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = klienci_polecenia.zapisz_wnt_ue(
-            cfg,
+        wynik = uslugi_towary_ue.zapisz_wnt(
             conn,
-            args.dowod,
-            args.dostawca,
-            args.kraj,
-            args.nr_vat,
-            args.data_dostawy,
-            args.data_wystawienia,
-            args.waluta,
-            args.kwota,
-            args.stawka,
-            args.kurs,
-            args.tabela,
-            args.odliczenie,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-wnt {args.dowod}"),
+            dowod=args.dowod,
+            nazwa_dostawcy=args.dostawca,
+            kraj_dostawcy=args.kraj,
+            nr_vat_dostawcy=args.nr_vat,
+            data_dostawy=args.data_dostawy,
+            data_wystawienia=args.data_wystawienia,
+            waluta=args.waluta,
+            kwota=args.kwota,
+            stawka_vat=args.stawka,
+            odliczenie=args.odliczenie,
+            kurs=args.kurs,
+            tabela_nbp=args.tabela,
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
@@ -7454,24 +7453,23 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
 
 def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
     """`rejestr-vat nabycie-import`: import towarów z art. 33a. Ta sama funkcja co
-    okno i strona (`klienci.polecenia`)."""
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = klienci_polecenia.zapisz_import_ue(
-            cfg,
+        wynik = uslugi_towary_ue.zapisz_import(
             conn,
-            args.dowod,
-            args.dostawca,
-            args.data_dopuszczenia,
-            args.waluta,
-            args.kwota,
-            args.stawka,
-            args.kurs,
-            args.tabela,
-            args.odliczenie,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-import {args.dowod}"),
+            dowod=args.dowod,
+            nazwa_dostawcy=args.dostawca,
+            data_dopuszczenia=args.data_dopuszczenia,
+            waluta=args.waluta,
+            kwota=args.kwota,
+            stawka_vat=args.stawka,
+            odliczenie=args.odliczenie,
+            kurs=args.kurs,
+            tabela_nbp=args.tabela,
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
@@ -7484,17 +7482,16 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
 
 def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat nabycie-odliczenie`: prawo do odliczenia dla nabycia z UE zapisanego bez niego.
-    Ta sama funkcja co okno i strona (`klienci.polecenia`)."""
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    Ta sama funkcja co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 
     cfg, conn = _otworz_baze(args)
     try:
-        klienci_polecenia.ustaw_odliczenie_nabycia_ue(
-            cfg,
+        uslugi_towary_ue.ustaw_odliczenie(
             conn,
-            args.id,
-            args.odliczenie,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
+            nabycie_id=args.id,
+            odliczenie=args.odliczenie,
         )
         print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.")
     finally:
