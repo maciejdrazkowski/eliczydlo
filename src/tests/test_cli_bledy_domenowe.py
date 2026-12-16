@@ -1,0 +1,44 @@
+"""Odmowa domenowa z polecenia, które nie łapie swoich odmów, wychodzi jako `BŁĄD:` z kodem 1.
+
+`ksiegi amortyzacja ksieguj` nie ma własnego `try`, więc wyjątek domenowy
+dochodził do `main` i kończył się śladem stosu. Test wstrzykuje odmowę w usługę,
+którą to polecenie woła, i sprawdza wyjście CLI, a nie logikę usługi. Zwykły
+wyjątek programu nie jest odmową i ma dalej wyjść z tracebackiem.
+
+Testy jadą przez `main(argv)`, tą samą drogą co właściciel."""
+
+from __future__ import annotations
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.test_cli_ksiegi_amortyzacja import spolka  # noqa: F401  (fixture)
+
+_POLECENIE = ["ksiegi", "amortyzacja", "ksieguj", "--srodek", "1", "--miesiac", "2027-02"]
+
+
+def test_odmowa_domenowa_bez_try_wychodzi_komunikatem_i_kodem_1(spolka, capsys, monkeypatch):
+    def _odmowa(*_args, **_kwargs):
+        raise PodatkiError("brak stawki bilansowej na 2027-02")
+
+    monkeypatch.setattr(uslugi_ksiegi, "zaksieguj_odpis_amortyzacyjny", _odmowa)
+    capsys.readouterr()
+
+    assert main(["--config", str(spolka), *_POLECENIE]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "BŁĄD: brak stawki bilansowej na 2027-02\n"
+    assert captured.err == ""
+
+
+def test_blad_programu_nie_bedacy_odmowa_zostaje_wyjatkiem(spolka, capsys, monkeypatch):
+    def _awaria(*_args, **_kwargs):
+        raise RuntimeError("awaria programu w zapisie odpisu")
+
+    monkeypatch.setattr(uslugi_ksiegi, "zaksieguj_odpis_amortyzacyjny", _awaria)
+    capsys.readouterr()
+
+    with pytest.raises(RuntimeError, match="awaria programu w zapisie odpisu"):
+        main(["--config", str(spolka), *_POLECENIE])
+    assert "BŁĄD" not in capsys.readouterr().out

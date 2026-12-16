@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -108,13 +107,13 @@ def test_wydruk_dziennika_zapisuje_plik_ze_stronami_i_oznaczeniem(spolka: Path) 
     assert "Suma ciągła za rok obrotowy: obroty Wn 200.00, Ma 200.00" in tekst
 
 
-def test_wydruk_dziennika_bez_okresu_odmawia(spolka: Path) -> None:
-    """Grupa `ksiegi` nie łapie wyjątków domenowych: odmowa dochodzi do wołającego jako
-    `KsiegiError` z kodem, bez zmiany typu i bez pliku."""
-    with pytest.raises(KsiegiError) as blad:
-        main(["--config", str(spolka), "ksiegi", "wydruk-dziennika",
-              "--okres", "999", "--data-sporzadzenia", "2028-01-10"])
-    assert blad.value.kod == "ksiegi.okres_nieistnieje"
+def test_wydruk_dziennika_bez_okresu_odmawia(spolka: Path, capsys) -> None:
+    """Odmowa domenowa bez pliku wychodzi jako `BŁĄD:` z kodem 1, bez śladu stosu."""
+    assert main(["--config", str(spolka), "ksiegi", "wydruk-dziennika",
+                 "--okres", "999", "--data-sporzadzenia", "2028-01-10"]) == 1
+    wydruk = capsys.readouterr().out
+    assert wydruk.startswith("BŁĄD: ")
+    assert "Traceback" not in wydruk
 
 
 def test_polityka_dokumentacja_bez_metody_mowi_o_braku(spolka: Path, capsys) -> None:
@@ -143,11 +142,12 @@ def test_polityka_dokumentacja_z_metoda_drukuje_metode(spolka: Path) -> None:
     assert "Brak wpisu" not in tekst
 
 
-def test_polityka_dokumentacja_bez_polityki_odmawia(spolka: Path) -> None:
-    with pytest.raises(KsiegiError) as blad:
-        main(["--config", str(spolka), "ksiegi", "polityka", "dokumentacja",
-              "--na-dzien", "2027-06-01"])
-    assert blad.value.kod == "ksiegi.polityka_nieustalona"
+def test_polityka_dokumentacja_bez_polityki_odmawia(spolka: Path, capsys) -> None:
+    assert main(["--config", str(spolka), "ksiegi", "polityka", "dokumentacja",
+                 "--na-dzien", "2027-06-01"]) == 1
+    wydruk = capsys.readouterr().out
+    assert wydruk.startswith("BŁĄD: ")
+    assert "Traceback" not in wydruk
     assert not (spolka.parent / "20_BIEZACE" / "2027" / "ksiegi"
                 / "dokumentacja-polityki-2027-06-01.txt").exists()
 
@@ -159,9 +159,10 @@ def test_dekret_zastepczy_z_cli_wymaga_uzasadnienia(spolka: Path, capsys) -> Non
                  "--data-operacji", "2027-03-01", "--data-ksiegowania", "2027-03-01",
                  "--opis", "paragon", "--typ-dowodu", "zastepczy",
                  "--pozycja", "200:Wn:100,00", "--pozycja", "700:Ma:100,00"]
-    with pytest.raises(KsiegiError) as blad:
-        main(polecenie)
-    assert blad.value.kod == "ksiegi.dowod_zastepczy_bez_uzasadnienia"
+    assert main(polecenie) == 1
+    wydruk = capsys.readouterr().out
+    assert wydruk.startswith("BŁĄD: ")
+    assert "Traceback" not in wydruk
 
     assert main([*polecenie, "--uzasadnienie-dowodu",
                  "Sprzedawca nie wystawia duplikatu paragonu."]) == 0
