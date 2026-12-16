@@ -290,6 +290,43 @@ def zasiej_pit11_bez_wyplat(conn, *, rok: int) -> int:
     )
 
 
+#: Składka społeczna właściciela za pełny miesiąc przy podstawie 5 652,00 zł: 1 788,29 zł
+#: (ręcznie w `test_podatki_skladki_wlasciciela.py`). Fikcyjny PESEL z poprawną sumą kontrolną.
+SKLADKA_SPOLECZNA_MIESIECZNA = Decimal("1788.29")
+PESEL_WLASCICIELA_TESTOWY = "90010100016"
+
+
+def zasiej_zus_wlasciciela(conn, *, rok: int, pominiete_miesiace: tuple[int, ...] = ()) -> None:
+    """Pełny ZUS właściciela (05 10 00, podstawa 5 652,00 zł) od 1 stycznia `rok` i wpłata składki
+    społecznej za każdy miesiąc roku poza `pominiete_miesiace`. Bez kartoteki i wpłat PIT-28 i PIT-36L
+    odmawiają, więc testy zeznań zakładają kompletne opłacenie, a odmowę zasiewa się brakiem miesiąca."""
+    from eliczydlo.podatki import ubezpieczenie, wplaty
+
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
+    )
+    ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(rok, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+    for miesiac in range(1, 13):
+        if miesiac in pominiete_miesiace:
+            continue
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(rok, miesiac, 10),
+            okres=f"{rok}-{miesiac:02d}",
+            kwota=SKLADKA_SPOLECZNA_MIESIECZNA,
+        )
+
+
 def kontekst_testowy(reason: str = "test", nip: str = NIP_TESTOWY):
     """Koperta kontekstu do wywołań warstwy usług w testach."""
     from eliczydlo.core.kontekst import Kontekst
