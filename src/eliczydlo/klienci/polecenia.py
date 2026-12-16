@@ -194,6 +194,7 @@ from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
@@ -2891,6 +2892,15 @@ def usun_zawieszenie(
     CLI `podatki zawieszenie usun`, `uslugi.zawieszenie.usun`. Odmowa (brak okresu o tym
     numerze) przychodzi jako wyjątek z komunikatem dla użytkownika."""
     uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
+
+
+def otworz_likwidacje(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, data_tekst: str, podstawa: str
+) -> uslugi_likwidacja.WynikOtwarcia:
+    """„Otwórz likwidację” (skrzynka, strona, okno): ta sama funkcja co CLI
+    `ksiegi likwidacja otworz`, `uslugi.likwidacja.otworz`. Odmowa przychodzi jako wyjątek
+    z komunikatem dla użytkownika, bez zapisu."""
+    return uslugi_likwidacja.otworz(cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa)
 
 
 def pobierz_historie_profilu_podatkowego(

@@ -200,6 +200,8 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0194_dywidenda_estonski",
         "0195_tytul_skladek_wspolnika",
         "0196_zly_dlug_cit",
+        "0197_likwidacja",
+        "0198_zawieszenie_rejestr",
         "0199_przeksztalcenie_jdg",
         "0200_ulga_byly_pracodawca",
         "0201_przeksztalcenie_entity_id",

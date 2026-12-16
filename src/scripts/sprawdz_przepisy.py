@@ -154,6 +154,10 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2021/2105": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT oraz niektórych innych ustaw"),
     # Zmiana stawki amortyzacji na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) z reguły `amort_zmiana_stawki_od_roku`.
     "DU/2026/1585": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT i ustawy o zryczałtowanym podatku dochodowym"),
+    # Kwota zwolnienia z PCC w art. 9 pkt 6 (art. 3 tej ustawy) z reguły `pcc_ruchomosci_prog_zwolnienia`.
+    "DU/2026/1354": AktBazowy("ustawa o zmianie ustawy o podatkach i opłatach lokalnych, ustawy o PIT oraz ustawy o PCC"),
+    # Termin CRBR (14 dni, art. 40) i brzmienie art. 60 ust. 1 pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy z reguły `CRBR_TERMIN_DNI_ROBOCZYCH`.
+    "DU/2022/2185": AktBazowy("ustawa o zmianie niektórych ustaw w celu uproszczenia procedur administracyjnych"),
     "DU/2025/1815": AktBazowy("rozporządzenie o korzystaniu z Krajowego Systemu e-Faktur"),
     "DU/2025/1740": AktBazowy("rozporządzenie o przypadkach, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych"),
     "DU/2019/1988": AktBazowy("rozporządzenie o szczegółowym zakresie danych w deklaracjach podatkowych i ewidencji VAT"),

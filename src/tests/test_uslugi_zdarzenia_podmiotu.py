@@ -155,6 +155,35 @@ def test_wpis_krs_daje_nip_i_crbr_nieprzesuwane(spolka):
     assert any(d == date(2027, 3, 19) and opis.startswith("Zgłoszenie do CRBR") for d, opis in terminy)
 
 
+def test_crbr_7_dni_roboczych_dla_zdarzen_do_9_11_2022(spolka):
+    """Zbycie 9.11.2022 (środa): reguła sprzed ustawy z 7.10.2022 daje 7 dni roboczych. Ręcznie:
+    10.11 (czwartek), 11.11 to święto, potem 14, 15, 16, 17, 18 i 21.11, czyli 21.11.2022."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zbycie_udzialow", data=date(2022, 11, 9), kontekst=_kontekst())
+    assert (date(2022, 11, 21), "Zgłoszenie do CRBR po zbyciu udziałów z 2022-11-09") in _terminy(
+        cfg, conn, date(2022, 11, 1)
+    )
+
+
+def test_crbr_14_dni_roboczych_od_10_11_2022(spolka):
+    """Zbycie 10.11.2022 (czwartek): od tej daty art. 40 ustawy DU/2022/2185 daje 14 dni roboczych.
+    Ręcznie: 11.11 to święto, więc 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 28, 29, 30.11 i 1.12.2022,
+    czyli 1.12.2022."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zbycie_udzialow", data=date(2022, 11, 10), kontekst=_kontekst())
+    assert (date(2022, 12, 1), "Zgłoszenie do CRBR po zbyciu udziałów z 2022-11-10") in _terminy(
+        cfg, conn, date(2022, 11, 1)
+    )
+
+
+def test_crbr_przed_13_10_2019_bez_pozycji(spolka):
+    """Wpis 12.10.2019: rozdz. 6 ustawy o przeciwdziałaniu praniu pieniędzy wchodzi w życie 13.10.2019,
+    więc przed tą datą reguły terminu nie ma i program nie wiąże pozycji CRBR z żadną datą."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2019, 10, 12), kontekst=_kontekst())
+    assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2019, 10, 1)))
+
+
 def test_zbycie_udzialow_crbr_14_dni_roboczych(spolka):
     """Zbycie 3.03.2027: 14 dni roboczych = 23.03.2027 (bez przesunięcia)."""
     cfg, conn = spolka
