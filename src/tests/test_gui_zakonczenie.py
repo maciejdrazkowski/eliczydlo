@@ -1,4 +1,4 @@
-"""Sekcja „Zakończenie działalności” na ekranie Remanenty (`gui/screens/zakonczenie_dzialalnosci.py`).
+"""Sekcja „Zakończenie działalności” na ekranie Remanenty (`gui/zakonczenie_dzialalnosci.py`).
 
 Wzorem `test_gui_remanenty.py`: ekran przez wątek roboczy, fixtury z `tests.conftest`
 (`pomost_zadan`, `oznacz_podmiot`). Dialogi i potwierdzenia podmieniane są przez
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton  # noqa: E402
 
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
-from eliczydlo.gui.screens import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
+from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
