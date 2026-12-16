@@ -109,3 +109,43 @@ def test_drugie_odliczenie_za_ten_sam_rok_odmawiane():
 
 def test_odliczenie_w_granicach_limitu_przechodzi():
     cs.sprawdz_odliczenie(_strata("100000"), [], rok=2026, kwota=D(50000), jednorazowe=False)
+
+
+def test_roczne_za_wczesniejszy_rok_po_jednorazowym_odmowa_niezaleznie_od_kolejnosci():
+    # Strata 8 000 000 zł z 2025 r. Jednorazowo 3 000 000 zł w 2028 r. (pkt 2) i roczne 1 000 000 zł
+    # za 2026 r. (pkt 1) nie mogą stać obok siebie: art. 7 ust. 5 to „albo”. Wpis w odwrotnej
+    # kolejności musi dać ten sam wynik, czyli odmowę.
+    strata = _strata("8000000", rok=2025)
+    jednorazowe = [_odliczenie("3000000", 2028, jednorazowe=True)]
+    assert cs.maks_odliczenie(strata, jednorazowe, 2026, jednorazowe=False) == D(0)
+    with pytest.raises(PodatkiError) as blad:
+        cs.sprawdz_odliczenie(strata, jednorazowe, rok=2026, kwota=D("1000000"), jednorazowe=False)
+    assert blad.value.kod == "podatki.cit_strata_zwykle_przed_jednorazowym"
+
+
+def test_jednorazowe_po_rocznym_za_wczesniejszy_rok_odmowa_w_obu_kolejnosciach():
+    # Kolejność A: najpierw jednorazowe 2028, potem roczne 2026 (odmowa, patrz wyżej).
+    # Kolejność B: najpierw roczne 2026 (wolno, bo nic jeszcze nie ma), potem jednorazowe 2028.
+    # Obie kończą odmową, więc stan nie zależy od tego, w jakiej kolejności wpisano odliczenia.
+    strata = _strata("8000000", rok=2025)
+    cs.sprawdz_odliczenie(strata, [], rok=2028, kwota=D("3000000"), jednorazowe=True)
+    with pytest.raises(PodatkiError) as blad:
+        cs.sprawdz_odliczenie(
+            strata, [_odliczenie("3000000", 2028, jednorazowe=True)], rok=2026, kwota=D("1000000"), jednorazowe=False
+        )
+    assert blad.value.kod == "podatki.cit_strata_zwykle_przed_jednorazowym"
+    cs.sprawdz_odliczenie(strata, [], rok=2026, kwota=D("1000000"), jednorazowe=False)
+    with pytest.raises(PodatkiError) as blad:
+        cs.sprawdz_odliczenie(
+            strata, [_odliczenie("1000000", 2026)], rok=2028, kwota=D("3000000"), jednorazowe=True
+        )
+    assert blad.value.kod == "podatki.cit_strata_jednorazowe_po_odliczeniu"
+
+
+def test_reszta_po_jednorazowym_w_pozniejszym_roku_przechodzi():
+    # Strata 8 000 000 zł z 2025 r.: 2028 jednorazowo 3 000 000 zł, zostaje 5 000 000 zł.
+    # 2029: 50% z 8 000 000 zł = 4 000 000 zł, mniej niż reszta, więc 4 000 000 zł przechodzi.
+    strata = _strata("8000000", rok=2025)
+    jednorazowe = [_odliczenie("3000000", 2028, jednorazowe=True)]
+    assert cs.maks_odliczenie(strata, jednorazowe, 2029, jednorazowe=False) == D("4000000.00")
+    cs.sprawdz_odliczenie(strata, jednorazowe, rok=2029, kwota=D("4000000"), jednorazowe=False)
