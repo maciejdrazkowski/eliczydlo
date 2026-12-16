@@ -604,7 +604,10 @@ def wystaw(
         # wysłaniem, nie zaksięgowany zapis. Wiersz z nadanym numerem
         # KSeF nie daje się skasować (`zapomnij_o_encji`).
         dokumenty_model.zapomnij_o_encji(
-            conn, encja_typ="faktura_sprzedazy", encja_id=szkic.id
+            conn,
+            encja_typ="faktura_sprzedazy",
+            encja_id=szkic.id,
+            na_dzien=dane.data_wystawienia,
         )
         # Faktura zastępcza jest kolejną WERSJĄ dokumentu, nie osobnym
         # bytem — inaczej w rejestrze leżą obok siebie dwa dokumenty na
