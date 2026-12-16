@@ -2028,6 +2028,47 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
+    """`maly-podatnik kurs zapisz` — pobiera kurs NBP z dnia wskazanego przepisem dla roku
+    i zapisuje go jako potwierdzony. Bez kursu nie ma limitu małego podatnika, więc nie ma
+    też rozliczenia kwartalnego VAT (JPK_V7K)."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    kurs = uslugi_maly.potwierdz_kurs(
+        conn,
+        kontekst=_kontekst(cfg, f"maly-podatnik kurs zapisz {args.rok}"),
+        rok=args.rok,
+    )
+    conn.close()
+    print(
+        f"Kurs euro na rok {kurs.rok}: {str(kurs.kurs).replace('.', ',')} (tabela {kurs.tabela} "
+        f"z dnia {kurs.data_publikacji.isoformat()}, dzień kursu {kurs.dzien_kursu.isoformat()}). "
+        "Limit małego podatnika jest policzony z tego kursu."
+    )
+    return 0
+
+
+def _polecenie_maly_podatnik_kurs_pokaz(args: argparse.Namespace) -> int:
+    """`maly-podatnik kurs pokaz` — ostatni potwierdzony kurs roku. Brak kończy się kodem 1."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    _cfg, conn = _otworz_baze(args)
+    kurs = uslugi_maly.kurs_potwierdzony(conn, rok=args.rok)
+    conn.close()
+    if kurs is None:
+        print(
+            f"Rok {args.rok} nie ma potwierdzonego kursu euro, więc limit małego podatnika "
+            f"nie jest ustalony. Zapisz go poleceniem `maly-podatnik kurs zapisz --rok {args.rok}`."
+        )
+        return 1
+    print(
+        f"Kurs euro na rok {kurs.rok}: {str(kurs.kurs).replace('.', ',')} (tabela {kurs.tabela} "
+        f"z dnia {kurs.data_publikacji.isoformat()}, dzień kursu {kurs.dzien_kursu.isoformat()})."
+    )
+    return 0
+
+
 def _polecenie_cit_stawka_potwierdz(args: argparse.Namespace) -> int:
     """`cit stawka potwierdz` — człowiek potwierdza, że nie zachodzą wyłączenia
     z art. 19 ust. 1a i 1c ani zyski kapitałowe. Program zapisuje też kurs NBP
@@ -12005,6 +12046,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     # widoczny zawsze — ukrywanie poleceń przed niewłaściwym podmiotem
     # jest zadaniem nawigacji GUI, nie parsera; odmowa
     # przychodzi z bramy `_brama_cit` przy wykonaniu.
+    maly_parser = subparsers.add_parser(
+        "maly-podatnik",
+        help="status małego podatnika: kurs euro na rok (art. 5a pkt 20 PIT, art. 2 pkt 25 VAT)",
+    )
+    maly_sub = maly_parser.add_subparsers(dest="maly_podatnik_polecenie")
+    maly_kurs_parser = maly_sub.add_parser("kurs", help="kurs euro potwierdzający limit na rok")
+    maly_kurs_sub = maly_kurs_parser.add_subparsers(dest="maly_podatnik_kurs_polecenie")
+    maly_kurs_zapisz = maly_kurs_sub.add_parser(
+        "zapisz", help="pobierz kurs NBP z dnia wskazanego przepisem i zapisz go na rok"
+    )
+    maly_kurs_zapisz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+    maly_kurs_pokaz = maly_kurs_sub.add_parser("pokaz", help="ostatni potwierdzony kurs roku")
+    maly_kurs_pokaz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+
     cit_parser = subparsers.add_parser(
         "cit",
         help=(
@@ -15530,6 +15585,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ksiegi_obroty(args)
         if args.ksiegi_polecenie == "ksiega":
             return _polecenie_ksiegi_ksiega(args)
+
+    if args.polecenie == "maly-podatnik":
+        if args.maly_podatnik_polecenie == "kurs":
+            if args.maly_podatnik_kurs_polecenie == "zapisz":
+                return _polecenie_maly_podatnik_kurs_zapisz(args)
+            if args.maly_podatnik_kurs_polecenie == "pokaz":
+                return _polecenie_maly_podatnik_kurs_pokaz(args)
 
     if args.polecenie == "cit":
         # Cała grupa za bramą, bez wyjątków: nie ma tu ani jednego

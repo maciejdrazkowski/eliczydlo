@@ -243,6 +243,11 @@ PIT_STRATA_LATA = "pit_strata_lata"
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
+#: Limit małego podatnika w euro dla PIT (art. 5a pkt 20) i VAT (art. 2 pkt 25 lit. a). Kwota
+#: w euro idzie przez `podatki.maly_podatnik`, która przelicza ją kursem z pierwszego dnia
+#: roboczego października roku poprzedzającego rok podatkowy.
+MALY_PODATNIK_PIT_EURO = "maly_podatnik_pit_euro"
+MALY_PODATNIK_VAT_EURO = "maly_podatnik_vat_euro"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -1559,6 +1564,40 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=MALY_PODATNIK_PIT_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 5a pkt 20 ustawy o podatku dochodowym od osób fizycznych (t.j. Dz.U. 2026 poz. 592): "
+            "małym podatnikiem jest podatnik, którego przychód ze sprzedaży (wraz z VAT) "
+            "w poprzednim roku podatkowym nie przekroczył równowartości 2 000 000 euro. "
+            "Przelicza się średnim kursem NBP z pierwszego dnia roboczego października poprzedniego "
+            "roku podatkowego, w zaokrągleniu do 1000 zł. Brzmienie sprawdzone na 15.12.2026 i na 2027 "
+            "(tej jednostki nie zmieniały akty z 1.01.2027). Lata przed 2026 program nie liczy."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 5a pkt 20"),
+        ),
+    ),
+    Regula(
+        klucz=MALY_PODATNIK_VAT_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 2 pkt 25 lit. a ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "małym podatnikiem jest podatnik, którego wartość sprzedaży (wraz z podatkiem) "
+            "w poprzednim roku podatkowym nie przekroczyła równowartości 2 000 000 euro. "
+            "Przelicza się średnim kursem NBP z pierwszego dnia roboczego października poprzedniego "
+            "roku podatkowego, w zaokrągleniu do 1000 zł. Brzmienie sprawdzone na 15.12.2026 i na 2027. "
+            "Lata przed 2026 program nie liczy."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 2 pkt 25 lit. a"),
+        ),
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -2203,6 +2242,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    MALY_PODATNIK_PIT_EURO: "art. 5a pkt 20 ustawy o PIT (2 000 000 euro)",
+    MALY_PODATNIK_VAT_EURO: "art. 2 pkt 25 lit. a ustawy o VAT (2 000 000 euro)",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (

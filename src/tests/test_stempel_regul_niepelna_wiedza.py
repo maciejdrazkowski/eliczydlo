@@ -136,9 +136,14 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     podstawie art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych,
     Dz.U. 2026 poz. 62 i poz. 186). Obie daty testowe są w oknach
     nowych reguł, więc skrót znów się zmienił (wartość policzona
-    wprost `wersja_regul` na tym stosie)."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "d98f418dac918b37"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fb14d247aa282538"
+    wprost `wersja_regul` na tym stosie).
+
+    ZAKTUALIZOWANO (świadomie): do rejestru doszły `maly_podatnik_pit_euro` i
+    `maly_podatnik_vat_euro` (2 000 000 euro, art. 5a pkt 20 ustawy o PIT i art. 2 pkt 25
+    lit. a ustawy o VAT, `obowiazuje_od` 2026-01-01). Obie daty testowe są w ich oknie,
+    więc skróty znów się zmieniły (wartości policzone wprost `wersja_regul` na tym stosie)."""
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "b7bd86af26cf5632"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "0c6082e24f3572f0"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -244,5 +249,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "d98f418dac918b37"
+    assert stempel == "b7bd86af26cf5632"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

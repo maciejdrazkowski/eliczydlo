@@ -1,0 +1,197 @@
+"""Status małego podatnika z limitem w euro: jedna funkcja dla PIT i VAT.
+
+Liczby policzone ręcznie z przepisu (art. 5a pkt 20 ustawy o PIT, art. 2 pkt 25 lit. a ustawy o VAT):
+- limit 2027 przy kursie 4,3770: 2 000 000 euro × 4,3770 = 8 754 000 zł (już w zaokrągleniu do 1000 zł);
+- limit 2027 przy kursie 4,3776: 2 000 000 euro × 4,3776 = 8 755 200 zł, w zaokrągleniu do 1000 zł
+  (połowa w górę, 8755,2 → 8755) = 8 755 000 zł;
+- limit 2027 przy kursie 4,30: 2 000 000 euro × 4,30 = 8 600 000 zł;
+- kurs na rok 2027 to kurs z pierwszego dnia roboczego października 2026 (1.10.2026 to czwartek).
+
+Sieci nie ma: tabela NBP jest atrapą w `httpx.MockTransport`, a `nbp._dzis` przesunięte za datę kursu.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.kursy import nbp
+from eliczydlo.podatki import maly_podatnik as podatki_maly
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+_DZIEN_KURSU_2027 = date(2026, 10, 1)
+
+
+def _klient_nbp(kurs: str, dzien: date = _DZIEN_KURSU_2027) -> httpx.Client:
+    """Tabela NBP ogłoszona `dzien` z kursem EUR `kurs` (zapis tekstowy, bez zaokrągleń)."""
+    tresc = (
+        '[{"table":"A","no":"193/A/NBP/2026","effectiveDate":"%s",'
+        '"rates":[{"currency":"euro","code":"EUR","mid":%s}]}]' % (dzien.isoformat(), kurs)
+    )
+
+    def obsluga(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(f"/{dzien.isoformat()}/"):
+            return httpx.Response(200, content=tresc.encode("utf-8"))
+        return httpx.Response(404)
+
+    return httpx.Client(transport=httpx.MockTransport(obsluga))
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    # Kurs z 1.10.2026 nie jest „z przyszłości” względem testu.
+    monkeypatch.setattr(nbp, "_dzis", lambda: date(2027, 6, 1))
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _potwierdz(conn, kurs: str, rok: int = 2027) -> None:
+    uslugi_maly.potwierdz_kurs(
+        conn,
+        kontekst=kontekst_testowy("test kursu małego podatnika"),
+        rok=rok,
+        client=_klient_nbp(kurs),
+    )
+
+
+def _sprzedaz_2026(conn, brutto: str) -> None:
+    """Jedna faktura sprzedaży 23 % z 2026 r. o wartości `brutto` (netto + VAT 23 %).
+
+    Rejestr sprzedaży ma klucz obcy do faktury, a testowi wystarczy sama kwota: klucz wyłączony
+    tylko na czas zapisu."""
+    netto = (Decimal(brutto) / Decimal("1.23")).quantize(Decimal("0.01"))
+    vat = Decimal(brutto) - netto
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, "
+        "nazwa_kontrahenta, dowod_sprzedazy, data_wystawienia, k_19, k_20) "
+        "VALUES ('2026-06', 1, '1234563218', 'Kontrahent', 'FV/2026/1', '2026-06-10', ?, ?)",
+        (str(netto), str(vat)),
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+
+
+def test_limit_pit_2027_z_kursu_4_3770(conn):
+    _potwierdz(conn, "4.3770")
+    assert (
+        podatki_maly.limit_zl(conn, klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO, rok=2027)
+        == Decimal("8754000")
+    )
+
+
+def test_limit_vat_2027_przy_kursie_4_30(conn):
+    _potwierdz(conn, "4.30")
+    assert (
+        podatki_maly.limit_zl(conn, klucz=rejestr_regul.MALY_PODATNIK_VAT_EURO, rok=2027)
+        == Decimal("8600000")
+    )
+
+
+def test_limit_zaokragla_polowe_w_gore_do_1000_zl(conn):
+    _potwierdz(conn, "4.3776")
+    assert (
+        podatki_maly.limit_zl(conn, klucz=rejestr_regul.MALY_PODATNIK_VAT_EURO, rok=2027)
+        == Decimal("8755000")
+    )
+
+
+def test_granica_limitu_mieści_sie_a_zlotowka_wiecej_juz_nie(conn):
+    _potwierdz(conn, "4.30")
+    klucz = rejestr_regul.MALY_PODATNIK_VAT_EURO
+    assert podatki_maly.czy_maly_podatnik(
+        conn, klucz=klucz, rok=2027, obrot_roku_poprzedniego=Decimal("8600000")
+    )
+    assert not podatki_maly.czy_maly_podatnik(
+        conn, klucz=klucz, rok=2027, obrot_roku_poprzedniego=Decimal("8600001")
+    )
+
+
+def test_bez_potwierdzonego_kursu_program_odmawia_i_nie_zgaduje(conn):
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.limit_zl(conn, klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO, rok=2027)
+    assert blad.value.kod == "podatki.maly_podatnik_brak_kursu"
+
+
+def test_kurs_z_innego_dnia_nie_zostaje_zapisany(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_maly.zapisz_kurs(
+            conn,
+            rok=2027,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=date(2026, 10, 2),
+        )
+    assert blad.value.kod == "podatki.maly_podatnik_zly_dzien_kursu"
+    assert podatki_maly.kurs_potwierdzony(conn, 2027) is None
+
+
+def test_v7k_bez_sprzedazy_w_roku_poprzednim_przechodzi_bez_kursu(conn):
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+
+
+def test_v7k_przy_sprzedazy_ponad_limit_jest_odmowa(conn):
+    _potwierdz(conn, "4.30")
+    _sprzedaz_2026(conn, "8700000.00")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+    assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_v7k_przy_sprzedazy_rownej_limitowi_przechodzi(conn):
+    _potwierdz(conn, "4.30")
+    _sprzedaz_2026(conn, "8600000.00")
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+
+
+def test_v7k_przy_sprzedazy_bez_kursu_odmawia_nie_zgadujac(conn):
+    _sprzedaz_2026(conn, "100.00")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+    assert blad.value.kod == "podatki.maly_podatnik_brak_kursu"
+
+
+def test_cli_zapisuje_kurs_i_pokazuje_go_bez_sieci(tmp_path, monkeypatch, capsys):
+    """Polecenie `maly-podatnik kurs zapisz` pobiera kurs z dnia przepisu (tu atrapa NBP) i zapisuje go;
+    `kurs pokaz` czyta go z bazy. Przed zapisem pokaz kończy się kodem 1: bez kursu nie ma limitu."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.kursy.nbp import WynikKursu
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "firma",
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    plik = str(wynik.plik_config)
+    assert main(["--config", plik, "maly-podatnik", "kurs", "pokaz", "--rok", "2027"]) == 1
+    assert "nie ma potwierdzonego kursu" in capsys.readouterr().out
+
+    def kurs_dnia(waluta, dzien, client=None):
+        assert (waluta, dzien) == ("EUR", _DZIEN_KURSU_2027)
+        return WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        )
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_dnia)
+    assert main(["--config", plik, "maly-podatnik", "kurs", "zapisz", "--rok", "2027"]) == 0
+    capsys.readouterr()
+    assert main(["--config", plik, "maly-podatnik", "kurs", "pokaz", "--rok", "2027"]) == 0
+    assert "Kurs euro na rok 2027: 4,3770 (tabela 193/A/NBP/2026" in capsys.readouterr().out
