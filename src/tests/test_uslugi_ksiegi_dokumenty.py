@@ -579,6 +579,7 @@ def _dekret_zakupu_w_eur(
     faktura_id: int,
     *,
     kursy_client: httpx.Client | None = None,
+    termin: date = _TERMIN,
 ) -> ksiegi_dokumenty.WynikDekretacjiZakupu:
     return ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
@@ -586,7 +587,7 @@ def _dekret_zakupu_w_eur(
         kontekst=kontekst_testowy("dekretacja zakupu w walucie obcej"),
         faktura_id=faktura_id,
         konto_kosztu="402",
-        termin=_TERMIN,
+        termin=termin,
         odliczenie="pelne",
         proporcja=None,
         srodek_trwaly=False,
@@ -726,6 +727,68 @@ def test_zakup_w_walucie_obcej_wykonanie_po_wystawieniu_odmawia(
         _dekret_zakupu_w_eur(cfg, conn, faktura_id)
     assert exc.value.kod == "ksiegi.zakup_wykonanie_po_wystawieniu"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_zakup_100_eur_z_kursem_z_faktury_daje_431_zl_jak_w_planie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Liczby z kroku planu: faktura 100,00 EUR netto i 23,00 EUR VAT, wystawiona 8.09.2027
+    (środa), z kursem 4,3100 z dnia roboczego przed wystawieniem (7.09.2027). Dzień operacji
+    to dzień wystawienia, więc kurs z faktury wygrywa. Ręcznie: 100,00 x 4,3100 = 431,00 zł
+    (koszt netto); 23,00 x 4,3100 = 99,13 zł (VAT naliczony)."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+    conn.execute(
+        "UPDATE faktura_zakupu SET netto = '100.00', vat = '23.00', brutto = '123.00', "
+        "data_wystawienia = '2027-09-08', data_przyjecia_ksef = '2027-09-08', "
+        "data_nadania_numeru = '2027-09-08' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    _zapisz_kurs_faktury(conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+
+    wynik = _dekret_zakupu_w_eur(cfg, conn, faktura_id, termin=date(2027, 9, 24))
+
+    kwoty = {(z.konto_numer, z.strona): z.kwota for z in ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)}
+    assert kwoty[("402", "Wn")] == Decimal("431.00")
+    assert kwoty[("222", "Wn")] == Decimal("99.13")
+    assert wynik.kurs is not None
+    assert (wynik.kurs.zrodlo, wynik.kurs.data_kursu) == ("faktura", date(2027, 9, 7))
+
+
+def test_zakup_w_eur_operacja_6_09_bierze_kurs_nbp_z_3_09_jak_w_planie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Liczby z kroku planu: operacja 6.09.2027 (poniedziałek), wystawienie 8.09.2027. Dzień
+    roboczy przed operacją to 3.09.2027 (5 i 4.09 to weekend), a kurs z faktury to kurs
+    z 7.09, więc nie pasuje. Program bierze kurs NBP z 3.09.2027. Ręcznie: 100,00 x 4,2950
+    = 429,50 zł; 23,00 x 4,2950 = 98,785, czyli 98,79 zł po zaokrągleniu w górę do grosza."""
+    monkeypatch.setattr(kursy_nbp, "_dzis", lambda: date(2027, 9, 20))
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+    conn.execute(
+        "UPDATE faktura_zakupu SET netto = '100.00', vat = '23.00', brutto = '123.00', "
+        "data_wystawienia = '2027-09-08', data_przyjecia_ksef = '2027-09-08', "
+        "data_nadania_numeru = '2027-09-08' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    _zapisz_kurs_faktury(conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027", data_wykonania="2027-09-06")
+
+    wynik = _dekret_zakupu_w_eur(
+        cfg,
+        conn,
+        faktura_id,
+        kursy_client=_klient_nbp(tabela="171/A/NBP/2027", dzien="2027-09-03", kurs="4.2950"),
+        termin=date(2027, 9, 24),
+    )
+
+    assert wynik.kurs is not None
+    assert (wynik.kurs.zrodlo, wynik.kurs.data_kursu) == ("nbp", date(2027, 9, 3))
+    kwoty = {(z.konto_numer, z.strona): z.kwota for z in ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)}
+    assert kwoty[("402", "Wn")] == Decimal("429.50")
+    assert kwoty[("222", "Wn")] == Decimal("98.79")
 
 
 def test_kurs_przy_dekrecie_nie_zmienia_sie_po_zapisie(
