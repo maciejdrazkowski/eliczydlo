@@ -386,6 +386,11 @@ def _strona(
         "kolumny_miesiecy": KOLUMNY_MIESIECY_SKLADKI,
         "token_wplaty": operacje.nowy_token(),
         "token_pit36l_xml": operacje.nowy_token(),  # 
+        "prog_uzasadnienia_korekty": kwota(
+            polecenia.pobierz_prog_uzasadnienia_korekty(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("Podatki: próg uzasadnienia korekty")
+            )
+        ),
         "zdanie_wysylki_xml": polecenia.ZDANIE_WYSYLKA_XML_PIT36L,  # 
         "token_dra_kedu": operacje.nowy_token(),  # 
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 

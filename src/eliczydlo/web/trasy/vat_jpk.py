@@ -187,6 +187,9 @@ def _widok(
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
         "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok),
+        "prog_uzasadnienia_korekty": kwota(
+            polecenia.pobierz_prog_uzasadnienia_korekty(kon.cfg, kon.conn, kontekst=kontekst)
+        ),
         "token_wysylki": operacje.nowy_token(),
         "token_podgladu": operacje.nowy_token(),
     }

@@ -907,3 +907,18 @@ def test_korekta_jpk_v7m_przekazuje_uzasadnienie_z_pola_do_adaptera(
         ekran._przycisk_generuj_v7m.click()
 
     assert przyjete == [("2026-10", "Zawyżony podatek naliczony")]
+
+
+def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monkeypatch):
+    """Próg w napisie pola idzie z usługi: po podmianie odczytu pokazuje nową kwotę."""
+    monkeypatch.setattr(
+        polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")
+    )
+    cfg, watek = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    qtbot.waitUntil(lambda: "12345,67" in ekran._pole_uzasadnienia.placeholderText(), timeout=5000)
+    assert ekran._pole_uzasadnienia.placeholderText() == (
+        "Uzasadnienie korekty (tylko przy nadpłacie ponad 12345,67 zł)"
+    )

@@ -223,6 +223,19 @@ def test_przycisk_jest_na_ekranie_podatki_w_karcie_roczne(klient, csrf_sesji):
     assert polecenia.ZDANIE_WYSYLKA_XML_PIT36L in tekst_strony(odp)
 
 
+def test_prog_uzasadnienia_na_stronie_pochodzi_z_uslugi(klient, monkeypatch):
+    """Strona pisze próg z usługi w napisie pola: inna kwota z usługi, inny napis."""
+    monkeypatch.setattr(
+        polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")
+    )
+
+    odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=roczne")
+
+    assert odp.status_code == 200
+    # Strona dzieli tysiące wąską spacją (U+202F), tak jak wszystkie kwoty na stronie.
+    assert "ponad 12\u202f345,67 zł, art. 81 § 2b OP)" in odp.text
+
+
 # --- wysyłka testowa wygenerowanego pliku ---
 
 

@@ -374,3 +374,22 @@ def test_korekta_ponad_prog_bez_pola_pokazuje_odmowe_w_panelu(
     assert panel.ostatni_plik is None
     assert _uzasadnienia_z_bazy(cfg) == []
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
+
+
+def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Próg wchodzi do napisu pola z usługi, a nie z tekstu wpisanego w oknie:
+    po podmianie odczytu napis pokazuje nową kwotę w formacie okna."""
+    monkeypatch.setattr(
+        polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")
+    )
+    _cfg_, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36l
+    ekran.odswiez()
+
+    qtbot.waitUntil(lambda: "12345,67" in panel._uzasadnienie.placeholderText(), timeout=10000)
+    assert panel._uzasadnienie.placeholderText() == (
+        "Uzasadnienie korekty (przy nadpłacie ponad 12345,67 zł)"
+    )

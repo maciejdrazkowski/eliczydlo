@@ -859,6 +859,18 @@ def dane_skladki_zdrowotnej(
     )
 
 
+def prog_uzasadnienia_korekty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date
+) -> Decimal:
+    """Próg nadpłaty z art. 81 § 2b Ordynacji podatkowej obowiązujący `na_dzien`.
+
+    Okno i strona piszą tę kwotę przy polu uzasadnienia korekty. Odmowę przy zapisie
+    (`podatki.korekta.sprawdz`) liczy się z tego samego klucza rejestru, więc napis
+    i odmowa nie mogą się rozjechać. Brak reguły na ten dzień to odmowa rejestru,
+    a nie wartość zastępcza."""
+    return rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien)
+
+
 def zrodla_reguly(
     cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, na_dzien: date
 ) -> tuple[Regula, ...]:

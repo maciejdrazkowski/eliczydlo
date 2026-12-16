@@ -561,6 +561,21 @@ def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ks
     assert "/vat-jpk/podglad?okres=2026-09&amp;typ=upo" in odp.text
 
 
+def test_strona_pisze_prog_uzasadnienia_z_uslugi(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Przycisk JPK_V7M niesie próg z usługi w etykiecie pola uzasadnienia."""
+    monkeypatch.setattr(
+        polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")
+    )
+    zaloguj(klient, zegar)
+
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert odp.status_code == 200
+    assert "ponad 12\u202f345,67 zł, art. 81 § 2b OP; puste" in odp.text
+
+
 def test_v7m_uzasadnienie_bez_korekty_odmawia_i_strona_ma_pole_uzasadnienia(
     klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
 ):
