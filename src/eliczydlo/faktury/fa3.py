@@ -220,7 +220,7 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     # Obowiązkowy MPP (zadanie, art. 106e ust. 1 pkt 18a
     # ustawy o VAT): "1" gdy jakakolwiek pozycja jest z załącznika nr 15
     # ORAZ wartość brutto CAŁEJ faktury przekracza próg — patrz
-    # DaneFaktury.czy_mpp_obowiazkowy / PROG_MPP_OBOWIAZKOWY_BRUTTO.
+    # DaneFaktury.czy_mpp_obowiazkowy (próg MPP z rejestru reguł).
     _el(adnotacje, "P_18A", "1" if dane.czy_mpp_obowiazkowy else "2")
 
     zwolnienie = etree.SubElement(adnotacje, "Zwolnienie")
