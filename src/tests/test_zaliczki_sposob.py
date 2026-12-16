@@ -1,0 +1,216 @@
+"""Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT), podstawa uproszczona i progi VAT (krok 1, 3, 4).
+
+Brak `zaliczki_sposob` w profilu to zaliczki miesięczne, jak przed zmianą. Kwartalne wymagają
+małego podatnika albo nowego przedsiębiorcy. Uproszczone liczą się z dochodu z zeznania, który
+wpisuje człowiek, i nie zgadują go.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.podatki import maly_podatnik as podatki_maly
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _profil(conn, *, od: date = date(2026, 1, 1), **nadpisz) -> int:
+    pola = dict(
+        obowiazuje_od=od,
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    pola.update(nadpisz)
+    return podatki_profil.zapisz(conn, **pola)
+
+
+# --- sposób zaliczek z profilu -----------------------------------------------------------
+
+
+def test_bez_wyboru_sposobu_sa_zaliczki_miesieczne(conn):
+    _profil(conn)
+    assert podatki_zaliczki.sposob_na_dzien(conn, date(2026, 6, 1)) == "miesieczne"
+
+
+def test_bez_zadnego_profilu_sa_zaliczki_miesieczne(conn):
+    assert podatki_zaliczki.sposob_na_dzien(conn, date(2026, 6, 1)) == "miesieczne"
+
+
+def test_zapis_profilu_przechowuje_sposob_zaliczek(conn):
+    _profil(conn, zaliczki_sposob="uproszczone")
+    assert podatki_zaliczki.sposob_na_dzien(conn, date(2026, 6, 1)) == "uproszczone"
+
+
+def test_nieznany_sposob_zaliczek_jest_odrzucany_przed_zapisem(conn):
+    with pytest.raises(NieprawidloweDaneError):
+        _profil(conn, zaliczki_sposob="rocznie")
+    assert podatki_profil.lista(conn) == ()
+
+
+# --- kwartalne: przysługują małemu podatnikowi albo nowemu przedsiębiorcy --------------------
+
+
+def test_kwartalne_odmawia_podatnikowi_ponad_limit_malego(conn):
+    # Zaliczki kwartalne wymagają kursu euro, a przychód 2025 jest powyżej limitu.
+    podatki_maly.zapisz_kurs(
+        conn,
+        rok=2026,
+        kurs=Decimal("4.2500"),
+        tabela="193/A/NBP/2025",
+        data_publikacji=date(2025, 10, 1),
+    )
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2020,
+            przychod_roku_poprzedniego=Decimal("10000000"),
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+
+
+def test_kwartalne_przysluguje_w_pierwszym_roku_dzialalnosci(conn):
+    # Nowy przedsiębiorca: zaliczki kwartalne bez badania limitu (art. 44 ust. 3h).
+    podatki_zaliczki.kwartalne_dopuszczone(
+        conn,
+        rok=2026,
+        rok_startu=2026,
+        przychod_roku_poprzedniego=Decimal("10000000"),
+    )
+
+
+# --- uproszczone: podstawa z dochodu wpisanego przez człowieka ---------------------------------
+
+
+def test_podstawa_uproszczona_bez_wpisu_odmawia(conn):
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2026)
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_brak_podstawy"
+
+
+def test_podstawa_uproszczona_bierze_dochod_r1_gdy_przekracza_prog(conn):
+    # Próg art. 44 ust. 6b pkt 2 z rejestru: 3600 zł / 12 % = 30 000 zł.
+    podstawa = podatki_zaliczki.zapisz_podstawe(
+        conn, rok=2026, dochod_r1=Decimal("120000"), dochod_r2=None
+    )
+    assert podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2026) == Decimal("120000")
+    assert podstawa.dochod_r1 == Decimal("120000")
+
+
+def test_podstawa_uproszczona_gdy_r1_ponizej_progu_bierze_r2(conn):
+    podatki_zaliczki.zapisz_podstawe(
+        conn, rok=2026, dochod_r1=Decimal("10000"), dochod_r2=Decimal("80000")
+    )
+    assert podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2026) == Decimal("80000")
+
+
+def test_podstawa_uproszczona_ponizej_progu_w_obu_latach_odmawia(conn):
+    podatki_zaliczki.zapisz_podstawe(
+        conn, rok=2026, dochod_r1=Decimal("10000"), dochod_r2=Decimal("20000")
+    )
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2026)
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_niemozliwa"
+
+
+def test_podstawa_bez_zadnej_kwoty_nie_zostaje_zapisana(conn):
+    with pytest.raises(NieprawidloweDaneError):
+        podatki_zaliczki.zapisz_podstawe(conn, rok=2026, dochod_r1=None, dochod_r2=None)
+    assert podatki_zaliczki.podstawa(conn, 2026) is None
+
+
+def test_podstawa_ujemna_jest_odrzucana(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_zaliczki.zapisz_podstawe(
+            conn, rok=2026, dochod_r1=Decimal("-100"), dochod_r2=None
+        )
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_ujemna"
+
+
+def test_usluga_odrzuca_nieczytelna_kwote_zamiast_zera(conn):
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_zaliczki.zapisz_podstawe_uproszczona(
+            conn,
+            kontekst=kontekst_testowy(),
+            rok=2026,
+            dochod_r1="sto tysięcy",
+            dochod_r2=None,
+        )
+    assert podatki_zaliczki.podstawa(conn, 2026) is None
+
+
+def test_usluga_zapisuje_podstawe_i_kwote_z_przecinkiem(conn):
+    uslugi_zaliczki.zapisz_podstawe_uproszczona(
+        conn,
+        kontekst=kontekst_testowy(),
+        rok=2026,
+        dochod_r1="120 000,50",
+        dochod_r2=None,
+    )
+    assert podatki_zaliczki.podstawa(conn, 2026).dochod_r1 == Decimal("120000.50")
+
+
+# --- terminy kwartalnych zaliczek --------------------------------------------------------------
+
+
+def test_najblizsza_zaliczka_kwartalna_to_20_dnia_po_kwartale():
+    # 2026-05-10: najbliższy termin kwartalny to 20 lipca 2026 (po II kwartale).
+    data, opis = terminarz_model.najblizsza_zaliczka_kwartalna(date(2026, 5, 10))
+    assert data == date(2026, 7, 20)
+    assert "kwartał" in opis
+
+
+def test_zaliczka_kwartalna_platna_tylko_za_ostatni_miesiac_kwartalu(conn):
+    _profil(conn, zaliczki_sposob="kwartalne")
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-03")
+    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04")
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-06")
+
+
+def test_zaliczka_miesieczna_platna_za_kazdy_miesiac(conn):
+    _profil(conn)
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04")
+
+
+# --- próg VAT: klucz zależy od cechy podatnika, nie od kwoty ------------------------------------
+
+
+def test_intermediary_bez_flagi_dostaje_standardowy_limit(conn):
+    _profil(conn)
+    assert podatki_maly.klucz_limitu_vat(conn, rok=2026) == rejestr_regul.MALY_PODATNIK_VAT_EURO
+
+
+def test_intermediary_z_flaga_dostaje_limit_45_000(conn):
+    _profil(conn, posrednik_art2pkt25b=True)
+    assert (
+        podatki_maly.klucz_limitu_vat(conn, rok=2026)
+        == rejestr_regul.MALY_PODATNIK_VAT_POSREDNIK_EURO
+    )
+
+
+def test_brak_odpowiedzi_o_posrednika_to_standardowy_limit(conn):
+    _profil(conn, posrednik_art2pkt25b=None)
+    assert podatki_maly.klucz_limitu_vat(conn, rok=2026) == rejestr_regul.MALY_PODATNIK_VAT_EURO

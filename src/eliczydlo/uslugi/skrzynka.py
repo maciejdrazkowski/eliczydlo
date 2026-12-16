@@ -106,6 +106,7 @@ from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
@@ -1281,16 +1282,18 @@ def terminy_podmiotu(
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
         dzisiaj, jpk_za_rok=jpk_za_rok, jpk_uwaga=jpk_uwaga
     )
+    kwartalne = zaliczki_sposob.sposob_na_dzien(conn, dzisiaj) == zaliczki_sposob.SPOSOB_KWARTALNE
     return sorted(
         [
             *najblizsze(
                 dzisiaj,
                 reguly_cykliczne=(
                     terminarz_model.REGULA_DRA,
-                    terminarz_model.REGULA_ZALICZKA_PIT,
+                    *(() if kwartalne else (terminarz_model.REGULA_ZALICZKA_PIT,)),
                     *_reguly_jpk(cfg, conn, dzisiaj),
                 ),
                 terminy_jednorazowe=(
+                    *(() if not kwartalne else (terminarz_model.najblizsza_zaliczka_kwartalna(dzisiaj),)),
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),

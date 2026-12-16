@@ -71,6 +71,8 @@ from eliczydlo.podatki import urzedy
 FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala", "ryczalt")
 STATUSY_VAT: tuple[str, ...] = ("czynny", "zwolniony", "niezarejestrowany")
 CZESTOTLIWOSCI_JPK: tuple[str, ...] = ("miesieczna", "kwartalna")
+#: Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT). Logika w `podatki.zaliczki_sposob`.
+SPOSOBY_ZALICZEK: tuple[str, ...] = ("miesieczne", "kwartalne", "uproszczone")
 
 #: Rodzaje działalności wyłączone ze zwolnienia podmiotowego (art. 113 ust. 13 ustawy o VAT).
 #: Podatnik wskazuje je w profilu; program nie wnioskuje ich z PKD. Wyjątki wewnątrz
@@ -118,6 +120,10 @@ class ProfilPodatkowy:
     #: Kody z `WYLACZENIA_ART113_UST13`, posortowane. Pusta krotka: podatnik odpowiedział „brak”.
     #: `None`: brak odpowiedzi (wiersz sprzed migracji 0158 albo profil bez statusu zwolnienia).
     wylaczenia_art113: tuple[str, ...] | None = None
+    #: Sposób wpłacania zaliczek PIT (`podatki.zaliczki_sposob`). `None` = zaliczki miesięczne.
+    zaliczki_sposob: str | None = None
+    #: Pośrednik z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro). `None` = brak odpowiedzi.
+    posrednik_art2pkt25b: bool | None = None
 
     def obowiazuje(self, dzien: date) -> bool:
         if dzien < self.obowiazuje_od:
@@ -153,6 +159,8 @@ def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
         nip_urzedu=r["nip_urzedu"],
         wylaczenia_art113=_wylaczenia_z_tekstu(r["wylaczenia_art113"]),
         metoda_kasowa=None if r["metoda_kasowa"] is None else bool(r["metoda_kasowa"]),
+        zaliczki_sposob=r["zaliczki_sposob"],
+        posrednik_art2pkt25b=None if r["posrednik_art2pkt25b"] is None else bool(r["posrednik_art2pkt25b"]),
     )
 
 
@@ -166,7 +174,13 @@ def _sprawdz_pola(
     adres_urzedu: str,
     metoda_kasowa: bool | None,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    zaliczki_sposob: str | None = None,
 ) -> None:
+    if zaliczki_sposob is not None and zaliczki_sposob not in SPOSOBY_ZALICZEK:
+        raise NieprawidloweDaneError(
+            f"Sposób zaliczek „{zaliczki_sposob}” jest nieznany. Dopuszczalne: "
+            + ", ".join(SPOSOBY_ZALICZEK) + ".", kod="podatki.profil"
+        )
     if forma_opodatkowania not in FORMY_OPODATKOWANIA:
         raise NieprawidloweDaneError(
             f"Forma opodatkowania „{forma_opodatkowania}” jest nieznana. Dopuszczalne: "
@@ -221,6 +235,8 @@ def _wstaw(
     nip_urzedu: str | None,
     wylaczenia_art113: tuple[str, ...] | None,
     metoda_kasowa: bool | None,
+    zaliczki_sposob: str | None,
+    posrednik_art2pkt25b: bool | None,
 ) -> int:
     """INSERT jednego profilu — bez otwierania własnej transakcji, bo
     wołający czasem musi połączyć go z
@@ -234,6 +250,7 @@ def _wstaw(
         adres_urzedu=adres_urzedu,
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
+        zaliczki_sposob=zaliczki_sposob,
     )
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
         raise NieprawidloweDaneError(
@@ -245,7 +262,8 @@ def _wstaw(
             "INSERT INTO profil_podatkowy "
             "(obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
             "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, "
-            "nip_urzedu, wylaczenia_art113, metoda_kasowa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "nip_urzedu, wylaczenia_art113, metoda_kasowa, zaliczki_sposob, posrednik_art2pkt25b) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 obowiazuje_od.isoformat(),
                 obowiazuje_do.isoformat() if obowiazuje_do else None,
@@ -258,6 +276,8 @@ def _wstaw(
                 (nip_urzedu or "").strip() or None,
                 None if wylaczenia_art113 is None else ",".join(sorted(set(wylaczenia_art113))),
                 None if metoda_kasowa is None else int(metoda_kasowa),
+                zaliczki_sposob,
+                None if posrednik_art2pkt25b is None else int(posrednik_art2pkt25b),
             ),
         )
     except sqlite3.IntegrityError as kolizja:
@@ -281,6 +301,8 @@ def zapisz(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> int:
     """Zapisuje jeden profil podatkowy i zwraca jego `id`.
 
@@ -303,6 +325,8 @@ def zapisz(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
 
 
@@ -346,6 +370,8 @@ def zaplanuj_zmiane(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> int:
     """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
     i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
@@ -400,6 +426,8 @@ def zaplanuj_zmiane(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
 
 

@@ -2305,6 +2305,8 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            zaliczki_sposob=args.zaliczki,
+            posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2348,6 +2350,8 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            zaliczki_sposob=args.zaliczki,
+            posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2534,6 +2538,46 @@ def _polecenie_podatki_profil_historia(args: argparse.Namespace) -> int:
         if wpis.dane_po:
             print(f"      {wpis.dane_po}")
 
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_zaliczka_uproszczona(args: argparse.Namespace) -> int:
+    """`podatki zaliczka-uproszczona zapisz|pokaz` — dochody z zeznań za podstawę zaliczek
+    uproszczonych (art. 44 ust. 6b ustawy o PIT).
+
+    Zeznanie składa podatnik poza programem, więc dochód wpisuje człowiek. Ten sam zapis co
+    okno i strona (`uslugi.zaliczki_sposob`)."""
+    from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
+    from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.zaliczka_uproszczona_polecenie == "zapisz":
+            wpis = uslugi_zaliczki.zapisz_podstawe_uproszczona(
+                conn,
+                kontekst=_kontekst(cfg, f"podatki zaliczka-uproszczona zapisz --rok {args.rok}"),
+                rok=args.rok,
+                dochod_r1=args.dochod_r1,
+                dochod_r2=args.dochod_r2,
+            )
+        else:
+            wpis = uslugi_zaliczki.podstawa_uproszczona(conn, rok=args.rok)
+        prog = podatki_zaliczki.prog_uproszczony(conn, args.rok)
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Próg zaliczek uproszczonych za {args.rok} (art. 44 ust. 6b pkt 2): {prog:.2f} zł")
+    if wpis is None:
+        print(f"Brak wpisanej podstawy za {args.rok}.")
+    else:
+        print(
+            f"Dochód za {args.rok - 1}: "
+            f"{wpis.dochod_r1 if wpis.dochod_r1 is not None else 'brak wpisu'} zł; "
+            f"za {args.rok - 2}: "
+            f"{wpis.dochod_r2 if wpis.dochod_r2 is not None else 'brak wpisu'} zł."
+        )
     conn.close()
     return 0
 
@@ -12373,6 +12417,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zaliczka_parser.add_argument("--miesiac", required=True, metavar="YYYY-MM")
 
+    zaliczka_uproszczona_parser = podatki_sub.add_parser(
+        "zaliczka-uproszczona",
+        help="podstawa zaliczek uproszczonych (art. 44 ust. 6b ustawy o PIT): dochody z zeznań",
+    )
+    zaliczka_uproszczona_sub = zaliczka_uproszczona_parser.add_subparsers(
+        dest="zaliczka_uproszczona_polecenie"
+    )
+    zu_zapisz = zaliczka_uproszczona_sub.add_parser(
+        "zapisz", help="zapisz dochód z zeznania za rok poprzedni i/lub za dwa lata wcześniej"
+    )
+    zu_zapisz.add_argument("--rok", type=int, required=True, metavar="RRRR")
+    zu_zapisz.add_argument(
+        "--dochod-r1", default=None, metavar="KWOTA", help="dochód z zeznania za rok poprzedni"
+    )
+    zu_zapisz.add_argument(
+        "--dochod-r2", default=None, metavar="KWOTA",
+        help="dochód z zeznania za rok poprzedzający o dwa lata",
+    )
+    zu_pokaz = zaliczka_uproszczona_sub.add_parser("pokaz", help="wpisana podstawa i próg")
+    zu_pokaz.add_argument("--rok", type=int, required=True, metavar="RRRR")
+
     wplata_parser = podatki_sub.add_parser(
         "wplata",
         help="ewidencja FAKTYCZNYCH wpłat składki zdrowotnej, zaliczek PIT i VAT",
@@ -12463,6 +12528,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
     )
+    profil_zapisz.add_argument(
+        "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
+        help="sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT); brak wyboru to zaliczki miesięczne",
+    )
+    profil_zapisz.add_argument(
+        "--posrednik", default=None, choices=["tak", "nie"],
+        help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro)",
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -12501,6 +12574,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zaplanuj.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
+    profil_zaplanuj.add_argument(
+        "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
+        help="sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT); brak wyboru to zaliczki miesięczne",
+    )
+    profil_zaplanuj.add_argument(
+        "--posrednik", default=None, choices=["tak", "nie"],
+        help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro)",
     )
 
     profil_pokaz = profil_sub.add_parser(
@@ -15649,6 +15730,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_ile_odlozyc(args)
         if args.podatki_polecenie == "zaliczka":
             return _polecenie_podatki_zaliczka(args)
+        if args.podatki_polecenie == "zaliczka-uproszczona":
+            return _polecenie_podatki_zaliczka_uproszczona(args)
         if args.podatki_polecenie == "pit36l":
             return _polecenie_podatki_pit36l(args)
         if args.podatki_polecenie == "pit36l-xml":

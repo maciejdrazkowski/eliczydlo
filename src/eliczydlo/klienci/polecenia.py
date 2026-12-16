@@ -184,6 +184,8 @@ from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
+from eliczydlo.uslugi import maly_podatnik as uslugi_maly_podatnik
+from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki_sposob
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -2589,6 +2591,8 @@ def zapisz_profil_podatkowy(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2610,6 +2614,8 @@ def zapisz_profil_podatkowy(
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
+        zaliczki_sposob=zaliczki_sposob,
+        posrednik_art2pkt25b=posrednik_art2pkt25b,
     )
 
 
@@ -2628,6 +2634,8 @@ def zaplanuj_zmiane_profilu_podatkowego(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2649,7 +2657,51 @@ def zaplanuj_zmiane_profilu_podatkowego(
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
+        zaliczki_sposob=zaliczki_sposob,
+        posrednik_art2pkt25b=posrednik_art2pkt25b,
     )
+
+
+def potwierdz_kurs_malego_podatnika(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+):
+    """Kurs euro do limitu małego podatnika z NBP, potwierdzany przez człowieka na ekranie i stronie.
+
+    To ta sama funkcja co `maly-podatnik kurs zapisz` w CLI: sieć tylko na polecenie, zapis
+    przez dziennik."""
+    return uslugi_maly_podatnik.potwierdz_kurs(conn, kontekst=kontekst, rok=rok)
+
+
+def kurs_malego_podatnika(conn: sqlite3.Connection, *, rok: int):
+    """Ostatni potwierdzony kurs roku `rok` albo `None`. Czysty odczyt."""
+    return uslugi_maly_podatnik.kurs_potwierdzony(conn, rok=rok)
+
+
+def zapisz_podstawe_zaliczek_uproszczonych(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    dochod_r1: str | None,
+    dochod_r2: str | None,
+):
+    """Dochód z zeznań za `rok - 1` i `rok - 2` wpisany przez podatnika dla zaliczek uproszczonych.
+    Ten sam zapis co `podatki zaliczka-uproszczona zapisz` w CLI."""
+    return uslugi_zaliczki_sposob.zapisz_podstawe_uproszczona(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        dochod_r1=dochod_r1,
+        dochod_r2=dochod_r2,
+    )
+
+
+def podstawa_zaliczek_uproszczonych(conn: sqlite3.Connection, *, rok: int):
+    """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
+    return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
 
 
 def ustaw_metode_kasowa_profilu(

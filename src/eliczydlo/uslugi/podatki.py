@@ -243,7 +243,12 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     rok = int(miesiac_docelowy[:4])
     modul = stawki.pobierz_modul_stawek(rok)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
-    wynik = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
+    wynik = deklaracja.wylicz_narastajaco(
+        conn,
+        miesiac_startowy,
+        miesiac_docelowy,
+        rok_startu=cfg.data_rozpoczecia.year,
+    )
     # Odliczeniu podlega składka ZAPŁACONA (art. 30c ust. 2 ustawy o PIT),
     # czyli suma z ewidencji wpłat, nie składka należna z księgi — ta sama
     # wielkość, jaką `deklaracja.wylicz_narastajaco` już wzięła do
@@ -1469,6 +1474,8 @@ class ProfilPodatkowy:
     adres_urzedu: str
     nip_urzedu: str | None
     metoda_kasowa: bool | None
+    zaliczki_sposob: str | None
+    posrednik_art2pkt25b: bool | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
     #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
@@ -1503,6 +1510,8 @@ def dane_profili_podatkowych(
             adres_urzedu=p.adres_urzedu,
             nip_urzedu=p.nip_urzedu,
             metoda_kasowa=p.metoda_kasowa,
+            zaliczki_sposob=p.zaliczki_sposob,
+            posrednik_art2pkt25b=p.posrednik_art2pkt25b,
             biezacy=p.obowiazuje(na_dzien),
         )
         for p in podatki_profil.lista(conn)
@@ -1627,6 +1636,8 @@ def zapisz_profil_podatkowy(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -1656,6 +1667,8 @@ def zapisz_profil_podatkowy(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
         dziennik.zapisz(
             conn,
@@ -1710,6 +1723,8 @@ def zaplanuj_zmiane_profilu(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -1740,6 +1755,8 @@ def zaplanuj_zmiane_profilu(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
         dziennik.zapisz(
             conn,
