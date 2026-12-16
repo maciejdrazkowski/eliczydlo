@@ -534,7 +534,7 @@ def sprawdz_vies(
     client: httpx.Client | None = None,
 ) -> WynikVies:
     """Sprawdza numer VAT UE w VIES i zapisuje dowód sprawdzenia w
-    dzienniku zdarzeń. Zwolnienie z art. 42 ust. 1 pkt 1 ustawy o VAT
+    dzienniku zdarzeń. Stawka 0 % z art. 42 ust. 1 pkt 1 ustawy o VAT
     wymaga potwierdzenia rejestracji nabywcy; bez zapisanego wyniku z
     datą sprawdzenie formalnie się nie odbyło, więc zapisywana jest
     także odpowiedź odmowna i nieudane zapytanie."""

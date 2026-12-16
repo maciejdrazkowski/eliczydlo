@@ -2207,6 +2207,8 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 data_zmiany_tekst=args.od,
                 prawo_do_odliczenia=args.prawo,
                 proporcja_tekst=args.proporcja or "",
+                rok_oddania_tekst=args.rok_oddania or "",
+                nieruchomosc_tekst=args.nieruchomosc or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
@@ -6474,9 +6476,9 @@ def _polecenie_kpir_remanent_koncowy(args: argparse.Namespace) -> int:
     if not args.pozycja and not args.spis_pusty:
         print(
             "BŁĄD: podaj --pozycja (co najmniej raz) albo --spis-pusty. "
-            "Spis na 31.12 nie da się sporządzić wstecz — remanent bez "
-            "żadnego z nich nie jest spisem sporządzonym na tę datę (art. "
-            "24 ust. 2 ustawy o PIT: spis wymienia towary, nie samą sumę)."
+            "Spis na 31.12 nie da się sporządzić wstecz, a remanent bez "
+            "żadnego z nich nie jest spisem sporządzonym na tę datę (§ 21 ust. 2 "
+            "rozporządzenia DU/2025/1299: spis wymienia towary, nie samą sumę)."
         )
         return 1
     if args.pozycja and args.spis_pusty:
@@ -14354,6 +14356,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_zmiana.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     kv_zmiana.add_argument("--prawo", choices=["pelne", "czesciowe", "brak"], required=True)
     kv_zmiana.add_argument("--proporcja", default=None, metavar="0.5")
+    kv_zmiana.add_argument(
+        "--rok-oddania",
+        default=None,
+        metavar="RRRR",
+        help="rok oddania do użytkowania; potrzebny, gdy środka nie ma w ewidencji",
+    )
+    kv_zmiana.add_argument(
+        "--nieruchomosc",
+        choices=["tak", "nie"],
+        default=None,
+        help="tak: nieruchomość albo prawo wieczystego użytkowania gruntu (10 lat), nie: 5 lat",
+    )
     kv_ulga = korekty_vat_sub.add_parser(
         "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"
     )

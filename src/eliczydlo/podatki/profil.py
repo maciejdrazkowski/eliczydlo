@@ -895,17 +895,17 @@ def obowiazujacy_dla_okresu(
     JPK_V7M; rok — JPK_PKPIR/JPK_ST), a nie dla jednego dnia — bo
     właściwość miejscowa urzędu skarbowego nie jest wyznaczana punktowo,
     tylko regułą dwupoziomową z Ordynacji podatkowej (ustawa z 29.08.1997
-    r., Dz.U. z 2025 r. poz. 111 z późn. zm.; przepisy sprawdzone na żywo,
+    r., t.j. Dz.U. z 2026 r. poz. 622 z późn. zm.; przepisy sprawdzone na żywo,
     treść ustawy — nie streszczenie):
 
-    Art. 18: „Jeżeli w trakcie roku podatkowego lub określonego w
+    Art. 18 § 1: „Jeżeli w trakcie roku podatkowego lub określonego w
     odrębnych przepisach innego okresu rozliczeniowego nastąpi zdarzenie
     powodujące zmianę właściwości miejscowej organu podatkowego, organem
     podatkowym właściwym miejscowo za ten okres rozliczeniowy pozostaje
     ten organ podatkowy, który był właściwy w pierwszym dniu roku
     podatkowego lub okresu rozliczeniowego.”
 
-    Art. 18a: „Jeżeli po zakończeniu roku podatkowego lub innego
+    Art. 18a § 1: „Jeżeli po zakończeniu roku podatkowego lub innego
     okresu rozliczeniowego nastąpi zdarzenie powodujące zmianę
     właściwości miejscowej organu podatkowego, organem podatkowym
     właściwym miejscowo w sprawach dotyczących poprzednich lat

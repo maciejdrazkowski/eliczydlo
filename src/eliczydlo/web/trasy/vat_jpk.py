@@ -505,6 +505,8 @@ def korekty_zmiana(
     data_zmiany: str = Form(""),
     prawo: str = Form(""),
     proporcja: str = Form(""),
+    rok_oddania: str = Form(""),
+    nieruchomosc: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a). Ta sama usługa co CLI."""
     faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
@@ -517,6 +519,8 @@ def korekty_zmiana(
             data_zmiany_tekst=data_zmiany,
             prawo_do_odliczenia=prawo,
             proporcja_tekst=proporcja,
+            rok_oddania_tekst=rok_oddania,
+            nieruchomosc_tekst=nieruchomosc,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
         return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. Korekta idzie do K_44."
