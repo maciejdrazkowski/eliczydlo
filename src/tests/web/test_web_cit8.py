@@ -10,6 +10,7 @@ import re
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -99,7 +100,10 @@ def test_jednorazowe_po_rocznym_przechodzi(klient, konto, zegar, ustawienia, baz
     csrf = zaloguj(klient, zegar)
     _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="12000000,00", rok="2026")
     _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="1000,00", jednorazowe="")
-    odp = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2027", kwota="5000000,00", jednorazowe="tak")
+    odp = _post(
+        klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2027", kwota="5000000,00",
+        jednorazowe="tak", token_operacji=operacje.nowy_token(),
+    )
     assert odp.status_code == 200
     assert liczba(
         baza_ksiegowa,
@@ -113,7 +117,10 @@ def test_drugie_jednorazowe_odmowa_bez_zapisu(klient, konto, zegar, ustawienia, 
     csrf = zaloguj(klient, zegar)
     _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="12000000,00", rok="2026")
     _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="5000000,00", jednorazowe="tak")
-    odp = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2027", kwota="5000000,00", jednorazowe="tak")
+    odp = _post(
+        klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2027", kwota="5000000,00",
+        jednorazowe="tak", token_operacji=operacje.nowy_token(),
+    )
     assert odp.status_code == 409
     assert "raz dla jednej straty" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 1

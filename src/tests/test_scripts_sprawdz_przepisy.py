@@ -63,6 +63,7 @@ PROBKI_FRAZ = (
     ("minimalnego wynagrodzenia", "eli-search-title-min-wyn.json"),
     ("odsetek za zwłokę", "eli-search-title-odsetki.json"),
     ("budżetowa na rok", "eli-search-title-budzetowa.json"),
+    ("wpłat na indywidualne konto zabezpieczenia emerytalnego", "eli-search-title-ikze-obw.json"),
     ("o prowizorium budżetowym", "eli-search-title-prowizorium.json"),
     ("odsetek ustawowych za opóźnienie w transakcjach handlowych", "eli-search-title-odsetki-handlowe.json"),
     ("przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw", "eli-search-title-wynagrodzenie-gus.json"),

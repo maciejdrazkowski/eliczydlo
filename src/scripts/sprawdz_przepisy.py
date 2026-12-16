@@ -171,6 +171,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2018/723": AktBazowy("ustawa o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu"),
     "DU/2000/1037": AktBazowy("ustawa - Kodeks spółek handlowych"),
     "DU/2018/647": AktBazowy("ustawa o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy"),
+    # Limit wpłat na IKZE (art. 13a ust. 1a ustawy o IKE i IKZE).
+    "DU/2004/1205": AktBazowy("ustawa o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego"),
 }
 
 #: Statusy w rejestrze ELI, przy których akt daje zgłoszenie; reszta (uchylony,
@@ -229,6 +231,11 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "ustawa budżetowa na kolejny rok (klucze `fp_stawka`, `fs_stawka` i `fgsp_stawka`: składki "
         "na Fundusz Pracy, Fundusz Solidarnościowy i FGŚP wynikają z niej)",
         frozenset({"DU/2026/62", "DU/2025/63", "DU/2024/122", "DU/2023/256", "DU/2022/270"}),
+    ),
+    FrazaTytulow(
+        "wpłat na indywidualne konto zabezpieczenia emerytalnego",
+        "obwieszczenie MRPiPS o kwocie wpłat na IKZE w roku (klucz `pit_ikze_limit_jdg`)",
+        frozenset({"MP/2026/1062", "MP/2025/1156", "MP/2024/1055", "MP/2023/1339", "MP/2022/1006"}),
     ),
     FrazaTytulow(
         "o prowizorium budżetowym",

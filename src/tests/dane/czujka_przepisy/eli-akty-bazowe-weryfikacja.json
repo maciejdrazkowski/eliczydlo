@@ -313,5 +313,12 @@
     "displayAddress": "Dz.U. 2022 poz. 2185",
     "status": "obowiązujący",
     "ma_tekst_jednolity": false
+  },
+  "DU/2004/1205": {
+    "opis_programowy": "ustawa o IKE i IKZE",
+    "tytul": "Ustawa z dnia 20 kwietnia 2004 r. o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego",
+    "displayAddress": "Dz.U. 2004 nr 116 poz. 1205",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
   }
 }

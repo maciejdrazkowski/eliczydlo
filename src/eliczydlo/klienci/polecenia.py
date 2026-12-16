@@ -1079,8 +1079,6 @@ def wystaw_fakture_z_formularza(
     )
 
 
-
-
 def wystaw_fakture_z_planu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -8092,13 +8090,6 @@ def usun_strate(
 
 # --- XML PIT-36L ---
 
-#: Zdanie pod wynikiem (sukces i odmowa) w oknie i na stronie: plik do
-#: urzędu wysyła właściciel sam; wysyłka testowa to osobna ścieżka (F-C).
-def zapisz_xml_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> uslugi_podatki.ZeznaniePit36Xml:
-    """Zeznanie PIT-36(32) w XML za `rok` z ulgami z migracji 0218: ta sama funkcja co
-    `podatki pit36-xml --rok`, okno i strona. Plik zapisuje się w katalogu biezace/deklaracje."""
-    return uslugi_podatki.zeznanie_pit36_xml(cfg, conn, rok, dzis=date.today())
-
 
 def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
     """Ulgi wpisane do zeznania PIT-36 za `rok` (okno i strona): czysty odczyt tabel z migracji 0218."""
@@ -8228,11 +8219,6 @@ def zapisz_xml_pit36(
     `podatki pit36-xml --rok`. Plik trafia do `20_BIEZACE/<rok>/deklaracje/`, przechodzi
     walidację XSD przed zapisem i niczego nie wysyła. Odmowa wychodzi wyjątkiem domenowym."""
     return uslugi_podatki.zeznanie_pit36_xml(cfg, conn, rok, dzis=date.today())
-
-
-def wydruk_kontrolny_xml_pit36(wynik: uslugi_podatki.ZeznaniePit36Xml) -> str:
-    """Tekst po zapisie zeznania PIT-36, ten sam co wypisuje CLI. Czysty odczyt wyniku."""
-    return uslugi_podatki.wydruk_zeznania_pit36(wynik)
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> str:

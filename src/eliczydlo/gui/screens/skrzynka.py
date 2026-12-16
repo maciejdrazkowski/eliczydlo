@@ -992,11 +992,13 @@ class EkranSkrzynka(QWidget):
         if self._zajety:
             return
         self._ustaw_zajety(True)
+        qdata = self._ogloszenie_data.date()
+        data = date(qdata.year(), qdata.month(), qdata.day())
         self._kontekst.wyslij(
             self._watek,
             _POL_OGLOSZENIE,
             polecenia.wpisz_ogloszenie_likwidacji,
-            data_tekst=self._ogloszenie_data.date().toPython().isoformat(),
+            data_tekst=data.isoformat(),
         )
 
     def _zbuduj_zawieszenie(self) -> QGroupBox:
