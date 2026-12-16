@@ -59,7 +59,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
-- Stawki 23 % i 8 % w rejestrze reguł mają okna od 2011 r. do końca 2023 r. (art. 146a i 146aa ustawy o VAT), więc faktury i import usług sprzed 2024 r. nie odmawiają odczytu stawki. Przed 2011 r. program odmawia z komunikatem zamiast zgadywać.
+- Stawki 23 % i 8 % w rejestrze regł mają okna bez przerwy od 2011 r. do 2023 r. (art. 146a, 146aa i 146ea ustawy o VAT), więc faktury i import usług sprzed 2024 r. nie odmawiają odczytu stawki. Za 2023 r. stawki pochodzą z art. 146ea, a nie z art. 146aa, którego ust. 1a kończy okres najpoźniej z końcem 2022 r. Przed 2011 r. program odmawia z komunikatem zamiast zgadywać.
 - WNT z rejestru nabyć w zawieszonym miesiącu znosi zwolnienie z JPK (art. 99 ust. 7b pkt 2 ustawy o VAT); wcześniej taki miesiąc wypadał bez JPK.
 - Pozycje wykluczone z JPK (WDT albo eksport bez stawki krajowej) są wypisywane w `jpk v7m`, `jpk v7k`, oknie i na stronie zamiast cichego pominięcia. Dowód wywozu po terminie: skrzynka podaje okres korekty WDT (art. 42 ust. 12a ustawy o VAT) i polecenie `jpk v7m` albo `jpk v7k`, gdy JPK za ten okres jest złożony.
 - Zaliczka PIT przy skali w kroku 6 (Płatności) i w kodzie QR ma ten sam symbol `PIT` (wykaz, część II, Lp. 1), a przelew z tym tytułem rozpoznaje się w bankowej propozycji jako zaliczkę PIT, tak jak `PPL` przy podatku liniowym. Ekran i kod QR korzystają z jednej funkcji `symbol_zaliczki_pit`. Pozycja bez profilu ma pusty tytuł zamiast zgadniętego symbolu.

@@ -1844,9 +1844,9 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     # Stawki 23 % i 8 % przed 2024 r. Okna przylegają bez przerwy: 2011-2018 z art. 146a,
-    # 2019-2023 z art. 146aa ust. 1. Ten ustęp nie ma stałego końca (liczy się do końca roku
-    # po roku wskaźników), więc rejestr zamyka okno tam, gdzie zaczyna się art. 146ef ust. 1,
-    # czyli 31.12.2023 r. Wskaźniki z ustawy o finansach publicznych program nie sprawdza.
+    # 2019-2022 z art. 146aa ust. 1 (ust. 1a kończy je niedłużej niż na końcu 2022 r.),
+    # 2023 z art. 146ea pkt 1 i 2, od 2024 z art. 146ef ust. 1. Wskaźników z ustawy
+    # o finansach publicznych program nie sprawdza.
     Regula(
         klucz=VAT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.23"),
@@ -1866,17 +1866,31 @@ REGULY: tuple[Regula, ...] = (
         klucz=VAT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.23"),
         obowiazuje_od=date(2019, 1, 1),
-        obowiazuje_do=date(2023, 12, 31),
+        obowiazuje_do=date(2022, 12, 31),
         zrodlo=(
             "art. 146aa ust. 1 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
             "w okresie od 1 stycznia 2019 r. do końca roku następującego po roku wskaźników "
             "stawka z art. 41 ust. 1 wynosi 23 %; wskaźników z ustawy o finansach publicznych "
-            "program nie sprawdza. Okres kończy się przed art. 146ef ust. 1 (od 1 stycznia 2024 r.), "
-            "więc rejestr zamyka go 31.12.2023 r. Sprawdzone 16.12.2026"
+            "program nie sprawdza. Ust. 1a: „niedłużej niż do końca 2022 r.”. Sprawdzone 16.12.2026"
         ),
         zakres=ZAKRES_VAT,
         podstawy=(
             Podstawa("DU/2004/535", "art. 146aa ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2023, 1, 1),
+        obowiazuje_do=date(2023, 12, 31),
+        zrodlo=(
+            "art. 146ea pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w roku 2023 stawka z art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110 i art. 138i "
+            "ust. 4 wynosi 23 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ea pkt 1"),
         ),
     ),
     Regula(
@@ -1916,17 +1930,31 @@ REGULY: tuple[Regula, ...] = (
         klucz=VAT_STAWKA_OBNIZONA_8,
         wartosc=Decimal("0.08"),
         obowiazuje_od=date(2019, 1, 1),
-        obowiazuje_do=date(2023, 12, 31),
+        obowiazuje_do=date(2022, 12, 31),
         zrodlo=(
             "art. 146aa ust. 1 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
             "w okresie od 1 stycznia 2019 r. do końca roku następującego po roku wskaźników "
             "stawka z art. 41 ust. 2 wynosi 8 %; wskaźników z ustawy o finansach publicznych "
-            "program nie sprawdza. Okres kończy się przed art. 146ef ust. 1 (od 1 stycznia 2024 r.), "
-            "więc rejestr zamyka go 31.12.2023 r. Sprawdzone 16.12.2026"
+            "program nie sprawdza. Ust. 1a: „niedłużej niż do końca 2022 r.”. Sprawdzone 16.12.2026"
         ),
         zakres=ZAKRES_VAT,
         podstawy=(
             Podstawa("DU/2004/535", "art. 146aa ust. 1 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2023, 1, 1),
+        obowiazuje_do=date(2023, 12, 31),
+        zrodlo=(
+            "art. 146ea pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w roku 2023 stawka z art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytułu załącznika "
+            "nr 3 wynosi 8 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ea pkt 2"),
         ),
     ),
     Regula(
