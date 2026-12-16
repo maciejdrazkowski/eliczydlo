@@ -59,7 +59,9 @@ from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
+from eliczydlo.podatki import status_vat as podatki_status_vat
 
 _GROSZ = Decimal("0.01")
 
@@ -292,18 +294,83 @@ def tytul_przelewu_za_fakture_zakupu(nr_ksef: str, numer_faktury: str) -> str:
     return f"Za fakturę {numer_faktury}; nr KSeF {nr_ksef}"
 
 
-def _obowiazek_108g(conn: sqlite3.Connection, nip: str) -> bool:
-    """Art. 108g ust. 1 i 3: numer KSeF w tytule jest obowiązkiem tylko przy
-    dostawcy będącym podatnikiem VAT czynnym. Status bierze się z ostatniego
-    sprawdzenia w wykazie (`kontrahenci_cache`), bo wykaz na dzień płatności
-    nie jest zapisywany historycznie. Brak statusu to brak wiedzy: obowiązek
-    zostaje, czyli program ostrzega zamiast zakładać, że przepisu nie ma."""
-    wiersz = conn.execute(
-        "SELECT status_vat FROM kontrahenci_cache WHERE nip = ?", (nip,)
-    ).fetchone()
-    if wiersz is None or wiersz[0] is None:
-        return True
-    return wiersz[0].casefold() == "czynny"
+_STAN_108G_TAK = "tak"
+_STAN_108G_NIE = "nie"
+_STAN_108G_NIEUSTALONY = "nieustalony"
+
+
+@dataclass(frozen=True)
+class Obowiazek108g:
+    """Czy art. 108g ust. 1 ustawy o VAT obowiązuje przy jednej płatności za fakturę zakupu.
+
+    `stan`: `tak` (nabywca i dostawca są czynnymi podatnikami VAT na dzień płatności),
+    `nie` (któraś ze stron nie jest czynna albo przepis jeszcze nie obowiązuje) albo
+    `nieustalony` (program nie ma statusu na dzień płatności). `powod` to zdanie o tym,
+    skąd wynik. `zdanie` składa się tu, żeby CLI, okno i strona pokazywały ten sam tekst."""
+
+    stan: str
+    powod: str
+
+    @property
+    def zdanie(self) -> str:
+        if self.stan == _STAN_108G_TAK:
+            return f"Art. 108g ustawy o VAT obowiązuje: {self.powod}."
+        if self.stan == _STAN_108G_NIE:
+            return f"Art. 108g ustawy o VAT nie obowiązuje przy tej płatności: {self.powod}."
+        return f"Nie wiadomo, czy art. 108g ustawy o VAT obowiązuje przy tej płatności: {self.powod}."
+
+
+def obowiazek_108g(
+    conn: sqlite3.Connection, *, nip: str, nr_ksef: str | None, data_platnosci: date
+) -> Obowiazek108g:
+    """Art. 108g ust. 1 i 3: numer KSeF w tytule przelewu za fakturę ustrukturyzowaną jest
+    obowiązkiem tylko wtedy, gdy NABYWCA (ta firma) i DOSTAWCA są czynnymi podatnikami VAT
+    na dzień dokonywania płatności. Faktura bez numeru KSeF nie jest ustrukturyzowana,
+    więc przepisu przy niej nie ma.
+
+    Nabywca: status z kartoteki firmy na `data_platnosci` (profil JDG albo kartoteka spółki).
+    Dostawca: odpowiedź wykazu na ten dzień, zapisana przy sprawdzeniu z tą datą. Ostatnie
+    sprawdzenie w `kontrahenci_cache` nie wystarcza, bo może być z innego dnia.
+
+    Brak danych to `nieustalony`, a nie `nie`: program nie zakłada, że przepisu nie ma."""
+    if not nr_ksef:
+        return Obowiazek108g(_STAN_108G_NIE, "faktura bez numeru KSeF nie jest ustrukturyzowana")
+    dzien = data_platnosci.isoformat()
+    if not numer_ksef_w_komunikacie(data_platnosci):
+        return Obowiazek108g(
+            _STAN_108G_NIE, "przepis obowiązuje od 1.01.2027, a płatność jest wcześniejsza"
+        )
+
+    okres = podatki_status_vat.na_dzien(conn, data_platnosci)
+    if okres is None:
+        return Obowiazek108g(
+            _STAN_108G_NIEUSTALONY,
+            f"nie ma kartoteki statusu VAT firmy na {dzien}, więc nie wiadomo, czy nabywca "
+            f"jest czynnym podatnikiem VAT (sprawdź: podatki profil status --na-dzien {dzien})",
+        )
+    if okres.status_vat != "czynny":
+        return Obowiazek108g(
+            _STAN_108G_NIE,
+            f"nabywca, czyli ta firma, nie jest czynnym podatnikiem VAT na {dzien} "
+            f"(status: {okres.status_vat})",
+        )
+
+    status_dostawcy = kontrahenci_cache.status_na_dzien(conn, nip, data_platnosci)
+    if status_dostawcy is None:
+        return Obowiazek108g(
+            _STAN_108G_NIEUSTALONY,
+            f"wykaz nie ma sprawdzenia statusu dostawcy NIP {nip} na {dzien}, więc nie wiadomo, "
+            f"czy jest czynnym podatnikiem VAT (sprawdź: kontrahenci sprawdz {nip} --data {dzien})",
+        )
+    if status_dostawcy.casefold() != "czynny":
+        return Obowiazek108g(
+            _STAN_108G_NIE,
+            f"dostawca NIP {nip} nie jest czynnym podatnikiem VAT na {dzien} według wykazu "
+            f"(status: {status_dostawcy})",
+        )
+    return Obowiazek108g(
+        _STAN_108G_TAK, f"nabywca i dostawca NIP {nip} są czynnymi podatnikami VAT na {dzien}"
+    )
 
 
 def _uwaga_mpp_105a(wiersz: sqlite3.Row, data_waluty: date) -> str:
@@ -322,36 +389,70 @@ def _uwaga_mpp_105a(wiersz: sqlite3.Row, data_waluty: date) -> str:
     )
 
 
+def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int, faktura_zakupu_id: int) -> str:
+    """Dopiski kontroli zakupu (art. 108g i 105a) dla pozycji wyciągu rozstrzyganej ręcznie
+    na tę fakturę. Człowiek może wskazać inną fakturę niż propozycja programu, więc
+    kontrola idzie z tej samej funkcji, co propozycja. Pusty napis, gdy nie ma czego pokazać."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        pozycja = conn.execute(
+            "SELECT data_waluty, opis FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+        faktura = conn.execute(
+            "SELECT id, numer_faktury, sprzedawca_nip, nr_ksef, sciezka_xml "
+            "FROM faktura_zakupu WHERE id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
+    if pozycja is None or faktura is None:
+        return ""
+    uwagi = _uwagi_zakupu(
+        conn, faktura, pozycja["opis"] or "", date.fromisoformat(pozycja["data_waluty"])
+    )
+    return uwagi.removeprefix("; ")
+
+
 def _uwagi_zakupu(
     conn: sqlite3.Connection, wiersz: sqlite3.Row, opis: str, data_waluty: date
 ) -> str:
     """Wszystkie dopiski kontroli przy zakupie, składane w jednym miejscu."""
-    return _uwaga_o_tytule(
-        wiersz, opis, data_waluty, _obowiazek_108g(conn, wiersz["sprzedawca_nip"])
-    ) + _uwaga_mpp_105a(wiersz, data_waluty)
+    obowiazek = obowiazek_108g(
+        conn, nip=wiersz["sprzedawca_nip"], nr_ksef=wiersz["nr_ksef"], data_platnosci=data_waluty
+    )
+    return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek) + _uwaga_mpp_105a(
+        wiersz, data_waluty
+    )
 
 
 def _uwaga_o_tytule(
-    wiersz: sqlite3.Row, opis: str, data_waluty: date, obowiazek_108g: bool
+    wiersz: sqlite3.Row, opis: str, data_waluty: date, obowiazek: Obowiazek108g
 ) -> str:
     """Dopisek do `powod`, gdy zapłata za fakturę z numerem KSeF idzie
-    od 2027 r. bez tego numeru w opisie operacji. Kontrola, nie kara:
-    program wypisuje przepis i gotowy tytuł, decyzja o korekcie tytułu
-    należy do człowieka."""
+    bez tego numeru w opisie operacji i art. 108g może obowiązywać. Przy
+    `nie` milczy. Przy `nieustalony` mówi, czego brakuje i jak to sprawdzić.
+    Kontrola, nie kara: program wypisuje przepis i gotowy tytuł, decyzja
+    o korekcie tytułu należy do człowieka."""
     if (
         not wiersz["nr_ksef"]
         or wiersz["nr_ksef"].casefold() in opis.casefold()
-        or not numer_ksef_w_komunikacie(data_waluty)
-        or not obowiazek_108g
+        or obowiazek.stan == _STAN_108G_NIE
     ):
         return ""
     tytul = tytul_przelewu_za_fakture_zakupu(
         wiersz["nr_ksef"], wiersz["numer_faktury"] or ""
     )
+    if obowiazek.stan == _STAN_108G_TAK:
+        ostrzezenie = (
+            "od 1.01.2027 tytuł przelewu za fakturę ustrukturyzowaną musi zawierać "
+            "numer KSeF (art. 108g ustawy o VAT)"
+        )
+    else:
+        ostrzezenie = obowiazek.zdanie
     return (
-        f"; UWAGA: od 1.01.2027 tytuł przelewu za fakturę ustrukturyzowaną "
-        f"musi zawierać numer KSeF (art. 108g ustawy o VAT), a w opisie "
-        f"tej płatności numeru {wiersz['nr_ksef']} nie ma — tytuł: {tytul}"
+        f"; UWAGA: {ostrzezenie}; w opisie tej płatności numeru "
+        f"{wiersz['nr_ksef']} nie ma; tytuł: {tytul}"
     )
 
 
@@ -376,7 +477,14 @@ def _wiele_faktur_ksef_w_przelewie(
         ).fetchall()
         if w["nr_ksef"].casefold() in opis_fold
     ]
-    obowiazkowe = [w for w in nazwane if _obowiazek_108g(conn, w["sprzedawca_nip"])]
+    obowiazkowe = [
+        w
+        for w in nazwane
+        if obowiazek_108g(
+            conn, nip=w["sprzedawca_nip"], nr_ksef=w["nr_ksef"], data_platnosci=data_waluty
+        ).stan
+        != _STAN_108G_NIE
+    ]
     if len(obowiazkowe) < 2:
         return None
     suma = sum((_dec(w["brutto"]) for w in obowiazkowe), Decimal("0"))
@@ -443,15 +551,26 @@ def _dopasuj_zakup(
             powody.append(f"NIP dostawcy {w['sprzedawca_nip']} w opisie")
         if ksef_ok:
             powody.append("numer KSeF faktury w opisie")
+        # Ostrzeżenie z art. 108g nie może zginąć w automacie, który zapisuje tylko
+        # `pewne` bez komentarza. Z takim dopiskiem płatność idzie do przejrzenia.
+        uwaga_108g = _uwaga_o_tytule(
+            w,
+            opis,
+            data_waluty,
+            obowiazek_108g(
+                conn, nip=w["sprzedawca_nip"], nr_ksef=w["nr_ksef"], data_platnosci=data_waluty
+            ),
+        )
         return Kandydat(
             faktura_id=w["id"],
             typ="zakup",
             numer=w["numer_faktury"] or f"id={w['id']}",
-            pewnosc="pewne",
+            pewnosc="niepewne" if uwaga_108g else "pewne",
             powod=(
                 " oraz ".join(powody)
                 + f"; kwota {kwota_abs} zgodna z brutto faktury"
-                + _uwagi_zakupu(conn, w, opis, data_waluty)
+                + uwaga_108g
+                + _uwaga_mpp_105a(w, data_waluty)
             ),
         )
     if len(silne) > 1:

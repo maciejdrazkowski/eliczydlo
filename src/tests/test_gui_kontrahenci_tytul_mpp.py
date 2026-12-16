@@ -36,5 +36,7 @@ def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(qtbot, 
     assert tabela.rowCount() == 1
     tytul = tabela.item(0, _kolumna(tabela, "Tytuł przelewu")).text()
     assert tytul == "Za fakturę FZ/1; nr KSeF KSEF-FZ/1"
+    zdanie = tabela.item(0, _kolumna(tabela, "Art. 108g")).text()
+    assert "art. 108g ustawy o VAT" in zdanie
     # Treść komunikatu MPP zależy od P_18A faktury; tu sprawdzamy, że kolumna jest w tabeli.
     assert tabela.item(0, _kolumna(tabela, "Komunikat MPP")) is not None
