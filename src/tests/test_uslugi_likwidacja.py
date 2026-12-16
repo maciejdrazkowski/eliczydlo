@@ -502,6 +502,18 @@ def test_dywidenda_wyplacona_dzien_przed_otwarciem_przechodzi(spolka):
     assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 1
 
 
+def test_dywidenda_wyplacona_w_dniu_otwarcia_likwidacji_odmawia_bez_wiersza(spolka):
+    """Likwidacja otwarta 30.09.2027, wypłata tego samego dnia: od dnia otwarcia likwidacja już trwa,
+    więc odmowa z cytatem art. 275 § 2 KSH i zero wierszy."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn, data_wyplaty=date(2027, 9, 30))
+    assert blad.value.kod == "dywidenda.likwidacja"
+    assert "art. 275 § 2" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+
+
 def _dywidenda(cfg: Konfiguracja, conn: sqlite3.Connection, **zmiany):
     dane = dict(
         kontekst=_kontekst(),
