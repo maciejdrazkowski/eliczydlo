@@ -8928,6 +8928,128 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _procent(tekst: str) -> Decimal:
+    """Udział w procentach z wiersza polecenia: `100` albo `49,5`."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        return Decimal(tekst.replace(",", "."))
+    except InvalidOperation as blad:
+        raise argparse.ArgumentTypeError(f"{tekst!r} nie jest liczbą procentów") from blad
+
+
+def _polecenie_estonski(args: argparse.Namespace) -> int:
+    """`estonski`: estoński CIT (ryczałt od dochodów spółek). Każde polecenie woła `uslugi.estonski`,
+    tę samą usługę co okno i strona. Grupa za bramą CIT: podmiot płacący PIT nie wchodzi."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.uslugi import estonski as uslugi_estonski
+
+    cfg, conn = _otworz_baze(args)
+    dzisiaj = date.today()
+    try:
+        uslugi_cit.wymagaj_cit(cfg)
+        if args.estonski_polecenie == "oswiadczenia":
+            wspolne = set(args.tak) & set(args.nie)
+            if wspolne:
+                print(f"BŁĄD: warunek podany i jako tak, i jako nie: {', '.join(sorted(wspolne))}.")
+                return 1
+            odpowiedzi = {kod: True for kod in args.tak}
+            odpowiedzi.update({kod: False for kod in args.nie})
+            uslugi_estonski.zapisz_oswiadczenia(
+                conn, kontekst=_kontekst(cfg, "estonski: oświadczenia"), okres_od=args.od, odpowiedzi=odpowiedzi
+            )
+            for kod in sorted(odpowiedzi):
+                print(f"{kod}: {'tak' if odpowiedzi[kod] else 'nie'}")
+            print(f"Zapisano oświadczenia za okres od {args.od.isoformat()}.")
+            return 0
+        if args.estonski_polecenie == "zawiadomienie":
+            zaw = uslugi_estonski.zloz_zawiadomienie(
+                conn,
+                kontekst=_kontekst(cfg, "estonski: ZAW-RD"),
+                okres_od=args.od,
+                data_zlozenia=args.data_zlozenia,
+                status_stawki=args.stawka,
+                data_rozpoczecia=cfg.data_rozpoczecia,
+                dzisiaj=dzisiaj,
+            )
+            print(
+                f"Zawiadomienie ZAW-RD zapisane (nr {zaw.id}): ryczałt od {zaw.okres_od.isoformat()}, "
+                f"stawka dla „{zaw.status_stawki}”, kartoteka CIT: ryczałt."
+            )
+            return 0
+        if args.estonski_polecenie == "podstawa":
+            if args.estonski_podstawa_polecenie == "dodaj":
+                wynik = uslugi_estonski.dodaj_podstawe(
+                    conn,
+                    kontekst=_kontekst(cfg, "estonski: podstawa ryczałtu"),
+                    rodzaj=args.rodzaj,
+                    data=args.data,
+                    kwota=parsuj_kwote(args.kwota),
+                    rok_zysku=args.rok_zysku,
+                    opis=args.opis,
+                )
+                pozycja = wynik.podstawa
+                print(
+                    f"Pozycja podstawy nr {pozycja.id} ({pozycja.rodzaj}, {pozycja.data.isoformat()}): "
+                    f"kwota {pozycja.kwota_grosze / 100:.2f} zł, ryczałt {pozycja.ryczalt_grosze / 100:.2f} zł, "
+                    f"wpłata do {pozycja.termin_wplaty.strftime('%d.%m.%Y')}."
+                )
+                for ostrzezenie in wynik.ostrzezenia:
+                    print(f"UWAGA: {ostrzezenie}")
+                return 0
+            if args.estonski_podstawa_polecenie == "zaplac":
+                pozycja = uslugi_estonski.zaplac(
+                    conn,
+                    kontekst=_kontekst(cfg, "estonski: wpłata ryczałtu"),
+                    podstawa_id=args.id,
+                    kwota_zl=args.kwota,
+                )
+                print(
+                    f"Wpłata zapisana: pozycja nr {pozycja.id} ma zapłacone {pozycja.zaplacono_grosze / 100:.2f} zł "
+                    f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
+                )
+                return 0
+            return 1
+        if args.estonski_polecenie == "zestawienie":
+            zestawienie = uslugi_estonski.zestawienie(conn, rok=args.rok)
+            for zaw in zestawienie.zawiadomienia:
+                print(
+                    f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}, "
+                    f"stawka dla „{zaw.status_stawki}”."
+                )
+            if not zestawienie.zawiadomienia:
+                print(f"Brak zawiadomienia ZAW-RD za {args.rok} rok.")
+            for poz in zestawienie.podstawy:
+                rok_zysku = "" if poz.rok_zysku is None else f", rok zysku {poz.rok_zysku}"
+                print(
+                    f"{poz.id}: {poz.rodzaj}, {poz.data.isoformat()}{rok_zysku}, kwota {poz.kwota_grosze / 100:.2f} zł, "
+                    f"ryczałt {poz.ryczalt_grosze / 100:.2f} zł, zapłacono {poz.zaplacono_grosze / 100:.2f} zł, "
+                    f"wpłata do {poz.termin_wplaty.isoformat()}, {poz.opis}"
+                )
+            return 0
+        if args.estonski_polecenie == "cit8e":
+            wynik = uslugi_estonski.cit8e(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"estonski: CIT-8E za {args.rok}"),
+                rok=args.rok,
+                imie=args.imie,
+                nazwisko=args.nazwisko,
+                data_wypelnienia=args.data_wypelnienia,
+                nadpisz=args.nadpisz,
+            )
+            print(f"CIT-8E za {wynik.rok} zapisany i zwalidowany schematem: {wynik.sciezka}")
+            return 0
+        return 1
+    except BladProgramuError as blad:
+        print(f"ODMOWA: {blad}")
+        return 1
+    finally:
+        conn.close()
+
+
 def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     """`ryczalt przychod dodaj`: wpis przychodu do ewidencji ryczałtowca.
     Ta sama usługa co okno i strona (`uslugi.ryczalt.dodaj_przychod`, adapter
@@ -10096,6 +10218,8 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
             kwota=args.kwota,
             data_wyplaty=args.wyplata,
             podstawa_zaliczki=args.podstawa_zaliczki,
+            podzial_id=args.podzial,
+            udzial=args.udzial,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -10103,9 +10227,16 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     nazwa = "Dywidenda" if wynik.rodzaj == "dywidenda" else "Zaliczka na dywidendę"
+    podatek = f"podatek 19 % {wynik.pit} zł"
+    if wynik.pomniejszenie:
+        przed = wynik.pit + wynik.pomniejszenie
+        podatek = (
+            f"podatek 19 % {przed} zł, pomniejszony o {wynik.pomniejszenie} zł "
+            f"(art. 30a ust. 19 PIT) do {wynik.pit} zł"
+        )
     print(
         f"{nazwa} zapisana (wpis {wynik.id}): wypłata {wynik.kwota:.2f} zł, "
-        f"podatek 19 % {wynik.pit} zł, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
+        f"{podatek}, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
         f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
     )
     for ostrzezenie in wynik.ostrzezenia:
@@ -13767,11 +13898,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kr_pd_zera.add_argument("--pola", required=True, metavar="K_1,K_3", help="pola RPD z zerem, po przecinku")
     kr_pd_zakres = kr_pd_sub.add_parser(
         "potwierdz-zakres",
-        help="potwierdź zakres spółki, którego program nie wykrywa (CIT estoński, załącznik nr 3)",
+        help="potwierdź zakres spółki, którego program nie wykrywa (załącznik nr 3)",
     )
     kr_pd_zakres.add_argument("--okres-id", type=int, required=True)
     kr_pd_zakres.add_argument(
-        "--zakresy", required=True, metavar="cit_estonski,zalacznik_3", help="zakresy do potwierdzenia, po przecinku"
+        "--zakresy", required=True, metavar="zalacznik_3", help="zakresy do potwierdzenia, po przecinku"
     )
 
     jpk_st_parser = jpk_sub.add_parser(
@@ -15209,6 +15340,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--podstawa-zaliczki", type=parsuj_kwote, default=None, metavar="ZŁ",
         help="tylko zaliczka: zysk, od którego liczy się połowę (KSH art. 195 § 1)",
     )
+    place_dywidenda.add_argument(
+        "--podzial", type=int, default=None, metavar="NR",
+        help="spółka na ryczałcie: numer pozycji podziału zysku z `estonski podstawa dodaj`",
+    )
+    place_dywidenda.add_argument(
+        "--udzial", type=_procent, default=None, metavar="PROCENT",
+        help="spółka na ryczałcie: udział wspólnika w zysku w procentach (art. 30a ust. 19 ustawy o PIT)",
+    )
     place_odsetki = place_sub.add_parser(
         "odsetki-wspolnika",
         help="odsetki od pożyczki udzielonej spółce przez wspólnika: 19 %% przy wypłacie (PIT art. 30a ust. 1 pkt 1)",
@@ -15304,6 +15443,54 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_usun = straty_sub.add_parser("usun", help="usuń stratę bez odliczeń")
     straty_usun.add_argument("--id", type=int, required=True)
 
+    # --- estonski (estoński CIT, ryczałt od dochodów spółek) ---
+    from eliczydlo.podatki import estonski as podatki_estonski
+
+    estonski_parser = subparsers.add_parser(
+        "estonski",
+        help="estoński CIT: oświadczenia, zawiadomienie ZAW-RD, podstawa ryczałtu, wpłaty i CIT-8E",
+    )
+    estonski_sub = estonski_parser.add_subparsers(dest="estonski_polecenie", required=True)
+    est_oswiadczenia = estonski_sub.add_parser(
+        "oswiadczenia", help="odpowiedzi na warunki wejścia w ryczałt (art. 28j i 28k ustawy o CIT)"
+    )
+    est_oswiadczenia.add_argument("--od", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+                                  help="początek pierwszego roku w ryczałcie")
+    est_oswiadczenia.add_argument("--tak", nargs="*", default=[], choices=podatki_estonski.KODY_OSWIADCZEN,
+                                  help="warunki spełnione")
+    est_oswiadczenia.add_argument("--nie", nargs="*", default=[], choices=podatki_estonski.KODY_OSWIADCZEN,
+                                  help="warunki niespełnione (wtedy ZAW-RD się nie zapisze)")
+    est_zawiadomienie = estonski_sub.add_parser(
+        "zawiadomienie", help="zawiadomienie ZAW-RD: wybór ryczałtu w kartotece CIT (art. 28j ust. 1 pkt 7)"
+    )
+    est_zawiadomienie.add_argument("--od", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
+    est_zawiadomienie.add_argument("--data-zlozenia", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
+    est_zawiadomienie.add_argument(
+        "--stawka", required=True, choices=podatki_estonski.STATUSY_STAWKI,
+        help="maly i rozpoczynajacy: 10 %%, pozostaly: 20 %% (art. 28o ust. 1)",
+    )
+    est_podstawa = estonski_sub.add_parser("podstawa", help="pozycje podstawy ryczałtu i wpłaty")
+    est_podstawa_sub = est_podstawa.add_subparsers(dest="estonski_podstawa_polecenie", required=True)
+    est_dodaj = est_podstawa_sub.add_parser("dodaj", help="podział zysku, pokrycie straty, ukryte zyski, wydatki")
+    est_dodaj.add_argument("--rodzaj", required=True, choices=podatki_estonski.RODZAJE_PODSTAWY)
+    est_dodaj.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+                           help="data uchwały (podział, pokrycie) albo wypłaty lub wydatku")
+    est_dodaj.add_argument("--kwota", required=True, metavar="ZŁ", help="kwota, np. 100000,00")
+    est_dodaj.add_argument("--rok-zysku", type=int, default=None, metavar="RRRR",
+                           help="rok zysku (tylko podział i pokrycie straty)")
+    est_dodaj.add_argument("--opis", required=True, help="uchwała, dokument wypłaty albo wydatku")
+    est_zaplac = est_podstawa_sub.add_parser("zaplac", help="wpłata ryczałtu od pozycji, w pełnych złotych")
+    est_zaplac.add_argument("--id", required=True, type=int)
+    est_zaplac.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
+    est_zestawienie = estonski_sub.add_parser("zestawienie", help="zawiadomienia, oświadczenia i pozycje roku")
+    est_zestawienie.add_argument("--rok", required=True, type=int)
+    est_cit8e = estonski_sub.add_parser("cit8e", help="deklaracja CIT-8E za rok, walidowana schematem MF")
+    est_cit8e.add_argument("--rok", required=True, type=int)
+    est_cit8e.add_argument("--imie", required=True, help="osoba do kontaktu (P_224)")
+    est_cit8e.add_argument("--nazwisko", required=True, help="osoba do kontaktu (P_225)")
+    est_cit8e.add_argument("--data-wypelnienia", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+                           help="data wypełnienia deklaracji (P_226), po końcu roku")
+    est_cit8e.add_argument("--nadpisz", action="store_true", help="zastąp istniejący plik za rok")
     # --- edeklaracje (parser) ---
     ryczalt_parser = subparsers.add_parser(
         "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
@@ -16234,6 +16421,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_pit37_lista(args)
         if args.pit37_polecenie == "zestawienie":
             return _polecenie_pit37_zestawienie(args)
+
+    if args.polecenie == "estonski":
+        return _polecenie_estonski(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":

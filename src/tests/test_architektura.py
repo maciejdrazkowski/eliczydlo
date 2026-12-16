@@ -1646,6 +1646,12 @@ _DYSPOZYTORY_GRUP: dict[str, str] = {
         "(generuj, zloz, lista, posrednik), dokładnie jak w "
         "`_dyspozytor_srodkow_trwalych`."
     ),
+    "_polecenie_estonski": (
+        "grupa `estonski` — `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: "
+        "porównania `args.estonski_polecenie` i `args.estonski_podstawa_polecenie` "
+        "stoją w niej (oswiadczenia, zawiadomienie, podstawa, zestawienie, cit8e), "
+        "tak jak w `_polecenie_vat_ue`."
+    ),
 }
 
 
@@ -3210,7 +3216,7 @@ _R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], 
         cfg, conn, 1, ["K_1"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
     ),
     "potwierdz_zakres": lambda cfg, conn: uslugi_jpk_kr_pd.potwierdz_zakres(
-        cfg, conn, 1, ["cit_estonski"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
+        cfg, conn, 1, ["zalacznik_3"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
     ),
     "stan_zer": lambda cfg, conn: uslugi_jpk_kr_pd.stan_zer(cfg, conn, 1),
     "podglad_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, 1),
@@ -3219,6 +3225,7 @@ _R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], 
 #: Funkcje publiczne `uslugi.jpk_kr_pd` BEZ bramy, z powodem.
 _R8_JPK_KR_PD_BEZ_BRAMY: dict[str, str] = {
     "podglad_z_bajtow": "podgląd bajtów wskazanego pliku; nie czyta ksiąg ani bazy",
+    "podmiot_firmy": "dane podmiotu z config.toml [firma] (nagłówek JPK_KR_PD i CIT-8E); nie czyta ksiąg ani bazy",
 }
 
 
