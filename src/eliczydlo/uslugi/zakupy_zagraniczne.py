@@ -155,7 +155,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         vat_obcy_do_kosztow=vat_do_kosztow,
         opis=opis,
     )
-    wymagaj_przed_zakonczeniem(cfg, zakup.data_wystawienia)
+    wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")
 
     with operacja(conn, kontekst):

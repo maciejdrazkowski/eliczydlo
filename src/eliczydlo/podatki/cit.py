@@ -993,6 +993,22 @@ def przychod_narastajaco(
     )
 
 
+def wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
+    """Data wpisu przekształcenia JDG w spółkę do KRS (migracja 0199) albo `None`, gdy
+    przekształcenia nie ma. Ta sama data czyta się w bazie JDG i w bazie spółki."""
+    wiersz = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()
+    return None if wiersz is None else date.fromisoformat(str(wiersz[0]))
+
+
+def stawka_9_wylaczona_przeksztalceniem(conn: sqlite3.Connection, na_dzien: date) -> bool:
+    """Art. 19 ust. 1a pkt 2 ustawy o CIT: podatnik utworzony w wyniku przekształcenia przedsiębiorcy
+    będącego osobą fizyczną nie stosuje stawki 9 % w roku, w którym został utworzony, i w roku
+    bezpośrednio po nim. Wyłączenie działa samo, bez potwierdzenia człowieka, bo wynika z faktu
+    wpisu, a nie z warunków, które program nie zna."""
+    wpis = wpis_przeksztalcenia(conn)
+    return wpis is not None and na_dzien.year in (wpis.year, wpis.year + 1)
+
+
 def stawka_cit(
     conn: sqlite3.Connection,
     *,
@@ -1018,6 +1034,8 @@ def stawka_cit(
             kod="podatki.cit_forma_ryczalt",
         )
     if karta.status_podatnika == "pozostaly":
+        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    if stawka_9_wylaczona_przeksztalceniem(conn, na_dzien):
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
     potwierdzenie = potwierdzenie_stawki(conn, okres)
     if potwierdzenie is None:

@@ -104,6 +104,7 @@ from eliczydlo.ksef.dosylka import (
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.place import pit11 as place_pit11
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
@@ -130,6 +131,7 @@ from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -411,6 +413,41 @@ def _pozycje_domkniec_spolki(
             )
         )
     return tuple(pozycje)
+
+
+def _pozycje_przeksztalcenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Otwarcie ksiąg spółki po przekształceniu JDG: w ciągu 15 dni od dnia wpisu do KRS (art. 12 ust. 1
+    pkt 3 ustawy o rachunkowości). Pozycja znika, gdy okres obrotowy obejmuje dzień wpisu, bo wtedy
+    księgi są otwarte. Baza JDG takiej pozycji nie ma: jej księgi zamyka dzień wpisu, a nie otwiera."""
+    if cfg.rodzaj_ksiegi != "ksiegi_handlowe":
+        return ()
+    wpis = podatki_cit.wpis_przeksztalcenia(conn)
+    if wpis is None or ksiegi_model.okres_dla_daty(conn, wpis) is not None:
+        return ()
+    termin = wpis + timedelta(days=uslugi_przeksztalcenie.DNI_NA_OTWARCIE_KSIAG)
+    return (
+        PozycjaSkrzynki(
+            identyfikator="termin:otwarcie-ksiag-przeksztalcenia",
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul="Otwarcie ksiąg spółki po przekształceniu",
+            zdanie=(
+                f"Spółka powstała z przekształcenia JDG na dzień wpisu {wpis.isoformat()}, a jej księgi "
+                f"nie mają okresu obrotowego od tego dnia. Otwarcie w ciągu {uslugi_przeksztalcenie.DNI_NA_OTWARCIE_KSIAG} dni "
+                "(art. 12 ust. 1 pkt 3 ustawy o rachunkowości)."
+            ),
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="Przekształcenie",
+            cel_nawigacji="Księgi rachunkowe",
+            naprawa=(
+                "python -m eliczydlo ksiegi okres otworz --nazwa <nazwa> "
+                "--od <RRRR-MM-DD> --do <RRRR-MM-DD>"
+            ),
+        ),
+    )
 
 
 def _pozycje_zamkniec(
@@ -3623,6 +3660,7 @@ def skrzynka_pracy(
         ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
         ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
+        ("Przekształcenie", lambda: _pozycje_przeksztalcenia(cfg, conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

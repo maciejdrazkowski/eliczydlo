@@ -6386,6 +6386,68 @@ def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
+    """`przeksztalcenie zapisz|stan|spis|wykaz`: te same funkcje co okno i strona
+    (`uslugi.przeksztalcenie`). Wpis działa w obu bazach; spis i wykaz tylko w bazie JDG."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
+
+    polecenie = args.przeksztalcenie_polecenie
+    cfg, conn = _otworz_baze(args)
+    try:
+        if polecenie == "zapisz":
+            try:
+                data = date.fromisoformat(args.data)
+            except ValueError:
+                print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+                return 1
+            wynik = uslugi_przeksztalcenie.zapisz(
+                cfg, conn, data, kontekst=_kontekst(cfg, "przeksztalcenie zapisz")
+            )
+            print(f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku (id={wynik.dziennik_id}).")
+            print("Z tej daty wynika:")
+            for zdanie in wynik.konsekwencje:
+                print(f"  - {zdanie}")
+            return 0
+        if polecenie == "stan":
+            stan = uslugi_przeksztalcenie.stan(cfg, conn)
+            if stan.data_wpisu is None:
+                print("Brak wpisu przekształcenia: w bazie nie ma daty wpisu do KRS.")
+                return 0
+            print(f"Wpis do KRS: {stan.data_wpisu.isoformat()}. Z tej daty wynika:")
+            for zdanie in stan.konsekwencje:
+                print(f"  - {zdanie}")
+            return 0
+        if polecenie == "spis":
+            wynik_spisu = uslugi_przeksztalcenie.zapisz_spis(
+                cfg,
+                conn,
+                tuple(args.pozycja or ()),
+                kontekst=_kontekst(cfg, "przeksztalcenie spis"),
+                spis_pusty=args.spis_pusty,
+            )
+            print(
+                f"Spis z natury na {wynik_spisu.dzien.isoformat()} zapisany: wartość "
+                f"{formatuj_kwote(wynik_spisu.wartosc)} zł, podatek należny VAT "
+                f"{formatuj_kwote(wynik_spisu.podatek_vat)} zł."
+            )
+            return 0
+        wiersze = uslugi_przeksztalcenie.wykaz(cfg, conn)
+        print("lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
+        for w in wiersze:
+            print(
+                f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};"
+                f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
+            )
+        return 0
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+
 def _polecenie_kpir_wydruk(args: argparse.Namespace) -> int:
     """`kpir wydruk` — PDF księgi KPiR za rok: te same wiersze i sumy co
     `kpir-{rok}.csv` (`uslugi.kpir.drukuj_ksiege`)."""
@@ -17246,6 +17308,39 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT)",
     )
 
+    przeksztalcenie_parser = subparsers.add_parser(
+        "przeksztalcenie", help="przekształcenie JDG w spółkę: data wpisu do KRS i jego skutki"
+    )
+    przeksztalcenie_sub = przeksztalcenie_parser.add_subparsers(dest="przeksztalcenie_polecenie")
+    przeksztalcenie_zapisz_parser = przeksztalcenie_sub.add_parser(
+        "zapisz", help="zapisuje datę wpisu do KRS w dzienniku i podaje jej skutki"
+    )
+    przeksztalcenie_zapisz_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="dzień wpisu spółki do KRS"
+    )
+    przeksztalcenie_spis_parser = przeksztalcenie_sub.add_parser(
+        "spis",
+        help="spis z natury na dzień wpisu (JDG), każda pozycja ze stawką VAT (art. 14 ust. 5 ustawy o VAT)",
+    )
+    przeksztalcenie_spis_parser.add_argument(
+        "--pozycja",
+        action="append",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
+        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+    )
+    przeksztalcenie_spis_parser.add_argument(
+        "--spis-pusty",
+        action="store_true",
+        help="spis bez towarów (wartość 0,00 zł), zamiast pozycji",
+    )
+    przeksztalcenie_sub.add_parser(
+        "stan", help="data wpisu do KRS z bazy i jej skutki (tylko odczyt)"
+    )
+    przeksztalcenie_sub.add_parser(
+        "wykaz",
+        help="wykaz składników majątku na dzień wpisu (JDG, art. 24 ust. 3f ustawy o PIT)",
+    )
+
     ryczalt_parser = subparsers.add_parser(
         "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
     )
@@ -18312,6 +18407,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_dzialalnosc_stan(args)
         if args.dzialalnosc_polecenie == "wykaz":
             return _polecenie_dzialalnosc_wykaz(args)
+
+    if args.polecenie == "przeksztalcenie" and args.przeksztalcenie_polecenie is not None:
+        return _polecenie_przeksztalcenie(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":
