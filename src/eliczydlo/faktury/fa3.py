@@ -52,6 +52,8 @@ def _dane_identyfikacyjne_nabywcy(dane_id: etree._Element, nabywca: Podmiot) -> 
     prefiksu kraju, a prefiks dokłada się tutaj."""
     if nabywca.rodzaj_id == "nip":
         _el(dane_id, "NIP", nabywca.nip)
+    elif nabywca.rodzaj_id == "brak_id":
+        _el(dane_id, "BrakID", "1")
     elif nabywca.rodzaj_id == "vat_ue":
         _el(dane_id, "KodUE", prefiks_vat_ue(nabywca.kod_kraju))
         _el(dane_id, "NrVatUE", nabywca.nip)

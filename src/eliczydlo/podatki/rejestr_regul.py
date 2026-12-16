@@ -573,6 +573,8 @@ KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
 VAT_PREZENT_LIMIT_JEDNOSTKOWY = "vat_prezent_limit_jednostkowy"
+#: Próg sprzedaży na rzecz osób fizycznych nieprowadzących działalności, od którego zwolnienie z obowiązku kas przestaje działać (rozporządzenie DU/2024/1902).
+KASY_LIMIT_SPRZEDAZY_KONSUMENTOM = "kasy_limit_sprzedazy_konsumentom"
 REGULY: tuple[Regula, ...] = (
     # Art. 7 ust. 4 pkt 1 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263, stan prawny na 15.12.2026): prezent o małej
     # wartości przekazany na cele działalności wyłączony z art. 7 ust. 2, gdy łączna wartość prezentów tej
@@ -611,6 +613,30 @@ REGULY: tuple[Regula, ...] = (
         ),
         podstawy=(
             Podstawa("DU/2004/535", "art. 7 ust. 4 pkt 2"),
+        ),
+    ),
+    # § 3 ust. 1 pkt 1 rozporządzenia w sprawie zwolnień z obowiązku prowadzenia ewidencji sprzedaży przy
+    # zastosowaniu kas rejestrujących (DU/2024/1902, w mocy od 1.01.2025): zwolnienie przysługuje, gdy wartość
+    # sprzedaży na rzecz osób fizycznych nieprowadzących działalności w poprzednim roku nie przekroczyła 20 000 zł.
+    # Samo zwolnienie wygasa najpóźniej 31.12.2027 (§ 3 ust. 1), wartość progu nie ma daty końcowej, więc
+    # reguła jest otwarta: rok po 2027 nie może zgłosić braku progu, tylko brak zwolnienia.
+    # Zakres ROCZNY: próg jest porównywany z sumą roku poprzedniego, a nie z miesięcznym stemplem.
+    Regula(
+        klucz=KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
+        wartosc=Decimal("20000.00"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zakres=ZAKRES_ROCZNY,
+        zrodlo=(
+            "§ 3 ust. 1 pkt 1 rozporządzenia Ministra Finansów w sprawie zwolnień z obowiązku prowadzenia "
+            "ewidencji sprzedaży przy zastosowaniu kas rejestrujących (DU/2024/1902): sprzedaż na rzecz osób "
+            "fizycznych nieprowadzących działalności w poprzednim roku podatkowym nieprzekraczająca 20 000 zł, "
+            "nie dłużej niż do 31 grudnia 2027 r. Utrata zwolnienia po § 5 ust. 1 pkt 1 (dwa miesiące po miesiącu "
+            "przekroczenia). Stan prawny sprawdzony w ELI na 2026 r.: akt zmieniający DU/2026/420 nie zmienia § 3."
+        ),
+        podstawy=(
+            Podstawa("DU/2024/1902", "§ 3 ust. 1 pkt 1"),
+            Podstawa("DU/2024/1902", "§ 5 ust. 1 pkt 1"),
         ),
     ),
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
@@ -2700,6 +2726,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
+    KASY_LIMIT_SPRZEDAZY_KONSUMENTOM: "§ 3 ust. 1 pkt 1 rozporządzenia DU/2024/1902 (20 000 zł sprzedaży konsumentom w roku)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"

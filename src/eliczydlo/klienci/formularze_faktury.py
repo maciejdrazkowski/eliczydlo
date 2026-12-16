@@ -69,6 +69,7 @@ _RODZAJE_IDENTYFIKATORA: dict[str, RodzajIdentyfikatora] = {
     "nip": "nip",
     "vat_ue": "vat_ue",
     "nr_id": "nr_id",
+    "brak_id": "brak_id",
 }
 
 _ZALACZNIK_15_TAK = frozenset({"1", "tak", "true"})
@@ -116,9 +117,13 @@ class PolaFaktury:
     termin_platnosci: str | date | None = None
     #: Waluta faktury (`Fa/KodWaluty`). "PLN" = faktura krajowa, bez kursów.
     waluta: str = "PLN"
-    #: Kod kraju nabywcy i rodzaj jego identyfikatora (`nip`, `vat_ue`, `nr_id`).
+    #: Kod kraju nabywcy i rodzaj jego identyfikatora (`nip`, `vat_ue`, `nr_id`, `brak_id`).
+    #: `brak_id` to krajowy nabywca bez NIP: pole NIP zostaje puste.
     nabywca_kod_kraju: str = "PL"
     nabywca_rodzaj_id: str = "nip"
+    #: Faktura do paragonu (oznaczenie FP): sprzedaż jest już w raporcie kasy, więc nie wchodzi
+    #: do sum deklaracji. Wymaga NIP nabywcy; odmowa przy `brak_id`.
+    faktura_do_paragonu: bool = False
     #: Kurs NBP do VAT (art. 31a ustawy o VAT) i kurs do KPiR (art. 11a ustawy
     #: o PIT): kurs, numer tabeli i data publikacji, każde jako napis z formularza.
     #: Zatwierdza je wysyłający (okno, strona, CLI) — program ich nie wpisuje.
@@ -363,7 +368,16 @@ def przygotuj_dane_faktury(
         adres_l1=_tekst("adres sprzedawcy, linia 1", pola.sprzedawca_adres_l1, maks=_MAKS_512),
         adres_l2=_tekst("adres sprzedawcy, linia 2", pola.sprzedawca_adres_l2, maks=_MAKS_512),
     )
-    nabywca_nip = _tekst("NIP nabywcy", pola.nabywca_nip)
+    if not isinstance(pola.faktura_do_paragonu, bool):
+        raise BladFormularzaFakturyError("faktura do paragonu", "podaj tak albo nie.")
+    if pola.nabywca_rodzaj_id == "brak_id":
+        if (pola.nabywca_nip or "").strip():
+            raise BladFormularzaFakturyError(
+                "NIP nabywcy",
+                "nabywca bez identyfikatora nie ma NIP: wyczyść pole albo wybrać rodzaj „nip”.")
+        nabywca_nip = ""
+    else:
+        nabywca_nip = _tekst("NIP nabywcy", pola.nabywca_nip)
     nabywca_nazwa = _tekst("nazwa nabywcy", pola.nabywca_nazwa, maks=_MAKS_512)
     nabywca_adres_l1 = _tekst("adres nabywcy, linia 1", pola.nabywca_adres_l1, maks=_MAKS_512)
     nabywca_adres_l2 = _tekst("adres nabywcy, linia 2", pola.nabywca_adres_l2, maks=_MAKS_512)
@@ -383,6 +397,12 @@ def przygotuj_dane_faktury(
         )
     except ValueError as e:
         raise BladFormularzaFakturyError("nabywca", str(e)) from e
+    if pola.faktura_do_paragonu and rodzaj_id != "nip":
+        # Odmowa przed rezerwacją numeru: paragon z kasy niesie NIP nabywcy (art. 106b ust. 5 ustawy o VAT).
+        raise BladFormularzaFakturyError(
+            "faktura do paragonu",
+            "wymaga NIP nabywcy, bo paragon z kasy go niesie (art. 106b ust. 5 ustawy o VAT). "
+            "Wystaw zwykłą fakturę bez oznaczenia FP.")
     tryb: TrybVAT
     if pola.tryb_vat == "vat":
         tryb = "vat"
@@ -421,6 +441,7 @@ def przygotuj_dane_faktury(
             miejsce_wystawienia=miejsce,
             sprzedawca=sprzedawca,
             nabywca=nabywca,
+            faktura_do_paragonu=pola.faktura_do_paragonu,
             tryb_vat=tryb,
             usluga_budowlana=bool(pola.usluga_budowlana),
             pozycje=pozycje,

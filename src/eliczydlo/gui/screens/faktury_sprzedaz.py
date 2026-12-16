@@ -29,6 +29,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import WyslijFaktureMailaDialog
 from eliczydlo.gui.dialogi_ksef import (
+    RaportKasyDialog,
     TerminDokonczeniaDekretacjiDialog,
     ZadekretujFaktureSprzedazyDialog,
 )
@@ -58,6 +59,7 @@ _POL_ZADEKRETUJ = "faktury_sprzedazy_zadekretuj"
 _POL_EMAIL = "faktury_sprzedazy_email"
 _POL_WEZWANIE_PRZYGOTUJ = "faktury_sprzedazy_wezwanie_przygotuj"
 _POL_WEZWANIE_WYSTAW = "faktury_sprzedazy_wezwanie_wystaw"
+_POL_RAPORT_KASY = "faktury_sprzedazy_raport_kasy"
 
 
 class EkranFakturySprzedazy(QWidget):
@@ -178,6 +180,10 @@ class EkranFakturySprzedazy(QWidget):
                 "zakłada rozrachunek z odbiorcą."
             )
         self._przycisk_zadekretuj = QPushButton("Zadekretuj")
+        self._przycisk_raport_kasy = QPushButton("Raport kasy (RO)…")
+        self._przycisk_raport_kasy.setToolTip(
+            "Raport dobowy z kasy rejestrującej: wpisujesz sumę brutto i stawkę VAT, program dopisuje RO do rejestru VAT."
+        )
         self._przycisk_zadekretuj.setEnabled(False)
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
 
@@ -190,6 +196,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
         pasek.addWidget(self._przycisk_plany)
+        pasek.addWidget(self._przycisk_raport_kasy)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -239,6 +246,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_przerwane_wysylki.clicked.connect(self._otworz_przerwane_wysylki)
         self._przycisk_plany.clicked.connect(self._otworz_plany)
+        self._przycisk_raport_kasy.clicked.connect(self._dodaj_raport_kasy)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -328,6 +336,27 @@ class EkranFakturySprzedazy(QWidget):
             self._pokaz_wynik_emaila(wynik)
         if id_polecenia == _POL_PROBY_KSEF:
             self._ustaw_przycisk_przerwane_wysylki(wynik)  # type: ignore[arg-type]
+        if id_polecenia == _POL_RAPORT_KASY:
+            self._pokaz_wynik_raportu_kasy(wynik)
+
+    def _dodaj_raport_kasy(self) -> None:
+        dialog = RaportKasyDialog(parent=self)
+        if dialog.exec() != RaportKasyDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RAPORT_KASY,
+            polecenia.zapisz_raport_kasy,
+            data_raportu=parametry["data_raportu"],
+            brutto=parametry["brutto"],
+            stawka=parametry["stawka"],
+            opis=f"Raport kasy (RO) z dnia {parametry['data_raportu'] or 'bez daty'}",
+        )
+
+    def _pokaz_wynik_raportu_kasy(self, wynik) -> None:
+        QMessageBox.information(self, "Raport kasy (RO)", wynik.opis)
 
     def _pokaz_pusto_lub_nie(self, faktury) -> None:
         if not faktury:
@@ -393,6 +422,7 @@ class EkranFakturySprzedazy(QWidget):
         self._zajety = zajety
         self._przycisk_nowa.setEnabled(not zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
+        self._przycisk_raport_kasy.setEnabled(not zajety)
         self._selekcja_zmieniona()
         self._ustaw_przycisk_przerwane_wysylki(self._otwarte_proby)
         if zajety:

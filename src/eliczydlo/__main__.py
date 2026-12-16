@@ -3015,6 +3015,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 nabywca_rozlicza_podatek=args.nabywca_rozlicza_podatek,
                 vat_ue_posrednik=args.vat_ue_posrednik,
                 vat_ue_ostatni=args.vat_ue_ostatni,
+                faktura_do_paragonu=args.fp,
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
@@ -7220,6 +7221,29 @@ def _polecenie_rejestr_vat_stawka_krajowa(args: argparse.Namespace) -> int:
         print(f"Stawka krajowa {args.stawka} zapisana dla faktury id={args.faktura}.")
     finally:
         conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_raport_kasy(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_rejestr_vat.zapisz_raport_kasy(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat raport-kasy"),
+            data_raportu=args.data,
+            brutto=args.brutto,
+            stawka=args.stawka,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(wynik.opis)
+    conn.close()
     return 0
 
 
@@ -13455,7 +13479,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
     wystaw_parser.add_argument("--sprzedawca-adres-l1", required=True)
     wystaw_parser.add_argument("--sprzedawca-adres-l2", required=True)
-    wystaw_parser.add_argument("--nip", required=True, help="NIP nabywcy")
+    wystaw_parser.add_argument(
+        "--nip",
+        default="",
+        help="NIP nabywcy; przy --nabywca-rodzaj-id brak_id pomiń (pusty)",
+    )
     wystaw_parser.add_argument("--nazwa", required=True, help="nazwa nabywcy")
     wystaw_parser.add_argument("--adres-l1", required=True, help="adres nabywcy, linia 1")
     wystaw_parser.add_argument("--adres-l2", required=True, help="adres nabywcy, linia 2")
@@ -13575,14 +13603,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--nabywca-rodzaj-id",
         default="nip",
-        choices=["nip", "vat_ue", "nr_id"],
-        help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE",
+        choices=["nip", "vat_ue", "nr_id", "brak_id"],
+        help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: krajowy nabywca bez NIP (BrakID)",
     )
     wystaw_parser.add_argument(
         "--nabywca-rozlicza-podatek",
         default=None,
         choices=["tak", "nie"],
         help="wymagane przy np I: tak, gdy nabywca rozlicza podatek (odwrotne obciążenie, art. 106e ust. 1 pkt 18)",
+    )
+    wystaw_parser.add_argument(
+        "--fp",
+        action="store_true",
+        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; wymaga NIP nabywcy",
     )
     wystaw_parser.add_argument(
         "--vat-ue-posrednik",
@@ -14757,6 +14790,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     rejestr_vat_sub.add_parser(
         "eksportuj-zakup", help="zregeneruj dane/eksport/rejestr-vat-zakup-{rok}.csv"
+    )
+    raport_kasy_parser = rejestr_vat_sub.add_parser(
+        "raport-kasy",
+        help="raport dobowy z kasy rejestrującej (RO): wpisujesz sumę brutto z raportu i stawkę VAT",
+    )
+    raport_kasy_parser.add_argument(
+        "--data", required=True, metavar="YYYY-MM-DD", help="dzień, którego dotyczy raport kasy"
+    )
+    raport_kasy_parser.add_argument(
+        "--brutto", required=True, metavar="KWOTA", help="suma brutto z raportu kasy dla tej stawki (z VAT)"
+    )
+    raport_kasy_parser.add_argument(
+        "--stawka", required=True, choices=["23", "8", "5"], help="stawka VAT sprzedaży w raporcie"
     )
     wewnetrzny_parser = rejestr_vat_sub.add_parser(
         "dokument-wewnetrzny",
@@ -16848,6 +16894,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_dowod_wdt(args)
         if args.rejestr_vat_polecenie == "stawka-krajowa":
             return _polecenie_rejestr_vat_stawka_krajowa(args)
+        if args.rejestr_vat_polecenie == "raport-kasy":
+            return _polecenie_rejestr_vat_raport_kasy(args)
 
     # --- parytet z oknem ---
     # Bramy rodzaju księgi grup `kpir` i `podatki` biegną wyżej, w ich

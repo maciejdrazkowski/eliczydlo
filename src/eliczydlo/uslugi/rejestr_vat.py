@@ -15,9 +15,9 @@ eksporty KPIR z (`srodki_trwale`/`remanenty`/`zamkniecia`), które
 nie znają pojęcia roku i eksportują całą tabelę naraz. Stąd tu sygnatura
 `list[Path]`, nie `Path | None` z.
 
-Jedyny zapis w tym module to dokument wewnętrzny (`zapisz_dokument_wewnetrzny`):
-nieodpłatne przekazanie albo świadczenie, które rodzi VAT należny bez faktury.
-To zdarzenie księgowe, więc wpis idzie z kontekstem jak każdy zapis.
+Zapisy w tym module to dokument wewnętrzny (`zapisz_dokument_wewnetrzny`), nieodpłatne
+przekazanie albo świadczenie, które rodzi VAT należny bez faktury, oraz raport dobowy z kasy
+(`zapisz_raport_kasy`, RO). To zdarzenia księgowe, więc wpis idzie z kontekstem jak każdy zapis.
 """
 
 from __future__ import annotations
@@ -33,7 +33,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.rejestr_vat import wewnetrzny
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -118,6 +119,81 @@ def _ewidencja(tak_nie: str | None) -> bool | None:
     if tak_nie is None:
         return None
     return tak_nie == "tak"
+
+
+@dataclass(frozen=True)
+class WynikRaportuKasy:
+    rejestr_id: int
+    #: Numer raportu `RO/RRRR/NNNN`.
+    dowod: str
+    okres: str
+    brutto: Decimal
+    netto: Decimal
+    podatek: Decimal
+    #: Ostrzeżenie o progu zwolnienia z kas; `None`, gdy sprzedaż konsumentów mieści się w progu.
+    uwaga: str | None
+
+    @property
+    def opis(self) -> str:
+        """Jedno zdanie o wyniku dla wiersza polecenia, okna i strony (ten sam tekst wszędzie)."""
+        tekst = (
+            f"Zapisano {self.dowod} (okres {self.okres}): brutto {self.brutto} zł, "
+            f"netto {self.netto} zł, VAT {self.podatek} zł."
+        )
+        return tekst if self.uwaga is None else f"{tekst} {self.uwaga}"
+
+
+def zapisz_raport_kasy(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_raportu: str,
+    brutto: str,
+    stawka: str,
+) -> WynikRaportuKasy:
+    """Zapisuje raport dobowy z kasy (RO) w `rejestr_vat_raport_kasy` i liczy netto oraz VAT.
+
+    Jedna funkcja dla wiersza polecenia, okna i strony: wszystkie wejścia idą jako napisy
+    z formularza. Pusta stawka i pusta kwota to odmowa, nie wartość domyślna (reguła 5).
+    Gdy sprzedaż konsumentów w roku poprzednim przekroczyła próg zwolnienia, wynik niesie
+    ostrzeżenie, bo zwolnienia z obowiązku kas na ten rok nie ma.
+
+    Odmowy: `rejestr_vat.raport_kasy` (dane), `NieprawidloweDaneError` (data, kwota)"""
+    if not stawka.strip():
+        raise NieprawidloweDaneError(
+            "Podaj stawkę VAT raportu: 23, 8 albo 5.", kod="rejestr_vat.raport_kasy"
+        )
+    try:
+        dzien = date.fromisoformat(data_raportu)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data {data_raportu!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.raport_kasy"
+        ) from None
+    kwota = parsuj_kwote(brutto)
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
+            rejestr_id, dowod = raport_kasy.zapisz(conn, raport)
+            przekroczenie = raport_kasy.sprzedaz_poza_zwolnieniem(conn, dzien.year)
+
+    uwaga = None
+    if przekroczenie is not None:
+        prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(dzien.year, 1, 1))
+        uwaga = (
+            f"Zwolnienie z obowiązku prowadzenia ewidencji kasami nie przysługuje w {dzien.year} roku: "
+            f"sprzedaż konsumentów w {dzien.year - 1} roku wyniosła {przekroczenie} zł, powyżej "
+            f"{prog} zł (DU/2024/1902 § 3 ust. 1 pkt 1)."
+        )
+    return WynikRaportuKasy(
+        rejestr_id=rejestr_id,
+        dowod=dowod,
+        okres=raport.okres,
+        brutto=raport.brutto,
+        netto=raport.netto,
+        podatek=raport.podatek,
+        uwaga=uwaga,
+    )
 
 
 def zapisz_dokument_wewnetrzny(

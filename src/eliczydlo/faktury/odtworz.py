@@ -66,6 +66,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
+    RodzajIdentyfikatora,
     KLUCZ_NR_VAT_UE_OSTATNIEGO,
     PODSTAWA_ZWOLNIENIA_UST_9,
     STAWKI_ZALICZKI,
@@ -132,15 +133,17 @@ def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
     Sprzedawca zawsze musi mieć NIP."""
     dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
+    rodzaj_id: RodzajIdentyfikatora = "nip"
     if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None:
-        # Nabywca bez NIP: krajowy (BrakID) dostaje pusty NIP. Nabywca spoza Polski odmawia
-        # z powodem: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
-        if _tekst(adres, "f:KodKraju") != "PL":
+        # Nabywca bez NIP odtwarza się tylko jako krajowy BrakID. Numer VAT UE i NrID nie są
+        # odtwarzane: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
+        if dane_id.find("f:BrakID", _NS) is None or _tekst(adres, "f:KodKraju") != "PL":
             raise ValueError(
-                "XML FA(3): nabywca zagraniczny bez NIP (numer VAT UE albo NrID). Odtworzenie PDF "
-                "takiej faktury nie jest obsługiwane."
+                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID (numer VAT UE albo NrID). "
+                "Odtworzenie PDF takiej faktury nie jest obsługiwane."
             )
         nip = ""
+        rodzaj_id = "brak_id"
     else:
         nip = _tekst(dane_id, "f:NIP")
     return Podmiot(
@@ -149,6 +152,7 @@ def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
         adres_l1=_tekst(adres, "f:AdresL1"),
         adres_l2=_tekst(adres, "f:AdresL2"),
         kod_kraju=_tekst(adres, "f:KodKraju"),
+        rodzaj_id=rodzaj_id,
     )
 
 

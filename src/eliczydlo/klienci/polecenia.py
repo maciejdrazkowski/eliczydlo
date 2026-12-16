@@ -613,6 +613,8 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
         "vat_ue_ostatni",
     }
 )
+#: Pole opcjonalne: brak wpisu znaczy zwykłą fakturę (bez oznaczenia FP).
+_POLA_OPCJONALNE_FAKTURY = frozenset({"faktura_do_paragonu"})
 _POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
 
 
@@ -654,7 +656,7 @@ def _przygotuj_dane_z_formularza(
     ten adapter tylko układa jej argumenty. Nieznane albo
     brakujące pole to odmowa (`BladFormularzaFakturyError`), nie wartość
     domyślna (reguła 5)."""
-    nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY - _POLA_WALUTOWE_FAKTURY)
+    nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY - _POLA_WALUTOWE_FAKTURY - _POLA_OPCJONALNE_FAKTURY)
     if nieznane:
         raise BladFormularzaFakturyError(
             "faktura", f"nieznane pola nagłówka: {', '.join(nieznane)}."
@@ -699,6 +701,7 @@ def _przygotuj_dane_z_formularza(
             nabywca_rozlicza_podatek=pola.get("nabywca_rozlicza_podatek"),
             vat_ue_posrednik=pola.get("vat_ue_posrednik"),
             vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
+            faktura_do_paragonu=pola.get("faktura_do_paragonu", False),
         ),
         pozycje_faktury,
         rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
@@ -1012,7 +1015,9 @@ def wystaw_fakture_z_formularza(
     *,
     kontekst: Kontekst,
     rok: int,
-    nabywca_nip: str,
+    # Pusty NIP to nabywca bez NIP (rodzaj `brak_id`). Przy rodzaju `nip` brak NIP odmawia
+    # `przygotuj_dane_faktury`, więc pusta wartość nie przechodzi cicho.
+    nabywca_nip: str = "",
     srodowisko: str | None = None,
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
@@ -2000,6 +2005,27 @@ def zapisz_dokument_wewnetrzny(
         ilosc=ilosc,
         odliczenie=odliczenie,
         ewidencja=ewidencja,
+    )
+
+
+def zapisz_raport_kasy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_raportu: str,
+    brutto: str,
+    stawka: str,
+) -> uslugi_rejestr_vat.WynikRaportuKasy:
+    """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy`, okno i strona.
+    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go nie potrzebuje.
+    Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
+    return uslugi_rejestr_vat.zapisz_raport_kasy(
+        conn,
+        kontekst=kontekst,
+        data_raportu=data_raportu,
+        brutto=brutto,
+        stawka=stawka,
     )
 
 

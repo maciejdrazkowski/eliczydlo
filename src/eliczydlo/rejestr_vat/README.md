@@ -25,10 +25,9 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 
 ### Oznaczenia dowodów — sprawdzone wprost w `TDowoduSprzedazy`/`TDowoduZakupu`
 
-- Sprzedaż (`TDowoduSprzedazy`): `RO`, `WEW`, `FP`. Program nie wystawia
-  paragonów (brak kasy fiskalnej, model sprzedaży B2B/B2G) —
-  `RO`/`FP` w praktyce nie wystąpią, ale kolumna `typ_dokumentu` jest ustawialna
-  na wypadek dowodu wewnętrznego (`WEW`).
+- Sprzedaż (`TDowoduSprzedazy`): `RO`, `WEW`, `FP`. `RO` to raport kasy wpisany
+  przez człowieka (`rejestr_vat_raport_kasy`), `FP` to faktura do paragonu
+  (`faktura_sprzedazy.faktura_do_paragonu`), `WEW` to dokument wewnętrzny.
 - Zakup (`TDowoduZakupu`): `MK`, `VAT_RR`, `WEW`.
 - Procedury sprzedaży w schemie: `WSTO_EE`, `IED`, `TP`, `TT_WNT`, `TT_D`,
   `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`.
@@ -227,3 +226,24 @@ Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie poja
 rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży
 (`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
 dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
+
+## Raport kasy (RO) i faktura do paragonu (FP)
+
+`rejestr-vat raport-kasy --data RRRR-MM-DD --brutto KWOTA --stawka 23|8|5` (okno
+„Raport kasy (RO)” na ekranie faktur sprzedaży i strona tego ekranu) zapisuje
+dobowy raport z kasy rejestrującej w `rejestr_vat_raport_kasy` (migracja 0140) z
+numerem `RO/RRRR/NNNN`. Człowiek wpisuje sumę brutto z raportu i stawkę; program
+liczy netto (brutto × 100 / (100 + stawka), do grosza) i VAT (brutto − netto).
+Raport 1230,00 zł przy 23 % to K_19 1000,00 i K_20 230,00. Raport wchodzi do JPK
+jako SprzedazWiersz z `TypDokumentu` RO, `BFK` i `NrKontrahenta` BRAK.
+
+Faktura do paragonu (`faktury wystaw --fp`, pole „faktura do paragonu” w kreatorze)
+dostaje w rejestrze `TypDokumentu` FP. Sprzedaż jest już w raporcie kasy, więc wiersz
+FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Bez NIP nabywcy FP
+jest odmową (art. 106b ust. 5 ustawy o VAT).
+
+Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
+DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
+przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
+bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
+przysługuje. Suma liczy tylko to, co wpisano w programie.

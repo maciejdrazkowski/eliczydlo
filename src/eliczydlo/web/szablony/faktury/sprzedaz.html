@@ -15,4 +15,26 @@
   </div>
   {{ tabela(kolumny, wiersze, pusty, "faktury") }}
 </section>
+
+<section>
+  <h2>Raport kasy (RO)</h2>
+  <p>Suma brutto z raportu dobowego kasy rejestrującej dla jednej stawki VAT. Program liczy netto i VAT i wpisuje raport do rejestru VAT jako RO. Żadne pole nie ma wartości domyślnej: brak daty, kwoty albo stawki to odmowa.</p>
+  <form method="post" action="/faktury-sprzedaz/raport-kasy" hx-post="/faktury-sprzedaz/raport-kasy" hx-target="#wynik-raportu-kasy">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_raport_kasy }}">
+    <label for="rk_data">Dzień, którego dotyczy raport</label>
+    <input type="date" id="rk_data" name="data_raportu" required>
+    <label for="rk_brutto">Suma brutto z raportu w zł (z VAT)</label>
+    <input type="text" id="rk_brutto" name="brutto" inputmode="decimal" required>
+    <label for="rk_stawka">Stawka VAT</label>
+    <select id="rk_stawka" name="stawka" required>
+      <option value="" selected>— wybierz —</option>
+      <option value="23">23%</option>
+      <option value="8">8%</option>
+      <option value="5">5%</option>
+    </select>
+    <button type="submit">Zapisz raport kasy</button>
+  </form>
+  <div id="wynik-raportu-kasy" aria-live="polite"></div>
+</section>
 {% endblock %}

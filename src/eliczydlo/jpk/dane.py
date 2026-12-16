@@ -129,52 +129,59 @@ class DaneOkresuJPK:
     # --- Ewidencja: sumy per K_xx (SprzedazCtrl/ZakupCtrl) ---
 
     @property
+    def _sprzedaz_w_deklaracji(self) -> tuple[WierszSprzedazy, ...]:
+        """Wiersze sprzedaży wchodzące do sum deklaracji. Faktura do paragonu (TypDokumentu FP)
+        dokumentuje sprzedaż już ujętą w raporcie kasy RO, więc jej kwot nie dolicza się drugi raz.
+        Wiersz zostaje w ewidencji (LiczbaWierszySprzedazy), ale nie w sumach K_ i P_."""
+        return tuple(w for w in self.sprzedaz if w.typ_dokumentu != "FP")
+
+    @property
     def k_10(self) -> Decimal:
-        return sum((w.kwoty.get("k_10", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_10", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_13(self) -> Decimal:
-        return sum((w.kwoty.get("k_13", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_13", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_15(self) -> Decimal:
-        return sum((w.kwoty.get("k_15", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_15", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_16(self) -> Decimal:
-        return sum((w.kwoty.get("k_16", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_16", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_17(self) -> Decimal:
-        return sum((w.kwoty.get("k_17", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_17", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_18(self) -> Decimal:
-        return sum((w.kwoty.get("k_18", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_18", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_19(self) -> Decimal:
-        return sum((w.kwoty.get("k_19", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_19", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_20(self) -> Decimal:
-        return sum((w.kwoty.get("k_20", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_20", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_11(self) -> Decimal:
-        return sum((w.kwoty.get("k_11", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_11", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_12(self) -> Decimal:
-        return sum((w.kwoty.get("k_12", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_12", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_21(self) -> Decimal:
-        return sum((w.kwoty.get("k_21", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_21", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_22(self) -> Decimal:
-        return sum((w.kwoty.get("k_22", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_22", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_23(self) -> Decimal:
@@ -194,19 +201,19 @@ class DaneOkresuJPK:
 
     @property
     def k_27(self) -> Decimal:
-        return sum((w.kwoty.get("k_27", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_27", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_28(self) -> Decimal:
-        return sum((w.kwoty.get("k_28", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_28", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_29(self) -> Decimal:
-        return sum((w.kwoty.get("k_29", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_29", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_30(self) -> Decimal:
-        return sum((w.kwoty.get("k_30", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_30", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def podatek_nalezny(self) -> Decimal:
@@ -569,6 +576,31 @@ def zbierz(
                 tp=False,
                 kwoty=kwoty_sprzedaz,
                 kod_kraju_tin=n.kod_kraju_tin,
+                bfk=True,
+            )
+        )
+
+    # Raporty dobowe z kasy (RO, rejestr_vat/raport_kasy.py): sprzedaż zaewidencjonowana kasa
+    # bez faktury, więc BFK i TypDokumentu RO. Kontrahent nieznany, więc BRAK.
+    wiersze_raportow = conn.execute(
+        "SELECT * FROM rejestr_vat_raport_kasy WHERE okres = ? ORDER BY id",
+        (okres,),
+    ).fetchall()
+    for w in wiersze_raportow:
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_WEWNETRZNE_K if w[k] is not None}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta="BRAK",
+                nazwa_kontrahenta="BRAK",
+                dowod_sprzedazy=w["dowod_sprzedazy"],
+                data_wystawienia=w["data_raportu"],
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu="RO",
+                gtu=(),
+                tp=False,
+                kwoty=kwoty,
                 bfk=True,
             )
         )

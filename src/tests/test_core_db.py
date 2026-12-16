@@ -146,6 +146,8 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0133_roznica_kursowa",
         "0135_wplata_skladki_wlasciciela",
         "0136_ulga_wakacje_skladkowe",
+        "0140_rejestr_vat_raport_kasy",
+        "0141_faktura_sprzedazy_brak_id",
         "0144_import_uslug_obowiazek",
         "0145_import_uslug_kurs_vat_rejestry",
         "0146_stawka_krajowa_wywozu",
@@ -182,7 +184,8 @@ def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
     katalog = tmp_path / "do_0065"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem != "0067_faktury_zaliczkowe":
+        # 0141 przebudowuje `faktura_sprzedazy` z kolumnami z 0067, więc bez 0067 nie ma co przebudować.
+        if plik.stem not in ("0067_faktury_zaliczkowe", "0141_faktura_sprzedazy_brak_id"):
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0067.db")
     db.migruj(conn, katalog=katalog)
@@ -203,7 +206,14 @@ def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
     )
     conn.commit()
 
-    db.migruj(conn)
+    # Tu 0067 wykonuje się po 0078, więc jego przebudowa gubi `vat_ue_posrednik`, którego
+    # 0141 potrzebuje. W produkcji 0067 idzie przed 0078, więc ta ścieżka sprawdza tylko 0067 bez 0141.
+    bez_0141 = tmp_path / "bez_0141"
+    bez_0141.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0141_faktura_sprzedazy_brak_id":
+            shutil.copy(plik, bez_0141 / plik.name)
+    db.migruj(conn, katalog=bez_0141)
 
     wiersz = conn.execute(
         "SELECT netto_pln_kpir, kurs_nbp, tabela_nbp, data_publikacji_kursu,"

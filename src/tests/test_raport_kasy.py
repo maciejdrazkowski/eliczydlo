@@ -1,0 +1,235 @@
+"""Raport dobowy z kasy rejestrującej (RO) w rejestrze VAT i JPK_V7M oraz faktura do
+paragonu (FP) bez podwojenia kwoty.
+
+Oczekiwane kwoty liczone RĘCZNIE, nie funkcją programu:
+- raport 1230,00 zł brutto przy stawce 23 %: netto = 1230 × 100 / 123 = 1000,00 zł,
+  VAT = 1230,00 − 1000,00 = 230,00 zł (K_19 i K_20);
+- próg zwolnienia z obowiązku kas: 20 000 zł (DU/2024/1902 § 3 ust. 1 pkt 1), sprzedaż
+  konsumentom w roku poprzednim liczy się brutto z raportów RO i faktur do nabywców bez NIP.
+
+Testy jadą przez `uslugi.rejestr_vat.zapisz_raport_kasy` (kontekst i zapis w jednej
+transakcji), a wiersz JPK sprawdzają przez `jpk.dane.zbierz`. Jeden test CLI idzie
+przez `main(argv)`."""
+
+from __future__ import annotations
+
+import dataclasses
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.jpk import dane, v7m
+from eliczydlo.rejestr_vat import raport_kasy
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+_OKRES = "2026-12"
+_DATA = "2026-12-10"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _kontekst() -> Kontekst:
+    return Kontekst.nowy(entity_id=NIP_TESTOWY, source="cli", reason="test: raport kasy")
+
+
+def _zapisz(conn, **kwargs):
+    domyslne = {"kontekst": _kontekst(), "data_raportu": _DATA, "brutto": "1230,00", "stawka": "23"}
+    return uslugi_rejestr_vat.zapisz_raport_kasy(conn, **(domyslne | kwargs))
+
+
+def test_raport_1230_zl_brutto_23_procent_daje_netto_1000_i_vat_230():
+    # 1230 × 100 / 123 = 1000,00; VAT 1230 − 1000 = 230,00.
+    raport = raport_kasy.przygotuj(data_raportu=date(2026, 12, 10), stawka="23", brutto=Decimal("1230.00"))
+    assert (raport.netto, raport.podatek) == (Decimal("1000.00"), Decimal("230.00"))
+    assert raport.kwoty == {"k_19": Decimal("1000.00"), "k_20": Decimal("230.00")}
+
+
+def test_zapis_raportu_nadaje_numer_ro_i_wpisuje_k19_k20(conn):
+    wynik = _zapisz(conn)
+
+    assert wynik.dowod == "RO/2026/0001"
+    assert (wynik.netto, wynik.podatek, wynik.brutto) == (Decimal("1000.00"), Decimal("230.00"), Decimal("1230.00"))
+    wiersz = conn.execute(
+        "SELECT dowod_sprzedazy, okres, k_19, k_20, k_15, k_17 FROM rejestr_vat_raport_kasy"
+    ).fetchone()
+    assert tuple(wiersz) == ("RO/2026/0001", _OKRES, "1000.00", "230.00", None, None)
+
+
+def test_raport_wchodzi_do_jpk_jako_ro_z_kontrahentem_brak(conn):
+    _zapisz(conn)
+
+    okres = dane.zbierz(conn, _OKRES)
+    ro = [w for w in okres.sprzedaz if w.typ_dokumentu == "RO"]
+    assert len(ro) == 1
+    assert (ro[0].nr_kontrahenta, ro[0].dowod_sprzedazy, ro[0].data_wystawienia) == (
+        "BRAK",
+        "RO/2026/0001",
+        _DATA,
+    )
+    assert okres.k_19 == Decimal("1000.00")
+    assert okres.k_20 == Decimal("230.00")
+    assert okres.p_38_podatek_nalezny == Decimal("230")
+
+    ewidencja = etree.Element("Ewidencja")
+    v7m.wiersz_sprzedazy(ewidencja, ro[0])
+    assert ewidencja.find(".//TypDokumentu").text == "RO"
+    assert ewidencja.find(".//NrKontrahenta").text == "BRAK"
+    assert ewidencja.find(".//BFK").text == "1"
+    assert ewidencja.find(".//K_20").text == "230.00"
+
+
+def test_faktura_do_paragonu_nie_podwaja_kwoty_w_sumach_deklaracji(conn):
+    _zapisz(conn)
+    okres = dane.zbierz(conn, _OKRES)
+    ro = next(w for w in okres.sprzedaz if w.typ_dokumentu == "RO")
+    # Faktura FP tej samej sprzedaży: ten sam wiersz kwot, ale oznaczenie FP.
+    fp = dataclasses.replace(ro, typ_dokumentu="FP", dowod_sprzedazy="FV/2026/0007")
+    z_fp = dataclasses.replace(okres, sprzedaz=(*okres.sprzedaz, fp))
+
+    assert z_fp.k_19 == Decimal("1000.00")
+    assert z_fp.k_20 == Decimal("230.00")
+    assert z_fp.p_38_podatek_nalezny == Decimal("230")
+    # Wiersz FP zostaje w ewidencji, tylko nie w sumach.
+    assert len(z_fp.sprzedaz) == 2
+
+
+def test_prog_20_000_zl_ostrzega_gdy_sprzedaz_konsumentow_przekroczyla_go_w_roku_poprzednim(conn):
+    _zapisz(conn, data_raportu="2025-06-30", brutto="25000,00")
+
+    wynik = _zapisz(conn, data_raportu="2026-01-15", brutto="100,00", stawka="8")
+
+    assert wynik.uwaga is not None
+    assert "25000.00 zł" in wynik.uwaga
+    assert "20000.00 zł" in wynik.uwaga
+    assert "DU/2024/1902" in wynik.uwaga
+
+
+def test_prog_nie_ostrzega_gdy_sprzedaz_miesci_sie_w_progu(conn):
+    _zapisz(conn, data_raportu="2025-06-30", brutto="19999,99")
+
+    wynik = _zapisz(conn, data_raportu="2026-01-15", brutto="100,00", stawka="8")
+
+    assert wynik.uwaga is None
+
+
+def test_sprzedaz_konsumentow_liczy_faktury_bez_nip_w_tym_roku(conn):
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, sprzedawca_nip, "
+        "nabywca_nip, nabywca_nazwa, netto, vat, brutto, status, nabywca_rodzaj_id, seria) "
+        "VALUES ('FV/2026/1', 2026, 1, '2026-03-02', ?, '', 'Anna Nowak', '100', '0', '21000', "
+        "'przyjeta', 'brak_id', 'FV')",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("21000")
+
+
+@pytest.mark.parametrize(
+    ("brutto", "stawka", "data_raportu"),
+    [
+        ("1230,00", "", "2026-12-10"),
+        ("1230,00", "0", "2026-12-10"),
+        ("1230,00", "zw", "2026-12-10"),
+        ("0,00", "23", "2026-12-10"),
+        ("1230,00", "23", "2026-13-01"),
+    ],
+)
+def test_brak_stawki_kwoty_lub_daty_to_odmowa_bez_zapisu(conn, brutto, stawka, data_raportu):
+    with pytest.raises(NieprawidloweDaneError):
+        _zapisz(conn, brutto=brutto, stawka=stawka, data_raportu=data_raportu)
+
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_cli_raport_kasy_zapisuje_ro(repo, capsys):
+    kod = main(
+        [
+            "--config",
+            str(repo / "config.toml"),
+            "rejestr-vat",
+            "raport-kasy",
+            "--data",
+            _DATA,
+            "--brutto",
+            "1230,00",
+            "--stawka",
+            "23",
+        ]
+    )
+
+    assert kod == 0
+    assert "RO/2026/0001" in capsys.readouterr().out
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = conn.execute("SELECT dowod_sprzedazy, k_19, k_20 FROM rejestr_vat_raport_kasy").fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == ("RO/2026/0001", "1000.00", "230.00")
+
+
+def test_faktura_do_paragonu_przez_rejestr_zapisuje_fp_i_nie_podwaja_sumy(conn):
+    """Ta sama sprzedaż dwa razy: raport RO z kasy i faktura do paragonu (FP) z tą samą
+    kwotą. Przez prawdziwą ścieżkę (`zasilanie_sprzedaz` z flagą FP) wiersz idzie jako FP,
+    a `jpk` liczy K_19 i K_20 tylko raz: 1000,00 i 230,00, nie 2000,00 i 460,00."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    from eliczydlo.rejestr_vat import model as rv
+
+    _zapisz(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data=_DATA)
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    typy = [r[0] for r in conn.execute("SELECT typ_dokumentu FROM rejestr_vat_sprzedaz")]
+    assert typy == ["FP"]
+
+    okres = dane.zbierz(conn, _OKRES)
+    assert okres.k_19 == Decimal("1000.00")
+    assert okres.k_20 == Decimal("230.00")
+    assert okres.p_38_podatek_nalezny == Decimal("230")
+
+
+def test_po_wygasnieciu_zwolnienia_raport_kasy_zapisuje_sie_bez_progu(conn):
+    """DU/2024/1902 § 3 ust. 1 pkt 1: zwolnienie działa nie dłużej niż do 31.12.2027. Od 2028 r.
+    w rejestrze reguł nie ma progu, a raport RO ma się zapisać mimo to: brak progu nie blokuje
+    ewidencji, bo w 2028 r. nie ma zwolnienia, którego przekroczenie groziłoby utratą."""
+    _zapisz(conn, data_raportu="2027-06-30", brutto="25000,00")
+
+    wynik = _zapisz(conn, data_raportu="2028-02-01", brutto="100,00", stawka="8")
+
+    assert wynik.uwaga is None
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 2

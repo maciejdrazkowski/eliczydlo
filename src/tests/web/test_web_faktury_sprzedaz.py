@@ -415,3 +415,32 @@ def test_email_bez_odbiorcow_to_400_bez_zadania(klient, csrf_sesji, ustawienia, 
 def test_email_nieznanej_faktury_to_404_bez_zadania(klient, csrf_sesji, ustawienia):
     assert klient.post("/faktury-sprzedaz/999/email", data=_email(csrf_sesji)).status_code == 404
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+# --- raport kasy (RO): ta sama funkcja co CLI i okno (reguła 4) ---
+
+
+@pokrywa_mutacje("zapisz_raport_kasy")
+@JDG
+def test_raport_kasy_1230_zl_zapisuje_ro_k19_1000_k20_230_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    dane = {**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"}
+
+    pierwszy = klient.post("/faktury-sprzedaz/raport-kasy", data=dane)
+    drugi = klient.post("/faktury-sprzedaz/raport-kasy", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert "RO/2026/0001" in pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 1
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy") == ("1000.00", "230.00")
+
+
+@JDG
+def test_raport_kasy_bez_stawki_to_odmowa_i_brak_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    dane = {**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": ""}
+
+    odp = klient.post("/faktury-sprzedaz/raport-kasy", data=dane)
+
+    assert "Podaj stawkę" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
