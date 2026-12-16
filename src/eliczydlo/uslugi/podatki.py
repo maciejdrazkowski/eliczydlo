@@ -246,7 +246,9 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     rok = int(miesiac_docelowy[:4])
     modul = stawki.pobierz_modul_stawek(rok)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
-    wynik = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
+    wynik = deklaracja.wylicz_narastajaco(
+        conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
+    )
     # Odliczeniu podlega składka ZAPŁACONA (art. 30c ust. 2 ustawy o PIT),
     # czyli suma z ewidencji wpłat, nie składka należna z księgi — ta sama
     # wielkość, jaką `deklaracja.wylicz_narastajaco` już wzięła do
@@ -286,8 +288,7 @@ def symbol_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     Brak profilu to odmowa z `podatki.brak_profilu`, a nie domyślna forma: symbol
     z zgadniętej formy kieruje wpłatę na inne zobowiązanie."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    forma = podatki_profil.obowiazujacy(conn, date(rok, miesiac, 1)).forma_opodatkowania
+    forma = deklaracja.forma_w_okresie(conn, okres, cfg.data_rozpoczecia)
     if forma == "liniowy":
         return podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY
     if forma == "skala":
@@ -1332,7 +1333,7 @@ def dane_platnosci(
     nip = cfg.firma_nip
 
     miesiac = int(okres[5:7])
-    pierwszy_dzien_okresu = date(rok, miesiac, 1)
+    pierwszy_dzien_okresu = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
     ostatni_dzien_okresu = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
     odbiorca_us = odbiorca_urzedu_skarbowego(
         cfg,
