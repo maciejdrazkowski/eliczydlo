@@ -322,6 +322,62 @@ def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, m
     plik_eksportu = cfg.sciezka("eksport") / "kpir-2026.csv"
     assert plik_eksportu.is_file()
 
+def test_zmiana_stawki_na_rok_z_ekranu_zapisuje_stawke_za_rok(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # KŚT 803 ma w Wykazie 14 %. Podwyższenie do 20 % z przypadkiem „szybki_postep” (art. 22i ust. 2)
+    # dotyczy tej grupy, a zeznanie za 2027 rok ma termin 30.04.2028, więc zmiana jest w terminie.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Maszyna",
+        kst="803",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("100000"),
+        stawka_amortyzacji_roczna=Decimal("0.14"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_stawka.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._pole_rok.setText("2027")
+        self._pole_stawka.setText("20")
+        self._przypadek.setCurrentIndex(self._przypadek.findData("szybki_postep"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZmienStawkeDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_ZMIEN_STAWKE, ekran_modul._POL_LISTA, timeout=5000
+    ):
+        ekran._przycisk_stawka.click()
+
+    import sqlite3
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT rok, stawka, podstawa FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?",
+            (srodek_id,),
+        ).fetchone()
+
+    wiersz = _z_dysku(sciezka_bazy, _odczyt)
+    assert wiersz is not None
+    assert wiersz["rok"] == 2027
+    assert Decimal(wiersz["stawka"]) == Decimal("0.20")
+    assert wiersz["podstawa"] == "szybki_postep"
+
+
 def test_pokaz_plan_odpisow_otwiera_dialog(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek = watek_gotowy
     srodki_trwale.przyjmij_srodek_trwaly(
