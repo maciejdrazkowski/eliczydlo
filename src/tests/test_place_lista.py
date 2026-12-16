@@ -9,6 +9,7 @@ Dane fikcyjne: PESEL-e mają poprawną cyfrę kontrolną, nazwiska wymyślone.
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -18,6 +19,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot
 
@@ -565,6 +567,53 @@ def test_limit_30_krotnosci_przez_caly_rok_zatrzymuje_er_a_reszta_biegnie(tmp_pa
     assert Decimal(dwunasta["chorobowe_ubezpieczonego"]) == Decimal("686.00")  # 28000 x 2,45 %
     assert Decimal(dwunasta["wypadkowe_platnika"]) == Decimal("467.60")  # 28000 x 1,67 %
     assert Decimal(dwunasta["fgsp"]) == Decimal("28.00")  # 28000 x 0,10 %
+
+
+def _rejestr_2027_z_stawek_2026(monkeypatch) -> None:
+    # Ustawy budżetowe na 2027 nie są jeszcze ogłoszone, więc stawki FP, FS i FGŚP za 2027 są kopią z 2026.
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
+
+
+def test_limit_30_krotnosci_2027_300990_zatrzymuje_er_a_reszta_biegnie(tmp_path, conn, kontekst, monkeypatch):
+    # 2027: 30 × 10 033 zł = 300 990 zł (art. 19 ust. 1 u.s.u.s.). Pracownik 28 000 zł brutto co miesiąc: po 10
+    # miesiącach podstawa E i R to 280 000 zł, w 11. zostaje 20 990 zł, w 12. zero.
+    # Ręcznie za 11. miesiąc: emerytalne 20 990 × 9,76 % = 2048,624 → 2048,62; rentowe 20 990 × 1,5 % = 314,85.
+    # Chorobowe 28 000 × 2,45 % = 686,00 i wypadkowe 28 000 × 1,67 % = 467,60 idą od całej podstawy w obu miesiącach.
+    # FP i FS (art. 259 ust. 1 ustawy o promocji zatrudnienia) też idą od całej podstawy: 28 000 × 2,45 % = 686,00.
+    # FGŚP od całej podstawy (art. 29 ust. 1 ustawy o ochronie roszczeń pracowniczych): 28 000 × 0,10 % = 28,00.
+    _rejestr_2027_z_stawek_2026(monkeypatch)
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    pozycje = []
+    for miesiac in range(1, 13):
+        rok_wyplaty, miesiac_wyplaty = (2027, miesiac + 1) if miesiac < 12 else (2028, 1)
+        lista_id = _lista(
+            cfg, conn, kontekst, miesiac=f"2027-{miesiac:02d}",
+            data_wyplaty=f"{rok_wyplaty}-{miesiac_wyplaty:02d}-10", numer=f"{miesiac}/2027",
+        )
+        pozycje.append(uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="28000",
+        ))
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    jedenasta = _kwoty(conn, pozycje[10])
+    dwunasta = _kwoty(conn, pozycje[11])
+    assert Decimal(jedenasta["emerytalne_ubezpieczonego"]) == Decimal("2048.62")
+    assert Decimal(jedenasta["rentowe_ubezpieczonego"]) == Decimal("314.85")
+    assert Decimal(jedenasta["chorobowe_ubezpieczonego"]) == Decimal("686.00")
+    assert Decimal(dwunasta["emerytalne_ubezpieczonego"]) == 0
+    assert Decimal(dwunasta["rentowe_ubezpieczonego"]) == 0
+    assert Decimal(dwunasta["emerytalne_platnika"]) == 0
+    assert Decimal(dwunasta["rentowe_platnika"]) == 0
+    assert Decimal(dwunasta["chorobowe_ubezpieczonego"]) == Decimal("686.00")
+    assert Decimal(dwunasta["wypadkowe_platnika"]) == Decimal("467.60")
+    assert Decimal(dwunasta["fp_fs"]) == Decimal("686.00")
+    assert Decimal(dwunasta["fgsp"]) == Decimal("28.00")
 
 
 def test_odmowa_zatwierdzenia_gdy_dra_zlozona_za_miesiac_wyplaty(tmp_path, conn, kontekst):
