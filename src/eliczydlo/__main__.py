@@ -35,6 +35,7 @@ from eliczydlo.bledy import (
 )
 from eliczydlo import __version__
 from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
@@ -2547,7 +2548,7 @@ def _polecenie_cit_stawka_potwierdz(args: argparse.Namespace) -> int:
     )
     conn.close()
     print(
-        f"Potwierdzono warunki stawki 9% okresu {args.okres}: wyłączenie z ust. 1a "
+        f"Potwierdzono warunki stawki {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, date.today())}% okresu {args.okres}: wyłączenie z ust. 1a "
         f"{'tak' if potwierdzenie.ust_1a else 'nie'}, z ust. 1c "
         f"{'tak' if potwierdzenie.ust_1c else 'nie'}, zyski kapitałowe "
         f"{'tak' if potwierdzenie.zyski_kapitalowe else 'nie'}. Kurs EUR z dnia "
@@ -2567,9 +2568,10 @@ def _polecenie_cit_stawka_pokaz(args: argparse.Namespace) -> int:
     potwierdzenie = uslugi_cit.potwierdzenie_stawki(conn, okres_id=args.okres)
     conn.close()
     if potwierdzenie is None:
+        stawka_9 = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, date.today())
         print(
-            f"Okres {args.okres} nie ma potwierdzenia warunków stawki 9%, więc "
-            "stawka 9% nie przysługuje. Zapisz je poleceniem `cit stawka potwierdz`."
+            f"Okres {args.okres} nie ma potwierdzenia warunków stawki {stawka_9}%, więc "
+            f"stawka {stawka_9}% nie przysługuje. Zapisz je poleceniem `cit stawka potwierdz`."
         )
         return 1
     print(
@@ -2674,7 +2676,7 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                 )
                 print(
                     f"Odliczenie straty z {args.rok_powstania} za {args.rok} zapisane "
-                    f"({'jednorazowe' if args.jednorazowe else 'do 50% straty'})."
+                    f"({'jednorazowe' if args.jednorazowe else 'do ' + rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, date(args.rok, 1, 1)) + '% straty'})."
                 )
                 return 0
     except BladProgramuError as e:
@@ -4122,7 +4124,10 @@ def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}.")
-    print("Terminy zgłoszeń (7 dni od zmiany) są w skrzynce pracy i na pulpicie.")
+    print(
+        f"Terminy zgłoszeń ({rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data)} dni od zmiany) "
+        "są w skrzynce pracy i na pulpicie."
+    )
     conn.close()
     return 0
 
@@ -9347,7 +9352,8 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         default="liniowa",
         help=(
             "metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1); "
-            "jednorazowa (art. 22k ust. 7) z limitem 50 000 euro w złotych po kursie NBP "
+            "jednorazowa (art. 22k ust. 7) z limitem "
+            f"{rejestr_regul.liczba_tekst(rejestr_regul.AMORT_JEDNORAZOWY_LIMIT_EURO, date.today())} euro w złotych po kursie NBP "
             "z art. 22k ust. 12, który program pobiera przy przyjęciu"
         ),
     )
@@ -9379,7 +9385,10 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         default=None,
         help=(
             "dla WNiP (--rodzaj wnip): okres z art. 22m ust. 1 ustawy o PIT zależy od rodzaju; "
-            "licencja_program 24 miesiące, licencja_film_emisja 24, prace_rozwojowe 12, pozostale 60"
+            f"licencja_program {rejestr_regul.liczba_tekst(rejestr_regul.WNIP_OKRES_LICENCJA_PROGRAM, date.today())} miesiące, "
+            f"licencja_film_emisja {rejestr_regul.liczba_tekst(rejestr_regul.WNIP_OKRES_LICENCJA_FILM_EMISJA, date.today())}, "
+            f"prace_rozwojowe {rejestr_regul.liczba_tekst(rejestr_regul.WNIP_OKRES_PRACE_ROZWOJOWE, date.today())}, "
+            f"pozostale {rejestr_regul.liczba_tekst(rejestr_regul.WNIP_OKRES_POZOSTALE, date.today())}"
         ),
     )
     srodek_przyjmij.add_argument(
@@ -13436,7 +13445,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
-            "powyżej 10 000 zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
+            f"powyżej {rejestr_regul.liczba_tekst(rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL, date.today())} zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
             "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
         ),
     )
@@ -13453,7 +13462,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--leasing-kategoria",
         choices=["a", "b", "c"],
         default=None,
-        help="kategoria samochodu jak w pkt 4: a (225 000 zł, także pojazd elektryczny), b (150 000), c (100 000)",
+        help=(
+            f"kategoria samochodu jak w pkt 4: a ({rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, date.today())} zł, także pojazd elektryczny), "
+            f"b ({rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, date.today())}), "
+            f"c ({rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, date.today())})"
+        ),
     )
     zakup_parser.add_argument(
         "--leasing-czesc-objeta-limitem",
@@ -13602,7 +13615,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
-            "powyżej 10 000 zł wartości początkowej koszt nie idzie do KPiR, tylko odpisami"
+            f"powyżej {rejestr_regul.liczba_tekst(rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL, date.today())} zł wartości początkowej koszt nie idzie do KPiR, tylko odpisami"
         ),
     )
 
@@ -14456,8 +14469,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["maly", "rozpoczynajacy", "pozostaly", "ryczalt"],
         help=(
-            "„maly” i „rozpoczynajacy” dają stawkę 9%% tylko po `cit stawka "
-            "potwierdz` (warunki i limit roku), „pozostaly” 19%%. Dwa tytuły do "
+            f"„maly” i „rozpoczynajacy” dają stawkę {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, date.today())}%% tylko po `cit stawka "
+            f"potwierdz` (warunki i limit roku), „pozostaly” {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_PODSTAWOWA, date.today())}%%. Dwa tytuły do "
             "stawki obniżonej są rozróżnione, bo kontrola pyta o PODSTAWĘ jej "
             "stosowania, nie o samą stawkę. „ryczalt” (estoński CIT) program "
             "odmawia: tej formy nie liczy"
@@ -14485,7 +14498,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     cit_stawka_parser = cit_sub.add_parser(
         "stawka",
-        help="warunki stawki 9%% (art. 19 ust. 1 pkt 2 i 1a-1c ustawy o CIT)",
+        help=f"warunki stawki {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, date.today())}%% (art. 19 ust. 1 pkt 2 i 1a-1c ustawy o CIT)",
     )
     cit_stawka_sub = cit_stawka_parser.add_subparsers(dest="cit_stawka_polecenie")
     cit_stawka_potwierdz = cit_stawka_sub.add_parser(
@@ -14665,7 +14678,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit8_strata_dodaj.add_argument("--rok-powstania", type=int, required=True)
     cit8_strata_dodaj.add_argument("--kwota", required=True)
     cit8_strata_odlicz = cit8_strata_sub.add_parser(
-        "odlicz", help="odliczenie straty za rok (limit 50% albo jednorazowo 5 000 000 zł)"
+        "odlicz", help=f"odliczenie straty za rok (limit {rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, date.today())}%% albo jednorazowo {rejestr_regul.liczba_tekst(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, date.today())} zł)"
     )
     cit8_strata_odlicz.add_argument("--rok-powstania", type=int, required=True)
     cit8_strata_odlicz.add_argument("--rok", type=int, required=True)
@@ -15002,7 +15015,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zawieszenie_sub = zawieszenie_parser.add_subparsers(dest="zawieszenie_polecenie")
     zawieszenie_dodaj = zawieszenie_sub.add_parser(
-        "dodaj", help="wpisz okres zawieszenia (co najmniej 30 dni, albo cały luty)"
+        "dodaj", help=f"wpisz okres zawieszenia (co najmniej {rejestr_regul.liczba_tekst(rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, date.today())} dni, albo cały luty)"
     )
     zawieszenie_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     zawieszenie_dodaj.add_argument(
@@ -17662,7 +17675,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     mzp_parser.add_argument(
         "--przychod", default=None, metavar="KWOTA",
         help="roczny przychód z działalności za rok poprzedni (limit "
-        "120 000 zł, art. 18c ust. 1); przy ryczałcie i karcie podatkowej "
+        f"{rejestr_regul.liczba_tekst(rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY, date.today())} zł, art. 18c ust. 1); przy ryczałcie i karcie podatkowej "
         "wymagany wprost",
     )
     mzp_parser.add_argument(
@@ -17847,7 +17860,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kup",
         required=True,
         choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"],
-        help="tworca: KUP 50%% z praw autorskich; udział wpisuje się przy pozycji listy (--autorskie)",
+        help=f"tworca: KUP {rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_TWORCA, date.today())}%% z praw autorskich; udział wpisuje się przy pozycji listy (--autorskie)",
     )
     place_umowa_dodaj.add_argument("--pit2", required=True, choices=["tak", "nie"])
     place_umowa_dodaj.add_argument(
@@ -18215,7 +18228,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycja.add_argument(
         "--autorskie", default="", metavar="KWOTA",
-        help="część gotówki z praw autorskich (KUP 50%%); tylko umowa z KUP tworca",
+        help=f"część gotówki z praw autorskich (KUP {rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_TWORCA, date.today())}%%); tylko umowa z KUP tworca",
     )
     place_lista_pozycja.add_argument(
         "--data-rachunku",

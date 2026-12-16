@@ -101,6 +101,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 
 _POL_PROFIL = "cit_profil"
 _POL_HISTORIA = "cit_historia"
@@ -156,11 +157,18 @@ _ZAKRES = (
     "`cit roczne --wydruk`)."
 )
 
-_BRAK_PROFILU = (
-    "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej "
-    "program nie wie, czy dochód liczyć stawką 9% czy 19% — zakłada ją "
-    "polecenie `cit profil ustal`."
-)
+def _procent_stawki(klucz: str) -> str:
+    """Stawka CIT z rejestru reguł na dzisiaj, jako procent w zdaniu: „9”, „19”."""
+    return rejestr_regul.procent_tekst(klucz, date.today())
+
+
+def _brak_profilu() -> str:
+    return (
+        "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej "
+        f"program nie wie, czy dochód liczyć stawką {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% czy "
+        f"{_procent_stawki(rejestr_regul.CIT_STAWKA_PODSTAWOWA)}% — zakłada ją "
+        "polecenie `cit profil ustal`."
+    )
 
 _BRAK_OKRESU_ROZNICE = (
     "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do "
@@ -298,7 +306,7 @@ class EkranCit(QWidget):
             stan=STAN_INFORMACJA,
             ilustracja="pusty-dokumenty",
             naglowek="Brak kartoteki podatkowej",
-            opis=_BRAK_PROFILU,
+            opis=_brak_profilu(),
         )
         self._stos_profil = QStackedWidget()
         self._stos_profil.addWidget(self._panel_profil)
@@ -725,7 +733,7 @@ class EkranCit(QWidget):
         # drogi wyjścia w oknie. Teraz dostaje to samo zdanie, co
         # zakładka „Profil", z dosłownym poleceniem naprawczym — a
         # przyciski są wyszarzone z tym zdaniem w podpowiedzi.
-        self._etykieta_brak_profilu = QLabel(_BRAK_PROFILU)
+        self._etykieta_brak_profilu = QLabel(_brak_profilu())
         self._etykieta_brak_profilu.setProperty("rola", "podpis")
         self._etykieta_brak_profilu.setWordWrap(True)
         self._etykieta_brak_profilu.setVisible(False)
@@ -810,14 +818,14 @@ class EkranCit(QWidget):
         self._etykieta_stawka.setWordWrap(True)
 
         opis = QLabel(
-            "Stawka 9% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków "
+            f"Stawka {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków "
             "kapitałowych, a przychód roku mieści się w limicie. Bez potwierdzenia "
-            "program nie liczy stawki 9%."
+            f"program nie liczy stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%."
         )
         opis.setProperty("rola", "podpis")
         opis.setWordWrap(True)
 
-        karta = Karta("Warunki stawki 9%")
+        karta = Karta(f"Warunki stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%")
         karta.dodaj(opis)
         karta.uklad.addLayout(wiersz_pytania)
         karta.uklad.addLayout(wiersz_przycisk)
@@ -853,7 +861,7 @@ class EkranCit(QWidget):
             klucz: pole.currentData() is True for klucz, pole in self._wybory_stawki.items()
         }
         self._ustaw_stan_stawki(zajety=True)
-        self._zaslona.pokaz("Zapisywanie warunków stawki 9% i kursu NBP…")
+        self._zaslona.pokaz(f"Zapisywanie warunków stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% i kursu NBP…")
         polecenie = functools.partial(
             polecenia.potwierdz_stawke_cit,
             okres_id=okres_id,
@@ -862,7 +870,7 @@ class EkranCit(QWidget):
             zyski_kapitalowe=odpowiedzi["zyski_kapitalowe"],
         )
         self._kontekst.wyslij(
-            self._watek, _POL_STAWKA, polecenie, opis=f"Warunki stawki 9% okresu {okres_id}"
+            self._watek, _POL_STAWKA, polecenie, opis=f"Warunki stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% okresu {okres_id}"
         )
 
     def _odczytaj_stawke(self) -> None:
@@ -876,7 +884,7 @@ class EkranCit(QWidget):
     def _pokaz_stawke(self, dane: DanePotwierdzeniaStawkiCit | None) -> None:
         if dane is None:
             self._etykieta_stawka.setText(
-                "Okres nie ma potwierdzenia warunków stawki 9%. Bez niego program nie liczy stawki 9%."
+                f"Okres nie ma potwierdzenia warunków stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%. Bez niego program nie liczy stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%."
             )
             return
         self._etykieta_stawka.setText(
@@ -922,7 +930,7 @@ class EkranCit(QWidget):
         zamiast pozwolić kliknąć i pokazać wyjątek. `None` (nie
         pytaliśmy) NIE wyszarza niczego — to nie jest stwierdzony brak."""
         brak_profilu = self._profil_obecny is False
-        powod = _BRAK_PROFILU if brak_profilu else ""
+        powod = _brak_profilu() if brak_profilu else ""
 
         wolno_zaliczke = (
             not zajety and not brak_profilu and bool(self._pole_miesiac.text().strip())

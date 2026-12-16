@@ -34,12 +34,14 @@ from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import pit36_dane
 from eliczydlo.podatki import pit36_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -1022,11 +1024,22 @@ KOD_PIT28_XML_SPOSOB = "ryczalt.pit28_xml_sposob_mieszany"
 KOD_PIT28_XML_ADRES = "ryczalt.pit28_xml_brak_adresu"
 
 
+def _miesiace_ryczaltu(conn: sqlite3.Connection, rok: int) -> list[str]:
+    """Miesiące `rok` z formą ryczałtu. Tylko za nie składki społeczne wchodzą do PIT-28,
+    więc tylko za nie kontroluje się zapłatę."""
+    miesiace = [f"{rok:04d}-{m:02d}" for m in range(1, 13)]
+    return [m for m in miesiace if podatki_deklaracja.forma_w_okresie(conn, m) == _FORMA_RYCZALT]
+
+
 def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
     """Dane do PIT-28 za `rok` z ewidencji: przychód, suma zaliczek miesięcznych i odliczenie
     składki, a przy zeznaniu XML także przychód według stawek. Czysty odczyt; wymaga formy
-    ryczałtu na 1 stycznia roku."""
+    ryczałtu na 1 stycznia roku. Odmawia, gdy składka społeczna za miesiąc na ryczałcie nie
+    jest zapłacona w całości, tak jak PIT-36L: inaczej poz. 98 byłaby zaniżona bez ostrzeżenia."""
     _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
+    podatki_skladki_spoleczne.sprawdz_zaplacone_za_miesiace(
+        conn, rok=rok, miesiace=_miesiace_ryczaltu(conn, rok)
+    )
     zaliczki = _zaliczki_roku_do(conn, rok, 12)
     wiersze = _wiersze(conn, date(rok, 1, 1), date(rok, 12, 31))
     art_6 = tuple(w for w in wiersze if w.punkt != podatki_ryczalt.PUNKT_PROGOWY)

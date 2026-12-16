@@ -92,7 +92,7 @@ def test_komunikat_mpp_od_2027_podaje_kwote_podatku_brutto_ksef_i_nip(conn, tmp_
         sciezka=_xml(tmp_path, "a.xml", "1"),
     )
 
-    komunikat = przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE)
+    komunikat = przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 1))
 
     assert komunikat is not None
     assert "kwota podatku 4600,00 zł" in komunikat
@@ -115,7 +115,7 @@ def test_komunikat_mpp_do_2026_podaje_numer_faktury_nie_ksef(conn, tmp_path):
 def test_komunikat_mpp_nie_powstaje_dla_p18a_2(conn, tmp_path):
     faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/2", sciezka=_xml(tmp_path, "a.xml", "2"))
 
-    assert przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE) is None
+    assert przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 1)) is None
 
 
 def test_komunikat_mpp_odmawia_bez_pewnego_p18a(conn, tmp_path):
@@ -124,9 +124,9 @@ def test_komunikat_mpp_odmawia_bez_pewnego_p18a(conn, tmp_path):
     bez_pola = _zakup(conn, nr_ksef="KSEF-B", numer="FZ/4", sciezka=_xml(tmp_path, "b.xml", None))
 
     with pytest.raises(BankError, match="da się ustalić P_18A"):
-        przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE)
+        przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 1))
     with pytest.raises(BankError, match="da się ustalić P_18A"):
-        przelew_mpp.komunikat_mpp_dla_faktury(conn, bez_pola, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE)
+        przelew_mpp.komunikat_mpp_dla_faktury(conn, bez_pola, date(2027, 1, 1))
 
 
 # --- kontrola wyciągu od 1.01.2027 (art. 108g, 105a) ---

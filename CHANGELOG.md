@@ -101,6 +101,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Pomoc CLI, komunikaty odmów i tekst strony o zawieszeniu podają limity i stawki z rejestru reguł (Mały ZUS Plus, najkrótsze zawieszenie, straty CIT, WNiP, stawki CIT 9% i 19%), a nie wpisane na sztywno.
+- Okno podaje z rejestru reguł limity i stawki w etykietach: limit straty CIT (5 000 000 zł i 50 %), stawki 9 % i 19 % w warunkach stawki i przy braku kartoteki, kategorie samochodu (225 000, 150 000, 100 000 zł) w KSeF i środkach trwałych, stawki VAT 23 % i 8 %, lata korekty VAT (10 i 5), liniowy 19 % w profilu i termin 7 dni w zmianie danych CEIDG. Wartości są te same co dotąd, zmienia się źródło.
 - Teksty dla użytkownika cytują właściwe jednostki przepisów: VIES i 0% dla WDT w art. 42 ust. 1 pkt 1 ustawy o VAT (dotąd pkt 3), PIT-4R w art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT, PIT-4 w art. 38 ust. 1 i art. 42 ust. 1, usługa budowlana w art. 19a ust. 5 pkt 3 lit. a ustawy o VAT zamiast uchylonego art. 28, spis z natury w § 20-22 rozporządzenia DU/2025/1299 zamiast art. 24 ust. 2 PIT (korekta remanentowa zostaje w art. 24 ust. 2), limit zasiłku opiekuńczego w art. 33 ust. 1 pkt 1a i wyjątek dla chorego dziecka w art. 34 zdanie drugie, a zasiłek ZUS w art. 61 ust. 1 i 2. Tekst ustawy o systemie ubezpieczeń społecznych cytuje tekst jednolity Dz.U. 2026 poz. 1474, a nie wygasłe poz. 199.
 - Składka zdrowotna liniowa cytuje art. 79a ust. 1 zamiast art. 81 ust. 2, a rozporządzenie o zaokrąglaniu składek zdrowotnych to rozporządzenie Rady Ministrów (Dz.U. 2017 poz. 1831). Mały ZUS Plus liczy roczny przychód (art. 18c ust. 1), a nie dochód. Stopa wypadkowa 1,67 % cytuje połowę 3,33 % zaokrągloną według § 6 ust. 2 rozporządzenia MPiPS (DU/2002/1692).
 
@@ -151,6 +153,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Profile ubezpieczeniowe (okno i strona): osoba z rolą „pracownik" widnieje teraz jako „Osoba zgłaszana przez płatnika". Ta sama rola kryje pracownika, zleceniobiorcę i członka zarządu z powołaniem — rodzaj stosunku pokazuje umowa w „Osobach i umowach", nie rola. Kwoty i liczby nie zmieniają się.
 - DRA płatnika z pracownikami i właścicielem JDG: wypadkowa właściciela idzie do kolumny ubezpieczonego (IV.23 i RCA III.B p10), a nie płatnika (IV.26 i RCA III.B p14), bo właściciel finansuje ją sam (art. 16 ust. 4 pkt 1 ustawy o systemie ubezpieczeń społecznych, Dz.U. 2026 poz. 1474). Wypadkowa pracownika bez zmian (art. 16 ust. 3). Sumy IV.37 i IX.02 się nie zmieniają.
 - Cytaty przepisów w komunikatach i opisach zgodne z tekstem ustaw: próg skali zaliczek płatnika (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT), opis grupy składek 05 11 wg załącznika nr 24 pkt I.1 rozporządzenia DU/2026/518, a stanowisko o Funduszu Pracy bez zgadywanego terminu ustawy budżetowej (art. 219 ust. 4 Konstytucji RP).
+
+- Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
 
 ### Zmieniono
 

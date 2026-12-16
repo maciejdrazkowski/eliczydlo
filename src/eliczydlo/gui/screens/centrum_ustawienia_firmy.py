@@ -50,6 +50,7 @@ from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
@@ -270,7 +271,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         karta_zmiany = Karta("Zmiana danych w CEIDG i NIP-8")
         karta_zmiany.dodaj(
             QLabel(
-                "Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu 7 dni od zmiany; "
+                f"Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany; "
                 "ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin "
                 "w skrzynce pracy."
             )
@@ -370,7 +371,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             QMessageBox.information(
                 self,
                 "Zapisano",
-                "Wpisano zmianę danych. Termin 7 dni od zmiany jest w skrzynce pracy.",
+                f"Wpisano zmianę danych. Termin {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany jest w skrzynce pracy.",
             )
 
     def _pokaz_dane(self, dane: DaneFirmy) -> None:
