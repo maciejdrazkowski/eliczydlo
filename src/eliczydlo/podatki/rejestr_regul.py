@@ -100,6 +100,10 @@ ZAKRES_TERMINY = "terminy"
 #: moduł jej nie liczy. Gdy moduł faktur zacznie ją czytać, zakres trzeba ocenić
 #: od nowa, bo wtedy stempel miesiąca powinien ją zawierać.
 ZAKRES_VAT = "vat"
+#: Zryczałtowany podatek przy wypłacie (dywidenda, zaliczka, odsetki od pożyczki wspólnika):
+#: liczony przy wypłacie, a nie w miesięcznym stemplu, więc nowa stawka nie zmienia stempla
+#: zamkniętego miesiąca. Osobny zakres jak `ZAKRES_VAT`.
+ZAKRES_WYPLATY = "wyplaty"
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,8 @@ PCC_RUCHOMOSCI_STAWKA = "pcc_ruchomosci_stawka"
 PCC_RUCHOMOSCI_PROG_ZWOLNIENIA = "pcc_ruchomosci_prog_zwolnienia"
 PCC_POZYCZKA_STAWKA = "pcc_pozyczka_stawka"
 PCC_POZYCZKA_PROG_ZWOLNIENIA = "pcc_pozyczka_prog_zwolnienia"
+DYWIDENDA_PIT_STAWKA = "dywidenda_pit_stawka"
+ODSETKI_POZYCZKA_PIT_STAWKA = "odsetki_pozyczka_pit_stawka"
 SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
 SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
 SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
@@ -2023,6 +2029,41 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/2000/959", "art. 9 pkt 10 lit. d"),),
     ),
     Regula(
+        klucz=DYWIDENDA_PIT_STAWKA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 1 pkt 4 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "dywidendy i inne przychody z tytułu udziału w zyskach osób prawnych, 19 %, "
+            "pobierane przez płatnika przy wypłacie (art. 41 ust. 4). Zmiana z DU/2026/1585 "
+            "od 1.01.2027 (art. 30a ust. 19a) dotyczy pomniejszenia z ust. 19 przy zysku "
+            "z ryczałtu, nie stawki. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 1 pkt 4"),
+            Podstawa("DU/1991/350", "art. 41 ust. 4"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_POZYCZKA_PIT_STAWKA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 1 pkt 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
+            "odsetki od pożyczek, z wyjątkiem pożyczek udzielanych w ramach działalności "
+            "gospodarczej, 19 %, pobierane przez płatnika przy wypłacie (art. 41 ust. 4). "
+            "Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 1 pkt 1"),
+            Podstawa("DU/1991/350", "art. 41 ust. 4"),
+        ),
+    ),
+    Regula(
         klucz=PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
         wartosc=Decimal("0.003"),
         obowiazuje_od=date(2024, 1, 1),
@@ -2124,6 +2165,12 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     PCC_POZYCZKA_PROG_ZWOLNIENIA: (
         "art. 9 pkt 10 lit. d ustawy o PCC (kwota zwolnienia pożyczki od osoby spoza I grupy)"
+    ),
+    DYWIDENDA_PIT_STAWKA: (
+        "art. 30a ust. 1 pkt 4 ustawy o PIT (stawka 19 % od dywidendy i zaliczki)"
+    ),
+    ODSETKI_POZYCZKA_PIT_STAWKA: (
+        "art. 30a ust. 1 pkt 1 ustawy o PIT (stawka 19 % od odsetek od pożyczki)"
     ),
     SKLADKA_ZDROWOTNA_STAWKA: (
         "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej "

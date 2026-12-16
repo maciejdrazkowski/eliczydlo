@@ -220,3 +220,63 @@ def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
     assert len(pliki) == 1
     assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana WHERE rok = 2026") == [(1,)]
 
+
+@pokrywa_mutacje("zapisz_dywidende")
+def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_sesji, ustawienia):
+    # Uchwała 30.06.2027, wypłata 15.07.2027, 10 000 zł: PIT 1 900 zł, wpłata do 20.08.2027.
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="2027-07-15",
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "podatek 19 % 1900 zł" in tekst
+    assert "wpłata do 20.08.2027" in tekst
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT pit_grosze, termin_wplaty FROM dywidenda") == [(190000, "2027-08-20")]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Brak daty wypłaty" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_odsetki_wspolnika")
+def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/odsetki/zapisz",
+        wspolnik="Wspólnik Pierwszy",
+        kwota="5000",
+        wyplata="2027-03-10",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "podatek 19 % 950 zł" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT pit_grosze FROM odsetki_wspolnika") == [(95000,)]
+

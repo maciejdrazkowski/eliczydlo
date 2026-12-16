@@ -1,0 +1,104 @@
+"""CLI dywidendy: `place dywidenda` i `place odsetki-wspolnika` przez `main(argv)`.
+
+Test od strony właściciela: skutek w wierszu bazy i komunikat na wyjściu. Liczby jak w
+`test_uslugi_dywidenda`: dywidenda 10 000 zł, wypłata 15.07.2027, PIT 1 900 zł, wpłata do 20.08.2027.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+
+def _config_spolka(katalog: Path) -> Path:
+    (katalog / "dane").mkdir(exist_ok=True)
+    plik = katalog / "config.toml"
+    plik.write_text(
+        "[firma]\n"
+        'nazwa = "Testowa Spółka"\n'
+        f'nip = "{NIP_TESTOWY}"\n'
+        'forma_prawna = "sp_zoo"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[ksef]\nsrodowisko_domyslne = "test"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
+        "[baza]\nmigracja_przy_starcie = true\n"
+        '[sekrety]\nzrodlo = "dpapi"\n'
+        '[harmonogram]\nsystem = "schtasks"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    conn = db.polacz(katalog / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+    return plik
+
+
+def _argv(plik: Path, *reszta: str) -> list[str]:
+    return ["--config", str(plik), "place", *reszta]
+
+
+def test_cli_dywidenda_zapisuje_wiersz_i_podaje_podatek_i_termin(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-07-01",
+            "--kwota", "10000", "--wyplata", "2027-07-15",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "podatek 19 % 1900 zł" in wyjscie
+    assert "wpłata do 20.08.2027" in wyjscie
+    assert "PIT-8AR do 31.01.2028" in wyjscie
+    assert "UWAGA: Brak ksiąg za rok 2026" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        wiersze = conn.execute("SELECT pit_grosze, termin_wplaty FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(190000, "2027-08-20")]
+
+
+def test_cli_dywidenda_bez_wyplaty_odmawia_i_nic_nie_zapisuje(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-07-01",
+            "--kwota", "10000",
+        )
+    )
+
+    assert kod == 1
+    assert "ODMOWA: Brak daty wypłaty" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cli_odsetki_wspolnika_19_procent(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "odsetki-wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--kwota", "5000", "--wyplata", "2027-03-10",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "podatek 19 % 950 zł" in wyjscie
+    assert "wpłata do 20.04.2027" in wyjscie

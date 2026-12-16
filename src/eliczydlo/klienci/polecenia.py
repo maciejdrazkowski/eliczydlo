@@ -184,6 +184,7 @@ from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -4602,6 +4603,57 @@ def zapisz_wniosek_pit11(
         rok=rok,
         pesel=pesel,
         data_wniosku=data_wniosku,
+    )
+
+
+def zapisz_dywidende(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    wspolnik: str,
+    rok_obrotowy: int,
+    uchwala: date,
+    dzien_dywidendy: date | None,
+    kwota: Decimal,
+    data_wyplaty: date | None,
+    podstawa_zaliczki: Decimal | None = None,
+) -> uslugi_dywidenda.WynikDywidendy:
+    """„Dywidenda” i „Zaliczka na dywidendę”: wpis wypłaty wspólnikowi, podatek 19 % przy wypłacie
+    i termin wpłaty (KSH art. 193-195, PIT art. 30a ust. 1 pkt 4). `cfg` jest tu tylko dla
+    jednolitego kształtu adapterów; wpis nie zależy od konfiguracji."""
+    return uslugi_dywidenda.zapisz_dywidende(
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        wspolnik=wspolnik,
+        rok_obrotowy=rok_obrotowy,
+        uchwala=uchwala,
+        dzien_dywidendy=dzien_dywidendy,
+        kwota=kwota,
+        data_wyplaty=data_wyplaty,
+        podstawa_zaliczki=podstawa_zaliczki,
+    )
+
+
+def zapisz_odsetki_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik: str,
+    kwota: Decimal,
+    data_wyplaty: date | None,
+) -> uslugi_dywidenda.WynikOdsetek:
+    """„Odsetki od pożyczki wspólnika”: wpis odsetek, które spółka wypłaca wspólnikowi, 19 % przy
+    wypłacie (PIT art. 30a ust. 1 pkt 1). `cfg` jak przy dywidendzie."""
+    return uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        conn,
+        kontekst=kontekst,
+        wspolnik=wspolnik,
+        kwota=kwota,
+        data_wyplaty=data_wyplaty,
     )
 
 
