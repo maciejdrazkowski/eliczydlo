@@ -68,6 +68,8 @@ class PanelZgloszeniaZus(QGroupBox):
 
         self._wybor_przyczyny = QComboBox()
         self._wybor_przyczyny.setObjectName("zgloszenie_zus_przyczyna")
+        # Bez domyślnego kodu: przyczynę wyrejestrowania wybiera człowiek, program jej nie zgaduje.
+        self._wybor_przyczyny.addItem("wybierz kod przyczyny", "")
         for kod in polecenia.KODY_PRZYCZYN_WYREJESTROWANIA:
             self._wybor_przyczyny.addItem(f"kod {kod}", kod)
         self._wybor_przyczyny.setToolTip("Kod przyczyny z wykazu załącznika nr 24 do DU/2026/518 (blok IV p3).")

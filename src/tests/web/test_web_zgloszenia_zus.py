@@ -137,3 +137,16 @@ def test_strona_podatkow_ma_formularz_zgloszen_bez_zpa_w_jdg(klient, csrf_sesji)
     assert 'action="/podatki/zgloszenie-zus"' in odp.text
     assert 'name="rodzaj"' in odp.text and 'name="kod_przyczyny"' in odp.text
     assert "ZPA (zgłoszenie płatnika spółki)" not in odp.text
+
+
+def test_zwua_bez_kodu_przyczyny_to_odmowa_a_program_nie_wybiera_kodu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Przyczynę wyrejestrowania wybiera człowiek: pusty wybór to odmowa z wykazu, nie domyślny kod."""
+    _platnik(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE okres_ubezpieczenia SET obowiazuje_do = '2026-12-31'")
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/podatki/zgloszenie-zus", rodzaj="ZWUA", osoba="wlasciciel", kod_przyczyny="")
+
+    assert odp.status_code == 409
+    assert "nie jest w wykazie z załącznika nr 24" in tekst_strony(odp)
+    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZWUA-*"))

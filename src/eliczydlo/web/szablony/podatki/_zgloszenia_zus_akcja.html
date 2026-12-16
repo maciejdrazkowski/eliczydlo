@@ -19,6 +19,7 @@
     </label>
     <label>Przyczyna wyrejestrowania (tylko ZWUA)
       <select name="kod_przyczyny">
+        <option value="">wybierz kod przyczyny</option>
         {% for kod in zgloszenia_zus.przyczyny %}<option value="{{ kod }}">kod {{ kod }}</option>{% endfor %}
       </select>
     </label>
