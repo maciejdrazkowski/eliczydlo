@@ -1,0 +1,44 @@
+"""Podatek od czynności cywilnoprawnych (PCC) od umowy spółki.
+
+Stawkę trzyma rejestr reguł (`podatki.rejestr_regul`), a nie ten moduł.
+Tu są tylko arytmetyka i termin, które wołają wszyscy wpisujący czynność
+(umowa spółki na skrzynce, pożyczka i zakup w kolejnych krokach).
+
+Podstawą jest wartość wkładu po odjęciu opłat, które notariusz albo sąd
+pobiera od umowy (ustawa o PCC, art. 6 ust. 9). Wynik zaokrągla się do pełnych
+złotych tak, że końcówka poniżej 50 groszy przechodzi w dół, a 50 groszy i
+więcej w górę (Ordynacja podatkowa, art. 63 § 1).
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.podatki import rejestr_regul
+
+#: Termin zapłaty i deklaracji: 14 dni od powstania obowiązku (ustawa o PCC,
+#: art. 10 ust. 1). Ten moduł daje dzień ustawowy, przesunięcie robi terminarz.
+DNI_NA_ZAPLATE = 14
+
+
+def podstawa_opodatkowania_grosze(kapital_grosze: int, oplaty_grosze: int) -> int:
+    """Wartość wkładu po odjęciu opłat, w groszach. Ujemna podstawa to błąd
+    wołającego, nie wynik: usługa zdejmuje ją odmową przed tym rachunkiem."""
+    podstawa = kapital_grosze - oplaty_grosze
+    if podstawa < 0:
+        raise ValueError("podstawa PCC nie może być ujemna")
+    return podstawa
+
+
+def podatek_od_umowy_spolki(kapital_grosze: int, oplaty_grosze: int, na_dzien: date) -> int:
+    """Podatek w pełnych złotych od umowy spółki zawartej `na_dzien`."""
+    podstawa = podstawa_opodatkowania_grosze(kapital_grosze, oplaty_grosze)
+    stawka = rejestr_regul.wartosc(rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA, na_dzien)
+    kwota_zl = (Decimal(podstawa) / Decimal(100)) * stawka
+    return int(kwota_zl.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def termin_zaplaty(data_powstania: date) -> date:
+    """Dzień ustawowy zapłaty (przed przesunięciem na dzień roboczy)."""
+    return data_powstania + timedelta(days=DNI_NA_ZAPLATE)

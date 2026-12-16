@@ -1,0 +1,45 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% block tytul %}Podatki lokalne{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Decyzje i deklaracje podatku od nieruchomości i od środków transportowych.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-decyzje">
+  <div class="karta-naglowek"><h2 id="naglowek-decyzje">Wpisane za {{ rok }} r.</h2></div>
+  {{ komunikat("uwaga", "Program nie liczy stawek i nie sprawdza górnych granic z obwieszczenia. Kwoty i terminy rat są takie, jak w decyzji gminy albo deklaracji, którą wpisałeś. Rata przypadająca w sobotę albo w dzień wolny przesuwa się na dzień roboczy.") }}
+  {% for decyzja in decyzje %}
+  <h3>{{ decyzja.podatek }}: {{ decyzja.dokument }}</h3>
+  <table>
+    <thead><tr><th>Termin raty</th><th>Kwota</th></tr></thead>
+    <tbody>
+    {% for termin, kwota in decyzja.raty %}
+    <tr><td>{{ termin }}</td><td>{{ kwota }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Za {{ rok }} r. nie ma wpisanej decyzji ani deklaracji.</p>
+  {% endfor %}
+</section>
+<section aria-labelledby="naglowek-wpis">
+  <div class="karta-naglowek"><h2 id="naglowek-wpis">Wpisz decyzję albo deklarację</h2></div>
+  {% call formularz("/podatki-lokalne/zapisz", "wynik-podatki-lokalne", token_zapisu, "Zapisz") %}
+    {{ pole("rok", "Rok podatkowy", rok, typ="number") }}
+    <p class="pole"><label for="podatek">Podatek</label>
+    <select id="podatek" name="podatek" required>
+      {% for kod, nazwa in podatki %}
+      <option value="{{ kod }}">{{ nazwa }}</option>
+      {% endfor %}
+    </select></p>
+    <p class="pole"><label for="dokument">Rodzaj dokumentu</label>
+    <select id="dokument" name="dokument" required>
+      {% for kod, nazwa in dokumenty %}
+      <option value="{{ kod }}">{{ nazwa }}</option>
+      {% endfor %}
+    </select></p>
+    <p class="pole"><label for="raty">Raty, jedna na wiersz: termin;kwota</label>
+    <textarea id="raty" name="raty" rows="5" required placeholder="15.05.2027;1234,56"></textarea></p>
+  {% endcall %}
+</section>
+{% endblock %}

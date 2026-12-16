@@ -56,7 +56,13 @@ produkcyjnego jest na ekranie, bo wymaga sekretu (`klucz-gus.txt`), ale
 nigdy nie jest zapamiętywany. Podmiot znaleziony w GUS z adresem trafia
 do `kontrahenci_cache`, czyli na tę samą listę co wyniki białej listy,
 więc po jego wyniku ekran odświeża listę; VIES zostawia dowód sprawdzenia
-w dzienniku zdarzeń i niczego na ekranie nie zmienia."""
+w dzienniku zdarzeń i niczego na ekranie nie zmienia.
+
+Zapłata faktury zakupu z zaznaczonego wiersza „Do zapłaty” ma trzy akcje, a każda
+woła adapter `polecenia` (ta sama funkcja co CLI): zawiadomienie ZAW-NR dla rachunku
+z pola nad nią, zapis zapłaty gotówką bez rachunku (kwota idzie napisem, bo okno nie
+importuje `decimal`) i komunikat kosztu, który liczy `uslugi.kontrahenci`, okno tylko
+go pokazuje. Daty startują puste, bo dzień zdarzenia podaje właściciel."""
 
 from __future__ import annotations
 
@@ -85,6 +91,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.model_kontrahenci import ModelKontrahenci
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.powloka import (
     Karta,
     KafelekLiczby,
@@ -96,7 +103,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.kontrahenci.bialalista import WynikWeryfikacji
+from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikWeryfikacji
 from eliczydlo.kontrahenci.gus import SRODOWISKA, WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
@@ -127,6 +134,9 @@ _POL_HISTORIA_RACHUNKU = "kontrahenci_historia_rachunku"
 _POL_LICZNIKI = "kontrahenci_liczniki_bialej_listy"
 _POL_SPRAWDZ_GUS = "kontrahenci_sprawdz_gus"
 _POL_SPRAWDZ_VIES = "kontrahenci_sprawdz_vies"
+_POL_ZAW_NR = "kontrahenci_zaw_nr"
+_POL_ZAPLATA_BEZ_RACHUNKU = "kontrahenci_zaplata_bez_rachunku"
+_POL_KOMUNIKAT_KOSZTU = "kontrahenci_komunikat_kosztu"
 
 _KOLUMNY_DO_ZAPLATY: tuple[str, ...] = (
     "Faktura",
@@ -274,6 +284,31 @@ class EkranKontrahenci(QWidget):
         pasek_rachunku.addWidget(self._pole_rachunek)
         pasek_rachunku.addWidget(self._przycisk_sprawdz_rachunek)
 
+        # Zapłata wybranej faktury: ZAW-NR, zapłata gotówką i komunikat kosztu.
+        # Daty startują puste, bo dzień zdarzenia wybiera właściciel (reguła 5).
+        self._data_zaw_nr = PoleDatyBezWartosciPoczatkowej()
+        self._przycisk_zaw_nr = QPushButton("Zapisz ZAW-NR")
+        pasek_zaw_nr = QHBoxLayout()
+        pasek_zaw_nr.addWidget(QLabel("Złożono ZAW-NR:"))
+        pasek_zaw_nr.addWidget(self._data_zaw_nr)
+        pasek_zaw_nr.addWidget(self._przycisk_zaw_nr)
+        pasek_zaw_nr.addStretch()
+
+        self._pole_kwota_zaplaty = QLineEdit()
+        self._pole_kwota_zaplaty.setPlaceholderText("Kwota zapłaty gotówką, zł")
+        self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
+        self._przycisk_zaplata = QPushButton("Zapisz zapłatę bez rachunku")
+        self._przycisk_komunikat_kosztu = QPushButton("Komunikat kosztu")
+        pasek_zaplaty = QHBoxLayout()
+        pasek_zaplaty.addWidget(QLabel("Zapłata gotówką:"))
+        pasek_zaplaty.addWidget(self._pole_kwota_zaplaty)
+        pasek_zaplaty.addWidget(self._data_zaplaty)
+        pasek_zaplaty.addWidget(self._przycisk_zaplata)
+        pasek_zaplaty.addWidget(self._przycisk_komunikat_kosztu)
+        pasek_zaplaty.addStretch()
+        self._werdykt_kosztu = QLabel()
+        self._werdykt_kosztu.setWordWrap(True)
+
         # ---: Rachunki i biała lista VAT ---
         self._etykieta_liczniki = QLabel()
         self._etykieta_liczniki.setWordWrap(True)
@@ -343,6 +378,9 @@ class EkranKontrahenci(QWidget):
         karta_do_zaplaty.dodaj(self._tabela_do_zaplaty)
         karta_do_zaplaty.dodaj(self._werdykt_do_zaplaty)
         karta_do_zaplaty.dodaj(_owin(pasek_rachunku))
+        karta_do_zaplaty.dodaj(_owin(pasek_zaw_nr))
+        karta_do_zaplaty.dodaj(_owin(pasek_zaplaty))
+        karta_do_zaplaty.dodaj(self._werdykt_kosztu)
 
         karta_rachunkow = Karta("Rachunki i biała lista VAT")
         karta_rachunkow.dodaj(self._tabela_rachunkow)
@@ -378,6 +416,9 @@ class EkranKontrahenci(QWidget):
         self._przycisk_sprawdz.clicked.connect(self._sprawdz_nip)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_sprawdz_rachunek.clicked.connect(self._sprawdz_rachunek)
+        self._przycisk_zaw_nr.clicked.connect(self._zapisz_zaw_nr)
+        self._przycisk_zaplata.clicked.connect(self._zapisz_zaplate)
+        self._przycisk_komunikat_kosztu.clicked.connect(self._komunikat_kosztu)
         self._przycisk_historia_rachunku.clicked.connect(self._historia_rachunku)
         self._przycisk_sprawdz_gus.clicked.connect(self._sprawdz_gus)
         self._przycisk_sprawdz_vies.clicked.connect(self._sprawdz_vies)
@@ -388,6 +429,9 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_SPRAWDZ, self._blad)
         router.zarejestruj(_POL_DO_ZAPLATY, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_RACHUNEK, self._blad)
+        router.zarejestruj(_POL_ZAW_NR, self._blad)
+        router.zarejestruj(_POL_ZAPLATA_BEZ_RACHUNKU, self._blad)
+        router.zarejestruj(_POL_KOMUNIKAT_KOSZTU, self._blad)
         router.zarejestruj(_POL_WIERSZE_KONTRAHENTOW, self._blad)
         router.zarejestruj(_POL_HISTORIA_RACHUNKU, self._blad)
         router.zarejestruj(_POL_LICZNIKI, self._blad)
@@ -435,6 +479,7 @@ class EkranKontrahenci(QWidget):
         self._model.ustaw_wiersze(())
         self._ustaw_do_zaplaty(())
         self._werdykt_do_zaplaty.setText("")
+        self._werdykt_kosztu.setText("")
         self._ustaw_rachunki(())
         self._werdykt_rachunkow.setText("")
         self._etykieta_liczniki.setText("")
@@ -493,6 +538,24 @@ class EkranKontrahenci(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_rachunku(wynik)
             self.odswiez()
+        elif id_polecenia == _POL_ZAW_NR:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Zawiadomienie ZAW-NR",
+                "Zapisano złożenie ZAW-NR dla rachunku dostawcy.",
+            )
+            self._komunikat_kosztu()
+        elif id_polecenia == _POL_ZAPLATA_BEZ_RACHUNKU:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Zapłata bez rachunku",
+                f"Zapisano zapłatę bez rachunku {formatuj_kwote(wynik)} zł.",  # type: ignore[arg-type]
+            )
+            self._komunikat_kosztu()
+        elif id_polecenia == _POL_KOMUNIKAT_KOSZTU:
+            self._pokaz_komunikat_kosztu(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_SPRAWDZ_GUS:
             self._ustaw_zajety(False)
             self._pokaz_wynik_gus(wynik)  # type: ignore[arg-type]
@@ -514,6 +577,8 @@ class EkranKontrahenci(QWidget):
         if id_polecenia in (
             _POL_SPRAWDZ,
             _POL_SPRAWDZ_RACHUNEK,
+            _POL_ZAW_NR,
+            _POL_ZAPLATA_BEZ_RACHUNKU,
             _POL_HISTORIA_RACHUNKU,
             _POL_SPRAWDZ_GUS,
             _POL_SPRAWDZ_VIES,
@@ -525,6 +590,9 @@ class EkranKontrahenci(QWidget):
         self._przycisk_sprawdz.setEnabled(not zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
         self._przycisk_sprawdz_rachunek.setEnabled(not zajety)
+        self._przycisk_zaw_nr.setEnabled(not zajety)
+        self._przycisk_zaplata.setEnabled(not zajety)
+        self._przycisk_komunikat_kosztu.setEnabled(not zajety)
         self._przycisk_sprawdz_gus.setEnabled(not zajety)
         self._przycisk_sprawdz_vies.setEnabled(not zajety)
         # WYŁĄCZNIE `enabled`, nigdy przemalowanie `_tabela_rachunkow` —
@@ -664,6 +732,8 @@ class EkranKontrahenci(QWidget):
 
     def _ustaw_do_zaplaty(self, pozycje) -> None:
         self._pozycje_do_zaplaty = list(pozycje)
+        # Komunikat dotyczy faktury z dawnego zaznaczenia; po odświeżeniu listy znika.
+        self._werdykt_kosztu.setText("")
         self._tabela_do_zaplaty.setRowCount(len(self._pozycje_do_zaplaty))
         for nr, pozycja in enumerate(self._pozycje_do_zaplaty):
             komorki = (
@@ -716,6 +786,89 @@ class EkranKontrahenci(QWidget):
                 f"{pozycja.numer_faktury}"
             ),
         )
+
+    def _zaznaczona_pozycja(self):
+        wiersz = self._tabela_do_zaplaty.currentRow()
+        if wiersz < 0 or wiersz >= len(self._pozycje_do_zaplaty):
+            return None
+        return self._pozycje_do_zaplaty[wiersz]
+
+    def _zapisz_zaw_nr(self) -> None:
+        pozycja = self._zaznaczona_pozycja()
+        if pozycja is None:
+            QMessageBox.warning(
+                self,
+                "Nie wybrano faktury",
+                "Zaznacz fakturę z listy do zapłaty, zanim zapiszesz ZAW-NR.",
+            )
+            return
+        rachunek = self._pole_rachunek.text().strip()
+        if not rachunek:
+            QMessageBox.warning(
+                self,
+                "Brak numeru rachunku",
+                "Wpisz numer rachunku, na który zapłacono, w polu nad przyciskiem "
+                "„Sprawdź rachunek”.",
+            )
+            return
+        dzien = self._data_zaw_nr.wartosc()
+        if dzien is None:
+            QMessageBox.warning(self, "Brak daty", "Wybierz datę złożenia ZAW-NR.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAW_NR,
+            polecenia.zapisz_zawiadomienie_zaw_nr,
+            pozycja.sprzedawca_nip,
+            rachunek,
+            dzien,
+            opis=f"Zapis ZAW-NR dla rachunku dostawcy faktury {pozycja.numer_faktury}",
+        )
+
+    def _zapisz_zaplate(self) -> None:
+        pozycja = self._zaznaczona_pozycja()
+        if pozycja is None:
+            QMessageBox.warning(
+                self,
+                "Nie wybrano faktury",
+                "Zaznacz fakturę z listy do zapłaty, zanim zapiszesz zapłatę.",
+            )
+            return
+        dzien = self._data_zaplaty.wartosc()
+        if dzien is None:
+            QMessageBox.warning(self, "Brak daty", "Wybierz datę zapłaty gotówką.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPLATA_BEZ_RACHUNKU,
+            polecenia.zapisz_zaplate_bez_rachunku,
+            pozycja.faktura_zakupu_id,
+            dzien,
+            self._pole_kwota_zaplaty.text().strip(),
+            opis=f"Zapis zapłaty gotówką za fakturę {pozycja.numer_faktury}",
+        )
+
+    def _komunikat_kosztu(self) -> None:
+        pozycja = self._zaznaczona_pozycja()
+        if pozycja is None:
+            QMessageBox.warning(
+                self,
+                "Nie wybrano faktury",
+                "Zaznacz fakturę z listy do zapłaty, zanim poprosisz o komunikat kosztu.",
+            )
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KOMUNIKAT_KOSZTU,
+            polecenia.komunikat_kosztu_faktury,
+            pozycja.faktura_zakupu_id,
+            opis=f"Komunikat kosztu faktury {pozycja.numer_faktury}",
+        )
+
+    def _pokaz_komunikat_kosztu(self, wynik: KomunikatKosztu) -> None:
+        self._werdykt_kosztu.setText(wynik.tekst)
 
     def _pokaz_wynik_rachunku(self, wynik) -> None:
         """Komunikat idzie na ekran W CAŁOŚCI — niesie instrukcję ZAW-NR

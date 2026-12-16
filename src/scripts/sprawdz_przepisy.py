@@ -135,7 +135,12 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1998/930": AktBazowy("ustawa o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"),
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
+    "DU/1995/702": AktBazowy(
+        "ustawa o zasadach ewidencji i identyfikacji podatników i płatników",
+        ("zmiana_danych_ceidg_termin_dni",),
+    ),
     "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców", ("ulga_na_start_limit_miesiecy",)),
+    "DU/2018/647": AktBazowy("ustawa o CEIDG", ("zmiana_danych_ceidg_termin_dni",)),
     # Ustawa ramowa: wartości przychodzą z rozporządzeń pod jej podstawą.
     "DU/2002/1679": AktBazowy("ustawa o minimalnym wynagrodzeniu za pracę"),
     "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia", ("fp_stawka",)),
@@ -263,6 +268,12 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "trafi tu, tylko jeśli jego tytuł zawiera tę frazę (na 15.12.2026 w ELI nie znaleziono takiego "
         "obwieszczenia)",
         frozenset({"DU/2026/1288", "DU/2026/1095", "DU/2026/771", "DU/2026/699", "DU/2026/642"}),
+    ),
+    FrazaTytulow(
+        "stawki odsetek za zwłokę od zaległości podatkowych",
+        "obwieszczenie MF o stawce odsetek za zwłokę (M.P., art. 56d Ordynacji), "
+        "stawka w `ODSETKI_ZA_ZWLOKE_STAWKA`; nowe obwieszczenie zmienia stawkę od dnia zmiany stopy lombardowej",
+        frozenset({"MP/2025/950", "MP/2025/1105", "MP/2025/1208", "MP/2025/1252", "MP/2026/269"}),
     ),
 )
 

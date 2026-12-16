@@ -206,6 +206,11 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "waluta"): "PLN",
     ("DaneFaktury", "kurs"): None,
     ("DaneFaktury", "kurs_pit"): None,
+    # Wybory przy wystawieniu: prawda bez np I, pośrednika albo zwolnienia odrzuca `__post_init__`.
+    ("DaneFaktury", "nabywca_rozlicza_podatek"): None,
+    ("DaneFaktury", "vat_ue_posrednik"): False,
+    ("DaneFaktury", "vat_ue_ostatni"): None,
+    ("DaneFaktury", "zwolnienie_ust_9"): False,
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.

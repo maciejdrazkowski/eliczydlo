@@ -1,0 +1,155 @@
+"""Koszt zapłat faktury zakupu według daty wystawienia (art. 22p ust. 1 PIT,
+art. 15d ust. 1 CIT, art. 3 ust. 2 DU/2026/1371).
+
+Każda wartość oczekiwana jest policzona ręcznie z przepisu. Dla faktury
+wystawionej przed 1.01.2027 wyłączenie z kosztów obejmuje zapłatę bez
+rachunku płatniczego oraz przelew na rachunek spoza wykazu MF bez ZAW-NR
+złożonego w ciągu 7 dni od zlecenia przelewu. Dla faktury od 1.01.2027
+wyłącza koszt tylko zapłata bez rachunku płatniczego, a przelew na rachunek
+spoza wykazu rodzi wyłącznie odpowiedzialność solidarną (art. 117ba OP)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.kontrahenci.bialalista import Platnosc, komunikat_kosztu
+
+_PRZED = date(2026, 12, 15)
+_OD_2027 = date(2027, 1, 4)
+
+
+def _plat(dzien: date, kwota: str, **kwargs) -> Platnosc:
+    return Platnosc(data=dzien, kwota=Decimal(kwota), **kwargs)
+
+
+def test_faktura_2027_przelew_spoza_wykazu_nie_wyklucza_kosztu_tylko_ostrzega():
+    """Faktura 4.01.2027 na 20 000 zł, zapłata na rachunek spoza wykazu:
+    od 1.01.2027 koszt wyłącza tylko płatność bez rachunku, więc koszt
+    zostaje. Odpowiedzialność solidarna (art. 117ba OP) zostaje ostrzeżeniem."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_OD_2027,
+        platnosci=[_plat(date(2027, 1, 4), "20000")],
+    )
+    assert wynik.wylaczenia == ()
+    assert len(wynik.ostrzezenia) == 1
+    assert "117ba" in wynik.ostrzezenia[0]
+
+
+def test_faktura_2026_czesc_spoza_wykazu_wyklucza_tylko_te_czesc_w_miesiacu_zaplaty():
+    """Faktura 15.12.2026 na 20 000 zł: 12 000 zł na rachunek z wykazu
+    (bez wyłączenia) i 8 000 zł na rachunek spoza wykazu bez ZAW-NR:
+    art. 22p ust. 1 pkt 2 w zw. z ust. 2: 8 000 zł w miesiącu zapłaty 12.2026."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[
+            _plat(_PRZED, "12000", w_wykazie=True),
+            _plat(_PRZED, "8000"),
+        ],
+    )
+    assert wynik.wylaczenia == ((2026, 12, Decimal("8000")),)
+    assert "Zmniejsz koszty w miesiącu 12.2026 o 8000,00 zł" in wynik.tekst
+
+
+def test_zaw_nr_zlozony_3_dni_po_zaplacie_przywraca_koszt():
+    """Faktura 15.12.2026, zapłata 10.02.2027 na rachunek spoza wykazu,
+    ZAW-NR 13.02.2027 (3 dni od zlecenia, w terminie 7 dni z art. 22p ust. 4
+    pkt 1): koszt przywrócony, brak wyłączenia. Ostrzeżenie też znika, bo
+    ZAW-NR zdejmuje odpowiedzialność solidarną."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2027, 2, 10), "20000", zaw_nr=date(2027, 2, 13))],
+    )
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+def test_zaw_nr_po_8_dniach_nie_przywraca_kosztu():
+    """ZAW-NR 18.02.2027 to 8 dni od zapłaty 10.02.2027: poza 7-dniowym
+    terminem, więc 20 000 zł wypada z kosztów w 02.2027."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2027, 2, 10), "20000", zaw_nr=date(2027, 2, 18))],
+    )
+    assert wynik.wylaczenia == ((2027, 2, Decimal("20000")),)
+
+
+def test_przelew_bez_zaw_nr_20000_wyklucza_koszt_w_miesiacu_zaplaty():
+    """Faktura 15.12.2026, zapłata 10.02.2027 spoza wykazu, bez ZAW-NR:
+    20 000 zł z poleceniem zmniejszenia kosztów 02.2027."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2027, 2, 10), "20000")],
+    )
+    assert wynik.wylaczenia == ((2027, 2, Decimal("20000")),)
+    assert "Zmniejsz koszty w miesiącu 02.2027 o 20000,00 zł" in wynik.tekst
+
+
+def test_gotowka_w_2027_wyklucza_cala_kwote():
+    """Płatność bez rachunku płatniczego wyłącza koszt w tej części zawsze
+    (art. 22p ust. 1 ustawy o PIT od 1.01.2027). Gotówka 20 000 zł: 20 000 zł."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=date(2027, 3, 1),
+        platnosci=[_plat(date(2027, 3, 1), "20000", bez_rachunku=True)],
+    )
+    assert wynik.wylaczenia == ((2027, 3, Decimal("20000")),)
+    assert wynik.ostrzezenia == ()
+
+
+def test_gotowka_przed_2027_tez_wyklucza_koszt():
+    """Pkt 1 dawnego art. 22p ust. 1 też obejmuje płatność bez rachunku,
+    więc gotówka w 01.2027 za fakturę z 2026 wyklucza 20 000 zł w 01.2027."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2027, 1, 5), "20000", bez_rachunku=True)],
+    )
+    assert wynik.wylaczenia == ((2027, 1, Decimal("20000")),)
+
+
+def test_granica_daty_wystawienia_31_12_2026_stare_brzmienie_1_01_2027_nowe():
+    """Ta sama zapłata na rachunek spoza wykazu bez ZAW-NR: faktura z
+    31.12.2026 wyklucza koszt (dawny art. 22p ust. 1 pkt 2), faktura z
+    1.01.2027 nie (art. 3 ust. 2 DU/2026/1371)."""
+    platnosc = [_plat(date(2027, 1, 20), "20000")]
+    przed = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=date(2026, 12, 31),
+        platnosci=platnosc,
+    )
+    od = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=date(2027, 1, 1),
+        platnosci=platnosc,
+    )
+    assert przed.wylaczenia == ((2027, 1, Decimal("20000")),)
+    assert od.wylaczenia == ()
+
+
+def test_transakcja_rowno_15000_nie_podlega_ocenie():
+    """Art. 22p dotyczy transakcji przekraczającej 15 000 zł: równo 15 000 zł
+    nie wyklucza kosztu nawet przy płatności bez rachunku."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("15000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "15000", bez_rachunku=True)],
+    )
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+def test_platnosc_nieznanego_rachunku_jest_traktowana_jak_spoza_wykazu():
+    """Brak pozytywnego sprawdzenia w dniu zlecenia to brak wiedzy, nie zgoda:
+    przed 1.01.2027 bez ZAW-NR koszt wypada."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2026, 12, 20), "20000", w_wykazie=False)],
+    )
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000")),)

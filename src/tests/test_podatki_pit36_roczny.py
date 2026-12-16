@@ -54,6 +54,7 @@ def _profil_skala(
         forma_opodatkowania=forma_opodatkowania,
         status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego=kod_urzedu_skarbowego,
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,

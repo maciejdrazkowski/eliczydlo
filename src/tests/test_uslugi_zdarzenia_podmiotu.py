@@ -1,0 +1,262 @@
+"""Zdarzenia podmiotu spółki: daty wpisane przez człowieka, terminy z nich
+w `terminy_podmiotu`, odmowy przepisu i kod PKD 2025 od 1.01.2027.
+
+Wartości oczekiwane liczone ręcznie z przepisu, w komentarzach przy testach.
+Spółka jest syntetyczna, z numerem testowym, bez danych prawdziwej firmy.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import pcc as podatki_pcc
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+
+_START = date(2026, 1, 1)
+_KONIEC = date(2026, 12, 31)
+_ID_PKD = "pkd:2025:potwierdzenie"
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z otwartym okresem obrotowym 2026, zamkniętym dniem bilansowym 31.12.2026."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY_SPOLKA),
+        nip=NIP_TESTOWY_SPOLKA,
+        nazwa="Testowa spółka zdarzeń",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg: Konfiguracja = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn: sqlite3.Connection = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    yield cfg, conn
+    conn.close()
+
+
+def _kontekst():
+    return kontekst_testowy("zdarzenie podmiotu", nip=NIP_TESTOWY_SPOLKA)
+
+
+def _wpisy_zdarzen(conn: sqlite3.Connection) -> int:
+    return len(dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA))
+
+
+def _terminy(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+    return [(t.data, t.opis) for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj)]
+
+
+def test_kapital_ponizej_minimum_odmawia_bez_wpisu(spolka):
+    """Kapitał 4 000 zł poniżej 5 000 zł: odmowa, zero wpisów w dzienniku."""
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="umowa_spolki",
+            data=date(2027, 2, 20),
+            kontekst=_kontekst(),
+            forma="notarialna",
+            kapital="4000",
+            udzial="100",
+        )
+    assert blad.value.kod == "podmiot.kapital_ponizej_minimum"
+    assert _wpisy_zdarzen(conn) == 0
+
+
+def test_udzial_ponizej_50_zl_odmawia(spolka):
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="umowa_spolki",
+            data=date(2027, 2, 20),
+            kontekst=_kontekst(),
+            forma="notarialna",
+            kapital="5000",
+            udzial="49,99",
+        )
+    assert blad.value.kod == "podmiot.udzial_ponizej_minimum"
+
+
+def test_umowa_s24_bez_oplat_odmawia(spolka):
+    """Brak opłat przy S24 to brak danej do PCC: odmowa, nie zero."""
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="umowa_spolki",
+            data=date(2027, 2, 20),
+            kontekst=_kontekst(),
+            forma="s24",
+            kapital="5000",
+            udzial="50",
+        )
+    assert blad.value.kod == "podmiot.umowa_brak_oplat"
+
+
+def test_umowa_s24_daje_pcc_przesuniety_na_dzien_roboczy(spolka):
+    """Umowa S24 20.02.2027 (sobota), kapitał 5 000 zł, opłaty 350 zł.
+    Podstawa 4 650 zł × 0,5 % = 23,25 zł → 23 zł (OP art. 63 § 1).
+    14 dni od zawarcia: 6.03.2027 (sobota) → 8.03.2027 (poniedziałek)."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(
+        conn,
+        rodzaj="umowa_spolki",
+        data=date(2027, 2, 20),
+        kontekst=_kontekst(),
+        forma="s24",
+        kapital="5000",
+        udzial="50",
+        oplaty="350",
+    )
+    terminy = _terminy(cfg, conn, date(2027, 2, 22))
+    assert any(d == date(2027, 3, 8) and "PCC od umowy spółki z 2027-02-20: 23 zł" in opis for d, opis in terminy)
+
+
+def test_umowa_notarialna_bez_pozycji_pcc(spolka):
+    """Przy akcie notarialnym PCC płaci notariusz: spółka nie dostaje pozycji."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(
+        conn,
+        rodzaj="umowa_spolki",
+        data=date(2027, 2, 20),
+        kontekst=_kontekst(),
+        forma="notarialna",
+        kapital="5000",
+        udzial="50",
+    )
+    assert not any("PCC" in opis for _, opis in _terminy(cfg, conn, date(2027, 2, 22)))
+
+
+def test_wpis_krs_daje_nip_i_crbr_nieprzesuwane(spolka):
+    """Wpis 1.03.2027 (poniedziałek): NIP i REGON 21 dni kalendarzowych,
+    CRBR 14 dni roboczych od dnia wpisu, bez przesunięcia (19.03 i 22.03)."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2027, 3, 1), kontekst=_kontekst())
+    terminy = _terminy(cfg, conn, date(2027, 2, 26))
+    assert (date(2027, 3, 22), "NIP i REGON po wpisie do KRS z 2027-03-01") in terminy
+    assert any(d == date(2027, 3, 19) and opis.startswith("Zgłoszenie do CRBR") for d, opis in terminy)
+
+
+def test_zbycie_udzialow_crbr_14_dni_roboczych(spolka):
+    """Zbycie 3.03.2027: 14 dni roboczych = 23.03.2027 (bez przesunięcia)."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zbycie_udzialow", data=date(2027, 3, 3), kontekst=_kontekst())
+    assert any(d == date(2027, 3, 23) and "zbyciu udziałów" in opis for d, opis in _terminy(cfg, conn, date(2027, 3, 4)))
+
+
+def test_zmiana_krs_7_dni_bez_przesuniecia(spolka):
+    """Zmiana zarządu 6.03.2027: 7 dni = 13.03.2027 (sobota), termin nieprzesuwany."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zmiana_krs", data=date(2027, 3, 6), kontekst=_kontekst())
+    assert (date(2027, 3, 13), "Zgłoszenie zmiany do KRS z 2027-03-06") in _terminy(cfg, conn, date(2027, 3, 7))
+
+
+def test_uchwala_daje_zatwierdzenie_zois_i_krs(spolka):
+    """Rok 2026 (bilans 31.12.2026): ZOiS 85 dni po bilansie = 26.03.2027,
+    zatwierdzenie 6 miesięcy = 30.06.2027, KRS 15 dni od uchwały 30.06.2027 = 15.07.2027."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(
+        conn,
+        rodzaj="uchwala_zatwierdzenia",
+        data=date(2027, 6, 30),
+        kontekst=_kontekst(),
+        bilans=date(2026, 12, 31),
+    )
+    terminy = _terminy(cfg, conn, date(2027, 3, 1))
+    assert any(d == date(2027, 3, 26) and "Zestawienie obrotów" in opis for d, opis in terminy)
+    assert any(d == date(2027, 6, 30) and "Zatwierdzenie sprawozdania" in opis for d, opis in terminy)
+    assert any(d == date(2027, 7, 15) and "Złożenie sprawozdania w KRS" in opis for d, opis in terminy)
+
+
+def test_bez_uchwaly_wraca_brak_zamiast_terminu_krs(spolka):
+    """Okres zamknięty bez uchwały: termin KRS niepoliczalny, a zdanie mówi, czego brakuje."""
+    cfg, conn = spolka
+    assert not any("w KRS" in opis for _, opis in _terminy(cfg, conn, date(2027, 6, 1)))
+    uwaga = uslugi_skrzynka.uwaga_terminow(cfg, conn, date(2027, 6, 1))
+    assert "uchwały zatwierdzającej" in uwaga
+
+
+def test_uchwala_bez_dnia_bilansowego_odmawia(spolka):
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn, rodzaj="uchwala_zatwierdzenia", data=date(2027, 6, 30), kontekst=_kontekst()
+        )
+    assert blad.value.kod == "podmiot.uchwala_brak_bilansu"
+
+
+def test_nieznany_rodzaj_odmawia(spolka):
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="nie_ma_takiego", data=date(2027, 1, 5), kontekst=_kontekst())
+    assert blad.value.kod == "podmiot.zdarzenie_nieznane"
+
+
+def test_pcc_zaokragla_polowe_w_gore():
+    """Podstawa 10 100 zł × 0,5 % = 50,50 zł → 51 zł (OP art. 63 § 1: 50 groszy i więcej w górę)."""
+    assert podatki_pcc.podatek_od_umowy_spolki(1_010_000, 0, date(2027, 2, 20)) == 51
+
+
+def test_pkd_pozycja_od_1_stycznia_2027_i_potwierdzenie(spolka, monkeypatch):
+    """Przed 1.01.2027 brak pozycji. Od tego dnia pozycja, aż do potwierdzenia
+    kodu z konfiguracji. Potwierdzony kod znika z listy."""
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+
+    def pozycje(dzien: date) -> set[str]:
+        return {p.identyfikator for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzien).pozycje}
+
+    assert _ID_PKD not in pozycje(date(2026, 12, 31))
+    assert _ID_PKD in pozycje(date(2027, 1, 1))
+    uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst())
+    assert _ID_PKD not in pozycje(date(2027, 1, 1))
+    assert len(dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA_PKD)) == 1
+
+
+def test_pkd_pusty_w_konfiguracji_odmawia(spolka, monkeypatch):
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="  "))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst())
+    assert blad.value.kod == "podmiot.pkd_brak"
+    assert len(dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA_PKD)) == 0
+
+
+def test_uchwala_2028_krs_w_sobote_bez_przesuniecia(spolka):
+    """Rok 2027 (bilans 31.12.2027), uchwała 30.06.2028: KRS 15 dni = 15.07.2028,
+    sobota. Termin nieprzesuwany, więc zostaje 15.07.2028."""
+    cfg, conn = spolka
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    uslugi_zdarzenia.zapisz_zdarzenie(
+        conn,
+        rodzaj="uchwala_zatwierdzenia",
+        data=date(2028, 6, 30),
+        kontekst=_kontekst(),
+        bilans=date(2027, 12, 31),
+    )
+    assert date(2028, 7, 15).weekday() == 5
+    assert any(d == date(2028, 7, 15) and "Złożenie sprawozdania w KRS" in opis for d, opis in _terminy(cfg, conn, date(2028, 7, 1)))

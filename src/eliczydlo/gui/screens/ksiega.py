@@ -59,7 +59,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QInputDialog
+from PySide6.QtWidgets import QInputDialog, QMessageBox
 from PySide6.QtWidgets import (
     QComboBox,
     QGroupBox,
@@ -157,6 +157,9 @@ class EkranKsiega(QWidget):
     #: Wynagrodzenie w naturze wpisu (id wpisu, kwota z dialogu). Zapis robi `okno_glowne`
     #: przez `polecenia.ustaw_wynagrodzenie_natura`, bo ekran nie zna `WatekBazy`.
     natura_zadana = Signal(int, str)
+    #: Korekta kosztu o VAT po utracie zwolnienia za rok (id roku). Zapis robi `okno_glowne`
+    #: przez `polecenia.korekta_vat_po_utracie`, tą samą funkcją co CLI i strona.
+    korekta_vat_zadana = Signal(int)
     _wybrany: WierszKpir | None = None
 
     # „Przejdź do pierwszego kroku" w stanie 3 emituje
@@ -190,6 +193,12 @@ class EkranKsiega(QWidget):
         self._przycisk_natura = QPushButton("Wynagrodzenie w naturze…")
         self._przycisk_natura.setEnabled(False)
         self._przycisk_natura.clicked.connect(self._zadaj_nature)
+        self._przycisk_korekta_vat = QPushButton("Korekta VAT po utracie zwolnienia…")
+        self._przycisk_korekta_vat.setToolTip(
+            "Zmniejsza koszty o VAT odliczony przed utratą zwolnienia z VAT (art. 113 ust. 5 VAT). "
+            "Wpis trafia do KPiR w miesiącu po utracie."
+        )
+        self._przycisk_korekta_vat.clicked.connect(self._zadaj_korekte_vat)
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # `<h2>` — tekst zmienia się w biegu (rok/błąd), więc konstruktor
@@ -241,6 +250,7 @@ class EkranKsiega(QWidget):
         pasek.addWidget(self._filtr_miesiaca)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_natura)
+        pasek.addWidget(self._przycisk_korekta_vat)
         pasek.addWidget(self._przycisk_eksport)
         self._pasek_akcji = pasek
 
@@ -453,6 +463,19 @@ class EkranKsiega(QWidget):
         )
         if zatwierdzono and kwota.strip():
             self.natura_zadana.emit(wiersz.id, kwota.strip())
+
+    def _zadaj_korekte_vat(self) -> None:
+        if self._rok is None:
+            return
+        # Wpis trafia do KPiR i nie ma przeksięgowania, więc przed zapisem pytamy.
+        odpowiedz = QMessageBox.question(
+            self,
+            "Korekta VAT po utracie zwolnienia",
+            f"Zapisać korektę kosztu o VAT za rok {self._rok}? Wpis trafi do KPiR w miesiącu po "
+            "utracie zwolnienia. Drugi wpis za ten sam miesiąc zostanie odrzucony.",
+        )
+        if odpowiedz == QMessageBox.StandardButton.Yes:
+            self.korekta_vat_zadana.emit(self._rok)
 
     def _zaznaczenie_zmieniona(self, *_args: object) -> None:
         indeksy = self._tabela.selectionModel().selectedRows()

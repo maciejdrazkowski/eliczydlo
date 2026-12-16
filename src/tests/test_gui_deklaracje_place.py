@@ -21,7 +21,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import deklaracje_place as modul_ekranu
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace, _AdresDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_place_lista import PESEL_PRACOWNIK
+from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -160,3 +162,51 @@ def test_adres_pit11_z_polami_opcjonalnymi_pustymi_daje_none(qtbot):
     assert dane["kod_urzedu"] == "0202"
     assert dane["wojewodztwo"] is None
     assert dane["nr_lokalu"] is None
+
+
+def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wyplata_60000_z_zasilkiem(cfg, conn, kontekst_testowy(), kod="313")
+        _adres_pracownika(cfg, conn, kontekst_testowy())
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    ekran._wystaw_pit11()
+    _czekaj(qtbot, ekran)
+
+    pliki = list((cfg.sciezka("biezace") / "2026" / "pit11").glob("PIT-11_2026_*.xml"))
+    assert len(pliki) == 1
+    assert ekran._tabela_pit11.item(0, 4).text() == "tak"
+
+
+def test_wniosek_pit11_w_oknie_zapisuje_wniosek_i_pokazuje_termin(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wyplata_60000_z_zasilkiem(cfg, conn, kontekst_testowy(), kod="313")
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter([(PESEL_PRACOWNIK, True), ("2027-03-03", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+
+    ekran._wniosek_pit11()
+    _czekaj(qtbot, ekran)
+
+    assert "Informacja do 17.03.2027" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT rok, data_wniosku FROM wniosek_pit11").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(2026, "2027-03-03")]
+

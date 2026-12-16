@@ -23,7 +23,15 @@ from datetime import datetime
 
 from lxml import etree
 
-from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury, Podmiot, podsumuj_pozycje, prefiks_vat_ue
+from eliczydlo.faktury.model import (
+    _GRUPA_STAWKI,
+    PODSTAWA_ZWOLNIENIA_UST_1,
+    PODSTAWA_ZWOLNIENIA_UST_9,
+    DaneFaktury,
+    Podmiot,
+    podsumuj_pozycje,
+    prefiks_vat_ue,
+)
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/06/25/13775/"
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
@@ -155,6 +163,9 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     _el(naglowek, "SystemInfo", "Eliczydlo")
 
     podmiot1 = etree.SubElement(root, "Podmiot1")
+    # NIP sprzedawcy z kodem PL przy WDT i np II (art. 97 ust. 10 pkt 2 i 3) oraz przy pośredniku.
+    if dane.wymaga_prefiksu_pl:
+        _el(podmiot1, "PrefiksPodatnika", "PL")
     dane_id1 = etree.SubElement(podmiot1, "DaneIdentyfikacyjne")
     _el(dane_id1, "NIP", dane.sprzedawca.nip)
     _el(dane_id1, "Nazwa", dane.sprzedawca.nazwa)
@@ -201,7 +212,8 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     adnotacje = etree.SubElement(fa, "Adnotacje")
     _el(adnotacje, "P_16", "2")  # metoda kasowa: nie
     _el(adnotacje, "P_17", "2")  # samofakturowanie: nie
-    # Odwrotne obciążenie (XSD: "1" gdy nabywca rozlicza podatek): tylko np II, art. 100 ust. 1 pkt 4.
+    # Odwrotne obciążenie (XSD: "1" gdy nabywca rozlicza podatek): np II zawsze (art. 100 ust. 1 pkt 4),
+    # np I według wskazania nabywcy.
     _el(adnotacje, "P_18", "1" if dane.czy_odwrotne_obciazenie else "2")
     # Obowiązkowy MPP (zadanie, art. 106e ust. 1 pkt 18a
     # ustawy o VAT): "1" gdy jakakolwiek pozycja jest z załącznika nr 15
@@ -212,13 +224,15 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     zwolnienie = etree.SubElement(adnotacje, "Zwolnienie")
     if dane.tryb_vat == "zwolniony_113":
         _el(zwolnienie, "P_19", "1")
-        _el(zwolnienie, "P_19A", "art. 113 ust. 1 ustawy o podatku od towarów i usług")
+        podstawa = PODSTAWA_ZWOLNIENIA_UST_9 if dane.zwolnienie_ust_9 else PODSTAWA_ZWOLNIENIA_UST_1
+        _el(zwolnienie, "P_19A", podstawa)
     else:
         _el(zwolnienie, "P_19N", "1")
 
     nowe_srodki = etree.SubElement(adnotacje, "NoweSrodkiTransportu")
     _el(nowe_srodki, "P_22N", "1")  # brak dostawy nowych środków transportu
-    _el(adnotacje, "P_23", "2")  # jednostka transportowa (paliwa): nie dotyczy
+    # Procedura trójstronna uproszczona, drugi w kolejności podatnik (XSD: "1" z adnotacją art. 136 ust. 1 pkt 1).
+    _el(adnotacje, "P_23", "1" if dane.vat_ue_posrednik else "2")
     pmarzy = etree.SubElement(adnotacje, "PMarzy")
     _el(pmarzy, "P_PMarzyN", "1")  # procedura marży: nie
 
@@ -240,6 +254,12 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
         _faktura_zaliczkowa(fa, dane)
     else:
         _el(fa, "RodzajFaktury", "VAT")  # faktura podstawowa
+    # Adnotacje pośrednika (art. 136 ust. 1 pkt 1, 2 i 4) jako pary klucz-wartość `DodatkowyOpis`:
+    # FA(3) nie ma dla nich osobnych pól.
+    for klucz, wartosc in dane.adnotacje_posrednika:
+        opis = etree.SubElement(fa, "DodatkowyOpis")
+        _el(opis, "Klucz", klucz)
+        _el(opis, "Wartosc", wartosc)
 
     # Faktura zaliczkowa nie ma `FaWiersz`: jej pozycje to zamówienie w `Zamowienie`
     # (art. 106f ust. 1 pkt 4), dopisane na końcu, za `Platnosc`.
@@ -252,6 +272,9 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
         _el(wiersz, "P_8B", str(pozycja.ilosc))
         _el(wiersz, "P_9A", str(pozycja.cena_netto))
         _el(wiersz, "P_11", str(pozycja.wartosc_netto))
+        # Kwota podatku pozycji (`P_11Vat`) tylko przy stawkach z podatkiem, tak jak `P_14` w grupach.
+        if _GRUPA_STAWKI[pozycja.stawka_vat][1]:
+            _el(wiersz, "P_11Vat", str(pozycja.kwota_vat))
         _el(wiersz, "P_12", _kod_stawki_linii(pozycja.stawka_vat))
         # `KursWaluty` na wierszu (sekwencja `FaWiersz`: po `Procedura`, przed
         # `StanPrzed`) — kurs, po którym liczy się podstawa w złotych

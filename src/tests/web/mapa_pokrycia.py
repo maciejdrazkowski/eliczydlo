@@ -48,6 +48,7 @@ MAPA: dict[str, Wpis] = {
     # --- etap ---
     "eksportuj_ksiege": Wpis("ksiega", "1e"),
     "ustaw_wynagrodzenie_natura": Wpis("ksiega", "1e"),
+    "korekta_vat_po_utracie": Wpis("ksiega", "1e"),
     # Pulpit: „Sprawdź integralność bazy” (docelowo także Centrum → Backup).
     "sprawdz_integralnosc_bazy": Wpis("pulpit", "1e"),
     # --- etap: KSeF i faktury ---
@@ -67,6 +68,8 @@ MAPA: dict[str, Wpis] = {
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
+    "potwierdz_pkd": Wpis("skrzynka", "2"),
+    "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
     "wystaw_fakture_z_planu": Wpis("faktury_sprzedaz", "2"),
     "porzuc_plan": Wpis("faktury_sprzedaz", "2"),
     "wznow_plan_faktury": Wpis("faktury_sprzedaz", "2"),
@@ -75,9 +78,11 @@ MAPA: dict[str, Wpis] = {
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
+    "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
+    "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
     "cofnij_pominiecie_faktury_zakupu": Wpis("faktury_zakup", "2"),
     # Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061):
     # ekran faktur zakupu, sekcja "Reguły zakupu" pod tor KPiR.
@@ -93,6 +98,9 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
     "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),
+    # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
+    "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
+    "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
     "oznacz_dokument_duplikatem": Wpis("dokumenty", "2"),
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
@@ -178,6 +186,7 @@ MAPA: dict[str, Wpis] = {
     # --- etap: kartoteki, księgi handlowe, centrum ---
     "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
+    "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
@@ -203,6 +212,7 @@ MAPA: dict[str, Wpis] = {
     "odnotuj_pit4r_z_bajtow": Wpis("deklaracje_place", "5d"),
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
+    "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
     # Ekran „Płace > DRA i RCA płatnika” (E5c, etap 5c, tor obu ksiąg): plik KEDU z osobami,
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
@@ -228,6 +238,8 @@ MAPA: dict[str, Wpis] = {
     "wyslij_kopie_do_celow": Wpis("centrum_backup", "5"),
     "wyslij_pliki_do_celow": Wpis("centrum_backup", "5"),
     "zapisz_ustawienia_firmy": Wpis("centrum_ustawienia_firmy", "5"),
+    "zapisz_zmiane_danych_podmiotu": Wpis("centrum_ustawienia_firmy", "5"),
+    "zapisz_decyzje_podatku_lokalnego": Wpis("podatki_lokalne", "3"),
     "zapisz_kalendarz": Wpis("skrzynka", "1e"),
     "zmien_srodowisko_ksef": Wpis("ustawienia", "5"),
     # Sprawdzenie nowej wersji: okno, strona i konsola wołają tę samą

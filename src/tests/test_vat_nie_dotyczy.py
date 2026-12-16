@@ -113,7 +113,7 @@ def test_zmiana_metody_w_trakcie_miesiaca_daje_none_a_nie_cicha_metoda(bez_profi
         conn,
         obowiazuje_od=date(2026, 7, 14),
         obowiazuje_do=date(2026, 8, 14),
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         **wspolne,
     )
     podatki_profil.zapisz(

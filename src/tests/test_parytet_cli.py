@@ -72,6 +72,10 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kpir", "zakupy_do_ksiegowania"): (
+        "odczyt listy zakupów jeszcze niezaksięgowanych z flagą reprezentacji; okno i strona "
+        "pokazują z niej wybór faktury. Tylko odczyt, CLI wybiera fakturę po `--faktura-id`."
+    ),
     ("eliczydlo.uslugi.zus", "wymog_dra_rca"): (
         "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "

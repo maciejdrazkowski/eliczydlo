@@ -241,9 +241,10 @@ def test_cli_kod_inny_niz_0510_odmowa_zdaniem_o_zakresie(tmp_path: Path, capsys)
 
 
 def test_kwiecien_jdg_bez_pracownikow_zwrot_w_bloku_xii_z_ksiegi_2025(tmp_path: Path):
-    # Ksiega 2025 z `zasiej_ksiege_2025_z_nadplata`: składka roczna 3464,51, suma miesięcznych 3779,52,
-    # nadpłata 315,01. Poradnik ZUS DRA (przypis 8): nadpłatę ZUS zalicza z urzędu na poczet składek, więc
-    # blok XII ją wykazuje (p20, p29), a IX.02 i VI.02 zostają 432,54 (składka za marzec z minimum).
+    # Księga 2025 z `zasiej_ksiege_2025_z_nadplata`: minimum 12 miesięcy podlegania w 2025 (kartoteka od 2020)
+    # × 3 499,50 = 41 994,00, większe od 4,9% z 60 000 (2 940,00), więc składka roczna 3 779,46 (9%). Suma
+    # miesięcznych 3 779,52, nadpłata 0,06. Poradnik ZUS DRA (przypis 8): nadpłatę ZUS zalicza z urzędu na poczet
+    # składek, więc blok XII ją wykazuje (p20, p29), a IX.02 i VI.02 zostają 432,54 (składka za marzec z minimum).
     _plik_config, cfg, conn = _baza(tmp_path, od=date(2025, 1, 1))
     zasiej_ksiege_2025_z_nadplata(conn)
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-04", dzis=DZIS)
@@ -253,15 +254,15 @@ def test_kwiecien_jdg_bez_pracownikow_zwrot_w_bloku_xii_z_ksiegi_2025(tmp_path: 
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p1") == "2025"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p14") == "60000.00"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p16") == "60000.00"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p17") == "3464.51"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p17") == "3779.46"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p18") == "3779.52"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p20") == "315.01"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p29") == "315.01"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p20") == "0.06"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p29") == "0.06"
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p19", namespaces=NS) == []
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p28", namespaces=NS) == []
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
     assert wynik.do_zaplaty == Decimal("432.54")
-    assert wynik.zwrot_roczny == Decimal("315.01")
+    assert wynik.zwrot_roczny == Decimal("0.06")
     assert wynik.doplata_roczna == Decimal("0.00")
 
 

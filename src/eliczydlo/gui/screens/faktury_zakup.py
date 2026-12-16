@@ -33,6 +33,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_ksef import (
+    DokumentWewnetrznyDialog,
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
     RaportPullDialog,
@@ -61,7 +62,9 @@ _POL_PULL = "faktury_zakupu_pull"
 _POL_ZAKSIEGUJ = "faktury_zakupu_zaksieguj"
 _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
 _POL_POMIN = "faktury_zakupu_pomin"
+_POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
+_POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_REGULY = "faktury_zakupu_reguly"
 _POL_PROPOZYCJE_REGUL = "faktury_zakupu_propozycje_regul"
 _POL_REGULA_DODAJ = "faktury_zakupu_regula_dodaj"
@@ -171,11 +174,20 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zaksieguj.setVisible(not self._ksiegi_handlowe)
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
+        self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
         # tor ksiąg handlowych nie ma jeszcze dekretu importu usług.
         self._przycisk_zagraniczny.setVisible(not self._ksiegi_handlowe)
         self._przycisk_pomin = QPushButton(_ETYKIETA_POMIN)
         self._przycisk_pomin.setEnabled(False)
+        # Reprezentacja (art. 23 ust. 1 pkt 23 PIT): oznaczenie wolno tylko przed zaksięgowaniem.
+        self._przycisk_reprezentacja = QPushButton("Oznacz reprezentację")
+        self._przycisk_reprezentacja.setToolTip(
+            "Wydatek na reprezentację nie jest kosztem uzyskania przychodów. Przed zaksięgowaniem."
+        )
+        self._przycisk_reprezentacja.setEnabled(False)
+        self._przycisk_cofnij_reprezentacje = QPushButton("Cofnij reprezentację")
+        self._przycisk_cofnij_reprezentacje.setEnabled(False)
         self._przycisk_xml = QPushButton("Otwórz XML")
         self._przycisk_xml.setEnabled(False)
         self._przycisk_odswiez = QPushButton("Odśwież")
@@ -185,7 +197,10 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_zaksieguj)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_zagraniczny)
+        pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_pomin)
+        pasek.addWidget(self._przycisk_reprezentacja)
+        pasek.addWidget(self._przycisk_cofnij_reprezentacje)
         pasek.addWidget(self._przycisk_xml)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
@@ -247,7 +262,10 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
+        self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
+        self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
+        self._przycisk_cofnij_reprezentacje.clicked.connect(lambda: self._zmien_reprezentacje(False))
         self._przycisk_xml.clicked.connect(self._otworz_xml)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._tabela.selectionModel().selectionChanged.connect(
@@ -261,6 +279,7 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_ZAKSIEGUJ, self._blad)
         router.zarejestruj(_POL_ZADEKRETUJ, self._blad)
         router.zarejestruj(_POL_POMIN, self._blad)
+        router.zarejestruj(_POL_REPREZENTACJA, self._blad)
         router.zarejestruj(_POL_ZAGRANICZNY, self._blad)
         router.zarejestruj(_POL_REGULY, self._blad)
         router.zarejestruj(_POL_PROPOZYCJE_REGUL, self._blad)
@@ -583,6 +602,12 @@ class EkranFakturyZakupu(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_zagraniczny(wynik)
             self.odswiez()
+        elif id_polecenia == _POL_WEWNETRZNY:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_wewnetrzny(wynik)
+        elif id_polecenia == _POL_REPREZENTACJA:
+            self._ustaw_zajety(False)
+            self.odswiez()
         elif id_polecenia == _POL_POMIN:
             self._ustaw_zajety(False)
             # `odswiez` przeładowuje listę z bazy — dopiero wtedy
@@ -722,6 +747,7 @@ class EkranFakturyZakupu(QWidget):
         wolny = not self._zajety
         self._przycisk_pobierz.setEnabled(wolny and not self._siec_niedostepna)
         self._przycisk_zagraniczny.setEnabled(wolny)
+        self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
         self._przycisk_xml.setEnabled(
@@ -746,6 +772,9 @@ class EkranFakturyZakupu(QWidget):
             and wiersz is not None
             and (wiersz.pominieta or wiersz.status_ksiegowania == "niezaksiegowana")
         )
+        niezaksiegowana = wiersz is not None and not wiersz.pominieta and wiersz.status_ksiegowania == "niezaksiegowana"
+        self._przycisk_reprezentacja.setEnabled(wolny and niezaksiegowana)
+        self._przycisk_cofnij_reprezentacje.setEnabled(wolny and niezaksiegowana)
         self._przycisk_regula_usun.setEnabled(wolny and self._zaznaczona_regula() is not None)
         propozycja_wybrana = self._zaznaczona_propozycja() is not None
         self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
@@ -875,6 +904,22 @@ class EkranFakturyZakupu(QWidget):
             srodek_trwaly=dialog.srodek_trwaly(),
         )
 
+    def _zmien_reprezentacje(self, reprezentacja: bool) -> None:
+        """Oznaczenie albo cofnięcie reprezentacji. Okno woła tę samą funkcję co
+        `kpir reprezentacja` i strona (reguła 4); odmowy (zaksięgowana faktura) wpadają w `_blad`."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REPREZENTACJA,
+            polecenia.oznacz_zakup_jako_reprezentacje,
+            opis=f"Reprezentacja faktury zakupu (id {wiersz.id}): {'tak' if reprezentacja else 'nie'}",
+            faktura_zakupu_id=wiersz.id,
+            reprezentacja=reprezentacja,
+        )
+
     def _przelacz_pominiecie(self) -> None:
         """Jeden przycisk, dwa kierunki — etykieta i akcja idą za
         `wiersz.pominieta`.
@@ -978,6 +1023,32 @@ class EkranFakturyZakupu(QWidget):
                 p.sprzedawca_nip,
                 opis=f"Odrzucenie propozycji reguły dla NIP {p.sprzedawca_nip}",
             )
+
+    def _dodaj_wewnetrzny(self) -> None:
+        dialog = DokumentWewnetrznyDialog(parent=self)
+        if dialog.exec() != DokumentWewnetrznyDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WEWNETRZNY,
+            partial(
+                polecenia.zapisz_dokument_wewnetrzny,
+                rodzaj=parametry["rodzaj"],
+                data_zdarzenia=parametry["data_zdarzenia"],
+                nazwa_odbiorcy=parametry["nazwa_odbiorcy"],
+                wartosc=parametry["wartosc"],
+                stawka=parametry["stawka"],
+                ilosc=parametry["ilosc"],
+                odliczenie=parametry["odliczenie"],
+                ewidencja=parametry["ewidencja"],
+            ),
+            opis=f"Dokument wewnętrzny VAT ({parametry['rodzaj'] or 'bez rodzaju'})",
+        )
+
+    def _pokaz_wynik_wewnetrzny(self, wynik) -> None:
+        QMessageBox.information(self, "Dokument wewnętrzny", wynik.opis)
 
     def _pokaz_wynik_zagraniczny(self, wynik) -> None:
         QMessageBox.information(

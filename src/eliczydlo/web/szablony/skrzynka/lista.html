@@ -19,6 +19,7 @@
     <span class="zadanie-meta">{{ p.termin }} · {{ p.zrodlo }} · {{ p.kategoria }}</span>
     <p>{{ p.zdanie }}</p>
     {% if p.naprawa %}<p>Czym to zdjąć: <code class="polecenie">{{ p.naprawa }}</code></p>{% endif %}
+    {% if p.potwierdz_pkd %}<form method="post" action="/skrzynka/pkd" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="przycisk" type="submit">Potwierdź kod PKD</button></form>{% endif %}
     {% if p.potwierdz_id %}<form method="post" action="/skrzynka/monitoring" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="identyfikator" value="{{ p.potwierdz_id }}"><button class="przycisk" type="submit">Potwierdź przegląd</button></form>{% endif %}
     {% if p.cel_adres %}<a class="przycisk" href="{{ p.cel_adres }}">Przejdź do ekranu: {{ p.cel }}<svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>{% endif %}
   </li>
@@ -27,6 +28,27 @@
 {% else %}
 <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Nic nie czeka w tej kategorii.</p>
 {% endif %}
+<section aria-labelledby="naglowek-zdarzenia">
+  <h2 id="naglowek-zdarzenia">Zdarzenia podmiotu</h2>
+  <p>Wpisz datę, która uruchamia terminy: wpis do KRS, zbycie udziałów, zmianę w KRS, umowę spółki albo uchwałę zatwierdzającą sprawozdanie. Program liczy terminy z tych dat.</p>
+  <form method="post" action="/skrzynka/zdarzenie" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Rodzaj <select name="rodzaj" required>
+      <option value="wpis_krs">wpis do KRS</option>
+      <option value="zbycie_udzialow">zbycie udziałów</option>
+      <option value="zmiana_krs">zmiana w KRS</option>
+      <option value="umowa_spolki">umowa spółki</option>
+      <option value="uchwala_zatwierdzenia">uchwała zatwierdzająca sprawozdanie</option>
+    </select></label>
+    <label>Data <input type="date" name="data" required></label>
+    <label>Forma umowy <select name="forma"><option value="">nie dotyczy</option><option value="s24">S24</option><option value="notarialna">notarialna</option></select></label>
+    <label>Kapitał zakładowy (zł) <input type="text" name="kapital" inputmode="decimal"></label>
+    <label>Wartość najniższego udziału (zł) <input type="text" name="udzial" inputmode="decimal"></label>
+    <label>Opłaty sądowe i notarialne (zł) <input type="text" name="oplaty" inputmode="decimal"></label>
+    <label>Dzień bilansowy uchwały <input type="date" name="bilans"></label>
+    <button class="przycisk" type="submit">Zapisz datę</button>
+  </form>
+</section>
 <section aria-labelledby="naglowek-kalendarz">
   <div class="karta-naglowek"><h2 id="naglowek-kalendarz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Kalendarz terminów (.ics)</h2></div>
   <p class="przytlumiony">Zapisuje plik iCalendar z terminami podmiotu za wybrany okres (dla miesiąca i dalej) w dokumentach bieżącego roku i pobiera go; kolejny eksport tego samego okresu go nadpisze. Ten sam plik co polecenie <code>rozliczenie kalendarz</code> i przycisk w oknie. Program niczego nie wysyła, plik importuje się do kalendarza.</p>

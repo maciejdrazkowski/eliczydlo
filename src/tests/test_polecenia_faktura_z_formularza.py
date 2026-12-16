@@ -270,6 +270,7 @@ POLA_WDT = {
     "nabywca_kod_kraju": "DE",
     "nabywca_rodzaj_id": "vat_ue",
     "tryb_vat": "vat",
+    "vat_ue_posrednik": "nie",
     **_KURSY_WDT,
 }
 POZYCJE_WDT = [

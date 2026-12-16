@@ -46,6 +46,7 @@ from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieniaFirmy
 from eliczydlo.gui.screens.cit import EkranCit
 from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
+from eliczydlo.gui.screens.podatki_lokalne import EkranPodatkiLokalne
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace
 from eliczydlo.gui.screens.dra_rca_platnika import EkranDraRcaPlatnika
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
@@ -302,6 +303,8 @@ _GRUPY: tuple[Grupa, ...] = (
             # „Podatki" powyżej, tylko dla spółki.
             Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
             Pozycja("JPK_KR_PD", "podatki", "jpk_kr_pd", TYLKO_KSIEGI_HANDLOWE),
+            # Decyzje i deklaracje podatków lokalnych JDG wpisuje człowiek; spółka ich jeszcze nie ma.
+            Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", TYLKO_KPIR),
             Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
             # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
             # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
@@ -531,6 +534,7 @@ _POL_PULPIT = "pulpit"
 _POL_KSIEGA = "ksiega"
 _POL_EKSPORT = "eksport_ksiega"
 _POL_NATURA = "ksiega_natura"
+_POL_KOREKTA_VAT = "ksiega_korekta_vat"
 _POL_AKTUALIZACJA = "aktualizacja_sprawdz"
 _POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
 #: Sprawdzenie przy starcie (`[aktualizacja] sprawdzaj_przy_starcie`) ma
@@ -709,6 +713,7 @@ class OknoGlowne(QMainWindow):
         )
         self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
         self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
+        self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if not ksiegi_handlowe else None
 
         # Klucz -> widget. Zastępuje dwudziestotrzygałęziowy łańcuch
         # `if nazwa == "..."`, który stał tu wcześniej: łańcuch dopasowywał
@@ -770,6 +775,7 @@ class OknoGlowne(QMainWindow):
             "sprawozdanie": self._ekran_sprawozdanie,
             "cit": self._ekran_cit,
             "jpk_kr_pd": self._ekran_jpk_kr_pd,
+            "podatki_lokalne": self._ekran_podatki_lokalne,
         }
         ekrany: dict[str, QWidget] = {
             klucz: widget
@@ -937,6 +943,7 @@ class OknoGlowne(QMainWindow):
         if self._ekran_ksiega is not None:
             self._ekran_ksiega.przycisk_eksport.clicked.connect(self._eksportuj_ksiege)
             self._ekran_ksiega.natura_zadana.connect(self._ustaw_natura_ksiegi)
+            self._ekran_ksiega.korekta_vat_zadana.connect(self._korekta_vat_ksiegi)
             # Lustro linii dla `_ekran_pulpit` wyżej — ten sam sygnał, ten
             # sam odbiorca. CTA pustej księgi („Przejdź do pierwszego
             # kroku") emituje KLUCZ ekranu, a `_pokaz_ekran` przyjmuje go
@@ -957,6 +964,7 @@ class OknoGlowne(QMainWindow):
         router.zarejestruj(_POL_KSIEGA, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_NATURA, self._blad)
+        router.zarejestruj(_POL_KOREKTA_VAT, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_KOPIA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad)
@@ -1080,6 +1088,17 @@ class OknoGlowne(QMainWindow):
             polecenia.ustaw_wynagrodzenie_natura,
             wpis_id=wpis_id,
             kwota=kwota,
+        )
+
+    def _korekta_vat_ksiegi(self, rok: int) -> None:
+        if self._ekran_ksiega is None:
+            return
+        self._naglowek.status.pracuje("Zapisywanie korekty VAT po utracie zwolnienia…")
+        self.kontekst_powloki.wyslij(
+            self._watek,
+            _POL_KOREKTA_VAT,
+            polecenia.korekta_vat_po_utracie,
+            rok=rok,
         )
 
     def _eksportuj_ksiege(self) -> None:
@@ -1294,6 +1313,11 @@ class OknoGlowne(QMainWindow):
             self._naglowek.status.gotowe("Księga zaktualizowana.")
         elif id_polecenia == _POL_NATURA:
             self._naglowek.status.gotowe("Wynagrodzenie w naturze zapisane.")
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+            )
+        elif id_polecenia == _POL_KOREKTA_VAT:
+            self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
             )

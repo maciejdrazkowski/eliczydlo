@@ -72,7 +72,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 _POL_SPRAWOZDANIE = "ksiegi_sprawozdanie"
 _POL_EKSPORT = "ksiegi_sprawozdanie_eksport"
 
-_NAGLOWKI = ("Pozycja", "Tytuł", "Kwota")
+_NAGLOWKI = ("Pozycja", "Tytuł", "Kwota", "Rok poprzedni")
 
 _ZAKRES = (
     "Bilans i rachunek zysków i strat na podstawie ksiąg. To NIE jest "
@@ -99,7 +99,7 @@ def _wypelnij(tabela: QTableWidget, wiersze: tuple[WierszSprawozdania, ...]) -> 
     tabela.setRowCount(len(wiersze))
     for numer, wiersz in enumerate(wiersze):
         for kolumna, wartosc in enumerate(
-            (wiersz.pozycja, wiersz.tytul, wiersz.kwota)
+            (wiersz.pozycja, wiersz.tytul, wiersz.kwota, wiersz.kwota_poprzedni)
         ):
             tabela.setItem(numer, kolumna, QTableWidgetItem(wartosc))
 
@@ -111,6 +111,7 @@ def _nowa_tabela() -> QTableWidget:
     tabela.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
     tabela.setColumnWidth(0, 70)
     tabela.setColumnWidth(2, 110)
+    tabela.setColumnWidth(3, 110)
     return tabela
 
 

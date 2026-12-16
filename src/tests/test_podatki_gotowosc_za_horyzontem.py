@@ -151,7 +151,11 @@ def test_inwentarz_pokazuje_dokad_siegaja_zakodowane_przepisy():
     # półrocznych, których rok kalendarzowy nie domknie). Pominięcie czegokolwiek
     # innego byłoby cichą dziurą, która uspokaja.
     pominiete = set(rejestr_regul.klucze_regul()) - set(stany)
-    assert pominiete == {rejestr_regul.ODSETEKI_HANDLOWE_STOPA}, (
+    assert pominiete == {
+        rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+        rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.OPLATA_ZA_POLECENIE,
+    }, (
         "inwentarz może pominąć wyłącznie klucz z zakresem WEZWANIA"
     )
 

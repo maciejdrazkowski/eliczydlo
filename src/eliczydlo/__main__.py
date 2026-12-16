@@ -861,6 +861,8 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Zaksięgowano przychód jako kpir_wpis id={wynik.wpis_id}.")
+    if wynik.ostrzezenie is not None:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -1406,6 +1408,7 @@ def _polecenie_ksiegi_polityka_ustal(args: argparse.Namespace) -> int:
         prog_istotnosci_rmk=parsuj_kwote(args.prog_istotnosci),
         leasing=args.leasing,
         rachunek_przeplywow=args.przeplywy,
+        konto_emerytalne=args.konto_emerytalne,
     )
     print(
         f"Polityka rachunkowości {polityka_id} obowiązuje od {args.od} "
@@ -1550,6 +1553,10 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
         f"{sprawozdanie.wariant_rzis}) — okres „{sprawozdanie.okres.nazwa}”, "
         f"na dzień {sprawozdanie.na_dzien.isoformat()}"
     )
+    if sprawozdanie.okres_poprzedni is None:
+        print("Rok poprzedni: brak (pierwszy okres ksiąg albo dzień w środku okresu)")
+    else:
+        print(f"Rok poprzedni: okres „{sprawozdanie.okres_poprzedni.nazwa}”")
     for etykieta, wiersze in (
         ("AKTYWA", sprawozdanie.aktywa),
         ("PASYWA", sprawozdanie.pasywa),
@@ -1557,7 +1564,11 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
     ):
         print(f"  {etykieta}")
         for w in wiersze:
-            print(f"    {w.pozycja:<8} {w.tytul[:48]:<48} {formatuj_kwote(w.kwota):>15}")
+            poprzedni = "brak" if w.kwota_poprzedni is None else formatuj_kwote(w.kwota_poprzedni)
+            print(
+                f"    {w.pozycja:<9} {w.tytul[:48]:<48} "
+                f"{formatuj_kwote(w.kwota):>15} {poprzedni:>15}"
+            )
     print(
         f"  Wynik netto: {formatuj_kwote(sprawozdanie.wynik_netto)} "
         f"(z sald kont wynikowych: {formatuj_kwote(sprawozdanie.wynik_z_sald)})"
@@ -1572,17 +1583,27 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
         werdykt = "zgadza się"
     elif roznica_bilansu:
         werdykt = f"RÓŻNICA {formatuj_kwote(roznica_bilansu)}"
-    else:
+    elif sprawozdanie.wynik_netto != sprawozdanie.wynik_z_sald:
         werdykt = (
             "NIE ZGADZA SIĘ — bilans się domyka, ale wynik netto "
             f"{formatuj_kwote(sprawozdanie.wynik_netto)} różni się od "
             "wyniku z sald kont wynikowych "
             f"{formatuj_kwote(sprawozdanie.wynik_z_sald)}"
         )
+    else:
+        werdykt = "NIE ZGADZA SIĘ w roku poprzednim: bilans albo wynik się nie domyka"
     print(
         f"  Kontrola — aktywa {formatuj_kwote(sprawozdanie.suma_aktywow)} / "
         f"pasywa {formatuj_kwote(sprawozdanie.suma_pasywow)} — {werdykt}"
     )
+    kontrole_poprzedniego = sprawozdanie.kontrole_poprzedniego
+    if kontrole_poprzedniego is not None:
+        print(
+            f"  Kontrola roku poprzedniego — aktywa "
+            f"{formatuj_kwote(kontrole_poprzedniego.suma_aktywow)} / pasywa "
+            f"{formatuj_kwote(kontrole_poprzedniego.suma_pasywow)} — "
+            + ("zgadza się" if not kontrole_poprzedniego.rozbieznosci() else "NIE ZGADZA SIĘ")
+        )
     if plik is not None:
         print(f"  Zapisano {plik}")
     if not sprawozdanie.zgadza_sie:
@@ -2207,6 +2228,12 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
+    """`tak`/`nie` z wiersza poleceń. Brak argumentu zostaje brakiem odpowiedzi (`None`), a o tym,
+    czy profil go wymaga, decyduje usługa."""
+    return None if wartosc is None else wartosc == "tak"
+
+
 def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
     """`podatki profil zapisz` — zakłada PIERWSZY (albo kolejny, gdy w tej
     chwili nie ma żadnego otwartego) profil podatkowy.
@@ -2236,6 +2263,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2278,6 +2306,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2295,12 +2324,36 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_ustaw_metode_kasowa(args: argparse.Namespace) -> int:
+    """`podatki profil ustaw-metode-kasowa --id N --metoda-kasowa tak|nie` — odpowiedź
+    o metodzie kasowej w profilu. Ta sama funkcja co okno i strona."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_podatki.ustaw_metode_kasowa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki profil ustaw-metode-kasowa nr {args.id}"),
+            profil_id=args.id,
+            metoda_kasowa=args.metoda_kasowa == "tak",
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zapisano metodę kasową w profilu nr {args.id}: {args.metoda_kasowa}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     """`podatki profil pokaz` — czysty odczyt, ta sama funkcja
     (`uslugi.podatki.dane_profili_podatkowych`) co kartoteka ekranu 21,
     gdy ten kiedyś powstanie."""
     from datetime import date as _date
 
+    from eliczydlo.podatki import profil as podatki_profil
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -2318,7 +2371,10 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
         wyroznik = "  <-- BIEŻĄCY" if p.id == dane.biezacy_id else ""
         do = p.obowiazuje_do.isoformat() if p.obowiazuje_do else "nadal"
         print(f"  nr {p.id}: {p.obowiazuje_od.isoformat()} – {do}{wyroznik}")
-        print(f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}")
+        print(
+            f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}, "
+            f"metoda kasowa: {podatki_profil.etykieta_metody_kasowej(p.metoda_kasowa)}"
+        )
         print(f"      urząd {p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}, {p.adres_urzedu}")
 
     print()
@@ -2687,6 +2743,8 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
@@ -2764,8 +2822,12 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 kurs_pit=args.kurs_pit,
                 tabela_pit=args.tabela_pit,
                 data_publikacji_pit=args.data_kursu_pit,
+                nabywca_rozlicza_podatek=args.nabywca_rozlicza_podatek,
+                vat_ue_posrednik=args.vat_ue_posrednik,
+                vat_ue_ostatni=args.vat_ue_ostatni,
             ),
             pozycje,
+            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
         )
     except BladFormularzaFakturyError as e:
         conn.close()
@@ -2889,6 +2951,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
@@ -2897,6 +2961,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
         f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
     )
+    if wynik.ostrzezenie_zapisu is not None:
+        print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
 
     _wypisz_eksport(wynik.eksport)
@@ -3002,6 +3068,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 termin_platnosci=None,
             ),
             pozycje,
+            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
         )
     except (BladFormularzaFakturyError, FakturyError, ValueError) as e:
         conn.close()
@@ -3168,9 +3235,13 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
         print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
+        if wynik.ostrzezenie_zapisu is not None:
+            print(f"  OSTRZEŻENIE: {wynik.ostrzezenie_zapisu}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
@@ -3299,6 +3370,84 @@ def _jpk_kr_pd_potwierdz_zakres(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Potwierdzono zakres w dzienniku: {', '.join(zakresy)}")
+    conn.close()
+    return 0
+
+
+def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
+    """Wpis dnia zmiany danych JDG: od niego program liczy termin 7 dni na wniosek w CEIDG."""
+    from datetime import date
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
+
+    try:
+        data = date.fromisoformat(args.data)
+    except ValueError:
+        print("BŁĄD: dzień zmiany ma postać RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zmiana_danych.zapisz(
+            cfg, conn, data, kontekst=_kontekst(cfg, "podmiot zmiana-danych")
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}.")
+    print("Terminy zgłoszeń (7 dni od zmiany) są w skrzynce pracy i na pulpicie.")
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_lokalne_zapisz(args: argparse.Namespace) -> int:
+    """Wpis decyzji albo deklaracji podatku lokalnego za rok z ratami (korekta zastępuje wpis)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        decyzja = uslugi_podatki_lokalne.zapisz_decyzje(
+            cfg,
+            conn,
+            args.rok,
+            args.podatek,
+            args.dokument,
+            "\n".join(args.rata),
+            kontekst=_kontekst(cfg, "podatki-lokalne zapisz"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(
+        f"Wpisano: {uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, "
+        f"{uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}, rok {decyzja.rok}."
+    )
+    for rata in decyzja.raty:
+        print(f"  rata {rata.termin:%d.%m.%Y}: {formatuj_kwote(rata.kwota)} zł")
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
+    """Wypisuje decyzje i deklaracje podatków lokalnych za rok z ratami."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+
+    _cfg, conn = _otworz_baze(args)
+    decyzje = uslugi_podatki_lokalne.decyzje(conn, args.rok)
+    if not decyzje:
+        print(f"Za {args.rok} r. nie ma wpisanej decyzji ani deklaracji podatków lokalnych.")
+    for decyzja in decyzje:
+        print(
+            f"{uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}: "
+            f"{uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, rok {decyzja.rok}"
+        )
+        for rata in decyzja.raty:
+            print(f"  rata {rata.termin:%d.%m.%Y}: {formatuj_kwote(rata.kwota)} zł")
     conn.close()
     return 0
 
@@ -3791,10 +3940,17 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             faktura_zakupu_id=args.faktura,
             kwota=kwota,
         )
+        koszt = (
+            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+            if args.faktura is not None
+            else None
+        )
     finally:
         conn.close()
 
     print(wynik.komunikat)
+    if koszt is not None:
+        print(koszt.tekst)
     return 0 if wynik.wolno_placic else 1
 
 
@@ -3866,6 +4022,63 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         komunikat = komunikaty[pozycja.faktura_zakupu_id]
         if komunikat is not None:
             print("    " + komunikat)
+    return 0
+
+
+def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
+    """`kontrahenci zaw-nr --nip --rachunek [--data]`: zapisuje, że złożono
+    zawiadomienie ZAW-NR dla rachunku. Bez tego zapisu program wykluczałby
+    koszt z zapłaty, którą zawiadomienie przywraca (faktura sprzed 1.01.2027)."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=args.nip,
+            rachunek=args.rachunek,
+            data_zlozenia=dzien,
+            kontekst=_kontekst(cfg, "kontrahenci zaw-nr"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano ZAW-NR dla NIP {args.nip}, rachunek {args.rachunek}, z dnia {dzien.isoformat()}.")
+    return 0
+
+
+def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int:
+    """`kontrahenci zaplata-bez-rachunku --faktura --kwota [--data]`: zapisuje
+    zapłatę bez rachunku płatniczego i od razu pokazuje komunikat kosztu
+    dla faktury. Taka zapłata nie przechodzi przez wyciąg, więc bez zapisu
+    nie istnieje dla programu."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        kwota = uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=args.faktura,
+            data=dzien,
+            kwota_tekst=args.kwota,
+            kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku"),
+        )
+        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Zapisano zapłatę bez rachunku {formatuj_kwote(kwota)} zł z dnia "
+        f"{dzien.isoformat()} za fakturę id={args.faktura}."
+    )
+    print(koszt.tekst)
     return 0
 
 
@@ -6617,6 +6830,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     kandydatem, `--brak-dopasowania` zapisuje, że żaden nie pasuje (to
     też jest 
     zapisana, żeby pozycja nie wracała do przejrzenia w nieskończoność)."""
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -6637,8 +6851,9 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             faktura_id=faktura_id,
             typ=typ,
             kontekst=_kontekst(cfg, powod),
+            kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
         )
-    except (BankError, NieprawidloweDaneError) as e:
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -6681,6 +6896,37 @@ def _polecenie_rejestr_vat_eksportuj_zakup(args: argparse.Namespace) -> int:
     if not pliki:
         print("Brak pozycji w rejestrze VAT zakupu — nic do wyeksportowania.")
     _wypisz_eksport(pliki)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny"),
+            rodzaj=args.rodzaj,
+            data_zdarzenia=args.data,
+            nazwa_odbiorcy=args.odbiorca,
+            wartosc=args.wartosc,
+            stawka=args.stawka,
+            ilosc=args.ilosc,
+            odliczenie=args.odliczenie,
+            ewidencja=args.ewidencja,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(wynik.opis)
+    if wynik.kwoty:
+        pola = ", ".join(f"{k.upper()} {v}" for k, v in wynik.kwoty.items())
+        print(f"  {pola} (rejestr_vat_wewnetrzny id={wynik.rejestr_id})")
     conn.close()
     return 0
 
@@ -7502,6 +7748,60 @@ def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
         f"Zakup id={args.faktura_id} oznaczony jako nie-środek. Pozycja skrzynki zamknięta; "
         "koszt w KPiR bez zmian."
     )
+    conn.close()
+    return 0
+
+
+def _polecenie_kpir_korekta_vat(args: argparse.Namespace) -> int:
+    """`kpir korekta-vat --rok R`: korekta kosztu o VAT odliczony po utracie zwolnienia
+    (art. 113 ust. 5 VAT, objaśnienie 15). Wpis idzie do miesiąca po miesiącu utraty."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+            cfg, conn, kontekst=_kontekst(cfg, "kpir korekta-vat"), rok=args.rok
+        )
+    except (ValueError, KpirError) as e:
+        print(f"BLĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Korekta kosztu o VAT wpisana jako kpir_wpis id={wynik.wpis_id} za {wynik.miesiac}: "
+        f"VAT {wynik.kwota_vat} zł, koszty zmniejszone o {wynik.redukcja} zł, "
+        f"przychód {wynik.przychod} zł."
+    )
+    _wypisz_eksport(wynik.eksport)
+    conn.close()
+    return 0
+
+
+def _polecenie_kpir_reprezentacja(args: argparse.Namespace) -> int:
+    """`kpir reprezentacja --faktura-id N`: człowiek oznacza zakup jako reprezentację
+    (art. 23 ust. 1 pkt 23 PIT), koszt w KPiR przy księgowaniu wyniesie zero."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.oznacz_zakup_jako_reprezentacje(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "kpir reprezentacja"),
+            faktura_zakupu_id=args.faktura_id,
+            reprezentacja=not args.cofnij,
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    if args.cofnij:
+        print(f"Zakup id={args.faktura_id}: cofnięto oznaczenie reprezentacji.")
+    else:
+        print(
+            f"Zakup id={args.faktura_id} oznaczony jako reprezentacja. Przy księgowaniu "
+            "koszt w KPiR wyniesie zero."
+        )
     conn.close()
     return 0
 
@@ -8388,6 +8688,41 @@ def _polecenie_monitoring_potwierdz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_zdarzenia(args: argparse.Namespace) -> int:
+    """`zdarzenia dodaj` i `zdarzenia pkd-potwierdz`: człowiek wpisuje datę
+    zdarzenia podmiotu albo potwierdza kod PKD (`uslugi.zdarzenia_podmiotu`).
+    Ślad zostaje w dzienniku zdarzeń, a terminy liczy skrzynka."""
+    from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.zdarzenia_polecenie == "pkd-potwierdz":
+            potwierdzenie = uslugi_zdarzenia.potwierdz_pkd(
+                cfg, conn, kontekst=_kontekst(cfg, "zdarzenia pkd-potwierdz")
+            )
+            print(f"Kod PKD {potwierdzenie.pkd} potwierdzony (wpis w dzienniku zdarzeń).")
+            return 0
+        zdarzenie = uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj=args.rodzaj,
+            data=date.fromisoformat(args.data),
+            kontekst=_kontekst(cfg, "zdarzenia dodaj"),
+            forma=args.forma,
+            kapital=args.kapital,
+            udzial=args.udzial,
+            oplaty=args.oplaty,
+            bilans=None if args.bilans is None else date.fromisoformat(args.bilans),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD (zdarzenia podmiotu): {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano zdarzenie {zdarzenie.rodzaj} z dnia {zdarzenie.data.isoformat()}.")
+    print("Dowód: wpis zdarzenie_podmiotu w dziennik_zdarzen.")
+    return 0
+
+
 def _polecenie_diagnostyka_stan(args: argparse.Namespace) -> int:
     """`diagnostyka stan` — to samo co ekran Diagnostyka
     (`uslugi.diagnostyka.stan_systemu`). Czysty odczyt; wartości sekretów
@@ -9216,6 +9551,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
             f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
         )
+        if wynik.ostrzezenie_zapisu is not None:
+            print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
@@ -9813,6 +10150,40 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
         print(f"PIT-11 za {args.rok}: {wynik.sciezka} (SHA-256 {wynik.sha256})")
     print("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
     return 0
+
+
+def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        termin = uslugi_place.zapisz_wniosek_pit11(
+            conn,
+            kontekst=_kontekst(cfg, "place pit11-wniosek"),
+            rok=args.rok,
+            pesel=args.osoba,
+            data_wniosku=args.data,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Wniosek o PIT-11 za {args.rok} r. zapisany. Informacja do {termin.strftime('%d.%m.%Y')} "
+        "(urząd i podatnik)."
+    )
+    return 0
+
+
+def _polecenie_place_pit8(args: argparse.Namespace) -> int:
+    from eliczydlo.podatki import pit8ar as podatki_pit8ar
+
+    try:
+        podatki_pit8ar.odmowa_wystawienia(f"PIT-{args.rodzaj}", args.rok)
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+    return 1
 
 
 def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
@@ -10966,6 +11337,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    korekta_vat_parser = kpir_sub.add_parser(
+        "korekta-vat",
+        help="korekta kosztu o VAT po utracie zwolnienia z VAT (art. 113 ust. 5 VAT): wpis w miesiącu po utracie",
+    )
+    korekta_vat_parser.add_argument("--rok", type=int, required=True, metavar="RRRR")
+
+    reprezentacja_parser = kpir_sub.add_parser(
+        "reprezentacja",
+        help="oznacz zakup jako reprezentację (art. 23 ust. 1 pkt 23 PIT): koszt zerowany; tylko przed zaksięgowaniem",
+    )
+    reprezentacja_parser.add_argument("--faktura-id", type=int, required=True, metavar="ID")
+    reprezentacja_parser.add_argument(
+        "--cofnij", action="store_true", help="cofa oznaczenie reprezentacji"
+    )
+
     reguly_zakupu_parser = kpir_sub.add_parser(
         "reguly-zakupu",
         help="reguły księgowania zakupu według NIP sprzedawcy (podpowiedzi, nie same księgowanie)",
@@ -11594,6 +11980,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--przeplywy", required=True, choices=("sporzadzany", "pominiety"),
         help="rachunek przepływów pieniężnych i zestawienie zmian w kapitale",
     )
+    ksiegi_polityka_ustal.add_argument(
+        "--konto-emerytalne", metavar="405.KONTO", default=None,
+        help=(
+            "analityka konta 405, na której księguje się część emerytalną składki "
+            "(wiersz „w tym: emerytalne” w sprawozdaniu); wymagana, gdy na koncie 405 są kwoty"
+        ),
+    )
 
     ksiegi_polityka_pokaz = ksiegi_polityka_sub.add_parser(
         "pokaz", help="polityka obowiązująca danego dnia i lista uproszczeń"
@@ -11911,6 +12304,49 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     monitoring_potwierdz_parser.set_defaults(monitoring_polecenie="potwierdz")
 
+    zdarzenia_parser = subparsers.add_parser(
+        "zdarzenia",
+        help="daty zdarzeń spółki (KRS, umowa, uchwała) i potwierdzenie kodu PKD",
+    )
+    zdarzenia_sub = zdarzenia_parser.add_subparsers(dest="zdarzenia_polecenie")
+    zdarzenia_dodaj_parser = zdarzenia_sub.add_parser(
+        "dodaj",
+        help="wpisz datę zdarzenia podmiotu (zostaje ślad w dzienniku, terminy liczy skrzynka)",
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=("wpis_krs", "zbycie_udzialow", "zmiana_krs", "umowa_spolki", "uchwala_zatwierdzenia"),
+        help="wpis_krs, zbycie_udzialow, zmiana_krs, umowa_spolki albo uchwala_zatwierdzenia",
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="data zdarzenia (wpisu, zawarcia, zbycia, uchwały)"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--forma", choices=("s24", "notarialna"), default=None, help="umowa spółki: s24 albo notarialna"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--kapital", default=None, metavar="ZŁ", help="umowa spółki: kapitał zakładowy w złotych"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--udzial", default=None, metavar="ZŁ", help="umowa spółki: wartość najniższego udziału w złotych"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--oplaty", default=None, metavar="ZŁ", help="umowa S24: opłaty sądowe i notarialne w złotych (0 też)"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--bilans",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="uchwała zatwierdzająca: dzień bilansowy okresu, którego dotyczy",
+    )
+    zdarzenia_dodaj_parser.set_defaults(zdarzenia_polecenie="dodaj")
+    zdarzenia_pkd_parser = zdarzenia_sub.add_parser(
+        "pkd-potwierdz",
+        help="potwierdź, że firma ma kod PKD 2025 z konfiguracji (od 1.01.2027)",
+    )
+    zdarzenia_pkd_parser.set_defaults(zdarzenia_polecenie="pkd-potwierdz")
+
     podatki_parser = subparsers.add_parser("podatki", help="wyliczenia PIT-36L i dane do DRA")
     podatki_sub = podatki_parser.add_subparsers(dest="podatki_polecenie")
 
@@ -12064,6 +12500,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
     )
+    profil_zapisz.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -12099,6 +12539,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
     )
+    profil_zaplanuj.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
 
     profil_pokaz = profil_sub.add_parser(
         "pokaz", help="pokaż profile i wskaż, który obejmuje wskazany dzień"
@@ -12106,6 +12550,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_pokaz.add_argument(
         "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
     )
+
+    profil_ustaw = profil_sub.add_parser(
+        "ustaw-metode-kasowa",
+        help="wpisz odpowiedź o metodzie kasowej (art. 21 ust. 1 ustawy o VAT) w profilu",
+    )
+    profil_ustaw.add_argument("--id", type=int, required=True, help="nr profilu z `podatki profil pokaz`")
+    profil_ustaw.add_argument("--metoda-kasowa", required=True, choices=["tak", "nie"])
 
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
     profil_historia.add_argument("--id", type=int, required=True)
@@ -12510,6 +12961,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default="nip",
         choices=["nip", "vat_ue", "nr_id"],
         help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE",
+    )
+    wystaw_parser.add_argument(
+        "--nabywca-rozlicza-podatek",
+        default=None,
+        choices=["tak", "nie"],
+        help="wymagane przy np I: tak, gdy nabywca rozlicza podatek (odwrotne obciążenie, art. 106e ust. 1 pkt 18)",
+    )
+    wystaw_parser.add_argument(
+        "--vat-ue-posrednik",
+        default=None,
+        choices=["tak", "nie"],
+        help="wymagane przy WDT: tak, gdy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej",
+    )
+    wystaw_parser.add_argument(
+        "--vat-ue-ostatni",
+        default=None,
+        metavar="NR_VAT_UE",
+        help="przy pośrednikiem: numer VAT UE ostatniego w kolejności podatnika, np. DE123456789",
     )
     wystaw_parser.add_argument(
         "--kurs-vat", default=None, metavar="KURS",
@@ -13354,6 +13823,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko wypisz pozycje ewidencji na stdout, bez zapisu pliku i bez walidacji XSD",
     )
 
+    # --- podatki lokalne (decyzje i deklaracje z ratami, wpisuje człowiek) ---
+    podatki_lokalne_parser = subparsers.add_parser(
+        "podatki-lokalne",
+        help="decyzje i deklaracje podatku od nieruchomości i od środków transportowych z ratami",
+    )
+    podatki_lokalne_sub = podatki_lokalne_parser.add_subparsers(
+        dest="podatki_lokalne_polecenie", required=True
+    )
+    pl_zapisz = podatki_lokalne_sub.add_parser(
+        "zapisz", help="wpisz decyzję albo deklarację za rok; korekta zastępuje poprzedni wpis"
+    )
+    pl_zapisz.add_argument("--rok", type=int, required=True)
+    pl_zapisz.add_argument(
+        "--podatek", required=True, help="nieruchomosci albo srodki_transportowe"
+    )
+    pl_zapisz.add_argument("--dokument", required=True, help="decyzja albo deklaracja")
+    pl_zapisz.add_argument(
+        "--rata",
+        action="append",
+        required=True,
+        metavar="RRRR-MM-DD;KWOTA",
+        help="rata: termin i kwota po średniku, np. 15.05.2027;1234,56; powtórz dla każdej raty",
+    )
+    pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
+    pl_stan.add_argument("--rok", type=int, required=True)
+
     # --- plik (wynikowe pliki czekające na zapis po wpisie w dzienniku) ---
     plik_parser = subparsers.add_parser(
         "plik",
@@ -13413,6 +13908,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="brak_dopasowania",
         action="store_true",
         help="żaden kandydat nie pasuje — zapisz rozstrzygnięcie, żeby pozycja nie wracała do przejrzenia",
+    )
+    bank_rozstrzygnij_parser.add_argument(
+        "--kurs",
+        default=None,
+        metavar="KURS",
+        help=(
+            "kurs NBP z ostatniego dnia roboczego przed zapłatą; tylko przy rachunku w walucie faktury "
+            "(art. 24c ust. 4 ustawy o PIT), przy zapłacie w złotych kurs wynika z kwoty"
+        ),
     )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
@@ -13629,6 +14133,48 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rejestr_vat_sub.add_parser(
         "eksportuj-zakup", help="zregeneruj dane/eksport/rejestr-vat-zakup-{rok}.csv"
     )
+    wewnetrzny_parser = rejestr_vat_sub.add_parser(
+        "dokument-wewnetrzny",
+        help="dowód WEW dla nieodpłatnego przekazania, użycia albo świadczenia (VAT należny bez faktury)",
+    )
+    wewnetrzny_parser.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=["przekazanie", "prezent", "uzycie", "usluga"],
+        help="przekazanie: towar na cele osobiste (art. 7 ust. 2); prezent: towar na cele działalności "
+        "(art. 7 ust. 3-4); uzycie: towar z firmy na cele inne niż działalność (art. 8 ust. 2 pkt 1); "
+        "usluga: nieodpłatna usługa (art. 8 ust. 2 pkt 2)",
+    )
+    wewnetrzny_parser.add_argument(
+        "--data", required=True, metavar="YYYY-MM-DD", help="dzień przekazania, użycia albo świadczenia"
+    )
+    wewnetrzny_parser.add_argument(
+        "--odbiorca", required=True, help="kto dostał nieodpłatnie (imię i nazwisko albo nazwa)"
+    )
+    wewnetrzny_parser.add_argument(
+        "--wartosc",
+        required=True,
+        metavar="KWOTA",
+        help="cena nabycia towaru albo koszt świadczenia, bez VAT, za całą pozycję w złotych",
+    )
+    wewnetrzny_parser.add_argument(
+        "--stawka", required=True, choices=["23", "8", "5"], help="stawka VAT towaru albo usługi"
+    )
+    wewnetrzny_parser.add_argument(
+        "--ilosc", default=None, metavar="N", help="tylko prezent: liczba sztuk w pozycji"
+    )
+    wewnetrzny_parser.add_argument(
+        "--odliczenie",
+        choices=["tak", "nie", "czesciowe"],
+        default=None,
+        help="czy przysługiwało pełne prawo do odliczenia VAT z nabycia (czesciowe odmawia); wymagane poza usługą",
+    )
+    wewnetrzny_parser.add_argument(
+        "--ewidencja",
+        choices=["tak", "nie"],
+        default=None,
+        help="tylko prezent: tak, gdy prowadzisz ewidencję pozwalającą ustalić, komu go dano",
+    )
 
     # --- kontrahenci ---
     kontrahenci_parser = subparsers.add_parser("kontrahenci", help="weryfikacja kontrahentów")
@@ -13683,6 +14229,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="RRRR-MM-DD",
         help="dzień planowanej zapłaty (domyślnie dziś); od 1.01.2027 r. komunikat MPP podaje numer KSeF",
+    )
+
+    zaw_nr_parser = kontrahenci_sub.add_parser(
+        "zaw-nr",
+        help="zapisz złożenie zawiadomienia ZAW-NR (art. 117ba § 3 pkt 2 Ordynacji) dla rachunku",
+    )
+    zaw_nr_parser.add_argument("--nip", required=True, help="NIP dostawcy, do którego zapłacono")
+    zaw_nr_parser.add_argument("--rachunek", required=True, metavar="NRB", help="rachunek, na który zapłacono")
+    zaw_nr_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień złożenia zawiadomienia (domyślnie dziś)",
+    )
+
+    zaplata_parser = kontrahenci_sub.add_parser(
+        "zaplata-bez-rachunku",
+        help="zapisz zapłatę faktury zakupu bez rachunku płatniczego (gotówką), wyklucza koszt",
+    )
+    zaplata_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    zaplata_parser.add_argument("--kwota", required=True, help="kwota zapłaty, dodatnia")
+    zaplata_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień zapłaty (domyślnie dziś)",
     )
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
@@ -13996,6 +14568,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     podmiot_sub.add_parser("lista", help="wypisz podmioty znane programowi")
+    podmiot_zmiana = podmiot_sub.add_parser(
+        "zmiana-danych", help="wpisz dzień zmiany danych JDG (termin wniosku w CEIDG, wpis w dzienniku zdarzeń)"
+    )
+    podmiot_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień zmiany danych")
     podmiot_sub.add_parser(
         "zarejestruj",
         help=(
@@ -14635,6 +15211,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--osoba", default=None, metavar="PESEL", help="tylko ta osoba; brak = wszyscy"
     )
     place_pit11_parser.add_argument("--katalog", required=True, metavar="KATALOG")
+    place_pit11_wniosek = place_sub.add_parser(
+        "pit11-wniosek",
+        help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku",
+    )
+    place_pit11_wniosek.add_argument("--rok", type=int, required=True)
+    place_pit11_wniosek.add_argument("--osoba", required=True, metavar="PESEL")
+    place_pit11_wniosek.add_argument(
+        "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+        help="dzień, w którym pracownik złożył wniosek na piśmie",
+    )
+    place_pit8 = place_sub.add_parser(
+        "pit8", help="PIT-8AR i PIT-8C: program ich nie wystawia, podaje, gdzie złożyć"
+    )
+    place_pit8.add_argument("--rodzaj", required=True, choices=["8AR", "8C"])
+    place_pit8.add_argument("--rok", type=int, required=True)
 
     # --- pit37 ---
     from eliczydlo.podatki import pit37 as podatki_pit37
@@ -14965,6 +15556,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_kpir_zaksieguj_zakup_zagraniczny(args)
             if args.zaksieguj_typ == "przychod":
                 return _polecenie_kpir_zaksieguj_przychod(args)
+        if args.kpir_polecenie == "korekta-vat":
+            return _polecenie_kpir_korekta_vat(args)
+        if args.kpir_polecenie == "reprezentacja":
+            return _polecenie_kpir_reprezentacja(args)
         if args.kpir_polecenie == "reguly-zakupu":
             if args.reguly_zakupu_polecenie == "lista":
                 return _polecenie_kpir_reguly_zakupu_lista(args)
@@ -15149,6 +15744,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_zaplanuj_zmiane(args)
             if args.profil_polecenie == "pokaz":
                 return _polecenie_podatki_profil_pokaz(args)
+            if args.profil_polecenie == "ustaw-metode-kasowa":
+                return _polecenie_podatki_profil_ustaw_metode_kasowa(args)
             if args.profil_polecenie == "historia":
                 return _polecenie_podatki_profil_historia(args)
             if args.profil_polecenie == "status":
@@ -15367,6 +15964,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ):
         return _polecenie_kontrahenci_do_zaplaty(args)
 
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaw-nr"
+    ):
+        return _polecenie_kontrahenci_zaw_nr(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku"
+    ):
+        return _polecenie_kontrahenci_zaplata_bez_rachunku(args)
+
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
         return _polecenie_kurs_nbp(args)
     if args.polecenie == "kontrahenci" and (
@@ -15490,6 +16097,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_eksportuj_sprzedaz(args)
         if args.rejestr_vat_polecenie == "eksportuj-zakup":
             return _polecenie_rejestr_vat_eksportuj_zakup(args)
+        if args.rejestr_vat_polecenie == "dokument-wewnetrzny":
+            return _polecenie_rejestr_vat_dokument_wewnetrzny(args)
 
     # --- parytet z oknem ---
     # Bramy rodzaju księgi grup `kpir` i `podatki` biegną wyżej, w ich
@@ -15551,6 +16160,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_monitoring_stan(args)
         if args.monitoring_polecenie == "potwierdz":
             return _polecenie_monitoring_potwierdz(args)
+    if args.polecenie == "zdarzenia" and args.zdarzenia_polecenie == "dodaj":
+        return _polecenie_zdarzenia(args)
+    if args.polecenie == "zdarzenia" and args.zdarzenia_polecenie == "pkd-potwierdz":
+        return _polecenie_zdarzenia(args)
     if args.polecenie == "diagnostyka" and args.diagnostyka_polecenie == "stan":
         return _polecenie_diagnostyka_stan(args)
     if args.polecenie == "serwis":
@@ -15629,6 +16242,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit11_adres(args)
         if args.place_polecenie == "pit11":
             return _polecenie_place_pit11(args)
+        if args.place_polecenie == "pit11-wniosek":
+            return _polecenie_place_pit11_wniosek(args)
+        if args.place_polecenie == "pit8":
+            return _polecenie_place_pit8(args)
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:
         if args.place_pit4r_polecenie == "zbuduj":
             return _polecenie_place_pit4r_zbuduj(args)
@@ -15706,6 +16323,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if getattr(args, "edeklaracje_polecenie", None) in ("wyslij", "status"):
             return _polecenie_edeklaracje(args)
     # --- edeklaracje (koniec dyspozytora) ---
+
+    if args.polecenie == "podmiot" and args.podmiot_polecenie == "zmiana-danych":
+        return _polecenie_podmiot_zmiana_danych(args)
+    if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "zapisz":
+        return _polecenie_podatki_lokalne_zapisz(args)
+    if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "stan":
+        return _polecenie_podatki_lokalne_stan(args)
 
     if args.polecenie == "plik" and args.plik_polecenie == "ponow":
         return _polecenie_plik_ponow(args)

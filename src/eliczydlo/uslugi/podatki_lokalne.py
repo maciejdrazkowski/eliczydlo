@@ -1,0 +1,250 @@
+"""Podatki lokalne JDG: wpis decyzji albo deklaracji i jej rat.
+
+Dotyczy podatku od nieruchomości i podatku od środków transportowych. Program nie liczy stawek
+i nie sprawdza górnych granic z obwieszczenia MF: kwoty rat i ich terminy wpisuje człowiek
+z decyzji gminy albo z deklaracji. Rata to termin przesuwany na dzień roboczy (art. 12 OP)
+i koszt, który pokazuje skrzynka pracy.
+
+Brak wpisu za rok to pozycja braku, gdy poprzednie lata ten podatek miały wpisany. Program
+nie wie, czy podatek w tym roku w ogóle jest, więc nie zakłada go sam, tylko pyta o wpis
+za rok, który już był.
+
+Decyzja za rok i podatek jest jedna. Korekta zastępuje jej raty, a dawny stan trafia do
+dziennika zdarzeń jako `dane_przed`.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+
+OPERACJA = "podatek_lokalny.zapisz_decyzje"
+ENCJA = "podatek_lokalny"
+
+PODATKI: dict[str, str] = {
+    "nieruchomosci": "podatek od nieruchomości",
+    "srodki_transportowe": "podatek od środków transportowych",
+}
+DOKUMENTY: dict[str, str] = {"decyzja": "decyzja gminy", "deklaracja": "deklaracja"}
+
+_ROK_OD = 2000
+_ROK_DO = 2100
+
+
+@dataclass(frozen=True)
+class Rata:
+    termin: date
+    kwota: Decimal
+
+
+@dataclass(frozen=True)
+class Decyzja:
+    id: int
+    rok: int
+    podatek: str
+    dokument: str
+    raty: tuple[Rata, ...]
+
+
+@dataclass(frozen=True)
+class Brak:
+    podatek: str
+    rok: int
+
+
+def parsuj_raty(tekst: str) -> tuple[Rata, ...]:
+    """Wiersze `termin;kwota`, po jednym na ratę. Termin to RRRR-MM-DD albo DD.MM.RRRR,
+    kwota z przecinkiem albo kropką. Ta sama funkcja czyta okno, stronę i CLI."""
+    wiersze = [wiersz.strip() for wiersz in tekst.splitlines() if wiersz.strip()]
+    if not wiersze:
+        raise NieprawidloweDaneError(
+            "Podaj co najmniej jedną ratę w postaci termin;kwota.",
+            kod="podatek_lokalny.brak_rat",
+        )
+    raty: list[Rata] = []
+    for numer, wiersz in enumerate(wiersze, start=1):
+        czesci = wiersz.split(";")
+        if len(czesci) != 2:
+            raise NieprawidloweDaneError(
+                f"Rata {numer}: wpisz termin i kwotę po średniku, np. 15.05.2027;1234,56.",
+                kod="podatek_lokalny.nieprawidlowa_rata",
+            )
+        raty.append(Rata(termin=_termin(czesci[0].strip(), numer), kwota=parsuj_kwote(czesci[1])))
+    return tuple(raty)
+
+
+def zapisz_decyzje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    podatek: str,
+    dokument: str,
+    raty_tekst: str,
+    *,
+    kontekst: Kontekst,
+) -> Decyzja:
+    """Wpisuje decyzję albo deklarację podatku za rok. Odmowa, gdy brakuje czegokolwiek
+    z tego, co program musi znać: podatku z listy, rodzaju dokumentu, każdej kwoty raty
+    i terminu w tym roku."""
+    _wymagaj_jdg(cfg)
+    if not _ROK_OD <= rok <= _ROK_DO:
+        raise NieprawidloweDaneError(
+            f"Rok decyzji musi być w zakresie {_ROK_OD} do {_ROK_DO}.",
+            kod="podatek_lokalny.nieprawidlowy_rok",
+        )
+    if podatek not in PODATKI:
+        raise NieprawidloweDaneError(
+            f"Nieznany podatek {podatek!r}. Dozwolone: {', '.join(PODATKI)}.",
+            kod="podatek_lokalny.nieznany_podatek",
+        )
+    if dokument not in DOKUMENTY:
+        raise NieprawidloweDaneError(
+            f"Nieznany rodzaj dokumentu {dokument!r}. Dozwolone: {', '.join(DOKUMENTY)}.",
+            kod="podatek_lokalny.nieznany_dokument",
+        )
+    raty = parsuj_raty(raty_tekst)
+    for rata in raty:
+        if rata.termin.year != rok:
+            raise NieprawidloweDaneError(
+                f"Termin raty {rata.termin:%d.%m.%Y} nie należy do roku {rok}.",
+                kod="podatek_lokalny.termin_poza_rokiem",
+            )
+        if rata.kwota <= 0 or rata.kwota != rata.kwota.quantize(Decimal("0.01")):
+            raise NieprawidloweDaneError(
+                f"Kwota raty {rata.termin:%d.%m.%Y} musi być dodatnia i podana w złotych z groszami.",
+                kod="podatek_lokalny.nieprawidlowa_kwota",
+            )
+    if len({rata.termin for rata in raty}) != len(raty):
+        raise NieprawidloweDaneError(
+            "Ten sam termin raty występuje dwa razy.",
+            kod="podatek_lokalny.powtorzony_termin",
+        )
+
+    with transakcja(conn):
+        przed = _decyzja_roku(conn, rok, podatek)
+        if przed is not None:
+            conn.execute("DELETE FROM podatek_lokalny_rata WHERE decyzja_id = ?", (przed.id,))
+            conn.execute("DELETE FROM podatek_lokalny_decyzja WHERE id = ?", (przed.id,))
+        kursor = conn.execute(
+            "INSERT INTO podatek_lokalny_decyzja (rok, podatek, dokument) VALUES (?, ?, ?)",
+            (rok, podatek, dokument),
+        )
+        decyzja_id = wymagany_lastrowid(kursor)
+        conn.executemany(
+            "INSERT INTO podatek_lokalny_rata (decyzja_id, termin, kwota_grosze) VALUES (?, ?, ?)",
+            [(decyzja_id, rata.termin.isoformat(), int(rata.kwota * 100)) for rata in raty],
+        )
+        nowa = _decyzja_po_id(conn, decyzja_id)
+        dziennik.zapisz(
+            conn,
+            OPERACJA,
+            ENCJA,
+            dane_przed=_slownik(przed) if przed is not None else None,
+            dane_po=_slownik(nowa),
+            encja_id=decyzja_id,
+        )
+    return nowa
+
+
+def decyzje(conn: sqlite3.Connection, rok: int) -> tuple[Decyzja, ...]:
+    """Wpisane decyzje i deklaracje za rok, z ratami, w kolejności podatków z `PODATKI`."""
+    identyfikatory = conn.execute(
+        "SELECT id FROM podatek_lokalny_decyzja WHERE rok = ? ORDER BY podatek",
+        (rok,),
+    ).fetchall()
+    return tuple(_decyzja_po_id(conn, wiersz[0]) for wiersz in identyfikatory)
+
+
+def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Raty wszystkich wpisanych decyzji, w formie dla `terminy_jednorazowe` (przesuwane)."""
+    wiersze = conn.execute(
+        "SELECT d.rok, d.podatek, d.dokument, r.termin, r.kwota_grosze "
+        "FROM podatek_lokalny_rata AS r "
+        "JOIN podatek_lokalny_decyzja AS d ON d.id = r.decyzja_id "
+        "ORDER BY r.termin, d.podatek"
+    ).fetchall()
+    return [
+        (
+            date.fromisoformat(termin),
+            f"Rata: {PODATKI[podatek]} za {rok} ({DOKUMENTY[dokument]}), "
+            f"{formatuj_kwote(Decimal(grosze) / 100)} zł",
+        )
+        for rok, podatek, dokument, termin, grosze in wiersze
+    ]
+
+
+def braki(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Brak, ...]:
+    """Podatki, które w poprzednich latach miały wpis, a za bieżący rok go nie ma."""
+    wynik: list[Brak] = []
+    for podatek in PODATKI:
+        wiersze = conn.execute(
+            "SELECT rok FROM podatek_lokalny_decyzja WHERE podatek = ?", (podatek,)
+        ).fetchall()
+        lata = [wiersz[0] for wiersz in wiersze]
+        if dzisiaj.year not in lata and any(rok < dzisiaj.year for rok in lata):
+            wynik.append(Brak(podatek=podatek, rok=dzisiaj.year))
+    return tuple(wynik)
+
+
+def _wymagaj_jdg(cfg: Konfiguracja) -> None:
+    if prowadzi_ksiegi_handlowe(cfg):
+        raise KsiegiError(
+            "Podatki lokalne w tym programie są wpisywane dla JDG. Spółka ich jeszcze nie ma.",
+            kod="podatek_lokalny.tylko_jdg",
+        )
+
+
+def _termin(napis: str, numer: int) -> date:
+    for format_daty in ("%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(napis, format_daty).date()
+        except ValueError:
+            continue
+    raise NieprawidloweDaneError(
+        f"Rata {numer}: termin {napis!r} nie jest datą. Wpisz RRRR-MM-DD albo DD.MM.RRRR.",
+        kod="podatek_lokalny.nieprawidlowy_termin",
+    )
+
+
+def _decyzja_roku(conn: sqlite3.Connection, rok: int, podatek: str) -> Decyzja | None:
+    wiersz = conn.execute(
+        "SELECT id FROM podatek_lokalny_decyzja WHERE rok = ? AND podatek = ?",
+        (rok, podatek),
+    ).fetchone()
+    return None if wiersz is None else _decyzja_po_id(conn, wiersz[0])
+
+
+def _decyzja_po_id(conn: sqlite3.Connection, decyzja_id: int) -> Decyzja:
+    rok, podatek, dokument = conn.execute(
+        "SELECT rok, podatek, dokument FROM podatek_lokalny_decyzja WHERE id = ?",
+        (decyzja_id,),
+    ).fetchone()
+    raty = tuple(
+        Rata(termin=date.fromisoformat(termin), kwota=Decimal(grosze) / 100)
+        for termin, grosze in conn.execute(
+            "SELECT termin, kwota_grosze FROM podatek_lokalny_rata "
+            "WHERE decyzja_id = ? ORDER BY termin",
+            (decyzja_id,),
+        ).fetchall()
+    )
+    return Decyzja(id=decyzja_id, rok=rok, podatek=podatek, dokument=dokument, raty=raty)
+
+
+def _slownik(decyzja: Decyzja) -> dict[str, object]:
+    return {
+        "rok": decyzja.rok,
+        "podatek": decyzja.podatek,
+        "dokument": decyzja.dokument,
+        "raty": [{"termin": rata.termin.isoformat(), "kwota": str(rata.kwota)} for rata in decyzja.raty],
+    }

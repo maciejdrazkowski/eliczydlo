@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from typing import NoReturn
 
 from eliczydlo.bledy import NieprawidloweDaneError
 
@@ -43,3 +44,17 @@ def wiersz_pit8ar(przychod: Decimal, stawka: Decimal) -> WierszPit8ar:
         )
     podatek = (przychod * stawka).quantize(ZLOTO, rounding=ROUND_HALF_UP)
     return WierszPit8ar(przychod=przychod, stawka=stawka, podatek=podatek)
+
+
+def odmowa_wystawienia(rodzaj: str, rok: int) -> NoReturn:
+    """Odmowa wystawienia PIT-8AR albo PIT-8C: program nie ma ich wzoru na ten rok.
+
+    Składanie tych deklaracji wymaga wzoru wydanego przez organ. Gdy go w programie nie ma,
+    program nie zgaduje struktury pliku, tylko mówi, gdzie złożyć: w e-Deklaracjach,
+    w formularzu interaktywnym."""
+    raise NieprawidloweDaneError(
+        f"{rodzaj} za {rok} r. nie powstaje w programie: nie ma tu wzoru tej deklaracji na ten rok "
+        "i program nie zgaduje jego struktury. Złóż "
+        f"{rodzaj} w e-Deklaracjach, w formularzu interaktywnym (podatki.gov.pl, zakładka e-Deklaracje).",
+        kod="pit8.odmowa",
+    )

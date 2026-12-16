@@ -41,9 +41,11 @@ from eliczydlo.faktury.wystaw import (
     TrybWystawienia,
     WynikWystawienia,
 )
+from eliczydlo.core import zegar
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -642,6 +644,9 @@ class WynikWystawieniaIZaksiegowania:
     kpir_wpis_id: int | None
     rejestr_vat_id: int
     eksport: list[Path]
+    #: Zdanie o zapisie przychodu po terminie (§ 11 ust. 2 rozporządzenia o KPiR). `None`, gdy
+    #: termin nie minął albo wpisu KPiR nie ma (zaliczka).
+    ostrzezenie_zapisu: str | None = None
 
 
 def sprawdz_przed_numerem(
@@ -1342,6 +1347,14 @@ def koryguj_i_zaksieguj(
 
         lata = sorted({data_wystawienia.year, plan.rok_kpir})
         eksport = [plik for rok in lata for plik in eksportuj_po_zmianie(cfg, conn, rok)]
+        ostrzezenie_zapisu = (
+            None
+            if kpir_wpis_id is None
+            else terminarz_model.ostrzezenie_zapisu_przychodu(
+                okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)),
+                zegar.teraz().date(),
+            )
+        )
 
         return WynikWystawieniaIZaksiegowania(
             wystawienie=wynik,
@@ -1350,6 +1363,7 @@ def koryguj_i_zaksieguj(
             kpir_wpis_id=kpir_wpis_id,
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
+            ostrzezenie_zapisu=ostrzezenie_zapisu,
         )
 
 

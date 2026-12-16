@@ -11,6 +11,9 @@ from __future__ import annotations
 from datetime import date
 
 from eliczydlo.klienci import polecenia
+from tests.conftest import kontekst_testowy
+from tests.test_place_lista import PESEL_PRACOWNIK
+from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
 
@@ -164,3 +167,56 @@ def test_wystawienie_pit11_bez_zatwierdzonych_wyplat_nie_zapisuje_plikow(
     assert odp.status_code == 200, odp.text
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*.xml"))
     assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_wniosek_pit11")
+def test_wniosek_pit11_zapisuje_date_i_podaje_termin(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Wypłata za 2026 musi istnieć, inaczej wniosek to odmowa. Termin: 14 dni od 3.03.2027 = 17.03.2027.
+    _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pit11/wniosek",
+        rok="2026",
+        pesel=PESEL_PRACOWNIK,
+        data_wniosku="2027-03-03",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Informacja do 17.03.2027" in tekst_widoczny(odp.text)
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT rok, data_wniosku FROM wniosek_pit11") == [(2026, "2027-03-03")]
+
+
+@pokrywa_mutacje("zapisz_wniosek_pit11")
+def test_wniosek_pit11_zla_data_to_komunikat_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pit11/wniosek",
+        rok="2026",
+        pesel=PESEL_PRACOWNIK,
+        data_wniosku="3.03.2027",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "data wniosku" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM wniosek_pit11") == [(0,)]
+
+
+@pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
+    _adres_pracownika(ustawienia.cfg, baza_ksiegowa, kontekst_testowy())
+
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert odp.status_code == 200, odp.text
+    assert "Wystawiono PIT-11 za 2026 r.: 1 plik(ów)." in tekst_widoczny(odp.text)
+    pliki = list((ustawienia.cfg.sciezka("biezace") / "2026" / "pit11").glob("PIT-11_2026_*.xml"))
+    assert len(pliki) == 1
+    assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana WHERE rok = 2026") == [(1,)]
+

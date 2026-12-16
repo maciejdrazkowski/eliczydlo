@@ -12,11 +12,16 @@ zmiany w kodzie.
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
@@ -119,3 +124,44 @@ def test_pomoc_wyjasnia_ktory_rok_wpisac(repo, capsys):
     wyjscie = capsys.readouterr().out
     assert "01.02.2026" in wyjscie
     assert "31.01.2027" in wyjscie
+
+
+def test_wydruk_pelnego_roku_podaje_termin_rozliczenia_i_wniosku(repo, capsys):
+    """Pełny 2026 z przychodem 50 000 zł: 12 miesięcy podlegania z kartoteki,
+    minimum 5 190,48 zł. Rozliczenie do 20.05.2027 (czwartek), wniosek RZS-R
+    do 31.05.2027 (30.05 to niedziela)."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+        )
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac="2026-06",
+            data_zdarzenia=date(2026, 6, 15),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Kontrahent Testowy",
+            opis="Usługa programistyczna",
+            kwota_netto=Decimal("50000"),
+            nip_pracodawcow=[],
+        )
+        for m in range(1, 13):
+            zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+        zamkniecie_roku.zapisz_remanent_koncowy(
+            conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+        )
+    finally:
+        conn.close()
+
+    kod = _uruchom(
+        repo, "podatki", "skladka-roczna", "--rok-skladkowy", "2026", "--na-dzien", "2027-02-01"
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Miesięcy podlegania w 2026 r. | 12 |" in wyjscie
+    assert "5190.48 zł" in wyjscie
+    assert "**2027-05-20**" in wyjscie
+    assert "**2027-05-31**" in wyjscie

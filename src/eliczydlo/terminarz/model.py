@@ -30,10 +30,12 @@ ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) — patrz
 
 from __future__ import annotations
 
+import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 
@@ -205,6 +207,19 @@ _REGULY_CYKLICZNE: tuple[tuple[int, str], ...] = (
     REGULA_JPK_VAT,
 )
 
+def termin_zawiadomienia_kwartalnego(poczatek_kwartalu: date) -> Termin:
+    """Zawiadomienie naczelnika US o przejściu na deklaracje kwartalne VAT (art. 99 ust. 3 pkt 1
+    ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): najpóźniej do 25. dnia drugiego miesiąca
+    kwartału, za który po raz pierwszy będzie złożona kwartalna deklaracja. Przesunięcie na
+    dzień roboczy jak przy pozostałych terminach ustawowych (`przesun_na_dzien_roboczy`).
+    Dla podatnika na metodzie kasowej (art. 99 ust. 2) zawiadomienia nie ma."""
+    ustawowa = date(poczatek_kwartalu.year, poczatek_kwartalu.month + 1, 25)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis="Zawiadomienie o kwartalnych deklaracjach VAT (art. 99 ust. 3 ustawy o VAT)",
+        data_ustawowa=ustawowa,
+    )
+
 
 def przesun_na_dzien_roboczy(dzien: date) -> date:
     """Przesuwa `dzien` na najbliższy dzień roboczy, jeśli przypada w
@@ -223,6 +238,28 @@ def przesun_na_dzien_roboczy(dzien: date) -> date:
     while dzien.weekday() >= 5 or dzien in swieta_zakres:
         dzien += timedelta(days=1)
     return dzien
+
+
+def termin_zapisu_przychodu(okres: str) -> date:
+    """Ostatni dzień zapisu przychodów za `okres` ('RRRR-MM') w KPiR: 20. dzień miesiąca
+    następującego po miesiącu uzyskania (§ 11 ust. 2 i § 14 rozporządzenia o KPiR,
+    Dz.U. 2025 poz. 1299). Przypadający na sobotę, niedzielę albo święto przesuwa się na
+    dzień roboczy (art. 12 § 5 Ordynacji podatkowej)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    nastepny_rok, nastepny_miesiac = _nastepny_miesiac(rok, miesiac)
+    return przesun_na_dzien_roboczy(date(nastepny_rok, nastepny_miesiac, 20))
+
+
+def ostrzezenie_zapisu_przychodu(okres: str, dzisiaj: date) -> str | None:
+    """Zdanie o zapisie przychodu po terminie (`termin_zapisu_przychodu`), `None`, gdy
+    termin jeszcze nie minął. Wpis zostaje w księdze: to tylko ostrzeżenie dla wołającego."""
+    termin = termin_zapisu_przychodu(okres)
+    if dzisiaj <= termin:
+        return None
+    return (
+        f"Przychód za {okres} zapisano po terminie: do {termin.strftime('%d.%m.%Y')} "
+        "(§ 11 ust. 2 rozporządzenia o KPiR, Dz.U. 2025 poz. 1299). Wpis został zapisany."
+    )
 
 
 def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple[date, date]:
@@ -245,6 +282,12 @@ def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple
 
 def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
     return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+
+
+def _miesiac_pozniej(dzien: date) -> date:
+    """Ten sam dzień miesiąca następnego; gdy go brak (31 → kwiecień), ostatni dzień."""
+    rok, miesiac = _nastepny_miesiac(dzien.year, dzien.month)
+    return date(rok, miesiac, min(dzien.day, calendar.monthrange(rok, miesiac)[1]))
 
 
 def wystapienia(
@@ -333,6 +376,15 @@ def regula_obowiazuje_do(regula: tuple[int, str], od_daty: date, koniec: date) -
     else:
         okres = (ustawowa.year, ustawowa.month - 1)
     return okres <= (koniec.year, koniec.month)
+def termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu: int) -> date:
+    """Termin wniosku RZS-R o zwrot nadpłaty z rozliczenia rocznego składki
+    zdrowotnej za rok dochodu `rok_dochodu` (art. 81 ust. 2m–2o ustawy o
+    świadczeniach): w terminie miesiąca od upływu terminu złożenia zeznania
+    PIT za ten rok. Upływ to dzień po przesunięciu na dzień roboczy (art. 12
+    Ordynacji podatkowej), więc miesiąc liczy się od tej daty, nie od 30.04
+    ustawowego. Zwraca datę po przesunięciu."""
+    zeznanie = przesun_na_dzien_roboczy(date(rok_dochodu + 1, 4, 30))
+    return przesun_na_dzien_roboczy(_miesiac_pozniej(zeznanie))
 
 
 def roczne_kpir(
@@ -361,6 +413,11 @@ def roczne_kpir(
             date(rok_dra, 5, 20),
             "Roczne rozliczenie składki zdrowotnej za rok składkowy "
             f"02.{rok_dra - 1}–01.{rok_dra} — w ZUS DRA za kwiecień {rok_dra}",
+        ),
+        (
+            termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dra - 1),
+            f"Wniosek o zwrot nadpłaty składki zdrowotnej za {rok_dra - 1} r. "
+            "(RZS-R na eZUS) — tylko gdy wyszła nadpłata",
         ),
     ]
     if jpk_za_rok is not None:
@@ -473,6 +530,29 @@ def pit8ar_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
         )
         for rok in sorted(set(lata))
     ]
+
+
+def pit4r_przy_zaprzestaniu(rok: int, data_zakonczenia: date) -> tuple[date, str]:
+    """Termin PIT-4R za `rok` przy zaprzestaniu prowadzenia działalności (art. 38 ust. 1b ustawy o PIT).
+
+    Płatnik, który zaprzestaje działalności przed końcem stycznia roku następującego po roku
+    podatkowym, składa roczną deklarację w terminie do dnia zaprzestania. Ten dzień jest samym
+    terminem, więc nie przesuwa się na dzień roboczy (zob. `terminy_jednorazowe_nieprzesuwane`).
+
+    Data spoza okna od 1 stycznia `rok` do 31 stycznia `rok+1` to odmowa: wtedy obowiązuje zwykły
+    termin z `pit4r_roczny`, a ta funkcja nie zgaduje."""
+    if not date(rok, 1, 1) <= data_zakonczenia < date(rok + 1, 2, 1):
+        raise NieprawidloweDaneError(
+            f"Zaprzestanie {data_zakonczenia.strftime('%d.%m.%Y')} nie wchodzi w tryb PIT-4R "
+            f"za {rok} r. przy zaprzestaniu (art. 38 ust. 1b). Obowiązuje zwykły termin 31 stycznia "
+            f"{rok + 1} r.",
+            kod="terminarz.pit4r_zaprzestanie",
+        )
+    return (
+        data_zakonczenia,
+        f"PIT-4R za {rok} r. przy zaprzestaniu działalności: złożyć do dnia zaprzestania "
+        "(art. 38 ust. 1b ustawy o PIT)",
+    )
 
 
 def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:

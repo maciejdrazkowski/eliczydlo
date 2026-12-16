@@ -142,6 +142,10 @@ def zrodla_zlote() -> FikcyjneZrodla:
     zrodla.dodaj(sprawdz_przepisy.adres_szukania("kwoty składki na ubezpieczenie zdrowotne"), _zloty("eli-search-title-obw-zdrowotna.json"))
     zrodla.dodaj(sprawdz_przepisy.adres_szukania("minimalnego wynagrodzenia"), _zloty("eli-search-title-min-wyn.json"))
     zrodla.dodaj(sprawdz_przepisy.adres_szukania("odsetek za zwłokę"), _zloty("eli-search-title-odsetki.json"))
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szukania("stawki odsetek za zwłokę od zaległości podatkowych"),
+        _zloty("eli-search-title-stawki-odsetki.json"),
+    )
     zrodla.dodaj(sprawdz_przepisy.adres_szczegolow("MP/2026/1163"), _zloty("eli-act-details-MP-2026-1163.json"))
     for fraza, plik in PROBKI_FRAZ:
         zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), _zloty(plik))
@@ -380,6 +384,44 @@ def test_odsetki_bez_falszywych_trafien() -> None:
     sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=[f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza == "odsetek za zwłokę"])
     assert raport.zmiany == []
     assert len(raport.sprawdzone) == 1 and "bez nowych aktów (5 pozycji)" in raport.sprawdzone[0]
+    assert raport.ostrzezenia == []
+
+
+def test_stawki_odsetek_bez_falszywych_trafien() -> None:
+    """Pierwsza strona obwieszczenia o stawce: wszystkie akty są już znane."""
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szukania("stawki odsetek za zwłokę od zaległości podatkowych"),
+        _zloty("eli-search-title-stawki-odsetki.json"),
+    )
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(
+        raport, zrodla, frazy=[f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza.startswith("stawki odsetek")]
+    )
+    assert raport.zmiany == []
+    assert len(raport.sprawdzone) == 1 and "bez nowych aktów (5 pozycji)" in raport.sprawdzone[0]
+    assert raport.ostrzezenia == []
+
+
+def test_stawki_odsetek_nowe_obwieszczenie_daje_zgloszenie() -> None:
+    """Obwieszczenie spoza `znane` na pierwszej stronie frazy to zgłoszenie: tak czujka
+    pilnuje następnej stawki po obwieszczeniu z 10.03.2026."""
+    pierwsza = json.loads(_zloty("eli-search-title-stawki-odsetki.json"))
+    pierwsza["items"][0]["ELI"] = "MP/2027/1"
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szukania("stawki odsetek za zwłokę od zaległości podatkowych"),
+        json.dumps(pierwsza).encode(),
+    )
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow("MP/2027/1"),
+        json.dumps({"ELI": "MP/2027/1", "references": {"Podstawa prawna z art.": [{"id": "DU/1997/926", "art": "art. 56d"}]}}).encode(),
+    )
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(
+        raport, zrodla, frazy=[f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza.startswith("stawki odsetek")]
+    )
+    assert len(raport.zmiany) == 1
     assert raport.ostrzezenia == []
 
 

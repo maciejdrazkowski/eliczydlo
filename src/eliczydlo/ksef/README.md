@@ -77,7 +77,7 @@ Zmiana przypadku po wystawieniu i data zakończenia przyczyny:
 kolumny `offline_przypadek`/`offline_przypadek_zakonczono` (migracja 0052/0053) i dziennik zdarzeń
 zmieniają się razem. Data zakończenia pochodzi z komunikatu MF (art. 106ne ust. 1 i 4) i jest
 walidowana: nie z przyszłości, nie przed datą wystawienia, tylko dla przypadków z dosyłką liczoną
-od zakończenia. Termin liczy `dosylka.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
+od zakończenia. Termin liczy `terminarz.swieta.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
 zakończenia (art. 106nf ust. 4), niedostępność i offline24 — następny dzień roboczy (art. 106nh
 ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed terminem jest legalna.
 Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),
@@ -270,6 +270,11 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   obecna w bazie nigdy nie jest pobierana ponownie.
 - **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i
   oznaczona `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
+- **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
+  roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
+  kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki
+  kurs nie będzie w bazie. Z XML zapisywana jest data wykonania (`data_wykonania`): P_6, a przy
+  OkresFa jego koniec (P_6_Do); bez obu zostaje pusta, czyli wykonanie w dniu wystawienia.
 - **Wyjście**: XML w `20_BIEZACE/{rok}/koszty/{nr_ksef}.xml`, rekord w `faktura_zakupu`, indeks w
   `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u), wpisy w
   `dziennik_zdarzen` (`ksef_pull_start`, `ksef_pull_faktura`/`ksef_pull_kwarantanna`,

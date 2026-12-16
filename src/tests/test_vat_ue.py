@@ -347,6 +347,17 @@ def test_flaga_posrednika_tylko_na_wdt_z_numerem_vat_ue(cfg_i_baza):
     assert conn.execute("SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (wdt,)).fetchone()[0] == 1
 
 
+def test_flaga_posrednika_po_zapisie_xml_to_odmowa(cfg_i_baza):
+    # P_23 jest w zapisanym XML, więc zmiana flagi rozjechałaby rejestr VAT UE z dokumentem.
+    _cfg, conn = cfg_i_baza
+    wdt = _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "200.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", ("/tmp/faktura.xml", wdt))
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=wdt, posrednik=True)
+    assert blad.value.kod == "vat_ue.posrednik_po_wystawieniu"
+    assert conn.execute("SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (wdt,)).fetchone()[0] == 0
+
+
 # --- terminarz i skrzynka ---
 
 

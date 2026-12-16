@@ -128,6 +128,31 @@ class PolaFaktury:
     kurs_pit: str | None = None
     tabela_pit: str | None = None
     data_publikacji_pit: str | date | None = None
+    #: Czy nabywca rozlicza podatek („odwrotne obciążenie”): „tak”/„nie” albo bool. Wymagane przy np I,
+    #: przy innych stawkach puste. Program nie zgaduje tego za człowieka.
+    nabywca_rozlicza_podatek: str | bool | None = None
+    #: Czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej: „tak”/„nie”. Wymagane przy WDT,
+    #: przy innych stawkach puste.
+    vat_ue_posrednik: str | bool | None = None
+    #: Numer VAT UE ostatniego w kolejności podatnika. Tylko z pośrednikiem (art. 136 ust. 1 pkt 4).
+    vat_ue_ostatni: str | None = None
+
+
+_TAK_NIE: dict[str, bool] = {"tak": True, "nie": False, "1": True, "0": False}
+
+
+def _tak_nie(pole: str, wartosc: str | bool | None) -> bool | None:
+    """„tak”/„nie” z formularza (albo bool) albo `None` przy pustym polu."""
+    if wartosc is None or isinstance(wartosc, bool):
+        return wartosc
+    if not isinstance(wartosc, str):
+        raise BladFormularzaFakturyError(pole, f"oczekiwano „tak” albo „nie”, otrzymano {type(wartosc).__name__}.")
+    tekst = wartosc.strip().lower()
+    if not tekst:
+        return None
+    if tekst not in _TAK_NIE:
+        raise BladFormularzaFakturyError(pole, f"musi być „tak” albo „nie”, otrzymano {wartosc!r}.")
+    return _TAK_NIE[tekst]
 
 
 def sprzedawca_z_konfiguracji(cfg: Konfiguracja) -> tuple[str, str]:
@@ -304,7 +329,10 @@ def _kurs_nbp(
 
 
 def przygotuj_dane_faktury(
-    pola: PolaFaktury, pozycje: tuple[PozycjaFaktury, ...]
+    pola: PolaFaktury,
+    pozycje: tuple[PozycjaFaktury, ...],
+    *,
+    rok_rozpoczecia_dzialalnosci: int,
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza nagłówek faktury i zwraca `zbuduj_dane(numer)` w kształcie,
     którego oczekuje `klienci.polecenia.wystaw_fakture`.
@@ -364,6 +392,27 @@ def przygotuj_dane_faktury(
         raise BladFormularzaFakturyError(
             "tryb VAT", f"musi być jednym z {list(_TRYBY_VAT)}, otrzymano {pola.tryb_vat!r}.")
 
+    stawki = {p.stawka_vat for p in pozycje}
+    rozlicza = _tak_nie("nabywca rozlicza podatek", pola.nabywca_rozlicza_podatek)
+    if "np I" in stawki and rozlicza is None:
+        raise BladFormularzaFakturyError(
+            "nabywca rozlicza podatek",
+            "faktura z np I wymaga wskazania „tak” albo „nie”: czy nabywca rozlicza podatek "
+            "(odwrotne obciążenie, art. 106e ust. 1 pkt 18 ustawy o VAT).")
+    if "np I" not in stawki and rozlicza is not None:
+        raise BladFormularzaFakturyError(
+            "nabywca rozlicza podatek", "pole dotyczy wyłącznie faktury z np I.")
+    posrednik = _tak_nie("pośrednik w procedurze trójstronnej", pola.vat_ue_posrednik)
+    if "0 WDT" in stawki and posrednik is None:
+        raise BladFormularzaFakturyError(
+            "pośrednik w procedurze trójstronnej",
+            "faktura WDT wymaga wskazania „tak” albo „nie”: czy wystawiający jest pośrednikiem "
+            "w uproszczonej procedurze trójstronnej (art. 135 ust. 1 pkt 4 ustawy o VAT).")
+    if "0 WDT" not in stawki and posrednik is not None:
+        raise BladFormularzaFakturyError(
+            "pośrednik w procedurze trójstronnej", "pole dotyczy wyłącznie faktury WDT.")
+    ostatni = _napis_lub_brak(pola.vat_ue_ostatni)
+
     def zbuduj_dane(numer: str) -> DaneFaktury:
         return DaneFaktury(
             numer=numer,
@@ -379,6 +428,11 @@ def przygotuj_dane_faktury(
             waluta=pola.waluta,
             kurs=kurs_vat,
             kurs_pit=kurs_pit,
+            nabywca_rozlicza_podatek=rozlicza,
+            vat_ue_posrednik=bool(posrednik),
+            vat_ue_ostatni=ostatni,
+            # Art. 113 ust. 9 dotyczy roku, w którym podatnik zaczął wykonywać czynności.
+            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci,
         )
 
     try:

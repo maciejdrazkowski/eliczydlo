@@ -15,11 +15,12 @@ Wiersze formularza, numerowane tak jak pola XSD (`P_n`):
 - wiersz 5, suma wierszy 1–4: P_70–P_81. Wiersze 2, 4, 6–9 są puste, bo program nie
   wypłaca zaliczek z tych tytułów;
 - wiersz 10, pobrany podatek do przekazania (wiersze 6–9 zerowe): P_122–P_133;
-- wiersz 11, wynagrodzenie płatnika z art. 28 Ordynacji podatkowej: NIE wypełniane. Stawki
-  nie ma w repozytorium, a program nie zgaduje (reguła twarda 5). Wiersz 12 wtedy równa się
-  wierszowi 10, więc płatnik nie dostaje wynagrodzenia w tej deklaracji;
+- wiersz 11, wynagrodzenie płatnika z art. 28 Ordynacji podatkowej za każdy miesiąc:
+  P_134–P_145. Liczy je `uslugi.place` ze stawki z rejestru reguł i podaje w polu
+  `wynagrodzenie_platnika`;
 - wiersz 12, podatek do przekazania: P_146–P_157 (wymagane przez schemat przy każdym
-  miesiącu), a w części E P_171–P_182 (grosze, bez pomniejszeń z części D);
+  miesiącu), równy wierszowi 10 minus wierszowi 11 (adnotacja schematu przy P_146), a w części E
+  P_171–P_182 (grosze, bez pomniejszeń z części D);
 - P_158, pomniejszenie zaliczek z art. 26eb: wartość 2 (nie). Program tej ulgi nie stosuje.
 """
 
@@ -57,6 +58,7 @@ class MiesiacPit4R:
     liczba_pracownikow: int
     zaliczka_pracownicy: int
     zaliczka_zlecenie_zarzad: int
+    wynagrodzenie_platnika: int
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,10 @@ def _pole_wiersza_10(miesiac: int) -> int:
     return 122 + miesiac - 1
 
 
+def _pole_wynagrodzenia(miesiac: int) -> int:
+    return 134 + miesiac - 1
+
+
 def _pole_wiersza_12(miesiac: int) -> int:
     return 146 + miesiac - 1
 
@@ -112,8 +118,8 @@ def wiersze_formularza(miesiace: Sequence[MiesiacPit4R]) -> dict[int, str]:
     """Pola `P_n` z wartościami tekstowymi, dla 12 miesięcy.
 
     Suma wierszy 1–4 to pracownicy plus zlecenia i zarząd. Wiersz 10 równa się sumie, bo
-    wiersze 6–9 są zerowe. Wiersz 12 równa się wierszowi 10, bo wiersz 11 nie jest
-    wypełniany (patrz docstring modułu). Część E jest w groszach (`TKwota2`)."""
+    wiersze 6–9 są zerowe. Wiersz 12 to wiersz 10 pomniejszony o wiersz 11 za ten sam miesiąc.
+    Część E jest w groszach (`TKwota2`)."""
     if len(miesiace) != MIESIECY:
         raise PodatkiError(
             f"PIT-4R wymaga 12 miesięcy, podano {len(miesiace)}.", kod="podatki.pit4r_miesiace"
@@ -126,7 +132,8 @@ def wiersze_formularza(miesiace: Sequence[MiesiacPit4R]) -> dict[int, str]:
         pola[_pole_zaliczki_zlecenia(numer)] = str(miesiac.zaliczka_zlecenie_zarzad)
         pola[_pole_sumy(numer)] = str(suma)
         pola[_pole_wiersza_10(numer)] = str(suma)
-        pola[_pole_wiersza_12(numer)] = str(suma)
+        pola[_pole_wynagrodzenia(numer)] = str(miesiac.wynagrodzenie_platnika)
+        pola[_pole_wiersza_12(numer)] = str(suma - miesiac.wynagrodzenie_platnika)
         pola[_pole_czesci_e(numer)] = f"{suma:.2f}"
     pola[158] = "2"
     return pola
@@ -137,6 +144,13 @@ def _sprawdz_nieujemne(miesiace: Sequence[MiesiacPit4R]) -> None:
         if miesiac.liczba_pracownikow < 0 or miesiac.zaliczka_pracownicy < 0:
             raise PodatkiError(
                 f"Miesiąc {_NAZWY_MIESIECY[numer - 1]}: liczba i zaliczki muszą być nieujemne.",
+                kod="podatki.pit4r_kwota",
+            )
+        suma = miesiac.zaliczka_pracownicy + miesiac.zaliczka_zlecenie_zarzad
+        if not 0 <= miesiac.wynagrodzenie_platnika <= suma:
+            raise PodatkiError(
+                f"Miesiąc {_NAZWY_MIESIECY[numer - 1]}: wynagrodzenie płatnika musi mieścić się "
+                "między zerem a pobranym podatkiem tego miesiąca.",
                 kod="podatki.pit4r_kwota",
             )
 
@@ -220,18 +234,28 @@ def buduj_xml(
 def wydruk_kontrolny(rok: int, miesiace: Sequence[MiesiacPit4R]) -> str:
     """Tabela do sprawdzenia przed złożeniem: kwoty w tej samej postaci, co w XML."""
     linie = [f"PIT-4R za {rok} r. — wykaz zaliczek według miesięcy wypłaty"]
-    linie.append("miesiąc  podatn.  zaliczki etat  zaliczki zlec./zarząd  suma")
+    linie.append(
+        "miesiąc  podatn.  zaliczki etat  zaliczki zlec./zarząd  suma  wynagrodzenie  do wpłaty"
+    )
     for numer, miesiac in enumerate(miesiace, start=1):
         suma = miesiac.zaliczka_pracownicy + miesiac.zaliczka_zlecenie_zarzad
         linie.append(
             f"{_NAZWY_MIESIECY[numer - 1]:<8} {miesiac.liczba_pracownikow:>7}  "
-            f"{miesiac.zaliczka_pracownicy:>15}  {miesiac.zaliczka_zlecenie_zarzad:>17}  {suma:>5}"
+            f"{miesiac.zaliczka_pracownicy:>15}  {miesiac.zaliczka_zlecenie_zarzad:>17}  "
+            f"{suma:>5}  {miesiac.wynagrodzenie_platnika:>12}  {suma - miesiac.wynagrodzenie_platnika:>9}"
         )
     razem = sum(m.zaliczka_pracownicy + m.zaliczka_zlecenie_zarzad for m in miesiace)
-    linie.append(f"razem zaliczki za rok: {razem} zł")
+    razem_wynagrodzenie = sum(m.wynagrodzenie_platnika for m in miesiace)
     linie.append(
-        "Pouczenie: deklaracja wymaga akceptacji pouczeń przez osobę składającą; "
-        "program nie wykazuje wynagrodzenia płatnika (wiersz 11)."
+        f"razem zaliczki za rok: {razem} zł, wynagrodzenie płatnika: {razem_wynagrodzenie} zł, "
+        f"do wpłaty: {razem - razem_wynagrodzenie} zł"
+    )
+    linie.append(
+        "Wynagrodzenie płatnika przysługuje tylko przy wpłacie w terminie (art. 28 § 1 Ordynacji "
+        "podatkowej); przed złożeniem sprawdź, czy każda wpłata poszła w terminie."
+    )
+    linie.append(
+        "Pouczenie: deklaracja wymaga akceptacji pouczeń przez osobę składającą."
     )
     return "\n".join(linie)
 

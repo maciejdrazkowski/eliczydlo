@@ -206,6 +206,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_pull": operacje.nowy_token(),
             "token_zagraniczna": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
+            "token_wewnetrzny": operacje.nowy_token(),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
@@ -386,6 +387,44 @@ def dodaj_zagraniczna(
     return odpowiedz_operacji(request, "Faktura zagraniczna (poza KSeF)", wynik, stan)
 
 
+@router.post("/faktury-zakup/dokument-wewnetrzny")
+def dodaj_dokument_wewnetrzny(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    data_zdarzenia: str = Form(""),
+    nazwa_odbiorcy: str = Form(""),
+    wartosc: str = Form(""),
+    stawka: str = Form(""),
+    ilosc: str = Form(""),
+    odliczenie: str = Form(""),
+    ewidencja: str = Form(""),
+) -> Response:
+    """Dokument wewnętrzny VAT bez faktury: ta sama funkcja co `rejestr-vat
+    dokument-wewnetrzny` i okno (reguła 4). Pola idą jako napisy; pusty wybór zostaje
+    pusty, a usługa odmawia zamiast zgadywać (reguła 5)."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zapisz_dokument_wewnetrzny(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: dokument wewnętrzny {rodzaj.strip()}"),
+                rodzaj=rodzaj.strip(),
+                data_zdarzenia=data_zdarzenia.strip(),
+                nazwa_odbiorcy=nazwa_odbiorcy,
+                wartosc=wartosc,
+                stawka=stawka.strip(),
+                ilosc=ilosc,
+                odliczenie=odliczenie.strip(),
+                ewidencja=ewidencja.strip(),
+            )
+            return {"wynik": wynik.opis}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan)
+
+
 @router.get("/faktury-zakup/{faktura_id}")
 def szczegoly(request: Request, faktura_id: int) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -408,6 +447,11 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             # Pominąć wolno tylko fakturę niezaksięgowaną (reguła z okna);
             # cofnąć zawsze, gdy pominięcie istnieje. Usługa i tak odmówi.
             "mozna_pominac": (not w.pominieta) and w.status_ksiegowania == "niezaksiegowana",
+            "mozna_reprezentacja": (not w.pominieta) and w.status_ksiegowania == "niezaksiegowana",
+            "reprezentacja": any(
+                z.faktura_zakupu_id == faktura_id and z.reprezentacja
+                for z in polecenia.zakupy_do_ksiegowania(kon.cfg, kon.conn)
+            ),
             "miesiac": w.data_wystawienia[:7],
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
@@ -451,6 +495,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_zaksieguj": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
             "token_pomin": operacje.nowy_token(),
+            "token_reprezentacja": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
         },
     )
@@ -634,6 +679,28 @@ def cofnij_pominiecie(request: Request, faktura_id: int, token_operacji: str = F
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Cofnięcie pominięcia", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/reprezentacja")
+def reprezentacja(
+    request: Request, faktura_id: int, token_operacji: str = Form(""), cofnij: str = Form("")
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.oznacz_zakup_jako_reprezentacje(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: reprezentacja, faktura zakupu id {faktura_id}"),
+                faktura_zakupu_id=faktura_id,
+                reprezentacja=cofnij != "1",
+            )
+            if cofnij == "1":
+                return {"wynik": f"Faktura zakupu id {faktura_id}: cofnięto oznaczenie reprezentacji."}
+            return {"wynik": f"Faktura zakupu id {faktura_id} oznaczona jako reprezentacja. Koszt w KPiR wyniesie zero."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_reprezentacja", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Oznaczenie reprezentacji", wynik, stan)
 
 
 # --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---

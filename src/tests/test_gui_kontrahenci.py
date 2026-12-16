@@ -18,7 +18,7 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -1236,3 +1236,144 @@ def test_sprawdz_gus_i_vies_bez_pola_nie_wola_watku(qtbot, watek_gotowy, monkeyp
     assert zlecenia == []
     assert ekran._przycisk_sprawdz_gus.isEnabled()
     assert ekran._przycisk_sprawdz_vies.isEnabled()
+
+
+def _zaplata_wybrana_faktura(watek) -> int:
+    """Faktura z listy „Do zapłaty” (brutto ponad 15 000 zł, bez sprawdzonego rachunku)."""
+    return _zasiej_fakture_zakupu(watek.conn, brutto="18450.00")
+
+
+def test_zaw_nr_bez_zaznaczenia_albo_bez_daty_ostrzega_i_nic_nie_zapisuje(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    sciezka_bazy = tmp_path / "test.db"
+    _zaplata_wybrana_faktura(watek)
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.warning",
+        lambda parent, tytul, tresc, *a, **k: ostrzezenia.append(tytul),
+    )
+    ekran._pole_rachunek.setText(_RACHUNEK)
+    ekran._data_zaw_nr.setDate(QDate(2026, 10, 5))
+    ekran._przycisk_zaw_nr.click()
+    assert ostrzezenia == ["Nie wybrano faktury"]
+
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._data_zaw_nr.setDate(ekran._data_zaw_nr.minimumDate())
+    ekran._przycisk_zaw_nr.click()
+    assert ostrzezenia == ["Nie wybrano faktury", "Brak daty"]
+
+    assert _z_dysku(sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM zawiadomienie_zaw_nr").fetchone()[0]) == 0
+
+
+def test_zapis_zaw_nr_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    sciezka_bazy = tmp_path / "test.db"
+    _zaplata_wybrana_faktura(watek)
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.information",
+        lambda parent, tytul, tresc, *a, **k: komunikaty.append(tresc),
+    )
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_rachunek.setText(_RACHUNEK)
+    ekran._data_zaw_nr.setDate(QDate(2026, 10, 5))
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAW_NR, timeout=5000):
+        ekran._przycisk_zaw_nr.click()
+
+    assert komunikaty == ["Zapisano złożenie ZAW-NR dla rachunku dostawcy."]
+    # Po zapisie ekran pokazuje koszt tej faktury: liczy go usługa, okno tylko wyświetla tekst.
+    qtbot.waitUntil(lambda: ekran._werdykt_kosztu.text() != "", timeout=5000)
+    assert "Faktura wystawiona" in ekran._werdykt_kosztu.text()
+
+    def _odczyt(c):
+        c.row_factory = None
+        return c.execute(
+            "SELECT nip, rachunek_znormalizowany, data_zlozenia FROM zawiadomienie_zaw_nr"
+        ).fetchone()
+
+    assert _z_dysku(sciezka_bazy, _odczyt) == (_NIP_DOSTAWCY, "61109010140000071219812874", "2026-10-05")
+
+
+def test_zaplata_gotowka_zapisuje_wiersz_i_pokazuje_zmniejszenie_kosztow(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    sciezka_bazy = tmp_path / "test.db"
+    id_faktury = _zaplata_wybrana_faktura(watek)
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.information",
+        lambda parent, tytul, tresc, *a, **k: komunikaty.append(tresc),
+    )
+    dzis = QDate.currentDate()
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_kwota_zaplaty.setText("18450,00")
+    ekran._data_zaplaty.setDate(dzis)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAPLATA_BEZ_RACHUNKU, timeout=5000):
+        ekran._przycisk_zaplata.click()
+
+    assert komunikaty == ["Zapisano zapłatę bez rachunku 18450,00 zł."]
+    qtbot.waitUntil(lambda: "o 18450,00 zł" in ekran._werdykt_kosztu.text(), timeout=5000)
+
+    assert _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute("SELECT faktura_zakupu_id, kwota FROM zaplata_bez_rachunku").fetchall(),
+    ) == [(id_faktury, "18450.00")]
+
+
+def test_zaplata_z_zla_kwota_pokazuje_blad_i_nic_nie_zapisuje(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    sciezka_bazy = tmp_path / "test.db"
+    _zaplata_wybrana_faktura(watek)
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    bledy: list[BaseException] = []
+    monkeypatch.setattr(
+        ekran_modul, "pokaz_blad_domenowy", lambda parent, wyjatek: bledy.append(wyjatek)
+    )
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_kwota_zaplaty.setText("12,345")
+    ekran._data_zaplaty.setDate(QDate.currentDate())
+    ekran._przycisk_zaplata.click()
+
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+    assert "groszach" in str(bledy[0])
+    assert _z_dysku(
+        sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    ) == 0
+
+
+def test_komunikat_kosztu_przycisk_pokazuje_tekst_zaznaczonej_faktury(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    cfg, watek = watek_gotowy
+    _zaplata_wybrana_faktura(watek)
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    ekran._tabela_do_zaplaty.selectRow(0)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KOMUNIKAT_KOSZTU, timeout=5000):
+        ekran._przycisk_komunikat_kosztu.click()
+
+    assert ekran._werdykt_kosztu.text().startswith("Faktura wystawiona")

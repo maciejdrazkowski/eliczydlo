@@ -70,6 +70,23 @@ konto znika z obu stron naraz tylko wtedy, gdy ma parę; częściej znika z
 jednej i różnicę widać dopiero w sumie, a wtedy nie wiadomo, którego
 konta brakuje. Konta pozabilansowe (090, 091) są z tej kontroli
 wyłączone z definicji: nie należą ani do bilansu, ani do RZiS.
+
+## Rok poprzedni, pozycje zerowe i „w tym"
+
+Pełne sprawozdanie na ostatni dzień okresu ma kolumnę roku poprzedniego
+(art. 47 ust. 1): ten sam wydruk liczony na koniec poprzedniego okresu
+ksiąg tą samą drogą. Pierwszy okres ksiąg nie ma roku porównawczego i
+wtedy kolumny nie ma (`kwota_poprzedni` jest `None`). Bilans próbny w
+środku roku takiej kolumny nie dostaje.
+
+Pozycja zerowa w obu kolumnach znika (art. 50 ust. 3). Brak roku
+poprzedniego liczy się przy tym jak zero.
+
+Wiersze „w tym" są częścią pozycji nadrzędnej, nie osobną pozycją: nie
+wchodzą do sumy i nie mają kont w pliku mapowania. Część emerytalną
+konta 405 wskazuje polityka rachunkowości, bo to spółka wybiera
+analitykę składki; bez takiego wskazania przy kwocie na koncie 405
+sprawozdanie odmawia.
 """
 
 from __future__ import annotations
@@ -77,7 +94,7 @@ from __future__ import annotations
 import csv
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -88,6 +105,7 @@ from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
     konto_syntetyczne,
+    okres_dla_daty,
     z_groszy,
 )
 
@@ -104,6 +122,12 @@ MAPOWANIE_ZAL5 = Path(__file__).parent / "sprawozdanie_zal5.csv"
 #: bilansu spoza pliku mapowania — uzasadnienie w nagłówku modułu.
 POZYCJA_WYNIK_NETTO = "A.VI"
 TYTUL_WYNIK_NETTO = "Zysk (strata) netto"
+
+#: Konto ubezpieczeń społecznych (B.V). Każda kwota na nim wymaga
+#: wskazanej w polityce analityki z częścią emerytalną.
+KONTO_UBEZPIECZEN = "405"
+#: Konto wartości sprzedanych towarów i materiałów (B.VI „w tym").
+KONTO_WARTOSC_SPRZEDANYCH = "730"
 
 _ZERO = Decimal("0")
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
@@ -140,6 +164,38 @@ class WierszSprawozdania:
     pozycja: str
     tytul: str
     kwota: Decimal
+    #: Ta sama pozycja za rok poprzedni. `None`, gdy okres jest pierwszym
+    #: okresem ksiąg albo sprawozdanie liczy się na dzień w środku roku.
+    kwota_poprzedni: Decimal | None
+
+
+@dataclass(frozen=True)
+class KontroleRoku:
+    """Sumy jednego roku dla obu kontroli: bilansu i wyniku."""
+
+    suma_aktywow: Decimal
+    suma_pasywow: Decimal
+    wynik_netto: Decimal
+    wynik_z_sald: Decimal
+
+    def rozbieznosci(self) -> list[str]:
+        """Opisy niezgodności; pusta lista znaczy, że roku się domyka."""
+        rozbiezne: list[str] = []
+        if self.suma_aktywow != self.suma_pasywow:
+            rozbiezne.append(
+                f"aktywa {self.suma_aktywow} ≠ pasywa {self.suma_pasywow} "
+                f"(różnica {self.suma_aktywow - self.suma_pasywow})"
+            )
+        if self.wynik_netto != self.wynik_z_sald:
+            rozbiezne.append(
+                f"wynik z pozycji RZiS {self.wynik_netto} ≠ wynik z sald kont "
+                f"wynikowych {self.wynik_z_sald} (różnica "
+                f"{self.wynik_netto - self.wynik_z_sald}) — to znaczy, że "
+                "któreś konto wynikowe ma w pliku mapowania odwrotny znak albo "
+                "odwrotny wpływ (konto POMINIĘTE w mapowaniu odbija się "
+                "wcześniej, o odmowę `ksiegi.sprawozdanie_niepelne`)"
+            )
+        return rozbiezne
 
 
 @dataclass(frozen=True)
@@ -163,6 +219,10 @@ class Sprawozdanie:
     #: udziału mapowania. Równość z `wynik_netto` jest kontrolą samego
     #: mapowania — pozycja RZiS zapomniana w pliku rozbija ją natychmiast.
     wynik_z_sald: Decimal
+    #: Okres poprzedni, z którego pochodzi kolumna roku poprzedniego;
+    #: `None` przy pierwszym okresie ksiąg i przy dniu w środku roku.
+    okres_poprzedni: OkresObrotowy | None
+    kontrole_poprzedniego: KontroleRoku | None
 
     @property
     def suma_aktywow(self) -> Decimal:
@@ -174,36 +234,32 @@ class Sprawozdanie:
 
     @property
     def zgadza_sie(self) -> bool:
-        """Obie kontrole naraz. Właściwość, a nie metoda, żeby ekran mógł
-        zapytać o stan bez ryzyka, że dostanie wyjątek zamiast widoku —
-        ta sama zasada, co przy `ZestawienieObrotowISald.zgadza_sie`."""
-        return (
-            self.suma_aktywow == self.suma_pasywow
-            and self.wynik_netto == self.wynik_z_sald
-        )
+        """Obie kontrole naraz, dla roku bieżącego i poprzedniego. Właściwość,
+        a nie metoda, żeby ekran mógł zapytać o stan bez ryzyka, że dostanie
+        wyjątek zamiast widoku — ta sama zasada, co przy
+        `ZestawienieObrotowISald.zgadza_sie`."""
+        return not self._rozbieznosci()
+
+    def _rozbieznosci(self) -> list[str]:
+        rozbiezne = KontroleRoku(
+            self.suma_aktywow, self.suma_pasywow, self.wynik_netto, self.wynik_z_sald
+        ).rozbieznosci()
+        if self.kontrole_poprzedniego is not None:
+            rozbiezne += [
+                f"rok poprzedni: {r}"
+                for r in self.kontrole_poprzedniego.rozbieznosci()
+            ]
+        return rozbiezne
 
     def sprawdz(self) -> None:
-        """Odmawia, gdy któraś z dwóch kontroli nie przechodzi.
+        """Odmawia, gdy któraś z kontroli nie przechodzi, także w roku
+        poprzednim.
 
-        Komunikat wymienia OBIE niezgodności, nie pierwszą z brzegu:
+        Komunikat wymienia WSZYSTKIE niezgodności, nie pierwszą z brzegu:
         różnica bilansowa i różnica wyniku mają różne przyczyny (pierwsza
         w księgach, druga w pliku mapowania), a naprawianie ich po
         jednej zamienia jedną awarię w dwie."""
-        rozbiezne: list[str] = []
-        if self.suma_aktywow != self.suma_pasywow:
-            rozbiezne.append(
-                f"aktywa {self.suma_aktywow} ≠ pasywa {self.suma_pasywow} "
-                f"(różnica {self.suma_aktywow - self.suma_pasywow})"
-            )
-        if self.wynik_netto != self.wynik_z_sald:
-            rozbiezne.append(
-                f"wynik z pozycji RZiS {self.wynik_netto} ≠ wynik z sald kont "
-                f"wynikowych {self.wynik_z_sald} (różnica "
-                f"{self.wynik_netto - self.wynik_z_sald}) — to znaczy, że "
-                "któreś konto wynikowe ma w pliku mapowania odwrotny znak albo "
-                "odwrotny wpływ (konto POMINIĘTE w mapowaniu odbija się "
-                "wcześniej, o odmowę `ksiegi.sprawozdanie_niepelne`)"
-            )
+        rozbiezne = self._rozbieznosci()
         if rozbiezne:
             raise KsiegiError(
                 "Sprawozdanie się nie domyka — " + "; ".join(rozbiezne) + ".", kod="ksiegi.sprawozdanie_niezgodne"
@@ -314,6 +370,39 @@ class _SaldoKonta:
     obroty_groszy: int
 
 
+@dataclass(frozen=True)
+class _WTym:
+    """Wiersz „w tym": część kwoty pozycji nadrzędnej, po tej analityce
+    albo koncie, które ta część jest."""
+
+    pozycja: str
+    oznaczenie: str
+    tytul: str
+    konto: str
+
+
+@dataclass(frozen=True)
+class _Kolumna:
+    """Wartości jednego dnia bilansowego albo jednego okresu RZiS, w
+    groszach. Pozycje są kluczowane parą (część, oznaczenie pozycji)."""
+
+    pozycje: dict[tuple[str, str], int]
+    w_tym: dict[str, int]
+    wynik_netto: Decimal
+    wynik_z_sald: Decimal
+
+    def suma(self, czesc: str) -> Decimal:
+        return z_groszy(sum((v for (c, _), v in self.pozycje.items() if c == czesc), 0))
+
+    def kontrole(self) -> KontroleRoku:
+        return KontroleRoku(
+            suma_aktywow=self.suma("aktywa"),
+            suma_pasywow=self.suma("pasywa") + self.wynik_netto,
+            wynik_netto=self.wynik_netto,
+            wynik_z_sald=self.wynik_z_sald,
+        )
+
+
 def _salda(
     conn: sqlite3.Connection,
     *,
@@ -400,56 +489,52 @@ def _dopasuj(
     )
 
 
-def sporzadz(
+def _obejmuje(numer: str, konto: str) -> bool:
+    """Czy numer konta leży w tym koncie albo w jego analityce."""
+    return numer == konto or numer.startswith(konto + ".")
+
+
+def _wtym_dla(polityka_okresu: polityka.PolitykaRachunkowosci) -> tuple[_WTym, ...]:
+    wynik = [
+        _WTym(
+            pozycja="B.VI",
+            oznaczenie="B.VI w tym",
+            tytul="w tym: wartość sprzedanych towarów",
+            konto=KONTO_WARTOSC_SPRZEDANYCH,
+        )
+    ]
+    if polityka_okresu.konto_emerytalne is not None:
+        wynik.insert(
+            0,
+            _WTym(
+                pozycja="B.V",
+                oznaczenie="B.V w tym",
+                tytul="w tym: emerytalne",
+                konto=polityka_okresu.konto_emerytalne,
+            ),
+        )
+    return tuple(wynik)
+
+
+def _kolumna(
     conn: sqlite3.Connection,
     *,
     okres: OkresObrotowy,
-    na_dzien: date | None = None,
-    sciezka_mapowania: Path = MAPOWANIE_ZAL5,
-) -> Sprawozdanie:
-    """Bilans i RZiS okresu — wariant i załącznik z polityki rachunkowości.
-
-    `na_dzien` domyślnie ostatnim dniem okresu; wcześniejszy dzień daje
-    bilans próbny w środku roku, liczony dokładnie tak samo. Ta sama
-    droga dla obu jest celem, nie skutkiem ubocznym: „bilans próbny" i
-    „bilans" mają być tym samym dokumentem na dwie różne daty, a nie
-    dwoma generatorami, które wolno rozjechać.
-    """
-    koniec = okres.data_do if na_dzien is None else na_dzien
-    if koniec < okres.data_od or koniec > okres.data_do:
-        raise ValueError(
-            f"Dzień {koniec.isoformat()} leży poza okresem obrotowym "
-            f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
-            f"{okres.data_do.isoformat()})."
-        )
-    polityka_okresu = polityka.obowiazujaca(conn, koniec)
-    if polityka_okresu.zalacznik_sprawozdania != "5":
-        raise KsiegiError(
-            f"Polityka rachunkowości wskazuje załącznik nr "
-            f"{polityka_okresu.zalacznik_sprawozdania}, a program ma mapowanie "
-            "wyłącznie dla załącznika nr 5 (jednostka mała). Przełączenie jest "
-            "wymianą pliku mapowania, nie zmianą programu — ale plik dla tego "
-            "załącznika musi najpierw powstać.", kod="ksiegi.wariant_bez_mapowania"
-        )
-    if polityka_okresu.wariant_rzis != "porownawczy":
-        raise KsiegiError(
-            f"Polityka rachunkowości wskazuje wariant RZiS "
-            f"„{polityka_okresu.wariant_rzis}”, a program ma mapowanie wyłącznie "
-            "dla wariantu porównawczego (: wariant kalkulacyjny "
-            "wymaga zespołu 5, którego plan kont tej spółki nie zawiera).", kod="ksiegi.wariant_bez_mapowania"
-        )
-
-    reguly = wczytaj_mapowanie(sciezka_mapowania)
+    koniec: date,
+    reguly: tuple[ReguleMapowania, ...],
+    polityka_okresu: polityka.PolitykaRachunkowosci,
+) -> _Kolumna:
     pieczec_okresu = zamkniecie.pieczec(conn, okres.id)
     pomin = (
         None
         if pieczec_okresu is None or pieczec_okresu["dekret_wyniku_id"] is None
         else int(pieczec_okresu["dekret_wyniku_id"])
     )
-
     salda = _salda(conn, okres=okres, na_dzien=koniec, pomin_dekret_id=pomin)
+    wtym = _wtym_dla(polityka_okresu)
 
-    wartosci: dict[tuple[str, str], int] = {}
+    pozycje: dict[tuple[str, str], int] = {}
+    w_tym: dict[str, int] = {}
     przychody_groszy = 0
     koszty_groszy = 0
     wynikowe_groszy = 0
@@ -466,44 +551,212 @@ def sporzadz(
             czesci = ("aktywa", "pasywa")
         if wartosc == 0:
             continue
+        # Kwota na koncie ubezpieczeń bez wskazanej analityki emerytalnej
+        # nie ma gdzie trafić w wierszu „w tym" — wpisanie zera byłoby
+        # twierdzeniem, którego księgi nie potwierdzają.
+        if polityka_okresu.konto_emerytalne is None and _obejmuje(
+            saldo.numer, KONTO_UBEZPIECZEN
+        ):
+            raise KsiegiError(
+                f"Konto {saldo.numer} ma kwotę, a polityka rachunkowości nie "
+                "wskazuje analityki z częścią emerytalną. Wiersz „w tym: "
+                "emerytalne” nie ma czym się wypełnić, a zero byłoby "
+                "nieprawdą. Ustal politykę z `--konto-emerytalne 405.<analityka>`.",
+                kod="ksiegi.brak_analityki_emerytalnej",
+            )
         regula = _dopasuj(
             reguly, konto=saldo.numer, wartosc_groszy=wartosc, czesci=czesci
         )
         klucz = (regula.czesc, regula.pozycja)
-        wartosci[klucz] = wartosci.get(klucz, 0) + regula.znak * wartosc
+        pozycje[klucz] = pozycje.get(klucz, 0) + regula.znak * wartosc
         if regula.czesc == "rzis":
             wynikowe_groszy += wartosc
             if regula.wplyw == "przychod":
                 przychody_groszy += regula.znak * wartosc
             else:
                 koszty_groszy += regula.znak * wartosc
+            for w in wtym:
+                if w.pozycja == regula.pozycja and _obejmuje(saldo.numer, w.konto):
+                    w_tym[w.oznaczenie] = (
+                        w_tym.get(w.oznaczenie, 0) + regula.znak * wartosc
+                    )
 
-    wynik_netto = z_groszy(przychody_groszy - koszty_groszy)
-    wynik_z_sald = z_groszy(-wynikowe_groszy)
+    return _Kolumna(
+        pozycje=pozycje,
+        w_tym=w_tym,
+        wynik_netto=z_groszy(przychody_groszy - koszty_groszy),
+        wynik_z_sald=z_groszy(-wynikowe_groszy),
+    )
 
-    def _wiersze(czesc: CzescSprawozdania) -> list[WierszSprawozdania]:
-        widziane: list[str] = []
-        wynik: list[WierszSprawozdania] = []
-        for r in reguly:
-            if r.czesc != czesc or r.pozycja in widziane:
-                continue
-            widziane.append(r.pozycja)
-            kwota = z_groszy(wartosci.get((czesc, r.pozycja), 0))
-            wynik.append(
-                WierszSprawozdania(pozycja=r.pozycja, tytul=r.tytul, kwota=kwota)
+
+def _polityka_sprawozdania(
+    conn: sqlite3.Connection, dzien: date
+) -> polityka.PolitykaRachunkowosci:
+    """Polityka dnia, o ile program ma dla niej mapowanie — albo odmowa."""
+    polityka_okresu = polityka.obowiazujaca(conn, dzien)
+    if polityka_okresu.zalacznik_sprawozdania != "5":
+        raise KsiegiError(
+            f"Polityka rachunkowości wskazuje załącznik nr "
+            f"{polityka_okresu.zalacznik_sprawozdania}, a program ma mapowanie "
+            "wyłącznie dla załącznika nr 5 (jednostka mała). Przełączenie jest "
+            "wymianą pliku mapowania, nie zmianą programu — ale plik dla tego "
+            "załącznika musi najpierw powstać.", kod="ksiegi.wariant_bez_mapowania"
+        )
+    if polityka_okresu.wariant_rzis != "porownawczy":
+        raise KsiegiError(
+            f"Polityka rachunkowości wskazuje wariant RZiS "
+            f"„{polityka_okresu.wariant_rzis}”, a program ma mapowanie wyłącznie "
+            "dla wariantu porównawczego (: wariant kalkulacyjny "
+            "wymaga zespołu 5, którego plan kont tej spółki nie zawiera).", kod="ksiegi.wariant_bez_mapowania"
+        )
+    return polityka_okresu
+
+
+def _wiersz(
+    oznaczenie: str,
+    tytul: str,
+    kwota: Decimal,
+    kwota_poprzedni: Decimal | None,
+) -> WierszSprawozdania:
+    return WierszSprawozdania(
+        pozycja=oznaczenie,
+        tytul=tytul,
+        kwota=kwota,
+        kwota_poprzedni=kwota_poprzedni,
+    )
+
+
+def _wiersze(
+    czesc: CzescSprawozdania,
+    *,
+    reguly: tuple[ReguleMapowania, ...],
+    biezaca: _Kolumna,
+    poprzednia: _Kolumna | None,
+    uklad_wtym: tuple[_WTym, ...],
+) -> list[WierszSprawozdania]:
+    def _poprz(klucz: tuple[str, str]) -> Decimal | None:
+        if poprzednia is None:
+            return None
+        return z_groszy(poprzednia.pozycje.get(klucz, 0))
+
+    widziane: list[str] = []
+    wynik: list[WierszSprawozdania] = []
+    for r in reguly:
+        if r.czesc != czesc or r.pozycja in widziane:
+            continue
+        widziane.append(r.pozycja)
+        wynik.append(
+            _wiersz(
+                r.pozycja,
+                r.tytul,
+                z_groszy(biezaca.pozycje.get((czesc, r.pozycja), 0)),
+                _poprz((czesc, r.pozycja)),
             )
-        return wynik
+        )
+        if czesc != "rzis":
+            continue
+        for w in uklad_wtym:
+            if w.pozycja != r.pozycja:
+                continue
+            wynik.append(
+                _wiersz(
+                    w.oznaczenie,
+                    w.tytul,
+                    z_groszy(biezaca.w_tym.get(w.oznaczenie, 0)),
+                    None
+                    if poprzednia is None
+                    else z_groszy(poprzednia.w_tym.get(w.oznaczenie, 0)),
+                )
+            )
+    return wynik
 
-    aktywa = _wiersze("aktywa")
-    pasywa = _wiersze("pasywa")
-    rzis = _wiersze("rzis")
+
+def _bez_zer(wiersze: list[WierszSprawozdania]) -> tuple[WierszSprawozdania, ...]:
+    """Pozycja zerowa w każdej kolumnie znika; brak roku poprzedniego jest zerem."""
+    return tuple(
+        w
+        for w in wiersze
+        if w.kwota != 0 or (w.kwota_poprzedni is not None and w.kwota_poprzedni != 0)
+    )
+
+
+def sporzadz(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    na_dzien: date | None = None,
+    sciezka_mapowania: Path = MAPOWANIE_ZAL5,
+) -> Sprawozdanie:
+    """Bilans i RZiS okresu — wariant i załącznik z polityki rachunkowości.
+
+    `na_dzien` domyślnie ostatnim dniem okresu; wcześniejszy dzień daje
+    bilans próbny w środku roku, liczony dokładnie tak samo. Ta sama
+    droga dla obu jest celem, nie skutkiem ubocznym: „bilans próbny" i
+    „bilans" mają być tym samym dokumentem na dwie różne daty, a nie
+    dwoma generatorami, które wolno rozjechać. Kolumnę roku poprzedniego
+    dostaje tylko dokument na koniec okresu.
+    """
+    koniec = okres.data_do if na_dzien is None else na_dzien
+    if koniec < okres.data_od or koniec > okres.data_do:
+        raise ValueError(
+            f"Dzień {koniec.isoformat()} leży poza okresem obrotowym "
+            f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
+            f"{okres.data_do.isoformat()})."
+        )
+    polityka_okresu = _polityka_sprawozdania(conn, koniec)
+    reguly = wczytaj_mapowanie(sciezka_mapowania)
+    biezaca = _kolumna(
+        conn,
+        okres=okres,
+        koniec=koniec,
+        reguly=reguly,
+        polityka_okresu=polityka_okresu,
+    )
+
+    okres_poprzedni: OkresObrotowy | None = None
+    poprzednia: _Kolumna | None = None
+    if koniec == okres.data_do:
+        okres_poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
+    polityka_poprzednia: polityka.PolitykaRachunkowosci | None = None
+    if okres_poprzedni is not None:
+        polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do)
+        poprzednia = _kolumna(
+            conn,
+            okres=okres_poprzedni,
+            koniec=okres_poprzedni.data_do,
+            reguly=reguly,
+            polityka_okresu=polityka_poprzednia,
+        )
+
+    # Układ „w tym” bierze się z obu polityk: pozycja, która była tylko w
+    # roku poprzednim, też ma wiersz. Wartości każdej kolumny liczy się
+    # wg jej własnej polityki (w `_kolumna`).
+    uklad_wtym = _wtym_dla(polityka_okresu)
+    if polityka_poprzednia is not None:
+        znane = {w.oznaczenie for w in uklad_wtym}
+        uklad_wtym += tuple(
+            w for w in _wtym_dla(polityka_poprzednia) if w.oznaczenie not in znane
+        )
+
+    aktywa = _wiersze(
+        "aktywa", reguly=reguly, biezaca=biezaca, poprzednia=poprzednia, uklad_wtym=uklad_wtym
+    )
+    pasywa = _wiersze(
+        "pasywa", reguly=reguly, biezaca=biezaca, poprzednia=poprzednia, uklad_wtym=uklad_wtym
+    )
+    rzis = _wiersze(
+        "rzis", reguly=reguly, biezaca=biezaca, poprzednia=poprzednia, uklad_wtym=uklad_wtym
+    )
 
     # Wynik netto wchodzi do pasywów za ostatnią pozycją kapitału
     # własnego (oznaczenia „A.…”), a nie na koniec listy: w załączniku
     # nr 5 zysk netto jest pozycją kapitału własnego, więc doklejony po
     # zobowiązaniach czytałby się jak zobowiązanie.
-    wiersz_wyniku = WierszSprawozdania(
-        pozycja=POZYCJA_WYNIK_NETTO, tytul=TYTUL_WYNIK_NETTO, kwota=wynik_netto
+    wiersz_wyniku = _wiersz(
+        POZYCJA_WYNIK_NETTO,
+        TYTUL_WYNIK_NETTO,
+        biezaca.wynik_netto,
+        None if poprzednia is None else poprzednia.wynik_netto,
     )
     ostatni_kapitalowy = [
         i for i, w in enumerate(pasywa) if w.pozycja.startswith("A.")
@@ -517,9 +770,11 @@ def sporzadz(
         zalacznik=polityka_okresu.zalacznik_sprawozdania,
         wariant_rzis=polityka_okresu.wariant_rzis,
         polityka_id=polityka_okresu.id,
-        aktywa=tuple(aktywa),
-        pasywa=tuple(pasywa),
-        rzis=tuple(rzis),
-        wynik_netto=wynik_netto,
-        wynik_z_sald=wynik_z_sald,
+        aktywa=_bez_zer(aktywa),
+        pasywa=_bez_zer(pasywa),
+        rzis=_bez_zer(rzis),
+        wynik_netto=biezaca.wynik_netto,
+        wynik_z_sald=biezaca.wynik_z_sald,
+        okres_poprzedni=okres_poprzedni,
+        kontrole_poprzedniego=None if poprzednia is None else poprzednia.kontrole(),
     )

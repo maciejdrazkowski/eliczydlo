@@ -304,6 +304,76 @@ def test_spolka_nie_ma_faktury_zagranicznej(klient, csrf_sesji, baza_ksiegowa, u
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
 
 
+# --- dokument wewnętrzny VAT (art. 7 ust. 2, art. 8 ust. 2) -------------
+
+
+def _dane_wewnetrzne(csrf: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "rodzaj": "przekazanie",
+        "data_zdarzenia": "2026-12-10",
+        "nazwa_odbiorcy": "Anna Nowak",
+        "wartosc": "500,00",
+        "stawka": "23",
+        "ilosc": "",
+        "odliczenie": "tak",
+        "ewidencja": "",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("zapisz_dokument_wewnetrzny")
+@JDG
+def test_dokument_wewnetrzny_towar_500_zl_daje_k19_500_k20_115_jeden_raz_na_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane = _dane_wewnetrzne(csrf_sesji)
+
+    pierwszy = klient.post("/faktury-zakup/dokument-wewnetrzny", data=dane)
+    drugi = klient.post("/faktury-zakup/dokument-wewnetrzny", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert "WEW/2026/0001" in pierwszy.text and "VAT należny 115.00 zł" in pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny") == 1
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_wewnetrzny") == ("500.00", "115.00")
+
+
+@JDG
+def test_dokument_wewnetrzny_prezent_15_zl_poza_ewidencja_nie_rodzi_vat(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane = _dane_wewnetrzne(
+        csrf_sesji, rodzaj="prezent", wartosc="15,00", ilosc="1", ewidencja="nie"
+    )
+
+    odp = klient.post("/faktury-zakup/dokument-wewnetrzny", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert "VAT należny nie powstaje" in odp.text
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_wewnetrzny") == (None, None)
+
+
+@JDG
+def test_dokument_wewnetrzny_bez_wyboru_odliczenia_to_odmowa_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    odp = klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji, odliczenie=""))
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny") == 0
+
+
+@SPOLKA
+def test_dokument_wewnetrzny_dziala_tez_dla_spolki(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    dane = _dane_wewnetrzne(csrf_sesji, rodzaj="usluga", wartosc="200,00", odliczenie="")
+
+    odp = klient.post("/faktury-zakup/dokument-wewnetrzny", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_wewnetrzny") == ("200.00", "46.00")
+
+
 # --- dekretacja (księgi handlowe) ---------------------------------------
 
 
@@ -416,6 +486,21 @@ def test_pominiecie_bez_powodu_to_400_i_nic_nie_zapisuje(klient, csrf_sesji, baz
     odp = klient.post("/faktury-zakup/1/pomin", data={**_podstawa(csrf_sesji), "powod": "   "})
     assert odp.status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM pominiecie_faktury_zakupu") == 0
+
+
+@pokrywa_mutacje("oznacz_zakup_jako_reprezentacje")
+@JDG
+def test_reprezentacja_oznacza_przed_ksiegowaniem_zapisem_w_bazie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup(baza_ksiegowa)
+
+    odp = klient.post("/faktury-zakup/1/reprezentacja", data=_podstawa(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE id = 1 AND reprezentacja = 1") == 1
+    szczegoly = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+    assert "Cofnij oznaczenie reprezentacji" in szczegoly
 
 
 # --- XML ----------------------------------------------------------------
@@ -602,7 +687,7 @@ def test_cala_droga_kursu_awaria_sieci_daje_zdanie_o_ponowieniu(
 @pokrywa_mutacje("dodaj_regule_zakupu")
 @JDG
 def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     odp = klient.post(
         "/faktury-zakup/regula-dodaj",
