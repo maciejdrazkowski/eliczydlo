@@ -27,6 +27,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -46,6 +47,7 @@ def _cfg(tmp_path: Path) -> Konfiguracja:
             "firma": {"nazwa": "Testowa JDG", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "dzialalnosc": {"data_rozpoczecia": _START},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "zus": {"platnik_pobiera_wynagrodzenie": False},
         },
     )
 
@@ -142,6 +144,73 @@ def _zaplac_miesiace_2027(cfg, conn, umowa_id: int, miesiace: range, brutto: str
         )
         _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa_id, brutto=brutto)
         _zatwierdz(cfg, conn, lista_id, date(2027, miesiac + 1, 10))
+
+
+PESEL_MLODA_MATKA = "03231500011"  # 2003-03-15: w listopadzie 2027 r. 24 lata, przed 26. rokiem życia
+
+
+def _zasilek_platnika(cfg, conn, umowa_id: int, *, kod: str, monkeypatch) -> None:
+    """Zasiłek w 2027-11 wypłacony przez płatnika (art. 61 ust. 1 pkt 1 ustawy zasiłkowej). Próg osób
+    i podstawę wyznacza test, a nie kartoteka: liczenie każdego z nich ma własne testy."""
+    monkeypatch.setattr(place_zasilki, "platnik_wyplaca_zasilki", lambda liczba: True)
+    monkeypatch.setattr(uslugi_place, "_podstawa_zasilku", lambda *args, **kwargs: Decimal("4000"))
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zasilek"),
+        umowa_id=umowa_id,
+        miesiac_naleznosci="2027-11",
+        kod_swiadczenia=kod,
+        okres_od_tekst="2027-11-01",
+        okres_do_tekst="2027-11-30",
+        wariant_wniosku="standard" if kod == "311" else None,
+        pobiera_wynagrodzenie=False if kod == "313" else None,
+        przyczyna_100="brak" if kod == "313" else None,
+    )
+
+
+def _zaliczka_zasilek_zwolniony(conn, pozycja_id: int) -> tuple[Decimal, Decimal, Decimal]:
+    zaliczka, zwolniony, zasilek = conn.execute(
+        "SELECT zaliczka, zwolniony_art21, zasilek_platnika FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    return Decimal(zaliczka), Decimal(zwolniony), Decimal(zasilek)
+
+
+def test_zasilek_macierzynski_platnika_zwolniony_dla_osoby_do_26_lat(jdg, rejestr_2027, monkeypatch):
+    """Osoba 24-letnia, zasiłek macierzyński 4000 zł wypłacony przez płatnika w miesiącu bez wynagrodzenia.
+    Ręcznie: 311 standard to 100% podstawy = 4000 zł. Pkt 148 lit. e: zwolniony cały zasiłek (limit 85 528 zł),
+    więc przychód opodatkowany 0 i zaliczka 0 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MLODA_MATKA)
+    _zasilek_platnika(cfg, conn, umowa, kod="311", monkeypatch=monkeypatch)
+    lista = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    pozycja_id = _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="0")
+    assert _zaliczka_zasilek_zwolniony(conn, pozycja_id) == (Decimal("0"), Decimal("4000"), Decimal("4000"))
+
+
+def test_zasilek_macierzynski_osoby_powyzej_26_lat_nie_jest_zwolniony(jdg, rejestr_2027, monkeypatch):
+    """Ta sama kwota 4000 zł u osoby z 1990 r. (powyżej 26 lat, bez pkt 152–154): nic nie jest zwolnione.
+    Ręcznie: zasiłek 311 to 4000 zł, zaliczka 12% z 4000 = 480 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK)
+    _zasilek_platnika(cfg, conn, umowa, kod="311", monkeypatch=monkeypatch)
+    lista = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    pozycja_id = _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="0")
+    assert _zaliczka_zasilek_zwolniony(conn, pozycja_id) == (Decimal("480"), Decimal("0"), Decimal("4000"))
+
+
+def test_zasilek_chorobowy_platnika_nie_jest_zwolniony(jdg, rejestr_2027, monkeypatch):
+    """Zasiłek chorobowy (313) u osoby 24-letniej nie jest w pkt 148: zwolnienie zero, opodatkowany.
+    Ręcznie: 313 to 80% podstawy = 0,8 × 4000 = 3200 zł; zaliczka 12% × 3200 = 384 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MLODA_MATKA)
+    _zasilek_platnika(cfg, conn, umowa, kod="313", monkeypatch=monkeypatch)
+    lista = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    pozycja_id = _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="0")
+    assert _zaliczka_zasilek_zwolniony(conn, pozycja_id) == (Decimal("384"), Decimal("0"), Decimal("3200"))
 
 
 def _zwolnienie_i_brutto(conn, pozycja_id: int) -> tuple[Decimal, Decimal]:
