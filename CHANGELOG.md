@@ -59,6 +59,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Stawki 23 % i 8 % w rejestrze reguł mają okna od 2011 r. (art. 146a i 146aa ustawy o VAT), więc faktury i import usług sprzed 2024 r. nie odmawiają odczytu stawki. Za 2023 r. reguły nie ma i program odmawia z komunikatem zamiast zgadywać.
+- WNT z rejestru nabyć w zawieszonym miesiącu znosi zwolnienie z JPK (art. 99 ust. 7b pkt 2 ustawy o VAT); wcześniej taki miesiąc wypadał bez JPK.
+- Pozycje wykluczone z JPK (WDT albo eksport bez stawki krajowej) są wypisywane w `jpk v7m`, `jpk v7k`, oknie i na stronie zamiast cichego pominięcia. Dowód wywozu po terminie: skrzynka podaje okres korekty WDT (art. 42 ust. 12a ustawy o VAT) i polecenie `jpk v7m` albo `jpk v7k`, gdy JPK za ten okres jest złożony.
 - Zaliczka PIT przy skali w kroku 6 (Płatności) i w kodzie QR ma ten sam symbol `PIT` (wykaz, część II, Lp. 1), a przelew z tym tytułem rozpoznaje się w bankowej propozycji jako zaliczkę PIT, tak jak `PPL` przy podatku liniowym. Ekran i kod QR korzystają z jednej funkcji `symbol_zaliczki_pit`. Pozycja bez profilu ma pusty tytuł zamiast zgadniętego symbolu.
 
 - Biała lista VAT pod nowym adresem MF `https://wykazpodatnikowvat.mf.gov.pl/api` (komunikat KAS z 15.10.2026, stary `wl-api.mf.gov.pl` obsługiwany do 1.12.2026 i dziś bez wpisu DNS). Do tej pory sprawdzenie kontrahenta i rachunku kończyło się błędem sieci; lista domen proxy i kontrola sieci serwera idą na nowy host.
