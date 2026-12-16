@@ -211,6 +211,23 @@ def test_zawieszenie_bez_daty_konca_zapisuje_sie_jako_bezterminowe(klient, konto
     assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", None)]
 
 
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_zawieszenie_pelnego_lutego_przechodzi_a_krotszy_luty_odmawia(klient, konto, csrf_sesji, ustawienia):
+    """Art. 23 ust. 3 ustawy Prawo przedsiębiorców: pełny luty (1.02 do 28.02, a w 2028 do 29.02)
+    przechodzi, a 2.02 do 28.02 to 27 dni i odmawia z cytatem z art. 23 ust. 1."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-02-28", "podstawa": "wniosek testowy"}
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert odp.status_code == 200 and "Zapisano zawieszenie" in odp.text
+    krotki = {**dane, "token_operacji": operacje.nowy_token(), "od": "2027-02-02"}
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=krotki)
+    assert "trwa 27 dni" in odp.text and "niekrótszy jednak niż 30 dni" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-02-28")]
+    rok_przestepny = {**dane, "token_operacji": operacje.nowy_token(), "od": "2028-02-01", "do": "2028-02-29"}
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=rok_przestepny)
+    assert odp.status_code == 200 and "Zapisano zawieszenie" in odp.text
+    assert len(wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia")) == 2
+
+
 @pokrywa_mutacje("usun_zawieszenie")
 def test_usuniecie_zawieszenia_ze_strony_usuwa_okres_i_zostawia_wpis(klient, konto, csrf_sesji, ustawienia):
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-03-31", "podstawa": "wniosek testowy"}

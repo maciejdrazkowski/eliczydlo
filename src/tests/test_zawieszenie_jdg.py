@@ -14,6 +14,7 @@ Oczekiwane wartości liczone ręcznie z przepisów:
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -28,6 +29,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import zakupy_zagraniczne
@@ -71,9 +73,32 @@ def test_baza_odrzuca_nakladanie_okresow(miesieczny):
 
 def test_baza_odrzuca_okres_krotszy_niz_30_dni(miesieczny):
     _cfg, conn = miesieczny
-    # 1.02 do 28.02.2027 to 28 dni, poniżej minimum z art. 23 ust. 1.
+    # 2.02 do 28.02.2027 to 27 dni (28 - 2 + 1), poniżej minimum z art. 23 ust. 1 i to nie pełny luty.
     with pytest.raises(sqlite3.IntegrityError):
-        _wpisz(conn, "2027-02-01", "2027-02-28")
+        _wpisz(conn, "2027-02-02", "2027-02-28")
+
+
+@pytest.mark.parametrize(
+    ("od", "do"),
+    [("2027-02-01", "2027-02-28"), ("2028-02-01", "2028-02-29")],
+)
+def test_baza_przyjmuje_caly_luty_krotszy_niz_30_dni(miesieczny, od, do):
+    """Art. 23 ust. 3 ustawy Prawo przedsiębiorców: pełny luty ma minimum równe liczbie dni lutego.
+    Ręcznie: 28 - 1 + 1 = 28 dni w 2027, 29 - 1 + 1 = 29 dni w 2028 (rok przestępny)."""
+    _cfg, conn = miesieczny
+    _wpisz(conn, od, do)
+    assert conn.execute("SELECT od, do FROM okres_zawieszenia").fetchall() == [(od, do)]
+
+
+@pytest.mark.parametrize(
+    ("od", "do"),
+    [("2027-02-01", "2027-02-27"), ("2027-01-15", "2027-02-12")],
+)
+def test_baza_odrzuca_okres_bez_pelnego_lutego_krotszy_niz_30_dni(miesieczny, od, do):
+    """1.02 do 27.02 to 27 dni, a 15.01 do 12.02 to 17 + 12 = 29 dni: żaden nie jest pełnym lutym."""
+    _cfg, conn = miesieczny
+    with pytest.raises(sqlite3.IntegrityError):
+        _wpisz(conn, od, do)
 
 
 def test_czy_zawieszona_granice_dni(miesieczny):
@@ -164,6 +189,84 @@ def test_uslugi_odmawia_okresu_krotszego_niz_30_dni(miesieczny):
             podstawa="wniosek testowy",
         )
     assert uslugi_zawieszenie.lista(conn) == []
+
+
+@pytest.mark.parametrize(
+    ("od", "do", "trwa"),
+    [
+        ("2027-02-02", "2027-02-28", "trwa 27 dni"),
+        ("2027-02-01", "2027-02-27", "trwa 27 dni"),
+        ("2027-01-15", "2027-02-12", "trwa 29 dni"),
+    ],
+)
+def test_uslugi_odmawia_krotszego_okresu_z_cytatem_z_art_23(miesieczny, od, do, trwa):
+    cfg, conn = miesieczny
+    with pytest.raises(NieprawidloweDaneError, match=trwa) as blad:
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst=od,
+            do_tekst=do,
+            podstawa="wniosek testowy",
+        )
+    assert "„niekrótszy jednak niż 30 dni”" in str(blad.value)
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+@pytest.mark.parametrize(
+    ("od", "do"),
+    [("2027-02-01", "2027-02-28"), ("2028-02-01", "2028-02-29")],
+)
+def test_uslugi_przyjmuje_caly_luty(miesieczny, od, do):
+    cfg, conn = miesieczny
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst=od,
+        do_tekst=do,
+        podstawa="wniosek testowy",
+    )
+    assert [(z.id, z.od.isoformat(), z.do.isoformat()) for z in uslugi_zawieszenie.lista(conn)] == [
+        (id_nowy, od, do)
+    ]
+
+
+def test_minimum_zawieszenia_idzie_z_rejestru_regul(miesieczny, monkeypatch):
+    """Minimum czyta się z rejestru, nie ze stałej. Gdy rejestr podaje 45 dni, 30 dni jest
+    odmową, a pełny luty dalej przechodzi, bo art. 23 ust. 3 nie zależy od tej liczby."""
+    cfg, conn = miesieczny
+    monkeypatch.setattr(
+        rejestr_regul,
+        "REGULY",
+        tuple(
+            dataclasses.replace(r, wartosc=Decimal("45"))
+            if r.klucz == rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI
+            else r
+            for r in rejestr_regul.REGULY
+        ),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="45 dni"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-03-01",
+            do_tekst="2027-03-30",
+            podstawa="wniosek testowy",
+        )
+    uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-02-28",
+        podstawa="wniosek testowy",
+    )
+    assert [(z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
+        (date(2027, 2, 1), date(2027, 2, 28))
+    ]
 
 
 def test_uslugi_przyjmuje_dokladnie_30_dni(miesieczny):
@@ -300,6 +403,33 @@ def test_cli_dodaje_zawieszenie_i_odmawia_krotkiego(tmp_path, capsys):
     wyjscie = capsys.readouterr().out
     assert "1: od 2027-02-01 do 2027-03-31, podstawa: wniosek testowy" in wyjscie
     assert "2027-04-01" not in wyjscie
+
+
+def test_cli_przyjmuje_caly_luty_i_odmawia_krotszego(tmp_path, capsys):
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    conn.close()
+    config = str(tmp_path / "config.toml")
+    assert (
+        main(
+            [
+                "--config", config, "podatki", "zawieszenie", "dodaj",
+                "--od", "2027-02-02", "--do", "2027-02-28", "--podstawa", "wniosek testowy",
+            ]
+        )
+        == 1
+    )
+    assert "BŁĄD" in capsys.readouterr().out
+    assert (
+        main(
+            [
+                "--config", config, "podatki", "zawieszenie", "dodaj",
+                "--od", "2027-02-01", "--do", "2027-02-28", "--podstawa", "wniosek testowy",
+            ]
+        )
+        == 0
+    )
+    assert "Zapisano zawieszenie nr 1 od 2027-02-01 do 2027-02-28." in capsys.readouterr().out
 
 
 def test_zawieszenie_jdg_bez_konca_przechodzi_w_usludze(miesieczny):
