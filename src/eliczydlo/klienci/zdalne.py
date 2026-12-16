@@ -388,6 +388,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_decyzje_podatku_lokalnego",
     "policz_zaliczki_wspolnikow",
     "zapisz_czynnosc_cywilnoprawna",
+    "zapisz_pozyczke_wspolnika",
     "zapisz_remanent_poczatkowy",
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",

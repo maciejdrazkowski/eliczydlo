@@ -17,9 +17,15 @@ import pytest
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import liczba_dziennika, wiersze
+from tests.web.pomocnicze_ekranow import liczba_dziennika, token_formularza, wiersze
 
 _AKCJA_LIKWIDACJA = "/skrzynka/likwidacja"
+
+
+def _token_likwidacji(klient) -> str:
+    strona = klient.get("/skrzynka")
+    assert strona.status_code == 200
+    return token_formularza(strona.text, _AKCJA_LIKWIDACJA)
 
 
 @pytest.fixture
@@ -55,7 +61,7 @@ def test_likwidacja_zamyka_rok_dniem_przed_i_zostawia_slad(
     wpis `otwarcie_likwidacji` jest jeden."""
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
         follow_redirects=False,
     )
 
@@ -72,7 +78,7 @@ def test_likwidacja_dnia_bez_okresu_to_odmowa_bez_zapisu(
     """Dzień przed 1.06.2025 (31.05.2025) nie leży w żadnym okresie: 409 i zero wierszy w likwidacji."""
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "data": "2025-06-01", "podstawa": "uchwała 1/2025"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2025-06-01", "podstawa": "uchwała 1/2025"},
         follow_redirects=False,
     )
 
@@ -90,7 +96,7 @@ def test_likwidacja_z_przyszlosci_to_odmowa_bez_zapisu(
     okres 2026 zostaje otwarty, zero wierszy w likwidacji i w dzienniku."""
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "data": "2099-01-01", "podstawa": "uchwała 1/2099"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2099-01-01", "podstawa": "uchwała 1/2099"},
         follow_redirects=False,
     )
 
@@ -108,9 +114,56 @@ def test_likwidacja_z_przyszlosci_to_odmowa_bez_zapisu(
 def test_likwidacja_zla_data_to_400(klient, csrf_sesji, ustawienia, spolka_z_okresem):
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "data": "2026-13-45", "podstawa": "uchwała 1/2026"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-13-45", "podstawa": "uchwała 1/2026"},
         follow_redirects=False,
     )
 
     assert odp.status_code == 400
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
+def test_likwidacja_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Drugi POST z tym samym tokenem dostaje wynik pierwszego: przekierowanie bez drugiego
+    wpisu i bez drugiej likwidacji."""
+    token = _token_likwidacji(klient)
+    dane = {"csrf": csrf_sesji, "token_operacji": token, "data": "2026-09-30", "podstawa": "uchwała 1/2026"}
+
+    pierwszy = klient.post(_AKCJA_LIKWIDACJA, data=dane, follow_redirects=False)
+    drugi = klient.post(_AKCJA_LIKWIDACJA, data=dane, follow_redirects=False)
+
+    assert pierwszy.status_code == drugi.status_code == 303
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 1
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(1,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
+def test_likwidacja_bez_tokenu_to_400_bez_zapisu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    odp = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={"csrf": csrf_sesji, "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 400
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 0
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
+def test_likwidacja_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Odmowa (dzień bez okresu) nic nie zapisała, więc ten sam token wraca do poprawionego
+    wysłania: 409, potem 303 z jednym wpisem."""
+    token = _token_likwidacji(klient)
+    dane = {"csrf": csrf_sesji, "token_operacji": token, "podstawa": "uchwała 1/2026"}
+
+    zla = klient.post(_AKCJA_LIKWIDACJA, data={**dane, "data": "2025-06-01"}, follow_redirects=False)
+    poprawna = klient.post(_AKCJA_LIKWIDACJA, data={**dane, "data": "2026-09-30"}, follow_redirects=False)
+
+    assert zla.status_code == 409
+    assert poprawna.status_code == 303
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 1
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(1,)]
