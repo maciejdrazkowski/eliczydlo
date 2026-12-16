@@ -105,6 +105,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, stawki, wplaty
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -3070,6 +3071,54 @@ def _zobowiazanie_dra(
     )
 
 
+def _zobowiazanie_skladek_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzisiaj: date | None,
+) -> ZobowiazanieDoZaplaty | None:
+    """Składki ZUS jedynego właściciela z DRA za `okres`, gdy w tym miesiącu jest okres wspólnika. Kwota to IX.02
+    minus składka zdrowotna JDG, która ma własną pozycję: w niej są składki z tytułu wybranego przy zbiegu, składki
+    FP/FS i zdrowotna wspólnika. Bez okresu wspólnika pozycji nie ma. Odmowa DRA, np. zbieg bez wyboru tytułu,
+    idzie do pozycji jako brak kwoty z tym samym powodem co w pliku."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    if not okres_wspolnika_w_miesiacu(conn, okres):
+        return None
+    dzien = dzisiaj if dzisiaj is not None else date.today()
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    try:
+        nalezne = uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, okres, dzien)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        return _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, "Składki ZUS właściciela (DRA)", str(blad), zaplacono
+        )
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        nazwa="Składki ZUS właściciela (DRA)",
+        kwota_tekst=f"{formatuj_kwote(nalezne)} zł",
+        termin=uslugi_zus.termin_dra(cfg, okres).isoformat(),
+        odbiorca=uslugi_podatki.ODBIORCA_ZUS,
+        rachunek="",
+        tytul_przelewu="",
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status=_status_zobowiazania(nalezne, zaplacono),
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
+def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy okres wspólnika nachodzi na `okres` (RRRR-MM). Wspólnik to zawsze jedyny właściciel, więc brak
+    właściciela albo wiele osób daje `False`, a odmowę niesie DRA."""
+    return podatki_wspolnik.okres_nachodzacy_na_miesiac(
+        conn, date(int(okres[:4]), int(okres[5:7]), 1)
+    ) is not None
+
+
 def platnosci_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3292,32 +3341,38 @@ def _platnosci_miesiaca_jdg(
         wplacono=wplacono_vat,
     )
 
+    # Składki ZUS właściciela z DRA, gdy w miesiącu jest okres wspólnika: ta sama kwota co IX.02 pliku.
+    zus = _zobowiazanie_skladek_wspolnika(cfg, conn, okres, dzisiaj)
+    kwota_zus = zus.kwota if zus is not None else Decimal("0")
+    wplacono_zus = zus.zaplacono if zus is not None and zus.zaplacono is not None else Decimal("0")
+
     # Sumy: kwartalnik poza miesiącem 3 kwartału wnosi zero (vat=None),
     # kwota VAT nieznana unieważnia sumę i „pozostało” (myślnik), jak w
     # kroku 6 spółki.
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
-    if wynik is None or kwota_vat is None:
+    if wynik is None or kwota_vat is None or kwota_zus is None:
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat
+        razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat + kwota_zus
         pozostalo = (
             max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
             + max(wynik.skladka_zdrowotna - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
+            + max(kwota_zus - wplacono_zus, Decimal("0"))
         )
         razem_tekst = f"{formatuj_kwote(razem)} zł"
         pozostalo_tekst = f"{formatuj_kwote(pozostalo)} zł"
-    zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat
+    zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat + wplacono_zus
 
     stan = stan_miesiaca(cfg, conn, okres)
     krok5 = stan.kroki[4]
 
     return PlatnosciMiesiaca(
         okres=okres,
-        pozycje=tuple(p for p in (pit, skladka, vat) if p is not None),
+        pozycje=tuple(p for p in (pit, skladka, zus, vat) if p is not None),
         razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(zarejestrowano)} zł",
         pozostalo_tekst=pozostalo_tekst,

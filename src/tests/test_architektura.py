@@ -964,6 +964,12 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         kontekst=kontekst_testowy("reguła 8"),
         obowiazuje_do_tekst="2027-06-30",
     ),
+    "ustaw_tytul_skladek_wspolnika": lambda cfg, conn: uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        tytul_skladek_tekst="wspolnik",
+    ),
     "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
         cfg, conn, miesiac="2027-03"
     ),
@@ -1201,8 +1207,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 26 and len(_R8_JAWNIE_WSPOLNE) == 9, (
-        "Zestawienie wylicza 26 funkcji pod bramą i 9 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 27 and len(_R8_JAWNIE_WSPOLNE) == 9, (
+        "Zestawienie wylicza 27 funkcji pod bramą i 9 jawnie wspólnych; "
+        "wybór tytułu składek wspólnika (`ustaw_tytul_skladek_wspolnika`) jest pod bramą, bo zapisuje "
+        "decyzję o składkach właściciela JDG, którego zbieg z wspólnictwem dotyczy; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "

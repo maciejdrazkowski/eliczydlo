@@ -74,10 +74,10 @@ KOD_UBEZPIECZENIA_ZDROWOTNE = "0510"
 #: przyjmuje tam zarówno zera, jak i pełne kwoty.
 KODY_MOZNA_ZERO = ("0510", "0512", "0540")
 #: Tytuły z NIEZEROWYMI składkami społecznymi z definicji, wykazywanymi
-#: w bloku IV i podstawami w bloku X: 05 70/05 72 — preferencyjna
-#: podstawa (art. 18a u.s.u.s.), 05 90/05 92 — Mały ZUS Plus
-#: (art. 18c u.s.u.s.).
-KODY_Z_SKLADNEKAMI = ("0570", "0572", "0590", "0592")
+#: w bloku IV i podstawami w bloku X: 05 43 (wspólnik jednoosobowej spółki z o.o. przy wybranym tytule
+#: wspólnika, składki od najniższej podstawy pełnego ZUS), 05 70/05 72 (preferencyjna podstawa, art. 18a
+#: u.s.u.s.), 05 90/05 92 (Mały ZUS Plus, art. 18c u.s.u.s.).
+KODY_Z_SKLADNEKAMI = ("0543", "0570", "0572", "0590", "0592")
 #: Jedyne czterocyfrowe początki kodu, dla których generator buduje DRA.
 KODY_DRA = KODY_MOZNA_ZERO + KODY_Z_SKLADNEKAMI
 
@@ -149,6 +149,15 @@ def zapisz_blok_rocznego(blok: etree._Element, roczna: RocznaSkladkaWlasciciela,
 
 
 @dataclass(frozen=True)
+class ZdrowotnaWspolnika:
+    """Składka zdrowotna wspólnika za miesiąc: podstawa (100 % przeciętnego wynagrodzenia, art. 81 ust. 2za)
+    i składka (9 %). W XI idzie jako forma „bez formy opodatkowania”, bo nie jest dochodem z działalności."""
+
+    podstawa: Decimal
+    skladka: Decimal
+
+
+@dataclass(frozen=True)
 class DaneDRA:
     """Wszystko, co wchodzi do deklaracji. `forma` to 'liniowy' albo
     'skala' (forma obowiązująca w miesiącu), `dochod_podstawy` to dochód
@@ -196,6 +205,9 @@ class DaneDRA:
     roczna: RocznaSkladkaWlasciciela | None = None
     #: Numer deklaracji (I.p2.p1): 1 dla deklaracji pierwotnej, 2 i dalej dla korekt (art. 47 ust. 3 u.s.u.s.).
     numer: int = 1
+    #: Składka zdrowotna wspólnika jednoosobowej spółki z o.o. (VI.02 i blok XI „bez formy opodatkowania”),
+    #: odrębna od składki JDG. `None`, gdy okres wspólnika nie obejmuje miesiąca.
+    zdrowotna_wspolnika: ZdrowotnaWspolnika | None = None
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -464,6 +476,8 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     # VI.02 = składka za miesiąc plus dopłata z rocznego rozliczenia (XII p19); poradnik ZUS DRA, blok XIII:
     # „Wysokość dopłaty należy również wykazać w blokach VI i IX”. Zwrot w VI nie wchodzi (przypis 8, zob. `RocznaSkladkaWlasciciela.zwrot`).
     zdrowotna_razem = dane.skladka + (dane.roczna.doplata if dane.roczna is not None else _ZERO)
+    if dane.zdrowotna_wspolnika is not None:
+        zdrowotna_razem += dane.zdrowotna_wspolnika.skladka
     blok_vi = el(dra, "VI")
     el(blok_vi, "p1", zero)
     el(blok_vi, "p2", _kwota("VI.02", zdrowotna_razem))
@@ -537,6 +551,13 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     el(blok_xi, f"p{pierwsze + 1}", dochod)
     el(blok_xi, f"p{pierwsze + 2}", podstawa)
     el(blok_xi, f"p{pierwsze + 3}", skladka)
+    if dane.zdrowotna_wspolnika is not None:
+        # Składka wspólnika nie ma formy opodatkowania (art. 81 ust. 2za): p18 zaznacza formę „bez formy”,
+        # p19 to podstawa, p20 składka. Stoi obok formy JDG, bo płatnik-osoba niesie jeden blok XI.
+        wspolnik = dane.zdrowotna_wspolnika
+        el(blok_xi, "p18", "true")
+        el(blok_xi, "p19", _kwota("XI.19 podstawa wspólnika", wspolnik.podstawa))
+        el(blok_xi, "p20", _kwota("XI.20 składka wspólnika", wspolnik.skladka))
 
     # Spójność wpisanych sum: IX.02 = IV.37 (społeczne, jeśli są) + VI.07
     # (zdrowotna) + VII.03 + VIII.03 − V.05; blok XI pokazuje wyłącznie
@@ -545,9 +566,12 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     zdrowotna_w_ix = (
         do_zaplaty - _suma(blok_iv, "p37") - _suma(blok_vii, "p3")
     )
+    skladka_wspolnika_w_xi = _suma(blok_xi, "p20")
+    oczekiwana_wspolnika = dane.zdrowotna_wspolnika.skladka if dane.zdrowotna_wspolnika is not None else _ZERO
     if (
         zdrowotna_w_ix != zdrowotna_razem
         or _suma(blok_xi, f"p{pierwsze + 3}") != dane.skladka
+        or skladka_wspolnika_w_xi != oczekiwana_wspolnika
     ):
         raise NieprawidloweDaneError(
             f"Sumy DRA za {dane.okres} nie zgadzają się ze składką zdrowotną "

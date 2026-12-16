@@ -306,6 +306,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_okres_ubezpieczenia",
     "zapisz_okres_wspolnika",
     "zamknij_okres_wspolnika",
+    "ustaw_tytul_skladek_wspolnika",
     "zapisz_wniosek_pit11",
     "zapisz_pit4r",
     "zapisz_plik_zeznania_z_bajtow",

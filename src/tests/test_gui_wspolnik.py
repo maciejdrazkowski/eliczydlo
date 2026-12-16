@@ -60,6 +60,28 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
     assert "termin zgłoszenia: 2027-03-08" in zgloszenia._wydruk.toPlainText()
 
 
+def test_tytul_skladek_w_panelu_wybiera_wspolnika_w_najnowszym_okresie(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+
+    panel._wybor_tytulu.setCurrentIndex(panel._wybor_tytulu.findData("wspolnik"))
+    panel._przycisk_tytulu.click()
+    qtbot.waitUntil(lambda: "Zapisano tytuł składek" in panel._komunikat.text(), timeout=10000)
+
+    polaczenie = sqlite3.connect(sciezka_bazy)
+    try:
+        assert polaczenie.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] == "wspolnik"
+    finally:
+        polaczenie.close()
+
+
 def test_skladka_wspolnika_bez_wartosci_na_rok_pokazuje_odmowe_w_panelu(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):

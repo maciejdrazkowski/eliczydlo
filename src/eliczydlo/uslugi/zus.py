@@ -76,6 +76,8 @@ class PlikDraKedu:
     zwrot_roczny: Decimal = Decimal("0.00")
     #: Numer deklaracji (I.p2.p1): 1 pierwotna, 2 i dalej korekty.
     numer: int = 1
+    #: Składka zdrowotna wspólnika w VI.02 (0,00, gdy okres wspólnika nie obejmuje miesiąca); ponad `skladka`.
+    skladka_wspolnika: Decimal = Decimal("0.00")
 
 
 def sciezka_pliku(cfg: Konfiguracja, okres: str, numer: int = 1) -> Path:
@@ -154,7 +156,8 @@ def dra_kedu(
     (`podatki.brak_reguly` z nazwą reguły), brak danych płatnika
     (`zus.dra_kedu`, `KonfiguracjaError`, `podatki.brak_okresu_ubezpieczenia`),
     kod tytułu poza zakresem generatora
-    (`podatki.zakres_skladek_nieobslugiwany`), osoby zgłaszane przez
+    (`podatki.zakres_skladek_nieobslugiwany`), zbieg z okresem wspólnika bez wybranego tytułu
+    (`podatki.wspolnik_tytul_nieustalony`), osoby zgłaszane przez
     płatnika w tym miesiącu (`zus.dra_kedu_osoby` — deklaracja
     właściciela nie opisuje obowiązków wobec nich; DRA z osobami, także
     właściciela JDG z pracownikami, robi `dra_rca_kedu_platnika`), niezgodność
@@ -204,6 +207,20 @@ def dra_kedu(
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
+
+
+def skladki_zus_wlasciciela_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
+    """Kwota ZUS za `okres` z DRA jedynego właściciela (bez osób w kartotece płacowej): IX.02 minus składka
+    zdrowotna JDG, która ma w płatnościach własną pozycję. Zawiera składki społeczne i FP/FS z trybu, składkę
+    zdrowotną wspólnika i dopłatę roczną. Te same dane co plik KEDU, bez zapisu pliku; odmowa wychodzi wyjątkiem."""
+    if place_kartoteka.czy_platnik_skladek(conn, okres):
+        raise NieprawidloweDaneError(
+            f"Kartoteka płacowa ma osoby zgłaszane przez płatnika w miesiącu {okres}. Ta kwota dotyczy wyłącznie "
+            "właściciela, więc płatności z DRA płatnika biorą ją z `dra-rca-kedu`.",
+            kod="zus.dra_kedu_osoby",
+        )
+    wynik = _zbuduj_dra(cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres), numer=1)
+    return wynik.do_zaplaty - wynik.skladka
 
 
 def _skroty_zlozone(conn: sqlite3.Connection, okres: str) -> set[str]:
@@ -346,6 +363,14 @@ def _zbuduj_dra(
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
+    # Składka zdrowotna wspólnika jest odrębna od JDG i idzie do DRA przy każdym wyborze tytułu
+    # (wspólnik z tytułem JDG płaci tylko zdrowotną); okres wspólnika bez pełnego miesiąca odmawia w `skladka_zdrowotna_za_miesiac`.
+    wspolnik_skladka = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien)
+    zdrowotna_wspolnika = (
+        None
+        if wspolnik_skladka is None
+        else kedu.ZdrowotnaWspolnika(podstawa=wspolnik_skladka.podstawa, skladka=wspolnik_skladka.skladka)
+    )
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
         _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
@@ -387,9 +412,11 @@ def _zbuduj_dra(
         wersja=__version__,
         roczna=roczna,
         numer=numer,
+        zdrowotna_wspolnika=zdrowotna_wspolnika,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
+    skladka_wspolnika = zdrowotna_wspolnika.skladka if zdrowotna_wspolnika is not None else _ZERO
     return PlikDraKedu(
         okres=okres,
         sciezka=sciezka,
@@ -399,11 +426,12 @@ def _zbuduj_dra(
         dochod_podstawy=dane.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
-        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna,
+        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna + skladka_wspolnika,
         kod_tytulu=tryb.kod_tytulu,
         doplata_roczna=doplata_roczna,
         zwrot_roczny=zwrot_roczny,
         numer=numer,
+        skladka_wspolnika=skladka_wspolnika,
     )
 
 
@@ -464,7 +492,8 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             _wiersz_dochodu(wynik.dochod_podstawy),
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
-            f"zdrowotna {wynik.skladka:.2f} zł",
+            f"zdrowotna {wynik.skladka:.2f} zł"
+            + (f", zdrowotna wspólnika {wynik.skladka_wspolnika:.2f} zł" if wynik.skladka_wspolnika else ""),
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",

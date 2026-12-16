@@ -48,6 +48,13 @@ KOD_NAKLADANIE = "podatki.nakladanie_okresow_wspolnika"
 KOD_BRAK_OTWARTEGO = "podatki.wspolnik_brak_otwartego"
 KOD_BRAK_OKRESU = "podatki.wspolnik_brak_okresu"
 KOD_MIESIAC_NIEPELNY = "podatki.wspolnik_miesiac_niepelny"
+KOD_TYTUL_NIEUSTALONY = "podatki.wspolnik_tytul_nieustalony"
+KOD_TYTUL_WARTOSC = "podatki.wspolnik_tytul_wartosc"
+
+#: Tytuł składek właściciela w okresie wspólnika (art. 9 ust. 3 u.s.u.s.): składki z JDG albo składki wspólnika.
+TYTUL_JDG = "jdg"
+TYTUL_WSPOLNIK = "wspolnik"
+TYTULY_SKLADEK = (TYTUL_JDG, TYTUL_WSPOLNIK)
 
 _GROSZ = Decimal("0.01")
 #: Fragment komunikatu wyzwalacza `trg_okres_wspolnika_nakladanie_*` (migracja 0190).
@@ -62,6 +69,8 @@ class OkresWspolnika:
     obowiazuje_od: date
     #: Dzień wykreślenia z KRS, włącznie. `None` = okres trwa.
     obowiazuje_do: date | None
+    #: Tytuł składek przy zbiegu z JDG: 'jdg', 'wspolnik' albo `None` (nie wybrano).
+    tytul_skladek: str | None = None
 
 
 @dataclass(frozen=True)
@@ -106,9 +115,18 @@ def _ma_jdg(conn: sqlite3.Connection, ubezpieczony_id: int) -> bool:
     return wiersz is not None
 
 
+def _sprawdz_tytul(tytul_skladek: str | None) -> None:
+    if tytul_skladek is not None and tytul_skladek not in TYTULY_SKLADEK:
+        raise NieprawidloweDaneError(
+            f"Tytuł składek {tytul_skladek!r} nie istnieje. Wybierz 'jdg' (składki z działalności) "
+            "albo 'wspolnik' (składki wspólnika, kod 05 43 00).",
+            kod=KOD_TYTUL_WARTOSC,
+        )
+
+
 def _okresy(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[OkresWspolnika, ...]:
     wiersze = conn.execute(
-        "SELECT id, ubezpieczony_id, obowiazuje_od, obowiazuje_do FROM okres_wspolnika "
+        "SELECT id, ubezpieczony_id, obowiazuje_od, obowiazuje_do, tytul_skladek FROM okres_wspolnika "
         "WHERE ubezpieczony_id = ? ORDER BY obowiazuje_od DESC",
         (ubezpieczony_id,),
     ).fetchall()
@@ -118,6 +136,7 @@ def _okresy(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[OkresWspoln
             ubezpieczony_id=int(w[1]),
             obowiazuje_od=date.fromisoformat(w[2]),
             obowiazuje_do=date.fromisoformat(w[3]) if w[3] is not None else None,
+            tytul_skladek=w[4],
         )
         for w in wiersze
     )
@@ -136,10 +155,15 @@ def okresy(conn: sqlite3.Connection) -> tuple[OkresWspolnika, ...]:
 
 
 def zapisz_okres(
-    conn: sqlite3.Connection, *, obowiazuje_od: date, obowiazuje_do: date | None
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    obowiazuje_do: date | None,
+    tytul_skladek: str | None = None,
 ) -> int:
     """Zapisuje okres wspólnika właściciela i zwraca jego id. Odmawia bez JDG w kartotece,
-    przy dacie końca przed początkiem i przy nakładaniu na inny okres wspólnika."""
+    przy dacie końca przed początkiem, przy nieznanym tytule i przy nakładaniu na inny okres wspólnika."""
+    _sprawdz_tytul(tytul_skladek)
     ubezpieczony_id = wlasciciel_id(conn)
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
         raise NieprawidloweDaneError(
@@ -158,11 +182,13 @@ def zapisz_okres(
     with transakcja(conn):
         try:
             kursor = conn.execute(
-                "INSERT INTO okres_wspolnika (ubezpieczony_id, obowiazuje_od, obowiazuje_do) VALUES (?, ?, ?)",
+                "INSERT INTO okres_wspolnika (ubezpieczony_id, obowiazuje_od, obowiazuje_do, tytul_skladek) "
+                "VALUES (?, ?, ?, ?)",
                 (
                     ubezpieczony_id,
                     obowiazuje_od.isoformat(),
                     obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+                    tytul_skladek,
                 ),
             )
         except sqlite3.IntegrityError as kolizja:
@@ -170,6 +196,19 @@ def zapisz_okres(
                 raise
             raise PodatkiError(str(kolizja), kod=KOD_NAKLADANIE) from kolizja
         return wymagany_lastrowid(kursor)
+
+
+def ustaw_tytul_skladek(conn: sqlite3.Connection, *, tytul_skladek: str) -> int:
+    """Zapisuje tytuł składek w najnowszym okresie wspólnika i zwraca jego id. Brak wyboru (NULL) przy zbiegu
+    z JDG blokuje DRA i składki miesiąca, więc wybór jest jedynym sposobem, żeby ten zbieg ruszył."""
+    _sprawdz_tytul(tytul_skladek)
+    najnowszy = okres_do_zgloszenia(conn)
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE okres_wspolnika SET tytul_skladek = ? WHERE id = ?",
+            (tytul_skladek, najnowszy.id),
+        )
+    return najnowszy.id
 
 
 def zamknij_okres(conn: sqlite3.Connection, *, obowiazuje_do: date) -> int:
@@ -208,6 +247,18 @@ def okres_do_zgloszenia(conn: sqlite3.Connection) -> OkresWspolnika:
             kod=KOD_BRAK_OKRESU,
         )
     return najnowszy[0]
+
+
+def okres_nachodzacy_na_miesiac(conn: sqlite3.Connection, miesiac: date) -> OkresWspolnika | None:
+    """Okres wspólnika nachodzący na miesiąc choćby jednym dniem, bez odmowy za niepełny miesiąc.
+    Wspólnik bez jedynego właściciela nie ma okresu, więc brak daje `None`. Odmowę za niepełny miesiąc
+    wydaje `okres_obejmujacy_miesiac` w miejscu, gdzie jest potrzebna."""
+    pierwszy = miesiac.replace(day=1)
+    ostatni = pierwszy.replace(day=calendar.monthrange(pierwszy.year, pierwszy.month)[1])
+    for okres in okresy(conn):
+        if okres.obowiazuje_od <= ostatni and (okres.obowiazuje_do is None or okres.obowiazuje_do >= pierwszy):
+            return okres
+    return None
 
 
 def okres_obejmujacy_miesiac(conn: sqlite3.Connection, miesiac: date) -> OkresWspolnika | None:

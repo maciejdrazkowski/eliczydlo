@@ -25,7 +25,11 @@ migracja 0056); kwoty pochodzą z `podatki.rejestr_regul`.
   dochodu); wymaga zapisu ulgi i podstawy wyliczonej wzorem ust. 3–4
   (`wylicz_podstawe_mzp`) albo wyższej od niej (ust. 8).
 
-`05 11` to współpracujący — nie tytuł właściciela działalności, odmowa.
+* `05 11` to współpracujący, nie tytuł właściciela działalności: odmowa.
+* `05 43 00`: wspólnik jednoosobowej spółki z o.o. (art. 8 ust. 6 pkt 4 u.s.u.s.). Gdy okres wspólnika nachodzi
+  na miesiąc z wybranym tytułem `wspolnik`, składki liczy się od najniższej podstawy pełnego ZUS (60 % prognozy),
+  bez preferencji i bez Małego ZUS Plus; chorobowa nie jest opłacana. Zbieg z okresem JDG bez wyboru tytułu to odmowa
+  (`podatki.wspolnik_tytul_nieustalony`).
 
 Okres, który zaczyna się w trakcie miesiąca, przy pełnym ZUS i składkach
 preferencyjnych liczy się od najniższej podstawy zmniejszonej proporcjonalnie
@@ -83,6 +87,7 @@ from typing import NamedTuple
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.place import kartoteka as place_kartoteka
 
 #: Czterocyfrowe początki kodu tytułu — rozstrzygają o trybie (wykaz
@@ -885,8 +890,22 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     koniec = date(
         rok + (mies == 12), 1 if mies == 12 else mies + 1, 1
     ) - timedelta(days=1)
+    # Wspólnik z wybranym tytułem płaci składki z kodu 05 43 00, a nie z okresów JDG: tytuł
+    # rozstrzyga zbieg (art. 9 ust. 3 u.s.u.s.), więc przed kartoteką JDG.
+    wspolnik_w_miesiacu = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, poczatek)
+    if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK:
+        return _skladki_wspolnika(conn, poczatek)
+
     wlasciciel = _id_wlasciciela(conn)
     okresy = _okresy_w_miesiacu(conn, wlasciciel, poczatek, koniec)
+    if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek is None:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} nakłada się okres JDG i okres wspólnika jednoosobowej spółki z o.o., "
+            "a nie wybrano tytułu składek. Składki z działalności albo składki wspólnika płaci się z jednego "
+            "tytułu (art. 9 ust. 3 u.s.u.s.). Wybierz tytuł: CLI `podatki wspolnik-okres --tytul-skladek "
+            "jdg|wspolnik`.",
+            kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
+        )
 
     tryby = {o.kod_tytulu[:4] for o in okresy}
     if len(tryby) > 1:
@@ -1141,6 +1160,25 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         "obsługiwany przez program. "
         f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
     )
+
+
+def _skladki_wspolnika(conn: sqlite3.Connection, poczatek: date) -> SkladkiSpoleczne:
+    """Składki wspólnika za miesiąc, gdy wybrano jego tytuł (kod 05 43 00).
+
+    Podstawa to najniższa podstawa pełnego ZUS (art. 18 ust. 8 u.s.u.s.), bez preferencji 05 70 i
+    Małego ZUS Plus: art. 18a i 18c odnoszą się do osób z art. 8 ust. 6 pkt 1, a wspólnik to pkt 4.
+    Chorobowa jest dobrowolna i u wspólnika nie jest zgłoszona, więc zostaje zerem. Okres, który
+    nie obejmuje całego miesiąca, daje odmowę z `okres_obejmujacy_miesiac`."""
+    podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
+    podstawa = dolna_granica_pelnego_zus(poczatek)
+    wynik = _kwoty_od_zadeklarowanej(
+        conn,
+        podatki_wspolnik.KOD_TYTULU,
+        podstawa,
+        poczatek,
+        chorobowe_oplacana=False,
+    )
+    return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
 
 
 def _kwoty_preferencyjne(

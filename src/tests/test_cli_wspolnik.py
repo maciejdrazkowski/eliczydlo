@@ -96,6 +96,32 @@ def test_wpis_wspolnika_i_zua_przez_cli(repo, monkeypatch, capsys):
     assert "termin zgłoszenia: 2027-03-08" in tekst
 
 
+def test_tytul_skladek_przez_cli_przy_wpisie_i_bez_wpisu(repo, monkeypatch, capsys):
+    """`--tytul-skladek` ustawia wybór przy wpisie, a bez `--od` zmienia tytuł w najnowszym okresie."""
+    _wlasciciel_z_jdg(repo, monkeypatch)
+    capsys.readouterr()
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--tytul-skladek", "wspolnik") == 0
+
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM okres_wspolnika")] == [("wspolnik",)]
+    assert len(_dziennik(repo, "okres_wspolnika_tytul_skladek")) == 1
+    assert "Ustawiono tytuł składek wspolnik" in capsys.readouterr().out
+
+    assert _uruchom(repo, "podatki", "wspolnik-zamknij", "--do", "2027-08-31") == 0
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-09-01", "--tytul-skladek", "jdg") == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM okres_wspolnika ORDER BY id")] == [
+        ("wspolnik",),
+        ("jdg",),
+    ]
+
+
+def test_wspolnik_okres_bez_od_i_bez_tytulu_odmawia(repo, monkeypatch, capsys):
+    _wlasciciel_z_jdg(repo, monkeypatch)
+    capsys.readouterr()
+    assert _uruchom(repo, "podatki", "wspolnik-okres") == 1
+    assert "podaj --od" in capsys.readouterr().out
+
+
 def test_skladka_wspolnika_przez_cli_i_brak_okresu(repo, monkeypatch, capsys):
     _wlasciciel_z_jdg(repo, monkeypatch)
     monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))

@@ -1995,9 +1995,11 @@ def zapisz_okres_wspolnika(
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
+    tytul_skladek_tekst: str = "",
 ) -> int:
     """`podatki wspolnik-okres`, okno i strona: wpis spółki do KRS jedynego wspólnika w kartotece właściciela.
-    Data wykreślenia jest pusta, dopóki spółka istnieje. Odmowa bez JDG w kartotece (`podatki.wspolnik`)."""
+    Data wykreślenia jest pusta, dopóki spółka istnieje. Tytuł składek (`jdg`, `wspolnik`) jest pusty, dopóki
+    nie wybrano go przy zbiegu. Odmowa bez JDG w kartotece (`podatki.wspolnik`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wpis do KRS"
@@ -2007,9 +2009,10 @@ def zapisz_okres_wspolnika(
         if obowiazuje_do_tekst
         else None
     )
+    tytul_skladek = tytul_skladek_tekst.strip() or None
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = podatki_wspolnik.zapisz_okres(
-            conn, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
+            conn, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do, tytul_skladek=tytul_skladek
         )
         dziennik.zapisz(
             conn,
@@ -2019,9 +2022,33 @@ def zapisz_okres_wspolnika(
             dane_po={
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+                "tytul_skladek": tytul_skladek,
             },
         )
         return id_nowy
+
+
+def ustaw_tytul_skladek_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tytul_skladek_tekst: str,
+) -> int:
+    """`podatki wspolnik-okres --tytul-skladek`, okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa
+    w najnowszym okresie wspólnika. Bez wyboru DRA i składki miesiąca w zbiegu odmawiają."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    tytul_skladek = tytul_skladek_tekst.strip()
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek=tytul_skladek)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_tytul_skladek",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"tytul_skladek": tytul_skladek},
+        )
+        return id_okresu
 
 
 def zamknij_okres_wspolnika(

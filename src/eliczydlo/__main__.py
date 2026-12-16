@@ -8246,18 +8246,32 @@ def _polecenie_podatki_profil_ubezpieczonego(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
-    """`podatki wspolnik-okres --od RRRR-MM-DD [--do RRRR-MM-DD]`: wpis do KRS jedynego wspólnika w kartotece
-    właściciela. Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`)."""
+    """`podatki wspolnik-okres --od RRRR-MM-DD [--do RRRR-MM-DD] [--tytul-skladek jdg|wspolnik]`: wpis do KRS jedynego
+    wspólnika w kartotece właściciela. Bez `--od` z `--tytul-skladek` wybiera tytuł składek w najnowszym okresie.
+    Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`, `ustaw_tytul_skladek_wspolnika`)."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
     try:
+        if args.od is None:
+            if args.tytul_skladek is None:
+                print("BŁĄD: podaj --od (wpis do KRS) albo --tytul-skladek (wybór w najnowszym okresie wspólnika).")
+                return 1
+            id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"podatki wspolnik-okres --tytul-skladek {args.tytul_skladek}"),
+                tytul_skladek_tekst=args.tytul_skladek,
+            )
+            print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
+            return 0
         nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki wspolnik-okres od {args.od}"),
             obowiazuje_od_tekst=args.od,
             obowiazuje_do_tekst=args.do,
+            tytul_skladek_tekst=args.tytul_skladek or "",
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -14793,7 +14807,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wspolnik-okres",
         help="wpis spółki do KRS jedynego wspólnika w kartotece właściciela (okres z kodem 05 43 00)",
     )
-    wspolnik_okres_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień wpisu do KRS")
+    wspolnik_okres_parser.add_argument(
+        "--od", default=None, metavar="RRRR-MM-DD",
+        help="dzień wpisu do KRS; bez niego --tytul-skladek ustawia tytuł w najnowszym okresie wspólnika",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--tytul-skladek", default=None, choices=("jdg", "wspolnik"),
+        help="tytuł składek przy zbiegu z JDG: jdg (składki z działalności) albo wspolnik (składki wspólnika, 05 43 00)",
+    )
     wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",
         help="dzień wykreślenia z KRS, włącznie; pusta, gdy spółka istnieje (wykreślenie wpisuje `wspolnik-zamknij`)",

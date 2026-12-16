@@ -2785,6 +2785,7 @@ def zapisz_okres_wspolnika(
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None = None,
+    tytul_skladek_tekst: str = "",
 ) -> int:
     """Okno i strona: wpis do KRS jedynego wspólnika (`uslugi.podatki.zapisz_okres_wspolnika`), ta sama
     usługa co CLI `podatki wspolnik-okres`."""
@@ -2794,6 +2795,17 @@ def zapisz_okres_wspolnika(
         kontekst=kontekst,
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst or None,
+        tytul_skladek_tekst=tytul_skladek_tekst,
+    )
+
+
+def ustaw_tytul_skladek_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, tytul_skladek_tekst: str
+) -> int:
+    """Okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa (`uslugi.podatki.ustaw_tytul_skladek_wspolnika`),
+    ta sama usługa co CLI `podatki wspolnik-okres --tytul-skladek`."""
+    return uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        cfg, conn, kontekst=kontekst, tytul_skladek_tekst=tytul_skladek_tekst
     )
 
 

@@ -107,6 +107,16 @@ okres z `okres_wspolnika` właściciela (`podatki/wspolnik.py`, kod 05 43 00):
 Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD.xml`), żeby nie nadpisać ZUA właściciela z tej samej daty.
 Składki społeczne wspólnika i zbieg z JDG nie są tu liczone: należą do DRA.
 
+## Wspólnik w DRA właściciela
+
+Okres wspólnika (`okres_wspolnika`, kolumna `tytul_skladek`, migracja 0195) nachodzący na miesiąc DRA właściciela:
+
+- `tytul_skladek = wspolnik`: kod tytułu w X.p1 to 05 43 00 (`0543`), a składki społeczne od najniższej podstawy pełnego ZUS (60 % prognozy) bez preferencji i bez Małego ZUS Plus, chorobowa zerowa. Składki JDG w tym miesiącu nie wchodzą.
+- `tytul_skladek = jdg`: składki z działalności jak dotychczas; zmienia się tylko zdrowotna wspólnika.
+- `tytul_skladek` pusty przy zbiegu z JDG: odmowa `podatki.wspolnik_tytul_nieustalony` dla DRA i składek miesiąca, z poleceniem `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.
+
+W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzenia z IV kwartału roku poprzedniego, 9 %) idzie do VI.02 DRA i do bloku XI jako forma „bez formy opodatkowania” (p18 true, p19 podstawa, p20 kwota), obok formy JDG. Pozycja płatności ZUS (`uslugi.zus.skladki_zus_wlasciciela_do_zaplaty`) to IX.02 DRA bez zdrowotnej JDG, która ma własną pozycję, i ta sama kwota idzie do kodu QR. Gdy w miesiącu są osoby zgłoszone przez płatnika (kartoteka płacowa), DRA właściciela odmawia (`zus.dra_kedu_osoby`), a pozycja ZUS w płatnościach pokazuje ten powód zamiast kwoty: składki wspólnika w DRA płatnika (`dra-rca-kedu`) nie są jeszcze wpisane.
+
 ## Klienci
 
 Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:

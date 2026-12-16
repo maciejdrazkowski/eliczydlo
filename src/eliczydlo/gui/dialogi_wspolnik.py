@@ -1,15 +1,24 @@
 """Panel „Wspólnik jednoosobowej spółki z o.o.” na ekranie Podatki, pod zgłoszeniami ZUS.
 
-Trzy przyciski: wpis spółki do KRS, wykreślenie z KRS i składka zdrowotna wspólnika za miesiąc. Każdy woła
-funkcję z `klienci/polecenia.py` (`zapisz_okres_wspolnika`, `zamknij_okres_wspolnika`,
-`pobierz_skladke_zdrowotnej_wspolnika`), czyli tę samą co CLI `podatki wspolnik-okres`, `podatki
-wspolnik-zamknij` i `podatki wspolnik-skladka`. Panel niczego nie liczy: wynik przychodzi z usługi jako tekst albo
+Wpis spółki do KRS, wykreślenie z KRS, tytuł składek przy zbiegu z JDG i składka zdrowotna wspólnika za miesiąc.
+Każdy woła funkcję z `klienci/polecenia.py` (`zapisz_okres_wspolnika`, `zamknij_okres_wspolnika`,
+`ustaw_tytul_skladek_wspolnika`, `pobierz_skladke_zdrowotnej_wspolnika`), czyli tę samą co CLI `podatki wspolnik-okres`,
+`podatki wspolnik-zamknij` i `podatki wspolnik-skladka`. Panel niczego nie liczy: wynik przychodzi z usługi jako tekst albo
 odmowa domenowa, którą pokazuje pod przyciskiem i w oknie błędu."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -19,6 +28,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 _POL_OKRES = "wspolnik_zapisz_okres"
 _POL_ZAMKNIJ = "wspolnik_zamknij_okres"
 _POL_SKLADKA = "wspolnik_skladka"
+_POL_TYTUL = "wspolnik_tytul_skladek"
 
 _ZDANIE_PUSTE = (
     "Wpis spółki do KRS zakłada okres wspólnika w kartotece właściciela. Wykreślenie zamyka okres, który trwa. "
@@ -46,6 +56,13 @@ class PanelWspolnika(QGroupBox):
         self._przycisk_wykreslenie = QPushButton("Zapisz wykreślenie z KRS")
         self._przycisk_wykreslenie.setObjectName("wspolnik_wykreslenie_przycisk")
 
+        self._wybor_tytulu = QComboBox()
+        self._wybor_tytulu.setObjectName("wspolnik_tytul_skladek")
+        self._wybor_tytulu.addItem("składki z działalności (JDG)", "jdg")
+        self._wybor_tytulu.addItem("składki wspólnika (05 43 00)", "wspolnik")
+        self._przycisk_tytulu = QPushButton("Zapisz tytuł składek")
+        self._przycisk_tytulu.setObjectName("wspolnik_tytul_przycisk")
+
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
         self._pole_miesiac.setPlaceholderText("miesiąc składki (RRRR-MM)")
@@ -69,6 +86,12 @@ class PanelWspolnika(QGroupBox):
         uklad_wykreslenie.addWidget(self._przycisk_wykreslenie)
         uklad_wykreslenie.addStretch()
 
+        uklad_tytulu = QHBoxLayout()
+        uklad_tytulu.addWidget(QLabel("Tytuł składek przy zbiegu z JDG:"))
+        uklad_tytulu.addWidget(self._wybor_tytulu)
+        uklad_tytulu.addWidget(self._przycisk_tytulu)
+        uklad_tytulu.addStretch()
+
         uklad_skladka = QHBoxLayout()
         uklad_skladka.addWidget(QLabel("Składka za miesiąc:"))
         uklad_skladka.addWidget(self._pole_miesiac)
@@ -78,15 +101,18 @@ class PanelWspolnika(QGroupBox):
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_wpis)
         uklad.addLayout(uklad_wykreslenie)
+        uklad.addLayout(uklad_tytulu)
         uklad.addLayout(uklad_skladka)
         uklad.addWidget(self._komunikat)
 
         self._przycisk_wpis.clicked.connect(self._zapisz_wpis)
         self._przycisk_wykreslenie.clicked.connect(self._zapisz_wykreslenie)
+        self._przycisk_tytulu.clicked.connect(self._zapisz_tytul)
         self._przycisk_skladka.clicked.connect(self._pokaz_skladke)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_OKRES, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_TYTUL, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_SKLADKA, self._blad)
 
     def wyczysc(self) -> None:
@@ -115,6 +141,15 @@ class PanelWspolnika(QGroupBox):
             opis="Wykreślenie wspólnika z KRS",
         )
 
+    def _zapisz_tytul(self) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_TYTUL,
+            polecenia.ustaw_tytul_skladek_wspolnika,
+            tytul_skladek_tekst=str(self._wybor_tytulu.currentData()),
+            opis="Tytuł składek wspólnika",
+        )
+
     def _pokaz_skladke(self) -> None:
         self._kontekst.wyslij(
             self._watek,
@@ -125,10 +160,14 @@ class PanelWspolnika(QGroupBox):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_OKRES, _POL_ZAMKNIJ, _POL_SKLADKA) or not self._kontekst.przyjmij(id_polecenia):
+        if id_polecenia not in (_POL_OKRES, _POL_ZAMKNIJ, _POL_TYTUL, _POL_SKLADKA) or not self._kontekst.przyjmij(
+            id_polecenia
+        ):
             return
         if id_polecenia == _POL_SKLADKA:
             self._komunikat.setText(str(wynik))
+        elif id_polecenia == _POL_TYTUL:
+            self._komunikat.setText(f"Zapisano tytuł składek w okresie wspólnika nr {wynik}.")
         elif id_polecenia == _POL_OKRES:
             self._komunikat.setText(f"Zapisano wpis wspólnika do KRS (okres nr {wynik}).")
         else:

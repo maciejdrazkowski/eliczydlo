@@ -60,6 +60,7 @@ def test_strona_podatkow_ma_formularze_wspolnika_i_wybor_w_zgloszeniach(klient, 
     assert 'action="/podatki/wspolnik/okres"' in odp.text
     assert 'action="/podatki/wspolnik/zamknij"' in odp.text
     assert 'action="/podatki/wspolnik/skladka"' in odp.text
+    assert 'action="/podatki/wspolnik/tytul"' in odp.text
     assert '<option value="wspolnik">' in odp.text
 
 
@@ -72,6 +73,27 @@ def test_wpis_wspolnika_na_stronie_zapisuje_okres_w_kartotece(klient, csrf_sesji
     assert "Zapisano wpis wspólnika do KRS" in tekst_strony(odp)
     wiersze = baza_ksiegowa.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_wspolnika").fetchall()
     assert [tuple(w) for w in wiersze] == [("2027-03-01", None)]
+
+
+def test_tytul_skladek_na_stronie_zapisuje_wybor_w_okresie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="wspolnik")
+
+    assert odp.status_code == 200
+    assert "Zapisano tytuł składek w okresie wspólnika" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] == "wspolnik"
+
+
+def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="oba")
+
+    assert "nie istnieje" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
 
 
 def test_wykreslenie_na_stronie_zamyka_okres_i_bez_jdg_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):

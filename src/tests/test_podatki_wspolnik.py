@@ -270,3 +270,36 @@ def test_opis_skladki_podaje_kwote_i_odrebnosc_od_jdg(tmp_path, conn, monkeypatc
     assert tekst.startswith("Składka zdrowotna wspólnika za 2027-03: 810,00 zł")
     assert "Odrębnie od składki JDG" in tekst
     assert uslugi_podatki.skladka_zdrowotna_wspolnika(cfg, conn, miesiac="2027-02") is None
+
+
+def test_tytul_skladek_trafia_do_najnowszego_okresu(tmp_path, conn, kontekst):
+    """Okres zamknięty w sierpniu zostaje bez wyboru; wybór `wspolnik` idzie do okresu, który trwa."""
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 7, 1), obowiazuje_do=date(2026, 8, 31))
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None)
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        cfg, conn, kontekst=kontekst, tytul_skladek_tekst="wspolnik"
+    )
+    conn.commit()
+
+    tytuly = {o.obowiazuje_od: o.tytul_skladek for o in podatki_wspolnik.okresy(conn)}
+    assert tytuly == {date(2026, 9, 1): "wspolnik", date(2026, 7, 1): None}
+    assert id_okresu == 2
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_tytul_skladek'"
+    ).fetchone()[0]
+    assert wpisy == 1
+
+
+def test_tytul_skladek_spoza_listy_odmawia_bez_zapisu(tmp_path, conn):
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None)
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg_i_wspolnik")
+    assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_WARTOSC
+    assert conn.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None

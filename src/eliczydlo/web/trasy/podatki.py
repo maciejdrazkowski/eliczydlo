@@ -393,6 +393,7 @@ def _strona(
         "zgloszenia_zus": _formularz_zgloszen(kon),
         "token_wspolnik_okres": operacje.nowy_token(),
         "token_wspolnik_zamknij": operacje.nowy_token(),
+        "token_wspolnik_tytul": operacje.nowy_token(),
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
         "dra_rca": stan_panelu(kon, miesiac),
         "tokeny_wydrukow": {
@@ -1023,6 +1024,28 @@ def zamknij_okres_wspolnika_strona(
             return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_zamknij", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/tytul")
+def ustaw_tytul_skladek_wspolnika_strona(
+    request: Request,
+    tytul_skladek: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_okresu = polecenia.ustaw_tytul_skladek_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: tytuł składek wspólnika"),
+                tytul_skladek_tekst=tytul_skladek.strip(),
+            )
+            return {"tekst": f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_tytul", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
