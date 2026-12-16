@@ -440,3 +440,16 @@ def test_potwierdzenie_ciaglosci_iwa_przez_cli(repo, capsys):
     assert _zapytaj(repo, "SELECT rok FROM iwa_ciaglosc_zgloszenia")[0][0] == 2027
     assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 1
     assert "już potwierdzona" in capsys.readouterr().out
+
+
+def test_lista_stop_przy_dziewieciu_bez_wpisu_podaje_stope_z_rozporzadzenia(repo, monkeypatch, capsys):
+    """Przy do dziewięciu ubezpieczonych `place stopa-wypadkowa lista` nie pisze „Brak wpisanej stopy”,
+    podaje 1,67 % z rozporządzenia i zakres stopy z rejestru, tak jak okno i strona."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: 9)
+    assert _uruchom(repo, "place", "stopa-wypadkowa", "lista") == 0
+    wyjscie = capsys.readouterr().out
+    assert "1,67 %" in wyjscie
+    assert "Brak wpisanej stopy" not in wyjscie
+    assert "od 0,40 do 8,12 %" in wyjscie

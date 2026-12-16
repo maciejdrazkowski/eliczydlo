@@ -10353,17 +10353,17 @@ def _polecenie_place_pit8(args: argparse.Namespace) -> int:
 def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
-        stopy = uslugi_place.lista_stop_wypadkowych(conn)
+        stan = uslugi_place.stan_stop_wypadkowych(cfg, conn, dzisiaj=date.today())
     finally:
         conn.close()
-    if not stopy:
-        print("Brak stopy wypadkowej płatnika w kartotece.")
-        return 0
-    for s in stopy:
+    if stan.komunikat is not None:
+        print(stan.komunikat)
+    for s in stan.stopy:
         do = "trwa" if s.obowiazuje_do is None else s.obowiazuje_do.isoformat()
         print(f"#{s.id}  od {s.obowiazuje_od.isoformat()} do {do}  {s.stopa} %  źródło: {s.podstawa}")
+    print(f"Zakres stopy wypadkowej z rejestru reguł: {stan.zakres}.")
     return 0
 
 
