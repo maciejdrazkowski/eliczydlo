@@ -210,3 +210,49 @@ def test_wniosek_pit11_w_oknie_zapisuje_wniosek_i_pokazuje_termin(qtbot, watek, 
         conn.close()
     assert [tuple(w) for w in wiersze] == [(2026, "2027-03-03")]
 
+
+def test_dywidenda_w_oknie_zapisuje_wplate_i_pokazuje_pit_i_termin(qtbot, watek, monkeypatch):
+    # Uchwała 30.06.2027, wypłata 15.07.2027, 10 000 zł: PIT 1 900 zł, wpłata do 20.08.2027.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter(
+        [
+            ("dywidenda", True),
+            ("Wspólnik Pierwszy", True),
+            ("2027-06-30", True),
+            ("2027-07-01", True),
+            ("10000", True),
+            ("2027-07-15", True),
+            ("", True),
+        ]
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    tekst = ekran._werdykt_wyniku.text()
+    assert "podatek 19 % 1900 zł" in tekst
+    assert "wpłata do 20.08.2027" in tekst
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT pit_grosze FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(190000,)]
+
+
+def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter([("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
+

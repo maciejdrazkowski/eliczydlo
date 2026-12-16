@@ -10080,6 +10080,64 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_dywidenda.zapisz_dywidende(
+            conn,
+            kontekst=_kontekst(cfg, "place dywidenda"),
+            rodzaj=args.rodzaj,
+            wspolnik=args.wspolnik,
+            rok_obrotowy=args.rok_obrotowy,
+            uchwala=args.uchwala,
+            dzien_dywidendy=args.dzien_dywidendy,
+            kwota=args.kwota,
+            data_wyplaty=args.wyplata,
+            podstawa_zaliczki=args.podstawa_zaliczki,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    nazwa = "Dywidenda" if wynik.rodzaj == "dywidenda" else "Zaliczka na dywidendę"
+    print(
+        f"{nazwa} zapisana (wpis {wynik.id}): wypłata {wynik.kwota:.2f} zł, "
+        f"podatek 19 % {wynik.pit} zł, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
+        f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+    )
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"UWAGA: {ostrzezenie}")
+    return 0
+
+
+def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_dywidenda.zapisz_odsetki_wspolnika(
+            conn,
+            kontekst=_kontekst(cfg, "place odsetki-wspolnika"),
+            wspolnik=args.wspolnik,
+            kwota=args.kwota,
+            data_wyplaty=args.wyplata,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Odsetki od pożyczki wspólnika zapisane (wpis {wynik.id}): {wynik.kwota:.2f} zł, "
+        f"podatek 19 % {wynik.pit} zł, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
+        f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+    )
+    return 0
+
+
 def _polecenie_place_pit8(args: argparse.Namespace) -> int:
     from eliczydlo.podatki import pit8ar as podatki_pit8ar
 
@@ -15125,6 +15183,42 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
         help="dzień, w którym pracownik złożył wniosek na piśmie",
     )
+    from eliczydlo.core.kwoty import parsuj_kwote
+
+    place_dywidenda = place_sub.add_parser(
+        "dywidenda",
+        help="dywidenda albo zaliczka na dywidendę wspólnikowi: 19 %% przy wypłacie (KSH art. 193-195)",
+    )
+    place_dywidenda.add_argument("--rodzaj", required=True, choices=["dywidenda", "zaliczka"])
+    place_dywidenda.add_argument("--wspolnik", required=True, metavar="NAZWA")
+    place_dywidenda.add_argument("--rok-obrotowy", type=int, required=True, metavar="RRRR")
+    place_dywidenda.add_argument(
+        "--uchwala", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+        help="dzień uchwały wspólników albo zarządu (zaliczka)",
+    )
+    place_dywidenda.add_argument(
+        "--dzien-dywidendy", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
+        help="tylko dywidenda: dzień dywidendy w ciągu dwóch miesięcy od uchwały (KSH art. 193 § 3)",
+    )
+    place_dywidenda.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_dywidenda.add_argument(
+        "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
+        help="dzień wypłaty z uchwały; bez niego program odmawia",
+    )
+    place_dywidenda.add_argument(
+        "--podstawa-zaliczki", type=parsuj_kwote, default=None, metavar="ZŁ",
+        help="tylko zaliczka: zysk, od którego liczy się połowę (KSH art. 195 § 1)",
+    )
+    place_odsetki = place_sub.add_parser(
+        "odsetki-wspolnika",
+        help="odsetki od pożyczki udzielonej spółce przez wspólnika: 19 %% przy wypłacie (PIT art. 30a ust. 1 pkt 1)",
+    )
+    place_odsetki.add_argument("--wspolnik", required=True, metavar="NAZWA")
+    place_odsetki.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_odsetki.add_argument(
+        "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
+        help="dzień wypłaty odsetek; bez niego program odmawia",
+    )
     place_pit8 = place_sub.add_parser(
         "pit8", help="PIT-8AR i PIT-8C: program ich nie wystawia, podaje, gdzie złożyć"
     )
@@ -16113,6 +16207,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit11(args)
         if args.place_polecenie == "pit11-wniosek":
             return _polecenie_place_pit11_wniosek(args)
+        if args.place_polecenie == "dywidenda":
+            return _polecenie_place_dywidenda(args)
+        if args.place_polecenie == "odsetki-wspolnika":
+            return _polecenie_place_odsetki_wspolnika(args)
         if args.place_polecenie == "pit8":
             return _polecenie_place_pit8(args)
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:

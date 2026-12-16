@@ -1,7 +1,7 @@
 """Wiersz deklaracji PIT-8AR: zryczałtowany podatek od przychodu płatnika (art. 41 ustawy o PIT).
 
 Moduł liczy tylko kwoty jednego wiersza. Stawkę bierze wołający z rejestru reguł, bo
-to ona niesie podstawę prawną (np. dla dywidendy stawka z art. 30a ust. 1 pkt 1 ustawy).
+to ona niesie podstawę prawną (np. dla dywidendy stawka z art. 30a ust. 1 pkt 4 ustawy).
 Podatek zaokrąglany jest do pełnych złotych (art. 63 § 1 Ordynacji podatkowej).
 
 Wzoru PIT-8AR nie ma w `core/schematy_xsd`, więc ten moduł nie składa XML. Składanie pliku

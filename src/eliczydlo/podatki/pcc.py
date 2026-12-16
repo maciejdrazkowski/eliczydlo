@@ -12,6 +12,7 @@ więcej w górę (Ordynacja podatkowa, art. 63 § 1).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -37,6 +38,49 @@ def podatek_od_umowy_spolki(kapital_grosze: int, oplaty_grosze: int, na_dzien: d
     stawka = rejestr_regul.wartosc(rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA, na_dzien)
     kwota_zl = (Decimal(podstawa) / Decimal(100)) * stawka
     return int(kwota_zl.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+#: Pożyczka od wspólnika: wspólnik pożycza spółce.
+POZYCZKA_OD_WSPOLNIKA = "od_wspolnika"
+#: Pożyczka dla wspólnika: spółka pożycza wspólnikowi.
+POZYCZKA_DLA_WSPOLNIKA = "dla_wspolnika"
+
+
+@dataclass(frozen=True)
+class RozstrzygniecieUmowyPozyczki:
+    """Co PCC mówi o pożyczce z udziałem wspólnika: czy spółka ma pozycję i kto płaci."""
+
+    #: Pożyczka od wspólnika jest zwolniona (ustawa o PCC, art. 9 pkt 10 lit. i).
+    zwolniona: bool
+    #: Kto płaci 0,5 % (art. 4 pkt 7), gdy nie jest zwolniona; `None` przy zwolnieniu.
+    platnik: str | None
+    #: Zdanie dla wpisującego, które mówi, czego spółka nie wpisuje w deklaracji.
+    komunikat: str
+
+
+def rozstrzygnij_pozyczke_wspolnika(kierunek: str) -> RozstrzygniecieUmowyPozyczki:
+    """Rozstrzygnięcie dla umowy pożyczki, w której jedną stroną jest wspólnik.
+
+    Odmowa, gdy kierunek nie jest jednym z dwóch znanych: program nie zgaduje, kto pożycza."""
+    if kierunek == POZYCZKA_OD_WSPOLNIKA:
+        return RozstrzygniecieUmowyPozyczki(
+            zwolniona=True,
+            platnik=None,
+            komunikat=(
+                "Pożyczka od wspólnika jest zwolniona z PCC (art. 9 pkt 10 lit. i ustawy o PCC): "
+                "spółka nie wpisuje pozycji."
+            ),
+        )
+    if kierunek == POZYCZKA_DLA_WSPOLNIKA:
+        return RozstrzygniecieUmowyPozyczki(
+            zwolniona=False,
+            platnik="wspólnik",
+            komunikat=(
+                "Pożyczka dla wspólnika: spółka nie ma pozycji PCC, a podatek od tej pożyczki "
+                "płaci wspólnik (art. 4 pkt 7 ustawy o PCC)."
+            ),
+        )
+    raise ValueError(f"nieznany kierunek pożyczki: {kierunek!r}")
 
 
 def termin_zaplaty(data_powstania: date) -> date:
