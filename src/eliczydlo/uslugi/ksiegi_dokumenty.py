@@ -76,7 +76,7 @@ from typing import Callable, Mapping
 
 import httpx
 
-from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, KonfiguracjaError, KsiegiError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, KonfiguracjaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -149,6 +149,23 @@ def wymagaj_ksiegi_handlowe(cfg: Konfiguracja) -> None:
         "tożsamością podmiotu i nie zmienia się przełącznikiem — spółka to "
         "osobny podmiot, założony `podmiot zaloz --forma sp_zoo`.", kod="konfiguracja.forma_prawna_bez_ksieg"
     )
+
+
+def wymagaj_spolki_wspolnika(cfg: Konfiguracja) -> None:
+    """Odmawia czynności ze wspólnikiem podmiotowi, który nie jest spółką z o.o.
+
+    Dywidenda, odsetki od pożyczki wspólnika i pożyczka między spółką a wspólnikiem
+    zakładają wspólnika i dywidendę. Jednoosobowa działalność ich nie ma, więc odmowa
+    idzie przed wyliczeniem podatku i przed zapisem. Predykat formy jest ten sam, co
+    przy dekretacji (`prowadzi_ksiegi_handlowe`), a nie osobna lista form."""
+    if not prowadzi_ksiegi_handlowe(cfg):
+        raise NieprawidloweDaneError(
+            "Dywidenda, odsetki od pożyczki wspólnika i pożyczka między spółką a wspólnikiem "
+            "dotyczą spółki z o.o. Jednoosobowa działalność nie ma wspólników ani dywidendy. "
+            "Jej czynności cywilnoprawne wpisuje ekran Czynności cywilnoprawne "
+            "(`czynnosci-cywilnoprawne zapisz`).",
+            kod="place.wspolnik_tylko_spolka",
+        )
 
 
 def sprawdz_przed_numerem(

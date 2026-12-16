@@ -2,7 +2,7 @@
 
 Stawkę trzyma rejestr reguł (`podatki.rejestr_regul`), a nie ten moduł.
 Tu są tylko arytmetyka i termin, które wołają wszyscy wpisujący czynność
-(umowa spółki na skrzynce, pożyczka i zakup w kolejnych krokach).
+(umowa spółki na skrzynce, czynności JDG z `uslugi.czynnosci_cywilnoprawne`).
 
 Podstawą jest wartość wkładu po odjęciu opłat, które notariusz albo sąd
 pobiera od umowy (ustawa o PCC, art. 6 ust. 9). Wynik zaokrągla się do pełnych
@@ -86,3 +86,34 @@ def rozstrzygnij_pozyczke_wspolnika(kierunek: str) -> RozstrzygniecieUmowyPozycz
 def termin_zaplaty(data_powstania: date) -> date:
     """Dzień ustawowy zapłaty (przed przesunięciem na dzień roboczy)."""
     return data_powstania + timedelta(days=DNI_NA_ZAPLATE)
+
+
+#: Czynności cywilnoprawne JDG, które wpisuje człowiek. Podatek płaci strona
+#: wskazana w przepisie: kupujący rzeczy ruchomych (art. 4 pkt 1), biorący
+#: pożyczkę (art. 4 pkt 7). Pożyczka udzielona przez JDG nie ma podatku.
+ZAKUP_RUCHOMOSCI = "zakup_od_osoby_prywatnej"
+POZYCZKA_ZACIAGNIETA = "pozyczka_zaciagnieta"
+POZYCZKA_UDZIELONA = "pozyczka_udzielona"
+
+
+def podatek_od_czynnosci(rodzaj: str, wartosc_grosze: int, na_dzien: date) -> int:
+    """Podatek w pełnych złotych od czynności zawartej `na_dzien`. Zero znaczy
+    zwolnienie albo brak obowiązku: wołający nie tworzy wtedy pozycji.
+
+    Zwolnienie liczy się od podstawy NIE PRZEKRACZAJĄCEJ kwoty z rejestru, czyli
+    kwota równa progowi jest jeszcze zwolniona."""
+    if rodzaj == POZYCZKA_UDZIELONA:
+        return 0
+    if rodzaj == ZAKUP_RUCHOMOSCI:
+        prog = rejestr_regul.wartosc(rejestr_regul.PCC_RUCHOMOSCI_PROG_ZWOLNIENIA, na_dzien)
+        stawka = rejestr_regul.wartosc(rejestr_regul.PCC_RUCHOMOSCI_STAWKA, na_dzien)
+    elif rodzaj == POZYCZKA_ZACIAGNIETA:
+        prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
+        stawka = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_STAWKA, na_dzien)
+    else:
+        raise ValueError(f"nieznany rodzaj czynności PCC: {rodzaj!r}")
+    kwota_zl = Decimal(wartosc_grosze) / Decimal(100)
+    if kwota_zl <= prog:
+        return 0
+    podatek = kwota_zl * stawka
+    return int(podatek.quantize(Decimal("1"), rounding=ROUND_HALF_UP))

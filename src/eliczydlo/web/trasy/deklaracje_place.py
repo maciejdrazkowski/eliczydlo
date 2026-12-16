@@ -18,6 +18,7 @@ from fastapi.responses import Response
 
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -99,6 +100,8 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
+            "token_pozyczka": operacje.nowy_token(),
+            "spolka": prowadzi_ksiegi_handlowe(kon.cfg),
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
     )
@@ -366,6 +369,42 @@ def zapisz_dywidende(
         EKRAN,
         operacja="deklaracje_dywidenda_zapisz",
         tytul="Dywidenda",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozyczka/zapisz")
+def zapisz_pozyczke_wspolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    kierunek: str = Form(""),
+    wspolnik: str = Form(""),
+    data: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota})
+        wynik = polecenia.zapisz_pozyczke_wspolnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: pożyczka z wspólnikiem {kierunek.strip()}"),
+            kierunek=kierunek.strip(),
+            wspolnik=wspolnik,
+            data=_data_wymagana(data, "data umowy"),
+            kwota=parsuj_kwote(kwota),
+        )
+        return (
+            f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota:.2f} zł. "
+            f"{wynik.komunikat}"
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pozyczka_wspolnika",
+        tytul="Pożyczka z wspólnikiem",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

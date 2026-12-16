@@ -51,6 +51,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "rozliczenie_roczne": "kalendarz-ok",
     "pit11_danina": "podatek",
     "podatki_lokalne": "podatek",
+    "czynnosci_cywilnoprawne": "podatek",
     "kontrahenci": "ludzie",
     "rachunki_bankowe": "karta",
     "profile_podatkowe": "suwaki",

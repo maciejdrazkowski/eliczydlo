@@ -282,7 +282,7 @@ def test_cit8e_nie_nadpisuje_pliku_bez_zgody(conn, cfg):
     assert blad.value.kod == "podatki.cit8e_plik_istnieje"
 
 
-def test_dywidenda_na_ryczalcie_pomniejsza_pit_o_90_procent_ryczaltu(conn):
+def test_dywidenda_na_ryczalcie_pomniejsza_pit_o_90_procent_ryczaltu(conn, cfg):
     _ryczalt(conn)
     podzial = uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
@@ -290,7 +290,7 @@ def test_dywidenda_na_ryczalcie_pomniejsza_pit_o_90_procent_ryczaltu(conn):
     ).podstawa
 
     wynik = uslugi_dywidenda.zapisz_dywidende(
-        conn,
+        cfg, conn,
         kontekst=kontekst_testowy("dywidenda"),
         rodzaj="dywidenda",
         wspolnik="Wspólnik Pierwszy",
@@ -308,7 +308,7 @@ def test_dywidenda_na_ryczalcie_pomniejsza_pit_o_90_procent_ryczaltu(conn):
     assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 900000
 
 
-def test_przyklad_z_planu_b9_mały_podatnik_wyplata_90_tys_pit_8_100(conn):
+def test_przyklad_z_planu_b9_mały_podatnik_wyplata_90_tys_pit_8_100(conn, cfg):
     """Przykład z wiersza B9 planu: zysk 100 000 zł, CIT 10 000 zł, wypłata 90 000 zł.
     PIT 19 % = 17 100 zł, pomniejszony o 90 % CIT (9 000 zł) = 8 100 zł."""
     _ryczalt(conn)
@@ -319,7 +319,7 @@ def test_przyklad_z_planu_b9_mały_podatnik_wyplata_90_tys_pit_8_100(conn):
     assert podzial.ryczalt_grosze == 1000000
 
     wynik = uslugi_dywidenda.zapisz_dywidende(
-        conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
+        cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
         rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
         kwota=Decimal("90000"), data_wyplaty=date(2027, 7, 15), podzial_id=podzial.id, udzial=Decimal("100"),
     )
@@ -328,11 +328,11 @@ def test_przyklad_z_planu_b9_mały_podatnik_wyplata_90_tys_pit_8_100(conn):
     assert wynik.pomniejszenie == Decimal("9000")
 
 
-def test_dywidenda_na_ryczalcie_bez_podzialu_odmawia(conn):
+def test_dywidenda_na_ryczalcie_bez_podzialu_odmawia(conn, cfg):
     _ryczalt(conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.zapisz_dywidende(
-            conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
             rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
             kwota=Decimal("100000"), data_wyplaty=date(2027, 7, 15),
         )
@@ -340,7 +340,7 @@ def test_dywidenda_na_ryczalcie_bez_podzialu_odmawia(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
 
 
-def test_dywidenda_ponad_kwote_podzialu_odmawia(conn):
+def test_dywidenda_ponad_kwote_podzialu_odmawia(conn, cfg):
     _ryczalt(conn)
     podzial = uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
@@ -348,7 +348,7 @@ def test_dywidenda_ponad_kwote_podzialu_odmawia(conn):
     ).podstawa
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.zapisz_dywidende(
-            conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
             rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
             kwota=Decimal("100000.01"), data_wyplaty=date(2027, 7, 15),
             podzial_id=podzial.id, udzial=Decimal("100"),
@@ -356,7 +356,7 @@ def test_dywidenda_ponad_kwote_podzialu_odmawia(conn):
     assert blad.value.kod == "dywidenda.podzial_przekroczony"
 
 
-def test_dywidenda_z_udzialem_poza_setnymi_odmawia(conn):
+def test_dywidenda_z_udzialem_poza_setnymi_odmawia(conn, cfg):
     _ryczalt(conn)
     podzial = uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
@@ -364,7 +364,7 @@ def test_dywidenda_z_udzialem_poza_setnymi_odmawia(conn):
     ).podstawa
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.zapisz_dywidende(
-            conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
             rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
             kwota=Decimal("50000"), data_wyplaty=date(2027, 7, 15),
             podzial_id=podzial.id, udzial=Decimal("33.333"),
@@ -372,11 +372,11 @@ def test_dywidenda_z_udzialem_poza_setnymi_odmawia(conn):
     assert blad.value.kod == "dywidenda.udzial"
 
 
-def test_podzial_bez_ryczaltu_w_dywidendzie_odmawia(conn):
+def test_podzial_bez_ryczaltu_w_dywidendzie_odmawia(conn, cfg):
     """Przed ryczałtem (kartoteka: spółka pozostała) podział nie ma sensu: odmowa, zamiast cichego zignorowania."""
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.zapisz_dywidende(
-            conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
             rok_obrotowy=2024, uchwala=date(2025, 6, 30), dzien_dywidendy=date(2025, 7, 1),
             kwota=Decimal("100"), data_wyplaty=date(2025, 7, 15), podzial_id=1, udzial=Decimal("100"),
         )

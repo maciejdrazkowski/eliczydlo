@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.gui import polecenia, styl
@@ -47,6 +48,8 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.dywidenda import WynikDywidendy, WynikOdsetek
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
 
 _POL_STAN = "deklaracje_place_stan"
@@ -57,6 +60,7 @@ _POL_WYSTAW = "deklaracje_place_wystaw_pit11"
 _POL_WNIOSEK = "deklaracje_place_wniosek_pit11"
 _POL_DYWIDENDA = "deklaracje_place_dywidenda"
 _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
+_POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
 
 _KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
 
@@ -171,6 +175,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_dywidenda.clicked.connect(self._dywidenda)
         self._przycisk_odsetki = QPushButton("Odsetki od pożyczki wspólnika…")
         self._przycisk_odsetki.clicked.connect(self._odsetki_wspolnika)
+        self._przycisk_pozyczka = QPushButton("Pożyczka z wspólnikiem…")
+        self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
 
         pasek_pit4r = QHBoxLayout()
         pasek_pit4r.addWidget(self._przycisk_zapisz)
@@ -212,6 +218,17 @@ class EkranDeklaracjePlace(QWidget):
         karta_pit11.dodaj(self._tabela_pit11)
         karta_pit11.dodaj(_owin(pasek_pit11))
 
+        pasek_wspolnika = QHBoxLayout()
+        pasek_wspolnika.addWidget(self._przycisk_dywidenda)
+        pasek_wspolnika.addWidget(self._przycisk_odsetki)
+        pasek_wspolnika.addWidget(self._przycisk_pozyczka)
+        pasek_wspolnika.addStretch()
+
+        # Dywidenda i pożyczka ze wspólnikiem dotyczą tylko spółki z o.o.; u JDG karta by kusiła do czynności, która zawsze kończy się odmową.
+        self._karta_wspolnika = Karta("Spółka i wspólnik")
+        self._karta_wspolnika.dodaj(_owin(pasek_wspolnika))
+        self._karta_wspolnika.setVisible(prowadzi_ksiegi_handlowe(cfg))
+
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
@@ -220,6 +237,7 @@ class EkranDeklaracjePlace(QWidget):
         uklad_tresci.addLayout(kafelki)
         uklad_tresci.addWidget(karta_pit4r)
         uklad_tresci.addWidget(karta_pit11)
+        uklad_tresci.addWidget(self._karta_wspolnika)
 
         # Obszar przewijania: karty razem mogą przerosnąć 1180 × 820.
         przewijanie = QScrollArea()
@@ -305,6 +323,8 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_dywidende(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODSETKI:
             self._pokaz_odsetki(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_POZYCZKA:
+            self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
 
     def _pokaz_wniosek(self, termin: date) -> None:
         self._werdykt_wyniku.setText(
@@ -323,6 +343,12 @@ class EkranDeklaracjePlace(QWidget):
         self._werdykt_wyniku.setText(
             f"Zapisano odsetki od pożyczki wspólnika: podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+        )
+
+    def _pokaz_pozyczke(self, wynik: WynikPozyczkiWspolnika) -> None:
+        self._werdykt_wyniku.setText(
+            f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota} zł. "
+            f"{wynik.komunikat}"
         )
 
     def _pokaz_stan(self, stan: tuple[WierszPit11, ...]) -> None:
@@ -377,6 +403,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_wniosek.setEnabled(wolne)
         self._przycisk_dywidenda.setEnabled(wolne)
         self._przycisk_odsetki.setEnabled(wolne)
+        self._przycisk_pozyczka.setEnabled(wolne)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
@@ -498,7 +525,7 @@ class EkranDeklaracjePlace(QWidget):
             wyplata = None if not wpisane["wyplata"].strip() else date.fromisoformat(wpisane["wyplata"].strip())
             kwota = parsuj_kwote(wpisane["kwota"])
             podstawa = None if not wpisane["podstawa"].strip() else parsuj_kwote(wpisane["podstawa"])
-        except ValueError as blad:
+        except (ValueError, NieprawidloweDaneError) as blad:
             QMessageBox.warning(self, "Dywidenda", f"Popraw pole: {blad}")
             return
         self._ustaw_zajety(True)
@@ -532,7 +559,7 @@ class EkranDeklaracjePlace(QWidget):
         try:
             wyplata = None if not wpisane["wyplata"].strip() else date.fromisoformat(wpisane["wyplata"].strip())
             kwota = parsuj_kwote(wpisane["kwota"])
-        except ValueError as blad:
+        except (ValueError, NieprawidloweDaneError) as blad:
             QMessageBox.warning(self, "Odsetki od pożyczki wspólnika", f"Popraw pole: {blad}")
             return
         self._ustaw_zajety(True)
@@ -544,6 +571,40 @@ class EkranDeklaracjePlace(QWidget):
             wspolnik=wpisane["wspolnik"],
             kwota=kwota,
             data_wyplaty=wyplata,
+        )
+
+    def _pozyczka_wspolnika(self) -> None:
+        opisy = list(KIERUNKI.values())
+        wybor, ok = QInputDialog.getItem(self, "Pożyczka z wspólnikiem", "Kto pożycza:", opisy, 0, False)
+        if not ok:
+            return
+        pola = (
+            ("Wspólnik:", "wspolnik"),
+            ("Dzień umowy (RRRR-MM-DD):", "data"),
+            ("Kwota pożyczki (zł):", "kwota"),
+        )
+        wpisane: dict[str, str] = {}
+        for etykieta, klucz in pola:
+            tekst, ok = QInputDialog.getText(self, "Pożyczka z wspólnikiem", etykieta)
+            if not ok:
+                return
+            wpisane[klucz] = tekst
+        try:
+            data = date.fromisoformat(wpisane["data"].strip())
+            kwota = parsuj_kwote(wpisane["kwota"])
+        except (ValueError, NieprawidloweDaneError) as blad:
+            QMessageBox.warning(self, "Pożyczka z wspólnikiem", f"Popraw pole: {blad}")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POZYCZKA,
+            polecenia.zapisz_pozyczke_wspolnika,
+            opis="Pożyczka z wspólnikiem",
+            kierunek=list(KIERUNKI)[opisy.index(wybor)],
+            wspolnik=wpisane["wspolnik"],
+            data=data,
+            kwota=kwota,
         )
 
     def _wystaw_pit11(self) -> None:

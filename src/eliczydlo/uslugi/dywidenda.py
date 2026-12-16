@@ -17,6 +17,7 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import art233
@@ -29,6 +30,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import estonski as uslugi_estonski
+from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Pozycje bilansu pasywów, z których liczy się art. 233 (`ksiegi/zal5` mapowanie).
@@ -184,6 +186,7 @@ def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[st
 
 
 def zapisz_dywidende(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -199,8 +202,10 @@ def zapisz_dywidende(
     udzial: Decimal | None = None,
 ) -> WynikDywidendy:
     """Wpis dywidendy albo zaliczki wspólnikowi: podatek 19 % przy wypłacie, termin wpłaty i
-    wiersz PIT-8AR. Odmowa, gdy brakuje daty wypłaty albo gdy wpis łamie KSH art. 193-195. Na ryczałcie
-    od dochodów spółek dywidenda pomniejsza PIT o ryczałt od swojego podziału (art. 30a ust. 19)."""
+    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty albo gdy wpis
+    łamie KSH art. 193-195. Na ryczałcie od dochodów spółek dywidenda pomniejsza PIT o ryczałt od swojego
+    podziału (art. 30a ust. 19)."""
+    wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
     kwota_g = _grosze(kwota)
     podstawa_g = None if podstawa_zaliczki is None else _grosze(podstawa_zaliczki)
@@ -291,6 +296,7 @@ def zapisz_dywidende(
 
 
 def zapisz_odsetki_wspolnika(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -299,7 +305,9 @@ def zapisz_odsetki_wspolnika(
     data_wyplaty: date | None,
 ) -> WynikOdsetek:
     """Wpis odsetek, które spółka wypłaca wspólnikowi od jego pożyczki: 19 % przy wypłacie
-    (PIT art. 30a ust. 1 pkt 1). Odmowa bez daty wypłaty, bo od niej liczy się termin wpłaty."""
+    (PIT art. 30a ust. 1 pkt 1). Odmowa, gdy podmiot nie jest spółką z o.o., i bez daty wypłaty,
+    bo od niej liczy się termin wpłaty."""
+    wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
     kwota_g = _grosze(kwota)
     if kwota_g <= 0:

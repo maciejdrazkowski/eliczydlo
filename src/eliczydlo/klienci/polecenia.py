@@ -190,6 +190,7 @@ from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import maly_podatnik as uslugi_maly_podatnik
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki_sposob
+from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -260,6 +261,7 @@ from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -3613,6 +3615,36 @@ def zapisz_zmiane_danych_podmiotu(
     return uslugi_zmiana_danych.zapisz(cfg, conn, data_zmiany, kontekst=kontekst)
 
 
+def zapisz_czynnosc_cywilnoprawna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data: date,
+    wartosc: str,
+    pozyczkodawca: str | None,
+    kontekst: Kontekst,
+) -> uslugi_czynnosci.Czynnosc:
+    """Wpis czynności cywilnoprawnej JDG (PCC) z okna, strony i CLI. Ta sama usługa co
+    `czynnosci-cywilnoprawne zapisz`; wartość w złotych jako napis, termin liczy skrzynka."""
+    return uslugi_czynnosci.zapisz(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        data=data,
+        wartosc=wartosc,
+        pozyczkodawca=pozyczkodawca,
+        kontekst=kontekst,
+    )
+
+
+def stan_czynnosci_cywilnoprawnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_czynnosci.Czynnosc, ...]:
+    """Wpisane czynności cywilnoprawne JDG z podatkiem, od najstarszej."""
+    return uslugi_czynnosci.czynnosci(conn)
+
+
 def zapisz_decyzje_podatku_lokalnego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5061,9 +5093,10 @@ def zapisz_dywidende(
     udzial: Decimal | None = None,
 ) -> uslugi_dywidenda.WynikDywidendy:
     """„Dywidenda” i „Zaliczka na dywidendę”: wpis wypłaty wspólnikowi, podatek 19 % przy wypłacie
-    i termin wpłaty (KSH art. 193-195, PIT art. 30a ust. 1 pkt 4). `cfg` jest tu tylko dla
-    jednolitego kształtu adapterów; wpis nie zależy od konfiguracji."""
+    i termin wpłaty (KSH art. 193-195, PIT art. 30a ust. 1 pkt 4). `cfg` mówi, czy podmiot jest
+    spółką z o.o., bo JDG nie ma wspólników (usługa odmawia)."""
     return uslugi_dywidenda.zapisz_dywidende(
+        cfg,
         conn,
         kontekst=kontekst,
         rodzaj=rodzaj,
@@ -5091,6 +5124,7 @@ def zapisz_odsetki_wspolnika(
     """„Odsetki od pożyczki wspólnika”: wpis odsetek, które spółka wypłaca wspólnikowi, 19 % przy
     wypłacie (PIT art. 30a ust. 1 pkt 1). `cfg` jak przy dywidendzie."""
     return uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
         conn,
         kontekst=kontekst,
         wspolnik=wspolnik,
@@ -5203,6 +5237,30 @@ def cit8e_estonski(
         nazwisko=nazwisko,
         data_wypelnienia=data_wypelnienia,
         nadpisz=nadpisz,
+    )
+
+
+def zapisz_pozyczke_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kierunek: str,
+    wspolnik: str,
+    data: date,
+    kwota: Decimal,
+) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
+    """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
+    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `cfg` jak przy dywidendzie."""
+    return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        kierunek=kierunek,
+        wspolnik=wspolnik,
+        data=data,
+        kwota=kwota,
     )
 
 

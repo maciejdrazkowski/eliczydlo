@@ -3941,6 +3941,57 @@ def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
+    """Wpis czynności cywilnoprawnej JDG; PCC i termin liczy usługa, nie CLI."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        czynnosc = uslugi_czynnosci.zapisz(
+            cfg,
+            conn,
+            rodzaj=args.rodzaj,
+            data=args.data,
+            wartosc=args.wartosc,
+            pozyczkodawca=args.pozyczkodawca,
+            kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zapisz"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Wpisano: {args.rodzaj}, {czynnosc.data:%d.%m.%Y}, wartość {formatuj_kwote(czynnosc.wartosc)} zł.")
+    if czynnosc.termin is not None:
+        print(
+            f"PCC: {czynnosc.podatek_zl} zł, zapłata do {czynnosc.termin:%d.%m.%Y} "
+            "(przesuwana na dzień roboczy)."
+        )
+    else:
+        print("PCC: brak do zapłaty (zwolnienie albo brak obowiązku), pozycji w skrzynce nie ma.")
+    conn.close()
+    return 0
+
+
+def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
+    """Wypisuje wpisane czynności cywilnoprawne JDG z podatkiem."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
+    cfg, conn = _otworz_baze(args)
+    czynnosci = uslugi_czynnosci.czynnosci(conn)
+    if not czynnosci:
+        print("Nie ma wpisanych czynności cywilnoprawnych.")
+    for czynnosc in czynnosci:
+        print(
+            f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}: "
+            f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł"
+        )
+    conn.close()
+    return 0
+
+
 def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
     """Potwierdzenie zer w polach RPD za zamknięty okres (wpis w dzienniku)."""
     from eliczydlo.bledy import BladProgramuError
@@ -11520,6 +11571,7 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_dywidenda.zapisz_dywidende(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "place dywidenda"),
             rodzaj=args.rodzaj,
@@ -11562,6 +11614,7 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_dywidenda.zapisz_odsetki_wspolnika(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "place odsetki-wspolnika"),
             wspolnik=args.wspolnik,
@@ -11577,6 +11630,32 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
         f"Odsetki od pożyczki wspólnika zapisane (wpis {wynik.id}): {wynik.kwota:.2f} zł, "
         f"podatek 19 % {wynik.pit} zł, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
         f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+    )
+    return 0
+
+
+def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pozyczka-wspolnika"),
+            kierunek=args.kierunek,
+            wspolnik=args.wspolnik,
+            data=args.data,
+            kwota=args.kwota,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Pożyczka między spółką a wspólnikiem zapisana (wpis {wynik.id}): {wynik.kwota:.2f} zł "
+        f"z {wynik.data.strftime('%d.%m.%Y')}. {wynik.komunikat}"
     )
     return 0
 
@@ -15719,6 +15798,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
 
+    # --- czynności cywilnoprawne JDG (PCC z zakupu i pożyczki, wpisuje człowiek) ---
+    czynnosci_parser = subparsers.add_parser(
+        "czynnosci-cywilnoprawne",
+        help="zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG: PCC i termin 14 dni",
+    )
+    czynnosci_sub = czynnosci_parser.add_subparsers(dest="czynnosci_polecenie", required=True)
+    cz_zapisz = czynnosci_sub.add_parser(
+        "zapisz", help="wpisz czynność; program liczy PCC z reguł na dzień czynności"
+    )
+    cz_zapisz.add_argument(
+        "--rodzaj",
+        required=True,
+        help="zakup_od_osoby_prywatnej, pozyczka_zaciagnieta albo pozyczka_udzielona",
+    )
+    cz_zapisz.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
+    cz_zapisz.add_argument(
+        "--wartosc", required=True, metavar="KWOTA", help="wartość czynności w złotych, np. 3500,00"
+    )
+    cz_zapisz.add_argument(
+        "--pozyczkodawca",
+        choices=("inny", "i_grupa"),
+        default=None,
+        help="tylko pożyczka zaciągnięta: inny (spoza I grupy) albo i_grupa (program takiej pożyczki nie liczy)",
+    )
+    czynnosci_sub.add_parser("lista", help="pokaż wpisane czynności z podatkiem")
+
     # --- plik (wynikowe pliki czekające na zapis po wpisie w dzienniku) ---
     plik_parser = subparsers.add_parser(
         "plik",
@@ -17338,6 +17443,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty odsetek; bez niego program odmawia",
     )
+    from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+
+    place_pozyczka = place_sub.add_parser(
+        "pozyczka-wspolnika",
+        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika, a dla wspólnika 0,5 %% płaci wspólnik (PCC art. 4 pkt 7)",
+    )
+    place_pozyczka.add_argument(
+        "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
+        help="od_wspolnika: wspólnik pożycza spółce; dla_wspolnika: spółka pożycza wspólnikowi",
+    )
+    place_pozyczka.add_argument("--wspolnik", required=True, metavar="NAZWA")
+    place_pozyczka.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
+    place_pozyczka.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
     place_pit8 = place_sub.add_parser(
         "pit8", help="PIT-8AR i PIT-8C: program ich nie wystawia, podaje, gdzie złożyć"
     )
@@ -18581,6 +18699,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_dywidenda(args)
         if args.place_polecenie == "odsetki-wspolnika":
             return _polecenie_place_odsetki_wspolnika(args)
+        if args.place_polecenie == "pozyczka-wspolnika":
+            return _polecenie_place_pozyczka_wspolnika(args)
         if args.place_polecenie == "pit8":
             return _polecenie_place_pit8(args)
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:
@@ -18696,6 +18816,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_podatki_lokalne_zapisz(args)
     if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "stan":
         return _polecenie_podatki_lokalne_stan(args)
+    if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "zapisz":
+        return _polecenie_czynnosci_cywilnoprawne_zapisz(args)
+    if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "lista":
+        return _polecenie_czynnosci_cywilnoprawne_lista(args)
 
     if args.polecenie == "plik" and args.plik_polecenie == "ponow":
         return _polecenie_plik_ponow(args)

@@ -1,4 +1,5 @@
-"""CLI dywidendy: `place dywidenda` i `place odsetki-wspolnika` przez `main(argv)`.
+"""CLI dywidendy i pożyczki wspólnika: `place dywidenda`, `place odsetki-wspolnika` i
+`place pozyczka-wspolnika` przez `main(argv)`.
 
 Test od strony właściciela: skutek w wierszu bazy i komunikat na wyjściu. Liczby jak w
 `test_uslugi_dywidenda`: dywidenda 10 000 zł, wypłata 15.07.2027, PIT 1 900 zł, wpłata do 20.08.2027.
@@ -7,6 +8,8 @@ Test od strony właściciela: skutek w wierszu bazy i komunikat na wyjściu. Lic
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
@@ -102,3 +105,97 @@ def test_cli_odsetki_wspolnika_19_procent(tmp_path: Path, capsys) -> None:
     assert kod == 0, wyjscie
     assert "podatek 19 % 950 zł" in wyjscie
     assert "wpłata do 20.04.2027" in wyjscie
+
+
+def test_cli_pozyczka_od_wspolnika_zwolniona_bez_pozycji(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "pozyczka-wspolnika", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "20000",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "zapisana (wpis 1)" in wyjscie
+    assert "art. 9 pkt 10 lit. i" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
+
+
+def test_cli_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "50000,50",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "spółka nie ma pozycji PCC" in wyjscie
+    assert "płaci wspólnik (art. 4 pkt 7" in wyjscie
+
+
+def test_cli_pozyczka_nieznany_kierunek_to_odmowa_bez_zapisu(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    with pytest.raises(SystemExit):
+        main(
+            _argv(
+                plik, "pozyczka-wspolnika", "--kierunek", "kto_wie", "--wspolnik", "Wspólnik Pierwszy",
+                "--data", "2027-03-10", "--kwota", "20000",
+            )
+        )
+
+    assert "invalid choice" in capsys.readouterr().err
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+_POLECENIA_WSPOLNIKA = {
+    "dywidenda": [
+        "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+        "--rok-obrotowy", "2026", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-07-01",
+        "--kwota", "10000", "--wyplata", "2027-07-15",
+    ],
+    "odsetki-wspolnika": [
+        "odsetki-wspolnika", "--wspolnik", "Wspólnik Pierwszy", "--kwota", "5000", "--wyplata", "2027-03-10",
+    ],
+    "pozyczka-wspolnika": [
+        "pozyczka-wspolnika", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+        "--data", "2027-03-10", "--kwota", "20000",
+    ],
+}
+
+
+@pytest.mark.parametrize("polecenie", sorted(_POLECENIA_WSPOLNIKA))
+def test_cli_wspolnik_u_jdg_to_odmowa_bez_zapisu(dwa_podmioty_jdg_i_spolka, capsys, polecenie) -> None:
+    jdg = dwa_podmioty_jdg_i_spolka.jdg
+
+    kod = main(_argv(jdg.plik_config, *_POLECENIA_WSPOLNIKA[polecenie]))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: Dywidenda, odsetki od pożyczki wspólnika i pożyczka między spółką a wspólnikiem" in wyjscie
+    assert "ekran Czynności cywilnoprawne" in wyjscie
+    conn = db.polacz(jdg.sciezka_bazy)
+    try:
+        zapisane = [
+            conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
+            for tabela in ("dywidenda", "odsetki_wspolnika", "pozyczka_wspolnika")
+        ]
+    finally:
+        conn.close()
+    assert zapisane == [0, 0, 0]

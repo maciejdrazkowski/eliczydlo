@@ -186,6 +186,10 @@ class Regula:
 #: liczenia zaliczki.
 PIT_LINIOWY_STAWKA = "pit_liniowy_stawka"
 PCC_UMOWA_SPOLKI_STAWKA = "pcc_umowa_spolki_stawka"
+PCC_RUCHOMOSCI_STAWKA = "pcc_ruchomosci_stawka"
+PCC_RUCHOMOSCI_PROG_ZWOLNIENIA = "pcc_ruchomosci_prog_zwolnienia"
+PCC_POZYCZKA_STAWKA = "pcc_pozyczka_stawka"
+PCC_POZYCZKA_PROG_ZWOLNIENIA = "pcc_pozyczka_prog_zwolnienia"
 DYWIDENDA_PIT_STAWKA = "dywidenda_pit_stawka"
 ODSETKI_POZYCZKA_PIT_STAWKA = "odsetki_pozyczka_pit_stawka"
 #: Estoński CIT: stawka ryczałtu od podzielonego zysku i ukrytych zysków (art. 28o ust. 1).
@@ -2834,6 +2838,73 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 9"),),
     ),
     Regula(
+        klucz=PCC_RUCHOMOSCI_STAWKA,
+        wartosc=Decimal("0.02"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 1 pkt 1 lit. a ustawy z dnia 9 września 2000 r. o podatku od czynności "
+            "cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): od sprzedaży rzeczy ruchomych 2 %. Tekst "
+            "z ELI, stawka bez zmian w tekście jednolitym 2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 1 lit. a"),),
+    ),
+    Regula(
+        klucz=PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
+        wartosc=Decimal("1000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 11, 2),
+        zrodlo=(
+            "art. 9 pkt 6 ustawy o podatku od czynności cywilnoprawnych: sprzedaż rzeczy ruchomych "
+            "jest zwolniona, gdy podstawa nie przekracza kwoty; przed 3.11.2026 ta kwota to 1000 zł "
+            "(DU/2026/1354 art. 3, zastępuje „1000 zł” na „3000 zł”). Okno od 1.01.2026: wcześniejsze "
+            "czynności nie były sprawdzone, więc program odmawia ich liczenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 9 pkt 6"), Podstawa("DU/2026/1354", "art. 3")),
+    ),
+    Regula(
+        klucz=PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
+        wartosc=Decimal("3000"),
+        obowiazuje_od=date(2026, 11, 3),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 9 pkt 6 ustawy o podatku od czynności cywilnoprawnych w brzmieniu DU/2026/1354 art. 3: "
+            "zwolnienie do 3000 zł od 3.11.2026 (art. 11: 14 dni po ogłoszeniu 19.10.2026). Czynności "
+            "sprzed tej daty idą według dawnego brzmienia (art. 10 tej ustawy)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 9 pkt 6"), Podstawa("DU/2026/1354", "art. 3")),
+    ),
+    Regula(
+        klucz=PCC_POZYCZKA_STAWKA,
+        wartosc=Decimal("0.005"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 1 pkt 4 ustawy o podatku od czynności cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): "
+            "od umowy pożyczki 0,5 %, z zastrzeżeniem ust. 5 (stawka 20 %, gdy podatek nie został "
+            "zapłacony i podatnik powołuje się na pożyczkę przed organem). Stawka z tekstu jednolitego 2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 4"),),
+    ),
+    Regula(
+        klucz=PCC_POZYCZKA_PROG_ZWOLNIENIA,
+        wartosc=Decimal("1000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 9 pkt 10 lit. d ustawy o podatku od czynności cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): "
+            "pożyczka między podmiotami innymi niż z lit. b i c jest zwolniona, gdy kwota nie przekracza "
+            "1000 zł. Ustawa z 2026 (DU/2026/1354) tej kwoty nie zmienia. Okno od 1.01.2026: wcześniejsze "
+            "czynności nie były sprawdzone, więc program odmawia ich liczenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 9 pkt 10 lit. d"),),
+    ),
+    Regula(
         klucz=DYWIDENDA_PIT_STAWKA,
         wartosc=Decimal("0.19"),
         obowiazuje_od=date(2004, 1, 1),
@@ -3074,6 +3145,18 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     PCC_UMOWA_SPOLKI_STAWKA: (
         "art. 7 ust. 1 pkt 9 ustawy o PCC (stawka 0,5 % od umowy spółki)"
+    ),
+    PCC_RUCHOMOSCI_STAWKA: (
+        "art. 7 ust. 1 pkt 1 lit. a ustawy o PCC (stawka 2 % od sprzedaży rzeczy ruchomych)"
+    ),
+    PCC_RUCHOMOSCI_PROG_ZWOLNIENIA: (
+        "art. 9 pkt 6 ustawy o PCC (kwota zwolnienia sprzedaży rzeczy ruchomych; od 3.11.2026 3000 zł)"
+    ),
+    PCC_POZYCZKA_STAWKA: (
+        "art. 7 ust. 1 pkt 4 ustawy o PCC (stawka 0,5 % od umowy pożyczki)"
+    ),
+    PCC_POZYCZKA_PROG_ZWOLNIENIA: (
+        "art. 9 pkt 10 lit. d ustawy o PCC (kwota zwolnienia pożyczki od osoby spoza I grupy)"
     ),
     DYWIDENDA_PIT_STAWKA: (
         "art. 30a ust. 1 pkt 4 ustawy o PIT (stawka 19 % od dywidendy i zaliczki)"

@@ -21,18 +21,20 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import deklaracje_place as modul_ekranu
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace, _AdresDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import pcc
+from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, forma_prawna: str) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": forma_prawna},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
             "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
@@ -43,8 +45,14 @@ def _cfg(tmp_path) -> Konfiguracja:
 
 
 @pytest.fixture
-def watek(qtbot, tmp_path, pomost_zadan):
-    cfg = _cfg(tmp_path)
+def forma_prawna() -> str:
+    """Ekran płatnika pokazuje kartę wspólnika tylko spółce; testy JDG nadpisują tę wartość."""
+    return "sp_zoo"
+
+
+@pytest.fixture
+def watek(qtbot, tmp_path, pomost_zadan, forma_prawna):
+    cfg = _cfg(tmp_path, forma_prawna)
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
@@ -256,3 +264,49 @@ def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch
 
     assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
 
+
+
+def test_przyciski_wspolnika_sa_w_oknie(qtbot, watek):
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+
+    # Przyciski spółki i wspólnika muszą być w układzie okna, a nie tylko utworzone.
+    for przycisk in (ekran._przycisk_dywidenda, ekran._przycisk_odsetki, ekran._przycisk_pozyczka):
+        assert przycisk.parent() is not None
+    assert not ekran._karta_wspolnika.isHidden()
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_nie_widzi_karty_spolki_i_wspolnika(qtbot, watek):
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+
+    # JDG nie ma wspólników: karta z dywidendą i pożyczką jest ukryta, a odmowa usługi zostaje
+    # dla CLI i strony.
+    assert ekran._karta_wspolnika.isHidden()
+
+
+def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(["Wspólnik Pierwszy", "2027-03-10", "20000"])
+    monkeypatch.setattr(
+        QInputDialog,
+        "getItem",
+        lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_OD_WSPOLNIKA], True),
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+
+    ekran._pozyczka_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert "zwolniona z PCC" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
