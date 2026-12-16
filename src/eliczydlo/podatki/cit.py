@@ -1093,6 +1093,9 @@ class Zaliczka:
     #: miesiąca włącznie — `podatki.wplaty`, rodzaj `zaliczka_cit`.
     zaplacono: Decimal
     wersja_regul: str
+    #: Próg z art. 25 ust. 18 obowiązujący tego dnia, albo `None`, gdy reguła
+    #: jeszcze nie obowiązuje — wtedy nie ma zwolnienia z wpłaty.
+    prog_nie_wplacania: Decimal | None = None
 
     @property
     def podstawa(self) -> Decimal:
@@ -1102,8 +1105,15 @@ class Zaliczka:
     def do_zaplaty(self) -> Decimal:
         """Kwota do wpłaty za ten okres. Nigdy ujemna — nadpłata
         rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a
-        nie ujemną zaliczką (wzorzec `obliczenia.zaliczka_pit_narastajaco`)."""
-        return max(self.podatek_narastajaco - self.zaplacono, Decimal("0"))
+        nie ujemną zaliczką (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
+
+        Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie
+        przekracza progu. Porównanie idzie do różnicy NARASTAJĄCO, więc
+        niewpłacona kwota wraca w następnym miesiącu razem z nową zaliczką."""
+        roznica = max(self.podatek_narastajaco - self.zaplacono, Decimal("0"))
+        if self.prog_nie_wplacania is not None and roznica <= self.prog_nie_wplacania:
+            return Decimal("0")
+        return roznica
 
 
 def zaliczka(
@@ -1146,7 +1156,19 @@ def zaliczka(
             do_miesiaca=miesiac,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
+        prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
     )
+
+
+def _prog_nie_wplacania(na_dzien: date) -> Decimal | None:
+    """Próg z art. 25 ust. 18 obowiązujący tego dnia, albo `None`.
+
+    Brak reguły nie jest błędem: przed oknem reguły program po prostu nie
+    daje zwolnienia z wpłaty, a zaliczka liczy się jak dotąd."""
+    for regula in rejestr_regul.obowiazujace(na_dzien):
+        if regula.klucz == rejestr_regul.CIT_PROG_NIE_WPLACANIA_ZALICZKI:
+            return regula.wartosc
+    return None
 
 
 # ---------------------------------------------------------------------

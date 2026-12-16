@@ -243,6 +243,10 @@ PIT_STRATA_LATA = "pit_strata_lata"
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
+#: Zaliczka CIT, której podatek pomniejszony o wpłacone zaliczki nie przekracza tej
+#: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od daty tekstu jednolitego,
+#: bo w tekście nie ma daty wejścia tego ustępu.
+CIT_PROG_NIE_WPLACANIA_ZALICZKI = "cit_prog_nie_wplacania_zaliczki"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -1559,6 +1563,25 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CIT_PROG_NIE_WPLACANIA_ZALICZKI,
+        wartosc=Decimal("1000"),
+        obowiazuje_od=date(2026, 3, 18),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 25 ust. 18 ustawy o podatku dochodowym od osób prawnych "
+            "(t.j. Dz.U. 2026 poz. 554, stan prawny na 18.03.2026): podatnicy mogą nie "
+            "wpłacać zaliczki, jeżeli podatek należny od dochodu od początku roku "
+            "pomniejszony o sumę zaliczek wpłaconych nie przekracza 1000 zł. Przekroczenie "
+            "progu oznacza wpłatę całej różnicy. Tekst nie podaje daty wejścia tego ustępu, "
+            "więc okno zaczyna się od daty stanu prawnego tekstu jednolitego; przed tą datą "
+            "program nie zwalnia z wpłaty."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 25 ust. 18"),
+        ),
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -2203,6 +2226,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    CIT_PROG_NIE_WPLACANIA_ZALICZKI: "art. 25 ust. 18 ustawy o CIT",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (

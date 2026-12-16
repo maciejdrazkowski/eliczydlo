@@ -1,0 +1,58 @@
+"""Próg z art. 25 ust. 18 ustawy o CIT: zaliczki, których podatek pomniejszony o
+wpłacone zaliczki nie przekracza 1000 zł, nie trzeba wpłacać.
+
+Dowód jest w `Zaliczka.do_zaplaty` (kwota do wpłaty), a nie w istnieniu stałej.
+Oczekiwane wartości liczone ręcznie z przepisu: wpłata = podatek narastająco
+minus zapłacone; zwolnienie działa tylko, gdy ta różnica jest ≤ 1000 zł.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.podatki import cit
+from eliczydlo.podatki.cit import Zaliczka
+
+
+def _zaliczka(*, podatek: str, zaplacono: str, prog: Decimal | None) -> Zaliczka:
+    return Zaliczka(
+        miesiac="2026-06",
+        dochod=None,  # type: ignore[arg-type]  # do_zaplaty nie czyta dochodu
+        stawka=Decimal("0.19"),
+        status_podatnika="pozostaly",
+        podatek_narastajaco=Decimal(podatek),
+        zaplacono=Decimal(zaplacono),
+        wersja_regul="test",
+        prog_nie_wplacania=prog,
+    )
+
+
+def test_podatek_ponizej_progu_nie_jest_wplacany() -> None:
+    # 900 zł ≤ 1000 zł: zaliczka nie idzie do wpłaty.
+    assert _zaliczka(podatek="900", zaplacono="0", prog=Decimal("1000")).do_zaplaty == Decimal("0")
+
+
+def test_podatek_powyzej_progu_wplacany_w_calosci() -> None:
+    # 1500 zł > 1000 zł: wpłaca się całą różnicę, nie nadwyżkę ponad próg.
+    assert _zaliczka(podatek="1500", zaplacono="0", prog=Decimal("1000")).do_zaplaty == Decimal("1500")
+
+
+def test_prog_liczy_sie_od_roznicy_narastajaco() -> None:
+    # Za czerwiec 900 zł nie wpłacono. Za lipiec podatek narastająco 1950 zł:
+    # różnica 1950 zł przekracza próg, więc wpłaca się 1950 zł, a nie 950 zł.
+    za_czerwiec = _zaliczka(podatek="900", zaplacono="0", prog=Decimal("1000"))
+    za_lipiec = _zaliczka(podatek="1950", zaplacono="0", prog=Decimal("1000"))
+    assert za_czerwiec.do_zaplaty == Decimal("0")
+    assert za_lipiec.do_zaplaty == Decimal("1950")
+
+
+def test_bez_progu_zaliczka_liczy_sie_jak_dotad() -> None:
+    # Przed oknem reguły nie ma zwolnienia: 900 zł idzie do wpłaty.
+    assert _zaliczka(podatek="900", zaplacono="0", prog=None).do_zaplaty == Decimal("900")
+
+
+def test_okno_progu_zaczyna_sie_od_daty_stanu_prawnego() -> None:
+    assert cit._prog_nie_wplacania(date(2026, 3, 17)) is None
+    assert cit._prog_nie_wplacania(date(2026, 3, 18)) == Decimal("1000")
+    assert cit._prog_nie_wplacania(date(2026, 12, 31)) == Decimal("1000")
