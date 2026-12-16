@@ -1494,8 +1494,9 @@ def _terminy_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: da
     """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec` (nieprzesuwalne).
 
     ZWUA właściciela liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`) i znika,
-    gdy jego plik jest odnotowany jako złożony. Wycena spisu z natury biegnie 14 dni od jego zakończenia; znika, gdy
-    spis z tego dnia już zapisano z pozycjami i wartościami."""
+    gdy jego plik jest odnotowany jako złożony. Rejestr nie wiąże złożenia z osobą, więc tylko skrót pliku
+    właściciela zdejmuje ten wiersz; złożony ZWUA pracownika go nie zdejmuje. Wycena spisu z natury biegnie 14 dni
+    od jego zakończenia; znika, gdy spis z tego dnia już zapisano z pozycjami i wartościami."""
     wynik: list[tuple[date, str]] = []
     zwua_zlozone = uslugi_zus.zgloszenie_zlozone(
         cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=koniec + timedelta(days=1)
@@ -1588,6 +1589,7 @@ def terminy_podmiotu(
                 *_terminy_zmian_ksef(dzisiaj),
                 *najblizsze(
                     dzisiaj,
+                    reguly_cykliczne=(),
                     terminy_jednorazowe_nieprzesuwane=uslugi_zus.terminy_zgloszen_zus(cfg, conn),
                 ),
             ],

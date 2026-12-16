@@ -49,7 +49,7 @@ def _zwua(terminy) -> list:
 
 def _jdg_z_okresem(tmp_path, conn, *, koniec: date | None, okres_do: date | None = None):
     """JDG z właścicielem w kartotece (okres 05 10 od 14.07.2026) i końcem działalności w configu."""
-    cfg = _cfg(tmp_path)
+    cfg = _cfg(tmp_path, forma="jdg")
     if koniec is not None:
         cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = koniec
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
@@ -69,8 +69,10 @@ def _jdg_z_okresem(tmp_path, conn, *, koniec: date | None, okres_do: date | None
     return cfg
 
 
-def test_umowa_od_4_stycznia_pokazuje_zua_do_11_stycznia(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)
+@pytest.mark.parametrize("forma", ["sp_zoo", "jdg"])
+def test_umowa_od_4_stycznia_pokazuje_zua_do_11_stycznia(tmp_path, conn, kontekst, forma):
+    """Ta sama pozycja w obu torach: spółka (księgi handlowe) i JDG (KPiR)."""
+    cfg = _cfg(tmp_path, forma=forma)
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
 
     przed_terminem = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 20))
