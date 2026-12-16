@@ -48,6 +48,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.dywidenda import WynikDywidendy, WynikOdsetek
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
 
@@ -223,8 +224,10 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
         pasek_wspolnika.addStretch()
 
-        karta_wspolnika = Karta("Spółka i wspólnik")
-        karta_wspolnika.dodaj(_owin(pasek_wspolnika))
+        # Dywidenda i pożyczka ze wspólnikiem dotyczą tylko spółki z o.o.; u JDG karta by kusiła do czynności, która zawsze kończy się odmową.
+        self._karta_wspolnika = Karta("Spółka i wspólnik")
+        self._karta_wspolnika.dodaj(_owin(pasek_wspolnika))
+        self._karta_wspolnika.setVisible(prowadzi_ksiegi_handlowe(cfg))
 
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
@@ -234,7 +237,7 @@ class EkranDeklaracjePlace(QWidget):
         uklad_tresci.addLayout(kafelki)
         uklad_tresci.addWidget(karta_pit4r)
         uklad_tresci.addWidget(karta_pit11)
-        uklad_tresci.addWidget(karta_wspolnika)
+        uklad_tresci.addWidget(self._karta_wspolnika)
 
         # Obszar przewijania: karty razem mogą przerosnąć 1180 × 820.
         przewijanie = QScrollArea()

@@ -18,10 +18,12 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Kierunki, które wpisuje człowiek. Opis idzie do okna, strony i pomocy CLI.
@@ -65,6 +67,7 @@ def _wspolnik(tekst: str) -> str:
 
 
 def zapisz_pozyczke_wspolnika(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -73,8 +76,9 @@ def zapisz_pozyczke_wspolnika(
     data: date,
     kwota: Decimal,
 ) -> WynikPozyczkiWspolnika:
-    """Wpis pożyczki spółki z wspólnikiem z komunikatem PCC. Odmowa, gdy kierunek jest nieznany,
-    brakuje nazwy wspólnika albo kwota nie jest dodatnia i podana z groszami."""
+    """Wpis pożyczki spółki z wspólnikiem z komunikatem PCC. Odmowa, gdy podmiot nie jest spółką z o.o.,
+    kierunek jest nieznany, brakuje nazwy wspólnika albo kwota nie jest dodatnia i podana z groszami."""
+    wymagaj_spolki_wspolnika(cfg)
     if kierunek not in KIERUNKI:
         raise NieprawidloweDaneError(
             f"Nieznany kierunek pożyczki {kierunek!r}. Dozwolone: {', '.join(KIERUNKI)}.",

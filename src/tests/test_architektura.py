@@ -75,16 +75,18 @@ from typing import Callable
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError, KsiegiError
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import pcc, rejestr_regul
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.core.transakcja import transakcja
@@ -3333,6 +3335,70 @@ def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
     assert publiczne == opisane, (
         "Nowa publiczna funkcja `uslugi.vat_spolki` musi trafić do jednej z list "
         f"reguły 8 (różnica: {sorted(publiczne ^ opisane)})."
+    )
+
+
+# ---------------------------------------------------------------------
+# Wspólnik: dywidenda, odsetki od pożyczki wspólnika i pożyczka między spółką a wspólnikiem są
+# tylko dla spółki z o.o. JDG dostaje odmowę W USŁUDZE, przed wyliczeniem podatku i przed zapisem.
+# Nowa funkcja publiczna tych modułów musi trafić do listy.
+# ---------------------------------------------------------------------
+
+#: Funkcje `uslugi.dywidenda` i `uslugi.pozyczka_wspolnika` pod bramą spółki: każda odmawia JDG.
+_WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    "dywidenda.zapisz_dywidende": lambda cfg, conn: uslugi_dywidenda.zapisz_dywidende(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: dywidenda"),
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026,
+        uchwala=_R8_START,
+        dzien_dywidendy=date(2027, 1, 2),
+        kwota=Decimal("10000"),
+        data_wyplaty=date(2027, 1, 15),
+    ),
+    "dywidenda.zapisz_odsetki_wspolnika": lambda cfg, conn: uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: odsetki"),
+        wspolnik="Wspólnik Pierwszy",
+        kwota=Decimal("5000"),
+        data_wyplaty=date(2027, 3, 10),
+    ),
+    "pozyczka_wspolnika.zapisz_pozyczke_wspolnika": lambda cfg, conn: uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: pożyczka"),
+        kierunek=pcc.POZYCZKA_OD_WSPOLNIKA,
+        wspolnik="Wspólnik Pierwszy",
+        data=date(2027, 3, 10),
+        kwota=Decimal("20000"),
+    ),
+}
+
+
+@pytest.mark.parametrize("nazwa", sorted(_WSPOLNIK_POD_BRAMA))
+def test_wspolnik_odmawia_jdg_przed_wyliczeniem_i_zapisem(nazwa, jdg_r8):
+    cfg, conn = jdg_r8
+    przed = _stan_bazy(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _WSPOLNIK_POD_BRAMA[nazwa](cfg, conn)
+
+    assert blad.value.kod == "place.wspolnik_tylko_spolka"
+    assert _stan_bazy(conn) == przed, (
+        f"`{nazwa}` odmówiła JDG, ale ZMIENIŁA stan bazy: brama musi paść PRZED zapisem."
+    )
+
+
+def test_wspolnik_listy_wyczerpuja_publiczne_funkcje():
+    publiczne = {f"dywidenda.{n}" for n in _publiczne(uslugi_dywidenda)} | {
+        f"pozyczka_wspolnika.{n}" for n in _publiczne(uslugi_pozyczka)
+    }
+    assert publiczne == set(_WSPOLNIK_POD_BRAMA), (
+        "Nowa publiczna funkcja `uslugi.dywidenda` albo `uslugi.pozyczka_wspolnika` musi trafić "
+        f"do listy pod bramą wspólnika (różnica: {sorted(publiczne ^ set(_WSPOLNIK_POD_BRAMA))})."
     )
 
 

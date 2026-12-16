@@ -162,3 +162,40 @@ def test_cli_pozyczka_nieznany_kierunek_to_odmowa_bez_zapisu(tmp_path: Path, cap
         assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+_POLECENIA_WSPOLNIKA = {
+    "dywidenda": [
+        "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+        "--rok-obrotowy", "2026", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-07-01",
+        "--kwota", "10000", "--wyplata", "2027-07-15",
+    ],
+    "odsetki-wspolnika": [
+        "odsetki-wspolnika", "--wspolnik", "Wspólnik Pierwszy", "--kwota", "5000", "--wyplata", "2027-03-10",
+    ],
+    "pozyczka-wspolnika": [
+        "pozyczka-wspolnika", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+        "--data", "2027-03-10", "--kwota", "20000",
+    ],
+}
+
+
+@pytest.mark.parametrize("polecenie", sorted(_POLECENIA_WSPOLNIKA))
+def test_cli_wspolnik_u_jdg_to_odmowa_bez_zapisu(dwa_podmioty_jdg_i_spolka, capsys, polecenie) -> None:
+    jdg = dwa_podmioty_jdg_i_spolka.jdg
+
+    kod = main(_argv(jdg.plik_config, *_POLECENIA_WSPOLNIKA[polecenie]))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: Dywidenda, odsetki od pożyczki wspólnika i pożyczka między spółką a wspólnikiem" in wyjscie
+    assert "ekran Czynności cywilnoprawne" in wyjscie
+    conn = db.polacz(jdg.sciezka_bazy)
+    try:
+        zapisane = [
+            conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
+            for tabela in ("dywidenda", "odsetki_wspolnika", "pozyczka_wspolnika")
+        ]
+    finally:
+        conn.close()
+    assert zapisane == [0, 0, 0]

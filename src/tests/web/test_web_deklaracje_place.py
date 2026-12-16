@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from eliczydlo.klienci import polecenia
 from tests.conftest import kontekst_testowy
 from tests.test_place_lista import PESEL_PRACOWNIK
@@ -222,6 +224,7 @@ def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
 
 
 @pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_sesji, ustawienia):
     # Uchwała 30.06.2027, wypłata 15.07.2027, 10 000 zł: PIT 1 900 zł, wpłata do 20.08.2027.
     odp = _post(
@@ -246,6 +249,7 @@ def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_se
 
 
 @pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
@@ -266,6 +270,7 @@ def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_se
 
 
 @pokrywa_mutacje("zapisz_odsetki_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
@@ -283,6 +288,7 @@ def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawi
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_pozyczka_od_wspolnika_zapisuje_wiersz_i_komunikat_zwolnienia(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
@@ -301,6 +307,7 @@ def test_pozyczka_od_wspolnika_zapisuje_wiersz_i_komunikat_zwolnienia(klient, ko
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
@@ -318,6 +325,7 @@ def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_pozyczka_nieznany_kierunek_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
@@ -332,3 +340,53 @@ def test_pozyczka_nieznany_kierunek_to_odmowa_bez_wiersza(klient, konto, csrf_se
     assert "komunikat-blad" in odp.text, odp.text
     assert "Nieznany kierunek" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_widzi_sekcje_dywidendy_i_pozyczki_wspolnika(klient, konto, csrf_sesji):
+    odp = klient.get(f"{URL}?rok=2026")
+
+    assert "Dywidenda albo zaliczka" in tekst_widoczny(odp.text)
+
+
+def test_jdg_nie_widzi_sekcji_wspolnika(klient, konto, csrf_sesji):
+    odp = klient.get(f"{URL}?rok=2026")
+
+    assert odp.status_code == 200
+    assert "Dywidenda albo zaliczka" not in tekst_widoczny(odp.text)
+
+
+_WSPOLNIK_U_JDG = [
+    (
+        "/dywidenda/zapisz",
+        {
+            "rodzaj": "dywidenda",
+            "wspolnik": "Wspólnik Pierwszy",
+            "rok_obrotowy": "2026",
+            "uchwala": "2027-06-30",
+            "dzien_dywidendy": "2027-07-01",
+            "kwota": "10000",
+            "wyplata": "2027-07-15",
+        },
+        "dywidenda",
+    ),
+    (
+        "/odsetki/zapisz",
+        {"wspolnik": "Wspólnik Pierwszy", "kwota": "5000", "wyplata": "2027-03-10"},
+        "odsetki_wspolnika",
+    ),
+    (
+        "/pozyczka/zapisz",
+        {"kierunek": "od_wspolnika", "wspolnik": "Wspólnik Pierwszy", "data": "2027-03-10", "kwota": "20000"},
+        "pozyczka_wspolnika",
+    ),
+]
+
+
+@pytest.mark.parametrize("sciezka, pola, tabela", _WSPOLNIK_U_JDG)
+def test_wspolnik_u_jdg_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia, sciezka, pola, tabela):
+    odp = _post(klient, csrf_sesji, sciezka, **pola)
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "dotyczą spółki z o.o." in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, f"SELECT count(*) FROM {tabela}") == [(0,)]

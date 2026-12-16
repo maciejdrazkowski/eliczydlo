@@ -74,6 +74,7 @@
 </section>
 {% endif %}
 
+{% if spolka %}
 <section aria-labelledby="naglowek-dywidenda">
   <h2 id="naglowek-dywidenda">Dywidenda i odsetki od pożyczki wspólnika</h2>
   <p class="przypis">Wypłatę wpisuje płatnik z uchwały wspólników. Podatek 19 % liczy program przy wypłacie; wpłata do 20. dnia miesiąca następującego, PIT-8AR do końca stycznia roku następnego. Brak daty wypłaty to odmowa.</p>
@@ -108,4 +109,5 @@
     {{ pole("kwota", "Kwota pożyczki", podpowiedz="zł", prefiks="pozyczka-") }}
   {% endcall %}
 </section>
+{% endif %}
 {% endblock %}

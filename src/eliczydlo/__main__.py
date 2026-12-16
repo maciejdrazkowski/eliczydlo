@@ -10353,6 +10353,7 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_dywidenda.zapisz_dywidende(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "place dywidenda"),
             rodzaj=args.rodzaj,
@@ -10386,6 +10387,7 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_dywidenda.zapisz_odsetki_wspolnika(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "place odsetki-wspolnika"),
             wspolnik=args.wspolnik,
@@ -10411,6 +10413,7 @@ def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "place pozyczka-wspolnika"),
             kierunek=args.kierunek,

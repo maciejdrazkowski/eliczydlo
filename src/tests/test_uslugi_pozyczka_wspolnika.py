@@ -14,40 +14,53 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import pcc
 from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+
+
+def _otworz(wynik):
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    polaczenie = db.polacz(wynik.sciezka_bazy)
+    polaczenie.row_factory = sqlite3.Row
+    return cfg, polaczenie
 
 
 @pytest.fixture
-def conn(tmp_path):
-    polaczenie = db.polacz(tmp_path / "k.db")
-    polaczenie.row_factory = sqlite3.Row
-    db.migruj(polaczenie)
-    oznacz_podmiot(polaczenie)
-    yield polaczenie
-    polaczenie.close()
+def spolka(dwa_podmioty_jdg_i_spolka):
+    cfg, conn = _otworz(dwa_podmioty_jdg_i_spolka.spolka)
+    yield cfg, conn
+    conn.close()
 
 
-def _pozyczka(conn, **zmiany):
+@pytest.fixture
+def jdg(dwa_podmioty_jdg_i_spolka):
+    cfg, conn = _otworz(dwa_podmioty_jdg_i_spolka.jdg)
+    yield cfg, conn
+    conn.close()
+
+
+def _pozyczka(cfg, conn, nip=NIP_TESTOWY_SPOLKA, **zmiany):
     dane = dict(
-        kontekst=kontekst_testowy("pożyczka wspólnika"),
+        kontekst=kontekst_testowy("pożyczka wspólnika", nip=nip),
         kierunek=pcc.POZYCZKA_OD_WSPOLNIKA,
         wspolnik="Wspólnik Pierwszy",
         data=date(2027, 3, 10),
         kwota=Decimal("20000.00"),
     )
     dane.update(zmiany)
-    return uslugi_pozyczka.zapisz_pozyczke_wspolnika(conn, **dane)
+    return uslugi_pozyczka.zapisz_pozyczke_wspolnika(cfg, conn, **dane)
 
 
 def _wiersze(conn):
     return conn.execute("SELECT kierunek, wspolnik, data, kwota_grosze FROM pozyczka_wspolnika").fetchall()
 
 
-def test_wspolnik_pozycza_spolce_jest_zwolniony_i_bez_pozycji(conn):
-    wynik = _pozyczka(conn)
+def test_wspolnik_pozycza_spolce_jest_zwolniony_i_bez_pozycji(spolka):
+    cfg, conn = spolka
+    wynik = _pozyczka(cfg, conn)
 
     assert wynik.rozstrzygniecie.zwolniona is True
     assert wynik.rozstrzygniecie.platnik is None
@@ -60,8 +73,9 @@ def test_wspolnik_pozycza_spolce_jest_zwolniony_i_bez_pozycji(conn):
     assert conn.execute("SELECT COUNT(*) FROM czynnosc_cywilnoprawna").fetchone()[0] == 0
 
 
-def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(conn):
-    wynik = _pozyczka(conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("50000"))
+def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(spolka):
+    cfg, conn = spolka
+    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("50000"))
 
     assert wynik.rozstrzygniecie.zwolniona is False
     assert wynik.rozstrzygniecie.platnik == "wspólnik"
@@ -74,8 +88,9 @@ def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(con
     ]
 
 
-def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(conn):
-    wynik = _pozyczka(conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA)
+def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(spolka):
+    cfg, conn = spolka
+    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA)
 
     wpisy = conn.execute(
         "SELECT encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_wpis'"
@@ -86,26 +101,44 @@ def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(conn):
 
 
 @pytest.mark.parametrize("kierunek", ["", "kto_wie", "od_wspolnika_ale_zle"])
-def test_nieznany_kierunek_odmawia_i_nic_nie_zapisuje(conn, kierunek):
+def test_nieznany_kierunek_odmawia_i_nic_nie_zapisuje(spolka, kierunek):
+    cfg, conn = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozyczka(conn, kierunek=kierunek)
+        _pozyczka(cfg, conn, kierunek=kierunek)
 
     assert blad.value.kod == "pozyczka_wspolnika.kierunek"
     assert _wiersze(conn) == []
 
 
 @pytest.mark.parametrize("kwota", [Decimal("0"), Decimal("-5"), Decimal("100.001")])
-def test_kwota_zero_ujemna_lub_z_ulamkiem_grosza_odmawia(conn, kwota):
+def test_kwota_zero_ujemna_lub_z_ulamkiem_grosza_odmawia(spolka, kwota):
+    cfg, conn = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozyczka(conn, kwota=kwota)
+        _pozyczka(cfg, conn, kwota=kwota)
 
     assert blad.value.kod == "pozyczka_wspolnika.kwota"
     assert _wiersze(conn) == []
 
 
-def test_brak_nazwy_wspolnika_odmawia_i_nic_nie_zapisuje(conn):
+def test_brak_nazwy_wspolnika_odmawia_i_nic_nie_zapisuje(spolka):
+    cfg, conn = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozyczka(conn, wspolnik="   ")
+        _pozyczka(cfg, conn, wspolnik="   ")
 
     assert blad.value.kod == "pozyczka_wspolnika.wspolnik"
     assert _wiersze(conn) == []
+
+
+@pytest.mark.parametrize("kierunek", [pcc.POZYCZKA_OD_WSPOLNIKA, pcc.POZYCZKA_DLA_WSPOLNIKA])
+def test_jdg_odmawia_pozyczki_ze_wspolnikiem_zanim_cokolwiek_zapisze(jdg, kierunek):
+    cfg, conn = jdg
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozyczka(cfg, conn, nip=NIP_TESTOWY, kierunek=kierunek)
+
+    assert blad.value.kod == "place.wspolnik_tylko_spolka"
+    assert "ekran Czynności cywilnoprawne" in str(blad.value)
+    assert _wiersze(conn) == []
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_wpis'"
+    ).fetchone()[0] == 0

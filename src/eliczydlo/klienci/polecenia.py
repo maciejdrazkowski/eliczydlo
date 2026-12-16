@@ -4684,9 +4684,10 @@ def zapisz_dywidende(
     podstawa_zaliczki: Decimal | None = None,
 ) -> uslugi_dywidenda.WynikDywidendy:
     """„Dywidenda” i „Zaliczka na dywidendę”: wpis wypłaty wspólnikowi, podatek 19 % przy wypłacie
-    i termin wpłaty (KSH art. 193-195, PIT art. 30a ust. 1 pkt 4). `cfg` jest tu tylko dla
-    jednolitego kształtu adapterów; wpis nie zależy od konfiguracji."""
+    i termin wpłaty (KSH art. 193-195, PIT art. 30a ust. 1 pkt 4). `cfg` mówi, czy podmiot jest
+    spółką z o.o., bo JDG nie ma wspólników (usługa odmawia)."""
     return uslugi_dywidenda.zapisz_dywidende(
+        cfg,
         conn,
         kontekst=kontekst,
         rodzaj=rodzaj,
@@ -4712,6 +4713,7 @@ def zapisz_odsetki_wspolnika(
     """„Odsetki od pożyczki wspólnika”: wpis odsetek, które spółka wypłaca wspólnikowi, 19 % przy
     wypłacie (PIT art. 30a ust. 1 pkt 1). `cfg` jak przy dywidendzie."""
     return uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
         conn,
         kontekst=kontekst,
         wspolnik=wspolnik,
@@ -4734,6 +4736,7 @@ def zapisz_pozyczke_wspolnika(
     pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
     `cfg` jak przy dywidendzie."""
     return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+        cfg,
         conn,
         kontekst=kontekst,
         kierunek=kierunek,

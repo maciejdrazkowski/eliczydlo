@@ -18,6 +18,7 @@ from fastapi.responses import Response
 
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -100,6 +101,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_dywidenda": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
+            "spolka": prowadzi_ksiegi_handlowe(kon.cfg),
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
     )

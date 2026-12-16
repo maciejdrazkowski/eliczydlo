@@ -28,13 +28,13 @@ from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, forma_prawna: str) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": forma_prawna},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
             "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
@@ -45,8 +45,14 @@ def _cfg(tmp_path) -> Konfiguracja:
 
 
 @pytest.fixture
-def watek(qtbot, tmp_path, pomost_zadan):
-    cfg = _cfg(tmp_path)
+def forma_prawna() -> str:
+    """Ekran płatnika pokazuje kartę wspólnika tylko spółce; testy JDG nadpisują tę wartość."""
+    return "sp_zoo"
+
+
+@pytest.fixture
+def watek(qtbot, tmp_path, pomost_zadan, forma_prawna):
+    cfg = _cfg(tmp_path, forma_prawna)
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
@@ -268,6 +274,18 @@ def test_przyciski_wspolnika_sa_w_oknie(qtbot, watek):
     # Przyciski spółki i wspólnika muszą być w układzie okna, a nie tylko utworzone.
     for przycisk in (ekran._przycisk_dywidenda, ekran._przycisk_odsetki, ekran._przycisk_pozyczka):
         assert przycisk.parent() is not None
+    assert not ekran._karta_wspolnika.isHidden()
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_nie_widzi_karty_spolki_i_wspolnika(qtbot, watek):
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+
+    # JDG nie ma wspólników: karta z dywidendą i pożyczką jest ukryta, a odmowa usługi zostaje
+    # dla CLI i strony.
+    assert ekran._karta_wspolnika.isHidden()
 
 
 def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, monkeypatch):
