@@ -83,8 +83,8 @@ def test_cli_pit36l_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path
     monkeypatch.setattr(
         pit36l_roczny,
         "wylicz",
-        lambda c, rok, *, rok_startu: dataclasses.replace(
-            prawdziwe(c, rok, rok_startu=rok_startu), kwota_do_doplaty=Decimal("-10000.01")
+        lambda c, rok, *, od_dzialalnosci: dataclasses.replace(
+            prawdziwe(c, rok, od_dzialalnosci=od_dzialalnosci), kwota_do_doplaty=Decimal("-10000.01")
         ),
     )
 
