@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.place import obliczenia
 from eliczydlo.podatki.pit11 import Adres
 
 
@@ -34,6 +35,13 @@ class PozycjaRoku:
     skladki_spoleczne: Decimal
     zdrowotna: Decimal
     zaliczka: int
+    #: Przychód zwolniony z art. 21 ust. 1 pkt 148 (wzór P_109), 0 gdy brak.
+    zwolniony: Decimal = Decimal("0")
+    #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (wzór P_114), 0 gdy brak.
+    zwolniony_152_154: Decimal = Decimal("0")
+    #: Punkt z oświadczenia, z którego idzie `zwolniony_152_154`: `powrot_152`, `rodzina_153`, `emeryt_154`;
+    #: `None`, gdy pozycja nie ma zwolnienia z tych punktów.
+    rodzaj_152_154: str | None = None
 
 
 @dataclass(frozen=True)
@@ -99,14 +107,21 @@ def dane_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str
 
 
 def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaRoku]:
-    """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty)."""
-    wiersze = conn.execute(
-        "SELECT p.id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, p.ppk_pracodawcy, p.kup, "
-        "p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
-        "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka "
+    """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty).
+
+    Kolumny czytane są po nazwie (`sqlite3.Row`), więc dopisanie kolumny do SELECT nie przesuwa reszty.
+    """
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    wiersze = kursor.execute(
+        "SELECT p.id AS pozycja_id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, "
+        "p.ppk_pracodawcy, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
+        "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
+        "z.rodzaj AS rodzaj_152_154 "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
         "ORDER BY u.ubezpieczony_id, p.id",
         (str(rok),),
@@ -114,16 +129,25 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     zasilki = _zasilki_pozycji(conn, rok)
     return [
         PozycjaRoku(
-            ubezpieczony_id=int(w[1]),
-            rodzaj=w[2],
-            brutto=Decimal(w[3]),
-            zasilek_platnika=Decimal(w[4]),
-            ppk_pracodawcy=Decimal(w[5]),
-            zasilki=zasilki.get(int(w[0]), ()),
-            kup=Decimal(w[6]),
-            skladki_spoleczne=Decimal(w[7]) + Decimal(w[8]) + Decimal(w[9]),
-            zdrowotna=Decimal(w[10]),
-            zaliczka=int(Decimal(w[11])),
+            ubezpieczony_id=int(w["ubezpieczony_id"]),
+            rodzaj=w["rodzaj"],
+            brutto=Decimal(w["brutto"]),
+            zasilek_platnika=Decimal(w["zasilek_platnika"]),
+            ppk_pracodawcy=Decimal(w["ppk_pracodawcy"]),
+            zasilki=zasilki.get(int(w["pozycja_id"]), ()),
+            kup=Decimal(w["kup"]),
+            skladki_spoleczne=obliczenia.skladki_od_czesci_opodatkowanej(
+                Decimal(w["emerytalne_ubezpieczonego"])
+                + Decimal(w["rentowe_ubezpieczonego"])
+                + Decimal(w["chorobowe_ubezpieczonego"]),
+                brutto=Decimal(w["brutto"]),
+                zwolniony=Decimal(w["zwolniony_art21"]) + Decimal(w["zwolniony_152_154"]),
+            ),
+            zdrowotna=Decimal(w["zdrowotna"]),
+            zaliczka=int(Decimal(w["zaliczka"])),
+            zwolniony=Decimal(w["zwolniony_art21"]),
+            zwolniony_152_154=Decimal(w["zwolniony_152_154"]),
+            rodzaj_152_154=w["rodzaj_152_154"] if Decimal(w["zwolniony_152_154"]) > 0 else None,
         )
         for w in wiersze
     ]
