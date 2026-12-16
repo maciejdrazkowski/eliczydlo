@@ -159,6 +159,25 @@ def test_cli_ogloszenie_bez_otwarcia_odmawia_bez_zapisu(spolka, capsys: pytest.C
     assert _zapytaj(spolka.sciezka_bazy, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
 
 
+def test_cli_skrzynka_po_otwarciu_pokazuje_obowiazki_bez_terminu(
+    spolka, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Po otwarciu 30.09.2026 `rozliczenie skrzynka` pokazuje bilans otwarcia bez terminu (KSH art. 281 § 1),
+    ten sam wiersz co na stronie i w oknie, bo wszystkie klienty wołają jedną funkcję `uslugi`."""
+    kod = main([
+        "--config", str(spolka.plik_config),
+        "ksiegi", "likwidacja", "otworz", "--data", "2026-09-30", "--podstawa", "uchwała 1/2026",
+    ])
+    assert kod == 0
+    capsys.readouterr()
+
+    kod = main(["--config", str(spolka.plik_config), "rozliczenie", "skrzynka"])
+    wydruk = capsys.readouterr().out
+    assert kod == 0
+    assert "Bilans otwarcia likwidacji do zatwierdzenia (art. 281 § 1 KSH)" in wydruk
+    assert "Traceback" not in wydruk
+
+
 def test_cli_dywidenda_w_likwidacji_odmawia_bez_wiersza(spolka, capsys: pytest.CaptureFixture[str]) -> None:
     """Likwidacja otwarta 30.09.2026, dywidenda z wypłatą 1.12.2026: odmowa z cytatem KSH art. 275 § 2."""
     main([

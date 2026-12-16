@@ -117,6 +117,23 @@ def test_likwidacja_zla_data_to_400(klient, csrf_sesji, ustawienia, spolka_z_okr
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
+def test_skrzynka_po_otwarciu_pokazuje_obowiazki_bez_terminu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Po otwarciu strona skrzynki pokazuje obowiązek bez terminu z KSH art. 281 § 1 (ustawa nie podaje dnia),
+    a odpowiedź na POST pozostaje przekierowaniem na skrzynkę (303)."""
+    odp = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={"csrf": csrf_sesji, "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        follow_redirects=False,
+    )
+    assert odp.status_code == 303
+
+    strona = klient.get("/skrzynka")
+    assert strona.status_code == 200
+    assert "Bilans otwarcia likwidacji do zatwierdzenia (art. 281 § 1 KSH)" in strona.text
+
+
 def _token_ogloszenia(klient) -> str:
     strona = klient.get("/skrzynka")
     assert strona.status_code == 200

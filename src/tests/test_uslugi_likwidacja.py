@@ -20,6 +20,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import inicjacja
@@ -238,6 +239,59 @@ def test_otwarcie_likwidacji_daje_crbr_zmiany_likwidatorow_14_dni_roboczych(spol
         cfg, conn, date(2027, 10, 1)
     )
     assert not any("CRBR (likwidatorzy)" in opis for _, opis in _terminy(cfg, conn, date(2027, 10, 21)))
+
+
+def test_ksiegi_likwidacji_i_zamkniecie_maja_terminy_z_art_12(spolka):
+    """Otwarcie 30.09.2027. Księgi likwidacji otwiera się w ciągu 15 dni od dnia otwarcia: 30.09 plus 15 dni,
+    czyli 15.10.2027 (UoR art. 12 ust. 1 pkt 5). Księgi zamyka się na dzień przed otwarciem, najpóźniej w 3 miesiące
+    od zdarzenia: 30.09.2027 plus 3 miesiące, czyli 30.12.2027 (UoR art. 12 ust. 2 pkt 6, termin w miesiącach według
+    art. 112 KC). Przed otwarciem żadnej z tych pozycji nie ma."""
+    cfg, conn = spolka
+    assert not [t for t in _terminy(cfg, conn, date(2027, 10, 1)) if "UoR art. 12 ust. 1 pkt 5" in t[1] or "UoR art. 12 ust. 2 pkt 6" in t[1]]
+    _otworz(cfg, conn)
+    terminy = _terminy(cfg, conn, date(2027, 10, 1))
+    assert (
+        date(2027, 10, 15),
+        "Otwarcie ksiąg likwidacji: 15 dni od 2027-09-30 (UoR art. 12 ust. 1 pkt 5)",
+    ) in terminy
+    assert (
+        date(2027, 12, 30),
+        "Zamknięcie ksiąg na dzień 2027-09-29, najpóźniej 3 miesiące od 2027-09-30 (UoR art. 12 ust. 2 pkt 6)",
+    ) in terminy
+
+
+def test_obowiazki_likwidatorow_bez_terminu_sa_na_skrzynce_bez_daty(spolka):
+    """KSH art. 281 § 1 i § 2, art. 288 § 1 i § 3 oraz UoR art. 12 ust. 2 pkt 2: ustawa nie podaje dnia, więc
+    pozycje nie mają terminu. Kategoria pokazuje, czy to zatwierdzenie zgromadzenia, czy decyzja właściciela."""
+    cfg, conn = spolka
+    assert not [p for p in _pozycje_skrzynki(cfg, conn, date(2027, 10, 1)) if p.identyfikator.startswith("likwidacja:")]
+    _otworz(cfg, conn)
+    obowiazki = {
+        p.identyfikator: (p.kategoria, p.termin)
+        for p in _pozycje_skrzynki(cfg, conn, date(2027, 10, 1))
+        if p.identyfikator.startswith("likwidacja:")
+    }
+    assert obowiazki == {
+        "likwidacja:bilans-otwarcia": ("Do zatwierdzenia", None),
+        "likwidacja:sprawozdanie-likwidatorow": ("Do zatwierdzenia", None),
+        "likwidacja:sprawozdanie-likwidacyjne": ("Terminy", None),
+        "likwidacja:przechowanie-ksiag": ("Do decyzji", None),
+        "likwidacja:zamkniecie-ksiag-koniec": ("Terminy", None),
+    }
+
+
+def test_zamkniety_okres_innej_granicy_odmawia_bez_zmiany(spolka):
+    """Okres 2027 zamknięty na 31.12.2027 nie kończy się dniem przed otwarciem 30.09.2027. Zamkniętego okresu
+    program nie skraca, więc odmawia przed zapisem: granice i wiersz likwidacji zostają bez zmian."""
+    cfg, conn = spolka
+    okres_id = int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0])
+    ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
+    przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _otworz(cfg, conn)
+    assert blad.value.kod == "likwidacja.okres_zamkniety"
+    assert _okresy(conn) == przed
+    assert uslugi_likwidacja.stan(conn) is None
 
 
 def test_odmowa_dla_jdg_bez_zapisu(jdg):
