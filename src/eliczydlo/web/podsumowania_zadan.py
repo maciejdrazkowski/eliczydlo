@@ -200,6 +200,14 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
     ]
 
 
+def _maly_podatnik_kurs(wynik: dict[str, Any]) -> list[str]:
+    return [
+        f"Potwierdzono kurs euro na {tekst(wynik.get('rok'))} r.: {tekst(wynik.get('kurs'))} zł "
+        f"(tabela {tekst(wynik.get('tabela'))}, z dnia {tekst(wynik.get('data_publikacji'))}, "
+        f"dzień kursu {tekst(wynik.get('dzien_kursu'))}).",
+    ]
+
+
 def _kurs_nbp_pobierz(wynik: dict[str, Any]) -> list[str]:
     if wynik.get("blad"):
         # Ten sam trójstan co w oknie: awaria sieci nie jest odpowiedzią „nie ma kursu”.
@@ -247,6 +255,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
+    "maly_podatnik_kurs": _maly_podatnik_kurs,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,
     "kontrahent_sprawdz": _kontrahent_sprawdz,
     "kontrahent_gus_sprawdz": _kontrahent_gus_sprawdz,

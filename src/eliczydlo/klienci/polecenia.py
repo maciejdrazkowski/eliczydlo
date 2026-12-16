@@ -2804,24 +2804,29 @@ def zaplanuj_zmiane_profilu_podatkowego(
 
 
 def potwierdz_kurs_malego_podatnika(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
     rok: int,
+    client: "httpx.Client | None" = None,
 ):
     """Kurs euro do limitu małego podatnika z NBP, potwierdzany przez człowieka na ekranie i stronie.
 
     To ta sama funkcja co `maly-podatnik kurs zapisz` w CLI: sieć tylko na polecenie, zapis
-    przez dziennik."""
-    return uslugi_maly_podatnik.potwierdz_kurs(conn, kontekst=kontekst, rok=rok)
+    przez dziennik. Strona nie ma sieci, więc zleca ją kolejką (rodzaj `maly_podatnik_kurs`),
+    a okno zdalne przesyła tylko rok, klienta HTTP dokłada serwer.
+    `cfg` jest pierwszy, jak u każdego adaptera: okno, kolejka i worker wołają go tak samo."""
+    return uslugi_maly_podatnik.potwierdz_kurs(conn, kontekst=kontekst, rok=rok, client=client)
 
 
-def kurs_malego_podatnika(conn: sqlite3.Connection, *, rok: int):
+def kurs_malego_podatnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int):
     """Ostatni potwierdzony kurs roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_maly_podatnik.kurs_potwierdzony(conn, rok=rok)
 
 
 def zapisz_podstawe_zaliczek_uproszczonych(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -2830,7 +2835,8 @@ def zapisz_podstawe_zaliczek_uproszczonych(
     dochod_r2: str | None,
 ):
     """Dochód z zeznań za `rok - 1` i `rok - 2` wpisany przez podatnika dla zaliczek uproszczonych.
-    Ten sam zapis co `podatki zaliczka-uproszczona zapisz` w CLI."""
+    Ten sam zapis co `podatki zaliczka-uproszczona zapisz` w CLI. `cfg` jest pierwszy, jak u każdego
+    adaptera: wątek bazy i worker wołają wszystkie adaptery tak samo."""
     return uslugi_zaliczki_sposob.zapisz_podstawe_uproszczona(
         conn,
         kontekst=kontekst,
@@ -2840,7 +2846,7 @@ def zapisz_podstawe_zaliczek_uproszczonych(
     )
 
 
-def podstawa_zaliczek_uproszczonych(conn: sqlite3.Connection, *, rok: int):
+def podstawa_zaliczek_uproszczonych(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int):
     """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
 
