@@ -1,0 +1,195 @@
+"""Testy `rejestr_vat.korekty`: proporcja z art. 90, pojazd z art. 86a, korekta
+środka trwałego z art. 91 ust. 7a, termin VAT-26 i ulga na złe długi.
+
+Oczekiwane wartości liczone ręcznie z przepisu, w komentarzach rachunek."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.rejestr_vat import korekty
+from eliczydlo.rejestr_vat import model as rv
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _faktura_zakupu(conn: sqlite3.Connection, *, netto: str, vat: str) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, 'F/1', '1112223344', 'Dostawca Sp. z o.o.', '1122003017',
+                  '2026-09-10', '2026-09-10', '2026-09-10', '2026-09-10', ?, ?, ?, 'PLN', 'x.xml')
+        """,
+        ("9999999999-20260905-ABCDEF123456-A1", netto, vat,
+         str(Decimal(netto) + Decimal(vat))),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _wiersz_zakupu(conn: sqlite3.Connection, rv_id: int) -> sqlite3.Row:
+    conn.row_factory = sqlite3.Row
+    return conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+
+
+# --- proporcja z art. 90 ---
+
+def test_proporcja_80_procent_z_obrotu_daje_odliczenie_800_zl_z_vat_1000(conn):
+    # 800 / 1000 = 80 %, VAT 1000 zł * 0,80 = 800,00 zł.
+    proporcja = korekty.proporcja_art90(Decimal("800"), Decimal("1000"))
+    assert proporcja == Decimal("0.8")
+    faktura_id = _faktura_zakupu(conn, netto="5000.00", vat="1000.00")
+    wiersz = _wiersz_zakupu(
+        conn, rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=proporcja)
+    )
+    assert wiersz["k_43"] == "800.00"
+
+
+def test_proporcja_zaokragla_w_gore_do_pelnego_procenta():
+    # 1/3 = 33,33 %, ust. 4 zaokrągla w górę do 34 %.
+    assert korekty.proporcja_art90(Decimal("1"), Decimal("3")) == Decimal("0.34")
+    # 80 % dokładnie zostaje 80 %, a nie 81 %.
+    assert korekty.proporcja_art90(Decimal("800"), Decimal("1000")) == Decimal("0.80")
+
+
+def test_proporcja_bez_obrotu_albo_z_obrotem_wiekszym_od_ogolu_to_odmowa():
+    with pytest.raises(ValueError, match="art. 90"):
+        korekty.proporcja_art90(Decimal("0"), Decimal("0"))
+    with pytest.raises(ValueError, match="art. 90"):
+        korekty.proporcja_art90(Decimal("1001"), Decimal("1000"))
+
+
+# --- pojazd z art. 86a ---
+
+def test_paliwo_230_zl_vat_bez_ewidencji_przebiegu_daje_115_zl(conn):
+    # Pojazd mieszany bez ewidencji: 50 % z 230,00 zł = 115,00 zł.
+    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
+    wiersz = _wiersz_zakupu(
+        conn,
+        korekty.zasilanie_zakup_pojazdu(
+            conn,
+            faktura_id,
+            przewoz_10_osob=False,
+            wylacznie_dzialalnosc=True,
+            ewidencja_przebiegu=False,
+        ),
+    )
+    assert wiersz["prawo_do_odliczenia"] == "czesciowe"
+    assert wiersz["proporcja_odliczenia"] == "0.5"
+    assert wiersz["k_43"] == "115.00"
+
+
+def test_pojazd_wylacznie_firmowy_z_ewidencja_odlicza_cala_kwote(conn):
+    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
+    wiersz = _wiersz_zakupu(
+        conn,
+        korekty.zasilanie_zakup_pojazdu(
+            conn,
+            faktura_id,
+            przewoz_10_osob=False,
+            wylacznie_dzialalnosc=True,
+            ewidencja_przebiegu=True,
+        ),
+    )
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "230.00"
+
+
+def test_pojazd_wylacznie_firmowy_bez_ewidencji_to_polowa_nie_cala(conn):
+    # Wyłączność nie wystarcza bez ewidencji: program jej nie zgaduje.
+    assert korekty.udzial_pojazdu_art86a(
+        przewoz_10_osob=False, wylacznie_dzialalnosc=True, ewidencja_przebiegu=False
+    ) == Decimal("0.5")
+
+
+def test_pojazd_przewoz_10_osob_odlicza_cala_kwote_bez_ewidencji(conn):
+    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
+    wiersz = _wiersz_zakupu(
+        conn,
+        korekty.zasilanie_zakup_pojazdu(
+            conn,
+            faktura_id,
+            przewoz_10_osob=True,
+            wylacznie_dzialalnosc=False,
+            ewidencja_przebiegu=False,
+        ),
+    )
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "230.00"
+
+
+# --- VAT-26 ---
+
+def test_vat26_pierwszy_wydatek_4_01_2027_z_jpk_15_02_2027_do_15_02_2027():
+    # Termin 25.02.2027, ale JPK za 01.2027 poszedł 15.02.2027: wcześniejsza data wygrywa.
+    assert korekty.termin_vat26(
+        date(2027, 1, 4), data_wyslania_jpk=date(2027, 2, 15)
+    ) == date(2027, 2, 15)
+
+
+def test_vat26_bez_wysylki_jpk_to_25_dzien_nastepnego_miesiaca():
+    assert korekty.termin_vat26(date(2027, 1, 4)) == date(2027, 2, 25)
+
+
+def test_vat26_wydatek_w_grudniu_przechodzi_na_styczen():
+    assert korekty.termin_vat26(date(2026, 12, 5)) == date(2027, 1, 25)
+
+
+def test_vat26_jpk_wyslany_po_25_dniu_nie_przesuwa_terminu():
+    assert korekty.termin_vat26(
+        date(2027, 1, 4), data_wyslania_jpk=date(2027, 2, 26)
+    ) == date(2027, 2, 25)
+
+
+# --- korekta środka trwałego z art. 91 ust. 7a ---
+
+def test_srodek_20000_zl_netto_przed_czynnym_vat_daje_920_zl_co_rok_od_01_2028():
+    # VAT 4600,00 zł, pięć lat po 1/5 = 920,00 zł, każda w styczniu roku następnego.
+    kwoty = korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("20000"), vat=Decimal("4600"), rok_zmiany=2027
+    )
+    assert kwoty == {
+        "2028-01": Decimal("920.00"),
+        "2029-01": Decimal("920.00"),
+        "2030-01": Decimal("920.00"),
+        "2031-01": Decimal("920.00"),
+        "2032-01": Decimal("920.00"),
+    }
+
+
+def test_srodek_o_wartosci_rownej_progowi_nie_jest_korygowany():
+    # Art. 91 ust. 2: korekta dla wartości powyżej 15 000 zł.
+    assert korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("15000"), vat=Decimal("3450"), rok_zmiany=2027
+    ) == {}
+
+
+def test_korekta_roczna_sumuje_sie_do_vat_z_reszta_w_ostatnim_roku():
+    # 1000,01 / 5 = 200,002 -> 200,00 zł cztery razy, ostatni rok 200,01 zł.
+    kwoty = korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("20000"), vat=Decimal("1000.01"), rok_zmiany=2027
+    )
+    assert list(kwoty.values())[:4] == [Decimal("200.00")] * 4
+    assert list(kwoty.values())[4] == Decimal("200.01")
+    assert sum(kwoty.values()) == Decimal("1000.01")
+
+
+# --- ulga na złe długi z art. 89a ---
+
+def test_zle_dlugi_termin_platnosci_10_01_2027_daje_okres_04_2027():
+    # 10.01.2027 + 90 dni = 10.04.2027.
+    assert korekty.okres_ulgi_zle_dlugi(date(2027, 1, 10)) == "2027-04"

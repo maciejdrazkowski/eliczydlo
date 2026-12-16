@@ -848,6 +848,7 @@ def generuj_v7m(
     *,
     kontekst: Kontekst,
     data_wytworzenia: datetime | None = None,
+    zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> jpk_v7m.WynikGeneracji:
     """Brama do generowania JPK_V7M.
@@ -867,6 +868,7 @@ def generuj_v7m(
             okres,
             korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
             data_wytworzenia=data_wytworzenia,
+            zwrot_termin=zwrot_termin,
             uzasadnienie=uzasadnienie,
         )
 
@@ -878,6 +880,7 @@ def generuj_v7k(
     *,
     kontekst: Kontekst,
     data_wytworzenia: datetime | None = None,
+    zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> jpk_v7k.WynikGeneracjiV7K:
     """Brama do generowania JPK_V7K — odpowiednik `generuj_v7m` wyżej, ten
@@ -897,6 +900,7 @@ def generuj_v7k(
             okres,
             korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
             data_wytworzenia=data_wytworzenia,
+            zwrot_termin=zwrot_termin,
             uzasadnienie=uzasadnienie,
         )
 

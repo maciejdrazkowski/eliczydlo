@@ -53,6 +53,7 @@ from pathlib import Path
 import httpx
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
@@ -78,6 +79,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
@@ -92,6 +94,7 @@ from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu, srodowisko_wysylki_jpk
+from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
@@ -307,6 +310,11 @@ class EkranVatJpk(QWidget):
         self._panel_vat_spolki = PanelKartotekiVatSpolki(cfg, watek)
         uklad.addWidget(self._panel_vat_spolki)
 
+        # Korekty odliczenia (pojazd, zmiana przeznaczenia, ulga na złe długi): te same
+        # funkcje co CLI `korekty-vat` i strona.
+        self._panel_korekty = PanelKorektVat(cfg, watek)
+        uklad.addWidget(self._panel_korekty)
+
         # --- Rejestry VAT + JPK_V7M za okres ---
 
         self._pole_okres = QLineEdit()
@@ -317,6 +325,11 @@ class EkranVatJpk(QWidget):
         self._pole_uzasadnienia.setPlaceholderText("Uzasadnienie korekty (tylko przy nadpłacie ponad 10 000 zł)")
         self._przycisk_pokaz = QPushButton("Pokaż rejestry")
         self._przycisk_generuj_v7m = QPushButton("Generuj JPK_V7M")
+        self._wybor_zwrotu = QComboBox()
+        self._wybor_zwrotu.setObjectName("vat_jpk_zwrot")
+        self._wybor_zwrotu.setToolTip("Co zrobić z nadwyżką podatku naliczonego z P_53 (art. 87 ustawy o VAT).")
+        for wartosc, napis in OPCJE_ZWROTU:
+            self._wybor_zwrotu.addItem(napis, wartosc)
         self._przycisk_uzgodnij = QPushButton("Uzgodnij KPIR ↔ JPK")
         self._przycisk_podglad_jpk = QPushButton("Podgląd JPK_V7M")
         self._przycisk_podglad_jpk_plik = QPushButton("Podgląd z pliku…")
@@ -337,6 +350,7 @@ class EkranVatJpk(QWidget):
         pasek_okres.addWidget(self._pole_okres)
         pasek_okres.addWidget(self._przycisk_pokaz)
         pasek_okres.addWidget(self._przycisk_generuj_v7m)
+        pasek_okres.addWidget(self._wybor_zwrotu)
         pasek_okres.addWidget(self._przycisk_uzgodnij)
         pasek_okres.addStretch()
         pasek_okres.addWidget(self._przycisk_wyslij)
@@ -707,6 +721,7 @@ class EkranVatJpk(QWidget):
             _POL_GENERUJ_V7M,
             polecenia.generuj_jpk_v7m,
             okres,
+            zwrot_termin=self._wybor_zwrotu.currentData(),
             opis=f"Wygenerowanie JPK_V7M za okres {okres}",
             uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
         )

@@ -164,6 +164,10 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "Kartoteka statusu VAT spółki na ekranie VAT i JPK (tor ksiąg handlowych)", "4",
     ),
     ElementGui(
+        "dialogi_korekty_vat", "dialogi", "gui/dialogi_korekty_vat.py",
+        "Korekty odliczenia VAT na ekranie VAT i JPK: pojazd, zmiana przeznaczenia, ulga na złe długi", "4",
+    ),
+    ElementGui(
         "dialogi_edeklaracje", "dialogi", "gui/dialogi_edeklaracje.py", "Wysyłka zeznania do bramki testowej e-Deklaracji", "w3"
     ),
     ElementGui(

@@ -249,6 +249,7 @@ def generuj(
     *,
     korekty: dict[str, jpk_dane.KorektyZakupu] | None = None,
     data_wytworzenia: datetime | None = None,
+    zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> WynikGeneracjiV7K:
     """Orkiestracja pełnego łańcucha `jpk v7k --okres`: zbiera dane pliku
@@ -261,7 +262,7 @@ def generuj(
     `jpk.v7m.generuj`, oba powody (idempotencja roboczego pliku przed
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
     with transakcja(conn):
-        dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty)
+        dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()
         # Nadpłatę niesie deklaracja kwartalna. Plik za miesiąc 1 lub 2 kwartału jej
         # nie zawiera, więc nie ma z czego liczyć progu.
@@ -345,8 +346,8 @@ def generuj(
             INSERT INTO jpk_v7k_deklaracja (
                 okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw,
                 p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty,
-                p_53_nadwyzka_naliczonego, p_62_do_przeniesienia
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                p_53_nadwyzka_naliczonego, p_62_do_przeniesienia, p_54_zwrot, zwrot_termin
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (okres) DO UPDATE SET
                 z_deklaracja = excluded.z_deklaracja,
                 sciezka_xml = excluded.sciezka_xml,
@@ -356,6 +357,8 @@ def generuj(
                 p_51_do_zaplaty = excluded.p_51_do_zaplaty,
                 p_53_nadwyzka_naliczonego = excluded.p_53_nadwyzka_naliczonego,
                 p_62_do_przeniesienia = excluded.p_62_do_przeniesienia,
+                p_54_zwrot = excluded.p_54_zwrot,
+                zwrot_termin = excluded.zwrot_termin,
                 wygenerowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             """,
             (
@@ -368,6 +371,8 @@ def generuj(
                 str(kwoty.p_51_do_zaplaty) if kwoty else None,
                 str(kwoty.p_53_nadwyzka_naliczonego) if kwoty else None,
                 str(kwoty.p_62_do_przeniesienia) if kwoty else None,
+                str(kwoty.p_54_zwrot) if kwoty and kwoty.zwrot_termin is not None else None,
+                kwoty.zwrot_termin if kwoty else None,
             ),
         )
 

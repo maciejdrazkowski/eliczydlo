@@ -1,0 +1,60 @@
+{#- Korekty odliczenia VAT: pojazd (art. 86a), zmiana prawa do odliczenia środka (art. 91 ust. 7a),
+    ulga na złe długi (art. 89a) i wybór zwrotu nadwyżki przy JPK_V7M (art. 87). Każdy formularz
+    wola tę samą funkcję co CLI `korekty-vat` i okno; szablon niczego nie liczy. -#}
+{% from "kartoteki/_pola.html" import pole, wybor, zaznaczane, formularz with context %}
+<section aria-labelledby="naglowek-korekty-vat">
+  <div class="karta-naglowek"><h2 id="naglowek-korekty-vat"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#faktura-zakup"/></svg>Korekty odliczenia VAT</h2></div>
+  {% if okres and not kwartalna and stan_metody not in ["nie_dotyczy", "nieznana"] %}
+  <form method="post" action="/vat-jpk/generuj-v7m" class="korekty-zwrot">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_v7m }}">
+    <input type="hidden" name="okres" value="{{ okres }}">
+    {{ wybor("zwrot_termin", "Nadwyżka z P_53 (JPK_V7M za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="korekty-zwrot-") }}
+    <button type="submit">Wygeneruj JPK_V7M z wyborem zwrotu i pobierz</button>
+  </form>
+  {% endif %}
+  <details class="sekcja" id="korekty-odczyt">
+    <summary>Proporcja art. 90 i harmonogram K_44 (odczyt)</summary>
+    <form method="get" action="/vat-jpk/korekty/proporcja" hx-get="/vat-jpk/korekty/proporcja" hx-target="#wynik-korekty-proporcja">
+      {{ pole("rok", "Rok proporcji", wartosc=rok, tryb="numeric", prefiks="korekty-proporcja-") }}
+      <button type="submit">Pokaż proporcję</button>
+    </form>
+    <div id="wynik-korekty-proporcja" aria-live="polite"></div>
+    <form method="get" action="/vat-jpk/korekty/harmonogram" hx-get="/vat-jpk/korekty/harmonogram" hx-target="#wynik-korekty-harmonogram">
+      {{ pole("faktura_zakupu", "Numer faktury zakupu (zmiana przeznaczenia)", tryb="numeric", podpowiedz="numer faktury zakupu", prefiks="korekty-harmonogram-") }}
+      <button type="submit">Pokaż harmonogram K_44</button>
+    </form>
+    <div id="wynik-korekty-harmonogram" aria-live="polite"></div>
+  </details>
+  <details class="sekcja" id="korekty-pojazd">
+    <summary>Pojazd z zakupu (art. 86a)</summary>
+    <p class="przytlumiony">Pełne odliczenie tylko przy przewozie co najmniej 10 osób albo wyłącznym użyciu z ewidencją przebiegu; inaczej połowa VAT. Wpisz przed zaksięgowaniem faktury.</p>
+    {% call formularz("/vat-jpk/korekty/pojazd", "wynik-korekty-pojazd", token_pojazd, "Zapisz pojazd") %}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", tryb="numeric", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
+      {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
+      {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
+      {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}
+      {{ zaznaczane("srodek", "Środek trwały", [("1", "zakup zaliczany do środków trwałych")]) }}
+    {% endcall %}
+    <div id="wynik-korekty-pojazd" aria-live="polite"></div>
+  </details>
+  <details class="sekcja" id="korekty-zmiana">
+    <summary>Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a)</summary>
+    <p class="przytlumiony">Korekta wartości powyżej 15 000 zł idzie do K_44 rozłożona na pięć lat, w pierwszym okresie roku następnego.</p>
+    {% call formularz("/vat-jpk/korekty/zmiana", "wynik-korekty-zmiana", token_zmiana, "Zapisz zmianę") %}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", tryb="numeric", podpowiedz="numer faktury zakupu", prefiks="korekty-zmiana-") }}
+      {{ pole("data_zmiany", "Data zmiany", typ="date", prefiks="korekty-zmiana-") }}
+      {{ wybor("prawo", "Prawo do odliczenia po zmianie", [("pelne", "Pełne"), ("czesciowe", "Częściowe (proporcja)"), ("brak", "Brak")], prefiks="korekty-zmiana-") }}
+      {{ pole("proporcja", "Proporcja po zmianie (tylko częściowe)", wymagane=False, podpowiedz="np. 80", prefiks="korekty-zmiana-") }}
+    {% endcall %}
+    <div id="wynik-korekty-zmiana" aria-live="polite"></div>
+  </details>
+  <details class="sekcja" id="korekty-ulga">
+    <summary>Ulga na złe długi sprzedawcy (art. 89a)</summary>
+    <p class="przytlumiony">Po 90 dniach od terminu płatności, nie wcześniej, gdy nabywca jest czynnym podatnikiem i nie zapłacił. Korekta wchodzi do JPK w miesiącu, w którym minęło 90 dni.</p>
+    {% call formularz("/vat-jpk/korekty/ulga", "wynik-korekty-ulga", token_ulga, "Zastosuj ulgę") %}
+      {{ pole("faktura_sprzedazy", "Numer faktury sprzedaży", typ="text", tryb="numeric", podpowiedz="numer faktury sprzedaży", prefiks="korekty-ulga-") }}
+    {% endcall %}
+    <div id="wynik-korekty-ulga" aria-live="polite"></div>
+  </details>
+</section>

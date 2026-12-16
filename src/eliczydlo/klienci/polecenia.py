@@ -89,7 +89,7 @@ from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoP
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
@@ -249,6 +249,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
@@ -3038,9 +3039,115 @@ def generuj_jpk_v7m(
     okres: str,
     *,
     kontekst: Kontekst,
+    zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> WynikGeneracji:
-    return uslugi_jpk.generuj_v7m(cfg, conn, okres, kontekst=kontekst, uzasadnienie=uzasadnienie)
+    """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
+    wybiera, gdzie idzie nadwyżka z P_53: zwrot na rachunek zamiast przeniesienia (P_62).
+    `uzasadnienie` jest wymagane przy nadpłacie ponad próg z art. 81 § 2b OP, gdy JPK za
+    okres jest już złożony. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
+    return uslugi_jpk.generuj_v7m(
+        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+    )
+
+
+def wpisz_pojazd_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    udzial_procent: int,
+    ewidencja_przebiegu: bool,
+    przewoz_10_osob: bool,
+    srodek_trwaly: bool,
+    kontekst: Kontekst,
+) -> None:
+    """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI
+    `korekty-vat pojazd`, okno i strona."""
+    uslugi_korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura_zakupu_id,
+        udzial_procent=udzial_procent,
+        ewidencja_przebiegu=ewidencja_przebiegu,
+        przewoz_10_osob=przewoz_10_osob,
+        srodek_trwaly=srodek_trwaly,
+        kontekst=kontekst,
+    )
+
+
+def zmiana_przeznaczenia_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    data_zmiany_tekst: str,
+    prawo_do_odliczenia: str,
+    proporcja_tekst: str,
+    kontekst: Kontekst,
+) -> int:
+    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a). Zwraca id wpisu zmiany.
+    Data w formacie RRRR-MM-DD, proporcja jako procent (pusta przy `pelne` i `brak`). Okno i
+    strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same napisy;
+    każdy z nich woła tę funkcję."""
+    try:
+        data_zmiany = date.fromisoformat(data_zmiany_tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Data zmiany musi mieć postać RRRR-MM-DD, jest {data_zmiany_tekst!r}.",
+            kod="korekty.data_zmiany_zla",
+        ) from blad
+    proporcja = parsuj_procent(proporcja_tekst) if proporcja_tekst.strip() else None
+    return uslugi_korekty_vat.zmiana_przeznaczenia(
+        conn,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data_zmiany=data_zmiany,
+        prawo_do_odliczenia=prawo_do_odliczenia,
+        proporcja=proporcja,
+        kontekst=kontekst,
+    )
+
+
+def zastosuj_ulge_zle_dlugi_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_sprzedazy_id: int,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> str:
+    """Ulga na złe długi (art. 89a) dla faktury sprzedaży. Zwraca okres `RRRR-MM` JPK, w którym
+    korekta wejdzie. Ta sama usługa co CLI `korekty-vat ulga-zle-dlugi`, okno i strona."""
+    return uslugi_korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn,
+        faktura_sprzedazy_id=faktura_sprzedazy_id,
+        dzisiaj=dzisiaj or date.today(),
+        kontekst=kontekst,
+    )
+
+
+def zdania_harmonogramu_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+) -> tuple[str, ...]:
+    """Harmonogram K_44 zmiany przeznaczenia faktury zakupu, jako zdania (rozkład na pięć lat,
+    art. 91 ust. 3). Odczyt, ta sama usługa co CLI, okno i strona."""
+    return uslugi_korekty_vat.zdania_harmonogramu(
+        uslugi_korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id)
+    )
+
+
+def terminy_vat26_pojazdow(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[uslugi_korekty_vat.TerminVat26, ...]:
+    """Terminy VAT-26 wpisanych pojazdów. Odczyt, ta sama usługa co CLI `korekty-vat vat26`."""
+    return uslugi_korekty_vat.terminy_vat26(conn)
+
+
+def zdania_proporcji_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> tuple[str, ...]:
+    """Proporcja art. 90 za `rok` z obrotu roku poprzedniego, jako zdania. Odczyt, ta sama
+    usługa co CLI `korekty-vat proporcja`, okno i strona."""
+    return uslugi_korekty_vat.zdania_proporcji(uslugi_korekty_vat.proporcja_roku(conn, rok))
 
 
 def stan_metody_jpk(

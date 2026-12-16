@@ -126,6 +126,7 @@ from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
+from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
@@ -920,6 +921,7 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
+    przesuwane.extend(_terminy_vat26(conn))
 
     jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn)
     przesuwane.extend(jpk_kr_pd)
@@ -1297,6 +1299,7 @@ def terminy_podmiotu(
                     *_terminy_pit11(conn),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
+                    *_terminy_vat26(conn),
                     *uslugi_podatki_lokalne.terminy(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=(
@@ -2811,6 +2814,58 @@ def _pozycje_vat_ue(
     )
 
 
+def _pozycje_korekt_nabywcy(
+    conn: sqlite3.Connection, okres: str, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Korekta nabywcy (art. 89b) w okresie: VAT odliczony od faktury zakupu, której nie
+    zapłacono w 90 dni od terminu, wraca w JPK tego okresu (K_46). Zapłata późniejsza daje
+    ponowne odliczenie w okresie zapłaty (K_47). Pozycja mówi, co weszło do JPK, a program
+    nie zatwierdza jej sam. Termin to wysyłka JPK_V7M za `okres`."""
+    wiersze = uslugi_korekty_vat.korekty_nabywcy_okresu(conn, okres)
+    if not wiersze:
+        return ()
+    rok, miesiac = (int(okres[:4]), int(okres[5:7]))
+    rok, miesiac = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+    termin = terminarz_model.przesun_na_dzien_roboczy(date(rok, miesiac, 25))
+    pozycje: list[PozycjaSkrzynki] = []
+    for w in wiersze:
+        zmniejsza = "k_46" in w.kwoty
+        kwota = w.kwoty.get("k_46") or w.kwoty.get("k_47")
+        opis = (
+            "VAT odliczony od niezapłaconej faktury zmniejsza odliczenie (art. 89b ust. 1), "
+            "bo minęło 90 dni od terminu płatności."
+            if zmniejsza
+            else "Zapłacono fakturę po 90 dniach od terminu: VAT wraca do odliczenia (art. 89b ust. 4)."
+        )
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"korekta-89b:{okres}:{w.dowod_zakupu}",
+                kategoria="Do zatwierdzenia",
+                waga="Średni",
+                tytul=f"Korekta nabywcy art. 89b za {okres}: {w.dowod_zakupu}",
+                zdanie=f"{opis} Kwota {kwota} zł idzie do JPK_V7M za {okres}.",
+                termin=termin,
+                termin_tekst=_termin_tekst(termin, dzisiaj),
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa="Sprawdź fakturę zakupu i termin płatności; korekta jest w JPK_V7M za ten okres.",
+            )
+        )
+    return tuple(pozycje)
+
+
+def _terminy_vat26(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin VAT-26 za każdy wpisany pojazd (art. 86a ust. 12): 25. dzień miesiąca po
+    pierwszym wydatku, przesunięty na dzień roboczy, a nie później niż wysłanie JPK."""
+    return [
+        (
+            t.termin,
+            f"VAT-26 o pojeździe za zakup {t.dowod} (art. 86a ust. 12 ustawy o VAT)",
+        )
+        for t in uslugi_korekty_vat.terminy_vat26(conn)
+    ]
+
+
 def _pozycje_ulgi_90_dni(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -3302,6 +3357,7 @@ def skrzynka_pracy(
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
+        ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
