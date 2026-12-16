@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Otwarcie likwidacji spółki (`ksiegi likwidacja otworz --data RRRR-MM-DD --podstawa …`, okno Skrzynka, strona skrzynki): księgi zamykają się dniem przed otwarciem, okres likwidacji zaczyna się od dnia otwarcia, a skrzynka liczy CIT-8, sprawozdanie, zgłoszenie otwarcia do KRS w 7 dni i zgłoszenie do CRBR po wykreśleniu z KRS (migracja 0197).
+- Zawieszenie działalności spółki wpisywane do KRS: koniec obowiązkowy, od 30 dni do 24 miesięcy (migracja 0198 dodaje rejestr wpisu).
 
 - Zeznanie PIT-36L w XML przy stracie z działalności zamiast odmowy: strata idzie do poz. 31 (w PIT/B do poz. 10, 25 i 33), a poz. 30 jest zerem. Wydruk PIT-36 i PIT-36L pokazuje kwotę straty i wskazuje wpis do ewidencji strat (`straty z-ksiag`), z której odlicza się ją w kolejnych pięciu latach, do limitów z rejestru reguł (art. 9 ust. 3).
 - Po zapisie wpłaty rodzaju „dopłata z zeznania” program podaje tytuł przelewu (symbol formularza zależny od formy na koniec roku i okres `RRR`: PIT-36L, PIT-36 albo PIT-28) w konsoli, oknie i na stronie. Brak profilu na koniec roku nie blokuje zapisu wpłaty, a komunikat mówi, czego brakuje.
