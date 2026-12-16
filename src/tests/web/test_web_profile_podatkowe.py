@@ -237,3 +237,42 @@ def test_usuniecie_nieistniejacego_zawieszenia_ze_strony_to_odmowa(klient, konto
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert "Nie ma okresu zawieszenia nr 999" in odp.text
     assert liczba_dziennika(ustawienia, "zawieszenie_usuniete") == 0
+
+
+@pokrywa_mutacje("ustaw_przychody_kasowe_zawieszenia")
+def test_metoda_kasowa_okresu_ze_strony_zapisuje_odpowiedz_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Art. 81 ust. 2zd pkt 1 ustawy o świadczeniach: odpowiedź o metodzie kasowej (art. 14c PIT) zapisuje się
+    w okresie zawieszenia i trafia do dziennika z poprzednią wartością (brak odpowiedzi)."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-03-31", "podstawa": "wniosek testowy"}
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane).status_code == 200
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+    assert wiersze(ustawienia, "SELECT przychody_kasowe FROM okres_zawieszenia") == [(None,)]
+
+    odp = klient.post(
+        "/profile-podatkowe/zawieszenie/kasowe",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "zawieszenie_id": numer,
+            "przychody_kasowe": "tak",
+        },
+    )
+    assert odp.status_code == 200 and f"nr {numer}: tak." in odp.text
+    assert wiersze(ustawienia, "SELECT przychody_kasowe FROM okres_zawieszenia") == [(1,)]
+    assert liczba_dziennika(ustawienia, "zawieszenie_przychody_kasowe") == 1
+
+
+@pokrywa_mutacje("ustaw_przychody_kasowe_zawieszenia")
+def test_metoda_kasowa_nieistniejacego_okresu_ze_strony_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/profile-podatkowe/zawieszenie/kasowe",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "zawieszenie_id": 999,
+            "przychody_kasowe": "nie",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert "Nie ma okresu zawieszenia nr 999" in odp.text
+    assert liczba_dziennika(ustawienia, "zawieszenie_przychody_kasowe") == 0

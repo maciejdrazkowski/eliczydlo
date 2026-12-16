@@ -2799,6 +2799,22 @@ def usun_zawieszenie(
     uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
 
 
+def ustaw_przychody_kasowe_zawieszenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    kasowe: bool,
+) -> None:
+    """„Metoda kasowa w okresie zawieszenia” (ekran profili podatkowych, strona): ta sama
+    funkcja co CLI `podatki zawieszenie ustaw-kasowe`, `uslugi.zawieszenie.ustaw_przychody_kasowe`.
+    Odpowiedź decyduje, czy przychody i koszty tego okresu zostają w podstawie rocznej składki."""
+    uslugi_zawieszenie.ustaw_przychody_kasowe(
+        cfg, conn, kontekst, zawieszenie_id, kasowe=kasowe
+    )
+
+
 def pobierz_historie_profilu_podatkowego(
     cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int, *, kontekst: Kontekst
 ) -> tuple[WpisHistorii, ...]:

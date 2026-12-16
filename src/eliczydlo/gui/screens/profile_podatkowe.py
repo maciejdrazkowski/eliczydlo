@@ -114,9 +114,15 @@ _POL_HISTORIA = "profile_podatkowe_historia"
 _POL_METODA = "profile_podatkowe_metoda_kasowa"
 _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 _POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
+_POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 
 _KOLUMNY = ("Bieżacy", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
-_KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa")
+_KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa", "Metoda kasowa (art. 14c)")
+_ETYKIETY_KASOWE_ZAWIESZENIA: dict[bool | None, str] = {
+    True: "tak",
+    False: "nie",
+    None: "brak odpowiedzi",
+}
 
 # Trzy zbiory zamknięte (CHECK migracji, te same wartości, które
 #: CLI
@@ -481,6 +487,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
         self._przycisk_usun_zawieszenie.setEnabled(False)
         self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
+        self._przycisk_kasowe_zawieszenia = QPushButton("Metoda kasowa okresu…")
+        self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
@@ -492,6 +500,7 @@ class EkranProfilePodatkowe(QWidget):
 
         pasek_zawieszenia = QHBoxLayout()
         pasek_zawieszenia.addWidget(self._przycisk_usun_zawieszenie)
+        pasek_zawieszenia.addWidget(self._przycisk_kasowe_zawieszenia)
         pasek_zawieszenia.addStretch()
 
         kafelki = QHBoxLayout()
@@ -557,6 +566,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_METODA,
             _POL_ZAWIESZENIE,
             _POL_USUN_ZAWIESZENIE,
+            _POL_KASOWE_ZAWIESZENIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -626,7 +636,12 @@ class EkranProfilePodatkowe(QWidget):
         elif id_polecenia == _POL_HISTORIA:
             self._ustaw_zajety(False)
             self._pokaz_historie_wynik(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_METODA, _POL_ZAWIESZENIE, _POL_USUN_ZAWIESZENIE):
+        elif id_polecenia in (
+            _POL_METODA,
+            _POL_ZAWIESZENIE,
+            _POL_USUN_ZAWIESZENIE,
+            _POL_KASOWE_ZAWIESZENIA,
+        ):
             self._ustaw_zajety(False)
             self._pokaz()
 
@@ -673,7 +688,10 @@ class EkranProfilePodatkowe(QWidget):
         self._tabela_zawieszen.setRowCount(len(dane.zawieszenia))
         for wiersz, z in enumerate(dane.zawieszenia):
             do_tekst = z.do.isoformat() if z.do else "odwołania"
-            for kolumna, tekst in enumerate((str(z.id), z.od.isoformat(), do_tekst, z.podstawa)):
+            kasowe_tekst = _ETYKIETY_KASOWE_ZAWIESZENIA[z.przychody_kasowe]
+            for kolumna, tekst in enumerate(
+                (str(z.id), z.od.isoformat(), do_tekst, z.podstawa, kasowe_tekst)
+            ):
                 self._tabela_zawieszen.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
         self._zawieszenia_puste.setVisible(not dane.zawieszenia)
         self._tabela_zawieszen.setVisible(bool(dane.zawieszenia))
@@ -731,7 +749,9 @@ class EkranProfilePodatkowe(QWidget):
         return self._dane.zawieszenia[wiersz] if wiersz < len(self._dane.zawieszenia) else None
 
     def _zawieszenie_zaznaczone(self, *_: object) -> None:
-        self._przycisk_usun_zawieszenie.setEnabled(self._zaznaczone_zawieszenie() is not None)
+        zaznaczone = self._zaznaczone_zawieszenie() is not None
+        self._przycisk_usun_zawieszenie.setEnabled(zaznaczone)
+        self._przycisk_kasowe_zawieszenia.setEnabled(zaznaczone)
 
     def _selekcja_zmieniona(self) -> None:
         profil = self._zaznaczony_profil()
@@ -774,6 +794,9 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_metoda.setEnabled(not zajety)
         self._przycisk_zawieszenie.setEnabled(not zajety)
         self._przycisk_usun_zawieszenie.setEnabled(
+            not zajety and self._zaznaczone_zawieszenie() is not None
+        )
+        self._przycisk_kasowe_zawieszenia.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
         if zajety:
@@ -844,6 +867,42 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.usun_zawieszenie,
             opis=f"Usunięcie zawieszenia nr {zawieszenie.id}.",
             zawieszenie_id=zawieszenie.id,
+        )
+
+    def _ustaw_kasowe_zawieszenia(self) -> None:
+        # Odpowiedź na pytanie z art. 14c PIT dla okresu zawieszenia. Od niej zależy roczna
+        # podstawa składki; ta sama funkcja co CLI `podatki zawieszenie ustaw-kasowe` i strona.
+        zawieszenie = self._zaznaczone_zawieszenie()
+        if zawieszenie is None:
+            return
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Metoda kasowa w okresie zawieszenia")
+        pytanie.setText(
+            f"Okres nr {zawieszenie.id} (od {zawieszenie.od.isoformat()}): czy przychody i "
+            "koszty z tego okresu są rozliczane metodą kasową (art. 14c ustawy o PIT)? "
+            "Tak: zostają w podstawie składki. Nie: wyłączone z podstawy."
+        )
+        przycisk_tak = pytanie.addButton("Tak", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie", QMessageBox.ButtonRole.NoRole)
+        pytanie.addButton("Anuluj", QMessageBox.ButtonRole.RejectRole)
+        pytanie.exec()
+        if pytanie.clickedButton() is przycisk_tak:
+            wartosc = True
+        elif pytanie.clickedButton() is przycisk_nie:
+            wartosc = False
+        else:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KASOWE_ZAWIESZENIA,
+            polecenia.ustaw_przychody_kasowe_zawieszenia,
+            opis=(
+                f"Metoda kasowa w okresie zawieszenia nr {zawieszenie.id}: "
+                f"{'tak' if wartosc else 'nie'}."
+            ),
+            zawieszenie_id=zawieszenie.id,
+            kasowe=wartosc,
         )
 
     def _zaplanuj_zmiane(self) -> None:

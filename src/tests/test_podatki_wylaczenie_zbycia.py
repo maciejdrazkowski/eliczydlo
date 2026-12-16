@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
@@ -512,3 +513,186 @@ def test_roczna_podstawa_z_dodatnim_wynikiem_ma_wlasciwy_znak_kosztu(
     # Przy błędnym ZNAKU kosztu wyszłoby 38 200,00 — obie dodatnie, więc
     # `max(..., 0)` niczego nie przykrywa.
     assert rozliczenie.roczna_podstawa == Decimal("49800.00")
+
+
+
+# --- roczna podstawa składki: zbycie i zawieszenie nie liczą się dwa razy ----------------
+#
+# Składnik: 6 000,00 zł, stawka 20 %, odpisy 100,00 zł za VIII i IX (art. 22h ust. 1 pkt 1: odpisy
+# do miesiąca zbycia muszą być w księdze). Wartość niezamortyzowana = 6 000,00 − 200,00 = 5 800,00 zł.
+# Koszty roku: odpisy 200,00 zł + wartość niezamortyzowana 5 800,00 zł = 6 000,00 zł.
+
+
+def _zawieszenie_wrzesien(conn: sqlite3.Connection) -> None:
+    """Zawieszenie 1–30.09.2026 (30 dni, najkrótsze dopuszczalne). Wstawione wprost, bo testy
+    roczne nie potrzebują konta podmiotu z CEIDG."""
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-09-01', '2026-09-30', 'wniosek testowy')"
+    )
+
+
+def _srodek_z_odpisami(conn: sqlite3.Connection) -> int:
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Maszyna",
+        kst="465",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("6000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+    return srodek_id
+
+
+def _przychod(conn: sqlite3.Connection, miesiac: str, dzien: date, kwota: str, opis: str) -> int:
+    return kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=miesiac,
+        data_zdarzenia=dzien,
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1234567890",
+        nazwa_kontrahenta="Klient sp. z o.o.",
+        opis=opis,
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def _domknij_rok_i_wylicz(conn: sqlite3.Connection):
+    """Remanent końcowy i zamknięcie miesięcy idą na samym końcu: zamknięty miesiąc nie przyjmuje
+    już wpisów, więc testy wpisują księgę w całości, zanim wywołają to raz."""
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+    _zamknij_lipiec_grudzien(conn)
+    return skladka_roczna.wylicz(
+        conn,
+        rok_skladkowy=2026,
+        miesiac_startowy="2026-07",
+        dzis=date(2027, 2, 1),
+    )
+
+
+def test_zbycie_w_zawieszeniu_odejmuje_wartosc_raz_bez_faktury(conn: sqlite3.Connection):
+    # Ręcznie: przychody 100 000,00 (sierpień) + 40 000,00 (sprzedaż) = 140 000,00. Koszty: odpis VIII
+    # 100,00, odpis IX 100,00 i wartość niezamortyzowana 5 800,00 = 6 000,00. Dochód roczny 134 000,00.
+    # Zbycie (art. 81 ust. 2zd pkt 3): −40 000,00 przychodu, +5 800,00 kosztu.
+    # Odpis IX przypada w zawieszeniu, więc pkt 1 wyłącza go z podstawy: +100,00.
+    # Podstawa = 134 000,00 − 40 000,00 + 5 800,00 + 100,00 = 99 900,00.
+    # Błąd sprzed poprawki dawał 65 700,00: zbycie odejmowane dwa razy (−34 200,00 i −34 100,00 z filtra).
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    srodek_id = _srodek_z_odpisami(conn)
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 15),
+        przyczyna="S",
+        dokument="Umowa sprzedaży z 15.09.2026",
+        przychod=Decimal("40000"),
+    )
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("99900.00")
+
+
+def test_zbycie_z_faktury_w_zawieszeniu_odejmuje_wartosc_raz(conn: sqlite3.Connection):
+    # Ta sama liczba przy sprzedaży fakturą: wpis faktury niesie przychód 40 000,00, a wpis
+    # kosztowy zbycia (tworzony przez program) niesie 5 800,00. Filtr zawieszenia nie może
+    # zabrać ani wpisu faktury, ani wpisu kosztowego, bo wylaczenie_ze_skladki już je odlicza.
+    # Podstawa = 134 000,00 − 40 000,00 + 5 800,00 + 100,00 = 99 900,00 (odpis IX jak wyżej).
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    srodek_id = _srodek_z_odpisami(conn)
+    faktura = _przychod(conn, "2026-09", date(2026, 9, 15), "40000", "Faktura FV/2026/9")
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 15),
+        przyczyna="S",
+        dokument="Faktura FV/2026/9",
+        przychod_z_kpir_wpisu_id=faktura,
+    )
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("99900.00")
+
+
+def test_przychod_w_zawieszeniu_bez_odpowiedzi_o_metode_kasowa_odmawia(conn: sqlite3.Connection):
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    _przychod(conn, "2026-09", date(2026, 9, 10), "5000", "Usługi wrześniowe")
+
+    with pytest.raises(PodatkiError) as blad:
+        _domknij_rok_i_wylicz(conn)
+
+    assert blad.value.kod == "podatki.zawieszenie_metoda_kasowa_nierozstrzygnieta"
+    assert "nr 1, od 2026-09-01 do 2026-09-30" in str(blad.value)
+    assert "podatki zawieszenie ustaw-kasowe --id 1 --przychody-kasowe tak|nie" in str(blad.value)
+
+
+def test_przychod_w_zawieszeniu_bez_metody_kasowej_wylaczony_z_podstawy(conn: sqlite3.Connection):
+    # Ręcznie: przychód sierpnia 100 000,00 + wrześniowy w zawieszeniu 5 000,00 = 105 000,00.
+    # Odpowiedź „nie” (przychód nie jest z art. 14c): pkt 1 wyłącza 5 000,00 z podstawy.
+    # Podstawa = 105 000,00 − 5 000,00 = 100 000,00.
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    _przychod(conn, "2026-09", date(2026, 9, 10), "5000", "Usługi wrześniowe")
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 0")
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("100000.00")
+
+
+def test_przychod_w_zawieszeniu_z_metoda_kasowa_zostaje_w_podstawie(conn: sqlite3.Connection):
+    # Odpowiedź „tak” (art. 14c PIT): pkt 1 nie wyłącza przychodów rozliczanych w zawieszeniu
+    # metodą kasową, więc 5 000,00 zostaje w podstawie. Podstawa = 105 000,00.
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    _przychod(conn, "2026-09", date(2026, 9, 10), "5000", "Usługi wrześniowe")
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 1")
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("105000.00")
+
+
+def test_reszta_faktury_zbycia_w_zawieszeniu_idzie_wedlug_odpowiedzi(conn: sqlite3.Connection):
+    # Faktura 40 000,00 we wrześniu (w zawieszeniu), z niej sprzedaż składnika za 12 000,00.
+    # Reszta 28 000,00 to zwykły przychód w zawieszeniu, bez zbycia.
+    # Dochód roczny: sierpień 100 000,00 + faktura 40 000,00 − koszty 6 000,00 = 134 000,00.
+    # Zbycie: −12 000,00 przychodu, +5 800,00 kosztu. Odpis IX (+100,00) wraca do podstawy jak koszt
+    # zawieszenia. Reszta 28 000,00 zależy od odpowiedzi:
+    # „nie”: 134 000,00 − 12 000,00 + 5 800,00 + 100,00 − 28 000,00 = 99 900,00;
+    # „tak”: 134 000,00 − 12 000,00 + 5 800,00 + 100,00 = 127 900,00 (reszta zostaje w podstawie).
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    srodek_id = _srodek_z_odpisami(conn)
+    faktura = _przychod(conn, "2026-09", date(2026, 9, 15), "40000", "Faktura FV/2026/10")
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 15),
+        przyczyna="S",
+        dokument="Faktura FV/2026/10",
+        przychod=Decimal("12000"),
+        przychod_z_kpir_wpisu_id=faktura,
+    )
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+    _zamknij_lipiec_grudzien(conn)
+
+    with pytest.raises(PodatkiError):
+        skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+        )
+
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 0")
+    nie = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+    )
+    assert nie.roczna_podstawa == Decimal("99900.00")
+
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 1")
+    tak = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+    )
+    assert tak.roczna_podstawa == Decimal("127900.00")

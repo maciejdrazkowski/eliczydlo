@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- Odpowiedź o metodzie kasowej (art. 14c PIT) w okresie zawieszenia: `podatki zawieszenie ustaw-kasowe --id N --przychody-kasowe tak|nie`, przycisk „Metoda kasowa okresu…” w oknie profili podatkowych i formularz na stronie. Migracja 0205 dodaje kolumnę `okres_zawieszenia.przychody_kasowe`. Okresy zawieszenia wpisane przed zmianą mają brak odpowiedzi; roczne rozliczenie składki odmówi tylko dla okresu, w którym są przychody.
 - Zwolnienia z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika (`place umowa zwolnienie --id N --rodzaj powrot_152|rodzina_153|emeryt_154 --data RRRR-MM-DD [--rok-od RRRR] [--dzieci N]`, okno Kartoteki, strona): zwolnienie działa od daty oświadczenia; pkt 152 to cztery lata od podanego roku, pkt 153 co najmniej czworo dzieci, pkt 154 wiek z PESEL i składka emerytalna w zakresie. Bez oświadczenia zwolnienia nie ma, a brak roku albo liczby dzieci odmawia. Limit 85 528 zł w roku jest wspólny z pkt 148 (art. 21 ust. 44). PIT-11 wykazuje to w P_114–P_116 i wskaźnikach P_118–P_120. Migracja 0105 (tabela `umowa_zwolnienie_art21`, kolumna pozycji).
 - Odpłatność pracownika za prywatny użytek samochodu służbowego (art. 12 ust. 2c): `place lista pozycja --samochod-odplatnosc KWOTA`, to samo w oknie i na stronie. Przychód z natury to wartość z ust. 2a–2b minus odpłatność, nie niżej niż zero.
 
@@ -66,6 +67,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Roczna podstawa składki zdrowotnej odejmowała zbycie składnika majątku w okresie zawieszenia dwa razy: filtrem wpisów z dni zawieszenia i wyłączeniem z `wylaczenie_ze_skladki`. Teraz zbycie odejmuje się raz (art. 81 ust. 2zd pkt 3), a filtr zawieszenia pomija wpisy zbycia. Przy sprzedaży za 40 000 zł ze składnikiem za 10 000 zł podstawa spada o 30 000 zł, nie o 60 000 zł.
+- Przychody z okresu zawieszenia wyłączano z podstawy rocznej bez względu na metodę kasową PIT (art. 14c), choć art. 81 ust. 2zd pkt 1 ich nie wyłącza. Roczne rozliczenie składki odmawia, dopóki okres z przychodami nie ma odpowiedzi „tak” albo „nie”.
 - Odmowa domenowa z polecenia, które nie łapie własnych odmów (na przykład `ksiegi amortyzacja ksieguj` albo polecenia ksiąg bez `try`), wychodziła śladem stosu. Teraz wypisuje `BŁĄD: ...` na wyjściu i kończy się kodem 1, tak jak odmowy pozostałych poleceń. Zwykły błąd programu dalej daje ślad stosu, bo to usterka, nie odmowa.
 - Świeża baza nie miała `umowa_placowa.ppk_rezygnacja`: migracja 0149 przebudowuje tabelę bez tej kolumny, więc każdy zapis umowy padał. Migracja 0156 przywraca kolumnę z ograniczeniem z 0130; 0130 i 0149 bez zmian.
 - Pozycja listy płac padała na błędnym wywołaniu (`ppk_uczestniczy` podawany do `_zwolnienie_mlodych`); teraz liczy się z kartoteki umowy.
