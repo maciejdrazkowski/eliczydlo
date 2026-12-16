@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     import httpx
 
     from eliczydlo.core.config import Konfiguracja
+    from eliczydlo.rejestr_vat.nabycie import WynikNabycia
     from eliczydlo.core.kontekst import Kontekst
     from eliczydlo.faktury.model import DaneZaliczki
     from eliczydlo.kpir import model as kpir_model
@@ -2059,6 +2060,8 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 data_zmiany_tekst=args.od,
                 prawo_do_odliczenia=args.prawo,
                 proporcja_tekst=args.proporcja or "",
+                rok_oddania_tekst=args.rok_oddania or "",
+                nieruchomosc_tekst=args.nieruchomosc or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
@@ -7455,12 +7458,13 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
             waluta=args.waluta,
             kwota=args.kwota,
             stawka_vat=args.stawka,
+            odliczenie=args.odliczenie,
             kurs=args.kurs,
             tabela_nbp=args.tabela,
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24, K_43)."
+            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -7483,13 +7487,33 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
             waluta=args.waluta,
             kwota=args.kwota,
             stawka_vat=args.stawka,
+            odliczenie=args.odliczenie,
             kurs=args.kurs,
             tabela_nbp=args.tabela,
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26, K_43)."
+            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
         )
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-odliczenie`: prawo do odliczenia dla nabycia z UE zapisanego bez niego.
+    Ta sama funkcja co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_towary_ue.ustaw_odliczenie(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
+            nabycie_id=args.id,
+            odliczenie=args.odliczenie,
+        )
+        print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.")
     finally:
         conn.close()
     return 0
@@ -13508,6 +13532,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_zmiana.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     kv_zmiana.add_argument("--prawo", choices=["pelne", "czesciowe", "brak"], required=True)
     kv_zmiana.add_argument("--proporcja", default=None, metavar="0.5")
+    kv_zmiana.add_argument(
+        "--rok-oddania",
+        default=None,
+        metavar="RRRR",
+        help="rok oddania do użytkowania; potrzebny, gdy środka nie ma w ewidencji",
+    )
+    kv_zmiana.add_argument(
+        "--nieruchomosc",
+        choices=["tak", "nie"],
+        default=None,
+        help="tak: nieruchomość albo prawo wieczystego użytkowania gruntu (10 lat), nie: 5 lat",
+    )
     kv_ulga = korekty_vat_sub.add_parser(
         "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"
     )
@@ -15548,6 +15584,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_wnt_parser.add_argument("--kwota", required=True, help="netto w walucie faktury")
     nabycie_wnt_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
     nabycie_wnt_parser.add_argument(
+        "--odliczenie",
+        required=True,
+        choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
+        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
+    )
+    nabycie_wnt_parser.add_argument(
         "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
     )
     nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
@@ -15561,8 +15604,28 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_import_parser.add_argument("--waluta", required=True, help="kod ISO waluty, np. PLN albo USD")
     nabycie_import_parser.add_argument("--kwota", required=True, help="podstawa z dokumentu celnego")
     nabycie_import_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
+    nabycie_import_parser.add_argument(
+        "--odliczenie",
+        required=True,
+        choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
+        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
+    )
     nabycie_import_parser.add_argument("--kurs", default=None, help="kurs NBP (poza PLN)")
     nabycie_import_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    nabycie_odliczenie_parser = rejestr_vat_sub.add_parser(
+        "nabycie-odliczenie",
+        help="prawo do odliczenia dla nabycia z UE zapisanego bez niego: bez tego JPK za jego okres odmawia",
+    )
+    nabycie_odliczenie_parser.add_argument(
+        "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu odmowy"
+    )
+    nabycie_odliczenie_parser.add_argument(
+        "--odliczenie",
+        required=True,
+        choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
+        help="prawo do odliczenia VAT (jak przy nabycie-wnt)",
+    )
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",
         help="dowód wywozu dla faktury WDT albo eksportu: stawka 0 %% w deklaracji tylko z dowodem do terminu",
@@ -17744,6 +17807,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_nabycie_wnt(args)
         if args.rejestr_vat_polecenie == "nabycie-import":
             return _polecenie_rejestr_vat_nabycie_import(args)
+        if args.rejestr_vat_polecenie == "nabycie-odliczenie":
+            return _polecenie_rejestr_vat_nabycie_odliczenie(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":
             return _polecenie_rejestr_vat_dowod_wdt(args)
         if args.rejestr_vat_polecenie == "stawka-krajowa":

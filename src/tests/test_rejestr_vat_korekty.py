@@ -157,10 +157,68 @@ def test_vat26_jpk_wyslany_po_25_dniu_nie_przesuwa_terminu():
 
 # --- korekta środka trwałego z art. 91 ust. 7a ---
 
-def test_srodek_20000_zl_netto_przed_czynnym_vat_daje_920_zl_co_rok_od_01_2028():
-    # VAT 4600,00 zł, pięć lat po 1/5 = 920,00 zł, każda w styczniu roku następnego.
+def test_srodek_oddany_w_2024_zmiana_w_2026_daje_trzy_raty_po_2000_zl():
+    # Okres korekty: 2024-2028 (5 lat, rok oddania to pierwszy). Rata roczna 10 000 / 5 = 2000 zł.
+    # Zmiana w 2026 zostawia lata 2026, 2027, 2028: 3 x 2000 = 6000 zł. Każda rata w deklaracji
+    # za pierwszy okres roku następnego (art. 91 ust. 3), więc klucze to 2027-01, 2028-01, 2029-01.
     kwoty = korekty.korekty_art91_ust7a(
-        wartosc_netto=Decimal("20000"), vat=Decimal("4600"), rok_zmiany=2027
+        wartosc_netto=Decimal("20000"),
+        vat=Decimal("10000"),
+        rok_oddania=2024,
+        lata=5,
+        rok_zmiany=2026,
+    )
+    assert kwoty == {
+        "2027-01": Decimal("2000.00"),
+        "2028-01": Decimal("2000.00"),
+        "2029-01": Decimal("2000.00"),
+    }
+
+
+def test_nieruchomosc_oddana_w_2024_zmiana_w_2026_daje_osiem_rat_po_1000_zl():
+    # Okres 10 lat: 2024-2033, rata 10 000 / 10 = 1000 zł. Zmiana w 2026 zostawia lata 2026-2033,
+    # czyli 8 rat: 8 x 1000 = 8000 zł, klucze 2027-01 do 2034-01.
+    kwoty = korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("20000"),
+        vat=Decimal("10000"),
+        rok_oddania=2024,
+        lata=10,
+        rok_zmiany=2026,
+    )
+    assert list(kwoty) == [f"{rok}-01" for rok in range(2027, 2035)]
+    assert set(kwoty.values()) == {Decimal("1000.00")}
+    assert sum(kwoty.values()) == Decimal("8000.00")
+
+
+def test_zmiana_po_koncu_okresu_korekty_nie_daje_nic():
+    # Środek 2016 (okres 2016-2020), zmiana w 2026: poza okresem, zero rat. Nieruchomość 2016 to
+    # okres 2016-2025, więc zmiana w 2026 też jest poza nim.
+    assert korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("20000"), vat=Decimal("4600"), rok_oddania=2016, lata=5,
+        rok_zmiany=2026,
+    ) == {}
+    assert korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("20000"), vat=Decimal("4600"), rok_oddania=2016, lata=10,
+        rok_zmiany=2026,
+    ) == {}
+
+
+def test_zmiana_przed_oddaniem_daje_caly_harmonogram_od_roku_oddania():
+    # Zmiana w 2023, a środek oddany w 2024: okres 2024-2028 jest w całości przed nią, więc
+    # wszystkie pięć rat po 920 zł (4600 / 5), klucze 2025-01 do 2029-01.
+    kwoty = korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("20000"), vat=Decimal("4600"), rok_oddania=2024, lata=5,
+        rok_zmiany=2023,
+    )
+    assert list(kwoty) == [f"{rok}-01" for rok in range(2025, 2030)]
+    assert set(kwoty.values()) == {Decimal("920.00")}
+
+
+def test_srodek_20000_zl_netto_przed_czynnym_vat_daje_920_zl_co_rok_od_01_2028():
+    # Oddany i zmieniony w 2027: pięć lat 2027-2031, każdy rok 4600 / 5 = 920 zł, klucze od 2028-01.
+    kwoty = korekty.korekty_art91_ust7a(
+        wartosc_netto=Decimal("20000"), vat=Decimal("4600"), rok_oddania=2027, lata=5,
+        rok_zmiany=2027,
     )
     assert kwoty == {
         "2028-01": Decimal("920.00"),
@@ -172,16 +230,18 @@ def test_srodek_20000_zl_netto_przed_czynnym_vat_daje_920_zl_co_rok_od_01_2028()
 
 
 def test_srodek_o_wartosci_rownej_progowi_nie_jest_korygowany():
-    # Art. 91 ust. 2: korekta dla wartości powyżej 15 000 zł.
+    # Art. 91 ust. 7a: korekta dla wartości powyżej 15 000 zł, próg wyłączny.
     assert korekty.korekty_art91_ust7a(
-        wartosc_netto=Decimal("15000"), vat=Decimal("3450"), rok_zmiany=2027
+        wartosc_netto=Decimal("15000"), vat=Decimal("3450"), rok_oddania=2027, lata=5,
+        rok_zmiany=2027,
     ) == {}
 
 
 def test_korekta_roczna_sumuje_sie_do_vat_z_reszta_w_ostatnim_roku():
     # 1000,01 / 5 = 200,002 -> 200,00 zł cztery razy, ostatni rok 200,01 zł.
     kwoty = korekty.korekty_art91_ust7a(
-        wartosc_netto=Decimal("20000"), vat=Decimal("1000.01"), rok_zmiany=2027
+        wartosc_netto=Decimal("20000"), vat=Decimal("1000.01"), rok_oddania=2027, lata=5,
+        rok_zmiany=2027,
     )
     assert list(kwoty.values())[:4] == [Decimal("200.00")] * 4
     assert list(kwoty.values())[4] == Decimal("200.01")

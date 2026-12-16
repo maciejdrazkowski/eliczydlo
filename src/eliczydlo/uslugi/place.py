@@ -1077,6 +1077,13 @@ def ustaw_zwolnienie_art21(
                 + ".",
                 kod="place.zwolnienie",
             )
+        if umowa.rodzaj == "umowa_o_dzielo":
+            raise NieprawidloweDaneError(
+                "Umowa o dzieło nie korzysta z art. 21 ust. 1 pkt 152–154 ustawy o PIT: te punkty "
+                "wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek "
+                "macierzyński, a dzieła nie. Oświadczenia nie zapisano.",
+                kod="place.zwolnienie",
+            )
         if umowa.rodzaj == "powolanie":
             raise NieprawidloweDaneError(
                 "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy, zlecenia i dzieła (art. 13 pkt 8), "
@@ -1492,6 +1499,19 @@ def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_nal
     )
 
 
+def _zasilek_macierzynski_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> Decimal:
+    """Część zasiłku płatnika, która jest zasiłkiem macierzyńskim (kody 311, 319, 327). Tylko ona wchodzi
+    do zwolnienia z art. 21 ust. 1 pkt 148 i 152–154; zasiłek chorobowy i pozostałe są opodatkowane."""
+    return sum(
+        (
+            z.kwota
+            for z in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac_naleznosci)
+            if z.kwota is not None and z.kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO
+        ),
+        Decimal(0),
+    )
+
+
 def _kwota_grosze(tekst: str, pole: str) -> Decimal:
     """Kwota dodatnia z dokładnie dwoma miejscami po przecinku: wejście pozycji zapisuje się w groszach."""
     kwota = _kwota(tekst, pole)
@@ -1571,6 +1591,13 @@ def _sprawdz_stawke_godzinowa(
         )
 
 
+#: Rodzaje umowy, których przychodu nie zwalniają pkt 148 ani pkt 152–154: powołanie (członek zarządu)
+#: i umowa o dzieło. Przepisy wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek
+#: macierzyński, a dzieła nie. Zlecenie z art. 13 pkt 8 to każde zlecenie w programie, bo płatnikiem są
+#: tylko podmioty prowadzące działalność (`forma_prawna` jdg albo sp_zoo).
+_RODZAJE_BEZ_ZWOLNIEN = ("powolanie", "umowa_o_dzielo")
+
+
 def _zwolnienie_mlodych(
     umowa: UmowaPlacowa,
     *,
@@ -1582,12 +1609,12 @@ def _zwolnienie_mlodych(
 ) -> Decimal:
     """Przychód zwolniony z art. 21 ust. 1 pkt 148: wypłata przed ukończeniem 26. roku życia,
     do wyczerpania rocznego limitu z art. 21 ust. 44 liczonego z zatwierdzonych list
-    roku wypłaty. Zwolnienie idzie tylko z przychodu, składki liczy się od całego brutto.
+    roku wypłaty. `brutto` to przychód pozycji razem z wpłatą PPK pracodawcy; zwolnienie idzie
+    tylko z przychodu, składki liczy się od wynagrodzenia.
     `wykorzystane` to już zwolnione w roku (pkt 148 i 152–154 z zatwierdzonych list)."""
     if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) >= int(stawki.zwolnienie_wiek_do):
         return Decimal("0")
-    if umowa.rodzaj == "powolanie":
-        # Art. 21 ust. 1 pkt 148 wymienia pracę, zlecenie i dzieło (art. 13 pkt 8), nie członka zarządu.
+    if umowa.rodzaj in _RODZAJE_BEZ_ZWOLNIEN:
         return Decimal("0")
     pozostalo = max(Decimal("0"), stawki.zwolnienie_limit - wykorzystane)
     return min(brutto, pozostalo)
@@ -1607,6 +1634,8 @@ def _zwolnienie_152_154(
     Bez oświadczenia zero; oświadczenie działa od swojej daty. Pkt 152 to cztery lata od roku
     z oświadczenia, pkt 153 co najmniej czworo dzieci, pkt 154 wiek z PESEL i podleganie
     ubezpieczeniu emerytalnemu. Ten sam limit co pkt 148 (`wykorzystane` już zawiera pkt 148)."""
+    if umowa.rodzaj in _RODZAJE_BEZ_ZWOLNIEN:
+        return Decimal("0")
     if umowa.zwolnienie_art21 is None or umowa.zwolnienie_data is None:
         return Decimal("0")
     if data_wyplaty < umowa.zwolnienie_data:
@@ -1641,6 +1670,7 @@ def _licz_pozycje(
     brutto: Decimal,
     wynagrodzenie_chorobowe: Decimal,
     zasilek_platnika: Decimal,
+    zasilek_macierzynski: Decimal,
     pierwszy: date,
     ostatni: date,
     data_wyplaty: date,
@@ -1770,9 +1800,19 @@ def _licz_pozycje(
     wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
     )
+    # Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc stoi w limicie
+    # zwolnienia obok wynagrodzenia: zwolnienie liczy się od przychodu razem z tą wpłatą.
+    ppk_pracodawcy = obliczenia.ppk_pracodawcy_kwota(
+        stawki,
+        brutto=przychod,
+        wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
+        zakres=umowa.zakres,
+        ppk_uczestniczy=umowa.ppk == "uczestniczy",
+    )
+    przychod_zwolnienia = przychod + ppk_pracodawcy
     zwolniony = _zwolnienie_mlodych(
         umowa,
-        brutto=przychod,
+        brutto=przychod_zwolnienia,
         data_wyplaty=data_wyplaty,
         urodzenie=urodzenie,
         stawki=stawki,
@@ -1780,13 +1820,34 @@ def _licz_pozycje(
     )
     zwolniony_152 = _zwolnienie_152_154(
         umowa,
-        brutto=przychod - zwolniony,
+        brutto=przychod_zwolnienia - zwolniony,
         data_wyplaty=data_wyplaty,
         urodzenie=urodzenie,
         plec=obliczenia.plec_z_pesel(pesel),
         stawki=stawki,
         wykorzystane=wykorzystane + zwolniony,
     )
+    # Zasiłek macierzyński (art. 21 ust. 1 pkt 148 lit. e i pkt 152–154 lit. d) stoi w tym samym rocznym limicie
+    # co wynagrodzenie. Wynagrodzenie i wpłata PPK idą pierwsze, więc zasiłek dostaje resztę limitu.
+    zasilek_zw_148 = _zwolnienie_mlodych(
+        umowa,
+        brutto=zasilek_macierzynski,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        stawki=stawki,
+        wykorzystane=wykorzystane + zwolniony + zwolniony_152,
+    )
+    zasilek_zw_152 = _zwolnienie_152_154(
+        umowa,
+        brutto=zasilek_macierzynski - zasilek_zw_148,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        plec=obliczenia.plec_z_pesel(pesel),
+        stawki=stawki,
+        wykorzystane=wykorzystane + zwolniony + zwolniony_152 + zasilek_zw_148,
+    )
+    zwolniony += zasilek_zw_148
+    zwolniony_152 += zasilek_zw_152
     # Roczny limit KUP twórcy (art. 22 ust. 9a): pierwszy przedział skali, pomniejszony o KUP
     # twórcy już zatwierdzone w roku wypłaty. Przycięcie jest wynikiem przepisu, nie zgadywaniem.
     limit_kup = None
@@ -1800,7 +1861,12 @@ def _licz_pozycje(
         stala_pracy = Decimal("0")
         if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
             stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
-        zwolniony_pracy = (zwolniony + zwolniony_152) if umowa.rodzaj == "umowa_o_prace" else Decimal("0")
+        # Zasiłek macierzyński nie jest przychodem ze stosunku pracy, więc jego zwolnienie tu nie wchodzi.
+        zwolniony_pracy = (
+            zwolniony + zwolniony_152 - zasilek_zw_148 - zasilek_zw_152
+            if umowa.rodzaj == "umowa_o_prace"
+            else Decimal("0")
+        )
         limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
 
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
@@ -1917,7 +1983,7 @@ def dodaj_pozycje_listy_plac(
     dni_przepracowane_tekst: str | None = None,
 ) -> int:
     """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
-    w gotówce; `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
+    w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
     samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
     w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
     `podstawa_etatu_tekst` (zbieg z etatem) i `godziny_tekst` (zlecenie) są wejściem pozycji,
@@ -1943,7 +2009,11 @@ def dodaj_pozycje_listy_plac(
             f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
         )
     _sprawdz_zarzad_u_innego_platnika(umowa)
-    brutto = _kwota(brutto_tekst, "Brutto")
+    zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
+    # Zasiłek płatnika bez wynagrodzenia w miesiącu (cała należność to zasiłek) to pozycja z brutto 0.
+    brutto = (
+        _nieujemna_kwota(brutto_tekst, "Brutto") if zasilek_platnika else _kwota(brutto_tekst, "Brutto")
+    )
     data_rachunku: date | None = None
     if data_rachunku_tekst is not None and data_rachunku_tekst.strip():
         data_rachunku = _data(data_rachunku_tekst, "Data rachunku")
@@ -2001,7 +2071,8 @@ def dodaj_pozycje_listy_plac(
         umowa=umowa,
         brutto=brutto,
         wynagrodzenie_chorobowe=_wynagrodzenie_chorobowe(conn, lista_id, umowa_id),
-        zasilek_platnika=_zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci),
+        zasilek_platnika=zasilek_platnika,
+        zasilek_macierzynski=_zasilek_macierzynski_umowy(conn, umowa_id, lista.miesiac_naleznosci),
         pierwszy=pierwszy,
         ostatni=ostatni,
         data_wyplaty=lista.data_wyplaty,
@@ -3246,6 +3317,14 @@ def _sprawdz_nieobecnosci_przed_zatwierdzeniem(
             )
 
 
+def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
+    """Umowa o dzieło bez związku z własnym pracodawcą nie ma tytułu ubezpieczenia (art. 6 ust. 1
+    u.s.u.s. nie wymienia jej, a art. 8 ust. 2a robi wyjątek tylko dla własnego pracodawcy, co kartoteka
+    sprawdza przy zapisie). Jej pozycja idzie do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny rodzaj bez
+    kodu to odmowa."""
+    return umowa.rodzaj == "umowa_o_dzielo"
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3312,7 +3391,7 @@ def zatwierdz_liste_plac(
                 "wskazującej nieistniejącą umowę.",
                 kod="place.umowa",
             )
-        if umowa.kod_tytulu is None:
+        if umowa.kod_tytulu is None and not _bez_ubezpieczen(umowa):
             raise NieprawidloweDaneError(
                 f"Umowa nr {umowa.id} nie ma kodu tytułu — nie da się jej zgłosić "
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
@@ -3355,12 +3434,13 @@ def zatwierdz_liste_plac(
     with operacja(conn, kontekst), transakcja(conn):
         for pozycja in pozycje:
             umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
-            if umowa is None or umowa.kod_tytulu is None:
+            if umowa is None or (umowa.kod_tytulu is None and not _bez_ubezpieczen(umowa)):
                 raise NieprawidloweDaneError(
-                    "Umowa pozycji zniknęła w trakcie zatwierdzania.",
+                    "Umowa pozycji zniknêła w trakcie zatwierdzania.",
                     kod="place.umowa",
                 )
-            lista_plac.ustaw_kod_tytulu(conn, pozycja.id, umowa.kod_tytulu)
+            if umowa.kod_tytulu is not None:
+                lista_plac.ustaw_kod_tytulu(conn, pozycja.id, umowa.kod_tytulu)
         lista_plac.zatwierdz(conn, lista_id, dnia)
         dziennik.zapisz(
             conn,
@@ -4433,9 +4513,10 @@ def wydruk_listy_plac(
                 f"{_kwota_tekst(pozycja.zwolniony_152_154)}"
             )
         if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154:
+            przychod = pozycja.brutto + pozycja.ppk_pracodawcy
             linie.append(
                 f"  przychód opodatkowany "
-                f"{_kwota_tekst(pozycja.brutto - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
+                f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
             )
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "

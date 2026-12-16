@@ -115,11 +115,20 @@ wołający:
   nie zna. Program tej korekty nie wpisuje i nie liczy.
 - **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): człowiek wpisuje zmianę
   prawa do odliczenia poleceniem `korekty-vat zmiana-przeznaczenia` (tabela
-  `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). `korekty_zmiany_przeznaczenia`
-  dla wartości początkowej powyżej 15 000 zł (netto plus VAT nieodliczony) daje
-  jedną piątą różnicy VAT rocznie przez pięć lat, każdą w pierwszym okresie roku
-  następnego, w K_44 (zmniejszenie prawa daje kwoty ze znakiem minus). Kwoty
-  wchodzą do JPK przez `jpk.dane.zbierz`.
+  `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). Okres korekty to 5 lat od roku
+  oddania do użytkowania, a 10 lat dla nieruchomości i prawa wieczystego użytkowania
+  gruntu (art. 91 ust. 2 zdanie pierwsze; obie długości w rejestrze reguł
+  `podatki/rejestr_regul.py`). Rok oddania to pierwszy rok okresu. Zmiana
+  koryguje tylko lata okresu nie wcześniejsze niż rok zmiany. Roczna rata to jedna
+  piąta (dziesiąta) VAT, każda w pierwszym okresie roku następnego, w K_44 (zmniejszenie
+  prawa daje kwoty ze znakiem minus). Rok oddania bierze się z ewidencji środka
+  (`data_przyjecia`); bez ewidencji podaje go człowiek (`--rok-oddania`). Rodzaju
+  środka (`--nieruchomosc tak|nie`) program nie zna, więc człowiek podaje go zawsze;
+  dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204), a kolejne zmiany
+  tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
+  Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) nie wchodzi
+  do tej korekty: art. 91 ust. 2 zdanie trzecie daje mu korektę jednorazową po roku
+  oddania, a program jej nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
 - **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
   ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
   płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20
@@ -151,12 +160,31 @@ Moduł `nabycie.py` i tabele `rejestr_vat_nabycie_towarow` (migracja 0167) oraz
 danych dokumentu (faktura dostawcy z UE, zgłoszenie celne), bo faktury z UE nie ma
 w KSeF. Jeden wiersz niesie obie strony rejestru:
 
-- WNT: sprzedażowa K_23 (podstawa) i K_24 (podatek), zakupowa K_42/K_43 (prawo do
-  odliczenia pełne). Dostawca z numerem VAT UE z kraju UE; bez niego odmowa.
+- WNT: sprzedażowa K_23 (podstawa) i K_24 (podatek), zakupowa K_42/K_43. Dostawca z numerem
+  VAT UE z kraju UE; bez niego odmowa.
   Kwota po kursie NBP z dnia poprzedzającego obowiązek; obowiązek jak przy WDT
   (`podatki.momenty.obowiazek_wdt`).
 - import art. 33a: K_25/K_26 i K_42/K_43 z IMP=1; numer zgłoszenia celnego w
   `dowod`, `NrKontrahenta` = `BRAK`. Obowiązek z dnia dopuszczenia.
+
+Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`):
+
+- `pelne`: cały VAT do K_43.
+- `pojazd-50`: połowa VAT, bo pojazd przy użyciu mieszanym (art. 86a ust. 1). Stawka 0,5.
+- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
+  obrotu nie ma albo jest poniżej 30 000 zł, prewspółczynnik szacunkowy podaje podatnik
+  (art. 90 ust. 8), więc program odmawia i wskazuje pozostałe wybory. Profil podatkowy nie
+  przechowuje proporcji, więc jedyne źródło to ten obrót.
+- `brak`: nic do K_43 (art. 88).
+
+Netto do K_42 idzie zawsze w pełnej wysokości, a do K_43 tylko odliczona część VAT, jak
+przy zakupie (`rejestr_vat.model.vat_nieodliczony`). Przy `brak` wiersz nie wchodzi do
+K_42/K_43 wcale. Podatek należny (K_24, K_26) nie zmienia się. Brak wyboru to odmowa zapisu.
+
+Wiersz zapisany przed migracją 0206 nie ma prawa do odliczenia. JPK za jego okres odmawia,
+bo bez wyboru nie wiadomo, czy i ile VAT wchodzi do K_43. Uzupełnienie:
+`rejestr-vat nabycie-odliczenie --id N --odliczenie …` (to samo w oknie i na stronie).
+Informacja VAT-UE nie zależy od prawa do odliczenia i nie odmawia z tego powodu.
 
 Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
 stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
@@ -173,16 +201,26 @@ stawkę krajową (art. 41 ust. 7a). Stawki krajowej program nie zna, więc wpisu
 (`rejestr-vat stawka-krajowa`). Bez wpisu pozycja nie wchodzi do JPK, a odmowa dotyczy tylko
 tej pozycji. JPK za okres powstaje zawsze.
 
-Dowód po terminie, gdy dostawa poszła już ze stawką krajową, to korekta: WDT wraca do
-okresu powstania obowiązku (art. 42 ust. 12a), eksport do okresu otrzymania dowodu (art. 41
-ust. 9). Program nie generuje korekty sam; pokazuje ją w skrzynce pracy razem z brakiem
-dowodu (z terminem) i brakiem stawki krajowej. Informacja VAT-UE liczy WDT w okresie, w którym
+WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):
+
+- dowód przed terminem okresu powstania: 0 % w tym okresie, bez korekty;
+- dowód po terminie okresu powstania, a przed terminem okresu następnego (dla WDT przy okresie
+  miesięcznym: kolejnego po następnym): 0 % wraca do okresu powstania korektą, a okres następny
+  nie dostaje dostawy. Przykład: WDT 50 000 zł z 15.01.2027, dowód 10.03.2027. Korekta stycznia
+  z P_21 = 50 000 zł, w marcu brak dostawy;
+- dowód po terminie okresu następnego: okres następny już wykazał stawkę krajową (art. 42
+  ust. 12 pkt 1 i 2), więc korekta 0 % za okres powstania i stawka krajowa w okresie następnym
+  zostają razem. Program pokazuje to w skrzynce jako korektę i nie koryguje okresu następnego
+  sam; korekty nie generuje.
+
+Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
+a korektę 0 % wskazuje skrzynka za miesiąc otrzymania dowodu (art. 41 ust. 9). Program korekty nie
+generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Informacja VAT-UE liczy WDT w okresie, w którym
 wykazano ją ze stawką 0 %.
 
-Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`,
-`rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI, a w oknie i na stronie „VAT-UE”
-cztery formularze
-o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
+Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
+`rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
+te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).

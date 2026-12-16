@@ -5,11 +5,17 @@ Liczy listę płac (wynagrodzenie, składki, zaliczkę PIT), PIT-11 i PIT-4R z z
 ## Pracownicze plany kapitałowe (PPK)
 
 - Rodzaj wpłaty w umowie: `kartoteka.PPK_ZNANE` to `nie_uczestniczy` i `uczestniczy`. Wpłaty liczy program tylko dla umowy o pracę; przy innym rodzaju `uczestniczy` jest odmową.
-- Wpłata podstawowa pracodawcy 1,5 % (art. 26 ust. 1 ustawy o PPK) jest przychodem pracownika: wchodzi do przychodu w PIT-11 i do podstawy zaliczki. Nie wchodzi do podstawy składek ZUS.
+- Wpłata podstawowa pracodawcy 1,5 % (art. 26 ust. 1 ustawy o PPK) jest przychodem pracownika: wchodzi do przychodu w PIT-11 i do podstawy zaliczki, a w limicie zwolnienia z art. 21 ust. 1 pkt 148 i 152–154 stoi obok wynagrodzenia. Nie wchodzi do podstawy składek ZUS.
 - Wpłata podstawowa uczestnika 2 % (art. 27 ust. 1) jest potrącana z wynagrodzenia po opodatkowaniu (art. 27 ust. 9): nie zmienia zaliczki, tylko zmniejsza netto.
 - Program nie liczy obniżenia wpłaty uczestnika do 0,5 % (art. 27 ust. 2) ani wpłat dodatkowych; ich deklaracji nie przyjmuje.
 - Termin wpłat: do 15. dnia miesiąca następującego po miesiącu wypłaty (art. 28 ust. 4). Terminarz (`terminarz/model.py`, `termin_wplat_ppk`) przesuwa go na dzień roboczy.
 - Rezygnacja: data deklaracji z art. 23 ust. 2 zapisuje się w umowie tylko przy `nie_uczestniczy`. Po niej program nie liczy wpłat. Informacja o ponownym zapisie wypada do ostatniego dnia lutego co 4 lata (art. 23 ust. 5), a cykle liczone są od 2023 r., kiedy ten obowiązek wszedł w życie (art. 144 pkt 4). Pozycja pojawia się w Skrzynce pracy.
 - Księgowanie listy: w spółce dekret ma wpłatę pracodawcy na koncie 405 (Wn) i wpłaty pracodawcy oraz uczestnika na koncie 240 (Ma), a netto jest już pomniejszone o wpłatę uczestnika. W JDG wpłata pracodawcy idzie do kol. 14 KPiR razem z brutto w miesiącu należności; wpłata uczestnika nie jest kosztem.
+
+## Umowa o dzieło i zasiłek płatnika
+
+- Umowa o dzieło bez związku z własnym pracodawcą nie ma kodu tytułu i nie ma składek. Jej pozycja idzie do PIT-4R (zaliczka) i PIT-11, nie do DRA ani RCA. Dzieło z własnym pracodawcą (art. 8 ust. 2a ustawy o systemie ubezpieczeń społecznych) program odmawia przy zapisie, bo kartoteka płatnika zna umowę o pracę tej osoby.
+- Zasiłek płatnika (kody 311, 319, 327 w RSA) wchodzi do przychodu pozycji. Zasiłek macierzyński zwalnia się z art. 21 ust. 1 pkt 148 lit. e (osoba do 26. roku życia) albo z pkt 152–154 lit. d, w tym samym rocznym limicie 85 528 zł co wynagrodzenie; zwolnienie idzie po wynagrodzeniu i wpłacie PPK. Zasiłek chorobowy (313) i pozostałe nie są zwolnione.
+- Pozycja z zasiłkiem płatnika może mieć brutto 0, gdy cała należność za miesiąc to zasiłek.
 
 Czego moduł nie robi: nie sprawdza obowiązku zawarcia umowy o zarządzanie PPK (art. 7 ust. 1) ani umowy o prowadzenie PPK (art. 8 ust. 1, 10 dni roboczych), nie stosuje wyłączenia dla mikroprzedsiębiorcy (art. 13 ust. 1 pkt 1) i nie przekazuje wpłat instytucji finansowej.

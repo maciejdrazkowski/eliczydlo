@@ -49,10 +49,21 @@ _POL_WNT = "vat_ue_wnt"
 _POL_IMPORT = "vat_ue_import"
 _POL_DOWOD = "vat_ue_dowod"
 _POL_STAWKA = "vat_ue_stawka_krajowa"
+_POL_ODLICZENIE = "vat_ue_odliczenie_nabycia"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
 _INDEKS_RODZAJ, _INDEKS_SHA, _INDEKS_ZLOZONO = range(3)
+
+
+#: Wybór prawa do odliczenia: etykieta w oknie i wartość dla `uslugi.towary_ue`. Pusty wybór to odmowa zapisu.
+_ODLICZENIA = (
+    ("wybierz prawo", None),
+    ("pełne", "pelne"),
+    ("pojazd 50 % (art. 86a)", "pojazd-50"),
+    ("proporcja z art. 90", "proporcja-art90"),
+    ("brak prawa (art. 88)", "brak"),
+)
 
 
 @dataclass
@@ -64,10 +75,15 @@ class _Formularz:
     pola: dict[str, QLineEdit]
     stawka: QComboBox
     rodzaj: QComboBox
+    odliczenie: QComboBox
 
 
 def _formularz(
-    pola: tuple[tuple[str, str], ...], *, stawka: bool = False, rodzaj: bool = False
+    pola: tuple[tuple[str, str], ...],
+    *,
+    stawka: bool = False,
+    rodzaj: bool = False,
+    odliczenie: bool = False,
 ) -> _Formularz:
     """Wiersze formularza; wybór stawki albo rodzaju dowodu dokładany tylko, gdy formularz go potrzebuje."""
     widget = QWidget()
@@ -81,11 +97,23 @@ def _formularz(
     wybor_stawki.addItems(["23", "8", "5"])
     wybor_rodzaju = QComboBox()
     wybor_rodzaju.addItems(["WDT", "EKS"])
+    wybor_odliczenia = QComboBox()
+    for etykieta, wartosc in _ODLICZENIA:
+        wybor_odliczenia.addItem(etykieta, wartosc)
     if stawka:
         uklad.addRow(QLabel("Stawka VAT (%)"), wybor_stawki)
     if rodzaj:
         uklad.addRow(QLabel("Rodzaj dowodu"), wybor_rodzaju)
-    return _Formularz(widget=widget, uklad=uklad, pola=edycje, stawka=wybor_stawki, rodzaj=wybor_rodzaju)
+    if odliczenie:
+        uklad.addRow(QLabel("Prawo do odliczenia VAT"), wybor_odliczenia)
+    return _Formularz(
+        widget=widget,
+        uklad=uklad,
+        pola=edycje,
+        stawka=wybor_stawki,
+        rodzaj=wybor_rodzaju,
+        odliczenie=wybor_odliczenia,
+    )
 
 
 def _kontener(uklad: QHBoxLayout) -> QWidget:
@@ -190,6 +218,7 @@ class EkranVatUe(QWidget):
                 ("Numer tabeli NBP", "tabela"),
             ),
             stawka=True,
+            odliczenie=True,
         )
         self._przycisk_wnt = QPushButton("Zapisz WNT")
         self._przycisk_wnt.clicked.connect(self.zapisz_wnt)
@@ -208,6 +237,7 @@ class EkranVatUe(QWidget):
                 ("Numer tabeli NBP", "tabela"),
             ),
             stawka=True,
+            odliczenie=True,
         )
         self._przycisk_import = QPushButton("Zapisz import")
         self._przycisk_import.clicked.connect(self.zapisz_import)
@@ -236,6 +266,13 @@ class EkranVatUe(QWidget):
         self._karta_stawka = Karta("Stawka krajowa (dostawa bez dowodu w terminie)")
         self._karta_stawka.dodaj(self._stawka_krajowa.widget)
 
+        self._odliczenie_nabycia = _formularz((("Id nabycia z komunikatu odmowy JPK", "nabycie"),), odliczenie=True)
+        self._przycisk_odliczenie = QPushButton("Zapisz prawo do odliczenia")
+        self._przycisk_odliczenie.clicked.connect(self.ustaw_odliczenie)
+        self._odliczenie_nabycia.uklad.addRow(self._przycisk_odliczenie)
+        self._karta_odliczenie = Karta("Prawo do odliczenia nabycia zapisanego bez niego")
+        self._karta_odliczenie.dodaj(self._odliczenie_nabycia.widget)
+
         # --- wynik ---
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -253,6 +290,7 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_import)
         uklad.addWidget(self._karta_dowod)
         uklad.addWidget(self._karta_stawka)
+        uklad.addWidget(self._karta_odliczenie)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
@@ -268,6 +306,7 @@ class EkranVatUe(QWidget):
             _POL_IMPORT,
             _POL_DOWOD,
             _POL_STAWKA,
+            _POL_ODLICZENIE,
         ):
             router.zarejestruj(pol, self._blad)
 
@@ -334,6 +373,7 @@ class EkranVatUe(QWidget):
             self._wnt.stawka.currentText(),
             f["kurs"].text().strip() or None,
             f["tabela"].text().strip() or None,
+            self._wnt.odliczenie.currentData(),
             opis="Nabycie WNT",
         )
 
@@ -352,6 +392,7 @@ class EkranVatUe(QWidget):
             self._import.stawka.currentText(),
             f["kurs"].text().strip() or None,
             f["tabela"].text().strip() or None,
+            self._import.odliczenie.currentData(),
             opis="Import towarów",
         )
 
@@ -407,17 +448,36 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_WNT:
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
-                f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł."
+                f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
+                f"{w.opis_odliczenia}."
             )
         elif id_polecenia == _POL_IMPORT:
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
-                f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł."
+                f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
+                f"{w.opis_odliczenia}."
             )
         elif id_polecenia == _POL_DOWOD:
             self._wynik.setPlainText(f"Dowód wywozu zapisany (id {wynik}).")
         elif id_polecenia == _POL_STAWKA:
             self._wynik.setPlainText("Stawka krajowa zapisana.")
+        elif id_polecenia == _POL_ODLICZENIE:
+            self._wynik.setPlainText("Prawo do odliczenia zapisane.")
+
+    def ustaw_odliczenie(self) -> None:
+        tekst = self._odliczenie_nabycia.pola["nabycie"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id nabycia (liczbę) z komunikatu odmowy przed zapisem prawa do odliczenia.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODLICZENIE,
+            polecenia.ustaw_odliczenie_nabycia_ue,
+            int(tekst),
+            self._odliczenie_nabycia.odliczenie.currentData(),
+            opis="Prawo do odliczenia nabycia",
+        )
 
     def _pokaz_stan(self, wpisy: tuple[WpisInformacji, ...]) -> None:
         self._tabela.setRowCount(len(wpisy))
@@ -452,6 +512,7 @@ class EkranVatUe(QWidget):
         self._przycisk_import.setEnabled(not zajety)
         self._przycisk_dowod.setEnabled(not zajety)
         self._przycisk_stawka.setEnabled(not zajety)
+        self._przycisk_odliczenie.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")
         else:

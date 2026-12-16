@@ -80,6 +80,8 @@ def test_zmiana_przeznaczenia_z_formularza_zapisuje_wpis(klient, csrf_sesji, baz
             "data_zmiany": "2027-01-01",
             "prawo": "pelne",
             "proporcja": "",
+            "rok_oddania": "2026",
+            "nieruchomosc": "nie",
         },
     )
 
@@ -90,6 +92,34 @@ def test_zmiana_przeznaczenia_z_formularza_zapisuje_wpis(klient, csrf_sesji, baz
         (faktura,),
     ).fetchall()
     assert [tuple(w) for w in wpisy] == [("2027-01-01", "pelne")]
+    dane = baza_ksiegowa.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [tuple(w) for w in dane] == [(2026, 0)]
+
+
+def test_zmiana_z_formularza_bez_roku_oddania_to_odmowa_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    # Środka nie ma w ewidencji, więc rok oddania musi przyjść z formularza (art. 91 ust. 2).
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+
+    odp = klient.post(
+        "/vat-jpk/korekty/zmiana",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "data_zmiany": "2027-01-01",
+            "prawo": "pelne",
+            "proporcja": "",
+            "rok_oddania": "",
+            "nieruchomosc": "nie",
+        },
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert "roku oddania" in odp.text.lower()
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 
 def test_zmiana_z_zla_data_to_odmowa_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
@@ -168,6 +198,8 @@ def test_harmonogram_k44_na_stronie_po_zmianie_przeznaczenia(klient, csrf_sesji,
         data_zmiany=date(2027, 1, 1),
         prawo_do_odliczenia="pelne",
         proporcja=None,
+        rok_oddania=2027,
+        nieruchomosc=False,
         kontekst=kontekst_testowy(),
     )
 

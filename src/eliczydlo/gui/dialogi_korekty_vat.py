@@ -80,6 +80,14 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_proporcja = QLineEdit()
         self._zmiana_proporcja.setObjectName("korekty_zmiana_proporcja")
         self._zmiana_proporcja.setPlaceholderText("tylko przy częściowym, np. 80 %")
+        self._zmiana_rok = QLineEdit()
+        self._zmiana_rok.setObjectName("korekty_zmiana_rok_oddania")
+        self._zmiana_rok.setPlaceholderText("RRRR, tylko gdy środka nie ma w ewidencji")
+        self._zmiana_nieruchomosc = QComboBox()
+        self._zmiana_nieruchomosc.setObjectName("korekty_zmiana_nieruchomosc")
+        self._zmiana_nieruchomosc.addItem("wybierz", "")
+        self._zmiana_nieruchomosc.addItem("tak, 10 lat", "tak")
+        self._zmiana_nieruchomosc.addItem("nie, 5 lat", "nie")
         self._przycisk_zmiana = QPushButton("Zapisz zmianę przeznaczenia")
         self._przycisk_zmiana.setObjectName("korekty_zmiana_zapisz")
 
@@ -129,6 +137,12 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana.addWidget(self._zmiana_od)
         uklad_zmiana.addWidget(self._zmiana_prawo)
 
+        uklad_zmiana_srodek = QHBoxLayout()
+        uklad_zmiana_srodek.addWidget(QLabel("Rok oddania (bez ewidencji):"))
+        uklad_zmiana_srodek.addWidget(self._zmiana_rok)
+        uklad_zmiana_srodek.addWidget(QLabel("Nieruchomość (okres korekty):"))
+        uklad_zmiana_srodek.addWidget(self._zmiana_nieruchomosc)
+
         uklad_zmiana_proporcja = QHBoxLayout()
         uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
         uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
@@ -153,6 +167,7 @@ class PanelKorektVat(QGroupBox):
         uklad.addLayout(uklad_pojazd)
         uklad.addLayout(uklad_pojazd_cechy)
         uklad.addLayout(uklad_zmiana)
+        uklad.addLayout(uklad_zmiana_srodek)
         uklad.addLayout(uklad_zmiana_proporcja)
         uklad.addLayout(uklad_ulga)
         uklad.addLayout(uklad_proporcja)
@@ -200,6 +215,8 @@ class PanelKorektVat(QGroupBox):
             data_zmiany_tekst=self._zmiana_od.text(),
             prawo_do_odliczenia=str(self._zmiana_prawo.currentData()),
             proporcja_tekst=self._zmiana_proporcja.text(),
+            rok_oddania_tekst=self._zmiana_rok.text(),
+            nieruchomosc_tekst=str(self._zmiana_nieruchomosc.currentData() or ""),
             opis="Zmiana prawa do odliczenia środka trwałego",
         )
 
