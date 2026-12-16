@@ -93,6 +93,7 @@ def test_wydruk_pit28_pokazuje_kwote_z_ewidencji():
 
     wynik = Pit28Ryczaltu(
         rok=2026,
+        skladki_spoleczne_roku=Decimal("0"),
         przychod_roku=Decimal("10000"),
         zaliczki_roku=Decimal("1170.10"),
         odliczenie_zdrowotnej_roku=Decimal("249.18"),

@@ -47,6 +47,7 @@ def _dane(
     *,
     przychody: dict[Decimal, Decimal],
     odliczenie: str = "0",
+    skladki: str = "0",
     zaliczki: list[str] | None = None,
     kwartalnie: bool = False,
     rok: int = 2026,
@@ -57,6 +58,7 @@ def _dane(
         rok=rok,
         przychody=przychody,
         odliczenie_zdrowotnej=Decimal(odliczenie),
+        skladki_spoleczne=Decimal(skladki),
         zaliczki=[Decimal(z) for z in zaliczki],
         kwartalnie=kwartalnie,
     )
@@ -149,9 +151,12 @@ def test_stawka_bez_pozycji_odmawia(stawka):
     assert blad.value.kod == pit28_xml.KOD_NIEOBSLUGIWANE
 
 
-def test_odliczenie_wieksze_od_przychodu_odmawia():
-    with pytest.raises(PodatkiError):
-        pit28_xml.wylicz(_dane(przychody={Decimal("12"): Decimal("100")}, odliczenie="249.18"))
+def test_odliczenie_zdrowotnej_wieksze_od_przychodu_obcina_sie_do_przychodu():
+    # Przychód 100 zł, połowa składki 249,18 zł: zeznanie odlicza 100 zł, a nadwyżka przepada.
+    obl = pit28_xml.wylicz(_dane(przychody={Decimal("12"): Decimal("100")}, odliczenie="249.18"))
+    assert obl.poz["P_105"] == Decimal("100.00")
+    assert obl.poz["P_137"] == Decimal("0.00")
+    assert obl.ryczalt_nalezny == Decimal("0")
 
 
 @pytest.mark.parametrize("kwartalnie", [False, True])
@@ -206,3 +211,54 @@ def test_xsd_wzoru_ma_rok_od_2026_i_domyslne_nazwy_pozycji():
     assert minimum == ["2026"]
     assert pit28_xml.NAMESPACE_PIT28 == "http://crd.gov.pl/wzor/2026/09/14/14369/"
     assert Path(XSD_DIR / pit28_xml.PLIK_XSD).exists()
+
+
+def test_skladki_spoleczne_w_poz_98_104_i_f1_na_stawke():
+    # Ręcznie: przychód 10 000 zł (12 %), składki społeczne 1 000 zł (art. 11 ust. 1), połowa składki
+    # zdrowotnej 249,18 zł. Poz. 98 i 104 = 1 000 zł, poz. 100 = 10 000 − 1 000 = 9 000 zł, F.1 (poz. 114)
+    # = 1 000 zł, F.2 (poz. 125) = 249,18 zł, po odliczeniach 10 000 − 1 000 − 249,18 = 8 750,82 zł,
+    # podstawa 8 751 zł, ryczałt 8 751 × 12 % = 1 050,12 zł, należny 1 050 zł.
+    obl = pit28_xml.wylicz(
+        _dane(
+            przychody={Decimal("12"): Decimal("10000")},
+            odliczenie="249.18",
+            skladki="1000",
+            zaliczki=["1050"] + ["0"] * 11,
+        )
+    )
+    assert obl.poz["P_98"] == Decimal("1000.00")
+    assert obl.poz["P_104"] == Decimal("1000.00")
+    assert obl.poz["P_100"] == Decimal("9000.00")
+    assert obl.poz["P_114"] == Decimal("1000.00")
+    assert obl.poz["P_125"] == Decimal("249.18")
+    assert obl.poz["P_137"] == Decimal("8750.82")
+    assert obl.poz["P_202"] == Decimal("8751")
+    assert obl.poz["P_232"] == Decimal("1050")
+    pozycje = _xml_pozycje(pit28_xml.buduj_xml(obl, _podatnik(), rok=2026, katalog_xsd=XSD_DIR))
+    assert pozycje["P_98"] == "1000.00"
+    assert pozycje["P_114"] == "1000.00"
+
+
+def test_skladki_spoleczne_rozkladaja_sie_na_stawki_proporcjonalnie():
+    # Art. 11 ust. 3: 1 500 zł na przychody 10 000 zł (12 %) i 5 000 zł (17 %) to 1 000 zł i 500 zł.
+    obl = pit28_xml.wylicz(
+        _dane(
+            przychody={Decimal("12"): Decimal("10000"), Decimal("17"): Decimal("5000")},
+            skladki="1500",
+        )
+    )
+    assert obl.poz["P_114"] == Decimal("1000.00")
+    assert obl.poz["P_119"] == Decimal("500.00")
+    assert obl.poz["P_100"] == Decimal("13500.00")
+
+
+def test_odliczenie_wieksze_od_przychodu_obcina_sie_do_przychodu():
+    # Ręcznie: przychód 1 000 zł, składki społeczne 800 zł, połowa składki zdrowotnej 500 zł. Składki
+    # mieszczą się, zdrowotna dostaje tylko resztę 200 zł. Nadwyżka 300 zł przepada, zeznanie nie odmawia.
+    obl = pit28_xml.wylicz(
+        _dane(przychody={Decimal("12"): Decimal("1000")}, odliczenie="500", skladki="800")
+    )
+    assert obl.poz["P_105"] == Decimal("200.00")
+    assert obl.poz["P_100"] == Decimal("200.00")
+    assert obl.poz["P_232"] == Decimal("0")
+    assert _xml_pozycje(pit28_xml.buduj_xml(obl, _podatnik(), rok=2026, katalog_xsd=XSD_DIR))["P_105"] == "200.00"

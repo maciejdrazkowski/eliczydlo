@@ -35,7 +35,7 @@ stronę (program milcząco zaniża zaliczkę) wychodzi dopiero przy kontroli.
 
 from __future__ import annotations
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -43,6 +43,7 @@ from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import profil as podatki_profil
 
 #: Składka na ubezpieczenie zdrowotne z działalności (ZUS, rachunek
 #: składkowy). Jedyna składka, jaką działalność płaci przy zbiegu tytułów z
@@ -333,8 +334,27 @@ def _ostatni_dzien_miesiaca(miesiac: str) -> str:
     return (nastepny - date.resolution).isoformat()
 
 
+def _forma_okresu(conn: sqlite3.Connection, okres: str) -> str:
+    """Forma opodatkowania z profilu obowiązującego pierwszego dnia `okres`. Okres bez profilu
+    odmawia: bez formy nie wiadomo, czy wpłata wchodzi do odliczenia. Składka zdrowotna liniowca
+    odlicza się na podstawie art. 30c ust. 2 ustawy o PIT, a ryczałtowca na podstawie art. 11 ust. 1a
+    ustawy o zryczałtowanym podatku dochodowym."""
+    rok, mies = (int(x) for x in okres.split("-"))
+    try:
+        return podatki_profil.obowiazujacy(conn, date(rok, mies, 1)).forma_opodatkowania
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        raise PodatkiError(
+            f"Wpłata składki za okres {okres} nie ma profilu na pierwszy dzień tego okresu, więc nie wiadomo, "
+            "czy wchodzi do odliczenia tej formy. Odliczenie liniowca to art. 30c ust. 2 ustawy o PIT, "
+            "ryczałtowca art. 11 ust. 1a ustawy o zryczałtowanym podatku. " f"{blad}",
+            kod="podatki.brak_profilu",
+        ) from blad
+
+
 def suma_zaplacona_do_miesiaca(
-    conn: sqlite3.Connection, *, rodzaj: str, rok: int, do_miesiaca: str
+    conn: sqlite3.Connection, *, rodzaj: str, rok: int, do_miesiaca: str, forma: str | None = None
 ) -> Decimal:
     """Suma wpłat danego rodzaju, których DZIEŃ WPŁATY mieści się w roku
     `rok` i nie jest późniejszy niż ostatni dzień `do_miesiaca`.
@@ -347,16 +367,29 @@ def suma_zaplacona_do_miesiaca(
 
     `do_miesiaca` bywa spoza `rok` (np. wyliczenie za 2026-08 z wpłatami
     filtrowanymi do roku 2026) — granica roku i tak przycina wynik, więc
-    późniejszy `do_miesiaca` nie wciągnie wpłat z następnego roku."""
+    późniejszy `do_miesiaca` nie wciągnie wpłat z następnego roku.
+
+    `forma` (`liniowy`, `skala` albo `ryczalt`) zostawia tylko wpłaty za okresy, których pierwszy
+    dzień ma profil tej formy. Składka za okres na innej formie nie należy do odliczenia tej formy:
+    składka za grudzień zapłacona w styczniu liczy się do ryczałtu roku tylko wtedy, gdy grudzień
+    był na ryczałcie. Okres bez profilu odmawia (`podatki.brak_profilu`)."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(do_miesiaca)
+    if forma is not None and forma not in podatki_profil.FORMY_OPODATKOWANIA:
+        raise NieprawidloweDaneError(
+            f"Forma „{forma}” nie istnieje. Dopuszczalne: "
+            + ", ".join(podatki_profil.FORMY_OPODATKOWANIA) + ".",
+            kod="podatki.wplata_forma",
+        )
     granica_gorna = min(_ostatni_dzien_miesiaca(do_miesiaca), f"{rok:04d}-12-31")
     rows = conn.execute(
-        "SELECT kwota FROM wplata "
+        "SELECT okres, kwota FROM wplata "
         "WHERE rodzaj = ? AND data_wplaty >= ? AND data_wplaty <= ?",
         (rodzaj, f"{rok:04d}-01-01", granica_gorna),
     ).fetchall()
-    return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+    if forma is not None:
+        rows = [r for r in rows if _forma_okresu(conn, r[0]) == forma]
+    return sum((Decimal(r[1]) for r in rows), Decimal("0"))
 
 
 def ostatni_miesiac_wplat(
