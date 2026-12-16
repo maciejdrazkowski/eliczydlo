@@ -11164,6 +11164,24 @@ def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit8ar_pokaz(args: argparse.Namespace) -> int:
+    """`place pit8ar pokaz --rok RRRR` — wpisane kwoty PIT-8AR za rok, tak jak tabela w oknie i na stronie."""
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _, conn = _otworz_baze(args)
+    try:
+        wpisy = uslugi_place.przychody_pit8ar(conn, args.rok)
+    finally:
+        conn.close()
+    if not wpisy:
+        print(f"Nie wpisano przychodów PIT-8AR za {args.rok} r.")
+        return 0
+    for (wiersz, miesiac), kwota in sorted(wpisy.items()):
+        tekst_kwoty = f"{kwota:.2f}".replace(".", ",")
+        print(f"wiersz {wiersz}, miesiąc {miesiac}: {tekst_kwoty} zł")
+    return 0
+
+
 def _polecenie_place_pit8ar_wpisz(args: argparse.Namespace) -> int:
     """`place pit8ar wpisz --rok RRRR --wiersz N --miesiac M --kwota ZŁ` — przychód płatnika za
     wiersz PIT-8AR i miesiąc wypłaty; ten sam wpis co przycisk w oknie i na stronie."""
@@ -16549,6 +16567,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zapisz", help="zapisuje XML PIT-8AR za rok w katalogu programu i wypisuje wydruk kontrolny"
     )
     place_pit8ar_zapisz.add_argument("--rok", type=int, required=True)
+    place_pit8ar_pokaz = place_pit8ar_sub.add_parser(
+        "pokaz", help="pokazuje wpisane przychody PIT-8AR za rok (wiersz, miesiąc, kwota)"
+    )
+    place_pit8ar_pokaz.add_argument("--rok", type=int, required=True)
     place_wplata_parser = place_sub.add_parser(
         "wplata", help="wpłata składek płatnika na rachunek składkowy ZUS za DRA"
     )
@@ -17975,6 +17997,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit8ar_wpisz(args)
         if args.place_pit8ar_polecenie == "zbuduj":
             return _polecenie_place_pit8ar_zbuduj(args)
+        if args.place_pit8ar_polecenie == "pokaz":
+            return _polecenie_place_pit8ar_pokaz(args)
         if args.place_pit8ar_polecenie == "zapisz":
             return _polecenie_place_pit8ar_zapisz(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:

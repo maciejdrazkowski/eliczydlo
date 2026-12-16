@@ -13,5 +13,16 @@ CREATE TABLE pit8ar_przychod (
     miesiac INTEGER NOT NULL CHECK (miesiac BETWEEN 1 AND 12),
     kwota TEXT NOT NULL CHECK (kwota GLOB '[0-9]*.[0-9][0-9]' AND kwota NOT GLOB '*[^0-9.]*'),
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (rok, wiersz, miesiac)
 );
+
+-- Znacznik podmiotu na każdym wierszu (migracja 0016): wyzwalacz wpisuje go sam.
+CREATE TRIGGER IF NOT EXISTS trg_pit8ar_przychod_entity_id
+AFTER INSERT ON pit8ar_przychod
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE pit8ar_przychod
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;

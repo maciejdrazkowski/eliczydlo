@@ -2198,6 +2198,9 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        # Zryczałtowany podatek 19% od odsetek i dywidend (art. 30a ust. 1 pkt 1–4 u.p.d.o.f.): płatnik
+        # PIT-8AR jest zarówno JDG, jak i spółką, więc braki widać tak samo w obu formach.
+        rejestr_regul.PIT_ZRYCZALT_30A_STAWKA,
         rejestr_regul.OPLATA_ZA_POLECENIE,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.

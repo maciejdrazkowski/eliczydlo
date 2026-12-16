@@ -64,6 +64,27 @@ def test_cli_wpisz_zapisuje_kwote_w_bazie(tmp_path: Path, capsys) -> None:
         conn.close()
 
 
+def test_cli_pokaz_wypisuje_wpisane_kwoty(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        uslugi_place.wpisz_przychod_pit8ar(
+            conn,
+            kontekst=kontekst_testowy(reason="zasiew CLI PIT-8AR"),
+            rok=2025,
+            wiersz=17,
+            miesiac=3,
+            kwota=Decimal("126.32"),
+        )
+    finally:
+        conn.close()
+
+    kod = main(["--config", str(plik), "place", "pit8ar", "pokaz", "--rok", "2025"])
+
+    assert kod == 0
+    assert "wiersz 17, miesiąc 3: 126,32 zł" in capsys.readouterr().out
+
+
 def test_cli_wpisz_odmawia_wiersz_bez_stawki(tmp_path: Path, capsys) -> None:
     plik = _config_spolka(tmp_path)
 
