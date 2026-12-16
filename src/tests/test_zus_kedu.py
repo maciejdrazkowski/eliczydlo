@@ -828,21 +828,22 @@ def test_cli_zlozenia_dodaj_z_plikiem_zlozonym(tmp_path: Path, capsys):
     assert f"SHA-256 pliku: {wynik.sha256}" in capsys.readouterr().out
 
 
-def test_dra_nie_bierze_recznej_sumy_za_pierwszy_miesiac(tmp_path: Path):
-    """Ręczna suma czterech składników odblokowuje zaliczkę i kartę, nie DRA:
-    DRA wymaga podziału na składniki, którego suma nie ma. Za miesiąc z ręczną
-    sumą DRA odmawia i pliku KEDU nie tworzy."""
+def test_dra_liczy_pierwszy_miesiac_z_proporcji_bez_recznej_sumy(tmp_path: Path):
+    """Pełny ZUS od 14. lipca 2026 z najniższą podstawą 5 652,00 zł: DRA za lipiec liczy składki
+    z podstawy proporcjonalnej do dni (art. 18 ust. 9 u.s.u.s.), 5 652,00 × 18 / 31 = 3 281,81 zł.
+    Ręczna suma za ten miesiąc nie jest potrzebna, więc program jej nie przyjmuje."""
     _plik, cfg, conn = _baza(
         tmp_path, zakres=("emerytalne", "zdrowotne"), podstawa_deklarowana="5652.00"
     )
-    podatki_skladki_spoleczne.zapisz_skladke_reczna(
-        conn, miesiac="2026-07", kwota=Decimal("1234.56")
-    )
+    with pytest.raises(NieprawidloweDaneError, match="program liczy sam"):
+        podatki_skladki_spoleczne.zapisz_skladke_reczna(
+            conn, miesiac="2026-07", kwota=Decimal("1234.56")
+        )
 
-    with pytest.raises(PodatkiError):
-        uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
     conn.close()
-    assert not _sciezka(cfg, "2026-07").exists()
+    assert wynik.sciezka.is_file()
+    assert b">3281.81<" in wynik.sciezka.read_bytes()
 
 
 OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(

@@ -27,12 +27,13 @@ migracja 0056); kwoty pochodzą z `podatki.rejestr_regul`.
 
 `05 11` to współpracujący — nie tytuł właściciela działalności, odmowa.
 
-Okres, który zaczyna się w trakcie miesiąca, przy składkach społecznych z
-działalności jest odmową: art. 18 ust. 9 u.s.u.s. zmniejsza najniższą
-podstawę za taki miesiąc proporcjonalnie do dni, a program tego nie liczy.
-Ta odmowa blokuje też zaliczkę PIT narastająco i podgląd składki zdrowotnej
-za rok składkowy. Okresy jednego miesiąca muszą mieć ten sam tytuł, zakres
-składek i zadeklarowaną podstawę; inaczej odmowa.
+Okres, który zaczyna się w trakcie miesiąca, przy pełnym ZUS i składkach
+preferencyjnych liczy się od najniższej podstawy zmniejszonej proporcjonalnie
+do dni podlegania (art. 18 ust. 9 u.s.u.s.). Zadeklarowana podstawa za taki
+miesiąc musi być równa najniższej, inaczej odmowa. Przy Małym ZUS Plus za część
+miesiąca program odmawia, bo jego podstawę wyznacza dochód za rok poprzedni
+i program nie ma reguły jej proporcji. Okresy jednego miesiąca muszą mieć ten
+sam tytuł, zakres składek i zadeklarowaną podstawę; inaczej odmowa.
 
 ## Fundusz Pracy i Fundusz Solidarnościowy
 
@@ -239,7 +240,7 @@ def _okresy_w_miesiacu(
 
 
 class OdmowaPierwszegoMiesiaca(PodatkiError):
-    """Odmowa za okres zaczynający się w trakcie miesiąca (art. 18 ust. 9).
+    """Odmowa za Mały ZUS Plus w miesiącu, w którym okres zaczyna się w trakcie.
 
     Jedyna odmowa, którą może zastąpić kwota składek wpisana ręcznie za
     ten miesiąc (`odliczenie_miesiaca`). Niesie miesiąc i kod tytułu, żeby
@@ -254,17 +255,17 @@ class OdmowaPierwszegoMiesiaca(PodatkiError):
 def _odmowa_niepelnego_miesiaca(
     okres: podatki_ubezpieczenie.OkresUbezpieczenia, poczatek: date, miesiac: str
 ) -> None:
-    """Okres ze składkami społecznymi, który zaczyna się w trakcie miesiąca:
-    art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę za taki miesiąc
-    proporcjonalnie do dni podlegania ubezpieczeniu, a zadeklarowanej
-    podstawy za część miesiąca program nie ustala. Pełna podstawa za cały
-    miesiąc byłaby zgadywaniem, więc odmowa."""
+    """Mały ZUS Plus, którego okres zaczyna się w trakcie miesiąca. Pełny ZUS i składki
+    preferencyjne mają najniższą podstawę, którą `_podstawa_za_miesiac_startu` dzieli
+    przez dni miesiąca i mnoży przez dni podlegania. Podstawę MZP wyznacza dochód za
+    rok poprzedni (art. 18c ust. 3–4), a program nie ustala jej części za miesiąc,
+    więc odmowa. Pełna podstawa za cały miesiąc byłaby zgadywaniem."""
     if okres.obowiazuje_od > poczatek:
         raise OdmowaPierwszegoMiesiaca(
-            f"Okres ubezpieczenia od {okres.obowiazuje_od.isoformat()} zaczyna "
-            f"się w trakcie miesiąca {miesiac}, a składek społecznych za część "
-            "miesiąca program nie liczy (art. 18 ust. 9 u.s.u.s. zmniejsza "
-            "najniższą podstawę proporcjonalnie do dni). Składkę za ten "
+            f"Okres Małego ZUS Plus od {okres.obowiazuje_od.isoformat()} zaczyna "
+            f"się w trakcie miesiąca {miesiac}. Podstawę MZP program wyznacza "
+            "z dochodu za rok poprzedni (art. 18c ust. 3–4 u.s.u.s.) i nie ma "
+            "reguły, jak ją zmniejszyć za część miesiąca. Składkę za ten "
             "miesiąc rozlicz w e-Płatniku albo w PUE ZUS. Ta odmowa blokuje "
             "też zaliczkę PIT liczoną narastająco za ten i kolejne miesiące "
             "tego roku kalendarzowego oraz podgląd i rozliczenie roczne "
@@ -277,6 +278,38 @@ def _odmowa_niepelnego_miesiaca(
             miesiac=miesiac,
             kod_tytulu=okres.kod_tytulu,
         )
+
+
+def _podstawa_za_miesiac_startu(
+    okres: podatki_ubezpieczenie.OkresUbezpieczenia,
+    poczatek: date,
+    koniec: date,
+    *,
+    zadeklarowana: Decimal,
+    najnizsza: Decimal,
+    miesiac: str,
+) -> Decimal:
+    """Podstawa za miesiąc, w którym okres zaczyna się w trakcie (art. 18 ust. 9 u.s.u.s.):
+    najniższa podstawa dzielona przez dni miesiąca i mnożona przez dni podlegania,
+    zaokrąglona do grosza. Okres od pierwszego dnia miesiąca, także kontynuacja z
+    poprzedniego okresu, ma podstawę zadeklarowaną bez zmian.
+
+    Zadeklarowana podstawa wyższa niż najniższa za część miesiąca to odmowa: ustęp 8a
+    i ustęp 9 nie dają tu jednego wyniku, a program nie zgaduje, którego użyć."""
+    if okres.obowiazuje_od <= poczatek:
+        return zadeklarowana
+    if zadeklarowana != najnizsza:
+        raise PodatkiError(
+            f"Okres ubezpieczenia od {okres.obowiazuje_od.isoformat()} zaczyna się w trakcie "
+            f"miesiąca {miesiac} z podstawą {zadeklarowana} zł, wyższą niż najniższa "
+            f"{najnizsza} zł. Program nie ma reguły dla pierwszego miesiąca z taką podstawą "
+            "(art. 18 ust. 8a i 9 u.s.u.s.), więc składkę za ten miesiąc rozlicz w e-Płatniku "
+            "albo w PUE ZUS.",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+    dni_miesiaca = (koniec - poczatek).days + 1
+    dni_podlegania = (koniec - okres.obowiazuje_od).days + 1
+    return _grosz(najnizsza * Decimal(dni_podlegania) / Decimal(dni_miesiaca))
 
 
 def _zakres_jeden_w_miesiacu(
@@ -595,6 +628,8 @@ def _skladka_fp_fs(
     conn: sqlite3.Connection,
     podstawa: Decimal,
     poczatek: date,
+    *,
+    podstawa_miesieczna: Decimal | None = None,
 ) -> Decimal:
     """Składka na FP i FS za miesiąc od `podstawa` (art. 259 ust. 1–2
     ustawy o rynku pracy), z progiem wiekowym art. 261 (kobiety 55+,
@@ -602,9 +637,12 @@ def _skladka_fp_fs(
     budżetowej (`FP_STAWKA` + `FS_STAWKA`, liczone jedną kwotą sumy stóp —
     art. 5 ust. 2 ustawy o Funduszu Solidarnościowym; rok bez ustawy
     budżetowej → odmowa).
-    Podstawa niższa od minimalnego wynagrodzenia znaczy zero."""
+    Próg minimalnego wynagrodzenia (art. 259 ust. 1 „w przeliczeniu na miesiąc”)
+    sprawdza `podstawa_miesieczna`, gdy podano: za część miesiąca to podstawa
+    zadeklarowana, a kwota schodzi od `podstawa` proporcjonalnie. Podstawa niższa od
+    minimalnego wynagrodzenia znaczy zero."""
     minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek)
-    if podstawa < minimum:
+    if (podstawa_miesieczna if podstawa_miesieczna is not None else podstawa) < minimum:
         return Decimal("0.00")
     wlasciciel = _wlasciciel(conn)
     if wlasciciel is None or not getattr(wlasciciel, "pesel", ""):
@@ -829,7 +867,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     (tytuł poza zakresem, mieszane tryby w miesiącu, różne zakresy składek
     w miesiącu, ulga bez zapisu,
     podstawa bez zapisu albo poza granicami, limit 36/60 MZP, okres
-    zaczynający się w trakcie miesiąca przy składkach społecznych)."""
+    zaczynający się w trakcie miesiąca przy Małym ZUS Plus albo przy podstawie
+    wyższej niż najniższa)."""
 
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
     poczatek = date(rok, mies, 1)
@@ -889,7 +928,6 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             if not kpir_model.czy_miesiac_zamkniety(conn, miesiac):
                 _wymagaj_zbiegu_w_miesiacu(okresy, miesiac)
             return _zlote_bez_skladki(okres.kod_tytulu)
-        _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         if okres.podstawa_deklarowana is None:
             raise PodatkiError(
                 f"Okres ubezpieczenia w {miesiac} z kodem "
@@ -917,15 +955,23 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         # roczny limit wpisany z góry jest legalny, więc odmowa
         # „powyżej 1/12 rocznego ograniczenia” odrzucałaby poprawne
         # deklaracje.
-        podstawa = Decimal(str(okres.podstawa_deklarowana))
-        if podstawa < dolna_granica:
+        podstawa_zadeklarowana = Decimal(str(okres.podstawa_deklarowana))
+        if podstawa_zadeklarowana < dolna_granica:
             raise PodatkiError(
-                f"Zadeklarowana podstawa {podstawa} zł jest niższa niż "
+                f"Zadeklarowana podstawa {podstawa_zadeklarowana} zł jest niższa niż "
                 f"dolna granica {dolna_granica} zł (60% prognozowanego "
                 f"przeciętnego wynagrodzenia {prognoza} zł, "
                 f"{poczatek.isoformat()}, art. 18 ust. 8 u.s.u.s.). "
                 "Zwiększ podstawę w kartotece.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
+        podstawa = _podstawa_za_miesiac_startu(
+            okres,
+            poczatek,
+            koniec,
+            zadeklarowana=podstawa_zadeklarowana,
+            najnizsza=dolna_granica,
+            miesiac=miesiac,
+        )
         chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
         wynik = _kwoty_od_zadeklarowanej(
             conn,
@@ -934,7 +980,12 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             poczatek,
             chorobowe_oplacana=chorobowe_oplacana,
         )
-        wynik = replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+        wynik = replace(
+            wynik,
+            fp_fs=_skladka_fp_fs(
+                conn, podstawa, poczatek, podstawa_miesieczna=podstawa_zadeklarowana
+            ),
+        )
         return wynik
 
     if tryb == KOD_WSPOLPRACUJACY:
@@ -983,11 +1034,14 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
-        _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
+        wynik = _kwoty_preferencyjne(conn, okres, poczatek, koniec, miesiac)
         return replace(
-            _kwoty_preferencyjne(conn, okres, poczatek),
+            wynik,
             fp_fs=_skladka_fp_fs(
-                conn, Decimal(str(okres.podstawa_deklarowana)), poczatek
+                conn,
+                wynik.podstawa,
+                poczatek,
+                podstawa_miesieczna=Decimal(str(okres.podstawa_deklarowana)),
             ),
         )
 
@@ -1071,9 +1125,11 @@ def _kwoty_preferencyjne(
     conn: sqlite3.Connection,
     okres: podatki_ubezpieczenie.OkresUbezpieczenia,
     poczatek: date,
+    koniec: date,
+    miesiac: str,
 ) -> SkladkiSpoleczne:
-    """Kwoty składek od ZADEKLAROWANEJ podstawy preferencyjnej
-    (art. 18a u.s.u.s.)."""
+    """Kwoty składek od ZADEKLAROWANEJ podstawy preferencyjnej (art. 18a u.s.u.s.),
+    za miesiąc startu w trakcie miesiąca od najniższej podstawy proporcjonalnej do dni."""
     if okres.podstawa_deklarowana is None:
         raise PodatkiError(
             "Okres ubezpieczenia z kodem 05 70 xx nie ma zapisanej podstawy "
@@ -1098,11 +1154,19 @@ def _kwoty_preferencyjne(
             "ust. 1 u.s.u.s.). Zwiększ podstawę w kartotece albo zgłoś ZUS "
             "zmianę podstawy.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
+    podstawa_miesiaca = _podstawa_za_miesiac_startu(
+        okres,
+        poczatek,
+        koniec,
+        zadeklarowana=podstawa,
+        najnizsza=dolna_granica,
+        miesiac=miesiac,
+    )
     chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
     return _kwoty_od_zadeklarowanej(
         conn,
         okres.kod_tytulu,
-        podstawa,
+        podstawa_miesiaca,
         poczatek,
         chorobowe_oplacana=chorobowe_oplacana,
     )

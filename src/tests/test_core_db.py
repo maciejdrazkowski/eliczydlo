@@ -135,6 +135,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0114_wynagrodzenie_natura",
         "0116_okres_podstawa_etatu",
         "0121_zakup_ksef_data_wykonania",
+        "0123_ulga_byly_pracodawca",
         "0128_uzasadnienie_korekty",
         "0131_zakup_reprezentacja",
         "0133_roznica_kursowa",

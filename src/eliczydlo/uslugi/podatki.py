@@ -1997,11 +1997,14 @@ def zapisz_ulge_skladkowa(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
+    byly_pracodawca: bool | None,
 ) -> int:
     """Zapisuje ulgę składkową danego okresu. Dla `rodzaj='ulga_na_start'`
     odmawia, gdy okres przekracza sześć miesięcy (art. 18 ust. 1 ustawy —
     Prawo przedsiębiorców) — `podatki.ubezpieczenie.zapisz_ulge`, stan
-    7(b) ekranu Profile ubezpieczeniowe."""
+    7(b) ekranu Profile ubezpieczeniowe. `byly_pracodawca` to odpowiedź
+    właściciela dla ulgi na start i składek preferencyjnych (`None` przy
+    Małym ZUS Plus)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
@@ -2025,6 +2028,7 @@ def zapisz_ulge_skladkowa(
             obowiazuje_od=obowiazuje_od,
             obowiazuje_do=obowiazuje_do,
             podstawa_prawna=podstawa_prawna,
+            byly_pracodawca=byly_pracodawca,
         )
         dziennik.zapisz(
             conn,
@@ -2036,6 +2040,7 @@ def zapisz_ulge_skladkowa(
                 "rodzaj": rodzaj,
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_prawna": podstawa_prawna,
+                "byly_pracodawca": byly_pracodawca,
             },
         )
         return id_nowy

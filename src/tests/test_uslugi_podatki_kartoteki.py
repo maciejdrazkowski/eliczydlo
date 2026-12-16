@@ -309,6 +309,7 @@ def test_zapisz_ulge_skladkowa_na_start_przekracza_limit_odmawia(tmp_path, conn,
             obowiazuje_od_tekst="2026-01-01",
             obowiazuje_do_tekst="2026-12-31",
             podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=False,
         )
 
 
@@ -335,6 +336,7 @@ def test_zapisz_ulge_skladkowa_w_granicy_widoczna_w_odczycie(tmp_path, conn, kon
         obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst="2026-06-30",
         podstawa_prawna="art. 18 ust. 1",
+        byly_pracodawca=False,
     )
 
     dane_po = uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 3, 1))

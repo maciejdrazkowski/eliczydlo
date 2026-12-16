@@ -166,6 +166,13 @@ _RODZAJE_ULG: tuple[tuple[str, str], ...] = (
     ("preferencyjne_skladki", "Preferencyjne składki"),
     ("maly_zus_plus", "Mały ZUS Plus"),
 )
+#: Pierwsza pozycja to brak odpowiedzi i jest domyślna: bez tego formularz zapisałby „nie”
+#: bez świadomego wyboru właściciela.
+_ODPOWIEDZI_PRACODAWCA: tuple[tuple[str, str], ...] = (
+    ("", "Nie wybrano"),
+    ("nie", "Nie"),
+    ("tak", "Tak"),
+)
 
 
 def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> None:
@@ -382,6 +389,8 @@ class _UlgaDialog(QDialog):
 
         self._rodzaj = QComboBox()
         _wypelnij_combo(self._rodzaj, _RODZAJE_ULG)
+        self._byly_pracodawca = QComboBox()
+        _wypelnij_combo(self._byly_pracodawca, _ODPOWIEDZI_PRACODAWCA)
         self._obowiazuje_od = QDateEdit(QDate.currentDate())
         self._obowiazuje_od.setCalendarPopup(True)
         self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
@@ -390,6 +399,7 @@ class _UlgaDialog(QDialog):
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Rodzaj:", self._rodzaj)
+        uklad_formularza.addRow("Na rzecz byłego pracodawcy:", self._byly_pracodawca)
         uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
         uklad_formularza.addRow("Obowiązuje do:", self._obowiazuje_do)
         uklad_formularza.addRow("Podstawa prawna:", self._podstawa_prawna)
@@ -412,6 +422,10 @@ class _UlgaDialog(QDialog):
 
     def rodzaj(self) -> str:
         return str(self._rodzaj.currentData())
+
+    def byly_pracodawca(self) -> bool | None:
+        odpowiedz = str(self._byly_pracodawca.currentData())
+        return None if not odpowiedz else odpowiedz == "tak"
 
     def obowiazuje_od_tekst(self) -> str:
         return self._obowiazuje_od.date().toString("yyyy-MM-dd")
@@ -1040,6 +1054,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
             obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
             podstawa_prawna=dialog.podstawa_prawna(),
+            byly_pracodawca=dialog.byly_pracodawca(),
         )
 
     def _dodaj_skladke_reczna(self) -> None:

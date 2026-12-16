@@ -2788,6 +2788,7 @@ def zapisz_ulge_skladkowa(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
+    byly_pracodawca: bool | None,
 ) -> int:
     """„+ Dodaj ulgę" — TRZECIA i ostatnia z osobnych
     czynności właściciela w tej kartotece: osoba -> okres -> ulga, każda
@@ -2804,6 +2805,7 @@ def zapisz_ulge_skladkowa(
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         podstawa_prawna=podstawa_prawna,
+        byly_pracodawca=byly_pracodawca,
     )
 
 

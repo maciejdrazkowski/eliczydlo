@@ -241,6 +241,7 @@ def test_adapter_zapisz_ulge_skladkowa_mutuje(watek_gotowy):
         cfg, conn, kontekst=kontekst_testowy(), okres_ubezpieczenia_id=id_okresu,
         rodzaj="maly_zus_plus", obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst="2026-12-31", podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+        byly_pracodawca=None,
     )
     assert id_ulgi > 0
 
@@ -271,6 +272,7 @@ def test_adapter_zapisz_ulge_skladkowa_na_start_bez_daty_konca_przechodzi_przez_
             cfg, conn, kontekst=kontekst_testowy(), okres_ubezpieczenia_id=id_okresu,
             rodzaj="ulga_na_start", obowiazuje_od_tekst="2026-01-01",
             obowiazuje_do_tekst=None, podstawa_prawna="art. 18 ust. 1 ustawy",
+            byly_pracodawca=False,
         )
     conn.close()
 
@@ -385,6 +387,7 @@ def test_hierarchia_trzech_akcji_z_ekranu_mutuje_i_odswieza_na_kazdym_poziomie(
         wynik=QDialog.DialogCode.Accepted,
         rodzaj="maly_zus_plus", obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst="2026-12-31", podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+        byly_pracodawca=None,
     )
     ekran._dodaj_ulge()
     qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 1, timeout=5000)
@@ -462,6 +465,7 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy):
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=date(2026, 12, 31),
         podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+        byly_pracodawca=None,
     )
     conn.close()
 
@@ -525,6 +529,7 @@ def test_tabele_zalezne_bez_zaznaczenia_maja_zdanie_nie_gola_ramke(qtbot, watek_
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=date(2026, 12, 31),
         podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+        byly_pracodawca=None,
     )
     conn.close()
 
@@ -592,12 +597,25 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
     id_osoby = _zapisz_osobe_wprost(conn)
-    _zapisz_okres_wprost(
+    # Mały ZUS Plus od połowy miesiąca to odmowa, za którą wpisuje się kwotę ręcznie.
+    okres_id = podatki_ubezpieczenie.zapisz_okres(
         conn,
         ubezpieczony_id=id_osoby,
-        kod_tytulu="051000",
+        kod_tytulu="059000",
         obowiazuje_od=date(2026, 7, 13),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana="2465.76",
         zakres_skladek=("emerytalne", "zdrowotne"),
+    )
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2026, 7, 13),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+        byly_pracodawca=None,
     )
 
     id_wpisu = polecenia.zapisz_skladke_reczna(
@@ -642,3 +660,19 @@ def test_dialog_profilu_odczytuje_rola_pracownik_z_etykieta_zglaszanej(qtbot):
     assert dialog._rola.itemText(indeks) == "Osoba zgłaszana przez płatnika"
     dialog._rola.setCurrentIndex(indeks)
     assert dialog.rola() == "pracownik"
+
+
+def test_dialog_ulgi_domyslnie_bez_odpowiedzi_o_pracodawce(qtbot):
+    """Formularz ulgi nie zapisuje „nie” bez wyboru właściciela: domyślna pozycja to brak odpowiedzi,
+    a odpowiedź „tak” trafia do zapisu jako prawda."""
+    from eliczydlo.gui.screens.profile_ubezpieczeniowe import _UlgaDialog
+
+    dialog = _UlgaDialog("050000")
+    qtbot.addWidget(dialog)
+    assert dialog.byly_pracodawca() is None
+
+    dialog._byly_pracodawca.setCurrentIndex(dialog._byly_pracodawca.findData("tak"))
+    assert dialog.byly_pracodawca() is True
+
+    dialog._byly_pracodawca.setCurrentIndex(dialog._byly_pracodawca.findData("nie"))
+    assert dialog.byly_pracodawca() is False

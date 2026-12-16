@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- Ulga na start i składki preferencyjne (`podatki ulga-skladkowa --byly-pracodawca tak|nie`, okno i strona) wymagają odpowiedzi, czy działalność jest wykonywana na rzecz byłego pracodawcy. Program odmawia przy odpowiedzi „tak” i przy poprzednim okresie ubezpieczenia, który skończył się mniej niż 60 miesięcy przed ulgą. Ulgi zapisane przed tą zmianą nie mają odpowiedzi i program ich nie blokuje.
 - Korekta złożonego zeznania PIT-36L (`podatki pit36l-xml --rok RRRR --korekta`) oraz korekta JPK_V7M i JPK_V7K (`jpk v7m|v7k --okres RRRR-MM`, gdy okres ma już złożenie). Plik korekty idzie obok złożonego. Przy nadpłacie ponad 10 000 zł korekta wymaga pisemnego uzasadnienia (`--uzasadnienie`, art. 81 § 2b Ordynacji podatkowej), które program zapisuje w bazie; bez uzasadnienia odmawia. Migracja 0128.
 - Zaległości po terminie: zaliczka PIT liczy się narastająco z progiem 1 000 zł (art. 44 ust. 15 ustawy o PIT), a odsetki za zwłokę od każdej pozycji według stawki z obwieszczenia MF (M.P. 2026 poz. 269, 10,50 %) z progiem trzykrotności opłaty za polecenie (art. 54 § 1 pkt 5 Ordynacji podatkowej). Dzień bez stawki albo opłaty to odmowa przy pozycji, nie zero. Odsetki widać w `rozliczenie zaleglosci`, na Pulpicie w oknie i na stronie. Bez migracji.
 - Pole „matka pobiera zasiłek dla bezrobotnych” (art. 17c ust. 6 ustawy o świadczeniach rodzinnych) przy podwyższeniu zasiłku macierzyńskiego 311, 319 i 327 do świadczenia rodzicielskiego: `place zasilek-zus dodaj --pobiera-zasilek-bezrobotnych tak|nie`, to samo pole w oknie i na stronie. Przy „tak” trzeba podać kwotę tego zasiłku pomniejszoną o zaliczkę na PIT (`--kwota-zasilku-bezrobotnego`); program liczy z niej różnicę do świadczenia rodzicielskiego (ust. 6) i nie zgaduje kwoty, więc brak kwoty odmawia. Kwota bez „tak” odmawia. Migracje 0102 i 0103.
@@ -67,6 +68,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmieniono
 
+- Okres ubezpieczenia, który zaczyna się w trakcie miesiąca, przy pełnym ZUS i składkach preferencyjnych nie jest już odmową: program liczy składki od najniższej podstawy zmniejszonej proporcjonalnie do dni (art. 18 ust. 9 ustawy o systemie ubezpieczeń społecznych). Start 13.07.2026 z podstawą 5 652,00 zł daje 3 464,13 zł. Mały ZUS Plus za część miesiąca nadal wymaga wpisu kwoty ręcznie.
 - Zasiłek chorobowy 313 wymaga przyczyny z art. 11 ust. 2 ustawy zasiłkowej (`--przyczyna-100`, wybierana też na stronie i w oknie): `brak` to 80 %, ciąża, dawca albo wypadek w drodze to 100 %. Bez przyczyny program odmawia.
 - Podstawa zasiłku płatnika (ponad 20 ubezpieczonych) bierze odpowiedzi za 12 miesięcy: połowa czasu pracy (`--czas-pracy`, art. 38 ust. 2 i 3) i kwotę uzupełnienia z art. 37 ust. 2. Miesiąc „nie” wypada ze średniej, a brak odpowiedzi odmawia. Dotychczas wszystkie 12 miesięcy wchodziło do średniej, co zaniżyło podstawę.
 - Zasiłek za 31. dzień miesiąca (kody 311, 312, 313, 319, 327) jest liczony jak pozostałe dni (art. 11 ust. 4); dotychczas program obcinał miesiąc do 30 dni.

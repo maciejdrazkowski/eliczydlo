@@ -126,6 +126,7 @@ def test_ulga_na_start_w_granicy_szesciu_miesiecy_przechodzi(tmp_path, conn):
         obowiazuje_od=date(2026, 1, 13),
         obowiazuje_do=date(2026, 7, 12),
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+        byly_pracodawca=False,
     )
     assert ulga_id > 0
 
@@ -142,6 +143,7 @@ def test_ulga_na_start_dluzsza_niz_szesc_miesiecy_odmawia(tmp_path, conn):
             obowiazuje_od=date(2026, 1, 13),
             obowiazuje_do=date(2026, 7, 14),
             podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=False,
         )
 
 
@@ -157,7 +159,104 @@ def test_ulga_na_start_bez_daty_konca_odmawia(tmp_path, conn):
             obowiazuje_od=date(2026, 1, 13),
             obowiazuje_do=None,
             podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=False,
         )
+
+
+def test_ulga_na_start_bez_odpowiedzi_o_pracodawce_odmawia(tmp_path, conn):
+    uid = _osoba(conn)
+    oid = _okres(conn, uid)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="ulga_na_start",
+            obowiazuje_od=date(2026, 1, 13),
+            obowiazuje_do=date(2026, 7, 12),
+            podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=None,
+        )
+    assert blad.value.kod == "podatki.ulga_bez_odpowiedzi"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_ulga_na_start_dla_bylego_pracodawcy_odmawia(tmp_path, conn):
+    """Odpowiedź „tak” wyłącza ulgę i nie zostawia wiersza w kartotece."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="ulga_na_start",
+            obowiazuje_od=date(2026, 1, 13),
+            obowiazuje_do=date(2026, 7, 12),
+            podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=True,
+        )
+    assert blad.value.kod == "podatki.ulga_byly_pracodawca"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_preferencje_odmawiaja_po_okresie_skonczonym_mniej_niz_60_miesiecy_temu(tmp_path, conn):
+    """Poprzedni okres skończył się 30.06.2025, a nowy zaczyna się 1.01.2026: od tej
+    daty do końca okresu poprzedniego jest 6 miesięcy, mniej niż 60 (art. 18a ust. 2
+    pkt 1 u.s.u.s.)."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2024, 1, 1), obowiazuje_do=date(2025, 6, 30), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+        )
+    assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_preferencje_przechodza_po_przerwie_ponad_60_miesiecy(tmp_path, conn):
+    """Poprzedni okres skończył się 30.06.2019, czyli ponad 60 miesięcy przed 1.01.2026."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2018, 1, 1), obowiazuje_do=date(2019, 6, 30), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu="05 70 00")
+
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+    zapis = ub.ulgi_okresu(conn, oid)[0]
+    assert zapis.id == ulga_id
+    assert zapis.byly_pracodawca is False
+
+
+def test_maly_zus_plus_nie_przyjmuje_odpowiedzi_o_pracodawce(tmp_path, conn):
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 90 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="maly_zus_plus",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18c",
+            byly_pracodawca=True,
+        )
+    assert blad.value.kod == "podatki.ulga"
 
 
 def test_inny_rodzaj_ulgi_nie_podlega_limitowi_szesciu_miesiecy(tmp_path, conn):
@@ -171,6 +270,7 @@ def test_inny_rodzaj_ulgi_nie_podlega_limitowi_szesciu_miesiecy(tmp_path, conn):
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=date(2027, 12, 31),
         podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+        byly_pracodawca=None,
     )
     assert ulga_id > 0
     assert ub.ulgi_okresu(conn, oid)[0].rodzaj == "maly_zus_plus"

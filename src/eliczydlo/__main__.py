@@ -8174,6 +8174,7 @@ def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
             obowiazuje_od_tekst=args.od,
             obowiazuje_do_tekst=args.do,
             podstawa_prawna=args.podstawa_prawna,
+            byly_pracodawca=None if args.byly_pracodawca is None else args.byly_pracodawca == "tak",
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -14556,6 +14557,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ulga_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--podstawa-prawna", required=True)
+    ulga_parser.add_argument(
+        "--byly-pracodawca",
+        choices=("tak", "nie"),
+        default=None,
+        help="czy działalność jest wykonywana na rzecz byłego pracodawcy (wymagane przy ulga_na_start "
+        "i preferencyjne_skladki, przy maly_zus_plus pomiń)",
+    )
 
     skladka_reczna_parser = podatki_sub.add_parser(
         "skladka-reczna",

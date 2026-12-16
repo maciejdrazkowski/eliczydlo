@@ -927,6 +927,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         obowiazuje_od_tekst=_R8_START.isoformat(),
         obowiazuje_do_tekst=None,
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+        byly_pracodawca=False,
     ),
     "pobierz_historie_ubezpieczenia": (
         lambda cfg, conn: uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, 1)

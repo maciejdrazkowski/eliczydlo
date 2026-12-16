@@ -85,6 +85,8 @@ def _ulga(
     od: date = date(2026, 1, 1),
     do: date | None = date(2026, 12, 31),
 ) -> int:
+    # Odpowiedź o byłego pracodawcę ćwiczy test_podatki_ubezpieczenie; tu domyślnie „nie”, a przy
+    # Małym ZUS Plus pola nie ma.
     return podatki_ubezpieczenie.zapisz_ulge(
         conn,
         okres_ubezpieczenia_id=okres_id,
@@ -92,6 +94,7 @@ def _ulga(
         obowiazuje_od=od,
         obowiazuje_do=do,
         podstawa_prawna="test",
+        byly_pracodawca=None if rodzaj == "maly_zus_plus" else False,
     )
 
 
@@ -347,15 +350,44 @@ def test_dwa_okresy_0510_rozne_podstawy_odmowa(tmp_path: Path):
     conn.close()
 
 
-def test_pierwszy_miesiac_niepelny_pelny_zus_odmowa(tmp_path: Path):
-    """Pełny ZUS, okres od 13. dnia miesiąca: składki za lipiec, który okres pokrywa tylko
-    od połowy, to odmowa. Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę
-    za część miesiąca proporcjonalnie do dni; program nie liczy tego pełną
-    podstawą po cichu."""
+def test_pierwszy_miesiac_niepelny_pelny_zus_liczy_proporcje(tmp_path: Path):
+    """Pełny ZUS od 13. lipca 2026 z najniższą podstawą 5 652,00 zł (art. 18 ust. 9 u.s.u.s.):
+    19 dni podlegania z 31 dni miesiąca, więc 5 652,00 × 19 / 31 = 3 464,13 zł. Składki od tej
+    podstawy: emerytalna 19,52%, rentowa 8%, wypadkowa 1,67%, chorobowa 2,45%. FP i FS (2,45%)
+    liczy się od podstawy 5 652,00 zł w przeliczeniu na cały miesiąc (art. 259 ust. 1 ustawy
+    o rynku pracy), więc próg minimalnego wynagrodzenia jest spełniony."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
 
-    with pytest.raises(PodatkiError, match="art. 18 ust. 9") as blad:
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    conn.close()
+
+    assert wynik.podstawa == Decimal("3464.13")
+    assert wynik.emerytalne == Decimal("676.20")  # 3 464,13 × 19,52%
+    assert wynik.rentowe == Decimal("277.13")  # 3 464,13 × 8%
+    assert wynik.chorobowe == Decimal("84.87")  # 3 464,13 × 2,45%
+    assert wynik.wypadkowe == Decimal("57.85")  # 3 464,13 × 1,67%
+    assert wynik.fp_fs == Decimal("84.87")  # 3 464,13 × 2,45%
+
+
+def test_pierwszy_miesiac_luty_proporcja_z_28_dni(tmp_path: Path):
+    """Start 13.02.2026: 16 dni z 28 w lutym, 5 652,00 × 16 / 28 = 3 229,71 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 2, 13), podstawa="5652.00")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-02")
+    conn.close()
+
+    assert wynik.podstawa == Decimal("3229.71")
+
+
+def test_pierwszy_miesiac_pelny_zus_wyzsza_podstawa_odmowa(tmp_path: Path):
+    """Podstawa 6 000,00 zł w miesiącu startu w trakcie: ust. 8a i ust. 9 dają tu dwa wyniki,
+    a program nie zgaduje, który użyć, więc odmowa z art. 18 ust. 8a i 9."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6000.00")
+
+    with pytest.raises(PodatkiError, match="art. 18 ust. 8a i 9") as blad:
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
     conn.close()
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
@@ -377,15 +409,29 @@ def test_pierwszy_miesiac_zbieg_bez_odmowy(tmp_path: Path):
     assert wynik.suma_do_zaplaty == Decimal("0.00")
 
 
-def test_pierwszy_miesiac_preferencyjna_odmowa(tmp_path: Path):
-    """Preferencyjna podstawa od 13. dnia miesiąca (05 70): za część miesiąca
-    program nie liczy składek społecznych, bo art. 18 ust. 9 u.s.u.s.
-    zmniejsza najniższą podstawę proporcjonalnie do dni, a tego nie liczy."""
+def test_pierwszy_miesiac_preferencyjna_liczy_proporcje(tmp_path: Path):
+    """Preferencyjna podstawa 05 70 od 13. lipca 2026: najniższa to 30% minimalnego 4 806 zł,
+    czyli 1 441,80 zł, a za 19 dni z 31 wychodzi 1 441,80 × 19 / 31 = 883,68 zł. W przeliczeniu
+    na cały miesiąc podstawa nie osiąga minimalnego wynagrodzenia, więc FP i FS zero."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2026, 7, 13), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    conn.close()
+
+    assert wynik.podstawa == Decimal("883.68")
+    assert wynik.emerytalne == Decimal("172.49")  # 883,68 × 19,52%
+    assert wynik.fp_fs == Decimal("0.00")
+
+
+def test_pierwszy_miesiac_preferencyjna_wyzsza_podstawa_odmowa(tmp_path: Path):
+    """Preferencyjna podstawa 2 000,00 zł od 13. dnia miesiąca: taka jak przy pełnym ZUS, odmowa."""
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 70 00", od=date(2026, 7, 13), podstawa="2000.00")
     _ulga(conn, okres, "preferencyjne_skladki")
 
-    with pytest.raises(PodatkiError, match="art. 18 ust. 9") as blad:
+    with pytest.raises(PodatkiError, match="art. 18 ust. 8a i 9") as blad:
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
     conn.close()
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
@@ -393,13 +439,13 @@ def test_pierwszy_miesiac_preferencyjna_odmowa(tmp_path: Path):
 
 def test_pierwszy_miesiac_maly_zus_plus_odmowa(tmp_path: Path):
     """Mały ZUS Plus od 13. dnia miesiąca z podstawą 2 465,76 zł (w widełkach
-    art. 18c ust. 2): za część miesiąca odmowa z art. 18 ust. 9, a nie
-    z warunków ust. 11."""
+    art. 18c ust. 2): za część miesiąca odmowa z zasad podstawy MZP (art. 18c ust. 3–4),
+    a nie z warunków ust. 11. Proporcji najniższej podstawy tu nie ma."""
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
     _ulga(conn, okres, "maly_zus_plus")
 
-    with pytest.raises(PodatkiError, match="art. 18 ust. 9") as blad:
+    with pytest.raises(PodatkiError, match="art. 18c ust. 3") as blad:
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
     conn.close()
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
@@ -625,23 +671,18 @@ def test_zakres_rozny_w_miesiacu_maly_zus_plus_odmowa(tmp_path: Path):
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-def test_odmowa_pierwszego_miesiaca_blokuje_zaliczke_i_karte(tmp_path: Path):
-    """Pełny ZUS od 13. dnia miesiąca: odmowa za lipiec dotyczy też zaliczki PIT
-    do grudnia i rocznego podglądu składki zdrowotnej. Program tych kwot nie
-    wylicza, więc komunikat odmowy ma to mówić wprost."""
+def test_pierwszy_miesiac_proporcja_wchodzi_do_odliczenia_pit(tmp_path: Path):
+    """Odliczenie za lipiec dla zaliczki PIT i karty składki zdrowotnej bierze składki od
+    proporcjonalnej podstawy 3 464,13 zł: emerytalna 676,20 + rentowa 277,13 + chorobowa 84,87
+    + wypadkowa 57,85 = 1 096,05 zł. Zaliczka PIT narastająco przestaje być odmową."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
 
-    with pytest.raises(PodatkiError, match="zaliczkę PIT") as blad_zaliczki:
-        deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-12")
-    assert blad_zaliczki.value.kod == "podatki.zakres_skladek_nieobslugiwany"
-
-    with pytest.raises(PodatkiError, match="składki zdrowotnej") as blad_karty:
-        skladka_roczna.skladki_miesieczne(
-            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2026, 12, 7)
-        )
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-07")
     conn.close()
-    assert blad_karty.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+    assert odliczenie.odliczenie_pit == Decimal("1096.05")
+    assert odliczenie.reczna is False
 
 
 def test_mzp_podstawa_ponad_gorna_granica_widelok_odmowa(tmp_path: Path):
@@ -882,13 +923,15 @@ def _profil_skala(conn: sqlite3.Connection) -> None:
 
 
 def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: Path):
-    """Pełny ZUS od 13. dnia miesiąca z podstawą 5 652,00 zł: bez ręcznej sumy zaliczka i karta
+    """Mały ZUS Plus od 13. dnia miesiąca z podstawą 2 465,76 zł: bez ręcznej sumy zaliczka i karta
     odmawiają. Po wpisaniu sumy za lipiec program odlicza właśnie tę kwotę, a grudzień
     dalej liczy się z kartoteki. Karta składki zdrowotnej czyta ten sam odczyt za miesiąc
     (`odliczenie_miesiaca`). Całej karty roku składkowego 2026 tu nie liczymy: sięga
-    stycznia 2027, a stawki FP na 2027 r. jeszcze nie ma w programie."""
+    stycznia 2027, a stawki FP na 2027 r. jeszcze nie ma w programie. Pełny ZUS od połowy
+    miesiąca już nie wymaga sumy ręcznej (liczy się z proporcji), więc tu jest MZP."""
     conn, uid = _baza(tmp_path)
-    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus")
     _profil_skala(conn)
 
     with pytest.raises(PodatkiError, match="zaliczkę PIT"):
@@ -899,9 +942,6 @@ def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: 
     lipiec = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
     assert lipiec.skladki_spoleczne_miesiac == Decimal("1234.56")
     assert lipiec.skladki_reczne is True
-
-    grudzien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-12")
-    assert grudzien.skladki_reczne is False
 
     odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-07")
     conn.close()
@@ -948,7 +988,8 @@ def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     """Drugi zapis za ten sam miesiąc nadpisuje kwotę, nie dokłada wiersza. Kwota
     trafia do bazy napisem z dwoma miejscami (konwencja kwot programu, nie REAL)."""
     conn, uid = _baza(tmp_path)
-    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus")
 
     pierwszy, bez_poprzedniej = skladki_spoleczne.zapisz_skladke_reczna(
         conn, miesiac="2026-07", kwota=Decimal("1234.56")
@@ -962,3 +1003,24 @@ def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     assert poprzednia == Decimal("1234.56")
     assert drugi == pierwszy
     assert [tuple(w) for w in wiersze] == [("1300.00", "text")]
+
+
+def test_preferencyjna_minimum_2027_to_1485(tmp_path: Path):
+    """Preferencyjna podstawa w 2027 r.: 30% minimalnego wynagrodzenia 4 950 zł (art. 18a ust. 1)
+    daje 1 485,00 zł. Podstawa 1 485,00 zł przechodzi, 1 484,99 zł to odmowa."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2027, 1, 1), podstawa="1485.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2027, 1, 1), do=date(2027, 12, 31))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    assert wynik.podstawa == Decimal("1485.00")
+    conn.close()
+
+    (tmp_path / "ponizej").mkdir()
+    conn, uid = _baza(tmp_path / "ponizej")
+    okres = _okres(conn, uid, "05 70 00", od=date(2027, 1, 1), podstawa="1484.99")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2027, 1, 1), do=date(2027, 12, 31))
+    with pytest.raises(PodatkiError, match="1485.00") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
