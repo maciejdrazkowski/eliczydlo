@@ -104,6 +104,7 @@ from eliczydlo.ksef.dosylka import (
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.place import pit11 as place_pit11
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
@@ -277,6 +278,12 @@ def _okres_po_koncu(okres: str, koniec: date | None) -> bool:
     """Czy miesiąc `RRRR-MM` zaczyna się po dniu `koniec`. Miesiąc, w którym podmiot jeszcze
     istniał (także ostatni, niepełny), po koniec nie wypada."""
     return koniec is not None and okres > _okres_z_daty(koniec)
+
+
+def _miesiac_wstecz(okres: str, miesiace: int) -> str:
+    """`RRRR-MM` cofnięty o `miesiace` miesięcy."""
+    indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 - miesiace
+    return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
 
 
 def _okresy_do_konca(
@@ -872,10 +879,13 @@ def _termin_zaliczki_cit(
             raise
         return None, _BRAK_KARTOTEKI_CIT
 
+    # Zaliczka kwartalna obejmuje trzy miesiące kończące się miesiącem rozliczeniowym, więc odpada
+    # dopiero wtedy, gdy jej PIERWSZY miesiąc jest po wykreśleniu, a nie gdy po nim jest miesiąc rozliczeniowy.
+    wstecz = 2 if podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek == "kwartalna" else 0
     dzien_terminu, opis = terminarz_model.REGULA_ZALICZKA_CIT
     for miesiac in miesiace:
-        # Zaliczka za miesiąc po wykreśleniu nie powstaje, więc nie ma ani terminu, ani braku.
-        if _okres_po_koncu(miesiac, koniec):
+        # Zaliczka, której okres zaczyna się po wykreśleniu, nie powstaje, więc nie ma ani terminu, ani braku.
+        if _okres_po_koncu(_miesiac_wstecz(miesiac, wstecz), koniec):
             return None, None
         rok_m, numer_m = int(miesiac[:4]), int(miesiac[5:7])
         rok_t, numer_t = (rok_m + 1, 1) if numer_m == 12 else (rok_m, numer_m + 1)

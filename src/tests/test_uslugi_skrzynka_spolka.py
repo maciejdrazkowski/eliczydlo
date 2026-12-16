@@ -773,7 +773,7 @@ def test_kalendarz_publikacji_nie_trafia_do_skrzynki_spolki(
 _WYKRESLENIE = date(2028, 3, 20)
 
 
-def _spolka_z_okresami(tmp_path: Path) -> Podmiot:
+def _spolka_z_okresami(tmp_path: Path, czestotliwosc: str = "miesieczna") -> Podmiot:
     """Spółka z VAT miesięcznym i dwoma okresami obrotowymi: 2027 pełnym i 2028,
     który wykreślenie 20.03.2028 przycina do dnia wykreślenia."""
     podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-wykreslona", NIP_TESTOWY_SPOLKA)
@@ -787,7 +787,7 @@ def _spolka_z_okresami(tmp_path: Path) -> Podmiot:
             podmiot.conn, kontekst=kontekst, nazwa=nazwa, data_od=od, data_do=do
         )
     osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
-    _ustal_kartoteke(podmiot, "miesieczna")
+    _ustal_kartoteke(podmiot, czestotliwosc)
     _profil_vat_spolki(podmiot, "miesieczna")
     return podmiot
 
@@ -822,6 +822,18 @@ def test_wykreslona_spolka_zostawia_jpk_za_miesiac_wykreslenia_a_nastepnego_nie_
         for t in _terminy(podmiot, date(2028, 3, 28))
     )
     assert not any("JPK_V7" in t.opis for t in _terminy(podmiot, date(2028, 4, 26)))
+
+
+def test_kwartalna_zaliczka_z_pierwszym_miesiacem_przed_wykresleniem_zostaje(tmp_path: Path) -> None:
+    """Zaliczka CIT za I kwartał 2028 (miesiąc rozliczeniowy marzec, termin 20.04.2028) zostaje,
+    gdy spółka istniała od 1.01 do 15.02.2028: pierwszy miesiąc kwartału jest przed wykreśleniem."""
+    podmiot = _spolka_z_okresami(tmp_path, czestotliwosc="kwartalna")
+    _wykresl(podmiot, date(2028, 2, 15))
+
+    terminy = _terminy(podmiot, date(2028, 2, 16))
+    assert any(
+        t.data == date(2028, 4, 20) and t.opis.startswith("Zaliczka CIT za 2028-03") for t in terminy
+    ), [t.opis for t in terminy]
 
 
 def test_wykreslona_spolka_ma_cit8_za_okres_do_dnia_wykreslenia(tmp_path: Path) -> None:
