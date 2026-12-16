@@ -30,9 +30,10 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
 import pytest
 
-from eliczydlo.bledy import BazaError, BladFormularzaFakturyError, FakturyError, KonfiguracjaError
+from eliczydlo.bledy import BazaError, FakturyError, KonfiguracjaError, KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -40,6 +41,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -541,42 +543,204 @@ def test_zakup_od_sprzedawcy_testowego_odmawia_i_nie_tworzy_dekretu(
     )
 
 
-def test_zakup_w_walucie_obcej_odmawia_i_nie_zapisuje_nic(
+def _zapisz_kurs_faktury(
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kurs_nbp: str | None,
+    tabela_nbp: str | None = None,
+    data_wykonania: str | None = None,
+) -> None:
+    conn.execute(
+        "UPDATE faktura_zakupu SET kurs_nbp = ?, tabela_nbp = ?, data_wykonania = ? WHERE id = ?",
+        (kurs_nbp, tabela_nbp, data_wykonania, faktura_id),
+    )
+    conn.commit()
+
+
+def _klient_nbp(*, tabela: str, dzien: str, kurs: str) -> httpx.Client:
+    """Atrapa api.nbp.pl: tabela A istnieje tylko dla `dzien`, dla pozostałych dni 404."""
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(f"/{dzien}/"):
+            tresc = (
+                f'[{{"table": "A", "no": "{tabela}", "effectiveDate": "{dzien}", '
+                f'"rates": [{{"code": "EUR", "mid": {kurs}}}]}}]'
+            )
+            return httpx.Response(200, content=tresc, headers={"content-type": "application/json"})
+        return httpx.Response(404)
+
+    return httpx.Client(transport=httpx.MockTransport(odpowiedz))
+
+
+def _dekret_zakupu_w_eur(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kursy_client: httpx.Client | None = None,
+) -> ksiegi_dokumenty.WynikDekretacjiZakupu:
+    return ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu w walucie obcej"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        kursy_client=kursy_client,
+    )
+
+
+def test_zakup_w_walucie_obcej_z_kursem_z_faktury_daje_dekret_w_zlotych(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Faktura zakupu w EUR nie ma dekretu: dekret zapisuje kwoty jako złote,
-    więc kwota 100,00 EUR trafiłaby do ksiąg jako 100,00 zł.
+    """Faktura 1000,00 EUR netto i 230,00 EUR VAT, wystawiona 10.03.2027 bez daty
+    wykonania. Dzień operacji to dzień wystawienia, więc dzień kursu faktury (9.03.2027,
+    dzień roboczy przed wystawieniem) jest dniem operacji i kurs z faktury wygrywa.
+    Ręcznie: 1000,00 x 4,3100 = 4310,00 zł; 230,00 x 4,3100 = 991,30 zł. Dekret i rejestr
+    VAT dostają te same złotówki, a kurs zostaje przy dekrecie. Sieć nie jest potrzebna."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+    _zapisz_kurs_faktury(conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
 
-    Odmowa biegnie przed `with operacja`, więc po niej nie ma ani dekretu,
-    ani zapisu, ani wiersza rejestru VAT. Pole „waluta” w wyjątku wskazuje,
-    co odmówiło."""
+    wynik = _dekret_zakupu_w_eur(cfg, conn, faktura_id)
+
+    kwoty = {(z.konto_numer, z.strona): z.kwota for z in ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)}
+    assert kwoty[("402", "Wn")] == Decimal("4310.00")
+    assert kwoty[("222", "Wn")] == Decimal("991.30")
+    assert wynik.kurs is not None
+    assert (wynik.kurs.zrodlo, wynik.kurs.kurs, wynik.kurs.data_kursu) == (
+        "faktura",
+        Decimal("4.3100"),
+        date(2027, 3, 9),
+    )
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM rejestr_vat_zakup WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert Decimal(str(wiersz["k_42"])) == Decimal("4310.00")
+    assert Decimal(str(wiersz["k_43"])) == Decimal("991.30")
+
+    kurs_przy_dekrecie = conn.execute(
+        "SELECT kurs, zrodlo, tabela_nbp, data_kursu, netto_waluty, vat_waluty "
+        "FROM dekret_kurs_waluty WHERE dekret_id = ?",
+        (wynik.dekret_id,),
+    ).fetchone()
+    assert tuple(kurs_przy_dekrecie) == (
+        "4.3100",
+        "faktura",
+        "173/A/NBP/2027",
+        "2027-03-09",
+        "1000.00",
+        "230.00",
+    )
+
+
+def test_zakup_w_walucie_obcej_bierze_kurs_nbp_gdy_operacja_wypada_przed_dniem_kursu_faktury(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Wykonanie 8.03.2027 (poniedziałek), wystawienie 10.03.2027. Kurs z faktury to kurs
+    z 9.03, a dzień roboczy przed 8.03 to 5.03 (6 i 7.03 to sobota i niedziela). Kurs
+    z faktury nie jest więc kursem dnia operacji: program bierze kurs NBP z 5.03.2027
+    i zapisuje go przy dekrecie. Ręcznie: 1000,00 x 4,2950 = 4295,00 zł;
+    230,00 x 4,2950 = 987,85 zł. Dekret datowany dniem operacji, zaksięgowany dniem wystawienia."""
+    monkeypatch.setattr(kursy_nbp, "_dzis", lambda: date(2027, 3, 20))
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+    _zapisz_kurs_faktury(
+        conn,
+        faktura_id,
+        kurs_nbp="4,3100",
+        tabela_nbp="173/A/NBP/2027",
+        data_wykonania="2027-03-08",
+    )
+
+    wynik = _dekret_zakupu_w_eur(
+        cfg,
+        conn,
+        faktura_id,
+        kursy_client=_klient_nbp(tabela="045/A/NBP/2027", dzien="2027-03-05", kurs="4.2950"),
+    )
+
+    assert wynik.kurs is not None
+    assert (wynik.kurs.zrodlo, wynik.kurs.kurs, wynik.kurs.data_kursu) == (
+        "nbp",
+        Decimal("4.2950"),
+        date(2027, 3, 5),
+    )
+    kwoty = {(z.konto_numer, z.strona): z.kwota for z in ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)}
+    assert kwoty[("402", "Wn")] == Decimal("4295.00")
+    assert kwoty[("222", "Wn")] == Decimal("987.85")
+
+    conn.row_factory = sqlite3.Row
+    dekret = conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (wynik.dekret_id,)).fetchone()
+    assert dekret["data_operacji"] == "2027-03-08"
+    wiersz = conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert Decimal(str(wiersz["k_42"])) == Decimal("4295.00")
+    assert Decimal(str(wiersz["k_43"])) == Decimal("987.85")
+
+
+def test_zakup_w_walucie_obcej_bez_kursu_odmawia_bez_zapisu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Faktura bez kursu, a NBP nie odpowiada: dekret się nie tworzy, bo program nie
+    zgaduje kursu. Odmowa biegnie przed `with operacja`, więc nie ma ani dekretu, ani
+    zapisu, ani wiersza rejestru VAT, ani kursu przy dekrecie."""
+    monkeypatch.setattr(kursy_nbp, "_dzis", lambda: date(2027, 3, 20))
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
 
-    with pytest.raises(BladFormularzaFakturyError) as exc:
-        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+    with pytest.raises(KsiegiError) as exc:
+        _dekret_zakupu_w_eur(
             cfg,
             conn,
-            kontekst=kontekst_testowy("dekretacja zakupu w walucie obcej"),
-            faktura_id=faktura_id,
-            konto_kosztu="402",
-            termin=_TERMIN,
-            odliczenie="pelne",
-            proporcja=None,
-            srodek_trwaly=False,
+            faktura_id,
+            kursy_client=httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500))),
         )
-    assert exc.value.pole == "waluta"
+    assert exc.value.kod == "ksiegi.brak_kursu_waluty"
 
-    conn.row_factory = None
-    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
-    assert (
-        conn.execute(
-            "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
-            (faktura_id,),
-        ).fetchone()[0]
-        == 0
+    for tabela in ("dekret", "zapis", "rejestr_vat_zakup", "dekret_kurs_waluty"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0  # noqa: S608 — stała nazwa tabeli
+
+
+def test_zakup_w_walucie_obcej_wykonanie_po_wystawieniu_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret datuje się dniem wystawienia, więc wykonanie po wystawieniu nie ma gdzie
+    wejść. Program odmawia przed kursem i zapisem, zamiast wybrać datę za użytkownika."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+    _zapisz_kurs_faktury(
+        conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027", data_wykonania="2027-03-12"
     )
+
+    with pytest.raises(KsiegiError) as exc:
+        _dekret_zakupu_w_eur(cfg, conn, faktura_id)
+    assert exc.value.kod == "ksiegi.zakup_wykonanie_po_wystawieniu"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_kurs_przy_dekrecie_nie_zmienia_sie_po_zapisie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Kurs jest częścią dowodu: po zapisie nie da się go zmienić ani skasować."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+    _zapisz_kurs_faktury(conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    wynik = _dekret_zakupu_w_eur(cfg, conn, faktura_id)
+
+    with pytest.raises(sqlite3.DatabaseError):
+        conn.execute("UPDATE dekret_kurs_waluty SET kurs = '9.0000' WHERE dekret_id = ?", (wynik.dekret_id,))
+    with pytest.raises(sqlite3.DatabaseError):
+        conn.execute("DELETE FROM dekret_kurs_waluty WHERE dekret_id = ?", (wynik.dekret_id,))
 
 
 def test_faktura_bez_dowodu_odmawia_zamiast_dekretowac_bez_mostu(

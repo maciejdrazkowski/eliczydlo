@@ -554,26 +554,34 @@ def test_dekret_zakup_faktury_testowej_odmawia_kodem_1_z_droga_wyjscia(
     assert _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen") == wpisy_przed
 
 
-def test_dekret_zakup_w_walucie_obcej_odmawia_kodem_1_bez_sladu(spolka: Path, capsys) -> None:
-    """Faktura zakupu w EUR: polecenie odmawia kodem 1 z komunikatem o walucie,
-    a nie śladem stosu (`main` łapie `FakturyError`, a odmowa waluty jest
-    `BladFormularzaFakturyError`), i nie zapisuje niczego."""
+def test_dekret_zakup_w_walucie_obcej_z_kursem_z_faktury_wypisuje_kurs(
+    spolka: Path, capsys
+) -> None:
+    """Faktura zakupu w EUR z kursem w fakturze (9.03.2027, dzień przed wystawieniem):
+    polecenie księguje dekret w złotych, wypisuje kurs i jego tabelę i zasila rejestr VAT
+    tą samą kwotą. Ręcznie: 1000,00 x 4,3100 = 4310,00 zł; 230,00 x 4,3100 = 991,30 zł.
+    Kurs jest w fakturze, więc sieć nie jest potrzebna."""
     faktura_id = _wstaw_fakture_zakupu(spolka, waluta="EUR")
-    wpisy_przed = _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen")
+    conn = db.polacz(_baza(spolka))
+    conn.execute(
+        "UPDATE faktura_zakupu SET kurs_nbp = '4,3100', tabela_nbp = '173/A/NBP/2027' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    conn.close()
 
-    kod = main([
+    assert main([
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
         "--srodek-trwaly", "nie",
-    ])
+    ]) == 0
 
-    assert kod == 1
     wyjscie = capsys.readouterr().out
-    assert "BŁĄD:" in wyjscie and "walucie obcej" in wyjscie
-    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
-    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
-    assert _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen") == wpisy_przed
+    assert "kurs EUR 4,3100 (tabela 173/A/NBP/2027, dzień kursu 2027-03-09, z faktury)" in wyjscie
+    assert "zasilono rejestr VAT (zakup)" in wyjscie
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 1
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret_kurs_waluty") == 1
 
 
 def test_dekret_zakup_zwyklej_faktury_wypisuje_rejestr_vat(
