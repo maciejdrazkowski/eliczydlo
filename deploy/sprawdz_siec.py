@@ -76,7 +76,7 @@ def proba_httpx() -> str:
     from eliczydlo.klienci import sesja  # noqa: PLC0415
 
     sesja.ustaw_proxy_z_poswiadczen()
-    return str(httpx.get("https://wl-api.mf.gov.pl/", timeout=30).status_code)
+    return str(httpx.get("https://wykazpodatnikowvat.mf.gov.pl/", timeout=30).status_code)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.httpx:
         try:
             status = proba_httpx()
-            wyniki.append((True, f"httpx przez klienci.sesja -> https://wl-api.mf.gov.pl/ HTTP {status}"))
+            wyniki.append((True, f"httpx przez klienci.sesja -> https://wykazpodatnikowvat.mf.gov.pl/ HTTP {status}"))
         except Exception as blad:  # noqa: BLE001 - każdy błąd to wynik kontraktu, nie wyjątek skryptu
             wyniki.append((False, f"httpx przez klienci.sesja: {type(blad).__name__}: {blad}"))
     for ok, opis in wyniki:
