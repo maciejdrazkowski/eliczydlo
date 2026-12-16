@@ -142,6 +142,8 @@ MAPA: dict[str, Wpis] = {
     "zamknij_rok": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
+    "zapisz_zakonczenie_dzialalnosci": Wpis("remanenty", "4"),
+    "zapisz_spis_zakonczenia": Wpis("remanenty", "4"),
     "eksportuj_remanenty": Wpis("remanenty", "4"),
     "zarejestruj_zalacznik_roczny": Wpis("rozliczenie_roczne", "4"),
     # Wersja dla strony (bajty z przeglądarki zamiast ścieżki z QFileDialog).
@@ -156,6 +158,7 @@ MAPA: dict[str, Wpis] = {
     "oznacz_zakup_jako_nie_srodek": Wpis("srodki_trwale", "4"),
     "zaksieguj_odpis": Wpis("srodki_trwale", "4"),
     "zbadz_skladnik": Wpis("srodki_trwale", "4"),
+    "zmien_stawke_roku": Wpis("srodki_trwale", "4"),
     "uzupelnij_dane_jpk_st": Wpis("srodki_trwale", "4"),
     "generuj_jpk_v7k": Wpis("vat_jpk", "4"),
     "generuj_jpk_v7m": Wpis("vat_jpk", "4"),

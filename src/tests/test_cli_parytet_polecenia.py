@@ -106,6 +106,33 @@ def test_ubezpieczony_okres_i_ulga_przez_cli(repo, monkeypatch, capsys):
     assert len(_zapytaj(repo, "SELECT id FROM ulga_skladkowa")) == 1
 
 
+def test_wakacje_skladkowe_przez_cli_tylko_na_caly_miesiac(repo, monkeypatch):
+    """Wakacje składkowe (art. 17a) wpisuje właściciel przez CLI na jeden pełny miesiąc:
+    zapis od 2 do 31.12 jest odrzucony, zapis 1–31.12 przechodzi."""
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112345\n"))
+    assert _uruchom(
+        repo, "podatki", "profil-ubezpieczonego",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
+    ) == 0
+    osoby = _zapytaj(repo, "SELECT id FROM ubezpieczony")
+    assert _uruchom(
+        repo, "podatki", "okres-ubezpieczenia",
+        "--ubezpieczony", str(osoby[0]["id"]), "--kod-tytulu", "05 10 00",
+        "--od", "2026-01-01", "--zakres", "emerytalne", "rentowe", "chorobowe",
+        "wypadkowe", "zdrowotne", "--podstawa-zdrowotnej", "dochod",
+    ) == 0
+    okresy = _zapytaj(repo, "SELECT id FROM okres_ubezpieczenia")
+    wspolne = [
+        "podatki", "ulga-skladkowa",
+        "--okres-ubezpieczenia", str(okresy[0]["id"]), "--rodzaj", "wakacje_skladkowe",
+        "--podstawa-prawna", "art. 17a ustawy o systemie ubezpieczeń społecznych",
+    ]
+    assert _uruchom(repo, *wspolne, "--od", "2026-12-02", "--do", "2026-12-31") == 1
+    assert _zapytaj(repo, "SELECT id FROM ulga_skladkowa") == []
+    assert _uruchom(repo, *wspolne, "--od", "2026-12-01", "--do", "2026-12-31") == 0
+    assert len(_zapytaj(repo, "SELECT id FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'")) == 1
+
+
 def test_okres_zbiegu_zapisuje_podstawe_z_etatu_z_flagi(repo, monkeypatch):
     """Zbieg tytułów (05 10, tylko zdrowotna) z podstawą E i R z etatu: flaga
     `--podstawa-etat` trafia do kartoteki w zapisie dziesiętnym."""

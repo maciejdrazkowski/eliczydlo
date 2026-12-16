@@ -6,7 +6,7 @@ Ministra Rodziny, Pracy i Polityki Społecznej z 9.04.2026 (Dz.U. 2026 poz. 518)
 
 ## Moduły
 
-- `kedu.py`: deklaracja DRA za miesiąc (`buduj_xml`), zgłoszenia osobowe ZUA i ZZA
+- `kedu.py`: deklaracja DRA za miesiąc (`buduj_xml`), w styczniu i w pierwszym miesiącu Małego ZUS Plus blok ZUSDRA2 (DRA cz. II, `DaneDraCz2`), zgłoszenia osobowe ZUA i ZZA
   (`buduj_zgloszenie_xml`), wyrejestrowanie ZWUA (`buduj_wyrejestrowanie_xml`), zgłoszenie płatnika
   ZPA (`buduj_zgloszenie_platnika_xml`), terminy (`termin_zgloszenia`, `termin_wyrejestrowania`).
 - `kedu_platnika.py`: deklaracja DRA płatnika z pracownikami i imienne raporty RCA.

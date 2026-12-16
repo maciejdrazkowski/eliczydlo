@@ -1,0 +1,163 @@
+"""Zakończenie działalności na stronie remanentów, gdy config ma już `data_zakonczenia`.
+
+Spis z natury na dzień zakończenia i wykaz składników są dostępne dopiero z datą w configu.
+Remanent początkowy roku zakończenia wpisuje test przez `baza_ksiegowa`, bo spis bez początku
+roku odmawia. Wartości liczone ręcznie: 1 × 4 000 zł przy VAT 23 % (920 zł) i 2 × 500 zł przy
+VAT 8 % (80 zł), razem 5 000 zł wartości i 1 000 zł podatku należnego."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.web.formaty import kwota
+from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
+from tests.web.dane_testowe import ROK
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP, zaloguj
+
+TOKEN = "token-spisu-zakonczenia-0123456789"
+FRAZA_ZAPISU = "ZAPISZ ZAKOŃCZENIE"
+FRAZA_SPISU = "ZAPISZ SPIS ZAKOŃCZENIA"
+KONIEC = "2026-12-31"
+
+
+@pytest.fixture
+def ustawienia(podmiot_web: Path, zegar) -> UstawieniaWeb:
+    """Config z datą zakończenia wklejoną tak, jak robi to właściciel po `dzialalnosc zakonczenie`."""
+    tekst = podmiot_web.read_text(encoding="utf-8")
+    assert "[dzialalnosc]\n" in tekst
+    podmiot_web.write_text(
+        tekst.replace("[dzialalnosc]\n", f"[dzialalnosc]\ndata_zakonczenia = {KONIEC}\n", 1),
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=podmiot_web)
+    return UstawieniaWeb(
+        cfg=cfg,
+        konta=ustawienia_kont(cfg),
+        klucz_totp=KLUCZ_TOTP,
+        klucz_sesji=KLUCZ_SESJI,
+        zegar=zegar,
+    )
+
+
+def _zasiej_poczatkowy(baza) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        baza, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"), pozycje=[]
+    )
+
+
+def _remanent_koncowy(baza) -> tuple[str, str] | None:
+    wiersz = baza.execute("SELECT data, wartosc FROM remanent WHERE typ = 'koncowy'").fetchone()
+    return None if wiersz is None else (wiersz[0], wiersz[1])
+
+
+def test_strona_pokazuje_wykaz_i_formularz_spisu_gdy_data_jest(klient, konto, zegar, ustawienia):
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty")
+
+    assert odp.status_code == 200
+    assert f"Działalność kończy się {KONIEC}" in odp.text
+    assert "Wykaz składników majątku" in odp.text
+    assert 'action="/remanenty/zakonczenie/spis"' in odp.text
+
+
+def test_zapis_zakonczenia_gdy_data_juz_jest_w_configu_to_odmowa(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN + "z", "data": "2026-06-30", "potwierdzenie": FRAZA_ZAPISU},
+    )
+
+    assert odp.status_code != 200
+    assert baza_ksiegowa.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dzialalnosc_zakonczenie'"
+    ).fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_spis_zakonczenia")
+def test_spis_zakonczenia_liczy_wartosc_i_vat_z_pozycji(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "pozycje": "Towar A:1:szt:4000:23\nTowar B:2:szt:500:8\n",
+            "potwierdzenie": FRAZA_SPISU,
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert kwota(Decimal("5000")) in odp.text and kwota(Decimal("1000")) in odp.text
+    data, wartosc = _remanent_koncowy(baza_ksiegowa)
+    assert data == KONIEC
+    assert Decimal(wartosc) == Decimal("5000")
+    stawki = [
+        r[0]
+        for r in baza_ksiegowa.execute(
+            "SELECT p.stawka_vat FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
+            "WHERE r.typ = 'koncowy' ORDER BY p.id"
+        )
+    ]
+    assert stawki == ["23", "8"]
+
+
+def test_spis_bez_zgody_na_pusty_i_bez_pozycji_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={"csrf": csrf, "token_operacji": TOKEN + "b", "pozycje": "", "potwierdzenie": FRAZA_SPISU},
+    )
+
+    assert odp.status_code != 200
+    assert _remanent_koncowy(baza_ksiegowa) is None
+
+
+def test_spis_z_pusta_zgoda_zapisuje_zero(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "p",
+            "pozycje": "",
+            "spis_pusty": "tak",
+            "potwierdzenie": FRAZA_SPISU,
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    _, wartosc = _remanent_koncowy(baza_ksiegowa)
+    assert Decimal(wartosc) == Decimal("0")
+
+
+def test_spis_z_pozycja_bez_stawki_vat_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "v",
+            "pozycje": "Towar:1:szt:4000",
+            "potwierdzenie": FRAZA_SPISU,
+        },
+    )
+
+    assert odp.status_code != 200
+    assert _remanent_koncowy(baza_ksiegowa) is None

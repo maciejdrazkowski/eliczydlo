@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -213,6 +214,41 @@ def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, 
     assert odp.status_code == 200, odp.text
     (vat_odliczony,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") or (None,)
     assert vat_odliczony is not None
+
+
+@JDG
+def test_zaksiegowanie_leasingu_samochodu_daje_koszt_po_limicie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Faktura 1000 zł netto + 230 zł VAT, odliczenie brak: koszt 1230 zł. Samochód 200 000 zł, lit. b
+    # (150 000 zł), spłata wartości 400 zł: poza kosztem 400 × 0,25 = 100 zł, w KPiR 1130 zł.
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    limit = {
+        "leasing_wartosc_samochodu": "200000",
+        "leasing_kategoria": "b",
+        "leasing_czesc_objeta_limitem": "400",
+    }
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="brak", **limit))
+    assert odp.status_code == 200, odp.text
+    # Wpis 1 to remanent początkowy; wpis faktury ma zrodlo_typ = 'faktura_zakupu'.
+    (koszt,) = wiersz(
+        ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+    )
+    assert Decimal(koszt) == Decimal("1130.00")
+
+
+@JDG
+def test_leasing_samochodu_niepelne_pola_to_400_i_nic_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj",
+        data=_dane_zaksiegowania(csrf_sesji, leasing_wartosc_samochodu="200000"),
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
 
 
 @JDG

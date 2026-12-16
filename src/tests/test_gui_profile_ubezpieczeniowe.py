@@ -632,6 +632,18 @@ def test_tabela_pokazuje_osobe_zglaszana_przez_platnika(qtbot, watek_gotowy):
     assert ekran._tabela_osoby.item(0, 3).text() == "Osoba zgłaszana przez płatnika"
 
 
+def test_dialog_ulgi_ma_wakacje_skladkowe_i_wysyla_rodzaj(qtbot):
+    """Ulga z art. 17a jest w formularzu „Dodaj ulgę” z tą samą nazwą rodzaju co
+    w CLI i w web, a okno wysyła ją bez zmiany."""
+    dialog = _UlgaDialog("okres 12.2026")
+    qtbot.addWidget(dialog)
+    indeks = dialog._rodzaj.findData("wakacje_skladkowe")
+    assert indeks != -1
+    assert dialog._rodzaj.itemText(indeks) == "Wakacje składkowe (art. 17a)"
+    dialog._rodzaj.setCurrentIndex(indeks)
+    assert dialog._rodzaj.currentData() == "wakacje_skladkowe"
+
+
 def test_dialog_profilu_odczytuje_rola_pracownik_z_etykieta_zglaszanej(qtbot):
     """Formularz „Dodaj profil ubezpieczonego" ma pozycję o tej samej
     etykiecie co tabela, a wysyła dalej niezmienioną wartość „pracownik"."""

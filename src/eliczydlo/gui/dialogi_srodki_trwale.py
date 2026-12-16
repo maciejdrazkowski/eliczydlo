@@ -21,6 +21,7 @@ from __future__ import annotations
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
 
+    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -35,9 +36,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_procent
 from eliczydlo.gui import powloka
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
 
     PRZYCZYNY_ZBYCIA,
@@ -68,7 +71,20 @@ class PrzyjmijSrodekDialog(QDialog):
         self._pole_wartosc = QLineEdit()
         self._pole_wartosc.setPlaceholderText("np. 12 000,00")
         self._pole_stawka = QLineEdit()
-        self._pole_stawka.setPlaceholderText("np. 20 (% rocznie)")
+        self._pole_stawka.setPlaceholderText("puste = z Wykazu stawek, np. 20 (% rocznie)")
+        self._metoda = QComboBox()
+        self._metoda.addItem("liniowa (art. 22i)", "liniowa")
+        self._metoda.addItem("degresywna (art. 22k ust. 1)", "degresywna")
+        self._metoda.addItem("jednorazowa (art. 22k ust. 7)", "jednorazowa")
+        self._kategoria = QComboBox()
+        self._kategoria.addItem("nie dotyczy (nie samochód osobowy)", None)
+        self._kategoria.addItem("lit. a: elektryczny lub wodorowy, 225 000 zł", "a")
+        self._kategoria.addItem("lit. b: CO2 poniżej 50 g/km, 150 000 zł", "b")
+        self._kategoria.addItem("lit. c: CO2 od 50 g/km, 100 000 zł", "c")
+        self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
+        self._uprawnienie = QCheckBox(
+            "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"
+        )
         self._faktura = QComboBox()
         self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
         for id_faktury, opis in faktury_zakupu or []:
@@ -80,6 +96,10 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("Data przyjęcia:", self._data_przyjecia)
         formularz.addRow("Wartość początkowa:", self._pole_wartosc)
         formularz.addRow("Stawka amortyzacji roczna (%):", self._pole_stawka)
+        formularz.addRow("Metoda amortyzacji:", self._metoda)
+        formularz.addRow("Kategoria samochodu osobowego:", self._kategoria)
+        formularz.addRow("", self._uzywany)
+        formularz.addRow("", self._uprawnienie)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -112,8 +132,23 @@ class PrzyjmijSrodekDialog(QDialog):
         return parsuj_kwote(self._pole_wartosc.text())
 
     def stawka_amortyzacji_roczna(self):
-        """`Decimal` (ułamek 0-1) gotowy z `core.kwoty.parsuj_procent`."""
+        """`Decimal` (ułamek 0-1) gotowy z `core.kwoty.parsuj_procent`; `None`, gdy pole
+        puste: wtedy stawka idzie z Wykazu stawek dla KŚT."""
+        if not self._pole_stawka.text().strip():
+            return None
         return parsuj_procent(self._pole_stawka.text())
+
+    def metoda(self) -> str:
+        return self._metoda.currentData()
+
+    def kategoria_samochodu(self) -> str | None:
+        return self._kategoria.currentData()
+
+    def uzywany(self) -> bool:
+        return self._uzywany.isChecked()
+
+    def uprawnienie_jednorazowe(self) -> bool:
+        return self._uprawnienie.isChecked()
 
     def faktura_zakupu_id(self) -> int | None:
         return self._faktura.currentData()
@@ -247,6 +282,60 @@ class ZaksiegujOdpisDialog(QDialog):
 
     def miesiac(self) -> str:
         return self._pole_miesiac.text().strip()
+
+
+class ZmienStawkeDialog(QDialog):
+    """Stawka amortyzacyjna składnika na jeden rok podatkowy (art. 22i ust. 9 PIT,
+    art. 16i ust. 9 CIT). Zbiera rok, stawkę w procentach i przypadek podwyższenia PRZED
+    wywołaniem `polecenia.zmien_stawke_roku`. Termin, granice i tor sprawdza usługa;
+    dialog nie liczy i nie zna terminu."""
+
+    def __init__(self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Stawka na rok — {srodek.nazwa}")
+
+        self._pole_rok = QLineEdit()
+        self._pole_rok.setPlaceholderText("RRRR, np. 2027")
+        self._pole_stawka = QLineEdit()
+        self._pole_stawka.setPlaceholderText("np. 20 %")
+        self._przypadek = QComboBox()
+        self._przypadek.addItem("obniżenie (bez przypadku)", None)
+        for przypadek in polecenia.przypadki_podwyzszenia_stawki():
+            self._przypadek.addItem(przypadek.opis, przypadek.kod)
+
+        formularz = QFormLayout()
+        formularz.addRow("Rok podatkowy:", self._pole_rok)
+        formularz.addRow("Stawka:", self._pole_stawka)
+        formularz.addRow("Przypadek podwyższenia:", self._przypadek)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Nowa stawka obowiązuje odpisy całego wskazanego roku. Od 2027 roku "
+                "termin to zeznanie za ten rok; po nim zmiany nie ma."
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def rok(self) -> int:
+        tekst = self._pole_rok.text().strip()
+        if len(tekst) != 4 or not tekst.isdigit():
+            raise NieprawidloweDaneError("Rok podaj czterema cyframami, np. 2027.")
+        return int(tekst)
+
+    def stawka(self) -> str:
+        """Napis wpisany przez użytkownika; zamianę na ułamek robi ekran przez `core.kwoty.parsuj_procent`."""
+        return self._pole_stawka.text()
+
+    def podstawa(self) -> str | None:
+        return self._przypadek.currentData()
 
 
 class ZbadzSkladnikDialog(OknoPotwierdzenia):

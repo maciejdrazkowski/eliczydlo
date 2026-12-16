@@ -61,6 +61,7 @@ def _dane(rok: int, **nadpisz: Decimal) -> DaneRoczneP36L:
         remanent_koncowy=_D("0"),
         korekta_remanentowa=_D("0"),
         dochod_roczny=_D("49999.50"),
+        odliczenie_skladek_spolecznych=_D("0"),
         skladka_zdrowotna_roczna=_D("3000.00"),
         skladka_zdrowotna_zaplacona_w_roku=_D("2450.00"),
         odliczenie_skladki_zdrowotnej=_D("2450.00"),
