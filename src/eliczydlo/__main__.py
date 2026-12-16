@@ -1014,6 +1014,31 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.otworz_likwidacje(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi likwidacja otworz {args.data}"),
+            data_tekst=args.data,
+            podstawa=args.podstawa,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Likwidacja otwarta {wynik.data_otwarcia.isoformat()} (zdarzenie nr {wynik.likwidacja_id}).\n"
+        f"  Okres „{wynik.okres_przed_nazwa}” zamknięty na dzień {wynik.dzien_zamkniecia.isoformat()}.\n"
+        f"  Okres „{wynik.okres_likwidacji_nazwa}” do {wynik.koniec_okresu_likwidacji.isoformat()}."
+    )
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_okres_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -12158,6 +12183,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     ksiegi_okres_sub.add_parser("lista", help="pokaż okresy obrotowe")
 
+    ksiegi_likwidacja_parser = ksiegi_sub.add_parser(
+        "likwidacja", help="otwarcie likwidacji spółki: księgi zamykają się dniem przed otwarciem"
+    )
+    ksiegi_likwidacja_sub = ksiegi_likwidacja_parser.add_subparsers(dest="ksiegi_likwidacja_polecenie")
+    ksiegi_likwidacja_otworz = ksiegi_likwidacja_sub.add_parser(
+        "otworz", help="wpisz otwarcie likwidacji z datą i podstawą (uchwała albo wpis do KRS)"
+    )
+    ksiegi_likwidacja_otworz.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień otwarcia likwidacji")
+    ksiegi_likwidacja_otworz.add_argument(
+        "--podstawa", required=True, help="numer uchwały wspólników albo wpis do KRS"
+    )
+
     ksiegi_konto_parser = ksiegi_sub.add_parser("konto", help="plan kont")
     ksiegi_konto_sub = ksiegi_konto_parser.add_subparsers(dest="ksiegi_konto_polecenie")
 
@@ -12908,8 +12945,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zdarzenia_dodaj_parser.add_argument(
         "--rodzaj",
         required=True,
-        choices=("wpis_krs", "zbycie_udzialow", "zmiana_krs", "umowa_spolki", "uchwala_zatwierdzenia"),
-        help="wpis_krs, zbycie_udzialow, zmiana_krs, umowa_spolki albo uchwala_zatwierdzenia",
+        choices=(
+            "wpis_krs",
+            "zbycie_udzialow",
+            "zmiana_krs",
+            "umowa_spolki",
+            "uchwala_zatwierdzenia",
+            "wykreslenie_krs",
+        ),
+        help="wpis_krs, zbycie_udzialow, zmiana_krs, umowa_spolki, uchwala_zatwierdzenia albo wykreslenie_krs",
     )
     zdarzenia_dodaj_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="data zdarzenia (wpisu, zawarcia, zbycia, uchwały)"
@@ -13058,7 +13102,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_parser = podatki_sub.add_parser(
         "zawieszenie",
         help=(
-            "zawieszenie działalności wpisane do CEIDG (JPK, składki, zaliczki, faktury, odpis)"
+            "zawieszenie działalności wpisane do CEIDG albo KRS (JPK, składki, zaliczki, faktury, odpis)"
         ),
     )
     zawieszenie_sub = zawieszenie_parser.add_subparsers(dest="zawieszenie_polecenie")
@@ -16325,6 +16369,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_okres_otworz(args)
             if args.ksiegi_okres_polecenie == "lista":
                 return _polecenie_ksiegi_okres_lista(args)
+        if args.ksiegi_polecenie == "likwidacja":
+            if args.ksiegi_likwidacja_polecenie == "otworz":
+                return _polecenie_ksiegi_likwidacja_otworz(args)
         if args.ksiegi_polecenie == "konto":
             if args.ksiegi_konto_polecenie == "zasiej":
                 return _polecenie_ksiegi_konto_zasiej(args)

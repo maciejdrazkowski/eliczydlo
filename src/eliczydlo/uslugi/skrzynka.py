@@ -133,6 +133,7 @@ from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
@@ -595,6 +596,15 @@ def _terminy_zdarzen(
                     f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}",
                 )
             )
+        elif zdarzenie.rodzaj == "wykreslenie_krs":
+            # Przepis o terminie zgłoszenia wykreślenia nie jest w źródłach programu, więc
+            # obowiązuje reguła CRBR z wpisu i zbycia: 14 dni roboczych od dnia zdarzenia.
+            nieprzesuwane.append(
+                (
+                    dzien_roboczy_numer(zdarzenie.data, 14),
+                    f"Zgłoszenie do CRBR po wykreśleniu z KRS z {zdarzenie.data.isoformat()}",
+                )
+            )
         elif zdarzenie.rodzaj == "zmiana_krs":
             nieprzesuwane.append(
                 (
@@ -960,6 +970,15 @@ def _terminy_spolki(
     nieprzesuwane: list[tuple[date, str]] = []
     if zaliczka is not None:
         przesuwane.append(zaliczka)
+    otwarta_likwidacja = uslugi_likwidacja.stan(conn)
+    if otwarta_likwidacja is not None:
+        # KRS art. 22 ust. 1: zgłoszenie otwarcia likwidacji w 7 dni od tego dnia.
+        nieprzesuwane.append(
+            (
+                otwarta_likwidacja.data_otwarcia + timedelta(days=7),
+                f"Zgłoszenie otwarcia likwidacji do KRS z {otwarta_likwidacja.data_otwarcia.isoformat()}",
+            )
+        )
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))

@@ -195,6 +195,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.kpir:WynikZamknieciaRokuIEksportu",
     "eliczydlo.uslugi.kpir:WynikZbyciaSkladnika",
     "eliczydlo.uslugi.ksef:UzupelnienieKolumny3",
+    "eliczydlo.uslugi.likwidacja:WynikOtwarcia",
     "eliczydlo.uslugi.ksef:WynikRozstrzygnieciaProby",
     "eliczydlo.uslugi.ksiegi_dokumenty:DomkniecieRozrachunku",
     "eliczydlo.uslugi.ksiegi_dokumenty:PominietaPozycja",

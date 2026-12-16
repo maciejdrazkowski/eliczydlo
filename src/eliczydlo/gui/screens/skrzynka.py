@@ -57,7 +57,7 @@ pusta, choć skrzynka pusta nie jest."""
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 
 from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
@@ -146,6 +146,25 @@ def _zapisz_zdarzenie_z_ekranu(
     )
 _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
+_POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
+
+
+def _otworz_likwidacje_z_ekranu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: object,
+    data_tekst: str,
+    podstawa: str,
+) -> object:
+    """Otwarcie likwidacji z ekranu: ta sama funkcja co CLI i strona."""
+    return polecenia.otworz_likwidacje(
+        cfg,
+        conn,
+        kontekst=kontekst,  # type: ignore[arg-type]
+        data_tekst=data_tekst,
+        podstawa=podstawa,
+    )
 
 #: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
 #: stawia jako parę pierwszą — trzymana tu jako stała, bo ekran filtruje
@@ -400,6 +419,7 @@ class EkranSkrzynka(QWidget):
 
         self._szczegoly = self._zbuduj_szczegoly()
         self._zdarzenia = self._zbuduj_zdarzenia()
+        self._likwidacja = self._zbuduj_likwidacje()
 
         self._zbuduj_uklad()
 
@@ -416,6 +436,7 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_POTWIERDZ, self._blad_potwierdzenia)
         self._watek.router_bledow.zarejestruj(_POL_PKD, self._blad_potwierdzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZDARZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -501,6 +522,7 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.addWidget(self._zdanie_stanu)
         kolumna_lewa.addWidget(self._tabela, 1)
         kolumna_lewa.addWidget(self._zdarzenia)
+        kolumna_lewa.addWidget(self._likwidacja)
 
         self._prawa = QScrollArea()
         self._prawa.setWidget(self._szczegoly)
@@ -622,7 +644,7 @@ class EkranSkrzynka(QWidget):
             self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KALENDARZ:
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_POTWIERDZ, _POL_PKD, _POL_ZDARZENIE):
+        elif id_polecenia in (_POL_POTWIERDZ, _POL_PKD, _POL_ZDARZENIE, _POL_LIKWIDACJA):
             self._potwierdzono()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -949,6 +971,44 @@ class EkranSkrzynka(QWidget):
             return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _zbuduj_likwidacje(self) -> QGroupBox:
+        """Otwarcie likwidacji spółki: data i podstawa. Zamyka księgi dniem przed datą."""
+        grupa = QGroupBox("Otwarcie likwidacji")
+        formularz = QFormLayout(grupa)
+        self._likwidacja_data = QDateEdit(QDate.currentDate())
+        self._likwidacja_data.setCalendarPopup(True)
+        self._likwidacja_podstawa = QLineEdit()
+        self._likwidacja_podstawa.setPlaceholderText("numer uchwały wspólników albo wpis do KRS")
+        formularz.addRow("Dzień otwarcia", self._likwidacja_data)
+        formularz.addRow("Podstawa", self._likwidacja_podstawa)
+        self._przycisk_likwidacja = QPushButton("Otwórz likwidację…")
+        self._przycisk_likwidacja.clicked.connect(self._otworz_likwidacje)
+        formularz.addRow(self._przycisk_likwidacja)
+        return grupa
+
+    def _otworz_likwidacje(self) -> None:
+        """Potwierdzenie, bo operacja zamyka okres obrotowy i nie cofa się z poziomu okna."""
+        if self._zajety:
+            return
+        data = self._likwidacja_data.date().toPython()
+        dzien_przed = data - timedelta(days=1)
+        odpowiedz = QMessageBox.question(
+            self,
+            "Otwarcie likwidacji",
+            f"Księgi zostaną zamknięte na dzień {dzien_przed.isoformat()}, a od {data.isoformat()} "
+            "prowadzone będą księgi likwidacji. Kontynuować?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LIKWIDACJA,
+            _otworz_likwidacje_z_ekranu,
+            data_tekst=data.isoformat(),
+            podstawa=self._likwidacja_podstawa.text(),
+        )
 
     def _potwierdzono(self) -> None:
         self._ustaw_zajety(False)

@@ -37,6 +37,7 @@ RODZAJE: dict[str, str] = {
     "zmiana_krs": "zmiana danych w KRS, np. zarządu (data zgłoszenia zmiany)",
     "umowa_spolki": "umowa spółki (data zawarcia; forma s24 albo notarialna)",
     "uchwala_zatwierdzenia": "uchwała zatwierdzająca sprawozdanie (data uchwały, z podaniem dnia bilansowego)",
+    "wykreslenie_krs": "wykreślenie spółki z KRS po likwidacji (data wykreślenia)",
 }
 
 #: Formy umowy spółki. Przy notarialnej podatek płaci notariusz, więc spółka

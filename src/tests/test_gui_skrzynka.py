@@ -1140,3 +1140,40 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zdarzenie.click()
     qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", None, None)], timeout=5000)
+
+
+def test_otwarcie_likwidacji_wola_usluge_po_potwierdzeniu(qtbot, monkeypatch, watek_gotowy):
+    """„Otwórz likwidację” po potwierdzeniu przekazuje datę i podstawę do tej samej
+    funkcji co CLI i strona (`klienci.polecenia.otworz_likwidacje`)."""
+    from PySide6.QtCore import QDate
+    from PySide6.QtWidgets import QMessageBox
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa):
+        wywolania.append((data_tekst, podstawa))
+        return None
+
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", otworz)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_data.setDate(QDate(2027, 9, 30))
+    ekran._likwidacja_podstawa.setText("uchwała 1/2027")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_likwidacja.click()
+    qtbot.waitUntil(lambda: wywolania == [("2027-09-30", "uchwała 1/2027")], timeout=5000)
+
+
+def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):
+    """Odmowa w oknie potwierdzenia zostawia księgi: usługa nie jest wołana."""
+    from PySide6.QtWidgets import QMessageBox
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.No)
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_likwidacja.click()
+    assert wywolania == []
