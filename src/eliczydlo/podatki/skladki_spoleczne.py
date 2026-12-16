@@ -511,7 +511,7 @@ def wylicz_podstawe_mzp(
     if przychod_roczny is None:
         raise PodatkiError(
             "Podaj roczny PRZYCHÓD z działalności za rok poprzedni — ust. 1 "
-            "warunkuje Mały ZUS Plus nim (limit 120 000 zł), a program nie "
+            f"warunkuje Mały ZUS Plus nim (limit {rejestr_regul.liczba_tekst(rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY, na_dzien)} zł), a program nie "
             "zgadnie przychodu.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
     limit = rejestr_regul.wartosc(
@@ -524,7 +524,7 @@ def wylicz_podstawe_mzp(
     if przychod_roczny > limit_dni:
         raise PodatkiError(
             f"Roczny przychód {przychod_roczny} zł przekracza limit "
-            f"{limit_dni} zł (120 000 zł proporcjonalnie do {dni} dni, "
+            f"{limit_dni} zł ({rejestr_regul.liczba_tekst(rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY, na_dzien)} zł proporcjonalnie do {dni} dni, "
             "art. 18c ust. 1 i 7 u.s.u.s.) — podstawa z tego artykułu nie "
             "przysługuje; rozlicz miesiące z kodem 05 10/05 12 od "
             "zadeklarowanej podstawy (art. 18 ust. 8).", kod="podatki.zakres_skladek_nieobslugiwany"
