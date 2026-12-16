@@ -235,6 +235,11 @@ def test_odczyty_serwera_to_znany_zbior():
         # Stan zakończenia czyta datę z configu serwera, tak jak dane firmy.
         "pobierz_stan_zakonczenia",
         "pobierz_podmioty_rejestru",
+        # Przekształcenie JDG czyta stan i wykaz z bazy serwera, gdzie leży wpis do KRS i składniki.
+        "pobierz_stan_przeksztalcenia",
+        "pobierz_wykaz_przeksztalcenia",
+        # Zestawienie estońskiego CIT liczy z kartoteki zapisanej na serwerze.
+        "zestawienie_estonski",
         # Metoda podatnika (kwartalna albo miesięczna) leży w profilu z bazy
         # serwera; ekran czyta ją zawsze razem z rejestrami okresu.
         "stan_metody_jpk",

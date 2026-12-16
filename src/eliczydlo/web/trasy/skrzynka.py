@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -171,6 +171,8 @@ def skrzynka(request: Request) -> Response:
             "token_kalendarz": operacje.nowy_token(),
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
+            "token_likwidacja": operacje.nowy_token(),
+            "token_zawieszenie": operacje.nowy_token(),
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
         },
@@ -281,18 +283,22 @@ def zdarzenie_dodaj(
 @router.post(f"{EKRAN.sciezka}/likwidacja")
 def likwidacja_otworz(
     request: Request,
+    token_operacji: str = Form(""),
     data: str = Form(""),
     podstawa: str = Form(""),
 ) -> Response:
     """Otwiera likwidację spółki: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.otworz_likwidacje`). Zły napis daty to 400, odmowa przepisu
-    (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu."""
+    (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu i zwalnia
+    token, żeby poprawiony formularz mógł wykonać się ponownie."""
+    operacje.sprawdz_token(token_operacji)
     try:
         date.fromisoformat(data)
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
     with otworz(request, EKRAN) as kon:
-        try:
+
+        def wykonaj() -> dict[str, str]:
             polecenia.otworz_likwidacje(
                 kon.cfg,
                 kon.conn,
@@ -300,14 +306,18 @@ def likwidacja_otworz(
                 data_tekst=data,
                 podstawa=podstawa,
             )
-        except (NieprawidloweDaneError, KsiegiError) as blad:
-            raise HTTPException(status_code=409, detail=str(blad)) from blad
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+            return {"tekst": f"Otwarto likwidację od dnia {data}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_likwidacja", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zawieszenie")
 def zawieszenie_dodaj(
     request: Request,
+    token_operacji: str = Form(""),
     od: str = Form(""),
     do: str = Form(""),
     podstawa: str = Form(""),
@@ -315,7 +325,8 @@ def zawieszenie_dodaj(
     """Wpisuje zawieszenie działalności: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.zapisz_zawieszenie`). Spółka wpisuje je do KRS z datą końca,
     jednoosobowa działalność do CEIDG. Zły napis daty to 400, odmowa przepisu (brak końca
-    w KRS, 30 dni, 24 miesiące, nakładanie, pracownik) to 409 bez wpisu."""
+    w KRS, 30 dni, 24 miesiące, nakładanie, pracownik) to 409 bez wpisu i zwalnia token."""
+    operacje.sprawdz_token(token_operacji)
     for nazwa, tekst in (("Od", od), ("Do", do)):
         if tekst.strip():
             try:
@@ -325,7 +336,8 @@ def zawieszenie_dodaj(
                     status_code=400, detail=f"Zła data w polu „{nazwa}”: {tekst!r} (oczekiwano RRRR-MM-DD)."
                 ) from blad
     with otworz(request, EKRAN) as kon:
-        try:
+
+        def wykonaj() -> dict[str, str]:
             polecenia.zapisz_zawieszenie(
                 kon.cfg,
                 kon.conn,
@@ -334,9 +346,12 @@ def zawieszenie_dodaj(
                 do_tekst=do,
                 podstawa=podstawa,
             )
-        except NieprawidloweDaneError as blad:
-            raise HTTPException(status_code=409, detail=str(blad)) from blad
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+            return {"tekst": f"Zapisano zawieszenie od dnia {od.strip()}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/monitoring")

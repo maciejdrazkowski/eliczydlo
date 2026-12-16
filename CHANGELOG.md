@@ -82,6 +82,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Okno pracujące na kopii z serwera zapisuje otwarcie likwidacji, zawieszenie działalności i pożyczkę wspólnika na serwerze. Wcześniej odmawiało tych zapisów przed połączeniem, bo ekran wołał własne opakowania zamiast funkcji z listy łącza.
+- Strona zapisuje otwarcie likwidacji i zawieszenie tylko raz: formularz niesie jednorazowy token operacji, więc powtórne wysłanie tego samego formularza nie dopisuje drugiego wpisu, a odmowa zwalnia token do poprawki.
 - Świeża baza nie miała `umowa_placowa.ppk_rezygnacja`: migracja 0149 przebudowuje tabelę bez tej kolumny, więc każdy zapis umowy padał. Migracja 0156 przywraca kolumnę z ograniczeniem z 0130; 0130 i 0149 bez zmian.
 - Pozycja listy płac padała na błędnym wywołaniu (`ppk_uczestniczy` podawany do `_zwolnienie_mlodych`); teraz liczy się z kartoteki umowy.
 

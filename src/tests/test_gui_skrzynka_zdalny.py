@@ -46,6 +46,14 @@ def zdalny(qtbot, tmp_path, pomost_zadan):
     watek.wait(30000)
 
 
+def _okresy_zawieszenia(sciezka_bazy) -> list[tuple]:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return [tuple(w) for w in conn.execute("SELECT od, do, rejestr FROM okres_zawieszenia ORDER BY id").fetchall()]
+    finally:
+        conn.close()
+
+
 def _ostatni_wpis(sciezka_bazy) -> dict:
     conn = db.polacz(sciezka_bazy)
     try:
@@ -78,3 +86,20 @@ def test_uchwala_z_ekranu_zapisuje_date_bilansu_na_serwerze(qtbot, zdalny):
         "oplaty_grosze": None,
         "bilans": "2026-12-31",
     }
+
+
+def test_zawieszenie_z_ekranu_zapisuje_okres_na_serwerze(qtbot, zdalny):
+    """Zawieszenie wpisane w oknie pracującym na kopii idzie łączem do serwera: na serwerze
+    stoi okres z rejestrem CEIDG (działalność jednoosobowa), a koniec zostaje datą.
+    Bez wpisu w `klienci.zdalne` okno odmówiłoby przed połączeniem."""
+    watek, sciezka_bazy = zdalny
+    ekran = _ekran(qtbot, watek.cfg_okna, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._zawieszenie_od.setText("2027-02-01")
+    ekran._zawieszenie_do.setText("2027-03-31")
+    ekran._zawieszenie_podstawa.setText("wniosek CEIDG 1/2027")
+
+    ekran._przycisk_zawieszenie.click()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=20000)
+
+    assert _okresy_zawieszenia(sciezka_bazy) == [("2027-02-01", "2027-03-31", "ceidg")]

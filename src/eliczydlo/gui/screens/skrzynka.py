@@ -56,7 +56,6 @@ pusta, choć skrzynka pusta nie jest."""
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import date, timedelta
 
 from PySide6.QtCore import QDate, Qt, Signal
@@ -116,44 +115,6 @@ _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
 _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
 
-
-def _zapisz_zawieszenie_z_ekranu(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: object,
-    od_tekst: str,
-    do_tekst: str,
-    podstawa: str,
-) -> object:
-    """Zawieszenie z ekranu: ta sama funkcja co CLI i strona. Pusty koniec to bezterminowo
-    (tylko JDG); spółka dostaje odmowę z komunikatem."""
-    return polecenia.zapisz_zawieszenie(
-        cfg,
-        conn,
-        kontekst=kontekst,  # type: ignore[arg-type]
-        od_tekst=od_tekst,
-        do_tekst=do_tekst,
-        podstawa=podstawa,
-    )
-
-
-def _otworz_likwidacje_z_ekranu(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: object,
-    data_tekst: str,
-    podstawa: str,
-) -> object:
-    """Otwarcie likwidacji z ekranu: ta sama funkcja co CLI i strona."""
-    return polecenia.otworz_likwidacje(
-        cfg,
-        conn,
-        kontekst=kontekst,  # type: ignore[arg-type]
-        data_tekst=data_tekst,
-        podstawa=podstawa,
-    )
 
 #: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
 #: stawia jako parę pierwszą — trzymana tu jako stała, bo ekran filtruje
@@ -997,7 +958,7 @@ class EkranSkrzynka(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_LIKWIDACJA,
-            _otworz_likwidacje_z_ekranu,
+            polecenia.otworz_likwidacje,
             data_tekst=data.isoformat(),
             podstawa=self._likwidacja_podstawa.text(),
         )
@@ -1027,7 +988,7 @@ class EkranSkrzynka(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAWIESZENIE,
-            _zapisz_zawieszenie_z_ekranu,
+            polecenia.zapisz_zawieszenie,
             od_tekst=self._zawieszenie_od.text(),
             do_tekst=self._zawieszenie_do.text(),
             podstawa=self._zawieszenie_podstawa.text(),
