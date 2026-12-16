@@ -139,6 +139,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaZakonczenia
 
 _POL_LISTA = "remanenty_lista"
 _POL_POZYCJE = "remanenty_pozycje"
@@ -418,6 +419,8 @@ class EkranRemanenty(QWidget):
         self._panel_eksportu.setObjectName("remanenty_eksport_serwera")
         uklad.addWidget(self._panel_eksportu)
         uklad.addLayout(podzial)
+        self._zakonczenie = SekcjaZakonczenia(self._kontekst, watek, parent=self)
+        uklad.addWidget(self._zakonczenie)
 
         self._wyczysc_widok()
 
@@ -455,6 +458,7 @@ class EkranRemanenty(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_LISTA, polecenia.pobierz_remanenty_roku, self._rok()
         )
+        self._zakonczenie.odswiez()
 
     def odswiez(self) -> None:
         """Nazwa wspólna z resztą ekranów (`OknoGlowne._odswiez_dane`)."""
@@ -492,6 +496,9 @@ class EkranRemanenty(QWidget):
     # --- routing wyników ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if self._zakonczenie.obsluguje(id_polecenia):
+            self._zakonczenie.wynik_gotowy(id_polecenia, wynik)
+            return
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_LISTA:

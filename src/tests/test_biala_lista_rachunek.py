@@ -55,7 +55,7 @@ def _mock(odpowiedz: str):
 
 def _mock_awaria():
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectTimeout("brak łączności z wl-api.mf.gov.pl", request=request)
+        raise httpx.ConnectTimeout("brak łączności z wykazpodatnikowvat.mf.gov.pl", request=request)
 
     return httpx.MockTransport(handler)
 

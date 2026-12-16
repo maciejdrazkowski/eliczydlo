@@ -72,7 +72,7 @@ def test_styczen_2026_ma_pelna_wiedze_bez_brakow(capsys):
     assert main(["podatki", "gotowosc", "--na-dzien", "2026-01-15"]) == 0
 
     wydruk = capsys.readouterr().out
-    assert "Wszystkie 63 kluczy mają zakodowaną wartość" in wydruk
+    assert "Wszystkie 85 kluczy mają zakodowaną wartość" in wydruk
     assert "DO ZDOBYCIA" not in wydruk
 
 

@@ -1,0 +1,250 @@
+"""Składki społeczne właściciela JDG w zeznaniu rocznym (migracja 0135).
+
+Oczekiwane kwoty policzone RĘCZNIE z przepisu. Podstawa 5 652,00 zł (art. 18 ust. 8
+ustawy o s.u.s.), stawki: emerytalne 19,52 %, rentowe 8 %, chorobowe 2,45 %,
+wypadkowe 1,67 %:
+  5 652 × 19,52 % = 1 103,27 (1 103,2704 w górę do grosza przy zaokrągleniu do 0,01)
+  5 652 × 8 %     =   452,16
+  5 652 × 2,45 %  =   138,47 (138,474)
+  5 652 × 1,67 %  =    94,39 (94,3884)
+  razem          = 1 788,29 zł miesięcznie. FP i FS do odliczenia nie wchodzą.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.podatki import pit36_roczny, pit36l_roczny, profil as podatki_profil
+from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie, wplaty
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.zlozenia import model as zlozenia_model
+from tests.conftest import NIP_TESTOWY, zasiej_pit11_bez_wyplat
+from tests.test_podatki_pit36l_roczny import _profil_liniowy, _zaksieguj_przychod
+
+RODZAJ = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+#: Składka należna za pełny miesiąc (ręcznie, patrz nagłówek modułu).
+SKLADKA_MIESIECZNA = Decimal("1788.29")
+#: Fikcyjny PESEL właściciela urodzonego w 1990 r. (poprawna suma kontrolna).
+PESEL = "90010100016"
+
+
+def _baza(tmp_path: Path, rok: int = 2026):
+    """Baza z pełnym ZUS właściciela od 1 stycznia `rok`: 05 10 00, podstawa 5 652,00 zł."""
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL, rola="wlasciciel"
+    )
+    ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(rok, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu=None,
+    )
+    return conn
+
+
+def _zaplac(conn, okres: str, kwota: Decimal, data_wplaty: date) -> None:
+    wplaty.zapisz(conn, rodzaj=RODZAJ, data_wplaty=data_wplaty, okres=okres, kwota=kwota)
+
+
+def _zaplac_caly_rok(conn, rok: int = 2026) -> None:
+    for miesiac in range(1, 13):
+        _zaplac(conn, f"{rok}-{miesiac:02d}", SKLADKA_MIESIECZNA, date(rok, miesiac, 10))
+
+
+# --- odliczenie kasowe i odmowa -------------------------------------------------
+
+
+def test_miesieczna_skladka_z_kartoteki_to_1788_29(tmp_path: Path):
+    conn = _baza(tmp_path)
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-01")
+    conn.close()
+    assert odliczenie.odliczenie_pit == SKLADKA_MIESIECZNA
+
+
+def test_odlicza_wplacone_za_okresy_roku_a_grudzien_zaplacony_w_styczniu_nie_wchodzi(tmp_path: Path):
+    """Pełny ZUS od stycznia, wpłaty za 01–11 w 2026, za 12 dnia 20.01.2027. Odliczenie za 2026:
+    11 × 1 788,29 = 19 671,19 zł. Składka za grudzień wchodzi do roku wpłaty (2027)."""
+    conn = _baza(tmp_path)
+    for miesiac in range(1, 12):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    assert blad.value.kod == skladki_spoleczne.KOD_SKLADKA_NIEOPLACONA
+    assert "2026-12" in str(blad.value)
+    assert "podatki wplata dodaj --rodzaj skladki_spoleczne_wlasciciela --okres 2026-12" in str(blad.value)
+
+    _zaplac(conn, "2026-12", SKLADKA_MIESIECZNA, date(2027, 1, 20))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    conn.close()
+    assert odliczenie == Decimal("19671.19")
+
+
+def test_odmawia_gdy_wplata_za_miesiac_jest_niepelna(tmp_path: Path):
+    """Składka nie jest odliczana w części: 1 000 zł za styczeń przy należnej 1 788,29 zł to odmowa."""
+    conn = _baza(tmp_path)
+    _zaplac(conn, "2026-01", Decimal("1000.00"), date(2026, 2, 10))
+    with pytest.raises(PodatkiError, match="2026-01") as blad:
+        skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    conn.close()
+    assert blad.value.kod == skladki_spoleczne.KOD_SKLADKA_NIEOPLACONA
+
+
+def test_nadplata_za_okres_nie_zwieksza_odliczenia(tmp_path: Path):
+    """Dwanaście pełnych wpłat i 500 zł nadpłaty za marzec. Odliczenie: 12 × 1 788,29 = 21 459,48 zł."""
+    conn = _baza(tmp_path)
+    _zaplac_caly_rok(conn)
+    _zaplac(conn, "2026-03", Decimal("500.00"), date(2026, 3, 20))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    conn.close()
+    assert odliczenie == Decimal("21459.48")
+
+
+def test_wplata_w_zeznaniu_zlozonym_jest_blokowana_jak_zdrowotna(tmp_path: Path):
+    """Wpłata z datą w roku złożonego PIT-36L wchodzi do tego zeznania, więc usługa ją odmawia."""
+    conn = _baza(tmp_path)
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2028-04-20",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2027",
+    )
+    zeznanie = uslugi_podatki._zeznanie_obejmujace_wplate(
+        conn, rodzaj=RODZAJ, data_wplaty=date(2027, 1, 20), okres="2026-12"
+    )
+    conn.close()
+    assert zeznanie == ("PIT-36L", 2027)
+
+
+# --- zeznanie roczne: PIT-36L i PIT-36 ------------------------------------------
+
+
+def test_pit36l_odejmuje_zaplacone_skladki_przed_podstawa(tmp_path: Path):
+    """Dochód 100 000,48 zł, wszystkie składki z 2026 zapłacone: odliczenie 21 459,48 zł.
+    Podstawa przed stratą 100 000,48 − 21 459,48 = 78 541,00 zł. Składka zdrowotna bez wpłat: 0."""
+    conn = _baza(tmp_path)
+    _profil_liniowy(conn)
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "100000.48", 1)
+    _zaplac_caly_rok(conn, rok)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+
+    dane = pit36l_roczny.wylicz(conn, rok)
+    conn.close()
+    assert dane.dochod_roczny == Decimal("100000.48")
+    assert dane.odliczenie_skladek_spolecznych == Decimal("21459.48")
+    assert dane.podstawa_przed_strata == Decimal("78541")
+
+
+def test_pit36_skala_odejmuje_zaplacone_skladki_od_dochodu_dzialalnosci(tmp_path: Path):
+    """Ta sama baza na skali: dochód działalności 100 000,48 − 21 459,48 = 78 541,00 zł, bez składki
+    zdrowotnej (art. 27 ust. 1 i Polski Ład, pit36_roczny docstring punkt 1)."""
+    conn = _baza(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    # Kod 05 10 w roku to dla programu zbieg tytułów, więc skala wymaga wpisu PIT-11 (zero, bez umowy).
+    zasiej_pit11_bez_wyplat(conn, rok=2026)
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "100000.48", 1)
+    _zaplac_caly_rok(conn, rok)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+
+    dane = pit36_roczny.wylicz(conn, rok)
+    conn.close()
+    assert dane.odliczenie_skladek_spolecznych == Decimal("21459.48")
+    assert dane.dochod_dzialalnosci == Decimal("78541")
+    assert dane.podstawa_opodatkowania == Decimal("78541")
+
+
+# --- ewidencja i wybór w oknie/CLI ----------------------------------------------
+
+
+def test_rodzaj_jest_w_ewidencji_ale_nie_w_kroku_zaliczki():
+    """Składki społeczne są na liście wyboru ekranu, lecz nie w kroku zaliczki miesiąca.
+    Przy zbiegu z etatem są zerowe i krok nie może na nie czekać."""
+    assert RODZAJ in wplaty.RODZAJE_EWIDENCJI_PIT
+    assert RODZAJ not in wplaty.RODZAJE_TORU_PIT
+    assert RODZAJ in wplaty.RODZAJE
+    assert wplaty.NAZWY_RODZAJOW[RODZAJ] == "składki społeczne właściciela (ZUS, rachunek składkowy)"
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_cli_zapisuje_skladki_spoleczne_wlasciciela(repo: Path, capsys):
+    """`podatki wplata dodaj --rodzaj skladki_spoleczne_wlasciciela` przyjmuje rodzaj (argparse),
+    zapisuje wiersz i pokazuje nazwę rodzaju pod odbiorcę."""
+    kod = main(
+        [
+            "--config",
+            str(repo / "config.toml"),
+            "podatki",
+            "wplata",
+            "dodaj",
+            "--rodzaj",
+            RODZAJ,
+            "--data",
+            "2026-01-20",
+            "--okres",
+            "2026-01",
+            "--kwota",
+            "1788,29",
+        ]
+    )
+    assert kod == 0
+    assert "składki społeczne właściciela" in capsys.readouterr().out
+
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        zapisane = wplaty.lista(conn, rodzaj=RODZAJ)
+    finally:
+        conn.close()
+    assert [(w.okres, w.kwota) for w in zapisane] == [("2026-01", Decimal("1788.29"))]

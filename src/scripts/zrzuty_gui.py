@@ -78,6 +78,7 @@ import re
 import shutil
 import sys
 import tempfile
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -607,7 +608,8 @@ def _dialogi() -> None:
                 stawka_vat="23",
                 zalacznik_15=False,
             ),
-        )
+        ),
+        date.fromisoformat(kreator._data_sprzedazy.date().toString("yyyy-MM-dd")),
     )
     # Adnotacja na PIERWSZYM przypisaniu: ta zmienna dalej w funkcji jest
     # wielokrotnie nadpisywana innymi podklasami QDialog (Modal9aDialog,

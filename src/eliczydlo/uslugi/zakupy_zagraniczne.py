@@ -28,7 +28,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
-from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_kpir
+from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_kpir, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -155,6 +155,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         vat_obcy_do_kosztow=vat_do_kosztow,
         opis=opis,
     )
+    wymagaj_przed_zakonczeniem(cfg, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")
 
     with operacja(conn, kontekst):

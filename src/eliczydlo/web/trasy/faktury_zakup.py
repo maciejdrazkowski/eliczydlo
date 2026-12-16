@@ -34,7 +34,7 @@ from fastapi.responses import Response
 from markupsafe import Markup
 
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
-from eliczydlo.core.kwoty import parsuj_procent
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.uslugi import kolejka
@@ -541,6 +541,22 @@ def _wymagaj_toru(kon: Any, tor: str, co: str) -> None:
         raise HTTPException(status_code=404, detail=f"{co} nie istnieje dla księgi tego podmiotu.")
 
 
+def _leasing_samochodu(wartosc: str, kategoria: str, czesc: str) -> tuple[Any, str | None, Any]:
+    """Pola limitu z art. 23 ust. 1 pkt 47a. Wszystkie trzy albo żadne, jak w CLI i oknie."""
+    pola = (wartosc.strip(), kategoria.strip(), czesc.strip())
+    if not any(pola):
+        return None, None, None
+    if not all(pola):
+        raise HTTPException(
+            status_code=400,
+            detail="Limit leasingu samochodu wymaga wartości samochodu, kategorii i części objętej limitem.",
+        )
+    try:
+        return parsuj_kwote(pola[0]), pola[1], parsuj_kwote(pola[2])
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=f"Limit leasingu samochodu: {blad}") from blad
+
+
 def _opis_zaksiegowania(wynik: Any) -> str:
     if wynik.wpis_id is None:
         return "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana."
@@ -564,6 +580,9 @@ def zaksieguj(
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
     srodek_trwaly: str = Form(""),
+    leasing_wartosc_samochodu: str = Form(""),
+    leasing_kategoria: str = Form(""),
+    leasing_czesc_objeta_limitem: str = Form(""),
 ) -> Response:
     okres = okres_z_napisu(miesiac, "")
     if not okres:
@@ -574,6 +593,7 @@ def zaksieguj(
     prawo = _odliczenie(odliczenie)
     ulamek = _proporcja(prawo, proporcja)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Księgowanie do KPiR")
 
@@ -588,6 +608,9 @@ def zaksieguj(
                 odliczenie=prawo,  # type: ignore[arg-type]
                 proporcja=ulamek,
                 srodek_trwaly=trwaly,
+                leasing_wartosc_samochodu=leasing[0],
+                leasing_kategoria=leasing[1],
+                leasing_czesc_objeta_limitem=leasing[2],
             )
             return {"wynik": _opis_zaksiegowania(wynik)}
 

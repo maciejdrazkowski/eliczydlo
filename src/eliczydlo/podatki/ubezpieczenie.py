@@ -60,7 +60,9 @@ from eliczydlo.podatki.kody_tytulu import sformatuj_do_czytania, znormalizuj
 ROLE: tuple[str, ...] = ("wlasciciel", "osoba_wspolpracujaca", "pracownik")
 PODSTAWY_ZDROWOTNEJ: tuple[str, ...] = ("dochod", "przychod", "ryczalt")
 SKLADKI: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
-RODZAJE_ULG: tuple[str, ...] = ("ulga_na_start", "preferencyjne_skladki", "maly_zus_plus")
+RODZAJE_ULG: tuple[str, ...] = (
+    "ulga_na_start", "preferencyjne_skladki", "maly_zus_plus", "wakacje_skladkowe",
+)
 
 #: Kod standardowego tytułu działalności (wykaz kodów tytułu: 05 10 =
 #: prowadzący działalność z podstawą nie niższą niż 60% przeciętnego
@@ -562,6 +564,18 @@ def zapisz_ulge(
             f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
             f"początku {obowiazuje_od.isoformat()}.", kod="podatki.ulga"
         )
+
+    if rodzaj == "wakacje_skladkowe":
+        # Zwolnienie z art. 17a dotyczy wskazanego miesiąca kalendarzowego i
+        # tylko takiego: zapis obejmujący część miesiąca albo dwa miesiące
+        # nie ma odpowiednika w przepisie, więc odmowa zamiast domysłu.
+        koniec_miesiaca = _dodaj_miesiace(obowiazuje_od.replace(day=1), 1) - timedelta(days=1)
+        if obowiazuje_od.day != 1 or obowiazuje_do != koniec_miesiaca:
+            raise NieprawidloweDaneError(
+                "Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych) "
+                "dotyczą jednego pełnego miesiąca kalendarzowego: podaj pierwszy i ostatni "
+                "dzień tego samego miesiąca. Każdy miesiąc zgłasza się osobno.", kod="podatki.ulga"
+            )
 
     if rodzaj == "ulga_na_start":
         # Brak reguły na `obowiazuje_od` (np. ulga zgłoszona przed

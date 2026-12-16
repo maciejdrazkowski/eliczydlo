@@ -27,7 +27,7 @@ from typing import Any
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -66,6 +66,7 @@ RODZAJE: frozenset[str] = frozenset(
         "kontrahent_vies_sprawdz",
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
+        "srodek_przyjmij",
         "cit_stawka_potwierdz",
         "backup_wyslij",
         "backup_pliki",
@@ -104,7 +105,8 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 
 #: Parametry każdego rodzaju: nazwa argumentu adaptera -> typ w JSON.
 #: `str`, `int`, `bool`, `data` (tekst ISO RRRR-MM-DD, adapter dostaje
-#: `date`), `sciezka` (tekst, adapter dostaje `Path`), `kwota` (napis
+#: `date`), `sciezka` (tekst, adapter dostaje `Path`), `procent` (napis jak w formularzu
+#: stawki: `20`, `20%`, `20,5`; adapter dostaje ułamek `Decimal`, np. `0.20`), `kwota` (napis
 #: rozumiany przez `core.kwoty.parsuj_kwote`, adapter dostaje `Decimal`;
 #: liczba JSON jest odrzucana, bo `float` nie jest kwotą), `obiekt`
 #: (słownik napisów, wartości logicznych i `null`), `lista_obiektow`
@@ -190,6 +192,19 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota": "kwota?",
     },
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
+    # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
+    "srodek_przyjmij": {
+        "nazwa": "str",
+        "kst": "str",
+        "data_przyjecia": "data",
+        "wartosc_poczatkowa": "kwota",
+        "stawka_amortyzacji_roczna": "procent?",
+        "faktura_zakupu_id": "int?",
+        "metoda": "str?",
+        "kategoria_samochodu": "str?",
+        "uzywany": "bool?",
+        "uprawnienie_jednorazowe": "bool?",
+    },
     "cit_stawka_potwierdz": {
         "okres_id": "int",
         "ust_1a": "bool",
@@ -310,7 +325,7 @@ def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
             # Krotka, nie lista: adapter odbiorców e-maila bierze niezmienne
             # `tuple[str, ...]`, tak samo jak wołają go okno i wiersz poleceń.
             wynik[nazwa] = tuple(wartosc)
-        elif typ in ("str", "data", "sciezka", "kwota") and isinstance(wartosc, str) and wartosc:
+        elif typ in ("str", "data", "sciezka", "kwota", "procent") and isinstance(wartosc, str) and wartosc:
             if typ == "data":
                 try:
                     wynik[nazwa] = date.fromisoformat(wartosc)
@@ -324,6 +339,13 @@ def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
                 except NieprawidloweDaneError as blad:
                     raise KolejkaError(
                         f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest kwotą.", kod="kolejka.parametry"
+                    ) from blad
+            elif typ == "procent":
+                try:
+                    wynik[nazwa] = parsuj_procent(wartosc)
+                except NieprawidloweDaneError as blad:
+                    raise KolejkaError(
+                        f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest procentem.", kod="kolejka.parametry"
                     ) from blad
             elif typ == "sciezka":
                 wynik[nazwa] = Path(wartosc)
