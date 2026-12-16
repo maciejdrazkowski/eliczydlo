@@ -31,7 +31,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
-from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
+from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_STUDENTKA, PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 
 NS = "{" + podatki_pit11.NS + "}"
 KATALOG_XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd"
@@ -122,6 +122,28 @@ def test_zleceniobiorca_wiersz_6_ma_sumy_z_planu():
     assert _wartosc(xml, "P_95") == "337.80"
     assert _wartosc(xml, "P_122") == "239.60"
     assert _wartosc(xml, "P_29") is None  # wiersz 1 nie wystąpił
+
+
+def test_przychod_zwolniony_z_pkt_152_154_idzie_do_p_114_i_wskaznika_podstawy():
+    """Pkt 152–154 ma własną pozycję P_114 (suma) z P_115 i P_116 (części) oraz wskaźniki podstawy
+    P_118 (pkt 152), P_119 (pkt 153), P_120 (pkt 154) z wartością „1”. Bez pkt 148 P_109 się nie wypisuje."""
+    zwolnione = podatki_pit11.ZwolnieniePit11(
+        razem=Decimal("0"),
+        stosunek_pracy=Decimal("0"),
+        zlecenie=Decimal("0"),
+        razem_152_154=Decimal("4000"),
+        stosunek_pracy_152_154=Decimal("3000"),
+        zlecenie_152_154=Decimal("1000"),
+        podstawy_152_154=frozenset({"powrot_152", "emeryt_154"}),
+    )
+    xml = podatki_pit11.buduj_xml(_informacja(zwolnione=zwolnione), katalog_xsd=KATALOG_XSD)
+    assert _wartosc(xml, "P_109") is None
+    assert _wartosc(xml, "P_114") == "4000.00"
+    assert _wartosc(xml, "P_115") == "3000.00"
+    assert _wartosc(xml, "P_116") == "1000.00"
+    assert _wartosc(xml, "P_118") == "1"
+    assert _wartosc(xml, "P_119") is None
+    assert _wartosc(xml, "P_120") == "1"
 
 
 def test_nip_platnika_spoza_wzoru_to_odmowa_bez_xml():
@@ -246,7 +268,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
         cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=pracownik, brutto_tekst="6000,00"
     )
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=zleceniobiorca, brutto_tekst="3000,00"
+        cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=zleceniobiorca, brutto_tekst="3000,00", godziny_tekst="90"
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_xii)
 
@@ -349,6 +371,74 @@ def test_wplata_pracodawcy_ppk_w_przychodzie_pit11(tmp_path, conn, kontekst):
     assert _wartosc(xml, "P_30") == "250.00"
     assert _wartosc(xml, "P_31") == "5840.00"
     assert _wartosc(xml, "P_33") == "302"
+
+
+def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, kontekst):
+    """Wpłata PPK pracodawcy i przychód zwolniony z art. 21 ust. 1 pkt 148 w jednym roku naraz. Każda
+    kolumna pozycji ma tu inną wartość, więc przesunięcie kolumny przy odczycie zmieniłoby wynik.
+
+    Liczby policzone ręcznie, stawki 2026: pracownik w wieku 21 lat (urodzony 15.06.2005, do 26. roku
+    życia, art. 21 ust. 1 pkt 148), brutto 90000,00 zł w jednej wypłacie 10.12.2026, KUP podstawowe 250 zł,
+    bez PIT-2, PPK uczestniczy.
+    - Zwolnienie: limit 85 528 zł rocznie (art. 21 ust. 44), nic wcześniej nie wykorzystano:
+      zwolnione 85528,00 zł, opodatkowane 90000 − 85528 = 4472,00 zł.
+    - Składki E 9,76% × 90000 = 8784,00; R 1,5% × 90000 = 1350,00; C 2,45% × 90000 = 2205,00;
+      razem 12339,00. Zwolnienie nie zmniejsza składek, więc liczą się od całego brutto.
+    - Zdrowotna 9% × (90000 − 12339) = 9% × 77661 = 6989,49.
+    - Wpłata PPK pracodawcy 1,5% × 90000 = 1350,00: przychód pracownika (art. 12 ust. 1 ustawy o PIT).
+      Wpłata uczestnika 2% × 90000 = 1800,00: potrącana z wynagrodzenia po opodatkowaniu.
+    - Składki od części opodatkowanej (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenie
+      nie dotyczy składek, których podstawę stanowi przychód zwolniony): 12339 × 4472 / 90000 = 613,11.
+    - KUP od części opodatkowanej: 250 × 4472 / 90000 = 12,42.
+    - Podstawa zaliczki: 4472 + 1350 − 613,11 − 12,42 = 5196,47 → 5196 zł (art. 63 § 1 Ordynacji).
+    - Zaliczka: 12% × 5196 = 623,52 → 624 zł; bez kwoty zmniejszającej, bo PIT-2 nie ma.
+    PIT-11, wiersz 1: P_29 przychód 4472 + 1350 = 5822,00; P_30 KUP 12,42; P_31 dochód 5809,58;
+    P_33 zaliczka 624; P_95 składki od części opodatkowanej 613,11; P_109 zwolnione 85528,00.
+    """
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_STUDENTKA, ppk="uczestniczy")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="90000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    wiersz = conn.execute(
+        "SELECT kup, ppk_pracodawcy, ppk_uczestnika, zwolniony_art21, zdrowotna, zaliczka "
+        "FROM pozycja_listy_plac"
+    ).fetchone()
+    assert tuple(Decimal(str(v)) for v in wiersz) == (
+        Decimal("12.42"), Decimal("1350.00"), Decimal("1800.00"),
+        Decimal("85528"), Decimal("6989.49"), Decimal("624"),
+    )
+
+    dzis = date.today()
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
+    uslugi_place.ustaw_adres_podatnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_STUDENTKA,
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-950",
+        kod_urzedu=kod,
+        ulica="Testowa",
+        nr_domu="1",
+    )
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_29") == "5822.00"
+    assert _wartosc(xml, "P_30") == "12.42"
+    assert _wartosc(xml, "P_31") == "5809.58"
+    assert _wartosc(xml, "P_33") == "624"
+    assert _wartosc(xml, "P_95") == "613.11"
+    assert _wartosc(xml, "P_109") == "85528.00"
 
 
 def test_kod_z_wykazu_spoza_wyliczenia_pit11_to_odmowa():

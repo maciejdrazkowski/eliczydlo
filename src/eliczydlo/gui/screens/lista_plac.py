@@ -93,6 +93,7 @@ _KOLUMNY_POZYCJI = (
 _RODZAJE = {
     "umowa_o_prace": "Umowa o pracę",
     "umowa_zlecenia": "Umowa zlecenia",
+    "umowa_o_dzielo": "Umowa o dzieło",
     "powolanie": "Powołanie (członek zarządu)",
 }
 
@@ -171,8 +172,9 @@ class _NowaListaDialog(QDialog):
 
 
 class _DodajPozycjeDialog(QDialog):
-    """„+ Dodaj pozycję…" — umowa z kartoteki i brutto. Data rachunku jest tylko dla
-    zlecenia i zarządu (usługa odrzuca ją przy wynagrodzeniu pracownika)."""
+    """„+ Dodaj pozycję…”: umowa z kartoteki i brutto. Data rachunku jest tylko dla
+    zlecenia i zarządu (usługa odrzuca ją przy wynagrodzeniu pracownika). Podstawa z etatu
+    jest tylko dla zbiegu z etatem, a godziny tylko dla zlecenia; usługa odrzuca pole nie na miejscu."""
 
     def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -189,11 +191,38 @@ class _DodajPozycjeDialog(QDialog):
         self._brutto.setPlaceholderText("np. 6000,00")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("RRRR-MM-DD, tylko zlecenie i zarząd (nieobowiązkowa)")
+        self._etat = QLineEdit()
+        self._etat.setPlaceholderText("tylko zbieg z etatem: np. 4950,00 (podstawa z etatu za miesiąc)")
+        self._godziny = QLineEdit()
+        self._godziny.setPlaceholderText("tylko zlecenie: np. 100 (godziny za miesiąc)")
+        self._dni = QLineEdit()
+        self._dni.setPlaceholderText("tylko umowa o pracę od połowy miesiąca: np. 16 (1-31)")
+        self._natura = QLineEdit()
+        self._natura.setPlaceholderText("bez samochodu, np. 300,00")
+        self._samochod = QComboBox()
+        self._samochod.addItem("— brak —", None)
+        self._samochod.addItem("do 60 kW (250 zł miesięcznie)", "do_60kw")
+        self._samochod.addItem("powyżej 60 kW (400 zł miesięcznie)", "powyzej_60kw")
+        self._samochod.addItem("elektryczny albo wodorowy (250 zł)", "elektryczny")
+        self._samochod_dni = QLineEdit()
+        self._samochod_dni.setPlaceholderText("1-30; puste = cały miesiąc")
+        self._samochod_odplatnosc = QLineEdit()
+        self._samochod_odplatnosc.setPlaceholderText("odpłatność pracownika za prywatny użytek, np. 150,00")
+        self._autorskie = QLineEdit()
+        self._autorskie.setPlaceholderText("część z praw autorskich (tylko KUP twórcy)")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
         uklad_formularza.addRow("Brutto (zł):", self._brutto)
         uklad_formularza.addRow("Data rachunku:", self._rachunek)
+        uklad_formularza.addRow("Podstawa z etatu (zł):", self._etat)
+        uklad_formularza.addRow("Godziny zlecenia:", self._godziny)
+        uklad_formularza.addRow("Dni przepracowane:", self._dni)
+        uklad_formularza.addRow("Świadczenie w naturze (zł):", self._natura)
+        uklad_formularza.addRow("Samochód służbowy (tylko pracownik):", self._samochod)
+        uklad_formularza.addRow("Dni prywatnego użytku:", self._samochod_dni)
+        uklad_formularza.addRow("Odpłatność za samochód (zł):", self._samochod_odplatnosc)
+        uklad_formularza.addRow("Część z praw autorskich (zł):", self._autorskie)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -220,6 +249,14 @@ class _DodajPozycjeDialog(QDialog):
             "umowa_id": self._umowa.currentData(),
             "brutto_tekst": self._brutto.text().strip(),
             "data_rachunku_tekst": self._rachunek.text().strip() or None,
+            "podstawa_etatu_tekst": self._etat.text().strip() or None,
+            "godziny_tekst": self._godziny.text().strip() or None,
+            "dni_przepracowane_tekst": self._dni.text().strip() or None,
+            "natura_tekst": self._natura.text().strip(),
+            "samochod": self._samochod.currentData(),
+            "samochod_dni_tekst": self._samochod_dni.text().strip(),
+            "samochod_odplatnosc_tekst": self._samochod_odplatnosc.text().strip(),
+            "autorskie_tekst": self._autorskie.text().strip(),
         }
 
 

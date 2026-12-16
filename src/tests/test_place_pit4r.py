@@ -147,7 +147,7 @@ def _rok_2026(tmp_path, conn, kontekst, *, z_zleceniem: bool, forma: str = "sp_z
             cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", pit2=False
         )
         uslugi_place.dodaj_pozycje_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=umowa_zlecenia, brutto_tekst="3000,00"
+            cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=umowa_zlecenia, brutto_tekst="3000,00", godziny_tekst="90"
         )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_xii)
     return cfg

@@ -66,6 +66,15 @@ NS = {"k": PRZESTRZEN_NAZW}
 KATALOG_XSD = Path(eliczydlo.__file__).parent / "core" / "schematy_xsd"
 
 
+def _godziny_zlecenia(conn, umowa_id: int, brutto_tekst: str) -> str | None:
+    """Godziny pozycji zlecenia w teście: brutto // 40, czyli stawka 40 zł za godzinę (powyżej
+    minimum 31,40 zł z 2026 r. i 32,30 zł z 2027 r.). Dla umowy innej niż zlecenie None."""
+    rodzaj = conn.execute("SELECT rodzaj FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0]
+    if rodzaj != "umowa_zlecenia":
+        return None
+    return str(int(Decimal(brutto_tekst.replace(",", ".")) // 40))
+
+
 def _cfg(
     tmp_path,
     *,
@@ -178,6 +187,7 @@ def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
         uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
             brutto_tekst=brutto,
+            godziny_tekst=_godziny_zlecenia(conn, umowa_id, brutto),
         )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
@@ -404,6 +414,7 @@ def _anna_zatwierdzona(cfg, conn, kontekst) -> None:
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000.00",
+        godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
@@ -662,6 +673,7 @@ def _anna_z_chorobowym(cfg, conn, kontekst) -> None:
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000.00",
+        godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
@@ -1081,7 +1093,13 @@ def _lista_zatwierdzona(cfg, conn, kontekst, miesiac: str, pozycje: list[tuple[i
     )
     for umowa_id, brutto in pozycje:
         uslugi_place.dodaj_pozycje_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst=brutto
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            brutto_tekst=brutto,
+            godziny_tekst=_godziny_zlecenia(conn, umowa_id, brutto),
         )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 

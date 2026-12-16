@@ -38,6 +38,7 @@ KOD_SWIADCZENIA_CHOROBA = "331"
 KWOTY_POZYCJI: tuple[str, ...] = (
     "brutto",
     "podstawa_spoeczna",
+    "podstawa_er",
     "emerytalne_ubezpieczonego",
     "rentowe_ubezpieczonego",
     "chorobowe_ubezpieczonego",
@@ -54,6 +55,10 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "fgsp",
     "koszt_pracodawcy",
     "zasilek_platnika",
+    "zwolniony_art21",
+    "zwolniony_152_154",
+    "natura",
+    "kup_autorski",
     "ppk_pracodawcy",
     "ppk_uczestnika",
 )
@@ -96,6 +101,7 @@ class PozycjaListy:
 
     brutto: Decimal
     podstawa_spoeczna: Decimal
+    podstawa_er: Decimal
     emerytalne_ubezpieczonego: Decimal
     rentowe_ubezpieczonego: Decimal
     chorobowe_ubezpieczonego: Decimal
@@ -112,12 +118,19 @@ class PozycjaListy:
     fgsp: Decimal
     koszt_pracodawcy: Decimal
     zasilek_platnika: Decimal
+    zwolniony_art21: Decimal
+    zwolniony_152_154: Decimal
+    natura: Decimal
+    kup_autorski: Decimal
     ppk_pracodawcy: Decimal
     ppk_uczestnika: Decimal
 
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
     data_rachunku: date | None = None
+    #: Dni przepracowane w części miesiąca (umowa o pracę zatrudnionego od połowy miesiąca);
+    #: None znaczy pełny miesiąc.
+    dni_przepracowane: int | None = None
 
 
 def wstaw_liste(
@@ -204,20 +217,29 @@ def wstaw_pozycje(
     umowa_id: int,
     kwoty: dict[str, Decimal],
     data_rachunku: date | None,
+    podstawa_etatu: Decimal | None,
+    godziny: Decimal | None,
+    dni_przepracowane: int | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
-    po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie."""
+    po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
+    `podstawa_etatu` i `godziny` to wejścia pozycji, zapisane z dwoma miejscami po przecinku.
+    Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
+    kolumn z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”."""
     kolumny = ", ".join(KWOTY_POZYCJI)
     placeholdery = ", ".join("?" for _ in KWOTY_POZYCJI)
     wartosci = [str(kwoty[nazwa]) for nazwa in KWOTY_POZYCJI]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku) VALUES (?, ?, {placeholdery}, ?)",
+        f"data_rachunku, podstawa_etatu, godziny, dni_przepracowane) VALUES (?, ?, {placeholdery}, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
             *wartosci,
             None if data_rachunku is None else data_rachunku.isoformat(),
+            None if podstawa_etatu is None else f"{podstawa_etatu:05.2f}",
+            None if godziny is None else f"{godziny:05.2f}",
+            dni_przepracowane,
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -235,8 +257,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         nazwa: Decimal(w[indeks])
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
     }
-    # `kod_tytulu` i `data_rachunku` są ostatnimi kolumnami `_KOLUMNY_POZYCJI`.
-    kod_tytulu, data_rachunku = w[-2], w[-1]
+    # `kod_tytulu`, `data_rachunku` i `dni_przepracowane` są ostatnimi kolumnami zapytania.
+    kod_tytulu, data_rachunku, dni = w[-3], w[-2], w[-1]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -244,12 +266,13 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         **wartosci,
         kod_tytulu=None if kod_tytulu is None else str(kod_tytulu),
         data_rachunku=None if data_rachunku is None else date.fromisoformat(data_rachunku),
+        dni_przepracowane=None if dni is None else int(dni),
     )
 
 
 def pozycje_listy(conn: sqlite3.Connection, lista_id: int) -> list[PozycjaListy]:
     wiersze = conn.execute(
-        "SELECT " + ", ".join(_KOLUMNY_POZYCJI)
+        "SELECT " + ", ".join((*_KOLUMNY_POZYCJI, "dni_przepracowane"))
         + " FROM pozycja_listy_plac WHERE lista_plac_id = ? ORDER BY id",
         (lista_id,),
     ).fetchall()
@@ -263,10 +286,10 @@ def narastajaco_osoby(
     rok: int,
     wedlug: str,
 ) -> tuple[Decimal, Decimal]:
-    """(suma przychodu = brutto + zasiłek płatnika + wpłata PPK pracodawcy, suma podstawy społecznej) osoby z POZYCJI LIST
-    ZATWIERDZONYCH, narastająco w roku kalendarzowym. Zasiłek płatnika to przychód z innych źródeł
+    """(suma przychodu = brutto + zasiłek płatnika + wpłata PPK pracodawcy, suma podstawy emerytalnej i rentowej po limicie)
+    osoby z POZYCJI LIST ZATWIERDZONYCH, narastająco w roku kalendarzowym. Zasiłek płatnika to przychód z innych źródeł
     (art. 20 ust. 2 ustawy o PIT), a wpłata PPK pracodawcy to świadczenie ponoszone za pracownika
-    (art. 12 ust. 1 ustawy o PIT); przychód narasta z nimi razem, podstawy składek ich nie ma.
+    (art. 12 ust. 1 ustawy o PIT); przychód narasta z nimi razem, podstawy składek ich nie mają.
 
     `wedlug` rozstrzyga, który rok liczy dana kwota: 'data_wyplaty' dla
     przychodów PIT (przychód powstaje w dniu wypłaty) albo
@@ -280,7 +303,7 @@ def narastajaco_osoby(
     # Suma kwot dziesiętnych idzie w Pythonie: SUM() w SQLite zamienia
     # teksty na liczby binarne i grosze mogłyby się rozjechać.
     wiersze = conn.execute(
-        "SELECT p.brutto, p.zasilek_platnika, p.ppk_pracodawcy, p.podstawa_spoeczna "
+        "SELECT p.brutto, p.zasilek_platnika, p.ppk_pracodawcy, p.podstawa_er "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.status = 'zatwierdzona' "
         f"AND substr(l.{wedlug}, 1, 4) = ? "
@@ -291,6 +314,70 @@ def narastajaco_osoby(
     return (
         sum((Decimal(w[0]) + Decimal(w[1]) + Decimal(w[2]) for w in wiersze), Decimal(0)),
         sum((Decimal(w[3]) for w in wiersze), Decimal(0)),
+    )
+
+
+#: Kolumny pozycji, z których sumuje się osobą w roku wypłaty (art. 21 ust. 44, art. 22 ust. 9a,
+#: art. 31c ust. 3). Tylko te nazwy trafiają do SQL.
+_KOLUMNY_ROCZNE = frozenset({"zwolniony_art21", "zwolniony_152_154", "podstawa_pit"})
+
+
+def suma_roku_wyplaty_osoby(
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int, kolumna: str
+) -> Decimal:
+    """Suma kolumny `kolumna` pozycji osoby z ZATWIERDZONYCH list z wypłatą w `rok`
+    (przychód powstaje w dniu wypłaty). Pozycje list roboczych nie wchodzą do sumy."""
+    if kolumna not in _KOLUMNY_ROCZNE:
+        raise ValueError(f"Nieznana kolumna roczna: {kolumna!r}.")
+    wiersze = conn.execute(
+        f"SELECT p.{kolumna} "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' "
+        "AND substr(l.data_wyplaty, 1, 4) = ? "
+        "AND p.umowa_placowa_id IN "
+        "(SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?)",
+        (str(rok), ubezpieczony_id),
+    ).fetchall()
+    # Suma w Pythonie z Decimal, jak w `narastajaco_osoby`: SUM() w SQLite gubi grosze.
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
+def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Dochod PIT (podstawa zaliczki po KUP i składkach) osoby z POZYCJI LIST ZATWIERDZONYCH,
+    narastająco w roku wypłaty. Od niego zależy, która część zaliczki wchodzi w 32 %
+    (art. 32 ust. 2 ustawy o PIT). Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
+    return suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="podstawa_pit")
+
+
+def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Suma z zatwierdzonych list roku wypłaty, która zajmuje roczny limit art. 22 ust. 9a: KUP z ust. 9
+    pkt 1–3 i przychód zwolniony ze stosunku pracy (ust. 9aa, pkt 148 lit. a i pkt 152–154 w części
+    ze stosunku pracy). KUP pracownika jest w kolumnie `kup` razem z częścią autorską, więc część
+    autorską liczy się tylko raz. Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie
+    zajmują; zwolnienie z zlecenia (pkt 148 lit. b) też nie."""
+    wiersze = conn.execute(
+        "SELECT p.kup, p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, u.rodzaj "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
+        "AND u.ubezpieczony_id = ?",
+        (str(rok), ubezpieczony_id),
+    ).fetchall()
+    suma = Decimal(0)
+    for kup, kup_autorski, zwolniony, zwolniony_152, rodzaj in wiersze:
+        if rodzaj == "umowa_o_prace":
+            suma += Decimal(kup) + Decimal(zwolniony) + Decimal(zwolniony_152)
+        else:
+            suma += Decimal(kup_autorski)
+    return suma
+
+
+def zwolniono_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Suma przychodów zwolnionych z art. 21 ust. 1 pkt 148 i 152–154 osoby z ZATWIERDZONYCH list,
+    według roku wypłaty (przychód powstaje w dniu wypłaty), tak jak limit z art. 21 ust. 44: jeden limit
+    na oba zwolnienia."""
+    return suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="zwolniony_art21") + (
+        suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="zwolniony_152_154")
     )
 
 
