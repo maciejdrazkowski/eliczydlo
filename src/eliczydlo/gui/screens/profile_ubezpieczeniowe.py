@@ -165,6 +165,7 @@ _RODZAJE_ULG: tuple[tuple[str, str], ...] = (
     ("ulga_na_start", "Ulga na start"),
     ("preferencyjne_skladki", "Preferencyjne składki"),
     ("maly_zus_plus", "Mały ZUS Plus"),
+    ("wakacje_skladkowe", "Wakacje składkowe (art. 17a)"),
 )
 
 

@@ -1,0 +1,259 @@
+"""Zmiana stawki amortyzacyjnej na rok podatkowy (art. 22i ust. 9 ustawy o PIT,
+art. 16i ust. 9 ustawy o CIT, DU/2026/1585 art. 1 pkt 9 i art. 2 pkt 8).
+
+Stawka bazowa zostaje na `srodek_trwaly`, a wyjątki na konkretny rok leżą w
+`srodek_stawka_roku` (migracja 0126). Ten moduł jest wspólny dla toru KPiR i toru
+ksiąg rachunkowych, więc nie importuje żadnego z nich. Wykaz stawek po KŚT i terminy
+składa wołający; tu sprawdza się same reguły zmiany i liczy plan liniowy.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.podatki import rejestr_regul
+
+_GROSZ = Decimal("0.01")
+_ZERO = Decimal("0")
+_JEDEN = Decimal("1")
+_DWANASCIE = Decimal("12")
+
+#: Zabezpieczenie przed pętlą planu: przy stawce ułamkowej plan liniowy może się
+#: ciągnąć bardzo długo, więc powyżej tej liczby miesięcy program przerywa.
+MAKS_MIESIECY_PLANU = 1200
+
+
+@dataclass(frozen=True)
+class PodstawaPodwyzszenia:
+    """Jeden z przypadków podwyższenia z art. 22i ust. 2 (CIT: art. 16i ust. 2)."""
+
+    #: Klucz współczynnika w rejestrze reguł.
+    klucz_wspolczynnika: str
+    #: Pierwsze znaki symbolu KŚT (grupa), których dotyczy przypadek.
+    grupy_kst: tuple[str, ...]
+    opis: str
+
+
+#: Przypadki podwyższenia. Którego z nich dotyczy składnik, ustala człowiek i podaje
+#: go przy zmianie: program nie zna sposobu używania składnika, więc nie zgaduje.
+PODSTAWY_PODWYZSZENIA: dict[str, PodstawaPodwyzszenia] = {
+    "budynki_pogorszone": PodstawaPodwyzszenia(
+        rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_POGORSZONE,
+        ("1", "2"),
+        "budynki i budowle używane w warunkach pogorszonych (art. 22i ust. 2 pkt 1 lit. a)",
+    ),
+    "budynki_zle": PodstawaPodwyzszenia(
+        rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_ZLE,
+        ("1", "2"),
+        "budynki i budowle używane w warunkach złych (art. 22i ust. 2 pkt 1 lit. b)",
+    ),
+    "intensywne": PodstawaPodwyzszenia(
+        rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
+        ("3", "4", "5", "6", "7"),
+        "maszyny, urządzenia i środki transportu używane intensywniej (art. 22i ust. 2 pkt 2)",
+    ),
+    "szybki_postep": PodstawaPodwyzszenia(
+        rejestr_regul.AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
+        ("4", "5", "6", "8"),
+        "maszyny i urządzenia grup 4–6 i 8 w szybkim postępie technicznym (art. 22i ust. 2 pkt 3)",
+    ),
+}
+
+
+def stawki_roczne(conn: sqlite3.Connection, srodek_trwaly_id: int) -> dict[int, Decimal]:
+    """Rok → stawka dla lat, w których stawka składnika została zmieniona. Pusty słownik,
+    gdy zmiany nie było: wtedy każdy rok liczy się ze stawki bazowej."""
+    return {
+        int(wiersz[0]): Decimal(wiersz[1])
+        for wiersz in conn.execute(
+            "SELECT rok, stawka FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?",
+            (srodek_trwaly_id,),
+        ).fetchall()
+    }
+
+
+def odpis_miesieczny(wartosc: Decimal, stawka: Decimal) -> Decimal:
+    """Rata miesięczna liniowa: wartość razy stawka roczna, na dwanaście, do grosza."""
+    return (wartosc * stawka / _DWANASCIE).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
+    return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+
+
+def rozklad_liniowy(
+    wartosc: Decimal,
+    stawka: Decimal,
+    stawki_lat: Mapping[int, Decimal],
+    rok: int,
+    miesiac: int,
+) -> list[tuple[str, Decimal]]:
+    """Plan liniowy od miesiąca `rok`-`miesiac`: pary (miesiąc 'RRRR-MM', kwota) aż do
+    zrównania sumy z wartością początkową.
+
+    Bez zmiany stawki każdy miesiąc to rata `wartość × stawka / 12`, zaokrąglona do
+    grosza, a ostatnia rata jest resztą: suma odpisów nie przekracza wartości początkowej
+    (art. 22h ust. 1 pkt 1). W roku, którego stawka została zmieniona (`stawki_lat`),
+    rata liczy się z tej stawki, a grudniowa wyrównuje rok do odpisu rocznego
+    `wartość × stawka roku × n / 12` (n to liczba miesięcy roku w planie). Dzięki temu
+    odpis roku zmienionej stawki jest dokładnie tą kwotą, którą wynika z przepisu.
+    """
+    wynik: list[tuple[str, Decimal]] = []
+    pozostalo = wartosc
+    rok_startu, miesiac_startu = rok, miesiac
+    r, m = rok, miesiac
+    while pozostalo > _ZERO:
+        if len(wynik) >= MAKS_MIESIECY_PLANU:
+            raise PodatkiError(
+                "Plan odpisów nie zbiega się w rozsądnym okresie.", kod="podatki.plan_niezbiezny"
+            )
+        zmieniona = r in stawki_lat
+        stawka_roku = stawki_lat[r] if zmieniona else stawka
+        rata = odpis_miesieczny(wartosc, stawka_roku)
+        if rata <= _ZERO:
+            break
+        kwota = rata
+        if zmieniona and m == 12:
+            od_miesiaca = miesiac_startu if r == rok_startu else 1
+            n = 13 - od_miesiaca
+            roczna = (wartosc * stawka_roku * Decimal(n) / _DWANASCIE).quantize(
+                _GROSZ, rounding=ROUND_HALF_UP
+            )
+            kwota = roczna - rata * (n - 1)
+        kwota = min(kwota, pozostalo)
+        wynik.append((f"{r:04d}-{m:02d}", kwota))
+        pozostalo -= kwota
+        r, m = _nastepny_miesiac(r, m)
+    return wynik
+
+
+def _pierwszy_rok_zmiany() -> int:
+    """Rok, od którego przepis pozwala zmieniać stawkę na rok (wartość reguły, bez
+    zależności od dnia: reguła obowiązuje od 2026, a odmowa ma działać także wcześniej)."""
+    return int(next(r.wartosc for r in rejestr_regul.REGULY if r.klucz == rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU))
+
+
+def sprawdz_rok(rok: int) -> None:
+    """Odmawia roku sprzed przepisu. Wołający robi to pierwszy, zanim sięgnie po Wykaz."""
+    pierwszy = _pierwszy_rok_zmiany()
+    if rok < pierwszy:
+        raise PodatkiError(
+            f"Zmiana stawki na rok {rok} nie jest objęta art. 22i ust. 9 ustawy o PIT "
+            f"(ani art. 16i ust. 9 ustawy o CIT): przepis obowiązuje od dochodów za "
+            f"{pierwszy} rok. Za wcześniejsze lata stawki zmienia się "
+            "według art. 22i ust. 3–5, czyli od miesiąca zdarzenia albo od 1 stycznia "
+            "następnego roku; tego polecenie nie robi.",
+            kod="podatki.zmiana_stawki_przed_przepisem",
+        )
+
+
+def sprawdz_zmiane(
+    *,
+    rok: int,
+    stawka: Decimal,
+    podstawa: str | None,
+    stawka_wykazu: Decimal,
+    stawka_skladnika: Decimal,
+    grupa_kst: str,
+) -> None:
+    """Odmawia zmiany, która nie mieści się w art. 22i ust. 2–5 i ust. 9.
+
+    `stawka_wykazu` to stawka z Wykazu dla KST na 1 stycznia roku; to ona jest punktem
+    odniesienia podwyższenia i obniżenia. `stawka_skladnika` to stawka zapisana przy
+    składniku: musi być równa stawce z Wykazu, bo inaczej składnik nie ma stawki,
+    którą ustawa pozwala zmieniać (stawka indywidualna, art. 22j, albo WNiP, art. 22m).
+    Rok sprawdza `sprawdz_rok`.
+    """
+    if stawka_skladnika != stawka_wykazu:
+        raise PodatkiError(
+            f"Stawka składnika ({stawka_skladnika}) nie jest stawką z Wykazu dla KŚT "
+            f"({stawka_wykazu}), więc składnik nie ma stawki, którą art. 22i ust. 2–5 "
+            "pozwala zmieniać. Stawka indywidualna (art. 22j) i stawka WNiP (art. 22m) "
+            "nie są objęte zmianą na rok.",
+            kod="podatki.zmiana_stawki_nie_z_wykazu",
+        )
+    if not (_ZERO < stawka <= _JEDEN):
+        raise PodatkiError(
+            f"Stawka {stawka} jest poza przedziałem (0, 1]. Stawka jest ułamkiem rocznym: "
+            "0.20 znaczy 20 % rocznie.",
+            kod="podatki.zmiana_stawki_poza_granicami",
+        )
+    if stawka == stawka_wykazu:
+        raise PodatkiError(
+            f"Stawka {stawka} jest już stawką z Wykazu, więc nie ma czego zmieniać.",
+            kod="podatki.zmiana_stawki_bez_zmiany",
+        )
+    if stawka < stawka_wykazu:
+        if podstawa is not None:
+            raise PodatkiError(
+                "Przy obniżeniu stawki nie podaje się przypadku podwyższenia: obniżenie "
+                "z art. 22i ust. 5 nie ma współczynnika.",
+                kod="podatki.zmiana_stawki_podstawa_przy_obnizeniu",
+            )
+        return
+    # Podwyższenie: potrzebny jest przypadek z ust. 2 pasujący do grupy KŚT i współczynnik.
+    if podstawa is None or podstawa not in PODSTAWY_PODWYZSZENIA:
+        raise PodatkiError(
+            "Podwyższenie stawki wymaga przypadku z art. 22i ust. 2: "
+            + ", ".join(f"„{k}”" for k in PODSTAWY_PODWYZSZENIA)
+            + ". Program nie wybiera przypadku za podatnika.",
+            kod="podatki.zmiana_stawki_brak_podstawy",
+        )
+    przypadek = PODSTAWY_PODWYZSZENIA[podstawa]
+    if grupa_kst not in przypadek.grupy_kst:
+        raise PodatkiError(
+            f"Przypadek „{podstawa}” ({przypadek.opis}) nie dotyczy grupy KŚT {grupa_kst}.",
+            kod="podatki.zmiana_stawki_grupa_poza_przypadkiem",
+        )
+    wspolczynnik = rejestr_regul.wartosc(przypadek.klucz_wspolczynnika, date(rok, 1, 1))
+    # Bez zaokrąglenia: granica 14 % × 1,4 = 19,6 % nie może zamienić się w 20 %.
+    najwyzsza = stawka_wykazu * wspolczynnik
+    if stawka > najwyzsza:
+        raise PodatkiError(
+            f"Stawka {stawka} przekracza {najwyzsza}: podwyższenie z Wykazu ({stawka_wykazu}) "
+            f"współczynnikiem {wspolczynnik} daje najwyżej {najwyzsza} (art. 22i ust. 2).",
+            kod="podatki.zmiana_stawki_poza_granicami",
+        )
+
+
+def zapisz_zmiane(
+    conn: sqlite3.Connection,
+    *,
+    srodek_trwaly_id: int,
+    rok: int,
+    stawka: Decimal,
+    podstawa: str | None,
+) -> None:
+    """Zapisuje stawkę na rok (zastępuje wcześniejszą za ten rok) i wpis w dzienniku
+    ze stanem przed i po. Wołający prowadzi transakcję i sprawdza reguły."""
+    przed = conn.execute(
+        "SELECT stawka, podstawa FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = ?",
+        (srodek_trwaly_id, rok),
+    ).fetchone()
+    conn.execute(
+        """
+        INSERT INTO srodek_stawka_roku (srodek_trwaly_id, rok, stawka, podstawa)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT (srodek_trwaly_id, rok)
+        DO UPDATE SET stawka = excluded.stawka, podstawa = excluded.podstawa
+        """,
+        (srodek_trwaly_id, rok, str(stawka), podstawa),
+    )
+    core_dziennik.zapisz(
+        conn,
+        operacja="zmiana_stawki_amortyzacji_na_rok",
+        encja="srodek_trwaly",
+        encja_id=srodek_trwaly_id,
+        dane_przed={
+            "rok": rok,
+            "stawka": None if przed is None else przed[0],
+            "podstawa": None if przed is None else przed[1],
+        },
+        dane_po={"rok": rok, "stawka": str(stawka), "podstawa": podstawa},
+    )

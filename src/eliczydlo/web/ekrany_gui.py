@@ -89,7 +89,7 @@ class EkranGui:
 @dataclass(frozen=True)
 class ElementGui:
     """Element okna bez własnej pozycji menu: kreator, plik dialogów,
-    akcja menu albo element powłoki. Odpowiednik na stronie wskazuje
+    sekcja innego ekranu, akcja menu albo element powłoki. Odpowiednik na stronie wskazuje
     `Ekran.pokrywa` któregoś zarejestrowanego ekranu."""
 
     klucz: str
@@ -185,6 +185,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "5c",
     ),
     ElementGui("dialogi_srodki_trwale", "dialogi", "gui/dialogi_srodki_trwale.py", "Dialogi środków trwałych", "4"),
+    ElementGui(
+        "zakonczenie_dzialalnosci",
+        "sekcja",
+        "gui/zakonczenie_dzialalnosci.py",
+        "Zakończenie działalności JDG na ekranie Remanenty: data, spis z natury, wykaz składników",
+        "4",
+    ),
     ElementGui("eksport_ksiegi", "akcja_menu", "gui/okno_glowne.py", "Akcja „Eksportuj księgę” (okno_glowne._eksportuj_ksiege)", "1e"),
     ElementGui("menu_diagnostyka", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: Diagnostyka", "1e"),
     ElementGui("menu_ustawienia", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: Ustawienia", "5"),

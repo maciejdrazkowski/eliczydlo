@@ -360,7 +360,7 @@ def _komunikat_blokady_sieci(url: object) -> str:
 def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
     """Blokuje realne wyjście w sieć przez `httpx` w KAŻDYM teście, żeby
     domyślny bieg bramki nie chodził po sieci do cudzych serwerów (m.in.
-    `wl-api.mf.gov.pl`) — patrz `src/tests/POMINIETE.md`.
+    `wykazpodatnikowvat.mf.gov.pl`) — patrz `src/tests/POMINIETE.md`.
 
     Testy oznaczone markerem `ksef_test`/`siec_test`/`rclone_test` mają
     sieć wychodzić ŚWIADOMIE (i tak nie startują w domyślnym biegu, bo

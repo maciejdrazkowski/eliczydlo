@@ -706,7 +706,7 @@ class EkranKontrahenci(QWidget):
     def _ustaw_status_bialej_listy(self, blad: str | None) -> None:
         """Stan 6 (usługa zewnętrzna niedostępna): biała lista MF jest odpytywana
         WYŁĄCZNIE tu i w `_sprawdz_rachunek` (dwa różne adresy tego samego
-        `wl-api.mf.gov.pl`) — żadne inne dane tego ekranu (lista kontrahentów
+        `wykazpodatnikowvat.mf.gov.pl`) — żadne inne dane tego ekranu (lista kontrahentów
         z cache, „Do zapłaty", „Rachunki i biała lista VAT", historia
         weryfikacji) nie idą przez sieć, więc pozostają widoczne i aktualne
         NIEZALEŻNIE od tego, czy MF odpowiada. Ta etykieta jest jedynym

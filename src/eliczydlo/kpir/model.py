@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -47,6 +48,10 @@ NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
 #: jego koszt idzie wyłącznie odpisami amortyzacyjnymi (art. 22 ust. 8), więc
 #: netto takiego zakupu nie wchodzi do kolumn kosztów KPiR.
 PROG_SRODKA_TRWALEGO = Decimal("10000")
+
+#: Stawki VAT, jakie może mieć towar w spisie z dnia zakończenia działalności, jako
+#: napisy zgodne z kolumną `pozycja_remanentu.stawka_vat` (`zw` to zwolnienie).
+STAWKI_VAT_SPISU = ("23", "8", "5", "0", "zw")
 
 #: Długość pól K_5A i K_6 w JPK_PKPiR(3) (`TZnakowyJPK`, maxLength 256). Opis
 #: wpisu idzie do obu, więc skracana jest nazwa kontrahenta, a nie opis.
@@ -260,10 +265,22 @@ class PozycjaRemanentu:
     ilosc: Decimal
     jm: str
     cena_jednostkowa: Decimal
+    #: Stawka VAT towaru (`STAWKI_VAT_SPISU`). Podaje się ją tylko w spisie z dnia
+    #: zakończenia działalności; w spisie na 31.12 zostaje pusta.
+    stawka_vat: str | None = None
 
     @property
     def wartosc(self) -> Decimal:
         return _zaokraglij(self.ilosc * self.cena_jednostkowa)
+
+    @property
+    def podatek_vat(self) -> Decimal:
+        """Podatek należny od pozycji spisu (art. 14 ust. 5 ustawy o VAT): podstawa
+        to cena nabycia, czyli `wartosc`, a stawka z `stawka_vat`. Pozycja bez
+        stawki albo zwolniona (`zw`) nie niesie podatku."""
+        if self.stawka_vat is None or self.stawka_vat == "zw":
+            return Decimal("0")
+        return _zaokraglij(self.wartosc * Decimal(self.stawka_vat) / Decimal("100"))
 
 
 def zapisz_pozycje_remanentu(
@@ -320,12 +337,17 @@ def zapisz_pozycje_remanentu(
             raise ValueError(f"Pozycja {i} ({pozycja.nazwa}): ilość musi być dodatnia.")
         if pozycja.cena_jednostkowa < 0:
             raise ValueError(f"Pozycja {i} ({pozycja.nazwa}): cena nie może być ujemna.")
+        if pozycja.stawka_vat is not None and pozycja.stawka_vat not in STAWKI_VAT_SPISU:
+            raise ValueError(
+                f"Pozycja {i} ({pozycja.nazwa}): stawka VAT {pozycja.stawka_vat!r} "
+                f"nie jest jedną z {', '.join(STAWKI_VAT_SPISU)}."
+            )
         suma += pozycja.wartosc
         conn.execute(
             """
             INSERT INTO pozycja_remanentu
-                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, stawka_vat)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 remanent_id,
@@ -335,6 +357,7 @@ def zapisz_pozycje_remanentu(
                 pozycja.jm,
                 _fmt(pozycja.cena_jednostkowa),
                 _fmt(pozycja.wartosc),
+                pozycja.stawka_vat,
             ),
         )
     if _zaokraglij(suma) != _zaokraglij(oczekiwana_wartosc):
@@ -491,9 +514,15 @@ def zaksieguj_fakture_zakupu(
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
     vat_nieodliczony: Decimal = Decimal("0"),
+    ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
+
+    `ograniczenie_kosztu`: ograniczenie kosztu z przepisu, np. limit opłat leasingu samochodu
+    (art. 23 ust. 1 pkt 47a). Dostaje koszt po VAT nieodliczonym i zwraca koszt po ograniczeniu.
+    Liczy je warstwa usług, bo to ona zna dane samochodu; ta funkcja nie zna przepisów.
+    Korekta zakupu nie ma ograniczenia w programie, więc z ograniczeniem odmawia.
 
     `srodek_trwaly` i `vat_nieodliczony`: gdy faktura dotyczy środka trwałego,
     którego wartość początkowa (netto + `vat_nieodliczony`, art. 22g ust. 3
@@ -614,6 +643,14 @@ def zaksieguj_fakture_zakupu(
         # przychodów, więc cały zakup, także jego VAT nieodliczony, zostaje poza kosztem.
         reprezentacja = bool(row["reprezentacja"])
         kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir and not reprezentacja else zero
+        if ograniczenie_kosztu is not None:
+            if korekta:
+                raise KpirError(
+                    "Korekta zakupu, której dotyczy ograniczenie kosztu, nie jest obsługiwana: "
+                    "program nie wylicza jej ograniczenia.",
+                    kod="kpir.ograniczenie_korekta_nieobslugiwana",
+                )
+            kwota_kosztu = ograniczenie_kosztu(kwota_kosztu)
         przychod_z_korekty = zero
         if korekta and kwota_kosztu < zero:
             # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,

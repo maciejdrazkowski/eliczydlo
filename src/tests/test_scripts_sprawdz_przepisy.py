@@ -254,6 +254,40 @@ def test_akt_zmieniajacy_vat_daje_klucz_rejestru_w_tresci() -> None:
     assert "`limit_zwolnienia_vat_art113`" in zmiana.tresc
 
 
+def test_akt_zmieniajacy_ryczalt_wymienia_klucze_z_jednostkami() -> None:
+    """Zmiana ustawy o ryczałcie wymienia każdy klucz z `podstawy` DU/1998/930 wraz z miejscem w akcie.
+
+    Oczekiwane miejsca są zapisane ręcznie z art. 12 ust. 1 ustawy o zryczałtowanym podatku, nie wyliczone funkcją czujki.
+    """
+    pozycja = {
+        "ELI": "DU/2026/1800",
+        "displayAddress": "Dz.U. 2026 poz. 1800",
+        "status": "obowiązujący",
+        "type": "Ustawa",
+        "title": "Ustawa zmieniająca ustawę o zryczałtowanym podatku dochodowym",
+        "references": {"Akty zmienione": [{"id": "DU/1998/930", "date": "2026-12-10"}]},
+    }
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD), json.dumps({"count": 1, "items": [pozycja], "totalCount": 1}).encode())
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
+    assert len(raport.zmiany) == 1
+    tresc = raport.zmiany[0].tresc
+    oczekiwane = {
+        "ryczalt_stawka_pkt_1": ("art. 12 ust. 1 pkt 1", "art. 12 ust. 1 pkt 1 lit. a"),
+        "ryczalt_stawka_pkt_2": ("art. 12 ust. 1 pkt 2",),
+        "ryczalt_stawka_pkt_2a": ("art. 12 ust. 1 pkt 2a",),
+        "ryczalt_stawka_pkt_2b": ("art. 12 ust. 1 pkt 2b",),
+        "ryczalt_stawka_pkt_3": ("art. 12 ust. 1 pkt 3",),
+        "ryczalt_stawka_pkt_5": ("art. 12 ust. 1 pkt 5",),
+        "ryczalt_stawka_pkt_6": ("art. 12 ust. 1 pkt 6",),
+        "ryczalt_stawka_pkt_7": ("art. 12 ust. 1 pkt 7",),
+    }
+    for klucz, miejsca in oczekiwane.items():
+        assert f"`{klucz}` ({'; '.join(miejsca)})" in tresc
+    assert tresc.count("`ryczalt_stawka_pkt_") == len(oczekiwane)
+
+
 def test_powtorzony_wpis_zlozony_w_jedno_zgloszenie() -> None:
     """Ten sam akt podany w rejestrze dwukrotnie dostaje jedno zgłoszenie i dopisek w logu."""
     zrodla = zrodla_zmian_eli()
@@ -595,6 +629,14 @@ def test_token_github_idzie_w_naglowku_wydani(monkeypatch: pytest.MonkeyPatch) -
 # --- Akty bazowe: pokrycie weryfikacją ELI ---
 
 
+def test_eli_z_podstawy_regul_pokryte_akty_bazowe_albo_znane() -> None:
+    """Każdy ELI z `podstawy` reguł jest pilnowany przez czujkę albo znany z wyszukiwania frazy."""
+    znane = set().union(*(fraza.znane for fraza in sprawdz_przepisy.FRAZY_TYTULOW))
+    podstawy = {podstawa.eli for regula in sprawdz_przepisy.rr.REGULY for podstawa in regula.podstawy}
+    assert "DU/1998/930" in podstawy
+    assert sorted(podstawy - set(sprawdz_przepisy.AKTY_BAZOWE) - znane) == []
+
+
 def test_akty_bazowe_pokryte_weryfikacja_z_api_eli() -> None:
     """Każdy akt bazowy z listy skryptu ma identyfikator potwierdzony z prawdziwej odpowiedzi API ELI."""
     weryfikacja = _zloty_json("eli-akty-bazowe-weryfikacja.json")
@@ -814,3 +856,264 @@ def test_brak_wartosci_nie_daje_ostrzezenia_kod_zero(rejestr_z_brakami: None, mo
     zrodla = zrodla_zlote()
     monkeypatch.setattr(sprawdz_przepisy, "pobierz", zrodla)
     assert sprawdz_przepisy.main(["--od", OD]) == 0
+
+
+# --- Brzmienie jednostek z podstawy ---
+
+#: Art. 22p ust. 1 PIT: fragmenty złote z tekstu jednolitego Dz.U. 2026 poz. 592 (przed) i z
+#: nowelizacji Dz.U. 2026 poz. 1371 art. 1 pkt 2 lit. a (po). Plik „po” to nagłówek
+#: `Art. 22p.` plus ustęp 1 w brzmieniu z cytatu ustawy; reszta artykułu nie jest potrzebna.
+ART_22P = "art. 22p ust. 1"
+ELI_PIT = "DU/1991/350"
+#: Pozycja fikcyjna: tekst jednolity i nowelizacja po nim to identyfikatory ELI bez prawdziwych aktów.
+TJ_FIKCYJNY = "DU/2026/9999"
+
+
+def _zloty_tekst(nazwa: str) -> str:
+    return (KATALOG_DANYCH / nazwa).read_text(encoding="utf-8")
+
+
+def _skrot_przed() -> str:
+    ustep = sprawdz_przepisy.wytnij_jednostke(_zloty_tekst("art22p-przed-DU2026-1371.txt"), ART_22P)
+    assert ustep is not None
+    return sprawdz_przepisy.skrot_brzmienia(ustep)
+
+
+@pytest.fixture
+def rejestr_22p(monkeypatch: pytest.MonkeyPatch) -> None:
+    regula = sprawdz_przepisy.rr.Regula(
+        "pit_koszty_bez_rachunku", Decimal("1"), date(2026, 1, 1), date(2027, 12, 31), "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa(ELI_PIT, ART_22P),),
+    )
+    monkeypatch.setattr(sprawdz_przepisy.rr, "REGULY", (regula,))
+
+
+def _pozycja_zmiany(eli: str, referencje: dict) -> dict:
+    return {
+        "ELI": eli,
+        "title": f"Akt {eli}",
+        "displayAddress": f"Dz.U. {eli}",
+        "status": "obowiązujący",
+        "type": "Ustawa",
+        "references": referencje,
+    }
+
+
+def _zmiana_w_oknie(pozycja: dict) -> FikcyjneZrodla:
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD), json.dumps({"items": [pozycja], "totalCount": 1}))
+    return zrodla
+
+
+def _tj_pozycja(*, nowelizacje_po: list[str] | None = None) -> dict:
+    referencje: dict = {"Tekst jednolity dla aktu": [{"id": ELI_PIT, "date": "2026-12-01"}]}
+    if nowelizacje_po:
+        referencje["Nowelizacje po tekście jednolitym"] = [{"id": eli} for eli in nowelizacje_po]
+    return _pozycja_zmiany(TJ_FIKCYJNY, referencje)
+
+
+def _klucz_22p() -> str:
+    return sprawdz_przepisy.klucz_skrotu(ELI_PIT, ART_22P)
+
+
+def test_wytnij_ust1_art22p_z_tekstu_przed_nowelizacja() -> None:
+    """Ustęp 1 w t.j. Dz.U. 2026 poz. 592: trzy punkty, a ustęp 2 i dalej nie wchodzą."""
+    ustep = sprawdz_przepisy.wytnij_jednostke(_zloty_tekst("art22p-przed-DU2026-1371.txt"), ART_22P)
+    assert ustep is not None
+    assert ustep.startswith("1. Podatnicy prowadzący pozarolniczą działalność gospodarczą")
+    assert "3) pomimo zawarcia na fakturze" in ustep
+    assert ustep.endswith("określonego w art. 108a ust. 1a tej ustawy.")
+    assert "2. W przypadku" not in ustep
+
+
+def test_wytnij_ust1_art22p_z_tekstu_po_nowelizacji() -> None:
+    """Ustęp 1 po DU/2026/1371 ma jeden punkt: płatność bez rachunku, bez wyliczenia z tekstu przed."""
+    ustep = sprawdz_przepisy.wytnij_jednostke(_zloty_tekst("art22p-ust1-po-DU2026-1371.txt"), ART_22P)
+    assert ustep is not None
+    assert ustep.endswith("została dokonana bez pośrednictwa rachunku płatniczego.")
+    assert "lub 2)" not in ustep
+    assert ustep != sprawdz_przepisy.wytnij_jednostke(_zloty_tekst("art22p-przed-DU2026-1371.txt"), ART_22P)
+
+
+def test_brzmienie_skladane_z_wierszy_i_przypisow_jest_stale() -> None:
+    """Podział wiersza, dzielony wyraz i przypis doklejony do numeru ustępu nie zmieniają tekstu."""
+    z_podzialem = "Art. 113. 1.29) Zwalnia się od podatku sprzedaż\ndokonywaną przez podatnika, z „przedsię-\nbiorstwa”.\n2. Drugi ustęp.\n"
+    ustep = sprawdz_przepisy.wytnij_jednostke(z_podzialem, "art. 113 ust. 1")
+    assert ustep == "1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika, z „przedsiębiorstwa”."
+
+
+def test_jednostka_bez_jednoznacznego_wyciecia_to_none() -> None:
+    """Brak ustępu, brak artykułu, dwa nagłówki tego samego artykułu i zapis paragrafowy: czujka nie zgaduje."""
+    tekst = "Art. 5.\n1. A.\nArt. 5.\n1. B.\n"
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "art. 5 ust. 1") is None
+    assert sprawdz_przepisy.wytnij_jednostke(_zloty_tekst("art22p-przed-DU2026-1371.txt"), "art. 22p ust. 9") is None
+    assert sprawdz_przepisy.wytnij_jednostke("Art. 1.\n1. A.\n", "art. 2 ust. 1") is None
+    assert sprawdz_przepisy.wytnij_jednostke("§ 1. Tekst.\n", "§ 1") is None
+
+
+def test_artykul_bez_ustepu_to_caly_artykul() -> None:
+    tekst = "Art. 81.\n1. A.\n2. B.\nArt. 82.\n1. C.\n"
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "art. 81") == "1. A. 2. B."
+
+
+def test_nowelizacja_po_tekscie_jednolitym_idzie_do_recznego_sprawdzenia(rejestr_22p: None) -> None:
+    """DU/2026/1371 zmienia art. 22p: czujka nie czyta jeszcze brzmienia, tylko prosi o ręczne sprawdzenie."""
+    pozycja = _pozycja_zmiany("DU/2026/1371", {"Akty zmienione": [{"id": ELI_PIT, "date": "2026-12-01"}]})
+    czytane: list[str] = []
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(pozycja), od=OD, skroty={_klucz_22p(): sprawdz_przepisy.SkrotJednostki("DU/2026/592", (), _skrot_przed())},
+        czytaj=lambda eli: czytane.append(eli) or "",
+    )
+    assert czytane == []
+    assert len(raport.zmiany) == 1
+    assert f"{ART_22P} w" in raport.zmiany[0].tresc
+    assert "do ręcznego sprawdzenia, zmiana nie podaje tekstu jednolitego" in raport.zmiany[0].tresc
+
+
+def test_tekst_jednolity_z_nowelizacjami_po_nim_idzie_do_recznego_sprawdzenia(rejestr_22p: None) -> None:
+    pozycja = _tj_pozycja(nowelizacje_po=["DU/2026/1371"])
+    czytane: list[str] = []
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(pozycja), od=OD, skroty={_klucz_22p(): sprawdz_przepisy.SkrotJednostki("DU/2026/592", (), _skrot_przed())},
+        czytaj=lambda eli: czytane.append(eli) or "",
+    )
+    assert czytane == []
+    assert "tekst jednolity ma nowelizacje po sobie (DU/2026/1371)" in raport.zmiany[0].tresc
+
+
+def test_zmiana_brzmienia_w_tekscie_jednolitym_daje_zgloszenie(rejestr_22p: None) -> None:
+    """Po ogłoszeniu tekstu jednolitego z nowym ustępem 1 skrót się różni: zgłoszenie z zapisanym i nowym tekstem."""
+    skroty = {_klucz_22p(): sprawdz_przepisy.SkrotJednostki("DU/2026/592", ("DU/2026/1371",), _skrot_przed())}
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(_tj_pozycja()), od=OD, skroty=skroty,
+        czytaj=lambda eli: _zloty_tekst("art22p-ust1-po-DU2026-1371.txt"),
+    )
+    assert len(raport.zmiany) == 1
+    assert f"- {ART_22P} w" in raport.zmiany[0].tresc
+    assert "ZMIANA BRZMIENIA względem DU/2026/592" in raport.zmiany[0].tresc
+
+
+def test_brzmienie_bez_zmiany_nie_daje_wiersza_o_jednostce(rejestr_22p: None) -> None:
+    skroty = {_klucz_22p(): sprawdz_przepisy.SkrotJednostki("DU/2026/592", (), _skrot_przed())}
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(_tj_pozycja()), od=OD, skroty=skroty,
+        czytaj=lambda eli: _zloty_tekst("art22p-przed-DU2026-1371.txt"),
+    )
+    assert len(raport.zmiany) == 1
+    assert "ZMIANA BRZMIENIA" not in raport.zmiany[0].tresc
+    assert "do ręcznego sprawdzenia" not in raport.zmiany[0].tresc
+    assert any("brzmienie bez zmiany" in wiersz for wiersz in raport.sprawdzone)
+
+
+def test_brak_zapisanego_skrotu_idzie_do_recznego_sprawdzenia(rejestr_22p: None) -> None:
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(_tj_pozycja()), od=OD, skroty={},
+        czytaj=lambda eli: _zloty_tekst("art22p-przed-DU2026-1371.txt"),
+    )
+    assert "brak zapisanego skrótu" in raport.zmiany[0].tresc
+
+
+def test_jednostki_nie_ma_w_tekscie_tj_idzie_do_recznego_sprawdzenia(rejestr_22p: None) -> None:
+    skroty = {_klucz_22p(): sprawdz_przepisy.SkrotJednostki("DU/2026/592", (), _skrot_przed())}
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(_tj_pozycja()), od=OD, skroty=skroty,
+        czytaj=lambda eli: "Art. 1.\n1. Ustawa.\n",
+    )
+    assert f"nie znaleziono jednostki w {TJ_FIKCYJNY}" in raport.zmiany[0].tresc
+
+
+def test_nieodczytany_tekst_daje_ostrzezenie_i_wiersz(rejestr_22p: None) -> None:
+    skroty = {_klucz_22p(): sprawdz_przepisy.SkrotJednostki("DU/2026/592", (), _skrot_przed())}
+
+    def bez_pdf(eli: str) -> str:
+        raise _czujka.BladZrodla("brak PDF")
+
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, _zmiana_w_oknie(_tj_pozycja()), od=OD, skroty=skroty, czytaj=bez_pdf)
+    assert any("nie odczytano tekstu" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+    assert f"nie odczytano tekstu {TJ_FIKCYJNY}" in raport.zmiany[0].tresc
+
+
+def test_zepsuty_plik_skrotow_to_ostrzezenie(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plik = tmp_path / "przepisy_skroty.json"
+    plik.write_text("to nie jest json", encoding="utf-8")
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_SKROTOW", plik)
+    raport = _czujka.Raport()
+    assert sprawdz_przepisy._skroty_z_pliku(raport) == {}
+    assert raport.ostrzezenia and str(plik) in raport.ostrzezenia[0]
+
+
+def test_skroty_zapis_i_odczyt_sa_zgodne(tmp_path: Path) -> None:
+    plik = tmp_path / "skroty.json"
+    wpis = sprawdz_przepisy.SkrotJednostki("DU/2026/592", ("DU/2026/1371",), "ab" * 32)
+    sprawdz_przepisy.zapisz_skroty({"DU/1991/350#art. 22p ust. 1": wpis}, plik)
+    assert sprawdz_przepisy.wczytaj_skroty(plik) == {"DU/1991/350#art. 22p ust. 1": wpis}
+    assert sprawdz_przepisy.wczytaj_skroty(tmp_path / "brak.json") == {}
+
+
+def test_zapisz_skroty_aktow_nadpisuje_wyciete_i_zachowuje_nieczytelne(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapis bierze bieżący tekst jednolity; jednostka bez wycięcia dostaje ostrzeżenie, a jej dawny wpis zostaje."""
+    plik = tmp_path / "przepisy_skroty.json"
+    stary = sprawdz_przepisy.SkrotJednostki("DU/2025/1", (), "00" * 32)
+    sprawdz_przepisy.zapisz_skroty({sprawdz_przepisy.klucz_skrotu(ELI_PIT, "art. 22p ust. 9"): stary}, plik)
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_SKROTOW", plik)
+    monkeypatch.setattr(
+        sprawdz_przepisy.rr,
+        "REGULY",
+        (
+            sprawdz_przepisy.rr.Regula(
+                "pit_koszty_bez_rachunku", Decimal("1"), date(2026, 1, 1), date(2027, 12, 31), "test",
+                podstawy=(
+                    sprawdz_przepisy.rr.Podstawa(ELI_PIT, ART_22P),
+                    sprawdz_przepisy.rr.Podstawa(ELI_PIT, "art. 22p ust. 9"),
+                ),
+            ),
+        ),
+    )
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow(ELI_PIT),
+        json.dumps({"references": {"Inf. o tekście jednolitym": [{"id": "DU/2025/163"}, {"id": "DU/2026/592"}]}}),
+    )
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow("DU/2026/592"),
+        json.dumps({"references": {"Nowelizacje po tekście jednolitym": [{"id": "DU/2026/1371"}]}}),
+    )
+    monkeypatch.setattr(sprawdz_przepisy, "tekst_aktu", lambda pobierz, eli: _zloty_tekst("art22p-przed-DU2026-1371.txt"))
+    raport = _czujka.Raport()
+    sprawdz_przepisy.zapisz_skroty_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+
+    zapisane = sprawdz_przepisy.wczytaj_skroty(plik)
+    assert zapisane[_klucz_22p()] == sprawdz_przepisy.SkrotJednostki("DU/2026/592", ("DU/2026/1371",), _skrot_przed())
+    assert zapisane[sprawdz_przepisy.klucz_skrotu(ELI_PIT, "art. 22p ust. 9")] == stary
+    assert any("art. 22p ust. 9" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+
+
+def test_skroty_w_pliku_dotycza_tylko_jednostek_z_rejestru() -> None:
+    """Każdy wpis skrótów ma akt bazowy i jednostkę, które rejestr reguł faktycznie cytuje."""
+    for klucz in sprawdz_przepisy.wczytaj_skroty(sprawdz_przepisy.PLIK_SKROTOW):
+        eli, jednostka = klucz.split("#", 1)
+        assert eli in sprawdz_przepisy.AKTY_BAZOWE
+        assert jednostka in sprawdz_przepisy.pary_jednostek(eli)
+
+
+def test_pdftotext_brak_programu_to_blad_zrodla(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sprawdz_przepisy.shutil, "which", lambda nazwa: None)
+    with pytest.raises(_czujka.BladZrodla, match="pdftotext"):
+        sprawdz_przepisy.tekst_pdf(b"%PDF-1.4")
+
+
+def test_zgloszenie_zmiany_ustawy_o_swiadczeniach_wymienia_klucz_skladki_minimalnej() -> None:
+    """Zmiana DU/2004/2135 wymienia klucz minimalnej podstawy składki zdrowotnej (art. 81), bo jest w `podstawy` reguł."""
+    assert "`podstawa_minimalna_skladki_zdrowotnej` (art. 81)" in sprawdz_przepisy.klucze_aktu("DU/2004/2135")
+    pozycja = _pozycja_zmiany("DU/2026/1300", {"Akty zmienione": [{"id": "DU/2004/2135", "date": "2026-12-01"}]})
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, _zmiana_w_oknie(pozycja), od=OD, skroty={}, czytaj=lambda eli: "")
+    assert len(raport.zmiany) == 1
+    assert "`podstawa_minimalna_skladki_zdrowotnej` (art. 81)" in raport.zmiany[0].tresc

@@ -60,6 +60,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu_platnika
 
@@ -2630,10 +2631,11 @@ def zaksieguj_liste_plac(
         return
 
     wpis_pracownikow, wpis_zlecen = _wpisy_kpir_listy(conn, lista, pozycje)
-    # Wszystkie odmowy PRZED zapisem: zamknięty miesiąc dowolnego z dwóch wpisów
-    # zatrzymuje obie księgowania.
+    # Wszystkie odmowy PRZED zapisem: zamknięty miesiąc albo data po zakończeniu działalności
+    # dowolnego z dwóch wpisów zatrzymuje obie księgowania.
     for wpis in (wpis_pracownikow, wpis_zlecen):
         if wpis is not None:
+            wymagaj_przed_zakonczeniem(cfg, wpis.dzien)
             _odmow_gdy_zamkniety(cfg, conn, wpis.dzien.strftime("%Y-%m"), lista_id)
     with operacja(conn, kontekst), transakcja(conn):
         id_pracownikow = (
@@ -3062,6 +3064,7 @@ def _zaplac_skladki_jdg(
 
     kol15 = _skladki_platnika_listy(conn, listy)
     with operacja(conn, kontekst), transakcja(conn):
+        wymagaj_przed_zakonczeniem(cfg, data)
         kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
             conn,
             rok=int(miesiac_wpisu[:4]),

@@ -103,6 +103,36 @@ roczny i P_3 w JPK_PKPiR, a pieczęć zamkniętego roku ją obejmuje.
 Program nie wykrywa, czy świadczenie w naturze jest na liście płac: kwotę podaje
 użytkownik przy wpisie.
 
+## Zakończenie działalności (`dzialalnosc`)
+
+Data zakończenia to `data_zakonczenia` w `[dzialalnosc]` configu. Program jej nie zapisuje sam:
+`python -m eliczydlo dzialalnosc zakonczenie --data RRRR-MM-DD` zostawia ślad w dzienniku zdarzeń
+i wypisuje blok do wklejenia (`data_zakonczenia = RRRR-MM-DD`, bez cudzysłowu, bo to data TOML).
+Druga data przy ustawionej już dacie to odmowa.
+
+Skutki w KPiR:
+
+- Wpis KPiR z datą po dniu zakończenia nie powstaje. Odmowa ma kod `kpir.po_zakonczeniu`.
+  Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed każdym zapisem wpisu: przychód,
+  zakup z faktury (data wystawienia), korekta, remanent początkowy, wynagrodzenia i składki z list
+  płac oraz składki z DRA. Dzień zakończenia sam jest dopuszczalny.
+- Spis z natury na dzień zakończenia nie jest wpisem KPiR, więc bramka go nie dotyczy. Zapisuje się
+  w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT`
+  (stawka 23, 8, 5, 0 albo zw; każda pozycja ją niesie, art. 14 ust. 5 ustawy o VAT). Spis bez
+  towarów wymaga jawnego `--spis-pusty`. Wartość spisu to suma pozycji. Gdy działalność kończy się
+  31.12, spis tego dnia to spis zakończenia, czyli wymaga stawek.
+- `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt.
+
+- Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
+  albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
+- Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027
+  wniosek o wykreślenie z CEIDG zamiast VAT-Z. Znika po odnotowaniu złożenia (`zlozenia dodaj`).
+- PIT-4R za rok zaprzestania płatnika ma termin w dniu zaprzestania (art. 38 ust. 1b ustawy o PIT),
+  bez zwykłego terminu 31 stycznia następnego roku.
+
+Okno (Remanenty, sekcja „Zakończenie działalności”) i strona (Remanenty) wołają te same funkcje
+`uslugi.zakonczenie` co CLI. Zmiany daty w configu robi człowiek.
 ## Różnice kursowe (art. 24c PIT, `kpir/roznice_kursowe.py`)
 
 Przypisanie pozycji wyciągu do faktury w walucie obcej (`bank rozstrzygnij`, okno, strona)
@@ -156,3 +186,48 @@ Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 us
 pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
 niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
 a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
+
+## Samochód osobowy (KŚT 741)
+
+Samochód osobowy o wartości początkowej powyżej 100 000 zł wymaga kategorii z art. 23 ust. 1
+pkt 4 lit. a–c (`kategoria_samochodu`). Bez kategorii odpis miesięczny jest odmawiany
+(`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
+limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
+(225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
+
+Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
+
+- `udzial_limitu_samochodu` i `koszt_samochodu`: limit z pkt 4, 47 i 47a,
+- `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury;
+- `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
+- `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
+
+Wpis wydatku w KPiR nie ma pola użytku mieszanego, więc pkt 46a i 46 program stosuje na
+wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też połowa VAT z
+art. 86a, jeśli odliczenie jest częściowe.
+
+## Wykaz stawek i metody amortyzacji
+
+Stawkę z Wykazu stawek (załącznik nr 1 do ustawy o PIT, w rejestrze jako `WYKAZ_STAWEK_AMORTYZACYJNYCH`)
+bierze przyjęcie, gdy nie podano stawki. Symbol KŚT szuka się najdłuższym pasującym
+prefiksem; symbol 491 (KŚT 2010) przekodowuje się na 487. Symbol z dwiema stawkami w różnych
+pozycjach (np. 745) i symbol bez stawki to odmowa: stawkę podaje użytkownik.
+
+Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
+potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
+początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
+środków z odpisem jednorazowym w roku przyjęcia nie przekracza 50 000 euro przeliczonych kursem NBP
+z art. 22k ust. 12 (średni kurs z pierwszego dnia roboczego października roku poprzedniego, zaokrąglony
+do 1000 zł). Kurs program pobiera przy przyjęciu; bez kursu odmowa (`kpir.limit_euro_brak_kursu`),
+przekroczenie limitu odmowa (`kpir.limit_jednorazowy_przekroczony`). Wartości do 10 000 zł do limitu
+nie wchodzą (ust. 9). Jednorazowa dotyczy grup 3–8 bez samochodów osobowych i wyłącznie środków
+trwałych, nie WNiP.
+
+`uzywany` (art. 22j): stawka razy najkrótszy okres w miesiącach (24, 36 albo 60 dla grup 3–6 i 8,
+30 dla grupy 7) nie może przekroczyć 12. Budynki i budowle program odrzuca.
+
+WNiP (`--rodzaj wnip`) wymaga rodzaju (`--rodzaj-wnip`), bo okres z art. 22m ust. 1 zależy od
+rodzaju: licencja na programy i prawa autorskie 24 miesiące, licencja na wyświetlanie filmów
+i emisję 24, zakończone prace rozwojowe 12, pozostałe 60. Stawka WNiP sprawdzana jest tym okresem,
+używana WNiP też. Krótszy okres z umowy dla licencji na film (ust. 2) program nie obsługuje.
+Stawka WNiP podana wprost; Wykaz stawek po KŚT nie dotyczy WNiP.

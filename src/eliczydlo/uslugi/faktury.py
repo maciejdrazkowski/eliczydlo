@@ -67,6 +67,14 @@ def _wymagaj_kpir(cfg: Konfiguracja) -> None:
     wymagaj_ksiege_podatkowej(cfg)
 
 
+def _wymagaj_przed_zakonczeniem(cfg: Konfiguracja, data: date) -> None:
+    """Brama końca działalności: wpis KPiR z datą po zakończeniu odmawia
+    `uslugi.kpir.wymagaj_przed_zakonczeniem`. Lokalny import jak w `_wymagaj_kpir`."""
+    from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
+
+    wymagaj_przed_zakonczeniem(cfg, data)
+
+
 def zaksieguj_przychod_z_faktury(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -100,6 +108,7 @@ def zaksieguj_przychod_z_faktury(
     dzien_przychodu = data_przychodu_pit(
         dane.data_sprzedazy, dane.data_wystawienia
     )
+    _wymagaj_przed_zakonczeniem(cfg, dzien_przychodu)
     return kpir_model.zaksieguj_przychod(
         conn,
         rok=dzien_przychodu.year,
@@ -437,6 +446,7 @@ def dokoncz_ksiegowanie(
                     if _czy_korekta(conn, faktura.faktura_id):
                         kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, faktura.faktura_id)
                     else:
+                        _wymagaj_przed_zakonczeniem(cfg, dzien_przychodu)
                         kpir_wpis_id = kpir_model.zaksieguj_przychod(
                             conn,
                             rok=faktura.rok,
@@ -985,6 +995,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
             f"KPiR: {blad}",
             kod="faktury.ksiegowanie_korekty_po_wysylce",
         ) from blad
+    _wymagaj_przed_zakonczeniem(cfg, data_zdarzenia)
     return kpir_model.zaksieguj_przychod(
         conn,
         rok=rok,

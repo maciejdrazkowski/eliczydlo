@@ -13,30 +13,36 @@ przyszłe GUI) łapie je i decyduje, jak pokazać."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import reguly as kpir_reguly
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
+from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
-from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -125,6 +131,23 @@ def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     )
 
 
+def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, data: date) -> None:
+    """Odmawia wpisu KPiR z datą po dniu zakończenia działalności.
+
+    Po zakończeniu zostaje zeznanie i JPK_PKPiR za rok zakończenia; nowy wpis w księdze
+    nie ma podstawy. Spis z natury na dzień zakończenia nie jest wpisem KPiR (idzie do
+    tabeli remanentów), więc ta bramka go nie dotyczy. Bez daty zakończenia działalność
+    trwa i bramka przepuszcza każdą datę."""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and data > koniec:
+        raise KpirError(
+            f"Wpis KPiR z datą {data.isoformat()} jest po zakończeniu działalności "
+            f"({koniec.isoformat()}). Po zakończeniu nie dopisuje się wpisów do księgi; "
+            "zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
+            kod="kpir.po_zakonczeniu",
+        )
+
+
 @dataclass(frozen=True)
 class WynikRemanentu:
     wpis_id: int
@@ -152,6 +175,7 @@ def zapisz_remanent_i_eksportuj(
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
 ) -> WynikRemanentu:
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, data_spisu)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zapisz_remanent_poczatkowy(
             conn,
@@ -470,6 +494,40 @@ def _vat_nieodliczony_z_faktury(
     return nieodliczony
 
 
+def leasing_samochodu_z_pol(
+    wartosc_samochodu: Decimal | None,
+    kategoria: str | None,
+    czesc_objeta_limitem: Decimal | None,
+) -> kpir_srodki_trwale.LeasingSamochodu | None:
+    """Dane leasingu samochodu z formularzy (CLI, okno, strona). Program nie zgaduje wartości
+    samochodu ani części opłaty objętej limitem, więc podaje się wszystkie trzy albo żadnej."""
+    kategoria_tekst = (kategoria or "").strip()
+    if wartosc_samochodu is None and not kategoria_tekst and czesc_objeta_limitem is None:
+        return None
+    if wartosc_samochodu is None or not kategoria_tekst or czesc_objeta_limitem is None:
+        raise NieprawidloweDaneError(
+            "Limit kosztu leasingu samochodu (art. 23 ust. 1 pkt 47a) wymaga trzech danych: "
+            "wartości samochodu, kategorii a, b albo c i części opłaty objętej limitem.",
+            kod="kpir.leasing_dane_niepelne",
+        )
+    return kpir_srodki_trwale.LeasingSamochodu(
+        wartosc_samochodu=wartosc_samochodu,
+        kategoria=kategoria_tekst,
+        czesc_objeta_limitem=czesc_objeta_limitem,
+    )
+
+
+def _ograniczenie_leasingu(
+    leasing: kpir_srodki_trwale.LeasingSamochodu | None, miesiac: str
+) -> Callable[[Decimal], Decimal] | None:
+    """Ograniczenie kosztu dla `kpir.model`: liczy limit z art. 23 ust. 1 pkt 47a na dzień
+    księgowania (pierwszy dzień miesiąca), bo od niego zależą wartości limitów w rejestrze."""
+    if leasing is None:
+        return None
+    na_dzien = date.fromisoformat(f"{miesiac}-01")
+    return lambda kwota: kpir_srodki_trwale.koszt_leasingu_samochodu(kwota, leasing, na_dzien)
+
+
 def zaksieguj_zakup_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -484,12 +542,18 @@ def zaksieguj_zakup_i_eksportuj(
     odliczenie: PrawoDoOdliczenia = "pelne",
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
+    leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
     # deklarację niezgodną z księgą, a program nie ma czym takiej
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
+    wiersz_faktury = conn.execute(
+        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz_faktury is not None:
+        wymagaj_przed_zakonczeniem(cfg, date.fromisoformat(wiersz_faktury[0]))
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
@@ -507,6 +571,7 @@ def zaksieguj_zakup_i_eksportuj(
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=vat_nieodliczony,
+                ograniczenie_kosztu=_ograniczenie_leasingu(leasing_samochodu, miesiac),
             )
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
@@ -769,6 +834,7 @@ def zaksieguj_przychod_i_eksportuj(
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, data_zdarzenia)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zaksieguj_przychod(
             conn,
@@ -981,6 +1047,138 @@ class WynikZbyciaSkladnika:
     eksport: list[Path]
 
 
+def zmien_stawke_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id: int,
+    rok: int,
+    stawka: Decimal,
+    podstawa: str | None = None,
+    dzis: date | None = None,
+) -> None:
+    """Zmiana stawki amortyzacyjnej składnika na rok podatkowy (art. 22i ust. 9 PIT,
+    art. 16i ust. 9 CIT): nowa stawka obowiązuje odpisy całego `rok`.
+
+    Tor wybiera forma prawna (`prowadzi_ksiegi_handlowe`), a nie wołający:
+
+    * KPiR: termin to zeznanie PIT-36L albo PIT-36 za `rok` (30 kwietnia roku następnego,
+      przesunięty na dzień roboczy); odpisy już zaksięgowane w KPiR za ten rok blokują
+      zmianę, bo program nie ma korekty odpisów.
+    * księgi rachunkowe: termin to CIT-8 liczony od końca jedynego okresu obrotowego za
+      `rok`; odpisy bilansowe nie zależą od stawki podatkowej, więc nie blokują.
+
+    `podstawa` to przypadek podwyższenia z art. 22i ust. 2 (klucz z
+    `podatki.amortyzacja_stawki.PODSTAWY_PODWYZSZENIA`); przy obniżeniu `None`.
+    `dzis` to dzień, na który liczy się termin; bez niego dzisiejszy.
+    """
+    # Lokalne importy: `ksiegi_dokumenty` ciągnie faktury, a `skrzynka` — kalendarz;
+    # oba wchodzą w łańcuch importów, który tu by się zapętlił.
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+    from eliczydlo.uslugi.skrzynka import _termin_cit8
+
+    dzien = dzis if dzis is not None else date.today()
+    with operacja(conn, kontekst):
+        conn.row_factory = sqlite3.Row
+        srodek = conn.execute(
+            "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+        ).fetchone()
+        if srodek is None:
+            raise NieprawidloweDaneError(
+                f"Brak składnika majątku id={srodek_trwaly_id}.", kod="kpir.srodek_nieznany"
+            )
+        if srodek["data_zbycia"] is not None:
+            raise PodatkiError(
+                "Składnik jest już zbyty. Stawki nie zmienia się po zbyciu.",
+                kod="podatki.zmiana_stawki_zbyty",
+            )
+        if srodek["rodzaj_skladnika"] == "wnip":
+            raise PodatkiError(
+                "Stawka WNiP wynika z art. 22m, a nie z Wykazu stawek; zmiana na rok jej nie dotyczy.",
+                kod="podatki.zmiana_stawki_wnip",
+            )
+        if srodek["metoda_amortyzacji"] != "liniowa":
+            raise PodatkiError(
+                "Zmiana stawki na rok dotyczy amortyzacji liniowej (art. 22i ust. 9). "
+                f"Składnik ma metodę „{srodek['metoda_amortyzacji']}”.",
+                kod="podatki.zmiana_stawki_metoda",
+            )
+
+        amortyzacja_stawki.sprawdz_rok(rok)
+        w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+        if w_ksiegach:
+            koniec_okresu = _koniec_okresu_obrotowego(conn, rok)
+            termin = _termin_cit8(koniec_okresu)
+            warunki_zlozenia: tuple[str, ...] = (zlozenia_model.WARUNEK_CIT8,)
+        else:
+            termin = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 4, 30))
+            warunki_zlozenia = (zlozenia_model.WARUNEK_PIT36L, zlozenia_model.WARUNEK_PIT36)
+
+        if dzien > termin:
+            raise PodatkiError(
+                f"Stawkę za {rok} rok można zmienić najpóźniej do {termin.isoformat()}, "
+                "czyli do upływu terminu zeznania za ten rok. Po tym terminie zmiana "
+                "nie jest możliwa.",
+                kod="podatki.zmiana_stawki_po_terminie",
+            )
+        for warunek in warunki_zlozenia:
+            if zlozenia_model.zlozono_warunkiem(conn, warunek, str(rok)):
+                raise PodatkiError(
+                    f"Zeznanie za {rok} rok jest już złożone. Zmiana stawki zmieniłaby złożone "
+                    "liczby, więc potrzebna jest korekta zeznania, a nie zmiana stawki.",
+                    kod="podatki.zmiana_stawki_zlozone_zeznanie",
+                )
+
+        kst = srodek["kst"]
+        stawka_wykazu = kst_slownik.stawka_z_wykazu(kst, date(rok, 1, 1))
+        amortyzacja_stawki.sprawdz_zmiane(
+            rok=rok,
+            stawka=stawka,
+            podstawa=podstawa,
+            stawka_wykazu=stawka_wykazu,
+            stawka_skladnika=Decimal(srodek["stawka_amortyzacji_roczna"]),
+            grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
+        )
+
+        if not w_ksiegach:
+            zaksiegowane = conn.execute(
+                "SELECT COUNT(*) FROM odpis_amortyzacyjny "
+                "WHERE srodek_trwaly_id = ? AND miesiac LIKE ? AND kpir_wpis_id IS NOT NULL",
+                (srodek_trwaly_id, f"{rok}-%"),
+            ).fetchone()[0]
+            if zaksiegowane:
+                raise KpirError(
+                    f"Za {rok} rok są już zaksięgowane odpisy tego składnika w KPiR. Program "
+                    "nie ma korekty odpisów, więc stawkę za ten rok zmienia się przed pierwszym "
+                    "odpisem.",
+                    kod="kpir.zmiana_stawki_odpisy_zaksiegowane",
+                )
+
+        amortyzacja_stawki.zapisz_zmiane(
+            conn,
+            srodek_trwaly_id=srodek_trwaly_id,
+            rok=rok,
+            stawka=stawka,
+            podstawa=podstawa,
+        )
+
+
+def _koniec_okresu_obrotowego(conn: sqlite3.Connection, rok: int) -> date:
+    """Koniec jedynego okresu obrotowego, który kończy się w `rok`. Bez takiego okresu
+    program nie zna terminu CIT-8, więc odmawia zamiast zgadywać datę."""
+    wiersze = conn.execute(
+        "SELECT data_do FROM okres_obrotowy WHERE substr(data_do, 1, 4) = ?", (str(rok),)
+    ).fetchall()
+    if len(wiersze) != 1:
+        raise PodatkiError(
+            f"Za {rok} rok program ma {len(wiersze)} okresów obrotowych kończących się w "
+            "tym roku, a termin CIT-8 liczy się od jednego. Zmiana stawki wymaga jednego okresu.",
+            kod="podatki.zmiana_stawki_brak_okresu",
+        )
+    return date.fromisoformat(str(wiersze[0][0]))
+
+
 def zbadz_skladnik_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1053,6 +1251,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             sciezka_dokumentu=sciezka_dokumentu,
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
+            dzien_zakonczenia=cfg.data_zakonczenia,
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.
@@ -1164,6 +1363,20 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
     )
 
 
+def _kurs_euro_jednorazowego(rok: int) -> Decimal:
+    """Kurs euro z art. 22k ust. 12: średni kurs NBP z pierwszego dnia roboczego października roku
+    poprzedzającego rok przyjęcia. Brak kursu (sieć, dzień jeszcze nieogłoszony) odmawia."""
+    dzien = podatki_cit.pierwszy_dzien_roboczy(date(rok - 1, 10, 1))
+    wynik = kursy_nbp.kurs_dnia("EUR", dzien)
+    if wynik.blad is not None or wynik.kurs is None:
+        raise KpirError(
+            f"Nie można pobrać kursu euro z NBP potrzebnego do limitu jednorazowego odpisu: "
+            f"{wynik.blad or 'NBP nie podał kursu'}. Odpis odmawiany, ponowienie po odzyskaniu kursu.",
+            kod="kpir.limit_euro_brak_kursu",
+        )
+    return wynik.kurs
+
+
 def przyjmij_srodek_trwaly_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1173,12 +1386,17 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     kst: str,
     data_przyjecia: date,
     wartosc_poczatkowa: Decimal,
-    stawka_amortyzacji_roczna: Decimal,
+    stawka_amortyzacji_roczna: Decimal | None = None,
     rodzaj_skladnika: str | None = None,
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     faktura_zakupu_id: int | None = None,
+    metoda: str = "liniowa",
+    kategoria_samochodu: str | None = None,
+    uzywany: bool = False,
+    uprawnienie_jednorazowe: bool = False,
+    rodzaj_wnip: str | None = None,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1216,6 +1434,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
                 "dodatkowe (art. 22g ust. 1 ustawy o PIT).",
                 kod="kpir.wartosc_srodka_za_niska",
             )
+    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP.
+    kurs_euro = _kurs_euro_jednorazowego(data_przyjecia.year) if metoda == "jednorazowa" else None
     with operacja(conn, kontekst):
         srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
             conn,
@@ -1229,6 +1449,12 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             faktura_zakupu_id=faktura_zakupu_id,
+            metoda=metoda,
+            kategoria_samochodu=kategoria_samochodu,
+            uzywany=uzywany,
+            uprawnienie_jednorazowe=uprawnienie_jednorazowe,
+            rodzaj_wnip=rodzaj_wnip,
+            kurs_euro=kurs_euro,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
