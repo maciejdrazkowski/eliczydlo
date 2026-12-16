@@ -20,7 +20,12 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import lista_plac as modul_ekranu
-from eliczydlo.gui.screens.lista_plac import EkranListaPlac, _DodajPozycjeDialog
+from eliczydlo.gui.screens.lista_plac import (
+    EkranListaPlac,
+    _DodajEkwiwalentDialog,
+    _DodajEwidencjeDialog,
+    _DodajPozycjeDialog,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -330,6 +335,97 @@ def test_odplatnosc_za_samochod_z_okna_zmniejsza_nature(qtbot, tmp_path, pomost_
 
         qtbot.waitUntil(lambda: bool(natury()), timeout=5000)
         assert [Decimal(natura) for (natura,) in natury()] == [Decimal("250")]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _wypelnij_dialog(monkeypatch, klasa, umowa_id: int, **pola: str) -> None:
+    """Okno z wpisanymi polami i „Ok”: `exec` zastępuje klik, a pola zostają te, które okno zbiera."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._umowa.setCurrentIndex(self._umowa.findData(umowa_id))
+        for nazwa, tekst in pola.items():
+            getattr(self, nazwa).setText(tekst)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(klasa, "exec", wypelnij_i_zatwierdz)
+
+
+def _wiersze_bazy(sciezka_bazy, zapytanie: str) -> list[tuple[object, ...]]:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return [tuple(w) for w in baza.execute(zapytanie).fetchall()]
+    finally:
+        baza.close()
+
+
+def test_ewidencja_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Ewidencja czasu pracy z okna idzie do usługi (art. 149 § 1 KP): 152 godziny przepracowane przy wymiarze 160."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
+    conn = db.polacz(sciezka_bazy)
+    umowa_id = uslugi_place.lista_umow_placowych(conn)[0].id
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+        _wypelnij_dialog(
+            monkeypatch,
+            _DodajEwidencjeDialog,
+            umowa_id,
+            _przepracowane="152,00",
+            _wymiar="160,00",
+        )
+
+        ekran._dodaj_ewidencje()
+
+        zapytanie = "SELECT godziny_przepracowane, godziny_wymiaru FROM ewidencja_czasu_pracy_listy"
+        qtbot.waitUntil(lambda: bool(_wiersze_bazy(sciezka_bazy, zapytanie)), timeout=5000)
+        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [("152.00", "160.00")]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Ekwiwalent za urlop z okna: 5 dni przy sumie 72 000 zł daje 17 075,10 zł (art. 171 KP, § 19 rozporządzenia
+    urlopowego, wymiar 1/1). Ta sama liczba co w testach usługi, więc okno nie liczy po swojemu."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
+    conn = db.polacz(sciezka_bazy)
+    umowa_id = uslugi_place.lista_umow_placowych(conn)[0].id
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+        _wypelnij_dialog(
+            monkeypatch,
+            _DodajEkwiwalentDialog,
+            umowa_id,
+            _dni="5",
+            _suma="72000,00",
+        )
+
+        ekran._dodaj_ekwiwalent()
+
+        zapytanie = "SELECT dni, suma_wynagrodzen, kwota FROM ekwiwalent_urlopu_listy"
+        qtbot.waitUntil(lambda: bool(_wiersze_bazy(sciezka_bazy, zapytanie)), timeout=5000)
+        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [(5, "72000.00", "17075.10")]
     finally:
         watek.zatrzymaj()
         watek.wait()
