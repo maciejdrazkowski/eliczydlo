@@ -1,0 +1,210 @@
+"""Sposób wpłacania zaliczek PIT: miesięczne, kwartalne albo uproszczone.
+
+Art. 44 ustawy o PIT daje podatnikowi trzy drogi wpłat. Wybór zapisuje profil w kolumnie
+`zaliczki_sposob` (migracja 0137). NULL oznacza zaliczki miesięczne, jak przed tą zmianą,
+więc istniejąca baza liczy tak samo.
+
+- Kwartalne (ust. 3g–3h): tylko mały podatnik albo podatnik rozpoczynający działalność
+  (art. 22k ust. 11). Zaliczka wpada na koniec kwartału i płatna jest do 20. dnia miesiąca
+  następującego po kwartale (ust. 6).
+- Uproszczone (ust. 6b–6j): zaliczki miesięczne w 1/12 podatku od dochodu z zeznania za
+  rok poprzedni, a gdy ten dochód nie przekracza progu, od dochodu sprzed dwóch lat. Nie
+  dotyczy podatnika, który podjął działalność w roku podatkowym albo w roku poprzedzającym
+  (ust. 6e). Dochód wpisuje podatnik, bo jest to dochód z zeznania, a nie z ewidencji.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import maly_podatnik as podatki_maly
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
+
+SPOSOB_MIESIECZNE = "miesieczne"
+SPOSOB_KWARTALNE = "kwartalne"
+SPOSOB_UPROSZCZONE = "uproszczone"
+
+OPERACJA_PODSTAWA_UPROSZCZONA = "zaliczka_uproszczona_podstawa"
+ENCJA_ROK = "rok_podatkowy"
+
+
+@dataclass(frozen=True)
+class PodstawaUproszczona:
+    rok_podatkowy: int
+    #: Dochód z zeznania za rok poprzedni (art. 44 ust. 6b pkt 1). `None` = brak wpisu.
+    dochod_r1: Decimal | None
+    #: Dochód z zeznania za rok poprzedzający o dwa lata (art. 44 ust. 6b pkt 2). `None` = brak wpisu.
+    dochod_r2: Decimal | None
+
+
+def sposob_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
+    """Sposób zaliczek z profilu obowiązującego `dzien`.
+
+    Brak profilu i pole NULL to zaliczki miesięczne: taki stan istnieje w bazach sprzed
+    profilu i sprzed wyboru sposobu, a przepis nie nakazuje wtedy żadnej innej drogi."""
+    try:
+        profil = podatki_profil.obowiazujacy(conn, dzien)
+    except PodatkiError:
+        return SPOSOB_MIESIECZNE
+    return profil.zaliczki_sposob or SPOSOB_MIESIECZNE
+
+
+def zaliczka_platna_za_okres(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za miesiąc `okres` (RRRR-MM) płatna jest zaliczka PIT.
+
+    Przy zaliczkach kwartalnych płatna jest tylko za ostatni miesiąc kwartału, a miesięczne
+    i uproszczone płatne są co miesiąc. Terminarz i zaległości pytają o każdy okres z osobna."""
+    sposob = sposob_na_dzien(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    return sposob != SPOSOB_KWARTALNE or koniec_kwartalu(okres)
+
+
+def koniec_kwartalu(miesiac: str) -> bool:
+    """Czy `miesiac` (RRRR-MM) jest ostatnim miesiącem kwartału: marzec, czerwiec, wrzesień, grudzień."""
+    return int(miesiac[5:7]) % 3 == 0
+
+
+def kwartalne_dopuszczone(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    rok_startu: int,
+    przychod_roku_poprzedniego: Decimal,
+) -> None:
+    """Odmowa, gdy zaliczki kwartalne nie przysługują za rok `rok`.
+
+    Przysługują małemu podatnikowi (limit PIT z rejestru, przeliczony kursem potwierdzonym
+    przez człowieka) albo podatnikowi w pierwszym roku działalności. Status małego podatnika
+    ustala przychód roku poprzedniego, a brak kursu zatrzymuje liczenie zamiast zgadywać."""
+    if rok_startu == rok:
+        return
+    if podatki_maly.czy_maly_podatnik(
+        conn,
+        klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO,
+        rok=rok,
+        obrot_roku_poprzedniego=przychod_roku_poprzedniego,
+    ):
+        return
+    raise PodatkiError(
+        f"Zaliczki kwartalne za {rok} rok przysługują tylko małemu podatnikowi albo podatnikowi "
+        f"w pierwszym roku działalności (art. 44 ust. 3g i 3h ustawy o PIT). Przychód za {rok - 1} "
+        "przekracza limit małego podatnika, więc profil nie może mieć zaliczek kwartalnych. "
+        "Ustaw zaliczki miesięczne poleceniem `podatki profil zapisz --zaliczki miesieczne`.",
+        kod="podatki.zaliczki_kwartalne_niedozwolone",
+    )
+
+
+def prog_uproszczony(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Próg z art. 44 ust. 6b pkt 2: kwota zmniejszająca podatek podzielona przez najniższą stawkę.
+
+    Liczony z rejestru na początek roku `rok - 1`, którego dotyczy zeznanie. Dla 3600 zł i 12 %
+    to 30 000 zł. Bez tej liczby nie wiadomo, czy zeznanie „nie wykazało dochodu”, więc brak
+    wartości w rejestrze jest odmową z wyjątku rejestru, a nie zerem."""
+    poczatek = date(rok - 1, 1, 1)
+    kwota = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, poczatek)
+    stawka = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_I, poczatek)
+    return kwota / stawka
+
+
+def podstawa(conn: sqlite3.Connection, rok: int) -> PodstawaUproszczona | None:
+    """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
+    wiersz = conn.execute(
+        "SELECT dochod_r1, dochod_r2 FROM zaliczka_uproszczona_podstawa WHERE rok_podatkowy = ?",
+        (rok,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return PodstawaUproszczona(
+        rok_podatkowy=rok,
+        dochod_r1=None if wiersz[0] is None else Decimal(wiersz[0]),
+        dochod_r2=None if wiersz[1] is None else Decimal(wiersz[1]),
+    )
+
+
+def zapisz_podstawe(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    dochod_r1: Decimal | None,
+    dochod_r2: Decimal | None,
+) -> PodstawaUproszczona:
+    """Zapisuje dochody z zeznań wpisane przez człowieka i wpis w dzienniku.
+
+    Co najmniej jedna kwota musi być podana, a każda, jeśli jest, nie może być ujemna:
+    ujemny dochód z zeznania oznaczałby stratę, której ta podstawa nie obsługuje."""
+    if dochod_r1 is None and dochod_r2 is None:
+        raise NieprawidloweDaneError(
+            "Podaj dochód z zeznania za rok poprzedni (--dochod-r1) albo za dwa lata wcześniej "
+            "(--dochod-r2). Bez żadnej kwoty nie ma podstawy zaliczek uproszczonych.",
+            kod="podatki.zaliczka_uproszczona_brak_kwoty",
+        )
+    for nazwa, kwota in (("dochód za rok poprzedni", dochod_r1), ("dochód za dwa lata wcześniej", dochod_r2)):
+        if kwota is not None and kwota < 0:
+            raise NieprawidloweDaneError(
+                f"Kwota „{nazwa}” jest ujemna ({kwota}). Podstawa zaliczek uproszczonych "
+                "przyjmuje dochód nieujemny, bo ujemny dochód z zeznania nie jest podstawą tej formy.",
+                kod="podatki.zaliczka_uproszczona_ujemna",
+            )
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO zaliczka_uproszczona_podstawa (rok_podatkowy, dochod_r1, dochod_r2) "
+            "VALUES (?, ?, ?) "
+            "ON CONFLICT (rok_podatkowy) DO UPDATE SET dochod_r1 = excluded.dochod_r1, "
+            "dochod_r2 = excluded.dochod_r2, wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            (
+                rok,
+                None if dochod_r1 is None else str(dochod_r1),
+                None if dochod_r2 is None else str(dochod_r2),
+            ),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_PODSTAWA_UPROSZCZONA,
+            encja=ENCJA_ROK,
+            encja_id=rok,
+            dane_po={
+                "dochod_r1": None if dochod_r1 is None else str(dochod_r1),
+                "dochod_r2": None if dochod_r2 is None else str(dochod_r2),
+            },
+        )
+    zapisana = podstawa(conn, rok)
+    assert zapisana is not None
+    return zapisana
+
+
+def dochod_podstawy_uproszczonej(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Dochód, od którego liczą się zaliczki uproszczone roku `rok` (art. 44 ust. 6b).
+
+    Pkt 1: dochód za rok poprzedni, gdy przekracza próg. Pkt 2: gdy nie przekracza, dochód za
+    dwa lata wcześniej, ale tylko jeśli ten przekracza próg. W pozostałym przypadku przepis
+    nie pozwala na zaliczki uproszczone i program odmawia."""
+    wpis = podstawa(conn, rok)
+    if wpis is None or wpis.dochod_r1 is None:
+        raise PodatkiError(
+            f"Zaliczki uproszczone za {rok} wymagają dochodu z zeznania za {rok - 1}. Wpisz go "
+            f"poleceniem `podatki zaliczka-uproszczona zapisz --rok {rok} --dochod-r1 KWOTA`.",
+            kod="podatki.zaliczka_uproszczona_brak_podstawy",
+        )
+    prog = prog_uproszczony(conn, rok)
+    if wpis.dochod_r1 > prog:
+        return wpis.dochod_r1
+    if wpis.dochod_r2 is None:
+        raise PodatkiError(
+            f"Dochód za {rok - 1} nie przekracza progu {prog:.2f} zł, więc podstawą jest dochód "
+            f"za {rok - 2}. Wpisz go poleceniem `podatki zaliczka-uproszczona zapisz --rok {rok} "
+            "--dochod-r2 KWOTA`.",
+            kod="podatki.zaliczka_uproszczona_brak_podstawy",
+        )
+    if wpis.dochod_r2 > prog:
+        return wpis.dochod_r2
+    raise PodatkiError(
+        f"Ani dochód za {rok - 1}, ani za {rok - 2} nie przekracza progu {prog:.2f} zł, więc "
+        f"zaliczki uproszczone za {rok} są niemożliwe (art. 44 ust. 6b pkt 2 ustawy o PIT).",
+        kod="podatki.zaliczka_uproszczona_niemozliwa",
+    )

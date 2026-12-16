@@ -33,8 +33,8 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     # Kartoteka od pierwszego dnia miesiąca startu: minimum roczne liczy
-    # miesiące podlegania z kartoteki, a okres zaczynający się w trakcie
-    # miesiąca program odmawia (art. 18 ust. 9 u.s.u.s.).
+    # miesiące podlegania z kartoteki, a start w trakcie miesiąca ma proporcję
+    # z art. 18 ust. 9 u.s.u.s. (ta sprawa nie jest tu przedmiotem testu).
     zasiej_zbieg_tytulow(polaczenie, od=date(2026, 7, 1))
     yield polaczenie
     polaczenie.close()

@@ -313,3 +313,41 @@ def test_stawka_potwierdz_zapisuje_kurs_i_odpowiedzi_a_pokaz_je_czyta(spolka: Pa
 
     assert main(["--config", str(spolka), "cit", "stawka", "pokaz", "--okres", "1"]) == 0
     assert "wyłączenie z ust. 1a tak" in capsys.readouterr().out
+
+
+def test_stawka_cit_w_komunikatach_pochodzi_z_rejestru(spolka: Path, capsys, monkeypatch) -> None:
+    """Stawka 9% w komunikatach `cit stawka` ma być z rejestru: po podmianie reguły zmienia się tekst."""
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.kursy import nbp
+    from eliczydlo.podatki import rejestr_regul
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    monkeypatch.setattr(
+        nbp,
+        "kurs_dnia",
+        lambda waluta, dzien, client=None: nbp.WynikKursu(
+            waluta=waluta,
+            na_dzien=dzien,
+            kurs=Decimal("4.3000"),
+            tabela="001/A/NBP/2027",
+            data_publikacji=dzien,
+        ),
+    )
+    nowe = tuple(
+        replace(r, wartosc=Decimal("0.07")) if r.klucz == rejestr_regul.CIT_STAWKA_OBNIZONA else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+    assert main([
+        "--config", str(spolka), "cit", "stawka", "potwierdz", "--okres", "1",
+        "--wylaczenie-1a", "nie", "--wylaczenie-1c", "nie", "--zyski-kapitalowe", "nie",
+    ]) == 0
+    assert "Potwierdzono warunki stawki 7% okresu 1" in capsys.readouterr().out
+
+    # Okres bez potwierdzenia: fixture zakłada okres 1 już potwierdzony, więc odczyt zwraca brak.
+    monkeypatch.setattr(uslugi_cit, "potwierdzenie_stawki", lambda conn, okres_id: None)
+    assert main(["--config", str(spolka), "cit", "stawka", "pokaz", "--okres", "1"]) == 1
+    assert "stawki 7%, więc stawka 7% nie przysługuje" in capsys.readouterr().out

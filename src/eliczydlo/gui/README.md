@@ -275,7 +275,7 @@ samo co po `FakturaOdrzuconaError` z wystawienia: okno odmowy z tym samym tekste
 nigdy ścieżkę laptopa (błąd odczytu: `OknoError` z kodem `okno.plik_z_laptopa`). Zlecenie, którego
 okno zdalne nie umie przesłać, kończy się odmową z kodem `okno.nieobslugiwane_zdalnie`. Pliki z serwera trafiają do katalogu
 podręcznego `katalog_kopii/_pobrane/` (`watek.pobierz_plik`, sygnały `plik_pobrany`/`plik_blad`).
-Plik wyniku zapisu (eksport, wydruk, JPK, UPO, KEDU, XML PIT-36L, PDF po próbie KSeF) komunikat
+Plik wyniku zapisu (eksport, wydruk, JPK, UPO, KEDU, XML PIT-36L i PIT-36, PDF po próbie KSeF) komunikat
 ekranu podaje przez `pliki_zdalne.opis_pliku`: lokalnie pełną ścieżką, w trybie zdalnym samą nazwą
 z dopiskiem „na serwerze”; pobiera go przycisk obok (`PanelPlikowSerwera`, `PrzyciskPlikuSerwera`).
 

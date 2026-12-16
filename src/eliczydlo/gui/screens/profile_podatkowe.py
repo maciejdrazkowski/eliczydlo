@@ -97,7 +97,10 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.podatki.maly_podatnik import KursMalego
+from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.urzedy import WpisUrzedu
 from eliczydlo.uslugi.podatki import (
@@ -115,11 +118,18 @@ _POL_HISTORIA = "profile_podatkowe_historia"
 _POL_METODA = "profile_podatkowe_metoda_kasowa"
 _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 _POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
+_POL_KURS = "profile_podatkowe_kurs_malego"
+_POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_POSTEPOWANIA = "profile_podatkowe_postepowania"
 _POL_POSTEPOWANIE = "profile_podatkowe_postepowanie"
 _POL_ZAKONCZ_POSTEPOWANIE = "profile_podatkowe_zakoncz_postepowanie"
-_RODZAJE_POSTEPOWAN = (("kontrola", "Kontrola podatkowa"), ("postepowanie", "Postępowanie podatkowe"))
+_POL_DORECZENIE_POSTEPOWANIA = "profile_podatkowe_doreczenie_postepowania"
+_RODZAJE_POSTEPOWAN = (
+    ("kontrola", "Kontrola podatkowa"),
+    ("postepowanie", "Postępowanie podatkowe"),
+    ("postepowanie_119g", "Postępowanie z art. 119g (unikanie opodatkowania)"),
+)
 _KOLUMNY_POSTEPOWAN = ("Nr", "Rodzaj", "Podatek", "Organ", "Okresy", "Wszczęcie", "Zakończenie", "Decyzja")
 _POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
 
@@ -134,11 +144,13 @@ _ETYKIETY_KASOWE_ZAWIESZENIA: dict[bool | None, str] = {
 # Trzy zbiory zamknięte (CHECK migracji, te same wartości, które
 #: CLI
 #: przyjmuje jako `choices=[...]`) — (wartość zapisywana, etykieta w oknie).
-_FORMY_OPODATKOWANIA: tuple[tuple[str, str], ...] = (
-    ("liniowy", "Liniowy 19%"),
-    ("skala", "Skala podatkowa"),
-    ("ryczalt", "Ryczałt"),
-)
+def _formy_opodatkowania(dzis: date) -> tuple[tuple[str, str], ...]:
+    liniowy = rejestr_regul.procent_tekst(rejestr_regul.PIT_LINIOWY_STAWKA, dzis)
+    return (
+        ("liniowy", f"Liniowy {liniowy}%"),
+        ("skala", "Skala podatkowa"),
+        ("ryczalt", "Ryczałt"),
+    )
 _STATUSY_VAT: tuple[tuple[str, str], ...] = (
     ("czynny", "Czynny"),
     ("zwolniony", "Zwolniony"),
@@ -158,6 +170,12 @@ _METODY_KASOWE: tuple[tuple[str, str], ...] = (
     ("tak", "Tak — metoda kasowa"),
     ("nie", "Nie"),
 )
+_SPOSOBY_ZALICZEK: tuple[tuple[str, str], ...] = (
+    ("miesieczne", "Miesięczne (brak wyboru)"),
+    ("kwartalne", "Kwartalne (mały podatnik albo nowy przedsiębiorca)"),
+    ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
+)
+_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 
 
 def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> None:
@@ -189,7 +207,7 @@ class _ProfilDialog(QDialog):
         self._obowiazuje_od.setCalendarPopup(True)
 
         self._forma = QComboBox()
-        _wypelnij_combo(self._forma, _FORMY_OPODATKOWANIA)
+        _wypelnij_combo(self._forma, _formy_opodatkowania(date.today()))
 
         self._status_vat = QComboBox()
         _wypelnij_combo(self._status_vat, _STATUSY_VAT)
@@ -203,6 +221,12 @@ class _ProfilDialog(QDialog):
         self._metoda_kasowa = QComboBox()
         _wypelnij_combo(self._metoda_kasowa, _METODY_KASOWE)
         self._metoda_kasowa.setCurrentIndex(-1)
+        self._zaliczki_sposob = QComboBox()
+        _wypelnij_combo(self._zaliczki_sposob, _SPOSOBY_ZALICZEK)
+        self._zaliczki_sposob.setCurrentIndex(-1)
+        self._posrednik = QComboBox()
+        _wypelnij_combo(self._posrednik, _TAK_NIE)
+        self._posrednik.setCurrentIndex(-1)
 
         # Kod wybierany z WYKAZU (lista zamiast wpisywania), początkowo bez
         # wyboru: program nie ma prawa zgadywać urzędu (reguła „Program nie
@@ -233,6 +257,10 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Częstotliwość JPK:", self._czestotliwosc_jpk)
         uklad_formularza.addRow("Wpłaty ryczałtu (art. 21 ust. 1 i 1a):", self._wplaty_ryczaltu)
         uklad_formularza.addRow("Metoda kasowa (art. 21, przy kwartalnym JPK):", self._metoda_kasowa)
+        uklad_formularza.addRow("Sposób wpłacania zaliczek PIT:", self._zaliczki_sposob)
+        uklad_formularza.addRow(
+            "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
+        )
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
@@ -303,6 +331,15 @@ class _ProfilDialog(QDialog):
 
     def wplaty_ryczaltu(self) -> str:
         return str(self._wplaty_ryczaltu.currentData())
+    def zaliczki_sposob(self) -> str | None:
+        # `None` = brak wyboru, czyli zaliczki miesięczne jak dotychczas.
+        wybor = self._zaliczki_sposob.currentData()
+        return None if wybor is None else str(wybor)
+
+    def posrednik(self) -> bool | None:
+        # `None` = brak odpowiedzi; limit 2 000 000 euro obowiązuje jak dotychczas.
+        wybor = self._posrednik.currentData()
+        return None if wybor is None else wybor == "tak"
 
     def metoda_kasowa(self) -> bool | None:
         # `None` = brak wyboru; czy profil go wymaga, rozstrzyga usługa (kwartalny), nie okno.
@@ -543,6 +580,10 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
         self._przycisk_usun_zawieszenie.setEnabled(False)
         self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
+        self._przycisk_kurs = QPushButton("Kurs euro małego podatnika…")
+        self._przycisk_kurs.clicked.connect(self._potwierdz_kurs)
+        self._przycisk_podstawa = QPushButton("Podstawa zaliczek uproszczonych…")
+        self._przycisk_podstawa.clicked.connect(self._zapisz_podstawe)
         self._przycisk_kasowe_zawieszenia = QPushButton("Metoda kasowa okresu…")
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
@@ -554,6 +595,8 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_historia)
         pasek_akcji.addWidget(self._przycisk_metoda)
         pasek_akcji.addWidget(self._przycisk_zawieszenie)
+        pasek_akcji.addWidget(self._przycisk_kurs)
+        pasek_akcji.addWidget(self._przycisk_podstawa)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
         pasek_akcji.addStretch()
 
@@ -590,9 +633,13 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_zakoncz_postepowanie = QPushButton("Zakończ zaznaczony wpis…")
         self._przycisk_zakoncz_postepowanie.setEnabled(False)
         self._przycisk_zakoncz_postepowanie.clicked.connect(self._zakoncz_postepowanie)
+        self._przycisk_doreczenie_postepowania = QPushButton("Wpisz doręczenie zawiadomienia…")
+        self._przycisk_doreczenie_postepowania.setEnabled(False)
+        self._przycisk_doreczenie_postepowania.clicked.connect(self._doreczenie_postepowania)
         pasek_postepowan = QHBoxLayout()
         pasek_postepowan.addWidget(self._przycisk_postepowanie)
         pasek_postepowan.addWidget(self._przycisk_zakoncz_postepowanie)
+        pasek_postepowan.addWidget(self._przycisk_doreczenie_postepowania)
         pasek_postepowan.addStretch()
         karta_postepowania = Karta("Kontrole i postępowania podatkowe")
         karta_postepowania.dodaj(self._tabela_postepowan)
@@ -657,6 +704,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_POSTEPOWANIA,
             _POL_POSTEPOWANIE,
             _POL_ZAKONCZ_POSTEPOWANIE,
+            _POL_DORECZENIE_POSTEPOWANIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -735,9 +783,27 @@ class EkranProfilePodatkowe(QWidget):
             _POL_KASOWE_ZAWIESZENIA,
             _POL_POSTEPOWANIE,
             _POL_ZAKONCZ_POSTEPOWANIE,
+            _POL_DORECZENIE_POSTEPOWANIA,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
+        elif id_polecenia == _POL_KURS:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, KursMalego)
+            QMessageBox.information(
+                self,
+                "Kurs euro",
+                f"Potwierdzono kurs euro na {wynik.rok} r.: {wynik.kurs} zł "
+                f"(tabela {wynik.tabela}, dzień kursu {wynik.dzien_kursu.isoformat()}).",
+            )
+        elif id_polecenia == _POL_PODSTAWA:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, PodstawaUproszczona)
+            QMessageBox.information(
+                self,
+                "Podstawa zaliczek uproszczonych",
+                f"Zapisano podstawę zaliczek uproszczonych za {wynik.rok_podatkowy} r.",
+            )
 
     def _pokaz_dane(self, dane: DaneProfiliPodatkowych) -> None:
         self._dane = dane
@@ -892,6 +958,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_usun_zawieszenie.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
+        self._przycisk_kurs.setEnabled(not zajety)
+        self._przycisk_podstawa.setEnabled(not zajety)
         self._przycisk_kasowe_zawieszenia.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -899,6 +967,7 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_zakoncz_postepowanie.setEnabled(
             not zajety and self._zaznaczone_postepowanie() is not None
         )
+        self._przycisk_doreczenie_postepowania.setEnabled(not zajety and self._doreczenie_mozliwe())
         if zajety:
             self._przycisk_historia.setEnabled(False)
         else:
@@ -939,6 +1008,8 @@ class EkranProfilePodatkowe(QWidget):
             wylaczenia_art113=dialog.wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
+            zaliczki_sposob=dialog.zaliczki_sposob(),
+            posrednik_art2pkt25b=dialog.posrednik(),
         )
 
     def _zawies_dzialalnosc(self) -> None:
@@ -1012,8 +1083,13 @@ class EkranProfilePodatkowe(QWidget):
         wiersz = indeksy[0].row()
         return self._postepowania[wiersz] if wiersz < len(self._postepowania) else None
 
+    def _doreczenie_mozliwe(self) -> bool:
+        wpis = self._zaznaczone_postepowanie()
+        return wpis is not None and wpis.rodzaj == "postepowanie_119g" and wpis.data_doreczenia is None
+
     def _postepowanie_zaznaczone(self, *_: object) -> None:
         self._przycisk_zakoncz_postepowanie.setEnabled(self._zaznaczone_postepowanie() is not None)
+        self._przycisk_doreczenie_postepowania.setEnabled(self._doreczenie_mozliwe())
 
     def _pokaz_postepowania(self, wpisy: tuple) -> None:
         self._postepowania = wpisy
@@ -1093,6 +1169,28 @@ class EkranProfilePodatkowe(QWidget):
             decyzja=decyzja,
         )
 
+    def _doreczenie_postepowania(self) -> None:
+        wpis = self._zaznaczone_postepowanie()
+        if wpis is None or not self._doreczenie_mozliwe():
+            return
+        data, ok = QInputDialog.getText(
+            self,
+            "Doręczenie zawiadomienia z art. 200 § 3",
+            "Data doręczenia zawiadomienia, RRRR-MM-DD. Od następnego dnia liczy się 14 dni na korektę "
+            "(art. 81b § 1a Ordynacji).",
+        )
+        if not ok or not data.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DORECZENIE_POSTEPOWANIA,
+            polecenia.zapisz_doreczenie_postepowania,
+            opis=f"Doręczenie zawiadomienia dla wpisu nr {wpis.id} z dnia {data.strip()}.",
+            wpis_id=wpis.id,
+            data_doreczenia=data.strip(),
+        )
+
     def _ustaw_podmiot_powiazany(self) -> None:
         # Odpowiedź o powiązaniu kontrahenta (art. 23m ust. 1 pkt 4 PIT). Od niej zależy, czy jego
         # przychody z metody kasowej zostają w podstawie składki; ta sama funkcja co CLI i strona.
@@ -1163,6 +1261,53 @@ class EkranProfilePodatkowe(QWidget):
             wylaczenia_art113=dialog.wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
+            zaliczki_sposob=dialog.zaliczki_sposob(),
+            posrednik_art2pkt25b=dialog.posrednik(),
+        )
+
+    def _potwierdz_kurs(self) -> None:
+        # Kurs NBP wpisuje człowiek na żądanie; ta sama funkcja co `maly-podatnik kurs zapisz` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Kurs euro małego podatnika", "Rok podatkowy:", date.today().year, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS,
+            polecenia.potwierdz_kurs_malego_podatnika,
+            opis=f"Kurs euro dla małego podatnika na {rok}.",
+            rok=rok,
+        )
+
+    def _zapisz_podstawe(self) -> None:
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Podstawa zaliczek uproszczonych", "Rok podatkowy:", date.today().year, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        dochod_r1, ok_r1 = QInputDialog.getText(
+            self, "Podstawa zaliczek uproszczonych", f"Dochód z zeznania za {rok - 1} (zł):"
+        )
+        if not ok_r1:
+            return
+        dochod_r2, ok_r2 = QInputDialog.getText(
+            self,
+            "Podstawa zaliczek uproszczonych",
+            f"Dochód z zeznania za {rok - 2} (zł), puste gdy nie dotyczy:",
+        )
+        if not ok_r2:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODSTAWA,
+            polecenia.zapisz_podstawe_zaliczek_uproszczonych,
+            opis=f"Podstawa zaliczek uproszczonych za {rok}.",
+            rok=rok,
+            dochod_r1=dochod_r1 or None,
+            dochod_r2=dochod_r2 or None,
         )
 
     def _ustaw_metode_kasowa(self) -> None:

@@ -41,6 +41,7 @@ from eliczydlo.bledy import KodekZdalnyError
 import base64
 import binascii
 import functools
+from fractions import Fraction
 import hashlib
 import importlib
 import json
@@ -156,13 +157,21 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.ksef.rozstrzygnij:WynikRozstrzygniecia",
     "eliczydlo.ksiegi.amortyzacja:WynikOdpisu",
     "eliczydlo.kursy.nbp:WynikKursu",
+    "eliczydlo.podatki.maly_podatnik:KursMalego",
+    "eliczydlo.podatki.pcc:RozstrzygniecieUmowyPozyczki",
     "eliczydlo.podatki.pit36l_xml:DanePodatnika",
     "eliczydlo.podatki.pit36l_xml:Pozycja",
     "eliczydlo.podatki.pit36l_xml:PozycjaTekstowa",
     "eliczydlo.podatki.pit36l_xml:PozycjeZeznania",
     "eliczydlo.podatki.postepowania:Wpis",
+    "eliczydlo.podatki.pit36_ulgi:Darowizna",
+    "eliczydlo.podatki.pit36_ulgi:Dziecko",
+    "eliczydlo.podatki.pit36_ulgi:UlgaInternet",
+    "eliczydlo.podatki.pit36_ulgi:UlgiZeznania",
+    "eliczydlo.podatki.pit36_ulgi:WplataIkze",
     "eliczydlo.podatki.wzory_pit36l:WzorPit36L",
     "eliczydlo.rejestr_vat.nabycie:WynikNabycia",
+    "eliczydlo.podatki.zaliczki_sposob:PodstawaUproszczona",
     "eliczydlo.terminarz.model:Termin",
     "eliczydlo.uslugi.cit8:Cit8Wynik",
     "eliczydlo.uslugi.os_podatkow:DaneOsiPodatkow",
@@ -178,6 +187,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.diagnostyka:StanSystemu",
     "eliczydlo.uslugi.dokumenty:WynikRejestracji",
     "eliczydlo.uslugi.edeklaracje:WynikWyslania",
+    "eliczydlo.uslugi.estonski:Zestawienie",
     "eliczydlo.uslugi.faktury:FakturaNiezaksiegowana",
     "eliczydlo.uslugi.faktury:OdswiezenieWizualizacji",
     "eliczydlo.uslugi.faktury:WynikDokonczenia",
@@ -188,6 +198,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.jpk:WynikWysylkiIZapisu",
     "eliczydlo.uslugi.kalendarz:KalendarzIcs",
     "eliczydlo.uslugi.kartoteka:WynikPlanow",
+    "eliczydlo.uslugi.kursy:WynikUzupelnieniaKursu",
     "eliczydlo.klienci.polecenia:WynikWznowienia",
     "eliczydlo.klienci.polecenia:WynikXmlSprawozdania",
     "eliczydlo.uslugi.kpir:WynikKorektyVatPoUtracie",
@@ -198,8 +209,12 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.kpir:WynikZamknieciaRokuIEksportu",
     "eliczydlo.uslugi.kpir:WynikZbyciaSkladnika",
     "eliczydlo.uslugi.ksef:UzupelnienieKolumny3",
+    "eliczydlo.uslugi.likwidacja:WynikOgloszenia",
+    "eliczydlo.uslugi.likwidacja:WynikOtwarcia",
+    "eliczydlo.uslugi.pozyczka_wspolnika:WynikPozyczkiWspolnika",
     "eliczydlo.uslugi.ksef:WynikRozstrzygnieciaProby",
     "eliczydlo.uslugi.ksiegi_dokumenty:DomkniecieRozrachunku",
+    "eliczydlo.uslugi.ksiegi_dokumenty:KursDekretu",
     "eliczydlo.uslugi.ksiegi_dokumenty:PominietaPozycja",
     "eliczydlo.uslugi.ksiegi_dokumenty:WynikDekretacjiFaktury",
     "eliczydlo.uslugi.ksiegi_dokumenty:WynikDekretacjiZakupu",
@@ -218,8 +233,10 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.podatki:WynikZapisuProfilu",
     "eliczydlo.uslugi.podatki:WynikZapisuWplaty",
     "eliczydlo.uslugi.podatki:ZeznaniePit36LXml",
+    "eliczydlo.uslugi.podatki:ZeznaniePit36Xml",
     "eliczydlo.uslugi.podatki_lokalne:Decyzja",
     "eliczydlo.uslugi.podatki_lokalne:Rata",
+    "eliczydlo.uslugi.czynnosci_cywilnoprawne:Czynnosc",
     "eliczydlo.uslugi.podmiot:OpisSrodowiska",
     "eliczydlo.uslugi.przelew_qr:KodPrzelewu",
     "eliczydlo.uslugi.rejestr_vat:WynikDokumentuWewnetrznego",
@@ -249,6 +266,18 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.jpk_kr_pd:StanZer",
     "eliczydlo.uslugi.jpk_kr_pd:WynikGeneracjiKrPd",
     "eliczydlo.zus.kedu:DaneDraCz2",
+    "eliczydlo.podatki.pit8ar:WierszPit8ar",
+    "eliczydlo.podatki.wspolnicy:Wspolnik",
+    "eliczydlo.podatki.wspolnicy:ZaliczkaWspolnika",
+    "eliczydlo.uslugi.dywidenda:WynikDywidendy",
+    "eliczydlo.uslugi.dywidenda:WynikOdsetek",
+    "eliczydlo.uslugi.estonski:Podstawa",
+    "eliczydlo.uslugi.estonski:WynikCit8E",
+    "eliczydlo.uslugi.estonski:WynikPodstawy",
+    "eliczydlo.uslugi.estonski:Zawiadomienie",
+    "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
+    "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
+    "eliczydlo.uslugi.zus:PlikZgloszeniaKedu",
 )
 
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.
@@ -407,6 +436,8 @@ def zakoduj(wartosc: Any) -> Any:
         return _znacznik("datetime", wartosc.isoformat())
     if typ is date:
         return _znacznik("date", wartosc.isoformat())
+    if typ is Fraction:
+        return _znacznik("ulamek", f"{wartosc.numerator}/{wartosc.denominator}")
     if typ is bytes:
         return _znacznik("bytes", base64.b64encode(wartosc).decode("ascii"))
     if typ is list:
@@ -599,6 +630,11 @@ def odkoduj(struktura: Any) -> Any:
         return _data(_napis(struktura), date.fromisoformat)
     if znacznik == "datetime":
         return _data(_napis(struktura), datetime.fromisoformat)
+    if znacznik == "ulamek":
+        licznik, _, mianownik = _napis(struktura).partition("/")
+        if not (licznik.lstrip("-").isdigit() and mianownik.isdigit() and int(mianownik) > 0):
+            raise KodekZdalnyError("Zły zapis ułamka (licznik/mianownik).", kod="kodek.nieprawidlowa_wiadomosc")
+        return Fraction(int(licznik), int(mianownik))
     if znacznik == "bytes":
         try:
             return base64.b64decode(_napis(struktura), validate=True)

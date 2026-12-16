@@ -66,6 +66,7 @@ from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik, model, obroty_salda, polityka
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.bilans_otwarcia import (
     KONTO_ROZLICZENIE_WYNIKU,
     KONTO_WYNIK_FINANSOWY,
@@ -225,6 +226,31 @@ def hash_tresci_okresu(
     return hashlib.sha256(tresc.encode("utf-8")).hexdigest()
 
 
+def _wymagaj_brak_zobowiazan_walutowych(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+) -> None:
+    """Odmowa zamknięcia, gdy zostały nierozliczone zobowiązania w walucie obcej.
+
+    UoR art. 30 ust. 1 każe wycenić je na dzień bilansowy po kursie NBP. Program tej wyceny
+    nie prowadzi, więc nie wpisze różnicy za księgowego: zobowiązanie zapłacone przed
+    zamknięciem rozlicza się różnicą kursową przy zapłacie (art. 15a CIT), a nie wyceną.
+    """
+    otwarte = [
+        r
+        for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=okres.data_do, tylko_otwarte=True)
+        if r.rodzaj == "zobowiazanie"
+        and ksiegi_rozrachunki.waluta_dekretu(conn, r.dekret_id) is not None
+    ]
+    if otwarte:
+        raise KsiegiError(
+            f"Na koniec okresu „{okres.nazwa}” zostało {len(otwarte)} zobowiązań w walucie "
+            "obcej, które nie są zapłacone. Wycena takich zobowiązań na dzień bilansowy "
+            "(UoR art. 30 ust. 1) nie jest w programie, więc zamknięcie odmawia i nie zgaduje "
+            "różnicy. Zapłać je z rachunku bieżącego i zamknij okres ponownie.",
+            kod="ksiegi.zamkniecie_waluta",
+        )
+
+
 def _wymagaj_brak_dekretow_roboczych(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ) -> None:
@@ -350,6 +376,7 @@ def zamknij_okres(
             )
         _wymagaj_poprzednie_zamkniete(conn, okres)
         _wymagaj_brak_dekretow_roboczych(conn, okres)
+        _wymagaj_brak_zobowiazan_walutowych(conn, okres)
         polityka_okresu = polityka.obowiazujaca(conn, okres.data_do)
 
         obroty_salda.zestawienie(conn, okres=okres).sprawdz()

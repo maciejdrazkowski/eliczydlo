@@ -1,5 +1,5 @@
-"""Zawieszenie działalności wpisane do CEIDG (tabela `okres_zawieszenia`,
-migracja 0185).
+"""Zawieszenie działalności wpisane do CEIDG albo do KRS (tabela `okres_zawieszenia`,
+migracje 0185 i 0198).
 
 Ta warstwa zapisuje i odczytuje okresy oraz odmawia zapisu, gdy program
 wie, że zawieszenie byłoby nieważne: krótsze niż 30 dni (art. 23 ust. 1
@@ -12,6 +12,7 @@ domenowe przez `podatki.profil.czy_zawieszona` i `zawieszony_caly_okres`.
 
 from __future__ import annotations
 
+import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -33,8 +35,8 @@ from eliczydlo.uslugi.wejscie import operacja
 _IDENTYFIKATOR_KONTRAHENTA = re.compile(r"[A-Z]{2}[0-9A-Z]+")
 
 
-def _minimalny_okres_dni(na_dzien: date) -> int:
-    """Najkrótsze zawieszenie wpisywane do CEIDG, z rejestru reguł (art. 23 ust. 1)."""
+def minimalny_okres_dni(na_dzien: date) -> int:
+    """Najkrótsze zawieszenie wpisywane do CEIDG (art. 23 ust. 1) i do KRS (art. 23 ust. 2), z rejestru reguł."""
     return int(rejestr_regul.wartosc(rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, na_dzien))
 
 
@@ -45,14 +47,22 @@ def _pelny_luty(od: date, do: date) -> bool:
     koniec_lutego = date(od.year, 3, 1) - timedelta(days=1)
     return od == date(od.year, 2, 1) and do == koniec_lutego
 
+#: Najdłuższe zawieszenie w KRS: 24 miesiące (art. 23 ust. 2 ustawy Prawo przedsiębiorców).
+#: W KRS zawieszenie nie bywa bezterminowe, więc ten limit obowiązuje zawsze.
+MAKSYMALNY_OKRES_KRS_MIESIECY = 24
+
+REJESTR_CEIDG = "ceidg"
+REJESTR_KRS = "krs"
+
 
 @dataclass(frozen=True)
 class Zawieszenie:
     id: int
     od: date
-    #: `None` = zawieszenie bezterminowe.
+    #: `None` = zawieszenie bezterminowe (tylko w CEIDG).
     do: date | None
     podstawa: str
+    rejestr: str
     #: Metoda kasowa PIT (art. 14c) dla przychodów i kosztów tego okresu: `True`
     #: zostają w podstawie składki, `False` wyłączone, `None` = nie odpowiedziano.
     przychody_kasowe: bool | None
@@ -74,14 +84,15 @@ def _z_wiersza(w: sqlite3.Row) -> Zawieszenie:
         od=date.fromisoformat(w[1]),
         do=date.fromisoformat(w[2]) if w[2] else None,
         podstawa=w[3],
-        przychody_kasowe=None if w[4] is None else bool(w[4]),
+        rejestr=w[4],
+        przychody_kasowe=None if w[5] is None else bool(w[5]),
     )
 
 
 def lista(conn: sqlite3.Connection) -> list[Zawieszenie]:
     """Wszystkie okresy zawieszenia, od najwcześniejszego."""
     wiersze = conn.execute(
-        "SELECT id, od, do, podstawa, przychody_kasowe FROM okres_zawieszenia ORDER BY od"
+        "SELECT id, od, do, podstawa, rejestr, przychody_kasowe FROM okres_zawieszenia ORDER BY od"
     ).fetchall()
     return [_z_wiersza(w) for w in wiersze]
 
@@ -91,7 +102,7 @@ def _nakladajace(
 ) -> list[Zawieszenie]:
     koniec = do.isoformat() if do else "9999-12-31"
     wiersze = conn.execute(
-        "SELECT id, od, do, podstawa, przychody_kasowe FROM okres_zawieszenia "
+        "SELECT id, od, do, podstawa, rejestr, przychody_kasowe FROM okres_zawieszenia "
         "WHERE od <= ? AND COALESCE(do, '9999-12-31') >= ? ORDER BY od",
         (koniec, od.isoformat()),
     ).fetchall()
@@ -113,8 +124,27 @@ def _pracownicy_w_okresie(
     ]
 
 
+def _dodaj_miesiace(dzien: date, miesiace: int) -> date:
+    """`dzien` przesunięty o `miesiace` miesięcy, dzień przycięty do długości miesiąca
+    (31.01 + 1 miesiąc = 28.02 albo 29.02)."""
+    indeks = dzien.month - 1 + miesiace
+    rok, miesiac = dzien.year + indeks // 12, indeks % 12 + 1
+    ostatni = calendar.monthrange(rok, miesiac)[1]
+    return date(rok, miesiac, min(dzien.day, ostatni))
+
+
+def _wymagaj_rejestru(cfg: Konfiguracja) -> str:
+    """Rejestr wpisu zawieszenia: KRS dla spółki, CEIDG dla jednoosobowej działalności.
+    Forma z configu wybiera gałąź; nieznana forma odmawia tam, gdzie ją czyta
+    `ksiegi_dokumenty.prowadzi_ksiegi_handlowe`."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return REJESTR_KRS
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return REJESTR_CEIDG
+
+
 def sprawdz(
-    conn: sqlite3.Connection, od: date, do: date | None, podstawa: str
+    conn: sqlite3.Connection, od: date, do: date | None, podstawa: str, rejestr: str = REJESTR_CEIDG
 ) -> None:
     """Odmowy przed wpisem. Każda nazywa przyczynę i to, co zrobić.
 
@@ -122,7 +152,7 @@ def sprawdz(
     więc odmowa nie zostawia wiersza."""
     if not podstawa.strip():
         raise NieprawidloweDaneError(
-            "Podaj podstawę zawieszenia, np. numer wniosku CEIDG. Program nie "
+            "Podaj podstawę zawieszenia, np. numer wniosku albo wpis do KRS. Program nie "
             "przyjmuje zawieszenia bez wskazania, skąd wiadomo o jego dacie."
         )
     if do is not None:
@@ -132,15 +162,32 @@ def sprawdz(
                 f"{od.isoformat()}."
             )
         dni = (do - od).days + 1
-        minimum = _minimalny_okres_dni(od)
-        if dni < minimum and not _pelny_luty(od, do):
+        minimum = minimalny_okres_dni(od)
+        # Wyjątek art. 23 ust. 3 (zawieszenie wyłącznie na pełny luty) obowiązuje dla każdego rejestru.
+        wyjatek_luty = _pelny_luty(od, do)
+        if dni < minimum and not wyjatek_luty:
+            podstawa_ustawy = "art. 23 ust. 1" if rejestr == REJESTR_CEIDG else "art. 23 ust. 2"
             raise NieprawidloweDaneError(
                 f"Zawieszenie od {od.isoformat()} do {do.isoformat()} trwa {dni} dni. "
-                f"Najkrótsze zawieszenie wpisywane do CEIDG to {minimum} dni: "
-                f"„niekrótszy jednak niż {minimum} dni” (art. 23 ust. 1 ustawy Prawo "
-                "przedsiębiorców). Wpisz dłuższy okres albo, gdy zawieszenie ma objąć "
-                "cały luty, okres od 1.02 do ostatniego dnia lutego: art. 23 ust. 3 mówi "
-                "o zawieszeniu „wyłącznie pełny miesiąc luty danego roku kalendarzowego”."
+                f"Najkrótsze zawieszenie wpisywane do {_nazwa_rejestru(rejestr)} to {minimum} dni: "
+                f"„niekrótszy jednak niż {minimum} dni” ({podstawa_ustawy} ustawy Prawo "
+                "przedsiębiorców). Wpisz dłuższy okres albo, gdy zawieszenie ma objąć cały luty, "
+                "okres od 1.02 do ostatniego dnia lutego: art. 23 ust. 3 mówi o zawieszeniu "
+                "„wyłącznie pełny miesiąc luty danego roku kalendarzowego”."
+            )
+    if rejestr == REJESTR_KRS:
+        if do is None:
+            raise NieprawidloweDaneError(
+                "Zawieszenie spółki w KRS ma koniec: podaj datę wznowienia, najdalej "
+                f"{MAKSYMALNY_OKRES_KRS_MIESIECY} miesięcy od początku (art. 23 ust. 2 "
+                "ustawy Prawo przedsiębiorców). Bezterminowe zawieszenie spółki nie istnieje."
+            )
+        najdalej = _dodaj_miesiace(od, MAKSYMALNY_OKRES_KRS_MIESIECY) - timedelta(days=1)
+        if do > najdalej:
+            raise NieprawidloweDaneError(
+                f"Zawieszenie spółki w KRS trwa najdłużej {MAKSYMALNY_OKRES_KRS_MIESIECY} miesięcy "
+                f"(art. 23 ust. 2 ustawy Prawo przedsiębiorców). Koniec {do.isoformat()} jest po "
+                f"{najdalej.isoformat()}. Wpisz wcześniejszą datę wznowienia."
             )
     nakladajace = _nakladajace(conn, od, do)
     if nakladajace:
@@ -164,6 +211,10 @@ def sprawdz(
         )
 
 
+def _nazwa_rejestru(rejestr: str) -> str:
+    return "KRS" if rejestr == REJESTR_KRS else "CEIDG"
+
+
 def dodaj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -173,17 +224,17 @@ def dodaj(
     do_tekst: str | None,
     podstawa: str,
 ) -> int:
-    """Wpisuje zawieszenie do CEIDG i zwraca jego id. `do_tekst` pusty
-    znaczy zawieszenie bezterminowe."""
-    uslugi_kpir.wymagaj_kpir(cfg)
+    """Wpisuje zawieszenie do CEIDG albo KRS i zwraca jego id. `do_tekst` pusty
+    znaczy zawieszenie bezterminowe (tylko JDG; spółka musi podać koniec)."""
+    rejestr = _wymagaj_rejestru(cfg)
     od = _parsuj_date(od_tekst, "Od")
     do = _parsuj_date(do_tekst, "Do") if do_tekst and do_tekst.strip() else None
     with operacja(conn, kontekst), transakcja(conn):
-        sprawdz(conn, od, do, podstawa)
+        sprawdz(conn, od, do, podstawa, rejestr)
         id_nowy = wymagany_lastrowid(
             conn.execute(
-                "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
-                (od.isoformat(), do.isoformat() if do else None, podstawa.strip()),
+                "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, ?)",
+                (od.isoformat(), do.isoformat() if do else None, podstawa.strip(), rejestr),
             )
         )
         dziennik.zapisz(
@@ -195,6 +246,7 @@ def dodaj(
                 "od": od.isoformat(),
                 "do": do.isoformat() if do else None,
                 "podstawa": podstawa.strip(),
+                "rejestr": rejestr,
             },
         )
     return id_nowy
@@ -204,10 +256,10 @@ def usun(
     cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, zawieszenie_id: int
 ) -> None:
     """Usuwa błędnie wpisany okres. Zapis zostaje w dzienniku zdarzeń."""
-    uslugi_kpir.wymagaj_kpir(cfg)
+    _wymagaj_rejestru(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
-            "SELECT od, do, podstawa FROM okres_zawieszenia WHERE id = ?",
+            "SELECT od, do, podstawa, rejestr FROM okres_zawieszenia WHERE id = ?",
             (zawieszenie_id,),
         ).fetchone()
         if wiersz is None:
@@ -218,7 +270,7 @@ def usun(
             operacja="zawieszenie_usuniete",
             encja="okres_zawieszenia",
             encja_id=zawieszenie_id,
-            dane_przed={"od": wiersz[0], "do": wiersz[1], "podstawa": wiersz[2]},
+            dane_przed={"od": wiersz[0], "do": wiersz[1], "podstawa": wiersz[2], "rejestr": wiersz[3]},
         )
 
 

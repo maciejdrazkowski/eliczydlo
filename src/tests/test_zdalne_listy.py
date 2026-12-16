@@ -51,6 +51,8 @@ ZAPISY_OKNA = frozenset(
     {
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
+        "ujmij_koszt_samochodu",
+        "ustaw_dane_samochodu",
         "dodaj_rachunek",
         "dodaj_strate",
         "dodaj_zakup_zagraniczny",
@@ -232,6 +234,11 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_dane_firmy",
+        # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają
+        # stan z serwera, nie z kopii okna, tak jak dane firmy.
+        "pobierz_stan_przeksztalcenia",
+        "pobierz_wykaz_przeksztalcenia",
+        "zestawienie_estonski",
         # Stan zakończenia czyta datę z configu serwera, tak jak dane firmy.
         "pobierz_stan_zakonczenia",
         "pobierz_podmioty_rejestru",
@@ -290,7 +297,9 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 95
+    # 95 zapisów z inwentarza okna plus dwa nowe: nkup z limitu samochodu (CIT) i dane samochodu
+    # na karcie środka. Oba są zapisami okna i trafiają na listę `ZAPISY`.
+    assert len(ZAPISY_OKNA) == 97
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

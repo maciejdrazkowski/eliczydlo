@@ -63,7 +63,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QInputDialog,
     QLineEdit,
+    QCheckBox,
     QPushButton,
     QStackedWidget,
     QTableWidget,
@@ -98,6 +100,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 
 _POL_PROFIL = "cit_profil"
 _POL_HISTORIA = "cit_historia"
@@ -106,6 +109,9 @@ _POL_ZALICZKA = "cit_zaliczka"
 _POL_ROCZNE = "cit_roczne"
 _POL_OKRESY = "cit_okresy"
 _POL_NKUP = "cit_nkup"
+_POL_NKUP_SAMOCHODU = "cit_nkup_samochodu"
+_POL_ZLE_DLUGI_LISTA = "cit_zle_dlugi_lista"
+_POL_ZLE_DLUGI = "cit_zle_dlugi"
 _POL_STAWKA = "cit_stawka"
 
 #: Pytania o warunki stawki 9%, w kolejności z art. 19 ust. 1 pkt 2 i 1a–1c. Klucz
@@ -148,11 +154,18 @@ _ZAKRES = (
     "`cit roczne --wydruk`)."
 )
 
-_BRAK_PROFILU = (
-    "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej "
-    "program nie wie, czy dochód liczyć stawką 9% czy 19% — zakłada ją "
-    "polecenie `cit profil ustal`."
-)
+def _procent_stawki(klucz: str) -> str:
+    """Stawka CIT z rejestru reguł na dzisiaj, jako procent w zdaniu: „9”, „19”."""
+    return rejestr_regul.procent_tekst(klucz, date.today())
+
+
+def _brak_profilu() -> str:
+    return (
+        "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej "
+        f"program nie wie, czy dochód liczyć stawką {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% czy "
+        f"{_procent_stawki(rejestr_regul.CIT_STAWKA_PODSTAWOWA)}% — zakłada ją "
+        "polecenie `cit profil ustal`."
+    )
 
 _BRAK_OKRESU_ROZNICE = (
     "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do "
@@ -266,6 +279,9 @@ class EkranCit(QWidget):
             _POL_ROCZNE,
             _POL_OKRESY,
             _POL_NKUP,
+            _POL_NKUP_SAMOCHODU,
+            _POL_ZLE_DLUGI_LISTA,
+            _POL_ZLE_DLUGI,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
@@ -285,7 +301,7 @@ class EkranCit(QWidget):
             stan=STAN_INFORMACJA,
             ilustracja="pusty-dokumenty",
             naglowek="Brak kartoteki podatkowej",
-            opis=_BRAK_PROFILU,
+            opis=_brak_profilu(),
         )
         self._stos_profil = QStackedWidget()
         self._stos_profil.addWidget(self._panel_profil)
@@ -386,7 +402,82 @@ class EkranCit(QWidget):
         uklad.setSpacing(styl.ODSTEP_L)
         uklad.addWidget(karta, 1)
         uklad.addWidget(self._zbuduj_nkup())
+        uklad.addWidget(self._zbuduj_zle_dlugi())
         return widok
+
+    def _zbuduj_zle_dlugi(self) -> Karta:
+        """Ulga z art. 18f CIT: program wskazuje rozrachunki, człowiek potwierdza warunki i wpisuje."""
+        self._etykieta_zle_dlugi = QLabel("")
+        self._etykieta_zle_dlugi.setProperty("rola", "podpis")
+        self._etykieta_zle_dlugi.setWordWrap(True)
+        self._pole_zle_dlugi = QLineEdit()
+        self._pole_zle_dlugi.setPlaceholderText("numer rozrachunku")
+        self._pole_zle_dlugi.textChanged.connect(self._ustaw_stan_zle_dlugi)
+        self._potwierdzenie_zle_dlugi = QCheckBox(
+            "Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT"
+        )
+        self._potwierdzenie_zle_dlugi.toggled.connect(self._ustaw_stan_zle_dlugi)
+        self._przycisk_zle_dlugi = QPushButton("Ujmij korektę z art. 18f")
+        self._przycisk_zle_dlugi.setEnabled(False)
+        self._przycisk_zle_dlugi.clicked.connect(self._ujmij_zly_dlug)
+        self._przycisk_odswiez_zle_dlugi = QPushButton("Odśwież")
+        self._przycisk_odswiez_zle_dlugi.clicked.connect(self.odswiez_zle_dlugi)
+        self._etykieta_zle_dlugi_stan = QLabel("")
+        self._etykieta_zle_dlugi_stan.setProperty("rola", "podpis")
+        self._etykieta_zle_dlugi_stan.setWordWrap(True)
+
+        wiersz_przycisk = QHBoxLayout()
+        wiersz_przycisk.addWidget(self._przycisk_odswiez_zle_dlugi)
+        wiersz_przycisk.addStretch(1)
+        wiersz_przycisk.addWidget(self._przycisk_zle_dlugi)
+
+        karta = Karta("Ulga na złe długi (art. 18f CIT)")
+        karta.dodaj(self._etykieta_zle_dlugi)
+        karta.dodaj(self._pole_zle_dlugi)
+        karta.dodaj(self._potwierdzenie_zle_dlugi)
+        karta.uklad.addLayout(wiersz_przycisk)
+        karta.dodaj(self._etykieta_zle_dlugi_stan)
+        return karta
+
+    def odswiez_zle_dlugi(self) -> None:
+        # Bez nakładki: lista ulgi ładuje się razem z ewidencją i nie może zasłonić jej własnego ładowania.
+        self._przycisk_odswiez_zle_dlugi.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_ZLE_DLUGI_LISTA, polecenia.pobierz_kandydatow_zlych_dlugow
+        )
+
+    def _pokaz_zle_dlugi(self, kandydaci: object) -> None:
+        self._przycisk_odswiez_zle_dlugi.setEnabled(True)
+        lista = list(kandydaci)  # type: ignore[call-overload]
+        if not lista:
+            self._etykieta_zle_dlugi.setText("Brak rozrachunków, przy których ulga czeka na wpis.")
+        else:
+            self._etykieta_zle_dlugi.setText(
+                "\n".join(
+                    f"rozrachunek {k.rozrachunek_id}: {k.rodzaj}, NIP {k.kontrahent_nip}, "
+                    f"{k.pozostalo} zł, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
+                    for k in lista
+                )
+            )
+        self._ustaw_stan_zle_dlugi()
+
+    def _ustaw_stan_zle_dlugi(self, *_: object) -> None:
+        self._przycisk_zle_dlugi.setEnabled(
+            self._pole_zle_dlugi.text().strip().isdigit()
+            and self._potwierdzenie_zle_dlugi.isChecked()
+        )
+
+    def _ujmij_zly_dlug(self) -> None:
+        self._przycisk_zle_dlugi.setEnabled(False)
+        self._zaslona.pokaz("Ujmowanie ulgi z art. 18f…")
+        polecenie = functools.partial(
+            polecenia.ujmij_zly_dlug,
+            rozrachunek_id=int(self._pole_zle_dlugi.text().strip()),
+            potwierdzam_warunki=self._potwierdzenie_zle_dlugi.isChecked(),
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_ZLE_DLUGI, polecenie, opis="Ulga na złe długi (art. 18f)"
+        )
 
     def _zbuduj_nkup(self) -> Karta:
         self._etykieta_okres_nkupu = QLabel("")
@@ -434,6 +525,10 @@ class EkranCit(QWidget):
         wiersz_przycisk = QHBoxLayout()
         wiersz_przycisk.addStretch(1)
         wiersz_przycisk.addWidget(self._przycisk_nkup)
+        self._przycisk_nkup_samochodu = QPushButton("Nkup z limitu samochodu…")
+        self._przycisk_nkup_samochodu.setEnabled(False)
+        self._przycisk_nkup_samochodu.clicked.connect(self._ujmij_nkup_samochodu)
+        wiersz_przycisk.addWidget(self._przycisk_nkup_samochodu)
 
         self._etykieta_nkup_stan = QLabel("")
         self._etykieta_nkup_stan.setProperty("rola", "podpis")
@@ -456,6 +551,61 @@ class EkranCit(QWidget):
         wypelnione = all(pole.text().strip() for pole in self._pola_nkupu)
         self._przycisk_nkup.setEnabled(
             self._okres_roznice_id is not None and wypelnione
+        )
+        self._przycisk_nkup_samochodu.setEnabled(self._okres_roznice_id is not None)
+
+    def _ujmij_nkup_samochodu(self) -> None:
+        """Pola kosztu samochodu pytane po kolei: leasing (pkt 49a) wymaga danych samochodu,
+        używanie (pkt 51) tylko kwoty. Odmowę usługi pokazuje okno przez router błędów."""
+        okres_id = self._okres_roznice_id
+        if okres_id is None:
+            return
+        rodzaj, ok = QInputDialog.getItem(
+            self, "Nkup z limitu samochodu", "Rodzaj kosztu", ["leasing", "uzywanie"], 0, False
+        )
+        if not ok:
+            return
+        odpowiedzi: dict[str, str] = {"naped": "", "emisja_co2_tekst": "", "wartosc_tekst": "", "czesc_tekst": ""}
+        pytania = [("data_tekst", "Data ujęcia (RRRR-MM-DD)"), ("kwota_tekst", "Koszt netto (zł)"),
+                   ("opis", "Opis")]
+        if rodzaj == "leasing":
+            pytania += [("wartosc_tekst", "Wartość samochodu (zł)"),
+                        ("czesc_tekst", "Część opłaty objęta limitem (zł)")]
+        for klucz, pytanie in pytania:
+            tekst, ok = QInputDialog.getText(self, "Nkup z limitu samochodu", pytanie)
+            if not ok:
+                return
+            odpowiedzi[klucz] = tekst.strip()
+        if rodzaj == "leasing":
+            naped, ok = QInputDialog.getItem(
+                self, "Nkup z limitu samochodu", "Rodzaj napędu",
+                ["spalinowy", "elektryczny", "wodorowy"], 0, False,
+            )
+            if not ok:
+                return
+            odpowiedzi["naped"] = naped
+            co2, ok = QInputDialog.getText(
+                self, "Nkup z limitu samochodu", "Emisja CO2 silnika w g/km (spalinowy)"
+            )
+            if not ok:
+                return
+            odpowiedzi["emisja_co2_tekst"] = co2.strip()
+        self._przycisk_nkup_samochodu.setEnabled(False)
+        self._zaslona.pokaz("Ujmowanie nkup z limitu…")
+        polecenie = functools.partial(
+            polecenia.ujmij_koszt_samochodu,
+            okres_obrotowy_id=okres_id,
+            rodzaj=rodzaj,
+            kwota_tekst=odpowiedzi["kwota_tekst"],
+            data_tekst=odpowiedzi["data_tekst"],
+            opis=odpowiedzi["opis"],
+            naped=odpowiedzi["naped"] or None,
+            emisja_co2_tekst=odpowiedzi["emisja_co2_tekst"],
+            wartosc_tekst=odpowiedzi["wartosc_tekst"],
+            czesc_tekst=odpowiedzi["czesc_tekst"],
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_NKUP_SAMOCHODU, polecenie, opis=f"Nkup z limitu samochodu ({rodzaj})"
         )
 
     def _ujmij_nkup(self) -> None:
@@ -495,6 +645,7 @@ class EkranCit(QWidget):
         self._przycisk_odswiez_roznice.setEnabled(False)
         self._zaslona.pokaz("Wczytywanie ewidencji różnic…")
         self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.pobierz_roznice_cit)
+        self.odswiez_zle_dlugi()
 
     def _pokaz_roznice(self, dane: DaneRoznicCit) -> None:
         self._okres_roznice_id = dane.okres_id
@@ -538,7 +689,7 @@ class EkranCit(QWidget):
         # drogi wyjścia w oknie. Teraz dostaje to samo zdanie, co
         # zakładka „Profil", z dosłownym poleceniem naprawczym — a
         # przyciski są wyszarzone z tym zdaniem w podpowiedzi.
-        self._etykieta_brak_profilu = QLabel(_BRAK_PROFILU)
+        self._etykieta_brak_profilu = QLabel(_brak_profilu())
         self._etykieta_brak_profilu.setProperty("rola", "podpis")
         self._etykieta_brak_profilu.setWordWrap(True)
         self._etykieta_brak_profilu.setVisible(False)
@@ -623,14 +774,14 @@ class EkranCit(QWidget):
         self._etykieta_stawka.setWordWrap(True)
 
         opis = QLabel(
-            "Stawka 9% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków "
+            f"Stawka {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków "
             "kapitałowych, a przychód roku mieści się w limicie. Bez potwierdzenia "
-            "program nie liczy stawki 9%."
+            f"program nie liczy stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%."
         )
         opis.setProperty("rola", "podpis")
         opis.setWordWrap(True)
 
-        karta = Karta("Warunki stawki 9%")
+        karta = Karta(f"Warunki stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%")
         karta.dodaj(opis)
         karta.uklad.addLayout(wiersz_pytania)
         karta.uklad.addLayout(wiersz_przycisk)
@@ -654,7 +805,7 @@ class EkranCit(QWidget):
             klucz: pole.currentData() is True for klucz, pole in self._wybory_stawki.items()
         }
         self._ustaw_stan_stawki(zajety=True)
-        self._zaslona.pokaz("Zapisywanie warunków stawki 9% i kursu NBP…")
+        self._zaslona.pokaz(f"Zapisywanie warunków stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% i kursu NBP…")
         polecenie = functools.partial(
             polecenia.potwierdz_stawke_cit,
             okres_id=okres_id,
@@ -663,7 +814,7 @@ class EkranCit(QWidget):
             zyski_kapitalowe=odpowiedzi["zyski_kapitalowe"],
         )
         self._kontekst.wyslij(
-            self._watek, _POL_STAWKA, polecenie, opis=f"Warunki stawki 9% okresu {okres_id}"
+            self._watek, _POL_STAWKA, polecenie, opis=f"Warunki stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}% okresu {okres_id}"
         )
 
     def _odczytaj_stawke(self) -> None:
@@ -677,7 +828,7 @@ class EkranCit(QWidget):
     def _pokaz_stawke(self, dane: DanePotwierdzeniaStawkiCit | None) -> None:
         if dane is None:
             self._etykieta_stawka.setText(
-                "Okres nie ma potwierdzenia warunków stawki 9%. Bez niego program nie liczy stawki 9%."
+                f"Okres nie ma potwierdzenia warunków stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%. Bez niego program nie liczy stawki {_procent_stawki(rejestr_regul.CIT_STAWKA_OBNIZONA)}%."
             )
             return
         self._etykieta_stawka.setText(
@@ -708,7 +859,7 @@ class EkranCit(QWidget):
         zamiast pozwolić kliknąć i pokazać wyjątek. `None` (nie
         pytaliśmy) NIE wyszarza niczego — to nie jest stwierdzony brak."""
         brak_profilu = self._profil_obecny is False
-        powod = _BRAK_PROFILU if brak_profilu else ""
+        powod = _brak_profilu() if brak_profilu else ""
 
         wolno_zaliczke = (
             not zajety and not brak_profilu and bool(self._pole_miesiac.text().strip())
@@ -871,10 +1022,27 @@ class EkranCit(QWidget):
         elif id_polecenia == _POL_NKUP:
             self._zaslona.ukryj()
             self._pokaz_nkup(wynik)
+        elif id_polecenia == _POL_NKUP_SAMOCHODU:
+            self._zaslona.ukryj()
+            self._etykieta_nkup_stan.setText(f"Ujęto nkup z limitu samochodu (różnica nr {wynik}).")
+            self._ustaw_stan_nkupu()
+            self.odswiez_roznice()
+        elif id_polecenia == _POL_ZLE_DLUGI_LISTA:
+            self._pokaz_zle_dlugi(wynik)
+        elif id_polecenia == _POL_ZLE_DLUGI:
+            self._zaslona.ukryj()
+            self._etykieta_zle_dlugi_stan.setText(f"Ujęto korektę z art. 18f (różnica nr {wynik}).")
+            self._pole_zle_dlugi.clear()
+            self._potwierdzenie_zle_dlugi.setChecked(False)
+            self.odswiez_zle_dlugi()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_ZLE_DLUGI:
+            self._ustaw_stan_zle_dlugi()
+        if id_polecenia in (_POL_ZLE_DLUGI, _POL_ZLE_DLUGI_LISTA):
+            self._przycisk_odswiez_zle_dlugi.setEnabled(True)
         self._zaslona.ukryj()
         if id_polecenia in (_POL_PROFIL, _POL_HISTORIA):
             self._oczekujace_profil.discard(id_polecenia)

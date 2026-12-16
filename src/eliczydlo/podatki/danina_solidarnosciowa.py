@@ -122,7 +122,9 @@ class DaninaSolidarnosciowa:
 ROK_PIERWSZEJ_DANINY_ZE_STRATA = 2027
 
 
-def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
+def wylicz(
+    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+) -> DaninaSolidarnosciowa:
     """Liczy daninę solidarnościową za `rok`. Kolejność odmów w docstringu
     modułu, sekcja „Odmowy”."""
     stawki.pobierz_modul_stawek(rok)
@@ -136,7 +138,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
         podstawa_dzialalnosci = pit.dochod_dzialalnosci
     elif formy == {"liniowy"}:
         forma = "liniowy"
-        pit = pit36l_roczny.wylicz(conn, rok)
+        pit = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
         podstawa_dzialalnosci = pit.dochod_po_odliczeniu
     else:
         raise PodatkiError(

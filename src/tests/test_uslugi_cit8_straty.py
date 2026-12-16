@@ -89,6 +89,17 @@ def test_odliczenie_powyzej_polowy_odmowa_bez_zapisu(spolka):
     assert _liczba_odliczen(conn) == 0
 
 
+def test_drugie_odliczenie_tej_straty_za_ten_sam_rok_odmowa_przed_zapisem(spolka):
+    # Powtórka formularza z inną kwotą nie może dodać drugiego odliczenia za ten sam rok: jedno na rok i statę.
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2026, "100000,00")
+    _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="30000,00")
+    with pytest.raises(PodatkiError) as blad:
+        _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="20000,00")
+    assert blad.value.kod == "podatki.cit_strata_duplikat"
+    assert conn.execute("SELECT rok, kwota_grosze FROM cit_odliczenie_straty").fetchall() == [(2027, 3000000)]
+
+
 def test_jednorazowe_do_5_mln_zl_przechodzi(spolka):
     # Strata 6 000 000 zł: jednorazowo wolno 5 000 000 zł (art. 7 ust. 5 pkt 2), nie 50%.
     conn, cfg = spolka

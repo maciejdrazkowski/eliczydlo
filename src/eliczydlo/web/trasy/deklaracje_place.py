@@ -17,8 +17,10 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
+from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -42,6 +44,32 @@ KOLUMNY_PIT11 = (
     Kolumna("urzad", "Urząd skarbowy"),
     Kolumna("wydana", "Informacja wydana"),
 )
+
+
+def _data_albo_brak(tekst: str, nazwa: str) -> date | None:
+    """Data RRRR-MM-DD albo brak (pusty tekst); zły napis to odmowa z nazwą pola."""
+    if not tekst.strip():
+        return None
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as e:
+        raise ValueError(f"Pole „{nazwa}”: podaj datę RRRR-MM-DD, np. 2027-07-15.") from e
+
+
+def _data_wymagana(tekst: str, nazwa: str) -> date:
+    data = _data_albo_brak(tekst, nazwa)
+    if data is None:
+        raise ValueError(f"Uzupełnij: {nazwa}.")
+    return data
+
+
+def _liczba_albo_brak(tekst: str, nazwa: str) -> int | None:
+    """Liczba całkowita albo brak (pusty tekst); zły napis to odmowa z nazwą pola."""
+    if not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise ValueError(f"Pole „{nazwa}”: podaj numer, np. 3.")
+    return int(tekst.strip())
 
 
 def _rok(tekst: str) -> int:
@@ -79,6 +107,15 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             }
             for w in stan
         ]
+        # Podziały zysku z ryczałtu za rok strony: numer podziału wpisuje się w formularzu dywidendy.
+        opisy_podzialow = (
+            [
+                f"nr {p.id}, uchwała {p.data.isoformat()}, zysk {formatuj_kwote(kwota_groszy(p.kwota_grosze))} zł"
+                for p in polecenia.podzialy_zysku_ryczaltu(kon.cfg, kon.conn, rok=int(rok))
+            ]
+            if rok_ok and prowadzi_ksiegi_handlowe(kon.cfg)
+            else []
+        )
         przychody_pit8ar = (
             polecenia.przychody_pit8ar(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("PIT-8AR: wpisane kwoty"), rok=int(rok)
@@ -110,6 +147,11 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_adres": operacje.nowy_token(),
             "token_wystaw": operacje.nowy_token(),
             "token_wniosek": operacje.nowy_token(),
+            "token_dywidenda": operacje.nowy_token(),
+            "token_odsetki": operacje.nowy_token(),
+            "token_pozyczka": operacje.nowy_token(),
+            "spolka": prowadzi_ksiegi_handlowe(kon.cfg),
+            "opisy_podzialow": opisy_podzialow,
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
     )
@@ -402,6 +444,135 @@ def wystaw_pit11(
         EKRAN,
         operacja="deklaracje_pit11_wystaw",
         tytul="PIT-11",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dywidenda/zapisz")
+def zapisz_dywidende(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    wspolnik: str = Form(""),
+    rok_obrotowy: str = Form(""),
+    uchwala: str = Form(""),
+    dzien_dywidendy: str = Form(""),
+    kwota: str = Form(""),
+    wyplata: str = Form(""),
+    podstawa_zaliczki: str = Form(""),
+    podzial: str = Form(""),
+    udzial: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {
+                "rodzaj": rodzaj,
+                "wspólnik": wspolnik,
+                "rok obrotowy": rok_obrotowy,
+                "dzień uchwały": uchwala,
+                "kwota": kwota,
+            }
+        )
+        rok_i = _rok(rok_obrotowy)
+        wynik = polecenia.zapisz_dywidende(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: dywidenda {rodzaj.strip()} za {rok_i}"),
+            rodzaj=rodzaj.strip(),
+            wspolnik=wspolnik,
+            rok_obrotowy=rok_i,
+            uchwala=_data_wymagana(uchwala, "dzień uchwały"),
+            dzien_dywidendy=_data_albo_brak(dzien_dywidendy, "dzień dywidendy"),
+            kwota=parsuj_kwote(kwota),
+            data_wyplaty=_data_albo_brak(wyplata, "wypłata"),
+            podstawa_zaliczki=None if not podstawa_zaliczki.strip() else parsuj_kwote(podstawa_zaliczki),
+            podzial_id=_liczba_albo_brak(podzial, "podział zysku z ryczałtu"),
+            udzial=None if not udzial.strip() else parsuj_udzial_procent(udzial),
+        )
+        return (
+            f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek 19 % {wynik.pit} zł, "
+            f"wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
+            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+            + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_dywidenda_zapisz",
+        tytul="Dywidenda",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozyczka/zapisz")
+def zapisz_pozyczke_wspolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    kierunek: str = Form(""),
+    wspolnik: str = Form(""),
+    data: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota})
+        wynik = polecenia.zapisz_pozyczke_wspolnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: pożyczka z wspólnikiem {kierunek.strip()}"),
+            kierunek=kierunek.strip(),
+            wspolnik=wspolnik,
+            data=_data_wymagana(data, "data umowy"),
+            kwota=parsuj_kwote(kwota),
+        )
+        return (
+            f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota:.2f} zł. "
+            f"{wynik.komunikat}"
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pozyczka_wspolnika",
+        tytul="Pożyczka z wspólnikiem",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/odsetki/zapisz")
+def zapisz_odsetki_wspolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    wspolnik: str = Form(""),
+    kwota: str = Form(""),
+    wyplata: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"wspólnik": wspolnik, "kwota": kwota})
+        wynik = polecenia.zapisz_odsetki_wspolnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: odsetki od pożyczki wspólnika"),
+            wspolnik=wspolnik,
+            kwota=parsuj_kwote(kwota),
+            data_wyplaty=_data_albo_brak(wyplata, "wypłata"),
+        )
+        return (
+            f"Zapisano odsetki od pożyczki wspólnika: podatek 19 % {wynik.pit} zł, wpłata do "
+            f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_odsetki_wspolnika",
+        tytul="Odsetki od pożyczki wspólnika",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

@@ -89,6 +89,8 @@ class Zlozenie:
     sciezka_potwierdzenia: str | None
     uwagi: str | None
     sha256_pliku: str | None = None
+    #: Numer deklaracji DRA z pliku (01 pierwotna, 02 i dalej korekty); `None` poza ZUS DRA i przy wpisie bez pliku.
+    numer_dokumentu: int | None = None
 
 
 def _sprawdz_ze_zbioru(nazwa: str, wartosc: str, dozwolone: tuple[str, ...]) -> None:
@@ -152,6 +154,7 @@ def zapisz(
     sciezka_potwierdzenia: str | None = None,
     uwagi: str | None = None,
     sha256_pliku: str | None = None,
+    numer_dokumentu: int | None = None,
 ) -> int:
     """Zapisuje fakt złożenia i zwraca `id` wiersza."""
     _sprawdz_ze_zbioru("kanal", kanal, KANALY)
@@ -169,13 +172,18 @@ def zapisz(
         raise NieprawidloweDaneError(
             f"Skrót pliku {sha256_pliku!r} nie jest SHA-256 (64 znaki 0-9a-f).", kod="zlozenia.zle_dane"
         )
+    if numer_dokumentu is not None and not (1 <= numer_dokumentu <= 99):
+        raise NieprawidloweDaneError(
+            f"Numer dokumentu {numer_dokumentu!r} nie jest z zakresu 1-99.", kod="zlozenia.zle_dane"
+        )
 
     kursor = conn.execute(
         """
         INSERT INTO zlozenie (
             kanal, rodzaj, okres, identyfikator, kwota, zlozono,
-            status, zrodlo, sciezka_potwierdzenia, uwagi, sha256_pliku
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            status, zrodlo, sciezka_potwierdzenia, uwagi, sha256_pliku,
+            numer_dokumentu
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             kanal,
@@ -189,6 +197,7 @@ def zapisz(
             sciezka_potwierdzenia,
             uwagi,
             sha256_pliku,
+            numer_dokumentu,
         ),
     )
     id_wiersza = kursor.lastrowid
@@ -210,6 +219,7 @@ def _z_wiersza(r: sqlite3.Row | tuple) -> Zlozenie:
         sciezka_potwierdzenia=r[9],
         uwagi=r[10],
         sha256_pliku=r[11],
+        numer_dokumentu=r[12],
     )
 
 
@@ -234,7 +244,7 @@ def lista(
     gdzie = f" WHERE {' AND '.join(warunki)}" if warunki else ""
     wiersze = conn.execute(
         "SELECT id, kanal, rodzaj, okres, identyfikator, kwota, zlozono, "
-        "status, zrodlo, sciezka_potwierdzenia, uwagi, sha256_pliku FROM zlozenie"
+        "status, zrodlo, sciezka_potwierdzenia, uwagi, sha256_pliku, numer_dokumentu FROM zlozenie"
         f"{gdzie} ORDER BY zlozono DESC, id DESC",
         tuple(parametry),
     ).fetchall()

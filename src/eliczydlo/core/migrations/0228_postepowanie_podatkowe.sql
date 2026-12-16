@@ -14,9 +14,14 @@
 -- wraca, chyba że zakończyła je decyzja określająca zobowiązanie: wtedy w jej
 -- zakresie nie wraca wcale (§ 1 pkt 2 lit. b). Flaga `decyzja` niesie tę
 -- odpowiedź, bo program nie czyta treści decyzji.
+--
+-- Rodzaj `postepowanie_119g` to postępowanie w sprawie unikania opodatkowania
+-- (art. 119g). Korekta w nim przechodzi tylko w 14 dniach od doręczenia
+-- zawiadomienia z art. 200 § 3 (art. 81b § 1a), więc ten rodzaj niesie datę
+-- doręczenia. Bez niej program nie wie, czy termin trwa, i nie zgaduje.
 CREATE TABLE IF NOT EXISTS postepowanie_podatkowe (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    rodzaj TEXT NOT NULL CHECK (rodzaj IN ('kontrola', 'postepowanie')),
+    rodzaj TEXT NOT NULL CHECK (rodzaj IN ('kontrola', 'postepowanie', 'postepowanie_119g')),
     organ TEXT NOT NULL CHECK (length(trim(organ)) > 0),
     podatek TEXT NOT NULL CHECK (podatek IN ('VAT', 'PIT', 'CIT')),
     okres_od TEXT NOT NULL CHECK (length(okres_od) = 7),
@@ -24,11 +29,16 @@ CREATE TABLE IF NOT EXISTS postepowanie_podatkowe (
     data_wszczecia TEXT NOT NULL CHECK (length(data_wszczecia) = 10),
     data_zakonczenia TEXT CHECK (data_zakonczenia IS NULL OR length(data_zakonczenia) = 10),
     decyzja INTEGER NOT NULL DEFAULT 0 CHECK (decyzja IN (0, 1)),
+    data_doreczenia_zawiadomienia TEXT CHECK (
+        data_doreczenia_zawiadomienia IS NULL OR length(data_doreczenia_zawiadomienia) = 10
+    ),
     zapisano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     entity_id TEXT NOT NULL DEFAULT '',
     CHECK (data_zakonczenia IS NULL OR data_zakonczenia >= data_wszczecia),
+    -- Data doręczenia zawiadomienia dotyczy tylko postępowania z art. 119g.
+    CHECK (data_doreczenia_zawiadomienia IS NULL OR rodzaj = 'postepowanie_119g'),
     -- Decyzja określa zobowiązanie tylko po postępowaniu, które się skończyło.
-    CHECK (decyzja = 0 OR (rodzaj = 'postepowanie' AND data_zakonczenia IS NOT NULL))
+    CHECK (decyzja = 0 OR (rodzaj IN ('postepowanie', 'postepowanie_119g') AND data_zakonczenia IS NOT NULL))
 );
 
 CREATE TRIGGER IF NOT EXISTS trg_postepowanie_podatkowe_entity_id

@@ -1129,8 +1129,8 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
     cfg, watek, _ = watek_gotowy
     wywolania: list[tuple[object, ...]] = []
 
-    def zapisz(conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans):
-        wywolania.append((rodzaj, data.isoformat(), kapital, bilans))
+    def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
+        wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
         return None
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
@@ -1139,7 +1139,7 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
     ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zdarzenie.click()
-    qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", None, None)], timeout=5000)
+    qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", "", "")], timeout=5000)
 
 
 def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, watek_gotowy):
@@ -1150,8 +1150,8 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
     cfg, watek, _ = watek_gotowy
     wywolania: list[tuple[object, ...]] = []
 
-    def zapisz(conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans):
-        wywolania.append((rodzaj, data.isoformat(), kapital, bilans))
+    def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
+        wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
         return None
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
@@ -1162,4 +1162,82 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
     ekran._zdarzenie_data.setDate(QDate(2028, 3, 20))
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zdarzenie.click()
-    qtbot.waitUntil(lambda: wywolania == [("wykreslenie", "2028-03-20", None, None)], timeout=5000)
+    qtbot.waitUntil(lambda: wywolania == [("wykreslenie", "2028-03-20", "", "")], timeout=5000)
+
+
+def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):
+    """„Wpisz datę ogłoszenia” przekazuje dzień do tej samej funkcji co CLI i strona
+    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`)."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def wpisz(cfg_, conn, *, kontekst, data_tekst):
+        wywolania.append((data_tekst,))
+        return None
+
+    monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", wpisz)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._ogloszenie_data.setDate(QDate(2027, 10, 15))
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_ogloszenie.click()
+    qtbot.waitUntil(lambda: wywolania == [("2027-10-15",)], timeout=5000)
+
+
+def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):
+    """Odmowa w oknie potwierdzenia zostawia księgi: usługa nie jest wołana."""
+    from PySide6.QtWidgets import QMessageBox
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.No)
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_likwidacja.click()
+    assert wywolania == []
+
+
+def test_otwarcie_likwidacji_wola_usluge_po_potwierdzeniu(qtbot, monkeypatch, watek_gotowy):
+    """„Otwórz likwidację” po potwierdzeniu przekazuje datę i podstawę do tej samej
+    funkcji co CLI i strona (`klienci.polecenia.otworz_likwidacje`)."""
+    from PySide6.QtCore import QDate
+    from PySide6.QtWidgets import QMessageBox
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa):
+        wywolania.append((data_tekst, podstawa))
+        return None
+
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", otworz)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_data.setDate(QDate(2027, 9, 30))
+    ekran._likwidacja_podstawa.setText("uchwała 1/2027")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_likwidacja.click()
+    qtbot.waitUntil(lambda: wywolania == [("2027-09-30", "uchwała 1/2027")], timeout=5000)
+
+
+def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_gotowy):
+    """„Zapisz zawieszenie” przekazuje daty i podstawę do tej samej funkcji co CLI i strona
+    (`klienci.polecenia.zapisz_zawieszenie`). Sprawdzenie końca (KRS wymaga go, JDG nie)
+    należy do usługi, nie do okna."""
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def zapisz(cfg_, conn, *, kontekst, od_tekst, do_tekst, podstawa):
+        wywolania.append((od_tekst, do_tekst, podstawa))
+        return 1
+
+    monkeypatch.setattr(polecenia, "zapisz_zawieszenie", zapisz)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._zawieszenie_od.setText("2027-02-01")
+    ekran._zawieszenie_do.setText("2027-03-31")
+    ekran._zawieszenie_podstawa.setText("wpis KRS 1/2027")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_zawieszenie.click()
+    qtbot.waitUntil(lambda: wywolania == [("2027-02-01", "2027-03-31", "wpis KRS 1/2027")], timeout=5000)

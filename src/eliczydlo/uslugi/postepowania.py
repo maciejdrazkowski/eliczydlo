@@ -1,9 +1,9 @@
 """Rejestr kontroli i postępowań podatkowych wpisywany przez człowieka (art. 81b Ordynacji).
 
 Program nie wie, że urząd prowadzi kontrolę, więc wpis robi człowiek: organ, podatek,
-okresy, data wszczęcia i (po zakończeniu) data zakończenia. Każdy wpis i każde
-zakończenie trafia do dziennika zdarzeń. Blokadę korekty liczy
-`podatki.postepowania`, a ta usługa tylko przyjmuje i odmawia zapisu.
+okresy, data wszczęcia, (po zakończeniu) data zakończenia i (dla art. 119g) data doręczenia
+zawiadomienia. Każdy wpis, zakończenie i doręczenie trafiają do dziennika zdarzeń. Blokadę
+korekty liczy `podatki.postepowania`, a ta usługa tylko przyjmuje i odmawia zapisu.
 """
 
 from __future__ import annotations
@@ -142,7 +142,7 @@ def zakoncz(
                 f"Zakończenie {koniec.isoformat()} jest przed wszczęciem {wiersz[1]}.",
                 kod="postepowanie.zakonczenie_przed_wszczeciem",
             )
-        if decyzja and wiersz[0] != "postepowanie":
+        if decyzja and wiersz[0] not in podatki_postepowania.RODZAJE_POSTEPOWANIA:
             raise NieprawidloweDaneError(
                 "Decyzja określająca zobowiązanie kończy postępowanie, a nie kontrolę. "
                 "Dla kontroli zakończenie bez decyzji.",
@@ -159,4 +159,60 @@ def zakoncz(
             encja_id=wpis_id,
             dane_przed={"data_zakonczenia": None},
             dane_po={"data_zakonczenia": koniec.isoformat(), "decyzja": int(decyzja)},
+        )
+
+
+def zapisz_doreczenie(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    wpis_id: int,
+    data_doreczenia: str,
+) -> None:
+    """Wpisuje datę doręczenia zawiadomienia z art. 200 § 3 Ordynacji dla postępowania z art. 119g.
+    Od niej liczy się 14-dniowy termin korekty (art. 81b § 1a). Data zapisuje się raz: termin
+    nie może się przesuwać przez poprawianie wpisu, a każdy zapis trafia do dziennika."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT rodzaj, data_wszczecia, data_zakonczenia, data_doreczenia_zawiadomienia "
+            "FROM postepowanie_podatkowe WHERE id = ?",
+            (wpis_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma kontroli ani postępowania nr {wpis_id}.", kod="postepowanie.brak_wpisu"
+            )
+        if wiersz[0] != "postepowanie_119g":
+            raise NieprawidloweDaneError(
+                "Data doręczenia zawiadomienia z art. 200 § 3 dotyczy tylko postępowania "
+                "z art. 119g.",
+                kod="postepowanie.doreczenie_tylko_119g",
+            )
+        if wiersz[3] is not None:
+            raise NieprawidloweDaneError(
+                f"Wpis nr {wpis_id} ma już datę doręczenia {wiersz[3]}, a termin liczy się od niej.",
+                kod="postepowanie.doreczenie_juz_jest",
+            )
+        doreczenie = _data(data_doreczenia, "Data doręczenia zawiadomienia")
+        if doreczenie < date.fromisoformat(wiersz[1]):
+            raise NieprawidloweDaneError(
+                f"Doręczenie {doreczenie.isoformat()} jest przed wszczęciem {wiersz[1]}.",
+                kod="postepowanie.doreczenie_przed_wszczeciem",
+            )
+        if wiersz[2] is not None and doreczenie > date.fromisoformat(wiersz[2]):
+            raise NieprawidloweDaneError(
+                f"Doręczenie {doreczenie.isoformat()} jest po zakończeniu {wiersz[2]}.",
+                kod="postepowanie.doreczenie_po_zakonczeniu",
+            )
+        conn.execute(
+            "UPDATE postepowanie_podatkowe SET data_doreczenia_zawiadomienia = ? WHERE id = ?",
+            (doreczenie.isoformat(), wpis_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="postepowanie_doreczenie",
+            encja=ENCJA,
+            encja_id=wpis_id,
+            dane_przed={"data_doreczenia_zawiadomienia": None},
+            dane_po={"data_doreczenia_zawiadomienia": doreczenie.isoformat()},
         )

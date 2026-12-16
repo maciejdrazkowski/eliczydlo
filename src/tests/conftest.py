@@ -290,6 +290,43 @@ def zasiej_pit11_bez_wyplat(conn, *, rok: int) -> int:
     )
 
 
+#: Składka społeczna właściciela za pełny miesiąc przy podstawie 5 652,00 zł: 1 788,29 zł
+#: (ręcznie w `test_podatki_skladki_wlasciciela.py`). Fikcyjny PESEL z poprawną sumą kontrolną.
+SKLADKA_SPOLECZNA_MIESIECZNA = Decimal("1788.29")
+PESEL_WLASCICIELA_TESTOWY = "90010100016"
+
+
+def zasiej_zus_wlasciciela(conn, *, rok: int, pominiete_miesiace: tuple[int, ...] = ()) -> None:
+    """Pełny ZUS właściciela (05 10 00, podstawa 5 652,00 zł) od 1 stycznia `rok` i wpłata składki
+    społecznej za każdy miesiąc roku poza `pominiete_miesiace`. Bez kartoteki i wpłat PIT-28 i PIT-36L
+    odmawiają, więc testy zeznań zakładają kompletne opłacenie, a odmowę zasiewa się brakiem miesiąca."""
+    from eliczydlo.podatki import ubezpieczenie, wplaty
+
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
+    )
+    ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(rok, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+    for miesiac in range(1, 13):
+        if miesiac in pominiete_miesiace:
+            continue
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(rok, miesiac, 10),
+            okres=f"{rok}-{miesiac:02d}",
+            kwota=SKLADKA_SPOLECZNA_MIESIECZNA,
+        )
+
+
 def kontekst_testowy(reason: str = "test", nip: str = NIP_TESTOWY):
     """Koperta kontekstu do wywołań warstwy usług w testach."""
     from eliczydlo.core.kontekst import Kontekst
@@ -548,12 +585,30 @@ def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmio
         uzupelnij_braki_konfiguracji(wynik.plik_config)
         return wynik
 
+    jdg = _zaloz("firma-jdg", NIP_TESTOWY, "Firma JDG", "jdg")
+    spolka = _zaloz("firma-spolka", NIP_TESTOWY_SPOLKA, "Firma Spolka", "sp_zoo")
+    wskaz_osobe_odpowiedzialna(spolka.plik_config)
     return DwaPodmioty(
-        jdg=_zaloz("firma-jdg", NIP_TESTOWY, "Firma JDG", "jdg"),
-        spolka=_zaloz("firma-spolka", NIP_TESTOWY_SPOLKA, "Firma Spolka", "sp_zoo"),
+        jdg=jdg,
+        spolka=spolka,
         rejestr=rejestr,
         sekrety_wspolne=sekrety_wspolne,
     )
+
+
+def wskaz_osobe_odpowiedzialna(plik_config: Path) -> None:
+    """Spolka z o.o. prowadzi ksiegi handlowe, wiec przed pierwszym zapisem wskazuje osobe
+    odpowiedzialna za ksiegi (UoR art. 14 ust. 4). Bez niej kazdy dekret jest odmawiany."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.core import db
+    from eliczydlo.ksiegi import osoba
+
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(1990, 1, 1))
+    finally:
+        conn.close()
 
 @pytest.fixture
 def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:

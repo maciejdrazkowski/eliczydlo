@@ -60,6 +60,9 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_jm = QLineEdit("szt")
         self._pozycja_cena = QLineEdit()
         self._pozycja_stawka = QLineEdit("23")
+        # Bez wartości z góry: tryb VAT decyduje o JPK, więc program nie wybiera go za użytkownika.
+        self._tryb_vat = QComboBox()
+        self._tryb_vat.addItems(["", "zwolniony_113", "vat"])
         self._kwota_zaplaty = QLineEdit()
         self._stawka_zaliczki = QLineEdit()
         self._data_otrzymania = QLineEdit()
@@ -83,6 +86,7 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Jednostka miary", self._pozycja_jm)
         formularz.addRow("Cena netto zamówienia", self._pozycja_cena)
         formularz.addRow("Stawka VAT", self._pozycja_stawka)
+        formularz.addRow("Tryb VAT", self._tryb_vat)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Data otrzymania zapłaty (ZAL)", self._data_otrzymania)
@@ -128,7 +132,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "nabywca_nazwa": self._nazwa.text(),
             "nabywca_adres_l1": self._adres_l1.text(),
             "nabywca_adres_l2": self._adres_l2.text(),
-            "tryb_vat": "vat",
+            "tryb_vat": self._tryb_vat.currentText(),
             "usluga_budowlana": False,
         }
         self._przycisk_wystaw.setEnabled(False)

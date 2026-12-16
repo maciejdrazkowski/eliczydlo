@@ -1,0 +1,401 @@
+"""Usługa dywidendy, zaliczki i odsetek od pożyczki wspólnika: jedyna droga zapisu dla CLI, okna i strony.
+
+Każda odmowa jest sprawdzana PRZED zapisem wiersza (`podatki.dywidenda.sprawdz_wpis`, daty, kartoteka
+CIT). Wpis i dziennik idą w jednej transakcji. Podatek liczy się przy wpisie i zapisuje w wierszu,
+żeby późniejsza zmiana stawki nie przepisała wypłaty, która już się odbyła.
+
+Bilans spółki (KSH art. 233 § 1) sprawdza się, gdy są księgi za rok obrotowy wypłaty. Gdy ich nie
+ma, wynik niesie komunikat, że warunku nie sprawdzono: brak ksiąg nie jest zgodą na wypłatę."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import art233
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
+from eliczydlo.podatki import dywidenda as podatki_dywidenda
+from eliczydlo.podatki import estonski as podatki_estonski
+from eliczydlo.podatki import pit8ar
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import estonski as uslugi_estonski
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
+from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
+from eliczydlo.uslugi.wejscie import operacja
+
+#: Pozycje bilansu pasywów, z których liczy się art. 233 (`ksiegi/zal5` mapowanie).
+_POZYCJA_KAPITAL_ZAKLADOWY = "A.I"
+_POZYCJA_KAPITAL_ZAPASOWY = "A.II"
+_POZYCJA_ZYSK_Z_LAT = "A.V"
+_POZYCJA_WYNIK_NETTO = "A.VI"
+
+
+@dataclass(frozen=True)
+class WynikDywidendy:
+    """Zapisana dywidenda albo zaliczka: podatek, terminy i ostrzeżenia dla wpisującego."""
+
+    id: int
+    rodzaj: str
+    wspolnik: str
+    kwota: Decimal
+    pit: Decimal
+    termin_wplaty: date
+    termin_pit8ar: date
+    wiersz: pit8ar.WierszPit8ar
+    ostrzezenia: tuple[str, ...]
+    #: Pomniejszenie PIT z art. 30a ust. 19 przy dywidendzie z zysku ryczałtowego, zł (0 poza ryczałtem).
+    pomniejszenie: Decimal = Decimal("0")
+
+
+@dataclass(frozen=True)
+class WynikOdsetek:
+    """Zapisane odsetki od pożyczki wspólnika: podatek i termin wpłaty."""
+
+    id: int
+    wspolnik: str
+    kwota: Decimal
+    pit: Decimal
+    termin_wplaty: date
+    termin_pit8ar: date
+    wiersz: pit8ar.WierszPit8ar
+
+
+def _grosze(kwota: Decimal) -> int:
+    return int((kwota * 100).quantize(Decimal("1")))
+
+
+def _wspolnik(tekst: str) -> str:
+    wspolnik = tekst.strip()
+    if not wspolnik:
+        raise NieprawidloweDaneError("Podaj nazwę wspólnika, której program użyje w zapisie.", kod="dywidenda.wspolnik")
+    return wspolnik
+
+
+def _udzial_bps(udzial: Decimal) -> int:
+    """Udział wspólnika w procentach na punkty bazowe (10000 = 100 %). Ułamek poza setnymi to odmowa."""
+    bps = udzial * 100
+    if bps != bps.to_integral_value() or not 0 < bps <= 10000:
+        raise NieprawidloweDaneError(
+            f"Udział {udzial} % nie jest prawidłowy: podaj procent większy od zera i nie większy niż 100, "
+            "z co najwyżej dwoma miejscami po przecinku.",
+            kod="dywidenda.udzial",
+        )
+    return int(bps)
+
+
+def _wymagaj_poza_likwidacja(conn: sqlite3.Connection, dzien_wyplaty: date) -> None:
+    """KSH art. 275 § 2: w okresie likwidacji nie można, nawet częściowo, wypłacać wspólnikom zysków
+    ani dokonywać podziału majątku przed spłaceniem wszystkich zobowiązań. Program nie wie, czy zobowiązania
+    są spłacone, więc każda wypłata od dnia otwarcia likwidacji jest odmową."""
+    otwarta = uslugi_likwidacja.stan(conn)
+    if otwarta is not None and otwarta.data_otwarcia <= dzien_wyplaty:
+        raise NieprawidloweDaneError(
+            f"Spółka jest w likwidacji od {otwarta.data_otwarcia.isoformat()}, a wypłata przypada na "
+            f"{dzien_wyplaty.isoformat()}. W okresie likwidacji nie można, nawet częściowo, wypłacać "
+            "wspólnikom zysków ani dokonywać podziału majątku przed spłaceniem wszystkich zobowiązań "
+            "(KSH art. 275 § 2). Program nie wpisuje takiej dywidendy ani zaliczki.",
+            kod="dywidenda.likwidacja",
+        )
+
+
+def _pomniejszenie_estonskie(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    kwota_grosze: int,
+    uchwala: date,
+    data_wyplaty: date,
+    podzial_id: int | None,
+    udzial: Decimal | None,
+) -> tuple[int, int | None, int | None]:
+    """Pomniejszenie PIT z art. 30a ust. 19 w groszach, z numerem podziału i udziałem w bps.
+
+    Poza ryczałtem (kartoteka CIT na dzień wypłaty) podział i udział nie mają sensu, więc ich podanie to
+    odmowa. W ryczałcie dywidenda musi wskazywać podział z uchwały o tej samej dacie, a łączne wypłaty z tego
+    podziału nie mogą przekroczyć jego kwoty. Zaliczka na dywidendę w ryczałcie odmawia: art. 28p ust. 3."""
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=data_wyplaty)
+    if profil is None or profil.status_podatnika != "ryczalt":
+        if podzial_id is not None or udzial is not None:
+            raise NieprawidloweDaneError(
+                "Podział i udział podaje się tylko przy zysku z ryczałtu od dochodów spółek. Kartoteka CIT na dzień "
+                "wypłaty wskazuje inną formę.",
+                kod="dywidenda.podzial_bez_ryczaltu",
+            )
+        return 0, None, None
+    if rodzaj != podatki_dywidenda.RODZAJ_DYWIDENDA:
+        raise NieprawidloweDaneError(
+            "Zaliczka na dywidendę ze spółki na ryczałcie wymaga odliczenia ryczałtu z art. 28p ust. 3 ustawy o CIT, "
+            "którego program nie liczy: rozlicza się ją poza programem.",
+            kod="dywidenda.zaliczka_ryczalt",
+        )
+    if podzial_id is None or udzial is None:
+        raise NieprawidloweDaneError(
+            "Dywidenda z zysku na ryczałcie wymaga podziału (numer pozycji ryczałtu z uchwały, `estonski podstawa dodaj`) "
+            "i udziału wspólnika w zysku w procentach. Od nich zależy pomniejszenie PIT z art. 30a ust. 19.",
+            kod="dywidenda.ryczalt_brak_podzialu",
+        )
+    wiersz = conn.execute(
+        "SELECT rodzaj, data, kwota_grosze, ryczalt_grosze FROM estonski_podstawa WHERE id = ?", (podzial_id,)
+    ).fetchone()
+    if wiersz is None or wiersz[0] != "podzielony_zysk":
+        raise NieprawidloweDaneError(f"Nie ma podziału zysku nr {podzial_id}.", kod="dywidenda.podzial")
+    data_uchwaly, kwota_podzialu, ryczalt_podzialu = str(wiersz[1]), int(wiersz[2]), int(wiersz[3])
+    if data_uchwaly != uchwala.isoformat():
+        raise NieprawidloweDaneError(
+            f"Uchwała z {uchwala.isoformat()} nie jest uchwałą podziału nr {podzial_id} z {data_uchwaly}.",
+            kod="dywidenda.podzial_uchwala",
+        )
+    wyplacone = int(conn.execute(
+        "SELECT COALESCE(SUM(kwota_grosze), 0) FROM dywidenda WHERE podzial_id = ?", (podzial_id,)
+    ).fetchone()[0])
+    if wyplacone + kwota_grosze > kwota_podzialu:
+        raise NieprawidloweDaneError(
+            f"Wypłaty z podziału nr {podzial_id} razem z tą kwotą przekroczyłyby kwotę uchwały "
+            f"({kwota_podzialu / 100:.2f} zł).",
+            kod="dywidenda.podzial_przekroczony",
+        )
+    zawiadomienie = uslugi_estonski.zawiadomienie_dla_daty(conn, uchwala)
+    if zawiadomienie is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma zawiadomienia ZAW-RD za okres uchwały {uchwala.isoformat()}, więc stawki ryczałtu nie ustalono.",
+            kod="dywidenda.brak_zawiadomienia",
+        )
+    bps = _udzial_bps(udzial)
+    pomniejszenie = podatki_estonski.pomniejszenie_pit_grosze(
+        ryczalt_podzialu, bps, zawiadomienie.status_stawki, data_wyplaty
+    )
+    return pomniejszenie, podzial_id, bps
+
+
+def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[str, ...]:
+    """Ostrzeżenie z bilansu za rok obrotowy, albo komunikat, że bilansu nie ma i nie sprawdzono."""
+    okres = ksiegi_model.okres_dla_daty(conn, date(rok_obrotowy, 12, 31))
+    if okres is None:
+        return (
+            (
+                f"Brak ksiąg za rok {rok_obrotowy}: ostrzeżenie z KSH art. 233 § 1 nie zostało "
+                "sprawdzone z bilansu."
+            ),
+        )
+    sprawozdanie = ksiegi_sprawozdanie.sporzadz(conn, okres=okres)
+
+    def kwota(pozycja: str) -> Decimal:
+        return sum((w.kwota for w in sprawozdanie.pasywa if w.pozycja == pozycja), start=Decimal("0"))
+
+    tekst = art233.ostrzezenie(
+        kapital_zakladowy=kwota(_POZYCJA_KAPITAL_ZAKLADOWY),
+        zapasowy_i_rezerwowe=kwota(_POZYCJA_KAPITAL_ZAPASOWY),
+        zysk_lub_strata=kwota(_POZYCJA_ZYSK_Z_LAT) + kwota(_POZYCJA_WYNIK_NETTO),
+    )
+    return () if tekst is None else (tekst,)
+
+
+@dataclass(frozen=True)
+class StanRyczaltu:
+    """Czy wypłata z dnia wypłaty idzie z ryczałtu i, gdy tak, jakie podziały zysku można wskazać."""
+
+    ryczalt: bool
+    podzialy: tuple[uslugi_estonski.Podstawa, ...]
+
+
+def podzialy_zysku_ryczaltu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
+) -> tuple[uslugi_estonski.Podstawa, ...]:
+    """Pozycje „podział zysku” z ryczałtu za rok uchwały, chronologicznie. Czysty odczyt; JDG odmawia."""
+    wymagaj_spolki_wspolnika(cfg)
+    return tuple(
+        p for p in uslugi_estonski.pozycje(conn, rok=rok) if p.rodzaj == podatki_estonski.RODZAJ_PODZIELONY_ZYSK
+    )
+
+
+def stan_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int) -> StanRyczaltu:
+    """Kartoteka CIT na dzień wypłaty. Przy ryczałcie dołącza podziały zysku za `rok`, żeby wpisujący
+    wybrał podział i udział. Czysty odczyt: nie odmawia wpisu, odmowę wydaje zapis."""
+    wymagaj_spolki_wspolnika(cfg)
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=na_dzien)
+    if profil is None or profil.status_podatnika != "ryczalt":
+        return StanRyczaltu(ryczalt=False, podzialy=())
+    return StanRyczaltu(ryczalt=True, podzialy=podzialy_zysku_ryczaltu(cfg, conn, rok=rok))
+
+
+def zapisz_dywidende(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    wspolnik: str,
+    rok_obrotowy: int,
+    uchwala: date,
+    dzien_dywidendy: date | None,
+    kwota: Decimal,
+    data_wyplaty: date | None,
+    podstawa_zaliczki: Decimal | None = None,
+    podzial_id: int | None = None,
+    udzial: Decimal | None = None,
+) -> WynikDywidendy:
+    """Wpis dywidendy albo zaliczki wspólnikowi: podatek 19 % przy wypłacie, termin wpłaty i
+    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty, gdy wypłata
+    przypada w likwidacji (KSH art. 275 § 2) albo gdy wpis łamie KSH art. 193-195. Na ryczałcie od dochodów spółek dywidenda pomniejsza PIT o ryczałt od swojego
+    podziału (art. 30a ust. 19)."""
+    wymagaj_spolki_wspolnika(cfg)
+    wspolnik_n = _wspolnik(wspolnik)
+    kwota_g = _grosze(kwota)
+    podstawa_g = None if podstawa_zaliczki is None else _grosze(podstawa_zaliczki)
+    dzien_wyplaty = podatki_dywidenda.sprawdz_wpis(
+        rodzaj=rodzaj,
+        uchwala=uchwala,
+        dzien_dywidendy=dzien_dywidendy,
+        podstawa_zaliczki_grosze=podstawa_g,
+        kwota_grosze=kwota_g,
+        data_wyplaty=data_wyplaty,
+    )
+    _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
+    pomniejszenie_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
+        conn,
+        rodzaj=rodzaj,
+        kwota_grosze=kwota_g,
+        uchwala=uchwala,
+        data_wyplaty=dzien_wyplaty,
+        podzial_id=podzial_id,
+        udzial=udzial,
+    )
+    stawka = rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, dzien_wyplaty)
+    wiersz_przed = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
+    # Pomniejszenie nie zejdzie PIT poniżej zera: zapisuje się kwotę faktycznie odjętą.
+    pomniejszenie_g = min(pomniejszenie_g, int(wiersz_przed.podatek * 100))
+    wiersz = pit8ar.WierszPit8ar(
+        przychod=kwota,
+        stawka=stawka,
+        podatek=wiersz_przed.podatek - Decimal(pomniejszenie_g) / 100,
+    )
+    termin = terminarz_model.termin_zryczaltowanego_podatku(dzien_wyplaty).data
+    termin_8ar = terminarz_model.pit8ar_roczny([dzien_wyplaty.year])[0][0]
+    ostrzezenia = _ostrzezenia_art233(conn, rok_obrotowy)
+
+    with operacja(conn, kontekst), transakcja(conn):
+        cur = conn.execute(
+            """
+            INSERT INTO dywidenda (
+                rodzaj, rok_obrotowy, wspolnik, uchwala_data, dzien_dywidendy,
+                podstawa_zaliczki_grosze, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty,
+                podzial_id, udzial_bps, pomniejszenie_grosze
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                rodzaj,
+                rok_obrotowy,
+                wspolnik_n,
+                uchwala.isoformat(),
+                None if dzien_dywidendy is None else dzien_dywidendy.isoformat(),
+                podstawa_g,
+                kwota_g,
+                dzien_wyplaty.isoformat(),
+                _grosze(wiersz.podatek),
+                termin.isoformat(),
+                podzial_n,
+                udzial_bps,
+                pomniejszenie_g,
+            ),
+        )
+        id_wpisu = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="dywidenda_wpis",
+            encja="dywidenda",
+            encja_id=id_wpisu,
+            dane_po={
+                "rodzaj": rodzaj,
+                "rok_obrotowy": rok_obrotowy,
+                "kwota": str(kwota),
+                "pit": str(wiersz.podatek),
+                "pomniejszenie": str(Decimal(pomniejszenie_g) / 100),
+                "data_wyplaty": dzien_wyplaty.isoformat(),
+                "termin_wplaty": termin.isoformat(),
+            },
+        )
+
+    return WynikDywidendy(
+        id=id_wpisu,
+        rodzaj=rodzaj,
+        wspolnik=wspolnik_n,
+        kwota=kwota,
+        pit=wiersz.podatek,
+        termin_wplaty=termin,
+        termin_pit8ar=termin_8ar,
+        wiersz=wiersz,
+        ostrzezenia=ostrzezenia,
+        pomniejszenie=Decimal(pomniejszenie_g) / 100,
+    )
+
+
+def zapisz_odsetki_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik: str,
+    kwota: Decimal,
+    data_wyplaty: date | None,
+) -> WynikOdsetek:
+    """Wpis odsetek, które spółka wypłaca wspólnikowi od jego pożyczki: 19 % przy wypłacie
+    (PIT art. 30a ust. 1 pkt 1). Odmowa, gdy podmiot nie jest spółką z o.o., i bez daty wypłaty,
+    bo od niej liczy się termin wpłaty."""
+    wymagaj_spolki_wspolnika(cfg)
+    wspolnik_n = _wspolnik(wspolnik)
+    kwota_g = _grosze(kwota)
+    if kwota_g <= 0:
+        raise NieprawidloweDaneError("Kwota odsetek musi być dodatnia.", kod="dywidenda.kwota")
+    if data_wyplaty is None:
+        raise NieprawidloweDaneError(
+            "Brak daty wypłaty odsetek: bez niej nie ma podatku ani terminu wpłaty.",
+            kod="dywidenda.brak_daty_wyplaty",
+        )
+
+    stawka = rejestr_regul.wartosc(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, data_wyplaty)
+    wiersz = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
+    termin = terminarz_model.termin_zryczaltowanego_podatku(data_wyplaty).data
+    termin_8ar = terminarz_model.pit8ar_roczny([data_wyplaty.year])[0][0]
+
+    with operacja(conn, kontekst), transakcja(conn):
+        cur = conn.execute(
+            """
+            INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (wspolnik_n, kwota_g, data_wyplaty.isoformat(), _grosze(wiersz.podatek), termin.isoformat()),
+        )
+        id_wpisu = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="odsetki_wspolnika_wpis",
+            encja="odsetki_wspolnika",
+            encja_id=id_wpisu,
+            dane_po={
+                "kwota": str(kwota),
+                "pit": str(wiersz.podatek),
+                "data_wyplaty": data_wyplaty.isoformat(),
+                "termin_wplaty": termin.isoformat(),
+            },
+        )
+
+    return WynikOdsetek(
+        id=id_wpisu,
+        wspolnik=wspolnik_n,
+        kwota=kwota,
+        pit=wiersz.podatek,
+        termin_wplaty=termin,
+        termin_pit8ar=termin_8ar,
+        wiersz=wiersz,
+    )

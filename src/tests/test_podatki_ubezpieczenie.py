@@ -6,11 +6,13 @@ nakładania okresów i unikalności PESEL-u siedzą w schemacie (migracja
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.podatki import pit37
 from eliczydlo.podatki import ubezpieczenie as ub
 
 
@@ -126,6 +128,7 @@ def test_ulga_na_start_w_granicy_szesciu_miesiecy_przechodzi(tmp_path, conn):
         obowiazuje_od=date(2026, 1, 13),
         obowiazuje_do=date(2026, 7, 12),
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+        byly_pracodawca=False,
     )
     assert ulga_id > 0
 
@@ -142,6 +145,7 @@ def test_ulga_na_start_dluzsza_niz_szesc_miesiecy_odmawia(tmp_path, conn):
             obowiazuje_od=date(2026, 1, 13),
             obowiazuje_do=date(2026, 7, 14),
             podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=False,
         )
 
 
@@ -157,7 +161,104 @@ def test_ulga_na_start_bez_daty_konca_odmawia(tmp_path, conn):
             obowiazuje_od=date(2026, 1, 13),
             obowiazuje_do=None,
             podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=False,
         )
+
+
+def test_ulga_na_start_bez_odpowiedzi_o_pracodawce_odmawia(tmp_path, conn):
+    uid = _osoba(conn)
+    oid = _okres(conn, uid)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="ulga_na_start",
+            obowiazuje_od=date(2026, 1, 13),
+            obowiazuje_do=date(2026, 7, 12),
+            podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=None,
+        )
+    assert blad.value.kod == "podatki.ulga_bez_odpowiedzi"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_ulga_na_start_dla_bylego_pracodawcy_odmawia(tmp_path, conn):
+    """Odpowiedź „tak” wyłącza ulgę i nie zostawia wiersza w kartotece."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="ulga_na_start",
+            obowiazuje_od=date(2026, 1, 13),
+            obowiazuje_do=date(2026, 7, 12),
+            podstawa_prawna="art. 18 ust. 1",
+            byly_pracodawca=True,
+        )
+    assert blad.value.kod == "podatki.ulga_byly_pracodawca"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_preferencje_odmawiaja_po_okresie_skonczonym_mniej_niz_60_miesiecy_temu(tmp_path, conn):
+    """Poprzedni okres skończył się 30.06.2025, a nowy zaczyna się 1.01.2026: od tej
+    daty do końca okresu poprzedniego jest 6 miesięcy, mniej niż 60 (art. 18a ust. 2
+    pkt 1 u.s.u.s.)."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2024, 1, 1), obowiazuje_do=date(2025, 6, 30), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+        )
+    assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_preferencje_przechodza_po_przerwie_ponad_60_miesiecy(tmp_path, conn):
+    """Poprzedni okres skończył się 30.06.2019, czyli ponad 60 miesięcy przed 1.01.2026."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2018, 1, 1), obowiazuje_do=date(2019, 6, 30), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu="05 70 00")
+
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+    zapis = ub.ulgi_okresu(conn, oid)[0]
+    assert zapis.id == ulga_id
+    assert zapis.byly_pracodawca is False
+
+
+def test_maly_zus_plus_nie_przyjmuje_odpowiedzi_o_pracodawce(tmp_path, conn):
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 90 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="maly_zus_plus",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18c",
+            byly_pracodawca=True,
+        )
+    assert blad.value.kod == "podatki.ulga"
 
 
 def test_inny_rodzaj_ulgi_nie_podlega_limitowi_szesciu_miesiecy(tmp_path, conn):
@@ -171,6 +272,7 @@ def test_inny_rodzaj_ulgi_nie_podlega_limitowi_szesciu_miesiecy(tmp_path, conn):
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=date(2027, 12, 31),
         podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+        byly_pracodawca=None,
     )
     assert ulga_id > 0
     assert ub.ulgi_okresu(conn, oid)[0].rodzaj == "maly_zus_plus"
@@ -179,7 +281,20 @@ def test_inny_rodzaj_ulgi_nie_podlega_limitowi_szesciu_miesiecy(tmp_path, conn):
 # --- zbieg_tytulow_w_roku: granice roku i stanu właściciela (kontrola LOW) -----
 
 
-def _wlasciciel_z_okresem(conn, *, od: date, do: date | None, kod: str = "05 10 00", aktywny: bool = True) -> None:
+PELNY_ZAKRES = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
+
+
+def _wlasciciel_z_okresem(
+    conn,
+    *,
+    od: date,
+    do: date | None,
+    kod: str = "05 10 00",
+    aktywny: bool = True,
+    zakres: tuple[str, ...] = ("zdrowotne",),
+    podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = None,
+) -> None:
     uid = ub.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
     )
@@ -190,9 +305,17 @@ def _wlasciciel_z_okresem(conn, *, od: date, do: date | None, kod: str = "05 10 
         obowiazuje_od=od,
         obowiazuje_do=do,
         podstawa_zdrowotnej="dochod",
-        podstawa_deklarowana=None,
-        zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=podstawa_deklarowana,
+        zakres_skladek=zakres,
     )
+    if podstawa_er_z_etatu is not None:
+        ub.zapisz_podstawe_etatu(
+            conn,
+            ubezpieczony_id=uid,
+            miesiac_od=od.strftime("%Y-%m"),
+            miesiac_do=do.strftime("%Y-%m") if do else None,
+            kwota=Decimal(podstawa_er_z_etatu),
+        )
     if not aktywny:
         conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
 
@@ -231,4 +354,90 @@ def test_zbieg_bez_wlasciciela_albo_przy_nieaktywnym_nie_przecina(conn):
 
 def test_zbieg_pusta_baza_to_brak_zbiegu(conn):
     assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+
+def test_jdg_0510_bez_etatu_z_pelnym_zus_nie_jest_zbiegiem(conn):
+    """Kod 05 10 sam nie wystarcza: pełny ZUS z podstawą (60% prognozy 2026,
+    5 652,00 zł) i bez etatu to nie zbieg, więc nie ma wymogu PIT-11."""
+    _wlasciciel_z_okresem(
+        conn,
+        od=date(2026, 1, 1),
+        do=None,
+        zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00",
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+
+def test_jdg_0510_ze_skladka_tylko_zdrowotna_bez_podstawy_to_zbieg(conn):
+    """Zakres wyłącznie zdrowotny bez zapisanej podstawy znaczy zbieg z etatem."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, zakres=("zdrowotne",))
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is True
+
+
+def test_zbieg_podstawa_z_etatu_liczy_sie_tylko_w_miesiacach_okresu(conn):
+    """Okno podstawy z etatu sprzed okresu 0510 nie tworzy zbiegu, a okno od jego pierwszego
+    miesiąca już tak (zbieg liczy się miesiącem, nie całym rokiem)."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 7, 1), do=None, zakres=PELNY_ZAKRES)
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-03", kwota=Decimal("3000.00")
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("3000.00")
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is True
+
+
+def test_jdg_0510_z_podstawa_z_etatu_to_zbieg(conn):
+    """Zapisana podstawa emerytalna i rentowa z etatu (art. 9 ust. 1a u.s.u.s.)
+    znaczy zbieg, nawet gdy zakres składek jest pełny."""
+    _wlasciciel_z_okresem(
+        conn,
+        od=date(2026, 1, 1),
+        do=None,
+        zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu="3000.00",
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is True
+
+
+def test_inny_kod_tytulu_z_zakresem_zdrowotnym_nie_jest_zbiegiem_0510(conn):
+    """Zbieg dotyczy tylko kodu 05 10; 05 12 z zakresem zdrowotnym to inna sprawa."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, kod="05 12 00", zakres=("zdrowotne",))
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+
+def test_jdg_0510_bez_etatu_z_pelnym_zus_nie_wymaga_pit11_w_skladniku_skali(conn):
+    """Zeznanie JDG bez etatu nie odmawia z powodu braku PIT-11: skladnik
+    z pracy to zero, a nie odmowa (`podatki.brak_pit11_umowa_o_prace`)."""
+    _wlasciciel_z_okresem(
+        conn,
+        od=date(2026, 1, 1),
+        do=None,
+        zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00",
+    )
+
+    skladnik = pit37.skladnik_skali(conn, 2026)
+
+    assert skladnik.podstawa == Decimal("0")
+    assert skladnik.zaliczki == Decimal("0")
+
+
+def test_jdg_0510_ze_zbiegiem_bez_pit11_odmawia_w_skladniku_skali(conn):
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, zakres=("zdrowotne",))
+
+    with pytest.raises(PodatkiError) as blad:
+        pit37.skladnik_skali(conn, 2026)
+    assert blad.value.kod == "podatki.brak_pit11_umowa_o_prace"
 

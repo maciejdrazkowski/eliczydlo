@@ -104,6 +104,8 @@ class DaneRoczneP36:
     #: `podatki.wplaty`, per OKRES — zaliczka za grudzień, płatna do 20
     #: stycznia, należy do rozliczenia roku, którego dotyczy).
     zaliczki_zaplacone_rocznie: Decimal
+    #: Składka zdrowotna ZAPŁACONA w roku (wg dnia przelewu), narastająco z ewidencji wpłat.
+    skladka_zdrowotna_zaplacona_w_roku: Decimal
     #: Dochód ze stosunku pracy z PIT-11 po składkach społecznych, już
     #: wliczony do `podstawa_opodatkowania` (skala łączna, art. 27 ust. 1).
     podstawa_z_pracy: Decimal
@@ -253,6 +255,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
     zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
     zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
+    skladka_zdrowotna_zaplacona_w_roku = wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco
     kwota_do_doplaty = (
         podatek_nalezny_roczny - zaliczki_zaplacone_rocznie - skladnik.zaliczki
     )
@@ -273,6 +276,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
         podatek_nalezny_roczny=podatek_nalezny_roczny,
         zaliczki_nalezne_rocznie=zaliczki_nalezne_rocznie,
         zaliczki_zaplacone_rocznie=zaliczki_zaplacone_rocznie,
+        skladka_zdrowotna_zaplacona_w_roku=skladka_zdrowotna_zaplacona_w_roku,
         podstawa_z_pracy=skladnik.podstawa,
         zaliczki_z_pracy=skladnik.zaliczki,
         kwota_do_doplaty=kwota_do_doplaty,

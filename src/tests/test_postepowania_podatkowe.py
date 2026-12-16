@@ -253,3 +253,158 @@ def test_jpk_v7m_korekta_09_2026_odmowa_10_2026_przechodzi_po_zakonczeniu(jdg, m
         conn, cfg, "2026-09", uzasadnienie="Pomyłka w poz. 47", data_wytworzenia=datetime(2027, 5, 2, 8, 0, 0)
     )
     assert (katalog / "JPK_V7M_2026-09_korekta.xml").exists()
+
+
+# --- art. 81b § 1a: korekta w postępowaniu z art. 119g ----------------------
+#
+# Terminy liczone ręcznie z art. 12 § 1 i 5 Ordynacji: dzień doręczenia się nie liczy,
+# 14 dni biegnie od dnia następnego, a ostatni dzień na sobotę albo dzień wolny przesuwa
+# się na następny dzień roboczy. Wielkanoc 2027 to 28.03, więc 29.03 jest świętem.
+
+
+def _wpisz_119g(conn, doreczenie: str | None = "2027-03-10", **zmiany) -> int:
+    numer = _wpisz(conn, rodzaj="postepowanie_119g", **zmiany)
+    if doreczenie is not None:
+        uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=numer, data_doreczenia=doreczenie)
+    return numer
+
+
+def _korekta_v7m(conn, dzien: date, okres_od: str = "2026-09", okres_do: str = "2026-09") -> None:
+    podatki_postepowania.sprawdz_korekty(
+        conn, deklaracja="JPK_V7M", okres_od=okres_od, okres_do=okres_do, cel_zlozenia=2, na_dzien=dzien
+    )
+
+
+def test_koniec_terminu_119g_liczy_dni_i_przesuniecia(podmiot):
+    """Doręczenie 10.03.2027: 14. dzień to 24.03 (środa). Doręczenie 13.03.2027 (sobota):
+    14. dzień to 27.03 (sobota), 28.03 niedziela, 29.03 Poniedziałek Wielkanocny, więc 30.03."""
+    assert podatki_postepowania.koniec_terminu_119g(date(2027, 3, 10)) == date(2027, 3, 24)
+    assert podatki_postepowania.koniec_terminu_119g(date(2027, 3, 13)) == date(2027, 3, 30)
+
+
+def test_119g_korekta_w_14_dniach_przechodzi_a_25_marca_odmawia(podmiot):
+    """Zawiadomienie doręczone 10.03.2027: korekta 24.03.2027 przechodzi, 25.03.2027 odmawia."""
+    _cfg, conn = podmiot
+    _wpisz_119g(conn)
+    _korekta_v7m(conn, date(2027, 3, 11))
+    _korekta_v7m(conn, date(2027, 3, 24))
+    with pytest.raises(PodatkiError) as blad:
+        _korekta_v7m(conn, date(2027, 3, 25))
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert "upłynął 2027-03-24" in str(blad.value)
+    assert "art. 81b § 1a" in str(blad.value)
+
+
+def test_119g_korekta_w_dniu_doreczenia_odmawia_bo_termin_biegnie_od_nastepnego_dnia(podmiot):
+    _cfg, conn = podmiot
+    _wpisz_119g(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _korekta_v7m(conn, date(2027, 3, 10))
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert "biegnie od dnia następnego po doręczeniu" in str(blad.value)
+
+
+def test_119g_ostatni_dzien_na_sobote_i_swieta_przesuwa_termin_na_30_marca(podmiot):
+    _cfg, conn = podmiot
+    _wpisz_119g(conn, doreczenie="2027-03-13")
+    _korekta_v7m(conn, date(2027, 3, 30))
+    with pytest.raises(PodatkiError) as blad:
+        _korekta_v7m(conn, date(2027, 3, 31))
+    assert "upłynął 2027-03-30" in str(blad.value)
+
+
+def test_119g_bez_daty_doreczenia_odmawia_z_kodem_i_poleceniem(podmiot):
+    """Program nie zgaduje terminu: brak daty to odmowa z poleceniem uzupełnienia."""
+    _cfg, conn = podmiot
+    _wpisz_119g(conn, doreczenie=None)
+    assert _blokada(conn, dzien=date(2027, 3, 11)) is not None
+    with pytest.raises(PodatkiError) as blad:
+        _korekta_v7m(conn, date(2027, 3, 11))
+    assert blad.value.kod == "podatki.korekta_119g_bez_doreczenia"
+    assert "podatki postepowanie doreczenie --id 1 --data RRRR-MM-DD" in str(blad.value)
+
+
+def test_119g_decyzja_w_terminie_zamyka_korekte(podmiot):
+    """Decyzja wydana przed dniem korekty zamyka drogę z § 1a, nawet w 14 dniach."""
+    _cfg, conn = podmiot
+    numer = _wpisz_119g(conn)
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-03-15", decyzja=True)
+    with pytest.raises(PodatkiError) as blad:
+        _korekta_v7m(conn, date(2027, 3, 16))
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert "decyzja określająca zobowiązanie" in str(blad.value)
+
+
+def test_119g_zakonczenie_bez_decyzji_po_terminie_daje_zwrot_prawa(podmiot):
+    """Postępowanie zakończone bez decyzji nie blokuje, tak jak każde inne postępowanie."""
+    _cfg, conn = podmiot
+    numer = _wpisz_119g(conn)
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-03-15", decyzja=False)
+    _korekta_v7m(conn, date(2027, 3, 16))
+
+
+def test_119g_wpis_nie_blokuje_innego_okresu(podmiot):
+    _cfg, conn = podmiot
+    _wpisz_119g(conn)
+    _korekta_v7m(conn, date(2027, 3, 16), okres_od="2026-10", okres_do="2026-10")
+
+
+def test_zakonczenie_postepowania_119g_decyzja_jest_dozwolona(podmiot):
+    _cfg, conn = podmiot
+    numer = _wpisz_119g(conn)
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-06-30", decyzja=True)
+    assert _wiersze(conn) == [(numer, "postepowanie_119g", "2027-06-30", 1)]
+
+
+def test_doreczenie_zapisuje_date_raz_i_slad(podmiot):
+    _cfg, conn = podmiot
+    numer = _wpisz_119g(conn, doreczenie=None)
+    uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=numer, data_doreczenia="2027-03-10")
+    assert conn.execute(
+        "SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe WHERE id = ?", (numer,)
+    ).fetchall() == [("2027-03-10",)]
+    assert [w["operacja"] for w in dziennik.wpisy(conn, uslugi_postepowania.ENCJA)][-1] == "postepowanie_doreczenie"
+    with pytest.raises(NieprawidloweDaneError) as drugi:
+        uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=numer, data_doreczenia="2027-03-12")
+    assert drugi.value.kod == "postepowanie.doreczenie_juz_jest"
+
+
+def test_doreczenie_tylko_dla_119g(podmiot):
+    _cfg, conn = podmiot
+    numer = _wpisz(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=numer, data_doreczenia="2027-03-10")
+    assert blad.value.kod == "postepowanie.doreczenie_tylko_119g"
+    assert conn.execute("SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe").fetchall() == [(None,)]
+
+
+@pytest.mark.parametrize(
+    ("doreczenie", "kod"),
+    [
+        ("2027-02-28", "postepowanie.doreczenie_przed_wszczeciem"),
+        ("10.03.2027", "postepowanie.zla_data"),
+    ],
+)
+def test_doreczenie_zle_dane_odmawia_bez_zapisu(podmiot, doreczenie, kod):
+    _cfg, conn = podmiot
+    numer = _wpisz_119g(conn, doreczenie=None)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=numer, data_doreczenia=doreczenie)
+    assert blad.value.kod == kod
+    assert conn.execute("SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe").fetchall() == [(None,)]
+
+
+def test_doreczenie_po_zakonczeniu_odmawia(podmiot):
+    _cfg, conn = podmiot
+    numer = _wpisz_119g(conn, doreczenie=None)
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-03-15", decyzja=False)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=numer, data_doreczenia="2027-03-16")
+    assert blad.value.kod == "postepowanie.doreczenie_po_zakonczeniu"
+
+
+def test_doreczenie_nieistniejacego_wpisu_odmawia(podmiot):
+    _cfg, conn = podmiot
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=99, data_doreczenia="2027-03-10")
+    assert blad.value.kod == "postepowanie.brak_wpisu"
