@@ -6,6 +6,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- Status osoby w kartotece płacowej (`place osoba status --pesel --prawo --stopien`, okno „Status osoby…”, strona): prawo do emerytury lub renty i stopień niepełnosprawności z orzeczenia idą do piątego i szóstego znaku kodu tytułu w DRA i RCA (zał. nr 24 cz. I pkt 2 i 3 rozporządzenia o dokumentach rozliczeniowych); zakres składek bez zmian.
+- Pozycja listy płac za część miesiąca (`place lista pozycja --dni-przepracowane`, okno i strona): minimalne wynagrodzenie dla umowy o pracę idzie proporcjonalnie do dni przepracowanych; wynagrodzenie poniżej tej kwoty program odmawia.
+- Potwierdzenie ciągłości zgłoszenia do ZUS-IWA (`place iwa potwierdz --rok RRRR`, okno, strona): art. 31 ust. 7 potwierdza człowiek; bez potwierdzenia termin zostaje w skrzynce z zaleceniem „sprawdź”, bez odmowy.
+
 - Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych): ulga `wakacje_skladkowe` na jeden pełny miesiąc (`podatki ulga-skladkowa --rodzaj wakacje_skladkowe`, to samo w oknie i na stronie). Za ten miesiąc składki z pełnego ZUS albo Małego ZUS Plus finansuje budżet (art. 16 ust. 4a), ubezpieczony płaci zero, a DRA wpisuje je w kolumnie budżetu. Migracja 0136.
 - Składki społeczne właściciela JDG (emerytalne, rentowe, chorobowe, wypadkowe) w ewidencji wpłat jako rodzaj `skladki_spoleczne_wlasciciela`: `podatki wplata dodaj --rodzaj skladki_spoleczne_wlasciciela --okres RRRR-MM --data RRRR-MM-DD --kwota KWOTA`, to samo w oknie i na stronie. Zeznania roczne PIT-36L, PIT-36 i roczne rozliczenie składki zdrowotnej odliczają je od dochodu kasowo, według dnia wpłaty (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT). Za miesiąc bez pełnej wpłaty rozliczenie odmawia i podaje polecenie, którym dopisać wpłatę. Migracja 0135.
 - Korekta złożonego zeznania PIT-36L (`podatki pit36l-xml --rok RRRR --korekta`) oraz korekta JPK_V7M i JPK_V7K (`jpk v7m|v7k --okres RRRR-MM`, gdy okres ma już złożenie). Plik korekty idzie obok złożonego. Przy nadpłacie ponad 10 000 zł korekta wymaga pisemnego uzasadnienia (`--uzasadnienie`, art. 81 § 2b Ordynacji podatkowej), które program zapisuje w bazie; bez uzasadnienia odmawia. Migracja 0128.
@@ -71,6 +75,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - DRA płatnika z pracownikami i właścicielem JDG: wypadkowa właściciela idzie do kolumny ubezpieczonego (IV.23 i RCA III.B p10), a nie płatnika (IV.26 i RCA III.B p14), bo właściciel finansuje ją sam (art. 16 ust. 4 pkt 1 ustawy o systemie ubezpieczeń społecznych, Dz.U. 2026 poz. 1474). Wypadkowa pracownika bez zmian (art. 16 ust. 3). Sumy IV.37 i IX.02 się nie zmieniają.
 
 ### Zmieniono
+
+- Okno i strona kartoteki płacowej nie piszą „Brak wpisanej stopy wypadkowej”, gdy do dziewięciu ubezpieczonych stopę daje rozporządzenie (1,67 % z rejestru); formularz stopy podpowiada zakres 0,40 do 8,12 % z rejestru reguł. Tak samo `place stopa-wypadkowa lista`.
 
 - Zasiłek chorobowy 313 wymaga przyczyny z art. 11 ust. 2 ustawy zasiłkowej (`--przyczyna-100`, wybierana też na stronie i w oknie): `brak` to 80 %, ciąża, dawca albo wypadek w drodze to 100 %. Bez przyczyny program odmawia.
 - Podstawa zasiłku płatnika (ponad 20 ubezpieczonych) bierze odpowiedzi za 12 miesięcy: połowa czasu pracy (`--czas-pracy`, art. 38 ust. 2 i 3) i kwotę uzupełnienia z art. 37 ust. 2. Miesiąc „nie” wypada ze średniej, a brak odpowiedzi odmawia. Dotychczas wszystkie 12 miesięcy wchodziło do średniej, co zaniżyło podstawę.
