@@ -254,6 +254,30 @@ def test_wdt_50000_styczen_2027_dowod_10_03_korekta_w_styczniu_bez_marca(cfg_i_b
     assert "za 2027-03" not in korekty[0].komunikat
 
 
+def test_wdt_50000_styczen_2027_dowod_po_marcu_korekta_stycznia_i_marca(cfg_i_baza):
+    # Przykład: WDT 50 000 zł z 15.01.2027, JPK miesięczny, dowód 10.05.2027. Termin za styczeń 25.02.2027,
+    # za marzec 26.04.2027 (25.04 to niedziela). Przed dowodem marzec wykazuje stawkę 23 % (art. 42 ust. 12 pkt 2):
+    # K_19 50 000 zł, K_20 11 500 zł (50 000 × 23 %). Dowód po terminie za marzec: 0 % wraca do stycznia
+    # korektą (art. 42 ust. 12a, P_21 50 000 zł), a korekta marca usuwa stawkę krajową, żeby dostawa była
+    # wykazana raz.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("50000.00")
+    assert jpk_dane.zbierz(conn, "2027-03").k_20 == Decimal("11500.00")
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027"
+    )
+    assert jpk_dane.zbierz(conn, "2027-01").k_21 == Decimal("50000.00")
+    assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("0")
+    assert jpk_dane.zbierz(conn, "2027-03").k_20 == Decimal("0")
+    assert jpk_dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
+    korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 5, 10)) if p.rodzaj_pozycji == "korekta"]
+    assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-01", "złóż korektę JPK za 2027-03"]
+    assert "za 2027-03" not in korekty[0].komunikat
+    assert "za 2027-01" in korekty[0].komunikat
+
+
 def test_vat_ue_nie_odmawia_wierszem_bez_prawa_do_odliczenia(cfg_i_baza):
     # Prawo do odliczenia dotyczy K_43, nie VAT-UE grupy 2: WNT sprzed migracji 0206 wchodzi do VAT-UE.
     _cfg, conn = cfg_i_baza
@@ -322,13 +346,16 @@ def test_wdt_dowod_po_terminie_daje_korekte_za_okres_powstania(cfg_i_baza):
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 1, 12), dokument="CMR 17/2026"
     )
     korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 1, 12)) if p.rodzaj_pozycji == "korekta"]
-    assert len(korekty) == 1
+    # Dwie korekty: 0 % za wrzesień (art. 42 ust. 12a) i usunięcie stawki krajowej z listopada.
+    assert len(korekty) == 2
     # Art. 42 ust. 12a: WDT wraca do okresu powstania obowiązku, a nie do okresu otrzymania.
     assert "za 2026-09" in korekty[0].komunikat
-    # Dostawa wraca do września korektą 0 % (art. 42 ust. 12a). Listopad zostaje ze stawką krajową,
-    # bo dowodu nie było przed terminem za listopad (art. 42 ust. 12 pkt 2).
+    assert "za 2026-11" not in korekty[0].komunikat
+    assert "za 2026-11" in korekty[1].komunikat
+    # Dostawa jest wykazana raz: 0 % we wrześniu, a w listopadzie nic (art. 42 ust. 12a, ust. 12 pkt 2).
     assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("1000.00")
-    assert jpk_dane.zbierz(conn, "2026-11").k_19 == Decimal("1000.00")
+    assert jpk_dane.zbierz(conn, "2026-11").k_19 == Decimal("0")
+    assert jpk_dane.zbierz(conn, "2026-11").k_21 == Decimal("0")
 
 
 def test_eksport_dowod_po_terminie_korekta_w_okresie_otrzymania(cfg_i_baza):
@@ -388,7 +415,8 @@ def test_stawka_krajowa_spoza_23_8_5_odmawia(cfg_i_baza):
         ("WDT", "2026-09", False, date(2026, 10, 20), (("2026-09", True, False),)),
         ("WDT", "2026-09", False, date(2026, 11, 20), (("2026-09", True, True),)),
         ("WDT", "2026-09", False, None, (("2026-11", False, False),)),
-        ("WDT", "2026-09", False, date(2027, 1, 12), (("2026-09", True, True), ("2026-11", False, False))),
+        # Dowód po terminie za okres +2: 0 % wraca do września, a listopad nie wykazuje dostawy (korekta).
+        ("WDT", "2026-09", False, date(2027, 1, 12), (("2026-09", True, True),)),
         ("EKS", "2026-09", False, date(2026, 11, 20), (("2026-10", True, False),)),
         ("EKS", "2026-09", False, None, (("2026-10", False, False),)),
         ("WDT", "2026-01", True, date(2026, 4, 10), (("2026-03", True, False),)),

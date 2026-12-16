@@ -795,6 +795,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             opis=args.opis,
             kolumna_kosztu=args.kolumna,
             srodek_trwaly=args.srodek_trwaly,
+            odliczenie=args.odliczenie,
         )
     except (
         ValueError,
@@ -7501,6 +7502,25 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
+    """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
+    zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
+    from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat import-uslug-odliczenie {args.faktura}"),
+            faktura_zakupu_id=args.faktura,
+            odliczenie=args.odliczenie,
+        )
+        print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.")
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_dowod_wdt(args: argparse.Namespace) -> int:
     """`rejestr-vat dowod-wdt`: dowód wywozu dla WDT albo eksportu. Ta sama funkcja
     co okno i strona (`uslugi.towary_ue`)."""
@@ -12497,6 +12517,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zagraniczny_parser.add_argument("--opis", default=None)
     zagraniczny_parser.add_argument(
+        "--odliczenie",
+        default=None,
+        choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
+        help="prawo do odliczenia VAT z importu (art. 86, 86a, 88, 90): wymagane, gdy import ma VAT",
+    )
+    zagraniczny_parser.add_argument(
         "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
     )
     zagraniczny_parser.add_argument(
@@ -15594,6 +15620,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy nabycie-wnt)",
     )
+    import_uslug_odliczenie_parser = rejestr_vat_sub.add_parser(
+        "import-uslug-odliczenie",
+        help="prawo do odliczenia importu usług z faktury spoza KSeF zapisanej bez niego: bez tego JPK za jej okres odmawia",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--faktura", required=True, type=int, metavar="ID", help="id faktury zakupu z komunikatu odmowy"
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--odliczenie",
+        required=True,
+        choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
+        help="prawo do odliczenia VAT (jak przy zakup-zagraniczny)",
+    )
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",
         help="dowód wywozu dla faktury WDT albo eksportu: stawka 0 %% w deklaracji tylko z dowodem do terminu",
@@ -17775,6 +17814,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_nabycie_import(args)
         if args.rejestr_vat_polecenie == "nabycie-odliczenie":
             return _polecenie_rejestr_vat_nabycie_odliczenie(args)
+        if args.rejestr_vat_polecenie == "import-uslug-odliczenie":
+            return _polecenie_rejestr_vat_import_uslug_odliczenie(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":
             return _polecenie_rejestr_vat_dowod_wdt(args)
         if args.rejestr_vat_polecenie == "stawka-krajowa":

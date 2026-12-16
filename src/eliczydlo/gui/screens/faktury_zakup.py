@@ -34,6 +34,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_ksef import (
     DokumentWewnetrznyDialog,
+    OdliczenieImportuDialog,
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
     RaportPullDialog,
@@ -64,6 +65,7 @@ _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
 _POL_POMIN = "faktury_zakupu_pomin"
 _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
+_POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_REGULY = "faktury_zakupu_reguly"
 _POL_PROPOZYCJE_REGUL = "faktury_zakupu_propozycje_regul"
@@ -174,6 +176,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zaksieguj.setVisible(not self._ksiegi_handlowe)
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
+        self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
         # tor ksiąg handlowych nie ma jeszcze dekretu importu usług.
@@ -197,6 +200,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_zaksieguj)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_zagraniczny)
+        pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_pomin)
         pasek.addWidget(self._przycisk_reprezentacja)
@@ -262,6 +266,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
+        self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
         self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
@@ -281,6 +286,7 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_POMIN, self._blad)
         router.zarejestruj(_POL_REPREZENTACJA, self._blad)
         router.zarejestruj(_POL_ZAGRANICZNY, self._blad)
+        router.zarejestruj(_POL_ODLICZENIE_IMPORTU, self._blad)
         router.zarejestruj(_POL_REGULY, self._blad)
         router.zarejestruj(_POL_PROPOZYCJE_REGUL, self._blad)
         router.zarejestruj(_POL_REGULA_DODAJ, self._blad)
@@ -602,6 +608,9 @@ class EkranFakturyZakupu(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_zagraniczny(wynik)
             self.odswiez()
+        elif id_polecenia == _POL_ODLICZENIE_IMPORTU:
+            self._ustaw_zajety(False)
+            self.odswiez()
         elif id_polecenia == _POL_WEWNETRZNY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
@@ -747,6 +756,10 @@ class EkranFakturyZakupu(QWidget):
         wolny = not self._zajety
         self._przycisk_pobierz.setEnabled(wolny and not self._siec_niedostepna)
         self._przycisk_zagraniczny.setEnabled(wolny)
+        # Prawo do odliczenia dopisuje się tylko do faktury spoza KSeF (sprzed migracji 0216 go nie ma).
+        self._przycisk_odliczenie_importu.setEnabled(
+            wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
+        )
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
@@ -856,6 +869,25 @@ class EkranFakturyZakupu(QWidget):
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
             leasing_czesc_objeta_limitem=leasing_czesc,
+        )
+
+    def _ustaw_odliczenie_importu(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.zrodlo != "poza_ksef":
+            return
+        dialog = OdliczenieImportuDialog(wiersz.numer_faktury, parent=self)
+        if dialog.exec() != OdliczenieImportuDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODLICZENIE_IMPORTU,
+            partial(
+                polecenia.ustaw_odliczenie_zakupu_zagranicznego,
+                faktura_zakupu_id=wiersz.id,
+                odliczenie=dialog.odliczenie(),
+            ),
+            opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )
 
     def _dodaj_zagraniczny(self) -> None:

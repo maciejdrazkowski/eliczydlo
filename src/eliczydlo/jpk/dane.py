@@ -616,6 +616,25 @@ def zbierz(
     ).fetchall()
     zakup = []
     wiersze_zakup = [w for w in wiersze_zakup if w["faktura_zakupu_id"] not in korekty.wykluczone]
+    # Import usług zapisany przed wyborem prawa do odliczenia (migracja 0216) ma wiersz zakupu z dawnym
+    # pełnym odliczeniem. Program tego prawa nie zgaduje, więc JPK za okres, w którym ten wiersz wchodzi, odmawia.
+    bez_prawa_importu = {
+        w["faktura_zakupu_id"]: w
+        for w in conn.execute(
+            "SELECT i.faktura_zakupu_id, i.okres, f.numer_faktury FROM rejestr_vat_import_uslug i "
+            "JOIN faktura_zakupu f ON f.id = i.faktura_zakupu_id "
+            "WHERE f.prawo_do_odliczenia_importu IS NULL"
+        ).fetchall()
+    }
+    for w in wiersze_zakup:
+        if w["faktura_zakupu_id"] in bez_prawa_importu:
+            fid = w["faktura_zakupu_id"]
+            raise NieprawidloweDaneError(
+                f"Import usług {bez_prawa_importu[fid]['numer_faktury']} (faktura zakupu id={fid}) nie ma prawa "
+                f"do odliczenia, więc JPK za {okres} nie powstaje. Uzupełnij: rejestr-vat import-uslug-odliczenie "
+                f"--faktura {fid} --odliczenie pelne|pojazd-50|proporcja-art90|brak.",
+                kod="rejestr_vat.import_uslug_bez_odliczenia",
+            )
     for lp, w in enumerate(wiersze_zakup, start=1):
         kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ZAKUP_K if w[k] is not None}
         zakup.append(
