@@ -51,7 +51,7 @@ def _cfg(tmp_path: Path, *, adres: bool = True) -> Konfiguracja:
         "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
         "podatnik": podatnik,
         "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
-        "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
         "ksef": {"srodowisko_domyslne": "test"},
         "podatki": {},
         "jpk": {"kod_urzedu_skarbowego": "0202"},

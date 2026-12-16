@@ -97,6 +97,8 @@ MAPA: dict[str, Wpis] = {
     "wyslij_fakture_email": Wpis("faktury_sprzedaz", "2"),
     "zbuduj_teke_ksiegowa": Wpis("dokumenty", "2"),
     "zadekretuj_fakture_zakupu": Wpis("faktury_zakup", "2"),
+    # Napisy formularza (rodzaj kolejki `faktura_zakup_zadekretuj`): woła `zadekretuj_fakture_zakupu`.
+    "zadekretuj_fakture_zakupu_z_formularza": Wpis("faktury_zakup", "2"),
     "sprawdz_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
     "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),

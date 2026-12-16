@@ -174,6 +174,7 @@ def _cfg(tmp_path, *, nip_pracodawcow=None) -> Konfiguracja:
             "sciezki": {
                 "biezace": "biezace",
                 "eksport": "eksport",
+                "baza_danych": "test.db",
                 # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
             },
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},

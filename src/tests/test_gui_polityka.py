@@ -69,7 +69,7 @@ def _cfg(tmp_path) -> Konfiguracja:
 def _zasiej_ksiegi(conn) -> None:
     """Okresy 2026 i 2027 (bez polityki na 2027) oraz polityka od 1 stycznia 2026,
     z uchwałą z grudnia 2025. Polityki na 2027 nie zakłada nikt poza testem."""
-    kontekst = kontekst_testowy("zasiew okna polityki")
+    kontekst = kontekst_testowy("zasiew okna polityki", nip=NIP_TESTOWY_SPOLKA)
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
     )
@@ -98,7 +98,7 @@ def watek_spolki(qtbot, tmp_path, pomost_zadan):
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
-    oznacz_podmiot(conn_setup)
+    oznacz_podmiot(conn_setup, nip=NIP_TESTOWY_SPOLKA, nazwa="Testowa sp. z o.o.")
     _zasiej_ksiegi(conn_setup)
     conn_setup.close()
 
@@ -133,7 +133,7 @@ def test_adapter_ustal_zapisuje_i_domyka_poprzednia(watek_spolki):
     conn = db.polacz(sciezka_bazy)
     try:
         polityka_id = polecenia.ustal_polityke_rachunkowosci(
-            cfg, conn, kontekst=kontekst_testowy("ustalenie"), **WARTOSCI_2027
+            cfg, conn, kontekst=kontekst_testowy("ustalenie", nip=NIP_TESTOWY_SPOLKA), **WARTOSCI_2027
         )
     finally:
         conn.close()
@@ -149,7 +149,7 @@ def test_adapter_odczyt_historii_i_komunikatu(watek_spolki):
     conn = db.polacz(sciezka_bazy)
     try:
         dane = polecenia.pobierz_polityke_rachunkowosci(
-            cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(ROK, 6, 1)
+            cfg, conn, kontekst=kontekst_testowy(nip=NIP_TESTOWY_SPOLKA), na_dzien=date(ROK, 6, 1)
         )
     finally:
         conn.close()
@@ -168,7 +168,7 @@ def test_adapter_zla_wartosc_wyboru_odmawia_bez_zapisu(watek_spolki):
             polecenia.ustal_polityke_rachunkowosci(
                 cfg,
                 conn,
-                kontekst=kontekst_testowy("odmowa"),
+                kontekst=kontekst_testowy("odmowa", nip=NIP_TESTOWY_SPOLKA),
                 **{**WARTOSCI_2027, "amortyzacja_bilansowa": "rowna_podatkowej"},
             )
     finally:

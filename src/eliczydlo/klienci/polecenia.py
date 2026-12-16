@@ -2106,6 +2106,41 @@ def zadekretuj_fakture_zakupu(
     )
 
 
+def zadekretuj_fakture_zakupu_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    konto_kosztu: str,
+    termin: date,
+    odliczenie: str,
+    proporcja: Decimal | None = None,
+    srodek_trwaly: bool,
+) -> WynikDekretacjiZakupu:
+    """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
+    prawo do odliczenia przychodzi napisem z formularza. Kurs NBP dnia operacji idzie przez
+    sieć, więc strona nie zadekretuje sama: zleca rodzaj `faktura_zakup_zadekretuj`.
+    Proporcja to ułamek z przedziału (0, 1) (`rejestr_vat.model`), `None` gdy odliczenie nie
+    jest częściowe. Brak tych wyborów odmawia usługa, nie wartość domyślna."""
+    if odliczenie not in ("pelne", "czesciowe", "brak"):
+        raise NieprawidloweDaneError(
+            f"Prawo do odliczenia „{odliczenie}” nie jest jednym z: pelne, czesciowe, brak.",
+            kod="ksiegi.odliczenie",
+        )
+    return zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        konto_kosztu=konto_kosztu,
+        termin=termin,
+        odliczenie=cast(PrawoDoOdliczenia, odliczenie),
+        proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
+    )
+
+
 # --- Kontrahenci ---
 
 
@@ -3538,7 +3573,9 @@ def generuj_jpk_kr_pd(
     return uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, nadpisz=nadpisz)
 
 
-def wspolnicy_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[uslugi_spolka.Wspolnik, ...]:
+def wspolnicy_spolki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_spolka.Wspolnik, ...]:
     """Wspólnicy spółki cywilnej z okna, strony i CLI (`uslugi.spolka_cywilna.wspolnicy`)."""
     return uslugi_spolka.wspolnicy(cfg, conn)
 
@@ -3571,7 +3608,7 @@ def policz_zaliczki_wspolnikow(
 
 
 def zaliczki_wspolnikow(
-    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> tuple[ZaliczkaWspolnika, ...]:
     """Zapisane zaliczki wspólników za miesiąc (okno, strona, `spolka zaliczki lista`)."""
     return uslugi_spolka.zaliczki(cfg, conn, miesiac)
@@ -5048,7 +5085,7 @@ def ustaw_dane_samochodu(
 
 
 def pobierz_kandydatow_zlych_dlugow(
-    cfg: Konfiguracja, conn: sqlite3.Connection
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_cit.KandydatZlegoDlugu, ...]:
     """Rozrachunki z ulgą z art. 18f CIT do wpisu na dzisiejszy dzień. Czysty odczyt dla okna i strony."""
     return uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date.today())
@@ -5310,7 +5347,7 @@ def zapisz_dywidende(
 
 
 def stan_ryczaltu_dywidendy(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int, kontekst: Kontekst
 ) -> uslugi_dywidenda.StanRyczaltu:
     """Kartoteka CIT na dzień wypłaty dywidendy i podziały zysku z ryczałtu do wyboru. Okno pokazuje
     pola podziału i udziału tylko wtedy, gdy `ryczalt` jest prawdą. Czysty odczyt, `cfg` jak przy dywidendzie."""
@@ -5424,7 +5461,9 @@ def zaplac_podstawe_estonski(
     return uslugi_estonski.zaplac(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
 
 
-def zestawienie_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> uslugi_estonski.Zestawienie:
+def zestawienie_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> uslugi_estonski.Zestawienie:
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.zestawienie(conn, rok=rok)
 

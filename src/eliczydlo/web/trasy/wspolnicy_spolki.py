@@ -29,9 +29,13 @@ def _udzial(wspolnik: uslugi_spolka.Wspolnik) -> str:
 @router.get(EKRAN.sciezka)
 def wspolnicy_spolki(request: Request, miesiac: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
-        lista = polecenia.wspolnicy_spolki(kon.cfg, kon.conn)
+        lista = polecenia.wspolnicy_spolki(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wspólnicy spółki"))
         zaliczki = (
-            polecenia.zaliczki_wspolnikow(kon.cfg, kon.conn, miesiac.strip()) if miesiac.strip() else ()
+            polecenia.zaliczki_wspolnikow(
+                kon.cfg, kon.conn, miesiac.strip(), kontekst=kon.kontekst("strona: zaliczki wspólników")
+            )
+            if miesiac.strip()
+            else ()
         )
         widok = {
             "miesiac": miesiac.strip(),

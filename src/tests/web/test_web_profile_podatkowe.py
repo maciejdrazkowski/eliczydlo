@@ -202,6 +202,16 @@ def test_zawieszenie_zapisuje_okres_i_odmawia_krotkiego(klient, konto, csrf_sesj
     assert len(wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia")) == 1
 
 
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_zawieszenie_bez_daty_konca_zapisuje_sie_jako_bezterminowe(klient, konto, csrf_sesji, ustawienia):
+    """Art. 23 ust. 1 ustawy Prawo przedsiębiorców: zawieszenie na czas nieokreślony. Puste pole `do`
+    to wiersz bez końca, a nie odmowa."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "", "podstawa": "wniosek testowy"}
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert odp.status_code == 200 and "Zapisano zawieszenie" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", None)]
+
+
 @pokrywa_mutacje("usun_zawieszenie")
 def test_usuniecie_zawieszenia_ze_strony_usuwa_okres_i_zostawia_wpis(klient, konto, csrf_sesji, ustawienia):
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-03-31", "podstawa": "wniosek testowy"}
