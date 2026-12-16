@@ -90,10 +90,24 @@ def konsekwencje_zakonczenia(koniec: date) -> tuple[str, ...]:
         "za kolejne miesiące zaliczki nie ma.",
         f"PIT-36L i JPK_PKPiR za rok zakończenia do {pit_termin.isoformat()} (ustawowo 30 kwietnia).",
     ]
+    zdania.append(
+        f"Podatek od spisu z natury wchodzi do P_33 deklaracji VAT za okres obejmujący {koniec.isoformat()} "
+        "(art. 14 ust. 5 ustawy o VAT); za miesiąc to JPK_V7M, za kwartał JPK_V7K."
+    )
+    if koniec.year < ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
+        zdania.append(
+            "Informacja o spisie (art. 14 ust. 5 zdanie drugie w brzmieniu obowiązującym do 31.12.2026) "
+            "nie jest wytwarzana przez program."
+        )
     if koniec.year >= ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
         zdania.append(
-            "VAT-Z nie składa się: od 1.01.2027 podstawą wykreślenia z rejestru VAT jest wniosek "
-            "o wykreślenie z CEIDG (art. 96 ust. 6a i 6b ustawy o VAT, DU/2026/1270)."
+            "Wykreślenie z rejestru VAT: od 1.01.2027 wniosek o wykreślenie z CEIDG zastępuje VAT-Z "
+            "(art. 96 ust. 6a i 6b ustawy o VAT, DU/2026/1270); VAT-Z składa się tylko bez takiego wniosku."
+        )
+    else:
+        zdania.append(
+            "Wykreślenie z rejestru VAT: zgłoszenie zaprzestania, VAT-Z (art. 96 ust. 6 ustawy o VAT). "
+            "Ustawa nie podaje terminu, więc program go nie liczy."
         )
     return tuple(zdania)
 

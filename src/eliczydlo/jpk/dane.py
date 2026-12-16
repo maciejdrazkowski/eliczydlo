@@ -321,7 +321,11 @@ def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
 
     Stawkę VAT niesie tylko spis z dnia zakończenia (`kpir.model.zapisz_pozycje_remanentu`),
     więc pozycje ze stawką w danym miesiącu to cały spis zaprzestania. Podatek liczy
-    `PozycjaRemanentu.podatek_vat` (podstawa: cena nabycia, art. 14 ust. 8 ustawy o VAT)."""
+    `PozycjaRemanentu.podatek_vat` (podstawa: cena nabycia, art. 14 ust. 8 ustawy o VAT).
+
+    Okres to miesiąc dnia zakończenia (JPK_V7M) albo kwartał, do którego on należy (JPK_V7K, sumowany w
+    `zbierz_kwartal`). Art. 14 ust. 5 zdanie drugie ustawy o VAT w brzmieniu od 1.01.2027 (DU/2026/1270,
+    art. 1 pkt 3) wykazuje tę kwotę w deklaracji za okres obejmujący dzień zaprzestania."""
     wiersze = conn.execute(
         "SELECT p.nazwa, p.ilosc, p.jm, p.cena_jednostkowa, p.stawka_vat "
         "FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
@@ -615,12 +619,15 @@ def zbierz_kwartal(
         (okres,),
     ).fetchone()
 
+    # Podatek od spisu z natury wchodzi do P_33 deklaracji kwartalnej tylko przez sumę
+    # trzech miesięcy: bez tej sumy kwartalny plik zgubiłby podatek ze spisu zakończenia.
     kwartal_dane = DaneOkresuJPK(
         okres=okres,
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
         zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+        p_33_spis_zaprzestania=sum((d.p_33_spis_zaprzestania for d in dane_miesiecy), _ZERO),
     )
     return DaneKwartaluV7K(
         okres=okres,

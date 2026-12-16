@@ -124,6 +124,13 @@ Skutki w KPiR:
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
   (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt.
 
+- Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
+  albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
+- Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027
+  wniosek o wykreślenie z CEIDG zamiast VAT-Z. Znika po odnotowaniu złożenia (`zlozenia dodaj`).
+- PIT-4R za rok zaprzestania płatnika ma termin w dniu zaprzestania (art. 38 ust. 1b ustawy o PIT),
+  bez zwykłego terminu 31 stycznia następnego roku.
+
 Okno (Remanenty, sekcja „Zakończenie działalności”) i strona (Remanenty) wołają te same funkcje
 `uslugi.zakonczenie` co CLI. Zmiany daty w configu robi człowiek.
 ## Różnice kursowe (art. 24c PIT, `kpir/roznice_kursowe.py`)

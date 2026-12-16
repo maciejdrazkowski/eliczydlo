@@ -48,7 +48,7 @@ Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyj
 
 **Dla JDG**
 - księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;
-- zakończenie działalności: data zakończenia w configu (wpis KPiR po tej dacie jest odmawiany), spis z natury na dzień zakończenia ze stawkami VAT, wykaz składników majątku (art. 24 ust. 3a ustawy o PIT) i terminy, które z zakończenia wynikają;
+- zakończenie działalności: data zakończenia w configu (wpis KPiR po tej dacie jest odmawiany), spis z natury na dzień zakończenia ze stawkami VAT, podatek od spisu w P_33 deklaracji za okres zakończenia, wykaz składników majątku (art. 24 ust. 3a ustawy o PIT), wyrejestrowanie z VAT (VAT-Z do 2026, od 2027 wniosek o wykreślenie z CEIDG), PIT-4R przy zaprzestaniu płatnika i terminy, które z zakończenia wynikają;
 - wyliczenia PIT (liniowy, skala), składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML, także korekta złożonego zeznania (przy nadpłacie ponad próg z art. 81 § 2b Ordynacji program wymaga pisemnego uzasadnienia, a korekta JPK_V7M i JPK_V7K też);
 - rejestr VAT sprzedaży i zakupu, miesięczny JPK_V7M i kwartalny JPK_V7K (deklaracja za cały kwartał w pliku za ostatni miesiąc kwartału) z walidacją względem schematu XSD; podgląd z samego pliku z kontrolą pól P_ wobec ewidencji i czytelny podgląd UPO e-Deklaracji; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
 - faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;

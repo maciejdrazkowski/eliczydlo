@@ -13,7 +13,7 @@ Wartości oczekiwane liczone ręcznie z przepisów:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -21,7 +21,9 @@ import pytest
 from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -29,9 +31,11 @@ from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
-from tests.conftest import oznacz_podmiot
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from tests.conftest import REPO_ROOT, oznacz_podmiot
 
 KONIEC = date(2027, 9, 30)
+XSD_JPK_V7M = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
 
 
 @pytest.fixture
@@ -58,6 +62,11 @@ def _cfg(tmp_path, *, zakonczenie: date | None = None) -> Konfiguracja:
             "jpk": {},
         },
     )
+
+
+def _pozycje_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> list:
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 10, 1))
+    return [p for p in skrzynka.pozycje if p.identyfikator.startswith("wyrejestrowanie-vat:")]
 
 
 def _zapisz_poczatkowy(conn: sqlite3.Connection) -> None:
@@ -196,7 +205,7 @@ def test_zakonczenie_zapisuje_dziennik_i_zwraca_blok_do_configu(tmp_path, conn: 
     assert [w["operacja"] for w in wpisy] == ["dzialalnosc_zakonczenie"]
     assert any("ZWUA" in z and "2027-10-07" in z for z in wynik.konsekwencje)
     assert any("2027-10-14" in z for z in wynik.konsekwencje)
-    assert any("VAT-Z nie składa się" in z for z in wynik.konsekwencje)
+    assert any("zastępuje VAT-Z" in z for z in wynik.konsekwencje)
 
 
 def test_zakonczenie_przy_zapisanym_configu_i_przed_startem_to_odmowa(tmp_path, conn: sqlite3.Connection, kontekst):
@@ -393,3 +402,96 @@ def test_stan_zakonczenia_z_data_podaje_skutki(tmp_path):
 
     assert stan.data_zakonczenia == KONIEC
     assert any("2027-10-07" in zdanie for zdanie in stan.konsekwencje)
+
+
+def test_konsekwencje_2026_to_vat_z_bez_terminu_i_informacja_o_spisie():
+    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(date(2026, 12, 31))
+
+    assert any("VAT-Z (art. 96 ust. 6 ustawy o VAT)" in z and "nie podaje terminu" in z for z in zdania)
+    assert any("Informacja o spisie" in z for z in zdania)
+    assert not any("zastępuje VAT-Z" in z for z in zdania)
+
+
+def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Connection):
+    _zapisz_poczatkowy(conn)
+    _spis_likwidacyjny(
+        conn,
+        [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23")],
+        Decimal("4000"),
+    )
+
+    # Spis z 30.09.2027 wpada w miesiąc 09 i w kwartał III: 4 000 zł x 23 % = 920 zł
+    # (art. 14 ust. 5 i 8 ustawy o VAT).
+    # Deklaracja kwartalna (V7K) wykazuje ten sam podatek w P_33, bo sumuje trzy miesiące kwartału.
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2027-09")
+    assert kwartal.kwartal_dane.p_33_spis_zaprzestania == Decimal("920")
+    assert kwartal.kwartal_dane.p_38_podatek_nalezny == Decimal("920")
+    assert kwartal.miesiac.p_33_spis_zaprzestania == Decimal("920")
+
+
+def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
+    _zapisz_poczatkowy(conn)
+    _spis_likwidacyjny(
+        conn,
+        [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), stawka_vat="23")],
+        Decimal("4000"),
+    )
+    dane = jpk_dane.zbierz(conn, "2027-09")
+
+    xml = jpk_v7m.buduj_xml(
+        dane,
+        nip="1122003017",
+        imie="Jan",
+        nazwisko="Testowy",
+        data_urodzenia=date(1990, 1, 1),
+        email="eliczydlo@example.test",
+        kod_urzedu="0202",
+        data_wytworzenia=datetime(2027, 10, 20, 10, 0, 0),
+    )
+
+    assert b"<P_33>920</P_33>" in xml
+    WalidatorXSD(XSD_JPK_V7M).waliduj_lub_wyjatek(xml)
+
+
+def test_zakonczenie_2027_zastepuje_vat_z_wnioskiem_ceidg_w_skrzynce(tmp_path, conn: sqlite3.Connection, kontekst):
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+
+    pozycje = _pozycje_wyrejestrowania(cfg, conn)
+
+    assert len(pozycje) == 1
+    assert pozycje[0].tytul == "Wniosek o wykreślenie z CEIDG zamiast VAT-Z"
+    assert pozycje[0].termin is None
+    assert "--kanal ceidg --rodzaj CEIDG-1" in pozycje[0].naprawa
+
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="ceidg", rodzaj="CEIDG-1", zlozono="2027-10-01"
+    )
+    assert _pozycje_wyrejestrowania(cfg, conn) == []
+
+
+def test_zakonczenie_2026_to_pozycja_vat_z_i_znika_po_zlozeniu(tmp_path, conn: sqlite3.Connection, kontekst):
+    cfg = _cfg(tmp_path, zakonczenie=date(2026, 12, 31))
+
+    pozycje = _pozycje_wyrejestrowania(cfg, conn)
+
+    assert [p.tytul for p in pozycje] == ["Zgłoszenie zaprzestania VAT-Z"]
+    assert pozycje[0].termin is None
+    assert "--rodzaj VAT-Z" in pozycje[0].naprawa
+
+    uslugi_zlozenia.odnotuj(conn, kontekst=kontekst, kanal="inny", rodzaj="VAT-Z", zlozono="2027-01-05")
+    assert _pozycje_wyrejestrowania(cfg, conn) == []
+
+
+def test_pit4r_przy_zaprzestaniu_zastepuje_zwykly_termin_w_terminach(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    # Zatwierdzona lista z wypłatą w 2027 roku: bez zaprzestania PIT-4R za 2027 idzie na 31.01.2028.
+    monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2027})
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 9, 1))
+
+    # Art. 38 ust. 1b ustawy o PIT: deklaracja PIT-4R przekazywana do dnia zaprzestania, bez przesunięcia.
+    przy_zaprzestaniu = [t for t in terminy if t.opis.startswith("PIT-4R za 2027 r. przy zaprzestaniu")]
+    assert [t.data for t in przy_zaprzestaniu] == [KONIEC]
+    assert not any(t.opis.startswith("PIT-4R za 2027 r.") and t.data == date(2028, 1, 31) for t in terminy)
+    # Kontrola: bez daty zaprzestania ten sam rok ma zwykły termin, więc asercja wyżej nie jest pusta.
+    assert [d for d, _ in uslugi_skrzynka._terminy_pit4r(conn)] == [date(2028, 1, 31)]
