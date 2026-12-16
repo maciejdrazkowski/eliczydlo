@@ -611,7 +611,9 @@ def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
 def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
     from eliczydlo.podatki import wplaty
 
-    for rodzaj in wplaty.RODZAJE:
+    # Tor PIT krok 6 czeka na swoje rodzaje w okresie. Dopłata z zeznania ma okres roczny,
+    # więc nie należy do tego zbioru.
+    for rodzaj in wplaty.RODZAJE_TORU_PIT:
         wplaty.zapisz(
             conn,
             rodzaj=rodzaj,

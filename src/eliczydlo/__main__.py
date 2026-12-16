@@ -2219,7 +2219,7 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_wplaty = uslugi_podatki.zapisz_wplate(
+        wynik = uslugi_podatki.zapisz_wplate_i_tytul(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "podatki wpłata dodaj"),
@@ -2233,15 +2233,17 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
         return 1
-    except (FileNotFoundError, DokumentyError) as e:
+    except (FileNotFoundError, DokumentyError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
     print(
-        f"Zapisano wpłatę nr {id_wplaty}: {wplaty.NAZWY_RODZAJOW[args.rodzaj]}, "
+        f"Zapisano wpłatę nr {wynik.id}: {wplaty.NAZWY_RODZAJOW[args.rodzaj]}, "
         f"{args.kwota} zł za {args.okres}, przelew {args.data}."
     )
+    if wynik.zdanie:
+        print(wynik.zdanie)
     if args.plik is not None:
         print("Potwierdzenie przelewu zapisane w dane/zalaczniki/ i w rejestrze dokumentów.")
     return 0

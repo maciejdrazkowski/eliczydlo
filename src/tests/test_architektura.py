@@ -830,6 +830,10 @@ _R8_OKRES = "2027-02"
 #: PRZEDSIĘBIORCY, albo opisują OSOBĘ. Każda ma odmówić spółce.
 _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dane_zaliczki": lambda cfg, conn: uslugi_podatki.dane_zaliczki(cfg, conn, _R8_OKRES),
+    "symbol_zaliczki_pit": lambda cfg, conn: uslugi_podatki.symbol_zaliczki_pit(cfg, conn, _R8_OKRES),
+    "tytul_doplaty_z_zeznania": lambda cfg, conn: uslugi_podatki.tytul_doplaty_z_zeznania(
+        cfg, conn, 2026
+    ),
     "dane_skladki_zdrowotnej": lambda cfg, conn: uslugi_podatki.dane_skladki_zdrowotnej(
         cfg, conn, _R8_OKRES, dzisiaj=_R8_DZIS
     ),
@@ -968,6 +972,16 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         okres=_R8_OKRES,
         kwota_tekst="1000,00",
         uwagi=None,
+    ),
+    # Zapis z tytułem przelewu: ta sama wpłata co `zapisz_wplate`, tytuł tylko czytany po zapisie.
+    "zapisz_wplate_i_tytul": lambda cfg, conn: uslugi_podatki.zapisz_wplate_i_tytul(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        rodzaj="zaliczka_cit",
+        data_tekst="2027-03-20",
+        okres=_R8_OKRES,
+        kwota_tekst="1000,00",
     ),
     # Wiersz wpłaty dla obu form (składki płatnika, zaliczki): bez bramy, jak `zapisz_wplate`.
     "zapisz_wiersz_wplaty": lambda cfg, conn: _r8_zapisz_wiersz_wplaty(conn),
@@ -1175,8 +1189,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 23 and len(_R8_JAWNIE_WSPOLNE) == 8, (
-        "Zestawienie wylicza 23 funkcje pod bramą i 8 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 25 and len(_R8_JAWNIE_WSPOLNE) == 9, (
+        "Zestawienie wylicza 25 funkcji pod bramą i 9 jawnie wspólnych; "
+        "tytuł dopłaty z zeznania `tytul_doplaty_z_zeznania` jest pod bramą, "
+        "bo symbol formularza (PIT-36L, PIT-36, PIT-28) to zeznanie osoby fizycznej; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "

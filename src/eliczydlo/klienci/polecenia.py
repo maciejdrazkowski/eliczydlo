@@ -2457,12 +2457,12 @@ def zapisz_wplate(
     uwagi: str,
     *,
     kontekst: Kontekst,
-) -> int:
+) -> uslugi_podatki.WynikZapisuWplaty:
     """Napisy wpisane w oknie idą PROSTO do warstwy usług — parsowanie
     kwoty i daty siedzi tam, po stronie domeny (`uslugi.podatki
     .zapisz_wplate`), bo `gui/**` nie wolno importować `decimal`
     (test architektury, reguła 3)."""
-    return uslugi_podatki.zapisz_wplate(
+    return uslugi_podatki.zapisz_wplate_i_tytul(
         cfg,
         conn,
         kontekst=kontekst,

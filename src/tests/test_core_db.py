@@ -132,6 +132,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0104_umowa_wymiar_etatu",
         "0110_zawiadomienie_zaw_nr",
         "0111_zaplata_bez_rachunku",
+        "0112_wplata_doplata_z_zeznania",
         "0114_wynagrodzenie_natura",
         "0116_okres_podstawa_etatu",
         "0121_zakup_ksef_data_wykonania",

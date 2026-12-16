@@ -438,6 +438,47 @@ def test_przycisk_kod_qr_zapisuje_png_i_pokazuje_podglad(qtbot, tmp_path, pomost
         watek.wait()
 
 
+def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Kod QR zaliczki PIT (przycisk w wierszu tabeli) niesie tytuł z tego samego źródła co
+    ekran: przy podatku liniowym symbol `PPL` (`uslugi.podatki.symbol_zaliczki_pit`)."""
+    from PySide6.QtCore import Qt
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        pokazane = []
+
+        class AtrapkaDialogu:
+            def __init__(self, wynik, *, tryb_zdalny, parent=None, obraz=None):
+                self.wynik = wynik
+                self.tryb_zdalny = tryb_zdalny
+                pokazane.append(self)
+
+            def exec(self):
+                return 0
+
+        monkeypatch.setattr(
+            "eliczydlo.gui.screens.platnosci_miesiaca._KodQRDialog", AtrapkaDialogu
+        )
+        wiersz_pit = next(
+            w
+            for w in range(ekran._tabela.rowCount())
+            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "PIT-36L"
+        )
+        przycisk = ekran._tabela.cellWidget(wiersz_pit, _INDEKS_KOD_QR)
+        assert przycisk is not None
+        qtbot.mouseClick(przycisk, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
+
+        assert pokazane[0].wynik.tytul == f"PPL 26M08 / NIP {cfg.firma_nip}"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odmowa_kodu_qr_nie_czysci_tabeli_i_zwraca_przycisk(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Brak rachunku składkowego w configu to odmowa JEDNEJ pozycji: okno
     komunikatu to pokazuje, ale tabela zobowiązań kroku 6 zostaje, a

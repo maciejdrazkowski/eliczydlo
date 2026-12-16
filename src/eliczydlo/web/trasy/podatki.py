@@ -439,7 +439,7 @@ def zapisz_wplate(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_wplaty = polecenia.zapisz_wplate(
+            wynik = polecenia.zapisz_wplate(
                 kon.cfg,
                 kon.conn,
                 rodzaj.strip(),
@@ -449,7 +449,8 @@ def zapisz_wplate(
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
             )
-            return {"tekst": f"Zapisano wpłatę (wpis #{id_wplaty}). Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+            zdanie = f" {wynik.zdanie}" if wynik.zdanie else ""
+            return {"tekst": f"Zapisano wpłatę (wpis #{wynik.id}).{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "podatki_wplata", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)

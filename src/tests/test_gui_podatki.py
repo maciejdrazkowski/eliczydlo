@@ -217,11 +217,13 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
     assert ekran._wybor_rodzaju_wplaty.count() == 0
     with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
         ekran.odswiez()
-    assert ekran._wybor_rodzaju_wplaty.count() == 3
-    assert "zaliczka_cit" not in {
+    assert ekran._wybor_rodzaju_wplaty.count() == 4
+    rodzaje_okna = {
         ekran._wybor_rodzaju_wplaty.itemData(i)
         for i in range(ekran._wybor_rodzaju_wplaty.count())
     }
+    assert "zaliczka_cit" not in rodzaje_okna
+    assert "doplata_z_zeznania" in rodzaje_okna
 
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")
@@ -259,6 +261,62 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
         rok=2026,
         do_miesiaca="2026-08",
     ) == Decimal("432.54")
+
+
+def test_zapis_doplaty_pokazuje_tytul_przelewu_w_potwierdzeniu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, tmp_path
+):
+    """Po zapisie dopłaty z zeznania okno pokazuje tytuł przelewu z formularzem zależnym od
+    formy na koniec roku (liniowy: PIT-36L, okres RRR), ten sam co CLI i strona."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg, watek = watek_gotowy
+    # Profil zapisuje osobne połączenie: `watek.conn` należy do wątku bazy i nie zapisuje z wątku głównego.
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="zwolniony",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="2213",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranPodatki(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
+        ekran.odswiez()
+
+    pokazane: list[tuple[str, str]] = []
+
+    class AtrapkaQMessageBox:
+        @staticmethod
+        def information(_rodzic, tytul, tresc):
+            pokazane.append((tytul, tresc))
+
+    monkeypatch.setattr("eliczydlo.gui.screens.podatki.QMessageBox", AtrapkaQMessageBox)
+    ekran._wybor_rodzaju_wplaty.setCurrentIndex(
+        ekran._wybor_rodzaju_wplaty.findData("doplata_z_zeznania")
+    )
+    ekran._pole_data_wplaty.setText("2027-04-20")
+    ekran._pole_okres_wplaty.setText("2026-12")
+    ekran._pole_kwota_wplaty.setText("1234,56")
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == "podatki_wplaty_lista",
+    ):
+        ekran._przycisk_zapisz_wplate.click()
+
+    assert pokazane == [
+        ("Zapisano wpłatę", f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {cfg.firma_nip}.")
+    ]
 
 
 def test_zapis_wplaty_uniewaznia_pokazane_kwoty_zamiast_zostawiac_nieaktualne(

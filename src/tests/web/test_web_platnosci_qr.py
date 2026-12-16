@@ -158,6 +158,37 @@ def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):
     assert klient.get("/platnosci/qr-przelew").status_code == 405
 
 
+def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Kod QR zaliczki PIT z przycisku strony niesie tytuł z symbolem formy (przy podatku
+    liniowym `PPL`). Tytuł zapisuje się w dzienniku z kodem (`dane_po`), więc czytamy go stamtąd."""
+    import json
+
+    from datetime import date
+
+    from eliczydlo.podatki import profil as podatki_profil
+    from tests.web.pomocnicze_miesiaca import zasiej_przychod
+
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    baza_ksiegowa.commit()
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+
+    odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="zaliczka_pit")
+    assert odp.status_code == 200 and odp.content.startswith(b"\x89PNG\r\n\x1a\n")
+    (dane_po,) = baza_ksiegowa.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'qr_przelew_zapisany' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert json.loads(dane_po)["tytul"] == f"PPL {OKRES[2:4]}M{OKRES[5:7]} / NIP {ustawienia.cfg.firma_nip}"
+
+
 def test_bez_csrf_odmowa(klient, csrf_sesji):
     odp = klient.post(
         "/platnosci/qr-przelew",
