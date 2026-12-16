@@ -255,8 +255,9 @@ def _zdrowotna_ryczalt(
 ) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal]:
     """Składka zdrowotna ryczałtu za `okres` z ewidencji (art. 81 ust. 2f): ta sama usługa co
     okno i strona, `uslugi.ryczalt.skladka_zdrowotna_miesiaca`. Podstawa wymiaru to procent przeciętnego
-    wynagrodzenia, nie dochód; wpisujemy ją w miejsce dochodu, bo blok XI DRA niesie podstawę wymiaru
-    składki zdrowotnej (decyzja w raporcie)."""
+    wynagrodzenia, nie dochód. Wpisujemy ją w miejsce dochodu, czyli w to samo pole bloku XI, w którym
+    liniowy niesie dochód. Zgodność tego pola z wytycznymi ZUS dla ryczałtu NIE jest zweryfikowana:
+    to decyzja właściciela do sprawdzenia przed złożeniem pliku."""
     wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres)
     return (
         deklaracja.SkladkaZaMiesiacWgProfilu(
@@ -283,7 +284,19 @@ def _zdrowotna_wlasciciela(
     przychodów ewidencji (`_zdrowotna_ryczalt`), a nie z dochodu."""
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     if deklaracja.forma_na_dzien(conn, pierwszy_dzien) == "ryczalt":
-        return _zdrowotna_ryczalt(conn, okres)
+        wynik_ryczaltu, podstawa_ryczaltu = _zdrowotna_ryczalt(conn, okres)
+        # Ta sama zasada co dla liniowego, bez minimum: podstawa ryczałtu to już 60 % i więcej
+        # przeciętnego wynagrodzenia (art. 81 ust. 2f), a nie podstawa minimalna.
+        oczekiwana_ryczaltu = (podstawa_ryczaltu * wynik_ryczaltu.stopa).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if wynik_ryczaltu.skladka != oczekiwana_ryczaltu:
+            raise NieprawidloweDaneError(
+                f"Składka ryczałtu {wynik_ryczaltu.skladka} zł nie zgadza się z podstawą "
+                f"{podstawa_ryczaltu} zł × {wynik_ryczaltu.stopa} (oczekiwano {oczekiwana_ryczaltu} zł).",
+                kod="zus.dra_kedu",
+            )
+        return wynik_ryczaltu, podstawa_ryczaltu
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
         conn, okres, skladki_spoleczne=tryb.odliczenie_pit
     )
