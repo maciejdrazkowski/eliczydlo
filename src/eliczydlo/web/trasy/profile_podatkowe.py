@@ -54,6 +54,7 @@ KOLUMNY_ZAWIESZEN = (
     Kolumna("od", "Od"),
     Kolumna("do", "Do"),
     Kolumna("podstawa", "Podstawa"),
+    Kolumna("kasowe", "Metoda kasowa (art. 14c)"),
 )
 
 KOLUMNY = (
@@ -104,6 +105,7 @@ def profile_podatkowe(request: Request) -> Response:
                 "od": z.od.isoformat(),
                 "do": z.do.isoformat() if z.do else "odwołania",
                 "podstawa": z.podstawa,
+                "kasowe": {True: "tak", False: "nie", None: "brak odpowiedzi"}[z.przychody_kasowe],
             }
             for z in dane.zawieszenia
         ]
@@ -146,6 +148,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_podstawa": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
+            "token_kasowe_zawieszenie": operacje.nowy_token(),
         },
     )
 
@@ -396,6 +399,35 @@ def dodaj_zawieszenie(
         EKRAN,
         operacja="zawieszenie_dodaj",
         tytul="Zawieszenie działalności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie/kasowe")
+def kasowe_zawieszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawieszenie_id: int = Form(...),
+    przychody_kasowe: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"okres zawieszenia": str(zawieszenie_id), "metoda kasowa (art. 14c)": przychody_kasowe})
+        polecenia.ustaw_przychody_kasowe_zawieszenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: metoda kasowa w okresie zawieszenia nr {zawieszenie_id}"),
+            zawieszenie_id=zawieszenie_id,
+            kasowe=przychody_kasowe == "tak",
+        )
+        return f"Zapisano metodę kasową w okresie zawieszenia nr {zawieszenie_id}: {przychody_kasowe}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zawieszenie_kasowe",
+        tytul="Metoda kasowa w okresie zawieszenia",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

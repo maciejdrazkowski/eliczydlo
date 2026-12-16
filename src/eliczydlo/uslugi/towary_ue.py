@@ -16,9 +16,10 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
-
 
 def _data(nazwa: str, tekst: str) -> date:
     try:
@@ -48,23 +49,31 @@ def zapisz_wnt(
     waluta: str,
     kwota: str,
     stawka_vat: str,
+    odliczenie: str | None,
     kurs: str | None = None,
     tabela_nbp: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
-    (K_23/K_24 i K_42/K_43) oraz do informacji VAT-UE (grupa 2)."""
+    (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2)."""
     with operacja(conn, kontekst):
+        dostawa = _data("Data dostawy", data_dostawy)
+        wystawienie = _data("Data wystawienia", data_wystawienia)
+        prawo, proporcja = prawo_do_odliczenia(
+            conn, odliczenie, obowiazek_wdt(dostawa, wystawienie).year
+        )
         return rv_nabycie.zapisz_wnt(
             conn,
             dowod=dowod,
             nazwa_dostawcy=nazwa_dostawcy,
             kraj_dostawcy=kraj_dostawcy,
             nr_vat_dostawcy=nr_vat_dostawcy,
-            data_dostawy=_data("Data dostawy", data_dostawy),
-            data_wystawienia=_data("Data wystawienia", data_wystawienia),
+            data_dostawy=dostawa,
+            data_wystawienia=wystawienie,
             waluta=waluta,
             kwota=parsuj_kwote(kwota),
             stawka_vat=stawka_vat,
+            prawo_do_odliczenia=prawo,
+            proporcja=proporcja,
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
         )
@@ -80,21 +89,44 @@ def zapisz_import(
     waluta: str,
     kwota: str,
     stawka_vat: str,
+    odliczenie: str | None,
     kurs: str | None = None,
     tabela_nbp: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
-    """Import towarów rozliczany w deklaracji: K_25/K_26 i K_42/K_43 z IMP."""
+    """Import towarów rozliczany w deklaracji: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
+        dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
+        prawo, proporcja = prawo_do_odliczenia(conn, odliczenie, dopuszczenie.year)
         return rv_nabycie.zapisz_import(
             conn,
             dowod=dowod,
             nazwa_dostawcy=nazwa_dostawcy,
-            data_dopuszczenia=_data("Data dopuszczenia", data_dopuszczenia),
+            data_dopuszczenia=dopuszczenie,
             waluta=waluta,
             kwota=parsuj_kwote(kwota),
             stawka_vat=stawka_vat,
+            prawo_do_odliczenia=prawo,
+            proporcja=proporcja,
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
+        )
+
+
+def ustaw_odliczenie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nabycie_id: int,
+    odliczenie: str | None,
+) -> None:
+    """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
+    Ta sama funkcja dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        prawo, proporcja = prawo_do_odliczenia(
+            conn, odliczenie, rv_nabycie.rok_obowiazku(conn, nabycie_id)
+        )
+        rv_nabycie.ustaw_odliczenie(
+            conn, nabycie_id=nabycie_id, prawo_do_odliczenia=prawo, proporcja=proporcja
         )
 
 

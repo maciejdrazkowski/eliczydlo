@@ -264,6 +264,7 @@ KUP_PODWYZSZONE = "kup_podwyzszone"
 KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
 RYCZALT_ZLECENIA_STAWKA = "ryczalt_zlecenia_stawka"
 RYCZALT_ZLECENIA_PROG = "ryczalt_zlecenia_prog"
+PIT_ZRYCZALT_30A_STAWKA = "pit_zryczalt_30a_stawka"
 ZWOLNIENIE_MLODYCH_LIMIT = "zwolnienie_mlodych_limit"
 ZWOLNIENIE_MLODYCH_WIEK = "zwolnienie_mlodych_wiek"
 #: Zwolnienia z art. 21 ust. 1 pkt 152–154: liczba lat z pkt 152 (od roku powrotu), liczba dzieci z pkt 153
@@ -375,6 +376,7 @@ VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
+VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -1969,6 +1971,20 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=PIT_ZRYCZALT_30A_STAWKA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 1 pkt 1–4 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 19% zryczałtowany "
+            "podatek od odsetek od pożyczek, odsetek i dyskonta od papierów wartościowych, odsetek "
+            "od środków na rachunku i dywidend. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 1"),
+        ),
+    ),
+    Regula(
         klucz=ZWOLNIENIE_MLODYCH_LIMIT,
         wartosc=Decimal("85528.00"),
         obowiazuje_od=date(2022, 1, 1),
@@ -2288,7 +2304,10 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 7 ust. 5 pkt 1 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): kwota odliczenia "
             "straty w roku nie może przekroczyć 50% jej wysokości. Zakres dat od 1.01.2026 "
-            "jak w zleceniu wdrożenia; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+            "jak przy pozostałych regułach straty CIT. Sprawdzone 16.12.2026 w tekście jednolitym: "
+            "„obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie "
+            "następujących pięciu latach podatkowych, z tym że kwota obniżenia w którymkolwiek z tych "
+            "lat nie może przekroczyć 50 % wysokości tej straty, albo”."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
@@ -2303,7 +2322,10 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 7 ust. 5 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): jednorazowe "
             "odliczenie straty do 5 000 000 zł w jednym z pięciu lat. Zakres dat jak przy "
-            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+            "CIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 16.12.2026 w tekście jednolitym: „o kwotę "
+            "nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych "
+            "latach tego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat "
+            "nie może przekroczyć 50 % wysokości tej straty”."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
@@ -2318,7 +2340,8 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 7 ust. 5 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): odliczenie w pięciu "
             "kolejnych latach podatkowych po roku powstania straty. Zakres dat jak przy "
-            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+            "CIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 16.12.2026 w tekście jednolitym: „najbliższych "
+            "kolejno po sobie następujących pięciu latach podatkowych”."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
@@ -2806,6 +2829,23 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_VAT,
         podstawy=(
             Podstawa("DU/2004/535", "art. 91 ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_MIESIECY_KOREKTY_7C,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 91 ust. 7c ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): korekty "
+            "z ust. 7 nie dokonuje się, jeżeli od końca okresu rozliczeniowego, w którym "
+            "wydano towar do użytkowania, upłynęło 12 miesięcy (ust. 7b z zastrzeżeniem ust. 7c). "
+            "Sprawdzone 16.12.2026 w tekście z ELI. Wcześniejszego brzmienia ustępu nie "
+            "przeglądano, więc data początku to wejście w życie ustawy z 2004 r."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 91 ust. 7c"),
         ),
     ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
@@ -3937,6 +3977,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     RYCZALT_ZLECENIA_STAWKA: "art. 30 ust. 1 pkt 5a ustawy o PIT (12% przychodu)",
     RYCZALT_ZLECENIA_PROG: "art. 30 ust. 1 pkt 5a ustawy o PIT (należność do 200 zł)",
+    PIT_ZRYCZALT_30A_STAWKA: "art. 30a ust. 1 pkt 1–4 ustawy o PIT (19% przychodu)",
     ZWOLNIENIE_MLODYCH_LIMIT: "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (roczny limit 85 528 zł)",
     ZWOLNIENIE_MLODYCH_WIEK: "art. 21 ust. 1 pkt 148 ustawy o PIT (wiek 26 lat)",
     ZWOLNIENIE_POWROT_LAT: "art. 21 ust. 1 pkt 152 ustawy o PIT (cztery lata od powrotu)",
@@ -4104,6 +4145,7 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości "
         "i prawa wieczystego użytkowania gruntu)"
     ),
+    VAT_MIESIECY_KOREKTY_7C: "art. 91 ust. 7c ustawy o VAT (12 miesięcy od końca okresu oddania)",
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",
     RYCZALT_STAWKA_PKT_2A: "art. 12 ust. 1 pkt 2a ustawy o zryczałtowanym podatku dochodowym (stawka 14%)",

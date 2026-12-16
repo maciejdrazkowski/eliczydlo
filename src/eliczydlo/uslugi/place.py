@@ -39,12 +39,14 @@ from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import ekwiwalent as place_ekwiwalent
 from eliczydlo.place import obliczenia
 from eliczydlo.place import pit11 as place_pit11
+from eliczydlo.place import pit8ar as place_pit8ar
 from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
 from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
+from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
@@ -1499,6 +1501,19 @@ def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_nal
     )
 
 
+def _zasilek_macierzynski_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> Decimal:
+    """Część zasiłku płatnika, która jest zasiłkiem macierzyńskim (kody 311, 319, 327). Tylko ona wchodzi
+    do zwolnienia z art. 21 ust. 1 pkt 148 i 152–154; zasiłek chorobowy i pozostałe są opodatkowane."""
+    return sum(
+        (
+            z.kwota
+            for z in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac_naleznosci)
+            if z.kwota is not None and z.kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO
+        ),
+        Decimal(0),
+    )
+
+
 def _kwota_grosze(tekst: str, pole: str) -> Decimal:
     """Kwota dodatnia z dokładnie dwoma miejscami po przecinku: wejście pozycji zapisuje się w groszach."""
     kwota = _kwota(tekst, pole)
@@ -1657,6 +1672,7 @@ def _licz_pozycje(
     brutto: Decimal,
     wynagrodzenie_chorobowe: Decimal,
     zasilek_platnika: Decimal,
+    zasilek_macierzynski: Decimal,
     pierwszy: date,
     ostatni: date,
     data_wyplaty: date,
@@ -1813,6 +1829,27 @@ def _licz_pozycje(
         stawki=stawki,
         wykorzystane=wykorzystane + zwolniony,
     )
+    # Zasiłek macierzyński (art. 21 ust. 1 pkt 148 lit. e i pkt 152–154 lit. d) stoi w tym samym rocznym limicie
+    # co wynagrodzenie. Wynagrodzenie i wpłata PPK idą pierwsze, więc zasiłek dostaje resztę limitu.
+    zasilek_zw_148 = _zwolnienie_mlodych(
+        umowa,
+        brutto=zasilek_macierzynski,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        stawki=stawki,
+        wykorzystane=wykorzystane + zwolniony + zwolniony_152,
+    )
+    zasilek_zw_152 = _zwolnienie_152_154(
+        umowa,
+        brutto=zasilek_macierzynski - zasilek_zw_148,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        plec=obliczenia.plec_z_pesel(pesel),
+        stawki=stawki,
+        wykorzystane=wykorzystane + zwolniony + zwolniony_152 + zasilek_zw_148,
+    )
+    zwolniony += zasilek_zw_148
+    zwolniony_152 += zasilek_zw_152
     # Roczny limit KUP twórcy (art. 22 ust. 9a): pierwszy przedział skali, pomniejszony o KUP
     # twórcy już zatwierdzone w roku wypłaty. Przycięcie jest wynikiem przepisu, nie zgadywaniem.
     limit_kup = None
@@ -1826,7 +1863,12 @@ def _licz_pozycje(
         stala_pracy = Decimal("0")
         if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
             stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
-        zwolniony_pracy = (zwolniony + zwolniony_152) if umowa.rodzaj == "umowa_o_prace" else Decimal("0")
+        # Zasiłek macierzyński nie jest przychodem ze stosunku pracy, więc jego zwolnienie tu nie wchodzi.
+        zwolniony_pracy = (
+            zwolniony + zwolniony_152 - zasilek_zw_148 - zasilek_zw_152
+            if umowa.rodzaj == "umowa_o_prace"
+            else Decimal("0")
+        )
         limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
 
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
@@ -1943,7 +1985,7 @@ def dodaj_pozycje_listy_plac(
     dni_przepracowane_tekst: str | None = None,
 ) -> int:
     """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
-    w gotówce; `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
+    w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
     samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
     w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
     `podstawa_etatu_tekst` (zbieg z etatem) i `godziny_tekst` (zlecenie) są wejściem pozycji,
@@ -1969,7 +2011,11 @@ def dodaj_pozycje_listy_plac(
             f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
         )
     _sprawdz_zarzad_u_innego_platnika(umowa)
-    brutto = _kwota(brutto_tekst, "Brutto")
+    zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
+    # Zasiłek płatnika bez wynagrodzenia w miesiącu (cała należność to zasiłek) to pozycja z brutto 0.
+    brutto = (
+        _nieujemna_kwota(brutto_tekst, "Brutto") if zasilek_platnika else _kwota(brutto_tekst, "Brutto")
+    )
     data_rachunku: date | None = None
     if data_rachunku_tekst is not None and data_rachunku_tekst.strip():
         data_rachunku = _data(data_rachunku_tekst, "Data rachunku")
@@ -2027,7 +2073,8 @@ def dodaj_pozycje_listy_plac(
         umowa=umowa,
         brutto=brutto,
         wynagrodzenie_chorobowe=_wynagrodzenie_chorobowe(conn, lista_id, umowa_id),
-        zasilek_platnika=_zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci),
+        zasilek_platnika=zasilek_platnika,
+        zasilek_macierzynski=_zasilek_macierzynski_umowy(conn, umowa_id, lista.miesiac_naleznosci),
         pierwszy=pierwszy,
         ostatni=ostatni,
         data_wyplaty=lista.data_wyplaty,
@@ -3272,6 +3319,14 @@ def _sprawdz_nieobecnosci_przed_zatwierdzeniem(
             )
 
 
+def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
+    """Umowa o dzieło bez związku z własnym pracodawcą nie ma tytułu ubezpieczenia (art. 6 ust. 1
+    u.s.u.s. nie wymienia jej, a art. 8 ust. 2a robi wyjątek tylko dla własnego pracodawcy, co kartoteka
+    sprawdza przy zapisie). Jej pozycja idzie do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny rodzaj bez
+    kodu to odmowa."""
+    return umowa.rodzaj == "umowa_o_dzielo"
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3338,7 +3393,7 @@ def zatwierdz_liste_plac(
                 "wskazującej nieistniejącą umowę.",
                 kod="place.umowa",
             )
-        if umowa.kod_tytulu is None:
+        if umowa.kod_tytulu is None and not _bez_ubezpieczen(umowa):
             raise NieprawidloweDaneError(
                 f"Umowa nr {umowa.id} nie ma kodu tytułu — nie da się jej zgłosić "
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
@@ -3381,12 +3436,13 @@ def zatwierdz_liste_plac(
     with operacja(conn, kontekst), transakcja(conn):
         for pozycja in pozycje:
             umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
-            if umowa is None or umowa.kod_tytulu is None:
+            if umowa is None or (umowa.kod_tytulu is None and not _bez_ubezpieczen(umowa)):
                 raise NieprawidloweDaneError(
-                    "Umowa pozycji zniknęła w trakcie zatwierdzania.",
+                    "Umowa pozycji zniknêła w trakcie zatwierdzania.",
                     kod="place.umowa",
                 )
-            lista_plac.ustaw_kod_tytulu(conn, pozycja.id, umowa.kod_tytulu)
+            if umowa.kod_tytulu is not None:
+                lista_plac.ustaw_kod_tytulu(conn, pozycja.id, umowa.kod_tytulu)
         lista_plac.zatwierdz(conn, lista_id, dnia)
         dziennik.zapisz(
             conn,
@@ -4852,6 +4908,145 @@ def zapisz_pit4r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisi
         katalog.mkdir(parents=True, exist_ok=True)
         _zapisz_plik(sciezka, xml)
     return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
+
+
+def wpisz_przychod_pit8ar(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+    kwota: Decimal,
+) -> None:
+    """Kwota przychodu płatnika za wiersz PIT-8AR i miesiąc wypłaty (art. 30a ust. 1 ustawy o PIT).
+
+    Odmowa, gdy rok jest przed 2024 (wzór 14), wiersz nie jest obsługiwany, miesiąc jest spoza
+    1-12, kwota ujemna albo ma więcej niż dwa miejsca po przecinku. Ponowny wpis tego samego
+    wiersza i miesiąca zastępuje poprzedni."""
+    if rok < podatki_pit8ar.ROK_PIERWSZY:
+        raise NieprawidloweDaneError(
+            f"PIT-8AR za {rok} r. nie ma wzoru w programie: wzór 14 stosuje się od dochodów 2024 r.",
+            kod="place.pit8ar_rok",
+        )
+    if wiersz not in podatki_pit8ar.WIERSZE:
+        raise NieprawidloweDaneError(
+            f"Wiersz {wiersz} PIT-8AR program nie wypełnia: ma stawkę w rejestrze reguł tylko dla "
+            f"wierszy {', '.join(map(str, podatki_pit8ar.WIERSZE))} (art. 30a ust. 1 pkt 1-4 ustawy o PIT).",
+            kod="place.pit8ar_wiersz",
+        )
+    if not 1 <= miesiac <= 12:
+        raise NieprawidloweDaneError(
+            "Miesiąc wypłaty w PIT-8AR musi być z przedziału 1-12.", kod="place.pit8ar_miesiac"
+        )
+    if kwota < 0:
+        raise NieprawidloweDaneError("Kwota przychodu w PIT-8AR jest ujemna.", kod="place.pit8ar_kwota")
+    if kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            "Kwota przychodu w PIT-8AR ma więcej niż dwa miejsca po przecinku.", kod="place.pit8ar_kwota"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_pit8ar.zapisz_przychod(conn, rok, wiersz, miesiac, kwota)
+        dziennik.zapisz(
+            conn,
+            operacja="pit8ar_przychod",
+            encja="pit8ar",
+            dane_po={"rok": rok, "wiersz": wiersz, "miesiac": miesiac, "kwota": f"{kwota:.2f}"},
+        )
+
+
+def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
+    """Plik PIT-8AR za `rok` z wpisanych przychodów (wiersze 14-17).
+
+    Zwraca `(xml, wydruk kontrolny)`. Podatek wiersza liczy się z ze stawki z rejestru reguł
+    obowiązującej w miesiącu wypłaty i zaokrągla do złotego, a wynagrodzenie płatnika z tego
+    samego miesiąca. Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok),
+    nie ma żadnego wpisu za rok albo brakuje danych podmiotu lub kodu urzędu skarbowego."""
+    if dzisiaj < date(rok + 1, 1, 1):
+        raise NieprawidloweDaneError(
+            f"Rok {rok} się nie skończył (dziś {dzisiaj.strftime('%d.%m.%Y')}). PIT-8AR wykazuje "
+            f"kwoty za cały rok, więc zbuduj go po 31 grudnia {rok}.",
+            kod="place.pit8ar",
+        )
+    przychody = place_pit8ar.przychody_roku(conn, rok)
+    if not przychody:
+        raise NieprawidloweDaneError(
+            f"Nie wpisano przychodów PIT-8AR za {rok} r.: nie ma czego wykazać.", kod="place.pit8ar"
+        )
+    podatki: dict[int, list[int]] = {w: [0] * 12 for w in podatki_pit8ar.WIERSZE}
+    for (wiersz, miesiac), kwota in przychody.items():
+        if wiersz not in podatki:
+            raise NieprawidloweDaneError(
+                f"W bazie jest przychód w wierszu {wiersz}, którego program nie wypełnia.",
+                kod="place.pit8ar_wiersz",
+            )
+        stawka = rejestr_regul.wartosc(rejestr_regul.PIT_ZRYCZALT_30A_STAWKA, date(rok, miesiac, 1))
+        podatki[wiersz][miesiac - 1] = int(podatki_pit8ar.wiersz_pit8ar(kwota, stawka).podatek)
+    wynagrodzenia = [
+        _wynagrodzenie_platnika(
+            sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE),
+            rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)),
+        )
+        for m in range(12)
+    ]
+
+    platnik: pit4r.Platnik
+    if cfg.forma_prawna == "jdg":
+        platnik = pit4r.PlatnikFizyczny(
+            nip=cfg.firma_nip,
+            imie=cfg.podatnik_imie,
+            nazwisko=cfg.podatnik_nazwisko,
+            data_urodzenia=cfg.podatnik_data_urodzenia,
+        )
+    else:
+        platnik = pit4r.PlatnikNiefizyczny(nip=cfg.firma_nip, pelna_nazwa=cfg.firma_nazwa)
+
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=date(rok, 1, 1),
+        ostatni_dzien_okresu=date(rok, 12, 31),
+        data_wytworzenia=dzisiaj,
+    )
+    xml = podatki_pit8ar.buduj_xml(
+        rok=rok,
+        platnik=platnik,
+        kod_urzedu=kod_urzedu,
+        podatki=podatki,
+        wynagrodzenia=wynagrodzenia,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    return xml, podatki_pit8ar.wydruk_kontrolny(rok, podatki, wynagrodzenia)
+
+
+def przychody_pit8ar(conn: sqlite3.Connection, rok: int) -> dict[tuple[int, int], Decimal]:
+    """Wpisane kwoty PIT-8AR za rok według pary (wiersz, miesiąc); do wyświetlenia, bez liczenia."""
+    return place_pit8ar.przychody_roku(conn, rok)
+
+
+@dataclass(frozen=True)
+class PlikPit8ar:
+    """Zapisany XML PIT-8AR za rok: ścieżka na dysku programu, SHA-256 pliku i wydruk kontrolny."""
+
+    rok: int
+    sciezka: Path
+    sha256: str
+    wydruk: str
+
+
+def zapisz_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> PlikPit8ar:
+    """XML PIT-8AR z `zbuduj_pit8ar` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit8ar/`.
+
+    Nazwa zaczyna się od SHA-256 treści, jak przy PIT-4R. Odmowa `zbuduj_pit8ar` zostawia
+    katalog nietknięty."""
+    xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    skrot = hashlib.sha256(xml).hexdigest()
+    katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
+    sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
+    if not sciezka.exists():
+        katalog.mkdir(parents=True, exist_ok=True)
+        _zapisz_plik(sciezka, xml)
+    return PlikPit8ar(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 
 @dataclass(frozen=True)

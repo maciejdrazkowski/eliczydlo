@@ -24,7 +24,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
@@ -364,8 +364,12 @@ def test_podstawa_roczna_bez_przychodow_i_kosztow_z_zawieszenia(miesieczny):
             " VALUES (2027, ?, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, ?)",
             (lp, data[:7], data, przychod, koszt),
         )
-    # Przychód 500 i koszt 200 z dni zawieszenia wychodzą z podstawy rocznej
-    # składki zdrowotnej (art. 81 ust. 2zd pkt 1 ustawy o zdrowotnej).
+    # Przychód 500 w zawieszeniu bez odpowiedzi o metodę kasową (art. 14c PIT) to odmowa:
+    # nie wiadomo, czy zostaje w podstawie (art. 81 ust. 2zd pkt 1 ustawy o zdrowotnej).
+    with pytest.raises(PodatkiError, match="ustaw-kasowe --id 1 --przychody-kasowe tak|nie"):
+        skladka_roczna._przychod_i_koszt_zawieszony(conn, 2027)
+    # Odpowiedź „nie”: przychód 500 i koszt 200 z dni zawieszenia wychodzą z podstawy rocznej.
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 0")
     assert skladka_roczna._przychod_i_koszt_zawieszony(conn, 2027) == (
         Decimal("500.00"),
         Decimal("200"),
@@ -602,6 +606,7 @@ def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None
         nazwa_dostawcy="Dostawca Alfa Ireland, Limited",
         kraj_dostawcy="IE",
         nr_vat_dostawcy="IE1234567FA",
+        odliczenie="pelne",
         data_wystawienia=dzien,
         data_wykonania=dzien,
         data_zaplaty=dzien,
@@ -781,3 +786,51 @@ def test_rejestr_krs_zapisuje_sie_i_odczytuje_po_wszystkich_migracjach(miesieczn
             "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, 'inny')",
             ("2027-05-01", "2027-06-30", "zle"),
         )
+def test_ustaw_przychody_kasowe_zapisuje_odpowiedz_i_dziennik(miesieczny):
+    """Odpowiedź z art. 14c PIT trafia do okresu i do dziennika z poprzednią wartością. Dwie zmiany,
+    dwa wpisy: dziennik pokazuje, kiedy odpowiedź się zmieniła."""
+    cfg, conn = miesieczny
+    id_okresu = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2026-08-01",
+        do_tekst="2026-09-30",
+        podstawa="wniosek testowy",
+    )
+    assert uslugi_zawieszenie.lista(conn)[0].przychody_kasowe is None
+
+    uslugi_zawieszenie.ustaw_przychody_kasowe(cfg, conn, kontekst_testowy(), id_okresu, kasowe=True)
+    assert uslugi_zawieszenie.lista(conn)[0].przychody_kasowe is True
+
+    uslugi_zawieszenie.ustaw_przychody_kasowe(cfg, conn, kontekst_testowy(), id_okresu, kasowe=False)
+    assert uslugi_zawieszenie.lista(conn)[0].przychody_kasowe is False
+    assert conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'zawieszenie_przychody_kasowe' ORDER BY id"
+    ).fetchall() == [
+        ('{"przychody_kasowe": null}', '{"przychody_kasowe": 1}'),
+        ('{"przychody_kasowe": 1}', '{"przychody_kasowe": 0}'),
+    ]
+
+
+def test_ustaw_przychody_kasowe_nieistniejacego_okresu_to_odmowa(miesieczny):
+    cfg, conn = miesieczny
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma okresu zawieszenia nr 7"):
+        uslugi_zawieszenie.ustaw_przychody_kasowe(cfg, conn, kontekst_testowy(), 7, kasowe=True)
+
+
+def test_cli_zawieszenie_ustaw_kasowe_pokazuje_odpowiedz_na_liscie(tmp_path, capsys):
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    conn.close()
+    konfiguracja = ["--config", str(tmp_path / "config.toml")]
+    assert main([*konfiguracja, "podatki", "zawieszenie", "dodaj", "--od", "2027-02-01",
+                 "--do", "2027-03-31", "--podstawa", "wniosek testowy"]) == 0
+    capsys.readouterr()
+
+    assert main([*konfiguracja, "podatki", "zawieszenie", "ustaw-kasowe", "--id", "1",
+                 "--przychody-kasowe", "tak"]) == 0
+    assert "Zapisano odpowiedź dla zawieszenia nr 1: przychody kasowe tak." in capsys.readouterr().out
+
+    assert main([*konfiguracja, "podatki", "zawieszenie", "lista"]) == 0
+    assert "metoda kasowa (art. 14c): tak" in capsys.readouterr().out

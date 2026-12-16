@@ -56,6 +56,7 @@ def vat_ue(request: Request, okres: str = "") -> Response:
             "token_odnotuj": operacje.nowy_token(),
             "token_posrednik": operacje.nowy_token(),
             "token_wnt": operacje.nowy_token(),
+            "token_odliczenie": operacje.nowy_token(),
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
             "token_stawka_krajowa": operacje.nowy_token(),
@@ -166,6 +167,7 @@ def nabycie_wnt(
     waluta: str = Form(""),
     kwota: str = Form(""),
     stawka: str = Form("23"),
+    odliczenie: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
 ) -> Response:
@@ -184,10 +186,12 @@ def nabycie_wnt(
             stawka,
             kurs or None,
             tabela or None,
+            odliczenie or None,
             kontekst=kon.kontekst("vat-ue: WNT"),
         )
         return [
-            f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł."
+            f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
+            f"{wynik.opis_odliczenia}."
         ]
 
     return uruchom(
@@ -211,6 +215,7 @@ def nabycie_import(
     waluta: str = Form(""),
     kwota: str = Form(""),
     stawka: str = Form("23"),
+    odliczenie: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
 ) -> Response:
@@ -226,10 +231,12 @@ def nabycie_import(
             stawka,
             kurs or None,
             tabela or None,
+            odliczenie or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
         )
         return [
-            f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł."
+            f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
+            f"{wynik.opis_odliczenia}."
         ]
 
     return uruchom(
@@ -270,6 +277,39 @@ def stawka_krajowa(
         EKRAN,
         operacja="vat_ue_stawka_krajowa",
         tytul="Stawka krajowa (dostawa wykazana po terminie dowodu)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/nabycie-odliczenie")
+def nabycie_odliczenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    nabycie_id: str = Form(""),
+    odliczenie: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not nabycie_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id nabycia (liczbę) z komunikatu odmowy przed zapisem prawa do odliczenia.",
+                kod="vat_ue.nabycie_id",
+            )
+        polecenia.ustaw_odliczenie_nabycia_ue(
+            kon.cfg,
+            kon.conn,
+            int(nabycie_id),
+            odliczenie or None,
+            kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
+        )
+        return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_odliczenie",
+        tytul="Prawo do odliczenia nabycia",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

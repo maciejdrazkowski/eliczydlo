@@ -17,7 +17,7 @@ from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 
@@ -30,17 +30,34 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _zmien(conn, faktura, *, data_zmiany, prawo, rok_oddania=None, nieruchomosc=False):
+def _zmien(
+    conn,
+    faktura,
+    *,
+    data_zmiany,
+    prawo,
+    rok_oddania=None,
+    nieruchomosc=False,
+    miesiac_oddania=None,
+    proporcja=None,
+):
     return korekty_vat.zmiana_przeznaczenia(
         conn,
         faktura_zakupu_id=faktura,
         data_zmiany=data_zmiany,
         prawo_do_odliczenia=prawo,
-        proporcja=None,
+        proporcja=proporcja,
         rok_oddania=rok_oddania,
+        miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
         kontekst=kontekst_testowy(),
     )
+
+
+def _srodek_do_15000(conn, *, netto, vat, data, prawo):
+    faktura = _dodaj_fakture_zakupu(conn, netto=netto, vat=vat, data=data)
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia=prawo, srodek_trwaly=True)
+    return faktura
 
 
 def test_srodek_20000_netto_przed_vat_daje_920_co_rok_od_01_2028(conn):
@@ -131,6 +148,21 @@ def test_brak_rodzaju_srodka_to_odmowa(conn):
     assert blad.value.kod == "korekty.brak_nieruchomosci"
 
 
+def test_zmiana_przed_rokiem_oddania_odmowa_bez_wpisu(conn):
+    # Zakup w 2026, oddanie w 2027, zmiana 20.12.2026 (prawo brak -> pełne). Okres korekty z ust. 2
+    # zaczyna się od 2027, więc to korekta z art. 91 ust. 7d, której program nie liczy: odmowa, bez wpisu.
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 12, 20), prawo="pelne", rok_oddania=2027)
+
+    assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
+    assert "ust. 7d" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_korekty").fetchone()[0] == 0
+
+
 def test_rok_oddania_bierze_sie_z_ewidencji_srodka(conn):
     # Ewidencja ma przyjęcie do użytkowania 15.05.2024, więc rok 2024 bierze się z niej i nie trzeba go
     # podawać. Wynik jak w przypadku z podanym rokiem: 3 x 2000 zł (art. 91 ust. 2).
@@ -191,15 +223,218 @@ def test_druga_zmiana_z_innym_rodzajem_srodka_to_odmowa(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
 
 
-def test_zmiana_przeznaczenia_srodek_o_wartosci_progowej_bez_korekty(conn):
-    # Netto 14 000 zł + VAT 1 000 zł nieodliczony = 15 000 zł: próg jest wyłączny (art. 91 ust. 2
-    # i 7a: korekty nie ma, gdy wartość początkowa nie przekracza 15 000 zł). Zmiana odmawia.
+def test_wartosc_rowna_15000_idzie_pod_ust_7b_brak_na_pelne_daje_plus_vat(conn):
+    # Netto 14 000 zł + VAT 1 000 zł nieodliczony = 15 000 zł. Próg jest wyłączny dla korekty
+    # wieloletniej (art. 91 ust. 2 i 7a), więc wartość równa 15 000 zł idzie pod ust. 7b i 7c.
+    # Oddany w 12.2026, zmiana 1.01.2027 na pełne: w 12 miesiącach od końca 12.2026, więc +1 000 zł
+    # w deklaracji za 2027-01.
+    oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="14000.00", vat="1000.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
 
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 1, 1), prawo="pelne", rok_oddania=2026, miesiac_oddania=12, nieruchomosc=None
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-01": Decimal("1000.00")}
+
+
+def test_srodek_12000_netto_oddany_03_2026_zmiana_10_2026_daje_minus_2760_w_10_2026(conn):
+    # Netto 12 000 zł, VAT 2 760 zł (23 %) odliczony w całości, wartość początkowa 12 000 zł (art. 91 ust. 7b).
+    # Oddany w 03.2026: okres kończy się 31.03.2026, 12 miesięcy upływa 31.03.2027. Zmiana w 10.2026 na
+    # czynności zwolnione (brak prawa): korekta w dół o cały VAT, 2 760 zł, w deklaracji za 10.2026 (ust. 7c).
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 10, 1), prawo="brak", rok_oddania=2026, miesiac_oddania=3, nieruchomosc=None
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-10": Decimal("-2760.00")}
+    _sprzedaz, zakup = korekty_vat.wiersze_okresu(conn, "2026-10")
+    assert [w.kwoty for w in zakup] == [{"k_44": Decimal("-2760.00")}]
+
+
+def test_ta_sama_zmiana_w_05_2027_po_12_miesiacach_nie_daje_korekty(conn):
+    # Od końca 03.2026 minęło już 12 miesięcy (31.03.2027), więc zmiana w 05.2027 nie daje korekty
+    # (art. 91 ust. 7c). Zmiana i tak zapisuje się w rejestrze, bo od niej liczy się stan po zmianie.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 5, 1), prawo="brak", rok_oddania=2026, miesiac_oddania=3, nieruchomosc=None
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def test_zmiana_w_ostatnim_miesiacu_terminu_03_2027_jeszcze_daje_korekte(conn):
+    # 12 miesięcy od końca okresu oddania 03.2026 kończy się 31.03.2027: zmiana 15.03.2027 mieści się w terminie.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 3, 15), prawo="brak", rok_oddania=2026, miesiac_oddania=3, nieruchomosc=None
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-03": Decimal("-2760.00")}
+
+
+def test_zmiana_w_pierwszym_miesiacu_po_terminie_04_2027_nie_daje_korekty(conn):
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 4, 1), prawo="brak", rok_oddania=2026, miesiac_oddania=3, nieruchomosc=None
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+
+
+def test_rozliczenie_kwartalne_przesuwa_koniec_okresu_do_konca_kwartalu(conn):
+    # Oddany w 05.2026 przy JPK kwartalnym: okres to II kwartał, koniec 30.06.2026, 12 miesięcy upływa
+    # 30.06.2027. Zmiana w 06.2027 mieści się w terminie (art. 91 ust. 7c), a przy miesięcznym byłaby po nim.
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-05-10", prawo="pelne")
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 6, 10), prawo="brak", rok_oddania=2026, miesiac_oddania=5, nieruchomosc=None
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("-2760.00")}
+
+
+def test_zmiana_brak_na_pelne_w_09_2026_daje_plus_vat_w_deklaracji_zmiany(conn):
+    # Zakup przy prawie 'brak' (wartość początkowa 12 000 + 2 760 = 14 760 zł ≤ 15 000 zł). Zmiana na pełne
+    # w 09.2026, oddany w 03.2026: korekta +2 760 zł w deklaracji za 2026-09 (art. 91 ust. 7 i 7c).
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="brak")
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 9, 1), prawo="pelne", rok_oddania=2026, miesiac_oddania=3, nieruchomosc=None
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-09": Decimal("2760.00")}
+
+
+def test_czesciowe_odliczenie_przy_wartosci_do_15000_to_odmowa_bez_wpisu(conn):
+    # Przy wartości do 15 000 zł częściowe odliczenie liczy się rocznie (art. 91 ust. 1 i 2 zdanie trzecie),
+    # a program tej korekty nie liczy: zmiana odmawia, zanim trafi do rejestru.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zmien(conn, faktura, data_zmiany=date(2027, 1, 1), prawo="pelne", rok_oddania=2027)
-    assert blad.value.kod == "korekty.prog_nieprzekroczony"
+        _zmien(
+            conn,
+            faktura,
+            data_zmiany=date(2026, 10, 1),
+            prawo="czesciowe",
+            proporcja=Decimal("0.5"),
+            rok_oddania=2026,
+            miesiac_oddania=3,
+            nieruchomosc=None,
+        )
+
+    assert blad.value.kod == "korekty.maly_czesciowe"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_do_15000_bez_miesiaca_oddania_to_odmowa(conn):
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 10, 1), prawo="brak", rok_oddania=2026, nieruchomosc=None)
+
+    assert blad.value.kod == "korekty.brak_miesiaca_oddania"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_do_15000_z_nieruchomoscia_to_odmowa(conn):
+    # Rodzaj nieruchomości przepis pyta tylko przy wartości powyżej 15 000 zł.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(
+            conn,
+            faktura,
+            data_zmiany=date(2026, 10, 1),
+            prawo="brak",
+            rok_oddania=2026,
+            miesiac_oddania=3,
+            nieruchomosc=True,
+        )
+
+    assert blad.value.kod == "korekty.nieruchomosc_zbedna"
+
+
+def test_do_15000_zmiana_przed_oddaniem_to_odmowa(conn):
+    # Zakup w 01.2026, oddany w 03.2026: zmiana w 02.2026 jest przed oddaniem, a ust. 7c liczy od oddania.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-01-10", prawo="pelne")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(
+            conn, faktura, data_zmiany=date(2026, 2, 15), prawo="brak", rok_oddania=2026, miesiac_oddania=3, nieruchomosc=None
+        )
+
+    assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
+
+
+def test_do_15000_bez_profilu_metody_jpk_to_odmowa(conn):
+    # Bez profilu nie wiadomo, czy podatnik jest kwartalny, a od tego zależy koniec okresu (ust. 7c).
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(
+            conn, faktura, data_zmiany=date(2026, 10, 1), prawo="brak", rok_oddania=2026, miesiac_oddania=3, nieruchomosc=None
+        )
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_do_15000_miesiac_bierze_sie_z_ewidencji_i_nie_moze_sie_z_nia_rozjechac(conn):
+    # Przyjęcie do użytkowania 20.03.2026 w ewidencji: miesiąc 3 bierze się z niej, bez podawania.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-03-10", prawo="pelne")
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Drukarka",
+        kst="491",
+        data_przyjecia=date(2026, 3, 20),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 10, 1), prawo="brak", nieruchomosc=None)
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-10": Decimal("-2760.00")}
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(
+            conn,
+            faktura,
+            data_zmiany=date(2026, 11, 1),
+            prawo="pelne",
+            miesiac_oddania=4,
+            nieruchomosc=None,
+        )
+    assert blad.value.kod == "korekty.miesiac_rozni_sie_od_ewidencji"
+
+
+def test_miesiac_oddania_przy_wartosci_powyzej_15000_to_odmowa(conn):
+    # Netto 20 000 zł + VAT 10 000 zł nieodliczony: wartość 30 000 zł, korekta wieloletnia (ust. 7a).
+    # Miesiąc oddania tu nie wchodzi w rachubę, więc program go nie przyjmuje.
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="10000.00", data="2024-06-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="pelne", rok_oddania=2024, miesiac_oddania=6)
+
+    assert blad.value.kod == "korekty.miesiac_zbedny"
 
 
 def test_paliwo_230_zl_vat_bez_ewidencji_odlicza_115_zl(conn):

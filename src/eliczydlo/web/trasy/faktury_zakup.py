@@ -95,6 +95,8 @@ ODLICZENIA = (
 )
 _KODY_ODLICZEN = frozenset(k for k, _ in ODLICZENIA)
 _KODY_KOLUMN = frozenset(k for k, _ in KOLUMNY_KOSZTU)
+#: Prawo do odliczenia z importu usług: te same kody co w usłudze (`uslugi.prawo_odliczenia`).
+ODLICZENIA_IMPORTU = ("pelne", "pojazd-50", "proporcja-art90", "brak")
 
 #: Zapisy środek trwały w formularzu reguły — jak przy księgowaniu.
 _TAK_NIE = (("nie", "Nie"), ("tak", "Tak"))
@@ -205,6 +207,7 @@ def faktury_zakup(request: Request) -> Response:
             "srodowisko": srodowisko.upper(),
             "token_pull": operacje.nowy_token(),
             "token_zagraniczna": operacje.nowy_token(),
+            "token_odliczenie_importu": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
@@ -379,6 +382,7 @@ def dodaj_zagraniczna(
     vat_do_kosztow: str = Form(""),
     kolumna_kosztu: str = Form(""),
     srodek_trwaly: str = Form(""),
+    odliczenie: str = Form(""),
     opis: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
@@ -388,6 +392,7 @@ def dodaj_zagraniczna(
     kolumna = kolumna_kosztu.strip()
     if kolumna not in _KODY_KOLUMN:
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
+    odliczenie_napis = _odliczenie_importu(odliczenie)
     vat_koszty = vat_do_kosztow.strip()
     if vat_koszty not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
@@ -425,6 +430,7 @@ def dodaj_zagraniczna(
                 kolumna_kosztu=kolumna,
                 # Pusty wybór = zwykły zakup: formularz zagraniczny nie miał tego pola.
                 srodek_trwaly=srodek_trwaly.strip() == "tak",
+                odliczenie=odliczenie_napis,
             )
             return {
                 "wynik": (
@@ -436,6 +442,45 @@ def dodaj_zagraniczna(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zagraniczny", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Faktura zagraniczna (poza KSeF)", wynik, stan)
+
+
+@router.post("/faktury-zakup/zagraniczna-odliczenie")
+def odliczenie_importu(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    odliczenie: str = Form(""),
+) -> Response:
+    """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
+    Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno."""
+    if not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z komunikatu odmowy JPK.")
+    odliczenie_napis = _odliczenie_importu(odliczenie)
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Import usług")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.ustaw_odliczenie_zakupu_zagranicznego(
+                kon.cfg,
+                kon.conn,
+                int(faktura_id),
+                odliczenie_napis,
+                kontekst=kon.kontekst(f"strona: prawo do odliczenia importu {faktura_id.strip()}"),
+            )
+            return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj
+        )
+    return odpowiedz_operacji(request, "Prawo do odliczenia importu", wynik, stan)
+
+
+def _odliczenie_importu(tekst: str) -> str | None:
+    """Pusty wybór to brak odpowiedzi (usługa odmówi tam, gdzie VAT jest), nie wartość domyślna."""
+    napis = tekst.strip()
+    if napis and napis not in ODLICZENIA_IMPORTU:
+        raise HTTPException(status_code=400, detail="Wybierz prawo do odliczenia VAT z listy.")
+    return napis or None
 
 
 @router.post("/faktury-zakup/dokument-wewnetrzny")

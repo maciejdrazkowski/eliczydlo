@@ -689,3 +689,35 @@ def test_metoda_kasowa_z_ekranu_bez_czynnego_vat_nie_zapisuje(qtbot, watek_gotow
     qtbot.waitUntil(lambda: any(i == _POL_METODA for i, _ in pomost_zadan.bledy), timeout=5000)
 
     assert _metoda_kasowa_w_bazie(sciezka_bazy, id_profilu) is None
+
+
+def test_okno_ustawia_metode_kasowa_okresu_zawieszenia(qtbot, watek_gotowy, monkeypatch):
+    """Przycisk „Metoda kasowa okresu” zapisuje odpowiedź (ta sama funkcja co CLI i strona) i pokazuje ją
+    w kolumnie tabeli; przed odpowiedzią kolumna mówi wprost, że jej nie ma."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-03-31")
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_zawieszen.item(0, 4).text() == "brak odpowiedzi"
+    assert not ekran._przycisk_kasowe_zawieszenia.isEnabled()
+    ekran._tabela_zawieszen.selectRow(0)
+    assert ekran._przycisk_kasowe_zawieszenia.isEnabled()
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(b for b in self.buttons() if b.text() == "Tak"),
+    )
+    ekran._ustaw_kasowe_zawieszenia()
+    qtbot.waitUntil(lambda: ekran._tabela_zawieszen.item(0, 4).text() == "tak", timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    assert [z.przychody_kasowe for z in uslugi_zawieszenie.lista(conn)] == [True]
+    conn.close()

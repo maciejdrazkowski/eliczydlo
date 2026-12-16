@@ -80,6 +80,7 @@ MAPA: dict[str, Wpis] = {
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
+    "ustaw_odliczenie_zakupu_zagranicznego": Wpis("faktury_zakup", "2"),
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
@@ -193,6 +194,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_posrednika_vat_ue": Wpis("vat_ue", "4"),
     "zapisz_wnt_ue": Wpis("vat_ue", "4"),
     "zapisz_import_ue": Wpis("vat_ue", "4"),
+    "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
     "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
     "zapisz_stawke_krajowa_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
@@ -214,6 +216,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
+    "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
@@ -250,6 +253,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
     "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
+    # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
+    "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
+    "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),
     # Ekran „Płace > DRA i RCA płatnika” (E5c, etap 5c, tor obu ksiąg): plik KEDU z osobami,
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.

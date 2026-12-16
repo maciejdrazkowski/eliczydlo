@@ -866,17 +866,20 @@ def _zbierz_osoby(
     fgsp = _ZERO
     for lista in zatwierdzone:
         for pozycja in place_lista.pozycje_listy(conn, lista.id):
-            if pozycja.kod_tytulu is None:
-                raise NieprawidloweDaneError(
-                    f"Pozycja {pozycja.id} listy nr {lista.numer or lista.id} nie ma kodu "
-                    "tytułu: zatwierdzenie go nie wpisało.",
-                    kod="zus.dra_rca_brak_kodu",
-                )
             umowa = place_kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
             if umowa is None:
                 raise NieprawidloweDaneError(
                     f"Pozycja {pozycja.id} wskazuje nieistniejącą umowę.",
                     kod="zus.dra_rca_brak_umowy",
+                )
+            if pozycja.kod_tytulu is None and umowa.kod_tytulu is None:
+                # Umowa o dzieło bez tytułu ubezpieczenia: jej pozycja jest tylko w PIT-4R i PIT-11, nie w DRA ani RCA.
+                continue
+            if pozycja.kod_tytulu is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja {pozycja.id} listy nr {lista.numer or lista.id} nie ma kodu "
+                    "tytułu: zatwierdzenie go nie wpisało.",
+                    kod="zus.dra_rca_brak_kodu",
                 )
             pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
             kod = place_kartoteka.kod_tytulu_dla_osoby(conn, umowa.ubezpieczony_id, pozycja.kod_tytulu)

@@ -267,6 +267,43 @@ def _okres_z_daty(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
 
+def _koniec_podmiotu(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Ostatni dzień, w którym podmiot jeszcze istnieje, albo `None`, gdy nie ma takiej daty.
+
+    Spółka: wykreślenie z KRS wpisane jako zdarzenie `wykreslenie`. JDG: `data_zakonczenia`
+    z configu, bo program nie zna osobnej daty wykreślenia z CEIDG. Okresy i pozycje po tym
+    dniu nie powstają; to, co przypada do tego dnia włącznie, zostaje."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return max((z.data for z in uslugi_zdarzenia.odczytaj(conn, "wykreslenie")), default=None)
+    return cfg.data_zakonczenia
+
+
+def _okres_po_koncu(okres: str, koniec: date | None) -> bool:
+    """Czy miesiąc `RRRR-MM` zaczyna się po dniu `koniec`. Miesiąc, w którym podmiot jeszcze
+    istniał (także ostatni, niepełny), po koniec nie wypada."""
+    return koniec is not None and okres > _okres_z_daty(koniec)
+
+
+def _miesiac_wstecz(okres: str, miesiace: int) -> str:
+    """`RRRR-MM` cofnięty o `miesiace` miesięcy."""
+    indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 - miesiace
+    return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
+
+
+def _okresy_do_konca(
+    okresy: list[ksiegi_model.OkresObrotowy], koniec: date | None
+) -> list[ksiegi_model.OkresObrotowy]:
+    """Okresy obrotowe przycięte do dnia `koniec`: okres, który zaczął się później, odpada,
+    a okres trwający dalej kończy się tym dniem (zamknięcie ksiąg na dzień wykreślenia)."""
+    if koniec is None:
+        return okresy
+    return [
+        o if o.data_do <= koniec else replace(o, data_do=koniec)
+        for o in okresy
+        if o.data_od <= koniec
+    ]
+
+
 # --- źródło 1: problemy i braki konfiguracji bieżącego miesiąca -------------
 
 
@@ -297,6 +334,8 @@ def _pozycje_rozliczenia(
     mówi, czy program ma odmówić"). Nieuzgodniona pozycja wyciągu ma
     priorytet wysoki i blokady nie ma; wpadnie więc na górę listy w
     kategorii `Do decyzji`, nie do `Zablokowane`."""
+    if _okres_po_koncu(okres, _koniec_podmiotu(cfg, conn)):
+        return ()
     stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
     if stan.poza_zakresem_ksiegi:
         return ()
@@ -386,9 +425,10 @@ def _pozycje_domkniec_spolki(
     if okres_obrotowy is None or okres_obrotowy.status != "otwarty":
         return ()
 
+    koniec = _koniec_podmiotu(cfg, conn)
     pozycje: list[PozycjaSkrzynki] = []
     for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id):
-        if miesiac >= okres_biezacy:
+        if miesiac >= okres_biezacy or _okres_po_koncu(miesiac, koniec):
             continue
         stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
         if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
@@ -484,9 +524,10 @@ def _pozycje_zamkniec(
 
     dane = uslugi_kpir.dane_zamkniec(cfg, conn, rok)
     miesiace_z_wpisami = {m.miesiac for m in stan_ksiegi(conn, rok).miesiace}
+    koniec = _koniec_podmiotu(cfg, conn)
     pozycje: list[PozycjaSkrzynki] = []
     for wiersz in dane.miesiace:
-        if wiersz.zamkniety or wiersz.okres >= okres_biezacy:
+        if wiersz.zamkniety or wiersz.okres >= okres_biezacy or _okres_po_koncu(wiersz.okres, koniec):
             continue
         if wiersz.okres not in miesiace_z_wpisami:
             continue
@@ -875,7 +916,7 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
 
 
 def _termin_zaliczki_cit(
-    conn: sqlite3.Connection, dzisiaj: date
+    conn: sqlite3.Connection, dzisiaj: date, koniec: date | None = None
 ) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
     """`(termin, None)` albo `(None, brak)` dla najbliższej zaliczki CIT.
 
@@ -903,8 +944,14 @@ def _termin_zaliczki_cit(
             raise
         return None, _BRAK_KARTOTEKI_CIT
 
+    # Zaliczka kwartalna obejmuje trzy miesiące kończące się miesiącem rozliczeniowym, więc odpada
+    # dopiero wtedy, gdy jej PIERWSZY miesiąc jest po wykreśleniu, a nie gdy po nim jest miesiąc rozliczeniowy.
+    wstecz = 2 if podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek == "kwartalna" else 0
     dzien_terminu, opis = terminarz_model.REGULA_ZALICZKA_CIT
     for miesiac in miesiace:
+        # Zaliczka, której okres zaczyna się po wykreśleniu, nie powstaje, więc nie ma ani terminu, ani braku.
+        if _okres_po_koncu(_miesiac_wstecz(miesiac, wstecz), koniec):
+            return None, None
         rok_m, numer_m = int(miesiac[:4]), int(miesiac[5:7])
         rok_t, numer_t = (rok_m + 1, 1) if numer_m == 12 else (rok_m, numer_m + 1)
         ustawowa = date(rok_t, numer_t, dzien_terminu)
@@ -914,7 +961,7 @@ def _termin_zaliczki_cit(
 
 
 def _ostatni_zakonczony_okres(
-    conn: sqlite3.Connection, dzisiaj: date
+    okresy: list[ksiegi_model.OkresObrotowy], dzisiaj: date
 ) -> ksiegi_model.OkresObrotowy | None:
     """Okres obrotowy o najpóźniejszym `data_do` spośród tych, które JUŻ
     SIĘ SKOŃCZYŁY — niezależnie od statusu.
@@ -926,7 +973,7 @@ def _ostatni_zakonczony_okres(
     dokładnie w chwili, w której obowiązek stawał się realny: rok
     zapieczętowany w styczniu zabierał z ekranu termin z 31 marca
     ."""
-    zakonczone = [o for o in ksiegi_model.okresy(conn) if o.data_do < dzisiaj]
+    zakonczone = [o for o in okresy if o.data_do < dzisiaj]
     if not zakonczone:
         return None
     return max(zakonczone, key=lambda o: o.data_do)
@@ -1036,8 +1083,10 @@ def _terminy_spolki(
     liczą się wcale i wraca powód. Pusta lista bez powodu byłaby tu
     gorsza od ostrzeżenia, bo wygląda dokładnie jak „nic nie czeka"
     ."""
+    koniec = _koniec_podmiotu(cfg, conn)
+    okresy = _okresy_do_konca(ksiegi_model.okresy(conn), koniec)
     braki: list[_BrakTerminu] = []
-    zaliczka, brak_zaliczki = _termin_zaliczki_cit(conn, dzisiaj)
+    zaliczka, brak_zaliczki = _termin_zaliczki_cit(conn, dzisiaj, koniec)
     if brak_zaliczki is not None:
         braki.append(brak_zaliczki)
 
@@ -1101,26 +1150,32 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_wplat_ppk(conn))
 
     nieprzesuwane.extend(_terminy_ppk(conn))
-    jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn)
+    jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn, okresy)
     przesuwane.extend(jpk_kr_pd)
     braki.extend(brak_jpk_kr_pd)
 
-    zakonczony = _ostatni_zakonczony_okres(conn, dzisiaj)
+    zakonczony = _ostatni_zakonczony_okres(okresy, dzisiaj)
     if zakonczony is None:
         if not ksiegi_model.okresy(conn) and _BRAK_OKRESU not in braki:
             braki.append(_BRAK_OKRESU)
-    else:
+    # Okres skrócony do wykreślenia kończy się przed terminem poprzedniego okresu, więc CIT-8 i
+    # sprawozdanie poprzedniego okresu zostają w zestawie, dopóki ich termin nie minął.
+    for zamkniety in [
+        o
+        for o in okresy
+        if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
+    ]:
         przesuwane.append(
             (
-                _termin_cit8(zakonczony.data_do),
-                f"CIT-8 za okres obrotowy {zakonczony.nazwa} — złożenie do "
+                _termin_cit8(zamkniety.data_do),
+                f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
                 f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
             )
         )
         nieprzesuwane.append(
             (
-                _termin_sprawozdania(zakonczony.data_do),
-                f"Sprawozdanie finansowe za okres obrotowy {zakonczony.nazwa} — "
+                _termin_sprawozdania(zamkniety.data_do),
+                f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
                 f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
             )
         )
@@ -1132,12 +1187,12 @@ def _terminy_spolki(
     nieprzesuwane.extend(zdarzeniowe_nieprzesuwane)
     braki.extend(braki_zdarzen)
 
+    reguly = (*_reguly_jpk(cfg, conn, dzisiaj), *_reguly_dra(cfg, conn, dzisiaj))
+    if koniec is not None:
+        reguly = tuple(r for r in reguly if terminarz_model.regula_obowiazuje_do(r, dzisiaj, koniec))
     terminy = najblizsze(
         dzisiaj,
-        reguly_cykliczne=(
-            *_reguly_jpk(cfg, conn, dzisiaj),
-            *_reguly_dra(cfg, conn, dzisiaj),
-        ),
+        reguly_cykliczne=reguly,
         terminy_jednorazowe=tuple(przesuwane),
         terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
     )
@@ -1189,7 +1244,7 @@ def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
 
 
 def _terminy_jpk_kr_pd(
-    cfg: Konfiguracja, conn: sqlite3.Connection
+    cfg: Konfiguracja, conn: sqlite3.Connection, okresy: list[ksiegi_model.OkresObrotowy]
 ) -> tuple[list[tuple[date, str]], list[_BrakTerminu]]:
     """Terminy przesłania ksiąg JPK_KR_PD (art. 9 ust. 1c i 1e ustawy o CIT) za
     okresy obrotowe, za które obowiązek już jest, i braki tam, gdzie profil VAT
@@ -1199,7 +1254,7 @@ def _terminy_jpk_kr_pd(
     roboczy przez `najblizsze` (art. 12 Ordynacji podatkowej)."""
     terminy: list[tuple[date, str]] = []
     braki: list[_BrakTerminu] = []
-    for okres in ksiegi_model.okresy(conn):
+    for okres in okresy:
         if okres.data_od <= _KONIEC_ROKU_2025:
             continue
         if okres.data_od <= _KONIEC_ROKU_2026:
@@ -1960,6 +2015,7 @@ def _pozycje_zaleglosci(
     istnieje (`nie_sprawdzono`), idzie jako pozycja `Do decyzji` BEZ
     daty — milczenie wyglądałoby jak „nic nie zalega” (reguła 5)."""
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    koniec = _koniec_podmiotu(cfg, conn)
     pozycje = [
         PozycjaSkrzynki(
             identyfikator=f"zalegle:{z.obowiazek}:{z.okres}:{z.czego_brak}",
@@ -1974,6 +2030,7 @@ def _pozycje_zaleglosci(
             naprawa=z.naprawa,
         )
         for z in wynik.pozycje
+        if not _okres_po_koncu(z.okres, koniec)
     ]
     pozycje.extend(
         PozycjaSkrzynki(
@@ -1991,6 +2048,7 @@ def _pozycje_zaleglosci(
             naprawa="Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje).",
         )
         for n in wynik.nie_sprawdzono
+        if not _okres_po_koncu(n.okres, koniec)
     )
     return tuple(pozycje)
 
@@ -2440,6 +2498,9 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        # Zryczałtowany podatek 19% od odsetek i dywidend (art. 30a ust. 1 pkt 1–4 u.p.d.o.f.): płatnik
+        # PIT-8AR jest zarówno JDG, jak i spółką, więc braki widać tak samo w obu formach.
+        rejestr_regul.PIT_ZRYCZALT_30A_STAWKA,
         rejestr_regul.OPLATA_ZA_POLECENIE,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
@@ -2456,6 +2517,8 @@ _KLUCZE_WSPOLNE = frozenset(
         # Okresy korekty z art. 91 ust. 2 ustawy o VAT liczą JDG i spółkę tak samo.
         rejestr_regul.VAT_LATA_KOREKTY_SRODKA,
         rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI,
+        # 12 miesięcy z art. 91 ust. 7c ustawy o VAT dla środka do 15 000 zł liczy JDG i spółkę tak samo.
+        rejestr_regul.VAT_MIESIECY_KOREKTY_7C,
         # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
         rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
         # Limit dni wynagrodzenia za czas choroby (art. 92 § 1 pkt 1 i § 5 Kodeksu pracy)

@@ -101,7 +101,7 @@ def test_cli_pit11_wniosek_zapisuje_date_i_podaje_termin(tmp_path: Path, capsys)
     assert [tuple(w) for w in wiersze] == [(2026, "2027-03-03")]
 
 
-@pytest.mark.parametrize("rodzaj", ["8AR", "8C"])
+@pytest.mark.parametrize("rodzaj", ["8C"])
 def test_cli_pit8_odmawia_i_mowi_gdzie_zlozyc(tmp_path: Path, capsys, rodzaj: str) -> None:
     _config_jdg(tmp_path)
 

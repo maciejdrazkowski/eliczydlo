@@ -252,3 +252,17 @@ def test_powtorka_tokenu_pkd_nie_potwierdza_dwa_razy(klient, csrf_sesji, ustawie
 
     assert pierwszy.status_code == drugi.status_code == 303
     assert liczba_dziennika(ustawienia, "podmiot.pkd.potwierdz") == przed + 1
+@pokrywa_mutacje("zapisz_zdarzenie_podmiotu")
+def test_wykreslenie_z_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia):
+    """Wykreślenie spółki z KRS wpisuje się jak każda data zdarzenia: 303 i dokładnie
+    jeden wpis `podmiot.zdarzenie.wykreslenie`."""
+    przed = liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie")
+
+    odp = klient.post(
+        _AKCJA_ZDARZENIE,
+        data={"csrf": csrf_sesji, "rodzaj": "wykreslenie", "data": "2028-03-20"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie") == przed + 1

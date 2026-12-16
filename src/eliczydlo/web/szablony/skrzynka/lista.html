@@ -30,7 +30,7 @@
 {% endif %}
 <section aria-labelledby="naglowek-zdarzenia">
   <h2 id="naglowek-zdarzenia">Zdarzenia podmiotu</h2>
-  <p>Wpisz datę, która uruchamia terminy: wpis do KRS, zbycie udziałów, zmianę w KRS, umowę spółki albo uchwałę zatwierdzającą sprawozdanie. Program liczy terminy z tych dat.</p>
+  <p>Wpisz datę, która uruchamia terminy: wpis do KRS, zbycie udziałów, zmianę w KRS, umowę spółki, uchwałę zatwierdzającą sprawozdanie albo wykreślenie z KRS. Program liczy terminy z tych dat, a od dnia wykreślenia nie rodzi okresów.</p>
   <form method="post" action="/skrzynka/zdarzenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zdarzenie }}">
@@ -40,7 +40,7 @@
       <option value="zmiana_krs">zmiana w KRS</option>
       <option value="umowa_spolki">umowa spółki</option>
       <option value="uchwala_zatwierdzenia">uchwała zatwierdzająca sprawozdanie</option>
-      <option value="wykreslenie_krs">wykreślenie z KRS po likwidacji</option>
+      <option value="wykreslenie">wykreślenie z KRS</option>
     </select></label>
     <label>Data <input type="date" name="data" required></label>
     <label>Forma umowy <select name="forma"><option value="">nie dotyczy</option><option value="s24">S24</option><option value="notarialna">notarialna</option></select></label>

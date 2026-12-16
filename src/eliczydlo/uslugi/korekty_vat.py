@@ -1,5 +1,5 @@
 """Korekty odliczenia i ulgi VAT: pojazd (art. 86a), zmiana przeznaczenia środka trwałego
-(art. 91 ust. 7a), ulga na złe długi wierzyciela (art. 89a) i korekta nabywcy (art. 89b).
+(art. 91 ust. 2, 7a, 7b i 7c), ulga na złe długi wierzyciela (art. 89a) i korekta nabywcy (art. 89b).
 
 Zapis (pojazd, zmiana, ulga) to decyzja człowieka: program nie wie, czy pojazd jest
 wyłącznie firmowy ani kiedy zmieniło się przeznaczenie, więc to wpisuje się przez CLI,
@@ -24,6 +24,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.jpk.dane import WierszSprzedazy, WierszZakupu
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.rejestr_vat import model as rv
@@ -378,57 +379,79 @@ def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
     return date.fromisoformat(str(wiersz[0])[:10])
 
 
-# --- Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a) ---
+# --- Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a i 7b) ---
 
 
-def _rok_z_ewidencji(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | None:
-    """Rok przyjęcia do użytkowania z ewidencji środka tej faktury (`data_przyjecia`), albo None."""
+def _data_przyjecia_z_ewidencji(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
+    """Przyjęcie do użytkowania z ewidencji środka tej faktury (`data_przyjecia`), albo None."""
     wiersz = conn.execute(
         "SELECT data_przyjecia FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
     ).fetchone()
-    return None if wiersz is None else int(str(wiersz[0])[:4])
+    return None if wiersz is None else date.fromisoformat(str(wiersz[0])[:10])
 
 
 @dataclass(frozen=True)
 class DaneSrodkaKorekty:
-    """Rok oddania do użytkowania i rodzaj środka, od których liczy się okres korekty."""
+    """Oddanie do użytkowania i rodzaj środka, od których liczy się korekta. Miesiąc potrzebny
+    jest przy wartości do 15 000 zł (12 miesięcy z ust. 7c), rodzaj przy wyższej (5 albo 10 lat).
+    Pole, którego przepis nie wymaga, zostaje None."""
 
     rok_oddania: int
-    nieruchomosc: bool
+    miesiac_oddania: int | None
+    nieruchomosc: bool | None
 
 
 def _dane_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> DaneSrodkaKorekty:
-    """Dane korekty tej faktury: rok z ewidencji, a gdy go tam nie ma, z wpisu przy zmianie.
+    """Dane korekty tej faktury: oddanie z ewidencji, a gdy go tam nie ma, z wpisu przy zmianie.
     Brak wpisu to odmowa, nie wartość domyślna."""
     brak = NieprawidloweDaneError(
-        f"Faktura zakupu #{faktura_zakupu_id} ma zmianę przeznaczenia bez roku oddania i "
-        "rodzaju środka, więc korekty K_44 nie da się policzyć. Program nie zgaduje: "
-        "podaj te dane przy kolejnej zmianie tej faktury (`korekty-vat zmiana-przeznaczenia` "
-        "z `--rok-oddania` i `--nieruchomosc`).",
+        f"Faktura zakupu #{faktura_zakupu_id} ma zmianę przeznaczenia bez roku oddania, więc "
+        "korekty K_44 nie da się policzyć. Program nie zgaduje: podaj rok oddania przy kolejnej "
+        "zmianie tej faktury (`korekty-vat zmiana-przeznaczenia` z `--rok-oddania`, a przy wartości "
+        "do 15 000 zł także `--miesiac-oddania`).",
         kod="korekty.brak_danych_srodka",
     )
     zapisane = conn.execute(
-        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        "SELECT rok_oddania, miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty "
+        "WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if zapisane is None:
         raise brak
-    rok_ewidencji = _rok_z_ewidencji(conn, faktura_zakupu_id)
-    rok = zapisane["rok_oddania"] if rok_ewidencji is None else rok_ewidencji
-    if rok_ewidencji is not None and zapisane["rok_oddania"] not in (None, rok_ewidencji):
-        raise NieprawidloweDaneError(
-            f"Rok oddania w ewidencji ({rok_ewidencji}) różni się od roku podanego przy "
-            f"zmianie ({zapisane['rok_oddania']}). Korekty liczy się z jednych danych.",
-            kod="korekty.rok_rozni_sie_od_ewidencji",
-        )
+    data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
+    rok: int | None
+    miesiac: int | None
+    if data_ewidencji is not None:
+        if zapisane["rok_oddania"] not in (None, data_ewidencji.year) or zapisane["miesiac_oddania"] not in (
+            None,
+            data_ewidencji.month,
+        ):
+            raise NieprawidloweDaneError(
+                f"Oddanie w ewidencji ({data_ewidencji.isoformat()}) różni się od oddania podanego "
+                "przy zmianie. Korekty liczy się z jednych danych.",
+                kod="korekty.rok_rozni_sie_od_ewidencji",
+            )
+        rok, miesiac = data_ewidencji.year, data_ewidencji.month
+    else:
+        rok, miesiac = zapisane["rok_oddania"], zapisane["miesiac_oddania"]
     if rok is None:
         raise brak
-    return DaneSrodkaKorekty(rok_oddania=int(rok), nieruchomosc=bool(zapisane["nieruchomosc"]))
+    nieruchomosc = zapisane["nieruchomosc"]
+    return DaneSrodkaKorekty(
+        rok_oddania=int(rok),
+        miesiac_oddania=None if miesiac is None else int(miesiac),
+        nieruchomosc=None if nieruchomosc is None else bool(nieruchomosc),
+    )
 
 
 def _lata_korekty(dane: DaneSrodkaKorekty) -> int:
     """Okres korekty z rejestru reguł (art. 91 ust. 2): 5 lat, a 10 dla nieruchomości. Reguła
     obowiązująca w roku oddania. Brak reguły to odmowa, nie wyjątek złego typu."""
+    if dane.nieruchomosc is None:
+        raise NieprawidloweDaneError(
+            "Okres korekty zależy od rodzaju środka (5 albo 10 lat, art. 91 ust. 2), a tego nie podano.",
+            kod="korekty.brak_nieruchomosci",
+        )
     klucz = (
         rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI
         if dane.nieruchomosc
@@ -451,13 +474,16 @@ def zmiana_przeznaczenia(
     prawo_do_odliczenia: str,
     proporcja: Decimal | None,
     rok_oddania: int | None,
+    miesiac_oddania: int | None = None,
     nieruchomosc: bool | None,
     kontekst: Kontekst,
 ) -> int:
-    """Zapisuje zmianę prawa do odliczenia środka trwałego, który ma wartość początkową
-    powyżej 15 000 zł (art. 91 ust. 7a). Korekta z tej zmiany idzie do K_44 w okresach,
-    które zostają w okresie korekty. Rok oddania i rodzaj środka są wymagane: rok bierze się
-    z ewidencji, jeśli środek tam jest, a rodzaju program nie zna. Zwraca id wiersza zmiany."""
+    """Zapisuje zmianę prawa do odliczenia środka trwałego. Wartość początkowa powyżej 15 000 zł
+    to korekta wieloletnia (art. 91 ust. 7a): rok oddania i rodzaj środka są wymagane, a korekta idzie
+    do K_44 w pierwszym okresie roku następnego, przez pozostałe lata okresu. Wartość do 15 000 zł
+    to korekta jednorazowa (art. 91 ust. 7b i 7c): potrzebny jest miesiąc oddania, a zmiana musi być
+    wyłączna (pełne albo brak). Rok i miesiąc biorą się z ewidencji, jeśli środek tam jest.
+    Zwraca id wiersza zmiany."""
     _waliduj_prawo(prawo_do_odliczenia, proporcja)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
@@ -468,60 +494,97 @@ def zmiana_przeznaczenia(
                 kod="korekty.nie_srodek_trwaly",
             )
         wartosc = _wartosc_poczatkowa(zakup)
-        if wartosc <= rv_korekty.PROG_KORYGOWANIA_SRODKA:
-            raise NieprawidloweDaneError(
-                f"Wartość początkowa {wartosc} zł nie przekracza 15 000 zł: art. 91 ust. 7a "
-                "tego nie obejmuje. Korekta takiego środka jest jednorazowa po roku oddania "
-                "(art. 91 ust. 2 zdanie trzecie, ust. 7b) i program jej nie liczy.",
-                kod="korekty.prog_nieprzekroczony",
-            )
+        maly = wartosc <= rv_korekty.PROG_KORYGOWANIA_SRODKA
         if data_zmiany < date.fromisoformat(zakup["data_zakupu"]):
             raise NieprawidloweDaneError(
                 "Data zmiany nie może być wcześniejsza niż data zakupu.",
                 kod="korekty.data_zmiany_przed_zakupem",
             )
-        rok_ewidencji = _rok_z_ewidencji(conn, faktura_zakupu_id)
-        if nieruchomosc is None:
-            raise NieprawidloweDaneError(
-                "Podaj, czy środek jest nieruchomością albo prawem wieczystego użytkowania gruntu: "
-                "od tego zależy okres korekty (5 albo 10 lat, art. 91 ust. 2).",
-                kod="korekty.brak_nieruchomosci",
-            )
-        if rok_ewidencji is None and rok_oddania is None:
-            raise NieprawidloweDaneError(
-                "Brak roku oddania do użytkowania: środka nie ma w ewidencji, więc podaj rok, "
-                "od którego liczy się okres korekty (art. 91 ust. 2). Program nie zgaduje.",
-                kod="korekty.brak_roku_oddania",
-            )
+        data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
         if rok_oddania is not None and not 2004 <= rok_oddania <= 2100:
             raise NieprawidloweDaneError(
                 f"Rok oddania {rok_oddania} jest poza zakresem 2004-2100 (ustawa o VAT z 2004 r.).",
                 kod="korekty.rok_oddania_zly",
             )
-        if rok_ewidencji is not None and rok_oddania is not None and rok_oddania != rok_ewidencji:
+        if miesiac_oddania is not None and not 1 <= miesiac_oddania <= 12:
             raise NieprawidloweDaneError(
-                f"Podany rok oddania {rok_oddania} różni się od roku z ewidencji ({rok_ewidencji}).",
-                kod="korekty.rok_rozni_sie_od_ewidencji",
+                f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania}.",
+                kod="korekty.miesiac_oddania_zly",
+            )
+        if data_ewidencji is not None:
+            if rok_oddania is not None and rok_oddania != data_ewidencji.year:
+                raise NieprawidloweDaneError(
+                    f"Podany rok oddania {rok_oddania} różni się od roku z ewidencji ({data_ewidencji.year}).",
+                    kod="korekty.rok_rozni_sie_od_ewidencji",
+                )
+            if miesiac_oddania is not None and miesiac_oddania != data_ewidencji.month:
+                raise NieprawidloweDaneError(
+                    f"Podany miesiąc oddania {miesiac_oddania} różni się od miesiąca z ewidencji "
+                    f"({data_ewidencji.month}).",
+                    kod="korekty.miesiac_rozni_sie_od_ewidencji",
+                )
+        rok_efektywny = data_ewidencji.year if data_ewidencji is not None else rok_oddania
+        miesiac_efektywny = data_ewidencji.month if data_ewidencji is not None else miesiac_oddania
+        if not maly and nieruchomosc is None:
+            raise NieprawidloweDaneError(
+                "Podaj, czy środek jest nieruchomością albo prawem wieczystego użytkowania gruntu: "
+                "od tego zależy okres korekty (5 albo 10 lat, art. 91 ust. 2).",
+                kod="korekty.brak_nieruchomosci",
+            )
+        if maly and nieruchomosc is not None:
+            raise NieprawidloweDaneError(
+                "Rodzaj nieruchomości wpisuje się tylko przy wartości powyżej 15 000 zł. Korekta "
+                "środka do 15 000 zł jest jednorazowa i nie zależy od okresu korekty (art. 91 ust. 7b i 7c).",
+                kod="korekty.nieruchomosc_zbedna",
+            )
+        if not maly and miesiac_oddania is not None:
+            raise NieprawidloweDaneError(
+                "Miesiąc oddania wpisuje się tylko przy wartości do 15 000 zł (art. 91 ust. 7c). Przy "
+                "wyższej wartości okres korekty liczy się od roku oddania.",
+                kod="korekty.miesiac_zbedny",
+            )
+        if rok_efektywny is None:
+            raise NieprawidloweDaneError(
+                "Brak roku oddania do użytkowania: środka nie ma w ewidencji, więc podaj rok, "
+                "od którego liczy się okres korekty (art. 91 ust. 2). Program nie zgaduje.",
+                kod="korekty.brak_roku_oddania",
+            )
+        # Przed rokiem oddania nie ma okresu korekty z ust. 2, jest ust. 7d. Przy wartości do 15 000 zł
+        # tę samą granicę pilnuje miesiąc oddania niżej, z własnym komunikatem.
+        if not maly and data_zmiany.year < rok_efektywny:
+            raise NieprawidloweDaneError(
+                f"Zmiana z {data_zmiany.year} jest przed oddaniem środka do użytkowania "
+                f"({rok_efektywny}). Okres korekty z art. 91 ust. 2 liczy się od roku oddania, "
+                "a korekta przed nim to art. 91 ust. 7d ustawy o VAT: jednorazowa w deklaracji za okres "
+                "zmiany. Program jej nie liczy.",
+                kod="korekty.zmiana_przed_oddaniem",
             )
         zapisane = conn.execute(
-            "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+            "SELECT rok_oddania, miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty "
+            "WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
+        nieruchomosc_zapis = None if nieruchomosc is None else int(nieruchomosc)
         if zapisane is None:
             conn.execute(
-                "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, nieruchomosc) "
-                "VALUES (?, ?, ?)",
+                "INSERT INTO rejestr_vat_srodek_korekty "
+                "(faktura_zakupu_id, rok_oddania, miesiac_oddania, nieruchomosc) VALUES (?, ?, ?, ?)",
                 (
                     faktura_zakupu_id,
-                    rok_oddania if rok_ewidencji is None else None,
-                    int(nieruchomosc),
+                    rok_oddania if data_ewidencji is None else None,
+                    miesiac_oddania if data_ewidencji is None else None,
+                    nieruchomosc_zapis,
                 ),
             )
-        elif zapisane["nieruchomosc"] != int(nieruchomosc) or (
-            rok_ewidencji is None and zapisane["rok_oddania"] != rok_oddania
+        elif zapisane["nieruchomosc"] != nieruchomosc_zapis or (
+            data_ewidencji is None
+            and (
+                zapisane["rok_oddania"] != rok_oddania
+                or zapisane["miesiac_oddania"] != miesiac_oddania
+            )
         ):
             raise NieprawidloweDaneError(
-                "Rok oddania albo rodzaj środka różnią się od danych podanych przy poprzedniej "
+                "Rok oddania, miesiąc albo rodzaj środka różnią się od danych podanych przy poprzedniej "
                 "zmianie tej faktury. Korekty każdej zmiany liczą się z jednych danych.",
                 kod="korekty.dane_srodka_inne",
             )
@@ -548,6 +611,30 @@ def zmiana_przeznaczenia(
                 "korygować.",
                 kod="korekty.zmiana_bez_zmiany",
             )
+        if maly:
+            if miesiac_efektywny is None:
+                raise NieprawidloweDaneError(
+                    "Brak miesiąca oddania do użytkowania: środka nie ma w ewidencji, więc podaj "
+                    "miesiąc, od którego liczy się 12 miesięcy z art. 91 ust. 7c. Program nie zgaduje.",
+                    kod="korekty.brak_miesiaca_oddania",
+                )
+            if "czesciowe" in (obecny[0], prawo_do_odliczenia):
+                raise NieprawidloweDaneError(
+                    "Przy wartości do 15 000 zł korekta jednorazowa dotyczy zmiany wyłącznie na czynności "
+                    "opodatkowane albo wyłącznie na czynności zwolnione lub niepodlegające (art. 91 ust. 7c). "
+                    "Częściowe odliczenie liczy się rocznie z ust. 1 i ust. 2 zdanie trzecie, a program tej "
+                    "korekty nie liczy.",
+                    kod="korekty.maly_czesciowe",
+                )
+            if data_zmiany < date(rok_efektywny, miesiac_efektywny, 1):
+                raise NieprawidloweDaneError(
+                    "Zmiana przed miesiącem oddania do użytkowania nie ma podstawy w art. 91 ust. 7c, "
+                    "który liczy 12 miesięcy od końca okresu oddania, a program tej korekty nie liczy.",
+                    kod="korekty.zmiana_przed_oddaniem",
+                )
+            # Odmowa bez profilu metody JPK, zanim zmiana trafi do rejestru: koniec okresu
+            # z ust. 7c zależy od tego, czy podatnik jest kwartalny.
+            _ostatni_okres_7c(conn, rok_efektywny, miesiac_efektywny)
         cur = conn.execute(
             "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, "
             "prawo_do_odliczenia, proporcja_odliczenia) VALUES (?, ?, ?, ?)",
@@ -562,10 +649,11 @@ def zmiana_przeznaczenia(
 
 
 def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: int) -> dict[str, Decimal]:
-    """Kwoty K_44 z zmian przeznaczenia tej faktury, klucz `RRRR-01` (pierwszy okres roku
-    następnego, art. 91 ust. 3). Każda zmiana koryguje różnicę udziału względem poprzedniego
-    stanu, a jej raty z `rv_korekty.korekty_art91_ust7a` obejmują lata okresu korekty od roku
-    oddania, które nie są wcześniejsze niż rok tej zmiany. Brak danych środka to odmowa."""
+    """Kwoty K_44 z zmian przeznaczenia tej faktury. Wartość powyżej 15 000 zł: klucz `RRRR-01`
+    (pierwszy okres roku następnego, art. 91 ust. 3), a każda zmiana koryguje różnicę udziału
+    względem poprzedniego stanu, rozłożoną na lata okresu korekty. Wartość do 15 000 zł: klucz to
+    miesiąc zmiany `RRRR-MM`, bo korekta jest jednorazowa w deklaracji za ten okres (art. 91 ust. 7c).
+    Brak danych środka to odmowa."""
     zakup = _zakup_z_rejestru(conn, faktura_zakupu_id) if _ma_wpis(conn, faktura_zakupu_id) else None
     if zakup is None or not zakup["srodek_trwaly"]:
         return {}
@@ -578,9 +666,11 @@ def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: in
     ).fetchall()
     if not zmiany:
         return {}
-    wartosc = _wartosc_poczatkowa(zakup)
-    vat = _zaokr(_dec(zakup["vat_faktury"]))
     dane = _dane_srodka(conn, faktura_zakupu_id)
+    wartosc = _wartosc_poczatkowa(zakup)
+    if wartosc <= rv_korekty.PROG_KORYGOWANIA_SRODKA:
+        return _korekty_do_15000(conn, zakup, zmiany, dane)
+    vat = _zaokr(_dec(zakup["vat_faktury"]))
     lata = _lata_korekty(dane)
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
@@ -593,13 +683,68 @@ def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: in
         # minus: funkcja liczy od dodatniego VAT, więc wartość bezwzględna plus znak.
         znak = _JEDEN if roznica >= _ZERO else -_JEDEN
         for okres, kwota in rv_korekty.korekty_art91_ust7a(
-            wartosc_netto=wartosc,
+            wartosc_poczatkowa=wartosc,
             vat=abs(roznica),
             rok_oddania=dane.rok_oddania,
             lata=lata,
             rok_zmiany=rok,
         ).items():
             wynik[okres] = wynik.get(okres, _ZERO) + znak * kwota
+    return {okres: kwota for okres, kwota in wynik.items() if kwota != _ZERO}
+
+
+def _ostatni_okres_7c(conn: sqlite3.Connection, rok_oddania: int, miesiac_oddania: int) -> str:
+    """Ostatni okres `RRRR-MM`, w którym zmiana środka do 15 000 zł mieści się w terminie z art. 91 ust. 7c.
+
+    Koniec okresu oddania zależy od metody JPK z profilu (miesięczna albo kwartalna), a 12 miesięcy
+    z rejestru reguł. Brak metody to odmowa: program nie zakłada metody miesięcznej."""
+    okres = f"{rok_oddania:04d}-{miesiac_oddania:02d}"
+    kwartalny = podatki_profil.jpk_kwartalny(conn, okres, date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {okres} program nie ustala z profilu podatkowego, czy podatnik składa JPK miesięcznie "
+            "czy kwartalnie. Od tego zależy koniec okresu z art. 91 ust. 7c, więc uzupełnij profil "
+            "podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    try:
+        miesiecy = int(
+            rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_7C, date(rok_oddania, 1, 1))
+        )
+    except PodatkiError as blad:
+        raise NieprawidloweDaneError(
+            f"Nie ma terminu korekty dla roku oddania {rok_oddania}: {blad}",
+            kod="korekty.brak_okresu",
+        ) from blad
+    return rv_korekty.ostatni_okres_korekty_7c(okres, kwartalny=kwartalny, miesiecy=miesiecy)
+
+
+def _korekty_do_15000(
+    conn: sqlite3.Connection,
+    zakup: sqlite3.Row,
+    zmiany: list[sqlite3.Row],
+    dane: DaneSrodkaKorekty,
+) -> dict[str, Decimal]:
+    """Korekta jednorazowa środka do 15 000 zł (art. 91 ust. 7b i 7c). Każda zmiana na czynności
+    wyłącznie opodatkowane albo wyłącznie zwolnione lub niepodlegające daje różnicę VAT w deklaracji za
+    okres zmiany, jeśli zaszła w terminie 12 miesięcy od końca okresu oddania. Po terminie zmiana
+    nie daje kwoty, ale zmienia stan, od którego liczy się następna."""
+    if dane.miesiac_oddania is None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu #{zakup['faktura_zakupu_id']} nie ma miesiąca oddania, a korekta do "
+            "15 000 zł od niego zależy. Program nie zgaduje: podaj miesiąc przy kolejnej zmianie.",
+            kod="korekty.brak_danych_srodka",
+        )
+    ostatni = _ostatni_okres_7c(conn, dane.rok_oddania, dane.miesiac_oddania)
+    vat = _zaokr(_dec(zakup["vat_faktury"]))
+    udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
+    wynik: dict[str, Decimal] = {}
+    for zmiana in zmiany:
+        nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
+        okres = str(zmiana["data_zmiany"])[:7]
+        if okres <= ostatni:
+            wynik[okres] = wynik.get(okres, _ZERO) + _zaokr(vat * (nowy - udzial))
+        udzial = nowy
     return {okres: kwota for okres, kwota in wynik.items() if kwota != _ZERO}
 
 

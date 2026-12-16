@@ -58,6 +58,9 @@ class Zawieszenie:
     do: date | None
     podstawa: str
     rejestr: str
+    #: Metoda kasowa PIT (art. 14c) dla przychodów i kosztów tego okresu: `True`
+    #: zostają w podstawie składki, `False` wyłączone, `None` = nie odpowiedziano.
+    przychody_kasowe: bool | None
 
 
 def _parsuj_date(tekst: str, nazwa_pola: str) -> date:
@@ -77,13 +80,14 @@ def _z_wiersza(w: sqlite3.Row) -> Zawieszenie:
         do=date.fromisoformat(w[2]) if w[2] else None,
         podstawa=w[3],
         rejestr=w[4],
+        przychody_kasowe=None if w[5] is None else bool(w[5]),
     )
 
 
 def lista(conn: sqlite3.Connection) -> list[Zawieszenie]:
     """Wszystkie okresy zawieszenia, od najwcześniejszego."""
     wiersze = conn.execute(
-        "SELECT id, od, do, podstawa, rejestr FROM okres_zawieszenia ORDER BY od"
+        "SELECT id, od, do, podstawa, rejestr, przychody_kasowe FROM okres_zawieszenia ORDER BY od"
     ).fetchall()
     return [_z_wiersza(w) for w in wiersze]
 
@@ -93,7 +97,7 @@ def _nakladajace(
 ) -> list[Zawieszenie]:
     koniec = do.isoformat() if do else "9999-12-31"
     wiersze = conn.execute(
-        "SELECT id, od, do, podstawa, rejestr FROM okres_zawieszenia "
+        "SELECT id, od, do, podstawa, rejestr, przychody_kasowe FROM okres_zawieszenia "
         "WHERE od <= ? AND COALESCE(do, '9999-12-31') >= ? ORDER BY od",
         (koniec, od.isoformat()),
     ).fetchall()
@@ -263,3 +267,40 @@ def usun(
             encja_id=zawieszenie_id,
             dane_przed={"od": wiersz[0], "do": wiersz[1], "podstawa": wiersz[2], "rejestr": wiersz[3]},
         )
+
+
+def ustaw_przychody_kasowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    *,
+    kasowe: bool,
+) -> None:
+    """Odpowiedź na pytanie z art. 14c PIT dla przychodów i kosztów okresu zawieszenia.
+
+    `kasowe=True`: rozliczane metodą kasową, zostają w podstawie składki (art. 81 ust.
+    2zd pkt 1 ustawy o świadczeniach opieki zdrowotnej). `kasowe=False`: wyłączane z
+    podstawy. Od tej odpowiedzi zależy roczne rozliczenie składki, więc zmiana trafia
+    do dziennika zdarzeń z wartością poprzednią."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT przychody_kasowe FROM okres_zawieszenia WHERE id = ?",
+            (zawieszenie_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma okresu zawieszenia nr {zawieszenie_id}.")
+        conn.execute(
+            "UPDATE okres_zawieszenia SET przychody_kasowe = ? WHERE id = ?",
+            (int(kasowe), zawieszenie_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zawieszenie_przychody_kasowe",
+            encja="okres_zawieszenia",
+            encja_id=zawieszenie_id,
+            dane_przed={"przychody_kasowe": wiersz[0]},
+            dane_po={"przychody_kasowe": int(kasowe)},
+        )
+

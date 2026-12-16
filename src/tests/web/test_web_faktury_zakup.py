@@ -17,14 +17,16 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
 
 
-from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.kursy import nbp
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.ksiegi import osoba
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.worker import petla
@@ -297,10 +299,21 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "usluga_zwolniona": "",
         "vat_do_kosztow": "",
         "kolumna_kosztu": "15",
+        "odliczenie": "pelne",
         "opis": "",
     }
     dane.update(zmiany)
     return dane
+
+
+def _zmien_baze(ustawienia, sql: str, parametry: tuple[Any, ...] = ()) -> None:
+    """Zmiana w bazie podmiotu piaskownicy (świeże połączenie, zatwierdzone)."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute(sql, parametry)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @pokrywa_mutacje("dodaj_zakup_zagraniczny")
@@ -323,6 +336,48 @@ def test_faktura_zagraniczna_zostawia_koszt_w_zlotych_i_vat_po_obu_stronach_jede
         "775.80",
         "178.43",
     )
+
+
+@JDG
+def test_faktura_zagraniczna_bez_wyboru_odliczenia_to_odmowa_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, odliczenie=""))
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+
+@pokrywa_mutacje("ustaw_odliczenie_zakupu_zagranicznego")
+@JDG
+def test_odliczenie_importu_dopisane_do_faktury_sprzed_migracji_odblokowuje_jpk(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    # Faktura sprzed migracji 0216: prawo puste, więc JPK za jej okres odmawia.
+    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE zrodlo = 'poza_ksef'")
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={**_podstawa(csrf_sesji, "token-odliczenie-importu-1"), "faktura_id": "1", "odliczenie": "brak"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = 1") == ("brak",)
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("brak", None, None)
+
+
+@JDG
+def test_odliczenie_importu_pusty_wybor_to_odmowa(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={**_podstawa(csrf_sesji, "token-odliczenie-importu-2"), "faktura_id": "1", "odliczenie": ""},
+    )
+    assert odp.status_code == 400, odp.text
 
 
 @JDG

@@ -589,7 +589,26 @@ class ParametryZakupuZagranicznego(TypedDict):
     tabela_vat: str | None
     usluga_zwolniona: bool | None
     vat_do_kosztow: bool | None
+    odliczenie: str | None
     opis: str | None
+
+
+#: Prawo do odliczenia z importu usług (`uslugi.prawo_odliczenia`), kod i etykieta.
+_ODLICZENIA_IMPORTU: tuple[tuple[str, str], ...] = (
+    ("pelne", "pełne"),
+    ("pojazd-50", "pojazd 50 % (art. 86a)"),
+    ("proporcja-art90", "proporcja z art. 90"),
+    ("brak", "brak prawa (art. 88)"),
+)
+
+
+def _combo_odliczenia_importu() -> QComboBox:
+    """Lista bez domyślnego wyboru: pusta pozycja to brak odpowiedzi, a usługa odmówi przy VAT."""
+    combo = QComboBox()
+    combo.addItem("— wybierz —", None)
+    for kod, etykieta in _ODLICZENIA_IMPORTU:
+        combo.addItem(etykieta, kod)
+    return combo
 
 
 def _lista_wyboru(pozycje: list[tuple[str, str]]) -> QComboBox:
@@ -831,6 +850,7 @@ class ZakupZagranicznyDialog(QDialog):
             self._kolumna.addItem(etykieta, kod)
         self._kolumna.setCurrentIndex(self._kolumna.findData("15"))
         self._srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
+        self._odliczenie = _combo_odliczenia_importu()
         self._opis = QLineEdit()
         formularz.addRow("Numer faktury:", self._numer)
         formularz.addRow("Usługodawca:", self._dostawca)
@@ -855,6 +875,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Usługa zwolniona u usługodawcy (art. 17 ust. 1k od 1.01.2027):", self._zwolniona)
         formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
+        formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
@@ -903,6 +924,7 @@ class ZakupZagranicznyDialog(QDialog):
             "tabela_vat": self._tabela_vat.text().strip() or None,
             "usluga_zwolniona": self._zwolniona.currentData(),
             "vat_do_kosztow": self._vat_do_kosztow.currentData(),
+            "odliczenie": self._odliczenie.currentData(),
             "opis": self._opis.text().strip() or None,
         }
 
@@ -1028,6 +1050,36 @@ _TAK_NIE_BEZ_WYBORU: tuple[tuple[bool | None, str], ...] = (
     (False, "Nie"),
 )
 
+
+
+class OdliczenieImportuDialog(QDialog):
+    """Wybór prawa do odliczenia VAT dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
+    Zapis robi ekran wywołaniem `polecenia.ustaw_odliczenie_zakupu_zagranicznego`; pusty wybór
+    to brak zapisu, a usługa odmawia tam, gdzie import ma VAT."""
+
+    def __init__(self, numer_faktury: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Prawo do odliczenia importu usług")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {numer_faktury} zapisana bez prawa do odliczenia: JPK za jej okres odmawia, "
+                "dopóki go nie wybierzesz."
+            )
+        )
+        formularz = QFormLayout()
+        self._odliczenie = _combo_odliczenia_importu()
+        formularz.addRow("Prawo do odliczenia VAT:", self._odliczenie)
+        uklad.addLayout(formularz)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def odliczenie(self) -> str | None:
+        return self._odliczenie.currentData()
 
 class ZadekretujFaktureZakupuDialog(QDialog):
     """Zbiera parametry dekretacji (konto kosztu, prawo do odliczenia

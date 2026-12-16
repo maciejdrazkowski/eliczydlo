@@ -31,7 +31,8 @@ PROG_NIEODLICZONEGO_UST10 = Decimal("10000")
 UDZIAL_POJAZDU_MIESZANEGO = Decimal("0.5")
 
 #: Wartość początkowa środka trwałego, od której obowiązuje korekta wieloletnia
-#: (art. 91 ust. 2 ustawy o VAT). Próg jest wyłączny: 15 000 zł korekty nie daje.
+#: (art. 91 ust. 2 i 7a ustawy o VAT). Równa 15 000 zł albo niższa idzie pod ust. 7b i 7c:
+#: jednorazowa korekta w deklaracji za okres zmiany.
 PROG_KORYGOWANIA_SRODKA = Decimal("15000")
 
 #: Dni od terminu płatności, po których wierzyciel może skorygować podatek
@@ -113,7 +114,7 @@ def korekta_proporcji_ust10(proporcja: Decimal, nieodliczony_w_roku: Decimal) ->
 
 def korekty_art91_ust7a(
     *,
-    wartosc_netto: Decimal,
+    wartosc_poczatkowa: Decimal,
     vat: Decimal,
     rok_oddania: int,
     lata: int,
@@ -128,8 +129,18 @@ def korekty_art91_ust7a(
     Roczna korekta to jedna `lata`-ta VAT, a każda rata idzie do deklaracji za pierwszy okres roku
     następnego, więc kluczem wyniku jest `'RRRR-01'`. Ostatni rok okresu bierze resztę po
     zaokrągleniu, żeby cały harmonogram sumował się do VAT, a częściowy harmonogram po
-    zmianie jest jego podzbiorem. Wartość netto równa progowi albo niższa nie daje korekty."""
-    if wartosc_netto <= PROG_KORYGOWANIA_SRODKA or vat <= _ZERO:
+    zmianie jest jego podzbiorem. Wartość początkowa równa progowi albo niższa nie daje korekty.
+
+    Zmiana przed rokiem oddania nie jest w okresie korekty z ust. 2, bo ten okres dopiero się
+    zaczyna. Taka zmiana to ust. 7d (jednorazowa korekta w deklaracji za okres zmiany), której ta
+    funkcja nie liczy, więc odmawia."""
+    if rok_zmiany < rok_oddania:
+        raise ValueError(
+            f"Zmiana z {rok_zmiany} przed oddaniem do użytkowania ({rok_oddania}) nie jest korektą "
+            "z art. 91 ust. 7a: okres korekty z ust. 2 liczy się od roku oddania. To korekta z "
+            "art. 91 ust. 7d ustawy o VAT, której program nie liczy."
+        )
+    if wartosc_poczatkowa <= PROG_KORYGOWANIA_SRODKA or vat <= _ZERO:
         return {}
     rata = (vat / lata).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     koniec_okresu = rok_oddania + lata
@@ -141,6 +152,20 @@ def korekty_art91_ust7a(
         if rok >= rok_zmiany:
             wynik[f"{rok + 1:04d}-01"] = kwota
     return wynik
+
+
+def ostatni_okres_korekty_7c(okres_oddania: str, *, kwartalny: bool, miesiecy: int) -> str:
+    """Ostatni okres `'RRRR-MM'`, w którym zmiana jeszcze mieści się w terminie z art. 91 ust. 7c.
+
+    Termin liczy się od końca okresu rozliczeniowego oddania do użytkowania: u podatnika
+    miesięcznego to miesiąc oddania, u kwartalnego koniec kwartału, w którym ten miesiąc wypada.
+    Po `miesiecy` miesiącach od tego końca korekty już nie ma, więc zmiana w miesiącu, który jest
+    tym ostatnim, mieści się jeszcze w terminie, a w następnym nie."""
+    rok, miesiac = int(okres_oddania[:4]), int(okres_oddania[5:7])
+    if kwartalny:
+        miesiac = (miesiac - 1) // 3 * 3 + 3
+    indeks = rok * 12 + (miesiac - 1) + miesiecy
+    return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
 
 
 def okres_ulgi_zle_dlugi(termin_platnosci: date) -> str:

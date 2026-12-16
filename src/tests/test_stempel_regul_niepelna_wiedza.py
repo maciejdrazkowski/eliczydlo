@@ -141,12 +141,11 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     pkt 4, art. 22k) to zakres miesięczny, więc skrót zmienił się po raz kolejny; wykaz stawek nie
     jest regułą i do skrótu nie wchodzi. Zwolnienia z art. 21 ust. 1 pkt 152–154 i odpłatność za
     samochód służbowy (art. 12 ust. 2c) dołożyły reguły do zakresu miesięcznego, więc skrót znów się
-    zmienił (wartości policzone wprost `wersja_regul` na tym stosie).
-
-    Po scaleniu progów małego podatnika (`maly_podatnik_pit_euro`, `maly_podatnik_vat_euro`) skróty
-    mają nowe wartości, policzone wprost `wersja_regul` na tym stosie."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "dfaebeeec091fa38"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "8aebf09d31f07145"
+    zmienił (wartości policzone wprost `wersja_regul` na tym stosie)."""
+    # Skróty zmieniła reguła PIT_ZRYCZALT_30A_STAWKA (art. 30a ust. 1 pkt 1–4 ustawy o PIT, od 2024 r.).
+    # Bez niej przypięte wartości z poprzedniej wersji zgadzają się co do znaku.
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "9727c9c0a0791d8f"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fc26c562c9dbe80e"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -252,5 +251,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "dfaebeeec091fa38"
+    assert stempel == "9727c9c0a0791d8f"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

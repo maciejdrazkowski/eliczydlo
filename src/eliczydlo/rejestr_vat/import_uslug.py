@@ -9,10 +9,11 @@ JPK_V7M:
 - sprzedażowa strona (`rejestr_vat_import_uslug`): K_29/K_30 dla usługodawcy
   z państwa członkowskiego UE (podatnik podatku od wartości dodanej, do
   którego stosuje się art. 28b), K_27/K_28 dla usługodawcy spoza UE;
-- zakupowa strona (`rejestr_vat_zakup`): K_42 podstawa, K_43 ten sam podatek
-  jako naliczony w tym samym okresie (art. 86 ust. 2 pkt 4 lit. a, ust. 10
-  i ust. 10b pkt 3). P_51 się nie zmienia, bo P_38 i P_48 rosną o tę samą
-  kwotę.
+- zakupowa strona (`rejestr_vat_zakup`): K_42 podstawa, K_43 VAT po prawie do
+  odliczenia wybranym przy zapisie faktury (art. 86 ust. 2 pkt 4 lit. a, ust. 10,
+  ust. 10b pkt 3, art. 86a, art. 88, art. 90). Bez prawa wiersz zakupu nie wchodzi
+  do K_42/K_43. Saldo P_51 zmienia się o VAT nieodliczony: P_38 rośnie o cały
+  podatek, a P_48 o VAT odliczony.
 
 Dwa dni i dwa kursy. Dzień obowiązku podatkowego to wcześniejsza z dat
 wykonania usługi i zapłaty (art. 19a ust. 1 i 8; `podatki.momenty`). Od niego
@@ -42,6 +43,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import procent_stawki
 from eliczydlo.podatki.momenty import data_obowiazku_vat
+from eliczydlo.rejestr_vat import model as rv
 
 _GROSZ = Decimal("0.01")
 
@@ -193,6 +195,11 @@ class ZakupPozaKSeF:
     netto_vat_pln: Decimal | None
     #: VAT należny z importu (= naliczony); `None` przy zwolnieniu.
     podatek_import_pln: Decimal | None
+    #: Prawo do odliczenia z importu; `None` przy zwolnieniu u usługodawcy.
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None
+    proporcja_odliczenia: Decimal | None
+    #: VAT wchodzący do K_43 po prawie do odliczenia; `None` przy zwolnieniu i przy 'brak'.
+    vat_do_odliczenia_pln: Decimal | None
 
     @property
     def brutto(self) -> Decimal:
@@ -235,10 +242,13 @@ def przygotuj(
     usluga_zwolniona: bool | None = None,
     vat_obcy_do_kosztow: bool | None = None,
     opis: str | None = None,
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None = None,
+    proporcja_odliczenia: Decimal | None = None,
 ) -> ZakupPozaKSeF:
     """Waliduje dane faktury spoza KSeF i przelicza je na złote. Nic nie
     zgaduje: brak daty wykonania, kursu, numeru tabeli, wyboru co do polskiego
-    VAT albo (od 1.01.2027) odpowiedzi o zwolnieniu u usługodawcy to odmowa."""
+    VAT, prawa do odliczenia albo (od 1.01.2027) odpowiedzi o zwolnieniu u usługodawcy
+    to odmowa."""
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
     if not numer:
@@ -274,6 +284,7 @@ def przygotuj(
             kod="rejestr_vat.zakup_poza_ksef",
         )
     vat_potrzebny = usluga_zwolniona is not True
+    _sprawdz_odliczenie(prawo_do_odliczenia, proporcja_odliczenia, ma_vat=vat_potrzebny)
 
     tabela = (tabela_nbp or "").strip() or None
     tabela_v = (tabela_vat or "").strip() or None
@@ -341,6 +352,11 @@ def przygotuj(
             "Wybrano wliczenie VAT do kosztów, ale na fakturze nie ma kwoty VAT.", kod="rejestr_vat.zakup_poza_ksef"
         )
 
+    podatek_import = (
+        _zaokr(netto_vat_pln * procent_stawki(STAWKA_IMPORTU_USLUG, d_obow))
+        if netto_vat_pln is not None
+        else None
+    )
     return ZakupPozaKSeF(
         numer_faktury=numer,
         nazwa_dostawcy=nazwa,
@@ -362,12 +378,57 @@ def przygotuj(
         netto_pln=netto_pln,
         vat_obcy_pln=vat_pln,
         netto_vat_pln=netto_vat_pln,
-        podatek_import_pln=(
-            _zaokr(netto_vat_pln * procent_stawki(STAWKA_IMPORTU_USLUG, d_obow))
-            if netto_vat_pln is not None
+        podatek_import_pln=podatek_import,
+        prawo_do_odliczenia=prawo_do_odliczenia if vat_potrzebny else None,
+        proporcja_odliczenia=proporcja_odliczenia if vat_potrzebny else None,
+        vat_do_odliczenia_pln=(
+            _vat_do_odliczenia(prawo_do_odliczenia, proporcja_odliczenia, podatek_import)
+            if podatek_import is not None
             else None
         ),
     )
+
+
+def _sprawdz_odliczenie(
+    prawo: rv.PrawoDoOdliczenia | None, proporcja: Decimal | None, *, ma_vat: bool
+) -> None:
+    """Prawo do odliczenia z importu tylko tam, gdzie jest VAT (art. 86 ust. 1 i art. 90 ustawy o VAT).
+    Brak wyboru to odmowa, nie wartość domyślna."""
+    if not ma_vat:
+        if prawo is not None or proporcja is not None:
+            raise NieprawidloweDaneError(
+                "Usługa zwolniona u usługodawcy nie ma importu VAT, więc prawo do odliczenia jest zbędne. Usuń je.",
+                kod="rejestr_vat.zakup_poza_ksef",
+            )
+        return
+    if prawo is None:
+        raise NieprawidloweDaneError(
+            "Wybierz prawo do odliczenia VAT z importu usług: pełne, pojazd 50 % (art. 86a), proporcja "
+            "z art. 90 albo brak (art. 88 ustawy o VAT).",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+    if prawo == "czesciowe":
+        if proporcja is None or not (Decimal("0") < proporcja < Decimal("1")):
+            raise NieprawidloweDaneError(
+                "Częściowe prawo do odliczenia wymaga proporcji w przedziale (0, 1): 0,5 dla pojazdu z art. 86a, "
+                "proporcja z art. 90 dla pozostałych towarów i usług.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
+    elif proporcja is not None:
+        raise NieprawidloweDaneError(
+            "Proporcja ma sens wyłącznie przy częściowym prawie do odliczenia.",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+
+
+def _vat_do_odliczenia(
+    prawo: rv.PrawoDoOdliczenia | None, proporcja: Decimal | None, podatek: Decimal
+) -> Decimal | None:
+    """VAT wchodzący do K_43 po prawie do odliczenia; `None` przy 'brak' (nic nie wchodzi do K_42/K_43).
+    Ten sam podział co przy zakupie (`rejestr_vat.model.vat_nieodliczony`)."""
+    if prawo is None or prawo == "brak":
+        return None
+    return podatek - rv.vat_nieodliczony(podatek, prawo, proporcja)
 
 
 def zapisz_fakture(
@@ -397,9 +458,10 @@ def zapisz_fakture(
                 zrodlo, kraj_dostawcy, dostawca_nr_vat, kurs_nbp, tabela_nbp,
                 data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
-                tabela_vat, netto_vat_pln, usluga_zwolniona
+                tabela_vat, netto_vat_pln, usluga_zwolniona,
+                prawo_do_odliczenia_importu, proporcja_odliczenia_importu
             ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '',
-                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 zakup.nr_ksef_techniczny,
@@ -429,6 +491,8 @@ def zapisz_fakture(
                 zakup.tabela_vat,
                 None if zakup.netto_vat_pln is None else str(zakup.netto_vat_pln),
                 None if zakup.usluga_zwolniona is None else int(zakup.usluga_zwolniona),
+                zakup.prawo_do_odliczenia,
+                None if zakup.proporcja_odliczenia is None else str(zakup.proporcja_odliczenia),
             ),
         )
         return wymagany_lastrowid(cur)
@@ -439,8 +503,8 @@ def zasilanie_import_uslug(
 ) -> tuple[int | None, int | None]:
     """Wpisuje import usług z faktury `poza_ksef` po obu stronach rejestru VAT
     jednym zapisem: `rejestr_vat_import_uslug` (K_27/K_28 albo K_29/K_30) i
-    `rejestr_vat_zakup` (K_42/K_43, prawo do odliczenia pełne). Zwraca
-    `(id wiersza sprzedaży, id wiersza zakupu)`.
+    `rejestr_vat_zakup` (K_42/K_43 według prawa do odliczenia zapisanego na fakturze).
+    Zwraca `(id wiersza sprzedaży, id wiersza zakupu)`.
 
     Okres to miesiąc dnia obowiązku podatkowego, a kurs VAT to kurs z dnia przed
     nim. Przy usłudze zwolnionej u usługodawcy (art. 17 ust. 1k) importu nie ma:
@@ -468,6 +532,15 @@ def zasilanie_import_uslug(
         okres = f["data_obowiazku"][:7]
         podstawa = str(_zaokr(Decimal(f["netto_vat_pln"])))
         podatek = str(_zaokr(Decimal(f["podatek_import_pln"])))
+        prawo = f["prawo_do_odliczenia_importu"]
+        if prawo is None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma prawa do odliczenia VAT z importu. Wybierz je: "
+                "rejestr-vat import-uslug-odliczenie.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
+        proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
+        vat_do_odliczenia = _vat_do_odliczenia(prawo, proporcja, Decimal(podatek))
         k_podstawa, k_podatek = ("k_29", "k_30") if dostawca.z_ue else ("k_27", "k_28")
 
         cur_sprzedaz = conn.execute(
@@ -492,17 +565,17 @@ def zasilanie_import_uslug(
                 podatek,
             ),
         )
-        # Ta sama reguła co KSeF: środek trwały idzie do K_40/K_41, zwykły zakup
-        # do K_42/K_43. Import ma pełne odliczenie (VAT naliczony = VAT należny).
+        # Ta sama reguła co KSeF: środek trwały idzie do K_40/K_41, zwykły zakup do K_42/K_43.
+        # Kolumny kwot zależą od prawa: przy 'brak' nic nie wchodzi do K_42/K_43 (jak w `model.zasilanie_zakup`).
         kol_netto, kol_vat = ("k_40", "k_41") if srodek_trwaly else ("k_42", "k_43")
         cur_zakup = conn.execute(
             f"""
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
-                prawo_do_odliczenia, srodek_trwaly, kurs_vat, tabela_vat,
+                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kurs_vat, tabela_vat,
                 {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, 'pelne', ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -512,11 +585,67 @@ def zasilanie_import_uslug(
                 f["sprzedawca_nazwa"],
                 f["numer_faktury"],
                 f["data_wystawienia"],
+                prawo,
+                None if proporcja is None else str(proporcja),
                 1 if srodek_trwaly else 0,
                 f["kurs_vat"],
                 f["tabela_vat"],
-                podstawa,
-                podatek,
+                None if prawo == "brak" else podstawa,
+                None if vat_do_odliczenia is None else str(vat_do_odliczenia),
             ),
         )
         return wymagany_lastrowid(cur_sprzedaz), wymagany_lastrowid(cur_zakup)
+
+
+def ustaw_odliczenie(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
+    proporcja: Decimal | None,
+) -> None:
+    """Prawo do odliczenia z importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
+    albo jego zmiana. Zmienia wiersz zakupu, a K_42/K_43 (albo K_40/K_41 dla środka) idą za nim.
+    Podatek należny (K_27-K_30) się nie zmienia."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        f = conn.execute(
+            "SELECT zrodlo, usluga_zwolniona, netto_vat_pln, podatek_import_pln FROM faktura_zakupu WHERE id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if f is None:
+            raise NieprawidloweDaneError(f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="rejestr_vat.zakup_poza_ksef")
+        if f["zrodlo"] != "poza_ksef" or f["usluga_zwolniona"] == 1 or f["podatek_import_pln"] is None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma importu VAT do odliczenia (nie jest spoza KSeF "
+                "albo usługa jest zwolniona u usługodawcy).",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
+        _sprawdz_odliczenie(prawo_do_odliczenia, proporcja, ma_vat=True)
+        zakup = conn.execute(
+            "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if zakup is None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma wiersza zakupu w rejestrze VAT.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
+        podatek = _zaokr(Decimal(f["podatek_import_pln"]))
+        vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, podatek)
+        podstawa = _zaokr(Decimal(f["netto_vat_pln"]))
+        kol_netto, kol_vat = ("k_40", "k_41") if zakup["srodek_trwaly"] else ("k_42", "k_43")
+        conn.execute(
+            "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = ?, proporcja_odliczenia_importu = ? WHERE id = ?",
+            (prawo_do_odliczenia, None if proporcja is None else str(proporcja), faktura_zakupu_id),
+        )
+        conn.execute(
+            f"UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
+            f"{kol_netto} = ?, {kol_vat} = ? WHERE faktura_zakupu_id = ?",
+            (
+                prawo_do_odliczenia,
+                None if proporcja is None else str(proporcja),
+                None if prawo_do_odliczenia == "brak" else str(podstawa),
+                None if vat_do_odliczenia is None else str(vat_do_odliczenia),
+                faktura_zakupu_id,
+            ),
+        )

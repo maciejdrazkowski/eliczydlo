@@ -448,7 +448,9 @@ def wylicz(
         stala = stawki.kup_podstawowe if kup == "podstawowe" else stawki.kup_podwyzszone
         # Stały KUP nie idzie od samego udziału autorskiego: przy całym przychodzie z praw
         # autorskich reszta jest zero i KUP reszty też.
-        kup_reszty = stala if (reszta > ZERO or not autorskie) else ZERO
+        # Stały KUP to koszt przychodu ze stosunku pracy: bez takiego przychodu (zasiłek bez wynagrodzenia)
+        # nie ma czego odliczać.
+        kup_reszty = stala if reszta > ZERO else ZERO
     elif kup == "procent20":
         # Art. 22 ust. 9 pkt 4 ustawy o PIT: 20% przychodu POMNIESZONEGO
         # o potrącone składki emerytalne, rentowe i chorobowe.
@@ -468,12 +470,18 @@ def wylicz(
     kwota_kup = kup_reszty + kup_autorski
 
     zwolniony_razem = zwolniony + zwolniony_152_154
-    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto + ppk_pracodawcy:
-        raise ValueError("Przychód zwolniony musi mieścić się w brutto i wpłacie PPK pracodawcy.")
-    # Zwolnienie idzie najpierw z wynagrodzenia (od niego liczą się składki), reszta z wpłaty PPK.
+    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto + ppk_pracodawcy + zasilek_platnika:
+        raise ValueError(
+            "Przychód zwolniony musi mieścić się w brutto, wpłacie PPK pracodawcy i zasiłku płatnika."
+        )
+    # Zwolnienie idzie najpierw z wynagrodzenia (od niego liczą się składki), potem z wpłaty PPK,
+    # a resztę zasiłek płatnika (zwolnienie zasiłku macierzyńskiego w limicie z pkt 148 i 152–154).
     zwolniony_z_wynagrodzenia = min(zwolniony_razem, brutto)
+    zwolniony_z_ppk = min(zwolniony_razem - zwolniony_z_wynagrodzenia, ppk_pracodawcy)
+    zwolniony_z_zasilku = zwolniony_razem - zwolniony_z_wynagrodzenia - zwolniony_z_ppk
     przychod_opodatkowany = brutto - zwolniony_z_wynagrodzenia
-    ppk_opodatkowany = ppk_pracodawcy - (zwolniony_razem - zwolniony_z_wynagrodzenia)
+    ppk_opodatkowany = ppk_pracodawcy - zwolniony_z_ppk
+    zasilek_opodatkowany = zasilek_platnika - zwolniony_z_zasilku
     if ryczalt:
         if zasilek_platnika:
             raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
@@ -491,7 +499,7 @@ def wylicz(
         # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą
         # składek, których podstawę wymiaru stanowi przychód zwolniony). Część opodatkowaną
         # obciążają w proporcji przychodu opodatkowanego do brutto.
-        if zwolniony_razem:
+        if zwolniony_z_wynagrodzenia:
             udzial = przychod_opodatkowany / brutto
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
             kwota_kup = _grosz(kwota_kup * udzial)
@@ -504,7 +512,7 @@ def wylicz(
         # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Wpłata PPK
         # pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc też wchodzi do podstawy.
         podstawa_pit = _zlote(
-            przychod_opodatkowany + zasilek_platnika + ppk_opodatkowany - spoleczne_pit - kwota_kup
+            przychod_opodatkowany + zasilek_opodatkowany + ppk_opodatkowany - spoleczne_pit - kwota_kup
         )
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie

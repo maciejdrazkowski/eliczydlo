@@ -1959,11 +1959,13 @@ def dodaj_zakup_zagraniczny(
     opis: str | None = None,
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
+    odliczenie: str | None = None,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
     Kwoty i kurs idą jako napisy z formularza — parsuje je usługa.
-    `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d) — jak przy KSeF."""
+    `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d), jak przy KSeF.
+    `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak)."""
     return uslugi_zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -1987,6 +1989,22 @@ def dodaj_zakup_zagraniczny(
         opis=opis,
         kolumna_kosztu=kolumna_kosztu,
         srodek_trwaly=srodek_trwaly,
+        odliczenie=odliczenie,
+    )
+
+
+def ustaw_odliczenie_zakupu_zagranicznego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    odliczenie: str | None,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
+    albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona."""
+    uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=kontekst, faktura_zakupu_id=faktura_zakupu_id, odliczenie=odliczenie
     )
 
 
@@ -2958,6 +2976,20 @@ def wpisz_ogloszenie_likwidacji(
     `ksiegi likwidacja ogloszenie`, `uslugi.likwidacja.wpisz_ogloszenie`. Odmowa przychodzi jako wyjątek
     z komunikatem dla użytkownika, bez zapisu."""
     return uslugi_likwidacja.wpisz_ogloszenie(cfg, conn, kontekst, data_tekst=data_tekst)
+def ustaw_przychody_kasowe_zawieszenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    kasowe: bool,
+) -> None:
+    """„Metoda kasowa w okresie zawieszenia” (ekran profili podatkowych, strona): ta sama
+    funkcja co CLI `podatki zawieszenie ustaw-kasowe`, `uslugi.zawieszenie.ustaw_przychody_kasowe`.
+    Odpowiedź decyduje, czy przychody i koszty tego okresu zostają w podstawie rocznej składki."""
+    uslugi_zawieszenie.ustaw_przychody_kasowe(
+        cfg, conn, kontekst, zawieszenie_id, kasowe=kasowe
+    )
 
 
 def pobierz_historie_profilu_podatkowego(
@@ -3425,14 +3457,25 @@ def zmiana_przeznaczenia_vat(
     prawo_do_odliczenia: str,
     proporcja_tekst: str,
     rok_oddania_tekst: str,
+    miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
     kontekst: Kontekst,
 ) -> int:
-    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a). Zwraca id wpisu zmiany.
+    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany.
     Data w formacie RRRR-MM-DD, proporcja jako procent (pusta przy `pelne` i `brak`). Rok oddania
-    jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji), a nieruchomość to
-    `tak` albo `nie`. Okno i strona podają napisy z formularza, a CLI `korekty-vat
-    zmiana-przeznaczenia` te same napisy; każdy z nich woła tę funkcję."""
+    jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji). Miesiąc oddania (1-12)
+    potrzebny jest przy wartości do 15 000 zł, a nieruchomość (`tak` albo `nie`) przy wyższej.
+    Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
+    napisy; każdy z nich woła tę funkcję."""
+    miesiac_oddania: int | None = None
+    if miesiac_oddania_tekst.strip():
+        try:
+            miesiac_oddania = int(miesiac_oddania_tekst.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania_tekst!r}.",
+                kod="korekty.miesiac_oddania_zly",
+            ) from blad
     try:
         data_zmiany = date.fromisoformat(data_zmiany_tekst.strip())
     except ValueError as blad:
@@ -3464,6 +3507,7 @@ def zmiana_przeznaczenia_vat(
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
         rok_oddania=rok_oddania,
+        miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
         kontekst=kontekst,
     )
@@ -3666,7 +3710,7 @@ def zapisz_zdarzenie_podmiotu(
     oplaty: str | None = None,
     bilans_tekst: str | None = None,
 ) -> uslugi_zdarzenia.Zdarzenie:
-    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała) z okna, strony i CLI.
+    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała, wykreślenie z KRS) z okna, strony i CLI.
     Ta sama usługa co `zdarzenia dodaj`; kwoty i dzień bilansowy jako napisy
     (pusty to brak danej, parsuje usługa), terminy liczy skrzynka z dziennika.
     `cfg` dokłada wątek bazy albo serwer; zdarzenie go nie czyta."""
@@ -5220,6 +5264,39 @@ def zapisz_pit4r(
     Ta sama usługa co CLI `place pit4r zbuduj`; plik nazwany SHA-256 leży w `biezace/<rok>/pit4r/`.
     Rok bez zakończenia to odmowa z usługi. Dzisiejsza data idzie do usługi tu, nie z formularza."""
     return uslugi_place.zapisz_pit4r(cfg, conn, rok=rok, dzisiaj=date.today())
+
+
+def wpisz_przychod_pit8ar(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+    kwota: Decimal,
+) -> None:
+    """„Wpisz przychód PIT-8AR”: kwota za wiersz i miesiąc wypłaty. Ta sama usługa co CLI
+    `place pit8ar wpisz`; `cfg` jest tu tylko dla jednolitego kształtu adapterów."""
+    uslugi_place.wpisz_przychod_pit8ar(
+        conn, kontekst=kontekst, rok=rok, wiersz=wiersz, miesiac=miesiac, kwota=kwota
+    )
+
+
+def przychody_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> dict[tuple[int, int], Decimal]:
+    """Czysty odczyt wpisanych kwot PIT-8AR za rok: (wiersz, miesiąc) -> kwota."""
+    return uslugi_place.przychody_pit8ar(conn, rok)
+
+
+def zapisz_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> uslugi_place.PlikPit8ar:
+    """„Zapisz PIT-8AR”: XML za rok z wpisanych przychodów (XSD sprawdzony) i wydruk kontrolny.
+    Ta sama usługa co CLI `place pit8ar zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit8ar/`.
+    Dzisiejsza data idzie do usługi tu, nie z formularza."""
+    return uslugi_place.zapisz_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
 
 
 def lista_pit11(
@@ -8625,10 +8702,11 @@ def zapisz_wnt_ue(
     stawka_vat: str,
     kurs: str | None,
     tabela_nbp: str | None,
+    odliczenie: str | None,
     *,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
-    """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43) i VAT-UE grupa 2."""
+    """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
     return uslugi_towary_ue.zapisz_wnt(
         conn,
         kontekst=kontekst,
@@ -8641,6 +8719,7 @@ def zapisz_wnt_ue(
         waluta=waluta,
         kwota=kwota,
         stawka_vat=stawka_vat,
+        odliczenie=odliczenie,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
     )
@@ -8657,10 +8736,11 @@ def zapisz_import_ue(
     stawka_vat: str,
     kurs: str | None,
     tabela_nbp: str | None,
+    odliczenie: str | None,
     *,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
-    """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43)."""
+    """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
     return uslugi_towary_ue.zapisz_import(
         conn,
         kontekst=kontekst,
@@ -8670,8 +8750,23 @@ def zapisz_import_ue(
         waluta=waluta,
         kwota=kwota,
         stawka_vat=stawka_vat,
+        odliczenie=odliczenie,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+    )
+
+
+def ustaw_odliczenie_nabycia_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    odliczenie: str | None,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
+    uslugi_towary_ue.ustaw_odliczenie(
+        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie
     )
 
 

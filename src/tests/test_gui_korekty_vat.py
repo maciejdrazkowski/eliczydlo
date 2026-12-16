@@ -25,6 +25,8 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
 
 @pytest.fixture
@@ -141,6 +143,42 @@ def test_zmiana_z_panelu_bez_roku_oddania_pokazuje_odmowe(qtbot, tmp_path, pomos
     panel._przycisk_zmiana.click()
     qtbot.waitUntil(lambda: "roku oddania" in panel._wynik.text(), timeout=5000)
     assert panel._przycisk_zmiana.isEnabled()
+
+
+def test_zmiana_z_panelu_do_15000_z_miesiacem_zapisuje_wpis(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Netto 12 000 zł, VAT 2 760 zł odliczony w całości, oddany w 03.2027. Środka nie ma w ewidencji,
+    # więc panel podaje miesiąc oddania (art. 91 ust. 7c), a zmiana zapisuje się jak w usłudze.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        oznacz_profil_vat(conn)
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="12000.00", vat="2760.00", data="2027-01-15", przyjecie_ksef="2027-01-15"
+        )
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+        conn.commit()
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._zmiana_faktura.setText(str(faktura))
+    panel._zmiana_od.setText("2027-10-01")
+    panel._zmiana_prawo.setCurrentIndex(panel._zmiana_prawo.findData("brak"))
+    panel._zmiana_rok.setText("2027")
+    panel._zmiana_miesiac.setText("3")
+    panel._przycisk_zmiana.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Zmiana przeznaczenia zapisana"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        miesiac = conn.execute(
+            "SELECT miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert miesiac == 3
 
 
 def test_numer_z_litera_nie_wysyla_zlecenia_i_mowi_co_poprawic(qtbot, tmp_path, pomost_zadan, zamknij_watek):

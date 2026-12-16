@@ -1,8 +1,9 @@
-"""PIT-4R i PIT-11 płatnika — odpowiednik `gui/screens/deklaracje_place.py`.
+"""PIT-4R, PIT-8AR i PIT-11 płatnika — odpowiednik `gui/screens/deklaracje_place.py`.
 
-Odczyt: `polecenia.lista_pit11` (stan informacji na osobę). Czynności jak w oknie
-i w CLI: zapis XML PIT-4R z wydrukiem kontrolnym, pobranie XML, odnotowanie złożenia
-z wgranego pliku, adres do PIT-11 i wystawienie informacji PIT-11. Strona niczego nie
+Odczyt: `polecenia.lista_pit11` (stan informacji na osobę) i `polecenia.przychody_pit8ar`
+(wpisane kwoty). Czynności jak w oknie i w CLI: zapis XML PIT-4R z wydrukiem kontrolnym, pobranie
+XML, odnotowanie złożenia z wgranego pliku, wpis przychodu i zapis oraz pobranie XML PIT-8AR,
+adres do PIT-11 i wystawienie informacji PIT-11. Strona niczego nie
 liczy: pliki i wydruki pochodzą z usług, odmowy wracają jako komunikat. PIT-4R i PIT-11
 składa płatnik sam (podpis kwalifikowany), więc strona nie wysyła niczego do urzędu.
 """
@@ -17,6 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
@@ -28,6 +30,12 @@ router = APIRouter()
 EKRAN = Ekran(klucz="deklaracje_place", sciezka="/deklaracje-place")
 
 _ROZSZERZENIA_PIT4R = {".xml"}
+
+KOLUMNY_PIT8AR = (
+    Kolumna("wiersz", "Wiersz"),
+    Kolumna("miesiac", "Miesiąc wypłaty"),
+    Kolumna("kwota", "Kwota przychodu (zł)"),
+)
 
 KOLUMNY_PIT11 = (
     Kolumna("osoba", "Osoba"),
@@ -71,6 +79,13 @@ def _rok(tekst: str) -> int:
     return int(tekst)
 
 
+def _liczba(tekst: str, nazwa: str) -> int:
+    """Liczba całkowita z formularza (wiersz, miesiąc); cudzy napis to odmowa."""
+    if not tekst.strip().isdigit():
+        raise ValueError(f"Pole „{nazwa}”: podaj liczbę całkowitą.")
+    return int(tekst)
+
+
 @router.get(EKRAN.sciezka)
 def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -101,6 +116,17 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             if rok_ok and prowadzi_ksiegi_handlowe(kon.cfg)
             else []
         )
+        przychody_pit8ar = (
+            polecenia.przychody_pit8ar(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("PIT-8AR: wpisane kwoty"), rok=int(rok)
+            )
+            if rok_ok
+            else {}
+        )
+        wiersze_pit8ar = [
+            {"wiersz": w, "miesiac": m, "kwota": f"{kwota:.2f}".replace(".", ",")}
+            for (w, m), kwota in przychody_pit8ar.items()
+        ]
     return strona_ekranu(
         request,
         kon,
@@ -108,9 +134,14 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
         {
             "rok": rok.strip(),
             "rok_ok": rok_ok,
+            "kolumny_pit8ar": KOLUMNY_PIT8AR,
+            "wiersze_pit8ar": wiersze_pit8ar,
             "kolumny_pit11": KOLUMNY_PIT11,
             "wiersze_pit11": wiersze_pit11,
             "token_zapisz": operacje.nowy_token(),
+            "token_wpisz_pit8ar": operacje.nowy_token(),
+            "token_zapisz_pit8ar": operacje.nowy_token(),
+            "token_pobierz_pit8ar": operacje.nowy_token(),
             "token_pobierz": operacje.nowy_token(),
             "token_odnotuj": operacje.nowy_token(),
             "token_adres": operacje.nowy_token(),
@@ -165,6 +196,86 @@ def pobierz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = F
         EKRAN,
         operacja="deklaracje_pit4r_pobierz",
         tytul="PIT-4R (XML)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        wroc=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit8ar/wpisz")
+def wpisz_pit8ar(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    wiersz: str = Form(""),
+    miesiac: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_i = _rok(rok)
+        wiersz_i = _liczba(wiersz, "wiersz")
+        miesiac_i = _liczba(miesiac, "miesiąc")
+        polecenia.wpisz_przychod_pit8ar(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: PIT-8AR za {rok_i}, wiersz {wiersz_i}"),
+            rok=rok_i,
+            wiersz=wiersz_i,
+            miesiac=miesiac_i,
+            kwota=parsuj_kwote(kwota),
+        )
+        return Wynik(linie=(f"Wpisano przychód PIT-8AR za {rok_i} r.: wiersz {wiersz_i}, miesiąc {miesiac_i}.",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit8ar_wpisz",
+        tytul="PIT-8AR",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit8ar/zapisz")
+def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_i = _rok(rok)
+        plik = polecenia.zapisz_pit8ar(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: PIT-8AR za {rok_i}"), rok=rok_i
+        )
+        return Wynik(
+            linie=(
+                f"Zapisano PIT-8AR za {rok_i} r.: {plik.sciezka.name}",
+                f"SHA-256: {plik.sha256}",
+            ),
+            blok=plik.wydruk,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit8ar_zapisz",
+        tytul="PIT-8AR",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit8ar/pobierz")
+def pobierz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        rok_i = _rok(rok)
+        return polecenia.zapisz_pit8ar(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pobranie PIT-8AR za {rok_i}"), rok=rok_i
+        ).sciezka
+
+    return plik_po_operacji(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit8ar_pobierz",
+        tytul="PIT-8AR (XML)",
         token=token_operacji,
         wykonaj=wykonaj,
         wroc=EKRAN.sciezka,

@@ -600,6 +600,7 @@ def test_zakup_zagraniczny_z_flaga_trafia_do_skrzynki(conn, cfg):
     f = db.wymagany_lastrowid(cur)
     from eliczydlo.rejestr_vat import import_uslug
 
+    conn.execute("UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = 'pelne' WHERE id = ?", (f,))
     import_uslug.zasilanie_import_uslug(conn, f, srodek_trwaly=True)
     kpir_model.zaksieguj_fakture_zakupu(
         conn, f, miesiac="2026-08", kolumna_kosztu="15", srodek_trwaly=True
@@ -628,6 +629,7 @@ def test_import_uslug_z_flaga_srodka_idzie_do_k40_k41(conn, cfg):
     f = db.wymagany_lastrowid(cur)
     from eliczydlo.rejestr_vat import import_uslug
 
+    conn.execute("UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = 'pelne' WHERE id = ?", (f,))
     import_uslug.zasilanie_import_uslug(conn, f, srodek_trwaly=True)
     k40_41 = conn.execute(
         "SELECT k_40, k_41, k_42, k_43, srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
