@@ -230,6 +230,7 @@ KUP_PODWYZSZONE = "kup_podwyzszone"
 KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
 RYCZALT_ZLECENIA_STAWKA = "ryczalt_zlecenia_stawka"
 RYCZALT_ZLECENIA_PROG = "ryczalt_zlecenia_prog"
+PIT_ZRYCZALT_30A_STAWKA = "pit_zryczalt_30a_stawka"
 ZWOLNIENIE_MLODYCH_LIMIT = "zwolnienie_mlodych_limit"
 ZWOLNIENIE_MLODYCH_WIEK = "zwolnienie_mlodych_wiek"
 #: Zwolnienia z art. 21 ust. 1 pkt 152–154: liczba lat z pkt 152 (od roku powrotu), liczba dzieci z pkt 153
@@ -1774,6 +1775,20 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=PIT_ZRYCZALT_30A_STAWKA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30a ust. 1 pkt 1–4 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 19% zryczałtowany "
+            "podatek od odsetek od pożyczek, odsetek i dyskonta od papierów wartościowych, odsetek "
+            "od środków na rachunku i dywidend. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30a ust. 1"),
+        ),
+    ),
+    Regula(
         klucz=ZWOLNIENIE_MLODYCH_LIMIT,
         wartosc=Decimal("85528.00"),
         obowiazuje_od=date(2022, 1, 1),
@@ -3277,6 +3292,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     RYCZALT_ZLECENIA_STAWKA: "art. 30 ust. 1 pkt 5a ustawy o PIT (12% przychodu)",
     RYCZALT_ZLECENIA_PROG: "art. 30 ust. 1 pkt 5a ustawy o PIT (należność do 200 zł)",
+    PIT_ZRYCZALT_30A_STAWKA: "art. 30a ust. 1 pkt 1–4 ustawy o PIT (19% przychodu)",
     ZWOLNIENIE_MLODYCH_LIMIT: "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (roczny limit 85 528 zł)",
     ZWOLNIENIE_MLODYCH_WIEK: "art. 21 ust. 1 pkt 148 ustawy o PIT (wiek 26 lat)",
     ZWOLNIENIE_POWROT_LAT: "art. 21 ust. 1 pkt 152 ustawy o PIT (cztery lata od powrotu)",
