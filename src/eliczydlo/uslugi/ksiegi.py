@@ -24,7 +24,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -131,6 +131,9 @@ __all__ = [
     "stornuj_dekret",
     "progi_jednostki",
     "ustal_polityke_rachunkowosci",
+    "CzlonekZarzadu",
+    "czlonek_zarzadu_z_wpisu",
+    "liczba_dziesietna",
     "zapisz_podpis_i_badanie",
     "zapisz_zatrudnienie",
     "ustal_stawke_amortyzacji_bilansowej",
@@ -952,11 +955,21 @@ def progi_jednostki(
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     pozycje = list(ocena.pozycje)
     podpis = conn.execute(
-        "SELECT dzialalnosc_data, badanie_firma FROM sprawozdanie_podpis WHERE okres_id = ?",
+        "SELECT dzialalnosc_data, badanie_firma, zarzad_jednoosobowy FROM sprawozdanie_podpis "
+        "WHERE okres_id = ?",
         (okres.id,),
     ).fetchone()
     if podpis is None:
         pozycje.append("podpis sprawozdania: brak osoby i daty podpisu (art. 52 ust. 2 ustawy o rachunkowości)")
+    elif podpis[2] is None:
+        pozycje.append(
+            "zarząd: nie wpisano, czy jest jednoosobowy (art. 52 ust. 2b ustawy o rachunkowości)"
+        )
+    elif podpis[2] == 0 and not _czlonkowie_zarzadu(conn, okres.id):
+        pozycje.append(
+            "zarząd wieloosobowy: brak oświadczeń albo odmów pozostałych członków "
+            "(art. 52 ust. 2b ustawy o rachunkowości)"
+        )
     if ocena.kategoria == "inna" and (podpis is None or podpis[0] is None):
         pozycje.append(
             "sprawozdanie z działalności: brak daty sporządzenia (art. 49 ust. 1 ustawy o rachunkowości)"
@@ -1001,6 +1014,48 @@ def zapisz_zatrudnienie(
         )
 
 
+@dataclass(frozen=True)
+class CzlonekZarzadu:
+    """Pozostały członek zarządu z ooświadczeniem o spełnieniu wymagań albo z odmową
+    (art. 52 ust. 2b ustawy o rachunkowości). Wartość `oswiadczenie` to `oswiadczenie` albo `odmowa`."""
+
+    nazwisko: str
+    oswiadczenie: str
+
+
+_OSWIADCZENIA_CZLONKOW: tuple[str, ...] = ("oswiadczenie", "odmowa")
+
+
+def liczba_dziesietna(tekst: str, pole: str) -> Decimal:
+    """Liczba z pola formularza: przecinek albo kropka, bez spacji. Zła wartość to odmowa,
+    nie zero (program nie zgaduje wpisu)."""
+    try:
+        return Decimal(tekst.strip().replace(",", "."))
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” nie jest liczbą: {tekst!r}.\nCO ZROBIĆ: wpisz liczbę, np. 12,5.",
+            kod="ksiegi.zle_liczba",
+        ) from blad
+
+
+def czlonek_zarzadu_z_wpisu(wpis: str) -> CzlonekZarzadu:
+    """`NAZWISKO:oswiadczenie` albo `NAZWISKO:odmowa`. Dwukropek jest ostatni, bo nazwisko go nie ma."""
+    nazwisko, dwukropek, oswiadczenie = wpis.rpartition(":")
+    if not dwukropek or not nazwisko.strip():
+        raise NieprawidloweDaneError(
+            f"Członek zarządu {wpis.strip()!r}: wpisz „NAZWISKO:oswiadczenie” albo „NAZWISKO:odmowa”.",
+            kod="ksiegi.czlonek_format",
+        )
+    return CzlonekZarzadu(nazwisko=nazwisko.strip(), oswiadczenie=oswiadczenie.strip())
+
+
+def _czlonkowie_zarzadu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT nazwisko, oswiadczenie FROM sprawozdanie_czlonek_zarzadu WHERE okres_id = ?",
+        (okres_id,),
+    ).fetchall()
+
+
 def zapisz_podpis_i_badanie(
     conn: sqlite3.Connection,
     *,
@@ -1011,24 +1066,58 @@ def zapisz_podpis_i_badanie(
     dzialalnosc_data: date | None = None,
     badanie_firma: str | None = None,
     badanie_umowa_data: date | None = None,
+    zarzad_jednoosobowy: bool | None = None,
+    czlonkowie: tuple[CzlonekZarzadu, ...] = (),
 ) -> None:
     """Fakty po stronie człowieka: kto podpisał sprawozdanie i kiedy (art. 52 ust. 2),
-    kiedy sporządzono sprawozdanie z działalności (art. 49 ust. 1) i z którą firmą
-    audytorską oraz kiedy zawarto umowę o badanie (art. 53 ust. 1a)."""
+    kiedy sporządzono sprawozdanie z działalności (art. 49 ust. 1), z którą firmą
+    audytorską i kiedy zawarto umowę o badanie (art. 53 ust. 1a) oraz jaką wielkość ma
+    zarząd (art. 52 ust. 2b).
+
+    Każde wywołanie zapisuje cały stan podpisu: pozostali członkowie zarządu z poprzedniego
+    wpisu znikają, a brak wartości w `zarzad_jednoosobowy` oznacza, że człowiek jej nie podał.
+    Zarząd wieloosobowy wpisuje się przez `czlonkowie`, zarząd jednoosobowy przez
+    `zarzad_jednoosobowy=True`; obu naraz nie da się."""
     if (badanie_firma is None) != (badanie_umowa_data is None):
         raise NieprawidloweDaneError(
             "Firma audytorska i data umowy o badanie idą razem: podaj obie albo żadnej.",
             kod="ksiegi.badanie_niepelne",
         )
+    if zarzad_jednoosobowy and czlonkowie:
+        raise NieprawidloweDaneError(
+            "Zarząd jednoosobowy nie ma pozostałych członków. Podaj albo zarząd jednoosobowy, "
+            "albo członków z oświadczeniem lub odmową.",
+            kod="ksiegi.zarzad_sprzeczny",
+        )
+    nazwiska = [czlonek.nazwisko.strip() for czlonek in czlonkowie]
+    if any(not nazwisko for nazwisko in nazwiska):
+        raise NieprawidloweDaneError(
+            "Członek zarządu bez nazwiska.", kod="ksiegi.czlonek_bez_nazwiska"
+        )
+    if len(set(nazwiska)) != len(nazwiska):
+        raise NieprawidloweDaneError(
+            "Ten sam członek zarządu jest wpisany dwa razy.", kod="ksiegi.czlonek_powtorzony"
+        )
+    for czlonek in czlonkowie:
+        if czlonek.oswiadczenie not in _OSWIADCZENIA_CZLONKOW:
+            raise NieprawidloweDaneError(
+                f"Członek {czlonek.nazwisko!r}: oczekiwano oswiadczenie albo odmowa, "
+                f"podano {czlonek.oswiadczenie!r}.",
+                kod="ksiegi.czlonek_oswiadczenie",
+            )
+    # Obecność członków sama mówi, że zarząd jest wieloosobowy.
+    zarzad: int | None = 0 if czlonkowie else (None if zarzad_jednoosobowy is None else int(zarzad_jednoosobowy))
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     with operacja(conn, kontekst):
         conn.execute(
             "INSERT INTO sprawozdanie_podpis "
-            "(okres_id, podpisal, data_podpisu, dzialalnosc_data, badanie_firma, badanie_umowa_data) "
-            "VALUES (?, ?, ?, ?, ?, ?) "
+            "(okres_id, podpisal, data_podpisu, dzialalnosc_data, badanie_firma, badanie_umowa_data, "
+            "zarzad_jednoosobowy) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(okres_id) DO UPDATE SET podpisal = excluded.podpisal, "
             "data_podpisu = excluded.data_podpisu, dzialalnosc_data = excluded.dzialalnosc_data, "
-            "badanie_firma = excluded.badanie_firma, badanie_umowa_data = excluded.badanie_umowa_data",
+            "badanie_firma = excluded.badanie_firma, badanie_umowa_data = excluded.badanie_umowa_data, "
+            "zarzad_jednoosobowy = excluded.zarzad_jednoosobowy",
             (
                 okres.id,
                 podpisal,
@@ -1036,7 +1125,13 @@ def zapisz_podpis_i_badanie(
                 None if dzialalnosc_data is None else dzialalnosc_data.isoformat(),
                 badanie_firma,
                 None if badanie_umowa_data is None else badanie_umowa_data.isoformat(),
+                zarzad,
             ),
+        )
+        conn.execute("DELETE FROM sprawozdanie_czlonek_zarzadu WHERE okres_id = ?", (okres.id,))
+        conn.executemany(
+            "INSERT INTO sprawozdanie_czlonek_zarzadu (okres_id, nazwisko, oswiadczenie) VALUES (?, ?, ?)",
+            [(okres.id, nazwisko, czlonek.oswiadczenie) for nazwisko, czlonek in zip(nazwiska, czlonkowie)],
         )
 
 

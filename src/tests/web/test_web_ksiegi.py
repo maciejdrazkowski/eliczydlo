@@ -17,8 +17,12 @@ from __future__ import annotations
 
 import pytest
 
+from datetime import date
+from decimal import Decimal
+
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, zasiej_ksiegi
 
@@ -67,6 +71,15 @@ def test_swiezy_podmiot_bez_okresu_pokazuje_stan_pusty_nie_blad(klient, konto, c
 def test_widoki_zgodne_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
     kontekst = _kontekst(ustawienia)
+    # Sprawozdanie bez zatrudnienia odmawia (brak to odmowa, nie zero), więc widok ma je mieć.
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        baza_ksiegowa,
+        kontekst=kontekst,
+        okres_id=baza_ksiegowa.execute("SELECT max(id) FROM okres_obrotowy").fetchone()[0],
+        zatrudnienie=Decimal("5"),
+        oswiadczyl="Testowy Kierownik",
+        dzien=date(2027, 1, 20),
+    )
 
     plan = polecenia.pobierz_plan_kont(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
     strona = klient.get("/ksiegi/plan-kont").text
@@ -98,6 +111,14 @@ def test_widoki_zgodne_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_k
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_wydruk_sprawozdania_zapisuje_plik_i_wpis_dziennika(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        baza_ksiegowa,
+        kontekst=_kontekst(ustawienia),
+        okres_id=baza_ksiegowa.execute("SELECT max(id) FROM okres_obrotowy").fetchone()[0],
+        zatrudnienie=Decimal("5"),
+        oswiadczyl="Testowy Kierownik",
+        dzien=date(2027, 1, 20),
+    )
     odp = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
     assert odp.status_code == 200
     assert "attachment" in odp.headers["content-disposition"]

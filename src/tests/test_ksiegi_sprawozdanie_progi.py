@@ -115,6 +115,7 @@ def test_brak_podpisu_to_pozycja_do_zrobienia_a_zapis_ja_zdejmuje(spolka) -> Non
         okres_id=okres_2026,
         podpisal="Testowa Osoba",
         data_podpisu=date(2027, 3, 1),
+        zarzad_jednoosobowy=True,
     )
     ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
     assert ocena.pozycje == ()

@@ -5,6 +5,57 @@
 {% block podtytul %}<p class="podtytul">Bilans i rachunek zysków i strat na podstawie ksiąg{% if okres %} — okres obrotowy: {{ okres }}{% endif %}.</p>{% endblock %}
 {% block tresc %}
 {{ komunikat("info", "To NIE jest e-Sprawozdanie w strukturze logicznej Ministerstwa Finansów — takiego pliku program nie wytwarza.") }}
+{% if wynik_tekst %}{{ komunikat(wynik_rodzaj, wynik_tekst) }}{% endif %}
+<section aria-labelledby="naglowek-progi">
+  <div class="karta-naglowek"><h2 id="naglowek-progi">Kategoria jednostki</h2></div>
+  <form method="get" action="/sprawozdanie">
+    <label for="kurs-eur">Kurs EUR NBP z dnia bilansowego roku poprzedniego (do badania)</label>
+    <input id="kurs-eur" name="kurs_eur" value="{{ kurs_eur }}" inputmode="decimal" placeholder="np. 4,3100">
+    <button type="submit">Oceń progi</button>
+  </form>
+  {% if progi_blad %}{{ komunikat("blad", progi_blad) }}{% endif %}
+  {% if progi.okres_nazwa %}
+  <p>Kategoria jednostki: <strong>{{ progi.kategoria }}</strong>. Rok bieżący: {{ progi.rok_biezacy }}.{% if progi.rok_poprzedni %} Rok poprzedni: {{ progi.rok_poprzedni }}.{% endif %} Obowiązek badania: {{ progi.badanie }}.</p>
+  {% for pozycja in progi.pozycje %}{{ komunikat("uwaga", "Do zrobienia: " ~ pozycja) }}{% endfor %}
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-zatrudnienie">
+  <div class="karta-naglowek"><h2 id="naglowek-zatrudnienie">Zatrudnienie w etatach</h2></div>
+  <p class="przytlumiony">Liczone z kartoteki płac, gdy są umowy o pracę w okresie. Bez nich wpisz oświadczenie kierownika.</p>
+  <form method="post" action="/sprawozdanie/zatrudnienie">
+    <input type="hidden" name="token_operacji" value="{{ token_zatrudnienia }}">
+    <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <label for="etaty">Średnioroczne zatrudnienie w etatach</label>
+    <input id="etaty" name="etaty" inputmode="decimal" required>
+    <label for="oswiadczyl">Składa oświadczenie (imię i nazwisko)</label>
+    <input id="oswiadczyl" name="oswiadczyl" required>
+    <label for="dzien-oswiadczenia">Data oświadczenia</label>
+    <input id="dzien-oswiadczenia" name="dzien" placeholder="RRRR-MM-DD" required>
+    <button type="submit">Zapisz zatrudnienie</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-podpis">
+  <div class="karta-naglowek"><h2 id="naglowek-podpis">Podpis, sprawozdanie z działalności i badanie</h2></div>
+  <form method="post" action="/sprawozdanie/podpis">
+    <input type="hidden" name="token_operacji" value="{{ token_podpisu }}">
+    <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <label for="podpisal">Podpisał (imię i nazwisko)</label>
+    <input id="podpisal" name="podpisal" required>
+    <label for="dzien-podpisu">Data podpisu</label>
+    <input id="dzien-podpisu" name="dzien" placeholder="RRRR-MM-DD" required>
+    <label for="dzialalnosc">Sprawozdanie z działalności sporządzono (data, jeśli dotyczy)</label>
+    <input id="dzialalnosc" name="dzialalnosc_dzien" placeholder="RRRR-MM-DD">
+    <label for="badanie-firma">Firma audytorska (gdy badanie)</label>
+    <input id="badanie-firma" name="badanie_firma">
+    <label for="badanie-umowa">Data umowy o badanie</label>
+    <input id="badanie-umowa" name="badanie_umowa_dzien" placeholder="RRRR-MM-DD">
+    <label for="zarzad">Zarząd</label>
+    <select id="zarzad" name="zarzad">{% for wartosc, etykieta in zarzady %}<option value="{{ wartosc }}">{{ etykieta }}</option>{% endfor %}</select>
+    <label for="czlonkowie">Pozostali członkowie zarządu wieloosobowego, jeden w wierszu (Nazwisko: oswiadczenie albo Nazwisko: odmowa)</label>
+    <textarea id="czlonkowie" name="czlonkowie_tekst" rows="4"></textarea>
+    <button type="submit">Zapisz podpis</button>
+  </form>
+</section>
 {% if not okres %}
 <section aria-labelledby="naglowek-brak">
   <div class="karta-naglowek"><h2 id="naglowek-brak">Brak okresu obrotowego</h2></div>

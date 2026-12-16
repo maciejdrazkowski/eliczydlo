@@ -1595,10 +1595,21 @@ def _polecenie_ksiegi_podpis(args: argparse.Namespace) -> int:
         dzialalnosc_data=_data(args.dzialalnosc_dzien),
         badanie_firma=args.badanie_firma,
         badanie_umowa_data=_data(args.badanie_umowa_dzien),
+        zarzad_jednoosobowy=True if args.zarzad_jednoosobowy else None,
+        czlonkowie=tuple(_czlonek_zarzadu(wpis) for wpis in args.czlonek),
     )
     conn.close()
     print(f"Zapisano podpis sprawozdania dla okresu {args.okres} ({args.podpisal}, {args.dzien}).")
+    for wpis in args.czlonek:
+        print(f"  członek zarządu: {wpis}")
     return 0
+
+
+def _czlonek_zarzadu(wpis: str):
+    """Wpis `--czlonek` w postaci NAZWISKO:oswiadczenie albo NAZWISKO:odmowa."""
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    return uslugi_ksiegi.czlonek_zarzadu_z_wpisu(wpis)
 
 
 def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
@@ -12057,6 +12068,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_podpis.add_argument("--badanie-firma", help="firma audytorska, z którą zawarto umowę o badanie")
     ksiegi_podpis.add_argument(
         "--badanie-umowa-dzien", metavar="YYYY-MM-DD", help="data umowy o badanie",
+    )
+    ksiegi_podpis.add_argument(
+        "--czlonek", metavar="NAZWISKO:oswiadczenie|odmowa", action="append", default=[],
+        help="pozostały członek zarządu wieloosobowego: oświadczenie o spełnieniu wymagań albo odmowa (powtarzaj)",
+    )
+    ksiegi_podpis.add_argument(
+        "--zarzad-jednoosobowy", action="store_true",
+        help="zarząd składa się z jednej osoby (wtedy nie podawaj --czlonek)",
     )
 
     ksiegi_obroty = ksiegi_sub.add_parser(
