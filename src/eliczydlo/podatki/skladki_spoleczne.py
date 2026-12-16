@@ -498,9 +498,10 @@ def wylicz_podstawe_mzp(
     )
 
 
-#: Od tej liczby ubezpieczonych stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy
-#: wypadkowej); do dziewięciu obowiązuje stawka zryczałtowana (art. 28 ust. 1).
-PROG_STOPY_Z_ZAWIADOMIENIA = 10
+def prog_stopy_z_zawiadomienia(dzien: date) -> int:
+    """Od tej liczby ubezpieczonych stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy wypadkowej).
+    Do dziewięciu obowiązuje stawka zryczałtowana (art. 28 ust. 1)."""
+    return int(rejestr_regul.wartosc(rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH, dzien))
 
 
 def stopa_wypadkowa_do_dziewieciu(dzien: date) -> Decimal:
@@ -508,7 +509,8 @@ def stopa_wypadkowa_do_dziewieciu(dzien: date) -> Decimal:
     (art. 28 ust. 1 ustawy wypadkowej), zaokrąglona do setnych procenta zasadą matematyczną
     (§ 6 ust. 2 rozporządzenia o różnicowaniu stopy). Z 3,33 % wychodzi 1,665 %, czyli 1,67 %."""
     najwyzsza_procent = rejestr_regul.wartosc(rejestr_regul.ZUS_NAJWYZSZA_STOPA_WYPADKOWA, dzien) * 100
-    procent = (najwyzsza_procent / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    udzial = rejestr_regul.wartosc(rejestr_regul.ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU, dzien)
+    procent = (najwyzsza_procent * udzial).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return procent / 100
 
 
@@ -525,7 +527,7 @@ def stopa_wypadkowa_platnika(
     liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
     if dolicz_wlasciciela:
         liczba += 1
-    if liczba < PROG_STOPY_Z_ZAWIADOMIENIA:
+    if liczba < prog_stopy_z_zawiadomienia(poczatek):
         return stopa_wypadkowa_do_dziewieciu(poczatek)
     stopa = place_kartoteka.stopa_na_dzien(conn, koniec)
     if stopa is None:

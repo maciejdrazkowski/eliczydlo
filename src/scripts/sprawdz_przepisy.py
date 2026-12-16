@@ -161,6 +161,7 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2019/1988": AktBazowy("rozporządzenie o szczegółowym zakresie danych w deklaracjach podatkowych i ewidencji VAT"),
     "DU/1974/141": AktBazowy("ustawa - Kodeks pracy"),
     "DU/1998/1005": AktBazowy("rozporządzenie o wysokości i trybie wypłaty wynagrodzenia płatnikom składek z tytułu zadań z ubezpieczenia społecznego"),
+    "DU/1997/14": AktBazowy("rozporządzenie o urlopie wypoczynkowym i ekwiwalencie pieniężnym za urlop"),
     "DU/2018/2215": AktBazowy("ustawa o pracowniczych planach kapitałowych"),
     "DU/2024/1902": AktBazowy("rozporządzenie o zwolnieniach z obowiązku prowadzenia ewidencji sprzedaży przy zastosowaniu kas rejestrujących"),
     "DU/2013/167": AktBazowy("rozporządzenie o należnościach przysługujących pracownikowi z tytułu podróży służbowej"),
