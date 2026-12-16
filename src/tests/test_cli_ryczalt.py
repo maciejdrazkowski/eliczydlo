@@ -145,6 +145,34 @@ def test_pierwsze_zlozenie_z_cli_odmawia_okres_czesciowy(repo, capsys):
     assert not list((repo / "biezace").rglob("JPK_EWP_*"))
 
 
+def test_zaliczka_kwartalna_z_cli_przy_profilu_miesiecznym_odmawia(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "zaliczka-kwartalna", "--rok", "2026", "--kwartal", "1") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "wpłaty ryczałtu miesięczne" in wyjscie
+
+
+def test_zaliczka_miesieczna_z_cli_przy_profilu_kwartalnym_odmawia(repo, capsys):
+    # Profil z testu `repo` jest miesięczny; kwartalny zakłada się zaplanowaniem zmiany od 2027.
+    conn = db.polacz(repo / "dane" / "k.db")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    conn.close()
+    assert _uruchom(repo, "ryczalt", "zaliczka", "--miesiac", "2027-02") == 1
+    wyjscie = capsys.readouterr().out
+    assert "zaliczka-kwartalna" in wyjscie
+
+
 def test_punkt_1b_bez_flagi_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
     assert _dodaj_przychod(repo, "1b", "FV/1b") == 1
     wyjscie = capsys.readouterr().out

@@ -23,6 +23,7 @@ TOKEN_ZALICZKA = "token-zaliczka-0123456789abcdef"
 TOKEN_ZDROWOTNA = "token-zdrowotna-0123456789abcdef"
 TOKEN_ROCZNA = "token-roczna-0123456789abcdef"
 TOKEN_PRZYCHOD = "token-przychod-0123456789abcdef"
+TOKEN_KWARTALNA = "token-kwartalna-0123456789abcdef"
 
 
 @pytest.fixture(autouse=True)
@@ -59,6 +60,37 @@ def test_strona_pokazuje_trzy_nowe_formularze(klient, csrf_sesji):
     assert 'action="/ryczalt/zdrowotna"' in odp.text
     assert 'action="/ryczalt/zdrowotna-roczna"' in odp.text
     assert 'name="podmiot_powiazany"' in odp.text
+
+
+def test_strona_pokazuje_formularz_zaliczki_kwartalnej(klient, csrf_sesji):
+    odp = klient.get("/ryczalt")
+    assert 'action="/ryczalt/zaliczka-kwartalna"' in odp.text
+    assert 'name="kurs_euro"' in odp.text
+
+
+def test_zaliczka_kwartalna_przy_profilu_miesiecznym_pokazuje_odmowe(klient, csrf_sesji):
+    # Profil z fixture `profil_ryczalt` ma miesięczne wpłaty (art. 21 ust. 1), więc kwartał odmawia.
+    odp = klient.post(
+        "/ryczalt/zaliczka-kwartalna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_KWARTALNA,
+            "rok": "2026",
+            "kwartal": "1",
+            "kurs_euro": "",
+        },
+    )
+    assert odp.status_code == 200
+    assert "wpłaty ryczałtu miesięczne" in odp.text
+
+
+def test_zaliczka_kwartalna_zla_liczba_pokazuje_odmowe_bez_500(klient, csrf_sesji):
+    odp = klient.post(
+        "/ryczalt/zaliczka-kwartalna",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_KWARTALNA, "rok": "x", "kwartal": "1", "kurs_euro": ""},
+    )
+    assert odp.status_code == 200
+    assert "musi być liczbą" in odp.text
 
 
 def test_zaliczka_za_miesiac_liczy_12_procent_z_ewidencji(klient, csrf_sesji, baza_ksiegowa):

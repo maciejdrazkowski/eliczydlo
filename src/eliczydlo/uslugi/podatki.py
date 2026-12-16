@@ -1474,6 +1474,8 @@ class ProfilPodatkowy:
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
     #: nawet zamknięty dziś kolejnym.
     biezacy: bool
+    #: Sposób wpłat ryczałtu (`miesieczna` albo `kwartalna`), z profilu.
+    wplaty_ryczaltu: str = "miesieczna"
 
 
 @dataclass(frozen=True)
@@ -1504,6 +1506,7 @@ def dane_profili_podatkowych(
             nip_urzedu=p.nip_urzedu,
             metoda_kasowa=p.metoda_kasowa,
             biezacy=p.obowiazuje(na_dzien),
+            wplaty_ryczaltu=p.wplaty_ryczaltu,
         )
         for p in podatki_profil.lista(conn)
     )
@@ -1627,6 +1630,7 @@ def zapisz_profil_podatkowy(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -1656,6 +1660,7 @@ def zapisz_profil_podatkowy(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         dziennik.zapisz(
             conn,
@@ -1710,6 +1715,7 @@ def zaplanuj_zmiane_profilu(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -1740,6 +1746,7 @@ def zaplanuj_zmiane_profilu(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         dziennik.zapisz(
             conn,

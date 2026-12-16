@@ -11,6 +11,7 @@ from eliczydlo.gui.screens import ryczalt as ekran
 from eliczydlo.uslugi.ryczalt import (
     RozliczenieZdrowotnejRyczaltu,
     SkladkaZdrowotnaRyczaltu,
+    ZaliczkaKwartalnaRyczaltu,
     ZaliczkaRyczaltu,
 )
 
@@ -70,6 +71,43 @@ def test_dialog_rocznej_zwraca_teksty_do_walidacji_w_usludze(qtbot):
     assert dialog.rok() == "2026"
     dialog._miesiace.setText("12")
     assert dialog.miesiace() == "12"
+
+
+def test_tekst_kwartalnej_niesie_termin_i_tytul_ppe():
+    from decimal import Decimal as D
+
+    wynik = ZaliczkaKwartalnaRyczaltu(
+        rok=2026,
+        kwartal=1,
+        miesiace=(),
+        zaliczka=D("1020.00"),
+        termin=date(2026, 4, 20),
+        podstawa="rozpoczęcie działalności w 2026 r.",
+        tytul_przelewu="PPE 1K/2026 NIP 1122003017",
+    )
+    tekst = ekran.tekst_kwartalnej(wynik)
+    assert "1020,00" in tekst
+    assert "2026-04-20" in tekst
+    assert "PPE" in tekst
+
+
+def test_dialog_kwartalnej_zwraca_kwartal_i_kurs_jako_tekst(qtbot):
+    dialog = ekran._KwartalnaDialog(2027)
+    qtbot.addWidget(dialog)
+    assert dialog.rok() == "2027"
+    assert dialog.kwartal() == 1
+    dialog._kwartal.setCurrentIndex(2)
+    dialog._kurs.setText(" 4,3770 ")
+    assert dialog.kwartal() == 3
+    assert dialog.kurs_euro() == "4,3770"
+
+
+def test_profil_dialog_ma_wplaty_ryczaltu_domyslnie_miesieczne(qtbot):
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+
+    dialog = ekran_profili._ProfilDialog("Dodaj profil podatkowy", None, ())
+    qtbot.addWidget(dialog)
+    assert dialog.wplaty_ryczaltu() == "miesieczna"
 
 
 def test_data_jest_dostepna_do_formularza(qtbot):

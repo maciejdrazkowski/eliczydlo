@@ -20,7 +20,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +30,8 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
+from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.podatki import wplaty as podatki_wplaty
@@ -53,6 +55,8 @@ _ZNAKI_SPOZA_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U00
 _ROK_PIERWSZEGO_OBOWIAZKU = 2026
 _ROK_OBOWIAZKU_DLA_WSZYSTKICH = 2027
 _FORMA_RYCZALT = "ryczalt"
+#: Limit przychodu roku poprzedniego, do którego wolno wpłacać ryczałt co kwartał (art. 21 ust. 1b).
+_LIMIT_WPLAT_KWARTALNYCH_EURO = Decimal("200000")
 _KOLUMNY_WIERSZA = (
     "id, data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id, podmiot_powiazany"
 )
@@ -792,13 +796,141 @@ def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[Zalic
     return wyniki
 
 
+def _sposob_wplat(conn: sqlite3.Connection, rok: int, nr: int) -> str:
+    """`miesieczna` albo `kwartalna` z profilu obowiązującego pierwszego dnia miesiąca."""
+    _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
+    return podatki_profil.obowiazujacy(conn, date(rok, nr, 1)).wplaty_ryczaltu
+
+
 def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRyczaltu:
     """Ryczałt za `miesiac` (RRRR-MM) z ewidencji (art. 21 ust. 1) po odliczeniu 50 % składek
     zdrowotnych zapłaconych do końca miesiąca (art. 11 ust. 1a). Wymaga formy ryczałtu na
-    pierwszy dzień miesiąca. Czysty odczyt."""
+    pierwszy dzień miesiąca. Profil z wpłatami kwartalnymi odmawia: wtedy zaliczkę liczy się
+    za kwartał (`zaliczka_kwartalna`), a miesięczna byłaby inną kwotą niż ta, którą podatnik wpłaca. Czysty odczyt."""
     rok, nr = _rok_i_miesiac(miesiac)
-    _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
+    if _sposob_wplat(conn, rok, nr) == "kwartalna":
+        raise PodatkiError(
+            f"Profil na {miesiac} ma wpłaty ryczałtu kwartalne (art. 21 ust. 1a): zaliczkę liczy się "
+            "za kwartał, poleceniem `ryczalt zaliczka-kwartalna`.",
+            kod="ryczalt.wplaty_kwartalne",
+        )
     return _zaliczki_roku_do(conn, rok, nr)[-1]
+
+
+@dataclass(frozen=True)
+class ZaliczkaKwartalnaRyczaltu:
+    rok: int
+    kwartal: int
+    #: Zaliczki trzech miesięcy kwartału z tej samej kalkulacji co miesięczna (odliczenie narastająco).
+    miesiace: tuple[ZaliczkaRyczaltu, ...]
+    #: Suma zaliczek miesięcy kwartału: kwota, którą podatnik wpłaca za kwartał.
+    zaliczka: Decimal
+    termin: date
+    #: Podstawa prawa do wpłat kwartalnych (art. 21 ust. 1b) zapisana z wynikiem.
+    podstawa: str
+    tytul_przelewu: str
+
+
+def _termin_zaliczki_kwartalnej(rok: int, kwartal: int) -> date:
+    """Do 20. dnia miesiąca po kwartale; za ostatni kwartał roku do 20 stycznia następnego roku (art. 21 ust. 1a)."""
+    if kwartal == 4:
+        return date(rok + 1, 1, 20)
+    return date(rok, 3 * kwartal + 1, 20)
+
+
+def _przychod_roku_bez_korekt(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Przychód roku przed zmniejszeniami: wpisy bez korekt. Limit z art. 21 ust. 1b nie
+    uwzględnia kwot, o które przychody zmniejszono, a program nie rozróżnia korekt według
+    art. 11 ust. 4, 5, 8 i 9, więc żaden zapis korekty nie obniża sumy. Wynik jest wyższy albo
+    równy prawdziwemu, czyli odmowa pada częściej, nigdy wbrew przepisowi."""
+    rows = conn.execute(
+        "SELECT kwota FROM ryczalt_przychod WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ?",
+        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+    ).fetchall()
+    return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
+
+
+def _podstawa_wplat_kwartalnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, kurs_euro: Decimal | None
+) -> str:
+    """Prawo do wpłat kwartalnych (art. 21 ust. 1b): rozpoczęcie działalności w roku (art. 7) albo
+    przychód roku poprzedniego do 200 000 euro. Drugi warunek wymaga kursu NBP z ostatniego dnia roku
+    poprzedniego, który podaje człowiek: program nie pobiera go sam i nie zgaduje."""
+    if cfg.data_rozpoczecia.year == rok:
+        return f"rozpoczęcie działalności w {rok} r. (art. 21 ust. 1b w zw. z art. 7)"
+    if kurs_euro is None:
+        raise NieprawidloweDaneError(
+            f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
+            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z ostatniego dnia roku "
+            f"{rok - 1} (`--kurs-euro`).",
+            kod="ryczalt.kurs_wymagany",
+        )
+    limit_zl = przelicz_euro(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
+    przychod = _przychod_roku_bez_korekt(conn, rok - 1)
+    if przychod > limit_zl:
+        raise PodatkiError(
+            f"Przychód ryczałtu za {rok - 1} r. ({przychod} zł) przekracza 200 000 euro, czyli {limit_zl} zł "
+            f"przy kursie {kurs_euro}. Wpłaty kwartalne nie są dla tego podatnika (art. 21 ust. 1b): zostają miesięczne.",
+            kod="ryczalt.limit_wplat_kwartalnych",
+        )
+    return (
+        f"przychód {rok - 1} r. {przychod} zł nie przekracza 200 000 euro "
+        f"({limit_zl} zł przy kursie {kurs_euro})"
+    )
+
+
+def zaliczka_kwartalna_z_tekstu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int, kurs_euro: str | None
+) -> ZaliczkaKwartalnaRyczaltu:
+    """Wejście z formularza i z CLI: kurs euro jako tekst, z przecinkiem albo kropką, pusty albo `None`
+    to brak kursu. Okno, strona i CLI wołają tę funkcję przez `klienci.polecenia`."""
+    kurs: Decimal | None = None
+    if kurs_euro is not None and kurs_euro.strip():
+        try:
+            kurs = Decimal(kurs_euro.strip().replace(",", "."))
+        except InvalidOperation:
+            raise NieprawidloweDaneError(
+                "Kurs euro ma być liczbą, np. 4,3770.", kod="ryczalt.kurs_zly"
+            ) from None
+    return zaliczka_kwartalna(cfg, conn, rok=rok, kwartal=kwartal, kurs_euro=kurs)
+
+
+def zaliczka_kwartalna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+    kurs_euro: Decimal | None,
+) -> ZaliczkaKwartalnaRyczaltu:
+    """Ryczałt za kwartał z ewidencji (art. 21 ust. 1a): suma zaliczek trzech miesięcy, każdy
+    liczony jak w `zaliczka_miesiaca`. Wymaga profilu z wpłatami kwartalnymi przez wszystkie trzy
+    miesiące i prawa z art. 21 ust. 1b. Czysty odczyt."""
+    if kwartal not in (1, 2, 3, 4):
+        raise NieprawidloweDaneError("Kwartał to liczba od 1 do 4.", kod="ryczalt.kwartal_zly")
+    if kurs_euro is not None and kurs_euro <= 0:
+        raise NieprawidloweDaneError("Kurs euro musi być większy od zera.", kod="ryczalt.kurs_niedodatni")
+    ostatni_miesiac = 3 * kwartal
+    for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1):
+        if _sposob_wplat(conn, rok, nr) != "kwartalna":
+            raise PodatkiError(
+                f"Profil na {rok}-{nr:02d} ma wpłaty ryczałtu miesięczne. Zaliczkę za kwartał wpłaca się "
+                "przy profilu z wpłatami kwartalnymi (art. 21 ust. 1a): ustaw je w profilu podatkowym.",
+                kod="ryczalt.wplaty_miesieczne",
+            )
+    podstawa = _podstawa_wplat_kwartalnych(cfg, conn, rok, kurs_euro)
+    miesiace = tuple(_zaliczki_roku_do(conn, rok, ostatni_miesiac)[-3:])
+    return ZaliczkaKwartalnaRyczaltu(
+        rok=rok,
+        kwartal=kwartal,
+        miesiace=miesiace,
+        zaliczka=sum((m.zaliczka for m in miesiace), Decimal("0")),
+        termin=_termin_zaliczki_kwartalnej(rok, kwartal),
+        podstawa=podstawa,
+        tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU, rok=rok, kwartal=kwartal, nip=cfg.firma_nip
+        ),
+    )
 
 
 def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> SkladkaZdrowotnaRyczaltu:

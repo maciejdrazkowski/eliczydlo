@@ -142,6 +142,9 @@ SYMBOL_VAT_KWARTALNY = "JPK-V7K"
 #: Zaliczki PIT płatnika (art. 42 ust. 1 ustawy o PIT): wykaz MF, część II, Lp. 2, „PIT-4R”
 #: (rozporządzenie z 17.11.2026, Dz.U. 2026 poz. 1510; ten sam symbol w Dz.U. 2025 poz. 1305).
 SYMBOL_PIT4R = "PIT-4R"
+#: Zaliczka na zryczałtowany podatek od przychodów ewidencjonowanych (art. 21 ust. 1 ustawy o ryczałcie):
+#: wykaz MF, część II, Lp. 21, „PPE” (rozporządzenie z 17.11.2026, Dz.U. 2026 poz. 1510).
+SYMBOL_ZALICZKA_RYCZALTU = "PPE"
 
 
 def okres_przelewu(rok: int, miesiac: int) -> str:

@@ -16,6 +16,7 @@
   {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
+  {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, prefiks=prefiks) }}
   {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}

@@ -31,6 +31,8 @@ FORMY = (("liniowy", "PIT liniowy"), ("skala", "Skala podatkowa"), ("ryczalt", "
 STATUSY_VAT = (("czynny", "Czynny"), ("zwolniony", "Zwolniony"), ("niezarejestrowany", "Niezarejestrowany"))
 CZESTOTLIWOSCI_JPK = (("miesieczna", "Miesięczna"), ("kwartalna", "Kwartalna"))
 METODY_KASOWE = (("tak", "Tak — metoda kasowa"), ("nie", "Nie"))
+#: Spób wpłat ryczałtu (art. 21 ust. 1 i 1a); domyślnie pierwsza pozycja, czyli reguła ustawy.
+WPLATY_RYCZALTU = (("miesieczna", "Miesięcznie (art. 21 ust. 1)"), ("kwartalna", "Kwartalnie (art. 21 ust. 1a i 1b)"))
 
 
 def _metoda_z_formularza(wartosc: str) -> bool | None:
@@ -100,6 +102,7 @@ def profile_podatkowe(request: Request) -> Response:
             "statusy_vat": STATUSY_VAT,
             "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
             "metody_kasowe": METODY_KASOWE,
+            "wplaty_ryczaltu": WPLATY_RYCZALTU,
             "token_metoda": operacje.nowy_token(),
             "urzedy": opcje_urzedow,
             "wylaczenia_kody": tuple(WYLACZENIA_ART113_UST13.items()),
@@ -132,6 +135,7 @@ def dodaj(
     nip_urzedu: str = Form(""),
     wylaczenia_art113: str = Form(""),
     metoda_kasowa: str = Form(""),
+    wplaty_ryczaltu: str = Form("miesieczna"),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -155,6 +159,7 @@ def dodaj(
             nip_urzedu=nip_urzedu.strip() or None,
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
@@ -217,6 +222,7 @@ def zaplanuj(
     nip_urzedu: str = Form(""),
     wylaczenia_art113: str = Form(""),
     metoda_kasowa: str = Form(""),
+    wplaty_ryczaltu: str = Form("miesieczna"),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -240,6 +246,7 @@ def zaplanuj(
             nip_urzedu=nip_urzedu.strip() or None,
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
 

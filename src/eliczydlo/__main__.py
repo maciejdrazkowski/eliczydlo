@@ -2264,6 +2264,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            wplaty_ryczaltu=args.wplaty_ryczaltu,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2307,6 +2308,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            wplaty_ryczaltu=args.wplaty_ryczaltu,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -9064,6 +9066,38 @@ def _polecenie_ryczalt_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ryczalt_zaliczka_kwartalna(args: argparse.Namespace) -> int:
+    """`ryczalt zaliczka-kwartalna --rok --kwartal [--kurs-euro]`: suma zaliczek trzech miesięcy
+    kwartału (art. 21 ust. 1a) i prawo do wpłat kwartalnych (art. 21 ust. 1b). Ta sama usługa co okno
+    i strona (`klienci.polecenia.zaliczka_kwartalna_ryczalt`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.zaliczka_kwartalna_ryczalt(
+            cfg,
+            conn,
+            rok=args.rok,
+            kwartal=args.kwartal,
+            kurs_euro=args.kurs_euro,
+            kontekst=_kontekst(cfg, "ryczalt zaliczka-kwartalna"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zaliczka ryczałtu za {wynik.rok} r., kwartał {wynik.kwartal} (art. 21 ust. 1a): {formatuj_kwote(wynik.zaliczka)} zł")
+    for miesiac in wynik.miesiace:
+        print(f"  {miesiac.miesiac}: przychód {formatuj_kwote(miesiac.przychod)} zł, odliczenie {formatuj_kwote(miesiac.odliczenie_zdrowotnej)} zł, zaliczka {formatuj_kwote(miesiac.zaliczka)} zł")
+    print(f"Podstawa wpłat kwartalnych (art. 21 ust. 1b): {wynik.podstawa}")
+    print(f"Termin wpłaty: {wynik.termin.isoformat()}")
+    print(f"Tytuł przelewu: {wynik.tytul_przelewu}")
+    return 0
+
+
 def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
     """`ryczalt zdrowotna --miesiac`: składka zdrowotna ryczałtu należna za miesiąc, od
     przychodów narastająco (art. 81 ust. 2f). Ta sama usługa co okno i strona
@@ -12478,6 +12512,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     profil_zapisz.add_argument(
+        "--wplaty-ryczaltu", default="miesieczna", choices=["miesieczna", "kwartalna"],
+        help="spósob wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
+    )
+    profil_zapisz.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
     )
@@ -12515,6 +12553,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
+    )
+    profil_zaplanuj.add_argument(
+        "--wplaty-ryczaltu", default="miesieczna", choices=["miesieczna", "kwartalna"],
+        help="spósob wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
     )
     profil_zaplanuj.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
@@ -15338,6 +15380,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zaliczka", help="ryczałt za miesiąc z ewidencji po odliczeniu składki zdrowotnej (art. 21 ust. 1)"
     )
     ryczalt_zaliczka_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    ryczalt_kwartalna_parser = ryczalt_sub.add_parser(
+        "zaliczka-kwartalna",
+        help="ryczałt za kwartał z ewidencji (art. 21 ust. 1a i 1b), dla profilu z wpłatami kwartalnymi",
+    )
+    ryczalt_kwartalna_parser.add_argument("--rok", type=int, required=True)
+    ryczalt_kwartalna_parser.add_argument("--kwartal", type=int, required=True, choices=[1, 2, 3, 4])
+    ryczalt_kwartalna_parser.add_argument(
+        "--kurs-euro",
+        default=None,
+        metavar="KURS",
+        help=(
+            "kurs NBP euro z ostatniego dnia roku poprzedniego, np. 4,3770; wymagany, gdy działalność "
+            "nie zaczęła się w tym roku"
+        ),
+    )
     ryczalt_zdrowotna_parser = ryczalt_sub.add_parser(
         "zdrowotna", help="składka zdrowotna ryczałtu za miesiąc (art. 81 ust. 2f)"
     )
@@ -16241,6 +16298,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_jpk_ewp(args)
         if args.ryczalt_polecenie == "zaliczka":
             return _polecenie_ryczalt_zaliczka(args)
+        if args.ryczalt_polecenie == "zaliczka-kwartalna":
+            return _polecenie_ryczalt_zaliczka_kwartalna(args)
         if args.ryczalt_polecenie == "zdrowotna":
             return _polecenie_ryczalt_zdrowotna(args)
         if args.ryczalt_polecenie == "zdrowotna-roczna":

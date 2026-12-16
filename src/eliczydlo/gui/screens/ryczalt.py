@@ -49,6 +49,7 @@ from eliczydlo.uslugi.ryczalt import (
     RozliczenieZdrowotnejRyczaltu,
     SkladkaZdrowotnaRyczaltu,
     WynikJpkEwp,
+    ZaliczkaKwartalnaRyczaltu,
     ZaliczkaRyczaltu,
     punkty_do_wyboru,
 )
@@ -60,6 +61,7 @@ _POL_KORYGUJ = "ryczalt_korekta"
 _POL_ZALICZKA = "ryczalt_zaliczka"
 _POL_ZDROWOTNA = "ryczalt_zdrowotna"
 _POL_ROCZNA = "ryczalt_zdrowotna_roczna"
+_POL_KWARTALNA = "ryczalt_zaliczka_kwartalna"
 
 _KOLUMNY = (
     "Nr",
@@ -190,6 +192,48 @@ class _RocznaDialog(QDialog):
 
     def miesiace(self) -> str:
         return self._miesiace.text().strip()
+
+
+class _KwartalnaDialog(QDialog):
+    """Rok, kwartał i kurs euro dla zaliczki za kwartał (art. 21 ust. 1a i 1b). Kurs jest wpisywany
+    przez człowieka: program go nie pobiera."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zaliczka ryczałtu za kwartał")
+        self._rok = QLineEdit(str(rok))
+        self._kwartal = QComboBox()
+        for nr in (1, 2, 3, 4):
+            self._kwartal.addItem(str(nr), nr)
+        self._kurs = QLineEdit()
+        self._kurs.setPlaceholderText("4,3770")
+
+        formularz = QFormLayout()
+        formularz.addRow("Rok", self._rok)
+        formularz.addRow("Kwartał", self._kwartal)
+        formularz.addRow(
+            "Kurs NBP euro z ostatniego dnia roku poprzedniego (puste, gdy działalność zaczęła się w tym roku)",
+            self._kurs,
+        )
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def rok(self) -> str:
+        return self._rok.text().strip()
+
+    def kwartal(self) -> int:
+        return int(self._kwartal.currentData())
+
+    def kurs_euro(self) -> str:
+        return self._kurs.text().strip()
 
 
 class _KorektaDialog(QDialog):
@@ -331,6 +375,15 @@ def tekst_rocznej(roczna: RozliczenieZdrowotnejRyczaltu) -> str:
     )
 
 
+def tekst_kwartalnej(kwartalna: ZaliczkaKwartalnaRyczaltu) -> str:
+    """Zaliczka za kwartał z terminem, podstawą prawa do wpłat kwartalnych i tytułem przelewu (PPE)."""
+    return (
+        f"Za {kwartalna.rok} r., kwartał {kwartalna.kwartal}: zaliczka {formatuj_kwote(kwartalna.zaliczka)} zł, "
+        f"termin {kwartalna.termin.isoformat()}.\nPodstawa wpłat kwartalnych: {kwartalna.podstawa}.\n"
+        f"Tytuł przelewu: {kwartalna.tytul_przelewu}."
+    )
+
+
 def _pole_daty_wpisu() -> tuple[QCheckBox, QDateEdit]:
     """Domyślnie data wpisu to dziś. Zaznaczenie pozwala podać inną (wpis zaległy)."""
     wpis_inny = QCheckBox("Data wpisu inna niż dziś (wpis zaległy)")
@@ -382,6 +435,8 @@ class EkranRyczalt(QWidget):
         self._przycisk_zdrowotna.clicked.connect(self._zdrowotna)
         self._przycisk_roczna = QPushButton("Roczna składka zdrowotna…")
         self._przycisk_roczna.clicked.connect(self._zdrowotna_roczna)
+        self._przycisk_kwartalna = QPushButton("Zaliczka za kwartał…")
+        self._przycisk_kwartalna.clicked.connect(self._zaliczka_kwartalna)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_przychod)
@@ -390,6 +445,7 @@ class EkranRyczalt(QWidget):
         pasek_akcji.addWidget(self._przycisk_zaliczka)
         pasek_akcji.addWidget(self._przycisk_zdrowotna)
         pasek_akcji.addWidget(self._przycisk_roczna)
+        pasek_akcji.addWidget(self._przycisk_kwartalna)
         pasek_akcji.addStretch()
 
         karta = Karta(f"Ewidencja {self._rok}")
@@ -422,6 +478,7 @@ class EkranRyczalt(QWidget):
             _POL_ZALICZKA,
             _POL_ZDROWOTNA,
             _POL_ROCZNA,
+            _POL_KWARTALNA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -502,6 +559,25 @@ class EkranRyczalt(QWidget):
             _POL_ZDROWOTNA,
             polecenia.skladka_zdrowotna_ryczalt_miesiaca,
             miesiac=dialog.miesiac(),
+        )
+
+    def _zaliczka_kwartalna(self) -> None:
+        dialog = _KwartalnaDialog(self._rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            rok = int(dialog.rok())
+        except ValueError:
+            QMessageBox.warning(self, "Brak danych", "Rok musi być liczbą całkowitą.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KWARTALNA,
+            polecenia.zaliczka_kwartalna_ryczalt,
+            rok=rok,
+            kwartal=dialog.kwartal(),
+            kurs_euro=dialog.kurs_euro(),
         )
 
     def _zdrowotna_roczna(self) -> None:
@@ -602,6 +678,10 @@ class EkranRyczalt(QWidget):
             roczna: RozliczenieZdrowotnejRyczaltu = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Roczna składka zdrowotna", tekst_rocznej(roczna))
+        elif id_polecenia == _POL_KWARTALNA:
+            kwartalna: ZaliczkaKwartalnaRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zaliczka ryczałtu za kwartał", tekst_kwartalnej(kwartalna))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -616,6 +696,7 @@ class EkranRyczalt(QWidget):
         self._przycisk_zaliczka.setEnabled(not zajety)
         self._przycisk_zdrowotna.setEnabled(not zajety)
         self._przycisk_roczna.setEnabled(not zajety)
+        self._przycisk_kwartalna.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Trwa operacja…")
         else:

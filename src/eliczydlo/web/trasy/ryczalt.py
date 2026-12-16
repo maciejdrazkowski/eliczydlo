@@ -92,6 +92,7 @@ def _strona(
     wynik_zaliczki: dict[str, Any] | None = None,
     wynik_zdrowotnej: dict[str, Any] | None = None,
     wynik_rocznej: dict[str, Any] | None = None,
+    wynik_kwartalnej: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
     # Bez `?rok=` strona pokazuje bieżący rok podatkowy; `?rok=RRRR` wybiera inny.
@@ -117,6 +118,7 @@ def _strona(
         "token_zaliczka": operacje.nowy_token(),
         "token_zdrowotna": operacje.nowy_token(),
         "token_roczna": operacje.nowy_token(),
+        "token_kwartalna": operacje.nowy_token(),
     }
     if wynik_przychodu is not None:
         kontekst["wynik_przychodu"] = wynik_przychodu
@@ -130,6 +132,8 @@ def _strona(
         kontekst["wynik_zdrowotnej"] = wynik_zdrowotnej
     if wynik_rocznej is not None:
         kontekst["wynik_rocznej"] = wynik_rocznej
+    if wynik_kwartalnej is not None:
+        kontekst["wynik_kwartalnej"] = wynik_kwartalnej
     return ekrany.strona_ekranu(request, kon, "ryczalt/ryczalt.html", kontekst, status=status)
 
 
@@ -286,6 +290,42 @@ def post_zaliczka(
             request,
             kon,
             wynik_zaliczki=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/zaliczka-kwartalna")
+def post_zaliczka_kwartalna(
+    request: Request,
+    rok: str = Form(""),
+    kwartal: str = Form(""),
+    kurs_euro: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zaliczka ryczałtu za kwartał (ta sama usługa co CLI `ryczalt zaliczka-kwartalna`). Kurs euro
+    podaje człowiek, bo sprawdzenie limitu z art. 21 ust. 1b go wymaga; web nie liczy kwot."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zaliczka_kwartalna_ryczalt(
+                kon.cfg,
+                kon.conn,
+                rok=_liczba(rok, "Rok"),
+                kwartal=_liczba(kwartal, "Kwartał"),
+                kurs_euro=kurs_euro,
+                kontekst=kon.kontekst("strona: zaliczka za kwartał ryczałtu"),
+            )
+            return {
+                "tekst": f"Za {wynik.rok} r., kwartał {wynik.kwartal}: zaliczka {formaty.kwota(wynik.zaliczka)}, "
+                f"termin {wynik.termin.isoformat()}. Podstawa: {wynik.podstawa}. Tytuł przelewu: {wynik.tytul_przelewu}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zaliczka_kwartalna", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_kwartalnej=_widok_wyniku(wynik, stan),
             status=409 if stan == "w_toku" else 200,
         )
 

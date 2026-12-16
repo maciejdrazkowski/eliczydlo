@@ -2589,6 +2589,7 @@ def zapisz_profil_podatkowy(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2610,6 +2611,7 @@ def zapisz_profil_podatkowy(
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
+        wplaty_ryczaltu=wplaty_ryczaltu,
     )
 
 
@@ -2628,6 +2630,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2649,6 +2652,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
+        wplaty_ryczaltu=wplaty_ryczaltu,
     )
 
 
@@ -7019,6 +7023,23 @@ def zaliczka_ryczalt_miesiaca(
     """Zaliczka ryczałtu za miesiąc z ewidencji (art. 21 ust. 1 i art. 11 ust. 1a). Okno, strona
     i CLI `ryczalt zaliczka` wołają tę samą usługę."""
     return uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=miesiac)
+
+
+def zaliczka_kwartalna_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+    kurs_euro: str | None,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.ZaliczkaKwartalnaRyczaltu:
+    """Zaliczka ryczałtu za kwartał (art. 21 ust. 1a i 1b). Okno, strona i CLI `ryczalt zaliczka-kwartalna`
+    wołają tę samą usługę. Kurs euro podaje człowiek tekstem, z przecinkiem albo kropką, bo
+    sprawdzenie limitu 200 000 euro wymaga kursu NBP, a program go nie pobiera sam."""
+    return uslugi_ryczalt.zaliczka_kwartalna_z_tekstu(
+        cfg, conn, rok=rok, kwartal=kwartal, kurs_euro=kurs_euro
+    )
 
 
 def skladka_zdrowotna_ryczalt_miesiaca(
