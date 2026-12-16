@@ -247,8 +247,13 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   a składki DRA płatnika są w obu torach. Brama KPiR odmawiałaby spółce kodu
 #:   CIT i składek DRA, które jej ekran już pokazuje. Brama idzie po poleceniu, nie
 #:   po `--rodzaj`: odmowa rodzaju spoza zestawu i tak wychodzi z usługi.
+#:
+#: * `podstawa-etatu`: kartoteka podstaw z etatu jest o osobie, nie o formie
+#:   prawnej: zleceniobiorca w zbiegu z etatem ma tę samą podstawę w obu formach,
+#:   a pozycja listy płac czyta ją z kartoteki. Brama odmawiałaby spółce wpisania
+#:   podstawy, a zbieg bez niej nie przechodzi.
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew"}
+    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "podstawa-etatu"}
 )
 
 
@@ -11747,7 +11752,6 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             umowa_id=args.umowa,
             brutto_tekst=args.brutto,
             data_rachunku_tekst=args.data_rachunku,
-            podstawa_etatu_tekst=args.podstawa_etatu,
             godziny_tekst=args.godziny,
             dni_przepracowane_tekst=args.dni_przepracowane,
             natura_tekst=args.natura,
@@ -17002,12 +17006,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="RRRR-MM-DD",
         help="data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); bez niej dowódem dzień zatwierdzenia listy",
-    )
-    place_lista_pozycja.add_argument(
-        "--podstawa-etatu",
-        default=None,
-        metavar="KWOTA",
-        help="zbieg z etatem: podstawa emerytalna i rentowa z etatu u innego płatnika za miesiąc (np. 4950,00); wymagana tylko przy oświadczeniu zbieg_z_etatem",
     )
     place_lista_pozycja.add_argument(
         "--godziny",

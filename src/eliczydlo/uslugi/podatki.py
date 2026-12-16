@@ -2254,8 +2254,9 @@ def zapisz_podstawe_etatu(
 ) -> int:
     """Podstawa emerytalna i rentowa z etatu za miesiące `miesiac_od`–`miesiac_do`
     (CLI `podatki podstawa-etatu`, okno profilu, strona). Zmiana od miesiąca
-    zamyka otwarte okno osoby miesiąc wcześniej; dziennik ma stan przed i po."""
-    uslugi_kpir.wymagaj_kpir(cfg)
+    zamyka otwarte okno osoby miesiąc wcześniej; dziennik ma stan przed i po.
+    Kartoteka jest o osobie, nie o formie prawnej: zleceniobiorca spółki w zbiegu z etatem
+    ma tę samą podstawę co zleceniobiorca JDG, więc bramy KPiR tu nie ma."""
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
         zapis = podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -2289,7 +2290,6 @@ def lista_podstaw_etatu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, ubezpieczony_id: int
 ) -> tuple[PodstawaEtatu, ...]:
     """Okna podstawy z etatu osoby, od najnowszego (CLI `podatki podstawa-etatu --lista`)."""
-    uslugi_kpir.wymagaj_kpir(cfg)
     return tuple(
         _widok_podstawy_etatu(p)
         for p in podatki_ubezpieczenie.lista_podstaw_etatu(conn, ubezpieczony_id)
