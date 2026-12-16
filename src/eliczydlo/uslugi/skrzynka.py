@@ -2377,6 +2377,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA,
         rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH,
         rejestr_regul.ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU,
+        # Termin wypłaty wynagrodzenia (art. 85 § 2 KP) dotyczy każdego pracodawcy, JDG i spółki.
+        rejestr_regul.WYNAGRODZENIE_TERMIN_WYPLATY_DNIA,
         # Podwyższenie i zmiana stawki amortyzacji z art. 22i ustawy o PIT oraz art. 16i ustawy o CIT:
         # obie formy liczą odpisy z tych współczynników.
         rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU,

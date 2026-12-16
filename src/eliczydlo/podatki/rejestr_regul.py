@@ -322,6 +322,8 @@ STUDENT_WIEK_DO_UKONCZENIA = "student_wiek_do_ukonczenia"
 WYPADKOWA_PROG_IWA_UBEZPIECZONYCH = "wypadkowa_prog_iwa_ubezpieczonych"
 #: Udział w najwyższej stopie wypadkowej dla płatnika do dziewięciu ubezpieczonych (art. 28 ust. 1 ustawy wypadkowej).
 ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU = "zus_udzial_wypadkowej_do_dziewieciu"
+#: Dzień miesiąca, do którego wynagrodzenie za poprzedni miesiąc wypada wypłacić (art. 85 § 2 KP).
+WYNAGRODZENIE_TERMIN_WYPLATY_DNIA = "wynagrodzenie_termin_wyplaty_dnia"
 #: Straty z lat ubiegłych CIT (art. 7 ust. 5): te same trzy liczby co w PIT, ale z własnym
 #: przepisem, więc osobne klucze.
 CIT_STRATA_UDZIAL_ROCZNY = "cit_strata_udzial_roczny"
@@ -3623,6 +3625,17 @@ REGULY: tuple[Regula, ...] = (
         zrodlo="art. 28 ust. 1 ustawy wypadkowej (t.j. Dz.U. 2025 poz. 1644): stopa płatnika do 9 ubezpieczonych wynosi 50 % najwyższej stopy procentowej dla grup działalności.",
         podstawy=(Podstawa("DU/2002/1673", "art. 28 ust. 1"),),
     ),
+    # Art. 85 § 2 Kodeksu pracy: wynagrodzenie płatne raz w miesiącu wypłaca się niepóźniej niż w ciągu pierwszych 10 dni
+    # następnego miesiąca kalendarzowego (§ 3 przesuwa wypłatę przypadającą w dzień wolny na dzień wcześniejszy).
+    Regula(
+        klucz=WYNAGRODZENIE_TERMIN_WYPLATY_DNIA,
+        wartosc=Decimal("10"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 85 § 2 Kodeksu pracy (t.j. Dz.U. 2026 poz. 1245): wynagrodzenie płatne raz w miesiącu wypłaca się niepóźniej niż w ciągu pierwszych 10 dni następnego miesiąca kalendarzowego.",
+        podstawy=(Podstawa("DU/1974/141", "art. 85 § 2"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -3798,6 +3811,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     STUDENT_WIEK_DO_UKONCZENIA: "art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (student do 26 lat)",
     WYPADKOWA_PROG_IWA_UBEZPIECZONYCH: "art. 28 ust. 2 ustawy wypadkowej (co najmniej 10 ubezpieczonych, stopę ustala ZUS)",
     ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU: "art. 28 ust. 1 ustawy wypadkowej (50 % najwyższej stopy, do 9 ubezpieczonych)",
+    WYNAGRODZENIE_TERMIN_WYPLATY_DNIA: "art. 85 § 2 Kodeksu pracy (do 10. dnia następnego miesiąca)",
     ZUS_STAWKA_CHOROBOWA: (
         "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych "
         "(stawka chorobowa 2,45%)"

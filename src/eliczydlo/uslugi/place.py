@@ -3028,7 +3028,8 @@ def termin_wyplaty_wynagrodzenia(miesiac_naleznosci: str) -> date:
     wolnym, wypłatę przesuwa się wstecz. Dzień wolny to sobota, niedziela i święto ustawowe, jak w kalendarzu
     terminów programu (`terminarz`)."""
     pierwszy, _ = kartoteka.granice_miesiaca(miesiac_naleznosci)
-    dziesiaty = date(pierwszy.year + (pierwszy.month == 12), pierwszy.month % 12 + 1, DZIEN_TERMINU_WYPLATY)
+    dzien_terminu = int(rejestr_regul.wartosc(rejestr_regul.WYNAGRODZENIE_TERMIN_WYPLATY_DNIA, pierwszy))
+    dziesiaty = date(pierwszy.year + (pierwszy.month == 12), pierwszy.month % 12 + 1, dzien_terminu)
     swieta = swieta_ustawowe(dziesiaty.year) | swieta_ustawowe(dziesiaty.year - 1)
     dzien = dziesiaty
     while dzien.weekday() >= 5 or dzien in swieta:
@@ -3661,9 +3662,6 @@ KONTO_ROZRACHUNKI_Z_ZUS = "225"
 KONTO_ROZRACHUNKI_PIT = "224"
 #: Zobowiązanie wobec instytucji finansowej PPK za wpłaty pracodawcy i uczestnika.
 KONTO_ROZRACHUNKI_PPK = "240"
-
-#: Termin wypłaty: do 10. dnia następnego miesiąca włącznie (KP art. 85 § 2).
-DZIEN_TERMINU_WYPLATY = 10
 
 
 def _suma(pozycje: list[PozycjaListy], pole: Callable[[PozycjaListy], Decimal]) -> Decimal:
