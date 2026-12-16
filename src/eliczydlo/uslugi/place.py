@@ -39,12 +39,14 @@ from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import ekwiwalent as place_ekwiwalent
 from eliczydlo.place import obliczenia
 from eliczydlo.place import pit11 as place_pit11
+from eliczydlo.place import pit8ar as place_pit8ar
 from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
 from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
+from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
@@ -5043,6 +5045,145 @@ def zapisz_pit4r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisi
         katalog.mkdir(parents=True, exist_ok=True)
         _zapisz_plik(sciezka, xml)
     return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
+
+
+def wpisz_przychod_pit8ar(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+    kwota: Decimal,
+) -> None:
+    """Kwota przychodu płatnika za wiersz PIT-8AR i miesiąc wypłaty (art. 30a ust. 1 ustawy o PIT).
+
+    Odmowa, gdy rok jest przed 2024 (wzór 14), wiersz nie jest obsługiwany, miesiąc jest spoza
+    1-12, kwota ujemna albo ma więcej niż dwa miejsca po przecinku. Ponowny wpis tego samego
+    wiersza i miesiąca zastępuje poprzedni."""
+    if rok < podatki_pit8ar.ROK_PIERWSZY:
+        raise NieprawidloweDaneError(
+            f"PIT-8AR za {rok} r. nie ma wzoru w programie: wzór 14 stosuje się od dochodów 2024 r.",
+            kod="place.pit8ar_rok",
+        )
+    if wiersz not in podatki_pit8ar.WIERSZE:
+        raise NieprawidloweDaneError(
+            f"Wiersz {wiersz} PIT-8AR program nie wypełnia: ma stawkę w rejestrze reguł tylko dla "
+            f"wierszy {', '.join(map(str, podatki_pit8ar.WIERSZE))} (art. 30a ust. 1 pkt 1-4 ustawy o PIT).",
+            kod="place.pit8ar_wiersz",
+        )
+    if not 1 <= miesiac <= 12:
+        raise NieprawidloweDaneError(
+            "Miesiąc wypłaty w PIT-8AR musi być z przedziału 1-12.", kod="place.pit8ar_miesiac"
+        )
+    if kwota < 0:
+        raise NieprawidloweDaneError("Kwota przychodu w PIT-8AR jest ujemna.", kod="place.pit8ar_kwota")
+    if kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            "Kwota przychodu w PIT-8AR ma więcej niż dwa miejsca po przecinku.", kod="place.pit8ar_kwota"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_pit8ar.zapisz_przychod(conn, rok, wiersz, miesiac, kwota)
+        dziennik.zapisz(
+            conn,
+            operacja="pit8ar_przychod",
+            encja="pit8ar",
+            dane_po={"rok": rok, "wiersz": wiersz, "miesiac": miesiac, "kwota": f"{kwota:.2f}"},
+        )
+
+
+def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
+    """Plik PIT-8AR za `rok` z wpisanych przychodów (wiersze 14-17).
+
+    Zwraca `(xml, wydruk kontrolny)`. Podatek wiersza liczy się z ze stawki z rejestru reguł
+    obowiązującej w miesiącu wypłaty i zaokrągla do złotego, a wynagrodzenie płatnika z tego
+    samego miesiąca. Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok),
+    nie ma żadnego wpisu za rok albo brakuje danych podmiotu lub kodu urzędu skarbowego."""
+    if dzisiaj < date(rok + 1, 1, 1):
+        raise NieprawidloweDaneError(
+            f"Rok {rok} się nie skończył (dziś {dzisiaj.strftime('%d.%m.%Y')}). PIT-8AR wykazuje "
+            f"kwoty za cały rok, więc zbuduj go po 31 grudnia {rok}.",
+            kod="place.pit8ar",
+        )
+    przychody = place_pit8ar.przychody_roku(conn, rok)
+    if not przychody:
+        raise NieprawidloweDaneError(
+            f"Nie wpisano przychodów PIT-8AR za {rok} r.: nie ma czego wykazać.", kod="place.pit8ar"
+        )
+    podatki: dict[int, list[int]] = {w: [0] * 12 for w in podatki_pit8ar.WIERSZE}
+    for (wiersz, miesiac), kwota in przychody.items():
+        if wiersz not in podatki:
+            raise NieprawidloweDaneError(
+                f"W bazie jest przychód w wierszu {wiersz}, którego program nie wypełnia.",
+                kod="place.pit8ar_wiersz",
+            )
+        stawka = rejestr_regul.wartosc(rejestr_regul.PIT_ZRYCZALT_30A_STAWKA, date(rok, miesiac, 1))
+        podatki[wiersz][miesiac - 1] = int(podatki_pit8ar.wiersz_pit8ar(kwota, stawka).podatek)
+    wynagrodzenia = [
+        _wynagrodzenie_platnika(
+            sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE),
+            rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)),
+        )
+        for m in range(12)
+    ]
+
+    platnik: pit4r.Platnik
+    if cfg.forma_prawna == "jdg":
+        platnik = pit4r.PlatnikFizyczny(
+            nip=cfg.firma_nip,
+            imie=cfg.podatnik_imie,
+            nazwisko=cfg.podatnik_nazwisko,
+            data_urodzenia=cfg.podatnik_data_urodzenia,
+        )
+    else:
+        platnik = pit4r.PlatnikNiefizyczny(nip=cfg.firma_nip, pelna_nazwa=cfg.firma_nazwa)
+
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=date(rok, 1, 1),
+        ostatni_dzien_okresu=date(rok, 12, 31),
+        data_wytworzenia=dzisiaj,
+    )
+    xml = podatki_pit8ar.buduj_xml(
+        rok=rok,
+        platnik=platnik,
+        kod_urzedu=kod_urzedu,
+        podatki=podatki,
+        wynagrodzenia=wynagrodzenia,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    return xml, podatki_pit8ar.wydruk_kontrolny(rok, podatki, wynagrodzenia)
+
+
+def przychody_pit8ar(conn: sqlite3.Connection, rok: int) -> dict[tuple[int, int], Decimal]:
+    """Wpisane kwoty PIT-8AR za rok według pary (wiersz, miesiąc); do wyświetlenia, bez liczenia."""
+    return place_pit8ar.przychody_roku(conn, rok)
+
+
+@dataclass(frozen=True)
+class PlikPit8ar:
+    """Zapisany XML PIT-8AR za rok: ścieżka na dysku programu, SHA-256 pliku i wydruk kontrolny."""
+
+    rok: int
+    sciezka: Path
+    sha256: str
+    wydruk: str
+
+
+def zapisz_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> PlikPit8ar:
+    """XML PIT-8AR z `zbuduj_pit8ar` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit8ar/`.
+
+    Nazwa zaczyna się od SHA-256 treści, jak przy PIT-4R. Odmowa `zbuduj_pit8ar` zostawia
+    katalog nietknięty."""
+    xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    skrot = hashlib.sha256(xml).hexdigest()
+    katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
+    sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
+    if not sciezka.exists():
+        katalog.mkdir(parents=True, exist_ok=True)
+        _zapisz_plik(sciezka, xml)
+    return PlikPit8ar(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 
 @dataclass(frozen=True)

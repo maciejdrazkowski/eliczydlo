@@ -131,6 +131,21 @@ def test_brak_rodzaju_srodka_to_odmowa(conn):
     assert blad.value.kod == "korekty.brak_nieruchomosci"
 
 
+def test_zmiana_przed_rokiem_oddania_odmowa_bez_wpisu(conn):
+    # Zakup w 2026, oddanie w 2027, zmiana 20.12.2026 (prawo brak -> pełne). Okres korekty z ust. 2
+    # zaczyna się od 2027, więc to korekta z art. 91 ust. 7d, której program nie liczy: odmowa, bez wpisu.
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 12, 20), prawo="pelne", rok_oddania=2027)
+
+    assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
+    assert "ust. 7d" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_korekty").fetchone()[0] == 0
+
+
 def test_rok_oddania_bierze_sie_z_ewidencji_srodka(conn):
     # Ewidencja ma przyjęcie do użytkowania 15.05.2024, więc rok 2024 bierze się z niej i nie trzeba go
     # podawać. Wynik jak w przypadku z podanym rokiem: 3 x 2000 zł (art. 91 ust. 2).

@@ -457,7 +457,8 @@ def zmiana_przeznaczenia(
     """Zapisuje zmianę prawa do odliczenia środka trwałego, który ma wartość początkową
     powyżej 15 000 zł (art. 91 ust. 7a). Korekta z tej zmiany idzie do K_44 w okresach,
     które zostają w okresie korekty. Rok oddania i rodzaj środka są wymagane: rok bierze się
-    z ewidencji, jeśli środek tam jest, a rodzaju program nie zna. Zwraca id wiersza zmiany."""
+    z ewidencji, jeśli środek tam jest, a rodzaju program nie zna. Zmiana w roku wcześniejszym niż
+    rok oddania odmawia: to korekta z art. 91 ust. 7d, której program nie liczy. Zwraca id wiersza zmiany."""
     _waliduj_prawo(prawo_do_odliczenia, proporcja)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
@@ -502,6 +503,15 @@ def zmiana_przeznaczenia(
             raise NieprawidloweDaneError(
                 f"Podany rok oddania {rok_oddania} różni się od roku z ewidencji ({rok_ewidencji}).",
                 kod="korekty.rok_rozni_sie_od_ewidencji",
+            )
+        rok_oddania_z_danych = rok_ewidencji if rok_ewidencji is not None else rok_oddania
+        if rok_oddania_z_danych is not None and data_zmiany.year < rok_oddania_z_danych:
+            raise NieprawidloweDaneError(
+                f"Zmiana z {data_zmiany.year} jest przed oddaniem środka do użytkowania "
+                f"({rok_oddania_z_danych}). Okres korekty z art. 91 ust. 2 liczy się od roku oddania, "
+                "a korekta przed nim to art. 91 ust. 7d ustawy o VAT: jednorazowa w deklaracji za okres "
+                "zmiany. Program jej nie liczy.",
+                kod="korekty.zmiana_przed_oddaniem",
             )
         zapisane = conn.execute(
             "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
@@ -593,7 +603,7 @@ def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: in
         # minus: funkcja liczy od dodatniego VAT, więc wartość bezwzględna plus znak.
         znak = _JEDEN if roznica >= _ZERO else -_JEDEN
         for okres, kwota in rv_korekty.korekty_art91_ust7a(
-            wartosc_netto=wartosc,
+            wartosc_poczatkowa=wartosc,
             vat=abs(roznica),
             rok_oddania=dane.rok_oddania,
             lata=lata,
