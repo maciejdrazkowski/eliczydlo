@@ -68,6 +68,7 @@ PROBKI_FRAZ = (
     ("przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw", "eli-search-title-wynagrodzenie-gus.json"),
     ("kwoty ograniczenia rocznej podstawy wymiaru składek", "eli-search-title-kwoty-ograniczenia.json"),
     ("stawek podatku od towarów i usług", "eli-search-title-stawki-vat.json"),
+    ("zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych", "eli-search-title-zwolnienia-jpk.json"),
 )
 
 

@@ -8175,8 +8175,10 @@ def _ostrzez_o_brakach_jpk_st(args: argparse.Namespace) -> None:
         return
     print(
         f"UWAGA: bez {', '.join(braki)} tego środka nie da się ująć w "
-        "JPK_ST(1) — ewidencja środków trwałych składana po zakończeniu "
-        "roku. Uzupełnij: `srodki-trwale uzupelnij --id ...`."
+        "JPK_ST(1), czyli ewidencji środków trwałych składanej po zakończeniu "
+        "roku. Za 2026–2028 JDG tego obowiązku nie ma (DU/2026/1695 § 1 pkt 2), "
+        "ale plik można złożyć dobrowolnie, a od 2029 r. obowiązek wraca. "
+        "Uzupełnij: `srodki-trwale uzupelnij --id ...`."
     )
 
 
@@ -15372,10 +15374,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--zakresy", required=True, metavar="cit_estonski,zalacznik_3", help="zakresy do potwierdzenia, po przecinku"
     )
 
-    jpk_st_parser = jpk_sub.add_parser(
-        "st",
-        help="wygeneruj JPK_ST(1) — ewidencję środków trwałych i WNiP za rok podatkowy",
+    pomoc_jpk_st = (
+        "wygeneruj JPK_ST(1): ewidencję środków trwałych i WNiP za rok podatkowy. "
+        "Za 2026–2028 obowiązku nie ma (art. 24a ust. 1e ustawy o PIT, DU/2026/1695 § 1 pkt 2); "
+        "plik można wygenerować dobrowolnie"
     )
+    jpk_st_parser = jpk_sub.add_parser("st", help=pomoc_jpk_st, description=pomoc_jpk_st)
     jpk_st_parser.add_argument("--rok", type=int, required=True)
     jpk_st_parser.add_argument(
         "--podglad",

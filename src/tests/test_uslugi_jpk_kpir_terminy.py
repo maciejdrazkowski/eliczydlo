@@ -19,7 +19,7 @@ from tests.conftest import kontekst_testowy, zasiej_zbieg_tytulow
 
 DZIS = date(2026, 10, 27)
 POCZATEK_DZIALALNOSCI = date(2026, 7, 14)
-POCZATEK_JPK = "JPK_PKPiR i JPK_ST"
+POCZATEK_JPK = "JPK_PKPiR"
 
 _WSPOLNE = dict(
     forma_opodatkowania="liniowy",
@@ -89,9 +89,39 @@ def test_firma_miesieczna_ma_jpk_za_2026_do_30_04_2027(tmp_path, conn):
     terminy = _jpk_kpir(uslugi_skrzynka.terminy_podmiotu(cfg, conn, DZIS))
 
     assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 4, 30), date(2027, 4, 30))]
+    # Za 2026 r. zwolnienie z DU/2026/1695 § 1 pkt 2 znosi JPK_ST, zostaje sam JPK_PKPiR.
     assert terminy[0].opis == (
-        "JPK_PKPiR i JPK_ST (ryczałt: JPK_EWP) za 2026 r.: wysyłka do urzędu skarbowego"
+        "JPK_PKPiR (ryczałt: JPK_EWP) za 2026 r.: wysyłka do urzędu skarbowego"
     )
+
+
+@pytest.mark.parametrize(
+    ("dzisiaj", "rok", "termin_ustawowy", "opis"),
+    [
+        # 30.04.2029 to poniedziałek, bez przesunięcia.
+        (
+            date(2028, 10, 27),
+            2028,
+            date(2029, 4, 30),
+            "JPK_PKPiR (ryczałt: JPK_EWP) za 2028 r.: wysyłka do urzędu skarbowego",
+        ),
+        # Od 2029 r. zwolnienie się kończy, więc JPK_ST wraca. 30.04.2030 to wtorek, bez przesunięcia.
+        (
+            date(2029, 10, 27),
+            2029,
+            date(2030, 4, 30),
+            "JPK_PKPiR i JPK_ST (ryczałt: JPK_EWP) za 2029 r.: wysyłka do urzędu skarbowego",
+        ),
+    ],
+)
+def test_jdg_jpk_st_zwolniony_za_2026_2028_wraca_za_2029(tmp_path, conn, dzisiaj, rok, termin_ustawowy, opis):
+    cfg = _cfg(tmp_path)
+    _profil(conn, od=POCZATEK_DZIALALNOSCI, jpk="miesieczna")
+
+    terminy = _jpk_kpir(uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj))
+
+    assert [(t.data, t.data_ustawowa, t.opis) for t in terminy] == [(termin_ustawowy, termin_ustawowy, opis)]
+    assert f" za {rok} r.:" in terminy[0].opis
 
 
 def test_firma_kwartalna_pierwszy_plik_za_2027_przesuniety_do_2_05_2028(tmp_path, conn):

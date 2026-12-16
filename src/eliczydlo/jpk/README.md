@@ -89,6 +89,14 @@ podatnika składającego JPK_V7M, od 2027 dla pozostałych. Termin i rok liczy
 (ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
 obsługiwany.
 
+**Zwolnienie za lata 2026–2028.** JDG nie składa JPK_ST za te lata: rozporządzenia MFiG
+z Dz.U. 2026 poz. 1695 § 1 pkt 2 (księgi) i poz. 1697 § 1 (ryczałt), w rejestrze klucz
+`jpk_st_pit_zwolnienie`. Termin za te lata nazywa wtedy tylko JPK_PKPiR. Od 2029 obowiązek
+wraca. Polecenie `jpk st --rok` generuje plik także dobrowolnie. Spółka nie ma osobnego
+JPK_ST: ewidencja środków trwałych wchodzi do JPK_KR_PD (K_5 i K_8 z amortyzacji). Zwolnienie
+z Dz.U. 2026 poz. 1444 (klucz `ksiegi_st_cit_zwolnienie`) nie zdejmuje tego pliku, tylko dopisuje
+uwagę przy terminie.
+
 **Uwaga: schema chce trzech danych, których ewidencja nie miała.**
 `G_2`/`G_3` (data nabycia — INNA niż data przyjęcia do używania z `G_4`),
 `G_6` (sposób nabycia, słownik `TNabycia`: S/D/N/W/F/I) i rozstrzygnięcie
