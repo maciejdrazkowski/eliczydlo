@@ -293,3 +293,45 @@ def test_metoda_kasowa_nieistniejacego_okresu_ze_strony_to_odmowa(klient, konto,
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert "Nie ma okresu zawieszenia nr 999" in odp.text
     assert liczba_dziennika(ustawienia, "zawieszenie_przychody_kasowe") == 0
+
+
+@pokrywa_mutacje("ustaw_podmiot_powiazany_kontrahenta")
+def test_podmiot_powiazany_kontrahenta_ze_strony_zapisuje_odpowiedz_i_dziennik(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Art. 23m ust. 1 pkt 4 PIT: odpowiedź o powiązaniu kontrahenta trafia do tabeli pod kodem
+    kraju i NIP jak w KPiR i do dziennika. Powtórka tym samym tokenem nie dubluje zapisu."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": operacje.nowy_token(),
+        "identyfikator": "pl1234567890",
+        "podmiot_powiazany": "tak",
+    }
+    odp = klient.post("/profile-podatkowe/kontrahent-powiazany", data=dane)
+    assert odp.status_code == 200 and "Zapisano odpowiedź o powiązaniu kontrahenta PL1234567890: tak." in odp.text
+    assert odp.text.count("Zapisano odpowiedź o powiązaniu") == 1
+    assert wiersze(ustawienia, "SELECT identyfikator, podmiot_powiazany FROM kontrahent_powiazany") == [
+        ("PL1234567890", 1)
+    ]
+    assert liczba_dziennika(ustawienia, "kontrahent_podmiot_powiazany") == 1
+
+
+@pytest.mark.parametrize(
+    ("podmiot_powiazany", "komunikat"),
+    [("", "Uzupełnij: podmiot powiązany."), ("moze", "Odpowiedz tak albo nie")],
+)
+def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
+    klient, konto, csrf_sesji, ustawienia, podmiot_powiazany, komunikat
+):
+    odp = klient.post(
+        "/profile-podatkowe/kontrahent-powiazany",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "identyfikator": "PL1234567890",
+            "podmiot_powiazany": podmiot_powiazany,
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert komunikat in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM kontrahent_powiazany") == [(0,)]

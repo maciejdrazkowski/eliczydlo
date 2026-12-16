@@ -2833,6 +2833,26 @@ def ustaw_przychody_kasowe_zawieszenia(
     )
 
 
+def ustaw_podmiot_powiazany_kontrahenta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    identyfikator: str,
+    podmiot_powiazany: bool,
+) -> None:
+    """„Podmiot powiązany” przy kontrahencie (ekran profili podatkowych, strona): ta sama funkcja
+    co CLI `podatki zawieszenie kontrahent-powiazany`, `uslugi.zawieszenie.ustaw_podmiot_powiazany`.
+    Odpowiedź decyduje, czy przychód od tego kontrahenta z metody kasowej zostaje w podstawie."""
+    uslugi_zawieszenie.ustaw_podmiot_powiazany(
+        cfg,
+        conn,
+        kontekst,
+        identyfikator=identyfikator,
+        podmiot_powiazany=podmiot_powiazany,
+    )
+
+
 def pobierz_historie_profilu_podatkowego(
     cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int, *, kontekst: Kontekst
 ) -> tuple[WpisHistorii, ...]:

@@ -2587,7 +2587,7 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
 
 
 def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
-    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe`: okresy zawieszenia z CEIDG
+    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe|kontrahent-powiazany`: okresy zawieszenia z CEIDG
     (`uslugi.zawieszenie`). Odmowy (krótszy niż minimum z rejestru, nakładanie, pracownik w
     umowie) wychodzą jako `BŁĄD:` przed jakimkolwiek zapisem."""
     from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -2623,6 +2623,18 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
             print(
                 f"Zapisano odpowiedź dla zawieszenia nr {args.id}: przychody kasowe "
                 f"{args.przychody_kasowe}."
+            )
+        elif args.zawieszenie_polecenie == "kontrahent-powiazany":
+            uslugi_zawieszenie.ustaw_podmiot_powiazany(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie kontrahent-powiazany {args.identyfikator}"),
+                identyfikator=args.identyfikator,
+                podmiot_powiazany=args.podmiot_powiazany == "tak",
+            )
+            print(
+                f"Zapisano odpowiedź o powiązaniu kontrahenta {args.identyfikator.strip().upper()}: "
+                f"{args.podmiot_powiazany}."
             )
         else:
             for z in uslugi_zawieszenie.lista(conn):
@@ -13902,6 +13914,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    zawieszenie_kontrahent = zawieszenie_sub.add_parser(
+        "kontrahent-powiazany",
+        help="odpowiedz, czy kontrahent jest podmiotem powiązanym (art. 23m ust. 1 pkt 4 PIT)",
+    )
+    zawieszenie_kontrahent.add_argument(
+        "--identyfikator",
+        required=True,
+        metavar="KRAJ+NIP",
+        help="kod kraju i numer tak jak w KPiR, np. PL1234567890",
+    )
+    zawieszenie_kontrahent.add_argument(
+        "--podmiot-powiazany",
+        required=True,
+        choices=["tak", "nie"],
+        help=(
+            "tak: kontrahent jest podmiotem powiązanym, więc jego przychody nie są z metody "
+            "kasowej (art. 14c ust. 5 pkt 1 PIT); nie: nie jest"
+        ),
+    )
+
     profil_parser = podatki_sub.add_parser(
         "profil",
         help=(
@@ -17587,6 +17619,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.zawieszenie_polecenie == "lista":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "ustaw-kasowe":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "kontrahent-powiazany":
                 return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
