@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -73,6 +74,7 @@ _POL_ZAKSIEGUJ_ODPIS = "srodki_trwale_zaksieguj_odpis"
 _POL_ZBADZ = "srodki_trwale_zbadz"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
 _POL_ZMIEN_STAWKE = "srodki_trwale_zmien_stawke"
+_POL_SAMOCHOD = "srodki_trwale_samochod"
 
 
 def _slad_odpisu(wynik) -> str:
@@ -184,6 +186,8 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_stawka.setEnabled(False)
         self._przycisk_zbadz = QPushButton("Zbądź składnik…")
         self._przycisk_zbadz.setEnabled(False)
+        self._przycisk_samochod = QPushButton("Dane samochodu…")
+        self._przycisk_samochod.setEnabled(False)
         self._przycisk_jpk_st = QPushButton("Uzupełnij metadane JPK_ST…")
         self._przycisk_jpk_st.setEnabled(False)
         # Zakup z flagą środka, który był towarem: zamyka pozycję skrzynki.
@@ -199,6 +203,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_zaksieguj)
         pasek.addWidget(self._przycisk_stawka)
         pasek.addWidget(self._przycisk_zbadz)
+        pasek.addWidget(self._przycisk_samochod)
         pasek.addWidget(self._przycisk_jpk_st)
         pasek.addWidget(self._przycisk_nie_srodek)
         pasek.addStretch()
@@ -240,6 +245,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj_odpis)
         self._przycisk_stawka.clicked.connect(self._zmien_stawke)
         self._przycisk_zbadz.clicked.connect(self._zbadz_skladnik)
+        self._przycisk_samochod.clicked.connect(self._ustaw_dane_samochodu)
         self._przycisk_jpk_st.clicked.connect(self._uzupelnij_jpk_st)
         self._przycisk_nie_srodek.clicked.connect(self._oznacz_nie_srodek)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
@@ -261,6 +267,7 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
         router.zarejestruj(_POL_ZMIEN_STAWKE, self._blad)
+        router.zarejestruj(_POL_SAMOCHOD, self._blad)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_srodki_trwale)
@@ -363,6 +370,13 @@ class EkranSrodkiTrwale(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_jpk_st(wynik)  # type: ignore[arg-type]
             self.odswiez()
+        elif id_polecenia == _POL_SAMOCHOD:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Dane samochodu",
+                "Zapisano rodzaj napędu i emisję CO2. Odpis od samochodu liczy się z tych danych.",
+            )
         elif id_polecenia == _POL_ZMIEN_STAWKE:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -406,6 +420,7 @@ class EkranSrodkiTrwale(QWidget):
             _POL_ZBADZ,
             _POL_JPK_ST,
             _POL_ZMIEN_STAWKE,
+            _POL_SAMOCHOD,
         ):
             self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
@@ -421,6 +436,7 @@ class EkranSrodkiTrwale(QWidget):
             not zajety and wiersz is not None and wiersz.data_zbycia is None
         )
         self._przycisk_jpk_st.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_samochod.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_odswiez.setEnabled(not zajety)
         # `_podmiot_zmieniony` woła `_ustaw_zajety(False)`
         # wprost (patrz wyżej) — zasłona schodzi tą samą drogą, bez
@@ -541,6 +557,38 @@ class EkranSrodkiTrwale(QWidget):
                 f"Zaksięgowanie odpisu amortyzacyjnego środka (id {wiersz.id}) "
                 f"za {dialog.miesiac()}"
             ),
+        )
+
+    def _ustaw_dane_samochodu(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        naped, ok = QInputDialog.getItem(
+            self,
+            "Dane samochodu",
+            "Rodzaj napędu (samochód osobowy, KŚT 741)",
+            ["spalinowy", "elektryczny", "wodorowy"],
+            0,
+            False,
+        )
+        if not ok:
+            return
+        co2 = ""
+        if naped == "spalinowy":
+            co2, ok = QInputDialog.getText(
+                self, "Dane samochodu", "Emisja CO2 silnika w g/km (pusta odmawia odpisu)"
+            )
+            if not ok:
+                return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SAMOCHOD,
+            polecenia.ustaw_dane_samochodu,
+            srodek_trwaly_id=wiersz.id,
+            emisja_co2_tekst=co2,
+            naped=naped,
+            opis=f"Dane samochodu środka (id {wiersz.id}): {naped}",
         )
 
     def _zmien_stawke(self) -> None:

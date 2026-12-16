@@ -3240,8 +3240,8 @@ def _pozycje_ulgi_90_dni(
                     tytul="Zobowiązanie niezapłacone 90 dni po terminie",
                     zdanie=(
                         f"{wspolne} Po 90 dniach od terminu zwiększasz "
-                        "przychód (a przez to dochód) w zaliczce (art. 26i "
-                        "ustawy o PIT, art. 18f ustawy o CIT), a odliczony "
+                        "podstawę opodatkowania w zeznaniu (art. 18f ust. 1 pkt 2 "
+                        "ustawy o CIT) i w zaliczkach (art. 25 ust. 19 pkt 2), a odliczony "
                         "VAT podlega korekcie (art. 89b ustawy o VAT). "
                         "Wyjątki (np. podmioty powiązane) i decyzja — po "
                         "stronie właściciela."
@@ -3251,10 +3251,11 @@ def _pozycje_ulgi_90_dni(
                     zrodlo="Ulga 90 dni",
                     cel_nawigacji="Księgi",
                     naprawa=(
-                        "Zwiększ przychód w zaliczce albo udokumentuj "
-                        "wyjątek; korektę VAT pokaż w deklaracji za "
-                        "miesiąc, w którym upłynął 90. dzień od terminu "
-                        "płatności (art. 89b ustawy o VAT)."
+                        "Wpisz korektę na ekranie CIT („Ulga na złe długi”) "
+                        "albo poleceniem `cit zle-dlugi ujmij`, gdy warunki "
+                        "się potwierdzają; wyjątek możesz też udokumentować. "
+                        "Korektę VAT pokaż w deklaracji za miesiąc, w którym "
+                        "upłynął 90. dzień od terminu płatności (art. 89b ustawy o VAT)."
                     ),
                 )
             )
@@ -3266,10 +3267,9 @@ def _pozycje_ulgi_90_dni(
                     waga="Średni",
                     tytul="Należność niezapłacona 90 dni po terminie",
                     zdanie=(
-                        f"{wspolne} Po 90 dniach możesz obniżyć przychód "
-                        "(art. 26i ustawy o PIT) albo podstawę "
-                        "opodatkowania (art. 18f ustawy o CIT) i "
-                        "skorygować podatek należny o VAT od "
+                        f"{wspolne} Po 90 dniach możesz obniżyć podstawę "
+                        "opodatkowania (art. 18f ust. 1 pkt 1 ustawy o CIT, w zaliczkach "
+                        "art. 25 ust. 19 pkt 1) i skorygować podatek należny o VAT od "
                         "wierzytelności (art. 89a ustawy o VAT). Od "
                         "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
                         "2026 poz. 1270): mały podatnik rozliczający się "

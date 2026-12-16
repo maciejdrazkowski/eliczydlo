@@ -38,7 +38,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 
 ROK = 2026
@@ -47,13 +47,13 @@ OKRES = f"{ROK}-01"
 NRS_CYFRY = "61109010140000071219812874"
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, forma_prawna: str = "jdg") -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": forma_prawna},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
@@ -155,8 +155,8 @@ def test_dopasuj_wyciag_i_eksportuj_bez_kandydata_zostawia_pozycje(
 # --- Ekran (przez wątek roboczy) ----------------------------------------
 
 
-def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
-    cfg = _cfg(tmp_path)
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None, forma_prawna: str = "jdg"):
+    cfg = _cfg(tmp_path, forma_prawna)
     sciezka_bazy = tmp_path / "test.db"
 
     conn_setup = db.polacz(sciezka_bazy)
@@ -280,6 +280,95 @@ def test_dopasuj_automatycznie_z_ekranu_pokazuje_wynik_i_odswieza(
         assert not ekran._przycisk_rozstrzygnij.isEnabled()
         ekran._tabela_do_przejrzenia.selectRow(0)
         assert ekran._przycisk_rozstrzygnij.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _zobowiazanie_eur_w_spolce(cfg: Konfiguracja, conn: sqlite3.Connection, kwota: str) -> None:
+    """Spółka z zakupem 1000,00 EUR zadekretowanym po kursie 4,3100 (zobowiązanie 5301,30 zł)
+    i pozycją wyciągu z rachunku w złotych o kwocie `kwota`, której rozrachunek jeszcze nie zamknął."""
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+    from eliczydlo.uslugi import ksiegi_dokumenty
+    from tests.test_ksiegi_roznica_kursowa_zaplaty import _faktura_zakupu_eur
+
+    start = date(2027, 1, 1)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy(), nazwa="2027", data_od=start, data_do=date(2027, 12, 31)
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst_testowy(), obowiazuje_od=start)
+    wstaw_rachunek_wlasny_domyslny(conn)
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
+    conn.commit()
+    faktura_id = _faktura_zakupu_eur(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=date(2027, 3, 24),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+            hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania
+        ) VALUES ('PL61109010140000071219812874', '2027-03-20', ?, 'Zapłata FZ EUR/2027',
+                  'wyciag.mt940', 'mt940', ?, ?, 'pewne')
+        """,
+        (kwota, f"hash-eur-{kwota}", faktura_id),
+    )
+    conn.commit()
+
+
+@pytest.mark.parametrize(
+    ("kwota", "tekst_wyniku", "rozliczony"),
+    [
+        ("-5350.00", "Domknięto rozrachunków: 1.", True),
+        ("-5250.00", "mniejsza niż zobowiązanie", False),
+    ],
+)
+def test_domkniecie_zobowiazania_eur_z_ekranu_pokazuje_wynik_albo_powod(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, kwota, tekst_wyniku, rozliczony
+):
+    """Spółka: zapłata 5350,00 zł zamyka fakturę w EUR (różnica 48,70 zł na 755), a zapłata
+    5250,00 zł zostaje w wyciągu, a okno mówi, dlaczego pozycja nie została domknięta."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, kwota),
+        forma_prawna="sp_zoo",
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        wolania = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "information",
+            lambda *a, **k: wolania.append(a) or QMessageBox.StandardButton.Ok,
+        )
+
+        ekran._domknij_rozrachunki()
+        qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
+        assert tekst_wyniku in wolania[0][2]
+
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            rozrachunek_id = int(polaczenie.execute("SELECT id FROM rozrachunek").fetchone()[0])
+            assert ksiegi_rozrachunki.rozrachunek(polaczenie, rozrachunek_id).rozliczony == rozliczony
+        finally:
+            polaczenie.close()
     finally:
         watek.zatrzymaj()
         watek.wait()

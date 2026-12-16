@@ -12,6 +12,7 @@ cofnięciu zielono."""
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 import pytest
 
@@ -288,3 +289,9 @@ def test_podstawa_uproszczona_zapisuje_dochod_i_odmawia_nieczytelnej_kwoty(
     )
     assert odp_zla.status_code == 200
     assert "Zapisano podstawę" not in odp_zla.text
+    # Skutek w bazie: wiersz za 2027 ma dochód z pierwszej kwoty, a nieczytelna kwota go nie nadpisuje.
+    wiersz = wiersze(
+        ustawienia,
+        "SELECT dochod_r1, dochod_r2 FROM zaliczka_uproszczona_podstawa WHERE rok_podatkowy = 2027",
+    )
+    assert [(Decimal(str(r1)), r2) for r1, r2 in wiersz] == [(Decimal("120000.00"), None)]

@@ -7,11 +7,13 @@ prawa sam wpisać pobranej wartości do żadnego dokumentu: wynik to
 PROPOZYCJA do zatwierdzenia, człowiek przepisuje kurs i numer tabeli do
 formularza (`faktura_zakupu.kurs_nbp`, `tabela_nbp`), a księguje dopiero
 zwykła droga `uslugi.zakupy_zagraniczne`.
-Wyjątek: odbiór faktury z KSeF (`ksef.pull`) zapisuje kurs z art. 11a ust. 2 PIT
-razem z fakturą, bo dzień kursu wynika z daty wystawienia na dokumencie, a nie
-z wyboru człowieka. Drugi wyjątek: `kurs uzupelnij --z-nbp` uzupełnia kurs faktury,
-którego odbiór nie dostał (NBP nie odpowiedział); samo polecenie jest zatwierdzeniem.
-Pozostałe wejścia idą wyłącznie drogą wymienioną wyżej.
+Wyjątki: odbiór faktury z KSeF (`ksef.pull`) zapisuje kurs z art. 11a ust. 2 PIT
+razem z fakturą, a dekret zakupu w walucie obcej zapisuje kurs NBP dla dnia operacji
+przy dekrecie (`uslugi.ksiegi_dokumenty`). Dzień kursu wynika w nich z daty na
+dokumencie albo z operacji, a nie z wyboru człowieka. Kolejny wyjątek to
+`kurs uzupelnij --z-nbp`: uzupełnia kurs faktury, którego odbiór nie dostał (NBP nie
+odpowiedział); samo polecenie jest zatwierdzeniem. Pozostałe wejścia idą wyłącznie
+drogą wymienioną wyżej.
 
 Podstawa reguły dnia: art. 31a ustawy o VAT — przelicza się według
 średniego kursu NBP z ostatniego dnia roboczego poprzedzającego dzień

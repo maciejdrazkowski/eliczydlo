@@ -24,6 +24,7 @@ import pytest
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
+from eliczydlo.kursy import nbp
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.worker import petla
@@ -470,17 +471,49 @@ def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
 
 
 @SPOLKA
-def test_zakup_w_walucie_obcej_odmawia_400_i_nie_zapisuje_dekretu(
+def test_zakup_w_walucie_obcej_z_kursem_z_faktury_zadekretuje_w_zlotych(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    """Faktura w EUR z kursem z dnia roboczego przed wystawieniem: dekret powstaje
+    w złotych, kurs zostaje przy dekrecie, a rejestr VAT dostaje te same złotówki.
+    Kurs jest w fakturze, więc sieć nie jest potrzebna."""
     _zasiej_zakup_z_dowodem(baza_ksiegowa, waluta="EUR")
+    baza_ksiegowa.execute(
+        "UPDATE faktura_zakupu SET kurs_nbp = '4,3100', tabela_nbp = '173/A/NBP/2026' WHERE id = 1"
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert "Zadekretowano: dekret" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret_kurs_waluty") == 1
+
+
+@SPOLKA
+def test_zakup_w_walucie_obcej_bez_kursu_i_bez_nbp_odmawia_i_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    """Faktura bez kursu, a NBP nie odpowiada: strona pokazuje powód odmowy
+    i nie zapisuje dekretu, wiersza rejestru VAT ani kursu."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa, waluta="EUR")
+    monkeypatch.setattr(
+        nbp,
+        "pobierz",
+        lambda waluta, na_dzien, client=None, **_: nbp.WynikKursu(
+            waluta=waluta, na_dzien=na_dzien, blad="NBP nie odpowiada."
+        ),
+    )
 
     odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji))
 
     assert odp.status_code == 400, odp.text
-    assert "walucie obcej" in odp.text
+    assert "Brak kursu EUR" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret_kurs_waluty") == 0
 
 
 @JDG

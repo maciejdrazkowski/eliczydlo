@@ -626,6 +626,15 @@ AMORT_PODWYZSZENIE_SZYBKI_POSTEP = "amort_podwyzszenie_szybki_postep"
 SAMOCHOD_LIMIT_UBEZPIECZENIE = "samochod_limit_ubezpieczenie"
 SAMOCHOD_UDZIAL_WYLACZONY_46A = "samochod_udzial_wylaczony_46a"
 SAMOCHOD_UDZIAL_POZA_MAJATKIEM = "samochod_udzial_poza_majatkiem"
+#: Limity CIT (art. 16 ust. 1 pkt 4 lit. a–c, pkt 49a i ust. 5e). Osobne klucze, bo ustawa o CIT
+#: zapisuje je osobno; wartości są równe limitom PIT, ale każdy ma własną podstawę prawną.
+CIT_SAMOCHOD_LIMIT_KAT_A = "cit_samochod_limit_kat_a"
+CIT_SAMOCHOD_LIMIT_KAT_B = "cit_samochod_limit_kat_b"
+CIT_SAMOCHOD_LIMIT_KAT_C = "cit_samochod_limit_kat_c"
+CIT_SAMOCHOD_UDZIAL_WYLACZONY_51 = "cit_samochod_udzial_wylaczony_51"
+#: Ulga na złe długi (art. 18f CIT): liczba dni od terminu płatności i okres, w którym wierzytelność można odnieść do ulgi.
+CIT_ZLE_DLUGI_DNI = "cit_zle_dlugi_dni"
+CIT_ZLE_DLUGI_LAT_OD_FAKTURY = "cit_zle_dlugi_lat_od_faktury"
 
 #: Próg nadpłaty, powyżej którego korekta deklaracji składa się z pisemnym
 #: uzasadnieniem przyczyn korekty (art. 81 § 2b OP). Czyta go wyłącznie
@@ -2809,6 +2818,70 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 46"),),
     ),
     Regula(
+        klucz=CIT_SAMOCHOD_LIMIT_KAT_A,
+        wartosc=Decimal("225000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 16 ust. 1 pkt 4 lit. a ustawy o CIT (t.j. Dz.U. 2026 poz. 554): samochód elektryczny lub wodorowy; ten sam limit dla pkt 49a (ust. 5e).",
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. a"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a ust. 5e")),
+    ),
+    Regula(
+        klucz=CIT_SAMOCHOD_LIMIT_KAT_B,
+        wartosc=Decimal("150000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (t.j. Dz.U. 2026 poz. 554): samochód osobowy "
+            "o emisji CO2 silnika spalinowego poniżej 50 g/km; limit dla pkt 49a."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. b"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a")),
+    ),
+    Regula(
+        klucz=CIT_SAMOCHOD_LIMIT_KAT_C,
+        wartosc=Decimal("100000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (t.j. Dz.U. 2026 poz. 554): samochód osobowy "
+            "o emisji CO2 silnika spalinowego równej lub wyższej niż 50 g/km; limit dla pkt 49a."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. c"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a")),
+    ),
+    Regula(
+        klucz=CIT_SAMOCHOD_UDZIAL_WYLACZONY_51,
+        wartosc=Decimal("0.25"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 16 ust. 1 pkt 51 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): 25 % wydatków na używanie samochodu osobowego w użytku mieszanym nie jest kosztem.",
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 51"),),
+    ),
+    Regula(
+        klucz=CIT_ZLE_DLUGI_DNI,
+        wartosc=Decimal("90"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): 90 dni od dnia upływu terminu zapłaty, liczonych od pierwszego dnia po terminie (ust. 11).",
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 1"),
+            Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 2"),
+            Podstawa("DU/1992/86", "art. 18f ust. 11"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
+        wartosc=Decimal("2"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 18f ust. 10 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): od daty wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku kalendarzowego wystawienia.",
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 18f ust. 10 pkt 2"),),
+    ),
+    Regula(
         klucz=KOREKTA_PROG_UZASADNIENIA,
         wartosc=Decimal("10000"),
         obowiazuje_od=date(2026, 1, 1),
@@ -3423,6 +3496,12 @@ GDZIE_SZUKAC: dict[str, str] = {
     SAMOCHOD_LIMIT_UBEZPIECZENIE: "art. 23 ust. 1 pkt 47 ustawy o PIT (limit składek na ubezpieczenie samochodu)",
     SAMOCHOD_UDZIAL_WYLACZONY_46A: "art. 23 ust. 1 pkt 46a ustawy o PIT (udział wyłączony z kosztu w użytku mieszanym)",
     SAMOCHOD_UDZIAL_POZA_MAJATKIEM: "art. 23 ust. 1 pkt 46 ustawy o PIT (samochód spoza majątku firmy, koszty w 20 %)",
+    CIT_SAMOCHOD_LIMIT_KAT_A: "art. 16 ust. 1 pkt 4 lit. a ustawy o CIT (samochód elektryczny lub wodorowy)",
+    CIT_SAMOCHOD_LIMIT_KAT_B: "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (samochód o emisji CO2 poniżej 50 g/km)",
+    CIT_SAMOCHOD_LIMIT_KAT_C: "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (samochód o emisji CO2 od 50 g/km)",
+    CIT_SAMOCHOD_UDZIAL_WYLACZONY_51: "art. 16 ust. 1 pkt 51 ustawy o CIT (udział wyłączony z kosztu w użytku mieszanym)",
+    CIT_ZLE_DLUGI_DNI: "art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (90 dni od terminu płatności)",
+    CIT_ZLE_DLUGI_LAT_OD_FAKTURY: "art. 18f ust. 10 pkt 2 ustawy o CIT (2 lata od końca roku wystawienia faktury)",
     KOREKTA_PROG_UZASADNIENIA: (
         "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
         "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"

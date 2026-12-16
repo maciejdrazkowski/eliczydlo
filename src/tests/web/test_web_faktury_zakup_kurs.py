@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wstaw_fakture_zakupu
+from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN_NBP = "token-kurs-nbp-0123456789ab"
 
@@ -35,6 +36,7 @@ def test_faktura_w_zlotych_nie_ma_formularza_kursu(klient, csrf_sesji, baza_ksie
     assert "Uzupełnij kurs NBP" not in klient.get("/faktury-zakup/1?rok=2026").text
 
 
+@pokrywa_mutacje("uzupelnij_kurs_zakupu")
 def test_kurs_reczny_zapisuje_od_razu_i_raz_na_token(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
     dane = {**_podstawa(csrf_sesji), "tryb": "reczny", "kurs": "4,31", "tabela": "173/A/NBP/2026"}

@@ -54,6 +54,13 @@ faktury jest sprzedaż samego gruntu, budynku albo budowli; program tego nie
 wyklucza: `gtu` jest parametrem `zasilanie_sprzedaz()`, nie wartością na
 sztywno.
 
+### Zakup w walucie obcej (księgi spółki)
+
+Rejestr VAT trzyma złotówki. `zasilanie_zakup(kwoty_pln=(netto, vat))` przyjmuje
+kwoty już przeliczone na złote kursem dekretu zakupu; ten sam przelicznik idzie do
+dekretu, więc kwota podatku w księdze i w rejestrze jest jedna. Bez `kwoty_pln`
+rejestr bierze kwoty wprost z faktury, czyli zakłada, że są w złotych.
+
 ### Odliczenie VAT — pełne/częściowe/brak
 
 Schema nie ma osobnej flagi "pełne/częściowe/brak odliczenia" — to wynika

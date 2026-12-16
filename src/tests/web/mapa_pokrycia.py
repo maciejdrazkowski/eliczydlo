@@ -81,6 +81,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
+    "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
@@ -198,6 +199,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_plik_zeznania_z_bajtow": Wpis("podatki", "w3"),
     # --- etap: kartoteki, księgi handlowe, centrum ---
     "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
+    "potwierdz_kurs_malego_podatnika": Wpis("profile_podatkowe", "5"),
+    "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
@@ -250,6 +253,9 @@ MAPA: dict[str, Wpis] = {
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
     "dodaj_nkup_reczny": Wpis("cit", "5c"),
+    "ujmij_koszt_samochodu": Wpis("cit", "5c"),
+    "ujmij_zly_dlug": Wpis("cit", "5c"),
+    "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),
     "potwierdz_stawke_cit": Wpis("cit", "5c"),
     # Zeznanie CIT-8 na ekranie „Podatek CIT” (etap 4): okno, strona i CLI wołają te same funkcje.
     "odpowiedz_cit8": Wpis("cit", "4"),

@@ -70,16 +70,23 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Callable, Mapping
 
 import httpx
 
-from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, KonfiguracjaError, KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import (
+    BladFormularzaFakturyError,
+    FakturyError,
+    KonfiguracjaError,
+    KsiegiError,
+    NieprawidloweDaneError,
+)
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
@@ -96,12 +103,15 @@ from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu, SchematDekretu
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -310,6 +320,8 @@ class WynikDekretacjiZakupu(WynikDekretacjiFaktury):
     #: tworzy dekretu. `rv_model.zasilanie_zakup` nie jest wtedy w ogóle
     #: wołany.
     rejestr_vat_id: int | None
+    #: Kurs, którym przeliczono kwoty; `None` dla faktury w PLN.
+    kurs: KursDekretu | None = None
 
 
 def _wiersz_faktury(
@@ -676,6 +688,113 @@ def wiersze_roku_z_brakami_w_ksiegach(
     )
 
 
+@dataclass(frozen=True)
+class KursDekretu:
+    """Kurs, którym dekret zakupu w walucie obcej przeliczył kwoty na złote.
+
+    `zrodlo` mówi, skąd jest kurs: `'faktura'` to `faktura_zakupu.kurs_nbp`,
+    `'nbp'` to tabela A NBP pobrana dla dnia operacji. Ten sam zapis trafia
+    do `dekret_kurs_waluty`."""
+
+    waluta: str
+    kurs: Decimal
+    tabela: str
+    data_kursu: date
+    zrodlo: str
+
+
+def _przelicz_na_zlote(kwota: Decimal, kurs: Decimal) -> Decimal:
+    return (kwota * kurs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _dzien_operacji_zakupu(faktura: sqlite3.Row) -> date:
+    """Dzień operacji zakupu: wykonanie, a bez niego wystawienie.
+
+    Dekret jest datowany dniem wystawienia, więc wykonanie po wystawieniu nie
+    ma gdzie wejść bez wyboru daty za użytkownika. Program odmawia zamiast
+    ją wybierać."""
+    wystawienie = _data(faktura["data_wystawienia"])
+    if faktura["data_wykonania"] is None:
+        return wystawienie
+    wykonanie = _data(faktura["data_wykonania"])
+    if wykonanie > wystawienie:
+        raise KsiegiError(
+            f"Faktura zakupu {faktura['numer_faktury']} ma wykonanie {wykonanie.isoformat()} "
+            f"po wystawieniu {wystawienie.isoformat()}. Dekret w walucie obcej datuje się "
+            "dniem wystawienia, a kurs liczy się z dnia wykonania, więc program nie wybiera "
+            "daty za użytkownika. Nic nie zostało zapisane.",
+            kod="ksiegi.zakup_wykonanie_po_wystawieniu",
+        )
+    return wykonanie
+
+
+def _kurs_zakupu_w_walucie(
+    faktura: sqlite3.Row, dzien_operacji: date, kursy_client: httpx.Client | None
+) -> KursDekretu:
+    """Kurs z faktury, gdy jego dzień kursowy jest dniem operacji; inaczej kurs NBP.
+
+    Kurs z faktury to kurs z ostatniego dnia roboczego przed wystawieniem (tak
+    zapisuje go odbiór KSeF i import usług). Dzień kursowy operacji liczy ten
+    sam kalendarz, więc porównanie nie idzie przez sieć; sieć dotyczy tylko
+    kursu z NBP, a program nie zgaduje, gdy go nie ma."""
+    waluta = str(faktura["waluta"])
+    dzien_kursu_faktury = ostatni_dzien_roboczy_przed(_data(faktura["data_wystawienia"]))
+    if (
+        faktura["kurs_nbp"] is not None
+        and faktura["tabela_nbp"] is not None
+        and dzien_kursu_faktury == ostatni_dzien_roboczy_przed(dzien_operacji)
+    ):
+        return KursDekretu(
+            waluta=waluta,
+            kurs=parsuj_kwote(str(faktura["kurs_nbp"])),
+            tabela=str(faktura["tabela_nbp"]),
+            data_kursu=dzien_kursu_faktury,
+            zrodlo="faktura",
+        )
+    try:
+        wynik = kursy_nbp.pobierz(waluta, dzien_operacji, client=kursy_client)
+    except NieprawidloweDaneError as blad:
+        raise KsiegiError(str(blad), kod="ksiegi.brak_kursu_waluty") from blad
+    if wynik.kurs is None or wynik.tabela is None or wynik.data_publikacji is None:
+        raise KsiegiError(
+            f"Brak kursu {waluta} na dzień operacji {dzien_operacji.isoformat()}: "
+            f"{wynik.blad or 'NBP nie podał kursu'}. Dekret nie powstał, bo program nie "
+            "zgaduje kursu. Nic nie zostało zapisane.",
+            kod="ksiegi.brak_kursu_waluty",
+        )
+    return KursDekretu(
+        waluta=waluta,
+        kurs=wynik.kurs,
+        tabela=wynik.tabela,
+        data_kursu=wynik.data_publikacji,
+        zrodlo="nbp",
+    )
+
+
+def _zapisz_kurs_dekretu(
+    conn: sqlite3.Connection,
+    *,
+    dekret_id: int,
+    kurs: KursDekretu,
+    netto_waluty: Decimal,
+    vat_waluty: Decimal,
+) -> None:
+    conn.execute(
+        "INSERT INTO dekret_kurs_waluty (dekret_id, waluta, kurs, tabela_nbp, data_kursu, "
+        "zrodlo, netto_waluty, vat_waluty) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            dekret_id,
+            kurs.waluta,
+            str(kurs.kurs),
+            kurs.tabela,
+            kurs.data_kursu.isoformat(),
+            kurs.zrodlo,
+            str(netto_waluty),
+            str(vat_waluty),
+        ),
+    )
+
+
 def zadekretuj_fakture_zakupu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -696,6 +815,8 @@ def zadekretuj_fakture_zakupu(
     odliczenie: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    # Klient HTTP tylko dla kursu NBP z dnia operacji (testy); poza testami `None`.
+    kursy_client: httpx.Client | None = None,
 ) -> WynikDekretacjiZakupu:
     """Dekretuje fakturę zakupu pobraną z KSeF I ZASILA REJESTR VAT
     ZAKUPU — jedno wywołanie, jedna transakcja.
@@ -733,8 +854,10 @@ def zadekretuj_fakture_zakupu(
     ani w `rv_model.zasilanie_zakup`, do którego wywołanie w ogóle nie
     dochodzi.
 
-    Fakturę w walucie obcej odmawia przed `with operacja` przez `sprawdz_walute_ksiegowa`,
-    tak samo jak sprzedaż: dekret nie przelicza kwot na złote."""
+    Faktura w walucie obcej dostaje kurs (`KursDekretu`) i kwoty przeliczone na złote,
+    zanim dekret powstanie. Kurs z faktury wygrywa, gdy jego dzień kursowy jest dniem
+    roboczym przed dniem operacji; inaczej program bierze kurs NBP dla dnia operacji.
+    Kurs zapisuje się w `dekret_kurs_waluty`, a brak kursu odmawia przed zapisem."""
     wymagaj_ksiegi_handlowe(cfg)
     faktura = _wiersz_faktury(conn, tabela="faktura_zakupu", faktura_id=faktura_id)
     if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
@@ -753,27 +876,34 @@ def zadekretuj_fakture_zakupu(
             "--potwierdzam-srodowisko`) — dokument ze środowiska "
             "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
-    # Kwoty dekretu są w złotych (art. 21 ust. 3 ustawy o rachunkowości), a program
-    # nie przelicza jeszcze faktury w walucie obcej, więc kwota w walucie obcej zostałaby
-    # zapisana jak złote.
-    sprawdz_walute_ksiegowa(str(faktura["waluta"]))
+    # Dekret zapisuje kwoty w złotych (art. 21 ust. 3 ustawy o rachunkowości). Faktura
+    # w walucie obcej przelicza się jednym kursem z `_kurs_zakupu_w_walucie`. Ten sam
+    # przelicznik idzie do rejestru VAT, bo dekret i rejestr zapisują jedną kwotę podatku.
+    data_wystawienia = _data(faktura["data_wystawienia"])
+    netto = _dec(faktura["netto"])
+    vat = _dec(faktura["vat"])
+    brutto = _dec(faktura["brutto"])
+    data_operacji = data_wystawienia
+    kurs: KursDekretu | None = None
+    if str(faktura["waluta"]) != "PLN":
+        dzien_operacji = _dzien_operacji_zakupu(faktura)
+        kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
+        netto = _przelicz_na_zlote(netto, kurs.kurs)
+        vat = _przelicz_na_zlote(vat, kurs.kurs)
+        brutto = netto + vat
+        data_operacji = dzien_operacji
     podstawienia = dict(konta or {})
     podstawienia["koszt"] = konto_kosztu
     with operacja(conn, kontekst):
         dokument_id = _dowod_faktury(
             conn, encja_typ="faktura_zakupu", encja_id=faktura_id
         )
-        data_wystawienia = _data(faktura["data_wystawienia"])
         with transakcja(conn):
             wynik = ksiegi_dekretacja.zadekretuj(
                 conn,
                 wzor=ksiegi_dekretacja.schemat("zakup_krajowy"),
-                kwoty=KwotyDokumentu(
-                    netto=_dec(faktura["netto"]),
-                    vat=_dec(faktura["vat"]),
-                    brutto=_dec(faktura["brutto"]),
-                ),
-                data_operacji=data_wystawienia,
+                kwoty=KwotyDokumentu(netto=netto, vat=vat, brutto=brutto),
+                data_operacji=data_operacji,
                 data_zaksiegowania=data_wystawienia,
                 opis=f"Faktura zakupu {faktura['numer_faktury']}",
                 nip=str(faktura["sprzedawca_nip"] or ""),
@@ -786,12 +916,21 @@ def zadekretuj_fakture_zakupu(
                 termin=termin,
                 konta=podstawienia,
             )
+            if kurs is not None:
+                _zapisz_kurs_dekretu(
+                    conn,
+                    dekret_id=wynik.dekret_id,
+                    kurs=kurs,
+                    netto_waluty=_dec(faktura["netto"]),
+                    vat_waluty=_dec(faktura["vat"]),
+                )
             rejestr_vat_id = rv_model.zasilanie_zakup(
                 conn,
                 faktura_id,
                 prawo_do_odliczenia=odliczenie,
                 proporcja=proporcja,
                 srodek_trwaly=srodek_trwaly,
+                kwoty_pln=None if kurs is None else (netto, vat),
             )
     return WynikDekretacjiZakupu(
         faktura_id=faktura_id,
@@ -800,6 +939,7 @@ def zadekretuj_fakture_zakupu(
         rozrachunek_id=wynik.rozrachunek_id,
         konto_rozrachunkowe=wynik.konto_rozrachunkowe,
         rejestr_vat_id=rejestr_vat_id,
+        kurs=kurs,
     )
 
 
@@ -1476,6 +1616,50 @@ def _nip_faktury(
     return "" if wiersz is None else str(wiersz["nip"] or "")
 
 
+def _roznica_kursowa_zaplaty(
+    conn: sqlite3.Connection,
+    *,
+    rozrachunek: ksiegi_rozrachunki.Rozrachunek,
+    pozycja: ksiegi_rozrachunki.PozycjaWyciaguDoRozliczenia,
+) -> Decimal | str:
+    """Różnica kursowa z art. 15a CIT przy zapłacie zobowiązania w walucie obcej.
+
+    Zwraca różnicę w złotych (zapłacone minus zobowiązanie po kursie NBP z dnia powstania),
+    zawsze nieujemną, albo napis z powodem pominięcia pozycji. Pominięcie zostaje w wyniku,
+    a nie cichym zapisem.
+
+    Zapłatę z rachunku w złotych program traktuje jak zapłatę całej faktury, tak jak
+    `kpir.roznice_kursowe`. Kwota z wyciągu jest wtedy faktycznym kosztem złotych, a art. 15a
+    ust. 4 każe uwzględnić kurs banku. Kwota mniejsza od zobowiązania w złotych nie da się
+    odróżnić po kwocie od zapłaty częściowej (albo od przychodu kursowego), więc program nie
+    zgaduje i zostawia ją człowiekowi, zamiast zamykać fakturę przed czasem. Rachunek w walucie
+    obcej wymaga kursu NBP z dnia poprzedzającego zapłatę, którego ta droga nie pobiera.
+    """
+    if rozrachunek.rozliczono != 0:
+        return (
+            "Zobowiązanie w walucie było już częściowo zapłacone. Program liczy różnicę "
+            "kursową tylko z zapłaty całej faktury, więc tę pozycję trzeba zadekretować ręcznie."
+        )
+    rachunek_wlasny = conn.execute(
+        "SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja.pozycja_id,)
+    ).fetchone()[0]
+    waluta_rachunku = waluta_wyciagu(conn, str(rachunek_wlasny))
+    if waluta_rachunku != "PLN":
+        return (
+            f"Zapłata faktury w walucie obcej z rachunku w walucie "
+            f"{waluta_rachunku or 'nieznanej'}: program liczy różnicę kursową tylko z zapłaty "
+            "w złotych. Ustaw walutę rachunku w kartotece albo zadekretuj zapłatę ręcznie."
+        )
+    roznica = abs(pozycja.kwota) - rozrachunek.pozostalo
+    if roznica < 0:
+        return (
+            f"Zapłata w złotych ({abs(pozycja.kwota)} zł) jest mniejsza niż zobowiązanie po kursie "
+            f"z dnia powstania ({rozrachunek.pozostalo} zł). Może to być część faktury albo przychód "
+            "kursowy, a z kwoty nie da się tego odróżnić, więc program nie zamknie faktury sam."
+        )
+    return roznica
+
+
 def domknij_rozrachunki_z_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1559,6 +1743,27 @@ def domknij_rozrachunki_z_wyciagu(
             rozrachunek_id, _konto = znaleziony
 
             kwota = abs(pozycja.kwota)
+            rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+            # Zobowiązanie w walucie obcej: dekret zapłaty zdejmuje kwotę z dnia powstania
+            # (złote z dekretu zakupu), a różnica kursowa idzie osobnym dekretem na 755 albo
+            # 750. Dekret zapłaty ma wtedy tyle złotych, ile zdjęło zobowiązanie, więc
+            # rozliczenie zdejmuje je w całości, a bank i tak zamyka się kwotą wyciągu.
+            roznica_kursowa = Decimal("0")
+            kwota_zapisu = kwota
+            if (
+                encja_typ == "faktura_zakupu"
+                and ksiegi_rozrachunki.waluta_dekretu(conn, rozrachunek.dekret_id) is not None
+            ):
+                wynik_roznicy = _roznica_kursowa_zaplaty(
+                    conn, rozrachunek=rozrachunek, pozycja=pozycja
+                )
+                if isinstance(wynik_roznicy, str):
+                    pominiete.append(
+                        PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=wynik_roznicy)
+                    )
+                    continue
+                roznica_kursowa = wynik_roznicy
+                kwota_zapisu = rozrachunek.pozostalo
             # Dekret wpłaty i rozliczenie rozrachunku POWSTAJĄ RAZEM
             # ALBO WCALE. Bez tego bloku każda z tych dwóch funkcji
             # otwierała WŁASNĄ transakcję zewnętrzną (`ksiegi.dekretacja
@@ -1580,7 +1785,7 @@ def domknij_rozrachunki_z_wyciagu(
                     conn,
                     wzor=wzor,
                     kwoty=KwotyDokumentu(
-                        netto=Decimal("0"), vat=Decimal("0"), brutto=kwota
+                        netto=Decimal("0"), vat=Decimal("0"), brutto=kwota_zapisu
                     ),
                     data_operacji=pozycja.data_waluty,
                     data_zaksiegowania=pozycja.data_waluty,
@@ -1599,6 +1804,22 @@ def domknij_rozrachunki_z_wyciagu(
                         f"rozrachunku {rozrachunek_id}. Dekret wpłaty dla "
                         f"pozycji wyciągu {pozycja.pozycja_id} został "
                         "wycofany."
+                    )
+                if roznica_kursowa != 0:
+                    ksiegi_dekretacja.zadekretuj(
+                        conn,
+                        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy_roznica_koszt"),
+                        kwoty=KwotyDokumentu(
+                            netto=Decimal("0"),
+                            vat=Decimal("0"),
+                            brutto=abs(roznica_kursowa),
+                        ),
+                        data_operacji=pozycja.data_waluty,
+                        data_zaksiegowania=pozycja.data_waluty,
+                        opis=f"Różnica kursowa przy zapłacie: {pozycja.opis}".strip(),
+                        nip=nip,
+                        dokument_id=None,
+                        konta=konta,
                     )
                 rozliczenie_id = ksiegi_rozrachunki.rozlicz(
                     conn,
