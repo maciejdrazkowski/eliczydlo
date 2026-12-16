@@ -3206,6 +3206,7 @@ def generuj_jpk_kr_pd(
 
 
 def zapisz_zdarzenie_podmiotu(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     rodzaj: str,
@@ -3215,11 +3216,12 @@ def zapisz_zdarzenie_podmiotu(
     kapital: str | None = None,
     udzial: str | None = None,
     oplaty: str | None = None,
-    bilans: date | None = None,
+    bilans_tekst: str | None = None,
 ) -> uslugi_zdarzenia.Zdarzenie:
     """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała) z okna, strony i CLI.
-    Ta sama usługa co `zdarzenia dodaj`; kwoty w złotych jako napisy, terminy
-    liczy skrzynka z dziennika."""
+    Ta sama usługa co `zdarzenia dodaj`; kwoty i dzień bilansowy jako napisy
+    (pusty to brak danej, parsuje usługa), terminy liczy skrzynka z dziennika.
+    `cfg` dokłada wątek bazy albo serwer; zdarzenie go nie czyta."""
     return uslugi_zdarzenia.zapisz_zdarzenie(
         conn,
         rodzaj=rodzaj,
@@ -3229,7 +3231,7 @@ def zapisz_zdarzenie_podmiotu(
         kapital=kapital,
         udzial=udzial,
         oplaty=oplaty,
-        bilans=bilans,
+        bilans_tekst=bilans_tekst,
     )
 
 

@@ -1122,15 +1122,16 @@ def test_przycisk_pkd_wola_potwierdz_pkd(qtbot, monkeypatch, watek_gotowy):
 
 
 def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_gotowy):
-    """„Zapisz datę" przekazuje rodzaj, datę i puste kwoty jako brak danych
-    (None), nie jako zero, do tej samej funkcji co CLI i strona."""
+    """„Zapisz datę" oddaje do tej samej funkcji co CLI i strona rodzaj, datę
+    i pola tekstowe bez zmian; pusty napis to brak danej, zamienia go usługa
+    (test usługi i test łącza zdalnego to sprawdzają)."""
     from PySide6.QtCore import QDate
 
     cfg, watek, _ = watek_gotowy
     wywolania: list[tuple[object, ...]] = []
 
-    def zapisz(conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans):
-        wywolania.append((rodzaj, data.isoformat(), kapital, bilans))
+    def zapisz(cfg_, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
+        wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
         return None
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
@@ -1139,4 +1140,4 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
     ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zdarzenie.click()
-    qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", None, None)], timeout=5000)
+    qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", "", "")], timeout=5000)

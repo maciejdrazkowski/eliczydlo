@@ -157,6 +157,8 @@ def skrzynka(request: Request) -> Response:
             "zdanie": zdanie_stanu(dane, kategoria, len(pozycje)),
             "pozycje": widoki,
             "token_kalendarz": operacje.nowy_token(),
+            "token_pkd": operacje.nowy_token(),
+            "token_zdarzenie": operacje.nowy_token(),
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
         },
@@ -194,23 +196,37 @@ def kalendarz(
     )
 
 
+def _przekierowanie_albo_409(wynik: dict[str, Any]) -> Response:
+    """Sukces wraca na skrzynkę (303). Odmowa, także ta zapisana pod tokenem
+    z poprzedniej próby, to 409 z komunikatem."""
+    if "blad" in wynik:
+        raise HTTPException(status_code=409, detail=str(wynik["blad"]))
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
+
+
 @router.post(f"{EKRAN.sciezka}/pkd")
-def pkd_potwierdz(request: Request) -> Response:
+def pkd_potwierdz(request: Request, token_operacji: str = Form("")) -> Response:
     """Potwierdza kod PKD 2025 z konfiguracji: TA SAMA usługa co okno i CLI
-    (`klienci.polecenia.potwierdz_pkd`). Bez kodu w konfiguracji to 409."""
+    (`klienci.polecenia.potwierdz_pkd`). Bez kodu w konfiguracji to 409, a token
+    zostaje do ponowienia, bo odmowa nic nie zapisała."""
     with otworz(request, EKRAN) as kon:
-        try:
-            polecenia.potwierdz_pkd(
+
+        def wykonaj() -> dict[str, str]:
+            potwierdzenie = polecenia.potwierdz_pkd(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: potwierdzenie kodu PKD 2025")
             )
-        except NieprawidloweDaneError as blad:
-            raise HTTPException(status_code=409, detail=str(blad)) from blad
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+            return {"tekst": f"Kod PKD {potwierdzenie.pkd} potwierdzony."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_potwierdz_pkd", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zdarzenie")
 def zdarzenie_dodaj(
     request: Request,
+    token_operacji: str = Form(""),
     rodzaj: str = Form(""),
     data: str = Form(""),
     forma: str = Form(""),
@@ -221,28 +237,33 @@ def zdarzenie_dodaj(
 ) -> Response:
     """Wpisuje datę zdarzenia podmiotu: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.zapisz_zdarzenie_podmiotu`). Zły napis daty to 400,
-    odmowa przepisu (kapitał, brak danej) to 409 bez wpisu."""
+    odmowa przepisu (kapitał, brak danej, zły dzień bilansowy) to 409 bez wpisu."""
+    operacje.sprawdz_token(token_operacji)
     try:
         data_zdarzenia = date.fromisoformat(data)
-        data_bilansu = date.fromisoformat(bilans) if bilans else None
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
     with otworz(request, EKRAN) as kon:
-        try:
-            polecenia.zapisz_zdarzenie_podmiotu(
+
+        def wykonaj() -> dict[str, str]:
+            zdarzenie = polecenia.zapisz_zdarzenie_podmiotu(
+                kon.cfg,
                 kon.conn,
                 rodzaj=rodzaj,
                 data=data_zdarzenia,
                 kontekst=kon.kontekst("strona: zdarzenie podmiotu"),
-                forma=forma or None,
-                kapital=kapital or None,
-                udzial=udzial or None,
-                oplaty=oplaty or None,
-                bilans=data_bilansu,
+                forma=forma,
+                kapital=kapital,
+                udzial=udzial,
+                oplaty=oplaty,
+                bilans_tekst=bilans,
             )
-        except NieprawidloweDaneError as blad:
-            raise HTTPException(status_code=409, detail=str(blad)) from blad
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+            return {"tekst": f"Zapisano zdarzenie {zdarzenie.rodzaj} z dnia {zdarzenie.data.isoformat()}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_zdarzenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/monitoring")

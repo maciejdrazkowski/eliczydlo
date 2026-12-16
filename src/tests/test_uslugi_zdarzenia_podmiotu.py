@@ -178,7 +178,7 @@ def test_uchwala_daje_zatwierdzenie_zois_i_krs(spolka):
         rodzaj="uchwala_zatwierdzenia",
         data=date(2027, 6, 30),
         kontekst=_kontekst(),
-        bilans=date(2026, 12, 31),
+        bilans_tekst="2026-12-31",
     )
     terminy = _terminy(cfg, conn, date(2027, 3, 1))
     assert any(d == date(2027, 3, 26) and "Zestawienie obrotów" in opis for d, opis in terminy)
@@ -201,6 +201,39 @@ def test_uchwala_bez_dnia_bilansowego_odmawia(spolka):
             conn, rodzaj="uchwala_zatwierdzenia", data=date(2027, 6, 30), kontekst=_kontekst()
         )
     assert blad.value.kod == "podmiot.uchwala_brak_bilansu"
+
+
+def test_pusty_tekst_pola_to_brak_danej_a_nie_zle_dane(spolka):
+    """Pusty kapitał z okna albo strony to brak danej (`umowa_brak_danych`),
+    a nie napis, którego nie da się odczytać jako kwoty (`zle_dane`)."""
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="umowa_spolki",
+            data=date(2027, 2, 20),
+            kontekst=_kontekst(),
+            forma="notarialna",
+            kapital="  ",
+            udzial="50",
+        )
+    assert blad.value.kod == "podmiot.umowa_brak_danych"
+    assert _wpisy_zdarzen(conn) == 0
+
+
+def test_dzien_bilansu_z_zlym_napisem_odmawia(spolka):
+    """Dzień bilansowy w postaci innej niż RRRR-MM-DD to odmowa przed zapisem."""
+    _, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="uchwala_zatwierdzenia",
+            data=date(2027, 6, 30),
+            kontekst=_kontekst(),
+            bilans_tekst="31.12.2026",
+        )
+    assert blad.value.kod == "podmiot.zle_dane"
+    assert _wpisy_zdarzen(conn) == 0
 
 
 def test_nieznany_rodzaj_odmawia(spolka):
@@ -256,7 +289,7 @@ def test_uchwala_2028_krs_w_sobote_bez_przesuniecia(spolka):
         rodzaj="uchwala_zatwierdzenia",
         data=date(2028, 6, 30),
         kontekst=_kontekst(),
-        bilans=date(2027, 12, 31),
+        bilans_tekst="2027-12-31",
     )
     assert date(2028, 7, 15).weekday() == 5
     assert any(d == date(2028, 7, 15) and "Złożenie sprawozdania w KRS" in opis for d, opis in _terminy(cfg, conn, date(2028, 7, 1)))

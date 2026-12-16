@@ -8806,19 +8806,21 @@ def _polecenie_monitoring_potwierdz(args: argparse.Namespace) -> int:
 
 def _polecenie_zdarzenia(args: argparse.Namespace) -> int:
     """`zdarzenia dodaj` i `zdarzenia pkd-potwierdz`: człowiek wpisuje datę
-    zdarzenia podmiotu albo potwierdza kod PKD (`uslugi.zdarzenia_podmiotu`).
-    Ślad zostaje w dzienniku zdarzeń, a terminy liczy skrzynka."""
-    from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+    zdarzenia podmiotu albo potwierdza kod PKD. Woła te same adaptery co okno
+    i strona (`klienci.polecenia`). Ślad zostaje w dzienniku zdarzeń, a terminy
+    liczy skrzynka."""
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
         if args.zdarzenia_polecenie == "pkd-potwierdz":
-            potwierdzenie = uslugi_zdarzenia.potwierdz_pkd(
+            potwierdzenie = polecenia.potwierdz_pkd(
                 cfg, conn, kontekst=_kontekst(cfg, "zdarzenia pkd-potwierdz")
             )
             print(f"Kod PKD {potwierdzenie.pkd} potwierdzony (wpis w dzienniku zdarzeń).")
             return 0
-        zdarzenie = uslugi_zdarzenia.zapisz_zdarzenie(
+        zdarzenie = polecenia.zapisz_zdarzenie_podmiotu(
+            cfg,
             conn,
             rodzaj=args.rodzaj,
             data=date.fromisoformat(args.data),
@@ -8827,7 +8829,7 @@ def _polecenie_zdarzenia(args: argparse.Namespace) -> int:
             kapital=args.kapital,
             udzial=args.udzial,
             oplaty=args.oplaty,
-            bilans=None if args.bilans is None else date.fromisoformat(args.bilans),
+            bilans_tekst=args.bilans,
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD (zdarzenia podmiotu): {e}")
