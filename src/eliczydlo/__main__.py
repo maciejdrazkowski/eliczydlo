@@ -3087,6 +3087,7 @@ def _polecenie_podatki_zaliczka_uproszczona(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        wpis: podatki_zaliczki.PodstawaUproszczona | None
         if args.zaliczka_uproszczona_polecenie == "zapisz":
             wpis = uslugi_zaliczki.zapisz_podstawe_uproszczona(
                 conn,
@@ -4765,11 +4766,12 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     kurs = str(wynik.kurs).replace(".", ",")
-    zrodlo = (
-        f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
-        if wynik.zrodlo == "nbp"
-        else f"wpisany ręcznie, tabela {wynik.tabela}"
-    )
+    if wynik.zrodlo == "nbp":
+        # Kurs z NBP zawsze niesie dzień tabeli, wpis ręczny go nie ma.
+        assert wynik.data_publikacji is not None
+        zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+    else:
+        zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
     print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
     print(f"  netto w złotych dla KPiR: {wynik.netto_pln} zł")
     return 0

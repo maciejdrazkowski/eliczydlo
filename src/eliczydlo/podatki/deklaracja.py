@@ -634,7 +634,9 @@ def wylicz_narastajaco(
             "Podaj go z konfiguracji podmiotu.",
             kod="podatki.zaliczki_brak_roku_startu",
         )
-    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
+    # Brak roku przy sposobie innym niż miesięczny odrzuca się wyżej, więc warunek poniżej
+    # tylko zawęża typ `rok_startu` do `int`.
+    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE and rok_startu is not None:
         zaliczki_sposob.kwartalne_dopuszczone(
             conn,
             rok=rok_efektywny,
@@ -642,7 +644,7 @@ def wylicz_narastajaco(
             przychod_roku_poprzedniego=_przychod_roku(conn, rok_efektywny - 1),
         )
     roczna_uproszczona = Decimal("0")
-    if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+    if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE and rok_startu is not None:
         if rok_startu >= rok_efektywny - 1:
             raise PodatkiError(
                 f"Zaliczki uproszczone nie przysługują podatnikowi, który podjął działalność w "

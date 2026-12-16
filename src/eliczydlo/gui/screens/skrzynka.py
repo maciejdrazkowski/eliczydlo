@@ -944,7 +944,8 @@ class EkranSkrzynka(QWidget):
         """Potwierdzenie, bo operacja zamyka okres obrotowy i nie cofa się z poziomu okna."""
         if self._zajety:
             return
-        data = self._likwidacja_data.date().toPython()
+        qdata = self._likwidacja_data.date()
+        data = date(qdata.year(), qdata.month(), qdata.day())
         dzien_przed = data - timedelta(days=1)
         odpowiedz = QMessageBox.question(
             self,
