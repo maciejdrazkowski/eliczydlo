@@ -188,6 +188,8 @@ from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
+from eliczydlo.uslugi import maly_podatnik as uslugi_maly_podatnik
+from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki_sposob
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -2624,6 +2626,7 @@ def zapisz_wydruk_zaliczki(
         miesiac_startowy=cfg.data_rozpoczecia.strftime("%Y-%m"),
         miesiac_docelowy=miesiac,
         nip_firmy=cfg.firma_nip,
+        rok_startu=cfg.data_rozpoczecia.year,
     )
     rok = int(miesiac[:4])
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
@@ -2722,6 +2725,8 @@ def zapisz_profil_podatkowy(
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2744,6 +2749,8 @@ def zapisz_profil_podatkowy(
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
         wplaty_ryczaltu=wplaty_ryczaltu,
+        zaliczki_sposob=zaliczki_sposob,
+        posrednik_art2pkt25b=posrednik_art2pkt25b,
     )
 
 
@@ -2763,6 +2770,8 @@ def zaplanuj_zmiane_profilu_podatkowego(
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2785,7 +2794,51 @@ def zaplanuj_zmiane_profilu_podatkowego(
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
         wplaty_ryczaltu=wplaty_ryczaltu,
+        zaliczki_sposob=zaliczki_sposob,
+        posrednik_art2pkt25b=posrednik_art2pkt25b,
     )
+
+
+def potwierdz_kurs_malego_podatnika(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+):
+    """Kurs euro do limitu małego podatnika z NBP, potwierdzany przez człowieka na ekranie i stronie.
+
+    To ta sama funkcja co `maly-podatnik kurs zapisz` w CLI: sieć tylko na polecenie, zapis
+    przez dziennik."""
+    return uslugi_maly_podatnik.potwierdz_kurs(conn, kontekst=kontekst, rok=rok)
+
+
+def kurs_malego_podatnika(conn: sqlite3.Connection, *, rok: int):
+    """Ostatni potwierdzony kurs roku `rok` albo `None`. Czysty odczyt."""
+    return uslugi_maly_podatnik.kurs_potwierdzony(conn, rok=rok)
+
+
+def zapisz_podstawe_zaliczek_uproszczonych(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    dochod_r1: str | None,
+    dochod_r2: str | None,
+):
+    """Dochód z zeznań za `rok - 1` i `rok - 2` wpisany przez podatnika dla zaliczek uproszczonych.
+    Ten sam zapis co `podatki zaliczka-uproszczona zapisz` w CLI."""
+    return uslugi_zaliczki_sposob.zapisz_podstawe_uproszczona(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        dochod_r1=dochod_r1,
+        dochod_r2=dochod_r2,
+    )
+
+
+def podstawa_zaliczek_uproszczonych(conn: sqlite3.Connection, *, rok: int):
+    """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
+    return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
 
 
 def ustaw_metode_kasowa_profilu(
@@ -3038,7 +3091,7 @@ def pobierz_historie_ubezpieczenia(
 def pobierz_dane_pit36l_roczny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> DaneRoczneP36L:
-    return pit36l_roczny.wylicz(conn, rok)
+    return pit36l_roczny.wylicz(conn, rok, rok_startu=cfg.data_rozpoczecia.year)
 
 
 def zapisz_wydruk_pit36l(
@@ -3046,7 +3099,7 @@ def zapisz_wydruk_pit36l(
 ) -> Path:
     """Ten sam wydruk i to samo miejsce co `eliczydlo.__main__
     ._polecenie_podatki_pit36l` (CLI `podatki pit36l --rok`)."""
-    dane = pit36l_roczny.wylicz(conn, rok)
+    dane = pit36l_roczny.wylicz(conn, rok, rok_startu=cfg.data_rozpoczecia.year)
     tresc = pit36l_roczny.formatuj_wydruk(dane)
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
     katalog.mkdir(parents=True, exist_ok=True)

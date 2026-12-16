@@ -37,8 +37,9 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
   sprzedaż zaksięgowana ręcznie) sprawdza wydruk kontrolny pytaniem;
 * zaliczka zapłacona z groszami (poz. 103–136 są w pełnych złotych).
 
-Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
-korekta (P_7), informacje dodatkowe (P_11–P_21), zwolnienia (P_22–P_27),
+Sposób zaliczek (P_17 kwartalny, P_18 uproszczony) idzie z profilu, a miesięczne nie zgłaszają
+nic. Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
+korekta (P_7), informacje dodatkowe (P_11–P_16 i P_19–P_21), zwolnienia (P_22–P_27),
 działy specjalne (P_33–P_37), składki społeczne (P_40 — z działalności
 zero, zbieg tytułów, kod 05 10, README, sekcja „Co robi”; inny kod
 tytułu to odmowa w `podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`), ulgi P_42–P_49, część G.1–G.3 i G.5
@@ -65,7 +66,7 @@ from lxml import etree
 
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, wplaty
+from eliczydlo.podatki import deklaracja, wplaty, zaliczki_sposob
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 
@@ -120,7 +121,8 @@ class Pozycja:
 
 @dataclass(frozen=True)
 class PozycjaTekstowa:
-    """Pozycja tekstowa (`TZnakowy`), np. źródło straty (poz. 38). Nie wchodzi
+    """Pozycja tekstowa (`TZnakowy`), np. źródło straty (poz. 38), albo wybór `TWybor1`
+    o wartości 1 (sposób zaliczek, P_17 i P_18). Nie wchodzi
     do sum ani do wydruku kwot. `przed` to numer pozycji z kwotą, przed którą
     pozycja tekstowa stoi w sekwencji schematu (P_38 przed P_39)."""
 
@@ -145,7 +147,9 @@ class PozycjeZeznania:
         raise KeyError(poz)
 
 
-def zaliczki_miesieczne(conn: sqlite3.Connection, rok: int) -> tuple[ZaliczkaMiesiaca, ...]:
+def zaliczki_miesieczne(
+    conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None
+) -> tuple[ZaliczkaMiesiaca, ...]:
     """Zaliczka należna i zapłacona za każdy miesiąc roku od pierwszego
     miesiąca z wpisami KPiR (ten sam start co `pit36l_roczny.wylicz`).
 
@@ -163,7 +167,7 @@ def zaliczki_miesieczne(conn: sqlite3.Connection, rok: int) -> tuple[ZaliczkaMie
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=poprzedni
         )
     for miesiac in miesiace:
-        w = deklaracja.wylicz_narastajaco(conn, start, miesiac, rok=rok)
+        w = deklaracja.wylicz_narastajaco(conn, start, miesiac, rok=rok, rok_startu=rok_startu)
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac
         )
@@ -176,6 +180,26 @@ def zaliczki_miesieczne(conn: sqlite3.Connection, rok: int) -> tuple[ZaliczkaMie
         )
         zaplacone_poprzednio = zaplacone
     return tuple(wynik)
+
+
+def sposob_zaliczek_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Sposób wpłacania zaliczek za `rok`: miesięczne, kwartalne albo uproszczone.
+
+    Zeznanie informuje o kwartalnym (art. 44 ust. 3i) i uproszczonym (ust. 6d) sposobie, więc
+    potrzebuje jednego sposobu za cały rok. Miesiące liczą się od pierwszego wpisu KPiR, tak jak
+    w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia."""
+    miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    sposoby = {
+        zaliczki_sposob.sposob_na_dzien(conn, date(rok, int(m[5:7]), 1)) for m in miesiace
+    }
+    if len(sposoby) > 1:
+        raise PodatkiError(
+            f"Rok {rok} obejmuje więcej niż jeden sposób wpłacania zaliczek ({', '.join(sorted(sposoby))}). "
+            "Zeznanie informuje o jednym sposobie za cały rok, więc złóż je ręcznie z wydruku "
+            "`podatki pit36l --rok`.",
+            kod="podatki.sposob_zaliczek_nieobslugiwany",
+        )
+    return sposoby.pop() if sposoby else zaliczki_sposob.SPOSOB_MIESIECZNE
 
 
 def zbycie_skladnika_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
@@ -217,6 +241,7 @@ def pozycje(
     zaliczki: Sequence[ZaliczkaMiesiaca],
     *,
     stawka_pit: Decimal,
+    sposob_zaliczek: str,
 ) -> PozycjeZeznania:
     """Pozycje zeznania i PIT/B z danych rocznych. Odmawia (patrz
     docstring modułu) zamiast wypełniać pozycje, których nie zna."""
@@ -317,6 +342,14 @@ def pozycje(
         zeznanie.append(Pozycja("P_31", "Pozarolnicza działalność gospodarcza — strata", strata_roku))
     zeznanie.append(Pozycja("P_32", "Pozarolnicza działalność gospodarcza — należna zaliczka", p32))
     tekstowe: list[PozycjaTekstowa] = []
+    # Informacja o sposobie zaliczek w zeznaniu (art. 44 ust. 3i dla kwartalnego, ust. 6d dla
+    # uproszczonego). Wybór stoi przed P_28, bo tak nakazuje kolejność schematu.
+    if sposob_zaliczek == zaliczki_sposob.SPOSOB_KWARTALNE:
+        tekstowe.append(PozycjaTekstowa("P_17", "1", przed="P_28"))
+    elif sposob_zaliczek == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+        tekstowe.append(PozycjaTekstowa("P_18", "1", przed="P_28"))
+    elif sposob_zaliczek != zaliczki_sposob.SPOSOB_MIESIECZNE:
+        raise ValueError(f"Nieznany sposób zaliczek {sposob_zaliczek!r}")
     if strata != _ZERO:
         tekstowe.append(PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza", "P_39"))
         zeznanie.append(Pozycja("P_39", "Straty z lat ubiegłych", strata))

@@ -46,12 +46,13 @@ import sqlite3
 import textwrap
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 
@@ -470,6 +471,28 @@ def skladka_za_miesiac_wg_profilu(
     )
 
 
+def _zaokraglij_zl(kwota: Decimal) -> Decimal:
+    """Zaliczka wpłacana jest w pełnych złotych, połówki w górę (art. 63 § 1 Ordynacji podatkowej)."""
+    return kwota.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
+def odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Decimal:
+    """Narastające odliczenie 19 % składki zdrowotnej zapłaconej (art. 44 ust. 6j ustawy o PIT
+    w związku z art. 30c ust. 2b): sumuje się do rocznego limitu, jak przy zaliczce narastającej."""
+    return min(
+        modul.PIT_LINIOWY_STAWKA * skladka_zaplacona_narastajaco,
+        modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+    )
+
+
+def _przychod_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Przychód z KPIR za cały rok, wejście progu małego podatnika (art. 5a pkt 20 ustawy o PIT)."""
+    return sum(
+        (_suma_przychodu_miesiaca(conn, f"{rok:04d}-{m:02d}") for m in range(1, 13)),
+        Decimal("0"),
+    )
+
+
 def wylicz_narastajaco(
     conn: sqlite3.Connection,
     miesiac_startowy: str,
@@ -477,6 +500,7 @@ def wylicz_narastajaco(
     skladki_spoleczne_miesiac: Decimal | None = None,
     *,
     rok: int | None = None,
+    rok_startu: int | None = None,
 ) -> WynikMiesiaca:
     """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
     działalności) do `miesiac_docelowy` włącznie i zwraca wynik dla
@@ -588,6 +612,56 @@ def wylicz_narastajaco(
             rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, pierwszy_dzien_docelowy
         )
 
+    # Sposób zaliczek zmienia wzór w środku przebiegu tak samo jak forma, więc jeden
+    # przebieg nie może łączyć miesięcznych i kwartalnych wpłat.
+    sposoby_w_zakresie = {
+        zaliczki_sposob.sposob_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+        for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy)
+    }
+    if len(sposoby_w_zakresie) > 1:
+        raise PodatkiError(
+            f"Okres {miesiac_startowy} – {miesiac_docelowy} obejmuje więcej niż jeden sposób "
+            f"wpłacania zaliczek ({', '.join(sorted(sposoby_w_zakresie))}). Ten silnik liczy "
+            "narastająco jednym sposobem dla całego przebiegu.",
+            kod="podatki.sposob_zaliczek_nieobslugiwany",
+        )
+    sposob = zaliczki_sposob.sposob_na_dzien(conn, pierwszy_dzien_docelowy)
+    if sposob != zaliczki_sposob.SPOSOB_MIESIECZNE and rok_startu is None:
+        # Kwartalne i uproszczone zależzą od roku rozpoczęcia działalności (art. 44 ust. 3h, 6e).
+        # Program nie zgaduje go z przebiegu: brak roku to odmowa, a wołający go podaje z konfiguracji.
+        raise PodatkiError(
+            "Zaliczki " + sposob + " wymagają roku rozpoczęcia działalności, a ten przebieg go nie podaje. "
+            "Podaj go z konfiguracji podmiotu.",
+            kod="podatki.zaliczki_brak_roku_startu",
+        )
+    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
+        zaliczki_sposob.kwartalne_dopuszczone(
+            conn,
+            rok=rok_efektywny,
+            rok_startu=rok_startu,
+            przychod_roku_poprzedniego=_przychod_roku(conn, rok_efektywny - 1),
+        )
+    roczna_uproszczona = Decimal("0")
+    if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+        if rok_startu >= rok_efektywny - 1:
+            raise PodatkiError(
+                f"Zaliczki uproszczone nie przysługują podatnikowi, który podjął działalność w "
+                f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Ustaw zaliczki miesięczne "
+                "poleceniem `podatki profil zapisz --zaliczki miesieczne`.",
+                kod="podatki.zaliczki_uproszczone_niedozwolone",
+            )
+        dochod_uproszczony = zaliczki_sposob.dochod_podstawy_uproszczonej(conn, rok_efektywny)
+        if forma == "skala":
+            roczna_uproszczona = obliczenia.zaliczka_narastajaco_calkowita_skala(
+                dochod_uproszczony,
+                stawka_i=skala_stawka_i,
+                stawka_ii=skala_stawka_ii,
+                prog=skala_prog,
+                kwota_zmniejszajaca_roczna=skala_kwota_zmniejszajaca,
+            )
+        else:
+            roczna_uproszczona = modul.PIT_LINIOWY_STAWKA * dochod_uproszczony
+
     # Strata z lat ubiegłych odliczona za ten rok (zestaw sprawdzony przez
     # `straty.suma_odliczen_roku`) pomniejsza dochód narastająco w każdym miesiącu
     # (art. 44 ust. 3f w związku z art. 26 ust. 1 i art. 30c ust. 2 ustawy o PIT).
@@ -600,6 +674,9 @@ def wylicz_narastajaco(
     suma_naleznych_poprzednich = Decimal("0")
     miesiac_poprzedni: str | None = None
     wynik_docelowy: WynikMiesiaca | None = None
+    dochod_na_poprz_kwartal = Decimal("0")
+    skladka_zaplacona_poprzednia = Decimal("0")
+    obowiazek_kwartalny = False
 
     for miesiac in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
         # Tryb składek społecznych rozstrzyga się PER MIESIĄC z kartoteki
@@ -690,14 +767,47 @@ def wylicz_narastajaco(
         # narastająco a SUMĄ NALEŻNYCH zaliczek za poprzednie miesiące, nie między
         # dwoma podatkami narastająco. Miesiąc ze stratą daje różnicę ujemną,
         # a zaliczka nie bywa ujemna: wtedy 0, a nadpłata zostaje w sumie.
-        zaliczka_biezaca = max(
-            zaliczka_narastajaco_calk - suma_naleznych_poprzednich, Decimal("0")
-        )
         # Za okres zawieszenia zaliczki nie ma (art. 44 ust. 10 ustawy o PIT). Podatek
         # narastająco dalej liczy się od początku roku, więc po wznowieniu zaliczka
         # nadrabia to, co zawieszony miesiąc nie wniósł.
-        if zawieszony:
-            zaliczka_biezaca = Decimal("0")
+        if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+            # Art. 44 ust. 6b: stała część miesięczna z 1/12 podatku od dochodu z zeznania, a nie od
+            # dochodu bieżącego. Liniowy odlicza 19 % składki zapłaconej w miesiącu (ust. 6j).
+            zaliczka_miesieczna = _zaokraglij_zl(roczna_uproszczona / 12)
+            odliczenie_miesiaca = Decimal("0")
+            if forma == "liniowy":
+                odliczenie_miesiaca = odliczenie_skladki_6j(
+                    modul, skladka_zaplacona_narastajaco
+                ) - odliczenie_skladki_6j(modul, skladka_zaplacona_poprzednia)
+            zaliczka_biezaca = max(zaliczka_miesieczna - odliczenie_miesiaca, Decimal("0"))
+            if zawieszony:
+                zaliczka_biezaca = Decimal("0")
+            zaliczka_narastajaco_calk = suma_naleznych_poprzednich + zaliczka_biezaca
+        else:
+            zaliczka_biezaca = max(
+                zaliczka_narastajaco_calk - suma_naleznych_poprzednich, Decimal("0")
+            )
+            if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
+                if not zaliczki_sposob.koniec_kwartalu(miesiac):
+                    # Zaliczka kwartalna płatna jest po kwartale, nie w każdym miesiącu (art. 44 ust. 6).
+                    zaliczka_biezaca = Decimal("0")
+                elif forma == "skala" and not obowiazek_kwartalny:
+                    # Art. 44 ust. 3g: obowiązek zaczyna się od kwartału, w którym dochód przekroczył próg
+                    # pierwszego przedziału skali, a pierwsza zaliczka to podatek od dochodu tego kwartału.
+                    # Dopiero kolejne liczy się różnicą narastającą jak miesięczne.
+                    if dochod_narastajaco > skala_kwota_zmniejszajaca / skala_stawka_i:
+                        obowiazek_kwartalny = True
+                        zaliczka_biezaca = obliczenia.zaliczka_narastajaco_calkowita_skala(
+                            dochod_narastajaco - dochod_na_poprz_kwartal,
+                            stawka_i=skala_stawka_i,
+                            stawka_ii=skala_stawka_ii,
+                            prog=skala_prog,
+                            kwota_zmniejszajaca_roczna=skala_kwota_zmniejszajaca,
+                        )
+                    else:
+                        zaliczka_biezaca = Decimal("0")
+            if zawieszony:
+                zaliczka_biezaca = Decimal("0")
 
         if miesiac == miesiac_docelowy:
             # Zaległość liczy się do miesiąca POPRZEDNIEGO: składka i
@@ -760,6 +870,9 @@ def wylicz_narastajaco(
             )
 
         suma_naleznych_poprzednich += zaliczka_biezaca
+        if sposob == zaliczki_sposob.SPOSOB_KWARTALNE and zaliczki_sposob.koniec_kwartalu(miesiac):
+            dochod_na_poprz_kwartal = dochod_narastajaco
+        skladka_zaplacona_poprzednia = skladka_zaplacona_narastajaco
         skladka_narastajaco_poprzednia = skladka_narastajaco
         miesiac_poprzedni = miesiac
 
@@ -841,6 +954,7 @@ def generuj_wydruk(
     miesiac_startowy: str,
     miesiac_docelowy: str,
     nip_firmy: str,
+    rok_startu: int | None = None,
 ) -> str:
     """Wydruk czytelny dla człowieka:
     kwota zaliczki, mikrorachunek, dane do ręcznego wpisania w DRA.
@@ -870,7 +984,7 @@ def generuj_wydruk(
             "istnieje wyłącznie dla podatku liniowego (tekst i wzór "
             "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
-    w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
+    w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy, rok_startu=rok_startu)
     modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))
     start_okna = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
     # Okno zaliczki zaczyna się w styczniu roku wydruku, więc zaległości z

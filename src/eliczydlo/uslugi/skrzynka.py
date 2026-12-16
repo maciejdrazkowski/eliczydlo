@@ -109,6 +109,7 @@ from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
@@ -1400,9 +1401,10 @@ def terminy_podmiotu(
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
         dzisiaj, jpk_za_rok=jpk_za_rok, jpk_uwaga=jpk_uwaga, po_zakonczeniu=koniec
     )
+    kwartalne = zaliczki_sposob.sposob_na_dzien(conn, dzisiaj) == zaliczki_sposob.SPOSOB_KWARTALNE
     reguly_cykliczne: tuple[tuple[int, str], ...] = (
         terminarz_model.REGULA_DRA,
-        terminarz_model.REGULA_ZALICZKA_PIT,
+        *(() if kwartalne else (terminarz_model.REGULA_ZALICZKA_PIT,)),
         *_reguly_jpk(cfg, conn, dzisiaj),
     )
     if koniec is not None:
@@ -1416,7 +1418,7 @@ def terminy_podmiotu(
                 dzisiaj,
                 reguly_cykliczne=reguly_cykliczne,
                 terminy_jednorazowe=(
-
+                    *(() if not kwartalne else (terminarz_model.najblizsza_zaliczka_kwartalna(dzisiaj),)),
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn, koniec),
@@ -3271,7 +3273,10 @@ def _pozycje_progu_skali(
         return ()
     try:
         prog = uslugi_kontrole.prog_skali(
-            conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
+            conn,
+            dzisiaj=dzisiaj,
+            miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
+            rok_startu=cfg.data_rozpoczecia.year,
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":

@@ -147,11 +147,12 @@ def wylicz(
     zaliczki: Sequence[ZaliczkaMiesiaca],
     *,
     malzonek: DaneMalzonkaP36 | None,
+    rok_startu: int,
 ) -> Obliczenie:
     """Liczy wszystkie pozycje zeznania za `rok` dla podatnika i (opcjonalnie)
     małżonka we wspólnym rozliczeniu. Odmawia tam, gdzie program nie ma
     danych do wiarygodnego wypełnienia pozycji (patrz docstring modułu)."""
-    dane = pit36_roczny.wylicz(conn, rok)
+    dane = pit36_roczny.wylicz(conn, rok, rok_startu=rok_startu)
     if dane.korekta_remanentowa != _ZERO:
         raise _odmowa(
             f"Rok {rok} ma korektę remanentową {dane.korekta_remanentowa:+} zł. Program nie "

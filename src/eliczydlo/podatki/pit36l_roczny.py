@@ -113,7 +113,7 @@ class DaneRoczneP36L:
         return abs(self.kwota_do_doplaty)
 
 
-def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
+def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None) -> DaneRoczneP36L:
     """Liczy komplet danych do PIT-36L za `rok`. Wymaga zapisanych obu
     remanentów (poczatkowy, koncowy) dla `rok` I każdego miesiąca roku
     FORMALNIE ZAMKNIĘTEGO (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
@@ -133,6 +133,10 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     `podatki.stawki.pobierz_modul_stawek(rok)` — brak modułu stawek dla
     `rok` podnosi `podatki.brak_stawek_dla_roku` tu, zanim ruszy choćby odczyt
     remanentów. Nigdy cichy powrót do stawek innego roku.
+
+    `rok_startu` to rok rozpoczęcia działalności z konfiguracji. Zaliczki kwartalne i
+    uproszczone go wymagają (art. 44 ust. 3h i 6e); przy zaliczkach miesięcznych nie jest
+    potrzebny, więc brak go nie blokuje.
 
     NAPRAWIONE (ten sam kształt braku co wyżej):
     do tego dnia funkcja nie sprawdzała w ogóle, czy 'rok' ma jedną
@@ -186,7 +190,9 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
-    wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
+    wynik_grudzien = deklaracja.wylicz_narastajaco(
+        conn, miesiac_startowy, f"{rok}-12", rok=rok, rok_startu=rok_startu
+    )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
     # (kpir.zamkniecie_roku) muszą się zgadzać z akumulacją miesiąc po miesiącu

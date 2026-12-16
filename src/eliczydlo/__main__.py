@@ -2321,6 +2321,47 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
+    """`maly-podatnik kurs zapisz` — pobiera kurs NBP z dnia wskazanego przepisem dla roku
+    i zapisuje go jako potwierdzony. Bez kursu nie ma limitu małego podatnika, więc nie ma
+    też rozliczenia kwartalnego VAT (JPK_V7K)."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    kurs = uslugi_maly.potwierdz_kurs(
+        conn,
+        kontekst=_kontekst(cfg, f"maly-podatnik kurs zapisz {args.rok}"),
+        rok=args.rok,
+    )
+    conn.close()
+    print(
+        f"Kurs euro na rok {kurs.rok}: {str(kurs.kurs).replace('.', ',')} (tabela {kurs.tabela} "
+        f"z dnia {kurs.data_publikacji.isoformat()}, dzień kursu {kurs.dzien_kursu.isoformat()}). "
+        "Limit małego podatnika jest policzony z tego kursu."
+    )
+    return 0
+
+
+def _polecenie_maly_podatnik_kurs_pokaz(args: argparse.Namespace) -> int:
+    """`maly-podatnik kurs pokaz` — ostatni potwierdzony kurs roku. Brak kończy się kodem 1."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    _cfg, conn = _otworz_baze(args)
+    kurs = uslugi_maly.kurs_potwierdzony(conn, rok=args.rok)
+    conn.close()
+    if kurs is None:
+        print(
+            f"Rok {args.rok} nie ma potwierdzonego kursu euro, więc limit małego podatnika "
+            f"nie jest ustalony. Zapisz go poleceniem `maly-podatnik kurs zapisz --rok {args.rok}`."
+        )
+        return 1
+    print(
+        f"Kurs euro na rok {kurs.rok}: {str(kurs.kurs).replace('.', ',')} (tabela {kurs.tabela} "
+        f"z dnia {kurs.data_publikacji.isoformat()}, dzień kursu {kurs.dzien_kursu.isoformat()})."
+    )
+    return 0
+
+
 def _polecenie_cit_stawka_potwierdz(args: argparse.Namespace) -> int:
     """`cit stawka potwierdz` — człowiek potwierdza, że nie zachodzą wyłączenia
     z art. 19 ust. 1a i 1c ani zyski kapitałowe. Program zapisuje też kurs NBP
@@ -2662,6 +2703,8 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             wplaty_ryczaltu=args.wplaty_ryczaltu,
+            zaliczki_sposob=args.zaliczki,
+            posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2706,6 +2749,8 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             wplaty_ryczaltu=args.wplaty_ryczaltu,
+            zaliczki_sposob=args.zaliczki,
+            posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2896,6 +2941,46 @@ def _polecenie_podatki_profil_historia(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_zaliczka_uproszczona(args: argparse.Namespace) -> int:
+    """`podatki zaliczka-uproszczona zapisz|pokaz` — dochody z zeznań za podstawę zaliczek
+    uproszczonych (art. 44 ust. 6b ustawy o PIT).
+
+    Zeznanie składa podatnik poza programem, więc dochód wpisuje człowiek. Ten sam zapis co
+    okno i strona (`uslugi.zaliczki_sposob`)."""
+    from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
+    from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.zaliczka_uproszczona_polecenie == "zapisz":
+            wpis = uslugi_zaliczki.zapisz_podstawe_uproszczona(
+                conn,
+                kontekst=_kontekst(cfg, f"podatki zaliczka-uproszczona zapisz --rok {args.rok}"),
+                rok=args.rok,
+                dochod_r1=args.dochod_r1,
+                dochod_r2=args.dochod_r2,
+            )
+        else:
+            wpis = uslugi_zaliczki.podstawa_uproszczona(conn, rok=args.rok)
+        prog = podatki_zaliczki.prog_uproszczony(conn, args.rok)
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Próg zaliczek uproszczonych za {args.rok} (art. 44 ust. 6b pkt 2): {prog:.2f} zł")
+    if wpis is None:
+        print(f"Brak wpisanej podstawy za {args.rok}.")
+    else:
+        print(
+            f"Dochód za {args.rok - 1}: "
+            f"{wpis.dochod_r1 if wpis.dochod_r1 is not None else 'brak wpisu'} zł; "
+            f"za {args.rok - 2}: "
+            f"{wpis.dochod_r2 if wpis.dochod_r2 is not None else 'brak wpisu'} zł."
+        )
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
     from eliczydlo.podatki import deklaracja
 
@@ -2908,6 +2993,7 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
             miesiac_startowy=miesiac_startowy,
             miesiac_docelowy=args.miesiac,
             nip_firmy=cfg.firma_nip,
+            rok_startu=cfg.data_rozpoczecia.year,
         )
     except (ValueError, RuntimeError) as e:
         # Odmowy domeny: brak reguł albo stawek, forma bez wydruku, tryb
@@ -6577,7 +6663,7 @@ def _polecenie_podatki_pit36l(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        dane = pit36l_roczny.wylicz(conn, args.rok)
+        dane = pit36l_roczny.wylicz(conn, args.rok, rok_startu=cfg.data_rozpoczecia.year)
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -13653,6 +13739,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     # widoczny zawsze — ukrywanie poleceń przed niewłaściwym podmiotem
     # jest zadaniem nawigacji GUI, nie parsera; odmowa
     # przychodzi z bramy `_brama_cit` przy wykonaniu.
+    maly_parser = subparsers.add_parser(
+        "maly-podatnik",
+        help="status małego podatnika: kurs euro na rok (art. 5a pkt 20 PIT, art. 2 pkt 25 VAT)",
+    )
+    maly_sub = maly_parser.add_subparsers(dest="maly_podatnik_polecenie")
+    maly_kurs_parser = maly_sub.add_parser("kurs", help="kurs euro potwierdzający limit na rok")
+    maly_kurs_sub = maly_kurs_parser.add_subparsers(dest="maly_podatnik_kurs_polecenie")
+    maly_kurs_zapisz = maly_kurs_sub.add_parser(
+        "zapisz", help="pobierz kurs NBP z dnia wskazanego przepisem i zapisz go na rok"
+    )
+    maly_kurs_zapisz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+    maly_kurs_pokaz = maly_kurs_sub.add_parser("pokaz", help="ostatni potwierdzony kurs roku")
+    maly_kurs_pokaz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+
     cit_parser = subparsers.add_parser(
         "cit",
         help=(
@@ -14060,6 +14160,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zaliczka_parser.add_argument("--miesiac", required=True, metavar="YYYY-MM")
 
+    zaliczka_uproszczona_parser = podatki_sub.add_parser(
+        "zaliczka-uproszczona",
+        help="podstawa zaliczek uproszczonych (art. 44 ust. 6b ustawy o PIT): dochody z zeznań",
+    )
+    zaliczka_uproszczona_sub = zaliczka_uproszczona_parser.add_subparsers(
+        dest="zaliczka_uproszczona_polecenie"
+    )
+    zu_zapisz = zaliczka_uproszczona_sub.add_parser(
+        "zapisz", help="zapisz dochód z zeznania za rok poprzedni i/lub za dwa lata wcześniej"
+    )
+    zu_zapisz.add_argument("--rok", type=int, required=True, metavar="RRRR")
+    zu_zapisz.add_argument(
+        "--dochod-r1", default=None, metavar="KWOTA", help="dochód z zeznania za rok poprzedni"
+    )
+    zu_zapisz.add_argument(
+        "--dochod-r2", default=None, metavar="KWOTA",
+        help="dochód z zeznania za rok poprzedzający o dwa lata",
+    )
+    zu_pokaz = zaliczka_uproszczona_sub.add_parser("pokaz", help="wpisana podstawa i próg")
+    zu_pokaz.add_argument("--rok", type=int, required=True, metavar="RRRR")
+
     wplata_parser = podatki_sub.add_parser(
         "wplata",
         help="ewidencja FAKTYCZNYCH wpłat składki zdrowotnej, składek społecznych właściciela, zaliczek PIT i VAT",
@@ -14178,6 +14299,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
     )
+    profil_zapisz.add_argument(
+        "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
+        help="sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT); brak wyboru to zaliczki miesięczne",
+    )
+    profil_zapisz.add_argument(
+        "--posrednik", default=None, choices=["tak", "nie"],
+        help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro)",
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -14220,6 +14349,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zaplanuj.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
+    profil_zaplanuj.add_argument(
+        "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
+        help="sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT); brak wyboru to zaliczki miesięczne",
+    )
+    profil_zaplanuj.add_argument(
+        "--posrednik", default=None, choices=["tak", "nie"],
+        help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro)",
     )
 
     profil_pokaz = profil_sub.add_parser(
@@ -17789,6 +17926,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "ksiega":
             return _polecenie_ksiegi_ksiega(args)
 
+    if args.polecenie == "maly-podatnik":
+        if args.maly_podatnik_polecenie == "kurs":
+            if args.maly_podatnik_kurs_polecenie == "zapisz":
+                return _polecenie_maly_podatnik_kurs_zapisz(args)
+            if args.maly_podatnik_kurs_polecenie == "pokaz":
+                return _polecenie_maly_podatnik_kurs_pokaz(args)
+
     if args.polecenie == "cit":
         # Cała grupa za bramą, bez wyjątków: nie ma tu ani jednego
         # polecenia, które by miało sens dla podmiotu płacącego PIT.
@@ -17847,6 +17991,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_ile_odlozyc(args)
         if args.podatki_polecenie == "zaliczka":
             return _polecenie_podatki_zaliczka(args)
+        if args.podatki_polecenie == "zaliczka-uproszczona":
+            if args.zaliczka_uproszczona_polecenie == "zapisz":
+                return _polecenie_podatki_zaliczka_uproszczona(args)
+            if args.zaliczka_uproszczona_polecenie == "pokaz":
+                return _polecenie_podatki_zaliczka_uproszczona(args)
         if args.podatki_polecenie == "pit36l":
             return _polecenie_podatki_pit36l(args)
         if args.podatki_polecenie == "pit36l-xml":

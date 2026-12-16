@@ -47,6 +47,7 @@ from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
 from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -262,6 +263,9 @@ def generuj(
     dla plików z deklaracją). Nadpisywanie i transakcja — patrz
     `jpk.v7m.generuj`, oba powody (idempotencja roboczego pliku przed
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
+    # Rozliczenie kwartalne przysługuje małemu podatnikowi VAT (art. 99 ust. 2 i 3 pkt 1 ustawy o VAT);
+    # status ustala sprzedaż roku poprzedniego, więc sprawdzamy go przed zbieraniem danych.
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]))
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()

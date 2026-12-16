@@ -410,7 +410,7 @@ def test_prog_skali_poza_skala_daje_none(conn: sqlite3.Connection):
     oznacz_profil_vat(conn)
     assert (
         kontrole.prog_skali(
-            conn, dzisiaj=GRUDZIEN_2026, miesiac_startowy="2026-01"
+            conn, dzisiaj=GRUDZIEN_2026, miesiac_startowy="2026-01", rok_startu=2026
         )
         is None
     )
@@ -450,7 +450,7 @@ def test_prog_skali_liczy_z_kpir_i_znajduje_miesiac_przekroczenia(
     _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-07", kwota="15000.00")
 
     prog = kontrole.prog_skali(
-        conn_skala, dzisiaj=date(2026, 7, 20), miesiac_startowy="2026-01"
+        conn_skala, dzisiaj=date(2026, 7, 20), miesiac_startowy="2026-01", rok_startu=2026
     )
 
     assert prog is not None
@@ -463,7 +463,7 @@ def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connect
     _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="96000.00")
 
     prog = kontrole.prog_skali(
-        conn_skala, dzisiaj=date(2026, 6, 20), miesiac_startowy="2026-01"
+        conn_skala, dzisiaj=date(2026, 6, 20), miesiac_startowy="2026-01", rok_startu=2026
     )
 
     assert prog is not None
@@ -990,7 +990,7 @@ def test_prog_skali_zmiana_formy_w_srodku_okresu_daje_brak_pozycji(
     wynik = kontrole.prog_skali(
         polaczenie,
         dzisiaj=date(2026, 7, 20),
-        miesiac_startowy="2026-01",
+        miesiac_startowy="2026-01", rok_startu=2026,
         miesiac_docelowy="2026-07",
     )
 
@@ -1250,7 +1250,7 @@ def test_prog_skali_bez_profilu_odmawia_kodem(tmp_path: Path):
         kontrole.prog_skali(
             polaczenie,
             dzisiaj=date(2026, 7, 20),
-            miesiac_startowy="2026-01",
+            miesiac_startowy="2026-01", rok_startu=2026,
             miesiac_docelowy="2026-07",
         )
 

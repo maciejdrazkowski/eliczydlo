@@ -601,3 +601,21 @@ def test_okno_pokazuje_zawieszenia_i_usuwa_zaznaczony_okres(qtbot, watek_gotowy)
     conn = db.polacz(sciezka_bazy)
     assert uslugi_zawieszenie.lista(conn) == []
     conn.close()
+def test_dialog_nowe_wybory_startuja_bez_odpowiedzi(qtbot):
+    """Sposób zaliczek i pośrednik startują jako brak odpowiedzi (`None`), a nie domyślnie.
+
+    Program nie zgaduje ani sposobu wpłat (brak wyboru = zaliczki miesięczne, jak dotychczas),
+    ani statusu pośrednika (brak odpowiedzi = limit standardowy)."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    assert dialog.zaliczki_sposob() is None
+    assert dialog.posrednik() is None
+
+
+def test_dialog_zwraca_wybrany_sposob_i_posrednika(qtbot):
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._zaliczki_sposob.setCurrentIndex(dialog._zaliczki_sposob.findData("kwartalne"))
+    dialog._posrednik.setCurrentIndex(dialog._posrednik.findData("tak"))
+    assert dialog.zaliczki_sposob() == "kwartalne"
+    assert dialog.posrednik() is True

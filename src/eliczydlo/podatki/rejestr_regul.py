@@ -108,6 +108,12 @@ ZAKRES_VAT = "vat"
 #: zamkniętego miesiąca. Osobny zakres jak `ZAKRES_VAT`.
 ZAKRES_WYPLATY = "wyplaty"
 
+#: `MALY_PODATNIK`: progi małego podatnika (PIT i VAT). Nie kwota podatku, tylko
+#: odmowa albo dopuszczenie sposobu rozliczenia: zaliczki kwartalne i JPK_V7K.
+#: Próg nie zmienia ani jednej kwoty wyliczonego miesiąca, więc nie wchodzi do
+#: `wersja_regul`. Wejście do stempla zamkniętego miesiąca dopisałoby do skrótu
+#: klucz, który dla większości podatników nie ma żadnego znaczenia.
+ZAKRES_MALY_PODATNIK = "maly_podatnik"
 #: `AMORTYZACJA`: współczynniki i rok zmiany stawek amortyzacyjnych na rok (art. 22i ust. 2 i 9
 #: ustawy o PIT, art. 16i ust. 2 i 9 ustawy o CIT). Osobny zakres z tego samego powodu co `VAT`:
 #: dopisanie tych wartości nie może zmienić stempla zamkniętego miesiąca.
@@ -290,6 +296,15 @@ UOR_BADANIE_ZATRUDNIENIE = "uor_badanie_zatrudnienie"
 #: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od daty tekstu jednolitego,
 #: bo w tekście nie ma daty wejścia tego ustępu.
 CIT_PROG_NIE_WPLACANIA_ZALICZKI = "cit_prog_nie_wplacania_zaliczki"
+#: Limit małego podatnika w euro dla PIT (art. 5a pkt 20) i VAT (art. 2 pkt 25 lit. a). Kwota
+#: w euro idzie przez `podatki.maly_podatnik`, która przelicza ją kursem z pierwszego dnia
+#: roboczego października roku poprzedzającego rok podatkowy.
+MALY_PODATNIK_PIT_EURO = "maly_podatnik_pit_euro"
+MALY_PODATNIK_VAT_EURO = "maly_podatnik_vat_euro"
+#: Limit dla pośrednika, agenta i zleceniobiorcy z art. 2 pkt 25 lit. b (45 000 euro zamiast 2 000 000).
+MALY_PODATNIK_VAT_POSREDNIK_EURO = "maly_podatnik_vat_posrednik_euro"
+#: Limit kwartalnego VAT dla spółki na ryczałcie od dochodów spółek (art. 99 ust. 3 pkt 2 ustawy o VAT).
+VAT_KWARTALNY_RYCZALT_SPOLKI_EURO = "vat_kwartalny_ryczalt_spolki_euro"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -2080,6 +2095,75 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=MALY_PODATNIK_PIT_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 5a pkt 20 ustawy o podatku dochodowym od osób fizycznych (t.j. Dz.U. 2026 poz. 592): "
+            "małym podatnikiem jest podatnik, którego przychód ze sprzedaży (wraz z VAT) "
+            "w poprzednim roku podatkowym nie przekroczył równowartości 2 000 000 euro. "
+            "Przelicza się średnim kursem NBP z pierwszego dnia roboczego października poprzedniego "
+            "roku podatkowego, w zaokrągleniu do 1000 zł. Brzmienie sprawdzone na 15.12.2026 i na 2027 "
+            "(tej jednostki nie zmieniały akty z 1.01.2027). Lata przed 2026 program nie liczy."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 5a pkt 20"),
+        ),
+    ),
+    Regula(
+        klucz=MALY_PODATNIK_VAT_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 2 pkt 25 lit. a ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "małym podatnikiem jest podatnik, którego wartość sprzedaży (wraz z podatkiem) "
+            "w poprzednim roku podatkowym nie przekroczyła równowartości 2 000 000 euro. "
+            "Przelicza się średnim kursem NBP z pierwszego dnia roboczego października poprzedniego "
+            "roku podatkowego, w zaokrągleniu do 1000 zł. Brzmienie sprawdzone na 15.12.2026 i na 2027. "
+            "Lata przed 2026 program nie liczy."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 2 pkt 25 lit. a"),
+        ),
+    ),
+    Regula(
+        klucz=MALY_PODATNIK_VAT_POSREDNIK_EURO,
+        wartosc=Decimal("45000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 2 pkt 25 lit. b ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "małym podatnikiem jest też podmiot prowadzący przedsiębiorstwo maklerskie, zarządzający funduszami "
+            "albo będący agentem, zleceniobiorcą lub inną osobą świadczącą usługi o podobnym charakterze "
+            "(z wyjątkiem komisu), jeśli kwota prowizji lub innej formy wynagrodzenia za wykonane usługi "
+            "(wraz z podatkiem) nie przekroczyła w poprzednim roku podatkowym 45 000 euro. Przeliczenie jak w lit. a: "
+            "kurs NBP z pierwszego dnia roboczego października, zaokrąglenie do 1000 zł. Brzmienie sprawdzone na 15.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 2 pkt 25 lit. b"),
+        ),
+        zakres=ZAKRES_MALY_PODATNIK,
+    ),
+    Regula(
+        klucz=VAT_KWARTALNY_RYCZALT_SPOLKI_EURO,
+        wartosc=Decimal("4000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 99 ust. 3 pkt 2 ustawy o podatku od towarów i usług (t.j. Dz.U. 2026 poz. 1263): "
+            "podatnicy podlegający ryczałtowi od dochodów spółek (art. 28j ustawy o CIT) mogą składać "
+            "kwartalne deklaracje VAT, jeśli wartość sprzedaży (wraz z podatkiem) w poprzednim roku nie przekroczyła "
+            "równowartości 4 000 000 euro, po uprzednim zawiadomieniu naczelnika urzędu skarbowego. "
+            "Przeliczenie jak w art. 2 pkt 25: kurs NBP z pierwszego dnia roboczego października, zaokrąglenie do 1000 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 99 ust. 3 pkt 2"),
+        ),
+        zakres=ZAKRES_MALY_PODATNIK,
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -3184,6 +3268,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     UOR_BADANIE_PRZYCHODY_EURO: "art. 64 ust. 1 pkt 4 lit. c ustawy o rachunkowości (przychody do badania)",
     UOR_BADANIE_ZATRUDNIENIE: "art. 64 ust. 1 pkt 4 lit. a ustawy o rachunkowości (zatrudnienie do badania)",
     CIT_PROG_NIE_WPLACANIA_ZALICZKI: "art. 25 ust. 18 ustawy o CIT",
+    MALY_PODATNIK_PIT_EURO: "art. 5a pkt 20 ustawy o PIT (2 000 000 euro)",
+    MALY_PODATNIK_VAT_EURO: "art. 2 pkt 25 lit. a ustawy o VAT (2 000 000 euro)",
+    MALY_PODATNIK_VAT_POSREDNIK_EURO: "art. 2 pkt 25 lit. b ustawy o VAT (45 000 euro)",
+    VAT_KWARTALNY_RYCZALT_SPOLKI_EURO: "art. 99 ust. 3 pkt 2 ustawy o VAT (4 000 000 euro)",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     KASY_LIMIT_SPRZEDAZY_KONSUMENTOM: "§ 3 ust. 1 pkt 1 rozporządzenia DU/2024/1902 (20 000 zł sprzedaży konsumentom w roku)",

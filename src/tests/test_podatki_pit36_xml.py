@@ -139,7 +139,7 @@ def _malzonek(przychod: str = "0", koszty: str = "0") -> pit36_xml.DaneMalzonkaP
 
 def _xml(conn: sqlite3.Connection, malzonek: pit36_xml.DaneMalzonkaP36 | None) -> bytes:
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, rok_startu=2026)
     return pit36_xml.buduj_xml(
         obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )

@@ -607,6 +607,26 @@ def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
     )
 
 
+OPIS_ZALICZKA_PIT_KWARTALNA = "Zaliczka PIT-36L za kwartał"
+
+
+def najblizsza_zaliczka_kwartalna(od_daty: date) -> tuple[date, str]:
+    """Najbliższa zaliczka kwartalna PIT od `od_daty` (włącznie), jako termin jednorazowy.
+
+    Zaliczka kwartalna jest płatna 20. dnia miesiąca po kwartale (art. 44 ust. 6 ustawy o PIT),
+    więc kandydaci to 20 kwietnia, lipca, października i stycznia. Termin przesuwa się na dzień
+    roboczy jak każdy termin podatkowy, a przesunięta data decyduje, czy termin jeszcze nie minął."""
+    kandydaci: list[date] = []
+    for rok in (od_daty.year - 1, od_daty.year, od_daty.year + 1):
+        for koniec_kwartalu in (3, 6, 9, 12):
+            miesiac = 1 if koniec_kwartalu == 12 else koniec_kwartalu + 1
+            rok_terminu = rok + 1 if koniec_kwartalu == 12 else rok
+            ustawowa = date(rok_terminu, miesiac, 20)
+            if przesun_na_dzien_roboczy(ustawowa) >= od_daty:
+                kandydaci.append(ustawowa)
+    return min(kandydaci), OPIS_ZALICZKA_PIT_KWARTALNA
+
+
 def najblizsze(
     od_daty: date,
     *,
