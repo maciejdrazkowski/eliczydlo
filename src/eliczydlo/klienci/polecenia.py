@@ -2810,12 +2810,13 @@ def potwierdz_kurs_malego_podatnika(
     *,
     kontekst: Kontekst,
     rok: int,
+    client: httpx.Client | None = None,
 ) -> KursMalego:
     """Kurs euro do limitu małego podatnika z NBP, potwierdzany przez człowieka na ekranie i stronie.
 
     To ta sama funkcja co `maly-podatnik kurs zapisz` w CLI: sieć tylko na polecenie, zapis
     przez dziennik."""
-    return uslugi_maly_podatnik.potwierdz_kurs(conn, kontekst=kontekst, rok=rok)
+    return uslugi_maly_podatnik.potwierdz_kurs(conn, kontekst=kontekst, rok=rok, client=client)
 
 
 def kurs_malego_podatnika(conn: sqlite3.Connection, *, rok: int) -> KursMalego | None:

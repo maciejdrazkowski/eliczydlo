@@ -541,12 +541,30 @@ def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmio
         uzupelnij_braki_konfiguracji(wynik.plik_config)
         return wynik
 
+    jdg = _zaloz("firma-jdg", NIP_TESTOWY, "Firma JDG", "jdg")
+    spolka = _zaloz("firma-spolka", NIP_TESTOWY_SPOLKA, "Firma Spolka", "sp_zoo")
+    _wskaz_osobe_odpowiedzialna(spolka.plik_config)
     return DwaPodmioty(
-        jdg=_zaloz("firma-jdg", NIP_TESTOWY, "Firma JDG", "jdg"),
-        spolka=_zaloz("firma-spolka", NIP_TESTOWY_SPOLKA, "Firma Spolka", "sp_zoo"),
+        jdg=jdg,
+        spolka=spolka,
         rejestr=rejestr,
         sekrety_wspolne=sekrety_wspolne,
     )
+
+
+def _wskaz_osobe_odpowiedzialna(plik_config: Path) -> None:
+    """Spolka z o.o. prowadzi ksiegi handlowe, wiec przed pierwszym zapisem wskazuje osobe
+    odpowiedzialna za ksiegi (UoR art. 14 ust. 4). Bez niej kazdy dekret jest odmawiany."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.core import db
+    from eliczydlo.ksiegi import osoba
+
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2000, 1, 1))
+    finally:
+        conn.close()
 
 @pytest.fixture
 def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
