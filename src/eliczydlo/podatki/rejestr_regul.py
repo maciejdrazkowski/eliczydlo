@@ -643,8 +643,9 @@ REGULY: tuple[Regula, ...] = (
     # § 3 ust. 1 pkt 1 rozporządzenia w sprawie zwolnień z obowiązku prowadzenia ewidencji sprzedaży przy
     # zastosowaniu kas rejestrujących (DU/2024/1902, w mocy od 1.01.2025): zwolnienie przysługuje, gdy wartość
     # sprzedaży na rzecz osób fizycznych nieprowadzących działalności w poprzednim roku nie przekroczyła 20 000 zł.
-    # Samo zwolnienie wygasa najpóźniej 31.12.2027 (§ 3 ust. 1), wartość progu nie ma daty końcowej, więc
-    # reguła jest otwarta: rok po 2027 nie może zgłosić braku progu, tylko brak zwolnienia.
+    # Samo zwolnienie wygasa najpóźniej 31.12.2027 (§ 3 ust. 1). Próg ma tę samą datę końcową co
+    # zwolnienie, bo bramka raportu kasy sprawdza obowiązywanie reguły, a po wygaśnięciu zwolnienia
+    # nie wolno zakładać, że próg obowiązuje dalej.
     # Zakres ROCZNY: próg jest porównywany z sumą roku poprzedniego, a nie z miesięcznym stemplem.
     Regula(
         klucz=KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,

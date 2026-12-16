@@ -192,8 +192,8 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
 
 
 def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost_zadan):
-    """Bez profilu i bez kodu w `config.toml` ekran nie wywraca się: PIT i VAT
-    są odmową z powodem w nazwie, a odbiorca pokazuje się jako „—”, bo nie ma kwoty do przelania."""
+    """Bez profilu i bez kodu w `config.toml` ekran nie wywraca się: PIT jest odmową z
+    powodem w nazwie i bez odbiorcy, a odbiorca VAT mówi, czego brakuje, zamiast być pusty."""
     # Bez profilu: profil przesłoniłby kod z configu, a test sprawdza właśnie jego brak.
     cfg, watek, _ = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, kod_urzedu_skarbowego=None, z_profilem=False
@@ -210,13 +210,13 @@ def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost
         odbiorcy = [
             ekran._tabela.item(w, _INDEKS_ODBIORCA).text() for w in range(ekran._tabela.rowCount())
         ]
-        # Odmowa PIT i VAT niesie powód w nazwie, bez odbiorcy; składka nie idzie do urzędu.
+        # Odmowa PIT niesie powód w nazwie i nie ma odbiorcy; składka nie idzie do urzędu.
         assert "Żaden profil podatkowy" in nazwy[0]
+        assert odbiorcy[0] == "—"
         # VAT bez profilu nie ma kwoty; powód odmowy niesie `powod_braku_kwoty` (kod QR), wiersz zostaje nazwany „VAT”.
         assert nazwy[2] == "VAT"
-        # Usługa zostawia odbiorcę pustym, gdy nie ma kwoty; ekran i strona pokazują go jak
-        # składkę, jako „—”, żeby pusta komórka nie wyglądała na brak danych.
-        assert odbiorcy[0] == "—" and odbiorcy[2] == "—"
+        # Odbiorca VAT pochodzi od urzędu, a gdy go brak, pozycja mówi, czemu, zamiast być pusta.
+        assert "brak konfiguracji" in odbiorcy[2]
         assert odbiorcy[1] == "—"
     finally:
         watek.zatrzymaj()

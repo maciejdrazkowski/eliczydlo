@@ -91,8 +91,19 @@ def test_schemat_odrzuca_stawke_spoza_enumeracji_k_9():
     assert blad.value.kod == "ryczalt.jpk_ewp_poza_schematem"
 
 
-@pytest.mark.parametrize("punkt", sorted(ryczalt.STAWKI_PUNKTOW))
-@pytest.mark.parametrize("dzien", [date(2026, 6, 1), date(2027, 6, 1)])
+#: Punkt 1b (stawka 17%) obowiązuje od 1.01.2027, więc na 2026 nie ma stawki do przepuszczenia przez K_9.
+_PUNKT_OD_ROKU = {"1b": 2027}
+
+
+@pytest.mark.parametrize(
+    ("punkt", "dzien"),
+    [
+        (punkt, dzien)
+        for punkt in sorted(ryczalt.STAWKI_PUNKTOW)
+        for dzien in (date(2026, 6, 1), date(2027, 6, 1))
+        if dzien.year >= _PUNKT_OD_ROKU.get(punkt, 0)
+    ],
+)
 def test_kazda_stawka_rejestru_przechodzi_enumeracje_k_9(punkt, dzien):
     """Każda stawka, którą ewidencja zapisuje, musi przejść enumerację K_9 w XSD
     MF. Inaczej program zapisałby wpis, który urząd odrzuci."""

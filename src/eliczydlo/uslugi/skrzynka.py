@@ -2143,6 +2143,8 @@ _KLUCZE_WSPOLNE = frozenset(
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
         rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
         rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,
+        # Próg sprzedaży konsumentom czyta raport kasy rejestru VAT, który prowadzą obie formy.
+        rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
         # Wpłaty PPK dotyczą pracowników obu form (płatnik JDG i spółka), a stawki są bezterminowe.
         rejestr_regul.PPK_WPLATA_PRACODAWCY_STAWKA,
         rejestr_regul.PPK_WPLATA_UCZESTNIKA_STAWKA,

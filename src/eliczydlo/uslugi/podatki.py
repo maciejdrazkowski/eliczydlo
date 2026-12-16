@@ -3353,6 +3353,7 @@ def _zeznanie_pit36_xml_zapisz(
 
 
 def zapisz_dane_pit36(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     rok: int,
     *,
@@ -3361,7 +3362,9 @@ def zapisz_dane_pit36(
 ) -> None:
     """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
     małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
-    odmowa, bo pozycja wzoru jest w pełnych złotych."""
+    odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
+    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
     if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
         raise PodatkiError(
             f"Zaliczka pobrana przez płatnika małżonka ({malzonek.zaliczka_pobrana} zł) ma grosze, "

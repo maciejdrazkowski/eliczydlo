@@ -230,7 +230,10 @@ def test_zaliczka_wypisuje_caly_rachunek_a_nie_sama_kwote(
     assert "Wynik rachunkowy: 9500,00" in wyjscie
     assert "Razem korekty: 500,00" in wyjscie
     assert "Dochód podatkowy: 10000,00" in wyjscie
-    assert "DO ZAPŁATY: 900,00" in wyjscie
+    assert "Podatek narastająco: 900,00" in wyjscie
+    # Podatek 900 zł nie przekracza 1000 zł z art. 25 ust. 18 CIT (różnica narastająco
+    # od początku roku), więc za ten miesiąc nic nie jest do wpłaty.
+    assert "DO ZAPŁATY: 0,00" in wyjscie
     assert "nie zapłacono" in wyjscie
 
 

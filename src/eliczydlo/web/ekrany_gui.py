@@ -160,6 +160,14 @@ ELEMENTY: tuple[ElementGui, ...] = (
     ElementGui("dialogi_wezwanie", "dialogi", "gui/dialogi_wezwanie.py", "Wezwanie do zapłaty (odsetki, rekompensata)", "2"),
     ElementGui("dialogi_jpk", "dialogi", "gui/dialogi_jpk.py", "Dialogi JPK", "4"),
     ElementGui(
+        "dialogi_cit8", "dialogi", "gui/dialogi_cit8.py",
+        "Zeznanie CIT-8 jako plik XML: odpowiedzi, strata, odliczenie straty i eksport", "4",
+    ),
+    ElementGui(
+        "dialogi_sprawozdanie", "dialogi", "gui/dialogi_sprawozdanie.py",
+        "e-Sprawozdanie: zatrudnienie, podpis, teksty i zapis XML", "5",
+    ),
+    ElementGui(
         "dialogi_vat_spolki", "dialogi", "gui/dialogi_vat_spolki.py",
         "Kartoteka statusu VAT spółki na ekranie VAT i JPK (tor ksiąg handlowych)", "4",
     ),

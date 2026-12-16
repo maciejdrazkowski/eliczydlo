@@ -100,7 +100,7 @@ _ADRES = pit36_xml.AdresPolski(
 
 def test_usluga_zapisuje_plik_przechodzacy_xsd_i_zwraca_podatek(jdg):
     cfg, conn = jdg
-    uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
 
     wynik = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
 
@@ -127,7 +127,7 @@ def test_bez_danych_adresowych_odmawia_i_nie_zapisuje_pliku(jdg):
 
 def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(jdg):
     cfg, conn = jdg
-    uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
     uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
     conn.execute("DELETE FROM zeznanie_pit36_dane WHERE rok = ?", (ROK,))
     conn.commit()

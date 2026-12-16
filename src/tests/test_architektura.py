@@ -79,7 +79,7 @@ from eliczydlo.bledy import KonfiguracjaError, KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import pit36_xml, rejestr_regul
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
@@ -824,6 +824,14 @@ _R8_START = date(2027, 1, 1)
 _R8_KONIEC = date(2027, 12, 31)
 _R8_DZIS = date(2027, 3, 10)
 _R8_OKRES = "2027-02"
+_R8_ADRES = pit36_xml.AdresPolski(
+    wojewodztwo="mazowieckie",
+    powiat="Warszawa",
+    gmina="Warszawa",
+    miejscowosc="Warszawa",
+    kod_pocztowy="00-001",
+    nr_domu="1",
+)
 
 # Lista A z założeń: funkcje
 #: `uslugi.podatki`, które liczą PIT albo składkę zdrowotną
@@ -844,6 +852,12 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         cfg, conn, 2027
     ),
     "zapisz_wydruk_pit36": lambda cfg, conn: uslugi_podatki.zapisz_wydruk_pit36(cfg, conn, 2027),
+    "zeznanie_pit36_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36_xml(
+        cfg, conn, 2027, dzis=_R8_DZIS
+    ),
+    "zapisz_dane_pit36": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36(
+        cfg, conn, 2027, adres=_R8_ADRES, malzonek=None
+    ),
     "pobierz_dane_danina_solidarnosciowa": (
         lambda cfg, conn: uslugi_podatki.pobierz_dane_danina_solidarnosciowa(cfg, conn, 2027)
     ),
@@ -1189,8 +1203,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 25 and len(_R8_JAWNIE_WSPOLNE) == 9, (
-        "Zestawienie wylicza 25 funkcji pod bramą i 9 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 27 and len(_R8_JAWNIE_WSPOLNE) == 9, (
+        "Zestawienie wylicza 27 funkcji pod bramą i 9 jawnie wspólnych; "
+        "zeznanie PIT-36 w XML (`zeznanie_pit36_xml`) i zapis jego danych "
+        "(`zapisz_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
         "tytuł dopłaty z zeznania `tytul_doplaty_z_zeznania` jest pod bramą, "
         "bo symbol formularza (PIT-36L, PIT-36, PIT-28) to zeznanie osoby fizycznej; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "

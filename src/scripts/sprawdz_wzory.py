@@ -110,6 +110,8 @@ ZRODLA_JAWNE: dict[str, ZalacznikStrony | StalyAdres | KeduZus] = {
     "JPK_EWP(4)_schemat.xsd": ZalacznikStrony("Struktura_Schemat_JPK_EWP(4)_v1-0.xsd"),
     "Schemat_JPK_KR_PD_1_1.xsd": ZalacznikStrony("Schemat_JPK_KR_PD(1)_v1-1.xsd"),
     "upo-v4-3.xsd": StalyAdres(SUROWE_GITHUB + "faktury/upo/schemy/upo-v4-3.xsd"),
+    # Import wzorów wskazuje przestrzeń UNECE, której nie ma w repozytorium CRD; kopia pochodzi z CRD.
+    "CountryCode.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/zewnetrzne/2008/05/09/CountryCode.xsd"),
     "kedu_5_7.xsd": KeduZus(ZNANA_WERSJA_KEDU),
 }
 
