@@ -24,7 +24,7 @@ dotyczy tej bazy, i nie wolno mu tego zapytać.
 Przesunięcie terminu przypadającego w sobotę, niedzielę albo święto
 ustawowe na najbliższy dzień roboczy — art. 12 § 5 Ordynacji podatkowej
 (Dz.U. 2026 poz. 622), stosowany do składek przez art. 31 i art. 32 ust. 1
-ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) — patrz
+ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 1474) — patrz
 `przesun_na_dzien_roboczy`.
 """
 
@@ -57,7 +57,7 @@ class Termin:
 
 #: (dzień miesiąca, opis) — ZUS DRA i składka zdrowotna osoby opłacającej
 #: składki wyłącznie za siebie: art. 47 ust. 1 pkt 4 ustawy o systemie
-#: ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 199, sprawdzone w ELI):
+#: ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 1474, sprawdzone w ELI):
 #: deklarację rozliczeniową przesyła się i składki opłaca
 #: „do 20 dnia następnego miesiąca – dla pozostałych płatników składek”.
 #: Przesunięcie na dzień roboczy składki zdrowotnej: art. 32 ust. 1 i art. 31
@@ -276,7 +276,7 @@ def przesun_na_dzien_roboczy(dzien: date) -> date:
     ostatni dzień terminu uważa się następny dzień po dniu lub dniach
     wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
     Składki na ubezpieczenia społeczne i zdrowotne: art. 32 ust. 1 i art. 31
-    ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) stosują
+    ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 1474) stosują
     ten przepis odpowiednio do należności z tytułu składek.
     """
     swieta_zakres = swieta_ustawowe(dzien.year) | swieta_ustawowe(dzien.year + 1)
