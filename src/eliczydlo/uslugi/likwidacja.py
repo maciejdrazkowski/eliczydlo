@@ -63,11 +63,11 @@ class WynikOtwarcia:
 class WynikOgloszenia:
     likwidacja_id: int
     data_ogloszenia: date
-    #: Najwcześniejszy dzień podziału majątku, sześć miesięcy od ogłoszenia (KSH art. 286 § 1).
+    #: Pierwszy dzień, w którym wolno dzielić majątek (KSH art. 286 § 1), czyli dzień po upływie sześciu miesięcy od ogłoszenia.
     podzial_najwczesniej: date
 
 
-#: Miesiące od ogłoszenia do najwcześniejszego podziału majątku (KSH art. 286 § 1).
+#: Miesiące od ogłoszenia do upływu terminu, po którym wolno dzielić majątek (KSH art. 286 § 1).
 _MIESIECY_DO_PODZIALU = 6
 
 
@@ -89,9 +89,15 @@ def stan(conn: sqlite3.Connection) -> Likwidacja | None:
 
 
 def podzial_najwczesniej(data_ogloszenia: date) -> date:
-    """Najwcześniejszy dzień podziału majątku między wspólników: sześć miesięcy od daty ogłoszenia
-    (KSH art. 286 § 1). Przy dniu, którego nie ma w miesiącu docelowym, wypada ostatni dzień tego miesiąca."""
-    return dodaj_miesiace(data_ogloszenia, _MIESIECY_DO_PODZIALU)
+    """Pierwszy dzień, w którym wolno dzielić majątek między wspólników.
+
+    KSH art. 286 § 1 zakazuje podziału „przed upływem sześciu miesięcy od daty ogłoszenia”. Termin oznaczony
+    w miesiącach, według art. 112 KC, „kończy się z upływem dnia, który nazwą lub datą odpowiada początkowemu
+    dniowi terminu, a gdyby takiego dnia w ostatnim miesiącu nie było - w ostatnim dniu tego miesiąca”. Upływ wypada więc
+    na koniec tego dnia, a podział jest dozwolony od dnia następnego: ogłoszenie 15.10.2027 kończy termin 15.04.2028,
+    a podział wolno od 16.04.2028. Ogłoszenie 31.08.2027 kończy termin 29.02.2028 (rok przestępny), a podział od 1.03.2028."""
+    koniec_terminu = dodaj_miesiace(data_ogloszenia, _MIESIECY_DO_PODZIALU)
+    return koniec_terminu + timedelta(days=1)
 
 
 def _wymagaj_spolki(cfg: Konfiguracja) -> None:

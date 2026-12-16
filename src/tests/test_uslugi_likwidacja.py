@@ -315,17 +315,29 @@ def _pozycje_skrzynki(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
     return uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj).pozycje
 
 
-def test_ogloszenie_15_10_2027_daje_podzial_15_04_2028(spolka):
-    """Ogłoszenie 15.10.2027. Podział majątku nie może nastąpić przed upływem sześciu miesięcy od
-    ogłoszenia (KSH art. 286 § 1): 15.10 + 6 miesięcy to 15.04.2028 (październik plus sześć to kwiecień
-    następnego roku, dzień 15 istnieje), więc najwcześniej 15.04.2028."""
+def test_ogloszenie_15_10_2027_daje_podzial_16_04_2028(spolka):
+    """Ogłoszenie 15.10.2027. Podział nie może nastąpić przed upływem sześciu miesięcy od ogłoszenia
+    (KSH art. 286 § 1). Termin w miesiącach kończy się według art. 112 KC z upływem dnia odpowiadającego
+    początkowemu dniowi: 15.10 + 6 miesięcy to 15.04.2028, czyli termin upływa z końcem 15.04.2028.
+    Podział wolno dopiero 16.04.2028."""
     cfg, conn = spolka
     _otworz(cfg, conn, data="2027-09-30")
     wynik = _ogloszenie(cfg, conn, "2027-10-15")
     assert wynik.data_ogloszenia == date(2027, 10, 15)
-    assert wynik.podzial_najwczesniej == date(2028, 4, 15)
+    assert wynik.podzial_najwczesniej == date(2028, 4, 16)
     assert conn.execute("SELECT data_ogloszenia FROM likwidacja").fetchone()[0] == "2027-10-15"
     assert uslugi_likwidacja.stan(conn).data_ogloszenia == date(2027, 10, 15)
+
+
+def test_podzial_po_koncu_miesiaca_liczy_sie_z_art_112_kc(spolka):
+    """Ogłoszenie 31.08.2027. W miesiącu docelowym (lutym 2028, rok przestępny) nie ma 31. dnia, więc
+    termin kończy się z upływem ostatniego dnia lutego: 29.02.2028 (art. 112 KC, zdanie drugie). Podział
+    wolno od 1.03.2028. Likwidacja otwarta 1.08.2027, żeby ogłoszenie nie wypadało przed otwarciem."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-08-01")
+    wynik = _ogloszenie(cfg, conn, "2027-08-31")
+    assert wynik.podzial_najwczesniej == date(2028, 3, 1)
+    assert uslugi_likwidacja.podzial_najwczesniej(date(2027, 8, 31)) == date(2028, 3, 1)
 
 
 def test_ogloszenie_drugi_raz_odmawia_bez_zmiany_wiersza(spolka):
@@ -393,7 +405,7 @@ def test_trigger_nie_zmienia_wpisanego_ogloszenia(spolka):
 
 def test_skrzynka_pokazuje_brak_ogloszenia_a_po_wpisie_termin_podzialu(spolka):
     """Bez ogłoszenia skrzynka ma pozycję bez daty (art. 279 KSH). Po wpisie 15.10.2027 jest pozycja
-    „Podział majątku najwcześniej 15.04.2028” (art. 286 § 1 KSH), a po tym dniu znika."""
+    „Podział majątku najwcześniej 16.04.2028” (art. 286 § 1 KSH), a po tym dniu znika."""
     cfg, conn = spolka
     _otworz(cfg, conn, data="2027-09-30")
     brak = [p for p in _pozycje_skrzynki(cfg, conn, date(2027, 10, 20)) if p.identyfikator == "termin:ogloszenie-likwidacji"]
@@ -406,9 +418,11 @@ def test_skrzynka_pokazuje_brak_ogloszenia_a_po_wpisie_termin_podzialu(spolka):
     assert not [p for p in pozycje if p.identyfikator == "termin:ogloszenie-likwidacji"]
     podzial = [p for p in pozycje if p.tytul.startswith("Podział majątku")]
     assert [(p.termin, p.tytul) for p in podzial] == [
-        (date(2028, 4, 15), "Podział majątku najwcześniej 15.04.2028 (art. 286 § 1 KSH)")
+        (date(2028, 4, 16), "Podział majątku najwcześniej 16.04.2028 (art. 286 § 1 KSH)")
     ]
-    po_terminie = _pozycje_skrzynki(cfg, conn, date(2028, 4, 16))
+    w_dniu_podzialu = _pozycje_skrzynki(cfg, conn, date(2028, 4, 16))
+    assert [p for p in w_dniu_podzialu if p.tytul.startswith("Podział majątku")]
+    po_terminie = _pozycje_skrzynki(cfg, conn, date(2028, 4, 17))
     assert not [p for p in po_terminie if p.tytul.startswith("Podział majątku")]
 
 

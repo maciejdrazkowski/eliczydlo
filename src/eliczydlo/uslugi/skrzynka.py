@@ -1067,8 +1067,8 @@ def _terminy_spolki(
         if otwarta_likwidacja.data_ogloszenia is None:
             braki.append(_BRAK_OGLOSZENIA_LIKWIDACJI)
         else:
-            # Podział majątku od sześciu miesięcy od ogłoszenia (KSH art. 286 § 1). Po tym dniu
-            # pozycja nie ma już czego pilnować, więc znika.
+            # Pierwszy dzień wolnego podziału majątku (KSH art. 286 § 1, termin według art. 112 KC).
+            # Po tym dniu pozycja nie ma już czego pilnować, więc znika.
             podzial = uslugi_likwidacja.podzial_najwczesniej(otwarta_likwidacja.data_ogloszenia)
             if dzisiaj <= podzial:
                 nieprzesuwane.append(

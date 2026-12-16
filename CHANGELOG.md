@@ -5,7 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
-- Ogłoszenie o otwarciu likwidacji i wezwaniu wierzycieli (`ksiegi likwidacja ogloszenie --data RRRR-MM-DD`, okno Skrzynka, strona skrzynki): data ogłoszenia (KSH art. 279) wpisywana raz po otwarciu; skrzynka pokazuje najwcześniejszy podział majątku, sześć miesięcy od ogłoszenia (art. 286 § 1 KSH), do dnia tego podziału (migracja 0202).
+- Ogłoszenie o otwarciu likwidacji i wezwaniu wierzycieli (`ksiegi likwidacja ogloszenie --data RRRR-MM-DD`, okno Skrzynka, strona skrzynki): data ogłoszenia (KSH art. 279) wpisywana raz po otwarciu; skrzynka pokazuje najwcześniejszy dzień podziału majątku, dzień po upływie sześciu miesięcy od ogłoszenia (art. 286 § 1 KSH, termin według art. 112 KC), do tego dnia (migracja 0202).
 - Dywidenda i zaliczka wypłacana w okresie likwidacji są odmawiane przed zapisem, z cytatem art. 275 § 2 KSH (`place dywidenda`, okno i strona).
 - Otwarcie likwidacji spółki (`ksiegi likwidacja otworz --data RRRR-MM-DD --podstawa …`, okno Skrzynka, strona skrzynki): księgi zamykają się dniem przed otwarciem, okres likwidacji zaczyna się od dnia otwarcia, a skrzynka liczy CIT-8, sprawozdanie, zgłoszenie otwarcia do KRS w 7 dni i zgłoszenie zmiany do CRBR przez likwidatorów w 14 dni roboczych od otwarcia (art. 60 ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy); wykreślenie z KRS nie rodzi zgłoszenia do CRBR, bo ten przepis go nie wymienia (migracja 0197).
 - Zawieszenie działalności spółki wpisywane do KRS: koniec obowiązkowy, od 30 dni do 24 miesięcy (migracja 0198 dodaje rejestr wpisu).

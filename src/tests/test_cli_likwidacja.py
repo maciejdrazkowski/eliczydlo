@@ -127,8 +127,8 @@ def test_cli_otwarcie_z_przyszlosci_odmawia_bez_zapisu(spolka, capsys: pytest.Ca
 
 
 def test_cli_ogloszenie_wpisuje_date_i_podzial(spolka, capsys: pytest.CaptureFixture[str]) -> None:
-    """Ogłoszenie 15.10.2026 po otwarciu 30.09.2026: podział majątku najwcześniej 15.04.2027
-    (sześć miesięcy od ogłoszenia, KSH art. 286 § 1). Data idzie do wiersza likwidacji."""
+    """Ogłoszenie 15.10.2026 po otwarciu 30.09.2026: termin sześciu miesięcy kończy się 15.04.2027
+    (art. 112 KC), więc podział wolno od 16.04.2027 (KSH art. 286 § 1). Data idzie do wiersza likwidacji."""
     main([
         "--config", str(spolka.plik_config),
         "ksiegi", "likwidacja", "otworz", "--data", "2026-09-30", "--podstawa", "uchwała 1/2026",
@@ -142,7 +142,7 @@ def test_cli_ogloszenie_wpisuje_date_i_podzial(spolka, capsys: pytest.CaptureFix
 
     wydruk = capsys.readouterr().out
     assert kod == 0
-    assert "Najwcześniejszy podział majątku: 2027-04-15" in wydruk
+    assert "Najwcześniejszy podział majątku: 2027-04-16" in wydruk
     assert _zapytaj(spolka.sciezka_bazy, "SELECT data_ogloszenia FROM likwidacja") == [("2026-10-15",)]
 
 
