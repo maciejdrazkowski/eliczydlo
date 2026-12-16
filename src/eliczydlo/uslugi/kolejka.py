@@ -67,6 +67,7 @@ RODZAJE: frozenset[str] = frozenset(
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
         "faktura_kurs_uzupelnij",
+        "maly_podatnik_kurs",
         "srodek_przyjmij",
         "cit_stawka_potwierdz",
         "backup_wyslij",
@@ -201,6 +202,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "tabela": "str?",
         "z_nbp": "bool?",
     },
+    # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.
+    "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
     "srodek_przyjmij": {
         "nazwa": "str",

@@ -300,6 +300,26 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "zdanie art. 99 ust. 3a pkt 1 dla ekranu VAT i JPK (okno i strona); "
         "CLI wypisuje je przez `wynik.ostrzezenie` przy `jpk v7k`"
     ),
+    ("eliczydlo.uslugi.kontrahenci", "faktury_wymagajace_sprawdzenia"): (
+        "lista faktur zakupu powyżej progu bez pozytywnego sprawdzenia rachunku, tabela na stronie "
+        "kontrahentów; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ),
+    ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
+        "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "
+        "tylko odczyt, zapis nowej wersji idzie przez `ksiegi polityka ustal`"
+    ),
+    ("eliczydlo.uslugi.podatki", "prog_uzasadnienia_korekty"): (
+        "próg nadpłaty z art. 81 § 2b Ordynacji podatkowej jako napis przy polu uzasadnienia korekty "
+        "(okno i strona); tylko odczyt. Odmowę przy zapisie korekty liczy się z tego samego klucza rejestru"
+    ),
+    ("eliczydlo.uslugi.dywidenda", "stan_ryczaltu"): (
+        "kartoteka CIT na dzień wypłaty i pola podziału z ryczałtu do wyboru w formularzu dywidendy "
+        "w oknie; tylko odczyt, zapis dywidendy idzie przez `place dywidenda`"
+    ),
+    ("eliczydlo.uslugi.dywidenda", "podzialy_zysku_ryczaltu"): (
+        "podziały zysku z ryczałtu za rok do wyboru przy dywidendzie na stronie; tylko odczyt, "
+        "zapis dywidendy z numerem podziału idzie przez `place dywidenda --podzial`"
+    ),
 }
 
 
@@ -553,6 +573,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "odlicz_strate_cit8"),
         (_MODUL_ADAPTERA, "wydruk_kontrolny_cit8"),
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
+        (_MODUL_ADAPTERA, "otworz_likwidacje"),
+        (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
+        (_MODUL_ADAPTERA, "potwierdz_pkd"),
+        (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
     }
 )
 

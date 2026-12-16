@@ -835,7 +835,7 @@ def zaksieguj_odpis_amortyzacyjny(
 def _samochod_do_limitu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqlite3.Row | None:
     """Wiersz składnika, jeśli jest samochodem osobowym (KŚT 741), inaczej `None`."""
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
     ).fetchone()
     if wiersz is None or not kpir_kst.jest_samochod_osobowy(wiersz["kst"]):

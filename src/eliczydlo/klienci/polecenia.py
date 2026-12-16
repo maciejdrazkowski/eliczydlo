@@ -82,6 +82,8 @@ if TYPE_CHECKING:
         WierszSprawozdania as WierszSprawozdaniaDomeny,
     )
     from eliczydlo.uslugi.podatki import DaneEwidencjiWplat
+    from eliczydlo.podatki.maly_podatnik import KursMalego
+    from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
 
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
@@ -2808,7 +2810,7 @@ def potwierdz_kurs_malego_podatnika(
     *,
     kontekst: Kontekst,
     rok: int,
-):
+) -> KursMalego:
     """Kurs euro do limitu małego podatnika z NBP, potwierdzany przez człowieka na ekranie i stronie.
 
     To ta sama funkcja co `maly-podatnik kurs zapisz` w CLI: sieć tylko na polecenie, zapis
@@ -2816,7 +2818,7 @@ def potwierdz_kurs_malego_podatnika(
     return uslugi_maly_podatnik.potwierdz_kurs(conn, kontekst=kontekst, rok=rok)
 
 
-def kurs_malego_podatnika(conn: sqlite3.Connection, *, rok: int):
+def kurs_malego_podatnika(conn: sqlite3.Connection, *, rok: int) -> KursMalego | None:
     """Ostatni potwierdzony kurs roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_maly_podatnik.kurs_potwierdzony(conn, rok=rok)
 
@@ -2828,7 +2830,7 @@ def zapisz_podstawe_zaliczek_uproszczonych(
     rok: int,
     dochod_r1: str | None,
     dochod_r2: str | None,
-):
+) -> PodstawaUproszczona:
     """Dochód z zeznań za `rok - 1` i `rok - 2` wpisany przez podatnika dla zaliczek uproszczonych.
     Ten sam zapis co `podatki zaliczka-uproszczona zapisz` w CLI."""
     return uslugi_zaliczki_sposob.zapisz_podstawe_uproszczona(
@@ -2840,7 +2842,7 @@ def zapisz_podstawe_zaliczek_uproszczonych(
     )
 
 
-def podstawa_zaliczek_uproszczonych(conn: sqlite3.Connection, *, rok: int):
+def podstawa_zaliczek_uproszczonych(conn: sqlite3.Connection, *, rok: int) -> PodstawaUproszczona | None:
     """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
 
