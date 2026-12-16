@@ -227,6 +227,11 @@ PIT_WYNAGRODZENIE_PLATNIKA_STAWKA = "pit_wynagrodzenie_platnika_stawka"
 PIT_STRATA_UDZIAL_ROCZNY = "pit_strata_udzial_roczny"
 PIT_STRATA_LIMIT_JEDNORAZOWY = "pit_strata_limit_jednorazowy"
 PIT_STRATA_LATA = "pit_strata_lata"
+#: Limit roczny wynagrodzenia za czas choroby płatnika (art. 92 § 1 pkt 1 Kodeksu pracy): 33 dni w roku
+#: kalendarzowym, a 14 dni dla pracownika, który ukończył 50 lat, w latach po roku ukończenia 50 lat (§ 5).
+#: Zakres ROCZNY: limit liczy się w roku kalendarzowym, a czytają go wyłącznie listy płac.
+CHOROBOWE_LIMIT_DNI = "chorobowe_limit_dni"
+CHOROBOWE_LIMIT_DNI_PO_50 = "chorobowe_limit_dni_po_50"
 # CIT klasyczny (decyzja budujemy CIT
 #: klasyczny, estońskiego nie). Dwie stawki, dwa klucze — to są dwie
 #: niezależne liczby z dwóch punktów tego samego ustępu i ustawa
@@ -1506,6 +1511,36 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CHOROBOWE_LIMIT_DNI,
+        wartosc=Decimal("33"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 92 § 1 pkt 1 Kodeksu pracy (t.j. Dz.U. 2026 poz. 1245): 33 dni w roku "
+            "kalendarzowym z 80 % wynagrodzenia. Stan tekstu: DU/2026/1245, bez zmian tej jednostki w 2027 r."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1974/141", "art. 92 § 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=CHOROBOWE_LIMIT_DNI_PO_50,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 92 § 1 pkt 1 i § 5 Kodeksu pracy (t.j. Dz.U. 2026 poz. 1245): 14 dni w roku "
+            "kalendarzowym dla pracownika, który ukończył 50 lat, w latach po roku ukończenia. "
+            "Stan tekstu: DU/2026/1245, bez zmian tej jednostki w 2027 r."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1974/141", "art. 92 § 1 pkt 1"),
+            Podstawa("DU/1974/141", "art. 92 § 5"),
+        ),
+    ),
+    Regula(
         klucz=CIT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.19"),
         obowiazuje_od=date(2004, 1, 1),
@@ -2158,6 +2193,11 @@ GDZIE_SZUKAC: dict[str, str] = {
     PIT_STRATA_LIMIT_JEDNORAZOWY: "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)",
     PIT_STRATA_LATA: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
+    CHOROBOWE_LIMIT_DNI: "art. 92 § 1 pkt 1 Kodeksu pracy (33 dni w roku kalendarzowym)",
+    CHOROBOWE_LIMIT_DNI_PO_50: (
+        "art. 92 § 1 pkt 1 i § 5 Kodeksu pracy (14 dni w roku kalendarzowym dla pracownika, "
+        "który ukończył 50 lat, w latach po roku ukończenia 50 lat)"
+    ),
     MINIMALNE_WYNAGRODZENIE: (
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
         "rok kalendarzowy (Dziennik Ustaw)"

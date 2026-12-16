@@ -8,7 +8,9 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
-from tests.conftest import kontekst_testowy
+from tests.conftest import czas_pracy_tak, kontekst_testowy
+from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
+from tests.test_place_lista import _historia_12
 from tests.test_zus_kedu_platnika import _osoba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
@@ -33,7 +35,7 @@ def _umowa(klient, csrf, token=TOKEN) -> None:
         "kup": "podstawowe",
         "pit2": "tak",
         "ppk": "nie_uczestniczy",
-        "obowiazuje_od": "2026-01-01",
+        "obowiazuje_od": "2025-01-01",
         "obowiazuje_do": "",
     }
     odp = klient.post(f"{KARTOTEKA}/umowa", data=dane)
@@ -46,7 +48,7 @@ def _stopa(klient, csrf) -> None:
         data={
             "csrf": csrf,
             "token_operacji": TOKEN + "s",
-            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_od": "2025-01-01",
             "obowiazuje_do": "",
             "stopa": "1,67",
             "podstawa": "art. 28 ust. 1 ustawy wypadkowej",
@@ -72,7 +74,7 @@ def _utworz(klient, csrf, token, ustawienia, nieobecnosci: str = "brak") -> int:
         },
     )
     assert "Utworzono listę płac" in odp.text, odp.text
-    return wiersze(ustawienia, "SELECT id FROM lista_plac")[0][0]
+    return wiersze(ustawienia, "SELECT id FROM lista_plac WHERE miesiac_naleznosci = '2026-11'")[0][0]
 
 
 def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek=""):
@@ -125,17 +127,24 @@ def test_utworz_liste_zapisuje_robocza_liste(klient, konto, csrf_sesji, ustawien
 def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
-    """Parytet strony i CLI: nieobecność 331 na liście „wystepuja” zapisuje ten sam wiersz
-    (`nieobecnosc_listy_plac`, kod 331, kwota z płatnika). Anna z formularza strony, Jan z
-    `place lista nieobecnosc`. Lista musi być utworzona z „wystepuja”, bo „brak” odmawia wpisu."""
+    """Parytet strony i CLI: wynagrodzenie za czas choroby liczy usługa, więc strona i CLI dają ten sam wiersz.
+    Anna z formularza strony, Jan z `place lista nieobecnosc`; obie podstawy 6000 z 12 list historii.
+    10 dni przy „brak”: 6000 / 30 × 10 × 0,80 = 1600,00."""
     _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    kontekst = kontekst_testowy("parytet nieobecności 331")
     jan = _osoba(
-        ustawienia.cfg, baza_ksiegowa, kontekst_testowy("parytet nieobecności 331"), 1,
-        imie="Jan", nazwisko="Chory", obowiazuje_od_tekst="2026-01-01",
+        ustawienia.cfg, baza_ksiegowa, kontekst, 1,
+        imie="Jan", nazwisko="Chory", obowiazuje_od_tekst="2025-01-01",
     )
     baza_ksiegowa.commit()
     anna = _id_umowy(ustawienia)
+    _historia_12(ustawienia.cfg, baza_ksiegowa, kontekst, anna)
+    _historia_12(ustawienia.cfg, baza_ksiegowa, kontekst, jan)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+    _ewidencja_uslugi(ustawienia.cfg, baza_ksiegowa, kontekst, lista_id, anna)
+    _ewidencja_uslugi(ustawienia.cfg, baza_ksiegowa, kontekst, lista_id, jan)
+    baza_ksiegowa.commit()
 
     odp = klient.post(
         f"{URL}/nieobecnosc",
@@ -145,16 +154,17 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
             "lista_id": str(lista_id),
             "umowa_id": str(anna),
             "okres_od": "2026-11-01",
-            "okres_do": "2026-11-03",
-            "liczba_dni": "3",
-            "kwota": "1000,00",
+            "okres_do": "2026-11-10",
+            "przyczyna": "brak",
+            "czas_pracy": czas_pracy_tak("2026-11"),
         },
     )
     assert "Dopisano nieobecność" in odp.text, odp.text
 
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "place", "lista", "nieobecnosc", "--lista", str(lista_id), "--umowa", str(jan),
-        "--rodzaj", "choroba", "--od", "2026-11-01", "--do", "2026-11-03", "--dni", "3", "--kwota", "1000,00",
+        "--rodzaj", "choroba", "--od", "2026-11-01", "--do", "2026-11-10", "--przyczyna", "brak",
+        "--czas-pracy", czas_pracy_tak("2026-11"),
     )
     assert kod == 0, wyjscie
 
@@ -163,9 +173,92 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
         "SELECT umowa_placowa_id, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota "
         "FROM nieobecnosc_listy_plac ORDER BY id",
     ) == [
-        (anna, "331", "2026-11-01", "2026-11-03", 3, "1000.00"),
-        (jan, "331", "2026-11-01", "2026-11-03", 3, "1000.00"),
+        (anna, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
+        (jan, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
     ]
+
+
+@pokrywa_mutacje("zapisz_ewidencje_czasu_pracy_listy")
+def test_ewidencja_czasu_pracy_ze_strony_i_z_cli_to_ten_sam_wiersz(
+    klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Parytet strony i CLI dla ewidencji czasu pracy (art. 149 § 1 KP): ten sam wiersz z obu wejść."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    kontekst = kontekst_testowy("parytet ewidencji czasu pracy")
+    jan = _osoba(
+        ustawienia.cfg, baza_ksiegowa, kontekst, 1,
+        imie="Jan", nazwisko="Ewidencja", obowiazuje_od_tekst="2025-01-01",
+    )
+    baza_ksiegowa.commit()
+    anna = _id_umowy(ustawienia)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+
+    odp = klient.post(
+        f"{URL}/ewidencja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "e",
+            "lista_id": str(lista_id),
+            "umowa_id": str(anna),
+            "godziny_przepracowane": "152,00",
+            "godziny_wymiaru": "160,00",
+        },
+    )
+    assert "Zapisano ewidencję" in odp.text, odp.text
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "lista", "ewidencja", "--lista", str(lista_id), "--umowa", str(jan),
+        "--przepracowane", "152,00", "--wymiar", "160,00",
+    )
+    assert kod == 0, wyjscie
+
+    assert wiersze(
+        ustawienia,
+        "SELECT umowa_placowa_id, godziny_przepracowane, godziny_wymiaru "
+        "FROM ewidencja_czasu_pracy_listy ORDER BY id",
+    ) == [(anna, "152.00", "160.00"), (jan, "152.00", "160.00")]
+
+
+@pokrywa_mutacje("zapisz_ekwiwalent_urlopu_listy")
+def test_ekwiwalent_urlopu_ze_strony_i_z_cli_to_ten_sam_wiersz(
+    klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Parytet strony i CLI dla ekwiwalentu za urlop (art. 171 KP): 5 dni, suma 72000,00 → 17075,10."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    kontekst = kontekst_testowy("parytet ekwiwalentu")
+    jan = _osoba(
+        ustawienia.cfg, baza_ksiegowa, kontekst, 1,
+        imie="Jan", nazwisko="Urlop", obowiazuje_od_tekst="2025-01-01",
+    )
+    baza_ksiegowa.commit()
+    anna = _id_umowy(ustawienia)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+
+    odp = klient.post(
+        f"{URL}/ekwiwalent",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "k",
+            "lista_id": str(lista_id),
+            "umowa_id": str(anna),
+            "dni": "5",
+            "suma_wynagrodzen": "72000,00",
+        },
+    )
+    assert "Zapisano ekwiwalent" in odp.text, odp.text
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "lista", "ekwiwalent", "--lista", str(lista_id), "--umowa", str(jan),
+        "--dni", "5", "--suma-wynagrodzen", "72000,00",
+    )
+    assert kod == 0, wyjscie
+
+    assert wiersze(
+        ustawienia,
+        "SELECT umowa_placowa_id, dni, kwota FROM ekwiwalent_urlopu_listy ORDER BY id",
+    ) == [(anna, 5, "17075.10"), (jan, 5, "17075.10")]
 
 
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")

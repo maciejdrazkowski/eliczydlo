@@ -4328,12 +4328,12 @@ def dodaj_nieobecnosc_listy_plac(
     rodzaj: str,
     okres_od_tekst: str,
     okres_do_tekst: str,
-    liczba_dni_tekst: str,
-    kwota_tekst: str,
-) -> int:
-    """Nieobecność (chorobowe, 331) na roboczej liście „wystepuja”, przed pozycją tej umowy: ta sama
-    funkcja co CLI `place lista nieobecnosc`. Okno i strona przekazują napisy z formularza bez przeróbki.
-    Odmowa wychodzi wyjątkiem bez wiersza."""
+    przyczyna: str | None,
+    czas_pracy_tekst: str | None,
+) -> uslugi_place.WynikNieobecnosci:
+    """Wynagrodzenie za czas choroby (331) na roboczej liście „wystepuja”, przed pozycją tej umowy: ta sama
+    funkcja co CLI `place lista nieobecnosc`. Kwotę liczy usługa; okno i strona przekazują napisy z formularza
+    bez przeróbki. Odmowa wychodzi wyjątkiem bez wiersza."""
     return uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg,
         conn,
@@ -4343,8 +4343,54 @@ def dodaj_nieobecnosc_listy_plac(
         rodzaj=rodzaj,
         okres_od_tekst=okres_od_tekst,
         okres_do_tekst=okres_do_tekst,
-        liczba_dni_tekst=liczba_dni_tekst,
-        kwota_tekst=kwota_tekst,
+        przyczyna=przyczyna,
+        czas_pracy_tekst=czas_pracy_tekst,
+    )
+
+
+def zapisz_ewidencje_czasu_pracy_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    godziny_przepracowane_tekst: str,
+    godziny_wymiaru_tekst: str,
+) -> int:
+    """Ewidencja czasu pracy pracownika na roboczej liście (art. 149 § 1 Kodeksu pracy): ta sama funkcja co CLI
+    `place lista ewidencja`. Okno i strona przekazują napisy z formularza."""
+    return uslugi_place.zapisz_ewidencje_czasu_pracy_listy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        godziny_przepracowane_tekst=godziny_przepracowane_tekst,
+        godziny_wymiaru_tekst=godziny_wymiaru_tekst,
+    )
+
+
+def zapisz_ekwiwalent_urlopu_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    dni_tekst: str,
+    suma_wynagrodzen_tekst: str,
+) -> uslugi_place.WynikEkwiwalentu:
+    """Ekwiwalent za niewykorzystany urlop na roboczej liście (art. 171 Kodeksu pracy): ta sama funkcja co CLI
+    `place lista ekwiwalent`. Okno i strona przekazują napisy z formularza."""
+    return uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        dni_tekst=dni_tekst,
+        suma_wynagrodzen_tekst=suma_wynagrodzen_tekst,
     )
 
 

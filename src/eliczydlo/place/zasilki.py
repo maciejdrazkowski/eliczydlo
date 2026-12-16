@@ -253,6 +253,37 @@ def kwota_zasilku(podstawa: Decimal, dni: int, stopa: Decimal) -> Decimal:
     return _grosz(podstawa * dni * stopa / DNI_W_MIESIACU_ZASILKOWYM)
 
 
+def stopa_wynagrodzenia_chorobowego(przyczyna: str | None) -> Decimal:
+    """Art. 92 § 1 pkt 1-3 Kodeksu pracy: płatnik wypłaca za czas choroby 80 % wynagrodzenia, a 100 %
+    przy przyczynie wymienionej w pkt 2 i 3 (ciąża, wypadek w drodze, badania i pobranie komórek). Te
+    przyczyny są tym samym zbiorem co w art. 11 ust. 2 ustawy zasiłkowej, więc słownik `PRZYCZYNY_ART_11_2`
+    jest wspólny. Brak przyczyny to odmowa: program nie zgaduje stopy."""
+    if przyczyna is None:
+        raise NieprawidloweDaneError(
+            "Wynagrodzenie za czas choroby wymaga przyczyny (brak, ciaza, dawca, wypadek_w_drodze). "
+            "Bez przyczyny program nie wybiera stopy 80 % albo 100 %.",
+            kod="place.nieobecnosci",
+        )
+    if przyczyna not in PRZYCZYNY_ART_11_2:
+        raise NieprawidloweDaneError(
+            f"Przyczyna „{przyczyna}” nie jest przyczyną choroby z art. 92 § 1 Kodeksu pracy. Dozwolone: "
+            f"{', '.join(PRZYCZYNY_ART_11_2)}.",
+            kod="place.nieobecnosci",
+        )
+    return STOPA_ZASILKU_PODSTAWOWA if przyczyna == "brak" else STOPA_ZASILKU_100
+
+
+def limit_dni_chorobowego(data_urodzenia: date, rok: int, *, zwykly: int, po_50: int) -> int:
+    """Art. 92 § 1 pkt 1 i § 5 Kodeksu pracy: limit dni wynagrodzenia za czas choroby w roku kalendarzowym.
+
+    `zwykly` (33) i `po_50` (14) to wartości z rejestru reguł. Pracownik, który ukończył 50 lat w roku
+    `data_urodzenia.year + 50`, ma limit 14 dni dopiero w latach po tym roku (§ 5), więc w roku ukończenia
+    obowiązuje jeszcze limit zwykły."""
+    if rok > data_urodzenia.year + 50:
+        return po_50
+    return zwykly
+
+
 def wynagrodzenie_platnika_od_zasilkow(kwota_zasilkow: Decimal) -> Decimal:
     """DRA V.02: wynagrodzenie płatnika od kwoty zasiłków chorobowych (313), do których płatnik
     dopisał wynagrodzenie. § 1 rozporządzenia z 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005): 0,1 %

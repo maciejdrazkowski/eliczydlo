@@ -10400,11 +10400,12 @@ def _polecenie_place_lista_utworz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
     try:
-        nowy_id = uslugi_place.dodaj_nieobecnosc_listy_plac(
+        wynik = uslugi_place.dodaj_nieobecnosc_listy_plac(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place lista nieobecnosc"),
@@ -10413,15 +10414,73 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             okres_od_tekst=args.od,
             okres_do_tekst=args.do,
-            liczba_dni_tekst=args.dni,
-            kwota_tekst=args.kwota,
+            przyczyna=args.przyczyna,
+            czas_pracy_tekst=args.czas_pracy,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Dopisano nieobecność nr {nowy_id} do listy nr {args.lista}.")
+    print(
+        f"Dopisano nieobecność nr {wynik.id} do listy nr {args.lista}: {wynik.dni_platnika} dni płatnika "
+        f"(do {wynik.okres_do_platnika.isoformat()}), wynagrodzenie {formatuj_kwote(wynik.kwota)} zł."
+    )
+    if wynik.dni_zasilku:
+        print(
+            f"Pozostałe {wynik.dni_zasilku} dni idą na zasiłek ZUS (art. 92 § 4 Kodeksu pracy): "
+            "wpisz je przez `place zasilek-zus dodaj`."
+        )
+    return 0
+
+
+def _polecenie_place_lista_ewidencja(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        nowy_id = uslugi_place.zapisz_ewidencje_czasu_pracy_listy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista ewidencja"),
+            lista_id=args.lista,
+            umowa_id=args.umowa,
+            godziny_przepracowane_tekst=args.przepracowane,
+            godziny_wymiaru_tekst=args.wymiar,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano ewidencję czasu pracy nr {nowy_id} na liście nr {args.lista}.")
+    return 0
+
+
+def _polecenie_place_lista_ekwiwalent(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista ekwiwalent"),
+            lista_id=args.lista,
+            umowa_id=args.umowa,
+            dni_tekst=args.dni,
+            suma_wynagrodzen_tekst=args.suma_wynagrodzen,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Zapisano ekwiwalent nr {wynik.id} na liście nr {args.lista}: {wynik.dni} dni, "
+        f"współczynnik {wynik.wspolczynnik}, kwota {formatuj_kwote(wynik.kwota)} zł."
+    )
     return 0
 
 
@@ -15178,7 +15237,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_nieobecnosc = place_lista_sub.add_parser(
         "nieobecnosc",
-        help="wpisz nieobecność umowy na liście 'wystepuja', przed jej pozycją",
+        help="wynagrodzenie za czas choroby pracownika na liście 'wystepuja', przed jego pozycją (kwotę liczy program)",
     )
     place_lista_nieobecnosc.add_argument("--lista", type=int, required=True)
     place_lista_nieobecnosc.add_argument("--umowa", type=int, required=True)
@@ -15188,10 +15247,36 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_nieobecnosc.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_lista_nieobecnosc.add_argument("--do", required=True, metavar="RRRR-MM-DD")
-    place_lista_nieobecnosc.add_argument("--dni", required=True, metavar="N", help="liczba dni zasiłkowych z RSA")
     place_lista_nieobecnosc.add_argument(
-        "--kwota", required=True, metavar="KWOTA",
-        help="wynagrodzenie wypłacone za te dni, np. 1000,00",
+        "--przyczyna", required=True, choices=["brak", "ciaza", "dawca", "wypadek_w_drodze"],
+        help="art. 92 § 1 Kodeksu pracy: brak (80 %%), ciaza, dawca, wypadek_w_drodze (100 %%)",
+    )
+    place_lista_nieobecnosc.add_argument(
+        "--czas-pracy", required=True, metavar="ODPOWIEDZI",
+        help="za 12 miesięcy przed miesiącem należności, po średniku: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]",
+    )
+    place_lista_ewidencja = place_lista_sub.add_parser(
+        "ewidencja",
+        help="ewidencja czasu pracy pracownika za miesiąc listy (art. 149 § 1 KP); bez niej nie ma wynagrodzenia za czas choroby",
+    )
+    place_lista_ewidencja.add_argument("--lista", type=int, required=True)
+    place_lista_ewidencja.add_argument("--umowa", type=int, required=True)
+    place_lista_ewidencja.add_argument(
+        "--przepracowane", required=True, metavar="GODZINY", help="godziny przepracowane w miesiącu, np. 160,00"
+    )
+    place_lista_ewidencja.add_argument(
+        "--wymiar", required=True, metavar="GODZINY", help="wymiar czasu pracy w miesiącu z umowy, np. 160,00"
+    )
+    place_lista_ekwiwalent = place_lista_sub.add_parser(
+        "ekwiwalent",
+        help="ekwiwalent za niewykorzystany urlop pracownika na roboczej liście, przed jego pozycją (art. 171 KP)",
+    )
+    place_lista_ekwiwalent.add_argument("--lista", type=int, required=True)
+    place_lista_ekwiwalent.add_argument("--umowa", type=int, required=True)
+    place_lista_ekwiwalent.add_argument("--dni", required=True, metavar="N", help="niewykorzystane dni urlopu")
+    place_lista_ekwiwalent.add_argument(
+        "--suma-wynagrodzen", required=True, metavar="KWOTA",
+        help="suma miesięcznych wynagrodzeń z 12 miesięcy (§ 15-17 rozporządzenia urlopowego), np. 72000,00",
     )
     place_lista_nieobecnosc_usun = place_lista_sub.add_parser(
         "nieobecnosc-usun", help="usuń nieobecność z roboczej listy, dopóki nie ma na niej pozycji tej umowy"
@@ -16231,6 +16316,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_pozycja(args)
             if args.place_lista_polecenie == "nieobecnosc":
                 return _polecenie_place_lista_nieobecnosc(args)
+            if args.place_lista_polecenie == "ewidencja":
+                return _polecenie_place_lista_ewidencja(args)
+            if args.place_lista_polecenie == "ekwiwalent":
+                return _polecenie_place_lista_ekwiwalent(args)
             if args.place_lista_polecenie == "nieobecnosc-usun":
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "zatwierdz":

@@ -1,0 +1,64 @@
+"""Ekwiwalent pieniężny za niewykorzystany urlop (art. 171 § 1 Kodeksu pracy) i jego współczynnik.
+
+Podstawa: rozporządzenie Ministra Pracy i Polityki Socjalnej z 8.01.1997 r. w sprawie szczegółowych zasad
+udzielania urlopu wypoczynkowego, ustalania i wypłacania wynagrodzenia za czas urlopu oraz ekwiwalentu
+pieniężnego za urlop (Dz.U. 1997 nr 2 poz. 14), w brzmieniu po zmianach z Dz.U. 2002 nr 214 poz. 1810,
+Dz.U. 2003 nr 230 poz. 2290 i Dz.U. 2009 nr 174 poz. 1353:
+- § 18 ust. 1 pkt 1: ekwiwalent za jeden dzień to suma miesięcznych wynagrodzeń z § 15-17 podzielona przez
+  współczynnik z § 19;
+- § 19 ust. 2: współczynnik to liczba dni roku bez niedziel, świąt i dni wolnych z rozkładu w przeciętnie
+  pięciodniowym tygodniu pracy, podzielona przez 12;
+- § 19 ust. 3: przy niepełnym wymiarze czasu pracy współczynnik obniża się proporcjonalnie do wymiaru.
+
+Czyste funkcje na `Decimal`, bez bazy. Sumę wynagrodzeń z § 15-17 podaje wołający: wynagrodzenie jednorazowe
+i nagrody z § 6 program nie odróżnia od stałego wynagrodzenia na listach.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.terminarz.swieta import swieta_ustawowe
+
+GROSZ = Decimal("0.01")
+#: § 19 ust. 2: wynik dzieli się przez 12 (miesięcy w roku).
+MIESIECY_WSPOLCZYNNIKA = 12
+
+
+def dni_robocze_roku(rok: int) -> int:
+    """Dni roku, które w przeciętnie pięciodniowym tygodniu pracy są dniami pracy: poniedziałek–piątek bez świąt.
+
+    Odjęcie niedziel, świąt i dni wolnych z rozkładu pięciodniowego (soboty niebędące świętami) daje to samo,
+    co liczba dni poniedziałek–piątek pomniejszona o święta przypadające w te dni."""
+    swieta = swieta_ustawowe(rok)
+    dzien = date(rok, 1, 1)
+    liczba = 0
+    while dzien.year == rok:
+        if dzien.weekday() < 5 and dzien not in swieta:
+            liczba += 1
+        dzien += timedelta(days=1)
+    return liczba
+
+
+def wspolczynnik_ekwiwalentu(rok: int, wymiar_etatu: Decimal) -> Decimal:
+    """Współczynnik z § 19 ust. 2 i 3 dla roku `rok` i wymiaru etatu z kartoteki (ułamek z przedziału (0, 1])."""
+    if not Decimal(0) < wymiar_etatu <= Decimal(1):
+        raise NieprawidloweDaneError(
+            f"Wymiar etatu {wymiar_etatu} nie mieści się w przedziale (0, 1]: współczynnik nie do policzenia.",
+            kod="place.wymiar",
+        )
+    return Decimal(dni_robocze_roku(rok)) / Decimal(MIESIECY_WSPOLCZYNNIKA) * wymiar_etatu
+
+
+def ekwiwalent_za_dni(suma_wynagrodzen: Decimal, wspolczynnik: Decimal, dni: int) -> Decimal:
+    """Ekwiwalent za `dni` dni urlopu (§ 18 ust. 1 pkt 1): suma miesięcznych wynagrodzeń / współczynnik za jeden dzień,
+    razy liczba dni. Zaokrąglenie do grosza dotyczy wyniku końcowego, nie dziennej stawki."""
+    if suma_wynagrodzen < 0:
+        raise NieprawidloweDaneError("Suma wynagrodzeń do ekwiwalentu nie może być ujemna.", kod="place.kwota")
+    if wspolczynnik <= 0:
+        raise NieprawidloweDaneError("Współczynnik ekwiwalentu musi być dodatni.", kod="place.kwota")
+    if dni < 1:
+        raise NieprawidloweDaneError("Ekwiwalent wymaga co najmniej jednego dnia urlopu.", kod="place.okres")
+    return (suma_wynagrodzen * dni / wspolczynnik).quantize(GROSZ, rounding=ROUND_HALF_UP)

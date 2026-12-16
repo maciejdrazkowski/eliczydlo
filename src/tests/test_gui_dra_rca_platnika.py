@@ -26,10 +26,10 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
-from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _umowa_anny, _wlasciciel_jdg
+from tests.test_place_lista import wpis_choroby_na_liscie
+from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _umowa, _wlasciciel_jdg
 
 PESEL_WLASCICIEL = "75031500005"
 OKRES = "2026-12"
@@ -357,15 +357,8 @@ def test_331_dodana_na_liscie_widna_w_panelu_po_pokazaniu(qtbot, tmp_path, pomos
     kontekst = kontekst_testowy("DRA: 331 na liście, okno")
     conn = db.polacz(sciezka_bazy)
     try:
-        anna = _umowa_anny(cfg, conn, kontekst)
-        lista_id = uslugi_place.utworz_liste_plac(
-            cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10",
-            numer_tekst="11/2026", nieobecnosci="wystepuja",
-        )
-        uslugi_place.dodaj_nieobecnosc_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=anna, rodzaj="choroba",
-            okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-03", liczba_dni_tekst="3", kwota_tekst="1000,00",
-        )
+        anna = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01")
+        wpis_choroby_na_liscie(cfg, conn, kontekst, anna)
         conn.commit()
     finally:
         conn.close()

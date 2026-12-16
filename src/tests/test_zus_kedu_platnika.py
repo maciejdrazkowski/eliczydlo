@@ -47,6 +47,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
+from tests.test_place_lista import wpis_choroby_na_liscie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
@@ -652,23 +653,11 @@ def test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji(tmp_path, conn, k
 
 
 def _anna_z_chorobowym(cfg, conn, kontekst) -> None:
-    """Anna 6000 zł (E2a) z chorobą 3 dni listopada, wynagrodzenie 1000,00 (kod 331)."""
-    _stopa(cfg, conn, kontekst)
-    lista_id = uslugi_place.utworz_liste_plac(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        miesiac_tekst="2026-11",
-        data_wyplaty_tekst="2026-12-10",
-        numer_tekst="11/2026",
-        nieobecnosci="wystepuja",
-    )
-    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
-    uslugi_place.dodaj_nieobecnosc_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        rodzaj="choroba", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-03",
-        liczba_dni_tekst="3", kwota_tekst="1000,00",
-    )
+    """Anna 6000 zł z chorobą 3 dni listopada przy „brak”: 6000 / 30 × 3 × 0,80 = 480,00 (kod 331).
+    Podstawa 6000 z 12 zatwierdzonych list (art. 36 KP), ewidencja czasu pracy przed wpisem (art. 149 § 1)."""
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01")
+    wpis_choroby_na_liscie(cfg, conn, kontekst, umowa_id)
+    lista_id = conn.execute("SELECT id FROM lista_plac WHERE miesiac_naleznosci = '2026-11'").fetchone()[0]
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000.00",
@@ -677,30 +666,33 @@ def _anna_z_chorobowym(cfg, conn, kontekst) -> None:
 
 
 def test_nieobecnosc_chorobowa_w_zusrsa_i_sumy_dra(tmp_path, conn, kontekst):
-    # Podstawa 5000 (6000 − 1000 chorobowego; art. 18 ust. 2 u.s.u.s.). RCA III.B p29 =
-    # ub E 488,00 + R 75,00 + chorobowe 122,50 + płatnik E 488,00 + R 325,00 + W 83,50 = 1582,00.
-    # Zdrowotna (6000 − 685,50) × 9% = 478,305 → 478,31. FP+FS 122,50 + FGŚP 5,00 = VII.03 127,50.
-    # IV.37 = 1582,00; IX.02 = 1582,00 + 478,31 + 127,50 = 2187,81.
-    # ZUSRSA: kod 331, III.B p6 = 1000,00 (wynagrodzenie płatnika za 3 dni, RSA III.B p2–p6).
+    # Podstawa wynagrodzenia 6000 − chorobowe 480 = 5520 (art. 18 ust. 2 u.s.u.s.).
+    # Ubezpieczony: E 9,76 % 538,752 → 538,75; R 1,5 % 82,80; chorobowe 2,45 % 135,24 → 756,79.
+    # Płatnik: E 538,75; R 6,5 % 358,80; wypadkowa 1,67 % 92,184 → 92,18 → 989,73.
+    # RCA III.B p29 = IV.37 = 756,79 + 989,73 = 1746,52.
+    # Zdrowotna: (6000 − 756,79) × 9 % = 471,8889 → 471,89.
+    # FP+FS 2,45 % 135,24 + FGŚP 0,1 % 5,52 = 140,76.
+    # IX.02 = 1746,52 + 471,89 + 140,76 = 2359,17.
+    # ZUSRSA: kod 331, III.B p6 = 480,00 (3 dni × 80 % z podstawy 6000 / 30 dni).
     cfg = _cfg(tmp_path)
     _anna_z_chorobowym(cfg, conn, kontekst)
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
-    assert wynik.skladki_spoleczne == Decimal("1582.00")
-    assert wynik.zdrowotna == Decimal("478.31")
-    assert wynik.fp_fs_fgsp == Decimal("127.50")
-    assert wynik.do_zaplaty == Decimal("2187.81")
+    assert wynik.skladki_spoleczne == Decimal("1746.52")
+    assert wynik.zdrowotna == Decimal("471.89")
+    assert wynik.fp_fs_fgsp == Decimal("140.76")
+    assert wynik.do_zaplaty == Decimal("2359.17")
 
     xml = etree.fromstring(wynik.xml)
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1582.00"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "478.31"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "127.50"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2187.81"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1746.52"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "471.89"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "140.76"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2359.17"
 
     anna = _blok_rca(xml, PESEL_PRACOWNIK)
-    assert _pole(anna, "k:B/k:p29") == "1582.00"
-    assert _pole(anna, "k:C/k:p4") == "478.31"
+    assert _pole(anna, "k:B/k:p29") == "1746.52"
+    assert _pole(anna, "k:C/k:p4") == "471.89"
 
     # Jeden ZUSRSA z jednym blokiem III na nieobecność.
     rsa = xml.xpath("/k:KEDU/k:ZUSRSA", namespaces=NS)
@@ -727,7 +719,7 @@ def test_nieobecnosc_chorobowa_w_zusrsa_i_sumy_dra(tmp_path, conn, kontekst):
     assert _pole(blok, "k:B/k:p3") == "2026-11-01"
     assert _pole(blok, "k:B/k:p4") == "2026-11-03"
     assert _pole(blok, "k:B/k:p5") == "3"
-    assert _pole(blok, "k:B/k:p6") == "1000.00"
+    assert _pole(blok, "k:B/k:p6") == "480.00"
 
 
 def test_bez_nieobecnosci_brak_zusrsa(tmp_path, conn, kontekst):
@@ -1073,9 +1065,8 @@ def _stopa_od_2025(cfg, conn, kontekst) -> None:
 
 
 def _wyplata_po(miesiac: str) -> str:
-    rok, nr = int(miesiac[:4]), int(miesiac[5:7])
-    rok, nr = (rok + 1, 1) if nr == 12 else (rok, nr + 1)
-    return f"{rok:04d}-{nr:02d}-10"
+    """Ostatni dzień wypłaty za `miesiac` (art. 85 § 2 i 3 KP): 10. dzień, a przy dniu wolnym wcześniej."""
+    return uslugi_place.termin_wyplaty_wynagrodzenia(miesiac).isoformat()
 
 
 def _lista_zatwierdzona(cfg, conn, kontekst, miesiac: str, pozycje: list[tuple[int, str]]) -> None:

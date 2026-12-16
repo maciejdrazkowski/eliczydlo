@@ -301,6 +301,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_dra_rca_kedu",
     "zapisz_informacje_pit11",
     "zapisz_jpk_ewp",
+    "zapisz_ekwiwalent_urlopu_listy",
+    "zapisz_ewidencje_czasu_pracy_listy",
     "zapisz_kalendarz",
     "zapisz_kod_qr_przelewu",
     "zapisz_okres_ubezpieczenia",
