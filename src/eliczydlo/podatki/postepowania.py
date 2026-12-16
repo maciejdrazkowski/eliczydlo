@@ -157,7 +157,7 @@ def sprawdz_korekty(
     if wpis.decyzja:
         skutek = (
             f"Postępowanie zakończyła decyzja określająca zobowiązanie "
-            f"({wpis.data_zakonczenia.isoformat()}). Prawo do korekty nie wraca w zakresie "
+            f"({wpis.data_zakonczenia}). Prawo do korekty nie wraca w zakresie "
             "tej decyzji (art. 81b § 1 pkt 2 lit. b Ordynacji podatkowej)."
         )
     else:

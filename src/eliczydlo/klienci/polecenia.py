@@ -2857,6 +2857,7 @@ def ustaw_podmiot_powiazany_kontrahenta(
 
 
 def zapisz_postepowanie_podatkowe(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -2883,6 +2884,7 @@ def zapisz_postepowanie_podatkowe(
 
 
 def zakoncz_postepowanie_podatkowe(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -2901,9 +2903,11 @@ def zakoncz_postepowanie_podatkowe(
     )
 
 
-def lista_postepowan_podatkowych(conn: sqlite3.Connection) -> tuple[podatki_postepowania.Wpis, ...]:
+def lista_postepowan_podatkowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[podatki_postepowania.Wpis, ...]:
     """Rejestr kontroli i postępowań (ekran, strona i CLI `podatki postepowanie lista`): ta sama
-    usługa, czysty odczyt."""
+    usługa, czysty odczyt. `kontekst` przychodzi od wątku roboczego razem z każdym poleceniem."""
     return tuple(uslugi_postepowania.lista(conn))
 
 

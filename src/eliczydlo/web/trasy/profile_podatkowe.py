@@ -120,6 +120,9 @@ def profile_podatkowe(request: Request) -> Response:
             (str(z.id), f"{z.id}: od {z.od.isoformat()} do {z.do.isoformat() if z.do else 'odwołania'}")
             for z in dane.zawieszenia
         ]
+        wpisy_postepowan = polecenia.lista_postepowan_podatkowych(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("kontrole i postępowania podatkowe")
+        )
         postepowania = [
             {
                 "id": str(w.id),
@@ -131,11 +134,11 @@ def profile_podatkowe(request: Request) -> Response:
                 "zakonczenie": w.data_zakonczenia.isoformat() if w.data_zakonczenia else "trwa",
                 "decyzja": "tak" if w.decyzja else "nie",
             }
-            for w in polecenia.lista_postepowan_podatkowych(kon.conn)
+            for w in wpisy_postepowan
         ]
         opcje_postepowan = [
             (str(w.id), f"{w.id}: {dict(PODATKI_POSTEPOWAN)[w.podatek]}, {w.okres_od} do {w.okres_do}")
-            for w in polecenia.lista_postepowan_podatkowych(kon.conn)
+            for w in wpisy_postepowan
             if w.data_zakonczenia is None
         ]
         opcje_urzedow = [
@@ -415,6 +418,7 @@ def dodaj_postepowanie(
             }
         )
         nowy_id = polecenia.zapisz_postepowanie_podatkowe(
+            kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: kontrola albo postępowanie {podatek} od {data_wszczecia.strip()}"),
             rodzaj=rodzaj,
@@ -452,6 +456,7 @@ def zakoncz_postepowanie(
                 "Odpowiedz tak albo nie: czy postępowanie zakończyła decyzja określająca zobowiązanie."
             )
         polecenia.zakoncz_postepowanie_podatkowe(
+            kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zakończenie kontroli albo postępowania nr {wpis_id}"),
             wpis_id=wpis_id,
