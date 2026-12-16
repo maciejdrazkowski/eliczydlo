@@ -596,6 +596,25 @@ def _termin_zestawienia_obrotow(dzien_bilansowy: date) -> date:
     return dzien_bilansowy + timedelta(days=85)
 
 
+#: Dopisek do terminu aktualizacji CRBR po zmianie w KRS. Zmiana zarządu sama nie zmienia danych z
+#: art. 59 (nazwy, siedziby, beneficjenta), więc program pokazuje termin z tym zastrzeżeniem, a nie obowiązek.
+_DOPISEK_CRBR_PO_ZMIANIE_KRS = (
+    "Aktualizacja jest potrzebna, gdy zmiana dotyczy danych z CRBR (nazwy, siedziby albo beneficjenta "
+    "rzeczywistego). Sama zmiana składu zarządu jej nie wywołuje, chyba że zarząd zastępuje beneficjenta "
+    "(art. 2 ust. 2 pkt 1 lit. a tiret piąte)."
+)
+
+
+def _termin_crbr(data_zdarzenia: date) -> date | None:
+    """Termin zgłoszenia albo aktualizacji w CRBR: 14 dni roboczych od zdarzenia (art. 60 ust. 1 pkt 1,
+    ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy). Zdarzenie sprzed wejścia w życie
+    rozdziału 6 nie rodzi obowiązku, więc nie ma terminu (`None`)."""
+    klucz = rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH
+    if data_zdarzenia < rejestr_regul.poczatek(klucz):
+        return None
+    return dzien_roboczy_numer(data_zdarzenia, int(rejestr_regul.wartosc(klucz, data_zdarzenia)))
+
+
 def _terminy_zdarzen(
     zdarzenia: tuple[uslugi_zdarzenia.Zdarzenie, ...],
     zakonczony: ksiegi_model.OkresObrotowy | None,
@@ -629,19 +648,23 @@ def _terminy_zdarzen(
                     f"NIP i REGON po wpisie do KRS z {zdarzenie.data.isoformat()}",
                 )
             )
-            nieprzesuwane.append(
-                (
-                    dzien_roboczy_numer(zdarzenie.data, 14),
-                    f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
+            termin_crbr = _termin_crbr(zdarzenie.data)
+            if termin_crbr is not None:
+                nieprzesuwane.append(
+                    (
+                        termin_crbr,
+                        f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
+                    )
                 )
-            )
         elif zdarzenie.rodzaj == "zbycie_udzialow":
-            nieprzesuwane.append(
-                (
-                    dzien_roboczy_numer(zdarzenie.data, 14),
-                    f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}",
+            termin_crbr = _termin_crbr(zdarzenie.data)
+            if termin_crbr is not None:
+                nieprzesuwane.append(
+                    (
+                        termin_crbr,
+                        f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}",
+                    )
                 )
-            )
         elif zdarzenie.rodzaj == "zmiana_krs":
             nieprzesuwane.append(
                 (
@@ -649,6 +672,15 @@ def _terminy_zdarzen(
                     f"Zgłoszenie zmiany do KRS z {zdarzenie.data.isoformat()}",
                 )
             )
+            termin_crbr = _termin_crbr(zdarzenie.data)
+            if termin_crbr is not None:
+                nieprzesuwane.append(
+                    (
+                        termin_crbr,
+                        f"Aktualizacja CRBR po zmianie w KRS z {zdarzenie.data.isoformat()}\n"
+                        f"{_DOPISEK_CRBR_PO_ZMIANIE_KRS}",
+                    )
+                )
         elif zdarzenie.rodzaj == "umowa_spolki" and zdarzenie.forma == "s24":
             kwota = podatki_pcc.podatek_od_umowy_spolki(
                 zdarzenie.kapital_grosze or 0,

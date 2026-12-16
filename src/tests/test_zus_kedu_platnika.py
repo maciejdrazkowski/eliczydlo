@@ -40,19 +40,22 @@ import pytest
 from lxml import etree
 
 import eliczydlo
+from eliczydlo.__main__ import main
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
+from tests.conftest import NIP_TESTOWY, czas_pracy_tak, kontekst_testowy, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, jak w test_place_lista.py
@@ -254,6 +257,70 @@ def test_brak_zatwierdzonej_listy_za_okres_odmowa_bez_pliku(tmp_path, conn, kont
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_brak_listy"
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11").exists()
+
+
+PESEL_DZIELO = "85010100029"  # 1985-01-01, jak w test_place_dzielo_bez_tytulu.py
+
+
+def _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst) -> None:
+    """Zatwierdzona lista za listopad (wypłata 10.12.2026) ma tylko umowę o dzieło bez tytułu. Pracownica
+    z umową od 1.12.2026 jest zgłoszona w grudniu, więc DRA za grudzień jest wymagana, a żadna zatwierdzona
+    lista nie ma pozycji z tytułem ubezpieczenia."""
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, obowiazuje_od_tekst="2026-12-01")
+    dzielo = _umowa(
+        cfg, conn, kontekst, imie="Ewa", nazwisko="Dzielo", pesel=PESEL_DZIELO,
+        rodzaj="umowa_o_dzielo", kod_tytulu=None, kup="procent20",
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=dzielo, brutto_tekst="5000.00",
+        godziny_tekst=None,
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def test_dzielo_bez_tytulu_na_liscie_odmawia_dra_z_komunikatem(tmp_path, conn, kontekst):
+    # Komunikat mówi prawdę: lista ma pozycje, ale tylko bez tytułu. Odmowa przed zapisem pliku.
+    cfg = _cfg(tmp_path)
+    _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_bez_tytulu"
+    assert (
+        "Zatwierdzone listy z wypłatą w 2026-12 mają tylko wypłaty bez tytułu do ubezpieczeń"
+        in str(blad.value)
+    )
+    assert "art. 6 ust. 1 ustawy o systemie ubezpieczeń społecznych" in str(blad.value)
+    assert "DRA z tych list nie powstaje." in str(blad.value)
+    assert "nie ma żadnej pozycji" not in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_cli_dzielo_bez_tytulu_odmawia_tym_samym_zdaniem(tmp_path, capsys):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa spółka dzieła",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst_testowy("lista płac", nip=NIP_TESTOWY))
+    conn.close()
+
+    kod = main(["--config", str(wynik.plik_config), "zus", "dra-rca-kedu", "--okres", "2026-12"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert (
+        "BŁĄD: Zatwierdzone listy z wypłatą w 2026-12 mają tylko wypłaty bez tytułu do ubezpieczeń"
+        in wyjscie
+    )
+    assert "Plik DRA płatnika NIE powstał." in wyjscie
 
 
 def test_lista_robocza_za_okres_odmowa(tmp_path, conn, kontekst):
