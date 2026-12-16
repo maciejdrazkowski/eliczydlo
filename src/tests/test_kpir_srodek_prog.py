@@ -122,11 +122,8 @@ def _ksieguj(
     odliczenie: str = "pelne",
     proporcja: Decimal | None = None,
     srodek: bool = False,
+    miesiac: str = "2026-08",
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
-    # Koszt wchodzi w miesiącu wystawienia faktury (art. 22 ust. 6b PIT), nie w stałym miesiącu.
-    miesiac = conn.execute(
-        "SELECT substr(data_wystawienia, 1, 7) FROM faktura_zakupu WHERE id = ?", (faktura_id,)
-    ).fetchone()[0]
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
         conn,
@@ -479,7 +476,7 @@ def test_skrzynka_zamyka_pozycje_srodkiem_przyjetym_przed_data_faktury(conn, cfg
         conn, rok=2027, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
     )
     f = _faktura(conn, nr="SK3", netto="12300.00", vat="2829.00", data="2027-01-03")
-    _ksieguj(conn, cfg, f, srodek=True)
+    _ksieguj(conn, cfg, f, srodek=True, miesiac="2027-01")
     _przyjmij_z_faktura(conn, cfg, f, "12300.00", date(2026, 12, 28))
     assert skrzynka._pozycje_srodkow_do_przyjecia(conn) == ()
 

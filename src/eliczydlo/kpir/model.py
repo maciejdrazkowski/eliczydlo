@@ -21,7 +21,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
-from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+from eliczydlo.bledy import KpirError
 
 from eliczydlo.core import db, dziennik, stop_9a
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -536,6 +536,11 @@ def zaksieguj_fakture_zakupu(
     z daty przyjęcia w KSeF. Zmniejszenie kosztu ponad koszty tego miesiąca nie daje
     ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
 
+    Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
+    wcześniej niż w miesiącu wystawienia: koszt uproszczony potrąca się w roku poniesienia
+    (art. 22 ust. 4 ustawy o PIT). Program nie zna metody memoriałowej, więc przyjmuje
+    uproszczoną dla każdego podatnika.
+
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
     obecna na api-test, która nie może trafić do księgi.
@@ -597,16 +602,24 @@ def zaksieguj_fakture_zakupu(
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
-        # Dzień poniesienia kosztu KPiR to dzień wystawienia faktury (art. 22 ust. 6b PIT).
-        # Ust. 5d (koszt na dzień zaksięgowania) nie obejmuje KPiR: ust. 6 odsyła tylko do
-        # ust. 5 do 5c, a ust. 6b wyznacza dzień wystawienia. Korekta ma swój miesiąc (ust. 7c).
-        if not korekta and miesiac != row["data_wystawienia"][:7]:
-            raise NieprawidloweDaneError(
-                f"Faktura {row['numer_faktury']} jest kosztem miesiąca {row['data_wystawienia'][:7]} "
-                f"(dzień wystawienia, art. 22 ust. 6b ustawy o PIT), a podano miesiąc {miesiac}. "
-                "Koszt nie przechodzi do innego miesiąca: zaksięguj go w miesiącu wystawienia.",
-                kod="kpir.miesiac_inny_niz_wystawienia",
-            )
+        # Zwykła faktura to koszt uproszczony (art. 22 ust. 4 ustawy o PIT): potrąca się w roku,
+        # w którym go poniesiono, a nie przed wystawieniem faktury. Korekta ma swój miesiąc (ust. 7c).
+        if not korekta:
+            wystawiona = row["data_wystawienia"]
+            if miesiac[:4] != wystawiona[:4]:
+                raise KpirError(
+                    f"Faktura {row['numer_faktury']} z {wystawiona} jest kosztem roku {wystawiona[:4]}, "
+                    f"a podano miesiąc {miesiac}. Koszt uproszczony potrąca się w roku poniesienia "
+                    f"(art. 22 ust. 4 ustawy o PIT): wpis idzie w roku {wystawiona[:4]}, "
+                    f"od miesiąca {wystawiona[:7]} do grudnia.",
+                    kod="kpir.rok_inny_niz_wystawienia",
+                )
+            if int(miesiac[5:7]) < int(wystawiona[5:7]):
+                raise KpirError(
+                    f"Faktura {row['numer_faktury']} z {wystawiona} nie może wejść do KPiR przed "
+                    f"wystawieniem: podano miesiąc {miesiac}, a najwcześniej jest {wystawiona[:7]}.",
+                    kod="kpir.miesiac_przed_wystawieniem",
+                )
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
         if poza_ksef and vat_nieodliczony != 0:
@@ -617,10 +630,9 @@ def zaksieguj_fakture_zakupu(
             )
         if poza_ksef:
             # Faktura spoza KSeF (import usług, migracja 0050): koszt liczy się
-            # w złotych po kursie NBP, a dzień poniesienia kosztu to data
-            # wystawienia faktury (art. 22 ust. 6b ustawy o PIT) — miesiąc księgi
-            # nie jest tu wyborem użytkownika. Polski VAT sprzedawcy wchodzi do
-            # kosztu tylko, gdy użytkownik wprost tak wybrał przy dodawaniu faktury.
+            # w złotych po kursie NBP z dnia przed wystawieniem, zapisanym przy
+            # dodawaniu faktury. Polski VAT sprzedawcy wchodzi do kosztu tylko, gdy
+            # użytkownik wprost tak wybrał przy dodawaniu faktury.
             kwota_netto = _dec(row["netto_pln"])
             if row["vat_obcy_do_kosztow"]:
                 kwota_netto += _dec(row["vat_obcy_pln"])

@@ -15,9 +15,15 @@ Brak kursu daje odmowę `kpir.brak_kursu_nbp`, która podaje polecenie uzupełni
 (`ksef uzupelnij-kurs`, `uslugi.ksef.uzupelnij_kurs_faktury`): propozycja z NBP bez zapisu,
 potem zapis z kursem i numerem tabeli przepisanymi z tabeli NBP.
 
-Dzień poniesienia kosztu to dzień wystawienia faktury (art. 22 ust. 6b PIT), więc wpis KPiR
-idzie tylko w miesiącu wystawienia; inny miesiąc odmawia `kpir.miesiac_inny_niz_wystawienia`.
-Ust. 5d (koszt na dzień zaksięgowania) nie dotyczy KPiR, bo ust. 6 odsyła tylko do ust. 5 do 5c.
+Zwykła faktura zakupu (KSeF i spoza KSeF) wchodzi do KPiR w roku wystawienia, w miesiącu
+wystawienia albo późniejszym: koszt uproszczony potrąca się w roku poniesienia (art. 22 ust. 4
+PIT). Inny rok odmawia `kpir.rok_inny_niz_wystawienia`, miesiąc przed wystawieniem
+`kpir.miesiac_przed_wystawieniem`. Miesiąc wpisu wybiera człowiek; domyślnie to miesiąc wystawienia.
+
+Program nie zna metody memoriałowej (art. 22 ust. 5 do 6b PIT, dzień wystawienia jako dzień
+poniesienia kosztu), więc przyjmuje metodę uproszczoną dla każdego podatnika. Przy memoriałowej
+wpis w późniejszym miesiącu niż wystawienie jest błędem, którego program nie wychwyci.
+
 Korekta zakupu ma swój miesiąc (ust. 7c, patrz wyżej).
 
 Środek trwały (flaga `srodek_trwaly`) dzieli się progiem `PROG_SRODKA_TRWALEGO`

@@ -282,10 +282,10 @@ def test_sumy_miesiaca_zgodne_z_recznym_wyliczeniem(conn: sqlite3.Connection):
     )
     # 2 zakupy: kol.15 = 1000, kol.12 = 2000 (podpięte pod różne kolumny)
     f1 = _wstaw_fakture_zakupu(
-        conn, nr_ksef="ZK1", sprzedawca_nazwa="Dostawca 1", netto=1000.00, data_wystawienia="2026-08-10"
+        conn, nr_ksef="ZK1", sprzedawca_nazwa="Dostawca 1", netto=1000.00
     )
     f2 = _wstaw_fakture_zakupu(
-        conn, nr_ksef="ZK2", sprzedawca_nazwa="Dostawca 2", netto=2000.00, data_wystawienia="2026-08-10"
+        conn, nr_ksef="ZK2", sprzedawca_nazwa="Dostawca 2", netto=2000.00
     )
     kpir_model.zaksieguj_fakture_zakupu(conn, f1, miesiac="2026-08", kolumna_kosztu="15")
     kpir_model.zaksieguj_fakture_zakupu(conn, f2, miesiac="2026-08", kolumna_kosztu="12")

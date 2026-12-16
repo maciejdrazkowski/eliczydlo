@@ -676,7 +676,7 @@ def propozycja_kursu_faktury(
     client: httpx.Client | None = None,
 ) -> kursy_nbp.WynikKursu:
     """Propozycja kursu dla faktury KSeF bez kursu: średni kurs NBP z ostatniego dnia roboczego
-    przed wystawieniem (art. 11a ust. 2 PIT; dzień kosztu to dzień wystawienia, art. 22 ust. 6b).
+    przed wystawieniem (art. 11a ust. 2 PIT).
 
     Sieć działa tylko na polecenie i nic nie zapisuje. Zapis robi `uzupelnij_kurs_faktury`
     z kursem i tabelą przepisanymi z tabeli NBP, tak jak przy każdym innym kursie w programie."""

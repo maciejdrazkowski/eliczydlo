@@ -143,7 +143,7 @@ def test_kpir_zaksieguje_koszt_431_po_uzupelnieniu_kursu_z_cli(repo):
         == 0
     )
 
-    assert _uruchom(repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", "2026-09") == 0
+    assert _uruchom(repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", "2026-10") == 0
 
     conn = _polaczenie(repo)
     try:
@@ -155,11 +155,11 @@ def test_kpir_zaksieguje_koszt_431_po_uzupelnieniu_kursu_z_cli(repo):
     assert Decimal(kol15) == Decimal("431.00")
 
 
-def test_kpir_odmawia_wpisu_w_pazdzierniku_i_wskazuje_miesiac_wystawienia(repo, capsys):
+def test_kpir_odmawia_wpisu_w_nastepnym_roku_i_podaje_przepis(repo, capsys):
     _uruchom(
         repo, "ksef", "uzupelnij-kurs", "--faktura-id", "1", "--kurs", "4,3100", "--tabela", "170/A/NBP/2026"
     )
 
-    assert _uruchom(repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", "2026-10") == 1
+    assert _uruchom(repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", "2027-01") == 1
 
-    assert "art. 22 ust. 6b" in capsys.readouterr().out
+    assert "art. 22 ust. 4" in capsys.readouterr().out

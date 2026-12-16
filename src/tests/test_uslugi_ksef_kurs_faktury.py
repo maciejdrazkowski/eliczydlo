@@ -1,8 +1,8 @@
 """Kurs NBP faktury KSeF, która przyszła bez kursu: `uslugi.ksef.uzupelnij_kurs_faktury`
 i `uslugi.ksef.propozycja_kursu_faktury`.
 
-Liczby policzone ręcznie: 100,00 EUR × 4,3100 = 431,00 zł (art. 11a ust. 2 PIT). Faktura z 8.09.2026
-ma dzień kosztu 8.09 (art. 22 ust. 6b PIT), więc kurs bierze się z 7.09.2026. Test sprawdza wiersz
+Liczby policzone ręcznie: 100,00 EUR × 4,3100 = 431,00 zł (art. 11a ust. 2 PIT). Kurs bierze się
+z 7.09.2026, czyli z dnia roboczego przed wystawieniem faktury 8.09.2026. Test sprawdza wiersz
 w bazie, wpis w dzienniku i to, czy KPiR po uzupełnieniu liczy koszt, a nie samą odpowiedź funkcji."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from eliczydlo.bledy import KsefError, NieprawidloweDaneError
+from eliczydlo.bledy import KsefError
 from eliczydlo.core import config, db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -245,15 +245,40 @@ def test_propozycja_bez_tabeli_w_nbp_zwraca_blad_i_nic_nie_zapisuje(conn):
 # --- KPiR: miesiąc wpisu i polecenie przy braku kursu ----------------------------
 
 
-def test_kpir_odmawia_wpisu_w_miesiacu_innym_niz_wystawienie(cfg, conn):
+def test_kpir_przyjmuje_wpis_w_pozniejszym_miesiacu_tego_samego_roku(cfg, conn):
     f = _faktura(conn)
     _uzupelnij(cfg, conn, f)
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-10", kolumna_kosztu="15")
+    wynik = kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-10", kolumna_kosztu="15")
 
-    assert blad.value.kod == "kpir.miesiac_inny_niz_wystawienia"
-    assert "art. 22 ust. 6b" in str(blad.value)
+    # 100,00 EUR x 4,3100 = 431,00 zl (koszt uproszczony, art. 22 ust. 4 PIT).
+    assert wynik.koszt_w_kpir == Decimal("431.00")
+    assert tuple(conn.execute("SELECT miesiac, rok FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()) == (
+        "2026-10",
+        2026,
+    )
+
+
+def test_kpir_odmawia_wpisu_w_roku_innym_niz_wystawienie(cfg, conn):
+    f = _faktura(conn)
+    _uzupelnij(cfg, conn, f)
+
+    with pytest.raises(kpir_model.KpirError) as blad:
+        kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2027-01", kolumna_kosztu="15")
+
+    assert blad.value.kod == "kpir.rok_inny_niz_wystawienia"
+    assert "art. 22 ust. 4" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
+
+
+def test_kpir_odmawia_wpisu_przed_miesiacem_wystawienia(cfg, conn):
+    f = _faktura(conn)
+    _uzupelnij(cfg, conn, f)
+
+    with pytest.raises(kpir_model.KpirError) as blad:
+        kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-08", kolumna_kosztu="15")
+
+    assert blad.value.kod == "kpir.miesiac_przed_wystawieniem"
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
 
 
