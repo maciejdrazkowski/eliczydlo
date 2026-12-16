@@ -41,6 +41,7 @@ from eliczydlo.bledy import KodekZdalnyError
 import base64
 import binascii
 import functools
+from fractions import Fraction
 import hashlib
 import importlib
 import json
@@ -247,6 +248,18 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.jpk_kr_pd:StanZer",
     "eliczydlo.uslugi.jpk_kr_pd:WynikGeneracjiKrPd",
     "eliczydlo.zus.kedu:DaneDraCz2",
+    "eliczydlo.podatki.pit8ar:WierszPit8ar",
+    "eliczydlo.podatki.wspolnicy:Wspolnik",
+    "eliczydlo.podatki.wspolnicy:ZaliczkaWspolnika",
+    "eliczydlo.uslugi.dywidenda:WynikDywidendy",
+    "eliczydlo.uslugi.dywidenda:WynikOdsetek",
+    "eliczydlo.uslugi.estonski:Podstawa",
+    "eliczydlo.uslugi.estonski:WynikCit8E",
+    "eliczydlo.uslugi.estonski:WynikPodstawy",
+    "eliczydlo.uslugi.estonski:Zawiadomienie",
+    "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
+    "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
+    "eliczydlo.uslugi.zus:PlikZgloszeniaKedu",
 )
 
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.
@@ -405,6 +418,8 @@ def zakoduj(wartosc: Any) -> Any:
         return _znacznik("datetime", wartosc.isoformat())
     if typ is date:
         return _znacznik("date", wartosc.isoformat())
+    if typ is Fraction:
+        return _znacznik("ulamek", f"{wartosc.numerator}/{wartosc.denominator}")
     if typ is bytes:
         return _znacznik("bytes", base64.b64encode(wartosc).decode("ascii"))
     if typ is list:
@@ -597,6 +612,11 @@ def odkoduj(struktura: Any) -> Any:
         return _data(_napis(struktura), date.fromisoformat)
     if znacznik == "datetime":
         return _data(_napis(struktura), datetime.fromisoformat)
+    if znacznik == "ulamek":
+        licznik, _, mianownik = _napis(struktura).partition("/")
+        if not (licznik.lstrip("-").isdigit() and mianownik.isdigit() and int(mianownik) > 0):
+            raise KodekZdalnyError("Zły zapis ułamka (licznik/mianownik).", kod="kodek.nieprawidlowa_wiadomosc")
+        return Fraction(int(licznik), int(mianownik))
     if znacznik == "bytes":
         try:
             return base64.b64decode(_napis(struktura), validate=True)

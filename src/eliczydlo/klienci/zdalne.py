@@ -200,6 +200,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_straty_na_rok",
         "wskazowka_strat",
         "przypadki_podwyzszenia_stawki",
+        "zestawienie_estonski",
+        "pobierz_wykaz_przeksztalcenia",
     }
 )
 
@@ -207,14 +209,13 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         "stan_metody_jpk",
         "pobierz_dane_firmy",
+        # Stan przekształcenia czyta rodzaj ksiąg z konfiguracji serwera, tak jak stan zakończenia.
         "pobierz_stan_przeksztalcenia",
         "pobierz_stan_zakonczenia",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
         "pobierz_stan_kopii",
-        "zestawienie_estonski",
-        "pobierz_wykaz_przeksztalcenia",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
