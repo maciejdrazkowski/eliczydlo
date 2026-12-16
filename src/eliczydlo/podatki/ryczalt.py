@@ -212,19 +212,29 @@ def _procent_przecietnego(przychody_narastajaco: Decimal, na_dzien: date) -> Dec
     return rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROCENT_WYSOKI, na_dzien)
 
 
+def podstawa_zdrowotna_ryczalt_miesieczna(rok: int, przychody_narastajaco: Decimal) -> Decimal:
+    """Podstawa wymiaru składki za jeden miesiąc (art. 81 ust. 2f ustawy o świadczeniach): procent
+    przeciętnego wynagrodzenia z IV kwartału roku poprzedniego dla przychodów narastająco. Do grosza."""
+    na_dzien = date(rok, 1, 1)
+    wynagrodzenie = przecietne_wynagrodzenie_iv_kw(rok)
+    procent = _procent_przecietnego(przychody_narastajaco, na_dzien)
+    return (wynagrodzenie * procent).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def stawka_zdrowotna_ryczalt(rok: int) -> Decimal:
+    """Stawka składki zdrowotnej, 9 % (art. 79 ust. 1), z rejestru na 1 stycznia roku."""
+    return rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, date(rok, 1, 1))
+
+
 def skladka_zdrowotna_ryczalt_miesieczna(rok: int, przychody_narastajaco: Decimal) -> Decimal:
     """Składka za jeden miesiąc podlegania ubezpieczeniu (art. 81 ust. 2f ustawy o świadczeniach).
 
     `przychody_narastajaco` to przychody z działalności od 1 stycznia do końca miesiąca, za który
     składka. Przepis mówi „od początku roku kalendarzowego” i nie wskazuje końca okresu; przyjęto
-    koniec miesiąca, którego składka dotyczy. Podstawa to procent przeciętnego wynagrodzenia
-    z IV kwartału roku poprzedniego, składka to 9 % podstawy (art. 79 ust. 1). Kwoty do grosza."""
-    na_dzien = date(rok, 1, 1)
-    wynagrodzenie = przecietne_wynagrodzenie_iv_kw(rok)
-    procent = _procent_przecietnego(przychody_narastajaco, na_dzien)
-    podstawa = (wynagrodzenie * procent).quantize(_GROSZ, rounding=ROUND_HALF_UP)
-    stawka = rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, na_dzien)
-    return (podstawa * stawka).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    koniec miesiąca, którego składka dotyczy. Składka to 9 % podstawy z
+    `podstawa_zdrowotna_ryczalt_miesieczna` (art. 79 ust. 1). Kwoty do grosza."""
+    podstawa = podstawa_zdrowotna_ryczalt_miesieczna(rok, przychody_narastajaco)
+    return (podstawa * stawka_zdrowotna_ryczalt(rok)).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
 def podstawa_roczna_zdrowotna_ryczalt(rok: int, miesiace: int, przychody_roku: Decimal) -> Decimal:

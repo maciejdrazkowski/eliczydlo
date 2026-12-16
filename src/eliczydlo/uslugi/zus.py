@@ -30,6 +30,7 @@ from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.zus import kedu
@@ -249,6 +250,27 @@ def _dane_podatnika(cfg: Konfiguracja) -> tuple[str, str, date]:
     return imie, nazwisko, data_urodzenia
 
 
+def _zdrowotna_ryczalt(
+    conn: sqlite3.Connection, okres: str
+) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal]:
+    """Składka zdrowotna ryczałtu za `okres` z ewidencji (art. 81 ust. 2f): ta sama usługa co
+    okno i strona, `uslugi.ryczalt.skladka_zdrowotna_miesiaca`. Podstawa wymiaru to procent przeciętnego
+    wynagrodzenia, nie dochód; wpisujemy ją w miejsce dochodu, bo blok XI DRA niesie podstawę wymiaru
+    składki zdrowotnej (decyzja w raporcie)."""
+    wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres)
+    return (
+        deklaracja.SkladkaZaMiesiacWgProfilu(
+            forma="ryczalt",
+            miesiac_podstawy=okres,
+            dochod_podstawy=wynik.podstawa,
+            skladka=wynik.skladka,
+            stopa=wynik.stopa,
+            stopa_klucz=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+        ),
+        wynik.podstawa,
+    )
+
+
 def _zdrowotna_wlasciciela(
     conn: sqlite3.Connection,
     okres: str,
@@ -257,8 +279,11 @@ def _zdrowotna_wlasciciela(
 ) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal]:
     """Składka zdrowotna właściciela za `okres` i jej podstawa (dochód, nie mniej
     niż podstawa minimalna). Ta sama dla `dra_kedu` i dla właściciela w DRA
-    płatnika, żeby obie deklaracje niosły te same kwoty."""
+    płatnika, żeby obie deklaracje niosły te same kwoty. Ryczałt liczy składkę z
+    przychodów ewidencji (`_zdrowotna_ryczalt`), a nie z dochodu."""
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
+    if deklaracja.forma_na_dzien(conn, pierwszy_dzien) == "ryczalt":
+        return _zdrowotna_ryczalt(conn, okres)
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
         conn, okres, skladki_spoleczne=tryb.odliczenie_pit
     )

@@ -32,6 +32,8 @@ def test_tekst_skladki_podaje_kwote_za_miesiac():
     wynik = SkladkaZdrowotnaRyczaltu(
         miesiac="2026-03",
         przychod_narastajaco=Decimal("1000.00"),
+        podstawa=Decimal("5537.18"),
+        stopa=Decimal("0.09"),
         skladka=Decimal("498.35"),
     )
     assert "498,35" in ekran.tekst_skladki(wynik)

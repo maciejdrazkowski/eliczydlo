@@ -735,6 +735,10 @@ class SkladkaZdrowotnaRyczaltu:
     miesiac: str
     #: Przychody roku od 1 stycznia do końca miesiąca; od nich liczy się składka (art. 81 ust. 2f).
     przychod_narastajaco: Decimal
+    #: Podstawa wymiaru (procent przeciętnego wynagrodzenia), nie dochod z działalności.
+    podstawa: Decimal
+    #: Stawka składki (9 %), z którą liczy się `skladka`.
+    stopa: Decimal
     skladka: Decimal
 
 
@@ -939,9 +943,13 @@ def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> Skl
     rok, nr = _rok_i_miesiac(miesiac)
     _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr)))
+    podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, przychod)
+    stopa = podatki_ryczalt.stawka_zdrowotna_ryczalt(rok)
     return SkladkaZdrowotnaRyczaltu(
         miesiac=miesiac,
         przychod_narastajaco=przychod,
+        podstawa=podstawa,
+        stopa=stopa,
         skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, przychod),
     )
 
