@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # src/packaging/linux/instaluj.sh: instalacja eLiczydła dla bieżącego użytkownika Linuksa, bez roota.
 # Odpowiednik instalatora Windows (docs/INSTALACJA-LINUX.md). Instaluje dokładnie tę kompilację, która jest
-# zatwierdzona w checkoucie (HEAD): okno i serwer muszą mieć tę samą wersję programu.
+# zatwierdzona w checkoucie (HEAD) albo w paczce wydania (`paczka.sh`, plik WERSJA): okno i serwer muszą mieć
+# tę samą wersję programu.
 #
-#   bash src/packaging/linux/instaluj.sh [katalog_checkoutu]
+#   bash src/packaging/linux/instaluj.sh [katalog_checkoutu_albo_paczki]
 #
 # Domyślny katalog to korzeń repozytorium, w którym leży ten skrypt. Ponowne uruchomienie na nowszym
 # commicie podmienia program; config i dane (~/.local/share/eliczydlo) zostają.
@@ -24,18 +25,38 @@ sprzataj() {
 }
 trap sprzataj EXIT
 
+# Paczka wydania (`paczka.sh`) rozpakowana to katalog bez .git z plikiem WERSJA. Checkout ma .git i nie ma WERSJA.
+czy_paczka() {
+	[ -f "$REPO/WERSJA" ] && [ ! -e "$REPO/.git" ]
+}
+
 sprawdz_wejscie() {
 	[ "$(id -u)" -ne 0 ] || blad "nie uruchamiaj jako root: program instaluje się w katalogu domowym użytkownika"
-	command -v git >/dev/null 2>&1 || blad "brak git w PATH (sudo apt install git)"
 	[ -d "$REPO" ] || blad "brak katalogu $REPO"
 	REPO="$(cd "$REPO" && pwd)"
+	[ -f "$REPO/src/pyproject.toml" ] && [ -f "$REPO/src/packaging/linux/wspolne.sh" ] ||
+		blad "$REPO to nie checkout ani paczka eLiczydła (brak src/pyproject.toml)"
+	if czy_paczka; then
+		return 0
+	fi
+	command -v git >/dev/null 2>&1 || blad "brak git w PATH (sudo apt install git)"
 	git -C "$REPO" rev-parse --verify --quiet HEAD >/dev/null ||
 		blad "$REPO nie jest checkoutem git z zatwierdzonym HEAD"
-	[ -f "$REPO/src/pyproject.toml" ] && [ -f "$REPO/src/packaging/linux/wspolne.sh" ] ||
-		blad "$REPO to nie checkout eLiczydła (brak src/pyproject.toml)"
 	# Instalowany jest commit, nie pliki na dysku: zmiana w plikach śledzonych rozjechałaby okno i serwer.
 	if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]; then
 		blad "$REPO ma niezatwierdzone zmiany w plikach śledzonych; zatwierdź je albo cofnij, potem uruchom instalację"
+	fi
+}
+
+# SHA instalowanego commita: HEAD checkoutu albo wpisany w paczce przez paczka.sh (paczka nie ma historii git).
+sha_zrodla() {
+	local sha
+	if czy_paczka; then
+		sha="$(cat "$REPO/WERSJA")"
+		[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || blad "$REPO/WERSJA nie zawiera SHA commita (40 znaków szesnastkowych)"
+		echo "$sha"
+	else
+		git -C "$REPO" rev-parse HEAD
 	fi
 }
 
@@ -56,11 +77,15 @@ znajdz_pythona() {
 }
 
 # Kopie w katalogu tymczasowym z commita (`git archive`): koło budowane z tego, co zatwierdzono, bez śladów
-# budowy w checkoucie i bez plików roboczych.
+# budowy w checkoucie i bez plików roboczych. Z paczki kopiowane są te same ścieżki, bo paczka jest już commitem.
 eksportuj_commit() {
 	local sha="$1"
 	TMP="$(mktemp -d "${TMPDIR:-/tmp}/eliczydlo-instalacja.XXXXXX")"
-	git -C "$REPO" archive --format=tar "$sha" src docs/logo.svg | tar -x -C "$TMP"
+	if czy_paczka; then
+		tar -cf - -C "$REPO" src docs/logo.svg | tar -xf - -C "$TMP"
+	else
+		git -C "$REPO" archive --format=tar "$sha" src docs/logo.svg | tar -x -C "$TMP"
+	fi
 }
 
 # Import programu z venv. PYTHONSAFEPATH: bieżący katalog nie wchodzi na sys.path, więc import nie trafi
@@ -191,7 +216,7 @@ main() {
 	[ "$#" -le 1 ] || blad "użycie: instaluj.sh [katalog_checkoutu]"
 	sprawdz_wejscie
 	local sha nazwa
-	sha="$(git -C "$REPO" rev-parse HEAD)"
+	sha="$(sha_zrodla)"
 	nazwa="venv-${sha:0:12}"
 	znajdz_pythona
 	info "Python: $PY"

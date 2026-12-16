@@ -59,4 +59,4 @@ Nowe nazwy pisz tak samo: weź termin z ustawy, rozporządzenia, objaśnień alb
 
 ## Wydania
 
-Wydanie powstaje z tagu `v*`: workflow `instalator-windows.yml` buduje instalator i zakłada wydanie z plikiem. Opis wydania pisze się według wzoru w `.github/wzor_wydania.md`, a sekcja „Nieopublikowane” w `CHANGELOG.md` staje się numerem wydania.
+Wydanie powstaje z tagu `v*`. Każdy z trzech workflow (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`) po zielonym teście dołącza do wydania swój plik albo tylko zakłada wydanie (serwer). Opis wydania to sekcja wersji w `CHANGELOG.md`, składana przez `src/scripts/notka_wydania.py`. Sekcja „Nieopublikowane” staje się numerem wydania: nagłówek `## X.Y.Z (RRRR-MM-DD)` i wpis w `CHANGELOG.md` muszą być w commicie, który dostaje tag.

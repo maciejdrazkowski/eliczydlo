@@ -53,6 +53,14 @@ Pythona 3.14 (gdy system go nie ma, pobiera go uv do `/usr/local/lib/eliczydlo/p
 w osobnym środowisku w `/usr/local/lib/eliczydlo`, jednostki systemd i polecenie `eliczydlo`. Niczego nie
 włącza ani nie uruchamia. Można go uruchamiać wielokrotnie.
 
+Ta instrukcja zakłada `main`. Żeby zainstalować konkretne wydanie, na przykład `v0.2.0` (ta sama kompilacja co okno z tego wydania), przed `deploy/instaluj.sh` przestaw checkout na tag:
+
+```sh
+git -C /usr/local/src/eliczydlo checkout v0.2.0
+```
+
+SHA commita tagu podaje opis wydania na GitHubie. Serwer i okno z jednego wydania mają tę samą kompilację programu.
+
 ## 3. Config podmiotu
 
 Config powstaje ze wzoru `deploy/config-serwer.toml`, z domeną strony wpisaną w `[web]`:
@@ -340,6 +348,13 @@ git -C /usr/local/src/eliczydlo pull --ff-only
 bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
 eliczydlo serwis migruj
 systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
+```
+
+Aktualizacja do konkretnego wydania zamiast `main` idzie przez tag: `git fetch --tags`, potem `git checkout v0.2.0` zamiast `git pull --ff-only`, a dalej jak wyżej (`instaluj.sh`, `serwis migruj`, start). Na tagu `git pull` nie działa, bo checkout jest odłączony od gałęzi, więc następne wydanie zawsze ściągasz przez `fetch --tags` i `checkout <tag>`:
+
+```sh
+git -C /usr/local/src/eliczydlo fetch --tags
+git -C /usr/local/src/eliczydlo checkout v0.2.0
 ```
 
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to

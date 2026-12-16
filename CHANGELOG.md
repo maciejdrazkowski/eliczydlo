@@ -4,6 +4,52 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+## 0.2.0 (2026-12-XX)
+
+### Najważniejsze zmiany
+
+**Formy działalności**
+
+- Zakończenie działalności JDG: program prowadzi zamknięcie. Zapisuje wpis w KPiR po zakończeniu, wypełnia P_33 w deklaracji kwartalnej i obsługuje wyrejestrowanie z VAT oraz z PIT-4R. Okno, strona i wiersz poleceń robią to samo.
+- Zawieszenie działalności: okres z CEIDG jest zapisany w bazie, a jego skutki dla JPK, składek, zaliczki, odpisów i faktur liczy program. Zawieszenie obejmujące cały luty przyjmuje się nawet wtedy, gdy trwa 28 albo 29 dni.
+- Spółka z o.o.: korekty faktur zaliczkowych (ZAL) i rozliczeniowych (ROZ) księguje według stanu po korekcie. Ta sama korekta jest na ekranie „Korekta faktury” w oknie i na stronie.
+- Spółka z o.o.: program prowadzi status VAT (zwolnienie z art. 113, rejestracja VAT-R albo brak rejestracji) i pilnuje limitu zwolnienia. Faktura ponad limit jest odmawiana, zanim dostanie numer.
+
+**Podatki i deklaracje**
+
+- PIT-36 w XML: skala, załączniki PIT/B i PIT/D oraz rozliczenie wspólne.
+- PIT-28 dla ryczałtu: zeznanie w XML i wydruk z ewidencji.
+- CIT-8 za 2026 w XML, z odpowiedziami, stratami z lat ubiegłych i załącznikiem CIT-8/O. Strata przechodzi na kolejne lata, a w jednym roku odlicza się najwyżej połowę.
+- PIT-8AR(14): roczna deklaracja płatnika o zryczałtowanym podatku, wiersze 14 do 17 liczone z wpisanych przychodów.
+- JPK_V7K: kwartalna deklaracja VAT dla małego podatnika. Program robi też korekty JPK_V7M, JPK_V7K i PIT-36L.
+- VAT-UE: informacja podsumowująca i korekta VAT-UEK z rejestru sprzedaży. Program przygotowuje plik sprawdzony schematem XML i niczego nie wysyła, formularz składasz w e-formularzu MF albo w e-Urzędzie Skarbowym.
+- Odliczenie VAT z nabycia z UE i importu: przy zapisie wybierasz, czy odliczasz w całości, pojazd w 50 %, proporcją czy wcale. Bez wyboru program nie zapisze nabycia.
+
+**Płace i ZUS**
+
+- PIT-4R(13) i PIT-11(29) z zatwierdzonych list płac: program liczy, sprawdza plik XML i przygotowuje wydruk kontrolny.
+- DRA i RCA płatnika z pracownikami w pliku KEDU 5.7, sprawdzanym schematem, z sumami zgodnymi z listami płac. Import do ePłatnika robi właściciel.
+- Zasiłki ZUS: macierzyński, rodzicielski, ojcowski, opiekuńczy i chorobowy wypłacany przez płatnika albo przez ZUS. Program liczy dni, kwoty i limity.
+- Zwolnienia z art. 21 ust. 1 pkt 152 do 154 z oświadczenia pracownika, z limitem 85 528 zł w roku.
+
+**Terminy i skrzynka**
+
+- Terminy JPK_PKPiR i JPK_ST: jeden termin w roku, 30 kwietnia, przesuwany na dzień roboczy.
+- Zaległości po terminie: zaliczka PIT liczy się narastająco, a odsetki za zwłokę program liczy od każdej pozycji według stawki z obwieszczenia MF. Brak stawki daje odmowę, nie zero.
+- Skrzynka pracy pilnuje limitu zwolnienia z VAT: ostrzega przy 80 % zużycia, alarmuje przy 95 %, a po przekroczeniu pokazuje czynność, od której zwolnienie przestaje działać.
+
+**Klienci: okno, strona, serwer, Linux**
+
+- Linux (Ubuntu, Kubuntu): instalacja z paczki wydania, bez git. Po instalacji są polecenia `eliczydlo` i `eliczydlo-okno` oraz skrót w menu.
+- Serwer: instalacja z tagu wydania. Okno i serwer z jednego wydania mają tę samą kompilację programu.
+- Strona: wysyłka faktury e-mailem i wysyłka teki księgowej.
+
+**Bezpieczeństwo danych**
+
+- Sprawdzenie nowej wersji to jedno zapytanie do GitHuba, tylko na polecenie. Przy starcie program sprawdza wersję wyłącznie wtedy, gdy to włączysz w configu.
+- Przed aktualizacją program robi kopię bazy i zapisuje w dzienniku, do której wersji się przenosisz.
+- Wniosek o certyfikat KSeF program składa przez API KSeF, z okna, ze strony albo z wiersza poleceń.
+
 ### Dodano
 
 - PIT-8AR(14), roczna deklaracja płatnika o zryczałtowanym podatku (wzór z crd.gov.pl, wyróżnik 13525, schemat w `core/schematy_xsd`): `place pit8ar wpisz|pokaz|zbuduj|zapisz`, okno „PIT-4R i PIT-11” i strona, ta sama usługa. Wpisane kwoty trzyma migracja 0210 (tabela `pit8ar_przychod`). Program liczy wiersze 14–17 (art. 30a ust. 1 pkt 1–4), a pozostałe wiersze wzoru odmawia, bo nie mają stawki w rejestrze reguł. `place pit8 --rodzaj 8AR` już nie działa: PIT-8AR jest w `place pit8ar`.
@@ -55,7 +101,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - `CONTRIBUTING.md`: jak uruchomić program i testy, jak przygotować zmianę i dlaczego nazwy w kodzie są po polsku.
 - Szablony zgłoszeń „Błąd w programie” i „Propozycja zmiany” z ostrzeżeniem o danych i obowiązkowym potwierdzeniem, że zgłoszenie nie zawiera prawdziwych danych. Pytania podatkowe kierowane do Krajowej Informacji Skarbowej.
 - `docs/PODPIS-KODU.md`: stan podpisu instalatora, role przy podpisie kodu i polityka prywatności. Strona i README mówią wprost, że program nie zastępuje księgowego.
-- Wzór opisu wydania (`.github/wzor_wydania.md`) i grupy zmian w automatycznie generowanym opisie wydania (`.github/release.yml`).
+- Opis wydania na GitHubie to sekcja wersji w tym pliku, składana przez `src/scripts/notka_wydania.py`. Instalator Windows, paczka Linux i instalacja serwera z tagu `v*` dokładają do wydania swoje pliki (`src/scripts/dolacz_do_wydania.sh`).
 - Kod QR przelewu w standardzie ZBP 2D (`podatki qr-przelew`) dla zobowiązań kroku 6: PIT-36L, VAT i zaliczka CIT na mikrorachunek podatkowy, składka zdrowotna na rachunek składkowy ZUS z config.toml. Kwota jest ta sama, co na ekranie Płatności, a plik PNG zapisuje się w dokumentach bieżącego roku, obok potwierdzeń przelewów. Przycisk „Kod QR” przy każdym wierszu ekranu Płatności — w oknie (podgląd obrazu) i na stronie (pobranie PNG) — woła ten sam adapter (`klienci.polecenia.zapisz_kod_qr_przelewu`), a wiersz poleceń tę samą funkcję `uslugi.przelew_qr.generuj` wprost.
 - Kwartalna deklaracja VAT JPK_V7K(3) dla małego podatnika (art. 99 ust. 2 i 3 ustawy o VAT): plik z ewidencją za każdy miesiąc kwartału, deklaracja kwartalna tylko w pliku za ostatni miesiąc; wybór metody w profilu podatnika; walidacja XSD, podgląd i wysyłka testowa jak dla JPK_V7M; ekran „VAT i JPK" w oknie i na stronie, polecenia `jpk v7k` i `jpk wyslij-v7k`.
 - Informacja podsumowująca VAT-UE i korekta VAT-UEK z rejestru sprzedaży (art. 100 i 101 ustawy o VAT): Grupa1 WDT i Grupa3 usługi art. 28b, wyłącznie przy nabywcy z numerem VAT UE z innego państwa UE; kwoty w pełnych złotych, zaokrąglane raz na sumie kontrahenta; plik XML sprawdzany schematami VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E przed zapisem. Korekta liczy różnicę względem ostatnio złożonej informacji (BYŁO z odnotowanego złożenia, JEST z rejestru) za okres transakcji pierwotnej; odnotowanie złożenia wiąże wpis rejestru złożeń ze skrótem pliku, a obcy skrót jest odmową. Pozycja zaokrąglona do zera wypada z informacji z ostrzeżeniem, a ujemna suma kontrahenta i nabywca z polskim numerem VAT UE to odmowy. Program generuje plik i wydruk kontrolny, nie wysyła: formularz składa się w e-formularzu MF albo w e-Urzędzie Skarbowym. Termin w terminarzu i Skrzynce pracy: 25. dzień miesiąca następnego (art. 100 ust. 3), przesunięty na dzień roboczy. Polecenia `vat-ue generuj|zloz|lista|posrednik`, ekran „VAT-UE" w oknie i na stronie — wszystko woła tę samą usługę `uslugi.vat_ue`.
@@ -66,6 +112,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Obowiązek płatnika składek w terminarzu: pozycja „ZUS DRA i RCA” pojawia się w skrzynce i zaległościach spółki tylko za miesiące, w których kartoteka płacowa ma kogoś do zgłoszenia — spółka bez osób zgłoszonych żadnej deklaracji nie składa (art. 4 pkt 2 i art. 46 ustawy o systemie ubezpieczeń społecznych). Termin zależy od formy prawnej, nie od rodzaju księgi: do 15. dnia następnego miesiąca dla osoby prawnej (art. 47 ust. 1 pkt 3), do 20. dla pozostałych (pkt 4), z przesunięciem na dzień roboczy. `zus dra-kedu` odmawia za miesiąc, w którym istnieją umowy z kodem tytułu, bo deklaracja właściciela nie opisuje obowiązków wobec nich; wcześniejszy plik dostaje nazwę `….nieaktualny`.
 - Zaliczka PIT na liście płac nad progiem skali 120 000 zł narastająco w roku wypłaty: 12 % od części do progu i 32 % od nadwyżki (art. 32 ust. 2 pkt 2-3 ustawy o PIT) zamiast odmowy pozycji. Stopa wypadkowa płatnika do 9 ubezpieczonych liczy się z rozporządzenia (50 % najwyższej stopy, 1,67 %), od 10 wpisuje człowiek; wpisana stopa ma zakres 0,40 % do 8,12 %. Termin zawiadomienia ZUS o stopie (20 kwietnia) w terminarzu.
 - Listy płac płatnika — obliczenie i zapis (migracja 0074): `place lista utworz` (miesiąc należności, data wypłaty), `place lista pozycja` (liczy kwoty umowy z kartoteki), `place lista zatwierdz`, `place lista wydruk` oraz odczyty `place lista spis` i `place lista pozycje`. Składki społeczne dzielą się między ubezpieczonego i płatnika według art. 16 u.s.u.s., składka zdrowotna liczy się od przychodu pomniejszonego o składki społeczne, KUP z rejestru reguł (250/300 zł, zlecenie 20% od przychodu po składkach), a zaliczka PIT pomniejsza się o 1/12 kwoty zmniejszającej przy oświadczeniu PIT-2 i nigdy nie wychodzi ujemna. Fundusz Pracy z Funduszem Solidarnościowym nalicza się od podstawy co najmniej minimalnego wynagrodzenia (jedną kwotą sumy stóp), składka FGŚP — od każdej podstawy emerytalno-rentowej według stawki z ustawy budżetowej (na rok bez ustawy program odmawia). Zatwierdzenie wpisuje kod tytułu z umowy w chwili zatwierdzenia i zamyka listę: druga zatwierdzka, edycja zatwierdzonej listy i pozycje przy złożonej DRA za miesiąc wypłaty są odmową, a kwoty w bazie i na wydruku są zawsze identyczne. Odmowy przed zapisem: oświadczenie o nieobecnościach inne niż „brak" (RSA poza zakresem), umowa nieobejmująca całego miesiąca należności, zlecenie z należnością do 200 zł (ryczałt 12%), brak stopy wypadkowej płatnika, brak reguły na rok, przychody ponad próg skali i podstawa ponad 30-krotność — obie z kwotą narastającą w komunikacie.
+
+- Paczka wydania dla Linuksa `eliczydlo-<wersja>-linux.tar.gz` z sumą SHA-256: instalacja bez klonowania gita, z tą samą kompilacją co okno i serwer z tego wydania (`src/packaging/linux/paczka.sh`, `instaluj.sh` z rozpakowanej paczki). Instrukcja: `docs/INSTALACJA-LINUX.md`.
+- Sprawdzenie nowej wersji (`aktualizacja sprawdz`, przycisk w oknie i na stronie) i kopia bazy przed aktualizacją (`aktualizacja kopia --wersja vX.Y.Z`). Połączenie z GitHub Releases powstaje tylko na polecenie, a przy starcie wyłącznie przy `[aktualizacja] sprawdzaj_przy_starcie = true` (domyślnie wyłączone).
 
 ### Naprawiono
 

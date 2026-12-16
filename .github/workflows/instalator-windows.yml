@@ -12,7 +12,8 @@
 # roboczej). Kolejny push na tę samą gałąź anuluje poprzedni bieg.
 #
 # Tag `v<wersja>` (wersja z `src/pyproject.toml`) dołącza instalator do
-# wydania GitHub o tej nazwie; wydanie powstaje, gdy go jeszcze nie ma.
+# wydania GitHub o tej nazwie; wydanie powstaje, gdy go jeszcze nie ma. Opis wydania to sekcja
+# wersji z CHANGELOG.md (`src/scripts/notka_wydania.py`), taki sam w instalatorze Linux i w instalacji serwera.
 # Filtr `paths` nie dotyczy tagów, więc każdy tag `v*` buduje instalator.
 #
 # Wersje narzędzi przypięte: PyInstaller i jego hooki w kroku zależności,
@@ -298,22 +299,25 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Pobranie repozytorium (CHANGELOG i skrypty wydania)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
       - name: Artefakt instalatora
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: instalator-windows
           path: wydanie
 
-      - name: Wydanie z instalatorem
+      - name: Opis wydania z CHANGELOG
+        run: python3 src/scripts/notka_wydania.py --tag "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" > "$RUNNER_TEMP/notka.md"
+
+      - name: Instalator w wydaniu GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          PLIK: wydanie/${{ needs.instalator.outputs.plik }}
         run: |
+          PLIK="wydanie/${{ needs.instalator.outputs.plik }}"
           test -f "$PLIK" || { echo "Brak $PLIK w artefakcie"; exit 1; }
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$PLIK" --clobber
-          else
-            gh release create "$TAG" "$PLIK" --verify-tag --title "eLiczydło $TAG" --notes "Instalator Windows: $(basename "$PLIK")."
-          fi
+          bash src/scripts/dolacz_do_wydania.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/notka.md" "$PLIK"
