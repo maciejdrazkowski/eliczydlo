@@ -104,6 +104,21 @@
 </section>
 {% endif %}
 
+{% if f.mozna_uzupelnic_kurs %}
+<section>
+  <h3>Kurs NBP</h3>
+  <p>NBP nie podał kursu przy odbiorze tej faktury w walucie obcej, więc KPiR jej nie zaksięguje. Wpisz średni kurs z ostatniego dnia roboczego przed wystawieniem i numer tabeli z tabeli NBP.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/kurs" hx-post="/faktury-zakup/{{ f.id }}/kurs" hx-target="#wynik-kurs">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
+    <label>Kurs <input type="text" name="kurs" placeholder="np. 4,3100" required></label>
+    <label>Tabela NBP <input type="text" name="tabela" placeholder="np. 170/A/NBP/2026" required></label>
+    <button type="submit">Zapisz kurs</button>
+  </form>
+  <div id="wynik-kurs" aria-live="polite"></div>
+</section>
+{% endif %}
+
 {% if f.pominieta %}
 <section>
   <h3>Jednak księguję</h3>

@@ -263,6 +263,13 @@ def kurs_dnia(
     return pobierz(waluta, dzien, client, tylko_ten_dzien=True)
 
 
+def przelicz_na_zlote(kwota: Decimal, kurs: Decimal) -> Decimal:
+    """Kwota w walucie obcej przeliczona na złote kursem średnim NBP, do grosza
+    (zaokrąglenie połówek w górę). Ta sama reguła dla odbioru z KSeF i dla ręcznego
+    uzupełnienia kursu, żeby `netto_pln` nie zależało od drogi, którą kurs wszedł."""
+    return (kwota * kurs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def przelicz_euro(kwota_euro: Decimal, kurs: Decimal) -> Decimal:
     """Kwota w euro przeliczona na złote kursem NBP, w zaokrągleniu do 1000 zł.
 

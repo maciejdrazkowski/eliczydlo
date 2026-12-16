@@ -6089,6 +6089,55 @@ def _polecenie_ksef_cofnij_pominiecie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksef_uzupelnij_kurs(args: argparse.Namespace) -> int:
+    """`ksef uzupelnij-kurs`: kurs NBP do faktury KSeF, która przyszła bez kursu.
+
+    Bez `--kurs` i `--tabela` program tylko pokazuje propozycję z tabeli NBP i nic nie zapisuje.
+    Zapis idzie tą samą funkcją usługową co okno i strona (reguła 4), a kurs przepisuje człowiek."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    if (args.kurs is None) != (args.tabela is None):
+        print("BŁĄD: podaj --kurs i --tabela razem, albo żadnego, żeby zobaczyć propozycję.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            if args.kurs is None:
+                propozycja = uslugi_ksef.propozycja_kursu_faktury(conn, args.faktura_id)
+                if propozycja.blad is not None:
+                    print(propozycja.komunikat)
+                    return 1
+                print(
+                    f"Propozycja NBP dla dnia {propozycja.na_dzien.isoformat()}: kurs "
+                    f"{propozycja.kurs_do_wpisania} (tabela {propozycja.tabela} z dnia "
+                    f"{propozycja.data_publikacji.isoformat()}). Nic nie zapisano."
+                )
+                print(
+                    f"  Zapis: ksef uzupelnij-kurs --faktura-id {args.faktura_id} "
+                    f"--kurs {propozycja.kurs_do_wpisania} --tabela {propozycja.tabela}"
+                )
+                return 0
+            netto_pln = uslugi_ksef.uzupelnij_kurs_faktury(
+                cfg,
+                conn,
+                args.faktura_id,
+                kurs=args.kurs,
+                tabela=args.tabela,
+                kontekst=_kontekst(cfg, "ksef uzupelnij kurs faktury zakupu"),
+            )
+        except (KsefError, NieprawidloweDaneError) as e:
+            print(f"BŁĄD: {e}")
+            return 1
+    finally:
+        conn.close()
+
+    print(
+        f"Faktura zakupu id={args.faktura_id}: kurs {args.kurs} (tabela {args.tabela.strip()}) zapisany."
+    )
+    print(f"  Koszt w złotych po przeliczeniu: {netto_pln} zł. KPiR liczy koszt po tym kursie.")
+    return 0
+
+
 def _polecenie_ksef_certyfikat_wniosek(args: argparse.Namespace) -> int:
     """`ksef certyfikat-wniosek` — wniosek o certyfikat KSeF typu
     Authentication albo Offline przez API, z zapisem do katalogu sekretów.
@@ -12417,6 +12466,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="id faktury zakupu wcześniej pominiętej",
     )
 
+    uzupelnij_kurs_parser = ksef_sub.add_parser(
+        "uzupelnij-kurs",
+        help="kurs NBP do faktury KSeF w walucie obcej, która przyszła bez kursu (art. 11a ust. 2 PIT)",
+        description=(
+            "Bez --kurs i --tabela pokazuje propozycję: średni kurs NBP z ostatniego dnia roboczego "
+            "przed wystawieniem faktury (sieć działa tylko tutaj i nic nie zapisuje). Zapis wymaga "
+            "kursu i numeru tabeli przepisanych z tabeli NBP; program nie wpisuje kursu sam."
+        ),
+    )
+    uzupelnij_kurs_parser.add_argument(
+        "--faktura-id",
+        dest="faktura_id",
+        type=int,
+        required=True,
+        metavar="ID",
+        help="id faktury zakupu bez kursu (lista: ekran Faktury zakupu albo eksport CSV)",
+    )
+    uzupelnij_kurs_parser.add_argument(
+        "--kurs",
+        default=None,
+        help="kurs średni NBP z tabeli, np. 4,3100 (zapis razem z --tabela)",
+    )
+    uzupelnij_kurs_parser.add_argument(
+        "--tabela",
+        default=None,
+        help="numer tabeli NBP, np. 170/A/NBP/2026 (zapis razem z --kurs)",
+    )
+
     certyfikat_wniosek_parser = ksef_sub.add_parser(
         "certyfikat-wniosek",
         help=(
@@ -17461,6 +17538,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         and getattr(args, "ksef_polecenie", None) == "cofnij-pominiecie"
     ):
         return _polecenie_ksef_cofnij_pominiecie(args)
+
+    if (
+        args.polecenie == "ksef"
+        and getattr(args, "ksef_polecenie", None) == "uzupelnij-kurs"
+    ):
+        return _polecenie_ksef_uzupelnij_kurs(args)
 
     if (
         args.polecenie == "ksef"

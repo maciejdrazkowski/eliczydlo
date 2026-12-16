@@ -39,6 +39,7 @@ from eliczydlo.gui.dialogi_ksef import (
     PominFaktureZakupuDialog,
     RaportPullDialog,
     RegulaZakupuDialog,
+    UzupelnijKursZakupuDialog,
     ZadekretujFaktureZakupuDialog,
     ZaksiegujZakupDialog,
     ZakupZagranicznyDialog,
@@ -64,6 +65,7 @@ _POL_ZAKSIEGUJ = "faktury_zakupu_zaksieguj"
 _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
 _POL_POMIN = "faktury_zakupu_pomin"
 _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
+_POL_KURS = "faktury_zakupu_uzupelnij_kurs"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
@@ -191,6 +193,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_reprezentacja.setEnabled(False)
         self._przycisk_cofnij_reprezentacje = QPushButton("Cofnij reprezentację")
         self._przycisk_cofnij_reprezentacje.setEnabled(False)
+        # Faktura KSeF w walucie obcej, której NBP nie podał kursu przy odbiorze (art. 11a ust. 2 PIT).
+        self._przycisk_kurs = QPushButton("Uzupełnij kurs NBP")
+        self._przycisk_kurs.setEnabled(False)
         self._przycisk_xml = QPushButton("Otwórz XML")
         self._przycisk_xml.setEnabled(False)
         self._przycisk_odswiez = QPushButton("Odśwież")
@@ -205,6 +210,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_pomin)
         pasek.addWidget(self._przycisk_reprezentacja)
         pasek.addWidget(self._przycisk_cofnij_reprezentacje)
+        pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_xml)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
@@ -271,6 +277,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
         self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
         self._przycisk_cofnij_reprezentacje.clicked.connect(lambda: self._zmien_reprezentacje(False))
+        self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_xml.clicked.connect(self._otworz_xml)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._tabela.selectionModel().selectionChanged.connect(
@@ -285,6 +292,7 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_ZADEKRETUJ, self._blad)
         router.zarejestruj(_POL_POMIN, self._blad)
         router.zarejestruj(_POL_REPREZENTACJA, self._blad)
+        router.zarejestruj(_POL_KURS, self._blad)
         router.zarejestruj(_POL_ZAGRANICZNY, self._blad)
         router.zarejestruj(_POL_ODLICZENIE_IMPORTU, self._blad)
         router.zarejestruj(_POL_REGULY, self._blad)
@@ -617,6 +625,10 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
+        elif id_polecenia == _POL_KURS:
+            self._ustaw_zajety(False)
+            # Po zapisie kursu wiersz przestaje mieć `mozna_uzupelnic_kurs`; odświeżenie gasi przycisk.
+            self.odswiez()
         elif id_polecenia == _POL_POMIN:
             self._ustaw_zajety(False)
             # `odswiez` przeładowuje listę z bazy — dopiero wtedy
@@ -788,6 +800,7 @@ class EkranFakturyZakupu(QWidget):
         niezaksiegowana = wiersz is not None and not wiersz.pominieta and wiersz.status_ksiegowania == "niezaksiegowana"
         self._przycisk_reprezentacja.setEnabled(wolny and niezaksiegowana)
         self._przycisk_cofnij_reprezentacje.setEnabled(wolny and niezaksiegowana)
+        self._przycisk_kurs.setEnabled(wolny and wiersz is not None and wiersz.mozna_uzupelnic_kurs)
         self._przycisk_regula_usun.setEnabled(wolny and self._zaznaczona_regula() is not None)
         propozycja_wybrana = self._zaznaczona_propozycja() is not None
         self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
@@ -958,6 +971,27 @@ class EkranFakturyZakupu(QWidget):
             opis=f"Reprezentacja faktury zakupu (id {wiersz.id}): {'tak' if reprezentacja else 'nie'}",
             faktura_zakupu_id=wiersz.id,
             reprezentacja=reprezentacja,
+        )
+
+    def _uzupelnij_kurs(self) -> None:
+        """Kurs NBP z tabeli dla faktury KSeF bez kursu. Okno woła tę samą funkcję co
+        `ksef uzupelnij-kurs` i strona (reguła 4); odmowy (kurs już jest, faktura zaksięgowana,
+        zły format) wpadają w `_blad`."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = UzupelnijKursZakupuDialog(wiersz, parent=self)
+        if dialog.exec() != UzupelnijKursZakupuDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS,
+            polecenia.uzupelnij_kurs_faktury_zakupu,
+            opis=f"Kurs NBP faktury zakupu (id {wiersz.id})",
+            faktura_zakupu_id=wiersz.id,
+            kurs=dialog.kurs(),
+            tabela=dialog.tabela(),
         )
 
     def _przelacz_pominiecie(self) -> None:

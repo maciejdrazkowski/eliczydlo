@@ -88,6 +88,9 @@ class WierszFakturyZakupu:
     #: 'ksef' albo 'poza_ksef' (import usług, migracja 0050): druga nie ma
     #: pliku XML, więc ekran nie pokazuje „Pobierz XML".
     zrodlo: str = "ksef"
+    #: Faktura KSeF w walucie obcej bez kursu NBP (NBP nie odpowiedział przy odbiorze),
+    #: niezaksięgowana i nie pominięta: ekran pokazuje uzupełnienie kursu. Usługa i tak odmówi innym.
+    mozna_uzupelnic_kurs: bool = False
 
 
 def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFakturyZakupu, ...]:
@@ -111,7 +114,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
         SELECT f.id AS id, f.nr_ksef, f.numer_faktury, f.sprzedawca_nip,
                f.sprzedawca_nazwa, f.data_wystawienia, f.data_trwalego_zapisu,
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
-               f.status_ksiegowania, f.sciezka_xml,
+               f.status_ksiegowania, f.sciezka_xml, f.waluta, f.kurs_nbp,
                f.zrodlo, p.powod AS powod_pominiecia
           FROM faktura_zakupu AS f
           LEFT JOIN pominiecie_faktury_zakupu AS p
@@ -150,6 +153,13 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             pominieta=bool(w["powod_pominiecia"]),
             powod_pominiecia=w["powod_pominiecia"] or "",
             zrodlo=w["zrodlo"],
+            mozna_uzupelnic_kurs=(
+                w["zrodlo"] == "ksef"
+                and w["waluta"] != "PLN"
+                and w["kurs_nbp"] is None
+                and w["status_ksiegowania"] != "zaksiegowana"
+                and not w["powod_pominiecia"]
+            ),
         )
         for w in wiersze
     )

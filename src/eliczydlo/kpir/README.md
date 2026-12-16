@@ -11,7 +11,14 @@ pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
 
 Faktura KSeF w PLN wchodzi do kosztu z netto. W innej walucie wchodzi netto w złotych
 (`faktura_zakupu.netto_pln`) z kursem NBP z dnia przed wystawieniem (art. 11a ust. 2 PIT).
-Brak kursu daje odmowę `kpir.brak_kursu_nbp`.
+Brak kursu daje odmowę `kpir.brak_kursu_nbp`, która podaje polecenie uzupełnienia
+(`ksef uzupelnij-kurs`, `uslugi.ksef.uzupelnij_kurs_faktury`): propozycja z NBP bez zapisu,
+potem zapis z kursem i numerem tabeli przepisanymi z tabeli NBP.
+
+Dzień poniesienia kosztu to dzień wystawienia faktury (art. 22 ust. 6b PIT), więc wpis KPiR
+idzie tylko w miesiącu wystawienia; inny miesiąc odmawia `kpir.miesiac_inny_niz_wystawienia`.
+Ust. 5d (koszt na dzień zaksięgowania) nie dotyczy KPiR, bo ust. 6 odsyła tylko do ust. 5 do 5c.
+Korekta zakupu ma swój miesiąc (ust. 7c, patrz wyżej).
 
 Środek trwały (flaga `srodek_trwaly`) dzieli się progiem `PROG_SRODKA_TRWALEGO`
 (10 000 zł) z art. 22d ust. 1 PIT, liczonym od wartości początkowej (netto plus

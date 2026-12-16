@@ -2078,6 +2078,22 @@ def cofnij_pominiecie_faktury_zakupu(
     )
 
 
+def uzupelnij_kurs_faktury_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    kurs: str,
+    tabela: str,
+) -> None:
+    """Odpowiednik `ksef uzupelnij-kurs --kurs --tabela`: kurs NBP z tabeli przepisany przez
+    człowieka do faktury KSeF, która przyszła bez kursu. Okno i strona nie liczą tu niczego same."""
+    uslugi_ksef.uzupelnij_kurs_faktury(
+        cfg, conn, faktura_zakupu_id, kurs=kurs, tabela=tabela, kontekst=kontekst
+    )
+
+
 def zadekretuj_fakture_zakupu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

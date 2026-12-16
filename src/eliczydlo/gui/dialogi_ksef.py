@@ -508,6 +508,66 @@ class PominFaktureZakupuDialog(QDialog):
         return self._pole_powod.text().strip()
 
 
+class UzupelnijKursZakupuDialog(QDialog):
+    """Kurs NBP i numer tabeli PRZED wywołaniem `polecenia.uzupelnij_kurs_faktury_zakupu`, czyli tej
+    samej funkcji co `ksef uzupelnij-kurs --kurs --tabela` (reguła 4).
+
+    Okno nie liczy kursu ani dnia: wpisuje to, co człowiek przepisze z tabeli NBP. Przycisk
+    zapisu jest wyłączony, dopóki któreś z pól jest puste; usługa i tak sprawdza format."""
+
+    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Uzupełnij kurs NBP")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {wiersz.numer_faktury} od "
+                f"{wiersz.sprzedawca_nazwa or wiersz.sprzedawca_nip or 'nieznany'}, "
+                f"wystawiona {wiersz.data_wystawienia}.\n"
+                "NBP nie odpowiedział przy odbiorze, więc faktura nie ma kursu i KPiR jej nie zaksięguje."
+            )
+        )
+        uklad.addWidget(
+            QLabel(
+                "Wpisz średni kurs NBP z ostatniego dnia roboczego przed wystawieniem i numer tabeli "
+                "z tabeli NBP, np. 170/A/NBP/2026. Program nie wpisuje kursu sam."
+            )
+        )
+
+        formularz = QFormLayout()
+        self._pole_kurs = QLineEdit()
+        self._pole_kurs.setPlaceholderText("np. 4,3100")
+        self._pole_tabela = QLineEdit()
+        self._pole_tabela.setPlaceholderText("np. 170/A/NBP/2026")
+        formularz.addRow("Kurs:", self._pole_kurs)
+        formularz.addRow("Tabela NBP:", self._pole_tabela)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz kurs")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+        self._pole_kurs.textChanged.connect(self._pola_zmienione)
+        self._pole_tabela.textChanged.connect(self._pola_zmienione)
+        self._pola_zmienione("")
+
+    def _pola_zmienione(self, _tekst: str) -> None:
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+            bool(self.kurs() and self.tabela())
+        )
+
+    def kurs(self) -> str:
+        return self._pole_kurs.text().strip()
+
+    def tabela(self) -> str:
+        return self._pole_tabela.text().strip()
+
+
 class ParametryZakupuZagranicznego(TypedDict):
     """Argumenty `polecenia.dodaj_zakup_zagraniczny` z formularza (poza
     `cfg`, `conn`, `kontekst` i `kolumna_kosztu`), z typami tej funkcji."""

@@ -273,7 +273,10 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
 - **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
   roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
   kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki
-  kurs nie będzie w bazie. Z XML zapisywana jest data wykonania (`data_wykonania`): P_6, a przy
+  kurs nie będzie w bazie. Uzupełnia go `ksef uzupelnij-kurs` (okno: „Uzupełnij kurs NBP”, strona:
+  formularz przy fakturze): bez `--kurs` i `--tabela` pokazuje propozycję z NBP i nic nie zapisuje, z
+  nimi zapisuje kurs, numer tabeli i przelicza `netto_pln`. Kurs zapisany wcześniej się nie zmienia,
+  a zaksięgowanej faktury polecenie nie rusza. Z XML zapisywana jest data wykonania (`data_wykonania`): P_6, a przy
   OkresFa jego koniec (P_6_Do); bez obu zostaje pusta, czyli wykonanie w dniu wystawienia.
 - **Wyjście**: XML w `20_BIEZACE/{rok}/koszty/{nr_ksef}.xml`, rekord w `faktura_zakupu`, indeks w
   `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u), wpisy w

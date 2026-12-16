@@ -297,6 +297,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_posrednika_vat_ue",
     "ustaw_rachunek_domyslny",
     "ustaw_zwiazek_zakupu",
+    "uzupelnij_kurs_faktury_zakupu",
     "usun_informacje_pit11",
     "usun_regule_bankowa",
     "usun_nieobecnosc_listy_plac",

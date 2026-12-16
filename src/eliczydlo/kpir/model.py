@@ -21,7 +21,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 
 from eliczydlo.core import db, dziennik, stop_9a
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -597,6 +597,16 @@ def zaksieguj_fakture_zakupu(
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
+        # Dzień poniesienia kosztu KPiR to dzień wystawienia faktury (art. 22 ust. 6b PIT).
+        # Ust. 5d (koszt na dzień zaksięgowania) nie obejmuje KPiR: ust. 6 odsyła tylko do
+        # ust. 5 do 5c, a ust. 6b wyznacza dzień wystawienia. Korekta ma swój miesiąc (ust. 7c).
+        if not korekta and miesiac != row["data_wystawienia"][:7]:
+            raise NieprawidloweDaneError(
+                f"Faktura {row['numer_faktury']} jest kosztem miesiąca {row['data_wystawienia'][:7]} "
+                f"(dzień wystawienia, art. 22 ust. 6b ustawy o PIT), a podano miesiąc {miesiac}. "
+                "Koszt nie przechodzi do innego miesiąca: zaksięguj go w miesiącu wystawienia.",
+                kod="kpir.miesiac_inny_niz_wystawienia",
+            )
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
         if poza_ksef and vat_nieodliczony != 0:
@@ -611,12 +621,6 @@ def zaksieguj_fakture_zakupu(
             # wystawienia faktury (art. 22 ust. 6b ustawy o PIT) — miesiąc księgi
             # nie jest tu wyborem użytkownika. Polski VAT sprzedawcy wchodzi do
             # kosztu tylko, gdy użytkownik wprost tak wybrał przy dodawaniu faktury.
-            if miesiac != row["data_wystawienia"][:7]:
-                raise ValueError(
-                    f"Faktura spoza KSeF {row['numer_faktury']} jest kosztem miesiąca "
-                    f"{row['data_wystawienia'][:7]} (data wystawienia, art. 22 ust. 6b ustawy "
-                    f"o PIT), a podano miesiąc {miesiac}."
-                )
             kwota_netto = _dec(row["netto_pln"])
             if row["vat_obcy_do_kosztow"]:
                 kwota_netto += _dec(row["vat_obcy_pln"])
@@ -627,8 +631,9 @@ def zaksieguj_fakture_zakupu(
                 if row["netto_pln"] is None or row["kurs_nbp"] is None:
                     raise KpirError(
                         f"Faktura KSeF {row['numer_faktury']} w walucie {row['waluta']} nie ma kursu NBP "
-                        "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT). Kurs nie został zapisany "
-                        "przy odbiorze, więc koszt w złotych nie jest znany; program nie zgaduje kursu.",
+                        "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT), więc koszt w złotych "
+                        "nie jest znany, a program nie zgaduje kursu. Uzupełnij kurs i tabelę NBP: "
+                        f"ksef uzupelnij-kurs --faktura-id {row['id']} --kurs KURS --tabela TABELA",
                         kod="kpir.brak_kursu_nbp",
                     )
                 kwota_netto = _dec(row["netto_pln"])

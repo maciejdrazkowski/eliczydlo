@@ -493,6 +493,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             # cofnąć zawsze, gdy pominięcie istnieje. Usługa i tak odmówi.
             "mozna_pominac": (not w.pominieta) and w.status_ksiegowania == "niezaksiegowana",
             "mozna_reprezentacja": (not w.pominieta) and w.status_ksiegowania == "niezaksiegowana",
+            "mozna_uzupelnic_kurs": w.mozna_uzupelnic_kurs,
             "reprezentacja": any(
                 z.faktura_zakupu_id == faktura_id and z.reprezentacja
                 for z in polecenia.zakupy_do_ksiegowania(kon.cfg, kon.conn)
@@ -542,6 +543,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_pomin": operacje.nowy_token(),
             "token_reprezentacja": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
+            "token_kurs": operacje.nowy_token(),
         },
     )
 
@@ -769,6 +771,36 @@ def reprezentacja(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_reprezentacja", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Oznaczenie reprezentacji", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/kurs")
+def uzupelnij_kurs(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    kurs: str = Form(""),
+    tabela: str = Form(""),
+) -> Response:
+    """Kurs NBP z tabeli do faktury KSeF bez kursu: ta sama funkcja co `ksef uzupelnij-kurs --kurs
+    --tabela` i okno (reguła 4). Pola idą jako napisy; format i odmowy sprawdza usługa."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.uzupelnij_kurs_faktury_zakupu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: kurs NBP faktury zakupu id {faktura_id}"),
+                faktura_zakupu_id=faktura_id,
+                kurs=kurs,
+                tabela=tabela,
+            )
+            return {
+                "wynik": f"Faktura zakupu id {faktura_id}: kurs {kurs.strip()} (tabela {tabela.strip()}) zapisany. "
+                "KPiR liczy koszt po tym kursie."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_uzupelnij_kurs", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Kurs NBP faktury zakupu", wynik, stan)
 
 
 # --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---

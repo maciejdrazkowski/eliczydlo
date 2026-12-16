@@ -625,6 +625,46 @@ def test_reprezentacja_oznacza_przed_ksiegowaniem_zapisem_w_bazie(
     assert "Cofnij oznaczenie reprezentacji" in szczegoly
 
 
+# --- kurs NBP faktury KSeF bez kursu ----------------------------------------
+
+
+@pokrywa_mutacje("uzupelnij_kurs_faktury_zakupu")
+@JDG
+def test_uzupelnij_kurs_zapisuje_kurs_i_netto_pln_w_bazie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup(baza_ksiegowa, waluta="EUR", netto="100.00", data_wystawienia="2026-09-08")
+    assert "Zapisz kurs" in tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+
+    odp = klient.post(
+        "/faktury-zakup/1/kurs",
+        data={**_podstawa(csrf_sesji, "token-kurs-0123456789abcdef"), "kurs": "4,3100", "tabela": "170/A/NBP/2026"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT kurs_nbp, tabela_nbp, netto_pln FROM faktura_zakupu WHERE id = 1") == (
+        "4,3100",
+        "170/A/NBP/2026",
+        "431.00",
+    )
+    assert "Zapisz kurs" not in tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+
+
+@JDG
+def test_uzupelnij_kurs_zla_tabela_nie_zapisuje_i_pokazuje_powod(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup(baza_ksiegowa, waluta="EUR", netto="100.00", data_wystawienia="2026-09-08")
+
+    odp = klient.post(
+        "/faktury-zakup/1/kurs",
+        data={**_podstawa(csrf_sesji, "token-kurs-zla-0123456789abcdef"), "kurs": "4,3100", "tabela": "170/A/NBP/26"},
+    )
+
+    assert "postaci numeru tabeli NBP" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE netto_pln IS NOT NULL") == 0
+
+
 # --- XML ----------------------------------------------------------------
 
 
