@@ -233,6 +233,15 @@ PIT_WYNAGRODZENIE_PLATNIKA_STAWKA = "pit_wynagrodzenie_platnika_stawka"
 PIT_STRATA_UDZIAL_ROCZNY = "pit_strata_udzial_roczny"
 PIT_STRATA_LIMIT_JEDNORAZOWY = "pit_strata_limit_jednorazowy"
 PIT_STRATA_LATA = "pit_strata_lata"
+#: Zeznanie PIT-36 (skala) za 2026: odliczenia i ulga na dzieci z załącznika PIT/O.
+PIT_IKZE_LIMIT_JDG = "pit_ikze_limit_jdg"
+PIT_ULGA_DZIECKO_KWOTA_1_2 = "pit_ulga_dziecko_kwota_1_2"
+PIT_ULGA_DZIECKO_KWOTA_3 = "pit_ulga_dziecko_kwota_3"
+PIT_ULGA_DZIECKO_KWOTA_4 = "pit_ulga_dziecko_kwota_4"
+PIT_ULGA_DZIECKO_PROG_MALZENSKI = "pit_ulga_dziecko_prog_malzenski"
+PIT_ULGA_DZIECKO_PROG_SAMOTNY = "pit_ulga_dziecko_prog_samotny"
+PIT_INTERNET_LIMIT = "pit_internet_limit"
+PIT_DAROWIZNA_PROCENT = "pit_darowizna_procent"
 # CIT klasyczny (decyzja budujemy CIT
 #: klasyczny, estońskiego nie). Dwie stawki, dwa klucze — to są dwie
 #: niezależne liczby z dwóch punktów tego samego ustępu i ustawa
@@ -1545,6 +1554,115 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1991/350", "art. 27 ust. 1"),
         ),
     ),
+    # Odliczenia i ulga na dzieci w zeznaniu PIT-36 za 2026. Zakres roczny: te wartości
+    # nie wchodzą do stempla miesięcznego, więc zamknięte miesiące się nie przeliczają.
+    Regula(
+        klucz=PIT_IKZE_LIMIT_JDG,
+        wartosc=Decimal("16956"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 13a ust. 1a ustawy o IKE i IKZE (DU/2004/1205) w "
+            "zw. z art. 26 ust. 1 pkt 2b ustawy o PIT: limit wpłat na IKZE osoby "
+            "prowadzącej pozarolniczą działalność, 2026 r. = 16 956 zł. Obwieszczenie "
+            "MRPiPS z 10.11.2025 (M.P. 2025 poz. 1156, pkt 2)."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/1205", "art. 13a ust. 1a"),
+            Podstawa("MP/2025/1156", "pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_KWOTA_1_2,
+        wartosc=Decimal("92.67"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 1 i pkt 2 i 3 lit. a ustawy o PIT (t.j. Dz.U. 2026 "
+            "poz. 592): kwota miesięczna na jedno dziecko albo na pierwsze i drugie "
+            "dziecko w rodzinie."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_KWOTA_3,
+        wartosc=Decimal("166.67"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 3 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "kwota miesięczna na trzecie dziecko."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 3"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_KWOTA_4,
+        wartosc=Decimal("225"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 3 lit. c ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "kwota miesięczna na czwarte i każde kolejne dziecko."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 3"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_PROG_MALZENSKI,
+        wartosc=Decimal("112000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "łączne dochody małżonków pozostających w związku małżeńskim przez cały "
+            "rok, nieprzekraczające kwoty 112 000 zł (dochody po składkach, ust. 2a). "
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
+    ),
+    Regula(
+        klucz=PIT_ULGA_DZIECKO_PROG_SAMOTNY,
+        wartosc=Decimal("56000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "dochody podatnika niepozostającego w związku małżeńskim, nieprzekraczające "
+            "56 000 zł."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
+    ),
+    Regula(
+        klucz=PIT_INTERNET_LIMIT,
+        wartosc=Decimal("760"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "wydatki na internet do 760 zł w roku, w dwóch kolejno po sobie "
+            "następujących latach. Ustawa z 2026 r. (Dz.U. 2026 poz. 1541) uchyla "
+            "pkt 6a od 1.01.2027, ale art. 5 ust. 1 zachowuje prawo w zeznaniu za 2027 "
+            "dla podatnika, który po raz pierwszy skorzystał w zeznaniu za 2026. "
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 26 ust. 1 pkt 6a"),),
+    ),
+    Regula(
+        klucz=PIT_DAROWIZNA_PROCENT,
+        wartosc=Decimal("0.06"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "łączna kwota darowizn na cele pkt 9 do 6 % dochodu."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 26 ust. 5"),),
+    ),
     # Koszty uzyskania przychodu na liście płac. Kwoty miesięczne z
     # art. 22 ust. 2 ustawy o PIT (250/300 zł, od 1.01.2022 — Polski Ład,
     # Dz.U. 2021 poz. 1505) i procent 20% dla zlecenia z ust. 9 pkt 4.
@@ -2535,6 +2653,17 @@ GDZIE_SZUKAC: dict[str, str] = {
     PIT_STRATA_UDZIAL_ROCZNY: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)",
     PIT_STRATA_LIMIT_JEDNORAZOWY: "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)",
     PIT_STRATA_LATA: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)",
+    PIT_IKZE_LIMIT_JDG: (
+        "obwieszczenie MRPiPS o kwocie wpłat na IKZE w roku (M.P.); art. 13a ust. 1a "
+        "ustawy o IKE i IKZE (kwota z obwieszczenia MRPiPS)"
+    ),
+    PIT_ULGA_DZIECKO_KWOTA_1_2: "art. 27f ust. 2 pkt 1 i 3 lit. a ustawy o PIT",
+    PIT_ULGA_DZIECKO_KWOTA_3: "art. 27f ust. 2 pkt 3 lit. b ustawy o PIT",
+    PIT_ULGA_DZIECKO_KWOTA_4: "art. 27f ust. 2 pkt 3 lit. c ustawy o PIT",
+    PIT_ULGA_DZIECKO_PROG_MALZENSKI: "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT",
+    PIT_ULGA_DZIECKO_PROG_SAMOTNY: "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT",
+    PIT_INTERNET_LIMIT: "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT",
+    PIT_DAROWIZNA_PROCENT: "art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
     MINIMALNE_WYNAGRODZENIE: (
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "

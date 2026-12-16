@@ -84,6 +84,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.podatki.pit36_xml import AdresPolski
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi.wejscie import operacja
@@ -828,6 +829,10 @@ _R8_OKRES = "2027-02"
 # Lista A z założeń: funkcje
 #: `uslugi.podatki`, które liczą PIT albo składkę zdrowotną
 #: PRZEDSIĘBIORCY, albo opisują OSOBĘ. Każda ma odmówić spółce.
+_R8_ADRES_PIT36 = AdresPolski(
+    wojewodztwo="mazowieckie", powiat="warszawski", gmina="Warszawa", miejscowosc="Warszawa",
+    kod_pocztowy="00-001", nr_domu="1",
+)
 _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dane_zaliczki": lambda cfg, conn: uslugi_podatki.dane_zaliczki(cfg, conn, _R8_OKRES),
     "dane_skladki_zdrowotnej": lambda cfg, conn: uslugi_podatki.dane_skladki_zdrowotnej(
@@ -941,6 +946,17 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "zeznanie_pit36l_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36l_xml(
         cfg, conn, 2026, dzis=_R8_DZIS
     ),
+    # zeznanie PIT-36(32) osoby fizycznej i jego dane wpisywane przez człowieka
+    # (adres, małżonek, ulgi z migracji 0122): bramka JDG przed każdym zapisem.
+    "zeznanie_pit36_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36_xml(cfg, conn, 2026, dzis=_R8_DZIS),
+    "zapisz_dane_pit36": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36(
+        cfg, conn, 2026, adres=_R8_ADRES_PIT36, malzonek=None
+    ),
+    "pokaz_ulgi_pit36": lambda cfg, conn: uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, 2026),
+    "dodaj_ulge_pit36": lambda cfg, conn: uslugi_podatki.dodaj_ulge_pit36(
+        cfg, conn, 2026, "ikze", data_wplaty="2026-03-01", kwota=Decimal("100.00")
+    ),
+    "usun_ulge_pit36": lambda cfg, conn: uslugi_podatki.usun_ulge_pit36(cfg, conn, 2026, "internet"),
     # MZP to tytuł JDG (art. 8 ust. 6 pkt 1 u.s.u.s.); na spółce odmawia
     # od razu, bo profil podatkowy (forma opodatkowania roku poprzedniego)
     # nie istnieje.
@@ -1175,8 +1191,9 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 23 and len(_R8_JAWNIE_WSPOLNE) == 8, (
-        "Zestawienie wylicza 23 funkcje pod bramą i 8 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 28 and len(_R8_JAWNIE_WSPOLNE) == 8, (
+        "Zestawienie wylicza 28 funkcji pod bramą (w tym zeznanie PIT-36 XML, dane "
+        "PIT-36 i ulgi PIT-36, wszystkie tylko dla JDG) i 8 jawnie wspólnych; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "

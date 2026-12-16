@@ -120,6 +120,9 @@ MAPA: dict[str, Wpis] = {
     "wyslij_podsumowanie_email": Wpis("podsumowanie_miesiaca", "3"),
     # --- plik XML zeznania PIT-36L ---
     "zapisz_xml_pit36l": Wpis("podatki", "3"),
+    "zapisz_xml_pit36": Wpis("podatki", "3"),
+    "dodaj_ulge_pit36": Wpis("podatki", "3"),
+    "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
