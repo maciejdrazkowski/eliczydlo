@@ -56,6 +56,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Zbieg tytułów (PIT-11 z umowy o pracę wymagany przy zeznaniu) wynika z okresu 05 10 z zapisaną podstawą z etatu albo z zakresem wyłącznie zdrowotnym bez podstawy. Dotąd każdy okres 05 10 w roku wymagał PIT-11, więc JDG z pełnym ZUS i bez etatu dostawała odmowę zeznania PIT-36 bez powodu.
 - Biała lista VAT pod nowym adresem MF `https://wykazpodatnikowvat.mf.gov.pl/api` (komunikat KAS z 15.10.2026, stary `wl-api.mf.gov.pl` obsługiwany do 1.12.2026 i dziś bez wpisu DNS). Do tej pory sprawdzenie kontrahenta i rachunku kończyło się błędem sieci; lista domen proxy i kontrola sieci serwera idą na nowy host.
 - Mały ZUS Plus: podstawa poza widełkami art. 18c ust. 2 (30% minimalnego, 60% prognozy) nie odmawia już liczenia, tylko przyjmuje granicę, jak wymaga przepis. Limit 36 miesięcy w 60 liczy się w okresach z art. 18c ust. 11b, więc nowy okres od pierwszego miesiąca działalności po poprzednim nie dziedziczy wyczerpanego limitu. Składki z kolumny budżetu w DRA mają własne pola bloku IV, a ubezpieczony nie płaci części z budżetu.
 - Składka wypadkowa właściciela JDG z pracownikami: od 10 ubezpieczonych (właściciel i osoby z kartoteki) program bierze stopę wypadkową płatnika wpisaną z zawiadomienia ZUS, a 1,67 % zostaje tylko do dziewięciu ubezpieczonych. Dotąd składka właściciela liczyła się zawsze z 1,67 %. Bez wpisanej stopy od 10 ubezpieczonych program odmawia wyliczenia składek, zaliczki PIT i DRA.

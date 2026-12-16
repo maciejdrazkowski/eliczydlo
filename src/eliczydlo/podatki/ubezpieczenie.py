@@ -401,28 +401,38 @@ def obowiazujacy_okres(
 
 
 def zbieg_tytulow_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
-    """Prawda, gdy okres 05 10 xx właściciela obejmuje choć jeden dzień roku
-    `rok`, czyli właściciel ma umowę o pracę obok działalności (zbieg
-    tytułów). Danina solidarnościowa wtedy wymaga informacji PIT-11 z tej
-    umowy (art. 30h ust. 2 ustawy o PIT).
+    """Prawda, gdy właściciel ma w roku `rok` okres 05 10 xx, który jest
+    zbiegiem tytułów: działalność obok umowy o pracę. Taki okres to albo
+    zapisana podstawa z etatu (art. 9 ust. 1a u.s.u.s.), albo zakres bez
+    emerytalnego, bez zadeklarowanej podstawy, czyli składki z działalności
+    tylko zdrowotne. Sam kod 05 10 nie wystarcza: pełny ZUS z tym kodem to
+    nie zbieg i nie wymaga PIT-11 z umowy o pracę. Zbieg daniny wymaga
+    informacji PIT-11 z tej umowy (art. 30h ust. 2 ustawy o PIT).
 
     Nie odmawia: brak właściciela albo okresu daje `False`. Odmowy za braki
     w okresach daje `wymagaj_zbiegu_tytulow` i `obowiazujacy_okres`.
     Czyta bazę bez zmiany `conn.row_factory`."""
     wiersze = conn.execute(
-        "SELECT o.kod_tytulu, o.obowiazuje_od, o.obowiazuje_do "
+        "SELECT o.kod_tytulu, o.obowiazuje_od, o.obowiazuje_do, "
+        "o.podstawa_deklarowana, o.podstawa_er_z_etatu, "
+        "(SELECT COUNT(*) FROM zakres_skladek_okresu z "
+        "WHERE z.okres_ubezpieczenia_id = o.id AND z.skladka = 'emerytalne') "
         "FROM okres_ubezpieczenia o "
         "JOIN ubezpieczony u ON u.id = o.ubezpieczony_id "
         "WHERE u.rola = 'wlasciciel' AND u.aktywny = 1"
     ).fetchall()
     poczatek = f"{rok}-01-01"
     koniec = f"{rok}-12-31"
-    return any(
-        str(kod)[:4] == KOD_ZBIEGU_TYTULOW
-        and str(od) <= koniec
-        and (do is None or str(do) >= poczatek)
-        for kod, od, do in wiersze
-    )
+    for kod, od, do, podstawa, podstawa_er, ma_emerytalne in wiersze:
+        if str(kod)[:4] != KOD_ZBIEGU_TYTULOW or str(od) > koniec:
+            continue
+        if do is not None and str(do) < poczatek:
+            continue
+        if podstawa_er is not None:
+            return True
+        if podstawa is None and not ma_emerytalne:
+            return True
+    return False
 
 
 def _miesiace(miesiac_od: str, miesiac_do: str) -> list[tuple[date, date]]:

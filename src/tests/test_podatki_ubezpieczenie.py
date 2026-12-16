@@ -6,11 +6,13 @@ nakładania okresów i unikalności PESEL-u siedzą w schemacie (migracja
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.podatki import pit37
 from eliczydlo.podatki import ubezpieczenie as ub
 
 
@@ -179,7 +181,20 @@ def test_inny_rodzaj_ulgi_nie_podlega_limitowi_szesciu_miesiecy(tmp_path, conn):
 # --- zbieg_tytulow_w_roku: granice roku i stanu właściciela (kontrola LOW) -----
 
 
-def _wlasciciel_z_okresem(conn, *, od: date, do: date | None, kod: str = "05 10 00", aktywny: bool = True) -> None:
+PELNY_ZAKRES = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
+
+
+def _wlasciciel_z_okresem(
+    conn,
+    *,
+    od: date,
+    do: date | None,
+    kod: str = "05 10 00",
+    aktywny: bool = True,
+    zakres: tuple[str, ...] = ("zdrowotne",),
+    podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = None,
+) -> None:
     uid = ub.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
     )
@@ -190,8 +205,9 @@ def _wlasciciel_z_okresem(conn, *, od: date, do: date | None, kod: str = "05 10 
         obowiazuje_od=od,
         obowiazuje_do=do,
         podstawa_zdrowotnej="dochod",
-        podstawa_deklarowana=None,
-        zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=podstawa_deklarowana,
+        zakres_skladek=zakres,
+        podstawa_er_z_etatu=podstawa_er_z_etatu,
     )
     if not aktywny:
         conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
@@ -231,4 +247,72 @@ def test_zbieg_bez_wlasciciela_albo_przy_nieaktywnym_nie_przecina(conn):
 
 def test_zbieg_pusta_baza_to_brak_zbiegu(conn):
     assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+
+def test_jdg_0510_bez_etatu_z_pelnym_zus_nie_jest_zbiegiem(conn):
+    """Kod 05 10 sam nie wystarcza: pełny ZUS z podstawą (60% prognozy 2026,
+    5 652,00 zł) i bez etatu to nie zbieg, więc nie ma wymogu PIT-11."""
+    _wlasciciel_z_okresem(
+        conn,
+        od=date(2026, 1, 1),
+        do=None,
+        zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00",
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+
+def test_jdg_0510_ze_skladka_tylko_zdrowotna_bez_podstawy_to_zbieg(conn):
+    """Zakres wyłącznie zdrowotny bez zapisanej podstawy znaczy zbieg z etatem."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, zakres=("zdrowotne",))
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is True
+
+
+def test_jdg_0510_z_podstawa_z_etatu_to_zbieg(conn):
+    """Zapisana podstawa emerytalna i rentowa z etatu (art. 9 ust. 1a u.s.u.s.)
+    znaczy zbieg, nawet gdy zakres składek jest pełny."""
+    _wlasciciel_z_okresem(
+        conn,
+        od=date(2026, 1, 1),
+        do=None,
+        zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu="3000.00",
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is True
+
+
+def test_inny_kod_tytulu_z_zakresem_zdrowotnym_nie_jest_zbiegiem_0510(conn):
+    """Zbieg dotyczy tylko kodu 05 10; 05 12 z zakresem zdrowotnym to inna sprawa."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, kod="05 12 00", zakres=("zdrowotne",))
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+
+def test_jdg_0510_bez_etatu_z_pelnym_zus_nie_wymaga_pit11_w_skladniku_skali(conn):
+    """Zeznanie JDG bez etatu nie odmawia z powodu braku PIT-11: skladnik
+    z pracy to zero, a nie odmowa (`podatki.brak_pit11_umowa_o_prace`)."""
+    _wlasciciel_z_okresem(
+        conn,
+        od=date(2026, 1, 1),
+        do=None,
+        zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00",
+    )
+
+    skladnik = pit37.skladnik_skali(conn, 2026)
+
+    assert skladnik.podstawa == Decimal("0")
+    assert skladnik.zaliczki == Decimal("0")
+
+
+def test_jdg_0510_ze_zbiegiem_bez_pit11_odmawia_w_skladniku_skali(conn):
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, zakres=("zdrowotne",))
+
+    with pytest.raises(PodatkiError) as blad:
+        pit37.skladnik_skali(conn, 2026)
+    assert blad.value.kod == "podatki.brak_pit11_umowa_o_prace"
 
