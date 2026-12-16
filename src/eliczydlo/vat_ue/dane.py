@@ -36,12 +36,14 @@ from decimal import Decimal
 
 from eliczydlo.bledy import VatUeError
 from eliczydlo.faktury.model import prefiks_vat_ue
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.vat_ue.model import (
     FLAGA_POSREDNIK,
     FLAGA_USLUGA,
     FLAGA_ZWYKLA,
     GRUPA_USL,
     GRUPA_WDT,
+    GRUPA_WNT,
     Klucz,
     klucz_sortowania,
     zaokr_do_zlotych,
@@ -77,9 +79,19 @@ ORDER BY r.id
 def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży."""
     sumy: dict[Klucz, Decimal] = {}
+    # WDT wykazuje się w okresie, który wyznacza dowód wywozu (art. 42 ust. 12 ustawy o VAT),
+    # a nie w okresie powstania obowiązku. Do informacji wchodzi WDT wykazany w tym okresie ze stawką 0 %.
+    wiersze_wywozu, _ = rv_nabycie.wywoz_do_okresu(
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+    )
+    wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
     for (faktura_id, okres_wiersza, dowod, k_21, k_12, nip, kod_kraju, rodzaj_id,
          posrednik, koryguje) in conn.execute(_SQL_REJESTR).fetchall():
-        okres_pozycji = okres_wiersza if koryguje is None else _okres_korzenia(conn, faktura_id)
+        if k_21 is not None and koryguje is None:
+            okres_pozycji = okres if faktura_id in wdt_zerowe else None
+            k_21 = k_21 if faktura_id in wdt_zerowe else None
+        else:
+            okres_pozycji = okres_wiersza if koryguje is None else _okres_korzenia(conn, faktura_id)
         if okres_pozycji != okres:
             continue
         if rodzaj_id == "vat_ue" and kod_kraju == "PL" and (k_21 is not None or k_12 is not None):
@@ -104,6 +116,16 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
             _dodaj(sumy, (GRUPA_WDT, prefiks_vat_ue(kod_kraju), nip, flaga), Decimal(k_21))
         if k_12 is not None and rodzaj_id == "vat_ue":
             _dodaj(sumy, (GRUPA_USL, prefiks_vat_ue(kod_kraju), nip, FLAGA_USLUGA), Decimal(k_12))
+
+    # WNT z rejestru nabyć: kwota to podstawa w złotych po kursie (jak w JPK, K_23).
+    for nabycie in rv_nabycie.wiersze_okresu(conn, okres):
+        # Migracja 0167 wymusza kod kraju dla WNT, więc warunek nie gubi wierszy.
+        if nabycie.rodzaj == "WNT" and nabycie.kod_kraju_tin is not None:
+            _dodaj(
+                sumy,
+                (GRUPA_WNT, nabycie.kod_kraju_tin, nabycie.nr_kontrahenta, FLAGA_ZWYKLA),
+                nabycie.netto_pln,
+            )
 
     ostrzezenia: list[str] = []
     pozycje: dict[Klucz, int] = {}

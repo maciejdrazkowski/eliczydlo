@@ -159,6 +159,7 @@ from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -249,6 +250,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
@@ -7032,13 +7034,6 @@ def wydruk_kod_qr_przelewu(wynik: uslugi_przelew_qr.KodPrzelewu) -> str:
 
 # --- VAT-UE i VAT-UEK (art. 100-101 ustawy o VAT) ---
 
-#: Zastrzeżenie na wydruku: program nie ma źródła WNT (Grupa2) i nie ujmuje
-#: WNT w JPK_V7M ani w KPiR, więc informacja go nie obejmuje.
-ZASTRZEZENIE_WNT_VAT_UE = (
-    "Informacja nie obejmuje WNT (Grupa2): program nie ewidencjonuje nabyć "
-    "wewnątrzwspólnotowych. Jeśli były, uzupełnij je w e-formularzu ręcznie."
-)
-
 
 def zapisz_vat_ue(
     cfg: Konfiguracja,
@@ -7071,7 +7066,6 @@ def wydruk_kontrolny_vat_ue(wynik: uslugi_vat_ue.WynikInformacji) -> str:
                 f"  {_opis_pozycji_vat_ue(grupa, kraj, nr, flaga)}: BYŁO {byl} zł, JEST {jest} zł"
             )
     linie.extend(f"UWAGA: {o}" for o in wynik.ostrzezenia)
-    linie.append(f"UWAGA: {ZASTRZEZENIE_WNT_VAT_UE}")
     linie.append(
         "Składanie: e-formularz VAT-UE/VAT-UEK w e-Urzędzie Skarbowym albo e-formularzach MF. "
         "Program niczego nie wysyła. Po złożeniu odnotuj: vat-ue zloz --okres "
@@ -7081,9 +7075,11 @@ def wydruk_kontrolny_vat_ue(wynik: uslugi_vat_ue.WynikInformacji) -> str:
 
 
 def _opis_pozycji_vat_ue(grupa: str, kraj: str, nr: str, flaga: int) -> str:
-    """Flaga ma znaczenie tylko przy WDT (1 zwykła, 2 pośrednik); przy usłudze jest zawsze 0."""
+    """Flaga ma znaczenie tylko przy WDT (1 zwykła, 2 pośrednik)."""
     if grupa == "WDT":
         return f"WDT {kraj} {nr} (flaga {flaga})"
+    if grupa == "WNT":
+        return f"WNT {kraj} {nr}"
     return f"USL {kraj} {nr}"
 
 
@@ -7128,6 +7124,105 @@ def ustaw_posrednika_vat_ue(
     """Flaga pośrednika w trójstronnej procedurze uproszczonej (P_Dd=2) na WDT."""
     uslugi_vat_ue.ustaw_posrednika(
         conn, kontekst=kontekst, faktura_id=faktura_id, posrednik=posrednik
+    )
+
+
+def zapisz_wnt_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dowod: str,
+    nazwa_dostawcy: str,
+    kraj_dostawcy: str,
+    nr_vat_dostawcy: str,
+    data_dostawy: str,
+    data_wystawienia: str,
+    waluta: str,
+    kwota: str,
+    stawka_vat: str,
+    kurs: str | None,
+    tabela_nbp: str | None,
+    *,
+    kontekst: Kontekst,
+) -> rv_nabycie.WynikNabycia:
+    """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43) i VAT-UE grupa 2."""
+    return uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst,
+        dowod=dowod,
+        nazwa_dostawcy=nazwa_dostawcy,
+        kraj_dostawcy=kraj_dostawcy,
+        nr_vat_dostawcy=nr_vat_dostawcy,
+        data_dostawy=data_dostawy,
+        data_wystawienia=data_wystawienia,
+        waluta=waluta,
+        kwota=kwota,
+        stawka_vat=stawka_vat,
+        kurs=kurs,
+        tabela_nbp=tabela_nbp,
+    )
+
+
+def zapisz_import_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dowod: str,
+    nazwa_dostawcy: str,
+    data_dopuszczenia: str,
+    waluta: str,
+    kwota: str,
+    stawka_vat: str,
+    kurs: str | None,
+    tabela_nbp: str | None,
+    *,
+    kontekst: Kontekst,
+) -> rv_nabycie.WynikNabycia:
+    """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43)."""
+    return uslugi_towary_ue.zapisz_import(
+        conn,
+        kontekst=kontekst,
+        dowod=dowod,
+        nazwa_dostawcy=nazwa_dostawcy,
+        data_dopuszczenia=data_dopuszczenia,
+        waluta=waluta,
+        kwota=kwota,
+        stawka_vat=stawka_vat,
+        kurs=kurs,
+        tabela_nbp=tabela_nbp,
+    )
+
+
+def zapisz_dowod_wdt_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    rodzaj: str,
+    data_otrzymania: str,
+    dokument: str,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Dowód wywozu dla faktury WDT albo eksportu: stawka 0 % w deklaracji tylko z dowodem do terminu."""
+    return uslugi_towary_ue.zapisz_dowod(
+        conn,
+        kontekst=kontekst,
+        faktura_sprzedazy_id=faktura_id,
+        rodzaj=rodzaj,
+        data_otrzymania=data_otrzymania,
+        dokument=dokument,
+    )
+
+
+def zapisz_stawke_krajowa_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    stawka_vat: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Stawka krajowa dla dostawy WDT albo eksportu, która wypada ze stawką krajową."""
+    uslugi_towary_ue.zapisz_stawke_krajowa(
+        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, stawka_vat=stawka_vat
     )
 
 

@@ -92,6 +92,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
@@ -2896,6 +2897,33 @@ def _terminy_vat26(conn: sqlite3.Connection) -> list[tuple[date, str]]:
         )
         for t in uslugi_korekty_vat.terminy_vat26(conn)
     ]
+_TYTUL_WYWOZU = {
+    "brak_dowodu": "Brak dowodu wywozu",
+    "korekta": "Dowód wywozu po terminie",
+    "brak_stawki": "Brak stawki krajowej",
+}
+
+
+def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Dostawy WDT i eksportu bez dowodu, z dowodem po terminie albo bez stawki krajowej.
+
+    Termin to termin deklaracji, do którego dowód jeszcze daje 0 % (art. 42 ust. 12 ustawy o VAT).
+    """
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}",
+            kategoria="Do zatwierdzenia",
+            waga="Wysoki",
+            tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
+            zdanie=b.komunikat,
+            termin=b.termin,
+            termin_tekst=_termin_tekst(b.termin, dzisiaj) if b.termin is not None else "",
+            zrodlo="JPK",
+            cel_nawigacji="VAT i JPK",
+            naprawa=b.naprawa,
+        )
+        for b in rv_nabycie.brakujace_wywozu(conn, dzisiaj)
+    )
 
 
 def _pozycje_ulgi_90_dni(
@@ -3414,6 +3442,7 @@ def skrzynka_pracy(
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
         ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
+        ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
