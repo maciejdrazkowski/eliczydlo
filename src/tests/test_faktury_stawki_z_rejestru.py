@@ -104,9 +104,9 @@ def test_brak_klucza_stawki_w_rejestrze_to_odmowa_przed_xml(monkeypatch):
 
 
 def test_stawka_23_przed_pierwsza_regula_to_odmowa():
-    # Reguła stawki podstawowej zaczyna się 1.01.2024: dla wcześniejszego P_6 program nie zgaduje.
+    # Okno stawki podstawowej zaczyna się 1.01.2011: przed nim program nie zgaduje.
     with pytest.raises(PodatkiError):
-        procent_stawki("23", date(2023, 12, 31))
+        procent_stawki("23", date(2010, 12, 31))
 
 
 def test_stawki_bez_klucza_w_rejestrze_nie_czytaja_daty():
@@ -115,11 +115,14 @@ def test_stawki_bez_klucza_w_rejestrze_nie_czytaja_daty():
     assert procent_stawki("0", date(2023, 1, 1)) == Decimal("0")
 
 
-def test_procent_stawki_przed_2024_czyta_rejestr_a_2023_odmawia():
-    """Faktura z 2015 r. czyta 23 % z okna 2011-2018 (art. 146a pkt 1), a faktura z 2023 r.
-    nie ma reguły: odmowa `podatki.brak_reguly` zamiast zgadywania stawki."""
+def test_procent_stawki_przed_2024_czyta_rejestr_a_przed_2011_odmawia():
+    """Faktura z 2015 r. czyta 23 % z okna 2011-2018 (art. 146a pkt 1), faktura z 2023 r.
+    z okna 2019-2023 (art. 146aa ust. 1), a faktura z 2010 r. nie ma reguły: odmowa
+    `podatki.brak_reguly` zamiast zgadywania stawki."""
     assert procent_stawki("23", date(2015, 3, 10)) == Decimal("0.23")
     assert procent_stawki("8", date(2021, 6, 1)) == Decimal("0.08")
+    assert procent_stawki("23", date(2023, 3, 10)) == Decimal("0.23")
+    assert procent_stawki("8", date(2023, 3, 10)) == Decimal("0.08")
     with pytest.raises(PodatkiError) as blad:
-        procent_stawki("23", date(2023, 3, 10))
+        procent_stawki("23", date(2010, 12, 31))
     assert blad.value.kod == "podatki.brak_reguly"

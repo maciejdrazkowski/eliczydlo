@@ -271,22 +271,27 @@ def test_stawki_vat_od_2024_bez_konca_okresu():
     } & set(rejestr_regul.brakujace(date(2027, 1, 1)))
 
 
-def test_stawki_vat_przed_2024_maja_okna_z_artykulow_i_dziury_w_2023():
+def test_stawki_vat_przed_2024_maja_okna_z_artykulow_bez_luki_w_2023():
     """Art. 146a pkt 1 i 2 ustawy o VAT: 23 % i 8 % od 1.01.2011 do 31.12.2018. Art. 146aa
-    ust. 1 pkt 1 i 2: te same stawki od 1.01.2019, najpóźniej do 31.12.2022 (ust. 1a).
-    W 2023 r. żaden przepis w tekście jednolitym nie podnosi stawki ponad art. 41 ust. 1 i 2,
-    więc rejestr nie ma reguły na ten rok i odmawia zamiast zgadywać."""
-    for dzien in (date(2011, 1, 1), date(2018, 12, 31), date(2019, 1, 1), date(2022, 12, 31)):
+    ust. 1 pkt 1 i 2: te same stawki od 1.01.2019 do 31.12.2023, bo art. 146ef ust. 1 zaczyna
+    okres od 1.01.2024. Przed 1.01.2011 rejestr nie ma okna i odmawia zamiast zgadywać."""
+    for dzien in (
+        date(2011, 1, 1),
+        date(2018, 12, 31),
+        date(2019, 1, 1),
+        date(2022, 12, 31),
+        date(2023, 6, 15),
+        date(2023, 12, 31),
+    ):
         assert rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzien) == Decimal(
             "0.23"
         )
         assert rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzien) == Decimal(
             "0.08"
         )
-    for dzien in (date(2010, 12, 31), date(2023, 6, 30)):
-        with pytest.raises(PodatkiError) as blad:
-            rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzien)
-        assert blad.value.kod == "podatki.brak_reguly"
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_PODSTAWOWA, date(2010, 12, 31))
+    assert blad.value.kod == "podatki.brak_reguly"
 
 
 def test_stawki_vat_nie_zmieniaja_stempli_zamknietych_miesiecy(
