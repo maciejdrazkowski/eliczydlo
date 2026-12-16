@@ -138,8 +138,8 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
-from eliczydlo.gui.screens.zakonczenie_dzialalnosci import SekcjaZakonczenia
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaZakonczenia
 
 _POL_LISTA = "remanenty_lista"
 _POL_POZYCJE = "remanenty_pozycje"

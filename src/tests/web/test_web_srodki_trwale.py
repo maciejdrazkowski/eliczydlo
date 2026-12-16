@@ -23,6 +23,7 @@ import pytest
 
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
+from eliczydlo.worker import petla
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -344,7 +345,10 @@ def test_przyjecie_jednorazowe_bez_potwierdzenia_nie_zapisuje_srodka(klient, kon
         csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00",
         stawka="", metoda="jednorazowa",
     )
-    klient.post("/srodki-trwale/przyjmij", data=dane)
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 202, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad"
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
 
 
@@ -364,8 +368,13 @@ def test_przyjecie_jednorazowe_pobiera_kurs_i_pilnuje_limitu_50_000_euro(
         potwierdzam_uprawnienie_jednorazowe="1",
     )
     odp = klient.post("/srodki-trwale/przyjmij", data=odmowa)
-    assert odp.status_code == 409, odp.text
-    assert "219000" in odp.text
+    assert odp.status_code == 202, odp.text
+    # Strona nie ma sieci: kurs i limit liczy worker z zadania, więc po POST środka jeszcze nie ma.
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad"
+    assert "219000" in zadanie.wynik["blad"]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
 
     przyjecie = _dane(
@@ -374,5 +383,7 @@ def test_przyjecie_jednorazowe_pobiera_kurs_i_pilnuje_limitu_50_000_euro(
         potwierdzam_uprawnienie_jednorazowe="1",
     )
     odp = klient.post("/srodki-trwale/przyjmij", data=przyjecie)
-    assert odp.status_code == 200, odp.text
+    assert odp.status_code == 202, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone"
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE metoda_amortyzacji = 'jednorazowa'") == 1

@@ -1075,7 +1075,7 @@ def zmien_stawke_roku(
         if w_ksiegach:
             koniec_okresu = _koniec_okresu_obrotowego(conn, rok)
             termin = _termin_cit8(koniec_okresu)
-            warunki_zlozenia = (zlozenia_model.WARUNEK_CIT8,)
+            warunki_zlozenia: tuple[str, ...] = (zlozenia_model.WARUNEK_CIT8,)
         else:
             termin = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 4, 30))
             warunki_zlozenia = (zlozenia_model.WARUNEK_PIT36L, zlozenia_model.WARUNEK_PIT36)

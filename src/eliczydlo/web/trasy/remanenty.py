@@ -47,7 +47,7 @@ from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
-EKRAN = Ekran(klucz="remanenty", sciezka="/remanenty")
+EKRAN = Ekran(klucz="remanenty", sciezka="/remanenty", pokrywa=("zakonczenie_dzialalnosci",))
 
 _KOLUMNY_REMANENTOW = (
     Kolumna("data", "Data"),

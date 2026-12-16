@@ -1612,7 +1612,7 @@ def _pozycje_wyrejestrowania_vat(cfg: Konfiguracja, conn: sqlite3.Connection) ->
     if koniec is None or uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     if koniec.year >= uslugi_zakonczenie.ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
-        rodzaje = ("CEIDG-1", "VAT-Z")
+        rodzaje: tuple[str, ...] = ("CEIDG-1", "VAT-Z")
         rodzaj_pozycji = "CEIDG-1"
         kanal = "ceidg"
         tytul = "Wniosek o wykreślenie z CEIDG zamiast VAT-Z"
@@ -2110,6 +2110,13 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
         # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
         rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
+        # Podwyższenie i zmiana stawki amortyzacji z art. 22i ustawy o PIT oraz art. 16i ustawy o CIT:
+        # obie formy liczą odpisy z tych współczynników.
+        rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU,
+        rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_POGORSZONE,
+        rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_ZLE,
+        rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
+        rejestr_regul.AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
     }
 )
 

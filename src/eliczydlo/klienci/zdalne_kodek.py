@@ -238,6 +238,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.zus:WymogDraRca",
     "eliczydlo.uslugi.jpk_kr_pd:StanZer",
     "eliczydlo.uslugi.jpk_kr_pd:WynikGeneracjiKrPd",
+    "eliczydlo.zus.kedu:DaneDraCz2",
 )
 
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.

@@ -292,5 +292,12 @@
     "displayAddress": "M.P. 2023 poz. 1465",
     "status": "bez statusu",
     "ma_tekst_jednolity": false
+  },
+  "DU/2026/1585": {
+    "opis_programowy": "ustawa zmieniająca PIT, CIT i ryczałt (zmiana stawki amortyzacji na rok od 2027)",
+    "tytul": "Ustawa z dnia 5 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne",
+    "displayAddress": "Dz.U. 2026 poz. 1585",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
   }
 }

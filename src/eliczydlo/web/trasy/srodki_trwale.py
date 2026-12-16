@@ -23,10 +23,11 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import PRZYCZYNY_ZBYCIA, RODZAJE_SKLADNIKA, SPOSOBY_NABYCIA
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -206,6 +207,49 @@ def przyjmij(
         ulamek = parsuj_procent(stawka) if stawka.strip() else None
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
+    if metoda == "jednorazowa":
+        # Limit z kursu euro z NBP (art. 22k ust. 12) idzie z sieci, a strona sieci nie ma:
+        # przyjęcie zleca się workerowi (ta sama funkcja co CLI). Odmowa limitu i brak kursu
+        # wychodzą jako stan zadania, nie jako odpowiedź strony.
+        token = operacje.sprawdz_token(token_operacji)
+        with otworz(request, EKRAN) as kon:
+            try:
+                zadanie = kolejka.zlec(
+                    kon.conn,
+                    token,
+                    "srodek_przyjmij",
+                    {
+                        "nazwa": nazwa,
+                        "kst": kst,
+                        "data_przyjecia": data.isoformat(),
+                        "wartosc_poczatkowa": format(wartosc, "f"),
+                        "stawka_amortyzacji_roczna": stawka.strip() or None,
+                        "faktura_zakupu_id": faktura_id,
+                        "metoda": metoda,
+                        "kategoria_samochodu": kategoria_samochodu or None,
+                        "uzywany": bool(uzywany),
+                        "uprawnienie_jednorazowe": bool(potwierdzam_uprawnienie_jednorazowe),
+                    },
+                    kontekst=kon.kontekst(f"strona: przyjęcie środka trwałego {nazwa}"),
+                )
+            except KolejkaError as blad:
+                status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+                return _strona(
+                    request, kon, None,
+                    wynik={"rodzaj": "blad", "tytul": "Przyjęcie środka trwałego", "tekst": str(blad), "powtorka": ""},
+                    status=status,
+                )
+            opis = {
+                "rodzaj": "ok",
+                "tytul": "Przyjęcie środka trwałego zlecone",
+                "tekst": (
+                    f"Przyjęcie „{nazwa}” czeka w kolejce jako zadanie {zadanie.id}. Limit z kursu euro "
+                    "liczy worker; środek pojawi się w ewidencji po wykonaniu zadania."
+                ),
+                "powtorka": "",
+            }
+            return _strona(request, kon, None, wynik=opis, status=202)
+
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
