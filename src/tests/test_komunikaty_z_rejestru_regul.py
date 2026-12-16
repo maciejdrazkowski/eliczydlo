@@ -42,6 +42,7 @@ def test_mzp_brak_przychodu_podaje_limit_z_rejestru(monkeypatch):
             dochod_roczny=Decimal("50000"),
             przychod_roczny=None,
             dni=365,
+            skladki_w_kup=Decimal("0"),
             na_dzien=date(2026, 12, 31),
         )
 
@@ -60,10 +61,21 @@ def test_mzp_przychod_ponad_limit_podaje_limit_z_rejestru(monkeypatch):
             dochod_roczny=Decimal("50000"),
             przychod_roczny=Decimal("200000"),
             dni=365,
+            skladki_w_kup=Decimal("0"),
             na_dzien=date(2026, 12, 31),
         )
 
     assert "(130 000 zł proporcjonalnie do 365 dni" in str(blad.value)
+
+
+def test_tekst_liczby_i_procentu_idzie_za_rejestrem(monkeypatch):
+    _podmien_wartosc(monkeypatch, rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, Decimal("1250000"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, Decimal("0.049"))
+    dzien = date(2026, 12, 16)
+
+    # Liczba z tysiącami oddzielonymi spacją, procent z przecinkiem; 0,049 × 100 = 4,9.
+    assert rejestr_regul.liczba_tekst(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, dzien) == "1 250 000"
+    assert rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, dzien) == "4,9"
 
 
 def test_strata_cit_w_roku_podaje_udzial_z_rejestru(monkeypatch):

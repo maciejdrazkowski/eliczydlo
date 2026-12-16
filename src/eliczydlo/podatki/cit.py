@@ -304,11 +304,6 @@ def profil_lub_brak(conn: sqlite3.Connection, na_dzien: date) -> ProfilCit | Non
     return None if wiersz is None else _profil_z_wiersza(wiersz)
 
 
-def _procent_tekst(klucz: str, na_dzien: date) -> str:
-    """Stawka z rejestru jako procent w zdaniu: 0,09 daje „9”, 0,19 daje „19”."""
-    return format((rejestr_regul.wartosc(klucz, na_dzien) * 100).normalize(), "f")
-
-
 def profil(conn: sqlite3.Connection, na_dzien: date) -> ProfilCit:
     """Kartoteka obowiązująca danego dnia — albo odmowa."""
     wynik = profil_lub_brak(conn, na_dzien)
@@ -316,8 +311,8 @@ def profil(conn: sqlite3.Connection, na_dzien: date) -> ProfilCit:
         raise PodatkiError(
             f"Na dzień {na_dzien.isoformat()} nie ma kartoteki podatkowej "
             "spółki, więc nie wiadomo, czy podatek liczy się stawką "
-            f"{_procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)}% czy "
-            f"{_procent_tekst(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)}%. Program nie wybiera stawki za spółkę: status małego "
+            f"{rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)}% czy "
+            f"{rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)}%. Program nie wybiera stawki za spółkę: status małego "
             "podatnika zależy od przychodu roku poprzedniego, którego ta "
             "baza nie zna. Zapisz kartotekę poleceniem `cit profil ustal`.", kod="podatki.profil_cit_nieustalony"
         )
@@ -354,7 +349,7 @@ def ustal_profil(
             "Kartoteka podatkowa wymaga podstawy: skąd wiadomo, że spółka ma "
             "taki status. Wpis bez podstawy jest cudzą pamięcią, nie "
             "ustaleniem — a to jest pierwsza rzecz, o którą pyta kontrola "
-            f"przy stawce {_procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, obowiazuje_od)}%.", kod="podatki.cit_roznica"
+            f"przy stawce {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, obowiazuje_od)}%.", kod="podatki.cit_roznica"
         )
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
@@ -1090,7 +1085,7 @@ def stawka_cit(
     potwierdzenie = potwierdzenie_stawki(conn, okres)
     if potwierdzenie is None:
         raise PodatkiError(
-            f"Okres „{okres.nazwa}” nie ma potwierdzenia warunków stawki {_procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)}% "
+            f"Okres „{okres.nazwa}” nie ma potwierdzenia warunków stawki {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)}% "
             "(art. 19 ust. 1 pkt 2 i 1a–1c ustawy o CIT), więc program nie "
             "wybiera stawki. CO ZROBIĆ: potwierdź warunki poleceniem "
             "`cit stawka potwierdz` (albo w oknie i na stronie).",

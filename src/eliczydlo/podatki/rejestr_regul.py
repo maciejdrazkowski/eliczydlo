@@ -4377,6 +4377,16 @@ def wartosc(klucz: str, na_dzien: date) -> Decimal:
     return obowiazujaca(klucz, na_dzien).wartosc
 
 
+def liczba_tekst(klucz: str, na_dzien: date) -> str:
+    """Liczba całkowita z rejestru tak, jak pisze się ją w tekście: 120000 daje „120 000”."""
+    return f"{int(wartosc(klucz, na_dzien)):,}".replace(",", " ")
+
+
+def procent_tekst(klucz: str, na_dzien: date) -> str:
+    """Stawka ułamkiem z rejestru tak, jak pisze się procent: 0,09 daje „9”, 0,049 daje „4,9”."""
+    return format((wartosc(klucz, na_dzien) * 100).normalize(), "f").replace(".", ",")
+
+
 def zwolnienie_na_dzien(klucz: str, na_dzien: date) -> bool:
     """Czy klucz zwolnienia (wartość 1 = zwolnienie, 0 = brak) obowiązuje na dzień.
 
