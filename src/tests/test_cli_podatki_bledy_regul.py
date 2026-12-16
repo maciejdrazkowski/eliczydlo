@@ -112,12 +112,13 @@ def test_skladka_roczna_bez_reguly_konczy_sie_bledem_a_nie_tracebackiem(repo, ca
 
 def test_zaliczka_bez_profilu_odmawia_czytelnie_i_nie_zapisuje_wydruku(repo, capsys):
     """Bez profilu podatkowego firma nie ma formy, więc zaliczka nie powstaje:
-    program odmawia komunikatem i nie zakłada formy liniowej."""
+    program odmawia komunikatem i nie zakłada formy liniowej. Działalność zaczyna
+    się 14.07 (config), więc program pyta o profil od tego dnia, a nie od 1.07."""
     kod = _uruchom(repo, "podatki", "zaliczka", "--miesiac", "2026-07")
 
     assert kod == 1
     wydruk = capsys.readouterr().out
     assert "BŁĄD" in wydruk
-    assert "Żaden profil podatkowy nie obejmuje dnia 2026-07-01" in wydruk
+    assert "Żaden profil podatkowy nie obejmuje dnia 2026-07-14" in wydruk
     assert not list((repo / "biezace" / "2026" / "deklaracje").glob("*-zaliczka.md"))
 

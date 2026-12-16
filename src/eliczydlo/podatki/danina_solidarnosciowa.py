@@ -123,11 +123,10 @@ ROK_PIERWSZEJ_DANINY_ZE_STRATA = 2027
 
 
 def wylicz(
-    conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None
+    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
 ) -> DaninaSolidarnosciowa:
     """Liczy daninę solidarnościową za `rok`. Kolejność odmów w docstringu
-    modułu, sekcja „Odmowy”. `rok_startu` z konfiguracji idzie do silnika zaliczek
-    obu form (zaliczki kwartalne i uproszczone go wymagają)."""
+    modułu, sekcja „Odmowy”."""
     stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
@@ -135,11 +134,11 @@ def wylicz(
     pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L
     if formy == {"skala"}:
         forma = "skala"
-        pit = pit36_roczny.wylicz(conn, rok, rok_startu=rok_startu)
+        pit = pit36_roczny.wylicz(conn, rok)
         podstawa_dzialalnosci = pit.dochod_dzialalnosci
     elif formy == {"liniowy"}:
         forma = "liniowy"
-        pit = pit36l_roczny.wylicz(conn, rok, rok_startu=rok_startu)
+        pit = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
         podstawa_dzialalnosci = pit.dochod_po_odliczeniu
     else:
         raise PodatkiError(

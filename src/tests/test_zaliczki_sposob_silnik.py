@@ -77,7 +77,7 @@ def test_kwartalne_zaliczka_tylko_za_ostatni_miesiac_kwartalu(conn):
         _przychod(conn, miesiac, "10000")
 
     wyniki = {
-        m: deklaracja.wylicz_narastajaco(conn, m, m, rok=2026, rok_startu=2026)
+        m: deklaracja.wylicz_narastajaco(conn, m, m, rok=2026, od_dzialalnosci=date(2026, 1, 1))
         for m in ("2026-01", "2026-02", "2026-03")
     }
     assert wyniki["2026-01"].zaliczka_biezaca == Decimal("0")
@@ -91,7 +91,7 @@ def test_uproszczone_stala_jedna_dwunasta_podatku_z_podstawy(conn):
     zaliczki_sposob.zapisz_podstawe(conn, rok=2026, dochod_r1=Decimal("120000"), dochod_r2=None)
     # Liniowo: 19 % z 120 000 zł = 22 800 zł rocznie, czyli 1 900 zł miesięcznie, niezależnie
     # od tego, ile przychodu jest w danym miesiącu.
-    wynik = deklaracja.wylicz_narastajaco(conn, "2026-05", "2026-05", rok=2026, rok_startu=2020)
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-05", "2026-05", rok=2026, od_dzialalnosci=date(2020, 1, 1))
     assert wynik.zaliczka_biezaca == Decimal("1900")
 
 
@@ -99,7 +99,7 @@ def test_uproszczone_bez_podstawy_odmawia_zamiast_zgadywac(conn):
     _profil(conn, zaliczki_sposob="uproszczone")
     _remanent(conn)
     with pytest.raises(PodatkiError) as blad:
-        deklaracja.wylicz_narastajaco(conn, "2026-05", "2026-05", rok=2026, rok_startu=2020)
+        deklaracja.wylicz_narastajaco(conn, "2026-05", "2026-05", rok=2026, od_dzialalnosci=date(2020, 1, 1))
     assert blad.value.kod == "podatki.zaliczka_uproszczona_brak_podstawy"
 
 
@@ -109,7 +109,7 @@ def test_przebieg_mieszany_sposobow_odmawia(conn):
     _profil(conn, obowiazuje_od=date(2026, 4, 1), zaliczki_sposob="uproszczone")
     _remanent(conn)
     with pytest.raises(PodatkiError) as blad:
-        deklaracja.wylicz_narastajaco(conn, "2026-03", "2026-04", rok=2026, rok_startu=2020)
+        deklaracja.wylicz_narastajaco(conn, "2026-03", "2026-04", rok=2026, od_dzialalnosci=date(2020, 1, 1))
     assert blad.value.kod == "podatki.sposob_zaliczek_nieobslugiwany"
 
 
@@ -117,7 +117,7 @@ def test_miesieczne_bez_wyboru_licza_jak_dotychczas(conn):
     _profil(conn)
     _remanent(conn)
     _przychod(conn, "2026-01", "10000")
-    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", rok=2026, rok_startu=2020)
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", rok=2026, od_dzialalnosci=date(2020, 1, 1))
     assert wynik.zaliczka_biezaca > Decimal("0")
 
 
@@ -150,7 +150,7 @@ def test_kwartalne_liniowy_za_pierwszy_kwartal_2027_to_5700_zl(conn):
         _przychod(conn, miesiac, "10000", rok=2027)
 
     wyniki = {
-        m: deklaracja.wylicz_narastajaco(conn, "2027-01", m, rok=2027, rok_startu=2020)
+        m: deklaracja.wylicz_narastajaco(conn, "2027-01", m, rok=2027, od_dzialalnosci=date(2020, 1, 1))
         for m in ("2027-01", "2027-02", "2027-03")
     }
     assert wyniki["2027-01"].zaliczka_biezaca == Decimal("0")
@@ -193,7 +193,7 @@ def test_uproszczone_liniowy_obniza_zaliczke_o_19_procent_skladki_zaplaconej_w_m
 
     def zaliczka(miesiac: str) -> Decimal:
         wynik = deklaracja.wylicz_narastajaco(
-            conn, "2027-01", miesiac, rok=2027, rok_startu=2020
+            conn, "2027-01", miesiac, rok=2027, od_dzialalnosci=date(2020, 1, 1)
         )
         return wynik.zaliczka_biezaca
 

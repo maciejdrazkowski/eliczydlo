@@ -78,9 +78,6 @@ class DaneRoczneP36:
     #: Składki społeczne właściciela zapłacone w roku (kasowo), odejmowane od
     #: `dochod_roczny` przed podstawą (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT).
     odliczenie_skladek_spolecznych: Decimal
-    #: Składka zdrowotna ZAPŁACONA w roku (kasowo). Skala jej nie odlicza od dochodu, więc
-    #: to górna granica zwrotu nadwyżki ulgi na dzieci (art. 27f ust. 9 pkt 2 ustawy o PIT).
-    skladka_zdrowotna_zaplacona_w_roku: Decimal
     #: Dochód z DZIAŁALNOŚCI do podstawy: `dochod_roczny` po składkach społecznych nie mniej niż zero,
     #: NIE zaokrąglony. Strata nie kompensuje dochodu z pracy. Danina bierze
     #: tę liczbę, żeby zaokrąglić sumę z PIT-11 raz (art. 63 Ordynacji).
@@ -144,12 +141,12 @@ def formy_wystepujace_w_roku(conn: sqlite3.Connection, rok: int) -> set[str]:
     miesiącach byłaby trzecim miejscem liczącym to samo pytanie — stąd
     ta funkcja, nie nowa."""
     return {
-        deklaracja.forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+        deklaracja.forma_w_okresie(conn, m)
         for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok)
     }
 
 
-def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None) -> DaneRoczneP36:
+def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     """Liczy komplet danych do PIT-36 za `rok` — WYŁĄCZNIE dla roku, w
     którym CAŁY okres (od miesiąca startowego księgi do grudnia) ma formę
     'skala'. Wymaga:
@@ -191,9 +188,7 @@ def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None)
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
-    wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, f"{rok}-12", rok=rok, rok_startu=rok_startu
-    )
+    wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
     # (kpir.zamkniecie_roku) muszą się zgadzać z akumulacją miesiąc po miesiącu
@@ -271,7 +266,6 @@ def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None)
         korekta_remanentowa=korekta_remanentowa,
         dochod_roczny=dochod_roczny,
         odliczenie_skladek_spolecznych=odliczenie_skladek_spolecznych,
-        skladka_zdrowotna_zaplacona_w_roku=wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco,
         dochod_dzialalnosci=dochod_dzialalnosci,
         podstawa_przed_strata=podstawa_przed_strata,
         strata_odliczona=strata_odliczona,

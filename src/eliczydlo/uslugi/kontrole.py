@@ -294,7 +294,6 @@ def prog_skali(
     *,
     dzisiaj: date,
     miesiac_startowy: str,
-    rok_startu: int,
     miesiac_docelowy: str | None = None,
 ) -> ProgSkali | None:
     """Fakty o progu skali albo `None`, gdy kontroli dziś nie ma.
@@ -311,12 +310,11 @@ def prog_skali(
     z nią rozjechać."""
     if miesiac_docelowy is None:
         miesiac_docelowy = f"{dzisiaj.year:04d}-{dzisiaj.month:02d}"
-    pierwszy_dzien = date(int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1)
-    if podatki_deklaracja.forma_na_dzien(conn, pierwszy_dzien) != "skala":
+    if podatki_deklaracja.forma_w_okresie(conn, miesiac_docelowy) != "skala":
         return None
     try:
         wynik = podatki_deklaracja.wylicz_narastajaco(
-            conn, miesiac_startowy, miesiac_docelowy, rok=dzisiaj.year, rok_startu=rok_startu
+            conn, miesiac_startowy, miesiac_docelowy, rok=dzisiaj.year
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.forma_opodatkowania_nieobslugiwana":
@@ -330,7 +328,7 @@ def prog_skali(
     if wynik.dochod_narastajaco > prog:
         for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
             czesciowy = podatki_deklaracja.wylicz_narastajaco(
-                conn, miesiac_startowy, m, rok=dzisiaj.year, rok_startu=rok_startu
+                conn, miesiac_startowy, m, rok=dzisiaj.year
             )
             if czesciowy.dochod_narastajaco > prog:
                 miesiac_przekroczenia = m

@@ -148,7 +148,7 @@ class PozycjeZeznania:
 
 
 def zaliczki_miesieczne(
-    conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None
+    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
 ) -> tuple[ZaliczkaMiesiaca, ...]:
     """Zaliczka należna i zapłacona za każdy miesiąc roku od pierwszego
     miesiąca z wpisami KPiR (ten sam start co `pit36l_roczny.wylicz`).
@@ -167,7 +167,7 @@ def zaliczki_miesieczne(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=poprzedni
         )
     for miesiac in miesiace:
-        w = deklaracja.wylicz_narastajaco(conn, start, miesiac, rok=rok, rok_startu=rok_startu)
+        w = deklaracja.wylicz_narastajaco(conn, start, miesiac, rok=rok, od_dzialalnosci=od_dzialalnosci)
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac
         )

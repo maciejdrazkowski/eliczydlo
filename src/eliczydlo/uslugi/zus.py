@@ -325,13 +325,14 @@ def _zdrowotna_wlasciciela(
     okres: str,
     tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
     podstawa_minimalna: Decimal,
+    od_dzialalnosci: date,
 ) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal | None]:
     """Składka zdrowotna właściciela za `okres` i jej podstawa (dochód, nie mniej
     niż podstawa minimalna). Ta sama dla `dra_kedu` i dla właściciela w DRA
     płatnika, żeby obie deklaracje niosły te same kwoty. Ryczałt liczy składkę z
     przychodów ewidencji (`_zdrowotna_ryczalt`), a nie z dochodu."""
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
-    if deklaracja.forma_na_dzien(conn, pierwszy_dzien) == "ryczalt":
+    if deklaracja.forma_w_okresie(conn, okres, od_dzialalnosci) == "ryczalt":
         wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu = _zdrowotna_ryczalt(conn, okres)
         # Ta sama zasada co dla liniowego, bez minimum: podstawa ryczałtu to już 60 % i więcej
         # przeciętnego wynagrodzenia (art. 81 ust. 2f), a nie podstawa minimalna.
@@ -346,7 +347,7 @@ def _zdrowotna_wlasciciela(
             )
         return wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, okres, skladki_spoleczne=tryb.odliczenie_pit
+        conn, okres, skladki_spoleczne=tryb.odliczenie_pit, od_dzialalnosci=od_dzialalnosci
     )
     podstawa = max(wynik.dochod_podstawy, podstawa_minimalna)
     # Sprawdzenie niezależne od `deklaracja`: składka = stopa × podstawa, nie
@@ -490,7 +491,7 @@ def _zbuduj_dra(
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
+    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna, cfg.data_rozpoczecia)
     # Składka zdrowotna wspólnika jest odrębna od JDG i idzie do DRA przy każdym wyborze tytułu
     # (wspólnik z tytułem JDG płaci tylko zdrowotną); okres wspólnika bez pełnego miesiąca odmawia w `skladka_zdrowotna_za_miesiac`.
     wspolnik_skladka = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien)
@@ -930,7 +931,9 @@ def _platnik_jdg(
     minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
-    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
+    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(
+        conn, okres, tryb, minimalna, cfg.data_rozpoczecia
+    )
     if tryb.budzet_suma != 0:
         raise NieprawidloweDaneError(
             f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). "
@@ -1197,8 +1200,13 @@ def _dane_platnika(
     # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
     # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
     if not zbiory and not _umowy_z_obowiazkiem(conn, miesiac):
+        # Zatwierdzona lista ma pozycje (pusta nie przechodzi zatwierdzenia), a `_zbierz_osoby` pomija tylko
+        # wypłaty bez kodu tytułu, więc zbiór pusty znaczy: same wypłaty bez tytułu.
         raise NieprawidloweDaneError(
-            "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
+            f"Zatwierdzone listy z wypłatą w {okres} mają tylko wypłaty bez tytułu do ubezpieczeń "
+            "(umowa o dzieło: art. 6 ust. 1 ustawy o systemie ubezpieczeń społecznych jej nie wymienia), "
+            "więc DRA z tych list nie powstaje.",
+            kod="zus.dra_rca_bez_tytulu",
         )
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None

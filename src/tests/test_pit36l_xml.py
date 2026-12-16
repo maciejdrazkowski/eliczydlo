@@ -765,10 +765,10 @@ def _ksiega_2026(conn: sqlite3.Connection, zdarzenia: list[tuple[str, str]]) -> 
 
 
 def _zeznanie_z_bazy(
-    conn: sqlite3.Connection, *, rok_startu: int | None = None
+    conn: sqlite3.Connection, *, od_dzialalnosci: date | None = date(2026, 1, 1)
 ) -> tuple[DaneRoczneP36L, tuple[pit36l_xml.ZaliczkaMiesiaca, ...], bytes]:
-    dane = pit36l_roczny.wylicz(conn, 2026, rok_startu=rok_startu)
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, 2026, rok_startu=rok_startu)
+    dane = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=od_dzialalnosci)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, 2026, od_dzialalnosci=od_dzialalnosci)
     stawka = stawki.pobierz_modul_stawek(2026).PIT_LINIOWY_STAWKA
     poz = pit36l_xml.pozycje(
         dane,
@@ -963,7 +963,7 @@ def test_zaliczki_kwartalne_zaznaczone_w_p17_przed_poz_28_i_raty_za_kwartaly(con
     _profil_sposob(conn, "kwartalne")
     _ksiega_sierpien_grudzien(conn)
 
-    dane, zaliczki, xml = _zeznanie_z_bazy(conn, rok_startu=2026)
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn)
 
     assert [(z.miesiac, z.nalezna) for z in zaliczki] == [
         (8, _D("0")),
@@ -989,7 +989,7 @@ def test_zaliczki_uproszczone_zaznaczone_w_p18_i_stale_jedna_dwunasta_podatku(co
     zaliczki_sposob.zapisz_podstawe(conn, rok=2026, dochod_r1=Decimal("120000"), dochod_r2=None)
     _ksiega_sierpien_grudzien(conn)
 
-    dane, zaliczki, xml = _zeznanie_z_bazy(conn, rok_startu=2020)
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn, od_dzialalnosci=date(2020, 1, 1))
 
     assert [z.nalezna for z in zaliczki] == [_D("1900")] * 5
     assert dane.zaliczki_nalezne_rocznie == _D("9500")

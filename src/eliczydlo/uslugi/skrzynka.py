@@ -635,16 +635,23 @@ def _termin_zestawienia_obrotow(dzien_bilansowy: date) -> date:
     return dzien_bilansowy + timedelta(days=85)
 
 
-def _termin_crbr(zdarzenie: date) -> date | None:
-    """Termin zgłoszenia do CRBR zmiany informacji, liczony od `zdarzenie` w dniach roboczych
-    (art. 60 ust. 1a i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy). Liczbę dni daje
-    reguła z rejestru: 7 do 9.11.2022, 14 od 10.11.2022. Przed 13.10.2019 reguły nie ma,
-    więc pozycja nie wiąże się z terminem, którego program nie zna."""
-    try:
-        dni = int(rejestr_regul.wartosc(rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH, zdarzenie))
-    except PodatkiError:
+#: Dopisek do terminu aktualizacji CRBR po zmianie w KRS. Zmiana zarządu sama nie zmienia danych z
+#: art. 59 (nazwy, siedziby, beneficjenta), więc program pokazuje termin z tym zastrzeżeniem, a nie obowiązek.
+_DOPISEK_CRBR_PO_ZMIANIE_KRS = (
+    "Aktualizacja jest potrzebna, gdy zmiana dotyczy danych z CRBR (nazwy, siedziby albo beneficjenta "
+    "rzeczywistego). Sama zmiana składu zarządu jej nie wywołuje, chyba że zarząd zastępuje beneficjenta "
+    "(art. 2 ust. 2 pkt 1 lit. a tiret piąte)."
+)
+
+
+def _termin_crbr(data_zdarzenia: date) -> date | None:
+    """Termin zgłoszenia albo aktualizacji w CRBR: 14 dni roboczych od zdarzenia (art. 60 ust. 1 pkt 1,
+    ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy). Zdarzenie sprzed wejścia w życie
+    rozdziału 6 nie rodzi obowiązku, więc nie ma terminu (`None`)."""
+    klucz = rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH
+    if data_zdarzenia < rejestr_regul.poczatek(klucz):
         return None
-    return dzien_roboczy_numer(zdarzenie, dni)
+    return dzien_roboczy_numer(data_zdarzenia, int(rejestr_regul.wartosc(klucz, data_zdarzenia)))
 
 
 def _terminy_zdarzen(
@@ -683,16 +690,20 @@ def _terminy_zdarzen(
             termin_crbr = _termin_crbr(zdarzenie.data)
             if termin_crbr is not None:
                 nieprzesuwane.append(
-                    (termin_crbr, f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}")
+                    (
+                        termin_crbr,
+                        f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
+                    )
                 )
         elif zdarzenie.rodzaj == "zbycie_udzialow":
             termin_crbr = _termin_crbr(zdarzenie.data)
             if termin_crbr is not None:
                 nieprzesuwane.append(
-                    (termin_crbr, f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}")
+                    (
+                        termin_crbr,
+                        f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}",
+                    )
                 )
-        # Wykreślenie z KRS nie rodzi zgłoszenia do CRBR: ustawa o przeciwdziałaniu praniu pieniędzy
-        # nie wymienia go wśród informacji zgłaszanych do rejestru (art. 59). Zdarzenie zostaje w dzienniku.
         elif zdarzenie.rodzaj == "zmiana_krs":
             nieprzesuwane.append(
                 (
@@ -700,6 +711,15 @@ def _terminy_zdarzen(
                     f"Zgłoszenie zmiany do KRS z {zdarzenie.data.isoformat()}",
                 )
             )
+            termin_crbr = _termin_crbr(zdarzenie.data)
+            if termin_crbr is not None:
+                nieprzesuwane.append(
+                    (
+                        termin_crbr,
+                        f"Aktualizacja CRBR po zmianie w KRS z {zdarzenie.data.isoformat()}\n"
+                        f"{_DOPISEK_CRBR_PO_ZMIANIE_KRS}",
+                    )
+                )
         elif zdarzenie.rodzaj == "umowa_spolki" and zdarzenie.forma == "s24":
             kwota = podatki_pcc.podatek_od_umowy_spolki(
                 zdarzenie.kapital_grosze or 0,
@@ -2445,9 +2465,11 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 #: Klucze, które liczy SPÓŁKA: stawki CIT, progi i limity strat CIT oraz progi
 #: ustawy o rachunkowości, według których spółka ustala swój status jednostki i
 #: obowiązek badania. `podatki.cit` i `uslugi.ksiegi` czytają je wprost z rejestru,
-#: nie przez moduł stawek roku.
+#: nie przez moduł stawek roku. Termin CRBR liczy tylko spółka: JDG nie jest podmiotem z art. 58
+#: ustawy o przeciwdziałaniu praniu pieniędzy.
 _KLUCZE_SPOLKI = frozenset(
     {
+        rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
@@ -3607,7 +3629,6 @@ def _pozycje_progu_skali(
             conn,
             dzisiaj=dzisiaj,
             miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
-            rok_startu=cfg.data_rozpoczecia.year,
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":

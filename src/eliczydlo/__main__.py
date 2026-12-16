@@ -3187,8 +3187,8 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
             conn,
             miesiac_startowy=miesiac_startowy,
             miesiac_docelowy=args.miesiac,
+            od_dzialalnosci=cfg.data_rozpoczecia,
             nip_firmy=cfg.firma_nip,
-            rok_startu=cfg.data_rozpoczecia.year,
         )
     except (ValueError, RuntimeError) as e:
         # Odmowy domeny: brak reguł albo stawek, forma bez wydruku, tryb
@@ -6914,7 +6914,7 @@ def _polecenie_podatki_pit36l(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        dane = pit36l_roczny.wylicz(conn, args.rok, rok_startu=cfg.data_rozpoczecia.year)
+        dane = pit36l_roczny.wylicz(conn, args.rok, od_dzialalnosci=cfg.data_rozpoczecia)
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         conn.close()

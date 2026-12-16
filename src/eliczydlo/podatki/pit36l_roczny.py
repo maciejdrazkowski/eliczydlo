@@ -31,8 +31,8 @@ zapłaconych w całym roku.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
 from datetime import date
+from dataclasses import dataclass
 from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
@@ -113,7 +113,9 @@ class DaneRoczneP36L:
         return abs(self.kwota_do_doplaty)
 
 
-def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None) -> DaneRoczneP36L:
+def wylicz(
+    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+) -> DaneRoczneP36L:
     """Liczy komplet danych do PIT-36L za `rok`. Wymaga zapisanych obu
     remanentów (poczatkowy, koncowy) dla `rok` I każdego miesiąca roku
     FORMALNIE ZAMKNIĘTEGO (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
@@ -133,10 +135,6 @@ def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None)
     `podatki.stawki.pobierz_modul_stawek(rok)` — brak modułu stawek dla
     `rok` podnosi `podatki.brak_stawek_dla_roku` tu, zanim ruszy choćby odczyt
     remanentów. Nigdy cichy powrót do stawek innego roku.
-
-    `rok_startu` to rok rozpoczęcia działalności z konfiguracji. Zaliczki kwartalne i
-    uproszczone go wymagają (art. 44 ust. 3h i 6e); przy zaliczkach miesięcznych nie jest
-    potrzebny, więc brak go nie blokuje.
 
     NAPRAWIONE (ten sam kształt braku co wyżej):
     do tego dnia funkcja nie sprawdzała w ogóle, czy 'rok' ma jedną
@@ -160,7 +158,7 @@ def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None)
         poczatek_segmentu = ""
         poprzedni_miesiac = ""
         for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok):
-            f = deklaracja.forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+            f = deklaracja.forma_w_okresie(conn, m)
             if f != forma_segmentu:
                 if forma_segmentu is not None:
                     segmenty.append(
@@ -191,7 +189,7 @@ def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, f"{rok}-12", rok=rok, rok_startu=rok_startu
+        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL

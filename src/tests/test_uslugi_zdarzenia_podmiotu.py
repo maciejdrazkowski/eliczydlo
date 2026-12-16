@@ -198,6 +198,37 @@ def test_zmiana_krs_7_dni_bez_przesuniecia(spolka):
     assert (date(2027, 3, 13), "Zgłoszenie zmiany do KRS z 2027-03-06") in _terminy(cfg, conn, date(2027, 3, 7))
 
 
+def test_zmiana_krs_daje_aktualizacje_crbr_14_dni_roboczych(spolka):
+    """Zmiana w KRS 6.03.2027 (sobota): 14 dni roboczych po dniu zdarzenia to 25.03.2027
+    (8-12.03, 15-19.03, 22-25.03; w tym czasie nie ma świąt), termin nieprzesuwany. Dopisek mówi,
+    że sama zmiana zarządu aktualizacji nie wywołuje."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zmiana_krs", data=date(2027, 3, 6), kontekst=_kontekst())
+    terminy = _terminy(cfg, conn, date(2027, 3, 7))
+    assert any(
+        d == date(2027, 3, 25)
+        and opis.startswith("Aktualizacja CRBR po zmianie w KRS z 2027-03-06")
+        and "Sama zmiana składu zarządu" in opis
+        for d, opis in terminy
+    )
+
+
+def test_wykreslenie_nie_daje_terminu_crbr(spolka):
+    """Wykreślenie z KRS nie jest zdarzeniem z art. 60 ust. 1 i 1a: ustawa nie nakłada na nie zgłoszenia
+    do CRBR, więc skrzynka nie dopisuje żadnego terminu CRBR."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wykreslenie", data=date(2027, 3, 1), kontekst=_kontekst())
+    assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2027, 2, 26)))
+
+
+def test_zdarzenie_przed_rozdzialem_6_nie_rodzi_terminu_crbr(spolka):
+    """Rozdział 6 ustawy wchodzi w życie 13.10.2019 (art. 194 i 195). Wpis z 2.09.2019 nie ma obowiązku
+    CRBR, bo 14 dni roboczych wypadłoby 20.09.2019 (3-6, 9-13, 16-20.09), a przepis tego dnia jeszcze nie działał."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2019, 9, 2), kontekst=_kontekst())
+    assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2019, 9, 3)))
+
+
 def test_uchwala_daje_zatwierdzenie_zois_i_krs(spolka):
     """Rok 2026 (bilans 31.12.2026): ZOiS 85 dni po bilansie = 26.03.2027,
     zatwierdzenie 6 miesięcy = 30.06.2027, KRS 15 dni od uchwały 30.06.2027 = 15.07.2027."""

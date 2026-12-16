@@ -360,7 +360,9 @@ def _pit_i_zdrowotna_miesiaca(
             ),
         )
     try:
-        podatki_profil.obowiazujacy(conn, _pierwszy_dzien(okres))
+        podatki_profil.obowiazujacy(
+            conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+        )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
             raise
@@ -524,7 +526,9 @@ def _zaliczka_miesiaca(
     jako `NieznanaMiesiaca` (wyjątek wewnętrzny tej funkcji zbierania,
     nie klasa błędów programu: nie wychodzi poza moduł)."""
     try:
-        podatki_profil.obowiazujacy(conn, _pierwszy_dzien(okres))
+        podatki_profil.obowiazujacy(
+            conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+        )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
             raise
