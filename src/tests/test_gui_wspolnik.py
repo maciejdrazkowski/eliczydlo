@@ -103,3 +103,39 @@ def test_skladka_wspolnika_bez_wartosci_na_rok_pokazuje_odmowe_w_panelu(
     qtbot.waitUntil(lambda: "Nie wykonano" in panel._komunikat.text(), timeout=10000)
     assert "2027" in panel._komunikat.text()
     assert pokazane and "przeciętnego" in pokazane[0]
+
+
+def test_wykreslenie_z_panelu_zamyka_okres_wspolnika_w_bazie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+
+    panel._pole_wykreslenie.setText("2027-06-30")
+    panel._przycisk_wykreslenie.click()
+    qtbot.waitUntil(lambda: "Zapisano wykreślenie wspólnika z KRS" in panel._komunikat.text(), timeout=10000)
+
+    assert _wiersze_okresow(sciezka_bazy) == [("2027-03-01", "2027-06-30")]
+
+
+def test_wykreslenie_bez_otwartego_okresu_odmawia_i_nic_nie_zapisuje(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.dialogi_wspolnik.pokaz_blad_domenowy", lambda _ekran, wyjatek: pokazane.append(str(wyjatek))
+    )
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wykreslenie.setText("2027-06-30")
+    panel._przycisk_wykreslenie.click()
+    qtbot.waitUntil(lambda: "Nie wykonano" in panel._komunikat.text(), timeout=10000)
+
+    assert "Nie ma otwartego okresu wspólnika do zamknięcia" in panel._komunikat.text()
+    assert pokazane and "Nie ma otwartego okresu wspólnika" in pokazane[0]
+    assert _wiersze_okresow(sciezka_bazy) == []

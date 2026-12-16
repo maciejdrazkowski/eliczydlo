@@ -24,13 +24,22 @@ import ast
 import inspect
 from pathlib import Path
 
+from datetime import date
+from decimal import Decimal
+
 from eliczydlo.core import config as core_config
+from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens import estonski as estonski_modul
 from eliczydlo.gui.screens.estonski import EkranEstonski
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import estonski as podatki_estonski
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import estonski as uslugi_estonski
+from tests.conftest import kontekst_testowy
+from tests.estonski_pomocnicze import spolka_pozostala_do_2025
 
 
 def test_ekran_nie_importuje_decimal():
@@ -111,6 +120,162 @@ def test_klik_zapisz_odpowiedzi_woła_adapter_z_zaznaczeniami(
         assert odpowiedzi["brak_sprawozdan_msr"] is True
         assert odpowiedzi["brak_wylaczen_art_28k"] is True
         assert odpowiedzi["zatrudnienie_lub_wydatki"] is False
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+_OKRES = date(2026, 1, 1)
+
+
+def _przygotuj(wynik, *, zawiadomienie: bool = False, podstawa: bool = False) -> int | None:
+    """Stan spółki przed klikaniem: kartoteka CIT przed ryczałtem, komplet oświadczeń za 2026, a
+    opcjonalnie ZAW-RD i pozycja podziału zysku. Zwraca id pozycji, gdy ją dopisano.
+    Zapisy idą tymi samymi usługami co CLI, bo testowany jest przycisk, a nie przygotowanie."""
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        spolka_pozostala_do_2025(conn)
+        uslugi_estonski.zapisz_oswiadczenia(
+            conn,
+            kontekst=kontekst_testowy("oświadczenia"),
+            okres_od=_OKRES,
+            odpowiedzi={o.kod: True for o in podatki_estonski.OSWIADCZENIA},
+        )
+        if zawiadomienie:
+            uslugi_estonski.zloz_zawiadomienie(
+                conn,
+                kontekst=kontekst_testowy("ZAW-RD"),
+                okres_od=_OKRES,
+                data_zlozenia=date(2026, 1, 20),
+                status_stawki="maly",
+                data_rozpoczecia=date(2026, 1, 1),
+                dzisiaj=date(2026, 1, 25),
+            )
+        if not podstawa:
+            return None
+        pozycja = uslugi_estonski.dodaj_podstawe(
+            conn,
+            kontekst=kontekst_testowy("podział"),
+            rodzaj="podzielony_zysk",
+            data=date(2027, 6, 30),
+            kwota=Decimal("100000"),
+            rok_zysku=2026,
+            opis="Uchwała nr 1/2027",
+        )
+        return pozycja.podstawa.id
+    finally:
+        conn.close()
+
+
+def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._od_zaw.setText("2026-01-01")
+        ekran._data_zlozenia.setText("2026-01-20")
+        ekran._stawka.setCurrentIndex(ekran._stawka.findData("maly"))
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_ZAW, timeout=10000):
+            ekran._przycisk_zaw.click()
+
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            zawiadomienia = conn.execute(
+                "SELECT okres_od, data_zlozenia, status_stawki FROM estonski_zawiadomienie"
+            ).fetchall()
+            profil = uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1))
+        finally:
+            conn.close()
+        assert [tuple(z) for z in zawiadomienia] == [("2026-01-01", "2026-01-20", "maly")]
+        assert profil.status_podatnika == "ryczalt"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_podstawa_z_ekranu_liczy_ryczalt_i_termin_wplaty(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Podział 100 000 zł za 2026 uchwalony 30.06.2027: ryczałt 10 % = 10 000 zł, wpłata do 31.03.2028,
+    # czyli do końca trzeciego miesiąca roku następnego (ten sam rachunek co w test_uslugi_estonski).
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("podzielony_zysk"))
+        ekran._data_podstawy.setText("2027-06-30")
+        ekran._kwota.setText("100000,00")
+        ekran._rok_zysku.setText("2026")
+        ekran._opis.setText("Uchwała nr 1/2027")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_PODSTAWA, timeout=10000):
+            ekran._przycisk_podstawa.click()
+
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            pozycje = conn.execute(
+                "SELECT rodzaj, data, rok_zysku, kwota_grosze, ryczalt_grosze, termin_wplaty FROM estonski_podstawa"
+            ).fetchall()
+        finally:
+            conn.close()
+        assert [tuple(p) for p in pozycje] == [
+            ("podzielony_zysk", "2027-06-30", 2026, 10000000, 1000000, "2028-03-31"),
+        ]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_wplata_z_ekranu_podbija_zaplacono_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    dwa = dwa_podmioty_jdg_i_spolka
+    pozycja_id = _przygotuj(dwa.spolka, zawiadomienie=True, podstawa=True)
+    assert pozycja_id is not None
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._nr_pozycji.setText(str(pozycja_id))
+        ekran._kwota_wplaty.setText("10000")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_ZAPLATA, timeout=10000):
+            ekran._przycisk_zaplata.click()
+
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            zaplacono = conn.execute(
+                "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = ?", (pozycja_id,)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        # Wpłata 10 000 zł równa się należnemu ryczałtowi pozycji: nadpłaty nie ma, więc zapis przechodzi.
+        assert zaplacono == 1000000
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # CIT-8E za 2027 (pierwszy rok wzoru), wypełniony 10.01.2028: plik i wpis w dzienniku są skutkiem.
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True, podstawa=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._rok.setValue(2027)
+        ekran._imie.setText("Jan")
+        ekran._nazwisko.setText("Kowalski")
+        ekran._data_wypelnienia.setText("2028-01-10")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_CIT8E, timeout=20000):
+            ekran._przycisk_cit8e.click()
+
+        cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+        plik = cfg.sciezka("biezace") / "2027" / "cit" / "CIT-8E_2027.xml"
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            wpisy = conn.execute(
+                "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", ("estonski.cit8e.generuj",)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert plik.is_file()
+        assert wpisy == 1
     finally:
         watek.zatrzymaj()
         watek.wait()

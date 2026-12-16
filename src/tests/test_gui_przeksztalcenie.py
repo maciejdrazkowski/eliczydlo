@@ -6,13 +6,14 @@ w bazie zakłada test przed startem wątku, bo sekcja pokazuje stan z bazy, a ni
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QDialog, QMessageBox  # noqa: E402
 
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
@@ -121,3 +122,53 @@ def test_wykaz_bez_skladnikow_mowi_zdaniem(qtbot, tmp_path, pomost_zadan, urucho
 
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert komunikaty == ["Na dzień zakończenia nie ma składników majątku w ewidencji."]
+
+
+def _potwierdz_dialogi(monkeypatch, *, data_wpisu: date | None = None, wiersze: tuple[str, ...] = (), pusty=False):
+    """Dialogi są modalne: zamiast `exec` zwracają zaakceptowanie z podanymi danymi, a pytanie tak."""
+    if data_wpisu is not None:
+        monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "data", lambda self: data_wpisu)
+    else:
+        monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: wiersze)
+        monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: pusty)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+
+def test_zapis_wpisu_z_ekranu_wpisuje_date_do_bazy_i_dziennika(qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch):
+    cfg, watek = uruchom_watek(z_wpisem=False)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    _potwierdz_dialogi(monkeypatch, data_wpisu=WPIS)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_PRZ_ZAPISZ):
+        ekran._przeksztalcenie._zapisz_wpis()
+
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        wpisy = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie").fetchall()
+        dziennik = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", ("przeksztalcenie",)).fetchone()[0]
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wpisy] == [("2027-07-01",)]
+    assert dziennik == 1
+
+
+def test_spis_z_ekranu_zapisuje_remanent_koncowy_na_dzien_wpisu(qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch):
+    # Jedna pozycja: 1 szt. po 4000 zł netto, VAT 23 %. Spis z natury na 1.07.2027 to 4000 zł (remanent końcowy).
+    cfg, watek = uruchom_watek(z_wpisem=True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    _potwierdz_dialogi(monkeypatch, wiersze=("Towar:1:szt:4000:23",), pusty=False)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_PRZ_SPIS):
+        ekran._przeksztalcenie._zapisz_spis()
+
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        remanenty = conn.execute("SELECT wartosc FROM remanent WHERE typ = 'koncowy'").fetchall()
+    finally:
+        conn.close()
+    assert len(remanenty) == 1
+    assert Decimal(remanenty[0][0]) == Decimal("4000")
