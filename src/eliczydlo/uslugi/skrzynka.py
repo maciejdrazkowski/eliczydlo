@@ -2250,6 +2250,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_NISKI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_SREDNI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_WYSOKI,
+        # Przeciętne wynagrodzenie do składki zdrowotnej ryczałtu: składkę ryczałtu liczy tylko JDG na ryczałcie.
+        rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_STAWKA_EMERYTALNA,
