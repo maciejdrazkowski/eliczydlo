@@ -33,6 +33,7 @@ from tests.conftest import (
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
     oznacz_podmiot,
+    oznacz_profil_vat,
     zasiej_zbieg_tytulow,
 )
 
@@ -81,9 +82,9 @@ def _skrot(sciezka: Path) -> str:
 
 
 def _dane_fikcyjne(conn: sqlite3.Connection, katalog: Path) -> None:
-    """Fikcyjne wiersze: faktura sprzedaży, faktura zakupu i zbieg tytułów dla
-    zaliczki. Ścieżki plików leżą pod `katalog`, żeby test mógł sprawdzić, że
-    do wyniku nie wychodzą."""
+    """Fikcyjne wiersze: faktura sprzedaży, faktura zakupu, profil podatkowy i zbieg
+    tytułów dla zaliczki (bez profilu zaliczka odmawia). Ścieżki plików leżą pod
+    `katalog`, żeby test mógł sprawdzić, że do wyniku nie wychodzą."""
     conn.execute(
         "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, status, "
         "data_wystawienia, sprzedawca_nip, nabywca_nip, nabywca_nazwa, brutto, "
@@ -100,6 +101,7 @@ def _dane_fikcyjne(conn: sqlite3.Connection, katalog: Path) -> None:
         "'123.00', 'PLN', ?)",
         (NIP_TESTOWY_SPOLKA, NIP_TESTOWY, str(katalog / "xml" / "ZK-1.xml")),
     )
+    oznacz_profil_vat(conn, kod_urzedu_skarbowego="0202", nazwa_urzedu="Urząd Skarbowy w Bolesławcu")
     zasiej_zbieg_tytulow(conn)
 
 

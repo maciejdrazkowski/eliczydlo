@@ -350,10 +350,13 @@ class EkranVatJpk(QWidget):
         pasek_okres.addWidget(self._pole_okres)
         pasek_okres.addWidget(self._przycisk_pokaz)
         pasek_okres.addWidget(self._przycisk_generuj_v7m)
-        pasek_okres.addWidget(self._wybor_zwrotu)
-        pasek_okres.addWidget(self._przycisk_uzgodnij)
         pasek_okres.addStretch()
         pasek_okres.addWidget(self._przycisk_wyslij)
+        # Zwrot nadwyżki i uzgodnienie w osobnym wierszu: w pasku okresu rozsadzały szerokość ekranu.
+        pasek_zwrotu = QHBoxLayout()
+        pasek_zwrotu.addWidget(self._wybor_zwrotu)
+        pasek_zwrotu.addWidget(self._przycisk_uzgodnij)
+        pasek_zwrotu.addStretch()
 
         #: Stan 6 — bramka JPK nie odpowiedziała, wysyłka nie ma
         #: rozstrzygnięcia (patrz docstring modułu, sekcja „Stan 6").
@@ -383,6 +386,7 @@ class EkranVatJpk(QWidget):
         self._grupa_okres = QGroupBox("Rejestry VAT i JPK_V7M za okres")
         uklad_grupy_okres = QVBoxLayout(self._grupa_okres)
         uklad_grupy_okres.addLayout(pasek_okres)
+        uklad_grupy_okres.addLayout(pasek_zwrotu)
         # Uzasadnienie korekty w osobnym wierszu: w pasku okresu rozsadzało szerokość ekranu.
         pasek_uzasadnienia = QHBoxLayout()
         pasek_uzasadnienia.addWidget(QLabel("Uzasadnienie korekty:"))

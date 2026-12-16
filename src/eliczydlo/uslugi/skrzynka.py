@@ -1991,6 +1991,10 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
         # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
         rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
+        # Limit dni wynagrodzenia za czas choroby (art. 92 § 1 pkt 1 i § 5 Kodeksu pracy)
+        # dotyczy każdego pracodawcy, więc listy płac JDG i spółki czytają go tak samo.
+        rejestr_regul.CHOROBOWE_LIMIT_DNI,
+        rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50,
     }
 )
 

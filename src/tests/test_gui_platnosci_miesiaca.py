@@ -19,6 +19,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -211,7 +212,8 @@ def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost
         ]
         # Odmowa PIT i VAT niesie powód w nazwie, bez odbiorcy; składka nie idzie do urzędu.
         assert "Żaden profil podatkowy" in nazwy[0]
-        assert "Żaden profil podatkowy" in nazwy[2]
+        # VAT bez profilu nie ma kwoty; powód odmowy niesie `powod_braku_kwoty` (kod QR), wiersz zostaje nazwany „VAT”.
+        assert nazwy[2] == "VAT"
         assert odbiorcy[0] == "" and odbiorcy[2] == ""
         assert odbiorcy[1] == "—"
     finally:
@@ -374,6 +376,32 @@ def _zasiej_vat_okresu(sciezka_bazy) -> None:
         conn.close()
 
 
+def _zasiej_przychod_okresu(sciezka_bazy) -> None:
+    """Przychód w `OKRES`: bez dochodu zaliczka PIT wychodzi 0 zł, a kod QR zaliczki odmawia
+    („nic nie zostało do zapłaty”), więc przycisk nie pokazałby podglądu."""
+    from eliczydlo.kpir import model as kpir_model
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=ROK, data_spisu=date(ROK, 7, 14), wartosc=Decimal("0")
+        )
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=ROK,
+            miesiac=OKRES,
+            data_zdarzenia=date(ROK, 8, 20),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura testowa",
+            kwota_netto=Decimal("10000.33"),
+            nip_pracodawcow=[],
+        )
+    finally:
+        conn.close()
+
+
 def test_adapter_zapisz_kod_qr_przelewu_zapisuje_png(tmp_path, conn, kontekst):
     """`gui.polecenia.zapisz_kod_qr_przelewu` to TEN SAM adapter, który woła
     strona (CLI idzie wprost do `uslugi.przelew_qr.generuj`): plik PNG w
@@ -442,7 +470,8 @@ def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(qtbot, tmp_path, pomos
     ekran: przy podatku liniowym symbol `PPL` (`uslugi.podatki.symbol_zaliczki_pit`)."""
     from PySide6.QtCore import Qt
 
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    _zasiej_przychod_okresu(sciezka_bazy)
     try:
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)

@@ -269,25 +269,8 @@ def test_zapis_doplaty_pokazuje_tytul_przelewu_w_potwierdzeniu(
 ):
     """Po zapisie dopłaty z zeznania okno pokazuje tytuł przelewu z formularzem zależnym od
     formy na koniec roku (liniowy: PIT-36L, okres RRR), ten sam co CLI i strona."""
-    from eliczydlo.podatki import profil as podatki_profil
-
+    # Profil liniowy z fikstury `watek_gotowy` już obowiązuje od 1.01.2026; tytuł zależy od formy, nie od statusu VAT.
     cfg, watek = watek_gotowy
-    # Profil zapisuje osobne połączenie: `watek.conn` należy do wątku bazy i nie zapisuje z wątku głównego.
-    conn = db.polacz(tmp_path / "test.db")
-    try:
-        podatki_profil.zapisz(
-            conn,
-            obowiazuje_od=date(2026, 1, 1),
-            forma_opodatkowania="liniowy",
-            status_vat="zwolniony",
-            czestotliwosc_jpk="miesieczna",
-            kod_urzedu_skarbowego="2213",
-            nazwa_urzedu="Urząd Skarbowy Testowy",
-            adres_urzedu="ul. Testowa 1, 00-001 Testowo",
-        )
-        conn.commit()
-    finally:
-        conn.close()
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)

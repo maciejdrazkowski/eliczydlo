@@ -95,7 +95,12 @@ def baza(tmp_path: Path) -> Generator[sqlite3.Connection, None, None]:
     conn = db.polacz(tmp_path / "eliczydlo.db")
     db.migruj(conn)
     oznacz_podmiot(conn, nip=NIP_FIRMY, nazwa=NAZWA_FIRMY)
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(
+        conn,
+        status_vat="niezarejestrowany",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+    )
     zasiej_zbieg_tytulow(conn)
     yield conn
     conn.close()
