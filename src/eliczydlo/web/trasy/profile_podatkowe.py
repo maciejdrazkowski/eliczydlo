@@ -34,6 +34,8 @@ FORMY = (("liniowy", "PIT liniowy"), ("skala", "Skala podatkowa"), ("ryczalt", "
 STATUSY_VAT = (("czynny", "Czynny"), ("zwolniony", "Zwolniony"), ("niezarejestrowany", "Niezarejestrowany"))
 CZESTOTLIWOSCI_JPK = (("miesieczna", "Miesięczna"), ("kwartalna", "Kwartalna"))
 METODY_KASOWE = (("tak", "Tak — metoda kasowa"), ("nie", "Nie"))
+#: Odpowiedź o powiązaniu kontrahenta (art. 23m ust. 1 pkt 4 PIT); puste pole to brak odpowiedzi.
+POWIAZANIE_KONTRAHENTA = (("tak", "Tak, podmiot powiązany"), ("nie", "Nie"))
 #: Sposób wpłat ryczałtu (art. 21 ust. 1 i 1a); domyślnie pierwsza pozycja, czyli reguła ustawy.
 WPLATY_RYCZALTU = (("miesieczna", "Miesięcznie (art. 21 ust. 1)"), ("kwartalna", "Kwartalnie (art. 21 ust. 1a i 1b)"))
 SPOSOBY_ZALICZEK = (
@@ -149,6 +151,8 @@ def profile_podatkowe(request: Request) -> Response:
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
             "token_kasowe_zawieszenie": operacje.nowy_token(),
+            "powiazanie_kontrahenta": POWIAZANIE_KONTRAHENTA,
+            "token_kontrahent_powiazany": operacje.nowy_token(),
         },
     )
 
@@ -428,6 +432,40 @@ def kasowe_zawieszenie(
         EKRAN,
         operacja="zawieszenie_kasowe",
         tytul="Metoda kasowa w okresie zawieszenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kontrahent-powiazany")
+def kontrahent_powiazany(
+    request: Request,
+    token_operacji: str = Form(""),
+    identyfikator: str = Form(""),
+    podmiot_powiazany: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"identyfikator kontrahenta": identyfikator, "podmiot powiązany": podmiot_powiazany})
+        if podmiot_powiazany not in ("tak", "nie"):
+            raise ValueError("Odpowiedz tak albo nie: czy kontrahent jest podmiotem powiązanym.")
+        polecenia.ustaw_podmiot_powiazany_kontrahenta(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: podmiot powiązany kontrahenta {identyfikator.strip()}"),
+            identyfikator=identyfikator,
+            podmiot_powiazany=podmiot_powiazany == "tak",
+        )
+        return (
+            f"Zapisano odpowiedź o powiązaniu kontrahenta {identyfikator.strip().upper()}: "
+            f"{podmiot_powiazany}."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="kontrahent_powiazany",
+        tytul="Podmiot powiązany kontrahenta",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

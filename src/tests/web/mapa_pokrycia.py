@@ -217,6 +217,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
+    "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
@@ -239,6 +240,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ewidencje_czasu_pracy_listy": Wpis("lista_plac", "5b"),
     "zapisz_ekwiwalent_urlopu_listy": Wpis("lista_plac", "5b"),
     "zatwierdz_liste_plac": Wpis("lista_plac", "5b"),
+    "ustaw_przekazanie_ppk_listy": Wpis("lista_plac", "5b"),
     "zaksieguj_liste_plac": Wpis("lista_plac", "5b"),
     # PIT-4R i PIT-11 płatnika (E5d): okno i strona, testy w `test_web_deklaracje_place.py`.
     # Odnotowanie ze strony idzie bajtami (`odnotuj_pit4r_z_bajtow`), a ta funkcja woła `odnotuj_pit4r`.

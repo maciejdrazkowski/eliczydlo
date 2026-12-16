@@ -13,6 +13,7 @@ domenowe przez `podatki.profil.czy_zawieszona` i `zawieszony_caly_okres`.
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -28,6 +29,10 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
+
+
+#: Kod kraju i identyfikator, tak jak kol. 5 KPiR (dla PL: „PL” + NIP).
+_IDENTYFIKATOR_KONTRAHENTA = re.compile(r"[A-Z]{2}[0-9A-Z]+")
 
 
 def _minimalny_okres_dni(na_dzien: date) -> int:
@@ -302,5 +307,43 @@ def ustaw_przychody_kasowe(
             encja_id=zawieszenie_id,
             dane_przed={"przychody_kasowe": wiersz[0]},
             dane_po={"przychody_kasowe": int(kasowe)},
+        )
+
+
+def ustaw_podmiot_powiazany(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    identyfikator: str,
+    podmiot_powiazany: bool,
+) -> None:
+    """Odpowiedź, czy kontrahent jest podmiotem powiązanym (art. 23m ust. 1 pkt 4 ustawy o
+    PIT). Bez niej program nie wie, czy przychód od tego kontrahenta jest z metody kasowej
+    (art. 14c ust. 5 pkt 1), więc przy odpowiedzi „tak” w okresie zawieszenia odmawia.
+    Zmiana trafia do dziennika z wartością poprzednią."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    klucz = identyfikator.strip().upper()
+    if not _IDENTYFIKATOR_KONTRAHENTA.fullmatch(klucz):
+        raise NieprawidloweDaneError(
+            f"„{identyfikator}” nie jest identyfikatorem kontrahenta. Wpisz kod kraju i numer "
+            "tak jak w KPiR, np. PL1234567890."
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT podmiot_powiazany FROM kontrahent_powiazany WHERE identyfikator = ?",
+            (klucz,),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO kontrahent_powiazany (identyfikator, podmiot_powiazany) VALUES (?, ?) "
+            "ON CONFLICT(identyfikator) DO UPDATE SET podmiot_powiazany = excluded.podmiot_powiazany",
+            (klucz, int(podmiot_powiazany)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="kontrahent_podmiot_powiazany",
+            encja="kontrahent_powiazany",
+            dane_przed={"podmiot_powiazany": None if wiersz is None else wiersz[0]},
+            dane_po={"podmiot_powiazany": int(podmiot_powiazany), "identyfikator": klucz},
         )
 

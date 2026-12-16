@@ -275,13 +275,16 @@ class WynikPozycji:
     natura: Decimal
     #: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) w części KUP pozycji; 0 bez udziału.
     kup_autorski: Decimal
-    #: Wpłata podstawowa pracodawcy (1,5%, art. 26 ust. 1 ustawy o PPK). Przychód pracownika
-    #: (art. 12 ust. 1 ustawy o PIT), więc wchodzi do podstawy zaliczki; nie wchodzi do podstawy E/R
-    #: (art. 26 ust. 5), a przez to do zdrowotnej (art. 81 ust. 1 ustawy o świadczeniach).
+    #: Wpłata podstawowa pracodawcy (1,5%, art. 26 ust. 1 ustawy o PPK): koszt pracodawcy tej listy. Przychodem
+    #: pracownika (art. 12 ust. 1 ustawy o PIT) staje się w miesiącu przekazania, w `ppk_przychod`; nie wchodzi
+    #: do podstawy E/R (art. 26 ust. 5), a przez to do zdrowotnej (art. 81 ust. 1 ustawy o świadczeniach).
     ppk_pracodawcy: Decimal
     #: Wpłata podstawowa uczestnika (2%, art. 27 ust. 1). Potrącana z wynagrodzenia po
     #: opodatkowaniu (art. 27 ust. 9), więc nie zmienia podstawy zaliczki, tylko netto.
     ppk_uczestnika: Decimal
+    #: Przychód PPK tej listy: wpłaty pracodawcy z przekazań, które przypadają na miesiąc wypłaty tej
+    #: listy (art. 11 ust. 1 i art. 12 ust. 1 ustawy o PIT). Wchodzi do podstawy zaliczki i limitu zwolnienia.
+    ppk_przychod: Decimal
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -336,6 +339,7 @@ def wylicz(
     bez_zaliczki: bool = False,
     minimum_za_okres: Decimal | None = None,
     ppk_uczestniczy: bool,
+    ppk_przychod: Decimal,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -358,8 +362,9 @@ def wylicz(
     `zwolniony` to przychód z art. 21 ust. 1 pkt 148, a `zwolniony_152_154` z pkt 152–154; oba liczy usługa
     z jednego rocznego limitu i oba zmniejszają podstawę zaliczki. Limit obejmuje też wpłatę PPK pracodawcy
     (przychód pracownika, art. 12 ust. 1 ustawy o PIT): najpierw zwolnienie idzie z wynagrodzenia, reszta z tej wpłaty.
-    `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata pracodawcy wchodzi do
-    przychodu i podstawy zaliczki, wpłata uczestnika tylko do netto.
+    `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata uczestnika idzie tylko do netto.
+    `ppk_przychod` to przychód PPK tego miesiąca wypłaty: wpłaty pracodawcy z przekazań. Wchodzi do
+    podstawy zaliczki i do limitu zwolnienia, a wpłata pracodawcy tej pozycji idzie tylko do kosztu.
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
 
     `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
@@ -470,23 +475,23 @@ def wylicz(
     kwota_kup = kup_reszty + kup_autorski
 
     zwolniony_razem = zwolniony + zwolniony_152_154
-    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto + ppk_pracodawcy + zasilek_platnika:
+    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto + ppk_przychod + zasilek_platnika:
         raise ValueError(
-            "Przychód zwolniony musi mieścić się w brutto, wpłacie PPK pracodawcy i zasiłku płatnika."
+            "Przychód zwolniony musi mieścić się w brutto, przychodzie PPK i zasiłku płatnika."
         )
-    # Zwolnienie idzie najpierw z wynagrodzenia (od niego liczą się składki), potem z wpłaty PPK,
+    # Zwolnienie idzie najpierw z wynagrodzenia (od niego liczą się składki), potem z przychodu PPK,
     # a resztę zasiłek płatnika (zwolnienie zasiłku macierzyńskiego w limicie z pkt 148 i 152–154).
     zwolniony_z_wynagrodzenia = min(zwolniony_razem, brutto)
-    zwolniony_z_ppk = min(zwolniony_razem - zwolniony_z_wynagrodzenia, ppk_pracodawcy)
+    zwolniony_z_ppk = min(zwolniony_razem - zwolniony_z_wynagrodzenia, ppk_przychod)
     zwolniony_z_zasilku = zwolniony_razem - zwolniony_z_wynagrodzenia - zwolniony_z_ppk
     przychod_opodatkowany = brutto - zwolniony_z_wynagrodzenia
-    ppk_opodatkowany = ppk_pracodawcy - zwolniony_z_ppk
+    ppk_opodatkowany = ppk_przychod - zwolniony_z_ppk
     zasilek_opodatkowany = zasilek_platnika - zwolniony_z_zasilku
     if ryczalt:
         if zasilek_platnika:
             raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
-        if ppk_pracodawcy:
-            raise ValueError("Ryczałt 12% nie łączy się z wpłatą PPK pracodawcy w tej samej pozycji.")
+        if ppk_przychod:
+            raise ValueError("Ryczałt 12% nie łączy się z przychodem PPK w tej samej pozycji.")
         # Art. 30 ust. 1 pkt 5a: 12% przychodu bez KUP i bez składek. Pomniejszenie z PIT-2
         # nie dotyczy ryczałtu, bo art. 31b ust. 1 wymienia tylko art. 32, 34 ust. 3,
         # 35 ust. 1 pkt 1–4 i 7–9 oraz art. 41 ust. 1.
@@ -509,8 +514,8 @@ def wylicz(
         # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
         # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
         # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
-        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Wpłata PPK
-        # pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc też wchodzi do podstawy.
+        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Przychód PPK
+        # (art. 12 ust. 1 ustawy o PIT) też wchodzi do podstawy, bez KUP i składek.
         podstawa_pit = _zlote(
             przychod_opodatkowany + zasilek_opodatkowany + ppk_opodatkowany - spoleczne_pit - kwota_kup
         )
@@ -610,4 +615,5 @@ def wylicz(
         kup_autorski=kup_autorski,
         ppk_pracodawcy=ppk_pracodawcy,
         ppk_uczestnika=ppk_uczestnika,
+        ppk_przychod=ppk_przychod,
     )

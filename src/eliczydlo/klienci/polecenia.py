@@ -2992,6 +2992,26 @@ def ustaw_przychody_kasowe_zawieszenia(
     )
 
 
+def ustaw_podmiot_powiazany_kontrahenta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    identyfikator: str,
+    podmiot_powiazany: bool,
+) -> None:
+    """„Podmiot powiązany” przy kontrahencie (ekran profili podatkowych, strona): ta sama funkcja
+    co CLI `podatki zawieszenie kontrahent-powiazany`, `uslugi.zawieszenie.ustaw_podmiot_powiazany`.
+    Odpowiedź decyduje, czy przychód od tego kontrahenta z metody kasowej zostaje w podstawie."""
+    uslugi_zawieszenie.ustaw_podmiot_powiazany(
+        cfg,
+        conn,
+        kontekst,
+        identyfikator=identyfikator,
+        podmiot_powiazany=podmiot_powiazany,
+    )
+
+
 def pobierz_historie_profilu_podatkowego(
     cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int, *, kontekst: Kontekst
 ) -> tuple[WpisHistorii, ...]:
@@ -4601,6 +4621,7 @@ def zapisz_umowe_placowa(
     wymiar_etatu: str | None = None,
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
+    dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> int:
     """„+ Dodaj umowę płatną”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
@@ -4628,6 +4649,7 @@ def zapisz_umowe_placowa(
         wymiar_etatu=wymiar_etatu,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
+        dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
     )
 
 
@@ -4653,6 +4675,7 @@ def skoryguj_umowe_placowa(
     wymiar_etatu: str | None = None,
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
+    dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -4677,6 +4700,7 @@ def skoryguj_umowe_placowa(
         wymiar_etatu=wymiar_etatu,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
+        dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
     )
 
 
@@ -5005,6 +5029,21 @@ def zatwierdz_liste_plac(
     """„Zatwierdź listę”: jedno przejście roboczy → zatwierdzona w transakcji
     z dziennikiem; druga zatwierdzka i edycja zatwierdzonej listy to odmowa."""
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def ustaw_przekazanie_ppk_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    data_tekst: str,
+) -> None:
+    """„Przekazano PPK”: dzień przekazania wpłat PPK pracodawcy tej listy. Przychód PPK wchodzi do listy
+    z wypłatą w miesiącu przekazania; bez wpisu obowiązuje termin z ustawy o PPK."""
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, data_tekst=data_tekst
+    )
 
 
 def zaksieguj_liste_plac(

@@ -2,8 +2,7 @@
 
 Strata ze źródła (pozarolnicza działalność gospodarcza) poniesiona w roku
 `R` obniża dochód uzyskany z tego źródła w najbliższych pięciu latach
-(t.j. Dz.U. 2026 poz. 592, art. 9 ust. 3). Podatnik wybiera w każdym roku
-jedną z dróg, a ustawa daje dwie:
+(t.j. Dz.U. 2026 poz. 592, art. 9 ust. 3). Ustawa daje dwie drogi:
 
 * pkt 1: obniżenie w każdym z pięciu lat, z tym że kwota w którymkolwiek
   roku nie przekracza 50% straty;
@@ -11,13 +10,18 @@ jedną z dróg, a ustawa daje dwie:
   5 000 000 zł; nieodliczona kwota rozlicza się w pozostałych latach okresu,
   z limitem 50% straty w każdym z nich.
 
+Obie drogi łączy się w dowolnej kolejności lat okresu: odliczenie do 50% można wpisać przed
+jednorazowym i po nim, a jednorazowe najwyżej raz dla danej straty. Suma odliczeń nie przekracza
+straty.
+
 Limit 5 000 000 zł jest w pkt 2, nie w art. 9 ust. 3a (ust. 3a wyłącza
 niektóre straty z ust. 3, nie wprowadza limitu).
 
 Przyjęte wykładnie:
 
-* Limit 50% dotyczy wyłącznie pozostałych lat po roku jednorazowym, bo tak
-  mówi tekst pkt 2 („w pozostałych latach ... w którymkolwiek z tych lat”).
+* Limit 50% dotyczy każdego odliczenia do udziału, także przed jednorazowym i po nim. Tekst
+  pkt 2 („w pozostałych latach ... w którymkolwiek z tych lat”) ustawia go dla reszty po
+  jednorazowym.
 * Odliczenie między formami jest dozwolone. Strata i dochód należą do
   jednego źródła (pozarolnicza działalność), a forma opodatkowania nie
   wchodzi do warunków art. 9 ust. 3.
@@ -212,7 +216,7 @@ def maks_odliczenie(
 ) -> Decimal:
     """Najwyższa kwota, jaką wolno odliczyć za `rok` przy `istniejących`
     odliczeniach tej straty. Zero, gdy nic nie wolno (rok poza oknem, strata
-    wyczerpana, jednorazowe już użyte albo niedostępne).
+    wyczerpana, jednorazowe już użyte dla tej straty).
 
     `istniejące` to odliczenia INNYCH lat; odliczenie za `rok` nie może już
     istnieć (jedno odliczenie na rok i stratę pilnuje `sprawdz_odliczenia`)."""
@@ -223,7 +227,7 @@ def maks_odliczenie(
     if pozostalo <= _ZERO or dochod_roku <= _ZERO:
         return _ZERO
     if jednorazowe:
-        if strata.odliczono_przed_programem > _ZERO or any(o.jednorazowe for o in istniejace):
+        if any(o.jednorazowe for o in istniejace):
             return _ZERO
         return min(limit, pozostalo, dochod_roku)
     return min(_limit_udzialu(strata.kwota, udzial), pozostalo, dochod_roku)
@@ -243,9 +247,11 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
             "Jedno odliczenie na rok i stratę: usuń istniejące, zanim wpiszesz nowe.",
             kod="podatki.strata_odliczenie_duplikat",
         )
-    if sum(1 for o in odliczenia if o.jednorazowe) > 1:
+    jednorazowe = [o for o in odliczenia if o.jednorazowe]
+    if len(jednorazowe) > 1:
         raise PodatkiError(
-            "Odliczenie jednorazowe (art. 9 ust. 3 pkt 2) można wykorzystać raz dla jednej straty.",
+            f"Strata z {strata.rok_powstania} ma już jednorazowe odliczenie za {jednorazowe[0].rok}. "
+            "Jednorazowe odliczenie (art. 9 ust. 3 pkt 2) można wykorzystać raz dla jednej straty.",
             kod="podatki.strata_jednorazowe_drugi_raz",
         )
     suma = strata.odliczono_przed_programem
@@ -261,12 +267,6 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
             )
         udzial, limit, _ = reguly(o.rok)
         if o.jednorazowe:
-            if strata.odliczono_przed_programem > _ZERO:
-                raise PodatkiError(
-                    "Odliczenie jednorazowe niedostępne: część straty odliczono przed rokiem programu, "
-                    "a program nie wie, czy użyto już odliczenia jednorazowego.",
-                    kod="podatki.strata_jednorazowe_niedostepne",
-                )
             inne = sum((x.kwota for x in odliczenia if x.id != o.id), _ZERO)
             dopuszczalne = min(limit, strata.kwota - strata.odliczono_przed_programem - inne)
             if o.kwota > dopuszczalne:

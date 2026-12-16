@@ -110,6 +110,7 @@ def _umowa(cfg, conn, *, pesel: str, rodzaj: str = "umowa_o_prace", kup: str = "
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         wymiar_etatu="1/1" if rodzaj == "umowa_o_prace" else None,
+        dzielo_na_rzecz_pracodawcy=False if rodzaj == "umowa_o_dzielo" else None,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
     )

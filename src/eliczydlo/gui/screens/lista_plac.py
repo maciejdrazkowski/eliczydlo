@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -69,6 +70,7 @@ _POL_DODAJ_NIEOBECNOSC = "lista_plac_dodaj_nieobecnosc"
 _POL_DODAJ_EWIDENCJE = "lista_plac_dodaj_ewidencje"
 _POL_DODAJ_EKWIWALENT = "lista_plac_dodaj_ekwiwalent"
 _POL_ZATWIERDZ = "lista_plac_zatwierdz"
+_POL_PRZEKAZANIE_PPK = "lista_plac_przekazanie_ppk"
 _POL_ZAKSIEGUJ = "lista_plac_zaksieguj"
 
 _KOLUMNY_LIST = (
@@ -497,6 +499,8 @@ class EkranListaPlac(QWidget):
         self._przycisk_nowa.clicked.connect(self._nowa_lista)
         self._przycisk_zatwierdz = QPushButton("Zatwierdź listę…")
         self._przycisk_zatwierdz.clicked.connect(self._zatwierdz)
+        self._przycisk_przekazanie_ppk = QPushButton("Przekazano PPK…")
+        self._przycisk_przekazanie_ppk.clicked.connect(self._przekazanie_ppk)
         self._przycisk_zaksieguj = QPushButton("Zaksięguj listę…")
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj)
         self._przycisk_pozycja = QPushButton("+ Dodaj pozycję…")
@@ -511,6 +515,7 @@ class EkranListaPlac(QWidget):
         pasek_list = QHBoxLayout()
         pasek_list.addWidget(self._przycisk_nowa)
         pasek_list.addWidget(self._przycisk_zatwierdz)
+        pasek_list.addWidget(self._przycisk_przekazanie_ppk)
         pasek_list.addWidget(self._przycisk_zaksieguj)
         pasek_list.addStretch()
 
@@ -571,6 +576,7 @@ class EkranListaPlac(QWidget):
             _POL_DODAJ_EWIDENCJE,
             _POL_DODAJ_EKWIWALENT,
             _POL_ZATWIERDZ,
+            _POL_PRZEKAZANIE_PPK,
             _POL_ZAKSIEGUJ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -656,6 +662,7 @@ class EkranListaPlac(QWidget):
             _POL_DODAJ_EWIDENCJE,
             _POL_DODAJ_EKWIWALENT,
             _POL_ZATWIERDZ,
+            _POL_PRZEKAZANIE_PPK,
             _POL_ZAKSIEGUJ,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
@@ -763,6 +770,7 @@ class EkranListaPlac(QWidget):
         self._przycisk_ewidencja.setEnabled(wolne and robocza)
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
+        self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
             wolne and zatwierdzona and lista is not None and not czy_zaksiegowana(lista)
@@ -881,6 +889,28 @@ class EkranListaPlac(QWidget):
             polecenia.zatwierdz_liste_plac,
             opis=f"Zatwierdzenie listy płac nr {lista.numer or lista.id}.",
             lista_id=lista.id,
+        )
+
+    def _przekazanie_ppk(self) -> None:
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ZATWIERDZONA:
+            return
+        tekst, zatwierdzono = QInputDialog.getText(
+            self,
+            "Przekazanie wpłat PPK",
+            f"Dzień przekazania wpłat PPK listy nr {lista.numer or lista.id} (RRRR-MM-DD). Przychód PPK "
+            "wchodzi do listy z wypłatą w miesiącu przekazania.",
+        )
+        if not zatwierdzono or not tekst.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZEKAZANIE_PPK,
+            polecenia.ustaw_przekazanie_ppk_listy,
+            opis=f"Przekazanie wpłat PPK listy płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+            data_tekst=tekst.strip(),
         )
 
     def _zaksieguj(self) -> None:
