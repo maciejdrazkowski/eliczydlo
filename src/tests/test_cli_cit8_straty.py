@@ -112,3 +112,24 @@ def test_cli_strata_bez_podpolecenia_nie_odlicza(spolka):
     with pytest.raises(SystemExit, match="brak podpolecenia"):
         _uruchom(spolka, "cit", "cit8", "strata")
     assert _wiersze(spolka, "SELECT COUNT(*) FROM cit_odliczenie_straty") == [(0,)]
+
+
+def test_cli_odliczenie_w_roku_podaje_udzial_z_rejestru(spolka, capsys, monkeypatch):
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.podatki import rejestr_regul
+
+    nowe = tuple(
+        replace(r, wartosc=Decimal("0.4")) if r.klucz == rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+    assert _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "100000,00") == 0
+    capsys.readouterr()
+
+    # Odliczenie w roku zapisane przy udziale 40% z rejestru, a nie przy 50% wpisanych w tekście.
+    assert _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "30000,00"
+    ) == 0
+    assert "zapisane (do 40% straty)." in capsys.readouterr().out

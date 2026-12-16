@@ -18,6 +18,8 @@ ewidencji, plan odpisów i informacja, które odpisy trafiły już do księgi.
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
 
@@ -49,6 +51,7 @@ from eliczydlo.kpir.srodki_trwale import (
     PozycjaPlanuOdpisow,
     WierszSrodkaTrwalego,
 )
+from eliczydlo.podatki import rejestr_regul
 
 
 class PrzyjmijSrodekDialog(QDialog):
@@ -78,9 +81,13 @@ class PrzyjmijSrodekDialog(QDialog):
         self._metoda.addItem("jednorazowa (art. 22k ust. 7)", "jednorazowa")
         self._kategoria = QComboBox()
         self._kategoria.addItem("nie dotyczy (nie samochód osobowy)", None)
-        self._kategoria.addItem("lit. a: elektryczny lub wodorowy, 225 000 zł", "a")
-        self._kategoria.addItem("lit. b: CO2 poniżej 50 g/km, 150 000 zł", "b")
-        self._kategoria.addItem("lit. c: CO2 od 50 g/km, 100 000 zł", "c")
+        dzis = date.today()
+        limit_a = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, dzis)
+        limit_b = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, dzis)
+        limit_c = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, dzis)
+        self._kategoria.addItem(f"lit. a: elektryczny lub wodorowy, {limit_a} zł", "a")
+        self._kategoria.addItem(f"lit. b: CO2 poniżej 50 g/km, {limit_b} zł", "b")
+        self._kategoria.addItem(f"lit. c: CO2 od 50 g/km, {limit_c} zł", "c")
         self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
         self._uprawnienie = QCheckBox(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"

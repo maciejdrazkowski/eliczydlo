@@ -27,6 +27,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 
 _MIEJSCE = "korekty_vat"
 _POL_POJAZD = "pojazd"
@@ -89,8 +90,11 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_nieruchomosc = QComboBox()
         self._zmiana_nieruchomosc.setObjectName("korekty_zmiana_nieruchomosc")
         self._zmiana_nieruchomosc.addItem("wybierz", "")
-        self._zmiana_nieruchomosc.addItem("tak, 10 lat", "tak")
-        self._zmiana_nieruchomosc.addItem("nie, 5 lat", "nie")
+        dzis = date.today()
+        lata_nieruchomosci = rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI, dzis)
+        lata_srodka = rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_SRODKA, dzis)
+        self._zmiana_nieruchomosc.addItem(f"tak, {lata_nieruchomosci} lat", "tak")
+        self._zmiana_nieruchomosc.addItem(f"nie, {lata_srodka} lat", "nie")
         self._przycisk_zmiana = QPushButton("Zapisz zmianę przeznaczenia")
         self._przycisk_zmiana.setObjectName("korekty_zmiana_zapisz")
 
