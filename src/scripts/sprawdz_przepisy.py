@@ -156,6 +156,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2021/2105": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT oraz niektórych innych ustaw"),
     # Zmiana stawki amortyzacji na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) z reguły `amort_zmiana_stawki_od_roku`.
     "DU/2026/1585": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT i ustawy o zryczałtowanym podatku dochodowym"),
+    # Art. 38ae ustawy o CIT (próg przychodów roku poprzedniego, klucz CIT_ART38AE_PROG_PRZYCHODOW_EURO) wprowadza art. 24.
+    "DU/2026/1584": AktBazowy("ustawa o wsparciu przedsiębiorców sektorów energochłonnych (art. 24: art. 38ae ustawy o CIT)"),
     "DU/2025/1815": AktBazowy("rozporządzenie o korzystaniu z Krajowego Systemu e-Faktur"),
     "DU/2025/1740": AktBazowy("rozporządzenie o przypadkach, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych"),
     "DU/2019/1988": AktBazowy("rozporządzenie o szczegółowym zakresie danych w deklaracjach podatkowych i ewidencji VAT"),

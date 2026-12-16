@@ -236,7 +236,7 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
             wersja_regul="v-test",
         )
 
-        def _spy_usluga(conn, *, okres_id, miesiac):
+        def _spy_usluga(cfg, conn, *, okres_id, miesiac):
             wolania_uslugi.append((okres_id, miesiac))
             return falszywa_zaliczka
 
@@ -307,7 +307,7 @@ def test_zaliczka_bierze_okres_miesiaca_a_nie_ostatni(
 
         wolania: list[int] = []
 
-        def _spy_usluga(conn_, *, okres_id, miesiac):
+        def _spy_usluga(cfg, conn_, *, okres_id, miesiac):
             wolania.append(okres_id)
             return SimpleNamespace(
                 miesiac=miesiac,
@@ -369,21 +369,33 @@ def test_zaliczka_za_miesiac_poza_okresami_odmawia_z_powodem(
 # --- zestawienie roczne: lista okresów BEZ wartości początkowej --------
 
 
-def _ustal_kartoteke(sciezka_bazy: Path, nip: str) -> None:
+def _ustal_kartoteke(sciezka_bazy: Path, nip: str, dzialalnosc_38ae: str | None = None) -> None:
     """Kartoteka podatkowa spółki — bez niej `uslugi.cit.ewidencja_roczna`
-    odmawia, bo nie wiadomo, czy stawka to 9% czy 19%."""
+    odmawia, bo nie wiadomo, czy stawka to 9% czy 19%.
+
+    Obowiązuje od 2026-01-01, żeby była w mocy w dniu biegu testu (zegar CI bywa przed 2027).
+    `dzialalnosc_38ae` to odpowiedź o działalność z art. 38ae; bez niej społka istniejąca przed
+    rokiem bez ksiąg roku poprzedniego odmawia z poleceniem."""
     from eliczydlo.uslugi import cit as uslugi_cit
 
     conn = db.polacz(sciezka_bazy)
     try:
-        uslugi_cit.ustal_profil(
+        kontekst = kontekst_testowy(reason="kartoteka CIT", nip=nip)
+        karta_id = uslugi_cit.ustal_profil(
             conn,
-            kontekst=kontekst_testowy(reason="kartoteka CIT", nip=nip),
-            obowiazuje_od=date(2027, 1, 1),
+            kontekst=kontekst,
+            obowiazuje_od=date(2026, 1, 1),
             status_podatnika="maly",
             czestotliwosc_zaliczek="miesieczna",
             podstawa="przychód 2026 poniżej limitu — protokół ZW nr 1/2027",
         )
+        if dzialalnosc_38ae is not None:
+            uslugi_cit.ustaw_dzialalnosc_art38ae(
+                conn,
+                kontekst=kontekst_testowy(reason="odpowiedź art. 38ae", nip=nip),
+                profil_id=karta_id,
+                odpowiedz=dzialalnosc_38ae,
+            )
     finally:
         conn.close()
 
@@ -406,7 +418,9 @@ def test_zestawienie_roczne_czeka_na_wybor_okresu(
     dwa = dwa_podmioty_jdg_i_spolka
     _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
     _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
-    _ustal_kartoteke(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    # Spółka z 2026-01-01 bez ksiąg 2026 musi odpowiedzieć o działalność z art. 38ae; „nie”
+    # zostawia zestawienie liczone jak dotąd.
+    _ustal_kartoteke(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id, dzialalnosc_38ae="nie")
 
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:

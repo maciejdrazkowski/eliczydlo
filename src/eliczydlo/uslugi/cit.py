@@ -58,7 +58,6 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.cit import (
     CzestotliwoscZaliczek,
     DochodPodatkowy,
-    DzialalnoscArt38ae,
     EwidencjaRoczna,
     KorektaDochodu,
     KursRokuPodatkowego,
@@ -328,7 +327,7 @@ def ustaw_dzialalnosc_art38ae(
     *,
     kontekst: Kontekst,
     profil_id: int,
-    odpowiedz: DzialalnoscArt38ae,
+    odpowiedz: str,
 ) -> None:
     """Odpowiedź spółki „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 w kartotece
     CIT. Bez sieci. Okno, strona i CLI wołają tę samą funkcję."""
