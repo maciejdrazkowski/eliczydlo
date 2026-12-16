@@ -307,8 +307,15 @@ def _wlasciciel_z_okresem(
         podstawa_zdrowotnej="dochod",
         podstawa_deklarowana=podstawa_deklarowana,
         zakres_skladek=zakres,
-        podstawa_er_z_etatu=podstawa_er_z_etatu,
     )
+    if podstawa_er_z_etatu is not None:
+        ub.zapisz_podstawe_etatu(
+            conn,
+            ubezpieczony_id=uid,
+            miesiac_od=od.strftime("%Y-%m"),
+            miesiac_do=do.strftime("%Y-%m") if do else None,
+            kwota=Decimal(podstawa_er_z_etatu),
+        )
     if not aktywny:
         conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
 
