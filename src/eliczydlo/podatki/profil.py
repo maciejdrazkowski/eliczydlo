@@ -632,6 +632,34 @@ def dni_okresu(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
     return max(pierwszy, od_dzialalnosci), _ostatni_dzien_okresu(okres)
 
 
+def poczatek_dzialalnosci(conn: sqlite3.Connection, od_dzialalnosci: date | None) -> date:
+    """Dzień rozpoczęcia działalności, od którego rozstrzyga się profil przy
+    składkach i zaliczkach PIT. Wołający z configiem podaje `[dzialalnosc]
+    data_rozpoczecia`. Bez niego przyjmuje się dzień najstarszego profilu, bo
+    profil zakłada się przy starcie działalności. Bez żadnego profilu zwraca
+    `date.min`: każdy okres rozstrzyga się wtedy pierwszym dniem, więc brak
+    profilu odmawia tak samo jak wcześniej."""
+    if od_dzialalnosci is not None:
+        return od_dzialalnosci
+    najstarszy = conn.execute("SELECT MIN(obowiazuje_od) FROM profil_podatkowy").fetchone()[0]
+    return date.fromisoformat(najstarszy) if najstarszy is not None else date.min
+
+
+def dzien_profilu_w_okresie(okres: str, od_dzialalnosci: date) -> date:
+    """Dzień, którym rozstrzyga się profil za `okres` ('RRRR-MM') przy składkach
+    i zaliczkach PIT: pierwszy dzień okresu, a w miesiącu, w którym zaczęła się
+    działalność, jej pierwszy dzień. Dni przed rozpoczęciem nie wymagają profilu.
+    Okres cały przed działalnością zostaje przy pierwszym dniu miesiąca.
+
+    Zmiana profilu w środku miesiąca nie dzieli go na dwie formy: miesiąc bierze
+    formę z dnia rozstrzygnięcia, tak jak wcześniej bierze ją z pierwszego dnia."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy = date(rok, miesiac, 1)
+    if _ostatni_dzien_okresu(okres) < od_dzialalnosci:
+        return pierwszy
+    return max(pierwszy, od_dzialalnosci)
+
+
 def _ostatni_dzien_okresu(okres: str) -> date:
     """Ostatni dzień miesiąca `okres` ('RRRR-MM') — wspólny dla `dni_okresu`
     i wczesnej gałęzi „okres przed działalnością” w `jpk_kwartalny`, żeby

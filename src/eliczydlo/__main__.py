@@ -2918,6 +2918,7 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
             conn,
             miesiac_startowy=miesiac_startowy,
             miesiac_docelowy=args.miesiac,
+            od_dzialalnosci=cfg.data_rozpoczecia,
             nip_firmy=cfg.firma_nip,
         )
     except (ValueError, RuntimeError) as e:

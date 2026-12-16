@@ -2805,7 +2805,8 @@ def _platnosci_miesiaca_ksiegi(
         mikrorachunek = ""
 
     dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
-    pierwszy_dzien_okresu, ostatni_dzien_okresu = _granice_miesiaca(okres)
+    pierwszy_dzien_okresu = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    ostatni_dzien_okresu = _granice_miesiaca(okres)[1]
     odbiorca_urzedu = uslugi_podatki.odbiorca_urzedu_skarbowego(
         cfg,
         conn,
@@ -2999,7 +3000,8 @@ def _zobowiazanie_pit4(
     `terminarz.model.termin_pit4`, ten sam co w skrzynce i zaległościach."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
-    pierwszy_dzien_okresu, ostatni_dzien_okresu = _granice_miesiaca(okres)
+    pierwszy_dzien_okresu = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    ostatni_dzien_okresu = _granice_miesiaca(okres)[1]
     try:
         rachunek = podatki_mikrorachunek.numer_z_odstepami(cfg.firma_nip)
     except NieprawidloweDaneError:
@@ -3228,7 +3230,7 @@ def _platnosci_miesiaca_jdg(
     # (oba idą do tego samego urzędu skarbowego), dokładnie ta sama
     # zasada co przy `mikrorachunek` wyżej (jeden numer dla obu).
     dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
-    pierwszy_dzien_okresu = date(rok, miesiac, 1)
+    pierwszy_dzien_okresu = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
     ostatni_dzien_okresu = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
     odbiorca_urzedu = uslugi_podatki.odbiorca_urzedu_skarbowego(
         cfg,

@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
@@ -156,7 +155,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
         poczatek_segmentu = ""
         poprzedni_miesiac = ""
         for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok):
-            f = deklaracja.forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+            f = deklaracja.forma_w_okresie(conn, m)
             if f != forma_segmentu:
                 if forma_segmentu is not None:
                     segmenty.append(
