@@ -199,6 +199,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
+    "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
@@ -230,6 +231,9 @@ MAPA: dict[str, Wpis] = {
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
+    # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
+    "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
+    "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),
     # Ekran „Płace > DRA i RCA płatnika” (E5c, etap 5c, tor obu ksiąg): plik KEDU z osobami,
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.

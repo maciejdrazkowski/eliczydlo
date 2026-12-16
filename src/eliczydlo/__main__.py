@@ -2586,7 +2586,7 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
 
 
 def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
-    """`podatki zawieszenie dodaj|lista|usun`: okresy zawieszenia z CEIDG
+    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe`: okresy zawieszenia z CEIDG
     (`uslugi.zawieszenie`). Odmowy (krótszy niż minimum z rejestru, nakładanie, pracownik w
     umowie) wychodzą jako `BŁĄD:` przed jakimkolwiek zapisem."""
     from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -2611,10 +2611,28 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 cfg, conn, _kontekst(cfg, f"podatki zawieszenie usun {args.id}"), args.id
             )
             print(f"Usunięto zawieszenie nr {args.id}.")
+        elif args.zawieszenie_polecenie == "ustaw-kasowe":
+            uslugi_zawieszenie.ustaw_przychody_kasowe(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie ustaw-kasowe {args.id}"),
+                args.id,
+                kasowe=args.przychody_kasowe == "tak",
+            )
+            print(
+                f"Zapisano odpowiedź dla zawieszenia nr {args.id}: przychody kasowe "
+                f"{args.przychody_kasowe}."
+            )
         else:
             for z in uslugi_zawieszenie.lista(conn):
                 do_tekst = z.do.isoformat() if z.do else "odwołania"
-                print(f"{z.id}: od {z.od.isoformat()} do {do_tekst}, podstawa: {z.podstawa}")
+                kasowe_tekst = {True: "tak", False: "nie", None: "brak odpowiedzi"}[
+                    z.przychody_kasowe
+                ]
+                print(
+                    f"{z.id}: od {z.od.isoformat()} do {do_tekst}, podstawa: {z.podstawa}, "
+                    f"metoda kasowa (art. 14c): {kasowe_tekst}"
+                )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -11189,6 +11207,91 @@ def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit8ar_pokaz(args: argparse.Namespace) -> int:
+    """`place pit8ar pokaz --rok RRRR` — wpisane kwoty PIT-8AR za rok, tak jak tabela w oknie i na stronie."""
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _, conn = _otworz_baze(args)
+    try:
+        wpisy = uslugi_place.przychody_pit8ar(conn, args.rok)
+    finally:
+        conn.close()
+    if not wpisy:
+        print(f"Nie wpisano przychodów PIT-8AR za {args.rok} r.")
+        return 0
+    for (wiersz, miesiac), kwota in sorted(wpisy.items()):
+        tekst_kwoty = f"{kwota:.2f}".replace(".", ",")
+        print(f"wiersz {wiersz}, miesiąc {miesiac}: {tekst_kwoty} zł")
+    return 0
+
+
+def _polecenie_place_pit8ar_wpisz(args: argparse.Namespace) -> int:
+    """`place pit8ar wpisz --rok RRRR --wiersz N --miesiac M --kwota ZŁ` — przychód płatnika za
+    wiersz PIT-8AR i miesiąc wypłaty; ten sam wpis co przycisk w oknie i na stronie."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.wpisz_przychod_pit8ar(
+            conn,
+            kontekst=_kontekst(cfg, "place pit8ar wpisz"),
+            rok=args.rok,
+            wiersz=args.wiersz,
+            miesiac=args.miesiac,
+            kwota=parsuj_kwote(args.kwota),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Wpisano przychód PIT-8AR za {args.rok} r.: wiersz {args.wiersz}, miesiąc {args.miesiac}, {args.kwota} zł.")
+    return 0
+
+
+def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
+    """`place pit8ar zbuduj --rok RRRR --plik PLIK` — zapis XML PIT-8AR; odmowa przed zapisem pliku."""
+    import hashlib
+    from pathlib import Path
+
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=args.rok, dzisiaj=date.today())
+    except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    Path(args.plik).write_bytes(xml)
+    print(wydruk)
+    print(f"Zapisano {args.plik} (SHA-256 {hashlib.sha256(xml).hexdigest()}).")
+    return 0
+
+
+def _polecenie_place_pit8ar_zapisz(args: argparse.Namespace) -> int:
+    """`place pit8ar zapisz --rok RRRR` — XML PIT-8AR w katalogu programu (`biezace/<rok>/pit8ar/`),
+    tak jak przycisk „Zapisz PIT-8AR” w oknie i na stronie."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        plik = uslugi_place.zapisz_pit8ar(cfg, conn, rok=args.rok, dzisiaj=date.today())
+    except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(plik.wydruk)
+    print(f"Zapisano {plik.sciezka} (SHA-256 {plik.sha256}).")
+    return 0
+
+
 def _polecenie_place_pit4r_odnotuj(args: argparse.Namespace) -> int:
     """`place pit4r odnotuj --rok RRRR --plik PLIK --zlozono ...` — wpis w rejestrze złożeń."""
     from pathlib import Path
@@ -13758,6 +13861,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")
     zawieszenie_usun = zawieszenie_sub.add_parser("usun", help="usuń błędnie wpisany okres")
     zawieszenie_usun.add_argument("--id", required=True, type=int)
+    zawieszenie_kasowe = zawieszenie_sub.add_parser(
+        "ustaw-kasowe",
+        help="odpowiedz, czy przychody i koszty okresu są z metody kasowej (art. 14c PIT)",
+    )
+    zawieszenie_kasowe.add_argument("--id", required=True, type=int)
+    zawieszenie_kasowe.add_argument(
+        "--przychody-kasowe",
+        required=True,
+        choices=["tak", "nie"],
+        help=(
+            "tak: rozliczane metodą kasową, zostają w podstawie składki; nie: wyłączone "
+            "z podstawy (art. 81 ust. 2zd pkt 1 ustawy o świadczeniach opieki zdrowotnej)"
+        ),
+    )
 
     profil_parser = podatki_sub.add_parser(
         "profil",
@@ -16534,6 +16651,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pit4r_odnotuj.add_argument(
         "--zlozono", required=True, help='kiedy złożono, RRRR-MM-DD GG:MM'
     )
+    place_pit8ar_parser = place_sub.add_parser(
+        "pit8ar",
+        help="płatnik: roczna deklaracja PIT-8AR z wpisanych przychodów wierszy 14-17 (art. 30a ust. 1 pkt 1-4 u.p.d.o.f.)",
+    )
+    place_pit8ar_sub = place_pit8ar_parser.add_subparsers(dest="place_pit8ar_polecenie", required=True)
+    place_pit8ar_wpisz = place_pit8ar_sub.add_parser(
+        "wpisz", help="wpisuje kwotę przychodu za wiersz i miesiąc wypłaty"
+    )
+    place_pit8ar_wpisz.add_argument("--rok", type=int, required=True)
+    place_pit8ar_wpisz.add_argument("--wiersz", type=int, required=True, help="wiersz wzoru: 14, 15, 16 albo 17")
+    place_pit8ar_wpisz.add_argument("--miesiac", type=int, required=True, help="miesiąc wypłaty, 1-12")
+    place_pit8ar_wpisz.add_argument("--kwota", required=True, metavar="ZŁ", help="kwota przychodu, np. 126,32")
+    place_pit8ar_zbuduj = place_pit8ar_sub.add_parser(
+        "zbuduj", help="zapisuje XML PIT-8AR za rok (walidowany XSD) i wypisuje wydruk kontrolny"
+    )
+    place_pit8ar_zbuduj.add_argument("--rok", type=int, required=True)
+    place_pit8ar_zbuduj.add_argument("--plik", required=True, help="plik wynikowy XML")
+    place_pit8ar_zapisz = place_pit8ar_sub.add_parser(
+        "zapisz", help="zapisuje XML PIT-8AR za rok w katalogu programu i wypisuje wydruk kontrolny"
+    )
+    place_pit8ar_zapisz.add_argument("--rok", type=int, required=True)
+    place_pit8ar_pokaz = place_pit8ar_sub.add_parser(
+        "pokaz", help="pokazuje wpisane przychody PIT-8AR za rok (wiersz, miesiąc, kwota)"
+    )
+    place_pit8ar_pokaz.add_argument("--rok", type=int, required=True)
     place_wplata_parser = place_sub.add_parser(
         "wplata", help="wpłata składek płatnika na rachunek składkowy ZUS za DRA"
     )
@@ -16809,9 +16951,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień, w którym pracownik złożył wniosek na piśmie",
     )
     place_pit8 = place_sub.add_parser(
-        "pit8", help="PIT-8AR i PIT-8C: program ich nie wystawia, podaje, gdzie złożyć"
+        "pit8", help="PIT-8C: program jej nie wystawia, podaje, gdzie złożyć"
     )
-    place_pit8.add_argument("--rodzaj", required=True, choices=["8AR", "8C"])
+    place_pit8.add_argument("--rodzaj", required=True, choices=["8C"])
     place_pit8.add_argument("--rok", type=int, required=True)
 
     # --- pit37 ---
@@ -17405,6 +17547,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "lista":
                 return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "ustaw-kasowe":
+                return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
                 return _polecenie_podatki_profil_zapisz(args)
@@ -17957,6 +18101,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit4r_zapisz(args)
         if args.place_pit4r_polecenie == "odnotuj":
             return _polecenie_place_pit4r_odnotuj(args)
+    if args.polecenie == "place" and args.place_polecenie == "pit8ar" and args.place_pit8ar_polecenie is not None:
+        if args.place_pit8ar_polecenie == "wpisz":
+            return _polecenie_place_pit8ar_wpisz(args)
+        if args.place_pit8ar_polecenie == "zbuduj":
+            return _polecenie_place_pit8ar_zbuduj(args)
+        if args.place_pit8ar_polecenie == "pokaz":
+            return _polecenie_place_pit8ar_pokaz(args)
+        if args.place_pit8ar_polecenie == "zapisz":
+            return _polecenie_place_pit8ar_zapisz(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:
         # Dochody osoby fizycznej spoza firmy — spółka dostaje odmowę
         # przed otwarciem bazy, jak grupa `podatki`.

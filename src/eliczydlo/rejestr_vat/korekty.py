@@ -114,7 +114,7 @@ def korekta_proporcji_ust10(proporcja: Decimal, nieodliczony_w_roku: Decimal) ->
 
 def korekty_art91_ust7a(
     *,
-    wartosc_netto: Decimal,
+    wartosc_poczatkowa: Decimal,
     vat: Decimal,
     rok_oddania: int,
     lata: int,
@@ -129,8 +129,18 @@ def korekty_art91_ust7a(
     Roczna korekta to jedna `lata`-ta VAT, a każda rata idzie do deklaracji za pierwszy okres roku
     następnego, więc kluczem wyniku jest `'RRRR-01'`. Ostatni rok okresu bierze resztę po
     zaokrągleniu, żeby cały harmonogram sumował się do VAT, a częściowy harmonogram po
-    zmianie jest jego podzbiorem. Wartość netto równa progowi albo niższa nie daje korekty."""
-    if wartosc_netto <= PROG_KORYGOWANIA_SRODKA or vat <= _ZERO:
+    zmianie jest jego podzbiorem. Wartość początkowa równa progowi albo niższa nie daje korekty.
+
+    Zmiana przed rokiem oddania nie jest w okresie korekty z ust. 2, bo ten okres dopiero się
+    zaczyna. Taka zmiana to ust. 7d (jednorazowa korekta w deklaracji za okres zmiany), której ta
+    funkcja nie liczy, więc odmawia."""
+    if rok_zmiany < rok_oddania:
+        raise ValueError(
+            f"Zmiana z {rok_zmiany} przed oddaniem do użytkowania ({rok_oddania}) nie jest korektą "
+            "z art. 91 ust. 7a: okres korekty z ust. 2 liczy się od roku oddania. To korekta z "
+            "art. 91 ust. 7d ustawy o VAT, której program nie liczy."
+        )
+    if wartosc_poczatkowa <= PROG_KORYGOWANIA_SRODKA or vat <= _ZERO:
         return {}
     rata = (vat / lata).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     koniec_okresu = rok_oddania + lata

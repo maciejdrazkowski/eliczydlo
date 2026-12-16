@@ -2799,6 +2799,22 @@ def usun_zawieszenie(
     uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
 
 
+def ustaw_przychody_kasowe_zawieszenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    kasowe: bool,
+) -> None:
+    """„Metoda kasowa w okresie zawieszenia” (ekran profili podatkowych, strona): ta sama
+    funkcja co CLI `podatki zawieszenie ustaw-kasowe`, `uslugi.zawieszenie.ustaw_przychody_kasowe`.
+    Odpowiedź decyduje, czy przychody i koszty tego okresu zostają w podstawie rocznej składki."""
+    uslugi_zawieszenie.ustaw_przychody_kasowe(
+        cfg, conn, kontekst, zawieszenie_id, kasowe=kasowe
+    )
+
+
 def pobierz_historie_profilu_podatkowego(
     cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int, *, kontekst: Kontekst
 ) -> tuple[WpisHistorii, ...]:
@@ -4846,6 +4862,39 @@ def zapisz_pit4r(
     Ta sama usługa co CLI `place pit4r zbuduj`; plik nazwany SHA-256 leży w `biezace/<rok>/pit4r/`.
     Rok bez zakończenia to odmowa z usługi. Dzisiejsza data idzie do usługi tu, nie z formularza."""
     return uslugi_place.zapisz_pit4r(cfg, conn, rok=rok, dzisiaj=date.today())
+
+
+def wpisz_przychod_pit8ar(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+    kwota: Decimal,
+) -> None:
+    """„Wpisz przychód PIT-8AR”: kwota za wiersz i miesiąc wypłaty. Ta sama usługa co CLI
+    `place pit8ar wpisz`; `cfg` jest tu tylko dla jednolitego kształtu adapterów."""
+    uslugi_place.wpisz_przychod_pit8ar(
+        conn, kontekst=kontekst, rok=rok, wiersz=wiersz, miesiac=miesiac, kwota=kwota
+    )
+
+
+def przychody_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> dict[tuple[int, int], Decimal]:
+    """Czysty odczyt wpisanych kwot PIT-8AR za rok: (wiersz, miesiąc) -> kwota."""
+    return uslugi_place.przychody_pit8ar(conn, rok)
+
+
+def zapisz_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> uslugi_place.PlikPit8ar:
+    """„Zapisz PIT-8AR”: XML za rok z wpisanych przychodów (XSD sprawdzony) i wydruk kontrolny.
+    Ta sama usługa co CLI `place pit8ar zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit8ar/`.
+    Dzisiejsza data idzie do usługi tu, nie z formularza."""
+    return uslugi_place.zapisz_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
 
 
 def lista_pit11(
