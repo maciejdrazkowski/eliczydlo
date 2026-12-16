@@ -151,7 +151,9 @@ def test_koszt_samochodu_udzial_limitu():
 
 def test_paliwo_mieszany_75_procent():
     # 1 000 zł paliwa przy użytku mieszanym: 25 % wyłączone (pkt 46a), koszt 750,00 zł.
-    assert srodki_trwale.koszt_uzywania_samochodu_mieszany(Decimal("1000"), DZIEN) == Decimal("750.00")
+    assert srodki_trwale.koszt_uzywania_samochodu_mieszany(
+        Decimal("1000"), DZIEN, rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A
+    ) == Decimal("750.00")
 
 
 def test_samochod_poza_majatkiem_20_procent():
@@ -428,41 +430,55 @@ def test_leasing_kategoria_b_limit_150_000():
     # Ręcznie: samochód 200 000 zł, limit lit. b 150 000 zł, udział 150 000 / 200 000 = 0,75.
     # Spłata wartości 3 000 zł: poza kosztem 3 000 × 0,25 = 750 zł; koszt 4 000 − 750 = 3 250 zł.
     leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("3000"))
-    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("3250.00")
+    assert srodki_trwale.koszt_leasingu_samochodu(
+            Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
+        ) == Decimal("3250.00")
 
 
 def test_leasing_kategoria_c_limit_100_000():
     # Ręcznie: udział 100 000 / 200 000 = 0,5; poza kosztem 3 000 × 0,5 = 1 500 zł; koszt 2 500 zł.
     leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "c", Decimal("3000"))
-    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("2500.00")
+    assert srodki_trwale.koszt_leasingu_samochodu(
+            Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
+        ) == Decimal("2500.00")
 
 
 def test_najem_cala_oplata_pod_limitem():
     # Najem: cała opłata 4 000 zł objęta limitem c; poza kosztem 4 000 × 0,5 = 2 000 zł; koszt 2 000 zł.
     leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "c", Decimal("4000"))
-    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("2000.00")
+    assert srodki_trwale.koszt_leasingu_samochodu(
+            Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
+        ) == Decimal("2000.00")
 
 
 def test_leasing_samochod_ponizej_limitu_bez_ograniczenia():
     # Samochód 90 000 zł poniżej limitu c (100 000 zł): udział 1, koszt pełny.
     leasing = srodki_trwale.LeasingSamochodu(Decimal("90000"), "c", Decimal("3000"))
-    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("4000.00")
+    assert srodki_trwale.koszt_leasingu_samochodu(
+            Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
+        ) == Decimal("4000.00")
 
 
 def test_leasing_elektryczny_kategoria_a_limit_225_000():
     # Pojazd elektryczny: limit 225 000 zł (ust. 5e). Samochód 250 000 zł: udział 225 000 / 250 000 = 0,9;
     # poza kosztem 3 000 × 0,1 = 300 zł; koszt 4 000 − 300 = 3 700 zł.
     leasing = srodki_trwale.LeasingSamochodu(Decimal("250000"), "a", Decimal("3000"))
-    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("3700.00")
+    assert srodki_trwale.koszt_leasingu_samochodu(
+            Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
+        ) == Decimal("3700.00")
 
 
 def test_leasing_czesc_wieksza_od_kosztu_odmowa():
     leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("4001"))
     with pytest.raises(ValueError):
-        srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN)
+        srodki_trwale.koszt_leasingu_samochodu(
+            Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
+        )
 
 
 def test_leasing_nieznana_kategoria_odmowa():
     leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "d", Decimal("3000"))
     with pytest.raises(ValueError):
-        srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN)
+        srodki_trwale.koszt_leasingu_samochodu(
+            Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
+        )

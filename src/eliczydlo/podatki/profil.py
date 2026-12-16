@@ -73,6 +73,8 @@ STATUSY_VAT: tuple[str, ...] = ("czynny", "zwolniony", "niezarejestrowany")
 CZESTOTLIWOSCI_JPK: tuple[str, ...] = ("miesieczna", "kwartalna")
 #: Sposób wpłat ryczałtu (art. 21 ust. 1 i 1a ustawy o zryczałtowanym podatku dochodowym).
 WPLATY_RYCZALTU: tuple[str, ...] = ("miesieczna", "kwartalna")
+#: Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT). Logika w `podatki.zaliczki_sposob`.
+SPOSOBY_ZALICZEK: tuple[str, ...] = ("miesieczne", "kwartalne", "uproszczone")
 
 #: Rodzaje działalności wyłączone ze zwolnienia podmiotowego (art. 113 ust. 13 ustawy o VAT).
 #: Podatnik wskazuje je w profilu; program nie wnioskuje ich z PKD. Wyjątki wewnątrz
@@ -122,6 +124,10 @@ class ProfilPodatkowy:
     wylaczenia_art113: tuple[str, ...] | None = None
     #: Sposób wpłat ryczałtu: `miesieczna` (reguła ustawy) albo `kwartalna` (art. 21 ust. 1a).
     wplaty_ryczaltu: str = "miesieczna"
+    #: Sposób wpłacania zaliczek PIT (`podatki.zaliczki_sposob`). `None` = zaliczki miesięczne.
+    zaliczki_sposob: str | None = None
+    #: Pośrednik z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro). `None` = brak odpowiedzi.
+    posrednik_art2pkt25b: bool | None = None
 
     def obowiazuje(self, dzien: date) -> bool:
         if dzien < self.obowiazuje_od:
@@ -158,6 +164,8 @@ def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
         wylaczenia_art113=_wylaczenia_z_tekstu(r["wylaczenia_art113"]),
         metoda_kasowa=None if r["metoda_kasowa"] is None else bool(r["metoda_kasowa"]),
         wplaty_ryczaltu=r["wplaty_ryczaltu"],
+        zaliczki_sposob=r["zaliczki_sposob"],
+        posrednik_art2pkt25b=None if r["posrednik_art2pkt25b"] is None else bool(r["posrednik_art2pkt25b"]),
     )
 
 
@@ -172,11 +180,17 @@ def _sprawdz_pola(
     metoda_kasowa: bool | None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
 ) -> None:
     if wplaty_ryczaltu not in WPLATY_RYCZALTU:
         raise NieprawidloweDaneError(
             f"Sposób wpłat ryczałtu „{wplaty_ryczaltu}” jest nieznany. Dopuszczalne: "
             + ", ".join(WPLATY_RYCZALTU) + ".", kod="podatki.profil"
+        )
+    if zaliczki_sposob is not None and zaliczki_sposob not in SPOSOBY_ZALICZEK:
+        raise NieprawidloweDaneError(
+            f"Sposób zaliczek „{zaliczki_sposob}” jest nieznany. Dopuszczalne: "
+            + ", ".join(SPOSOBY_ZALICZEK) + ".", kod="podatki.profil"
         )
     if forma_opodatkowania not in FORMY_OPODATKOWANIA:
         raise NieprawidloweDaneError(
@@ -233,6 +247,8 @@ def _wstaw(
     wylaczenia_art113: tuple[str, ...] | None,
     metoda_kasowa: bool | None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None,
+    posrednik_art2pkt25b: bool | None,
 ) -> int:
     """INSERT jednego profilu — bez otwierania własnej transakcji, bo
     wołający czasem musi połączyć go z
@@ -247,6 +263,7 @@ def _wstaw(
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
         wplaty_ryczaltu=wplaty_ryczaltu,
+        zaliczki_sposob=zaliczki_sposob,
     )
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
         raise NieprawidloweDaneError(
@@ -258,8 +275,8 @@ def _wstaw(
             "INSERT INTO profil_podatkowy "
             "(obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
             "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, "
-            "nip_urzedu, wylaczenia_art113, metoda_kasowa, wplaty_ryczaltu) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "nip_urzedu, wylaczenia_art113, metoda_kasowa, wplaty_ryczaltu, zaliczki_sposob, "
+            "posrednik_art2pkt25b) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 obowiazuje_od.isoformat(),
                 obowiazuje_do.isoformat() if obowiazuje_do else None,
@@ -273,6 +290,8 @@ def _wstaw(
                 None if wylaczenia_art113 is None else ",".join(sorted(set(wylaczenia_art113))),
                 None if metoda_kasowa is None else int(metoda_kasowa),
                 wplaty_ryczaltu,
+                zaliczki_sposob,
+                None if posrednik_art2pkt25b is None else int(posrednik_art2pkt25b),
             ),
         )
     except sqlite3.IntegrityError as kolizja:
@@ -297,6 +316,8 @@ def zapisz(
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> int:
     """Zapisuje jeden profil podatkowy i zwraca jego `id`.
 
@@ -320,6 +341,8 @@ def zapisz(
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
             wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
 
 
@@ -364,6 +387,8 @@ def zaplanuj_zmiane(
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> int:
     """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
     i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
@@ -419,16 +444,17 @@ def zaplanuj_zmiane(
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
             wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
 
 
 #: Odmowa faktury i JPK przy metodzie kasowej „tak”: art. 21 ust. 1 i art. 99 ust. 2
-#: ustawy o VAT, t.j. Dz.U. 2026 poz. 1263. Obsługa tej metody to krok 3.28 planu.
+#: ustawy o VAT, t.j. Dz.U. 2026 poz. 1263.
 TEKST_METODA_KASOWA_TAK = (
     "Podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT, t.j. Dz.U. 2026 "
     "poz. 1263). Mali podatnicy na tej metodzie składają deklaracje kwartalne (art. 99 ust. 2). "
-    "Obsługa metody kasowej w programie nie jest jeszcze gotowa (krok 3.28), więc program "
-    "nie wystawi faktury ani nie wygeneruje JPK za ten okres."
+    "Program nie prowadzi metody kasowej VAT: fakturę i JPK za ten okres rozlicz poza programem."
 )
 
 
@@ -793,17 +819,21 @@ def _zdarzenie_vat_w_zawieszeniu(
     conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
 ) -> bool:
     """Czy w okresie rozliczeniowym `okres` jest zdarzenie, które znosi zwolnienie
-    z art. 99 ust. 7a ustawy o VAT (art. 99 ust. 7b): import usług z rejestru VAT.
+    z art. 99 ust. 7a ustawy o VAT (art. 99 ust. 7b): WNT z rejestru nabyć towarów UE
+    (pkt 2) albo import usług z rejestru VAT (pkt 3).
 
     Pozostałe zdarzenia z ust. 7b program nie ewidencjonuje, więc nie ma czego
-    sprawdzać: WNT (pkt 2) i nabycie towarów, w których nabywca jest podatnikiem
-    (pkt 3), nie mają wiersza w rejestrze. Korekta podatku naliczonego z pkt 5 wymaga
+    sprawdzać: nabycie towarów, w których nabywca jest podatnikiem (pkt 3), nie ma
+    wiersza w rejestrze. Korekta podatku naliczonego z pkt 5 wymaga
     naraz rozliczenia czynności opodatkowanych w tym okresie, a w pełnym miesiącu
     zawieszenia program sprzedaży nie wystawia. Pkt 1 (zwrot) jest uchylony."""
     pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
     wiersz = conn.execute(
-        "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ? LIMIT 1",
-        (pierwszy, ostatni),
+        "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ? "
+        "UNION ALL "
+        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE rodzaj = 'WNT' AND okres BETWEEN ? AND ? "
+        "LIMIT 1",
+        (pierwszy, ostatni, pierwszy, ostatni),
     ).fetchone()
     return wiersz is not None
 
@@ -892,17 +922,17 @@ def obowiazujacy_dla_okresu(
     JPK_V7M; rok — JPK_PKPIR/JPK_ST), a nie dla jednego dnia — bo
     właściwość miejscowa urzędu skarbowego nie jest wyznaczana punktowo,
     tylko regułą dwupoziomową z Ordynacji podatkowej (ustawa z 29.08.1997
-    r., Dz.U. z 2025 r. poz. 111 z późn. zm.; przepisy sprawdzone na żywo,
+    r., t.j. Dz.U. z 2026 r. poz. 622 z późn. zm.; przepisy sprawdzone na żywo,
     treść ustawy — nie streszczenie):
 
-    Art. 18: „Jeżeli w trakcie roku podatkowego lub określonego w
+    Art. 18 § 1: „Jeżeli w trakcie roku podatkowego lub określonego w
     odrębnych przepisach innego okresu rozliczeniowego nastąpi zdarzenie
     powodujące zmianę właściwości miejscowej organu podatkowego, organem
     podatkowym właściwym miejscowo za ten okres rozliczeniowy pozostaje
     ten organ podatkowy, który był właściwy w pierwszym dniu roku
     podatkowego lub okresu rozliczeniowego.”
 
-    Art. 18a: „Jeżeli po zakończeniu roku podatkowego lub innego
+    Art. 18a § 1: „Jeżeli po zakończeniu roku podatkowego lub innego
     okresu rozliczeniowego nastąpi zdarzenie powodujące zmianę
     właściwości miejscowej organu podatkowego, organem podatkowym
     właściwym miejscowo w sprawach dotyczących poprzednich lat

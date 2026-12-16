@@ -148,6 +148,7 @@ ETYKIETY_FORM_PRAWNYCH: dict[str, str] = {
     # się naturalniej niż „spółka z o.o.", a mieści się w 35 px mniej.
     # W pasku, z którego ucinany był NIP, to nie jest różnica bez skutku.
     "sp_zoo": "sp. z o.o.",
+    "sp_cywilna": "sp. cywilna",
 }
 
 

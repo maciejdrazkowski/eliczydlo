@@ -109,6 +109,7 @@ from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
@@ -124,6 +125,7 @@ from eliczydlo.uslugi import kontrole as uslugi_kontrole
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -131,9 +133,11 @@ from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
@@ -452,6 +456,41 @@ def _pozycje_domkniec_spolki(
             )
         )
     return tuple(pozycje)
+
+
+def _pozycje_przeksztalcenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Otwarcie ksiąg spółki po przekształceniu JDG: w ciągu 15 dni od dnia wpisu do KRS (art. 12 ust. 1
+    pkt 3 ustawy o rachunkowości). Pozycja znika, gdy okres obrotowy obejmuje dzień wpisu, bo wtedy
+    księgi są otwarte. Baza JDG takiej pozycji nie ma: jej księgi zamyka dzień wpisu, a nie otwiera."""
+    if cfg.rodzaj_ksiegi != "ksiegi_handlowe":
+        return ()
+    wpis = podatki_cit.wpis_przeksztalcenia(conn)
+    if wpis is None or ksiegi_model.okres_dla_daty(conn, wpis) is not None:
+        return ()
+    termin = wpis + timedelta(days=uslugi_przeksztalcenie.DNI_NA_OTWARCIE_KSIAG)
+    return (
+        PozycjaSkrzynki(
+            identyfikator="termin:otwarcie-ksiag-przeksztalcenia",
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul="Otwarcie ksiąg spółki po przekształceniu",
+            zdanie=(
+                f"Spółka powstała z przekształcenia JDG na dzień wpisu {wpis.isoformat()}, a jej księgi "
+                f"nie mają okresu obrotowego od tego dnia. Otwarcie w ciągu {uslugi_przeksztalcenie.DNI_NA_OTWARCIE_KSIAG} dni "
+                "(art. 12 ust. 1 pkt 3 ustawy o rachunkowości)."
+            ),
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="Przekształcenie",
+            cel_nawigacji="Księgi rachunkowe",
+            naprawa=(
+                "python -m eliczydlo ksiegi okres otworz --nazwa <nazwa> "
+                "--od <RRRR-MM-DD> --do <RRRR-MM-DD>"
+            ),
+        ),
+    )
 
 
 def _pozycje_zamkniec(
@@ -797,6 +836,20 @@ class _BrakTerminu:
     naprawa: str
 
 
+#: Ogłoszenie o otwarciu likwidacji (KSH art. 279) bez daty. Od niej liczy się podział majątku
+#: (art. 286 § 1), więc bez niej program nie wie, kiedy spółka może dzielić majątek.
+_BRAK_OGLOSZENIA_LIKWIDACJI = _BrakTerminu(
+    identyfikator="termin:ogloszenie-likwidacji",
+    tytul="Ogłoszenie o otwarciu likwidacji i wezwanie wierzycieli (art. 279 KSH)",
+    zdanie=(
+        "Likwidatorzy ogłaszają o rozwiązaniu spółki i otwarciu likwidacji, wzywając wierzycieli do zgłoszenia "
+        "wierzytelności w terminie trzech miesięcy od ogłoszenia (art. 279 KSH). Bez daty ogłoszenia program "
+        "nie policzy najwcześniejszego podziału majątku (art. 286 § 1 KSH)."
+    ),
+    cel_nawigacji="",
+    naprawa="python -m eliczydlo ksiegi likwidacja ogloszenie --data RRRR-MM-DD",
+)
+
 #: Baza bez ani jednego okresu obrotowego — jedyny powód, dla którego po
 # termin CIT-8 i termin sprawozdania są niepoliczalne.
 #: Okres OTWARTY, ale jeszcze niezakończony, powodem NIE JEST: obowiązek
@@ -1018,7 +1071,7 @@ def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
 
 
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Termin zaliczek PIT-4 (art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
+    """Termin zaliczek PIT-4 (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
     zatwierdzone listy niosą dodatnią sumę zaliczek. Bez zatwierdzonej listy nie ma terminu."""
     okresy = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn)
     return [
@@ -1061,6 +1114,52 @@ def _terminy_spolki(
     nieprzesuwane: list[tuple[date, str]] = []
     if zaliczka is not None:
         przesuwane.append(zaliczka)
+    otwarta_likwidacja = uslugi_likwidacja.stan(conn)
+    if otwarta_likwidacja is not None:
+        # KRS art. 22 ust. 1: zgłoszenie otwarcia likwidacji w 7 dni od tego dnia.
+        nieprzesuwane.append(
+            (
+                otwarta_likwidacja.data_otwarcia + timedelta(days=7),
+                f"Zgłoszenie otwarcia likwidacji do KRS z {otwarta_likwidacja.data_otwarcia.isoformat()}",
+            )
+        )
+        # Od otwarcia osoby reprezentujące spółkę to likwidatorzy, więc ich zmianę zgłasza się do CRBR
+        # tak samo jak każdą zmianę informacji. Termin liczy się od dnia otwarcia, jak przy wpisie i zbyciu.
+        termin_crbr = _termin_crbr(otwarta_likwidacja.data_otwarcia)
+        if termin_crbr is not None:
+            nieprzesuwane.append(
+                (
+                    termin_crbr,
+                    f"Zgłoszenie zmiany do CRBR (likwidatorzy) z {otwarta_likwidacja.data_otwarcia.isoformat()}",
+                )
+            )
+        # Księgi likwidacji otwiera się w ciągu 15 dni od dnia rozpoczęcia likwidacji (UoR art. 12 ust. 1 pkt 5).
+        # Program otwiera je przy wpisie otwarcia, więc termin pokazuje, do kiedy taki wpis musi nastąpić.
+        nieprzesuwane.append(
+            (
+                otwarta_likwidacja.data_otwarcia + timedelta(days=15),
+                f"Otwarcie ksiąg likwidacji: 15 dni od {otwarta_likwidacja.data_otwarcia.isoformat()} (UoR art. 12 ust. 1 pkt 5)",
+            )
+        )
+        # Księgi zamyka się na dzień przed otwarciem, najpóźniej w 3 miesiące od zdarzenia (UoR art. 12 ust. 2 pkt 6).
+        nieprzesuwane.append(
+            (
+                _o_miesiace(otwarta_likwidacja.data_otwarcia, 3),
+                "Zamknięcie ksiąg na dzień "
+                f"{(otwarta_likwidacja.data_otwarcia - timedelta(days=1)).isoformat()}, najpóźniej 3 miesiące od "
+                f"{otwarta_likwidacja.data_otwarcia.isoformat()} (UoR art. 12 ust. 2 pkt 6)",
+            )
+        )
+        if otwarta_likwidacja.data_ogloszenia is None:
+            braki.append(_BRAK_OGLOSZENIA_LIKWIDACJI)
+        else:
+            # Pierwszy dzień wolnego podziału majątku (KSH art. 286 § 1, termin według art. 112 KC).
+            # Po tym dniu pozycja nie ma już czego pilnować, więc znika.
+            podzial = uslugi_likwidacja.podzial_najwczesniej(otwarta_likwidacja.data_ogloszenia)
+            if dzisiaj <= podzial:
+                nieprzesuwane.append(
+                    (podzial, f"Podział majątku najwcześniej {podzial.strftime('%d.%m.%Y')} (art. 286 § 1 KSH)")
+                )
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
@@ -1491,9 +1590,10 @@ def terminy_podmiotu(
         jpk_st=jpk_za_rok is None or _jpk_st_za_rok(jpk_za_rok),
         po_zakonczeniu=koniec,
     )
+    kwartalne = zaliczki_sposob.sposob_na_dzien(conn, dzisiaj) == zaliczki_sposob.SPOSOB_KWARTALNE
     reguly_cykliczne: tuple[tuple[int, str], ...] = (
         terminarz_model.REGULA_DRA,
-        terminarz_model.REGULA_ZALICZKA_PIT,
+        *(() if kwartalne else (terminarz_model.REGULA_ZALICZKA_PIT,)),
         *_reguly_jpk(cfg, conn, dzisiaj),
     )
     if koniec is not None:
@@ -1507,7 +1607,7 @@ def terminy_podmiotu(
                 dzisiaj,
                 reguly_cykliczne=reguly_cykliczne,
                 terminy_jednorazowe=(
-
+                    *(() if not kwartalne else (terminarz_model.najblizsza_zaliczka_kwartalna(dzisiaj),)),
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn, koniec),
@@ -1518,6 +1618,7 @@ def terminy_podmiotu(
                     *_terminy_vat26(conn),
                     *uslugi_podatki_lokalne.terminy(conn),
                     *_terminy_wplat_ppk(conn),
+                    *uslugi_czynnosci.terminy(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=(
                     *nieprzesuwane,
@@ -1841,7 +1942,7 @@ def _pozycje_towarzyszace(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Pozycje, które NIE SĄ terminami: opisy braków (`_BrakTerminu`) obu
-    torów ksiąg.
+    torów ksiąg oraz obowiązki likwidatorów bez terminu w ustawie.
 
     Zostają w Skrzynce, a nie w `terminy_podmiotu`, bo Pulpit pokazuje
     DATY — powód niepełnej listy dostaje osobno, jednym zdaniem z
@@ -1850,7 +1951,100 @@ def _pozycje_towarzyszace(
         brak = _termin_jpk_kpir(cfg, conn, dzisiaj)[1]
         return () if brak is None else (_pozycja_braku_terminu(brak),)
     braki = _terminy_spolki(cfg, conn, dzisiaj)[1]
-    return tuple(_pozycja_braku_terminu(b) for b in braki)
+    pozycje = [_pozycja_braku_terminu(b) for b in braki]
+    otwarta = uslugi_likwidacja.stan(conn)
+    if otwarta is not None:
+        pozycje.extend(_obowiazki_likwidacji_bez_terminu(otwarta))
+    return tuple(pozycje)
+
+
+def _obowiazki_likwidacji_bez_terminu(otwarta: uslugi_likwidacja.Likwidacja) -> tuple[PozycjaSkrzynki, ...]:
+    """Obowiązki likwidatorów, których ustawa nie wiąże z datą. Program nie zna dnia, w którym
+    stają się wymagalne, więc pozycja mówi, czego wymagają, i nie ma terminu. Program nie zapisuje
+    wykonania tych czynności, więc pozycje zostają, dopóki likwidacja jest w bazie."""
+    return (
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:bilans-otwarcia",
+            kategoria="Do zatwierdzenia",
+            waga="Średni",
+            tytul="Bilans otwarcia likwidacji do zatwierdzenia (art. 281 § 1 KSH)",
+            zdanie=(
+                "Likwidatorzy sporządzają bilans otwarcia likwidacji i składają go zgromadzeniu wspólników "
+                "do zatwierdzenia. Ustawa nie podaje terminu."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: bilans sporządzają likwidatorzy, zatwierdza zgromadzenie wspólników.",
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:sprawozdanie-likwidatorow",
+            kategoria="Do zatwierdzenia",
+            waga="Średni",
+            tytul="Sprawozdanie likwidatorów po roku obrotowym (art. 281 § 2 KSH)",
+            zdanie=(
+                "Po upływie każdego roku obrotowego likwidacji likwidatorzy składają zgromadzeniu wspólników "
+                "sprawozdanie ze swojej działalności oraz sprawozdanie finansowe. Ustawa nie podaje terminu; "
+                "terminy sprawozdania finansowego są w pozycjach zakończonego roku obrotowego."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: sprawozdanie sporządzają likwidatorzy, przyjmuje je zgromadzenie wspólników.",
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:sprawozdanie-likwidacyjne",
+            kategoria="Terminy",
+            waga="Średni",
+            tytul="Sprawozdanie likwidacyjne: ogłoszenie i wniosek o wykreślenie (art. 288 § 1 KSH)",
+            zdanie=(
+                "Po zatwierdzeniu przez zgromadzenie wspólników sprawozdania na dzień poprzedzający podział "
+                "majątku i po zakończeniu likwidacji likwidatorzy ogłaszają je w siedzibie spółki i składają sądowi "
+                "rejestrowemu z wnioskiem o wykreślenie spółki. Ustawa nie podaje terminu."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa=(
+                "Czynność poza programem: ogłoszenie w siedzibie spółki, złożenie do sądu rejestrowego "
+                "z wnioskiem o wykreślenie."
+            ),
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:przechowanie-ksiag",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="Przechowanie ksiąg i dokumentów (art. 288 § 3 KSH)",
+            zdanie=(
+                "Księgi i dokumenty rozwiązanej spółki oddaje się na przechowanie osobie wskazanej w umowie spółki "
+                "albo w uchwale wspólników. Bez takiego wskazania przechowawcę wyznacza sąd rejestrowy. "
+                "Ustawa nie podaje terminu."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: przekazać księgi przechowawcy wskazanemu w umowie albo uchwale.",
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:zamkniecie-ksiag-koniec",
+            kategoria="Terminy",
+            waga="Średni",
+            tytul="Zamknięcie ksiąg na dzień zakończenia likwidacji (art. 12 ust. 2 pkt 2 UoR)",
+            zdanie=(
+                "Księgi zamyka się na dzień zakończenia likwidacji, najpóźniej w 3 miesiące od tego dnia. "
+                "Dzień zakończenia nie jest programowi znany, więc termin nie jest wpisany."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: zamknięcie ksiąg na dzień zakończenia likwidacji.",
+        ),
+    )
 
 
 def _pozycje_zaleglosci(
@@ -2168,6 +2362,11 @@ def _pozycje_umow(
 #: ich brak nie jest jej sprawą.
 _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
     {
+        # PCC od czynności JDG (zakup, pożyczka) czyta usługa `czynnosci_cywilnoprawne`; spółka tego toru nie ma.
+        rejestr_regul.PCC_RUCHOMOSCI_STAWKA,
+        rejestr_regul.PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
+        rejestr_regul.PCC_POZYCZKA_STAWKA,
+        rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA,
         rejestr_regul.PIT_LINIOWY_STAWKA,
         # Zwolnienie z JPK_ST (ewidencji środków trwałych) za lata 2026–2028 dotyczy JDG, nie spółki.
         rejestr_regul.JPK_ST_PIT_ZWOLNIENIE,
@@ -2200,6 +2399,16 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PIT_STRATA_UDZIAL_ROCZNY,
         rejestr_regul.PIT_STRATA_LIMIT_JEDNORAZOWY,
         rejestr_regul.PIT_STRATA_LATA,
+        # Ulgi i odliczenia zeznania PIT-36 (załącznik PIT/O) dotyczą wyłącznie osoby fizycznej,
+        # więc spółka ich nie dostaje.
+        rejestr_regul.PIT_IKZE_LIMIT_JDG,
+        rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_1_2,
+        rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_3,
+        rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_4,
+        rejestr_regul.PIT_ULGA_DZIECKO_PROG_MALZENSKI,
+        rejestr_regul.PIT_ULGA_DZIECKO_PROG_SAMOTNY,
+        rejestr_regul.PIT_INTERNET_LIMIT,
+        rejestr_regul.PIT_DAROWIZNA_PROCENT,
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
@@ -2263,7 +2472,7 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
         # Płace E2a: listy płac liczą z tych kluczy `place.obliczenia` —
-        # udziały w składkach (art. 16 ust. 1 pkt 12 i ust. 1b u.s.u.s.), KUP
+        # udziały w składkach (art. 16 ust. 1 (część wspólna po pkt 12) i ust. 1b u.s.u.s.), KUP
         # (art. 22 ustawy o PIT) i stawka FGŚP z ustawy budżetowej (art. 27
         # na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
         # pracowniczych), więc jej brak na rok następny też musi zajść na
@@ -2276,6 +2485,7 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.KUP_PODWYZSZONE,
         rejestr_regul.KUP_PROCENT_ZLECENIA,
         rejestr_regul.FGSP_STAWKA,
+        rejestr_regul.MALY_PODATNIK_PIT_EURO,
     }
 )
 #: Klucze, które liczy SPÓŁKA: stawki CIT, progi i limity strat CIT oraz progi
@@ -2296,6 +2506,12 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
         rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY,
         rejestr_regul.CIT_STRATA_LATA,
+        rejestr_regul.CIT_EST_STAWKA_MALY,
+        rejestr_regul.CIT_EST_STAWKA_POZOSTALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_MALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_POZOSTALY,
+        rejestr_regul.DYWIDENDA_PIT_STAWKA,
+        rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA,
         rejestr_regul.UOR_MIKRO_AKTYWA_ZL,
         rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL,
         rejestr_regul.UOR_MIKRO_ZATRUDNIENIE,
@@ -2305,6 +2521,16 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.UOR_BADANIE_AKTYWA_EURO,
         rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO,
         rejestr_regul.UOR_BADANIE_ZATRUDNIENIE,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_A,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_B,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C,
+        rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51,
+        rejestr_regul.CIT_ZLE_DLUGI_DNI,
+        rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
+        rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO,
+        # Termin CRBR jest liczony z dat zdarzeń spółki, nie z modułu stawek. Klucz bezterminowy od 2022 r.,
+        # więc jego brak na nowy rok nie zdarza się; wpis tu pilnuje, że spółka go nie przeoczy.
+        rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
     }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
@@ -2318,6 +2544,7 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         # Przedawnienie z art. 70 § 1 Ordynacji podatkowej dotyczy JDG i spółki tak samo, a jego termin
         # decyduje o przechowywaniu dokumentów obu form.
@@ -2358,6 +2585,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_ZLE,
         rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
         rejestr_regul.AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
+        rejestr_regul.MALY_PODATNIK_VAT_EURO,
+        rejestr_regul.MALY_PODATNIK_VAT_POSREDNIK_EURO,
     }
 )
 
@@ -3096,6 +3325,44 @@ def _pozycje_zaplat_zakupow(
     return tuple(pozycje)
 
 
+def _pozycje_kursow_zakupu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura zakupu w walucie obcej bez kursu NBP. Odbiór z KSeF zapisuje kurs, a gdy NBP
+    nie odpowiedział, faktura zostaje bez niego. KPiR odmawia jej księgowania, dopóki kurs nie
+    wejdzie do faktury, więc pozycja blokuje księgę. Zdejmuje ją `kurs uzupelnij`: kurs z NBP
+    albo wpis człowieka z tabelą."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT id, numer_faktury, sprzedawca_nazwa, waluta, brutto FROM faktura_zakupu "
+            "WHERE waluta <> 'PLN' AND kurs_nbp IS NULL ORDER BY data_wystawienia, id"
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kurs:zakup-bez-kursu:{w['id']}",
+            kategoria="Zablokowane",
+            waga="Wysoki",
+            tytul="Faktura w walucie bez kursu NBP",
+            zdanie=(
+                f"Faktura zakupu {w['numer_faktury']} ({w['sprzedawca_nazwa'] or 'bez nazwy'}, "
+                f"{w['brutto']} {w['waluta']}) nie ma kursu NBP: przy odbiorze z KSeF NBP nie "
+                "odpowiedział. KPiR nie zaksięguje tej faktury, dopóki kurs nie wejdzie do faktury."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="KSeF",
+            cel_nawigacji="Faktury zakupu",
+            naprawa=(
+                f"python -m eliczydlo kurs uzupelnij --faktura {w['id']} --z-nbp "
+                "(albo --kurs K --tabela T z tab NBP)"
+            ),
+        )
+        for w in wiersze
+    )
+
+
 def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zakup powyżej progu art. 22d ust. 1 PIT, oznaczony jako środek trwały,
     bez powiązanego środka i bez decyzji „to nie środek”. Jego koszt w KPiR
@@ -3322,8 +3589,8 @@ def _pozycje_ulgi_90_dni(
                     tytul="Zobowiązanie niezapłacone 90 dni po terminie",
                     zdanie=(
                         f"{wspolne} Po 90 dniach od terminu zwiększasz "
-                        "przychód (a przez to dochód) w zaliczce (art. 26i "
-                        "ustawy o PIT, art. 18f ustawy o CIT), a odliczony "
+                        "podstawę opodatkowania w zeznaniu (art. 18f ust. 1 pkt 2 "
+                        "ustawy o CIT) i w zaliczkach (art. 25 ust. 19 pkt 2), a odliczony "
                         "VAT podlega korekcie (art. 89b ustawy o VAT). "
                         "Wyjątki (np. podmioty powiązane) i decyzja — po "
                         "stronie właściciela."
@@ -3333,10 +3600,11 @@ def _pozycje_ulgi_90_dni(
                     zrodlo="Ulga 90 dni",
                     cel_nawigacji="Księgi",
                     naprawa=(
-                        "Zwiększ przychód w zaliczce albo udokumentuj "
-                        "wyjątek; korektę VAT pokaż w deklaracji za "
-                        "miesiąc, w którym upłynął 90. dzień od terminu "
-                        "płatności (art. 89b ustawy o VAT)."
+                        "Wpisz korektę na ekranie CIT („Ulga na złe długi”) "
+                        "albo poleceniem `cit zle-dlugi ujmij`, gdy warunki "
+                        "się potwierdzają; wyjątek możesz też udokumentować. "
+                        "Korektę VAT pokaż w deklaracji za miesiąc, w którym "
+                        "upłynął 90. dzień od terminu płatności (art. 89b ustawy o VAT)."
                     ),
                 )
             )
@@ -3348,10 +3616,9 @@ def _pozycje_ulgi_90_dni(
                     waga="Średni",
                     tytul="Należność niezapłacona 90 dni po terminie",
                     zdanie=(
-                        f"{wspolne} Po 90 dniach możesz obniżyć przychód "
-                        "(art. 26i ustawy o PIT) albo podstawę "
-                        "opodatkowania (art. 18f ustawy o CIT) i "
-                        "skorygować podatek należny o VAT od "
+                        f"{wspolne} Po 90 dniach możesz obniżyć podstawę "
+                        "opodatkowania (art. 18f ust. 1 pkt 1 ustawy o CIT, w zaliczkach "
+                        "art. 25 ust. 19 pkt 1) i skorygować podatek należny o VAT od "
                         "wierzytelności (art. 89a ustawy o VAT). Od "
                         "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
                         "2026 poz. 1270): mały podatnik rozliczający się "
@@ -3390,7 +3657,9 @@ def _pozycje_progu_skali(
         return ()
     try:
         prog = uslugi_kontrole.prog_skali(
-            conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
+            conn,
+            dzisiaj=dzisiaj,
+            miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
@@ -3806,6 +4075,7 @@ def skrzynka_pracy(
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
+        ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
@@ -3819,6 +4089,7 @@ def skrzynka_pracy(
         ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
         ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
+        ("Przekształcenie", lambda: _pozycje_przeksztalcenia(cfg, conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

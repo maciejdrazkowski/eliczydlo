@@ -1,0 +1,268 @@
+"""Czynności cywilnoprawne JDG (PCC): podatek z reguł, zwolnienia, termin 14 dni w skrzynce i odmowy.
+
+Wartości oczekiwane liczę ręcznie z ustawy o PCC, w komentarzach przy testach:
+- zakup rzeczy ruchomych: 2 % podstawy, zwolnienie do 3000 zł od 3.11.2026 (art. 7 ust. 1 pkt 1 lit. a,
+  art. 9 pkt 6, DU/2026/1354 art. 3), przed tą datą 1000 zł,
+- pożyczka zaciągnięta: 0,5 %, zwolnienie do 1000 zł od osoby spoza I grupy (art. 7 ust. 1 pkt 4,
+  art. 9 pkt 10 lit. d),
+- termin: 14 dni od czynności, przesuwany na dzień roboczy (art. 10 ust. 1 PCC, art. 12 OP).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db, dziennik
+from eliczydlo.podatki import pcc
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2026, 7, 14)
+
+
+def _zaloz(tmp_path: Path, forma_prawna: str):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / forma_prawna,
+        kontekst=kontekst_testowy("czynności cywilnoprawne: założenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Czynności PCC",
+        data_rozpoczecia=_START,
+        forma_prawna=forma_prawna,
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    return cfg, conn
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "jdg")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "sp_zoo")
+    yield cfg, conn
+    conn.close()
+
+
+def _zapisz(cfg, conn, *, rodzaj: str, data: date, wartosc: str, pozyczkodawca: str | None = None):
+    return uslugi_czynnosci.zapisz(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        data=data,
+        wartosc=wartosc,
+        pozyczkodawca=pozyczkodawca,
+        kontekst=kontekst_testowy("czynności cywilnoprawne"),
+    )
+
+
+def _liczba(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM czynnosc_cywilnoprawna").fetchone()[0]
+
+
+def _terminy_pcc(cfg, conn, dzisiaj: date):
+    return [
+        t for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj) if t.opis.startswith("PCC-3")
+    ]
+
+
+def test_zakup_za_3000_zl_jest_zwolniony_bez_terminu(jdg):
+    # Podstawa 3000 zł nie przekracza 3000 zł: zwolnienie z art. 9 pkt 6 (od 3.11.2026), brak podatku.
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3000"
+    )
+
+    assert czynnosc.podatek_zl == 0
+    assert czynnosc.termin is None
+    assert _terminy_pcc(cfg, conn, date(2027, 3, 1)) == []
+
+
+def test_zakup_za_3500_zl_daje_70_zl_do_24_03_2027_w_terminach(jdg):
+    # 2 % z 3500 zł = 70 zł. Czynność 10.03.2027 + 14 dni = 24.03.2027 (środa, dzień roboczy).
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500"
+    )
+
+    assert czynnosc.podatek_zl == 70
+    assert czynnosc.termin == date(2027, 3, 24)
+    terminy = _terminy_pcc(cfg, conn, date(2027, 3, 1))
+    assert [t.data for t in terminy] == [date(2027, 3, 24)]
+    assert "70,00 zł" in terminy[0].opis
+
+
+def test_zakup_w_skrzynce_jest_pozycja_z_terminem(jdg):
+    # Pozycja pojawia się w skrzynce pracy z tym samym terminem co w terminach podmiotu.
+    cfg, conn = jdg
+    _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 3, 1))
+
+    pozycje = [p for p in skrzynka.pozycje if "PCC-3" in p.tytul or "PCC-3" in p.zdanie]
+    assert [p.termin for p in pozycje] == [date(2027, 3, 24)]
+
+
+def test_pozyczka_zaciagnieta_20000_zl_daje_100_zl_do_24_03_2027(jdg):
+    # 0,5 % z 20 000 zł = 100 zł. Pożyczka od osoby spoza I grupy: zwolnienie tylko do 1000 zł.
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+        data=date(2027, 3, 10),
+        wartosc="20000",
+        pozyczkodawca="inny",
+    )
+
+    assert czynnosc.podatek_zl == 100
+    assert czynnosc.termin == date(2027, 3, 24)
+    assert [t.data for t in _terminy_pcc(cfg, conn, date(2027, 3, 1))] == [date(2027, 3, 24)]
+
+
+def test_pozyczka_udzielona_przez_jdg_nie_ma_pozycji(jdg):
+    # Podatek płaci biorący pożyczkę (art. 4 pkt 7). JDG udzielająca pożyczki nie ma pozycji.
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg, conn, rodzaj=pcc.POZYCZKA_UDZIELONA, data=date(2027, 3, 10), wartosc="20000"
+    )
+
+    assert czynnosc.podatek_zl == 0
+    assert czynnosc.termin is None
+    assert _liczba(conn) == 1
+    assert _terminy_pcc(cfg, conn, date(2027, 3, 1)) == []
+
+
+def test_pozyczka_1000_zl_zwolniona_a_1000_01_zl_oplacana(jdg):
+    # Kwota 1000 zł nie przekracza 1000 zł: zwolnienie. 1000,01 zł * 0,5 % = 5,00005 zł, czyli 5 zł.
+    cfg, conn = jdg
+    rowna = _zapisz(
+        cfg, conn, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10),
+        wartosc="1000", pozyczkodawca="inny",
+    )
+    ponad = _zapisz(
+        cfg, conn, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10),
+        wartosc="1000,01", pozyczkodawca="inny",
+    )
+
+    assert rowna.podatek_zl == 0
+    assert ponad.podatek_zl == 5
+
+
+def test_zwolnienie_ruchomosci_zmienia_sie_3_11_2026(jdg):
+    # Przed 3.11.2026 próg to 1000 zł, więc 2000 zł płaci 2 % = 40 zł. Od 3.11.2026 próg to 3000 zł.
+    cfg, conn = jdg
+    przed = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2026, 11, 2), wartosc="2000"
+    )
+    od = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2026, 11, 3), wartosc="2000"
+    )
+
+    assert przed.podatek_zl == 40
+    assert od.podatek_zl == 0
+
+
+def test_czynnosc_sprzed_2026_odmawia_braku_reguly_i_nic_nie_zapisuje(jdg):
+    # Dla dat przed 1.01.2026 program nie zna progu, więc nie liczy i nie zapisuje.
+    cfg, conn = jdg
+    with pytest.raises(PodatkiError):
+        _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2025, 6, 1), wartosc="5000")
+    assert _liczba(conn) == 0
+
+
+def test_pozyczka_od_osoby_z_i_grupy_jest_odmowa_bez_wpisu(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+            data=date(2027, 3, 10),
+            wartosc="20000",
+            pozyczkodawca="i_grupa",
+        )
+    assert blad.value.kod == "czynnosc.pozyczka_i_grupa"
+    assert _liczba(conn) == 0
+
+
+def test_pozyczka_zaciagnieta_bez_pozyczkodawcy_to_odmowa(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10), wartosc="20000")
+    assert blad.value.kod == "czynnosc.brak_pozyczkodawcy"
+    assert _liczba(conn) == 0
+
+
+def test_pozyczkodawca_przy_zakupie_to_odmowa(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.ZAKUP_RUCHOMOSCI,
+            data=date(2027, 3, 10),
+            wartosc="3500",
+            pozyczkodawca="inny",
+        )
+    assert blad.value.kod == "czynnosc.pozyczkodawca_nie_dotyczy"
+    assert _liczba(conn) == 0
+
+
+@pytest.mark.parametrize("wartosc", ["0", "-5", "12,345", "tekst", ""])
+def test_zla_wartosc_to_odmowa_bez_wpisu(jdg, wartosc):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError):
+        _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc=wartosc)
+    assert _liczba(conn) == 0
+
+
+def test_nieznany_rodzaj_to_odmowa(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, rodzaj="darowizna", data=date(2027, 3, 10), wartosc="3500")
+    assert blad.value.kod == "czynnosc.nieznany_rodzaj"
+
+
+def test_spolka_nie_wpisuje_czynnosci_jdg(spolka):
+    cfg, conn = spolka
+    with pytest.raises(KsiegiError):
+        _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+    assert _liczba(conn) == 0
+
+
+def test_zapis_idzie_do_dziennika_z_wskazaniem_czynnosci(jdg):
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500"
+    )
+
+    wpisy = [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA]
+    assert len(wpisy) == 1
+    assert wpisy[0]["encja_id"] == czynnosc.id
+
+
+def test_odczyt_zwraca_podatek_i_termin_dla_kazdej_czynnosci(jdg):
+    cfg, conn = jdg
+    _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+    _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 11), wartosc="3000")
+
+    czynnosci = uslugi_czynnosci.czynnosci(conn)
+
+    assert [(c.podatek_zl, c.termin) for c in czynnosci] == [
+        (70, date(2027, 3, 24)),
+        (0, None),
+    ]
+    assert czynnosci[0].wartosc == Decimal("3500.00")

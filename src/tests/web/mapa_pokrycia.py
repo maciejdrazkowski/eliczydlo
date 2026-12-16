@@ -70,6 +70,8 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
+    "otworz_likwidacje": Wpis("skrzynka", "2"),
+    "wpisz_ogloszenie_likwidacji": Wpis("skrzynka", "2"),
     "wystaw_fakture_z_planu": Wpis("faktury_sprzedaz", "2"),
     "porzuc_plan": Wpis("faktury_sprzedaz", "2"),
     "wznow_plan_faktury": Wpis("faktury_sprzedaz", "2"),
@@ -82,6 +84,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
+    "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
@@ -96,6 +99,8 @@ MAPA: dict[str, Wpis] = {
     "wyslij_fakture_email": Wpis("faktury_sprzedaz", "2"),
     "zbuduj_teke_ksiegowa": Wpis("dokumenty", "2"),
     "zadekretuj_fakture_zakupu": Wpis("faktury_zakup", "2"),
+    # Napisy formularza (rodzaj kolejki `faktura_zakup_zadekretuj`): woła `zadekretuj_fakture_zakupu`.
+    "zadekretuj_fakture_zakupu_z_formularza": Wpis("faktury_zakup", "2"),
     "sprawdz_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
     "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),
@@ -122,8 +127,15 @@ MAPA: dict[str, Wpis] = {
     "wyslij_podsumowanie_email": Wpis("podsumowanie_miesiaca", "3"),
     # --- plik XML zeznania PIT-36L ---
     "zapisz_xml_pit36l": Wpis("podatki", "3"),
+    # --- plik XML zeznania PIT-36 (skala) i dane zeznania: adres i małżonek ---
+    "zapisz_xml_pit36": Wpis("podatki", "3"),
+    "zapisz_dane_pit36": Wpis("podatki", "3"),
+    "dodaj_ulge_pit36": Wpis("podatki", "3"),
+    "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
+    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) na Podatkach, pod DRA; okno i strona wołają tę samą usługę.
+    "zapisz_zgloszenie_zus": Wpis("podatki", "w3"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
     "dopasuj_wyciag_i_eksportuj": Wpis("bank", "3"),
@@ -146,6 +158,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
     "zapisz_zakonczenie_dzialalnosci": Wpis("remanenty", "4"),
     "zapisz_spis_zakonczenia": Wpis("remanenty", "4"),
+    "zapisz_przeksztalcenia": Wpis("remanenty", "4"),
+    "zapisz_spis_przeksztalcenia": Wpis("remanenty", "4"),
     "eksportuj_remanenty": Wpis("remanenty", "4"),
     "zarejestruj_zalacznik_roczny": Wpis("rozliczenie_roczne", "4"),
     # Wersja dla strony (bajty z przeglądarki zamiast ścieżki z QFileDialog).
@@ -196,6 +210,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_plik_zeznania_z_bajtow": Wpis("podatki", "w3"),
     # --- etap: kartoteki, księgi handlowe, centrum ---
     "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
+    "potwierdz_kurs_malego_podatnika": Wpis("profile_podatkowe", "5"),
+    "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
@@ -235,6 +251,11 @@ MAPA: dict[str, Wpis] = {
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
+    # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
+    "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
+    "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
+    # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
+    "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
     "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
     "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),
@@ -253,6 +274,9 @@ MAPA: dict[str, Wpis] = {
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
     "dodaj_nkup_reczny": Wpis("cit", "5c"),
+    "ujmij_koszt_samochodu": Wpis("cit", "5c"),
+    "ujmij_zly_dlug": Wpis("cit", "5c"),
+    "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),
     "potwierdz_stawke_cit": Wpis("cit", "5c"),
     # Zeznanie CIT-8 na ekranie „Podatek CIT” (etap 4): okno, strona i CLI wołają te same funkcje.
     "odpowiedz_cit8": Wpis("cit", "4"),
@@ -270,6 +294,8 @@ MAPA: dict[str, Wpis] = {
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
     "wydruk_dziennika": Wpis("ksiegi_dziennik", "5"),
     "ustal_osobe_odpowiedzialna": Wpis("ksiegi_dziennik", "5"),
+    # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
+    "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),
     "testuj_odtworzenie_kopii": Wpis("centrum_backup", "5"),
     "wyslij_kopie_do_celow": Wpis("centrum_backup", "5"),
@@ -277,6 +303,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ustawienia_firmy": Wpis("centrum_ustawienia_firmy", "5"),
     "zapisz_zmiane_danych_podmiotu": Wpis("centrum_ustawienia_firmy", "5"),
     "zapisz_decyzje_podatku_lokalnego": Wpis("podatki_lokalne", "3"),
+    "zapisz_czynnosc_cywilnoprawna": Wpis("czynnosci_cywilnoprawne", "3"),
     "zapisz_kalendarz": Wpis("skrzynka", "1e"),
     "zmien_srodowisko_ksef": Wpis("ustawienia", "5"),
     # Sprawdzenie nowej wersji: okno, strona i konsola wołają tę samą
@@ -293,14 +320,31 @@ MAPA: dict[str, Wpis] = {
     "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
+    "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
+    "zloz_zawiadomienie_estonski": Wpis("estonski", "5e"),
+    "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
+    "zaplac_podstawe_estonski": Wpis("estonski", "5e"),
+    "cit8e_estonski": Wpis("estonski", "5e"),
+    # Wspólnicy spółki cywilnej: dopisanie wspólnika i policzenie zaliczek za miesiąc (okno, strona, CLI).
+    "dodaj_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "policz_zaliczki_wspolnikow": Wpis("wspolnicy_spolki", "5"),
+    # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
+    "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
+    "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
+    "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),
 }
 
 
 
 #: Funkcje, które heurystyka nie wykrywa, a mutują (powód obowiązkowy).
-#: Dziś pusty: heurystyka łapie wszystkie zapisy plików i transakcje.
-DODATKOWE_MUTUJACE: dict[str, str] = {}
+#: Heurystyka łapie zapisy plików i transakcje do dwóch poziomów w głąb.
+DODATKOWE_MUTUJACE: dict[str, str] = {
+    # Zapis pliku zgłoszenia idzie przez `zgloszenie_zus` -> `zgloszenie_do_ubezpieczen` -> `_zapisz_zgloszenie`;
+    # heurystyka sięga dwóch poziomów w głąb, a zapis pliku jest na trzecim.
+    "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
+}
 
 #: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest
 #: osobną funkcją adaptera (np. bajty z przeglądarki zamiast ścieżki z okna). Test

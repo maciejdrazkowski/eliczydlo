@@ -246,8 +246,8 @@ def _zaokraglij(kwota: Decimal) -> Decimal:
 @dataclass(frozen=True)
 class PozycjaRemanentu:
     """Jedna pozycja spisu z natury — nazwa towaru, ilość,
-    jednostka miary, cena jednostkowa (wg cen zakupu/nabycia — art. 24
-    ust. 2 ustawy o PIT). `wartosc` NIE jest polem konstruktora — jest
+    jednostka miary, cena jednostkowa (wg cen zakupu/nabycia — § 22 ust. 1
+    rozporządzenia DU/2025/1299). `wartosc` NIE jest polem konstruktora — jest
     `@property` liczoną tu, wzorem `faktury.model.PozycjaFaktury.
     wartosc_netto` (`_zaokr(self.ilosc * self.cena_netto)`, ten sam
     kształt). Powód tej zmiany (druga tura): `gui/screens/

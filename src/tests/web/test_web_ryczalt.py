@@ -218,5 +218,5 @@ def test_zeznanie_pit28_xml_bez_adresu_odmawia_bez_pliku(klient, csrf_sesji, ust
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"},
     )
     assert odp.status_code == 200
-    assert "podatki pit36-dane ustaw --rok 2026" in odp.text
+    assert "Wpisz go w danych zeznania PIT-36 za 2026 na ekranie Podatki" in odp.text
     assert not (ustawienia.cfg.sciezka("eksport") / "2026-pit28.xml").exists()

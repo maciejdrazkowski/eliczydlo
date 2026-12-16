@@ -23,12 +23,13 @@ from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_dane, pit36_xml, pit36l_xml, profil as podatki_profil
+from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 NIP_PODATNIKA = "1122003017"
 NIP_MALZONKA = "5260250274"
 NS_PIT36 = "{http://crd.gov.pl/wzor/2026/10/13/14405/}"
+NS_PIT_O = "{http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO3X/}"
 ROK = 2026
 
 
@@ -137,9 +138,12 @@ def _malzonek(przychod: str = "0", koszty: str = "0") -> pit36_xml.DaneMalzonkaP
     )
 
 
+_BEZ_ULG = pit36_ulgi.UlgiZeznania(dzieci=(), ikze=(), darowizny=(), internet=None)
+
+
 def _xml(conn: sqlite3.Connection, malzonek: pit36_xml.DaneMalzonkaP36 | None) -> bytes:
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=_BEZ_ULG)
     return pit36_xml.buduj_xml(
         obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )
@@ -236,3 +240,210 @@ def test_zaliczka_malzonka_z_groszami_odmawia(conn: sqlite3.Connection):
 
 def _malzonek_z_zaliczka(zaliczka: str) -> pit36_xml.DaneMalzonkaP36:
     return dataclasses.replace(_malzonek(), zaliczka_pobrana=Decimal(zaliczka))
+
+
+def _ulgi(
+    *,
+    dzieci: tuple[pit36_ulgi.Dziecko, ...] = (),
+    darowizny: tuple[pit36_ulgi.Darowizna, ...] = (),
+    ikze: tuple[pit36_ulgi.WplataIkze, ...] = (),
+) -> pit36_ulgi.UlgiZeznania:
+    return pit36_ulgi.UlgiZeznania(dzieci=dzieci, ikze=ikze, darowizny=darowizny, internet=None)
+
+
+def _dziecko(
+    *,
+    id: int = 1,
+    data_urodzenia: date = date(2015, 5, 1),
+    miesiace: int = 12,
+    odlicza: str = pit36_ulgi.ODLICZA_PODATNIK,
+) -> pit36_ulgi.Dziecko:
+    return pit36_ulgi.Dziecko(
+        id=id,
+        imie="Jan",
+        nazwisko="Testowy",
+        data_urodzenia=data_urodzenia,
+        pesel=None,
+        miesiace=miesiace,
+        odlicza=odlicza,
+    )
+
+
+def _xml_z_ulgami(
+    conn: sqlite3.Connection,
+    malzonek: pit36_xml.DaneMalzonkaP36 | None,
+    ulgi: pit36_ulgi.UlgiZeznania,
+) -> bytes:
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi)
+    return pit36_xml.buduj_xml(
+        obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
+    )
+
+
+def _pit_o_pozycja(xml: bytes, nazwa: str) -> str:
+    korzen = etree.fromstring(xml)
+    elementy = korzen.findall(f".//{NS_PIT_O}{nazwa}")
+    assert len(elementy) == 1, f"{nazwa}: {len(elementy)} wystąpień"
+    return elementy[0].text
+
+
+def test_jedno_dziecko_caly_rok_daje_1112_04_i_odlicza_sie_od_podatku(conn: sqlite3.Connection):
+    # 92,67 zł × 12 miesięcy = 1 112,04 zł (art. 27f ust. 2 pkt 1). Dochód 50 000 zł:
+    # podatek 50 000 × 12 % − 3 600 = 2 400 zł, więc ulga mieści się w podatku.
+    _rok_z_przychodem(conn, "50000.00")
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(),)))
+
+    assert _pozycja(xml, "P_302") == "1112.04"
+    assert _pozycja(xml, "P_304") == "1287.96"
+    assert _pozycja(xml, "P_306") == "1288"
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+    assert _pit_o_pozycja(xml, "P_57") == "1112.04"
+    assert _pit_o_pozycja(xml, "P_E7") == "1112.04"
+    assert _pit_o_pozycja(xml, "P_E5") == "12"
+
+
+def test_ulga_na_dzieci_powyzej_progu_56000_nie_jest_wpisywana(conn: sqlite3.Connection):
+    # Dochód 60 000 zł przekracza 56 000 zł przy braku małżonka: ulgi nie ma, więc nie ma PIT/O.
+    _rok_z_przychodem(conn, "60000.00")
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(),)))
+
+    assert not etree.fromstring(xml).findall(f".//{NS_PIT_O}Zalacznik_PIT_O")
+    assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_302")
+
+
+def test_wspolne_rozliczenie_dziecko_u_malzonka_daje_ulge_w_poz_303(conn: sqlite3.Connection):
+    # Dochód 90 000 zł + 0 zł: podstawa 90 000, połowa 45 000 zł → 45 000 × 12 % − 3 600 = 1 800 zł,
+    # podatek wspólny 3 600 zł. Ulga 1 112,04 zł u małżonka (próg 112 000 zł łącznie).
+    _rok_z_przychodem(conn, "90000.00")
+    malzonek = _malzonek()
+
+    xml = _xml_z_ulgami(conn, malzonek, _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_MALZONEK),)))
+
+    assert _pozycja(xml, "P_303") == "1112.04"
+    assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_302")
+    assert _pozycja(xml, "P_306") == "2488"
+    assert _pit_o_pozycja(xml, "P_51") == "1112.04"
+    assert _pit_o_pozycja(xml, "P_58") == "1112.04"
+
+
+def test_dziecko_u_malzonka_bez_malzonka_w_zeznaniu_odmawia(conn: sqlite3.Connection):
+    _rok_z_przychodem(conn, "50000.00")
+    ulgi = _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_MALZONEK),))
+
+    with pytest.raises(PodatkiError, match="przypisana małżonkowi"):
+        _xml_z_ulgami(conn, None, ulgi)
+
+
+def test_dziecko_pelnoletnie_w_roku_odmawia_za_wiele_miesiecy(conn: sqlite3.Connection):
+    # Urodzone 10.06.2008: 18 lat kończy 10.06.2026. Miesiące liczą się, gdy 1. dnia miesiąca
+    # dziecko ma mniej niż 18 lat, czyli styczeń–czerwiec, 6 miesięcy. Dwanaście to błąd.
+    _rok_z_przychodem(conn, "50000.00")
+    dziecko = _dziecko(data_urodzenia=date(2008, 6, 10), miesiace=12)
+
+    with pytest.raises(PodatkiError, match="6 miesiącach"):
+        _xml_z_ulgami(conn, None, _ulgi(dzieci=(dziecko,)))
+
+
+def test_darowizna_ponad_6_procent_dochodu_odmawia(conn: sqlite3.Connection):
+    # 6 % z 50 000 zł = 3 000 zł; 3 001 zł przekracza limit (art. 26 ust. 1 pkt 9 i ust. 5).
+    _rok_z_przychodem(conn, "50000.00")
+    darowizna = pit36_ulgi.Darowizna(
+        id=1,
+        rodzaj="pozytku",
+        nazwa_obdarowanego="Fundacja",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota=Decimal("3001.00"),
+    )
+
+    with pytest.raises(PodatkiError, match="6 %"):
+        _xml_z_ulgami(conn, None, _ulgi(darowizny=(darowizna,)))
+
+
+def test_darowizna_w_limicie_idzie_do_poz_11_i_pozycji_odliczen(conn: sqlite3.Connection):
+    # 1 000 zł darowizny (pkt 9 lit. a): dochód 49 000 zł, podatek 49 000 × 12 % − 3 600 = 2 280 zł.
+    _rok_z_przychodem(conn, "50000.00")
+    darowizna = pit36_ulgi.Darowizna(
+        id=1,
+        rodzaj="pozytku",
+        nazwa_obdarowanego="Fundacja",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota=Decimal("1000.00"),
+    )
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(darowizny=(darowizna,)))
+
+    assert _pozycja(xml, "P_212") == "1000.00"
+    assert _pozycja(xml, "P_290") == "49000.00"
+    assert _pozycja(xml, "P_306") == "2280"
+    assert _pit_o_pozycja(xml, "P_11") == "1000.00"
+    assert _pit_o_pozycja(xml, "P_42") == "1000.00"
+    assert _pit_o_pozycja(xml, "P_D5") == "1000.00"
+
+
+def test_ulga_dzieci_kolejnosc_stawek_i_suma_dla_czterech_dzieci():
+    # Cztery dzieci po 12 miesięcy, od najstarszego: 92,67, 92,67, 166,67, 225 zł miesięcznie.
+    # Roczne: 1 112,04 + 1 112,04 + 2 000,04 + 2 700,00 = 6 924,12 zł (art. 27f ust. 2 pkt 3).
+    dzieci = tuple(
+        _dziecko(id=i, data_urodzenia=date(2010 + i, 1, 1), miesiace=12) for i in range(4)
+    )
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        dzieci,
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("50000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert [o.kwota_roczna for o in ulga.dzieci] == [
+        Decimal("1112.04"),
+        Decimal("1112.04"),
+        Decimal("2000.04"),
+        Decimal("2700.00"),
+    ]
+    assert ulga.przysluguje_podatnik == Decimal("6924.12")
+
+
+def test_ulga_dzieci_powyzej_progu_malzenskiego_wylacza_cala_ulge():
+    # Łącznie 112 000,01 zł ponad progiem 112 000 zł: nie ma ulgi nawet dla jednego dziecka.
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(),),
+        rok=ROK,
+        malzonek_wpisany=True,
+        dochod_podatnika=Decimal("100000.01"),
+        dochod_malzonka=Decimal("12000"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("0")
+    assert ulga.dzieci == ()
+
+
+def test_internet_tylko_w_roku_pierwszym_i_kolejnym_do_760_zl():
+    def ulgi(pierwszy: int) -> pit36_ulgi.UlgiZeznania:
+        return pit36_ulgi.UlgiZeznania(
+            dzieci=(),
+            ikze=(),
+            darowizny=(),
+            internet=pit36_ulgi.UlgaInternet(wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=pierwszy),
+        )
+
+    assert pit36_ulgi.ulga_internetowa(ulgi(2026), ROK) == Decimal("760")
+    assert pit36_ulgi.ulga_internetowa(ulgi(2025), ROK) == Decimal("760")
+    assert pit36_ulgi.ulga_internetowa(ulgi(2024), ROK) == Decimal("0")
+
+
+def test_wplaty_ikze_ponad_limit_2026_odmawiaja():
+    # Limit 2026 z obwieszczenia MRPiPS (M.P. 2025 poz. 1156, pkt 2): 16 956 zł.
+    ulgi = _ulgi(
+        ikze=(
+            pit36_ulgi.WplataIkze(id=1, data_wplaty=date(ROK, 3, 1), kwota=Decimal("16000.00")),
+            pit36_ulgi.WplataIkze(id=2, data_wplaty=date(ROK, 9, 1), kwota=Decimal("957.00")),
+        )
+    )
+
+    with pytest.raises(PodatkiError, match="16956 zł"):
+        pit36_ulgi.ikze_do_odliczenia(ulgi, ROK)

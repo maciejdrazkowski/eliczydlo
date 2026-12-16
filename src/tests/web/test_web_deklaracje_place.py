@@ -9,9 +9,15 @@ zależał od dnia uruchomienia.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
+
+import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from tests.conftest import kontekst_testowy
+from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -220,3 +226,287 @@ def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
     assert len(pliki) == 1
     assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana WHERE rok = 2026") == [(1,)]
 
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_sesji, ustawienia):
+    # Uchwała 30.06.2027, wypłata 15.07.2027, 10 000 zł: PIT 1 900 zł, wpłata do 20.08.2027.
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="2027-07-15",
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "podatek 19 % 1900 zł" in tekst
+    assert "wpłata do 20.08.2027" in tekst
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT pit_grosze, termin_wplaty FROM dywidenda") == [(190000, "2027-08-20")]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Brak daty wypłaty" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+def _likwidacja_otwarta_30_09_2026(ustawienia, baza_ksiegowa) -> None:
+    """Okres 2026, polityka i otwarcie likwidacji 30.09.2026, wpisane tą samą usługą co CLI."""
+    kontekst = kontekst_testowy("przygotowanie likwidacji")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        baza_ksiegowa,
+        kontekst=kontekst,
+        obowiazuje_od=date(2026, 1, 1),
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_likwidacja.otworz(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst,
+        data_tekst="2026-09-30",
+        podstawa="uchwała 1/2026",
+    )
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_w_likwidacji_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Likwidacja otwarta 30.09.2026, wypłata 1.12.2026: odmowa z cytatem KSH art. 275 § 2 i zero wierszy."""
+    _likwidacja_otwarta_30_09_2026(ustawienia, baza_ksiegowa)
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2025",
+        uchwala="2026-09-01",
+        dzien_dywidendy="2026-09-10",
+        kwota="10000",
+        wyplata="2026-12-01",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "art. 275 § 2" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_na_ryczalcie_z_podzialem_i_udzialem_pomniejsza_pit(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Podział 100 000 zł, ryczałt 10 000 zł. Wypłata 100 000 zł: PIT 19 % = 19 000 zł, pomniejszony o 90 %
+    # ryczałtu (9 000 zł) daje 10 000 zł, czyli 1 000 000 groszy.
+    podzial = ryczalt_z_podzialem_2027(baza_ksiegowa)
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="100000",
+        wyplata="2027-07-15",
+        podzial=str(podzial),
+        udzial="100",
+    )
+
+    assert odp.status_code == 200
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT pit_grosze, pomniejszenie_grosze, podzial_id, udzial_bps FROM dywidenda"
+    ) == [(1000000, 900000, podzial, 10000)]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_na_ryczalcie_bez_podzialu_to_odmowa_bez_wiersza(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    ryczalt_z_podzialem_2027(baza_ksiegowa)
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="100000",
+        wyplata="2027-07-15",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "wymaga podziału" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_pokazuje_podzialy_zysku_z_ryczaltu_do_wyboru(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    podzial = ryczalt_z_podzialem_2027(baza_ksiegowa)
+
+    odp = klient.get(f"{URL}?rok=2027")
+
+    assert odp.status_code == 200
+    assert f"nr {podzial}, uchwała 2027-06-30, zysk 100000,00 zł" in tekst_widoczny(odp.text)
+
+
+@pokrywa_mutacje("zapisz_odsetki_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/odsetki/zapisz",
+        wspolnik="Wspólnik Pierwszy",
+        kwota="5000",
+        wyplata="2027-03-10",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "podatek 19 % 950 zł" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT pit_grosze FROM odsetki_wspolnika") == [(95000,)]
+
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_pozyczka_od_wspolnika_zapisuje_wiersz_i_komunikat_zwolnienia(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="od_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="20000",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert "zwolniona z PCC" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("od_wspolnika", 2000000)]
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="dla_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="50000,50",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "płaci wspólnik" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("dla_wspolnika", 5000050)]
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_pozyczka_nieznany_kierunek_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="kto_wie",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="20000",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Nieznany kierunek" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_widzi_sekcje_dywidendy_i_pozyczki_wspolnika(klient, konto, csrf_sesji):
+    odp = klient.get(f"{URL}?rok=2026")
+
+    assert "Dywidenda albo zaliczka" in tekst_widoczny(odp.text)
+
+
+def test_jdg_nie_widzi_sekcji_wspolnika(klient, konto, csrf_sesji):
+    odp = klient.get(f"{URL}?rok=2026")
+
+    assert odp.status_code == 200
+    assert "Dywidenda albo zaliczka" not in tekst_widoczny(odp.text)
+
+
+_WSPOLNIK_U_JDG = [
+    (
+        "/dywidenda/zapisz",
+        {
+            "rodzaj": "dywidenda",
+            "wspolnik": "Wspólnik Pierwszy",
+            "rok_obrotowy": "2026",
+            "uchwala": "2027-06-30",
+            "dzien_dywidendy": "2027-07-01",
+            "kwota": "10000",
+            "wyplata": "2027-07-15",
+        },
+        "dywidenda",
+    ),
+    (
+        "/odsetki/zapisz",
+        {"wspolnik": "Wspólnik Pierwszy", "kwota": "5000", "wyplata": "2027-03-10"},
+        "odsetki_wspolnika",
+    ),
+    (
+        "/pozyczka/zapisz",
+        {"kierunek": "od_wspolnika", "wspolnik": "Wspólnik Pierwszy", "data": "2027-03-10", "kwota": "20000"},
+        "pozyczka_wspolnika",
+    ),
+]
+
+
+@pytest.mark.parametrize("sciezka, pola, tabela", _WSPOLNIK_U_JDG)
+def test_wspolnik_u_jdg_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia, sciezka, pola, tabela):
+    odp = _post(klient, csrf_sesji, sciezka, **pola)
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "dotyczą spółki z o.o." in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, f"SELECT count(*) FROM {tabela}") == [(0,)]

@@ -14,16 +14,19 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
 from eliczydlo.web.formaty import tekst
+from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
 EKRAN = Ekran(klucz="profile_podatkowe", sciezka="/profile-podatkowe")
@@ -36,6 +39,12 @@ METODY_KASOWE = (("tak", "Tak — metoda kasowa"), ("nie", "Nie"))
 POWIAZANIE_KONTRAHENTA = (("tak", "Tak, podmiot powiązany"), ("nie", "Nie"))
 #: Sposób wpłat ryczałtu (art. 21 ust. 1 i 1a); domyślnie pierwsza pozycja, czyli reguła ustawy.
 WPLATY_RYCZALTU = (("miesieczna", "Miesięcznie (art. 21 ust. 1)"), ("kwartalna", "Kwartalnie (art. 21 ust. 1a i 1b)"))
+SPOSOBY_ZALICZEK = (
+    ("miesieczne", "Miesięczne"),
+    ("kwartalne", "Kwartalne (mały podatnik albo nowy przedsiębiorca)"),
+    ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
+)
+TAK_NIE = (("tak", "Tak"), ("nie", "Nie"))
 
 
 def _metoda_z_formularza(wartosc: str) -> bool | None:
@@ -139,6 +148,10 @@ def profile_podatkowe(request: Request) -> Response:
             "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
             "token_zawieszenie": operacje.nowy_token(),
             "token_usun_zawieszenie": operacje.nowy_token(),
+            "token_kurs": operacje.nowy_token(),
+            "token_podstawa": operacje.nowy_token(),
+            "sposoby_zaliczek": SPOSOBY_ZALICZEK,
+            "tak_nie": TAK_NIE,
             "token_kasowe_zawieszenie": operacje.nowy_token(),
             "powiazanie_kontrahenta": POWIAZANIE_KONTRAHENTA,
             "token_kontrahent_powiazany": operacje.nowy_token(),
@@ -170,6 +183,8 @@ def dodaj(
     wylaczenia_art113: str = Form(""),
     metoda_kasowa: str = Form(""),
     wplaty_ryczaltu: str = Form("miesieczna"),
+    zaliczki_sposob: str = Form(""),
+    posrednik: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -194,6 +209,8 @@ def dodaj(
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
             wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob.strip() or None,
+            posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
         )
         return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
@@ -202,6 +219,71 @@ def dodaj(
         EKRAN,
         operacja="profil_podatkowy_dodaj",
         tytul="Dodanie profilu podatkowego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+def _rok_z_napisu(tekst: str) -> int:
+    """Rok podatkowy z formularza. Tekst, który nie jest liczbą, to odmowa, a nie domyślny rok."""
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            "Rok podatkowy musi być liczbą, np. 2027.", kod="web.rok_nieprawidlowy"
+        ) from blad
+
+
+@router.post(f"{EKRAN.sciezka}/kurs")
+def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Kurs NBP małego podatnika idzie kolejką: strona nie ma sieci, a zapis robi worker tą samą
+    funkcją co `maly-podatnik kurs zapisz`. Ten sam token drugi raz to to samo zadanie."""
+    try:
+        rok_podatkowy = _rok_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "maly_podatnik_kurs",
+                {"rok": rok_podatkowy},
+                kontekst=kon.kontekst(f"strona: kurs euro dla małego podatnika na {rok_podatkowy}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post(f"{EKRAN.sciezka}/zaliczka-uproszczona")
+def zaliczka_uproszczona(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    dochod_r1: str = Form(""),
+    dochod_r2: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_podatkowy = _rok_z_napisu(rok)
+        polecenia.zapisz_podstawe_zaliczek_uproszczonych(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: podstawa zaliczek uproszczonych za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+            dochod_r1=dochod_r1,
+            dochod_r2=dochod_r2,
+        )
+        return [f"Zapisano podstawę zaliczek uproszczonych za {rok_podatkowy} r."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zaliczka_uproszczona_podstawa",
+        tytul="Podstawa zaliczek uproszczonych",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -257,6 +339,8 @@ def zaplanuj(
     wylaczenia_art113: str = Form(""),
     metoda_kasowa: str = Form(""),
     wplaty_ryczaltu: str = Form("miesieczna"),
+    zaliczki_sposob: str = Form(""),
+    posrednik: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -281,6 +365,8 @@ def zaplanuj(
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
             wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob.strip() or None,
+            posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
         )
         return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
