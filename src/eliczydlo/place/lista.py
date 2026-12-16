@@ -228,27 +228,25 @@ def wstaw_pozycje(
     umowa_id: int,
     kwoty: dict[str, Decimal],
     data_rachunku: date | None,
-    podstawa_etatu: Decimal | None,
     godziny: Decimal | None,
     dni_przepracowane: int | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
-    `podstawa_etatu` i `godziny` to wejścia pozycji, zapisane z dwoma miejscami po przecinku.
+    `godziny` to wejście pozycji, zapisane z dwoma miejscami po przecinku.
     Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
-    kolumn z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”."""
+    kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”."""
     kolumny = ", ".join(KWOTY_POZYCJI)
     placeholdery = ", ".join("?" for _ in KWOTY_POZYCJI)
     wartosci = [str(kwoty[nazwa]) for nazwa in KWOTY_POZYCJI]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, podstawa_etatu, godziny, dni_przepracowane) VALUES (?, ?, {placeholdery}, ?, ?, ?, ?)",
+        f"data_rachunku, godziny, dni_przepracowane) VALUES (?, ?, {placeholdery}, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
             *wartosci,
             None if data_rachunku is None else data_rachunku.isoformat(),
-            None if podstawa_etatu is None else f"{podstawa_etatu:05.2f}",
             None if godziny is None else f"{godziny:05.2f}",
             dni_przepracowane,
         ),

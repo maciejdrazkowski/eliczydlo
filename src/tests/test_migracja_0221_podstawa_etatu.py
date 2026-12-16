@@ -23,7 +23,8 @@ def _baza_przed_0221(tmp_path: Path) -> sqlite3.Connection:
     katalog = tmp_path / "przed0221"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem != "0221_podstawa_etatu":
+        # Stan sprzed 0221: migracje późniejsze (np. 0227) zależą od tabeli z 0221.
+        if plik.stem[:4] < "0221":
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0221.db")
     db.migruj(conn, katalog=katalog)
