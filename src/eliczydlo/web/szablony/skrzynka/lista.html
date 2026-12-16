@@ -60,6 +60,17 @@
     <button class="przycisk" type="submit">Otwórz likwidację</button>
   </form>
 </section>
+<section aria-labelledby="naglowek-zawieszenie">
+  <h2 id="naglowek-zawieszenie">Zawieszenie działalności</h2>
+  <p>Spółka wpisuje zawieszenie do KRS z datą końca: od 30 dni do 24 miesięcy od początku. Jednoosobowa działalność wpisuje je do CEIDG, tam koniec może być pusty.</p>
+  <form method="post" action="/skrzynka/zawieszenie" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Zawieszenie od <input type="date" name="od" required></label>
+    <label>Zawieszenie do <input type="date" name="do"></label>
+    <label>Podstawa <input type="text" name="podstawa" required></label>
+    <button class="przycisk" type="submit">Zapisz zawieszenie</button>
+  </form>
+</section>
 <section aria-labelledby="naglowek-kalendarz">
   <div class="karta-naglowek"><h2 id="naglowek-kalendarz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Kalendarz terminów (.ics)</h2></div>
   <p class="przytlumiony">Zapisuje plik iCalendar z terminami podmiotu za wybrany okres (dla miesiąca i dalej) w dokumentach bieżącego roku i pobiera go; kolejny eksport tego samego okresu go nadpisze. Ten sam plik co polecenie <code>rozliczenie kalendarz</code> i przycisk w oknie. Program niczego nie wysyła, plik importuje się do kalendarza.</p>

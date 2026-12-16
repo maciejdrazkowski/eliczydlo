@@ -32,6 +32,22 @@ def test_wpis_daty_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia)
     assert liczba_dziennika(ustawienia, "podmiot.zdarzenie.wpis_krs") == przed + 1
 
 
+@pokrywa_mutacje("zapisz_zdarzenie_podmiotu")
+def test_wykreslenie_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia):
+    """POST z datą wykreślenia z KRS przekierowuje na skrzynkę (303) i zapisuje dokładnie jeden
+    wpis `podmiot.zdarzenie.wykreslenie_krs`. Termin CRBR z tej daty liczy skrzynka (test CLI)."""
+    przed = liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie_krs")
+
+    odp = klient.post(
+        _AKCJA_ZDARZENIE,
+        data={"csrf": csrf_sesji, "rodzaj": "wykreslenie_krs", "data": "2027-03-01"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie_krs") == przed + 1
+
+
 def test_umowa_z_kapitalem_ponizej_minimum_daje_409_bez_wpisu(klient, csrf_sesji, ustawienia):
     """Kapitał 4 000 zł: odmowa 409 z komunikatem i zero wpisów umowy."""
     przed = liczba_dziennika(ustawienia, "podmiot.zdarzenie.umowa_spolki")

@@ -1177,3 +1177,24 @@ def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, 
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_likwidacja.click()
     assert wywolania == []
+
+
+def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_gotowy):
+    """„Zapisz zawieszenie” przekazuje daty i podstawę do tej samej funkcji co CLI i strona
+    (`klienci.polecenia.zapisz_zawieszenie`). Sprawdzenie końca (KRS wymaga go, JDG nie)
+    należy do usługi, nie do okna."""
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def zapisz(cfg_, conn, *, kontekst, od_tekst, do_tekst, podstawa):
+        wywolania.append((od_tekst, do_tekst, podstawa))
+        return 1
+
+    monkeypatch.setattr(polecenia, "zapisz_zawieszenie", zapisz)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._zawieszenie_od.setText("2027-02-01")
+    ekran._zawieszenie_do.setText("2027-03-31")
+    ekran._zawieszenie_podstawa.setText("wpis KRS 1/2027")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_zawieszenie.click()
+    qtbot.waitUntil(lambda: wywolania == [("2027-02-01", "2027-03-31", "wpis KRS 1/2027")], timeout=5000)

@@ -147,6 +147,28 @@ def _zapisz_zdarzenie_z_ekranu(
 _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
 _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
+_POL_ZAWIESZENIE = "skrzynka_zawieszenie"
+
+
+def _zapisz_zawieszenie_z_ekranu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: object,
+    od_tekst: str,
+    do_tekst: str,
+    podstawa: str,
+) -> object:
+    """Zawieszenie z ekranu: ta sama funkcja co CLI i strona. Pusty koniec to bezterminowo
+    (tylko JDG); spółka dostaje odmowę z komunikatem."""
+    return polecenia.zapisz_zawieszenie(
+        cfg,
+        conn,
+        kontekst=kontekst,  # type: ignore[arg-type]
+        od_tekst=od_tekst,
+        do_tekst=do_tekst,
+        podstawa=podstawa,
+    )
 
 
 def _otworz_likwidacje_z_ekranu(
@@ -420,6 +442,7 @@ class EkranSkrzynka(QWidget):
         self._szczegoly = self._zbuduj_szczegoly()
         self._zdarzenia = self._zbuduj_zdarzenia()
         self._likwidacja = self._zbuduj_likwidacje()
+        self._zawieszenie = self._zbuduj_zawieszenie()
 
         self._zbuduj_uklad()
 
@@ -437,6 +460,7 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_PKD, self._blad_potwierdzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZDARZENIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIE, self._blad_zdarzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -523,6 +547,7 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.addWidget(self._tabela, 1)
         kolumna_lewa.addWidget(self._zdarzenia)
         kolumna_lewa.addWidget(self._likwidacja)
+        kolumna_lewa.addWidget(self._zawieszenie)
 
         self._prawa = QScrollArea()
         self._prawa.setWidget(self._szczegoly)
@@ -644,7 +669,7 @@ class EkranSkrzynka(QWidget):
             self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KALENDARZ:
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_POTWIERDZ, _POL_PKD, _POL_ZDARZENIE, _POL_LIKWIDACJA):
+        elif id_polecenia in (_POL_POTWIERDZ, _POL_PKD, _POL_ZDARZENIE, _POL_LIKWIDACJA, _POL_ZAWIESZENIE):
             self._potwierdzono()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -1008,6 +1033,37 @@ class EkranSkrzynka(QWidget):
             _otworz_likwidacje_z_ekranu,
             data_tekst=data.isoformat(),
             podstawa=self._likwidacja_podstawa.text(),
+        )
+
+    def _zbuduj_zawieszenie(self) -> QGroupBox:
+        """Zawieszenie działalności: spółka wpisuje je do KRS z datą końca, JDG do CEIDG."""
+        grupa = QGroupBox("Zawieszenie działalności")
+        formularz = QFormLayout(grupa)
+        self._zawieszenie_od = QLineEdit()
+        self._zawieszenie_od.setPlaceholderText("RRRR-MM-DD")
+        self._zawieszenie_do = QLineEdit()
+        self._zawieszenie_do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo (tylko JDG)")
+        self._zawieszenie_podstawa = QLineEdit()
+        self._zawieszenie_podstawa.setPlaceholderText("np. wpis do KRS albo wniosek CEIDG")
+        formularz.addRow("Zawieszenie od", self._zawieszenie_od)
+        formularz.addRow("Zawieszenie do", self._zawieszenie_do)
+        formularz.addRow("Podstawa", self._zawieszenie_podstawa)
+        self._przycisk_zawieszenie = QPushButton("Zapisz zawieszenie")
+        self._przycisk_zawieszenie.clicked.connect(self._zapisz_zawieszenie)
+        formularz.addRow(self._przycisk_zawieszenie)
+        return grupa
+
+    def _zapisz_zawieszenie(self) -> None:
+        if self._zajety:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAWIESZENIE,
+            _zapisz_zawieszenie_z_ekranu,
+            od_tekst=self._zawieszenie_od.text(),
+            do_tekst=self._zawieszenie_do.text(),
+            podstawa=self._zawieszenie_podstawa.text(),
         )
 
     def _potwierdzono(self) -> None:

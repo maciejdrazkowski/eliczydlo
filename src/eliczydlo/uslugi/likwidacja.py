@@ -107,6 +107,17 @@ def _wymagaj_brak_zapisow_po(conn: sqlite3.Connection, okres: ksiegi_model.Okres
         )
 
 
+def _wymagaj_nie_z_przyszlosci(data: date, dzis: date) -> None:
+    """Zamknięcie ksiąg jest nieodwracalne, więc otwarcia z przyszłą datą nie wpisuje się
+    z wyprzedzeniem: człowiek wpisuje je w dniu uchwały albo później."""
+    if data > dzis:
+        raise NieprawidloweDaneError(
+            f"Otwarcie likwidacji z datą {data.isoformat()} jest późniejsze niż dziś ({dzis.isoformat()}). "
+            "Zamknięcie ksiąg jest nieodwracalne, więc wpisz otwarcie w dniu uchwały albo później.",
+            kod="likwidacja.data_z_przyszlosci",
+        )
+
+
 def otworz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -114,14 +125,17 @@ def otworz(
     *,
     data_tekst: str,
     podstawa: str,
+    dzis: date | None = None,
 ) -> WynikOtwarcia:
     """Wpisuje otwarcie likwidacji: skraca i zamyka okres kończący się dniem przed
     `data_tekst`, zakłada okres likwidacji od tej daty i zapisuje podstawę.
 
-    Odmowy przychodzą przed jakimkolwiek zapisem, bo cała operacja idzie w jednej
-    transakcji: zamknięcie okresu, który nie domyka się do zera, wycofuje się w całości."""
+    Data nie może być późniejsza niż `dzis` (bez niego dzisiejsza). Odmowy przychodzą
+    przed jakimkolwiek zapisem, bo cała operacja idzie w jednej transakcji: zamknięcie
+    okresu, który nie domyka się do zera, wycofuje się w całości."""
     _wymagaj_spolki(cfg)
     data = _parsuj_date(data_tekst)
+    _wymagaj_nie_z_przyszlosci(data, dzis if dzis is not None else date.today())
     if not podstawa.strip():
         raise NieprawidloweDaneError(
             "Podaj podstawę otwarcia likwidacji: numer uchwały wspólników albo wpis do KRS. "

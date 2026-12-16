@@ -31,6 +31,9 @@ from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
 _PODSTAWA = "uchwała wspólników nr 1/2027"
+#: Dzień „dzisiejszy” dla usługi w testach: po wszystkich datach otwarcia z tego pliku,
+#: więc odmowa z przyszłości nie wchodzi tu w grę. Odmowę z przyszłości mierzy osobny test.
+_DZIS_TESTU = date(2028, 12, 31)
 
 
 def _ustal_polityke(conn: sqlite3.Connection) -> None:
@@ -103,8 +106,16 @@ def _terminy(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list
     return [(t.data, t.opis) for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj)]
 
 
-def _otworz(cfg: Konfiguracja, conn: sqlite3.Connection, data: str = "2027-09-30", podstawa: str = _PODSTAWA):
-    return uslugi_likwidacja.otworz(cfg, conn, _kontekst(), data_tekst=data, podstawa=podstawa)
+def _otworz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data: str = "2027-09-30",
+    podstawa: str = _PODSTAWA,
+    dzis: date = _DZIS_TESTU,
+):
+    return uslugi_likwidacja.otworz(
+        cfg, conn, _kontekst(), data_tekst=data, podstawa=podstawa, dzis=dzis
+    )
 
 
 def _dziennik(conn: sqlite3.Connection, operacja_nazwa: str) -> int:
@@ -130,6 +141,24 @@ def test_otwarcie_30_09_2027_zamyka_rok_dniem_przed_i_zaklada_okres_likwidacji(s
     assert (otwarta.data_otwarcia, otwarta.podstawa) == (date(2027, 9, 30), _PODSTAWA)
     assert _dziennik(conn, "otwarcie_likwidacji") == 1
     assert _dziennik(conn, "skrocenie_okresu_obrotowego") == 1
+
+
+def test_otwarcie_z_przyszlosci_odmawia_przed_zapisem(spolka):
+    """Otwarcie 30.09.2027 wpisane 29.09.2027 to odmowa: zamknięcie 2027 jest nieodwracalne,
+    a dzień otwarcia jeszcze nie nadszedł. Okres i wiersz likwidacji zostają nietknięte.
+    W dniu otwarcia ten sam wpis przechodzi."""
+    cfg, conn = spolka
+    przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _otworz(cfg, conn, dzis=date(2027, 9, 29))
+    assert blad.value.kod == "likwidacja.data_z_przyszlosci"
+    assert "wpisz otwarcie w dniu uchwały albo później" in str(blad.value)
+    assert _okresy(conn) == przed
+    assert uslugi_likwidacja.stan(conn) is None
+    assert _dziennik(conn, "otwarcie_likwidacji") == 0
+
+    wynik = _otworz(cfg, conn, dzis=date(2027, 9, 30))
+    assert wynik.dzien_zamkniecia == date(2027, 9, 29)
 
 
 def test_wynik_roku_przeksieguje_sie_na_dzien_przed_otwarciem(spolka):

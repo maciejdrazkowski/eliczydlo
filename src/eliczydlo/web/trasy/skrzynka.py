@@ -272,6 +272,40 @@ def likwidacja_otworz(
     return RedirectResponse(EKRAN.sciezka, status_code=303)
 
 
+@router.post(f"{EKRAN.sciezka}/zawieszenie")
+def zawieszenie_dodaj(
+    request: Request,
+    od: str = Form(""),
+    do: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Wpisuje zawieszenie działalności: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.zapisz_zawieszenie`). Spółka wpisuje je do KRS z datą końca,
+    jednoosobowa działalność do CEIDG. Zły napis daty to 400, odmowa przepisu (brak końca
+    w KRS, 30 dni, 24 miesiące, nakładanie, pracownik) to 409 bez wpisu."""
+    for nazwa, tekst in (("Od", od), ("Do", do)):
+        if tekst.strip():
+            try:
+                date.fromisoformat(tekst.strip())
+            except ValueError as blad:
+                raise HTTPException(
+                    status_code=400, detail=f"Zła data w polu „{nazwa}”: {tekst!r} (oczekiwano RRRR-MM-DD)."
+                ) from blad
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.zapisz_zawieszenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zawieszenie działalności od {od.strip()}"),
+                od_tekst=od,
+                do_tekst=do,
+                podstawa=podstawa,
+            )
+        except NieprawidloweDaneError as blad:
+            raise HTTPException(status_code=409, detail=str(blad)) from blad
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
+
+
 @router.post(f"{EKRAN.sciezka}/monitoring")
 def monitoring_potwierdz(request: Request, identyfikator: str = Form("")) -> Response:
     """Potwierdza przegląd pozycji kalendarza publikacji — TA SAMA usługa co
