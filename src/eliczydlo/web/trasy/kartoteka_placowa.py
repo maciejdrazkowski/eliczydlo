@@ -49,6 +49,14 @@ _KUP = (
     ("brak", "Brak"),
 )
 _PIT2 = (("tak", "Tak"), ("nie", "Nie"))
+_PRAWO_EMERYTURY_RENTY = (("nie", "Nie"), ("emerytura", "Emerytura"), ("renta", "Renta"))
+_STOPIEN_NIEPELNOSPRAWNOSCI = (
+    ("0", "0 — bez orzeczenia"),
+    ("1", "1 — lekki"),
+    ("2", "2 — umiarkowany"),
+    ("3", "3 — znaczny"),
+    ("4", "4 — orzeczenie do 16. roku życia"),
+)
 _PIT2_PLATNIKOW = (("1", "Jeden płatnik (1/12)"), ("2", "Dwóch płatników (1/24)"), ("3", "Trzech płatników (1/36)"))
 _WNIOSEK_31C = (("nie", "Nie"), ("tak", "Tak"))
 _PPK = (("nie_uczestniczy", "Nie uczestniczy"), ("uczestniczy", "Uczestniczy"))
@@ -111,9 +119,10 @@ def kartoteka_placowa(request: Request) -> Response:
         umowy = polecenia.lista_umow_placowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: umowy")
         )
-        stopy = polecenia.lista_stop_wypadkowych(
+        stan = polecenia.stan_stop_wypadkowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: stopy")
         )
+        stopy = stan.stopy
         wiersze_umow = [
             {
                 "osoba": f"{u.imie} {u.nazwisko}",
@@ -183,15 +192,21 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_kup": _opcje_kup_z_uslugi(),
             "opcje_zarzadu_inny": _ZARZAD_INNY,
             "opcje_pit2": _PIT2,
+            "opcje_prawo_emerytury_renty": _PRAWO_EMERYTURY_RENTY,
+            "opcje_stopien_niepelnosprawnosci": _STOPIEN_NIEPELNOSPRAWNOSCI,
             "opcje_pit2_platnikow": _PIT2_PLATNIKOW,
             "opcje_wniosek_31c": _WNIOSEK_31C,
             "opcje_ppk": _PPK,
             "opcje_oswiadczenia": _OSWIADCZENIA,
             "podpowiedz_zrodla_stopy": PODPOWIEDZ_ZRODLA_STOPY,
+            "komunikat_stopy": stan.komunikat,
+            "zakres_stopy": stan.zakres,
             "token_umowa": operacje.nowy_token(),
             "token_skoryguj": operacje.nowy_token(),
             "token_zakoncz": operacje.nowy_token(),
             "token_stopa": operacje.nowy_token(),
+            "token_status_osoby": operacje.nowy_token(),
+            "token_iwa": operacje.nowy_token(),
             "token_stopa_zakoncz": operacje.nowy_token(),
             "token_stopa_skoryguj": operacje.nowy_token(),
         },
@@ -399,6 +414,64 @@ def dodaj_stope(
         EKRAN,
         operacja="stopa_wypadkowa_dodaj",
         tytul="Dodanie stopy wypadkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/status-osoby")
+def zapisz_status_osoby_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    pesel: str = Form(""),
+    prawo_emerytury_renty: str = Form(""),
+    stopien: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"PESEL": pesel, "emerytura lub renta": prawo_emerytury_renty, "niepełnosprawność": stopien})
+        polecenia.zapisz_status_osoby(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: status osoby"),
+            pesel_tekst=pesel.strip(),
+            prawo_emerytury_renty=prawo_emerytury_renty.strip(),
+            stopien_tekst=stopien.strip(),
+        )
+        return "Zapisano status osoby."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="status_osoby_zapisz",
+        tytul="Status osoby",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/iwa-ciaglosc")
+def potwierdz_iwa_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"rok": rok})
+        polecenia.potwierdz_ciaglosc_zgloszenia_iwa(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: potwierdzenie ciągłości ZUS-IWA"),
+            rok_tekst=rok,
+        )
+        return f"Potwierdzono ciągłość zgłoszenia w ZUS za {rok.strip()} r."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ciaglosc_zgloszenia_iwa_potwierdz",
+        tytul="Potwierdzenie ciągłości ZUS-IWA",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

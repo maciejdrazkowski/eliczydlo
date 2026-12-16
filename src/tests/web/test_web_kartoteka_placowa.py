@@ -342,3 +342,80 @@ def test_pit2_dla_dwoch_platnikow_bez_oswiadczenia_odmawia_bez_wiersza(klient, k
     assert "Zapisano umowę" not in odp.text
     assert "oświadczenia PIT-2" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
+
+
+def _liczba_zgloszonych(monkeypatch, liczba: int) -> None:
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: liczba
+    )
+
+
+def test_strona_do_dziewieciu_bez_stopy_nie_pisze_braku_i_podaje_zakres(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    """Przy do dziewięciu ubezpieczonych stopa jest z rozporządzenia: strona nie straszy
+    „Brak wpisanej stopy”, a formularz stopy podpowiada zakres z rejestru. Piaskownica to JDG,
+    więc właściciel dolicza się do ośmiu zgłoszonych: razem dziewięciu."""
+    _liczba_zgloszonych(monkeypatch, 8)
+    odp = klient.get(URL)
+    assert odp.status_code == 200
+    assert "Brak wpisanej stopy" not in odp.text
+    assert "1,67 %" in odp.text
+    assert "od 0,40 do 8,12 %" in odp.text
+
+
+def test_strona_od_dziesieciu_bez_stopy_pisze_brak(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    _liczba_zgloszonych(monkeypatch, 9)
+    odp = klient.get(URL)
+    assert odp.status_code == 200
+    assert "Brak wpisanej stopy wypadkowej." in odp.text
+
+
+@pokrywa_mutacje("zapisz_status_osoby")
+def test_status_osoby_ze_strony_zapisuje_karte_i_kod_w_dra(klient, konto, csrf_sesji, ustawienia):
+    """Emerytura i stopień 2 z formularza idą na kartę osoby; strona pokazuje zapis."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/status-osoby",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "status",
+            "pesel": PESEL,
+            "prawo_emerytury_renty": "emerytura",
+            "stopien": "2",
+        },
+    )
+    assert "Zapisano status osoby" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony") == [
+        ("1", "2")
+    ]
+    assert liczba_dziennika(ustawienia, "status_osoby_zapisany") == 1
+
+
+def test_status_osoby_ze_strony_zla_wartosc_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/status-osoby",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "status-zle",
+            "pesel": PESEL,
+            "prawo_emerytury_renty": "emerytura",
+            "stopien": "7",
+        },
+    )
+    assert "Stopień niepełnosprawności" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT stopien_niepelnosprawnosci FROM ubezpieczony") == [("0",)]
+
+
+@pokrywa_mutacje("potwierdz_ciaglosc_zgloszenia_iwa")
+def test_ciaglosc_iwa_ze_strony_zapisuje_rok(klient, konto, csrf_sesji, ustawienia):
+    """Potwierdzenie ciągłości ZUS-IWA z formularza zapisuje rok, a strona to pokazuje."""
+    odp = klient.post(
+        f"{URL}/iwa-ciaglosc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "iwa", "rok": "2027"},
+    )
+    assert "Potwierdzono ciągłość zgłoszenia w ZUS za 2027" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2027,)]

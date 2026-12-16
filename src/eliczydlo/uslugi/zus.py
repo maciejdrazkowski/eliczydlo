@@ -619,7 +619,8 @@ def _zbierz_osoby(
                     kod="zus.dra_rca_brak_umowy",
                 )
             pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
-            klucz = (pesel, pozycja.kod_tytulu)
+            kod = place_kartoteka.kod_tytulu_dla_osoby(conn, umowa.ubezpieczony_id, pozycja.kod_tytulu)
+            klucz = (pesel, kod)
             zbior = zbiory.get(klucz)
             wymiar = _wymiar_dra(umowa)
             if zbior is None:
@@ -627,7 +628,7 @@ def _zbierz_osoby(
                     nazwisko=umowa.nazwisko,
                     imie=umowa.imie,
                     pesel=pesel,
-                    kod=pozycja.kod_tytulu,
+                    kod=kod,
                     wymiar=wymiar,
                 )
             elif zbior.wymiar != wymiar:
@@ -809,7 +810,15 @@ def _nieobecnosci_rsa(
     kartoteki, kod tytułu z pozycji tej umowy na tej liście (ten sam, co w RCA)."""
     wynik: list[kedu_platnika.NieobecnoscRsa] = []
     for lista in zatwierdzone:
-        kody = {p.umowa_id: p.kod_tytulu for p in place_lista.pozycje_listy(conn, lista.id)}
+        kody: dict[int, str | None] = {}
+        for p in place_lista.pozycje_listy(conn, lista.id):
+            kod_pozycji = p.kod_tytulu
+            umowa_pozycji = place_kartoteka.pobierz_umowe(conn, p.umowa_id)
+            if kod_pozycji is not None and umowa_pozycji is not None:
+                kod_pozycji = place_kartoteka.kod_tytulu_dla_osoby(
+                    conn, umowa_pozycji.ubezpieczony_id, kod_pozycji
+                )
+            kody[p.umowa_id] = kod_pozycji
         for n in place_lista.nieobecnosci_listy(conn, lista.id):
             umowa = place_kartoteka.pobierz_umowe(conn, n.umowa_id)
             if umowa is None:
@@ -855,7 +864,7 @@ def _nieobecnosci_zus_rsa(conn: sqlite3.Connection, miesiac: str) -> tuple[kedu_
                 nazwisko=umowa.nazwisko,
                 imie=umowa.imie,
                 pesel=place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id),
-                kod_tytulu=umowa.kod_tytulu,
+                kod_tytulu=place_kartoteka.kod_tytulu_dla_osoby(conn, umowa.ubezpieczony_id, umowa.kod_tytulu),
                 kod_swiadczenia=zasilek.kod_swiadczenia,
                 okres_od=zasilek.okres_od,
                 okres_do=zasilek.okres_do,

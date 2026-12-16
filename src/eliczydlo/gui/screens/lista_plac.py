@@ -191,6 +191,8 @@ class _DodajPozycjeDialog(QDialog):
         self._etat.setPlaceholderText("tylko zbieg z etatem: np. 4950,00 (podstawa z etatu za miesiąc)")
         self._godziny = QLineEdit()
         self._godziny.setPlaceholderText("tylko zlecenie: np. 100 (godziny za miesiąc)")
+        self._dni = QLineEdit()
+        self._dni.setPlaceholderText("tylko umowa o pracę od połowy miesiąca: np. 16 (1-31)")
         self._natura = QLineEdit()
         self._natura.setPlaceholderText("bez samochodu, np. 300,00")
         self._samochod = QComboBox()
@@ -209,6 +211,7 @@ class _DodajPozycjeDialog(QDialog):
         uklad_formularza.addRow("Data rachunku:", self._rachunek)
         uklad_formularza.addRow("Podstawa z etatu (zł):", self._etat)
         uklad_formularza.addRow("Godziny zlecenia:", self._godziny)
+        uklad_formularza.addRow("Dni przepracowane:", self._dni)
         uklad_formularza.addRow("Świadczenie w naturze (zł):", self._natura)
         uklad_formularza.addRow("Samochód służbowy (tylko pracownik):", self._samochod)
         uklad_formularza.addRow("Dni prywatnego użytku:", self._samochod_dni)
@@ -241,6 +244,7 @@ class _DodajPozycjeDialog(QDialog):
             "data_rachunku_tekst": self._rachunek.text().strip() or None,
             "podstawa_etatu_tekst": self._etat.text().strip() or None,
             "godziny_tekst": self._godziny.text().strip() or None,
+            "dni_przepracowane_tekst": self._dni.text().strip() or None,
             "natura_tekst": self._natura.text().strip(),
             "samochod": self._samochod.currentData(),
             "samochod_dni_tekst": self._samochod_dni.text().strip(),

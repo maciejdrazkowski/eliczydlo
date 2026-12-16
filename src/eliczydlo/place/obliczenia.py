@@ -64,6 +64,14 @@ def skladki_od_czesci_opodatkowanej(spoleczne: Decimal, *, brutto: Decimal, zwol
     return _grosz(spoleczne * udzial)
 
 
+def minimalne_za_okres(minimalne: Decimal, dni: int | None, dni_kalendarzowe: int) -> Decimal:
+    """Minimalne wynagrodzenie za okres: pełny miesiąc daje `minimalne`, część miesiąca proporcję
+    dni przepracowanych do dni kalendarzowych miesiąca (zaokrąglenie do grosza)."""
+    if dni is None:
+        return minimalne
+    return _grosz(minimalne * dni / dni_kalendarzowe)
+
+
 def wiek_na_dzien(urodzenie: date, dzien: date) -> int:
     """Wiek ukończony w dniu `dzien`."""
     return dzien.year - urodzenie.year - (
@@ -272,6 +280,7 @@ def wylicz(
     limit_kup_autorski: Decimal | None = None,
     pit2_platnikow: int = 1,
     bez_zaliczki: bool = False,
+    minimum_za_okres: Decimal | None = None,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -298,6 +307,8 @@ def wylicz(
     i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
     `limit_kup_autorski` to pozostały roczny limit tego KUP z art. 22 ust. 9a. `pit2_platnikow`
     (1-3) wybiera dzielnik pomniejszenia z art. 31b. `bez_zaliczki` to wniosek z art. 31c.
+    `minimum_za_okres` to minimalne wynagrodzenie za okres pozycji (proporcjonalne, gdy pracownik
+    pracował część miesiąca); `None` to pełny miesiąc. Od niego zależy próg podstawy FP.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -463,7 +474,8 @@ def wylicz(
     # Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru
     # składek ... wynosi co najmniej minimalne wynagrodzenie za pracę”),
     # jedną kwotą sumy stóp; po progu wiekowym nie nalicza się (art. 261).
-    if podstawa >= stawki.minimalne_wynagrodzenie and not zwolnienie_wiekowe:
+    prog_fp = stawki.minimalne_wynagrodzenie if minimum_za_okres is None else minimum_za_okres
+    if podstawa >= prog_fp and not zwolnienie_wiekowe:
         stawka_fp_fs = _wymagana_stawka_budzetowa(
             stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
         )

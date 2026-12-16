@@ -870,7 +870,10 @@ def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
 def _terminy_iwa(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
     """Termin informacji ZUS-IWA za każdy rok, w którym płatnik ma co najmniej 10 ubezpieczonych
     do wypadkowego. Liczy to kartoteka umów płacowych (`place_kartoteka.lata_z_informacja_iwa`)."""
-    return terminarz_model.zus_iwa_roczny(place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj))
+    return terminarz_model.zus_iwa_roczny(
+        place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj),
+        place_kartoteka.lata_z_potwierdzona_ciagloscia(conn),
+    )
 
 
 def _terminy_zawiadomienia_stopy(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:

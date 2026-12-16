@@ -35,11 +35,10 @@
 
 <section aria-labelledby="naglowek-stopa">
   <div class="karta-naglowek"><h2 id="naglowek-stopa"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalkulator"/></svg>Stopa wypadkowa płatnika</h2></div>
-  {% if not wiersze_stop %}
-  {{ komunikat("uwaga", "Brak wpisanej stopy wypadkowej. Stopa bez źródła nie trafia do programu: dodaj ją z informacją ZUS albo przepisem.") }}
-  {% else %}
-  {{ tabela(kolumny_stop, wiersze_stop, "Brak stóp wypadkowych.") }}
+  {% if komunikat_stopy %}
+  {{ komunikat("uwaga", komunikat_stopy) }}
   {% endif %}
+  {{ tabela(kolumny_stop, wiersze_stop, "Brak stóp wypadkowych.") }}
 </section>
 
 <section aria-labelledby="naglowek-zmiany">
@@ -120,18 +119,34 @@
       {{ wybierz("stopa_id", "Stopa", stopy_do_skorygowania, prefiks="stopa-skoryguj-") }}
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-skoryguj-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-skoryguj-") }}
-      {{ pole("stopa", "Stopa (%)", podpowiedz="np. 1,67", prefiks="stopa-skoryguj-") }}
+      {{ pole("stopa", "Stopa (%)", podpowiedz=zakres_stopy, prefiks="stopa-skoryguj-") }}
       {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-skoryguj-") }}
     {% endcall %}
   </details>
   {% endif %}
+  <details class="sekcja">
+    <summary>Potwierdź ciągłość zgłoszenia do ZUS-IWA</summary>
+    <p class="przytlumiony">Płatnik z co najmniej 10 ubezpieczonymi do wypadkowego przekazuje ZUS-IWA, jeśli był zgłoszony w ZUS nieprzerwanie 1 stycznia do 31 grudnia i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7). Program tego nie sprawdza: bez potwierdzenia termin zostaje w skrzynce z zaleceniem „sprawdź”.</p>
+    {% call formularz("/kartoteka-placowa/iwa-ciaglosc", "wynik-iwa", token_iwa, "Potwierdź") %}
+      {{ pole("rok", "Rok", podpowiedz="RRRR, np. 2027") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Status osoby: emerytura, renta, niepełnosprawność</summary>
+    <p class="przytlumiony">Stan z orzeczenia albo z decyzji ZUS. Wpisuje się go raz na osobę; idzie do kodu tytułu w DRA i RCA. Bez wpisu osoba ma kod bez emerytury, renty i niepełnosprawności.</p>
+    {% call formularz("/kartoteka-placowa/status-osoby", "wynik-status-osoby", token_status_osoby, "Zapisz status") %}
+      {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, osoba z umową w kartotece") }}
+      {{ wybierz("prawo_emerytury_renty", "Emerytura lub renta", opcje_prawo_emerytury_renty) }}
+      {{ wybierz("stopien", "Stopień niepełnosprawności", opcje_stopien_niepelnosprawnosci) }}
+    {% endcall %}
+  </details>
   <details class="sekcja">
     <summary>Dodaj stopę wypadkową</summary>
     <p class="przytlumiony">Stopa w procentach z dwoma miejscami po przecinku (np. 1,67). Źródło jest obowiązkowe.</p>
     {% call formularz("/kartoteka-placowa/stopa", "wynik-stopa", token_stopa, "Dodaj stopę") %}
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-") }}
-      {{ pole("stopa", "Stopa (%)", podpowiedz="np. 1,67", prefiks="stopa-") }}
+      {{ pole("stopa", "Stopa (%)", podpowiedz=zakres_stopy, prefiks="stopa-") }}
       {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-") }}
     {% endcall %}
   </details>

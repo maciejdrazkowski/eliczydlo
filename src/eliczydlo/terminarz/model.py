@@ -461,19 +461,31 @@ def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     ]
 
 
-def zus_iwa_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
+def zus_iwa_roczny(
+    lata: Sequence[int], potwierdzone_ciaglosc: Sequence[int] = ()
+) -> list[tuple[date, str]]:
     """Terminy informacji ZUS-IWA (data ustawowa, opis) za lata, w których płatnik ma co najmniej
     10 ubezpieczonych do wypadkowego (art. 28 ust. 2 i art. 31 ust. 6 ustawy o ubezpieczeniach
     wypadkowych). Informację przekazuje się do 31 stycznia roku następującego po roku, za który
-    jest. Przesunięcie na dzień roboczy robi `najblizsze`, tak jak przy PIT-4R."""
-    return [
-        (
-            date(rok + 1, 1, 31),
+    jest. Przesunięcie na dzień roboczy robi `najblizsze`, tak jak przy PIT-4R.
+
+    Obowiązek z art. 31 ust. 7 (zgłoszenie w ZUS nieprzerwanie przez cały rok) program nie sprawdza.
+    Rok bez potwierdzenia człowieka dostaje w opisie zalecenie „sprawdź”, termin zostaje."""
+    potwierdzone = set(potwierdzone_ciaglosc)
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(set(lata)):
+        opis = (
             f"Informacja ZUS-IWA za {rok} r.: liczba ubezpieczonych zgłoszonych do wypadkowego "
-            "(art. 31 ust. 6 ustawy o ubezpieczeniach wypadkowych)",
+            "(art. 31 ust. 6 ustawy o ubezpieczeniach wypadkowych)"
         )
-        for rok in sorted(set(lata))
-    ]
+        if rok not in potwierdzone:
+            opis += (
+                f". Sprawdź, czy płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
+                f"{rok} r. i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7); potwierdź to na "
+                "karcie kartoteki płacowej"
+            )
+        wynik.append((date(rok + 1, 1, 31), opis))
+    return wynik
 
 
 def zawiadomienie_stopy_roczne(lata_iwa: Sequence[int]) -> list[tuple[date, str]]:

@@ -322,6 +322,40 @@ def znajdz_osobe(conn: sqlite3.Connection, pesel: str) -> tuple[int, str, str, s
     return None if wiersz is None else (int(wiersz[0]), wiersz[1], wiersz[2], wiersz[3])
 
 
+#: Prawo do emerytury lub renty w kodzie tytułu (zał. nr 24 cz. I pkt 2 DU 2026 poz. 518).
+PRAWO_EMERYTURY_RENTY: tuple[str, ...] = ("0", "1", "2")
+#: Stopień niepełnosprawności w kodzie tytułu (zał. nr 24 cz. I pkt 3 DU 2026 poz. 518).
+STOPNIE_NIEPELNOSPRAWNOSCI: tuple[str, ...] = ("0", "1", "2", "3", "4")
+
+
+def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str]:
+    """`(prawo emerytury lub renty, stopień niepełnosprawności)` z karty osoby."""
+    wiersz = conn.execute(
+        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony WHERE id = ?",
+        (ubezpieczony_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    return str(wiersz[0]), str(wiersz[1])
+
+
+def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str) -> str:
+    """Kod tytułu z DRA albo RCA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
+    to status z karty osoby. Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
+    Zakres składek z tego się nie wylicza: status tylko opisuje osobę w dokumencie."""
+    prawo, stopien = status_osoby(conn, ubezpieczony_id)
+    return kod[:4] + prawo + stopien
+
+
+def ustaw_status_osoby(
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, prawo: str, stopien: str
+) -> None:
+    conn.execute(
+        "UPDATE ubezpieczony SET prawo_emerytury_renty = ?, stopien_niepelnosprawnosci = ? WHERE id = ?",
+        (prawo, stopien, ubezpieczony_id),
+    )
+
+
 def pesel_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> str:
     """Pełny PESEL osoby z kartoteki. Wyłącznie do sprawdzeń usługi, nigdy na ekran."""
     wiersz = conn.execute(
@@ -618,6 +652,18 @@ def pobierz_stope(conn: sqlite3.Connection, stopa_id: int) -> StopaWypadkowa | N
 #: Próg z art. 28 ust. 2 ustawy o ubezpieczeniach wypadkowych: płatnik zgłaszający co najmniej
 #: tylu ubezpieczonych ma stopę ustalaną przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
 PROG_IWA_UBEZPIECZONYCH = 10
+
+
+def lata_z_potwierdzona_ciagloscia(conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Lata, za które człowiek potwierdził ciągłość zgłoszenia w ZUS (art. 31 ust. 7)."""
+    return tuple(
+        int(w[0])
+        for w in conn.execute("SELECT rok FROM iwa_ciaglosc_zgloszenia ORDER BY rok").fetchall()
+    )
+
+
+def wstaw_ciaglosc_zgloszenia(conn: sqlite3.Connection, rok: int) -> None:
+    conn.execute("INSERT INTO iwa_ciaglosc_zgloszenia (rok) VALUES (?)", (rok,))
 
 
 def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int, ...]:

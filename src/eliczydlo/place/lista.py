@@ -122,6 +122,9 @@ class PozycjaListy:
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
     data_rachunku: date | None = None
+    #: Dni przepracowane w części miesiąca (umowa o pracę zatrudnionego od połowy miesiąca);
+    #: None znaczy pełny miesiąc.
+    dni_przepracowane: int | None = None
 
 
 def wstaw_liste(
@@ -210,6 +213,7 @@ def wstaw_pozycje(
     data_rachunku: date | None,
     podstawa_etatu: Decimal | None,
     godziny: Decimal | None,
+    dni_przepracowane: int | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
@@ -221,7 +225,7 @@ def wstaw_pozycje(
     wartosci = [str(kwoty[nazwa]) for nazwa in KWOTY_POZYCJI]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, podstawa_etatu, godziny) VALUES (?, ?, {placeholdery}, ?, ?, ?)",
+        f"data_rachunku, podstawa_etatu, godziny, dni_przepracowane) VALUES (?, ?, {placeholdery}, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -229,6 +233,7 @@ def wstaw_pozycje(
             None if data_rachunku is None else data_rachunku.isoformat(),
             None if podstawa_etatu is None else f"{podstawa_etatu:05.2f}",
             None if godziny is None else f"{godziny:05.2f}",
+            dni_przepracowane,
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -246,8 +251,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         nazwa: Decimal(w[indeks])
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
     }
-    # `kod_tytulu` i `data_rachunku` są ostatnimi kolumnami `_KOLUMNY_POZYCJI`.
-    kod_tytulu, data_rachunku = w[-2], w[-1]
+    # `kod_tytulu`, `data_rachunku` i `dni_przepracowane` są ostatnimi kolumnami zapytania.
+    kod_tytulu, data_rachunku, dni = w[-3], w[-2], w[-1]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -255,12 +260,13 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         **wartosci,
         kod_tytulu=None if kod_tytulu is None else str(kod_tytulu),
         data_rachunku=None if data_rachunku is None else date.fromisoformat(data_rachunku),
+        dni_przepracowane=None if dni is None else int(dni),
     )
 
 
 def pozycje_listy(conn: sqlite3.Connection, lista_id: int) -> list[PozycjaListy]:
     wiersze = conn.execute(
-        "SELECT " + ", ".join(_KOLUMNY_POZYCJI)
+        "SELECT " + ", ".join((*_KOLUMNY_POZYCJI, "dni_przepracowane"))
         + " FROM pozycja_listy_plac WHERE lista_plac_id = ? ORDER BY id",
         (lista_id,),
     ).fetchall()

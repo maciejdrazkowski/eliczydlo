@@ -482,7 +482,7 @@ def wylicz_podstawe_mzp(
 
 #: Od tej liczby ubezpieczonych stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy
 #: wypadkowej); do dziewięciu obowiązuje stawka zryczałtowana (art. 28 ust. 1).
-_PROG_STOPY_Z_ZAWIADOMIENIA = 10
+PROG_STOPY_Z_ZAWIADOMIENIA = 10
 
 
 def stopa_wypadkowa_do_dziewieciu(dzien: date) -> Decimal:
@@ -507,7 +507,7 @@ def stopa_wypadkowa_platnika(
     liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
     if dolicz_wlasciciela:
         liczba += 1
-    if liczba < _PROG_STOPY_Z_ZAWIADOMIENIA:
+    if liczba < PROG_STOPY_Z_ZAWIADOMIENIA:
         return stopa_wypadkowa_do_dziewieciu(poczatek)
     stopa = place_kartoteka.stopa_na_dzien(conn, koniec)
     if stopa is None:

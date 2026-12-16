@@ -951,6 +951,84 @@ def zapisz_stope_wypadkowa(
         return id_nowy
 
 
+#: Tekst z formularza („nie”, „emerytura”, „renta”) na znak kodu tytułu (zał. nr 24 cz. I pkt 2).
+_PRAWO_EMERYTURY_Z_FORMULARZA = {"nie": "0", "emerytura": "1", "renta": "2"}
+
+
+def zapisz_status_osoby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    prawo_emerytury_renty: str,
+    stopien_tekst: str,
+) -> None:
+    """Karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności. Te dwa pola idą do
+    piątego i szóstego znaku kodu tytułu w DRA i RCA. Osoba musi już być w kartotece (ma umowę),
+    a stopnia nie wolno zgadywać: bez orzeczenia wpisuje się 0."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    znak_prawa = _PRAWO_EMERYTURY_Z_FORMULARZA.get(prawo_emerytury_renty.strip().lower())
+    if znak_prawa is None:
+        raise NieprawidloweDaneError(
+            "Prawo do emerytury lub renty: nie, emerytura albo renta.", kod="place.status"
+        )
+    stopien = stopien_tekst.strip()
+    if stopien not in kartoteka.STOPNIE_NIEPELNOSPRAWNOSCI:
+        raise NieprawidloweDaneError(
+            "Stopień niepełnosprawności: 0 (bez orzeczenia), 1 (lekki), 2 (umiarkowany), "
+            "3 (znaczny) albo 4 (orzeczenie do 16. roku życia).",
+            kod="place.status",
+        )
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError(
+            "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
+        )
+    ubezpieczony_id, imie, nazwisko, _ = osoba
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = kartoteka.status_osoby(conn, ubezpieczony_id)
+        kartoteka.ustaw_status_osoby(conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien)
+        dziennik.zapisz(
+            conn,
+            operacja="status_osoby_zapisany",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"prawo_emerytury_renty": przed[0], "stopien_niepelnosprawnosci": przed[1]},
+            dane_po={
+                "osoba": f"{imie} {nazwisko}",
+                "prawo_emerytury_renty": znak_prawa,
+                "stopien_niepelnosprawnosci": stopien,
+            },
+        )
+
+
+def potwierdz_ciaglosc_zgloszenia_iwa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok_tekst: str
+) -> None:
+    """Człowiek potwierdza, że płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia
+    roku i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7 ustawy o ubezpieczeniach wypadkowych).
+    Program nie ma skąd tego wiedzieć, więc bez potwierdzenia termin ZUS-IWA idzie do skrzynki
+    z zaleceniem „sprawdź”, a nic nie jest odmawiane."""
+    tekst = rok_tekst.strip()
+    if len(tekst) != 4 or not tekst.isdigit() or not 2000 <= int(tekst) <= 2999:
+        raise NieprawidloweDaneError("Rok to cztery cyfry, np. 2027.", kod="place.rok")
+    rok = int(tekst)
+    with operacja(conn, kontekst), transakcja(conn):
+        if rok in kartoteka.lata_z_potwierdzona_ciagloscia(conn):
+            raise NieprawidloweDaneError(
+                f"Ciągłość zgłoszenia za {rok} r. jest już potwierdzona.", kod="place.iwa"
+            )
+        kartoteka.wstaw_ciaglosc_zgloszenia(conn, rok)
+        dziennik.zapisz(
+            conn,
+            operacja="ciaglosc_zgloszenia_iwa_potwierdzona",
+            encja="iwa_ciaglosc_zgloszenia",
+            encja_id=rok,
+            dane_po={"rok": rok},
+        )
+
+
 def skoryguj_stope_wypadkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1089,6 +1167,48 @@ def lista_stop_wypadkowych(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
     return kartoteka.lista_stop(conn)
 
 
+@dataclass(frozen=True)
+class StanStopWypadkowych:
+    """Stopy płatnika z kartoteki i to, co okno i strona pokazują przy nich: komunikat o stopie
+    (od dziesięciu ubezpieczonych brak wpisu jest brakiem, do dziewięciu stopa jest z rozporządzenia)
+    oraz zakres stopy z rejestru do podpowiedzi formularza."""
+
+    stopy: list[StopaWypadkowa]
+    komunikat: str | None
+    zakres: str
+
+
+def zakres_stopy_wypadkowej(na_dzien: date) -> str:
+    """Zakres stopy wypadkowej z rejestru na ten dzień, taki jak przy wpisie (np. „od 0,40 do 8,12 %”)."""
+    najmniejsza = rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN, na_dzien) * 100
+    najwieksza = rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX, na_dzien) * 100
+    return f"od {_kwota_tekst(najmniejsza)} do {_kwota_tekst(najwieksza)} %"
+
+
+def stan_stop_wypadkowych(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> StanStopWypadkowych:
+    """Odczyt do okna i strony. Komunikat o braku stopy pojawia się tylko od dziesięciu
+    ubezpieczonych, bo do dziewięciu stopę daje rozporządzenie (art. 28 ust. 1 ustawy wypadkowej).
+    Liczba ubezpieczonych idzie z miesiąca `dzisiaj`, a właściciel JDG dolicza się jak w pozycji."""
+    stopy = lista_stop_wypadkowych(conn)
+    poczatek, koniec = kartoteka.granice_miesiaca(dzisiaj.strftime("%Y-%m"))
+    liczba = kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
+    if cfg.forma_prawna == "jdg":
+        liczba += 1
+    komunikat: str | None = None
+    if liczba < podatki_skladki_spoleczne.PROG_STOPY_Z_ZAWIADOMIENIA:
+        stopa = podatki_skladki_spoleczne.stopa_wypadkowa_do_dziewieciu(poczatek) * 100
+        komunikat = (
+            f"Do dziewięciu ubezpieczonych stopa wypadkowa to {_kwota_tekst(stopa)} % z rozporządzenia. "
+            "Wpis stopy w kartotece nie jest potrzebny."
+        )
+    elif kartoteka.stopa_na_dzien(conn, koniec) is None:
+        komunikat = (
+            "Brak wpisanej stopy wypadkowej. Stopa bez źródła nie trafia do programu: "
+            "dodaj ją z informacją ZUS albo przepisem."
+        )
+    return StanStopWypadkowych(stopy=stopy, komunikat=komunikat, zakres=zakres_stopy_wypadkowej(dzisiaj))
+
+
 # --- Lista płac (migracja 0074) --------------------------------------------
 #
 # Lista za jeden miesiąc należności: kwoty liczy `place.obliczenia` (czyste
@@ -1144,6 +1264,33 @@ def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date)
             )
             + "). Program liczy pozycję listy tylko za pełny miesiąc obowiązowania.",
             kod="place.okres",
+        )
+
+
+def _sprawdz_dni_przepracowane(
+    umowa: UmowaPlacowa, dni: int | None, pierwszy: date, ostatni: date
+) -> None:
+    """Pozycja za część miesiąca: umowa o pracę z liczbą dni przepracowanych (np. zatrudnienie
+    od 15. dnia). Program nie zgaduje dat, więc dni nie mogą być więcej niż dni, w których umowa
+    obowiązuje w tym miesiącu. Bez dni umowa musi obejmować cały miesiąc, jak dotąd. Zlecenie
+    i dzieło mają składki za cały miesiąc obowiązywania, więc dni dla nich są odmową."""
+    if dni is None:
+        _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+        return
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Dni przepracowane w części miesiąca dotyczą wyłącznie umowy o pracę. Zlecenie, dzieło "
+            "i powołanie liczy się za cały miesiąc obowiązywania.",
+            kod="place.dni",
+        )
+    poczatek = max(pierwszy, umowa.obowiazuje_od)
+    koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
+    obowiazuje = max(0, (koniec - poczatek).days + 1)
+    if dni > obowiazuje:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} obowiązuje w tym miesiącu {obowiazuje} dni, a pozycja podaje {dni} "
+            "dni przepracowanych. Liczba dni nie może przekraczać okresu obowiązywania umowy.",
+            kod="place.dni",
         )
 
 
@@ -1310,6 +1457,7 @@ def _licz_pozycje(
     samochod: str | None = None,
     samochod_dni: int | None = None,
     autorskie: Decimal = Decimal("0"),
+    dni_przepracowane: int | None = None,
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
     wyliczenie. Zwraca kwoty po zaokrągleniach.
@@ -1330,7 +1478,7 @@ def _licz_pozycje(
             "zakresu nie mówi, od czego liczyć składki.",
             kod="place.zakres",
         )
-    _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+    _sprawdz_dni_przepracowane(umowa, dni_przepracowane, pierwszy, ostatni)
     _sprawdz_zbieg(umowa, podstawa_etatu, pierwszy)
     _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy)
 
@@ -1350,6 +1498,19 @@ def _licz_pozycje(
             kod="place.nieobecnosci",
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
+    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do dni przepracowanych;
+    # za pełny miesiąc to całe minimum. Podstawę FP porównuje się z tym samym progiem.
+    minimum = obliczenia.minimalne_za_okres(
+        stawki.minimalne_wynagrodzenie, dni_przepracowane, ostatni.day
+    )
+    if dni_przepracowane is not None and brutto < minimum:
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
+            f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum)} zł "
+            "(minimalne wynagrodzenie za pracę, proporcjonalnie do przepracowanego czasu). "
+            "Pozycja nie zostanie zapisana.",
+            kod="place.minimalne",
+        )
 
     # Samochód służbowy do celów prywatnych (art. 12 ust. 2a) to natura pracownika.
     natura_samochodu = Decimal("0")
@@ -1455,6 +1616,7 @@ def _licz_pozycje(
             bez_zaliczki=bez_zaliczki,
             limit_er=max(Decimal(0), stawki.ograniczenie_roczne - podstawa_zatw),
             dochod_narastajaco_przed=dochod_zatw,
+            minimum_za_okres=minimum,
         )
 
     wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
@@ -1540,6 +1702,7 @@ def dodaj_pozycje_listy_plac(
     samochod: str | None = None,
     samochod_dni_tekst: str = "",
     autorskie_tekst: str = "",
+    dni_przepracowane_tekst: str | None = None,
 ) -> int:
     """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
     w gotówce; `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
@@ -1587,6 +1750,13 @@ def dodaj_pozycje_listy_plac(
     godziny = (
         None if godziny_tekst is None or not godziny_tekst.strip() else _kwota_grosze(godziny_tekst, "Godziny")
     )
+    dni_przepracowane: int | None = None
+    if dni_przepracowane_tekst is not None and dni_przepracowane_tekst.strip():
+        if not dni_przepracowane_tekst.strip().isdigit() or not 1 <= int(dni_przepracowane_tekst) <= 31:
+            raise NieprawidloweDaneError(
+                "Dni przepracowane to liczba całkowita od 1 do 31.", kod="place.dni"
+            )
+        dni_przepracowane = int(dni_przepracowane_tekst)
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
     natura_kwota = _kwota(natura_tekst, "Natura") if natura_tekst.strip() else Decimal("0")
     autorskie = _kwota(autorskie_tekst, "Udział z praw autorskich") if autorskie_tekst.strip() else Decimal("0")
@@ -1618,6 +1788,7 @@ def dodaj_pozycje_listy_plac(
         samochod=samochod,
         samochod_dni=samochod_dni,
         autorskie=autorskie,
+        dni_przepracowane=dni_przepracowane,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -1630,6 +1801,7 @@ def dodaj_pozycje_listy_plac(
                 data_rachunku=data_rachunku,
                 podstawa_etatu=podstawa_etatu,
                 godziny=godziny,
+                dni_przepracowane=dni_przepracowane,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -2668,7 +2840,8 @@ def zatwierdz_liste_plac(
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
                 kod="place.kod",
             )
-        _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+        if pozycja.dni_przepracowane is None:
+            _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         po_osobie[umowa.ubezpieczony_id] = (
             po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_er
         )

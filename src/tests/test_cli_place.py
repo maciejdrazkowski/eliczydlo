@@ -389,3 +389,54 @@ def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, m
     wyjscie = capsys.readouterr().out
     assert "30,00 zł" in wyjscie and "31,40 zł" in wyjscie
     assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
+
+
+def test_zatrudnienie_od_15_dnia_przez_cli_liczy_minimum_proporcjonalne(repo, monkeypatch, capsys):
+    """Pracownik od 15 listopada 2026: 16 dni z 30 daje minimum 2563,20 zł (4806 × 16/30).
+    Wynagrodzenie 2600 zł przechodzi, a dni zapisują się w pozycji."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-11-15", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "2600,00",
+        "--dni-przepracowane", "16",
+    ) == 0
+    assert _zapytaj(repo, "SELECT dni_przepracowane FROM pozycja_listy_plac")[0][0] == 16
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 1
+
+
+def test_status_osoby_przez_cli_zapisuje_karte(repo, monkeypatch, capsys):
+    """`place osoba status` ustawia prawo do renty i stopień z orzeczenia na karcie osoby z umową."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "osoba", "status",
+        "--pesel", PESEL_ANNA, "--prawo", "renta", "--stopien", "1",
+    ) == 0
+    assert "Zapisano status osoby" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony")[0][:] == ("2", "1")
+
+
+def test_potwierdzenie_ciaglosci_iwa_przez_cli(repo, capsys):
+    """`place iwa potwierdz` zapisuje rok; drugie potwierdzenie tego roku to odmowa z kodem 1."""
+    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 0
+    assert "Potwierdzono ciągłość" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT rok FROM iwa_ciaglosc_zgloszenia")[0][0] == 2027
+    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 1
+    assert "już potwierdzona" in capsys.readouterr().out

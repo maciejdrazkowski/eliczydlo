@@ -23,7 +23,11 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
-from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa, _DodajStopeDialog
+from eliczydlo.gui.screens.kartoteka_placowa import (
+    EkranKartotekaPlacowa,
+    _DodajStopeDialog,
+    _StatusOsobyDialog,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
@@ -180,9 +184,10 @@ def test_dialog_stopy_ma_podpowiedz_zrodla_z_uslugi(qtbot):
     """Podpowiedź źródła stopy w oknie jest ta sama, którą usługa pokazuje w CLI
     (art. 28 ust. 1 ustawy wypadkowej dla płatnika do 9 ubezpieczonych albo
     informacja ZUS od 10)."""
-    dialog = _DodajStopeDialog()
+    dialog = _DodajStopeDialog(zakres="od 0,40 do 8,12 %")
     qtbot.addWidget(dialog)
     assert dialog._podstawa.placeholderText() == PODPOWIEDZ_ZRODLA_STOPY
+    assert dialog._stopa.placeholderText() == "od 0,40 do 8,12 %"
 
 
 def test_powolanie_z_okna_w_jednoosobowej_dzialalnosci_to_odmowa_bez_wiersza(
@@ -257,3 +262,71 @@ def test_dialog_umowy_niesie_liczbe_platnikow_pit2_i_wniosek_31c(qtbot):
 
     assert dane["pit2_platnikow"] == 3
     assert dane["wniosek_31c"] is True
+
+
+def test_okno_stopy_bez_braku_przy_do_dziewieciu_ubezpieczonych(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Przy do dziewięciu ubezpieczonych (z właścicielem JDG) okno nie pisze „Brak wpisanej stopy”:
+    stopa jest z rozporządzenia, a komunikat przychodzi z tej samej usługi co w CLI i na stronie."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: 8)
+    cfg = _cfg(tmp_path, "jdg")
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_umowe_pracownika(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranKartotekaPlacowa(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        assert "Brak wpisanej stopy" not in ekran._werdykt_stop.text()
+        assert "1,67 %" in ekran._werdykt_stop.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_dialog_statusu_osoby_niesie_wybory_do_uslugi(qtbot):
+    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty i stopień tak, jak wybrano."""
+    dialog = _StatusOsobyDialog()
+    qtbot.addWidget(dialog)
+    dialog._pesel.setText("90010100009")
+    dialog._prawo.setCurrentIndex(dialog._prawo.findData("renta"))
+    dialog._stopien.setCurrentIndex(dialog._stopien.findData("2"))
+    assert dialog.dane() == {
+        "pesel_tekst": "90010100009",
+        "prawo_emerytury_renty": "renta",
+        "stopien_tekst": "2",
+    }
+
+
+def test_okno_potwierdza_ciaglosc_iwa_przez_usluge(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Przycisk „Potwierdź ciągłość ZUS-IWA” pyta o rok i zapisuje go przez tę samą usługę co CLI."""
+    import sqlite3
+
+    from PySide6.QtWidgets import QInputDialog
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("2027", True))
+    cfg = _cfg(tmp_path, "sp_zoo")
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_umowe_pracownika(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranKartotekaPlacowa(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        ekran._potwierdz_iwa()
+
+        def rok_zapisany() -> bool:
+            with sqlite3.connect(sciezka_bazy) as polaczenie:
+                return polaczenie.execute("SELECT rok FROM iwa_ciaglosc_zgloszenia").fetchall() == [(2027,)]
+
+        qtbot.waitUntil(rok_zapisany, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

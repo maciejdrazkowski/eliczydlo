@@ -19,7 +19,7 @@ URL = "/lista-plac"
 KARTOTEKA = "/kartoteka-placowa"
 
 
-def _umowa(klient, csrf, token=TOKEN) -> None:
+def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01") -> None:
     dane = {
         "csrf": csrf,
         "token_operacji": token,
@@ -33,7 +33,7 @@ def _umowa(klient, csrf, token=TOKEN) -> None:
         "kup": "podstawowe",
         "pit2": "tak",
         "ppk": "nie_uczestniczy",
-        "obowiazuje_od": "2026-01-01",
+        "obowiazuje_od": od,
         "obowiazuje_do": "",
     }
     odp = klient.post(f"{KARTOTEKA}/umowa", data=dane)
@@ -76,7 +76,7 @@ def _utworz(klient, csrf, token, ustawienia, nieobecnosci: str = "brak") -> int:
 
 
 def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek="",
-             podstawa_etatu="", godziny=""):
+             podstawa_etatu="", godziny="", dni_przepracowane=""):
     return klient.post(
         f"{URL}/pozycja",
         data={
@@ -88,6 +88,7 @@ def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek
             "data_rachunku": rachunek,
             "podstawa_etatu": podstawa_etatu,
             "godziny": godziny,
+            "dni_przepracowane": dni_przepracowane,
         },
     )
 
@@ -265,3 +266,19 @@ def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_
     )
     assert "Dodano pozycję" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("383.33",)]
+
+
+def test_pole_dni_przepracowane_idzie_do_uslugi(klient, konto, csrf_sesji, ustawienia):
+    """Pracownik od 15 listopada: 16 dni z formularza trafia do pozycji, a 17 dni odmawia usługa
+    z nazwą okresu umowy (ta sama odmowa co w CLI)."""
+    _umowa(klient, csrf_sesji, TOKEN + "u15", od="2026-11-15")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "e", lista_id, _id_umowy(ustawienia),
+                   brutto="17000,00", dni_przepracowane="17")
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "obowiązuje w tym miesiącu 16 dni" in odp.text
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "d", lista_id, _id_umowy(ustawienia),
+                   brutto="2600,00", dni_przepracowane="16")
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT dni_przepracowane FROM pozycja_listy_plac") == [(16,)]

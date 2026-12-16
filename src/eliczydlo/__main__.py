@@ -9980,6 +9980,48 @@ def _polecenie_place_umowa_zakoncz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_iwa_potwierdz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.potwierdz_ciaglosc_zgloszenia_iwa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place iwa potwierdz"),
+            rok_tekst=args.rok,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Potwierdzono ciągłość zgłoszenia w ZUS za {args.rok} r. (art. 31 ust. 7).")
+    return 0
+
+
+def _polecenie_place_osoba_status(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zapisz_status_osoby(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place osoba status"),
+            pesel_tekst=args.pesel,
+            prawo_emerytury_renty=args.prawo,
+            stopien_tekst=args.stopien,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano status osoby: prawo {args.prawo}, stopień niepełnosprawności {args.stopien}.")
+    return 0
+
+
 def _polecenie_place_stopa_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -10465,6 +10507,7 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             data_rachunku_tekst=args.data_rachunku,
             podstawa_etatu_tekst=args.podstawa_etatu,
             godziny_tekst=args.godziny,
+            dni_przepracowane_tekst=args.dni_przepracowane,
             natura_tekst=args.natura,
             samochod=args.samochod,
             samochod_dni_tekst=args.samochod_dni,
@@ -14920,6 +14963,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
     place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
+    place_iwa_parser = place_sub.add_parser(
+        "iwa", help="informacja ZUS-IWA: potwierdzenie ciągłości zgłoszenia w ZUS"
+    )
+    place_iwa_sub = place_iwa_parser.add_subparsers(dest="place_iwa_polecenie")
+    place_iwa_potwierdz = place_iwa_sub.add_parser(
+        "potwierdz", help="potwierdź, że płatnik był zgłoszony w ZUS cały rok (art. 31 ust. 7)"
+    )
+    place_iwa_potwierdz.add_argument("--rok", required=True, metavar="RRRR")
+    place_osoba_parser = place_sub.add_parser(
+        "osoba", help="karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności"
+    )
+    place_osoba_sub = place_osoba_parser.add_subparsers(dest="place_osoba_polecenie")
+    place_osoba_status = place_osoba_sub.add_parser(
+        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA)"
+    )
+    place_osoba_status.add_argument("--pesel", required=True, metavar="PESEL")
+    place_osoba_status.add_argument(
+        "--prawo",
+        required=True,
+        choices=("nie", "emerytura", "renta"),
+        help="ustalone prawo do emerytury lub renty: nie, emerytura albo renta",
+    )
+    place_osoba_status.add_argument(
+        "--stopien",
+        required=True,
+        choices=("0", "1", "2", "3", "4"),
+        help="stopień niepełnosprawności z orzeczenia: 0 brak, 1 lekki, 2 umiarkowany, 3 znaczny, 4 do 16. roku życia",
+    )
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 42 ust. 1a u.p.d.o.f.)",
@@ -15106,6 +15177,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="GODZINY",
         help="liczba godzin zlecenia za miesiąc (np. 100); wymagana przy umowie zlecenia, bo z niej program liczy stawkę za godzinę",
+    )
+    place_lista_pozycja.add_argument(
+        "--dni-przepracowane",
+        default=None,
+        metavar="DNI",
+        help="dni przepracowane w miesiącu (1-31) dla umowy o pracę zatrudnionej przez część miesiąca; minimalne wynagrodzenie idzie proporcjonalnie",
     )
     place_lista_nieobecnosc = place_lista_sub.add_parser(
         "nieobecnosc",
@@ -16132,6 +16209,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_stopa_skoryguj(args)
             if args.place_stopa_polecenie == "lista":
                 return _polecenie_place_stopa_lista(args)
+        if args.place_polecenie == "iwa":
+            if args.place_iwa_polecenie == "potwierdz":
+                return _polecenie_place_iwa_potwierdz(args)
+        if args.place_polecenie == "osoba":
+            if args.place_osoba_polecenie == "status":
+                return _polecenie_place_osoba_status(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "zasilek-zus":

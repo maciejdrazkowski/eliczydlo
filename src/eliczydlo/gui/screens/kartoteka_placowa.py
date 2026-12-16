@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -48,6 +49,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.place import (
     PODPOWIEDZ_ZRODLA_STOPY,
+    StanStopWypadkowych,
     StopaWypadkowa,
     UmowaPlacowa,
     inne_zrodla_umowy,
@@ -63,6 +65,8 @@ _POL_ZAKONCZ_UMOWE = "kartoteka_placowa_zakoncz_umowe"
 _POL_DODAJ_STOPE = "kartoteka_placowa_dodaj_stope"
 _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
+_POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
+_POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 
 _KOLUMNY_UMOW = (
     "Osoba",
@@ -394,7 +398,7 @@ class _DodajStopeDialog(QDialog):
     """„+ Dodaj stopę wypadkową…" — stopa bez źródła nie trafia do programu,
     więc źródło jest obowiązkowe (pilnuje też usługa)."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, *, zakres: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Dodaj stopę wypadkową")
         self._od = QLineEdit()
@@ -402,7 +406,7 @@ class _DodajStopeDialog(QDialog):
         self._do = QLineEdit()
         self._do.setPlaceholderText("RRRR-MM-DD — puste, gdy obowiązuje dalej")
         self._stopa = QLineEdit()
-        self._stopa.setPlaceholderText("np. 1,67")
+        self._stopa.setPlaceholderText(zakres)
         self._podstawa = QLineEdit()
         self._podstawa.setPlaceholderText(PODPOWIEDZ_ZRODLA_STOPY)
 
@@ -443,6 +447,68 @@ class _DodajStopeDialog(QDialog):
         }
 
 
+_PRAWO_EMERYTURY_RENTY: tuple[tuple[str, str], ...] = (
+    ("nie", "Nie, bez emerytury i renty"),
+    ("emerytura", "Emerytura"),
+    ("renta", "Renta"),
+)
+_STOPIEN_NIEPELNOSPRAWNOSCI: tuple[tuple[str, str], ...] = (
+    ("0", "0 — bez orzeczenia"),
+    ("1", "1 — lekki"),
+    ("2", "2 — umiarkowany"),
+    ("3", "3 — znaczny"),
+    ("4", "4 — orzeczenie do 16. roku życia"),
+)
+
+
+class _StatusOsobyDialog(QDialog):
+    """„Status osoby” — prawo do emerytury lub renty i stopień niepełnosprawności z orzeczenia.
+    Te dwa pola idą do kodu tytułu w DRA i RCA; program nie zgaduje ich z żadnego źródła."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Status osoby")
+        self._pesel = QLineEdit()
+        self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
+        self._prawo = _combo(_PRAWO_EMERYTURY_RENTY)
+        self._stopien = _combo(_STOPIEN_NIEPELNOSPRAWNOSCI)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("PESEL:", self._pesel)
+        uklad_formularza.addRow("Emerytura lub renta:", self._prawo)
+        uklad_formularza.addRow("Niepełnosprawność:", self._stopien)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace: list[str] = []
+        if not self._pesel.text().strip():
+            brakujace.append("PESEL")
+        if _wybrane(self._prawo) is None:
+            brakujace.append("emerytura lub renta")
+        if _wybrane(self._stopien) is None:
+            brakujace.append("niepełnosprawność")
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "pesel_tekst": self._pesel.text().strip(),
+            "prawo_emerytury_renty": _wybrane(self._prawo),
+            "stopien_tekst": _wybrane(self._stopien),
+        }
+
+
 class EkranKartotekaPlacowa(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -451,6 +517,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         self._umowy: tuple[UmowaPlacowa, ...] = ()
         self._stopy: tuple[StopaWypadkowa, ...] = ()
+        self._zakres_stopy = ""
         #: Odczyty, na które ekran jeszcze czeka. Zasłona znika dopiero, gdy
         #: przyjdą OBA (umowy i stopy), a nie pierwszy z nich.
         self._oczekiwane: set[str] = set()
@@ -496,6 +563,10 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz = QPushButton("Zakończ umowę…")
         self._przycisk_zakoncz.setEnabled(False)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz_umowe)
+        self._przycisk_status_osoby = QPushButton("Status osoby…")
+        self._przycisk_status_osoby.clicked.connect(self._status_osoby)
+        self._przycisk_iwa = QPushButton("Potwierdź ciągłość ZUS-IWA…")
+        self._przycisk_iwa.clicked.connect(self._potwierdz_iwa)
         self._przycisk_dodaj_stope = QPushButton("+ Dodaj stopę wypadkową…")
         self._przycisk_dodaj_stope.clicked.connect(self._dodaj_stope)
         self._przycisk_skoryguj_stope = QPushButton("Skoryguj stopę…")
@@ -510,6 +581,8 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_dodaj_umowe)
         pasek_umow.addWidget(self._przycisk_skoryguj_umowe)
         pasek_umow.addWidget(self._przycisk_zakoncz)
+        pasek_umow.addWidget(self._przycisk_status_osoby)
+        pasek_umow.addWidget(self._przycisk_iwa)
         pasek_umow.addStretch()
 
         pasek_stop = QHBoxLayout()
@@ -563,6 +636,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_DODAJ_STOPE,
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
+            _POL_STATUS_OSOBY,
+            _POL_IWA_CIAGLOSC,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -575,7 +650,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._oczekiwane = {_POL_UMOWY, _POL_STOPY}
         self._ustaw_zajety(True)
         self._kontekst.wyslij(self._watek, _POL_UMOWY, polecenia.lista_umow_placowych)
-        self._kontekst.wyslij(self._watek, _POL_STOPY, polecenia.lista_stop_wypadkowych)
+        self._kontekst.wyslij(self._watek, _POL_STOPY, polecenia.stan_stop_wypadkowych)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         # Zlecenie w locie z opuszczonego podmiotu nie wróci tutaj (`przyjmij`
@@ -611,6 +686,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_DODAJ_STOPE,
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
+            _POL_STATUS_OSOBY,
+            _POL_IWA_CIAGLOSC,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
@@ -650,8 +727,10 @@ class EkranKartotekaPlacowa(QWidget):
         )
         self._selekcja_zmieniona()
 
-    def _pokaz_stopy(self, stopy: tuple[StopaWypadkowa, ...]) -> None:
+    def _pokaz_stopy(self, stan: StanStopWypadkowych) -> None:
+        stopy = tuple(stan.stopy)
         self._stopy = stopy
+        self._zakres_stopy = stan.zakres
         self._tabela_stop.setRowCount(len(stopy))
         for i, s in enumerate(stopy):
             kolumny = (
@@ -663,14 +742,7 @@ class EkranKartotekaPlacowa(QWidget):
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_stop.setItem(i, kolumna, QTableWidgetItem(tekst))
         self._kafelek_stopy.ustaw(str(len(stopy)))
-        self._werdykt_stop.setText(
-            ""
-            if stopy
-            else (
-                "Brak wpisanej stopy wypadkowej. Stopa bez źródła nie trafia do programu: "
-                "dodaj ją z informacją ZUS albo przepisem."
-            )
-        )
+        self._werdykt_stop.setText(stan.komunikat or "")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -716,6 +788,8 @@ class EkranKartotekaPlacowa(QWidget):
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_dodaj_umowe.setEnabled(not zajety)
         self._przycisk_dodaj_stope.setEnabled(not zajety)
+        self._przycisk_status_osoby.setEnabled(not zajety)
+        self._przycisk_iwa.setEnabled(not zajety)
         if zajety:
             self._przycisk_zakoncz.setEnabled(False)
             self._przycisk_skoryguj_umowe.setEnabled(False)
@@ -762,8 +836,39 @@ class EkranKartotekaPlacowa(QWidget):
             obowiazuje_do_tekst=dialog.data(),
         )
 
+    def _potwierdz_iwa(self) -> None:
+        rok, ok = QInputDialog.getText(
+            self,
+            "Potwierdź ciągłość ZUS-IWA",
+            "Rok, za który płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
+            "i przez co najmniej 1 dzień w styczniu następnego roku (RRRR):",
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IWA_CIAGLOSC,
+            polecenia.potwierdz_ciaglosc_zgloszenia_iwa,
+            opis=f"Potwierdzenie ciągłości zgłoszenia ZUS za {rok.strip()}.",
+            rok_tekst=rok,
+        )
+
+    def _status_osoby(self) -> None:
+        dialog = _StatusOsobyDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STATUS_OSOBY,
+            polecenia.zapisz_status_osoby,
+            opis="Zapis statusu osoby: emerytura lub renta, niepełnosprawność.",
+            **dialog.dane(),
+        )
+
     def _dodaj_stope(self) -> None:
-        dialog = _DodajStopeDialog(parent=self)
+        dialog = _DodajStopeDialog(zakres=self._zakres_stopy, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -817,7 +922,7 @@ class EkranKartotekaPlacowa(QWidget):
         s = self._zaznaczona_stopa()
         if s is None:
             return
-        dialog = _DodajStopeDialog(parent=self)
+        dialog = _DodajStopeDialog(zakres=self._zakres_stopy, parent=self)
         dialog.setWindowTitle("Skoryguj stopę wypadkową")
         dialog._od.setText(s.obowiazuje_od.isoformat())
         dialog._do.setText(s.obowiazuje_do.isoformat() if s.obowiazuje_do else "")
