@@ -13,14 +13,16 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.faktury.model import (
-    PROG_MPP_OBOWIAZKOWY_BRUTTO,
     PozycjaFaktury,
     Sumy,
     podsumuj_pozycje,
 )
+from eliczydlo.podatki import rejestr_regul
 
 #: P_6 w testach: data, dla której rejestr zna stawki 23 % i 8 % (od 1.01.2024).
 NA_DZIEN = date(2026, 8, 25)
+#: Próg MPP z rejestru reguł na P_6 testów (art. 108a ust. 1a ustawy o VAT).
+PROG_MPP_OBOWIAZKOWY_BRUTTO = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, NA_DZIEN)
 
 
 def _pozycja(cena_netto: Decimal, stawka: str = "23", zalacznik_15: bool = False, ilosc: Decimal = Decimal("1")):
