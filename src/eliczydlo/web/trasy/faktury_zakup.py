@@ -214,7 +214,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_wewnetrzny": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": procent_przepisowy(
-                rejestr_regul.wartosc(rejestr_regul.VAT_POJAZD_UDZIAL_ODLICZENIA, kon.teraz.date())
+                rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date())
             ),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,

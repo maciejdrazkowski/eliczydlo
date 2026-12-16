@@ -384,8 +384,6 @@ VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
 #: Stawka 5 % dla towarów z załącznika nr 10 (art. 41 ust. 2a): stała, bez okresu przejściowego.
 VAT_STAWKA_OBNIZONA_5 = "vat_stawka_obnizona_5"
-#: Udział podatku naliczonego od wydatków na pojazd samochodowy, który wolno odliczyć (art. 86a ust. 1).
-VAT_POJAZD_UDZIAL_ODLICZENIA = "vat_pojazd_udzial_odliczenia"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
 VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
@@ -2845,21 +2843,6 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
-        klucz=VAT_POJAZD_UDZIAL_ODLICZENIA,
-        wartosc=Decimal("0.5"),
-        obowiazuje_od=date(2004, 5, 1),
-        obowiazuje_do=None,
-        zrodlo=(
-            "art. 86a ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): przy wydatkach na pojazdy "
-            "samochodowe kwota podatku naliczonego to 50 % kwoty podatku. Data od 1 maja 2004 r. to data "
-            "wejścia ustawy o VAT, do potwierdzenia w historii aktu. Sprawdzone 16.12.2026"
-        ),
-        zakres=ZAKRES_VAT,
-        podstawy=(
-            Podstawa("DU/2004/535", "art. 86a ust. 1"),
-        ),
-    ),
-    Regula(
         klucz=VAT_LATA_KOREKTY_SRODKA,
         wartosc=Decimal("5"),
         obowiazuje_od=date(2004, 5, 1),
@@ -4557,7 +4540,6 @@ GDZIE_SZUKAC: dict[str, str] = {
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
     ),
     VAT_STAWKA_OBNIZONA_5: "art. 41 ust. 2a ustawy o VAT (stawka 5 % dla załącznika nr 10, stała)",
-    VAT_POJAZD_UDZIAL_ODLICZENIA: "art. 86a ust. 1 ustawy o VAT (50 % VAT od wydatków na pojazd)",
     VAT_LATA_KOREKTY_SRODKA: "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)",
     VAT_LATA_KOREKTY_NIERUCHOMOSCI: (
         "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości "

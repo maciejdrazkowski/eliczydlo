@@ -65,7 +65,7 @@ def vat_ue(request: Request, okres: str = "") -> Response:
             "token_stawka_krajowa": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": procent_przepisowy(
-                rejestr_regul.wartosc(rejestr_regul.VAT_POJAZD_UDZIAL_ODLICZENIA, kon.teraz.date())
+                rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date())
             ),
         }
         return strona_ekranu(request, kon, "vat_ue/vat_ue.html", kontekst)
