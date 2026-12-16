@@ -55,7 +55,7 @@ PODSTAWY_PODWYZSZENIA: dict[str, PodstawaPodwyzszenia] = {
     ),
     "intensywne": PodstawaPodwyzszenia(
         rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
-        ("3", "4", "5", "6", "7", "8"),
+        ("3", "4", "5", "6", "7"),
         "maszyny, urządzenia i środki transportu używane intensywniej (art. 22i ust. 2 pkt 2)",
     ),
     "szybki_postep": PodstawaPodwyzszenia(

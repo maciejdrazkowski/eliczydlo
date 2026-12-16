@@ -227,7 +227,7 @@ def test_odpis_zaksiegowany_w_kpir_za_rok_blokuje_zmiane(conn, cfg_jdg):
     ("stawka", "podstawa", "kod"),
     [
         ("0.30", "szybki_postep", "podatki.zmiana_stawki_poza_granicami"),  # 14 % × 2,0 = 28 %
-        ("0.20", "intensywne", "podatki.zmiana_stawki_poza_granicami"),  # 14 % × 1,4 = 19,6 %
+        ("0.20", "intensywne", "podatki.zmiana_stawki_grupa_poza_przypadkiem"),  # 803 to grupa 8
         ("0.20", None, "podatki.zmiana_stawki_brak_podstawy"),
         ("0.20", "budynki_zle", "podatki.zmiana_stawki_grupa_poza_przypadkiem"),  # 803 to nie budynek
         ("0.14", None, "podatki.zmiana_stawki_bez_zmiany"),
@@ -243,6 +243,19 @@ def test_zmiana_poza_granicami_jest_odmowa(conn, cfg_jdg, stawka, podstawa, kod)
     assert conn.execute(
         "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
     ).fetchone()[0] == 0
+
+
+def test_intensywne_granica_1_4_dla_grupy_4(conn, cfg_jdg):
+    # Komputer 491 (Wykaz 30 %, grupa 4): 30 % × 1,4 = 42 % jest granicą; 45 % jest poza nią.
+    srodek_id = _maszyna(conn, stawka="0.30", kst="491")
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.45", podstawa="intensywne")
+    assert blad.value.kod == "podatki.zmiana_stawki_poza_granicami"
+
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.42", podstawa="intensywne")
+    assert conn.execute(
+        "SELECT stawka FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == "0.42"
 
 
 def test_stawka_skladnika_spoza_wykazu_blokuje_zmiane(conn, cfg_jdg):
