@@ -4,7 +4,7 @@
 Wiersz nabycia powstaje z ręcznie wpisanych danych dokumentu (faktura dostawcy
 z UE, zgłoszenie celne): program nie ma źródła tych dokumentów w KSeF. Każdy
 wiersz wpisuje się po obu stronach rejestru VAT: sprzedażowej (K_23/K_24 dla
-WNT, K_25/K_26 dla importu) i zakupowej (K_42/K_43, prawo do odliczenia pełne).
+WNT, K_25/K_26 dla importu) i zakupowej (K_42/K_43, według prawa do odliczenia wybranego przy zapisie).
 Oba wiersze czyta `jpk.dane` z tej samej tabeli, więc kwoty nie mogą się
 rozjechać.
 
@@ -15,8 +15,10 @@ obowiązek, art. 31a ustawy o VAT); program nie ma dostępu do NBP.
 
 Dowód wywozu: dostawa WDT albo eksportu wykazywana jest ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (art. 42 ust. 1 pkt 2,
-art. 41 ust. 6 ustawy o VAT). Bez dowodu przechodzi do okresu następnego (art. 42 ust. 12,
-art. 41 ust. 7), a gdy dowodu nie ma także tam, wykazuje się ją ze stawką krajową.
+art. 41 ust. 6 ustawy o VAT). Dowód WDT po tym terminie wykazuje się korektą za okres
+powstania obowiązku (art. 42 ust. 12a). Bez dowodu WDT i eksport idą do okresu następnego
+(art. 42 ust. 12, art. 41 ust. 7), a gdy dowodu nie ma także tam, wykazuje się je ze stawką
+krajową.
 JPK za okres powstaje zawsze; pozycje, których nie wolno wykazać, nie wchodzą do niego.
 """
 
@@ -34,6 +36,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import obowiazek_wdt, okres_miesieczny
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
@@ -63,6 +66,14 @@ class WynikNabycia:
     okres: str
     netto_pln: Decimal
     podatek_pln: Decimal
+    vat_do_odliczenia_pln: Decimal | None
+
+    @property
+    def opis_odliczenia(self) -> str:
+        """Zdanie o VAT wchodzącym do K_43 po zapisie. Ten sam tekst w wierszu poleceń, oknie i na stronie."""
+        if self.vat_do_odliczenia_pln is None:
+            return "bez prawa do odliczenia, K_43 pusty"
+        return f"do odliczenia {self.vat_do_odliczenia_pln} zł (K_43)"
 
 
 @dataclass(frozen=True)
@@ -79,10 +90,47 @@ class WierszNabycia:
     data_wystawienia: str
     netto_pln: Decimal
     podatek_pln: Decimal
+    #: None dla wiersza zapisanego przed wyborem prawa (migracja 0206); JPK za jego okres odmawia.
+    prawo_do_odliczenia: str | None
+    #: VAT wchodzący do K_43; None przy prawie 'brak'.
+    vat_do_odliczenia_pln: Decimal | None
 
 
 def _zaokr(kwota: Decimal) -> Decimal:
     return kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+#: Prawo do odliczenia VAT z nabycia (art. 86 i 90 ustawy o VAT). Wybiera je człowiek przy zapisie;
+#: `czesciowe` wymaga proporcji w przedziale (0, 1) i mnoży wyłącznie kwotę VAT.
+PRAWA_DO_ODLICZENIA = ("pelne", "czesciowe", "brak")
+
+
+def _vat_do_odliczenia(prawo: str | None, proporcja: Decimal | None, podatek: Decimal) -> Decimal | None:
+    """VAT wchodzący do K_43 po prawie do odliczenia; None, gdy prawa nie ma.
+
+    Netto do K_42 idzie zawsze w pełnej wysokości, jak przy zakupie (rejestr_vat/README.md).
+    Brak wyboru to odmowa, nie wartość domyślna."""
+    if prawo not in PRAWA_DO_ODLICZENIA:
+        raise NieprawidloweDaneError(
+            "Wybierz prawo do odliczenia VAT: pełne, częściowe z proporcją albo brak (art. 86 i 90 ustawy o VAT).",
+            kod="rejestr_vat.nabycie_odliczenie",
+        )
+    if prawo == "czesciowe":
+        if proporcja is None or not (Decimal("0") < proporcja < Decimal("1")):
+            raise NieprawidloweDaneError(
+                "Częściowe prawo do odliczenia wymaga proporcji w przedziale (0, 1): 0,5 dla pojazdu z art. 86a, "
+                "proporcja z art. 90 dla pozostałych towarów.",
+                kod="rejestr_vat.nabycie_odliczenie",
+            )
+    elif proporcja is not None:
+        raise NieprawidloweDaneError(
+            "Proporcja ma sens wyłącznie przy częściowym prawie do odliczenia.",
+            kod="rejestr_vat.nabycie_odliczenie",
+        )
+    if prawo == "brak":
+        return None
+    # Ten sam podział VAT co przy zakupie (`model.vat_nieodliczony`): odliczone to reszta po wyjęciu niepodlegającej odliczeniu.
+    return podatek - rv.vat_nieodliczony(podatek, prawo, proporcja)
 
 
 #: Stawki, z których liczy się VAT od nabycia: 23 i 8 z rejestru reguł, 5 jako stała (patrz
@@ -149,6 +197,8 @@ def _zapisz(
     stawka_vat: str,
     kurs: Decimal | None,
     tabela_nbp: str | None,
+    prawo_do_odliczenia: str | None,
+    proporcja: Decimal | None,
 ) -> WynikNabycia:
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
@@ -159,6 +209,7 @@ def _zapisz(
     stawka = _stawka(stawka_vat)
     netto = _netto_pln(kwota, waluta, kurs, tabela_nbp)
     podatek = _zaokr(netto * stawka / _STO)
+    vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, podatek)
     okres = okres_miesieczny(data_obowiazku)
     kod_waluty = waluta.strip().upper()
 
@@ -169,14 +220,17 @@ def _zapisz(
                 INSERT INTO rejestr_vat_nabycie_towarow (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
-                    netto_pln, stawka_vat, podatek_pln
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    netto_pln, stawka_vat, podatek_pln,
+                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
                     data_wystawienia.isoformat(), data_obowiazku.isoformat(), kod_waluty,
                     str(kwota), str(kurs) if kurs is not None else None, tabela_nbp,
                     str(netto), stawka_vat, str(podatek),
+                    prawo_do_odliczenia, str(proporcja) if proporcja is not None else None,
+                    str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
                 ),
             )
         except sqlite3.IntegrityError as blad:
@@ -185,7 +239,13 @@ def _zapisz(
                 "Drugi raz go nie dodaję.",
                 kod="rejestr_vat.nabycie_duplikat",
             ) from blad
-    return WynikNabycia(id=cur.lastrowid or 0, okres=okres, netto_pln=netto, podatek_pln=podatek)
+    return WynikNabycia(
+        id=cur.lastrowid or 0,
+        okres=okres,
+        netto_pln=netto,
+        podatek_pln=podatek,
+        vat_do_odliczenia_pln=vat_do_odliczenia,
+    )
 
 
 def zapisz_wnt(
@@ -200,6 +260,8 @@ def zapisz_wnt(
     waluta: str,
     kwota: Decimal,
     stawka_vat: str,
+    prawo_do_odliczenia: str | None,
+    proporcja: Decimal | None = None,
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
 ) -> WynikNabycia:
@@ -230,6 +292,8 @@ def zapisz_wnt(
         stawka_vat=stawka_vat,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+        prawo_do_odliczenia=prawo_do_odliczenia,
+        proporcja=proporcja,
     )
 
 
@@ -242,6 +306,8 @@ def zapisz_import(
     waluta: str,
     kwota: Decimal,
     stawka_vat: str,
+    prawo_do_odliczenia: str | None,
+    proporcja: Decimal | None = None,
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
 ) -> WynikNabycia:
@@ -264,14 +330,58 @@ def zapisz_import(
         stawka_vat=stawka_vat,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+        prawo_do_odliczenia=prawo_do_odliczenia,
+        proporcja=proporcja,
     )
 
 
+def rok_obowiazku(conn: sqlite3.Connection, nabycie_id: int) -> int:
+    """Rok obowiązku podatkowego nabycia: rok, za który liczy się proporcja z art. 90."""
+    wiersz = conn.execute(
+        "SELECT data_obowiazku FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    return date.fromisoformat(wiersz[0]).year
+
+
+def ustaw_odliczenie(
+    conn: sqlite3.Connection,
+    *,
+    nabycie_id: int,
+    prawo_do_odliczenia: str | None,
+    proporcja: Decimal | None,
+) -> None:
+    """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
+    albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT podatek_pln FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
+        conn.execute(
+            "UPDATE rejestr_vat_nabycie_towarow "
+            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ? "
+            "WHERE id = ?",
+            (
+                prawo_do_odliczenia,
+                str(proporcja) if proporcja is not None else None,
+                str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
+                nabycie_id,
+            ),
+        )
+
+
 def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia, ...]:
-    """Nabycia z obowiązkiem w `okres` ('RRRR-MM'), w kolejności zapisu."""
+    """Nabycia z obowiązkiem w `okres` ('RRRR-MM'), w kolejności zapisu.
+
+    Wiersz bez prawa do odliczenia (sprzed migracji 0206) wraca z `prawo_do_odliczenia=None`:
+    brak prawa blokuje JPK, nie VAT-UE, więc odmowę podejmuje `jpk.dane`."""
     wiersze = conn.execute(
         "SELECT id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod, "
-        "data_wystawienia, netto_pln, podatek_pln "
+        "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln "
         "FROM rejestr_vat_nabycie_towarow WHERE okres = ? ORDER BY id",
         (okres,),
     ).fetchall()
@@ -287,6 +397,8 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia,
             data_wystawienia=w[7],
             netto_pln=Decimal(w[8]),
             podatek_pln=Decimal(w[9]),
+            prawo_do_odliczenia=w[10],
+            vat_do_odliczenia_pln=Decimal(w[11]) if w[11] is not None else None,
         )
         for w in wiersze
     )
@@ -372,28 +484,39 @@ class Wykazanie:
     okres: str
     #: True: stawka 0 %, bo dowód przyszedł przed terminem tego okresu. False: stawka krajowa.
     zerowa: bool
+    #: True: 0 % wykazany korektą za okres powstania obowiązku, bo dowód przyszedł po jego terminie.
+    korekta: bool = False
 
 
-def wykazanie(rodzaj: str, okres_obowiazku: str, *, kwartalny: bool, dowod: date | None) -> Wykazanie:
+def wykazania(
+    rodzaj: str, okres_obowiazku: str, *, kwartalny: bool, dowod: date | None
+) -> tuple[Wykazanie, ...]:
     """Gdzie i z jaką stawką wykazać WDT (`rodzaj='WDT'`) albo eksport (`'EKS'`).
 
     Dowód przed terminem deklaracji za okres powstania obowiązku daje 0 % w tym okresie.
-    Bez niego dostawa przechodzi do okresu następnego: dla WDT przy okresie miesięcznym do
-    kolejnego po następnym (art. 42 ust. 12 pkt 2 ustawy o VAT), w pozostałych przypadkach do
-    następnego (art. 42 ust. 12 pkt 1 i art. 41 ust. 7). Tam dowód przed terminem tego okresu
-    daje 0 %, a brak dowodu stawkę krajową (art. 41 ust. 7a, art. 42 ust. 12). Stawki krajowej
-    program nie zna: podaje ją człowiek, a bez niej pozycja nie wchodzi do JPK.
+    WDT z dowodem po tym terminie wraca do okresu powstania obowiązku korektą (art. 42 ust. 12a
+    ustawy o VAT). Jeśli dowód przyszedł przed terminem okresu następnego, w tym okresie nic
+    nie ma: warunek z art. 42 ust. 12 pkt 1 i 2 nie zachodzi. Jeśli dowód przyszedł po nim, okres
+    następny już wykazał stawkę krajową i zostaje ona w nim (art. 42 ust. 12 pkt 1 i 2). Bez
+    dowodu WDT idzie do okresu następnego ze stawką krajową. Eksport bez dowodu idzie do okresu
+    następnego (art. 41 ust. 7), dowód po terminie zostaje tam ze stawką krajową.
+    Stawki krajowej program nie zna: podaje ją człowiek, a bez niej pozycja nie wchodzi do JPK.
     """
     okres0 = _okres_pierwszy(okres_obowiazku, kwartalny=kwartalny)
     if dowod is not None and dowod <= termin_deklaracji(okres0):
-        return Wykazanie(okres=okres0, zerowa=True)
+        return (Wykazanie(okres=okres0, zerowa=True),)
     if kwartalny:
         skok = 3
     else:
         skok = 2 if rodzaj == "WDT" else 1
     okres_nastepny = _przesun_okres(okres0, skok)
+    if rodzaj == "WDT" and dowod is not None:
+        korekta = Wykazanie(okres=okres0, zerowa=True, korekta=True)
+        if dowod <= termin_deklaracji(okres_nastepny):
+            return (korekta,)
+        return (korekta, Wykazanie(okres=okres_nastepny, zerowa=False))
     zerowa = dowod is not None and dowod <= termin_deklaracji(okres_nastepny)
-    return Wykazanie(okres=okres_nastepny, zerowa=zerowa)
+    return (Wykazanie(okres=okres_nastepny, zerowa=zerowa),)
 
 
 def okres_korekty(rodzaj: str, okres_obowiazku: str, *, kwartalny: bool, dowod: date) -> str:
@@ -458,23 +581,23 @@ def wywoz_do_okresu(
     for w in _wywozy(conn, _przesun_okres(okres, -5), okres):
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
-        wyk = wykazanie(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj))
-        if wyk.okres != okres:
-            continue
         netto = Decimal(w[kolumna])
-        if wyk.zerowa:
-            wiersze.append((w, {kolumna: netto}))
-            continue
-        stawka = w["stawka_krajowa"]
-        if stawka is None:
-            odmowy.append(
-                f"Faktura {w['dowod_sprzedazy']} ({rodzaj}) idzie do JPK za {okres} ze stawką krajową, "
-                "a program nie ma stawki dla tego towaru. Pozycja nie wchodzi do JPK, dopóki jej nie wpiszesz: "
-                f"rejestr-vat stawka-krajowa --faktura {w['faktura_sprzedazy_id']} --stawka 23|8|5."
-            )
-            continue
-        kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
-        wiersze.append((w, {kol_podstawa: netto, kol_podatek: _zaokr(netto * Decimal(stawka) / _STO)}))
+        for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
+            if wyk.okres != okres:
+                continue
+            if wyk.zerowa:
+                wiersze.append((w, {kolumna: netto}))
+                continue
+            stawka = w["stawka_krajowa"]
+            if stawka is None:
+                odmowy.append(
+                    f"Faktura {w['dowod_sprzedazy']} ({rodzaj}) idzie do JPK za {okres} ze stawką krajową, "
+                    "a program nie ma stawki dla tego towaru. Pozycja nie wchodzi do JPK, dopóki jej nie wpiszesz: "
+                    f"rejestr-vat stawka-krajowa --faktura {w['faktura_sprzedazy_id']} --stawka 23|8|5."
+                )
+                continue
+            kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
+            wiersze.append((w, {kol_podstawa: netto, kol_podatek: _zaokr(netto * Decimal(stawka) / _STO)}))
     return tuple(wiersze), tuple(odmowy)
 
 
@@ -501,10 +624,11 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
         numer = w["dowod_sprzedazy"]
         kwartalny = okres_kwartalny(conn, okres)
         dowod = _dowod_z_wiersza(w, rodzaj)
-        wyk = wykazanie(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
+        wykazania_pozycji = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
         if dowod is None:
+            okres_wykazania = wykazania_pozycji[0].okres
             termin_pierwszy = termin_deklaracji(_okres_pierwszy(okres, kwartalny=kwartalny))
-            termin = termin_pierwszy if dzisiaj <= termin_pierwszy else termin_deklaracji(wyk.okres)
+            termin = termin_pierwszy if dzisiaj <= termin_pierwszy else termin_deklaracji(okres_wykazania)
             if dzisiaj <= termin:
                 pozycje.append(
                     BrakWywozu(
@@ -517,30 +641,51 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         "--dokument NUMER",
                     )
                 )
-        elif not wyk.zerowa:
+        elif rodzaj == "WDT" and any(wyk.korekta for wyk in wykazania_pozycji):
+            okres_powstania = _okres_pierwszy(okres, kwartalny=kwartalny)
+            nastepny = [wyk.okres for wyk in wykazania_pozycji if not wyk.korekta]
+            uwaga = (
+                f" Za {nastepny[0]} dostawa jest już ze stawką krajową (art. 42 ust. 12 pkt 1 i 2); "
+                "program tego nie koryguje."
+                if nastepny
+                else ""
+            )
+            pozycje.append(
+                BrakWywozu(
+                    fid,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_powstania}, więc JPK za "
+                    f"{okres_powstania} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT)."
+                    f"{uwaga}",
+                    f"złóż korektę JPK za {okres_powstania}",
+                )
+            )
+        elif rodzaj == "EKS" and not wykazania_pozycji[0].zerowa:
             korekta = okres_korekty(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
             pozycje.append(
                 BrakWywozu(
                     fid,
                     "korekta",
                     None,
-                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie, więc JPK za {wyk.okres} "
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie, więc JPK za {wykazania_pozycji[0].okres} "
                     f"wykazuje stawkę krajową. Stawkę 0 % wykazuje się korektą za {korekta}; "
                     "program korekty nie generuje.",
                     f"korekta 0 % za {korekta} (wykonaj ręcznie)",
                 )
             )
-        if not wyk.zerowa and w["stawka_krajowa"] is None:
-            pozycje.append(
-                BrakWywozu(
-                    fid,
-                    "brak_stawki",
-                    termin_deklaracji(wyk.okres),
-                    f"Faktura {numer} idzie do JPK za {wyk.okres} ze stawką krajową, a programu nie ma "
-                    "stawki dla tego towaru. Pozycja nie wchodzi do JPK, dopóki jej nie wpiszesz.",
-                    f"rejestr-vat stawka-krajowa --faktura {fid} --stawka 23|8|5",
+        for wyk in wykazania_pozycji:
+            if not wyk.zerowa and w["stawka_krajowa"] is None:
+                pozycje.append(
+                    BrakWywozu(
+                        fid,
+                        "brak_stawki",
+                        termin_deklaracji(wyk.okres),
+                        f"Faktura {numer} idzie do JPK za {wyk.okres} ze stawką krajową, a programu nie ma "
+                        "stawki dla tego towaru. Pozycja nie wchodzi do JPK, dopóki jej nie wpiszesz.",
+                        f"rejestr-vat stawka-krajowa --faktura {fid} --stawka 23|8|5",
+                    )
                 )
-            )
     return tuple(pozycje)
 
 

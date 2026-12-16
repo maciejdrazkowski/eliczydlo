@@ -16,7 +16,7 @@ pytestmark = pytest.mark.gui
 
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
-from eliczydlo.gui.screens.vat_ue import _POL_STAN, _POL_WNT, EkranVatUe  # noqa: E402
+from eliczydlo.gui.screens.vat_ue import _POL_ODLICZENIE, _POL_STAN, _POL_WNT, EkranVatUe  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from tests.conftest import NIP_TESTOWY  # noqa: E402
 
@@ -102,13 +102,51 @@ def test_wnt_z_formularza_okna_zapisuje_wiersz(qtbot, watek_gotowy, pomost_zadan
         ("tabela", "173/A/NBP/2026"),
     ):
         pola[nazwa].setText(tekst)
+    ekran._wnt.odliczenie.setCurrentIndex(1)  # pełne
 
     with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
         ekran.zapisz_wnt()
 
     # 1000 EUR x 4,30 = 4300,00 zł; 23 % = 989,00 zł.
     assert "podstawa 4300.00 zł, VAT 989.00 zł" in ekran._wynik.toPlainText()
+    assert "do odliczenia 989.00 zł (K_43)" in ekran._wynik.toPlainText()
     assert ekran._przycisk_wnt.isEnabled(), "zapis nie może zostawić ekranu zajętego"
+
+
+def test_wnt_z_formularza_okna_pokazuje_prawo_do_odliczenia_i_zmienia_je(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    pola = ekran._wnt.pola
+    for nazwa, tekst in (
+        ("dowod", "DE-FV/2026/9"),
+        ("dostawca", "Muster GmbH"),
+        ("kraj", "DE"),
+        ("nr_vat", "DE123456789"),
+        ("data_dostawy", "2026-09-10"),
+        ("data_wystawienia", "2026-09-10"),
+        ("waluta", "EUR"),
+        ("kwota", "1000"),
+        ("kurs", "4,30"),
+        ("tabela", "173/A/NBP/2026"),
+    ):
+        pola[nazwa].setText(tekst)
+    # Wybór „brak prawa” (art. 88): pozycja 4 listy, bo pierwsza to „wybierz prawo”.
+    ekran._wnt.odliczenie.setCurrentIndex(4)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
+        ekran.zapisz_wnt()
+
+    assert "bez prawa do odliczenia, K_43 pusty" in ekran._wynik.toPlainText()
+
+    ekran._odliczenie_nabycia.pola["nabycie"].setText("1")
+    ekran._odliczenie_nabycia.odliczenie.setCurrentIndex(1)  # pełne
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, timeout=5000):
+        ekran.ustaw_odliczenie()
+
+    assert "Prawo do odliczenia zapisane." in ekran._wynik.toPlainText()
+    assert ekran._przycisk_odliczenie.isEnabled(), "zapis nie może zostawić ekranu zajętego"
 
 
 def test_stawka_krajowa_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):
