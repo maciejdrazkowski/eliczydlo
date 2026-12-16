@@ -23,8 +23,10 @@ import httpx
 import pytest
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
 
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -875,3 +877,33 @@ def test_podglad_upo_z_pliku_uzytkownika(
     assert "ABCD1234567890EFGH234567890IJKL" in tekst
     assert "0123456789abcdef" in tekst
     assert ekran._przycisk_podglad_upo_plik.isEnabled()
+
+
+def test_korekta_jpk_v7m_przekazuje_uzasadnienie_z_pola_do_adaptera(
+    qtbot, watek_z_profilem, pomost_zadan, monkeypatch
+):
+    """Pole „Uzasadnienie korekty” trafia do `polecenia.generuj_jpk_v7m` (art. 81 § 2b OP).
+    Adapter dostaje przycięty tekst i kończy błędem, więc żadna deklaracja nie
+    powstaje; test sprawdza to, co adapter dostał."""
+    cfg, watek = watek_z_profilem
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    przyjete: list[tuple[str, object]] = []
+
+    def atrapa(cfg_, conn, okres, **kwargs):
+        przyjete.append((okres, kwargs["uzasadnienie"]))
+        raise VatJpkError("atrapa adaptera: generowanie zatrzymane")
+
+    monkeypatch.setattr(polecenia, "generuj_jpk_v7m", atrapa)
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._pole_uzasadnienia.setText("  Zawyżony podatek naliczony ")
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_generuj_v7m.click()
+
+    assert przyjete == [("2026-10", "Zawyżony podatek naliczony")]

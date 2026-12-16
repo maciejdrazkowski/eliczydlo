@@ -13,8 +13,10 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import dataclasses
 import hashlib
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from PySide6.QtWidgets import QDialog, QMessageBox
@@ -23,10 +25,12 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_pit36l_xml, pliki_zdalne, polecenia
+from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.test_pit36l_xml import _GOLDEN_2026, _zbuduj_rok_2026
 
 _ADRES = "ul. Testowa 1, 00-001 Testowo"
@@ -289,3 +293,84 @@ def test_odmowa_przy_ponownym_zapisie_gasi_przycisk_wysylki(
     qtbot.wait(50)
 
     assert not ekran._przycisk_wyslij_xml.isEnabled() and panel.ostatni_plik is None
+
+
+def _zloz_pit36l_2026(cfg: Konfiguracja) -> None:
+    """Korekta wymaga złożonego zeznania (art. 81 § 1 OP). Zapis idzie osobnym
+    połączeniem, bo wątek roboczy stoi bezczynnie między poleceniami."""
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        zlozenia_model.zapisz(
+            conn,
+            kanal="inny",
+            rodzaj="PIT-36L",
+            zlozono="2027-04-20",
+            status="przyjete",
+            zrodlo="recznie",
+            okres="2026",
+        )
+    finally:
+        conn.close()
+
+
+def _uzasadnienia_z_bazy(cfg: Konfiguracja) -> list[tuple[object, ...]]:
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return [
+            tuple(w)
+            for w in conn.execute(
+                "SELECT rodzaj, okres, uzasadnienie FROM uzasadnienie_korekty ORDER BY id"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def test_korekta_z_uzasadnieniem_z_pola_trafia_do_pliku_i_wiersza(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    _zloz_pit36l_2026(cfg)
+    panel = ekran.panel_xml_pit36l
+    panel._korekta.setChecked(True)
+    panel._uzasadnienie.setText("  Pomyłka w poz. 47 ")
+
+    with qtbot.waitSignal(panel.plik_gotowy, timeout=10000):
+        panel._przycisk.click()
+
+    katalog = cfg.sciezka("biezace") / "2026" / "deklaracje"
+    assert (katalog / "2026-pit36l_korekta.xml").exists()
+    assert not (katalog / "2026-pit36l.xml").exists()
+    assert _uzasadnienia_z_bazy(cfg) == [("PIT-36L", "2026", "Pomyłka w poz. 47")]
+
+
+def test_korekta_ponad_prog_bez_pola_pokazuje_odmowe_w_panelu(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    _zloz_pit36l_2026(cfg)
+    prawdziwe = pit36l_roczny.wylicz
+    # Nadpłata 10 000,01 zł: ponad próg z art. 81 § 2b, więc pusty tekst pola to odmowa.
+    monkeypatch.setattr(
+        pit36l_roczny,
+        "wylicz",
+        lambda c, rok: dataclasses.replace(prawdziwe(c, rok), kwota_do_doplaty=Decimal("-10000.01")),
+    )
+    okna: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: okna.append(self.text()) or QMessageBox.StandardButton.Ok
+    )
+    panel = ekran.panel_xml_pit36l
+    panel._korekta.setChecked(True)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
+        panel._przycisk.click()
+    qtbot.wait(50)
+
+    assert len(okna) == 1 and "art. 81 § 2b" in okna[0]
+    assert "art. 81 § 2b" in panel._komunikat.text()
+    assert panel.ostatni_plik is None
+    assert _uzasadnienia_z_bazy(cfg) == []
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
