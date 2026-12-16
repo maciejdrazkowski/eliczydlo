@@ -27,6 +27,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
+from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -406,6 +407,35 @@ def test_jpk_zawieszony_miesiac_z_importem_uslug_jest_art_99_ust_7b_pkt_3(miesie
     # Okres VAT importu to 08.2026 (dzień obowiązku, art. 19a), a wrzesień nic nie ma.
     assert [tuple(w) for w in conn.execute("SELECT okres FROM rejestr_vat_import_uslug").fetchall()] == [("2026-08",)]
     assert dotyczy("2026-08") is True
+    assert dotyczy("2026-09") is False
+
+
+def test_wnt_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_2(miesieczny):
+    """WNT z rejestru nabyć znosi zwolnienie z art. 99 ust. 7a (pkt 2), więc JPK_V7M za
+    zawieszony miesiąc się składa. Liczy się wiersz w tym miesiącu, a nie w sąsiednim.
+    Kwota 1000 EUR po kursie 4,30 to 4300,00 zł netto (art. 31a ust. 1 ustawy o VAT)."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/8",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 8, 10),
+        data_wystawienia=date(2026, 8, 10),
+        waluta="EUR",
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        kurs=Decimal("4.30"),
+        tabela_nbp="173/A/NBP/2026",
+    )
+
+    assert dotyczy("2026-08") is True
+    # Wrzesień nie dostaje WNT z sierpnia, więc zostaje bez JPK.
     assert dotyczy("2026-09") is False
 
 
