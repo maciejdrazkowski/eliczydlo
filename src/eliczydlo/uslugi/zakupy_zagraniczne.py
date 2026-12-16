@@ -10,6 +10,10 @@ niezgodną z księgą, a wpis w rejestrze bez kosztu — podatek naliczony bez
 pokrycia w księdze. Odmowa walidacji (brak kursu, brak daty wykonania, miesiąc
 zamknięty, brak remanentu) pada przed zapisem albo wycofuje cały zapis.
 
+Prawo do odliczenia VAT z importu (pełne, pojazd 50 %, proporcja z art. 90, brak)
+wybiera człowiek przy zapisie i zapisuje na fakturze; faktury sprzed migracji 0216 go
+nie mają, więc ich JPK odmawia do chwili `ustaw_odliczenie`.
+
 Dostępna tylko dla podmiotu prowadzącego KPiR (`wymagaj_kpir`): tor ksiąg
 handlowych nie ma jeszcze dekretu importu usług."""
 
@@ -26,7 +30,10 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.rejestr_vat import import_uslug
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_kpir, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
@@ -79,11 +86,63 @@ def _opis_vat(zakup: import_uslug.ZakupPozaKSeF, pola_jpk: str | None, podatek: 
             "Usługa zwolniona u usługodawcy (art. 17 ust. 1k ustawy o VAT): "
             "brak importu w JPK_V7M, brak K_27–K_30 i K_42/K_43."
         )
+    if zakup.vat_do_odliczenia_pln is None:
+        odliczenie = "bez prawa do odliczenia, K_43 pusty"
+    else:
+        odliczenie = f"do odliczenia {zakup.vat_do_odliczenia_pln} zł (K_43)"
     return (
         f"Import usług w rejestrze VAT za {zakup.data_obowiazku.strftime('%Y-%m')}: {pola_jpk}, "
-        f"VAT należny = naliczony {podatek} zł (dzień obowiązku {zakup.data_obowiazku.isoformat()}, "
+        f"VAT należny = naliczony {podatek} zł, {odliczenie} (dzień obowiązku {zakup.data_obowiazku.isoformat()}, "
         f"kurs VAT {zakup.kurs_vat} z tabeli {zakup.tabela_vat})."
     )
+
+
+def _prawo_importu(
+    conn: sqlite3.Connection,
+    odliczenie: str | None,
+    data_wykonania: str,
+    data_wystawienia: str,
+    data_zaplaty: str,
+    usluga_zwolniona: bool | None,
+) -> tuple[rv.PrawoDoOdliczenia | None, Decimal | None]:
+    """Prawo i proporcja importu. Usługa zwolniona nie ma VAT do odliczenia, więc wybór byłby
+    zbędny i jest odmową; przy VAT wybór jest wymagany, a proporcja z art. 90 liczy się z roku
+    obowiązku podatkowego."""
+    if usluga_zwolniona is True:
+        if odliczenie is not None:
+            raise NieprawidloweDaneError(
+                "Usługa zwolniona u usługodawcy nie ma importu VAT, więc prawo do odliczenia jest zbędne. Usuń je.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
+        return None, None
+    rok = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty).year
+    return prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
+
+
+def ustaw_odliczenie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    odliczenie: str | None,
+) -> None:
+    """Prawo do odliczenia importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
+    albo jego zmiana. Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`)."""
+    with operacja(conn, kontekst):
+        wiersz = conn.execute(
+            "SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if wiersz is None or wiersz[0] is None:
+            raise NieprawidloweDaneError(
+                f"Brak faktury zakupu id={faktura_zakupu_id} z obowiązkiem podatkowym VAT.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
+        prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(
+            conn, odliczenie, date.fromisoformat(wiersz[0]).year
+        )
+        import_uslug.ustaw_odliczenie(
+            conn, faktura_zakupu_id=faktura_zakupu_id, prawo_do_odliczenia=prawo, proporcja=proporcja
+        )
 
 
 def dodaj_i_zaksieguj_zakup_zagraniczny(
@@ -110,6 +169,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     opis: str | None = None,
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
+    odliczenie: str | None = None,
 ) -> WynikZakupuZagranicznego:
     """Dodaje fakturę zakupu spoza KSeF i księguje ją (KPiR + rejestr VAT).
 
@@ -125,9 +185,12 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     obowiązku podatkowego (wcześniejsza z dat `data_wykonania` i `data_zaplaty`).
     Miesiąc KPiR wynika z daty wystawienia, okres VAT z dnia obowiązku.
     `usluga_zwolniona`: od 1.01.2027 obowiązkowe (art. 17 ust. 1k), wcześniej
-    musi być puste.
+    musi być puste. `odliczenie`: prawo do odliczenia VAT z importu (`pelne`,
+    `pojazd-50`, `proporcja-art90`, `brak`); wymagane, gdy import ma VAT, i zbędne
+    przy usłudze zwolnionej.
 
     Odmowy: `rejestr_vat.zakup_poza_ksef` (dane faktury),
+    `rejestr_vat.import_uslug_odliczenie` (prawo do odliczenia),
     `KpirError` (kody `kpir.miesiac_zamkniety`, `kpir.remanent_wymagany`),
     `NieprawidloweDaneError` (kod `kwoty.nieprawidlowa_kwota`), `KonfiguracjaError`."""
     wymagaj_kpir(cfg)
@@ -135,6 +198,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")
     kurs = _opcjonalna_kwota(kurs_nbp)
     kurs_v = _opcjonalna_kwota(kurs_vat)
+    prawo, proporcja = _prawo_importu(conn, odliczenie, data_wykonania, data_wystawienia, data_zaplaty, usluga_zwolniona)
 
     zakup = import_uslug.przygotuj(
         numer_faktury=numer_faktury,
@@ -154,6 +218,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         usluga_zwolniona=usluga_zwolniona,
         vat_obcy_do_kosztow=vat_do_kosztow,
         opis=opis,
+        prawo_do_odliczenia=prawo,
+        proporcja_odliczenia=proporcja,
     )
     wymagaj_przed_zakonczeniem(cfg, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")

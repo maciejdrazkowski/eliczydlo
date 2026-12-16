@@ -23,6 +23,8 @@ from PySide6.QtWidgets import QDialog
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from types import SimpleNamespace
+
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
 from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
@@ -86,6 +88,7 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
         dialog._kurs_vat.setText("4,3100")
         dialog._tabela_vat.setText("173/A/NBP/2026")
     dialog._vat_do_kosztow.setCurrentIndex(dialog._vat_do_kosztow.findData(False))
+    dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("pelne"))
     dialog._kolumna.setCurrentIndex(dialog._kolumna.findData("15"))
 
 
@@ -206,3 +209,65 @@ def test_dodaj_fakture_zagraniczna_bez_kursu_pokazuje_odmowe_i_nic_nie_zapisuje(
         )
 
     assert _z_dysku(sciezka_bazy, _odczyt) == (0, 0, 0, 0)
+
+
+def test_zakup_zagraniczny_bez_wyboru_odliczenia_zwraca_none_do_uslugi(qtbot, watek_gotowy):
+    """Formularz nie ma domyślnego prawa: pusty wybór idzie do usługi jako `None`, a ona odmawia przy VAT."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    assert dialog.parametry()["odliczenie"] is None
+    dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("proporcja-art90"))
+    assert dialog.parametry()["odliczenie"] == "proporcja-art90"
+
+
+def test_dialog_prawa_do_odliczenia_importu_bez_domyslnego_wyboru(qtbot):
+    dialog = dialogi_ksef_modul.OdliczenieImportuDialog(_NUMER)
+    qtbot.addWidget(dialog)
+    assert dialog.odliczenie() is None
+    dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("brak"))
+    assert dialog.odliczenie() == "brak"
+
+
+def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Okno nie liczy nic samo: wybór z dialogu idzie tą samą funkcją co CLI i strona."""
+    cfg, watek, _sciezka = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    wiersz = SimpleNamespace(
+        id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
+        status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+    )
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+    monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "odliczenie", lambda self: "brak")
+    wyslane = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, pole, funkcja, **_: wyslane.append((pole, funkcja)))
+
+    ekran._ustaw_odliczenie_importu()
+
+    assert len(wyslane) == 1
+    pole, funkcja = wyslane[0]
+    assert pole == ekran_modul._POL_ODLICZENIE_IMPORTU
+    assert funkcja.keywords == {"faktura_zakupu_id": 7, "odliczenie": "brak"}
+
+
+def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_gotowy):
+    cfg, watek, _sciezka = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    def _wiersz(zrodlo):
+        return SimpleNamespace(
+            id=1, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
+            status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+        )
+
+    ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")
+    ekran._ustaw_stan_przyciskow()
+    assert ekran._przycisk_odliczenie_importu.isEnabled()
+    ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
+    ekran._ustaw_stan_przyciskow()
+    assert not ekran._przycisk_odliczenie_importu.isEnabled()

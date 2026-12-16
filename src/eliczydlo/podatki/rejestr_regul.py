@@ -324,6 +324,7 @@ VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
+VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -2470,6 +2471,23 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 91 ust. 2"),
         ),
     ),
+    Regula(
+        klucz=VAT_MIESIECY_KOREKTY_7C,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 91 ust. 7c ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): korekty "
+            "z ust. 7 nie dokonuje się, jeżeli od końca okresu rozliczeniowego, w którym "
+            "wydano towar do użytkowania, upłynęło 12 miesięcy (ust. 7b z zastrzeżeniem ust. 7c). "
+            "Sprawdzone 16.12.2026 w tekście z ELI. Wcześniejszego brzmienia ustępu nie "
+            "przeglądano, więc data początku to wejście w życie ustawy z 2004 r."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 91 ust. 7c"),
+        ),
+    ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
     # Koniec okna to granica zmiany z Dz.U. 2026 poz. 1585, nie koniec
     # obowiązywania stawki — stawka 17% przechodzi na nowe brzmienie.
@@ -3450,6 +3468,7 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości "
         "i prawa wieczystego użytkowania gruntu)"
     ),
+    VAT_MIESIECY_KOREKTY_7C: "art. 91 ust. 7c ustawy o VAT (12 miesięcy od końca okresu oddania)",
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",
     RYCZALT_STAWKA_PKT_2A: "art. 12 ust. 1 pkt 2a ustawy o zryczałtowanym podatku dochodowym (stawka 14%)",

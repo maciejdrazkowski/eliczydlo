@@ -16,7 +16,7 @@ from datetime import date
 
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN
@@ -139,6 +139,41 @@ def test_zmiana_z_zla_data_to_odmowa_bez_wpisu(klient, csrf_sesji, baza_ksiegowa
 
     assert "komunikat-blad" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_zmiana_do_15000_z_formularza_z_miesiacem_pokazuje_k44(klient, csrf_sesji, baza_ksiegowa):
+    # Netto 12 000 zł, VAT 2 760 zł odliczony w całości, oddany w 03.2027 (miesiąc z formularza, bez
+    # ewidencji). Zmiana w 10.2027 na czynności zwolnione: korekta -2 760 zł w deklaracji za 2027-10 (art. 91
+    # ust. 7b i 7c), a odpowiedź pokazuje ten harmonogram.
+    oznacz_profil_vat(baza_ksiegowa)
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="12000.00", vat="2760.00", data="2027-01-15", przyjecie_ksef="2027-01-15"
+    )
+    rv.zasilanie_zakup(baza_ksiegowa, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+
+    odp = klient.post(
+        "/vat-jpk/korekty/zmiana",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "data_zmiany": "2027-10-01",
+            "prawo": "brak",
+            "proporcja": "",
+            "rok_oddania": "2027",
+            "miesiac_oddania": "3",
+            "nieruchomosc": "",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Zmiana przeznaczenia zapisana" in odp.text
+    assert "K_44 -2760.00 zł w deklaracji za 2027-10" in odp.text
+    dane = baza_ksiegowa.execute(
+        "SELECT rok_oddania, miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [tuple(w) for w in dane] == [(2027, 3, None)]
 
 
 @pokrywa_mutacje("zastosuj_ulge_zle_dlugi_vat")

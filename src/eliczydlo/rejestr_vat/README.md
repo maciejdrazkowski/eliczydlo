@@ -113,7 +113,7 @@ wołający:
   był czynnym podatnikiem VAT. To prawo, nie obowiązek. Kwota zależy od pozostałego
   okresu korekty środka (ust. 7a, rozkład K_44) i od wyboru podatnika, którego program
   nie zna. Program tej korekty nie wpisuje i nie liczy.
-- **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): człowiek wpisuje zmianę
+- **Korekta środka trwałego** (art. 91 ust. 2, 3, 7a, 7b i 7c): człowiek wpisuje zmianę
   prawa do odliczenia poleceniem `korekty-vat zmiana-przeznaczenia` (tabela
   `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). Okres korekty to 5 lat od roku
   oddania do użytkowania, a 10 lat dla nieruchomości i prawa wieczystego użytkowania
@@ -126,12 +126,21 @@ wołający:
   środka (`--nieruchomosc tak|nie`) program nie zna, więc człowiek podaje go zawsze;
   dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204), a kolejne zmiany
   tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
-  Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) nie wchodzi
-  do tej korekty: art. 91 ust. 2 zdanie trzecie daje mu korektę jednorazową po roku
-  oddania, a program jej nie liczy. Zmiana w roku wcześniejszym niż rok oddania odmawia
-  (kod `korekty.zmiana_przed_oddaniem`): okres z ust. 2 liczy się od roku oddania, więc
-  taka zmiana to korekta z art. 91 ust. 7d (jednorazowa w deklaracji za okres zmiany),
-  której program nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
+  Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) ma korektę
+  jednorazową z ust. 7b i 7c, bez okresu wieloletniego. Liczy się tylko zmiana wyłączna:
+  na czynności opodatkowane (`--prawo pelne`) albo na zwolnione lub niepodlegające
+  (`--prawo brak`). Zmiana częściowa (`czesciowe`) odmawia, bo jej korekta liczy się rocznie
+  z ust. 1 i 2 zdanie trzecie. Korekta to różnica udziałów razy cały VAT z zakupu, w deklaracji
+  za okres zmiany: miesiąc, a przy JPK_V7K kwartał, do którego miesiąc należy, bo
+  harmonogram JPK sumuje miesiące kwartału. Kwota jest, gdy zmiana wypada w miesiącu, który
+  kończy 12 miesiący od końca okresu rozliczeniowego oddania (u kwartalnego od końca kwartału)
+  albo wcześniej. Później korekty nie ma, a zmiana i tak zapisuje stan (ust. 7c). Miesiąc oddania bierze się z ewidencji (`data_przyjecia`), a bez
+  niej podaje go człowiek (`--miesiac-oddania`). Rodzaju nieruchomości przepis przy tej
+  wartości nie pyta, więc program go nie wymaga. Zmiana przed miesiącem oddania nie ma
+  podstawy w ust. 7c (termin liczy się od oddania) i odmawia. Brak profilu, z którego wiadomo, czy podatnik jest miesięczny, czy kwartalny,
+  odmawia, bo od tego zależy koniec okresu. Przy wartości powyżej 15 000 zł zmiana w roku
+  wcześniejszym niż rok oddania odmawia (kod `korekty.zmiana_przed_oddaniem`): okres z ust. 2 liczy
+  się od roku oddania, a program tej korekty nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
 - **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
   ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
   płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20
@@ -145,7 +154,7 @@ wołający:
   „Korekta art. 89b” z terminem wysyłki JPK_V7M za ten okres.
 - **Zmiana przeznaczenia towaru innego niż środek trwały** (art. 91 ust. 7b do
   7d): `zmiana_przeznaczenia` odmawia (kod `korekty.nie_srodek_trwaly`), bo program
-  liczy tylko korektę środka z ust. 7a.
+  liczy korektę tylko dla środka trwałego (ust. 7a i 7b, 7c).
 
 ### Okres odliczenia zakupu z KSeF
 
@@ -212,9 +221,11 @@ WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 us
   nie dostaje dostawy. Przykład: WDT 50 000 zł z 15.01.2027, dowód 10.03.2027. Korekta stycznia
   z P_21 = 50 000 zł, w marcu brak dostawy;
 - dowód po terminie okresu następnego: okres następny już wykazał stawkę krajową (art. 42
-  ust. 12 pkt 1 i 2), więc korekta 0 % za okres powstania i stawka krajowa w okresie następnym
-  zostają razem. Program pokazuje to w skrzynce jako korektę i nie koryguje okresu następnego
-  sam; korekty nie generuje.
+  ust. 12 pkt 1 i 2). Korekta 0 % wraca do okresu powstania, a korekta okresu następnego
+  usuwa z niego stawkę krajową, żeby dostawa była wykazana raz. Skrzynka pokazuje obie korekty.
+  Przykład: WDT 50 000 zł z 15.01.2027, JPK miesięczny, dowód 10.05.2027 (termin za marzec
+  26.04.2027). Marzec przed dowodem ma K_19 50 000 zł i K_20 11 500 zł; po dowodzie korekta
+  stycznia z P_21 = 50 000 zł, a JPK za marzec nie zawiera tej dostawy.
 
 Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
 a korektę 0 % wskazuje skrzynka za miesiąc otrzymania dowodu (art. 41 ust. 9). Program korekty nie
@@ -222,13 +233,21 @@ generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) 
 wykazano ją ze stawką 0 %.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
-`rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
+`rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
 te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
 - Kurs kosztu PIT to kurs z dnia roboczego przed wystawieniem, a miesiąc KPiR to miesiąc wystawienia (art. 22 ust. 6b ustawy o PIT). Oba kursy są zapisane osobno: `faktura_zakupu.kurs_nbp` (PIT) oraz `kurs_vat` (VAT, także w obu wierszach rejestru VAT).
 - Od obowiązku z 1.01.2027 program pyta o zwolnienie u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1). „Tak” to art. 17 ust. 1k ustawy o VAT: nie ma wierszy importu w rejestrze ani w JPK_V7M, a koszt w KPiR zostaje.
+- Prawo do odliczenia VAT z importu wybiera się przy zapisie faktury: `pelne`, `pojazd-50`
+  (połowa VAT, art. 86a), `proporcja-art90` (proporcja z art. 90 podana przez użytkownika,
+  zaokrąglona w górę) albo `brak` (art. 88). Od tego zależy K_43 (VAT naliczony), a K_42 to
+  podstawa; przy `brak` K_42 i K_43 są puste. Należny VAT (K_29/K_30) się nie zmienia.
+  Przykład: import 10 000 zł netto, 23 %, należny 2 300 zł; proporcja 40 % daje naliczony 920 zł.
+- Faktura zapisana bez prawa (sprzed migracji 0216) blokuje JPK za swój okres komunikatem odmowy.
+  Uzupełnia się ją przez `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie …`, w oknie
+  („Prawo do odliczenia importu”) albo na stronie „Faktury zakupu”.
 - Brak daty wykonania, kursu VAT dla waluty obcej albo odpowiedzi o zwolnieniu (od 2027) to odmowa z podaniem daty, dla której trzeba kursu.
 - Zapłata przed wykonaniem jest traktowana jak zapłata całej faktury: program nie dzieli faktury na zaliczkę i resztę.
 - Nieobsługiwane: import usług budowlanych, dla których obowiązek powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a). Program nie ma tu znacznika, więc taką fakturę trzeba sprawdzić ręcznie.

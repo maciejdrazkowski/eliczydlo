@@ -252,3 +252,25 @@ def test_korekta_roczna_sumuje_sie_do_vat_z_reszta_w_ostatnim_roku():
 def test_zle_dlugi_termin_platnosci_10_01_2027_daje_okres_04_2027():
     # 10.01.2027 + 90 dni = 10.04.2027.
     assert korekty.okres_ulgi_zle_dlugi(date(2027, 1, 10)) == "2027-04"
+
+
+# --- Koniec okresu korekty środka do 15 000 zł (art. 91 ust. 7c) ---
+
+
+def test_koniec_okresu_7c_miesieczny_oddany_w_marcu_2026_to_marzec_2027():
+    # Oddany w 03.2026: okres rozliczeniowy kończy się 31.03.2026, 12 miesięcy upływa 31.03.2027.
+    # Zmiana w 03.2027 jeszcze mieści się w terminie, w 04.2027 już nie.
+    assert korekty.ostatni_okres_korekty_7c("2026-03", kwartalny=False, miesiecy=12) == "2027-03"
+
+
+def test_koniec_okresu_7c_kwartalny_liczy_od_konca_kwartalu():
+    # Oddany w 02.2026 przy rozliczeniu kwartalnym: okres to I kwartał, koniec 31.03.2026, więc 2027-03.
+    assert korekty.ostatni_okres_korekty_7c("2026-02", kwartalny=True, miesiecy=12) == "2027-03"
+    # Oddany w 05.2026: II kwartał, koniec 30.06.2026, więc ostatni okres to 2027-06.
+    assert korekty.ostatni_okres_korekty_7c("2026-05", kwartalny=True, miesiecy=12) == "2027-06"
+
+
+def test_koniec_okresu_7c_przechodzi_przez_koniec_roku():
+    # Grudzień 2026 + 12 miesięcy = grudzień 2027. Listopad 2026 + 3 miesiące = luty 2027.
+    assert korekty.ostatni_okres_korekty_7c("2026-12", kwartalny=False, miesiecy=12) == "2027-12"
+    assert korekty.ostatni_okres_korekty_7c("2026-11", kwartalny=False, miesiecy=3) == "2027-02"

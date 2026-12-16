@@ -605,6 +605,7 @@ def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None
         nazwa_dostawcy="Dostawca Alfa Ireland, Limited",
         kraj_dostawcy="IE",
         nr_vat_dostawcy="IE1234567FA",
+        odliczenie="pelne",
         data_wystawienia=dzien,
         data_wykonania=dzien,
         data_zaplaty=dzien,
