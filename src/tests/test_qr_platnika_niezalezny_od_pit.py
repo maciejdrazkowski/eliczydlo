@@ -49,6 +49,15 @@ QR_DRA = "|487667|"
 QR_PIT4 = "|029100|"
 
 
+def _godziny_zlecenia(conn, umowa_id: int, brutto_tekst: str) -> str | None:
+    """Godziny pozycji zlecenia w teście: brutto // 40, czyli stawka 40 zł za godzinę (powyżej
+    minimum 31,40 zł z 2026 r. i 32,30 zł z 2027 r.). Dla umowy innej niż zlecenie None."""
+    rodzaj = conn.execute("SELECT rodzaj FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0]
+    if rodzaj != "umowa_zlecenia":
+        return None
+    return str(int(Decimal(brutto_tekst.replace(",", ".")) // 40))
+
+
 def _config(tmp_path: Path) -> core_config.Konfiguracja:
     (tmp_path / "dane").mkdir(parents=True)
     (tmp_path / "config.toml").write_text(
@@ -153,6 +162,7 @@ def _pracownica_zatwierdzona(cfg, conn, kontekst) -> None:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst="6000.00",
+        godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 

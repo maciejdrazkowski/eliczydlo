@@ -120,6 +120,33 @@ def test_strata_i_odliczenie_zapisuja_sie_przez_watek(qtbot, tmp_path, pomost_za
         conn.close()
 
 
+def test_jednorazowe_po_rocznym_odmawia_bez_zapisu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("12000000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_strate()
+
+    panel._rok.setValue(2027)
+    panel._strata_odliczenia.setValue(2026)
+    panel._kwota_odliczenia.setText("1000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_odliczenie()
+
+    panel._rok.setValue(2028)
+    panel._kwota_odliczenia.setText("5000000,00")
+    panel._jednorazowe.setChecked(True)
+    panel._zapisz_odliczenie()
+    # Odmowa idzie przez router błędów, nie przez `wynik_gotowy`: czekamy na jej skutek w panelu.
+    qtbot.waitUntil(lambda: "ma już odliczenia za inne lata" in panel._komunikat.text(), timeout=10000)
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM cit_odliczenie_straty").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
 def test_odliczenie_ponad_polowe_odmawia_bez_zapisu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)

@@ -4465,6 +4465,8 @@ def zapisz_umowe_placowa(
     ppk_rezygnacja_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> int:
     """„+ Dodaj umowę płatną”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
@@ -4490,6 +4492,8 @@ def zapisz_umowe_placowa(
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=wymiar_etatu,
+        pit2_platnikow=pit2_platnikow,
+        wniosek_31c=wniosek_31c,
     )
 
 
@@ -4513,6 +4517,8 @@ def skoryguj_umowe_placowa(
     ppk_rezygnacja_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -4535,6 +4541,8 @@ def skoryguj_umowe_placowa(
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=wymiar_etatu,
+        pit2_platnikow=pit2_platnikow,
+        wniosek_31c=wniosek_31c,
     )
 
 
@@ -4631,8 +4639,68 @@ def lista_umow_placowych(
 def lista_stop_wypadkowych(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[StopaWypadkowa]:
-    """Czysty odczyt stóp wypadkowych płatnika dla okna i strony."""
-    return uslugi_place.lista_stop_wypadkowych(conn)
+    """Stopy wypadkowe płatnika dla strony i zdalnego odczytu: ta sama usługa co stan okna
+    i CLI `place stopa-wypadkowa lista`, bez komunikatu o braku stopy."""
+    return uslugi_place.stan_stop_wypadkowych(cfg, conn, dzisiaj=date.today()).stopy
+
+
+def stan_stop_wypadkowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_place.StanStopWypadkowych:
+    """Czysty odczyt stóp płatnika, komunikatu o stopie i zakresu stopy dla okna i strony."""
+    return uslugi_place.stan_stop_wypadkowych(cfg, conn, dzisiaj=date.today())
+
+
+def potwierdz_ciaglosc_zgloszenia_iwa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok_tekst: str
+) -> None:
+    """„Potwierdź ciągłość zgłoszenia”: człowiek potwierdza art. 31 ust. 7 dla roku ZUS-IWA."""
+    uslugi_place.potwierdz_ciaglosc_zgloszenia_iwa(cfg, conn, kontekst=kontekst, rok_tekst=rok_tekst)
+
+
+def zapisz_status_osoby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    prawo_emerytury_renty: str,
+    stopien_tekst: str,
+) -> None:
+    """„Status osoby”: prawo do emerytury lub renty i stopień niepełnosprawności z karty osoby."""
+    uslugi_place.zapisz_status_osoby(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=pesel_tekst,
+        prawo_emerytury_renty=prawo_emerytury_renty,
+        stopien_tekst=stopien_tekst,
+    )
+
+
+def ustaw_zwolnienie_art21_umowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    rodzaj: str | None,
+    data_tekst: str | None = None,
+    rok_od_tekst: str | None = None,
+    dzieci_tekst: str | None = None,
+) -> None:
+    """„Zwolnienie z art. 21 pkt 152–154”: rodzaj i data oświadczenia pracownika w umowie.
+    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa."""
+    uslugi_place.ustaw_zwolnienie_art21(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj=rodzaj,
+        data_tekst=data_tekst,
+        rok_od_tekst=rok_od_tekst,
+        dzieci_tekst=dzieci_tekst,
+    )
 
 
 def utworz_liste_plac(
@@ -4762,6 +4830,14 @@ def dodaj_pozycje_listy_plac(
     umowa_id: int,
     brutto_tekst: str,
     data_rachunku_tekst: str | None = None,
+    podstawa_etatu_tekst: str | None = None,
+    godziny_tekst: str | None = None,
+    natura_tekst: str = "",
+    samochod: str | None = None,
+    samochod_dni_tekst: str = "",
+    samochod_odplatnosc_tekst: str = "",
+    autorskie_tekst: str = "",
+    dni_przepracowane_tekst: str | None = None,
 ) -> int:
     """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
     i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
@@ -4774,6 +4850,14 @@ def dodaj_pozycje_listy_plac(
         umowa_id=umowa_id,
         brutto_tekst=brutto_tekst,
         data_rachunku_tekst=data_rachunku_tekst,
+        podstawa_etatu_tekst=podstawa_etatu_tekst,
+        godziny_tekst=godziny_tekst,
+        dni_przepracowane_tekst=dni_przepracowane_tekst,
+        natura_tekst=natura_tekst,
+        samochod=samochod,
+        samochod_dni_tekst=samochod_dni_tekst,
+        samochod_odplatnosc_tekst=samochod_odplatnosc_tekst,
+        autorskie_tekst=autorskie_tekst,
     )
 
 

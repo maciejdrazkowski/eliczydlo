@@ -244,24 +244,26 @@ def test_cli_zaklada_okres_plan_kont_i_ksieguje(repo: Path, capsys):
         conn.close()
 
 
-def test_cli_odmawia_dekretu_niezbilansowanego(repo: Path):
+def test_cli_odmawia_dekretu_niezbilansowanego(repo: Path, capsys):
     _uruchom(
         repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
         "--od", "2027-01-01", "--do", "2027-12-31",
     )
     _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
+    capsys.readouterr()
 
-    with pytest.raises(KsiegiError) as exc:
-        _uruchom(
-            repo, "ksiegi", "dekret", "ksieguj",
-            "--data-operacji", "2027-03-01",
-            "--data-ksiegowania", "2027-03-01",
-            "--opis", "zła",
-            "--pozycja", "200:Wn:100,00",
-            "--pozycja", "700:Ma:90,00",
-        )
-    assert exc.value.kod == "ksiegi.dekret_niezbilansowany"
+    assert _uruchom(
+        repo, "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-03-01",
+        "--data-ksiegowania", "2027-03-01",
+        "--opis", "zła",
+        "--pozycja", "200:Wn:100,00",
+        "--pozycja", "700:Ma:90,00",
+    ) == 1
+    wydruk = capsys.readouterr().out
+    assert wydruk.startswith("BŁĄD: ")
+    assert "Traceback" not in wydruk
     conn = _baza(repo)
     try:
         assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0

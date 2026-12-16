@@ -123,27 +123,21 @@ def test_amortyzacja_stawka_plan_i_ksieguj_z_cli(spolka: Path, capsys) -> None:
     assert "070" in obroty and "400" in obroty
 
 
-def test_odpis_bez_stawki_bilansowej_zatrzymuje_polecenie(spolka: Path) -> None:
+def test_odpis_bez_stawki_bilansowej_zatrzymuje_polecenie(spolka: Path, capsys) -> None:
     """Skrypt księgujący odpisy co miesiąc musi się o brak stawki
     ZATRZYMAĆ, a nie policzyć go za sukces.
 
-    Wyjątek domenowy propaguje się z polecenia BEZ zmiany typu — tak
-    zachowuje się cała grupa `ksiegi` (żadne z jej poleceń nie ma
-    `try/except`), a nie tylko to jedno. Nadanie tej grupie wspólnego
-    kształtu komunikatów błędu, jaki ma grupa `kpir` (`return 1` i
-    zdanie zamiast śladu stosu), jest znanym ograniczeniem:
-    dotyka wszystkich jedenastu poleceń ksiąg, nie dwóch nowych.
-    Test pilnuje tego, co dziś jest prawdą i co jest bezpieczne: odpisu
-    NIE MA w księgach."""
-    from eliczydlo.bledy import KsiegiError
-
+    Odmowa wychodzi jako `BŁĄD:` z kodem 1, bez śladu stosu, tak jak
+    odmowy pozostałych poleceń. Test pilnuje też, że odpisu NIE MA w księgach."""
     srodek_id = _srodek(spolka)
-    with pytest.raises(KsiegiError) as exc:
-        main([
-            "--config", str(spolka), "ksiegi", "amortyzacja", "ksieguj",
-            "--srodek", str(srodek_id), "--miesiac", "2027-02",
-        ])
-    assert exc.value.kod == "ksiegi.stawka_bilansowa_nieustalona"
+    capsys.readouterr()
+    assert main([
+        "--config", str(spolka), "ksiegi", "amortyzacja", "ksieguj",
+        "--srodek", str(srodek_id), "--miesiac", "2027-02",
+    ]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.startswith("BŁĄD: ")
+    assert "Traceback" not in captured.out
 
     conn = db.polacz(spolka.parent / "dane" / "eliczydlo.db")
     try:

@@ -337,3 +337,151 @@ def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienni
     # PESEL studentki (ten, który poszedł do formularza) nie wraca ani na stronę, ani do dziennika.
     assert PESEL_STUDENTKA not in odp.text
     assert PESEL_STUDENTKA not in str(wiersze(ustawienia, "SELECT * FROM dziennik_zdarzen"))
+
+
+def test_dzielo_z_kup_tworcy_ze_strony_bez_kodu_i_skladek(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(
+        klient, csrf_sesji, rodzaj="umowa_o_dzielo", kup="tworca", kod_tytulu="brak",
+        pit2="nie", wymiar_etatu="",
+    )
+    assert odp.status_code == 200 and "Zapisano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj, kup, kod_tytulu FROM umowa_placowa") == [
+        ("umowa_o_dzielo", "tworca", None)
+    ]
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM zakres_skladek_umowy") == [(0,)]
+
+
+def test_pit2_dla_dwoch_platnikow_bez_oswiadczenia_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(klient, csrf_sesji, pit2="nie", pit2_platnikow="2")
+    assert "Zapisano umowę" not in odp.text
+    assert "oświadczenia PIT-2" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
+
+
+def _liczba_zgloszonych(monkeypatch, liczba: int) -> None:
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: liczba
+    )
+
+
+def test_strona_do_dziewieciu_bez_stopy_nie_pisze_braku_i_podaje_zakres(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    """Przy do dziewięciu ubezpieczonych stopa jest z rozporządzenia: strona nie straszy
+    „Brak wpisanej stopy”, a formularz stopy podpowiada zakres z rejestru. Piaskownica to JDG,
+    więc właściciel dolicza się do ośmiu zgłoszonych: razem dziewięciu."""
+    _liczba_zgloszonych(monkeypatch, 8)
+    odp = klient.get(URL)
+    assert odp.status_code == 200
+    assert "Brak wpisanej stopy" not in odp.text
+    assert "1,67 %" in odp.text
+    assert "od 0,40 do 8,12 %" in odp.text
+
+
+def test_strona_od_dziesieciu_bez_stopy_pisze_brak(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    _liczba_zgloszonych(monkeypatch, 9)
+    odp = klient.get(URL)
+    assert odp.status_code == 200
+    assert "Brak wpisanej stopy wypadkowej." in odp.text
+
+
+@pokrywa_mutacje("zapisz_status_osoby")
+def test_status_osoby_ze_strony_zapisuje_karte_i_kod_w_dra(klient, konto, csrf_sesji, ustawienia):
+    """Emerytura i stopień 2 z formularza idą na kartę osoby; strona pokazuje zapis."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/status-osoby",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "status",
+            "pesel": PESEL,
+            "prawo_emerytury_renty": "emerytura",
+            "stopien": "2",
+        },
+    )
+    assert "Zapisano status osoby" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony") == [
+        ("1", "2")
+    ]
+    assert liczba_dziennika(ustawienia, "status_osoby_zapisany") == 1
+
+
+def test_status_osoby_ze_strony_zla_wartosc_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/status-osoby",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "status-zle",
+            "pesel": PESEL,
+            "prawo_emerytury_renty": "emerytura",
+            "stopien": "7",
+        },
+    )
+    assert "Stopień niepełnosprawności" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT stopien_niepelnosprawnosci FROM ubezpieczony") == [("0",)]
+
+
+@pokrywa_mutacje("potwierdz_ciaglosc_zgloszenia_iwa")
+def test_ciaglosc_iwa_ze_strony_zapisuje_rok(klient, konto, csrf_sesji, ustawienia):
+    """Potwierdzenie ciągłości ZUS-IWA z formularza zapisuje rok, a strona to pokazuje."""
+    odp = klient.post(
+        f"{URL}/iwa-ciaglosc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "iwa", "rok": "2027"},
+    )
+    assert "Potwierdzono ciągłość zgłoszenia w ZUS za 2027" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2027,)]
+
+
+@pokrywa_mutacje("ustaw_zwolnienie_art21_umowy")
+def test_zwolnienie_art21_ze_strony_zapisuje_odmawia_i_kasuje(klient, konto, csrf_sesji, ustawienia):
+    """Pkt 152 z rokiem z oświadczenia zapisuje się w tabeli zwolnień; pkt 153 bez czworga dzieci to
+    odmowa bez zmiany wiersza; „brak” kasuje zwolnienie. Ta sama usługa co CLI `place umowa zwolnienie`."""
+    _umowa(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    odp = klient.post(
+        f"{URL}/zwolnienie-art21",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zw-1",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "powrot_152",
+            "data_oswiadczenia": "2026-01-05",
+            "rok_od": "2026",
+            "dzieci": "",
+        },
+    )
+    assert "Zapisano zwolnienie" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj, rok_od FROM umowa_zwolnienie_art21") == [("powrot_152", 2026)]
+
+    odp = klient.post(
+        f"{URL}/zwolnienie-art21",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zw-2",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "rodzina_153",
+            "data_oswiadczenia": "2026-01-05",
+            "rok_od": "",
+            "dzieci": "3",
+        },
+    )
+    assert "komunikat-blad" in odp.text and "co najmniej 4" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj FROM umowa_zwolnienie_art21") == [("powrot_152",)]
+
+    odp = klient.post(
+        f"{URL}/zwolnienie-art21",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zw-3",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "brak",
+            "data_oswiadczenia": "",
+            "rok_od": "",
+            "dzieci": "",
+        },
+    )
+    assert "Skasowano zwolnienie" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_zwolnienie_art21") == [(0,)]

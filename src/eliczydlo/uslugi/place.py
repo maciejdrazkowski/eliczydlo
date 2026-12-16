@@ -17,12 +17,12 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from typing import Callable
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -50,6 +50,7 @@ from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import pit11 as podatki_pit11
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
@@ -406,7 +407,14 @@ def _sprawdz_oswiadczenie(
         )
     dzien_oswiadczenia = _data(oswiadczenie_data_tekst, "Data oświadczenia")
     if oswiadczenie == "zbieg_z_etatem":
-        raise NieprawidloweDaneError(kartoteka.KOMUNIKAT_ZBIEG_Z_ETATEM, kod="place.oswiadczenie")
+        # Zbieg nie ma daty granicznej jak student: zakres to sama zdrowotna, a warunek
+        # z etatem sprawdza się miesiąc po miesiącu na liście płac.
+        if dobrowolne_chorobowe:
+            raise NieprawidloweDaneError(
+                "Zbieg z etatem nie ma dobrowolnego chorobowego w tym programie.",
+                kod="place.oswiadczenie",
+            )
+        return dzien_oswiadczenia
     if dobrowolne_chorobowe:
         raise NieprawidloweDaneError(
             "Student do 26 lat nie ma dobrowolnego chorobowego w tym programie.",
@@ -434,6 +442,51 @@ def _sprawdz_oswiadczenie(
     return dzien_oswiadczenia
 
 
+def _sprawdz_pit2_i_31c(*, pit2: bool, pit2_platnikow: int) -> None:
+    """Oświadczenie PIT-2 wobec jednego, dwóch albo trzech płatników (art. 31b ust. 2 i 3 ustawy
+    o PIT). Liczba płatników wybiera dzielnik pomniejszenia, więc bez oświadczenia musi zostać 1."""
+    if pit2_platnikow not in (1, 2, 3):
+        raise NieprawidloweDaneError(
+            "Oświadczenie PIT-2 obejmuje jednego, dwóch albo trzech płatników (art. 31b ust. 2 i 3 "
+            "ustawy o PIT).",
+            kod="place.pit2",
+        )
+    if not pit2 and pit2_platnikow != 1:
+        raise NieprawidloweDaneError(
+            "Liczba płatników dotyczy oświadczenia PIT-2. Bez oświadczenia zostaw jednego płatnika.",
+            kod="place.pit2",
+        )
+
+
+def _sprawdz_dzielo_u_pracodawcy(
+    conn: sqlite3.Connection,
+    ubezpieczony_id: int,
+    rodzaj: str,
+    od: date,
+    do: date | None,
+    *,
+    pomin_id: int | None,
+) -> None:
+    """Umowa o dzieło zawarta z pracodawcą, z którym osoba jest w stosunku pracy, podlega
+    ubezpieczeniom jak zatrudnienie (art. 8 ust. 2a ustawy o systemie ubezpieczeń społecznych).
+    Program tego nie liczy, więc taka umowa jest odmową."""
+    if rodzaj != "umowa_o_dzielo":
+        return
+    wiersz = conn.execute(
+        "SELECT 1 FROM umowa_placowa WHERE ubezpieczony_id = ? AND rodzaj = 'umowa_o_prace' "
+        "AND id IS NOT ? AND ? <= COALESCE(obowiazuje_do, '9999-12-31') AND ? >= obowiazuje_od LIMIT 1",
+        (ubezpieczony_id, pomin_id, od.isoformat(), (do or date.max).isoformat()),
+    ).fetchone()
+    if wiersz is not None:
+        raise NieprawidloweDaneError(
+            "Umowa o dzieło z własnym pracodawcą: ta osoba ma u tego płatnika umowę o pracę w tym "
+            "okresie. Dzieło wtedy podlega ubezpieczeniom jak zatrudnienie (art. 8 ust. 2a ustawy o "
+            "systemie ubezpieczeń społecznych), a program tego nie liczy. Wpisz wynagrodzenie jako "
+            "umowę o pracę.",
+            kod="place.dzielo",
+        )
+
+
 def _slownik_umowy(
     *,
     ubezpieczony_id: int,
@@ -451,6 +504,8 @@ def _slownik_umowy(
     zarzad_inny_platnik: bool | None,
     wymiar_etatu: str | None,
     zakres: tuple[str, ...],
+    pit2_platnikow: int,
+    wniosek_31c: bool,
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia."""
     return {
@@ -469,6 +524,8 @@ def _slownik_umowy(
         "zarzad_inny_platnik": zarzad_inny_platnik,
         "wymiar_etatu": wymiar_etatu,
         "zakres": list(zakres),
+        "pit2_platnikow": pit2_platnikow,
+        "wniosek_31c": wniosek_31c,
     }
 
 
@@ -594,6 +651,8 @@ def zapisz_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
@@ -622,6 +681,8 @@ def zapisz_umowe_placowa(
     )
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
+        _sprawdz_dzielo_u_pracodawcy(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
+    if osoba is not None:
         if osoba[3] != "pracownik":
             raise NieprawidloweDaneError(
                 f"Ten PESEL jest już w kartotece z rolą „{osoba[3]}”. Umowę płacową "
@@ -629,6 +690,7 @@ def zapisz_umowe_placowa(
                 kod="place.osoba",
             )
         _sprawdz_nakladanie(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
+    _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dra(conn, przed=None, po=(pola.od, pola.do))
 
     with operacja(conn, kontekst), transakcja(conn):
@@ -656,6 +718,8 @@ def zapisz_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła umowę: {blad}", kod="place.baza") from blad
@@ -680,6 +744,8 @@ def zapisz_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             ),
         )
         return id_nowy
@@ -704,6 +770,8 @@ def skoryguj_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
@@ -730,6 +798,8 @@ def skoryguj_umowe_placowa(
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
+    _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
+    _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
         _sprawdz_wymiar_w_zlozonej_dra(
             cfg,
@@ -760,6 +830,8 @@ def skoryguj_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła korektę: {blad}", kod="place.baza") from blad
@@ -784,6 +856,8 @@ def skoryguj_umowe_placowa(
                 zarzad_inny_platnik=stara.zarzad_inny_platnik,
                 wymiar_etatu=stara.wymiar_etatu,
                 zakres=stara.zakres,
+                pit2_platnikow=stara.pit2_platnikow,
+                wniosek_31c=stara.wniosek_31c,
             ),
             dane_po=_slownik_umowy(
                 ubezpieczony_id=stara.ubezpieczony_id,
@@ -801,6 +875,8 @@ def skoryguj_umowe_placowa(
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
+                pit2_platnikow=pit2_platnikow,
+                wniosek_31c=wniosek_31c,
             ),
         )
 
@@ -850,14 +926,18 @@ def _sprawdz_stope(
     stopa_tekst: str,
     podstawa: str,
 ) -> tuple[date, date | None, str]:
-    stopa = kartoteka.normalizuj_stope(stopa_tekst)
+    od = _data(obowiazuje_od_tekst, "Obowiązuje od")
+    stopa = kartoteka.normalizuj_stope(
+        stopa_tekst,
+        najmniejsza=rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN, od) * 100,
+        najwieksza=rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX, od) * 100,
+    )
     if not podstawa.strip():
         raise NieprawidloweDaneError(
             "Podaj źródło stopy (" + PODPOWIEDZ_ZRODLA_STOPY + "). Stopa bez źródła "
             "nie trafia do programu.",
             kod="place.stopa",
         )
-    od = _data(obowiazuje_od_tekst, "Obowiązuje od")
     do = _data_do(obowiazuje_do_tekst, "Obowiązuje do")
     if do is not None and do < od:
         raise NieprawidloweDaneError(
@@ -903,6 +983,212 @@ def zapisz_stope_wypadkowa(
             },
         )
         return id_nowy
+
+
+#: Tekst z formularza („nie”, „emerytura”, „renta”) na znak kodu tytułu (zał. nr 24 cz. I pkt 2).
+_PRAWO_EMERYTURY_Z_FORMULARZA = {"nie": "0", "emerytura": "1", "renta": "2"}
+
+
+def zapisz_status_osoby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    prawo_emerytury_renty: str,
+    stopien_tekst: str,
+) -> None:
+    """Karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności. Te dwa pola idą do
+    piątego i szóstego znaku kodu tytułu w DRA i RCA. Osoba musi już być w kartotece (ma umowę),
+    a stopnia nie wolno zgadywać: bez orzeczenia wpisuje się 0."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    znak_prawa = _PRAWO_EMERYTURY_Z_FORMULARZA.get(prawo_emerytury_renty.strip().lower())
+    if znak_prawa is None:
+        raise NieprawidloweDaneError(
+            "Prawo do emerytury lub renty: nie, emerytura albo renta.", kod="place.status"
+        )
+    stopien = stopien_tekst.strip()
+    if stopien not in kartoteka.STOPNIE_NIEPELNOSPRAWNOSCI:
+        raise NieprawidloweDaneError(
+            "Stopień niepełnosprawności: 0 (bez orzeczenia), 1 (lekki), 2 (umiarkowany), "
+            "3 (znaczny) albo 4 (orzeczenie do 16. roku życia).",
+            kod="place.status",
+        )
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError(
+            "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
+        )
+    ubezpieczony_id, imie, nazwisko, _ = osoba
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = kartoteka.status_osoby(conn, ubezpieczony_id)
+        kartoteka.ustaw_status_osoby(conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien)
+        dziennik.zapisz(
+            conn,
+            operacja="status_osoby_zapisany",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"prawo_emerytury_renty": przed[0], "stopien_niepelnosprawnosci": przed[1]},
+            dane_po={
+                "osoba": f"{imie} {nazwisko}",
+                "prawo_emerytury_renty": znak_prawa,
+                "stopien_niepelnosprawnosci": stopien,
+            },
+        )
+
+
+def _liczba_calkowita(tekst: str | None, pole: str) -> int | None:
+    if tekst is None or not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest liczbą całkowitą.", kod="place.zwolnienie")
+    return int(tekst.strip())
+
+
+def ustaw_zwolnienie_art21(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    rodzaj: str | None,
+    data_tekst: str | None = None,
+    rok_od_tekst: str | None = None,
+    dzieci_tekst: str | None = None,
+) -> None:
+    """Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie, na podstawie oświadczenia pracownika
+    (art. 31a ust. 1 ustawy o PIT). `rodzaj` None kasuje zwolnienie. Pkt 152: `rok_od_tekst` to
+    pierwszy z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny). Pkt 153:
+    `dzieci_tekst` to liczba dzieci, co najmniej czworo. Pkt 154 nie ma dodatkowych danych: wiek
+    bierze program z PESEL, a podleganie ubezpieczeniu emerytalnemu z zakresu umowy.
+    Brak danej, której przepis wymaga, to odmowa, a nie wartość domyślna."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    przed = (umowa.zwolnienie_art21, umowa.zwolnienie_data, umowa.zwolnienie_rok_od, umowa.zwolnienie_dzieci)
+    dane: tuple[str | None, date | None, int | None, int | None]
+    if rodzaj is None:
+        dane = (None, None, None, None)
+    else:
+        if rodzaj not in kartoteka.ZWOLNIENIA_ART21:
+            raise NieprawidloweDaneError(
+                f"Zwolnienie „{rodzaj}” nie jest znane. Dopuszczalne: "
+                + ", ".join(kartoteka.ZWOLNIENIA_ART21)
+                + ".",
+                kod="place.zwolnienie",
+            )
+        if umowa.rodzaj == "umowa_o_dzielo":
+            raise NieprawidloweDaneError(
+                "Umowa o dzieło nie korzysta z art. 21 ust. 1 pkt 152–154 ustawy o PIT: te punkty "
+                "wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek "
+                "macierzyński, a dzieła nie. Oświadczenia nie zapisano.",
+                kod="place.zwolnienie",
+            )
+        if umowa.rodzaj == "powolanie":
+            raise NieprawidloweDaneError(
+                "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy, zlecenia i dzieła (art. 13 pkt 8), "
+                "nie członka zarządu.",
+                kod="place.zwolnienie",
+            )
+        if data_tekst is None or not data_tekst.strip():
+            raise NieprawidloweDaneError(
+                "Podaj datę oświadczenia pracownika: od niej program stosuje zwolnienie.",
+                kod="place.zwolnienie",
+            )
+        data = _data(data_tekst, "Data oświadczenia")
+        rok_od = _liczba_calkowita(rok_od_tekst, "Rok pierwszy z czterech lat")
+        dzieci = _liczba_calkowita(dzieci_tekst, "Liczba dzieci")
+        if rodzaj == "powrot_152":
+            if rok_od is None:
+                raise NieprawidloweDaneError(
+                    "Zwolnienie z pkt 152 liczy cztery lata od roku przeniesienia miejsca zamieszkania "
+                    "(albo od roku następnego). Podaj ten rok, bo program nie zgaduje.",
+                    kod="place.zwolnienie",
+                )
+            if dzieci is not None:
+                raise NieprawidloweDaneError(
+                    "Liczba dzieci dotyczy zwolnienia z pkt 153, nie z pkt 152.", kod="place.zwolnienie"
+                )
+            dane = (rodzaj, data, rok_od, None)
+        elif rodzaj == "rodzina_153":
+            minimum_dzieci = int(rejestr_regul.wartosc(rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI, data))
+            if dzieci is None or dzieci < minimum_dzieci:
+                raise NieprawidloweDaneError(
+                    f"Zwolnienie z pkt 153 wymaga co najmniej {minimum_dzieci} dzieci w roku podatkowym "
+                    "(art. 21 ust. 1 pkt 153 ustawy o PIT). Podaj ich liczbę z oświadczenia.",
+                    kod="place.zwolnienie",
+                )
+            if rok_od is not None:
+                raise NieprawidloweDaneError(
+                    "Rok pierwszy z czterech lat dotyczy zwolnienia z pkt 152.", kod="place.zwolnienie"
+                )
+            dane = (rodzaj, data, None, dzieci)
+        else:
+            if rok_od is not None or dzieci is not None:
+                raise NieprawidloweDaneError(
+                    "Pkt 154 nie ma roku ani liczby dzieci: wiek bierze program z PESEL.",
+                    kod="place.zwolnienie",
+                )
+            if "emerytalne" not in umowa.zakres:
+                raise NieprawidloweDaneError(
+                    "Zwolnienie z pkt 154 wymaga podlegania ubezpieczeniu emerytalnemu (art. 21 ust. 1 pkt 154 "
+                    "ustawy o PIT). Ta umowa nie ma składki emerytalnej w zakresie.",
+                    kod="place.zwolnienie",
+                )
+            dane = (rodzaj, data, None, None)
+    with operacja(conn, kontekst), transakcja(conn):
+        kartoteka.ustaw_zwolnienie_umowy(
+            conn,
+            umowa_id,
+            rodzaj=dane[0],
+            data=dane[1],
+            rok_od=dane[2],
+            dzieci=dane[3],
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zwolnienie_art21_zapisane",
+            encja="umowa_placowa",
+            encja_id=umowa_id,
+            dane_przed={
+                "zwolnienie_art21": przed[0],
+                "zwolnienie_data": None if przed[1] is None else przed[1].isoformat(),
+                "zwolnienie_rok_od": przed[2],
+                "zwolnienie_dzieci": przed[3],
+            },
+            dane_po={
+                "zwolnienie_art21": dane[0],
+                "zwolnienie_data": None if dane[1] is None else dane[1].isoformat(),
+                "zwolnienie_rok_od": dane[2],
+                "zwolnienie_dzieci": dane[3],
+            },
+        )
+
+
+def potwierdz_ciaglosc_zgloszenia_iwa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok_tekst: str
+) -> None:
+    """Człowiek potwierdza, że płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia
+    roku i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7 ustawy o ubezpieczeniach wypadkowych).
+    Program nie ma skąd tego wiedzieć, więc bez potwierdzenia termin ZUS-IWA idzie do skrzynki
+    z zaleceniem „sprawdź”, a nic nie jest odmawiane."""
+    tekst = rok_tekst.strip()
+    if len(tekst) != 4 or not tekst.isdigit() or not 2000 <= int(tekst) <= 2999:
+        raise NieprawidloweDaneError("Rok to cztery cyfry, np. 2027.", kod="place.rok")
+    rok = int(tekst)
+    with operacja(conn, kontekst), transakcja(conn):
+        if rok in kartoteka.lata_z_potwierdzona_ciagloscia(conn):
+            raise NieprawidloweDaneError(
+                f"Ciągłość zgłoszenia za {rok} r. jest już potwierdzona.", kod="place.iwa"
+            )
+        kartoteka.wstaw_ciaglosc_zgloszenia(conn, rok)
+        dziennik.zapisz(
+            conn,
+            operacja="ciaglosc_zgloszenia_iwa_potwierdzona",
+            encja="iwa_ciaglosc_zgloszenia",
+            encja_id=rok,
+            dane_po={"rok": rok},
+        )
 
 
 def skoryguj_stope_wypadkowa(
@@ -1043,6 +1329,48 @@ def lista_stop_wypadkowych(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
     return kartoteka.lista_stop(conn)
 
 
+@dataclass(frozen=True)
+class StanStopWypadkowych:
+    """Stopy płatnika z kartoteki i to, co okno i strona pokazują przy nich: komunikat o stopie
+    (od dziesięciu ubezpieczonych brak wpisu jest brakiem, do dziewięciu stopa jest z rozporządzenia)
+    oraz zakres stopy z rejestru do podpowiedzi formularza."""
+
+    stopy: list[StopaWypadkowa]
+    komunikat: str | None
+    zakres: str
+
+
+def zakres_stopy_wypadkowej(na_dzien: date) -> str:
+    """Zakres stopy wypadkowej z rejestru na ten dzień, taki jak przy wpisie (np. „od 0,40 do 8,12 %”)."""
+    najmniejsza = rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN, na_dzien) * 100
+    najwieksza = rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX, na_dzien) * 100
+    return f"od {_kwota_tekst(najmniejsza)} do {_kwota_tekst(najwieksza)} %"
+
+
+def stan_stop_wypadkowych(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> StanStopWypadkowych:
+    """Odczyt do okna i strony. Komunikat o braku stopy pojawia się tylko od dziesięciu
+    ubezpieczonych, bo do dziewięciu stopę daje rozporządzenie (art. 28 ust. 1 ustawy wypadkowej).
+    Liczba ubezpieczonych idzie z miesiąca `dzisiaj`, a właściciel JDG dolicza się jak w pozycji."""
+    stopy = lista_stop_wypadkowych(conn)
+    poczatek, koniec = kartoteka.granice_miesiaca(dzisiaj.strftime("%Y-%m"))
+    liczba = kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
+    if cfg.forma_prawna == "jdg":
+        liczba += 1
+    komunikat: str | None = None
+    if liczba < podatki_skladki_spoleczne.PROG_STOPY_Z_ZAWIADOMIENIA:
+        stopa = podatki_skladki_spoleczne.stopa_wypadkowa_do_dziewieciu(poczatek) * 100
+        komunikat = (
+            f"Do dziewięciu ubezpieczonych stopa wypadkowa to {_kwota_tekst(stopa)} % z rozporządzenia. "
+            "Wpis stopy w kartotece nie jest potrzebny."
+        )
+    elif kartoteka.stopa_na_dzien(conn, koniec) is None:
+        komunikat = (
+            "Brak wpisanej stopy wypadkowej. Stopa bez źródła nie trafia do programu: "
+            "dodaj ją z informacją ZUS albo przepisem."
+        )
+    return StanStopWypadkowych(stopy=stopy, komunikat=komunikat, zakres=zakres_stopy_wypadkowej(dzisiaj))
+
+
 # --- Lista płac (migracja 0074) --------------------------------------------
 #
 # Lista za jeden miesiąc należności: kwoty liczy `place.obliczenia` (czyste
@@ -1053,11 +1381,6 @@ def lista_stop_wypadkowych(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
 
 STATUS_ROBOCZY = lista_plac.STATUS_ROBOCZY
 STATUS_ZATWIERDZONA = lista_plac.STATUS_ZATWIERDZONA
-
-#: Umowy zlecenia z należnością co najwyżej 200 zł podlegają ryczałtowi 12%
-#: (art. 30 ust. 1 pkt 5a ustawy o PIT), którego program nie liczy — pozycja
-#: na liście jest odmową, nie zgadywaniem.
-PROG_RYCZALTU_ZLECENIA = Decimal("200")
 
 ODMOWA_NIEOBECNOSCI = (
     "Oświadczenie o nieobecnościach może mieć wartość „brak” albo „wystepuja”. "
@@ -1106,49 +1429,59 @@ def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date)
         )
 
 
+def _sprawdz_dni_przepracowane(
+    umowa: UmowaPlacowa, dni: int | None, pierwszy: date, ostatni: date
+) -> None:
+    """Pozycja za część miesiąca: umowa o pracę z liczbą dni przepracowanych (np. zatrudnienie
+    od 15. dnia). Program nie zgaduje dat, więc dni nie mogą być więcej niż dni, w których umowa
+    obowiązuje w tym miesiącu. Bez dni umowa musi obejmować cały miesiąc, jak dotąd. Zlecenie
+    i dzieło mają składki za cały miesiąc obowiązywania, więc dni dla nich są odmową."""
+    if dni is None:
+        _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+        return
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Dni przepracowane w części miesiąca dotyczą wyłącznie umowy o pracę. Zlecenie, dzieło "
+            "i powołanie liczy się za cały miesiąc obowiązywania.",
+            kod="place.dni",
+        )
+    poczatek = max(pierwszy, umowa.obowiazuje_od)
+    koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
+    obowiazuje = max(0, (koniec - poczatek).days + 1)
+    if dni > obowiazuje:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} obowiązuje w tym miesiącu {obowiazuje} dni, a pozycja podaje {dni} "
+            "dni przepracowanych. Liczba dni nie może przekraczać okresu obowiązywania umowy.",
+            kod="place.dni",
+        )
+
+
 def _narastajaco(
     conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: int, rok_naleznosci: int
 ) -> tuple[Decimal, Decimal]:
-    """(przychody, podstawa E+R) osoby z ZATWIERDZONYCH list. Przychody narastają
-    według roku WYPŁATY (przychód powstaje w dniu wypłaty), podstawa według roku
-    MIESIĄCA NALEŻNOŚCI (składka jest za miesiąc należności) — przy wypłacie
-    w styczniu za grudzień to dwa różne roczniki."""
-    przychod, _ = lista_plac.narastajaco_osoby(
-        conn, umowa.ubezpieczony_id, rok=rok_wyplaty, wedlug="data_wyplaty"
-    )
+    """(podstawa E+R, dochód PIT) osoby z ZATWIERDZONYCH list. Podstawa E+R według roku
+    MIESIĄCA NALEŻNOŚCI (składka jest za miesiąc należności), dochód PIT według roku WYPŁATY
+    (zaliczka narasta od początku roku podatkowego, art. 32 ust. 2 ustawy o PIT)."""
     _, podstawa = lista_plac.narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=rok_naleznosci, wedlug="miesiac_naleznosci"
     )
-    return przychod, podstawa
+    dochod = lista_plac.dochod_pit_narastajaco_osoby(
+        conn, umowa.ubezpieczony_id, rok=rok_wyplaty
+    )
+    return podstawa, dochod
 
 
-def _sprawdz_progi(
-    *,
-    przychod: Decimal,
-    podstawa_er: Decimal,
-    prog_skali: Decimal,
-    ograniczenie_roczne: Decimal,
-    rok: int,
-) -> None:
-    """Progi kwotowe narastająco w roku: próg skali dla przychodów (art. 32
-    ust. 2 pkt 1 i 2 ustawy o PIT) i roczne ograniczenie podstawy E/R — 30-krotność
-    (art. 19 ust. 1 u.s.u.s.). Obie odmowy nazywają kwotę narastającą; pełne
-    liczenie ponad progami (32%/koniec naliczania składek) to późniejsza warstwa."""
-    if przychod > prog_skali:
-        raise NieprawidloweDaneError(
-            f"Przychody tej osoby w roku {rok} po dodaniu pozycji wyniosłyby "
-            f"{przychod} zł i przekroczyły próg skali {prog_skali} zł "
-            "(art. 32 ust. 2 pkt 1 i 2 ustawy o PIT). Program nie liczy zaliczki z dwiema "
-            "stawkami — rozliczenie ponad progiem jest poza zakresem.",
-            kod="place.prog",
-        )
+def _sprawdz_progi(*, podstawa_er: Decimal, ograniczenie_roczne: Decimal, rok: int) -> None:
+    """Roczne ograniczenie podstawy E/R, 30-krotność (art. 19 ust. 1 u.s.u.s.). Próg skali
+    dla przychodów nie odmawia: zaliczkę nad progiem liczy `place.obliczenia` (art. 32 ust. 2)."""
     if podstawa_er > ograniczenie_roczne:
+        # Pozycja dostaje tylko resztę limitu, więc wyjście ponad niego oznacza, że inna
+        # lista zatwierdzona w międzyczasie zużyła ten limit.
         raise NieprawidloweDaneError(
-            f"Podstawa składki emerytalno-rentowej tej osoby w roku {rok} po "
-            f"dodaniu pozycji wyniosłaby {podstawa_er} zł i przekroczyła roczne "
-            f"ograniczenie {ograniczenie_roczne} zł (30-krotność, art. 19 ust. 1 "
-            "u.s.u.s.). Za miesiąc ponad limitem składki nie nalicza się — "
-            "program tego miesiąca nie policzy.",
+            f"Podstawa składki emerytalno-rentowej tej osoby w roku {rok} wyniosłaby "
+            f"{podstawa_er} zł i przekroczyłaby roczne ograniczenie {ograniczenie_roczne} zł "
+            "(30-krotność, art. 19 ust. 1 u.s.u.s.). Inna lista zatwierdzona w międzyczasie "
+            "zużyła resztę limitu. Otwórz nową listę i dodaj pozycję ponownie.",
             kod="place.prog",
         )
 
@@ -1166,6 +1499,157 @@ def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_nal
     )
 
 
+def _kwota_grosze(tekst: str, pole: str) -> Decimal:
+    """Kwota dodatnia z dokładnie dwoma miejscami po przecinku: wejście pozycji zapisuje się w groszach."""
+    kwota = _kwota(tekst, pole)
+    if kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"{pole} podaje się z groszami (dwa miejsca po przecinku), a jest „{tekst}”.",
+            kod="place.kwota",
+        )
+    return kwota
+
+
+def _sprawdz_zbieg(umowa: UmowaPlacowa, podstawa_etatu: Decimal | None, pierwszy: date) -> None:
+    """Zbieg z etatem (art. 9 ust. 1a u.s.u.s.): zlecenie niesie tylko zdrowotną, gdy podstawa
+    emerytalna i rentowa z etatu za miesiąc nie jest niższa od minimalnego wynagrodzenia. Warunek
+    sprawdza ta sama funkcja, którą czytają składki z działalności, więc obie drogi odmawiają tak samo."""
+    miesiac = pierwszy.strftime("%Y-%m")
+    if umowa.oswiadczenie != "zbieg_z_etatem":
+        if podstawa_etatu is not None:
+            raise NieprawidloweDaneError(
+                "Podstawa z etatu dotyczy wyłącznie zlecenia w zbiegu z etatem (art. 9 ust. 1a "
+                "u.s.u.s.). Ta umowa nie ma takiego oświadczenia.",
+                kod="place.zbieg",
+            )
+        return
+    if podstawa_etatu is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} ma zbieg z etatem, a pozycja za {miesiac} nie ma podstawy "
+            "emerytalnej i rentowej z etatu u innego płatnika. Podaj ją w polu "
+            "„podstawa z etatu” (CLI: `--podstawa-etatu`): bez niej program nie wie, czy zlecenie "
+            "podlega też emerytalnemu i rentowym.",
+            kod="place.zbieg",
+        )
+    try:
+        podatki_skladki_spoleczne.wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu, miesiac)
+    except PodatkiError as blad:
+        if blad.kod != "podatki.zakres_skladek_nieobslugiwany":
+            raise
+        # Komunikat z K2.10 jest o działalności; tu chodzi o zlecenie na liście płac.
+        raise NieprawidloweDaneError(
+            f"Podstawa z etatu {podstawa_etatu} zł za {miesiac} jest niższa niż minimalne "
+            "wynagrodzenie (art. 18 ust. 4 pkt 5a): wtedy zlecenie podlega też emerytalnemu i "
+            "rentowemu, a umowa ma zakres tylko zdrowotny. Pozycja nie zostanie zapisana.",
+            kod="place.zbieg",
+        ) from blad
+
+
+def _sprawdz_stawke_godzinowa(
+    umowa: UmowaPlacowa, brutto: Decimal, godziny: Decimal | None, pierwszy: date
+) -> None:
+    """Art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu za pracę: wynagrodzenie za każdą godzinę
+    zlecenia nie może być niższe od minimalnej stawki godzinowej. Program porównuje brutto z
+    liczbą godzin wpisaną do pozycji, bo bez godzin nie ma czego porównać."""
+    if umowa.rodzaj != "umowa_zlecenia":
+        if godziny is not None:
+            raise NieprawidloweDaneError(
+                "Liczba godzin dotyczy wyłącznie umowy zlecenia (art. 8a ust. 1 ustawy o minimalnym "
+                "wynagrodzeniu za pracę). Ta umowa nie ma godzin.",
+                kod="place.godziny",
+            )
+        return
+    if godziny is None:
+        raise NieprawidloweDaneError(
+            f"Zlecenie nr {umowa.id} wymaga liczby godzin w pozycji za {pierwszy:%Y-%m} (art. 8a ust. 1 "
+            "ustawy o minimalnym wynagrodzeniu za pracę: stawka za godzinę nie może być niższa od "
+            "minimalnej). Podaj godziny w polu „godziny” (CLI: `--godziny`).",
+            kod="place.godziny",
+        )
+    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNA_STAWKA_GODZINOWA, pierwszy)
+    if brutto < minimum * godziny:
+        stawka = (brutto / godziny).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {_kwota_tekst(godziny)} godz. to "
+            f"{_kwota_tekst(stawka)} zł za godzinę, poniżej minimalnej stawki godzinowej "
+            f"{_kwota_tekst(minimum)} zł (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu za pracę). "
+            "Pozycja nie zostanie zapisana.",
+            kod="place.stawka_godzinowa",
+        )
+
+
+#: Rodzaje umowy, których przychodu nie zwalniają pkt 148 ani pkt 152–154: powołanie (członek zarządu)
+#: i umowa o dzieło. Przepisy wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek
+#: macierzyński, a dzieła nie. Zlecenie z art. 13 pkt 8 to każde zlecenie w programie, bo płatnikiem są
+#: tylko podmioty prowadzące działalność (`forma_prawna` jdg albo sp_zoo).
+_RODZAJE_BEZ_ZWOLNIEN = ("powolanie", "umowa_o_dzielo")
+
+
+def _zwolnienie_mlodych(
+    umowa: UmowaPlacowa,
+    *,
+    brutto: Decimal,
+    data_wyplaty: date,
+    urodzenie: date,
+    stawki: obliczenia.Stawki,
+    wykorzystane: Decimal,
+) -> Decimal:
+    """Przychód zwolniony z art. 21 ust. 1 pkt 148: wypłata przed ukończeniem 26. roku życia,
+    do wyczerpania rocznego limitu z art. 21 ust. 44 liczonego z zatwierdzonych list
+    roku wypłaty. `brutto` to przychód pozycji razem z wpłatą PPK pracodawcy; zwolnienie idzie
+    tylko z przychodu, składki liczy się od wynagrodzenia.
+    `wykorzystane` to już zwolnione w roku (pkt 148 i 152–154 z zatwierdzonych list)."""
+    if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) >= int(stawki.zwolnienie_wiek_do):
+        return Decimal("0")
+    if umowa.rodzaj in _RODZAJE_BEZ_ZWOLNIEN:
+        return Decimal("0")
+    pozostalo = max(Decimal("0"), stawki.zwolnienie_limit - wykorzystane)
+    return min(brutto, pozostalo)
+
+
+def _zwolnienie_152_154(
+    umowa: UmowaPlacowa,
+    *,
+    brutto: Decimal,
+    data_wyplaty: date,
+    urodzenie: date,
+    plec: str,
+    stawki: obliczenia.Stawki,
+    wykorzystane: Decimal,
+) -> Decimal:
+    """Przychód zwolniony z art. 21 ust. 1 pkt 152–154 według oświadczenia pracownika z umowy.
+    Bez oświadczenia zero; oświadczenie działa od swojej daty. Pkt 152 to cztery lata od roku
+    z oświadczenia, pkt 153 co najmniej czworo dzieci, pkt 154 wiek z PESEL i podleganie
+    ubezpieczeniu emerytalnemu. Ten sam limit co pkt 148 (`wykorzystane` już zawiera pkt 148)."""
+    if umowa.rodzaj in _RODZAJE_BEZ_ZWOLNIEN:
+        return Decimal("0")
+    if umowa.zwolnienie_art21 is None or umowa.zwolnienie_data is None:
+        return Decimal("0")
+    if data_wyplaty < umowa.zwolnienie_data:
+        return Decimal("0")
+    if umowa.zwolnienie_art21 == "powrot_152":
+        if umowa.zwolnienie_rok_od is None:
+            return Decimal("0")
+        rok_od = umowa.zwolnienie_rok_od
+        if not rok_od <= data_wyplaty.year < rok_od + int(stawki.zwolnienie_powrot_lat):
+            return Decimal("0")
+    elif umowa.zwolnienie_art21 == "rodzina_153":
+        if umowa.zwolnienie_dzieci is None or umowa.zwolnienie_dzieci < int(stawki.zwolnienie_rodzina_dzieci):
+            return Decimal("0")
+    else:
+        granica = (
+            stawki.zwolnienie_emeryt_wiek_kobieta
+            if plec == "kobieta"
+            else stawki.zwolnienie_emeryt_wiek_mezczyzna
+        )
+        if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) < int(granica):
+            return Decimal("0")
+        if "emerytalne" not in umowa.zakres:
+            return Decimal("0")
+    pozostalo = max(Decimal("0"), stawki.zwolnienie_limit - wykorzystane)
+    return min(brutto, pozostalo)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -1175,10 +1659,23 @@ def _licz_pozycje(
     zasilek_platnika: Decimal,
     pierwszy: date,
     ostatni: date,
-    rok_wyplaty: int,
+    data_wyplaty: date,
+    podstawa_etatu: Decimal | None,
+    godziny: Decimal | None,
+    dolicz_wlasciciela: bool,
+    natura_kwota: Decimal = Decimal("0"),
+    samochod: str | None = None,
+    samochod_dni: int | None = None,
+    autorskie: Decimal = Decimal("0"),
+    dni_przepracowane: int | None = None,
+    samochod_odplatnosc: Decimal = Decimal("0"),
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
-    wyliczenie. Zwraca kwoty po zaokrągleniach."""
+    wyliczenie. Zwraca kwoty po zaokrągleniach.
+
+    `brutto` to wynagrodzenie w gotówce. Świadczenie w naturze (`natura_kwota` i samochód
+    służbowy) dochodzi do przychodu, ale nie do netto. `autorskie` to część gotówki z praw
+    autorskich, z KUP 50% dla umowy z `kup` = tworca."""
     if not umowa.wynagradzany:
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa.id} jest nieodpłatnym powołaniem: osoba nie dostaje "
@@ -1192,31 +1689,17 @@ def _licz_pozycje(
             "zakresu nie mówi, od czego liczyć składki.",
             kod="place.zakres",
         )
-    if umowa.rodzaj == "umowa_zlecenia" and brutto <= PROG_RYCZALTU_ZLECENIA:
-        raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {brutto} zł podlega zryczałtowanemu podatkowi "
-            f"12% (art. 30 ust. 1 pkt 5a ustawy o PIT, należność do {PROG_RYCZALTU_ZLECENIA} "
-            "zł od osoby niebędącej pracownikiem płatnika). Program nie liczy ryczałtu — "
-            "takiej pozycji nie zapisze.",
-            kod="place.ryczalt",
-        )
-    _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+    _sprawdz_dni_przepracowane(umowa, dni_przepracowane, pierwszy, ostatni)
+    _sprawdz_zbieg(umowa, podstawa_etatu, pierwszy)
+    _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy)
 
     stopa: Decimal | None = None
     if "wypadkowe" in umowa.zakres:
-        # Stopa obowiązująca na koniec miesiąca należności: pozycja liczy
-        # składki za cały ten miesiąc, więc podstawą jest stan stopy na jego
-        # koniec. Brak stopy to odmowa, nie domyślna stawka.
-        zapis = kartoteka.stopa_na_dzien(conn, ostatni)
-        if zapis is None:
-            raise NieprawidloweDaneError(
-                f"Nie ma stopy wypadkowej płatnika obowiązującej na dzień "
-                f"{ostatni.isoformat()}. Dopisz stopę (CLI: `place stopa-wypadkowa "
-                "dodaj`) ze źródłem — składka wypadkowa płatnika bez stopy nie "
-                "wychodzi z liczenia.",
-                kod="place.stopa",
-            )
-        stopa = Decimal(zapis.stopa) / Decimal(100)
+        # Stopa na cały miesiąc należności: do dziewięciu ubezpieczonych z rozporządzenia, od
+        # dziesięciu z kartoteki (art. 28 ust. 1 i 2 ustawy wypadkowej). Brak stopy to odmowa.
+        stopa = podatki_skladki_spoleczne.stopa_wypadkowa_platnika(
+            conn, pierwszy, dolicz_wlasciciela=dolicz_wlasciciela
+        )
 
     if wynagrodzenie_chorobowe > brutto:
         raise NieprawidloweDaneError(
@@ -1226,31 +1709,175 @@ def _licz_pozycje(
             kod="place.nieobecnosci",
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
+    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do dni przepracowanych;
+    # za pełny miesiąc to całe minimum. Podstawę FP porównuje się z tym samym progiem.
+    minimum = obliczenia.minimalne_za_okres(
+        stawki.minimalne_wynagrodzenie, dni_przepracowane, ostatni.day
+    )
+    if dni_przepracowane is not None and brutto < minimum:
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
+            f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum)} zł "
+            "(minimalne wynagrodzenie za pracę, proporcjonalnie do przepracowanego czasu). "
+            "Pozycja nie zostanie zapisana.",
+            kod="place.minimalne",
+        )
+
+    # Samochód służbowy do celów prywatnych (art. 12 ust. 2a) to natura pracownika.
+    natura_samochodu = Decimal("0")
+    if samochod is not None:
+        if umowa.rodzaj != "umowa_o_prace":
+            raise NieprawidloweDaneError(
+                "Samochód służbowy do celów prywatnych dotyczy pracownika (art. 12 ust. 2a "
+                "ustawy o PIT). Dla tej umowy wpisz natury bez samochodu.",
+                kod="place.natura",
+            )
+        try:
+            natura_samochodu = obliczenia.natura_samochodu(
+                stawki, samochod, samochod_dni, samochod_odplatnosc
+            )
+        except ValueError as blad:
+            raise NieprawidloweDaneError(str(blad), kod="place.natura") from blad
+    natura = natura_kwota + natura_samochodu
+    przychod = brutto + natura
+
+    if autorskie and umowa.kup != "tworca":
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} nie ma KUP twórcy. Udział z praw autorskich wymaga umowy "
+            "z KUP „tworca” (art. 22 ust. 9 pkt 3 ustawy o PIT).",
+            kod="place.kup",
+        )
+    if autorskie > brutto:
+        raise NieprawidloweDaneError(
+            f"Udział z praw autorskich ({autorskie} zł) jest większy od wynagrodzenia pozycji "
+            f"({brutto} zł).",
+            kod="place.kup",
+        )
+    # KUP twórcy łączy się z zwykłym KUP rodzaju umowy dla reszty przychodu (pracy: stała
+    # kwota, zlecenia i dzieła: 20%).
+    kup_bazowe = umowa.kup
+    if umowa.kup == "tworca":
+        kup_bazowe = "podstawowe" if umowa.rodzaj == "umowa_o_prace" else "procent20"
+
     pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
-    wynik = obliczenia.wylicz(
-        brutto=brutto,
+    # Narastanie roku ze zatwierdzonych list: przychód według roku wypłaty podaje wołający.
+    # Podstawa emerytalna i rentowa dostaje tylko resztę rocznego limitu, a nadwyżka nie idzie
+    # do składek emerytalnej i rentowej (art. 19 ust. 1 u.s.u.s.).
+    podstawa_zatw, dochod_zatw = _narastajaco(
+        conn, umowa, rok_wyplaty=data_wyplaty.year, rok_naleznosci=pierwszy.year
+    )
+    urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
+    # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
+    ryczalt = umowa.rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= stawki.ryczalt_zlecenia_prog
+    if ryczalt and zasilek_platnika:
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, a w tej samej "
+            f"pozycji jest zasiłek płatnika {zasilek_platnika} zł. Zasiłek nie łączy się "
+            "z ryczałtem: program nie rozdzieli tej pozycji.",
+            kod="place.ryczalt",
+        )
+    if ryczalt and autorskie:
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, bez KUP. Udział z praw "
+            "autorskich nie łączy się z ryczałtem w tej samej pozycji.",
+            kod="place.ryczalt",
+        )
+    wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
+        conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
+    )
+    # Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc stoi w limicie
+    # zwolnienia obok wynagrodzenia: zwolnienie liczy się od przychodu razem z tą wpłatą.
+    ppk_pracodawcy = obliczenia.ppk_pracodawcy_kwota(
+        stawki,
+        brutto=przychod,
         wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
-        zasilek_platnika=zasilek_platnika,
         zakres=umowa.zakres,
-        kup=umowa.kup,
-        pit2=umowa.pit2,
-        stopa_wypadkowa=stopa,
-        plec=obliczenia.plec_z_pesel(pesel),
-        urodzenie=kartoteka.data_urodzenia_z_pesel(pesel),
-        pierwszy_dzien=pierwszy,
-        stawki=stawki,
         ppk_uczestniczy=umowa.ppk == "uczestniczy",
     )
-
-    # Progi narastająco: stan z zatwierdzonych list plus TA pozycja. Rok wypłaty
-    # podaje wołający (przychód narasta według roku wypłaty).
-    przychod_zatw, podstawa_zatw = _narastajaco(
-        conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
+    przychod_zwolnienia = przychod + ppk_pracodawcy
+    zwolniony = _zwolnienie_mlodych(
+        umowa,
+        brutto=przychod_zwolnienia,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        stawki=stawki,
+        wykorzystane=wykorzystane,
     )
+    zwolniony_152 = _zwolnienie_152_154(
+        umowa,
+        brutto=przychod_zwolnienia - zwolniony,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        plec=obliczenia.plec_z_pesel(pesel),
+        stawki=stawki,
+        wykorzystane=wykorzystane + zwolniony,
+    )
+    # Roczny limit KUP twórcy (art. 22 ust. 9a): pierwszy przedział skali, pomniejszony o KUP
+    # twórcy już zatwierdzone w roku wypłaty. Przycięcie jest wynikiem przepisu, nie zgadywaniem.
+    limit_kup = None
+    if autorskie:
+        # Art. 22 ust. 9a: KUP z ust. 9 pkt 1–3 (pracownik i twórca) razem nie przekraczają pierwszego progu
+        # skali w roku. Art. 22 ust. 9aa dokłada przychód zwolniony ze stosunku pracy. Limit dla części
+        # autorskiej to to, co zostaje po KUP i zwolnieniu z innych pozycji oraz z tej pozycji.
+        zajete = lista_plac.obciazenie_limitu_kup_roku(
+            conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
+        )
+        stala_pracy = Decimal("0")
+        if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
+            stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
+        zwolniony_pracy = (zwolniony + zwolniony_152) if umowa.rodzaj == "umowa_o_prace" else Decimal("0")
+        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
+
+    def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
+        return obliczenia.wylicz(
+            brutto=przychod,
+            wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
+            zasilek_platnika=zasilek_platnika,
+            zakres=umowa.zakres,
+            kup=kup_bazowe,
+            pit2=pit2,
+            stopa_wypadkowa=stopa,
+            plec=obliczenia.plec_z_pesel(pesel),
+            urodzenie=urodzenie,
+            pierwszy_dzien=pierwszy,
+            stawki=stawki,
+            zwolniony=zwolniony,
+            zwolniony_152_154=zwolniony_152,
+            ryczalt=ryczalt,
+            ppk_uczestniczy=umowa.ppk == "uczestniczy",
+            natura=natura,
+            autorskie=autorskie,
+            limit_kup_autorski=limit_kup,
+            pit2_platnikow=umowa.pit2_platnikow,
+            bez_zaliczki=bez_zaliczki,
+            limit_er=max(Decimal(0), stawki.ograniczenie_roczne - podstawa_zatw),
+            dochod_narastajaco_przed=dochod_zatw,
+            minimum_za_okres=minimum,
+        )
+
+    wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
+    # Wniosek z art. 31c: dopóki dochód u tego płatnika w roku (łącznie z tą pozycją) nie przekroczy
+    # progu, zaliczki się nie pobiera. Po przekroczeniu zaliczki liczy się bez pomniejszenia z art. 31b.
+    if umowa.wniosek_31c and not ryczalt:
+        przed = lista_plac.suma_roku_wyplaty_osoby(
+            conn, umowa.ubezpieczony_id, rok=data_wyplaty.year, kolumna="podstawa_pit"
+        )
+        if przed + wynik.podstawa_pit <= stawki.wniosek_31c_prog_dochodu:
+            wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=True)
+        else:
+            wynik = wylicz(pit2=False, bez_zaliczki=False)
+
+    if wynik.netto < Decimal("0"):
+        raise NieprawidloweDaneError(
+            f"Gotówka z pozycji ({brutto} zł) nie wystarcza na składki i zaliczkę od świadczeń "
+            f"w naturze ({natura} zł). Natura nie jest wypłacana, więc składki i zaliczka idą z gotówki: "
+            "zmniejsz natura albo podnieś wynagrodzenie w gotówce.",
+            kod="place.natura",
+        )
+
     _sprawdz_progi(
-        przychod=przychod_zatw + brutto + zasilek_platnika + wynik.ppk_pracodawcy,
-        podstawa_er=podstawa_zatw + wynik.podstawa_spoeczna,
-        prog_skali=stawki.prog_skali,
+        podstawa_er=podstawa_zatw + wynik.podstawa_er,
         ograniczenie_roczne=stawki.ograniczenie_roczne,
         rok=pierwszy.year,
     )
@@ -1306,11 +1933,24 @@ def dodaj_pozycje_listy_plac(
     umowa_id: int,
     brutto_tekst: str,
     data_rachunku_tekst: str | None = None,
+    podstawa_etatu_tekst: str | None = None,
+    godziny_tekst: str | None = None,
+    natura_tekst: str = "",
+    samochod: str | None = None,
+    samochod_dni_tekst: str = "",
+    samochod_odplatnosc_tekst: str = "",
+    autorskie_tekst: str = "",
+    dni_przepracowane_tekst: str | None = None,
 ) -> int:
-    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Odmowy: lista
-    zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, zlecenie
-    pod ryczałtem, brak stopy, brak reguły na rok, progi narastająco, data rachunku
-    przy wynagrodzeniu pracownika. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
+    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
+    w gotówce; `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
+    samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
+    w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
+    `podstawa_etatu_tekst` (zbieg z etatem) i `godziny_tekst` (zlecenie) są wejściem pozycji,
+    wymaganym tylko tam, gdzie przepis je wymaga. Pusta kwota to zero. Odmowy: lista
+    zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, brak stopy, brak
+    reguły na rok, 30-krotność narastająco, data rachunku przy wynagrodzeniu pracownika,
+    zasiłek w pozycji ryczałtowej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
     i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
@@ -1340,11 +1980,48 @@ def dodaj_pozycje_listy_plac(
                 "więc pozycja pracownika nie ma rachunku.",
                 kod="place.ksiegowanie",
             )
+    podstawa_etatu = (
+        None
+        if podstawa_etatu_tekst is None or not podstawa_etatu_tekst.strip()
+        else _kwota_grosze(podstawa_etatu_tekst, "Podstawa z etatu")
+    )
+    godziny = (
+        None if godziny_tekst is None or not godziny_tekst.strip() else _kwota_grosze(godziny_tekst, "Godziny")
+    )
+    dni_przepracowane: int | None = None
+    if dni_przepracowane_tekst is not None and dni_przepracowane_tekst.strip():
+        if not dni_przepracowane_tekst.strip().isdigit() or not 1 <= int(dni_przepracowane_tekst) <= 31:
+            raise NieprawidloweDaneError(
+                "Dni przepracowane to liczba całkowita od 1 do 31.", kod="place.dni"
+            )
+        dni_przepracowane = int(dni_przepracowane_tekst)
     ekwiwalent = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     if ekwiwalent is not None:
         # Ekwiwalent za urlop (art. 171 § 4 Kodeksu pracy) to wynagrodzenie tej wypłaty: składki i zaliczka liczą się od sumy.
         brutto += ekwiwalent.kwota
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    natura_kwota = _kwota(natura_tekst, "Natura") if natura_tekst.strip() else Decimal("0")
+    autorskie = _kwota(autorskie_tekst, "Udział z praw autorskich") if autorskie_tekst.strip() else Decimal("0")
+    samochod_dni: int | None = None
+    if samochod_dni_tekst.strip():
+        if samochod is None:
+            raise NieprawidloweDaneError(
+                "Dni prywatnego użycia dotyczą samochodu służbowego: wpisz też jego silnik.",
+                kod="place.natura",
+            )
+        if not samochod_dni_tekst.strip().isdigit():
+            raise NieprawidloweDaneError(
+                "Dni prywatnego użycia to liczba całkowita od 1 do 30.", kod="place.natura"
+            )
+        samochod_dni = int(samochod_dni_tekst.strip())
+    samochod_odplatnosc = Decimal("0")
+    if samochod_odplatnosc_tekst.strip():
+        if samochod is None:
+            raise NieprawidloweDaneError(
+                "Odpłatność za samochód dotyczy samochodu służbowego: wpisz też jego silnik.",
+                kod="place.natura",
+            )
+        samochod_odplatnosc = _kwota(samochod_odplatnosc_tekst, "Odpłatność za samochód")
     wynik = _licz_pozycje(
         conn,
         umowa=umowa,
@@ -1353,7 +2030,16 @@ def dodaj_pozycje_listy_plac(
         zasilek_platnika=_zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci),
         pierwszy=pierwszy,
         ostatni=ostatni,
-        rok_wyplaty=lista.data_wyplaty.year,
+        data_wyplaty=lista.data_wyplaty,
+        podstawa_etatu=podstawa_etatu,
+        godziny=godziny,
+        dolicz_wlasciciela=cfg.forma_prawna == "jdg",
+        natura_kwota=natura_kwota,
+        samochod=samochod,
+        samochod_dni=samochod_dni,
+        autorskie=autorskie,
+        dni_przepracowane=dni_przepracowane,
+        samochod_odplatnosc=samochod_odplatnosc,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -1364,6 +2050,9 @@ def dodaj_pozycje_listy_plac(
                 umowa_id=umowa_id,
                 kwoty=kwoty,
                 data_rachunku=data_rachunku,
+                podstawa_etatu=podstawa_etatu,
+                godziny=godziny,
+                dni_przepracowane=dni_przepracowane,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -1380,6 +2069,9 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
+                "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
+                "godziny": None if godziny is None else str(godziny),
+                "samochod_odplatnosc": str(samochod_odplatnosc),
             },
         )
         return id_nowy
@@ -2427,7 +3119,7 @@ def zapisz_ewidencje_czasu_pracy_listy(
     z kalendarza: wpisuje płatnik.
     """
     _lista_robocza(conn, lista_id)
-    umowa = _umowa_pracownika(conn, umowa_id, "Ewidencja czasu pracy")
+    _umowa_pracownika(conn, umowa_id, "Ewidencja czasu pracy")
     przepracowane = _godziny(godziny_przepracowane_tekst, "Godziny przepracowane", zero_dozwolone=True)
     wymiar = _godziny(godziny_wymiaru_tekst, "Wymiar godzin", zero_dozwolone=False)
     istniejaca = lista_plac.ewidencja_listy(conn, lista_id, umowa_id)
@@ -2635,7 +3327,8 @@ def zatwierdz_liste_plac(
     # Progi sprawdzają się PO ARZYSTAĄCO osobno dla każdej osoby listy:
     # stan z zatwierdzonych list (ta lista jest jeszcze robocza) plus jej
     # pozycje z tej listy.
-    po_osobie: dict[int, tuple[Decimal, Decimal]] = {}
+    po_osobie: dict[int, Decimal] = {}
+    zwolnione_po_osobie: dict[int, Decimal] = {}
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None:
@@ -2651,29 +3344,39 @@ def zatwierdz_liste_plac(
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
                 kod="place.kod",
             )
-        _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
-        przychod, podstawa = po_osobie.get(
-            umowa.ubezpieczony_id, (Decimal(0), Decimal(0))
-        )
+        if pozycja.dni_przepracowane is None:
+            _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         po_osobie[umowa.ubezpieczony_id] = (
-            przychod + pozycja.brutto + pozycja.zasilek_platnika + pozycja.ppk_pracodawcy,
-            podstawa + pozycja.podstawa_spoeczna,
+            po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_er
         )
-    for ubezpieczony_id, (przychod, podstawa) in po_osobie.items():
-        przychod_zatw, podstawa_zatw = lista_plac.narastajaco_osoby(
+        zwolnione_po_osobie[umowa.ubezpieczony_id] = (
+            zwolnione_po_osobie.get(umowa.ubezpieczony_id, Decimal(0))
+            + pozycja.zwolniony_art21
+            + pozycja.zwolniony_152_154
+        )
+    for ubezpieczony_id, podstawa in po_osobie.items():
+        _, podstawa_zatw = lista_plac.narastajaco_osoby(
             conn, ubezpieczony_id, rok=pierwszy.year, wedlug="miesiac_naleznosci"
         )
-        # Przychód narasta według roku wypłaty, podstawa według roku należności.
-        przychod_wyplaty, _ = lista_plac.narastajaco_osoby(
-            conn, ubezpieczony_id, rok=lista.data_wyplaty.year, wedlug="data_wyplaty"
-        )
         _sprawdz_progi(
-            przychod=przychod_wyplaty + przychod,
             podstawa_er=podstawa_zatw + podstawa,
-            prog_skali=stawki.prog_skali,
             ograniczenie_roczne=stawki.ograniczenie_roczne,
             rok=pierwszy.year,
         )
+    for ubezpieczony_id, zwolnione in zwolnione_po_osobie.items():
+        # Zwolnienie liczy pozycja przy dodaniu z zatwierdzonych list; dwie listy robocze
+        # liczone na ten sam limit mogą razem go przekroczyć, więc sprawdza się to tu.
+        wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
+            conn, ubezpieczony_id, rok=lista.data_wyplaty.year
+        )
+        if wykorzystane + zwolnione > stawki.zwolnienie_limit:
+            raise NieprawidloweDaneError(
+                f"Zwolnienia z art. 21 ust. 1 pkt 148 i 152–154 tej osoby w roku {lista.data_wyplaty.year} "
+                f"wyniosłoby {wykorzystane + zwolnione} zł i przekroczyłoby limit "
+                f"{stawki.zwolnienie_limit} zł (art. 21 ust. 44 ustawy o PIT). Zatwierdź "
+                "wcześniejszą listę, a potem dodaj pozycje tej listy ponownie.",
+                kod="place.zwolnienie",
+            )
 
     with operacja(conn, kontekst), transakcja(conn):
         for pozycja in pozycje:
@@ -2742,9 +3445,9 @@ def _wpisy_kpir_listy(
     """Wpisy KPiR listy: (pracownicy, zlecenia i zarząd). Brak takich pozycji to `None`.
 
     Wynagrodzenie pracownika ma koszt w miesiącu należności, pod warunkiem wypłaty
-    w terminie (art. 22 ust. 6ba u.p.d.o.f.; KP art. 85 § 2). Zlecenie i członek zarządu
-    mają koszt w dniu dowodu (art. 22 ust. 6b). Wypłata pracownika po terminie odmawia
-    CAŁEJ listy, bo zaksięgowanie samej części zostawiłoby listę w połowie."""
+    w terminie (art. 22 ust. 6ba u.p.d.o.f.; KP art. 85 § 2). Wypłata po terminie nie jest
+    kosztem miesiąca należności (art. 23 ust. 1 pkt 55), więc koszt wchodzi w miesiącu wypłaty.
+    Zlecenie i członek zarządu mają koszt w dniu dowodu (art. 22 ust. 6b)."""
     pracownicy: list[PozycjaListy] = []
     zlecenia: list[PozycjaListy] = []
     for pozycja in pozycje:
@@ -2763,17 +3466,10 @@ def _wpisy_kpir_listy(
     if pracownicy:
         termin = termin_wyplaty_wynagrodzenia(lista.miesiac_naleznosci)
         if lista.data_wyplaty > termin:
-            raise NieprawidloweDaneError(
-                f"Wypłata {lista.data_wyplaty.isoformat()} jest po terminie "
-                f"({termin.isoformat()}). Art. 22 ust. 6ba ustawy o PIT: wynagrodzenie "
-                "jest kosztem w miesiącu należności pod warunkiem wypłaty w terminie "
-                "z prawa pracy (KP art. 85 § 2); w przypadku uchybienia stosuje się "
-                "art. 23 ust. 1 pkt 55. Program nie przesuwa kosztu na miesiąc wypłaty. "
-                "Księgowanie w KPiR odmówione.",
-                kod="place.ksiegowanie",
-            )
-        _, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
-        wpis_pracownikow = _WpisKpir(dzien=ostatni, pozycje=pracownicy)
+            dzien = lista.data_wyplaty
+        else:
+            _, dzien = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+        wpis_pracownikow = _WpisKpir(dzien=dzien, pozycje=pracownicy)
 
     wpis_zlecen: _WpisKpir | None = None
     if zlecenia:
@@ -3752,6 +4448,22 @@ def wydruk_listy_plac(
             f"{_kwota_tekst(pozycja.kup)} | podstawa PIT {_kwota_tekst(pozycja.podstawa_pit)} "
             f"| zaliczka {_kwota_tekst(pozycja.zaliczka)}"
         )
+        if pozycja.zwolniony_art21:
+            linie.append(
+                f"  przychód zwolniony z art. 21 ust. 1 pkt 148 "
+                f"{_kwota_tekst(pozycja.zwolniony_art21)}"
+            )
+        if pozycja.zwolniony_152_154:
+            linie.append(
+                f"  przychód zwolniony z art. 21 ust. 1 pkt 152–154 "
+                f"{_kwota_tekst(pozycja.zwolniony_152_154)}"
+            )
+        if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154:
+            przychod = pozycja.brutto + pozycja.ppk_pracodawcy
+            linie.append(
+                f"  przychód opodatkowany "
+                f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
+            )
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "
             f"{_kwota_tekst(pozycja.emerytalne_platnika)}, rentowe "
@@ -3897,6 +4609,11 @@ def _informacja(
     kod_urzedu = _kod_urzedu(cfg, adres.kod_urzedu)
 
     sumy: dict[int, list[Decimal]] = {}
+    zwolnione_pracy = Decimal(0)
+    zwolnione_zlecenia = Decimal(0)
+    zwolnione_pracy_152 = Decimal(0)
+    zwolnione_zlecenia_152 = Decimal(0)
+    podstawy_152_154: set[str] = set()
     for p in pozycje:
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
@@ -3906,7 +4623,19 @@ def _informacja(
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        s[0] += p.brutto + p.ppk_pracodawcy
+        # Przychód zwolniony z art. 21 ust. 1 pkt 148 idzie do P_109 (P_110 pracy, P_111 zlecenia),
+        # z pkt 152–154 do P_114 (P_115 pracy, P_116 zlecenia); w wierszu zostaje tylko przychód
+        # opodatkowany. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT),
+        # więc wchodzi do wiersza.
+        s[0] += p.brutto - p.zwolniony - p.zwolniony_152_154 + p.ppk_pracodawcy
+        if p.rodzaj_152_154 is not None:
+            podstawy_152_154.add(p.rodzaj_152_154)
+        if p.rodzaj == "umowa_o_prace":
+            zwolnione_pracy += p.zwolniony
+            zwolnione_pracy_152 += p.zwolniony_152_154
+        else:
+            zwolnione_zlecenia += p.zwolniony
+            zwolnione_zlecenia_152 += p.zwolniony_152_154
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
         for kod, kwota in p.zasilki:
@@ -3947,6 +4676,15 @@ def _informacja(
         wiersze=wiersze,
         skladki_spoleczne=sum((p.skladki_spoleczne for p in pozycje), Decimal(0)),
         zdrowotna=sum((p.zdrowotna for p in pozycje), Decimal(0)),
+        zwolnione=podatki_pit11.ZwolnieniePit11(
+            razem=zwolnione_pracy + zwolnione_zlecenia,
+            stosunek_pracy=zwolnione_pracy,
+            zlecenie=zwolnione_zlecenia,
+            razem_152_154=zwolnione_pracy_152 + zwolnione_zlecenia_152,
+            stosunek_pracy_152_154=zwolnione_pracy_152,
+            zlecenie_152_154=zwolnione_zlecenia_152,
+            podstawy_152_154=frozenset(podstawy_152_154),
+        ),
     )
 
 

@@ -453,9 +453,16 @@ class PodstawyMZP(NamedTuple):
 
 
 def granice_mzp(na_dzien: date) -> tuple[Decimal, Decimal]:
-    """Widełki podstawy Małego ZUS Plus (art. 18c ust. 2 u.s.u.s.): 30% minimalnego
-    wynagrodzenia i 60% prognozowanego przeciętnego, z reguł na `na_dzien`."""
-    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
+    """Widełki podstawy Małego ZUS Plus (art. 18c ust. 2 u.s.u.s.): podstawa nie
+    może być niższa niż 30% kwoty minimalnego wynagrodzenia obowiązującego w
+    styczniu danego roku, ani wyższa niż 60% prognozowanego przeciętnego
+    wynagrodzenia na dany rok. Rok bierze się z `na_dzien`, a dolna granica jest
+    liczona z kwoty z 1 stycznia, nawet gdy okres zaczyna się w lipcu, bo w roku
+    z dwiema kwotami minimalnego wynagrodzenia (od 1 stycznia i od 1 lipca)
+    przepis wiąże się tylko z tą pierwszą."""
+    minimum = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(na_dzien.year, 1, 1)
+    )
     prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, na_dzien)
     dolna = (minimum * Decimal("0.3")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     gorna = (prognoza * Decimal("0.6")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
@@ -546,20 +553,33 @@ def wylicz_podstawe_mzp(
 
 #: Od tej liczby ubezpieczonych stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy
 #: wypadkowej); do dziewięciu obowiązuje stawka zryczałtowana (art. 28 ust. 1).
-_PROG_STOPY_Z_ZAWIADOMIENIA = 10
+PROG_STOPY_Z_ZAWIADOMIENIA = 10
 
 
-def _stopa_wypadkowa_wlasciciela(conn: sqlite3.Connection, poczatek: date) -> Decimal:
-    """Stopa składki wypadkowej właściciela za miesiąc `poczatek` (ułamek, np. 0.0167).
+def stopa_wypadkowa_do_dziewieciu(dzien: date) -> Decimal:
+    """Stopa płatnika z do dziewięciu ubezpieczonymi: 50 % najwyższej stopy grup działalności
+    (art. 28 ust. 1 ustawy wypadkowej), zaokrąglona do setnych procenta zasadą matematyczną
+    (§ 6 ust. 2 rozporządzenia o różnicowaniu stopy). Z 3,33 % wychodzi 1,665 %, czyli 1,67 %."""
+    najwyzsza_procent = rejestr_regul.wartosc(rejestr_regul.ZUS_NAJWYZSZA_STOPA_WYPADKOWA, dzien) * 100
+    procent = (najwyzsza_procent / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return procent / 100
 
-    Właściciel JDG płaci wypadkową według stopy płatnika (art. 28 ust. 1 i 2), więc liczy
-    się do liczby ubezpieczonych razem z osobami z kartoteki. Do dziewięciu ubezpieczonych
-    obowiązuje stawka zryczałtowana z rejestru. Od dziesięciu bierze się stopę zapisaną w
-    kartotece na ostatni dzień miesiąca; brak takiej stopy to odmowa, program nie zgaduje."""
+
+def stopa_wypadkowa_platnika(
+    conn: sqlite3.Connection, poczatek: date, *, dolicz_wlasciciela: bool
+) -> Decimal:
+    """Stopa składki wypadkowej płatnika za miesiąc `poczatek` (ułamek, np. 0.0167).
+
+    Liczy się liczba ubezpieczonych do wypadkowego w miesiącu, a właściciel JDG (bez umowy w
+    kartotece) dolicza się osobno. Do dziewięciu ubezpieczonych obowiązuje stopa z rozporządzenia
+    (`stopa_wypadkowa_do_dziewieciu`). Od dziesięciu bierze się stopę zapisaną w kartotece na
+    ostatni dzień miesiąca; brak takiej stopy to odmowa, program nie zgaduje."""
     _, koniec = place_kartoteka.granice_miesiaca(poczatek.strftime("%Y-%m"))
-    liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec) + 1
-    if liczba < _PROG_STOPY_Z_ZAWIADOMIENIA:
-        return rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_WYPADKOWA_DZIALALNOSC, poczatek)
+    liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
+    if dolicz_wlasciciela:
+        liczba += 1
+    if liczba < PROG_STOPY_Z_ZAWIADOMIENIA:
+        return stopa_wypadkowa_do_dziewieciu(poczatek)
     stopa = place_kartoteka.stopa_na_dzien(conn, koniec)
     if stopa is None:
         raise PodatkiError(
@@ -583,7 +603,7 @@ def _kwoty_od_zadeklarowanej(
     podstawa chorobowej ucięta do 250% prognozy (art. 20 ust. 3)."""
     stawka_emerytalna = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
     stawka_rentowa = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_RENTOWA, poczatek)
-    stawka_wypadkowa = _stopa_wypadkowa_wlasciciela(conn, poczatek)
+    stawka_wypadkowa = stopa_wypadkowa_platnika(conn, poczatek, dolicz_wlasciciela=True)
     podstawa_chorobowej = (
         _podstawa_chorobowej(podstawa, poczatek) if chorobowe_oplacana else Decimal("0.00")
     )
@@ -1218,8 +1238,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         _zakres_jeden_w_miesiacu(okresy, miesiac)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         # Widełki art. 18c ust. 2 wiążą podstawę zadeklarowaną: poniżej 30% minimalnego
-        # przyjmuje się 30%, powyżej 60% prognozy 60%. To granice przepisu, nie wpis
-        # właściciela, więc program nie odmawia, tylko ich pilnuje.
+        # z 1 stycznia roku przyjmuje się 30%, powyżej 60% prognozy 60%. To granice
+        # przepisu, nie wpis właściciela, więc program nie odmawia, tylko ich pilnuje.
         dolna, gorna = granice_mzp(poczatek)
         podstawa = min(max(Decimal(str(okres.podstawa_deklarowana)), dolna), gorna)
         _warunki_mzp_ust11(conn, wlasciciel, poczatek.year - 1, poczatek)

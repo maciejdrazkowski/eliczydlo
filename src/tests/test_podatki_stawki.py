@@ -124,7 +124,7 @@ def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
 def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     """Nowe braki rokolarne to stawka FGŚP od płac E2a (art. 29 ust. 2
     ustawy o ochronie roszczeń pracowniczych), limit zwolnienia z VAT,
-    minimalne wynagrodzenie, FP z FS (dwa klucze), próg sprzedaży konsumentom
+    minimalne wynagrodzenie i minimalna stawka godzinowa, FP z FS (dwa klucze), próg sprzedaży konsumentom
     z rozporządzenia o kasach (zwolnienie kończy się 31.12.2027), prognoza i kwota ograniczenia
     rocznej podstawy ZUS. Kwota świadczenia rodzicielskiego jest bezterminowa, więc
     nie jest brakiem. Reguły mają okna z końcem 31.12, więc grudzień 2027 pyta o 2028."""
@@ -151,6 +151,10 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
         ),
         (
             rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+            tuple(range(1, 13)),
+        ),
+        (
+            rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
             tuple(range(1, 13)),
         ),
         (

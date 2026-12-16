@@ -1,0 +1,323 @@
+"""Zwolnienie dla młodych (art. 21 ust. 1 pkt 148 ustawy o PIT) i przesunięcie kosztu
+wypłaty po terminie (art. 22 ust. 6ba, art. 23 ust. 1 pkt 55) na listach płac 2027.
+
+Rachunek ręczny, Nov 2027, pracownik z PESEL urodzonym 2005-06-15 (22 lata):
+- przychody zwolnione narastają z zatwierdzonych list według roku wypłaty, limit 85 528 zł
+  (art. 21 ust. 44). Dziesięć wypłat po 8000 zł daje 80 000 zł;
+- listopad 2027 (wypłata 2027-12-10): zwolnione 85 528 − 80 000 = 5528 zł,
+  przychód opodatkowany 8000 − 5528 = 2472 zł.
+
+Listy za 2027 wymagają stawek FP, FS i FGŚP, których rejestr jeszcze nie ma (ustawa budżetowa
+2027 nieogłoszona). Fixture `rejestr_2027` przedłuża stawki z 2026, żeby sprawdzić skutek
+zwolnienia i księgowania. Oczekiwane wartości z tego testu nie zależą od stóp FP, FS i FGŚP.
+
+Dane fikcyjne: PESEL-e z poprawną cyfrą kontrolną, nazwiska wymyślone.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+PESEL_MLODY = "05261500209"  # 2005-06-15, kobieta: 22 lata w 2027 r., do 26. roku życia
+PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna: powyżej 26 lat
+
+_START = date(2027, 1, 1)
+
+
+def _cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa JDG", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": _START},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "jdg.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=_START, wartosc=Decimal("0"))
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def rejestr_2027(monkeypatch):
+    """Dokłada do rejestru stawki FP, FS i FGŚP od 1.01.2027 (wartości z 2026, tylko na potrzeby testu)."""
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
+
+
+def _umowa(cfg, conn, *, pesel: str, ppk: str = "nie_uczestniczy") -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk=ppk,
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+    )
+
+
+def _stopa(cfg, conn) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("stopa wypadkowa"),
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+def _lista(cfg, conn, *, miesiac: str, data_wyplaty: str, numer: str) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=numer,
+    )
+
+
+def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
+    return uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst=brutto,
+    )
+
+
+def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=dnia
+    )
+
+
+def _zaplac_miesiace_2027(cfg, conn, umowa_id: int, miesiace: range, brutto: str) -> None:
+    """Zatwierdzone listy za kolejne miesiące 2027: wypłata 10. dnia następnego miesiąca."""
+    for miesiac in miesiace:
+        lista_id = _lista(
+            cfg, conn, miesiac=f"2027-{miesiac:02d}", data_wyplaty=f"2027-{miesiac + 1:02d}-10",
+            numer=f"{miesiac}/2027",
+        )
+        _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa_id, brutto=brutto)
+        _zatwierdz(cfg, conn, lista_id, date(2027, miesiac + 1, 10))
+
+
+def _zwolnienie_i_brutto(conn, pozycja_id: int) -> tuple[Decimal, Decimal]:
+    brutto, zwolniony = conn.execute(
+        "SELECT brutto, zwolniony_art21 FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    return Decimal(brutto), Decimal(zwolniony)
+
+
+def test_listopad_2027_ulga_mlodych_zwalnia_do_limitu(jdg, rejestr_2027):
+    """Dziesięć wypłat po 8000 zł (Feb-Nov 2027) to 80 000 zł. Listopad 2027: zwolnione
+    85 528 − 80 000 = 5528 zł, przychód opodatkowany 8000 − 5528 = 2472 zł (art. 21 ust. 44)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MLODY)
+    _zaplac_miesiace_2027(cfg, conn, umowa, range(1, 11), "8000")
+
+    lista_id = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    pozycja_id = _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="8000")
+
+    brutto, zwolniony = _zwolnienie_i_brutto(conn, pozycja_id)
+    assert zwolniony == Decimal("5528")
+    assert brutto - zwolniony == Decimal("2472")
+    # Zaliczka z ręcznego rachunku: składki społeczne 8000 × (9,76% + 1,5% + 2,45%) = 1096,80;
+    # w części opodatkowanej 2472/8000 = 30,9% → 338,91; KUP 250 × 30,9% = 77,25;
+    # podstawa PIT 2472 − 338,91 − 77,25 = 2055,84 → 2056 zł; zaliczka 12% × 2056 = 246,72 → 247 zł.
+    podstawa_pit, zaliczka, kup = conn.execute(
+        "SELECT podstawa_pit, zaliczka, kup FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    assert (Decimal(podstawa_pit), Decimal(zaliczka), Decimal(kup)) == (
+        Decimal("2056"), Decimal("247"), Decimal("77.25"),
+    )
+    wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista_id)
+    assert "przychód zwolniony z art. 21 ust. 1 pkt 148 " + uslugi_place._kwota_tekst(Decimal("5528")) in wydruk
+    assert uslugi_place._kwota_tekst(Decimal("2472")) in wydruk
+
+
+def test_osoba_powyzej_26_lat_bez_zwolnienia(jdg, rejestr_2027):
+    """Zwolnienie z art. 21 ust. 1 pkt 148 kończy się z ukończeniem 26. roku życia: osoba
+    urodzona 1990-01-01 w listopadzie 2027 ma przychód cały opodatkowany."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK)
+    lista_id = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    pozycja_id = _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="8000")
+
+    _, zwolniony = _zwolnienie_i_brutto(conn, pozycja_id)
+    assert zwolniony == Decimal("0")
+
+
+def test_dwie_listy_robocze_na_jeden_limit_odmowa_przy_zatwierdzeniu(jdg, rejestr_2027):
+    """Dwie listy listopadowe robocze, dodane przed zatwierdzeniem: każda liczy zwolnione
+    5528 zł od tych samych 80 000 zł. Zatwierdzenie drugiej przekroczyłoby limit 85 528 zł,
+    więc program odmawia i nie zapisuje zatwierdzenia."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa_1 = _umowa(cfg, conn, pesel=PESEL_MLODY)
+    _zaplac_miesiace_2027(cfg, conn, umowa_1, range(1, 11), "8000")
+
+    lista_a = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11a/2027")
+    lista_b = _lista(cfg, conn, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11b/2027")
+    _pozycja(cfg, conn, lista_id=lista_a, umowa_id=umowa_1, brutto="8000")
+    _pozycja(cfg, conn, lista_id=lista_b, umowa_id=umowa_1, brutto="8000")
+
+    _zatwierdz(cfg, conn, lista_a, date(2027, 12, 10))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz(cfg, conn, lista_b, date(2027, 12, 10))
+    assert blad.value.kod == "place.zwolnienie"
+    assert conn.execute(
+        "SELECT status FROM lista_plac WHERE id = ?", (lista_b,)
+    ).fetchone()[0] == "roboczy"
+
+
+def test_wyplata_stycznia_2027_po_terminie_kol14_w_lutym(jdg, rejestr_2027):
+    """Wynagrodzenie za 01.2027 wypłacone 11.02.2027 (termin z KP art. 85 § 2 to 10.02):
+    koszt idzie na miesiąc wypłaty, czyli kol. 14 wpisu KPiR w 2027-02 (art. 22 ust. 6ba,
+    art. 23 ust. 1 pkt 55)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK)
+    lista_id = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-02-11", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="6000")
+    _zatwierdz(cfg, conn, lista_id, date(2027, 2, 11))
+
+    uslugi_place.zaksieguj_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("księgowanie"), lista_id=lista_id
+    )
+
+    wpisy = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol14_wynagrodzenia FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'dowod_wewnetrzny'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    rok, miesiac, data_zdarzenia, kol14 = wpisy[0]
+    assert (rok, miesiac, data_zdarzenia) == (2027, "2027-02", "2027-02-11")
+    assert Decimal(kol14) == Decimal("6000")
+
+
+def _umowa_dzielo(cfg, conn, *, pesel: str) -> int:
+    """Umowa o dzieło bez składek: bez kodu tytułu i bez zakresu (art. 6 ust. 1 pkt 4 u.s.u.s.)."""
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+    )
+
+
+def _zaliczka(conn, pozycja_id: int) -> Decimal:
+    return Decimal(
+        conn.execute("SELECT zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()[0]
+    )
+
+
+def test_dzielo_mlodego_bez_zwolnienia_z_pkt_148(jdg, rejestr_2027):
+    """Umowa o dzieło 5000 zł, 22 lata: pkt 148 wymienia pracę, pracę nakładczą i zlecenie z art. 13 pkt 8,
+    a nie dzieło, więc zwolnienia nie ma. Rachunek ręczny: KUP 20 % × 5000 = 1000 zł (art. 22 ust. 9 pkt 4),
+    podstawa 5000 − 1000 = 4000 zł, zaliczka 12 % × 4000 = 480 zł. Ryczałt 12 % z art. 30 ust. 1 pkt 5a
+    dotyczy należności do 200 zł, więc tu nie wchodzi."""
+    cfg, conn = jdg
+    umowa = _umowa_dzielo(cfg, conn, pesel=PESEL_MLODY)
+    lista_id = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
+    # Pozycja dzieła liczy się przy dodaniu; zatwierdzenie listy odrzuca umowę bez kodu tytułu (brak DRA).
+    pozycja = _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="5000")
+
+    assert _zwolnienie_i_brutto(conn, pozycja) == (Decimal("5000"), Decimal("0"))
+    assert _zaliczka(conn, pozycja) == Decimal("480")
+
+
+def test_oswiadczenie_152_154_dla_dziela_odmowa(jdg, rejestr_2027):
+    """Oświadczenie z pkt 152–154 przy umowie o dzieło to odmowa z cytatem; nic nie zostaje zapisane."""
+    cfg, conn = jdg
+    umowa = _umowa_dzielo(cfg, conn, pesel=PESEL_MLODY)
+    with pytest.raises(NieprawidloweDaneError, match="Umowa o dzieło nie korzysta z art. 21 ust. 1 pkt 152–154"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwolnienie"),
+            umowa_id=umowa,
+            rodzaj="powrot_152",
+            data_tekst="2027-01-05",
+            rok_od_tekst="2027",
+        )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa,)
+    ).fetchone()[0] == 0
+
+
+def test_wplata_ppk_pracodawcy_wchodzi_do_zwolnienia_z_pkt_148(jdg, rejestr_2027):
+    """Pracownica 22 lata, wynagrodzenie 9000 zł, PPK: wpłata pracodawcy 1,5 % = 135 zł (art. 26 ust. 1
+    ustawy o PPK). To świadczenie ponoszone za pracownika (art. 12 ust. 1 ustawy o PIT), czyli przychód
+    ze stosunku pracy, więc mieści się w limicie 85 528 zł z pkt 148 razem z wynagrodzeniem: zwolnione
+    9 135 zł, zaliczka 0 zł. Przed zmianą wpłata wchodziła do podstawy: 12 % × 135 = 16,20 → 16 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MLODY, ppk="uczestniczy")
+    lista_id = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
+    pozycja = _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="9000")
+    _zatwierdz(cfg, conn, lista_id, date(2027, 3, 10))
+
+    ppk, zwolniony, zaliczka = conn.execute(
+        "SELECT ppk_pracodawcy, zwolniony_art21, zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja,)
+    ).fetchone()
+    assert (Decimal(str(ppk)), Decimal(str(zwolniony)), Decimal(str(zaliczka))) == (
+        Decimal("135"),
+        Decimal("9135"),
+        Decimal("0"),
+    )
