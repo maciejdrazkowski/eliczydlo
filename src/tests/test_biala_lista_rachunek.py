@@ -21,10 +21,8 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.kontrahenci.bialalista import (
-    PROG_WERYFIKACJI_RACHUNKU,
-    sprawdz_rachunek,
-)
+from eliczydlo.kontrahenci.bialalista import sprawdz_rachunek
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -86,7 +84,7 @@ def cfg(tmp_path: Path) -> Konfiguracja:
 def test_prog_to_15000_zlotych():
     """Wartość z ustawy, nie z wyczucia — gdyby ktoś ją kiedyś zmienił
     „na okrągło", ten test o tym powie."""
-    assert PROG_WERYFIKACJI_RACHUNKU == Decimal("15000")
+    assert rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date(2026, 12, 15)) == Decimal("15000")
 
 
 def test_rachunek_w_wykazie_pozwala_zaplacic():
