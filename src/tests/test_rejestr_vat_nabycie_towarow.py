@@ -315,6 +315,62 @@ def test_brak_dowodu_ma_pozycje_z_terminem_deklaracji(cfg_i_baza):
     assert [p.termin for p in po] == [date(2026, 12, 28)]
 
 
+def test_wdt_dowod_po_terminie_wchodzi_do_korekty_zlozonego_okresu(cfg_i_baza, monkeypatch):
+    # Dowód 12.01.2027 jest po terminie za wrzesień i za listopad, więc JPK za listopad ma stawkę
+    # krajową. Korekta 0 % wraca do okresu powstania obowiązku (art. 42 ust. 12a): dopiero gdy JPK
+    # za wrzesień jest już złożony, bo wtedy to korekta, a nie pierwszy JPK.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 1, 12), dokument="CMR 17/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("0")
+
+    monkeypatch.setattr(jpk_dane, "_zlozona_za_okres", lambda conn, okres, kwartalny: okres == "2026-09")
+    korekta = jpk_dane.zbierz(conn, "2026-09")
+    # 1000 zł podstawy WDT w korekcie za wrzesień, stawka 0 %.
+    assert korekta.k_21 == Decimal("1000.00")
+    assert korekta.k_19 == Decimal("0")
+    # Za listopad zostaje stawka krajowa, którą program wykazał wcześniej.
+    assert jpk_dane.zbierz(conn, "2026-11").k_19 == Decimal("1000.00")
+
+    pozycje = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 1, 12)) if p.rodzaj_pozycji == "korekta"]
+    assert len(pozycje) == 1
+    # Skrzynka wskazuje okres do korekty i polecenie, które ją wykonuje.
+    assert pozycje[0].naprawa == "jpk v7m --okres 2026-09 --uzasadnienie TEKST"
+    assert "za 2026-09" in pozycje[0].komunikat
+
+
+def test_wdt_dowod_po_terminie_bez_zlozonego_okresu_nie_wchodzi_do_korekty(cfg_i_baza):
+    # Bez złożenia JPK za wrzesień program nie wykazuje korekty: okres zostaje bez WDT.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 1, 12), dokument="CMR 17/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("0")
+    wiersze, odmowy = nabycie.wywoz_do_okresu(conn, "2026-09", kwartalny=False, zlozona=False)
+    assert wiersze == ()
+    assert odmowy == ()
+
+
+def test_eksport_dowod_po_terminie_korekta_reczna_bez_polecenia(cfg_i_baza):
+    # Eksport: korekta podatku należnego w okresie otrzymania dowodu (art. 41 ust. 9) nie ma
+    # polecenia, bo program nie wykazuje ujemnej korekty: skrzynka mówi to wprost.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 12, 1), dokument="MRN 26PL1"
+    )
+    pozycje = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 12, 1)) if p.rodzaj_pozycji == "korekta"]
+    assert len(pozycje) == 1
+    assert "wykonaj ręcznie" in pozycje[0].naprawa
+    assert "art. 41 ust. 9" in pozycje[0].komunikat
+
+
 def test_vat_ue_wdt_wykazany_w_okresie_dowodu_nie_w_okresie_powstania(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     faktura = _wdt_wrzesien(conn)
@@ -413,3 +469,69 @@ def test_wnt_zapisany_drugi_raz_odmawia(cfg_i_baza):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wnt(conn)
     assert blad.value.kod == "rejestr_vat.nabycie_duplikat"
+
+
+def test_cli_jpk_v7m_pokazuje_pozycje_poza_jpk(tmp_path, capsys, monkeypatch):
+    """Pozycja wykluczona z JPK (WDT bez stawki krajowej) jest w wyjściu CLI, a nie
+    cicho pominięta. Okno i strona wołają tę samą funkcję, więc mają ten sam tekst."""
+    from types import SimpleNamespace
+
+    from eliczydlo.__main__ import main
+    from eliczydlo.klienci import polecenia
+    from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
+
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    conn.close()
+    odmowa = (
+        "Faktura FV/2026/2 (WDT) idzie do JPK za 2026-11 ze stawką krajową, a program nie ma "
+        "stawki dla tego towaru. Pozycja nie wchodzi do JPK, dopóki jej nie wpiszesz: "
+        "rejestr-vat stawka-krajowa --faktura 2 --stawka 23|8|5."
+    )
+    dane = SimpleNamespace(
+        p_38_podatek_nalezny=Decimal("0"),
+        p_48_podatek_naliczony=Decimal("0"),
+        p_51_do_zaplaty=Decimal("0"),
+        p_53_nadwyzka_naliczonego=Decimal("0"),
+        p_62_do_przeniesienia=Decimal("0"),
+        zwrot_termin=None,
+        odmowy_pozycji=(odmowa,),
+    )
+    monkeypatch.setattr(
+        polecenia,
+        "generuj_jpk_v7m",
+        lambda *a, **k: SimpleNamespace(
+            okres="2026-11", sciezka_xml=tmp_path / "JPK_V7M_2026-11.xml", dane=dane
+        ),
+    )
+
+    assert main(["--config", str(tmp_path / "config.toml"), "jpk", "v7m", "--okres", "2026-11"]) == 0
+    assert f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}" in capsys.readouterr().out
+
+
+def test_cli_jpk_v7k_pokazuje_pozycje_poza_jpk(tmp_path, capsys, monkeypatch):
+    from types import SimpleNamespace
+
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+    from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
+
+    _cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna")
+    oznacz_podmiot(conn)
+    conn.close()
+    odmowa = "Faktura FV/2026/3 (EKS) idzie do JPK za 2026-10 ze stawką krajową, a program nie ma stawki."
+    monkeypatch.setattr(
+        uslugi_jpk,
+        "generuj_v7k",
+        lambda *a, **k: SimpleNamespace(
+            okres="2026-10",
+            kwartal=4,
+            z_deklaracja=False,
+            ostrzezenie="",
+            sciezka_xml=tmp_path / "JPK_V7K_2026-10.xml",
+            dane=SimpleNamespace(kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa,))),
+        ),
+    )
+
+    assert main(["--config", str(tmp_path / "config.toml"), "jpk", "v7k", "--okres", "2026-10"]) == 0
+    assert f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}" in capsys.readouterr().out

@@ -148,6 +148,13 @@ _NIE_DOTYCZY_HTML = (
 _WYKLUCZENIA_HTML = f"<br>{WYKLUCZENIA_KWARTALNE}"
 
 
+def _tekst_odmow(odmowy: tuple[str, ...]) -> str:
+    """Pozycje, których JPK nie zawiera, z powodem. Okno wypisuje je zamiast cicho pominąć."""
+    if not odmowy:
+        return ""
+    return "\n\nPozycje poza JPK:\n" + "\n".join(f"- {odmowa}" for odmowa in odmowy)
+
+
 def _kwoty_wg_stawek(kwoty: dict) -> str:
     """Renderuje słownik K_xx -> Decimal (już policzony przez domenę,
     `jpk.dane.WierszSprzedazy`/`WierszZakupu`) jako jeden napis — WYŁĄCZNIE
@@ -1094,6 +1101,7 @@ class EkranVatJpk(QWidget):
                 # 12 miesięcy od rejestracji czynnej) idzie DO tego okna
                 # potwierdzenia, żeby było widziane przed wysyłką.
                 dodatek = f"\n\n{wynik.ostrzezenie}" if wynik.ostrzezenie else ""
+                dodatek += _tekst_odmow(wynik.dane.kwartal_dane.odmowy_pozycji)
                 if wynik.z_deklaracja:
                     # Deklaracja (ostatni miesiąc kwartału): kwoty kwartału.
                     kwoty = wynik.dane.kwartal_dane
@@ -1131,7 +1139,8 @@ class EkranVatJpk(QWidget):
                 f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)}\nP_38 (należny): "
                 f"{formatuj_kwote(wynik.dane.p_38_podatek_nalezny)} zł\nP_48 (naliczony): "
                 f"{formatuj_kwote(wynik.dane.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
-                f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł",
+                f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł"
+                + _tekst_odmow(wynik.dane.odmowy_pozycji),
             )
         elif id_polecenia == _POL_UZGODNIJ:
             self._przycisk_uzgodnij.setEnabled(True)
