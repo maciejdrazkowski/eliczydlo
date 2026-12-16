@@ -67,6 +67,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 
 - Odmowa domenowa z polecenia, które nie łapie własnych odmów (na przykład `ksiegi amortyzacja ksieguj` albo polecenia ksiąg bez `try`), wychodziła śladem stosu. Teraz wypisuje `BŁĄD: ...` na wyjściu i kończy się kodem 1, tak jak odmowy pozostałych poleceń. Zwykły błąd programu dalej daje ślad stosu, bo to usterka, nie odmowa.
+- CIT-8: po jednorazowym odliczeniu straty z lat ubiegłych (art. 7 ust. 5 pkt 2 ustawy o CIT) program nie pozwalał odliczyć reszty w kolejnych latach. Teraz reszta idzie w kolejnych latach, najwyżej 50% straty w roku, aż do wyczerpania (strata 12 000 000 zł: 2027 jednorazowo 5 000 000 zł, 2028 do 6 000 000 zł, 2029 reszta 1 000 000 zł). Jednorazowe odliczenie po odliczeniu rocznym tej straty odmawia z przepisem. Bez migracji.
 - Świeża baza nie miała `umowa_placowa.ppk_rezygnacja`: migracja 0149 przebudowuje tabelę bez tej kolumny, więc każdy zapis umowy padał. Migracja 0156 przywraca kolumnę z ograniczeniem z 0130; 0130 i 0149 bez zmian.
 - Pozycja listy płac padała na błędnym wywołaniu (`ppk_uczestniczy` podawany do `_zwolnienie_mlodych`); teraz liczy się z kartoteki umowy.
 

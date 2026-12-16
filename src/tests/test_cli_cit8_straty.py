@@ -64,6 +64,33 @@ def test_cli_odliczenie_ponad_polowe_odmowa_z_kodem_1_bez_zapisu(spolka, capsys)
     assert _wiersze(spolka, "SELECT COUNT(*) FROM cit_odliczenie_straty") == [(0,)]
 
 
+def test_cli_jednorazowe_po_rocznym_odmowa_z_kodem_1_bez_zapisu(spolka, capsys):
+    # Art. 7 ust. 5 to „albo”: roczne 1 000 zł za 2027 r. wyklucza jednorazowe za 2028 r.
+    _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "12000000,00")
+    _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "1000,00"
+    )
+    capsys.readouterr()
+    kod = _uruchom(
+        spolka,
+        "cit",
+        "cit8",
+        "strata",
+        "odlicz",
+        "--rok-powstania",
+        "2026",
+        "--rok",
+        "2028",
+        "--kwota",
+        "5000000,00",
+        "--jednorazowe",
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "albo pkt 1, albo pkt 2" in wyjscie
+    assert _wiersze(spolka, "SELECT COUNT(*) FROM cit_odliczenie_straty") == [(1,)]
+
+
 def test_cli_strata_bez_podpolecenia_nie_odlicza(spolka):
     # Bez `dodaj` ani `odlicz` polecenie nie może wejść w odliczenie z brakującymi argumentami.
     with pytest.raises(SystemExit, match="brak podpolecenia"):
