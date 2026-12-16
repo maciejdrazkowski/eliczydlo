@@ -6035,6 +6035,102 @@ def _polecenie_podatki_pit36l(args: argparse.Namespace) -> int:
 # --- XML PIT-36L ---
 
 
+def _polecenie_podatki_pit36_xml(args: argparse.Namespace) -> int:
+    """`podatki pit36-xml --rok RRRR`: zapisuje XML zeznania PIT-36(32) za rok i
+    wypisuje, co w nim jest (podatek, dopłata albo nadpłata). Ta sama funkcja co
+    w oknie i na stronie; program pliku nie wysyła."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, args.rok, dzis=date.today())
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        print("Plik zeznania NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zeznanie PIT-36 za {wynik.rok} zapisane: {wynik.sciezka}")
+    print(f"Sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}")
+    print(f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł")
+    if wynik.podatek_do_zaplaty:
+        print(f"Do zapłaty (poz. 433): {wynik.podatek_do_zaplaty} zł")
+    if wynik.nadplata:
+        print(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    return 0
+
+
+def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
+    """`podatki pit36-dane ustaw|pokaz --rok RRRR`: adres zamieszkania i małżonek
+    przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120)."""
+    from decimal import Decimal
+
+    from eliczydlo.podatki import pit36_dane as podatki_pit36_dane
+    from eliczydlo.podatki import pit36_xml
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.akcja == "pokaz":
+            dane = podatki_pit36_dane.wczytaj(conn, args.rok)
+            a = dane.adres
+            print(f"Adres: {a.wojewodztwo}, pow. {a.powiat}, gm. {a.gmina}, {a.miejscowosc}, "
+                  f"{a.kod_pocztowy}, ul. {a.ulica or '-'} {a.nr_domu}/{a.nr_lokalu or '-'}")
+            if dane.malzonek is None:
+                print("Rozliczenie indywidualne.")
+            else:
+                m = dane.malzonek
+                print(f"Małżonek: NIP {m.nip}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
+                      f"zaliczka pobrana {m.zaliczka_pobrana} zł")
+            return 0
+        wymagane = {
+            "--wojewodztwo": args.wojewodztwo, "--powiat": args.powiat, "--gmina": args.gmina,
+            "--miejscowosc": args.miejscowosc, "--kod-pocztowy": args.kod_pocztowy, "--nr-domu": args.nr_domu,
+        }
+        brak = [nazwa for nazwa, wartosc in wymagane.items() if not wartosc]
+        if brak:
+            print(f"BŁĄD: brak wymaganych pól adresu: {', '.join(brak)}")
+            return 1
+        malzonek_pola = [args.malzonek_nip, args.malzonek_imie, args.malzonek_nazwisko,
+                         args.malzonek_data_urodzenia, args.malzonek_przychod, args.malzonek_koszty,
+                         args.malzonek_zaliczka]
+        malzonek = None
+        if any(v is not None for v in malzonek_pola):
+            if any(v is None for v in malzonek_pola):
+                print("BŁĄD: dane małżonka są w komplecie (NIP, imię, nazwisko, data urodzenia, "
+                      "przychód, koszty, zaliczka) albo wcale.")
+                return 1
+            malzonek = pit36_xml.DaneMalzonkaP36(
+                nip=args.malzonek_nip,
+                imie=args.malzonek_imie,
+                nazwisko=args.malzonek_nazwisko,
+                data_urodzenia=date.fromisoformat(args.malzonek_data_urodzenia),
+                przychod=Decimal(args.malzonek_przychod),
+                koszty=Decimal(args.malzonek_koszty),
+                zaliczka_pobrana=Decimal(args.malzonek_zaliczka),
+            )
+        adres = pit36_xml.AdresPolski(
+            wojewodztwo=args.wojewodztwo,
+            powiat=args.powiat,
+            gmina=args.gmina,
+            miejscowosc=args.miejscowosc,
+            kod_pocztowy=args.kod_pocztowy,
+            nr_domu=args.nr_domu,
+            ulica=args.ulica,
+            nr_lokalu=args.nr_lokalu,
+        )
+        uslugi_podatki.zapisz_dane_pit36(conn, args.rok, adres=adres, malzonek=malzonek)
+    except (ValueError, RuntimeError, ArithmeticError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Dane zeznania PIT-36 za {args.rok} zapisane.")
+    return 0
+
+
 def _polecenie_podatki_pit36l_xml(args: argparse.Namespace) -> int:
     """`podatki pit36l-xml --rok RRRR`: zapisuje XML zeznania PIT-36L i
     wypisuje wydruk kontrolny (dane podatnika, urząd, adres i każda
@@ -12527,6 +12623,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="pisemne uzasadnienie przyczyn korekty; wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
     )
 
+    # --- zeznanie PIT-36(32) w XML (handler: _polecenie_podatki_pit36_xml) ---
+    pit36_xml_parser = podatki_sub.add_parser(
+        "pit36-xml",
+        help=(
+            "zeznanie PIT-36(32) w XML wzoru 3-1E (skala, PIT/B, PIT/D, wspólne rozliczenie), "
+            "zwalidowany XSD, program pliku nie wysyła"
+        ),
+    )
+    pit36_xml_parser.add_argument("--rok", type=int, required=True)
+
+    pit36_dane_parser = podatki_sub.add_parser(
+        "pit36-dane",
+        help=(
+            "dane zeznania PIT-36 za rok, których program nie zna: adres zamieszkania i małżonek "
+            "przy wspólnym rozliczeniu (`ustaw` zastępuje wpis za rok, `pokaz` wypisuje go)"
+        ),
+    )
+    pit36_dane_parser.add_argument("akcja", choices=["ustaw", "pokaz"])
+    pit36_dane_parser.add_argument("--rok", type=int, required=True)
+    pit36_dane_parser.add_argument("--wojewodztwo", default=None)
+    pit36_dane_parser.add_argument("--powiat", default=None)
+    pit36_dane_parser.add_argument("--gmina", default=None)
+    pit36_dane_parser.add_argument("--miejscowosc", default=None)
+    pit36_dane_parser.add_argument("--kod-pocztowy", default=None)
+    pit36_dane_parser.add_argument("--ulica", default=None)
+    pit36_dane_parser.add_argument("--nr-domu", default=None)
+    pit36_dane_parser.add_argument("--nr-lokalu", default=None)
+    pit36_dane_parser.add_argument("--malzonek-nip", default=None)
+    pit36_dane_parser.add_argument("--malzonek-imie", default=None)
+    pit36_dane_parser.add_argument("--malzonek-nazwisko", default=None)
+    pit36_dane_parser.add_argument("--malzonek-data-urodzenia", default=None, help="RRRR-MM-DD")
+    pit36_dane_parser.add_argument("--malzonek-przychod", default=None, help="przychód ze stosunku pracy, zł")
+    pit36_dane_parser.add_argument("--malzonek-koszty", default=None, help="koszty uzyskania, zł (0 gdy brak)")
+    pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł (PIT-11)")
+
     pit36_parser = podatki_sub.add_parser(
         "pit36",
         help=(
@@ -15591,6 +15722,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_pit36l(args)
         if args.podatki_polecenie == "pit36l-xml":
             return _polecenie_podatki_pit36l_xml(args)
+        if args.podatki_polecenie == "pit36-xml":
+            return _polecenie_podatki_pit36_xml(args)
+        if args.podatki_polecenie == "pit36-dane":
+            return _polecenie_podatki_pit36_dane(args)
         if args.podatki_polecenie == "pit36":
             return _polecenie_podatki_pit36(args)
         if args.podatki_polecenie == "danina-solidarnosciowa":
