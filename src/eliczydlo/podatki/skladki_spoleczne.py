@@ -416,6 +416,11 @@ def granice_mzp(na_dzien: date) -> tuple[Decimal, Decimal]:
     return dolna, gorna
 
 
+def _limit_mzp_tekst(na_dzien: date) -> str:
+    """Roczny limit przychodu Małego ZUS Plus z rejestru reguł, jak pisze się go w komunikacie: 120 000."""
+    return f"{int(rejestr_regul.wartosc(rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY, na_dzien)):,}".replace(",", " ")
+
+
 def wylicz_podstawe_mzp(
     *,
     rok: int,
@@ -456,7 +461,7 @@ def wylicz_podstawe_mzp(
     if przychod_roczny is None:
         raise PodatkiError(
             "Podaj roczny PRZYCHÓD z działalności za rok poprzedni — ust. 1 "
-            "warunkuje Mały ZUS Plus nim (limit 120 000 zł), a program nie "
+            f"warunkuje Mały ZUS Plus nim (limit {_limit_mzp_tekst(na_dzien)} zł), a program nie "
             "zgadnie przychodu.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
     limit = rejestr_regul.wartosc(
@@ -469,7 +474,7 @@ def wylicz_podstawe_mzp(
     if przychod_roczny > limit_dni:
         raise PodatkiError(
             f"Roczny przychód {przychod_roczny} zł przekracza limit "
-            f"{limit_dni} zł (120 000 zł proporcjonalnie do {dni} dni, "
+            f"{limit_dni} zł ({_limit_mzp_tekst(na_dzien)} zł proporcjonalnie do {dni} dni, "
             "art. 18c ust. 1 i 7 u.s.u.s.) — podstawa z tego artykułu nie "
             "przysługuje; rozlicz miesiące z kodem 05 10/05 12 od "
             "zadeklarowanej podstawy (art. 18 ust. 8).", kod="podatki.zakres_skladek_nieobslugiwany"

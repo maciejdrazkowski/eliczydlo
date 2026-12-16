@@ -68,3 +68,59 @@ def test_wskazowka_strat_bez_reguly_na_rok_mowi_o_braku_zamiast_podawac_liczby()
 
     assert tekst.startswith("Limitów straty za 2025 program nie zna:")
     assert "najwyżej" not in tekst
+
+
+def _podmien_wartosc(monkeypatch, klucz: str, wartosc: Decimal) -> None:
+    """Podmienia wartość każdej reguły klucza, żeby tekst nie zależał od dnia uruchomienia."""
+    nowe = tuple(replace(r, wartosc=wartosc) if r.klucz == klucz else r for r in rejestr_regul.REGULY)
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+
+def test_pomoc_przychodu_mzp_podaje_limit_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY, Decimal("130000"))
+
+    tekst = _pomoc(capsys, "podatki", "mzp-podstawa", "--help")
+
+    # Limit 130 000 zł z rejestru zamiast wpisanego w pomocy 120 000 zł (art. 18c ust. 1 u.s.u.s.).
+    assert "limit 130 000 zł, art. 18c ust. 1); przy ryczałcie" in tekst
+
+
+def test_pomoc_zawieszenia_podaje_najkrotszy_okres_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, Decimal("45"))
+
+    tekst = _pomoc(capsys, "podatki", "zawieszenie", "--help")
+
+    assert "co najmniej 45 dni, albo cały luty" in tekst
+
+
+def test_pomoc_straty_cit_podaje_udzial_i_limit_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, Decimal("0.4"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, Decimal("4000000"))
+
+    tekst = _pomoc(capsys, "cit", "cit8", "strata", "--help")
+
+    # Art. 7 ust. 5 pkt 1 i 2 ustawy o CIT: 40% w roku albo jednorazowo do 4 000 000 zł.
+    assert "(limit 40% albo jednorazowo 4 000 000 zł)" in tekst
+
+
+def test_pomoc_wnip_podaje_okresy_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.WNIP_OKRES_LICENCJA_PROGRAM, Decimal("30"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.WNIP_OKRES_LICENCJA_FILM_EMISJA, Decimal("36"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.WNIP_OKRES_PRACE_ROZWOJOWE, Decimal("18"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.WNIP_OKRES_POZOSTALE, Decimal("72"))
+
+    tekst = _pomoc(capsys, "srodki-trwale", "przyjmij", "--help")
+
+    assert "licencja_program 30 miesiące, licencja_film_emisja 36, prace_rozwojowe 18, pozostale 72" in tekst
+
+
+def test_pomoc_stawek_cit_podaje_stawki_z_rejestru(monkeypatch, capsys):
+    _podmien_wartosc(monkeypatch, rejestr_regul.CIT_STAWKA_OBNIZONA, Decimal("0.07"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.CIT_STAWKA_PODSTAWOWA, Decimal("0.23"))
+
+    profil = _pomoc(capsys, "cit", "profil", "ustal", "--help")
+    stawka = _pomoc(capsys, "cit", "--help")
+
+    assert "dają stawkę 7% tylko po `cit stawka potwierdz`" in profil
+    assert "„pozostaly” 23%. Dwa tytuły" in profil
+    assert "warunki stawki 7% (art. 19 ust. 1 pkt 2" in stawka

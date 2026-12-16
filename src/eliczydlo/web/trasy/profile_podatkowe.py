@@ -21,6 +21,7 @@ from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
 from eliczydlo.web.formaty import tekst
 
@@ -133,6 +134,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
             "zawieszenia": zawieszenia,
+            "zawieszenie_minimalne_dni": uslugi_zawieszenie.minimalny_okres_dni(dzisiaj),
             "opcje_zawieszen": opcje_zawieszen,
             "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
             "token_zawieszenie": operacje.nowy_token(),

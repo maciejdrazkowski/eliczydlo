@@ -33,7 +33,7 @@ from eliczydlo.uslugi.wejscie import operacja
 _IDENTYFIKATOR_KONTRAHENTA = re.compile(r"[A-Z]{2}[0-9A-Z]+")
 
 
-def _minimalny_okres_dni(na_dzien: date) -> int:
+def minimalny_okres_dni(na_dzien: date) -> int:
     """Najkrótsze zawieszenie wpisywane do CEIDG, z rejestru reguł (art. 23 ust. 1)."""
     return int(rejestr_regul.wartosc(rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, na_dzien))
 
@@ -132,7 +132,7 @@ def sprawdz(
                 f"{od.isoformat()}."
             )
         dni = (do - od).days + 1
-        minimum = _minimalny_okres_dni(od)
+        minimum = minimalny_okres_dni(od)
         if dni < minimum and not _pelny_luty(od, do):
             raise NieprawidloweDaneError(
                 f"Zawieszenie od {od.isoformat()} do {do.isoformat()} trwa {dni} dni. "
