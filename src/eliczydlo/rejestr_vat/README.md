@@ -182,9 +182,12 @@ tej pozycji. JPK za okres powstaje zawsze.
 
 Dowód po terminie, gdy dostawa poszła już ze stawką krajową, to korekta: WDT wraca do
 okresu powstania obowiązku (art. 42 ust. 12a), eksport do okresu otrzymania dowodu (art. 41
-ust. 9). Program nie generuje korekty sam; pokazuje ją w skrzynce pracy razem z brakiem
-dowodu (z terminem) i brakiem stawki krajowej. Informacja VAT-UE liczy WDT w okresie, w którym
-wykazano ją ze stawką 0 %.
+ust. 9). WDT program wykazuje w korekcie tego okresu, gdy JPK za ten okres jest już złożony:
+`jpk v7m --okres RRRR-MM --uzasadnienie TEKST` (albo `jpk v7k` przy metodzie kwartalnej).
+Stawki krajowej wykazanej w okresie następnym program nie koryguje.
+Eksportu korekty program nie wykazuje: skrzynka pokazuje okres i mówi, że korektę robi się
+ręcznie. Skrzynka pracy pokazuje te korekty razem z brakiem dowodu (z terminem) i brakiem
+stawki krajowej. Informacja VAT-UE liczy WDT w okresie, w którym wykazano ją ze stawką 0 %.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`,
 `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI, a w oknie i na stronie „VAT-UE”

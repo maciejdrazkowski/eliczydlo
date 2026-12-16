@@ -575,3 +575,33 @@ def test_v7m_uzasadnienie_bez_korekty_odmawia_i_strona_ma_pole_uzasadnienia(
     assert "Uzasadnienie dotyczy tylko korekty" in odp.text
     assert 'name="uzasadnienie"' in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja") == przed
+
+
+def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Pozycja wykluczona z JPK (WDT bez stawki krajowej) nie znika w pobraniu. Plik jest już
+    zapisany, więc strona mówi, gdzie leży, i wypisuje, czego w nim nie ma."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as polecenia_klienta
+
+    csrf = zaloguj(klient, zegar)
+    odmowa = (
+        "Faktura FV/2026/2 (WDT) idzie do JPK za 2026-09 ze stawką krajową, a program nie ma "
+        "stawki dla tego towaru."
+    )
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "generuj_jpk_v7m",
+        lambda *a, **k: SimpleNamespace(
+            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(odmowa,))
+        ),
+    )
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
+
+    assert odp.status_code == 200
+    assert "Pozycje poza JPK" in odp.text
+    assert "JPK_V7M_2026-09.xml" in odp.text
+    assert "Content-Disposition" not in odp.headers

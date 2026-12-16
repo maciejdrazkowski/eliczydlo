@@ -474,8 +474,9 @@ def zbierz(
             (okres,),
         ).fetchall()
     ]
+    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+        conn, okres, kwartalny=kwartalny, zlozona=_zlozona_za_okres(conn, okres, kwartalny)
     )
     wiersze_sprzedaz.extend(wywoz)
     sprzedaz = []
@@ -703,6 +704,19 @@ _KWARTALY = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
 #: deklarację kwartalną (art. 99 ust. 2 ustawy o VAT; schemat JPK_V7K(3)
 #: ma `Deklaracja` z minOccurs="0" i element `Kwartal` w jej nagłówku).
 _MIESIACE_DEKLARACJI = (3, 6, 9, 12)
+
+
+def _zlozona_za_okres(conn: sqlite3.Connection, okres: str, kwartalny: bool) -> bool:
+    """Czy JPK za `okres` (V7K przy metodzie kwartalnej, V7M przy miesięcznej) jest już
+    złożony i przyjęty przez urząd. Od tego zależy, czy dostawa z późnym dowodem wchodzi
+    do korekty tego okresu (`rejestr_vat.nabycie.wywoz_do_okresu`)."""
+    kanal, rodzaj = ("jpk_v7k", "JPK_V7K") if kwartalny else ("jpk_v7m", "JPK_V7M")
+    wiersz = conn.execute(
+        "SELECT 1 FROM v_zlozenie WHERE (kanal = ? OR rodzaj = ?) "
+        "AND okres = ? AND status = 'przyjete' LIMIT 1",
+        (kanal, rodzaj, okres),
+    ).fetchone()
+    return wiersz is not None
 
 
 def _miesiace_kwartalu(okres: str) -> tuple[str, str, str]:

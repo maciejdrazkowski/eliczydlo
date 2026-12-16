@@ -446,20 +446,33 @@ def _dowod_z_wiersza(w: sqlite3.Row, rodzaj: str) -> date | None:
 
 
 def wywoz_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, zlozona: bool = False
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
     """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz odmowy pozycji.
 
     Pozycja, która wypada ze stawką krajową, a nie ma wpisanej stawki, nie wchodzi do JPK.
     Odmowa dotyczy tylko tej pozycji; komunikat mówi, jak ją uzupełnić.
+
+    `zlozona`: JPK za `okres` jest już złożony. Wtedy WDT z dowodem po terminie wchodzi
+    do korekty za okres powstania obowiązku ze stawką 0 % (art. 42 ust. 12a ustawy o VAT).
+    Przed złożeniem takiej pozycji w okresie nie ma: JPK za `okres` powstaje bez niej.
     """
     wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
     odmowy: list[str] = []
     for w in _wywozy(conn, _przesun_okres(okres, -5), okres):
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
-        wyk = wykazanie(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj))
+        dowod = _dowod_z_wiersza(w, rodzaj)
+        wyk = wykazanie(rodzaj, w["okres"], kwartalny=kwartalny, dowod=dowod)
         if wyk.okres != okres:
+            if (
+                zlozona
+                and rodzaj == "WDT"
+                and dowod is not None
+                and not wyk.zerowa
+                and okres_korekty(rodzaj, w["okres"], kwartalny=kwartalny, dowod=dowod) == okres
+            ):
+                wiersze.append((w, {kolumna: Decimal(w[kolumna])}))
             continue
         netto = Decimal(w[kolumna])
         if wyk.zerowa:
@@ -519,17 +532,24 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                 )
         elif not wyk.zerowa:
             korekta = okres_korekty(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
-            pozycje.append(
-                BrakWywozu(
-                    fid,
-                    "korekta",
-                    None,
+            if rodzaj == "WDT":
+                komunikat = (
                     f"Dowód wywozu dla faktury {numer} przyszedł po terminie, więc JPK za {wyk.okres} "
-                    f"wykazuje stawkę krajową. Stawkę 0 % wykazuje się korektą za {korekta}; "
-                    "program korekty nie generuje.",
-                    f"korekta 0 % za {korekta} (wykonaj ręcznie)",
+                    f"wykazuje stawkę krajową. Stawkę 0 % wykazuje się w korekcie JPK za {korekta} "
+                    "(art. 42 ust. 12a ustawy o VAT), gdy JPK za ten okres jest już złożony. "
+                    f"Stawki krajowej za {wyk.okres} program nie koryguje."
                 )
-            )
+                naprawa = (
+                    f"jpk {'v7k' if kwartalny else 'v7m'} --okres {korekta} --uzasadnienie TEKST"
+                )
+            else:
+                komunikat = (
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie. Korektę podatku należnego "
+                    f"wykazuje się za {korekta}, w okresie otrzymania dowodu (art. 41 ust. 9 ustawy "
+                    "o VAT); program tej korekty nie wykazuje."
+                )
+                naprawa = f"korekta podatku należnego za {korekta} (wykonaj ręcznie)"
+            pozycje.append(BrakWywozu(fid, "korekta", None, komunikat, naprawa))
         if not wyk.zerowa and w["stawka_krajowa"] is None:
             pozycje.append(
                 BrakWywozu(
