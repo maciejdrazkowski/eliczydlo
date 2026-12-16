@@ -2648,6 +2648,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            wplaty_ryczaltu=args.wplaty_ryczaltu,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2691,6 +2692,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            wplaty_ryczaltu=args.wplaty_ryczaltu,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -6519,6 +6521,102 @@ def _polecenie_podatki_pit36l(args: argparse.Namespace) -> int:
 # --- XML PIT-36L ---
 
 
+def _polecenie_podatki_pit36_xml(args: argparse.Namespace) -> int:
+    """`podatki pit36-xml --rok RRRR`: zapisuje XML zeznania PIT-36(32) za rok i
+    wypisuje, co w nim jest (podatek, dopłata albo nadpłata). Ta sama funkcja co
+    w oknie i na stronie; program pliku nie wysyła."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, args.rok, dzis=date.today())
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        print("Plik zeznania NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zeznanie PIT-36 za {wynik.rok} zapisane: {wynik.sciezka}")
+    print(f"Sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}")
+    print(f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł")
+    if wynik.podatek_do_zaplaty:
+        print(f"Do zapłaty (poz. 433): {wynik.podatek_do_zaplaty} zł")
+    if wynik.nadplata:
+        print(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    return 0
+
+
+def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
+    """`podatki pit36-dane ustaw|pokaz --rok RRRR`: adres zamieszkania i małżonek
+    przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120)."""
+    from decimal import Decimal
+
+    from eliczydlo.podatki import pit36_dane as podatki_pit36_dane
+    from eliczydlo.podatki import pit36_xml
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.akcja == "pokaz":
+            dane = podatki_pit36_dane.wczytaj(conn, args.rok)
+            a = dane.adres
+            print(f"Adres: {a.wojewodztwo}, pow. {a.powiat}, gm. {a.gmina}, {a.miejscowosc}, "
+                  f"{a.kod_pocztowy}, ul. {a.ulica or '-'} {a.nr_domu}/{a.nr_lokalu or '-'}")
+            if dane.malzonek is None:
+                print("Rozliczenie indywidualne.")
+            else:
+                m = dane.malzonek
+                print(f"Małżonek: NIP {m.nip}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
+                      f"zaliczka pobrana {m.zaliczka_pobrana} zł")
+            return 0
+        wymagane = {
+            "--wojewodztwo": args.wojewodztwo, "--powiat": args.powiat, "--gmina": args.gmina,
+            "--miejscowosc": args.miejscowosc, "--kod-pocztowy": args.kod_pocztowy, "--nr-domu": args.nr_domu,
+        }
+        brak = [nazwa for nazwa, wartosc in wymagane.items() if not wartosc]
+        if brak:
+            print(f"BŁĄD: brak wymaganych pól adresu: {', '.join(brak)}")
+            return 1
+        malzonek_pola = [args.malzonek_nip, args.malzonek_imie, args.malzonek_nazwisko,
+                         args.malzonek_data_urodzenia, args.malzonek_przychod, args.malzonek_koszty,
+                         args.malzonek_zaliczka]
+        malzonek = None
+        if any(v is not None for v in malzonek_pola):
+            if any(v is None for v in malzonek_pola):
+                print("BŁĄD: dane małżonka są w komplecie (NIP, imię, nazwisko, data urodzenia, "
+                      "przychód, koszty, zaliczka) albo wcale.")
+                return 1
+            malzonek = pit36_xml.DaneMalzonkaP36(
+                nip=args.malzonek_nip,
+                imie=args.malzonek_imie,
+                nazwisko=args.malzonek_nazwisko,
+                data_urodzenia=date.fromisoformat(args.malzonek_data_urodzenia),
+                przychod=Decimal(args.malzonek_przychod),
+                koszty=Decimal(args.malzonek_koszty),
+                zaliczka_pobrana=Decimal(args.malzonek_zaliczka),
+            )
+        adres = pit36_xml.AdresPolski(
+            wojewodztwo=args.wojewodztwo,
+            powiat=args.powiat,
+            gmina=args.gmina,
+            miejscowosc=args.miejscowosc,
+            kod_pocztowy=args.kod_pocztowy,
+            nr_domu=args.nr_domu,
+            ulica=args.ulica,
+            nr_lokalu=args.nr_lokalu,
+        )
+        uslugi_podatki.zapisz_dane_pit36(conn, args.rok, adres=adres, malzonek=malzonek)
+    except (ValueError, RuntimeError, ArithmeticError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Dane zeznania PIT-36 za {args.rok} zapisane.")
+    return 0
+
+
 def _polecenie_podatki_pit36l_xml(args: argparse.Namespace) -> int:
     """`podatki pit36l-xml --rok RRRR`: zapisuje XML zeznania PIT-36L i
     wypisuje wydruk kontrolny (dane podatnika, urząd, adres i każda
@@ -9671,6 +9769,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             numer_dowodu=args.dowod,
             data_wpisu=data_wpisu,
             dzisiaj=dzisiaj,
+            podmiot_powiazany=args.podmiot_powiazany,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -9751,6 +9850,136 @@ def _polecenie_ryczalt_ewidencja(args: argparse.Namespace) -> int:
             f"{w.kwota}\t{w.numer_dowodu}"
         )
     print(f"Suma przychodów: {ewidencja.suma}")
+    return 0
+
+
+def _polecenie_ryczalt_zaliczka(args: argparse.Namespace) -> int:
+    """`ryczalt zaliczka --miesiac`: ryczałt za miesiąc z ewidencji po odliczeniu składki
+    zdrowotnej (art. 21 ust. 1 i art. 11 ust. 1a). Ta sama usługa co okno i strona
+    (`uslugi.ryczalt.zaliczka_miesiaca`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=args.miesiac)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Przychód ewidencji za {wynik.miesiac}: {formatuj_kwote(wynik.przychod)} zł")
+    print(f"Odliczenie 50 % składki zdrowotnej (art. 11 ust. 1a): {formatuj_kwote(wynik.odliczenie_zdrowotnej)} zł")
+    print(f"Zaliczka ryczałtu (art. 21 ust. 1): {formatuj_kwote(wynik.zaliczka)} zł")
+    return 0
+
+
+def _polecenie_ryczalt_zaliczka_kwartalna(args: argparse.Namespace) -> int:
+    """`ryczalt zaliczka-kwartalna --rok --kwartal [--kurs-euro]`: suma zaliczek trzech miesięcy
+    kwartału (art. 21 ust. 1a) i prawo do wpłat kwartalnych (art. 21 ust. 1b). Ta sama usługa co okno
+    i strona (`klienci.polecenia.zaliczka_kwartalna_ryczalt`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.zaliczka_kwartalna_ryczalt(
+            cfg,
+            conn,
+            rok=args.rok,
+            kwartal=args.kwartal,
+            kurs_euro=args.kurs_euro,
+            kontekst=_kontekst(cfg, "ryczalt zaliczka-kwartalna"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zaliczka ryczałtu za {wynik.rok} r., kwartał {wynik.kwartal} (art. 21 ust. 1a): {formatuj_kwote(wynik.zaliczka)} zł")
+    for miesiac in wynik.miesiace:
+        print(f"  {miesiac.miesiac}: przychód {formatuj_kwote(miesiac.przychod)} zł, odliczenie {formatuj_kwote(miesiac.odliczenie_zdrowotnej)} zł, zaliczka {formatuj_kwote(miesiac.zaliczka)} zł")
+    print(f"Podstawa wpłat kwartalnych (art. 21 ust. 1b): {wynik.podstawa}")
+    print(f"Termin wpłaty: {wynik.termin.isoformat()}")
+    print(f"Tytuł przelewu: {wynik.tytul_przelewu}")
+    return 0
+
+
+def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
+    """`ryczalt zdrowotna --miesiac`: składka zdrowotna ryczałtu należna za miesiąc, od
+    przychodów narastająco (art. 81 ust. 2f). Ta sama usługa co okno i strona
+    (`uslugi.ryczalt.skladka_zdrowotna_miesiaca`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=args.miesiac)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Przychód ewidencji narastająco do {wynik.miesiac}: {formatuj_kwote(wynik.przychod_narastajaco)} zł")
+    print(f"Składka zdrowotna za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł")
+    return 0
+
+
+def _polecenie_ryczalt_pit28(args: argparse.Namespace) -> int:
+    """`ryczalt pit28 --rok [--xml]`: wydruk PIT-28 z ewidencji, a z `--xml` zeznanie PIT-28(28)
+    w `dane/eksport`. Ta sama usługa co okno i strona (`uslugi.ryczalt.pit28_roczny`,
+    `uslugi.ryczalt.zeznanie_pit28_xml`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    if not 1 <= args.rok <= 9999:
+        print(f"BŁĄD: --rok {args.rok} jest poza zakresem 1-9999.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.xml:
+            zeznanie = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=args.rok, dzis=date.today())
+            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie))
+            return 0
+        wynik = uslugi_ryczalt.pit28_roczny(conn, rok=args.rok)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_ryczalt.tekst_pit28(wynik))
+    return 0
+
+
+def _polecenie_ryczalt_zdrowotna_roczna(args: argparse.Namespace) -> int:
+    """`ryczalt zdrowotna-roczna --rok --miesiace`: roczna składka zdrowotna ryczałtu i dopłata
+    względem wpłat roku (art. 81 ust. 2e i 2g). Ta sama usługa co okno i strona
+    (`uslugi.ryczalt.rozliczenie_zdrowotnej_roku`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    if not 1 <= args.rok <= 9999:
+        print(f"BŁĄD: --rok {args.rok} jest poza zakresem 1-9999.")
+        return 1
+    if not 1 <= args.miesiace <= 12:
+        print(f"BŁĄD: --miesiace {args.miesiace} jest poza zakresem 1-12.")
+        return 1
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=args.rok, miesiace=args.miesiace)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Przychód ewidencji za {wynik.rok}: {formatuj_kwote(wynik.przychod_roku)} zł")
+    print(f"Składka zdrowotna roczna: {formatuj_kwote(wynik.skladka_roczna)} zł")
+    print(f"Zapłacono w roku: {formatuj_kwote(wynik.zaplacona)} zł")
+    print(f"Dopłata (ujemna oznacza nadpłatę): {formatuj_kwote(wynik.doplata)} zł")
     return 0
 
 
@@ -13445,6 +13674,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     profil_zapisz.add_argument(
+        "--wplaty-ryczaltu", default="miesieczna", choices=["miesieczna", "kwartalna"],
+        help="sposób wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
+    )
+    profil_zapisz.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
     )
@@ -13482,6 +13715,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
+    )
+    profil_zaplanuj.add_argument(
+        "--wplaty-ryczaltu", default="miesieczna", choices=["miesieczna", "kwartalna"],
+        help="sposób wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
     )
     profil_zaplanuj.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
@@ -13566,6 +13803,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="pisemne uzasadnienie przyczyn korekty; wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
     )
+
+    # --- zeznanie PIT-36(32) w XML (handler: _polecenie_podatki_pit36_xml) ---
+    pit36_xml_parser = podatki_sub.add_parser(
+        "pit36-xml",
+        help=(
+            "zeznanie PIT-36(32) w XML wzoru 3-1E (skala, PIT/B, PIT/D, wspólne rozliczenie), "
+            "zwalidowany XSD, program pliku nie wysyła"
+        ),
+    )
+    pit36_xml_parser.add_argument("--rok", type=int, required=True)
+
+    pit36_dane_parser = podatki_sub.add_parser(
+        "pit36-dane",
+        help=(
+            "dane zeznania PIT-36 za rok, których program nie zna: adres zamieszkania i małżonek "
+            "przy wspólnym rozliczeniu (`ustaw` zastępuje wpis za rok, `pokaz` wypisuje go)"
+        ),
+    )
+    pit36_dane_parser.add_argument("akcja", choices=["ustaw", "pokaz"])
+    pit36_dane_parser.add_argument("--rok", type=int, required=True)
+    pit36_dane_parser.add_argument("--wojewodztwo", default=None)
+    pit36_dane_parser.add_argument("--powiat", default=None)
+    pit36_dane_parser.add_argument("--gmina", default=None)
+    pit36_dane_parser.add_argument("--miejscowosc", default=None)
+    pit36_dane_parser.add_argument("--kod-pocztowy", default=None)
+    pit36_dane_parser.add_argument("--ulica", default=None)
+    pit36_dane_parser.add_argument("--nr-domu", default=None)
+    pit36_dane_parser.add_argument("--nr-lokalu", default=None)
+    pit36_dane_parser.add_argument("--malzonek-nip", default=None)
+    pit36_dane_parser.add_argument("--malzonek-imie", default=None)
+    pit36_dane_parser.add_argument("--malzonek-nazwisko", default=None)
+    pit36_dane_parser.add_argument("--malzonek-data-urodzenia", default=None, help="RRRR-MM-DD")
+    pit36_dane_parser.add_argument("--malzonek-przychod", default=None, help="przychód ze stosunku pracy, zł")
+    pit36_dane_parser.add_argument("--malzonek-koszty", default=None, help="koszty uzyskania, zł (0 gdy brak)")
+    pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł (PIT-11)")
 
     pit36_parser = podatki_sub.add_parser(
         "pit36",
@@ -16417,9 +16689,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ryczalt_dodaj.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="data uzyskania przychodu")
     ryczalt_dodaj.add_argument("--kwota", required=True, help="kwota przychodu, np. 1234,56")
     ryczalt_dodaj.add_argument(
-        "--punkt", required=True, help="punkt art. 12 ust. 1: 1, 2, 2a, 2b, 3, 5, 6 albo 7"
+        "--punkt", required=True, help="punkt art. 12 ust. 1: 1, 1b, 2, 2a, 2b, 3, 4, 5, 6 albo 7"
     )
     ryczalt_dodaj.add_argument("--dowod", required=True, help="numer dowodu, np. numer faktury")
+    ryczalt_dodaj.add_argument(
+        "--podmiot-powiazany",
+        action="store_true",
+        help="przychód od podmiotu powiązanego (wymagany dla punktu 1b; dla punktu 4 od 1.01.2027 r.)",
+    )
     ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
     )
@@ -16449,6 +16726,44 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--korekta",
         action="store_true",
         help="CelZlozenia 2 (korekta obligatoryjnego JPK za rok): tylko po zapisanym pierwszym pliku za ten rok",
+    )
+    ryczalt_zaliczka_parser = ryczalt_sub.add_parser(
+        "zaliczka", help="ryczałt za miesiąc z ewidencji po odliczeniu składki zdrowotnej (art. 21 ust. 1)"
+    )
+    ryczalt_zaliczka_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    ryczalt_kwartalna_parser = ryczalt_sub.add_parser(
+        "zaliczka-kwartalna",
+        help="ryczałt za kwartał z ewidencji (art. 21 ust. 1a i 1b), dla profilu z wpłatami kwartalnymi",
+    )
+    ryczalt_kwartalna_parser.add_argument("--rok", type=int, required=True)
+    ryczalt_kwartalna_parser.add_argument("--kwartal", type=int, required=True, choices=[1, 2, 3, 4])
+    ryczalt_kwartalna_parser.add_argument(
+        "--kurs-euro",
+        default=None,
+        metavar="KURS",
+        help=(
+            "kurs NBP euro z ostatniego dnia roku poprzedniego, np. 4,3770; wymagany, gdy działalność "
+            "nie zaczęła się w tym roku"
+        ),
+    )
+    ryczalt_zdrowotna_parser = ryczalt_sub.add_parser(
+        "zdrowotna", help="składka zdrowotna ryczałtu za miesiąc (art. 81 ust. 2f)"
+    )
+    ryczalt_zdrowotna_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    ryczalt_roczna_parser = ryczalt_sub.add_parser(
+        "zdrowotna-roczna", help="roczna składka zdrowotna ryczałtu i dopłata (art. 81 ust. 2e i 2g)"
+    )
+    ryczalt_roczna_parser.add_argument("--rok", type=int, required=True)
+    ryczalt_roczna_parser.add_argument(
+        "--miesiace", type=int, required=True, metavar="1-12", help="miesiące podlegania ubezpieczeniu w roku"
+    )
+
+    pit28_parser = ryczalt_sub.add_parser(
+        "pit28", help="wydruk PIT-28 za rok z ewidencji; --xml zapisuje zeznanie do dane/eksport"
+    )
+    pit28_parser.add_argument("--rok", type=int, required=True)
+    pit28_parser.add_argument(
+        "--xml", action="store_true", help="zeznanie PIT-28(28) w XML do dane/eksport (wzór 2026)"
     )
 
     import_parser = subparsers.add_parser(
@@ -16812,6 +17127,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_pit36l(args)
         if args.podatki_polecenie == "pit36l-xml":
             return _polecenie_podatki_pit36l_xml(args)
+        if args.podatki_polecenie == "pit36-xml":
+            return _polecenie_podatki_pit36_xml(args)
+        if args.podatki_polecenie == "pit36-dane":
+            return _polecenie_podatki_pit36_dane(args)
         if args.podatki_polecenie == "pit36":
             return _polecenie_podatki_pit36(args)
         if args.podatki_polecenie == "danina-solidarnosciowa":
@@ -17413,6 +17732,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":
             return _polecenie_ryczalt_jpk_ewp(args)
+        if args.ryczalt_polecenie == "zaliczka":
+            return _polecenie_ryczalt_zaliczka(args)
+        if args.ryczalt_polecenie == "zaliczka-kwartalna":
+            return _polecenie_ryczalt_zaliczka_kwartalna(args)
+        if args.ryczalt_polecenie == "zdrowotna":
+            return _polecenie_ryczalt_zdrowotna(args)
+        if args.ryczalt_polecenie == "zdrowotna-roczna":
+            return _polecenie_ryczalt_zdrowotna_roczna(args)
+        if args.ryczalt_polecenie == "pit28":
+            return _polecenie_ryczalt_pit28(args)
 
     if args.polecenie == "straty" and args.straty_polecenie is not None:
         # Strata z art. 9 to strata ze źródła działalności, więc JDG z KPiR;

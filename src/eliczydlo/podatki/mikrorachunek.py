@@ -149,6 +149,9 @@ SYMBOL_PIT4R = "PIT-4R"
 SYMBOL_ZEZNANIE_PIT36L = "PIT-36L"
 SYMBOL_ZEZNANIE_PIT36 = "PIT-36"
 SYMBOL_ZEZNANIE_PIT28 = "PIT-28"
+#: Zaliczka na zryczałtowany podatek od przychodów ewidencjonowanych (art. 21 ust. 1 ustawy o ryczałcie):
+#: wykaz MF, część II, Lp. 21, „PPE” (rozporządzenie z 17.11.2026, Dz.U. 2026 poz. 1510).
+SYMBOL_ZALICZKA_RYCZALTU = "PPE"
 
 
 def okres_przelewu(rok: int, miesiac: int) -> str:

@@ -145,13 +145,46 @@ def test_pierwsze_zlozenie_z_cli_odmawia_okres_czesciowy(repo, capsys):
     assert not list((repo / "biezace").rglob("JPK_EWP_*"))
 
 
-def test_punkt_4_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
-    assert _dodaj_przychod(repo, "4", "FV/4") == 1
+def test_zaliczka_kwartalna_z_cli_przy_profilu_miesiecznym_odmawia(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "zaliczka-kwartalna", "--rok", "2026", "--kwartal", "1") == 1
     wyjscie = capsys.readouterr().out
     assert "BŁĄD:" in wyjscie
-    assert "art. 12 ust. 1" in wyjscie
-    assert "Wpis nie został zapisany." in wyjscie
+    assert "wpłaty ryczałtu miesięczne" in wyjscie
+
+
+def test_zaliczka_miesieczna_z_cli_przy_profilu_kwartalnym_odmawia(repo, capsys):
+    # Profil z testu `repo` jest miesięczny; kwartalny zakłada się zaplanowaniem zmiany od 2027.
+    conn = db.polacz(repo / "dane" / "k.db")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    conn.close()
+    assert _uruchom(repo, "ryczalt", "zaliczka", "--miesiac", "2027-02") == 1
+    wyjscie = capsys.readouterr().out
+    assert "zaliczka-kwartalna" in wyjscie
+
+
+def test_punkt_1b_bez_flagi_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
+    assert _dodaj_przychod(repo, "1b", "FV/1b") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "Zaznacz flagę podmiotu powiązanego" in wyjscie
     assert _wiersze_w_bazie(repo) == 0
+
+
+def test_punkt_4_zapisuje_stawke_z_progu(repo, capsys):
+    assert _dodaj_przychod(repo, "4", "FV/4") == 0
+    assert "stawka 8.5%" in capsys.readouterr().out
+    assert _wiersze_w_bazie(repo) == 1
 
 
 def test_jpk_ewp_bez_wpisow_odmawia_bez_pliku(repo, capsys):
@@ -240,7 +273,7 @@ def test_kwota_nieliczbowa_lub_za_duza_odmawia_zdaniem(repo, capsys, kwota):
     assert _wiersze_w_bazie(repo) == 0
 
 
-@pytest.mark.parametrize("punkt", ["1b", "8"])
+@pytest.mark.parametrize("punkt", ["8"])
 def test_punkt_poza_wersja_odmawia_zdaniem_i_nie_zapisuje(repo, capsys, punkt):
     assert _dodaj_przychod(repo, punkt, f"FV/{punkt}") == 1
     wyjscie = capsys.readouterr().out
@@ -248,3 +281,58 @@ def test_punkt_poza_wersja_odmawia_zdaniem_i_nie_zapisuje(repo, capsys, punkt):
     assert "art. 12 ust. 1" in wyjscie
     assert "Wpis nie został zapisany." in wyjscie
     assert _wiersze_w_bazie(repo) == 0
+
+
+def test_zaliczka_z_cli_pokazuje_ryczalt_z_ewidencji(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--kwota", "10000", "--punkt", "2b", "--dowod", "FV/1") == 0
+    capsys.readouterr()
+    # Bez wpłaty składki nie ma czego odliczyć: 10 000 zł × 12 % = 1 200,00 zł.
+    assert _uruchom(repo, "ryczalt", "zaliczka", "--miesiac", "2026-03") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Zaliczka ryczałtu (art. 21 ust. 1): 1200,00 zł" in wyjscie
+
+
+def test_zdrowotna_miesieczna_z_cli_liczy_od_przychodu_narastajaco(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-07-01", "--kwota", "80000", "--punkt", "2b", "--dowod", "FV/7") == 0
+    capsys.readouterr()
+    # 80 000 zł narastająco to przedział 100 % przeciętnego wynagrodzenia: 830,58 zł.
+    assert _uruchom(repo, "ryczalt", "zdrowotna", "--miesiac", "2026-07") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Składka zdrowotna za 2026-07: 830,58 zł" in wyjscie
+
+
+def test_zdrowotna_roczna_z_cli_odmawia_2027_zdaniem(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "zdrowotna-roczna", "--rok", "2027", "--miesiace", "12") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "przeciętnego wynagrodzenia" in wyjscie
+
+
+def test_zdrowotna_roczna_z_cli_odmawia_miesiace_spoza_zakresu(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "zdrowotna-roczna", "--rok", "2026", "--miesiace", "13") == 1
+    assert "poza zakresem 1-12" in capsys.readouterr().out
+
+
+def test_pit28_z_cli_drukuje_sumy_z_ewidencji(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--kwota", "10000", "--punkt", "2b", "--dowod", "FV/1") == 0
+    capsys.readouterr()
+    # Jedyny przychód to 10 000 zł × 12 % = 1 200,00 zł zaliczki; bez wpłaty składki nic nie odliczono.
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "PIT-28 (ryczałt) za 2026: wydruk z ewidencji, nie zeznanie." in wyjscie
+    assert "Przychód roku: 10000,00 zł" in wyjscie
+    assert "suma 12 miesięcy: 1200,00 zł" in wyjscie
+    assert "art. 11 ust. 1a): 0,00 zł" in wyjscie
+    assert "Symbol wpłaty zaliczki ryczałtu w mikrorachunku: PPE." in wyjscie
+
+
+def test_pit28_xml_z_cli_odmawia_roku_bez_wzoru(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2027", "--xml") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "Wzór PIT-28(28) obowiązuje za 2026" in wyjscie
+
+
+def test_pit28_z_cli_odmawia_rok_spoza_zakresu(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "0") == 1
+    assert "poza zakresem 1-9999" in capsys.readouterr().out

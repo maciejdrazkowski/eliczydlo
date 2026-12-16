@@ -1,0 +1,222 @@
+"""Zaliczki ryczałtu za kwartał (art. 21 ust. 1a i 1b ustawy o zryczałtowanym podatku
+dochodowym) i wybór sposobu wpłat w profilu (migracja 0118) na prawdziwej bazie.
+
+Wartości liczone ręcznie z przepisu: stawka punktu 1 to 17 % (art. 12 ust. 1 pkt 1 lit. a),
+zaliczka za miesiąc to suma kwota × stawka bez odliczenia, gdy nie ma wpłaconej składki
+zdrowotnej. Limit 200 000 euro przy kursie 4,0000 to 800 000 zł (przelicz_euro zaokrągla do
+1000 zł, a 800 000 jest pełną tysiącą).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_uslugi_ryczalt import _cfg
+
+DZISIAJ = date(2027, 12, 31)
+
+
+def _baza(tmp_path, wplaty: str):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu=wplaty,
+    )
+    return cfg, conn
+
+
+@pytest.fixture
+def kwartalna(tmp_path):
+    cfg, conn = _baza(tmp_path, "kwartalna")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def miesieczna(tmp_path):
+    cfg, conn = _baza(tmp_path, "miesieczna")
+    yield cfg, conn
+    conn.close()
+
+
+def _wpis(conn, dzien: date, kwota: str, dowod: str) -> None:
+    uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=dzien,
+        kwota=Decimal(kwota),
+        punkt="1",
+        numer_dowodu=dowod,
+        data_wpisu=dzien,
+        dzisiaj=DZISIAJ,
+    )
+
+
+def test_profil_bez_wyboru_wplat_jest_miesieczny(tmp_path):
+    # Brak wyboru to reguła ustawy (art. 21 ust. 1), nie zgadywanie: profil zapisany bez flagi ma `miesieczna`.
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    assert podatki_profil.obowiazujacy(conn, date(2026, 5, 1)).wplaty_ryczaltu == "miesieczna"
+    conn.close()
+
+
+def test_profil_odmawia_nieznanego_sposobu_wplat(tmp_path):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd",
+            adres_urzedu="ul. 1",
+            wplaty_ryczaltu="rocznie",
+        )
+    assert "rocznie" in str(blad.value)
+    conn.close()
+
+
+def test_zaliczka_kwartalna_to_suma_trzech_miesiecy(kwartalna):
+    cfg, conn = kwartalna
+    _wpis(conn, date(2026, 1, 10), "1000", "FV/1")
+    _wpis(conn, date(2026, 2, 10), "2000", "FV/2")
+    _wpis(conn, date(2026, 3, 10), "3000", "FV/3")
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=1, kurs_euro=None)
+    # 1 000 × 17 % + 2 000 × 17 % + 3 000 × 17 % = 1 020,00 zł (art. 21 ust. 1a).
+    assert wynik.zaliczka == Decimal("1020.00")
+    assert [m.miesiac for m in wynik.miesiace] == ["2026-01", "2026-02", "2026-03"]
+    assert [m.zaliczka for m in wynik.miesiace] == [Decimal("170.00"), Decimal("340.00"), Decimal("510.00")]
+    # Do 20. dnia miesiąca po kwartale (art. 21 ust. 1a): za I kwartał do 20.04.
+    assert wynik.termin == date(2026, 4, 20)
+    assert wynik.tytul_przelewu.startswith("PPE")
+    assert "rozpoczęcie działalności w 2026 r." in wynik.podstawa
+
+
+def test_zaliczka_kwartalna_za_czwarty_kwartal_do_20_stycznia_nastepnego_roku(kwartalna):
+    cfg, conn = kwartalna
+    _wpis(conn, date(2026, 11, 10), "100", "FV/4")
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=4, kurs_euro=None)
+    assert wynik.termin == date(2027, 1, 20)
+    assert wynik.zaliczka == Decimal("17.00")
+
+
+def test_zaliczka_kwartalna_bez_profilu_kwartalnego_odmawia(miesieczna):
+    cfg, conn = miesieczna
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=1, kurs_euro=None)
+    assert blad.value.kod == "ryczalt.wplaty_miesieczne"
+
+
+def test_zaliczka_miesieczna_przy_profilu_kwartalnym_odmawia(kwartalna):
+    _cfg_k, conn = kwartalna
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert blad.value.kod == "ryczalt.wplaty_kwartalne"
+
+
+def test_zaliczka_miesieczna_przy_profilu_miesiecznym_dziala(miesieczna):
+    _cfg, conn = miesieczna
+    _wpis(conn, date(2026, 3, 10), "1000", "FV/1")
+    assert uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03").zaliczka == Decimal("170.00")
+
+
+def test_kwartalna_w_roku_po_starcie_bez_kursu_odmawia(kwartalna):
+    cfg, conn = kwartalna
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=None)
+    assert blad.value.kod == "ryczalt.kurs_wymagany"
+
+
+def test_kwartalna_odmawia_gdy_przychod_roku_poprzedniego_przekracza_limit(kwartalna):
+    cfg, conn = kwartalna
+    # 900 000 zł w 2026 r. przy kursie 4,0000: limit to 200 000 euro = 800 000 zł (art. 21 ust. 1b).
+    _wpis(conn, date(2026, 6, 10), "900000", "FV/2026")
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert blad.value.kod == "ryczalt.limit_wplat_kwartalnych"
+
+
+def test_kwartalna_przy_przychodzie_ponizej_limitu_liczy_kwartal(kwartalna):
+    cfg, conn = kwartalna
+    # 700 000 zł w 2026 r. przy kursie 4,0000 mieści się w 800 000 zł.
+    _wpis(conn, date(2026, 6, 10), "700000", "FV/2026")
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert wynik.zaliczka == Decimal("170.00")
+    assert "nie przekracza 200 000 euro" in wynik.podstawa
+
+
+def test_limit_nie_liczy_korekty_zmniejszajacej_przychod(kwartalna):
+    cfg, conn = kwartalna
+    # 900 000 zł wpisu minus korekta 200 000 zł daje 700 000 zł netto, ale limit liczy przychód
+    # przed zmniejszeniem (art. 21 ust. 1b, zdanie drugie): tu 900 000 zł przekracza 800 000 zł.
+    wpis = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 6, 10),
+        kwota=Decimal("900000"),
+        punkt="1",
+        numer_dowodu="FV/2026",
+        data_wpisu=date(2026, 6, 10),
+        dzisiaj=DZISIAJ,
+    )
+    uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis.id,
+        kwota=Decimal("200000"),
+        numer_dowodu="FV/2026-K",
+        data_uzyskania=date(2026, 6, 10),
+        data_wpisu=date(2026, 6, 10),
+        dzisiaj=DZISIAJ,
+    )
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert blad.value.kod == "ryczalt.limit_wplat_kwartalnych"
+
+
+def test_kurs_niedodatni_i_zly_kwartal_odmawiaja(kwartalna):
+    cfg, conn = kwartalna
+    with pytest.raises(NieprawidloweDaneError) as kwartal_blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=5, kurs_euro=None)
+    assert kwartal_blad.value.kod == "ryczalt.kwartal_zly"
+    with pytest.raises(NieprawidloweDaneError) as kurs_blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=1, kurs_euro=Decimal("0"))
+    assert kurs_blad.value.kod == "ryczalt.kurs_niedodatni"

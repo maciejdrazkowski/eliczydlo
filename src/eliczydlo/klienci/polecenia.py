@@ -2682,6 +2682,7 @@ def zapisz_profil_podatkowy(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2703,6 +2704,7 @@ def zapisz_profil_podatkowy(
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
+        wplaty_ryczaltu=wplaty_ryczaltu,
     )
 
 
@@ -2721,6 +2723,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2742,6 +2745,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         nip_urzedu=nip_urzedu,
         wylaczenia_art113=wylaczenia_art113,
         metoda_kasowa=metoda_kasowa,
+        wplaty_ryczaltu=wplaty_ryczaltu,
     )
 
 
@@ -7661,10 +7665,11 @@ def dodaj_przychod_ryczalt(
     punkt: str,
     numer_dowodu: str,
     data_wpisu: date | None = None,
+    podmiot_powiazany: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.PrzychodRyczaltu:
     """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
-    albo kropka). Bez `data_wpisu` datą wpisu jest dzisiejsza data."""
+    albo kropka). Bez `data_wpisu` wpis dostaje dzisiejszą datę."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
         conn,
@@ -7675,6 +7680,7 @@ def dodaj_przychod_ryczalt(
         numer_dowodu=numer_dowodu,
         data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
+        podmiot_powiazany=podmiot_powiazany,
     )
 
 
@@ -7703,6 +7709,81 @@ def skoryguj_przychod_ryczalt(
         data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
     )
+
+
+def zaliczka_ryczalt_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    miesiac: str,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.ZaliczkaRyczaltu:
+    """Zaliczka ryczałtu za miesiąc z ewidencji (art. 21 ust. 1 i art. 11 ust. 1a). Okno, strona
+    i CLI `ryczalt zaliczka` wołają tę samą usługę."""
+    return uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=miesiac)
+
+
+def zaliczka_kwartalna_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+    kurs_euro: str | None,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.ZaliczkaKwartalnaRyczaltu:
+    """Zaliczka ryczałtu za kwartał (art. 21 ust. 1a i 1b). Okno, strona i CLI `ryczalt zaliczka-kwartalna`
+    wołają tę samą usługę. Kurs euro podaje człowiek tekstem, z przecinkiem albo kropką, bo
+    sprawdzenie limitu 200 000 euro wymaga kursu NBP, a program go nie pobiera sam."""
+    return uslugi_ryczalt.zaliczka_kwartalna_z_tekstu(
+        cfg, conn, rok=rok, kwartal=kwartal, kurs_euro=kurs_euro
+    )
+
+
+def skladka_zdrowotna_ryczalt_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    miesiac: str,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.SkladkaZdrowotnaRyczaltu:
+    """Składka zdrowotna ryczałtu za miesiąc (art. 81 ust. 2f). Ta sama usługa co CLI `ryczalt zdrowotna`."""
+    return uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=miesiac)
+
+
+def rozliczenie_zdrowotnej_ryczalt_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiace: int,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.RozliczenieZdrowotnejRyczaltu:
+    """Roczna składka zdrowotna ryczałtu i dopłata (art. 81 ust. 2e i 2g). Ta sama usługa co CLI
+    `ryczalt zdrowotna-roczna`."""
+    return uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=rok, miesiace=miesiace)
+
+
+def pit28_ryczalt_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.Pit28Ryczaltu:
+    """Dane do PIT-28 za rok z ewidencji ryczałtu. Ta sama usługa co CLI `ryczalt pit28`."""
+    return uslugi_ryczalt.pit28_roczny(conn, rok=rok)
+
+
+def zeznanie_pit28_ryczalt_xml(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.ZeznaniePit28Xml:
+    """Zeznanie PIT-28(28) w XML za rok do `dane/eksport`. Ta sama usługa co CLI `ryczalt pit28 --xml`."""
+    return uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=rok, dzis=date.today())
 
 
 def zapisz_jpk_ewp(

@@ -379,3 +379,49 @@ było i jest bajt w bajt tych samych (`KodyKrajowUE_v3-0E.xsd`, `KodyKrajow_v14-
 | `SSE-R_A(3)_Z_v11-0E.xsd` | http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/SSE-R_A(3)_Z_v11-0E.xsd | 52820 | `4cf729ffdd4abe2d5a6fd9a857318073eb98bf6ae696e91402932a7418c788a8` |
 | `SSE_A(2)_Z_v11-0E.xsd` | http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/SSE_A(2)_Z_v11-0E.xsd | 12276 | `0307ff7e66353ae1ef3b2ad0814789a9437e217a69190e5b81ed99d24c3fecdd` |
 | `StrukturyDanych_v12-0E.xsd` | http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/StrukturyDanych_v12-0E.xsd | 23755 | `01c45f7515f46cfa9bec843feef1409c126af3bee4d4e25f0325ae6323a9d512` |
+## PIT-36(32) — zeznanie roczne ze skalą, wzór 3-1E (od dochodów 2026)
+
+Wzór z crd.gov.pl (`http://crd.gov.pl/wzor/2026/10/13/14405/`, `schemat.xsd` i `wyroznik.xml`, pobrane 16.12.2026). `wyroznik.xml` mówi: „wzór stosuje się do uzyskanych dochodów lub poniesionych strat od dnia 1 stycznia 2026 r.”. Nazwy plików są nazwami z adresów (procenty zdekodowane), `kodSystemowy="PIT-36 (32)"`, `wersjaSchemy="3-1E"`. Arkusz wyświetlania `styl36.xsl` nie jest w repo: służy do podglądu w przeglądarce, walidacji nie dotyczy.
+
+Główny schemat wskazuje elementy wszystkich załączników (PIT/B, PIT/BR, PIT/O, PIT/DS, PIT/IP, PIT/SE, PIT/Z, PIT/ZG i pozostałe) w sekwencji sekcji zeznania. Bez nich kompilacja schematu nie przechodzi, więc w repo są wszystkie importy wzoru 14405, a nie tylko załączniki skali. Wspólne importy (`ORD-ZU(3)_v12-0E.xsd`, `KodyKrajow_v14-0E.xsd`, `KodyWalut_v2-0E.xsd`, `StrukturyDanych_v12-0E.xsd`, `KodyUrzedowSkarbowychExWUS_v8-0E.xsd`, `KodyKrajowUE_v3-0E.xsd`, `KodyDzialowSpecjalnychProdukcjiRolnej_v2-0E.xsd`, `PIT_WOT(1)_Z_v2-0E.xsd`) były już w katalogu i mają bajt w bajt tę samą zawartość co wzór 14405 (`cmp`), więc nie zostały dodane drugi raz.
+
+Wszystkie zdalne odwołania rozwiązują się lokalnie: `src/tests/test_core_xsd_pit36.py` ładuje schemat z zablokowaną siecią.
+
+Wersja 3-1E dla PIT-36(32) jest przyjęta wyborem za właściciela: to jedyna wersja z wyróżnikiem obowiązującym od 1.01.2026 na crd.gov.pl. Wzór na 2027 dostanie osobny plik obok tego, nie podmianę.
+
+Główny schemat i trzy załączniki skali (`PIT_B(23)_Z36`, `PIT_BR(7)_Z36`, `PIT_O(31)_Z3X`) pobrano 16.12.2026 drugi raz i porównano bajt w bajt z kopią z wcześniejszego pobrania: sumy SHA-256 są równe. Pozostałe pliki pobrano tego samego dnia raz.
+
+| Plik | `targetNamespace` | Pobrano z | SHA-256 |
+|---|---|---|---|
+| `PIT-36(32)_v3-1E_schemat.xsd` | `http://crd.gov.pl/wzor/2026/10/13/14405/` | `http://crd.gov.pl/wzor/2026/10/13/14405/schemat.xsd` | `58eebf4c94caefe20409d7e56ba58fd8207e852e0f5a8918fb12e7476f85ee25` |
+| `PIT_B(23)_Z36_v1-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITB36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITB36/PIT_B(23)_Z36_v1-0E.xsd` | `349236e5389d4d57e765ebf562c1cb4a20363b37ed637e7f72004d40030b6ff0` |
+| `PIT_BR(7)_Z36_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITBR36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITBR36/PIT_BR(7)_Z36_v2-0E.xsd` | `58df806a37321c9b31bb7454db3564a8919dfdd718ac41e64dcbfd100ac1f320` |
+| `PIT_DS(6)_Z36_v3-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITDS36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITDS36/PIT_DS(6)_Z36_v3-0E.xsd` | `a2b623be5ef089da44d6329d87094f917d65a67a1f2551779ab5979eccf8d759` |
+| `PIT_IP(5)_Z36_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITIP36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITIP36/PIT_IP(5)_Z36_v2-0E.xsd` | `0b68b87a79025e2fd9cb20f3b7f6e14efbc3bcbf188d009c82e200cfa047fbe0` |
+| `SSE-R(5)_Z_v12-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSER/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSER/SSE-R(5)_Z_v12-0E.xsd` | `d5c00ac74811841368a30161d0aa5bd61c049c7304906a83ce1e2671889e9884` |
+| `PIT_O(31)_Z3X_v1-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO3X/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO3X/PIT_O(31)_Z3X_v1-0E.xsd` | `6d23de3b64945d4e5c36e02a1df3e8229b586467d453b0a0076cac0dd41717cf` |
+| `PIT_D(31)_Z_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITD/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITD/PIT_D(31)_Z_v2-0E.xsd` | `54b2a4122e9f92e8f1e032ca649b5b94bdff6e862ff98e018c1e7044d6fee164` |
+| `PIT-2K(9)_Z_v3-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT2K/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT2K/PIT-2K(9)_Z_v3-0E.xsd` | `d956ce6e9296e35d8c9e17f6771bdf47e523028490be6f3a93c6134c486d7ae1` |
+| `PIT_SE(5)_Z36_v1-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITSE36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITSE36/PIT_SE(5)_Z36_v1-0E.xsd` | `5ca1ece4afd7815f64b24be4882f67f04cba6f3697e4fc5f8de8f9055a427a5a` |
+| `PIT_M(10)_Z_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITM/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITM/PIT_M(10)_Z_v2-0E.xsd` | `d948ce696e69ffc1bb1c31726210144d4a70c3a2734e2c5bb4c71d38119e4814` |
+| `PIT_ZG(8)_Z36_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITZG36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITZG36/PIT_ZG(8)_Z36_v2-0E.xsd` | `7cc1e9bf75f6668619985ea31af2f3e036e23fc18782f936da3edc34b638dde9` |
+| `PIT_Z(11)_Z36_v3-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITZ36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITZ36/PIT_Z(11)_Z36_v3-0E.xsd` | `d8d1b815ecc678565abab5609a43acfec41dd58a8f370c62067d9f34c5e6b6eb` |
+| `PIT_MIT(2)_Z36_v6-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITMIT36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITMIT36/PIT_MIT(2)_Z36_v6-0E.xsd` | `a3daa39bcc5bd48d798128f1e0db9458ad9fbf0eaecd68903f4c2eb46d92a931` |
+| `PIT_PM(1)_Z36_v6-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITPM36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITPM36/PIT_PM(1)_Z36_v6-0E.xsd` | `6f7b169db64a9460af7b1a3e08d171b514ac18d7039cca1f78c5a21cb1321ca4` |
+| `PIT_NZI(1)_Z36_v6-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITNZI36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITNZI36/PIT_NZI(1)_Z36_v6-0E.xsd` | `93fde2feb524e192a69fdf5dc5022f79a97bfef0aea94e711de6467285928903` |
+| `SSE_A(2)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/SSE_A(2)_Z_v11-0E.xsd` | `0307ff7e66353ae1ef3b2ad0814789a9437e217a69190e5b81ed99d24c3fecdd` |
+| `SSE-R_A(3)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/SSE-R_A(3)_Z_v11-0E.xsd` | `4cf729ffdd4abe2d5a6fd9a857318073eb98bf6ae696e91402932a7418c788a8` |
+
+## PIT-28(28) — ryczałt od przychodów ewidencjonowanych, wzór 1-1E (od 2026)
+
+Wzór z crd.gov.pl (`http://crd.gov.pl/wzor/2026/09/14/14369/`, `schemat.xsd` i `wyr.xml` pobrane 16.12.2026). Wybór za właściciela: wzór 14369 z 14.09.2026, nie 14364 z 10.09.2026 (ten sam formularz, późniejsza wersja; 14364 nie jest w repo). Wyróżnik `wyr.xml` podaje `WaznoscWzoru` od 2026-06-10 i opis „PIT-28(28) ZEZNANIE O WYSOKOŚCI UZYSKANEGO PRZYCHODU, WYSOKOŚCI DOKONANYCH ODLICZEŃ I NALEŻNEGO RYCZAŁTU OD PRZYCHODÓW EWIDENCJONOWANYCH”, podstawa prawna: ustawa o zryczałtowanym podatku (Dz.U. 2025 poz. 843, z 2026 poz. 779). `kodSystemowy="PIT-28 (28)"`, `wersjaSchemy="1-1E"`, `Rok` z `minInclusive` 2026, więc za 2027 r. wzoru w programie nie ma i XML odmawia.
+
+Import domknięty: schemat główny wskazuje PIT/O(31) Z28 i PIT-28/B(20) (wspólnicy spółki cywilnej) oraz wspólne importy, które były już w katalogu i są bajt w bajt równe (`cmp`): `PIT_D(31)_Z_v2-0E.xsd`, `PIT-2K(9)_Z_v3-0E.xsd`, `ORD-ZU(3)_v12-0E.xsd`, `KodyUrzedowSkarbowychExWUS_v8-0E.xsd`, `KodyKrajow_v14-0E.xsd`, `KodyWalut_v2-0E.xsd`, `StrukturyDanych_v12-0E.xsd`. Program nie składa PIT/O ani PIT-28/B, więc te załączniki w XML nie występują; schematy są potrzebne tylko do kompilacji.
+
+Zdalne odwołania rozwiązują się lokalnie przez `uri_mapper` (`core/xsd.py`), bez sieci.
+
+| Plik | `targetNamespace` | Pobrano z | SHA-256 |
+|---|---|---|---|
+| `PIT-28(28)_v1-1E_schemat.xsd` | `http://crd.gov.pl/wzor/2026/09/14/14369/` | `http://crd.gov.pl/wzor/2026/09/14/14369/schemat.xsd` | `ab3f294489360ce4b7a251542083b75161109018bf4a24e67ee1a6dffa5c1c33` |
+| `PIT_O(31)_Z28_v1-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/PIT_O(31)_Z28_v1-0E.xsd` | `2d5090dff719b4701a89483d6248c2275abb713984e969ccd0a8a167984b7300` |
+| `PIT-28_B(20)_Z_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/PIT-28_B(20)_Z_v2-0E.xsd` | `2c050150d3fe806d3837338a477a1ab849ab95a4ed27ca3f5a4da56af9b5b860` |

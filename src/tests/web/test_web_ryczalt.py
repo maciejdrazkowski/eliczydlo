@@ -58,7 +58,7 @@ def test_strona_pokazuje_formularze_ewidencje_i_punkty(klient, csrf_sesji):
     assert odp.status_code == 200
     assert 'action="/ryczalt/przychod"' in odp.text
     assert 'action="/ryczalt/jpk-ewp"' in odp.text
-    assert "pkt 4 (program tego punktu nie przyjmuje)" in odp.text
+    assert "pkt 8 (program tego punktu nie przyjmuje)" in odp.text
     assert "Ewidencja —" in odp.text
 
 
@@ -72,7 +72,7 @@ def test_post_przychodu_zapisuje_wiersz_ze_stawka_i_dziennik(klient, csrf_sesji,
     assert liczba_dziennika(ustawienia, "ryczalt_przychod_dodaj") == 1
 
 
-@pytest.mark.parametrize(("punkt", "przepis"), [("1b", "Punkt 1 lit. b"), ("4", "Punkt 4"), ("8", "Punkt 8")])
+@pytest.mark.parametrize(("punkt", "przepis"), [("8", "Punkt 8")])
 def test_punkt_poza_wersja_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, punkt, przepis):
     odp = _przychod(klient, csrf_sesji, punkt=punkt)
     assert odp.status_code == 200
@@ -199,3 +199,23 @@ def test_jpk_okres_bez_wpisow_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
     assert "nie ma żadnego wpisu ewidencji" in odp.text
     assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 0
     assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "jpk").exists()
+
+
+def test_zeznanie_pit28_xml_odmawia_roku_bez_wzoru_bez_pliku(klient, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/ryczalt/pit28-xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2027"},
+    )
+    assert odp.status_code == 200
+    assert "Wzór PIT-28(28) obowiązuje za 2026" in odp.text
+    assert not (ustawienia.cfg.sciezka("eksport") / "2027-pit28.xml").exists()
+
+
+def test_zeznanie_pit28_xml_bez_adresu_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/ryczalt/pit28-xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"},
+    )
+    assert odp.status_code == 200
+    assert "podatki pit36-dane ustaw --rok 2026" in odp.text
+    assert not (ustawienia.cfg.sciezka("eksport") / "2026-pit28.xml").exists()

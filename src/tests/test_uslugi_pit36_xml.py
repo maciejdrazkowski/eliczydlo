@@ -1,0 +1,161 @@
+"""Usługa i polecenia CLI zeznania PIT-36(32) w XML: zapis pliku, odmowa bez danych
+adresowych, nazwa `.nieaktualny` po odmowie, dane wpisane poleceniem `pit36-dane`.
+
+Kwoty oczekiwane policzone ręcznie: dochód 150 000 zł na skali 2026 daje podatek
+0,12 × 120 000 + 0,32 × 30 000 − 3 600 = 20 400 zł (art. 27 ust. 1 ustawy o PIT).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import pit36_xml
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+
+ROK = 2026
+NS_PIT36 = "{http://crd.gov.pl/wzor/2026/10/13/14405/}"
+
+
+def _config(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir(exist_ok=True)
+    plik = tmp_path / "config.toml"
+    plik.write_text(
+        "[baza]\nmigracja_przy_starcie = true\n\n"
+        '[harmonogram]\nsystem = "schtasks"\n\n'
+        '[firma]\nnip = "1122003017"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n\n'
+        '[podatnik]\nimie = "Jan"\nnazwisko = "Testowy"\ndata_urodzenia = "1990-01-01"\n'
+        'email = "test@example.com"\nadres_zamieszkania = "ul. Testowa 1, 00-001 Testowo"\n\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\nbiezace = "biezace"\n\n'
+        '[jpk]\nkod_urzedu_skarbowego = "2210"\n',
+        encoding="utf-8",
+    )
+    return plik
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = core_config.wczytaj(sciezka_config=_config(tmp_path))
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
+    zasiej_pit11_bez_wyplat(conn, rok=ROK)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="2210",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac=f"{ROK}-01",
+        data_zdarzenia=date(ROK, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura testowa",
+        kwota_netto=Decimal("150000.00"),
+        nip_pracodawcow=[],
+    )
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{ROK}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0"))
+    yield cfg, conn
+    conn.close()
+
+
+_ADRES = pit36_xml.AdresPolski(
+    wojewodztwo="mazowieckie",
+    powiat="Testowy",
+    gmina="Testowo",
+    miejscowosc="Testowo",
+    kod_pocztowy="00-001",
+    nr_domu="1",
+    ulica="Testowa",
+)
+
+
+def test_usluga_zapisuje_plik_przechodzacy_xsd_i_zwraca_podatek(jdg):
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+
+    wynik = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+
+    assert wynik.sciezka == cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml"
+    assert wynik.podatek_nalezny == Decimal("20400")
+    assert wynik.podatek_do_zaplaty == Decimal("20400")
+    assert wynik.nadplata == Decimal("0")
+    bajty = wynik.sciezka.read_bytes()
+    assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / "PIT-36(32)_v3-1E_schemat.xsd").waliduj(bajty).ok
+    korzen = etree.fromstring(bajty)
+    assert korzen.find(f".//{NS_PIT36}P_306").text == "20400"
+    assert not (wynik.sciezka.parent / "2026-pit36.xml.tmp").exists()
+
+
+def test_bez_danych_adresowych_odmawia_i_nie_zapisuje_pliku(jdg):
+    cfg, conn = jdg
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+
+    assert blad.value.kod == "podatki.pit36_brak_danych"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").exists()
+
+
+def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(jdg):
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+    uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    conn.execute("DELETE FROM zeznanie_pit36_dane WHERE rok = ?", (ROK,))
+    conn.commit()
+
+    with pytest.raises(PodatkiError):
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+
+    katalog = cfg.sciezka("biezace") / "2026" / "deklaracje"
+    assert not (katalog / "2026-pit36.xml").exists()
+    assert (katalog / "2026-pit36.xml.nieaktualny").exists()
+
+
+def test_polecenie_pit36_dane_ustaw_i_xml(jdg, tmp_path: Path, capsys):
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(plik), "podatki", "pit36-dane", "ustaw", "--rok", "2026",
+            "--wojewodztwo", "mazowieckie", "--powiat", "Testowy", "--gmina", "Testowo",
+            "--miejscowosc", "Testowo", "--kod-pocztowy", "00-001", "--ulica", "Testowa",
+            "--nr-domu", "1",
+        ]
+    )
+    assert kod == 0, capsys.readouterr().out
+
+    kod = main(["--config", str(plik), "podatki", "pit36-xml", "--rok", "2026"])
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "Podatek należny (poz. 306): 20400 zł" in wyjscie

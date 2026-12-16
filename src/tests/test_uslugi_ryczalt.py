@@ -19,6 +19,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import ponow_oczekujace
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -174,7 +175,7 @@ def test_wpis_zapisuje_stawke_z_dnia_uzyskania_i_dziennik(baza):
     assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_dodaj'") == 1
 
 
-@pytest.mark.parametrize("punkt", ["4", "8", "1b", "9"])
+@pytest.mark.parametrize("punkt", ["8", "9"])
 def test_odmowa_punktu_nie_zostawia_wiersza(baza, punkt):
     _cfg_, conn = baza
     with pytest.raises(PodatkiError):
@@ -322,7 +323,8 @@ def test_punkty_do_wyboru_w_kolejnosci_artykulu_z_odmowami_widocznymi():
     assert [p for p, _ in punkty] == ["1", "1b", "2", "2a", "2b", "3", "4", "5", "6", "7", "8"]
     etykiety = dict(punkty)
     assert etykiety["1"] == "pkt 1"
-    assert etykiety["4"] == "pkt 4 (program tego punktu nie przyjmuje)"
+    assert etykiety["4"] == "pkt 4"
+    assert etykiety["8"] == "pkt 8 (program tego punktu nie przyjmuje)"
 
 
 # --- profil podatkowy (MEDIUM 5) ---
@@ -720,3 +722,102 @@ def test_lista_roku_odcina_wpis_z_pierwszego_dnia_nastepnego_roku(baza):
     _dodaj(conn, data_uzyskania=date(2027, 1, 1), dowod="FV/27")
     assert [w.numer_dowodu for w in uslugi_ryczalt.ewidencja(conn, 2026).wiersze] == ["FV/26"]
     assert [w.numer_dowodu for w in uslugi_ryczalt.ewidencja(conn, 2027).wiersze] == ["FV/27"]
+
+
+def test_zaliczka_miesiaca_odlicza_polowe_zaplaconej_zdrowotnej(baza):
+    # 10 000 zł w marcu, pkt 2b (12 %). Składka za luty zapłacona 20.03 (498,35 zł): odliczenie
+    # 249,18 zł, podatek (10 000 minus 249,18) × 12 % = 1 170,10 zł (art. 11 ust. 1a, art. 21 ust. 1).
+    _cfg, conn = baza
+    _dodaj(conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 1))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 3, 20),
+        okres="2026-02",
+        kwota=Decimal("498.35"),
+    )
+    wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert wynik.przychod == Decimal("10000")
+    assert wynik.odliczenie_zdrowotnej == Decimal("249.18")
+    assert wynik.zaliczka == Decimal("1170.10")
+
+
+def test_zaliczka_miesiaca_bez_wplaty_nie_odlicza(baza):
+    _cfg, conn = baza
+    _dodaj(conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 1))
+    wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert wynik.odliczenie_zdrowotnej == Decimal("0")
+    assert wynik.zaliczka == Decimal("1200.00")
+
+
+def test_skladka_zdrowotna_miesiaca_liczy_od_przychodu_narastajaco(baza):
+    _cfg, conn = baza
+    for m in range(1, 8):
+        _dodaj(conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
+    wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-07")
+    assert wynik.przychod_narastajaco == Decimal("80000")
+    assert wynik.skladka == Decimal("830.58")
+
+
+def test_rozliczenie_zdrowotnej_roku_z_przychodem_330000(baza):
+    # 8 638,04 zł należnych w miesiącach, roczna 17 940,48 zł, wpłacone 8 638,04 zł: dopłata 9 302,44 zł.
+    _cfg, conn = baza
+    for m in range(1, 13):
+        _dodaj(conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 12, 20),
+        okres="2026-12",
+        kwota=Decimal("8638.04"),
+    )
+    wynik = uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2026, miesiace=12)
+    assert wynik.przychod_roku == Decimal("330000")
+    assert wynik.skladka_roczna == Decimal("17940.48")
+    assert wynik.doplata == Decimal("9302.44")
+
+
+def test_rozliczenie_zdrowotnej_2027_odmawia_bez_przecietnego_wynagrodzenia(baza):
+    _cfg, conn = baza
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2027, miesiace=12)
+    assert blad.value.kod == "ryczalt.brak_przecietnego_wynagrodzenia"
+
+
+def test_pit28_roczny_sumuje_zaliczki_miesieczne_i_polowe_skladki(baza):
+    # Ten sam przykład co dla dopłaty: 330 000 zł, zapłacone 8 638,04 zł. Połowa składki
+    # odliczona od przychodu roku to 4 319,02 zł; zaliczki to suma dwunastu miesięcy z ewidencji.
+    _cfg, conn = baza
+    for m in range(1, 13):
+        _dodaj(conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 12, 20),
+        okres="2026-12",
+        kwota=Decimal("8638.04"),
+    )
+    wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
+    assert wynik.przychod_roku == Decimal("330000")
+    assert wynik.odliczenie_zdrowotnej_roku == Decimal("4319.02")
+    miesieczne = sum(
+        (uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=f"2026-{m:02d}").zaliczka for m in range(1, 13)),
+        Decimal("0"),
+    )
+    assert wynik.zaliczki_roku == miesieczne
+
+
+def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
+    wynik = uslugi_ryczalt.Pit28Ryczaltu(
+        rok=2026,
+        przychod_roku=Decimal("10000"),
+        zaliczki_roku=Decimal("1170.10"),
+        odliczenie_zdrowotnej_roku=Decimal("249.18"),
+        przychod_wg_stawki={Decimal("12"): Decimal("10000")},
+        przychod_pkt_4=Decimal("0"),
+        zaliczki_miesieczne=(Decimal("1170.10"),) + (Decimal("0"),) * 11,
+    )
+    tekst = uslugi_ryczalt.tekst_pit28(wynik)
+    assert "suma 12 miesięcy: 1170,10 zł" in tekst
+    assert "Odliczona połowa składki zdrowotnej (art. 11 ust. 1a): 249,18 zł" in tekst
+    assert "Symbol wpłaty zaliczki ryczałtu w mikrorachunku: PPE." in tekst

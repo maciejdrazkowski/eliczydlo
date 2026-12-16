@@ -89,6 +89,12 @@ def _strona(
     wynik_przychodu: dict[str, Any] | None = None,
     wynik_korekty: dict[str, Any] | None = None,
     wynik_jpk: dict[str, Any] | None = None,
+    wynik_zaliczki: dict[str, Any] | None = None,
+    wynik_zdrowotnej: dict[str, Any] | None = None,
+    wynik_rocznej: dict[str, Any] | None = None,
+    wynik_kwartalnej: dict[str, Any] | None = None,
+    wynik_pit28: dict[str, Any] | None = None,
+    wynik_pit28_xml: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
     # Bez `?rok=` strona pokazuje bieżący rok podatkowy; `?rok=RRRR` wybiera inny.
@@ -111,6 +117,12 @@ def _strona(
         "token_przychod": operacje.nowy_token(),
         "token_korekta": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
+        "token_zaliczka": operacje.nowy_token(),
+        "token_zdrowotna": operacje.nowy_token(),
+        "token_roczna": operacje.nowy_token(),
+        "token_kwartalna": operacje.nowy_token(),
+        "token_pit28": operacje.nowy_token(),
+        "token_pit28_xml": operacje.nowy_token(),
     }
     if wynik_przychodu is not None:
         kontekst["wynik_przychodu"] = wynik_przychodu
@@ -118,6 +130,18 @@ def _strona(
         kontekst["wynik_korekty"] = wynik_korekty
     if wynik_jpk is not None:
         kontekst["wynik_jpk"] = wynik_jpk
+    if wynik_zaliczki is not None:
+        kontekst["wynik_zaliczki"] = wynik_zaliczki
+    if wynik_zdrowotnej is not None:
+        kontekst["wynik_zdrowotnej"] = wynik_zdrowotnej
+    if wynik_rocznej is not None:
+        kontekst["wynik_rocznej"] = wynik_rocznej
+    if wynik_kwartalnej is not None:
+        kontekst["wynik_kwartalnej"] = wynik_kwartalnej
+    if wynik_pit28 is not None:
+        kontekst["wynik_pit28"] = wynik_pit28
+    if wynik_pit28_xml is not None:
+        kontekst["wynik_pit28_xml"] = wynik_pit28_xml
     return ekrany.strona_ekranu(request, kon, "ryczalt/ryczalt.html", kontekst, status=status)
 
 
@@ -135,6 +159,7 @@ def post_przychod(
     punkt: str = Form(""),
     dowod: str = Form(""),
     data_wpisu: str = Form(""),
+    podmiot_powiazany: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Dopisanie przychodu do ewidencji (ta sama usługa co CLI `ryczalt przychod dodaj`)."""
@@ -150,6 +175,7 @@ def post_przychod(
                 punkt=punkt,
                 numer_dowodu=dowod,
                 data_wpisu=_data_opcjonalna(data_wpisu),
+                podmiot_powiazany=podmiot_powiazany == "on",
                 kontekst=kon.kontekst("strona: przychód ryczałtu"),
             )
             return {
@@ -241,3 +267,206 @@ def post_jpk_ewp(
             wynik_jpk=_widok_wyniku(wynik, stan),
             status=409 if stan == "w_toku" else 200,
         )
+
+
+@router.post("/ryczalt/zaliczka")
+def post_zaliczka(
+    request: Request,
+    miesiac: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zaliczka ryczałtu za miesiąc po odliczeniu 50 % składki zdrowotnej (ta sama usługa co CLI
+    `ryczalt zaliczka`). Tylko czyta ewidencję; token chroni przed ponownym wysłaniem formularza."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zaliczka_ryczalt_miesiaca(
+                kon.cfg,
+                kon.conn,
+                miesiac=miesiac.strip(),
+                kontekst=kon.kontekst("strona: zaliczka ryczałtu"),
+            )
+            return {
+                "tekst": f"Za {wynik.miesiac}: przychód ewidencji {formaty.kwota(wynik.przychod)}, "
+                f"odliczenie 50 % składki zdrowotnej {formaty.kwota(wynik.odliczenie_zdrowotnej)}, "
+                f"zaliczka {formaty.kwota(wynik.zaliczka)}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zaliczka", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_zaliczki=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/zaliczka-kwartalna")
+def post_zaliczka_kwartalna(
+    request: Request,
+    rok: str = Form(""),
+    kwartal: str = Form(""),
+    kurs_euro: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zaliczka ryczałtu za kwartał (ta sama usługa co CLI `ryczalt zaliczka-kwartalna`). Kurs euro
+    podaje człowiek, bo sprawdzenie limitu z art. 21 ust. 1b go wymaga; web nie liczy kwot."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zaliczka_kwartalna_ryczalt(
+                kon.cfg,
+                kon.conn,
+                rok=_liczba(rok, "Rok"),
+                kwartal=_liczba(kwartal, "Kwartał"),
+                kurs_euro=kurs_euro,
+                kontekst=kon.kontekst("strona: zaliczka za kwartał ryczałtu"),
+            )
+            return {
+                "tekst": f"Za {wynik.rok} r., kwartał {wynik.kwartal}: zaliczka {formaty.kwota(wynik.zaliczka)}, "
+                f"termin {wynik.termin.isoformat()}. Podstawa: {wynik.podstawa}. Tytuł przelewu: {wynik.tytul_przelewu}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zaliczka_kwartalna", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_kwartalnej=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/zdrowotna")
+def post_zdrowotna(
+    request: Request,
+    miesiac: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Składka zdrowotna ryczałtu za miesiąc od przychodów narastająco (ta sama usługa co CLI
+    `ryczalt zdrowotna`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.skladka_zdrowotna_ryczalt_miesiaca(
+                kon.cfg,
+                kon.conn,
+                miesiac=miesiac.strip(),
+                kontekst=kon.kontekst("strona: składka zdrowotna ryczałtu"),
+            )
+            return {
+                "tekst": f"Składka zdrowotna za {wynik.miesiac}: {formaty.kwota(wynik.skladka)} "
+                f"(przychody narastająco {formaty.kwota(wynik.przychod_narastajaco)})."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zdrowotna", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_zdrowotnej=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/zdrowotna-roczna")
+def post_zdrowotna_roczna(
+    request: Request,
+    rok: str = Form(""),
+    miesiace: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Roczna składka zdrowotna ryczałtu i dopłata względem wpłat roku (ta sama usługa co CLI
+    `ryczalt zdrowotna-roczna`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            rok_liczba = _liczba(rok, "Rok")
+            miesiace_liczba = _liczba(miesiace, "Miesiące")
+            wynik = polecenia.rozliczenie_zdrowotnej_ryczalt_roku(
+                kon.cfg,
+                kon.conn,
+                rok=rok_liczba,
+                miesiace=miesiace_liczba,
+                kontekst=kon.kontekst("strona: roczna składka zdrowotna ryczałtu"),
+            )
+            return {
+                "tekst": f"Za {wynik.rok}: przychód {formaty.kwota(wynik.przychod_roku)}, składka roczna "
+                f"{formaty.kwota(wynik.skladka_roczna)}, zapłacono w roku {formaty.kwota(wynik.zaplacona)}, "
+                f"dopłata {formaty.kwota(wynik.doplata)} (ujemna oznacza nadpłatę)."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zdrowotna_roczna", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_rocznej=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/pit28-xml")
+def post_pit28_xml(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zeznanie PIT-28(28) w XML za rok do `dane/eksport` (ta sama usługa co CLI `ryczalt pit28 --xml`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            zeznanie = polecenia.zeznanie_pit28_ryczalt_xml(
+                kon.cfg,
+                kon.conn,
+                rok=_liczba(rok, "Rok"),
+                kontekst=kon.kontekst("strona: zeznanie PIT-28 ryczałtu"),
+            )
+            return {"tekst": uslugi_ryczalt.tekst_zeznania_pit28(zeznanie)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_pit28_xml=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/pit28")
+def post_pit28(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Wydruk PIT-28 za rok z ewidencji (ta sama usługa co CLI `ryczalt pit28`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.pit28_ryczalt_roku(
+                kon.cfg,
+                kon.conn,
+                rok=_liczba(rok, "Rok"),
+                kontekst=kon.kontekst("strona: wydruk PIT-28 ryczałtu"),
+            )
+            return {"tekst": uslugi_ryczalt.tekst_pit28(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_pit28=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+def _liczba(tekst: str, pole: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"{pole} musi być liczbą całkowitą.", kod="ryczalt.liczba_niepoprawna"
+        ) from None

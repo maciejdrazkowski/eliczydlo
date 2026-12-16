@@ -135,6 +135,11 @@ _CZESTOTLIWOSCI_JPK: tuple[tuple[str, str], ...] = (
     ("miesieczna", "Miesięczna"),
     ("kwartalna", "Kwartalna"),
 )
+# Sposób wpłat ryczałtu (art. 21 ust. 1 i 1a): pierwsza pozycja to reguła ustawy, więc domyślna.
+_WPLATY_RYCZALTU: tuple[tuple[str, str], ...] = (
+    ("miesieczna", "Miesięcznie (art. 21 ust. 1)"),
+    ("kwartalna", "Kwartalnie (art. 21 ust. 1a i 1b)"),
+)
 # Odpowiedź o metodzie kasowej (art. 21 ust. 1 ustawy o VAT): zamknięty zbiór tak/nie.
 _METODY_KASOWE: tuple[tuple[str, str], ...] = (
     ("tak", "Tak — metoda kasowa"),
@@ -178,6 +183,8 @@ class _ProfilDialog(QDialog):
 
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
+        self._wplaty_ryczaltu = QComboBox()
+        _wypelnij_combo(self._wplaty_ryczaltu, _WPLATY_RYCZALTU)
 
         # Bez wstępnego wyboru: odpowiedź o metodzie kasowej musi wpisać człowiek.
         self._metoda_kasowa = QComboBox()
@@ -211,6 +218,7 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Forma opodatkowania:", self._forma)
         uklad_formularza.addRow("Status VAT:", self._status_vat)
         uklad_formularza.addRow("Częstotliwość JPK:", self._czestotliwosc_jpk)
+        uklad_formularza.addRow("Wpłaty ryczałtu (art. 21 ust. 1 i 1a):", self._wplaty_ryczaltu)
         uklad_formularza.addRow("Metoda kasowa (art. 21, przy kwartalnym JPK):", self._metoda_kasowa)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
@@ -279,6 +287,9 @@ class _ProfilDialog(QDialog):
 
     def czestotliwosc_jpk(self) -> str:
         return str(self._czestotliwosc_jpk.currentData())
+
+    def wplaty_ryczaltu(self) -> str:
+        return str(self._wplaty_ryczaltu.currentData())
 
     def metoda_kasowa(self) -> bool | None:
         # `None` = brak wyboru; czy profil go wymaga, rozstrzyga usługa (kwartalny), nie okno.
@@ -747,6 +758,7 @@ class EkranProfilePodatkowe(QWidget):
                 ("Forma opodatkowania", profil.etykieta_formy),
                 ("Status VAT", profil.status_vat),
                 ("Częstotliwość JPK", profil.czestotliwosc_jpk),
+                ("Wpłaty ryczałtu", "kwartalne" if profil.wplaty_ryczaltu == "kwartalna" else "miesięczne"),
                 ("Metoda kasowa (art. 21)", podatki_profil.etykieta_metody_kasowej(profil.metoda_kasowa)),
                 ("Urząd skarbowy", _etykieta_urzedu(profil)),
             )
@@ -803,6 +815,7 @@ class EkranProfilePodatkowe(QWidget):
             nip_urzedu=dialog.nip_urzedu(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
+            wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
         )
 
     def _zawies_dzialalnosc(self) -> None:
@@ -865,6 +878,7 @@ class EkranProfilePodatkowe(QWidget):
             nip_urzedu=dialog.nip_urzedu(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
+            wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
         )
 
     def _ustaw_metode_kasowa(self) -> None:

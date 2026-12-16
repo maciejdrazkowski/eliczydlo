@@ -255,11 +255,13 @@ def test_raport_gotowosci_mowi_wprost_o_odmowie_i_nazywa_zrodla():
     assert "ZUS" in tekst, "wydruk ma nazwać źródło, w którym szukać kwoty"
     assert "Obwieszczenie" in tekst
 
-    # Grudzień 2026 to ostatni dzień „czysty": wszystkie klucze znane,
-    # wydruk nie straszy.
+    # Grudzień 2026 to ostatni dzień „czysty”: nic nie trzeba zdobyć, wydruk nie straszy.
+    # Klucze zaczynające się 1.01.2027 (punkt 1 lit. b, stawka podmiotu powiązanego przy punkcie 4)
+    # są w wydruku jako BRAK bez zadania do wykonania, bo przepis dla 2026 r. ich nie zna.
     czysty = "\n".join(rejestr_regul.raport_gotowosci(date(2026, 12, 1)))
     assert "ODMÓWI" not in czysty
-    assert "BRAK " not in czysty
+    assert "DO ZDOBYCIA" not in czysty
+    assert "ryczalt_stawka_pkt_1b" in czysty
 
     # Od 2027 r. brakuje FP+FS (ustawy budżetowe) — raport mówi to wprost i każe szukać ustawy budżetowej.
     czeka_na_ustawe = "\n".join(rejestr_regul.raport_gotowosci(date(2027, 7, 1)))
