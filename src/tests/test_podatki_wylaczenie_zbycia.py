@@ -581,7 +581,7 @@ def test_zbycie_w_zawieszeniu_odejmuje_wartosc_raz_bez_faktury(conn: sqlite3.Con
     # Zbycie (art. 81 ust. 2zd pkt 3): −40 000,00 przychodu, +5 800,00 kosztu.
     # Odpis IX przypada w zawieszeniu, więc pkt 1 wyłącza go z podstawy: +100,00.
     # Podstawa = 134 000,00 − 40 000,00 + 5 800,00 + 100,00 = 99 900,00.
-    # Błąd sprzed poprawki dawał 65 700,00: zbycie odejmowane dwa razy (−34 200,00 i −34 100,00 z filtra).
+    # Błąd sprzed poprawki dawał 65 700,00 (zmierzone na origin/main): podstawa o 34 200,00 niższa.
     _zawieszenie_wrzesien(conn)
     _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
     srodek_id = _srodek_z_odpisami(conn)
