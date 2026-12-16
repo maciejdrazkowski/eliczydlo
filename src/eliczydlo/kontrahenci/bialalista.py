@@ -27,6 +27,7 @@ from decimal import Decimal
 import httpx
 
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.podatki import rejestr_regul
 
 _BASE_URL = "https://wykazpodatnikowvat.mf.gov.pl/api/search/nip"
 _BASE_URL_RACHUNEK = "https://wykazpodatnikowvat.mf.gov.pl/api/check/nip"
@@ -131,25 +132,10 @@ def sprawdz(
     )
 
 
-#: Próg z art. 22p ust. 1 ustawy o PIT i art. 19 Prawa przedsiębiorców:
-#: płatność za jednorazową transakcję o wartości PRZEKRACZAJĄCĄ 15 000 zł
-#: (dokładnie 15 000 zł progu nie przekracza) musi iść na rachunek z
-#: wykazu MF, inaczej koszt WYPADA z kosztów uzyskania przychodu. Nie
-#: jest to kara umowna ani ryzyko — to podatek do dopłaty, liczony od
-#: pełnej kwoty faktury.
-PROG_WERYFIKACJI_RACHUNKU = Decimal("15000")
-
-#: Pierwszy dzień nowego brzmienia art. 22p ustawy o PIT i art. 15d ustawy
-#: o CIT. Stała, a nie wpis rejestru reguł: DU/2026/1371 art. 3 ust. 2 wskazuje
-#: jednorazową granicę dla faktur, a nie kwotę ani stawkę wracającą co rok.
-#: Do płatności z faktury wystawionej przed tą datą stosuje się brzmienie
-#: dotychczasowe. Nowe brzmienie art. 22p i art. 15d obowiązuje od 1.01.2027
-#: (art. 6 ustawy zmieniającej).
-DZIEN_NOWEGO_BRZMIENIA_22P = date(2027, 1, 1)
-
-#: Termin na zawiadomienie ZAW-NR liczony od dnia zlecenia przelewu
-#: (art. 22p ust. 4 pkt 1 ustawy o PIT, art. 117ba § 3 pkt 2 Ordynacji).
-DNI_NA_ZAW_NR = 7
+#: Próg transakcji, termin ZAW-NR i skutek płatności spoza wykazu są w rejestrze reguł.
+#: Próg 15 000 zł jest w art. 19 pkt 2 Prawa przedsiębiorców, a art. 22p PIT i art. 15d CIT
+#: wiążą z nim skutek kosztowy. Brzmienie art. 22p i art. 15d od 1.01.2027 zmienia DU/2026/1371
+#: (art. 3 ust. 2): do płatności z faktury wystawionej wcześniej stosuje się dawne brzmienie.
 
 #: Skutek zapłaty na rachunek spoza wykazu. Jeden tekst dla kontroli przed
 #: przelewem i dla komunikatu o rachunku, żeby oba mówiły to samo.
@@ -327,7 +313,8 @@ def komunikat_kosztu(
     Wyłączenie liczy się w miesiącu płatności. Komunikat nie ocenia
     płatności MPP (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026); to
     osobna kontrola przelewu."""
-    if brutto <= PROG_WERYFIKACJI_RACHUNKU:
+    prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_wystawienia)
+    if brutto <= prog:
         return KomunikatKosztu(
             wylaczenia=(),
             ostrzezenia=(),
@@ -337,7 +324,12 @@ def komunikat_kosztu(
             ),
         )
 
-    przed_zmiana = data_wystawienia < DZIEN_NOWEGO_BRZMIENIA_22P
+    przed_zmiana = (
+        rejestr_regul.wartosc(
+            rejestr_regul.BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT, data_wystawienia
+        )
+        == 1
+    )
     wylaczone: dict[tuple[int, int], Decimal] = {}
     ostrzezenia: list[str] = []
     for p in platnosci:
@@ -346,15 +338,16 @@ def komunikat_kosztu(
                 wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
             )
             continue
+        dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.data))
         zaw_nr_w_terminie = (
-            p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= DNI_NA_ZAW_NR
+            p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= dni_zaw
         )
         if p.w_wykazie:
             continue
         if not zaw_nr_w_terminie:
             ostrzezenia.append(
                 f"Zapłata {formatuj_kwote(p.kwota)} zł z {p.data.isoformat()} na "
-                "rachunek spoza wykazu MF bez ZAW-NR w ciągu 7 dni od zlecenia "
+                f"rachunek spoza wykazu MF bez ZAW-NR w ciągu {dni_zaw} dni od zlecenia "
                 "przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )

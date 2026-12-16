@@ -37,9 +37,12 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 
-#: Termin na wystawienie faktury za usługę budowlaną — art. 106i ust. 3
-#: pkt 1 ustawy o VAT: 30 dni od dnia wykonania usługi.
-TERMIN_FAKTURY_BUDOWLANEJ = timedelta(days=30)
+from eliczydlo.podatki import rejestr_regul
+
+def _termin_faktury_budowlanej(dzien: date) -> timedelta:
+    """Termin na wystawienie faktury za usługę budowlaną: dni od dnia wykonania usługi
+    (art. 106i ust. 3 pkt 1 ustawy o VAT), czytane z rejestru reguł na dzień wykonania."""
+    return timedelta(days=int(rejestr_regul.wartosc(rejestr_regul.VAT_DNI_FAKTURY_BUDOWLANEJ, dzien)))
 
 
 def data_przychodu_pit(
@@ -105,7 +108,7 @@ def data_obowiazku_vat(
         return obowiazek_wdt(data_wykonania, data_wystawienia)
     if not usluga_budowlana:
         return data_wykonania
-    return min(data_wystawienia, data_wykonania + TERMIN_FAKTURY_BUDOWLANEJ)
+    return min(data_wystawienia, data_wykonania + _termin_faktury_budowlanej(data_wykonania))
 
 
 def termin_wystawienia_faktury(data_sprzedazy: date, *, usluga_budowlana: bool) -> date:
@@ -114,7 +117,7 @@ def termin_wystawienia_faktury(data_sprzedazy: date, *, usluga_budowlana: bool) 
     Usługa budowlana: 30 dni od dnia wykonania (ust. 3 pkt 1). Terminu nie przesuwa się na dzień
     roboczy."""
     if usluga_budowlana:
-        return data_sprzedazy + TERMIN_FAKTURY_BUDOWLANEJ
+        return data_sprzedazy + _termin_faktury_budowlanej(data_sprzedazy)
     if data_sprzedazy.month == 12:
         return date(data_sprzedazy.year + 1, 1, 15)
     return date(data_sprzedazy.year, data_sprzedazy.month + 1, 15)
