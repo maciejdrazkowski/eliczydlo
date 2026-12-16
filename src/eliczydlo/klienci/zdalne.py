@@ -344,6 +344,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "wystaw_wezwanie_do_zaplaty",
     "zadekretuj_fakture_sprzedazy",
     "zadekretuj_fakture_zakupu",
+    "zadekretuj_fakture_zakupu_z_formularza",
     "zaksieguj_fakture_zakupu",
     "zaksieguj_liste_plac",
     "zaksieguj_odpis",
