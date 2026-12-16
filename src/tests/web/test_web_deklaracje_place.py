@@ -280,3 +280,55 @@ def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawi
     assert "podatek 19 % 950 zł" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT pit_grosze FROM odsetki_wspolnika") == [(95000,)]
 
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+def test_pozyczka_od_wspolnika_zapisuje_wiersz_i_komunikat_zwolnienia(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="od_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="20000",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert "zwolniona z PCC" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("od_wspolnika", 2000000)]
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="dla_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="50000,50",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "płaci wspólnik" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("dla_wspolnika", 5000050)]
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+def test_pozyczka_nieznany_kierunek_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="kto_wie",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="20000",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Nieznany kierunek" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]

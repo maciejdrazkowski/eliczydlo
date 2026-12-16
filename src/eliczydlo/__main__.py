@@ -3455,11 +3455,11 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
     """Wpis czynności cywilnoprawnej JDG; PCC i termin liczy usługa, nie CLI."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 
     cfg, conn = _otworz_baze(args)
     try:
-        czynnosc = polecenia.zapisz_czynnosc_cywilnoprawna(
+        czynnosc = uslugi_czynnosci.zapisz(
             cfg,
             conn,
             rodzaj=args.rodzaj,
@@ -3487,13 +3487,10 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
 def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
     """Wypisuje wpisane czynności cywilnoprawne JDG z podatkiem."""
     from eliczydlo.core.kwoty import formatuj_kwote
-    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 
     cfg, conn = _otworz_baze(args)
-    czynnosci = polecenia.stan_czynnosci_cywilnoprawnych(
-        cfg, conn, kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne lista")
-    )
+    czynnosci = uslugi_czynnosci.czynnosci(conn)
     if not czynnosci:
         print("Nie ma wpisanych czynności cywilnoprawnych.")
     for czynnosc in czynnosci:
@@ -10192,6 +10189,31 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+            conn,
+            kontekst=_kontekst(cfg, "place pozyczka-wspolnika"),
+            kierunek=args.kierunek,
+            wspolnik=args.wspolnik,
+            data=args.data,
+            kwota=args.kwota,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Pożyczka między spółką a wspólnikiem zapisana (wpis {wynik.id}): {wynik.kwota:.2f} zł "
+        f"z {wynik.data.strftime('%d.%m.%Y')}. {wynik.komunikat}"
+    )
+    return 0
+
+
 def _polecenie_place_pit8(args: argparse.Namespace) -> int:
     from eliczydlo.podatki import pit8ar as podatki_pit8ar
 
@@ -15299,6 +15321,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty odsetek; bez niego program odmawia",
     )
+    from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+
+    place_pozyczka = place_sub.add_parser(
+        "pozyczka-wspolnika",
+        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika, a dla wspólnika 0,5 %% płaci wspólnik (PCC art. 4 pkt 7)",
+    )
+    place_pozyczka.add_argument(
+        "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
+        help="od_wspolnika: wspólnik pożycza spółce; dla_wspolnika: spółka pożycza wspólnikowi",
+    )
+    place_pozyczka.add_argument("--wspolnik", required=True, metavar="NAZWA")
+    place_pozyczka.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
+    place_pozyczka.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
     place_pit8 = place_sub.add_parser(
         "pit8", help="PIT-8AR i PIT-8C: program ich nie wystawia, podaje, gdzie złożyć"
     )
@@ -16291,6 +16326,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_dywidenda(args)
         if args.place_polecenie == "odsetki-wspolnika":
             return _polecenie_place_odsetki_wspolnika(args)
+        if args.place_polecenie == "pozyczka-wspolnika":
+            return _polecenie_place_pozyczka_wspolnika(args)
         if args.place_polecenie == "pit8":
             return _polecenie_place_pit8(args)
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:

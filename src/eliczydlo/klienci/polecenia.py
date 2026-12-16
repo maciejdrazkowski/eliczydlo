@@ -185,6 +185,7 @@ from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -4654,6 +4655,29 @@ def zapisz_odsetki_wspolnika(
         wspolnik=wspolnik,
         kwota=kwota,
         data_wyplaty=data_wyplaty,
+    )
+
+
+def zapisz_pozyczke_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kierunek: str,
+    wspolnik: str,
+    data: date,
+    kwota: Decimal,
+) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
+    """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
+    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `cfg` jak przy dywidendzie."""
+    return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+        conn,
+        kontekst=kontekst,
+        kierunek=kierunek,
+        wspolnik=wspolnik,
+        data=data,
+        kwota=kwota,
     )
 
 

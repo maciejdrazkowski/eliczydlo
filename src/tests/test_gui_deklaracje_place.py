@@ -21,6 +21,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import deklaracje_place as modul_ekranu
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace, _AdresDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import pcc
+from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
@@ -256,3 +258,37 @@ def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch
 
     assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
 
+
+
+def test_przyciski_wspolnika_sa_w_oknie(qtbot, watek):
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+
+    # Przyciski spółki i wspólnika muszą być w układzie okna, a nie tylko utworzone.
+    for przycisk in (ekran._przycisk_dywidenda, ekran._przycisk_odsetki, ekran._przycisk_pozyczka):
+        assert przycisk.parent() is not None
+
+
+def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(["Wspólnik Pierwszy", "2027-03-10", "20000"])
+    monkeypatch.setattr(
+        QInputDialog,
+        "getItem",
+        lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_OD_WSPOLNIKA], True),
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+
+    ekran._pozyczka_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert "zwolniona z PCC" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
