@@ -22,6 +22,7 @@
     <input type="text" id="dowod-przychodu" name="dowod" required autocomplete="off">
     <label for="data-wpisu-przychodu">Data wpisu (puste znaczy dziś)</label>
     <input type="date" id="data-wpisu-przychodu" name="data_wpisu">
+    <label><input type="checkbox" id="przychod-podmiot" name="podmiot_powiazany" value="on"> Przychód od podmiotu powiązanego (wymagane dla punktu 1b; dla punktu 4 od 1.01.2027 r. stawka 15 % od nadwyżki progu)</label>
     <button type="submit" id="przycisk-przychod">Dopisz przychód</button>
   </form>
 </section>
@@ -70,6 +71,47 @@
     <label><input type="checkbox" id="jpk-pierwsze" name="pierwsze_zlozenie" value="on"> Pierwsze złożenie (CelZlozenia 1): tylko za pełny, zakończony rok, za który podatnik ma obowiązek JPK_EWP</label>
     <label><input type="checkbox" id="jpk-korekta" name="korekta" value="on"> Korekta (CelZlozenia 2): tylko za rok z pierwszym plikiem w dzienniku</label>
     <button type="submit" id="przycisk-jpk">Wygeneruj JPK_EWP(4)</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zaliczka">
+  <div class="karta-naglowek"><h2 id="naglowek-zaliczka">Zaliczka za miesiąc</h2></div>
+  <p class="przytlumiony">Zaliczka ryczałtu z ewidencji po odliczeniu 50 % składki zdrowotnej zapłaconej do końca miesiąca (art. 21 ust. 1 i art. 11 ust. 1a).</p>
+  {% if wynik_zaliczki %}{{ komunikat("blad" if wynik_zaliczki.blad else "ok", wynik_zaliczki.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/zaliczka">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zaliczka }}">
+    <label for="zaliczka-miesiac">Miesiąc (RRRR-MM)</label>
+    <input type="text" id="zaliczka-miesiac" name="miesiac" required autocomplete="off" placeholder="2026-03">
+    <button type="submit" id="przycisk-zaliczka">Policz zaliczkę</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zdrowotna">
+  <div class="karta-naglowek"><h2 id="naglowek-zdrowotna">Składka zdrowotna za miesiąc</h2></div>
+  <p class="przytlumiony">Składka liczy się od przychodów narastająco od 1 stycznia do końca wskazanego miesiąca (art. 81 ust. 2f).</p>
+  {% if wynik_zdrowotnej %}{{ komunikat("blad" if wynik_zdrowotnej.blad else "ok", wynik_zdrowotnej.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/zdrowotna">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zdrowotna }}">
+    <label for="zdrowotna-miesiac">Miesiąc (RRRR-MM)</label>
+    <input type="text" id="zdrowotna-miesiac" name="miesiac" required autocomplete="off" placeholder="2026-03">
+    <button type="submit" id="przycisk-zdrowotna">Policz składkę</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zdrowotna-roczna">
+  <div class="karta-naglowek"><h2 id="naglowek-zdrowotna-roczna">Roczna składka zdrowotna i dopłata</h2></div>
+  <p class="przytlumiony">Podaj liczbę miesięcy podlegania ubezpieczeniu w roku: program jej nie wyprowadza z ewidencji (art. 81 ust. 2e i 2g).</p>
+  {% if wynik_rocznej %}{{ komunikat("blad" if wynik_rocznej.blad else "ok", wynik_rocznej.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/zdrowotna-roczna">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_roczna }}">
+    <label for="roczna-rok">Rok</label>
+    <input type="text" id="roczna-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
+    <label for="roczna-miesiace">Miesiące podlegania ubezpieczeniu (1 do 12)</label>
+    <input type="text" id="roczna-miesiace" name="miesiace" required inputmode="numeric" autocomplete="off" placeholder="12">
+    <button type="submit" id="przycisk-roczna">Policz rozliczenie roczne</button>
   </form>
 </section>
 {% endblock %}

@@ -7009,6 +7009,42 @@ def skoryguj_przychod_ryczalt(
     )
 
 
+def zaliczka_ryczalt_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    miesiac: str,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.ZaliczkaRyczaltu:
+    """Zaliczka ryczałtu za miesiąc z ewidencji (art. 21 ust. 1 i art. 11 ust. 1a). Okno, strona
+    i CLI `ryczalt zaliczka` wołają tę samą usługę."""
+    return uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=miesiac)
+
+
+def skladka_zdrowotna_ryczalt_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    miesiac: str,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.SkladkaZdrowotnaRyczaltu:
+    """Składka zdrowotna ryczałtu za miesiąc (art. 81 ust. 2f). Ta sama usługa co CLI `ryczalt zdrowotna`."""
+    return uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=miesiac)
+
+
+def rozliczenie_zdrowotnej_ryczalt_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiace: int,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.RozliczenieZdrowotnejRyczaltu:
+    """Roczna składka zdrowotna ryczałtu i dopłata (art. 81 ust. 2e i 2g). Ta sama usługa co CLI
+    `ryczalt zdrowotna-roczna`."""
+    return uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=rok, miesiace=miesiace)
+
+
 def zapisz_jpk_ewp(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

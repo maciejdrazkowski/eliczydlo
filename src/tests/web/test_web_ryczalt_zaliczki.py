@@ -1,0 +1,141 @@
+"""Ekran „Ryczałt" na stronie: zaliczka za miesiąc, składka zdrowotna za miesiąc i roczne
+rozliczenie składki zdrowotnej (te same usługi co CLI `ryczalt zaliczka|zdrowotna|zdrowotna-roczna`),
+oraz flaga podmiotu powiązanego przy dopisaniu przychodu.
+
+Wartości liczone ręcznie z przepisu: pkt 2b 12 % (art. 12 ust. 1 pkt 2b); składka zdrowotna za
+miesiąc z przychodem narastająco 1 000 zł: 9 228,64 zł × 60 % = 5 537,18 zł (grosz), × 9 % = 498,35 zł
+(art. 81 ust. 2e pkt 1 i 2f pkt 1); roczna przy 10 000 zł i 12 miesiącach: 9 228,64 zł × 60 % × 12
+= 66 446,21 zł podstawa (grosz), × 9 % = 5 980,16 zł.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from tests.conftest import kontekst_testowy
+
+TOKEN_ZALICZKA = "token-zaliczka-0123456789abcdef"
+TOKEN_ZDROWOTNA = "token-zdrowotna-0123456789abcdef"
+TOKEN_ROCZNA = "token-roczna-0123456789abcdef"
+TOKEN_PRZYCHOD = "token-przychod-0123456789abcdef"
+
+
+@pytest.fixture(autouse=True)
+def profil_ryczalt(baza_ksiegowa):
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+
+def _przychod_2026(baza_ksiegowa, *, kwota: str, punkt: str = "2b", dowod: str = "FV/1") -> None:
+    uslugi_ryczalt.dodaj_przychod(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal(kwota),
+        punkt=punkt,
+        numer_dowodu=dowod,
+        data_wpisu=date(2026, 3, 1),
+        dzisiaj=date(2027, 1, 10),
+    )
+
+
+def test_strona_pokazuje_trzy_nowe_formularze(klient, csrf_sesji):
+    odp = klient.get("/ryczalt")
+    assert odp.status_code == 200
+    assert 'action="/ryczalt/zaliczka"' in odp.text
+    assert 'action="/ryczalt/zdrowotna"' in odp.text
+    assert 'action="/ryczalt/zdrowotna-roczna"' in odp.text
+    assert 'name="podmiot_powiazany"' in odp.text
+
+
+def test_zaliczka_za_miesiac_liczy_12_procent_z_ewidencji(klient, csrf_sesji, baza_ksiegowa):
+    _przychod_2026(baza_ksiegowa, kwota="1000")
+    odp = klient.post(
+        "/ryczalt/zaliczka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZALICZKA, "miesiac": "2026-03"},
+    )
+    assert odp.status_code == 200
+    # 1 000 zł × 12 % = 120,00 zł; bez składki zdrowotnej w 2026 r. odliczenie wynosi 0.
+    assert "zaliczka 120,00" in odp.text
+
+
+def test_skladka_zdrowotna_miesieczna_z_przychodu_narastajaco(klient, csrf_sesji, baza_ksiegowa):
+    _przychod_2026(baza_ksiegowa, kwota="1000")
+    odp = klient.post(
+        "/ryczalt/zdrowotna",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZDROWOTNA, "miesiac": "2026-03"},
+    )
+    assert odp.status_code == 200
+    assert "498,35" in odp.text
+
+
+def test_rozliczenie_roczne_zdrowotnej_pokazuje_dopłate(klient, csrf_sesji, baza_ksiegowa):
+    _przychod_2026(baza_ksiegowa, kwota="10000")
+    odp = klient.post(
+        "/ryczalt/zdrowotna-roczna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_ROCZNA,
+            "rok": "2026",
+            "miesiace": "12",
+        },
+    )
+    assert odp.status_code == 200
+    assert "980,16" in odp.text
+
+
+def test_zaliczka_zla_miesiac_pokazuje_odmowe_bez_500(klient, csrf_sesji):
+    odp = klient.post(
+        "/ryczalt/zaliczka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZALICZKA, "miesiac": "2026-13"},
+    )
+    assert odp.status_code == 200
+    assert "01 do 12" in odp.text
+
+
+def test_punkt_1b_bez_flagi_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post(
+        "/ryczalt/przychod",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_PRZYCHOD,
+            "data": "2026-03-01",
+            "kwota": "1000,00",
+            "punkt": "1b",
+            "dowod": "FV/1b",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zaznacz flagę podmiotu powiązanego" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0] == 0
+
+
+def test_punkt_1b_z_flaga_przed_2027_odmawia_z_data_obowiazywania(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post(
+        "/ryczalt/przychod",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_PRZYCHOD,
+            "data": "2026-03-01",
+            "kwota": "1000,00",
+            "punkt": "1b",
+            "dowod": "FV/1b",
+            "podmiot_powiazany": "on",
+        },
+    )
+    assert odp.status_code == 200
+    assert "obowiązuje od 1.01.2027" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0] == 0
