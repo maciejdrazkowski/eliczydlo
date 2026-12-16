@@ -344,6 +344,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_profil_podatkowy",
     "zapisz_zawieszenie",
     "usun_zawieszenie",
+    "ustaw_przychody_kasowe_zawieszenia",
     "ustal_kartoteke_vat_spolki",
     "wpisz_pojazd_vat",
     "zmiana_przeznaczenia_vat",

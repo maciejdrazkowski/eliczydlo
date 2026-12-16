@@ -892,3 +892,55 @@ def test_rozjazd_sald_wyciagu_daje_pozycje_z_kwota_roznicy(
     assert "30,00" in next(
         p for p in po.pozycje if p.identyfikator.startswith("saldo:")
     ).zdanie
+
+
+def _ma_termin(terminy, fragment: str, data: date) -> bool:
+    return any(t.data == data and fragment in t.opis for t in terminy)
+
+
+DRA_MIESIECZNA = "ZUS DRA i składka zdrowotna za poprzedni miesiąc"
+
+
+def test_jdg_zakonczona_zostawia_dra_za_miesiac_zakonczenia_a_nastepnej_nie_rodzi(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path
+):
+    """Działalność kończy się 15.06.2027: DRA za czerwiec (termin 20.07.2027) zostaje,
+    a DRA za lipiec (termin 20.08.2027) nie powstaje. Bez daty zakończenia DRA za lipiec
+    jest w zestawie, więc test pokazuje, że to zakończenie go wycina."""
+    zakonczona = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 6, 15)},
+        },
+    )
+    # DRA za maj (termin 20.06, przesunięty na 21.06) jest najbliższy do 21.06; za czerwiec od 22.06.
+    assert _ma_termin(skrzynka.terminy_podmiotu(zakonczona, conn, date(2027, 6, 22)), DRA_MIESIECZNA, date(2027, 7, 20))
+    po = skrzynka.terminy_podmiotu(zakonczona, conn, date(2027, 7, 21))
+    assert not any(t.opis.startswith(DRA_MIESIECZNA) for t in po)
+    assert any(t.opis.startswith("Zeznanie PIT-36L za 2027") for t in po)
+    assert _ma_termin(skrzynka.terminy_podmiotu(cfg, conn, date(2027, 7, 21)), DRA_MIESIECZNA, date(2027, 8, 20))
+
+
+def test_jdg_zakonczona_nie_zalega_za_miesiace_po_zakonczeniu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path
+):
+    """Zaległości liczą się od początku działalności do dziś. Bez daty zakończenia DRA za
+    lipiec 2027 zalega (kontrola). Z zakończeniem 15.06.2027 zalega już tylko to, co przypadało
+    do tego dnia: DRA za czerwiec zostaje, za lipiec znika."""
+    zakonczona = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 6, 15)},
+        },
+    )
+    dzisiaj = date(2027, 9, 1)
+
+    # DRA za lipiec (termin 20.08) jest po terminie 1.09; za sierpień (termin 20.09) jeszcze nie.
+    kontrola = [p.tytul for p in skrzynka._pozycje_zaleglosci(cfg, conn, dzisiaj)]
+    assert any("ZUS DRA" in tytul and "za 2027-07" in tytul for tytul in kontrola), kontrola
+
+    tytuly = [p.tytul for p in skrzynka._pozycje_zaleglosci(zakonczona, conn, dzisiaj)]
+    assert any("ZUS DRA" in tytul and "za 2027-06" in tytul for tytul in tytuly), tytuly
+    assert not any("za 2027-07" in tytul for tytul in tytuly), tytuly

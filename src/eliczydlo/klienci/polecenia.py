@@ -2799,6 +2799,22 @@ def usun_zawieszenie(
     uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
 
 
+def ustaw_przychody_kasowe_zawieszenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    kasowe: bool,
+) -> None:
+    """„Metoda kasowa w okresie zawieszenia” (ekran profili podatkowych, strona): ta sama
+    funkcja co CLI `podatki zawieszenie ustaw-kasowe`, `uslugi.zawieszenie.ustaw_przychody_kasowe`.
+    Odpowiedź decyduje, czy przychody i koszty tego okresu zostają w podstawie rocznej składki."""
+    uslugi_zawieszenie.ustaw_przychody_kasowe(
+        cfg, conn, kontekst, zawieszenie_id, kasowe=kasowe
+    )
+
+
 def pobierz_historie_profilu_podatkowego(
     cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int, *, kontekst: Kontekst
 ) -> tuple[WpisHistorii, ...]:
@@ -3410,7 +3426,7 @@ def zapisz_zdarzenie_podmiotu(
     oplaty: str | None = None,
     bilans: date | None = None,
 ) -> uslugi_zdarzenia.Zdarzenie:
-    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała) z okna, strony i CLI.
+    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała, wykreślenie z KRS) z okna, strony i CLI.
     Ta sama usługa co `zdarzenia dodaj`; kwoty w złotych jako napisy, terminy
     liczy skrzynka z dziennika."""
     return uslugi_zdarzenia.zapisz_zdarzenie(
