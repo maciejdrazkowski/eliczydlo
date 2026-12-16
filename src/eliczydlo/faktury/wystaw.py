@@ -136,7 +136,8 @@ class WynikWystawienia:
     #: `offline` (brak uwierzytelnienia w ogóle) i w normalnym przebiegu
     #: online (DPAPI/self-signed testowy).
     ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
-    #: Przypomnienie o informacji podsumowującej VAT UE przy 0 WDT i np II (`DaneFaktury.ostrzezenia_vat_ue`).
+    #: Ostrzeżenia VAT UE (`DaneFaktury.ostrzezenia_vat_ue`): przypomnienie o informacji podsumowującej
+    #: przy 0 WDT i np II oraz pytanie, czy sprzedaż dla nabywcy z numerem VAT UE to towar czy usługa.
     ostrzezenia_vat_ue: list[str] = field(default_factory=list)
     #: Faktura wystawiona po terminie z art. 106i (`DaneFaktury.ostrzezenia_terminu`).
     ostrzezenia_terminu: list[str] = field(default_factory=list)
