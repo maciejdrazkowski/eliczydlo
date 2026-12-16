@@ -93,8 +93,15 @@ def _baza(
             podstawa_zdrowotnej="dochod",
             zakres_skladek=zakres,
             podstawa_deklarowana=podstawa_deklarowana,
-            podstawa_er_z_etatu=podstawa_er_z_etatu,
         )
+        if podstawa_er_z_etatu is not None:
+            podatki_ubezpieczenie.zapisz_podstawe_etatu(
+                conn,
+                ubezpieczony_id=uid,
+                miesiac_od=od.strftime("%Y-%m"),
+                miesiac_do=None,
+                kwota=Decimal(podstawa_er_z_etatu),
+            )
     return plik_config, cfg, conn
 
 

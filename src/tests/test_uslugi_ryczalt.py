@@ -18,6 +18,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import ponow_oczekujace
+from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import rejestr_regul as rr
@@ -810,6 +811,7 @@ def test_pit28_roczny_sumuje_zaliczki_miesieczne_i_polowe_skladki(baza):
 def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
     wynik = uslugi_ryczalt.Pit28Ryczaltu(
         rok=2026,
+        skladki_spoleczne_roku=Decimal("0"),
         przychod_roku=Decimal("10000"),
         zaliczki_roku=Decimal("1170.10"),
         odliczenie_zdrowotnej_roku=Decimal("249.18"),
@@ -821,3 +823,124 @@ def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
     assert "suma 12 miesięcy: 1170,10 zł" in tekst
     assert "Odliczona połowa składki zdrowotnej (art. 11 ust. 1a): 249,18 zł" in tekst
     assert "Symbol wpłaty zaliczki ryczałtu w mikrorachunku: PPE." in tekst
+
+
+def _zdrowotna(conn, *, data_wplaty: date, okres: str, kwota: str) -> None:
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=data_wplaty,
+        okres=okres,
+        kwota=Decimal(kwota),
+    )
+
+
+def _przychod_2026(conn, *, grudzien: str | None) -> None:
+    """Przychód 10 000 zł w każdym miesiącu 2026 r. (pkt 2b, 12 %), a grudzień tylko gdy podany."""
+    for m in range(1, 12):
+        _dodaj(conn, kwota="10000", punkt="2b", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 1))
+    if grudzien is not None:
+        _dodaj(conn, kwota=grudzien, punkt="2b", dowod="FV/12", data_uzyskania=date(2026, 12, 1))
+
+
+def _skladki_2026(conn) -> None:
+    """Składka za grudzień 2025 zapłacona 20.01.2026 (600 zł), potem 11 × 400 zł od 20.02 do 20.12.2026."""
+    _zdrowotna(conn, data_wplaty=date(2026, 1, 20), okres="2025-12", kwota="600")
+    for m in range(2, 13):
+        _zdrowotna(conn, data_wplaty=date(2026, m, 20), okres=f"2026-{m - 1:02d}", kwota="400")
+
+
+def _obliczenie_xml(wynik: uslugi_ryczalt.Pit28Ryczaltu) -> pit28_xml.Obliczenie:
+    return pit28_xml.wylicz(
+        pit28_xml.DanePit28(
+            rok=wynik.rok,
+            przychody=wynik.przychod_wg_stawki,
+            odliczenie_zdrowotnej=wynik.odliczenie_zdrowotnej_roku,
+            skladki_spoleczne=wynik.skladki_spoleczne_roku,
+            zaliczki=wynik.zaliczki_miesieczne,
+            kwartalnie=False,
+        )
+    )
+
+
+def test_poz_105_liczy_sie_z_roku_a_nie_z_miesiecy(baza):
+    # Wpłacone w 2026 r.: 600 + 11 × 400 = 5 000 zł, połowa 2 500 zł. Przychód roku 120 000 zł, więc
+    # poz. 105 = 2 500 zł. Ryczałt (120 000 − 2 500) × 12 % = 14 100 zł, a miesięczne zaliczki sumują się do tego samego.
+    _cfg, conn = baza
+    _przychod_2026(conn, grudzien="10000")
+    _skladki_2026(conn)
+    wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
+    assert wynik.odliczenie_zdrowotnej_roku == Decimal("2500.00")
+    assert wynik.zaliczki_roku == Decimal("14100.00")
+    assert _obliczenie_xml(wynik).ryczalt_nalezny == Decimal("14100")
+
+
+def test_grudzien_bez_przychodu_nie_traci_odliczenia_rocznego(baza):
+    # Poz. 105 = min(2 500, 110 000) = 2 500 zł, podstawa 110 000 − 2 500 = 107 500 zł, ryczałt 12 900 zł.
+    # Miesięczne zaliczki sumują się do 12 924 zł, bo w grudniu nie ma przychodu, z którego można
+    # odliczyć resztę (200 zł). Zeznanie pokazuje więc nadpłatę 24 zł, a nie utratę odliczenia.
+    _cfg, conn = baza
+    _przychod_2026(conn, grudzien=None)
+    _skladki_2026(conn)
+    wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
+    assert wynik.odliczenie_zdrowotnej_roku == Decimal("2500.00")
+    assert wynik.zaliczki_roku == Decimal("12924.00")
+    obl = _obliczenie_xml(wynik)
+    assert obl.poz["P_105"] == Decimal("2500.00")
+    assert obl.poz["P_202"] == Decimal("107500")
+    assert obl.ryczalt_nalezny == Decimal("12900")
+    assert obl.nadplata == Decimal("24")
+
+
+def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
+    # Grudzień 2025 był na liniowym, więc 600 zł zapłacone 20.01.2026 nie wchodzi do ryczałtu 2026.
+    # Z = 4 400 zł, połowa 2 200 zł, ryczałt (120 000 − 2 200) × 12 % = 14 136 zł.
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _przychod_2026(conn, grudzien="10000")
+        _skladki_2026(conn)
+        wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
+        assert wynik.odliczenie_zdrowotnej_roku == Decimal("2200.00")
+        assert _obliczenie_xml(wynik).ryczalt_nalezny == Decimal("14136")
+    finally:
+        conn.close()
+
+
+def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
+    # Składka 498,35 zł za luty zapłacona 20.03 daje połowę 249,18 zł. Odliczenie to najwyżej przychód
+    # z art. 6 ust. 1, czyli 100 zł; najem 5 000 zł go nie podnosi. Zaliczka: (100 − 100) × 12 % = 0 zł
+    # i 5 000 × 8,5 % = 425 zł od najmu bez odliczenia.
+    _cfg, conn = baza
+    _dodaj(conn, kwota="100", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2))
+    _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
+    wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert wynik.odliczenie_zdrowotnej == Decimal("100.00")
+    assert wynik.zaliczka == Decimal("425.00")
+
+
+def test_skladki_spoleczne_ida_do_zeznania_a_nie_do_zaliczek(baza):
+    # Składki społeczne 1 000 zł zapłacone w 2026 r. za okresy na ryczalećcie trafiają do roku (poz. 98).
+    # Miesięczna zaliczka za marzec to nadal 10 000 × 12 % = 1 200 zł.
+    _cfg, conn = baza
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 3, 20),
+        okres="2026-02",
+        kwota=Decimal("1000"),
+    )
+    wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
+    assert wynik.skladki_spoleczne_roku == Decimal("1000")
+    assert uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03").zaliczka == Decimal("1200.00")

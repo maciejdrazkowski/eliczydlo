@@ -159,7 +159,7 @@ def zasiej_zbieg_tytulow(
     uid = ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_ZBIEGU_TYTULOW, rola="wlasciciel"
     )
-    return ubezpieczenie.zapisz_okres(
+    okres_id = ubezpieczenie.zapisz_okres(
         conn,
         ubezpieczony_id=uid,
         kod_tytulu=kod_tytulu,
@@ -168,8 +168,15 @@ def zasiej_zbieg_tytulow(
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
-        podstawa_er_z_etatu="5000.00",
     )
+    ubezpieczenie.zapisz_podstawe_etatu(
+        conn,
+        ubezpieczony_id=uid,
+        miesiac_od=od.strftime("%Y-%m"),
+        miesiac_do=None,
+        kwota=Decimal("5000.00"),
+    )
+    return okres_id
 
 
 def zasiej_koszt_kpir(conn, miesiac: str, kwota) -> None:

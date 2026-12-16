@@ -245,3 +245,12 @@ def test_progi_i_procenty_skladki_ryczaltu_w_rejestrze_obowiazuja_w_2027():
     assert rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROCENT_NISKI, na_2027) == Decimal("0.6")
     assert rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROCENT_SREDNI, na_2027) == Decimal("1")
     assert rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROCENT_WYSOKI, na_2027) == Decimal("1.8")
+
+
+def test_odliczenie_roczne_to_polowa_zaplaconej_nie_wiecej_niz_przychod_roku():
+    # Zapłacone w roku 5 000 zł, połowa 2 500 zł; przychód roku 120 000 zł, więc limit to połowa.
+    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("5000"), Decimal("120000")) == Decimal("2500.00")
+    # Przychód roku 1 000 zł jest niższy od połowy: nadwyżka przepada, odliczenie to przychód.
+    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("5000"), Decimal("1000")) == Decimal("1000.00")
+    # Połowa 249,175 zł zaokrąglona w połowie w górę do grosza to 249,18 zł (art. 11 ust. 1a).
+    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("498.35"), Decimal("10000")) == Decimal("249.18")

@@ -3075,13 +3075,13 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None = None,
-    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """„+ Dodaj okres ubezpieczenia" — CZYNNOŚĆ
-    ODDZIELNA od „+ Dodaj profil ubezpieczonego": zakłada okres dla JUŻ
+    ODDZIELNĄ od „+ Dodaj profil ubezpieczonego": zakłada okres dla JUŻ
     ISTNIEJĄCEJ osoby (`ubezpieczony_id`), nigdy nie tworzy osoby przy
     okazji. `podstawa_deklarowana` to kwota deklaracji podstawy
-    (art. 18 ust. 8, 18a, 18c u.s.u.s.) albo `None`. `podatki.nakladanie_okresow_ubezpieczenia`/
+    (art. 18 ust. 8, 18a, 18c u.s.u.s.) albo `None`. Podstawę z etatu
+    zapisuje `zapisz_podstawe_etatu`. `podatki.nakladanie_okresow_ubezpieczenia`/
     `podatki.okres_ubezpieczenia` przechodzą bez zmian."""
     return uslugi_podatki.zapisz_okres_ubezpieczenia(
         cfg,
@@ -3094,8 +3094,38 @@ def zapisz_okres_ubezpieczenia(
         zakres_skladek=zakres_skladek,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
         podstawa_deklarowana=podstawa_deklarowana,
-        podstawa_er_z_etatu=podstawa_er_z_etatu,
     )
+
+
+def zapisz_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
+    kwota_tekst: str,
+) -> int:
+    """Podstawa emerytalna i rentowa z etatu za miesiące: okno profilu, strona i
+    CLI `podatki podstawa-etatu` przechodzą przez ten adapter. Kartoteka podstaw
+    jest niezależna od okresów ubezpieczenia, bo kwota zmienia się co rok."""
+    return uslugi_podatki.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+        miesiac_od=miesiac_od,
+        miesiac_do=miesiac_do,
+        kwota_tekst=kwota_tekst,
+    )
+
+
+def lista_podstaw_etatu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, ubezpieczony_id: int
+) -> tuple[uslugi_podatki.PodstawaEtatu, ...]:
+    """Okna podstawy z etatu osoby, od najnowszego (CLI `podatki podstawa-etatu --lista`)."""
+    return uslugi_podatki.lista_podstaw_etatu(cfg, conn, ubezpieczony_id=ubezpieczony_id)
 
 
 def zapisz_skladke_reczna(

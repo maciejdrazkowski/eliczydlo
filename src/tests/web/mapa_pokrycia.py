@@ -220,6 +220,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "zapisz_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_umowe_placowa": Wpis("kartoteka_placowa", "5"),

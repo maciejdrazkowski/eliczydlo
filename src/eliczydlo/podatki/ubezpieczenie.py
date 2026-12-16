@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import calendar
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -124,10 +125,6 @@ class OkresUbezpieczenia:
     #: najniższą dopuszczalną kwotę. Kwota zapisana napisem dziesiętnym
     #: (konwencja kwot programu: TEXT, nigdy REAL).
     podstawa_deklarowana: str | None
-    #: Podstawa wymiaru emerytalnego i rentowego z etatu za miesiące okresu
-    #: (art. 9 ust. 1a u.s.u.s.); `None` = nie zapisana. Zapis dziesiętny jak
-    #: w `podstawa_deklarowana`. Czyta ją tylko zbieg tytułów.
-    podstawa_er_z_etatu: str | None
     zakres_skladek: tuple[str, ...]
 
     def obowiazuje(self, dzien: date) -> bool:
@@ -252,7 +249,6 @@ def _z_wiersza_okresu(conn: sqlite3.Connection, r: sqlite3.Row) -> OkresUbezpiec
         obowiazuje_do=date.fromisoformat(r["obowiazuje_do"]) if r["obowiazuje_do"] else None,
         podstawa_zdrowotnej=r["podstawa_zdrowotnej"],
         podstawa_deklarowana=r["podstawa_deklarowana"],
-        podstawa_er_z_etatu=r["podstawa_er_z_etatu"],
         zakres_skladek=_zakres_skladek_okresu(conn, int(r["id"])),
     )
 
@@ -299,7 +295,6 @@ def zapisz_okres(
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None,
     zakres_skladek: tuple[str, ...],
-    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """Zapisuje okres podlegania ubezpieczeniu wraz z zakresem składek i
     zwraca `id` okresu. `kod_tytulu` przyjmuje dowolny zapis (ze spacjami
@@ -307,8 +302,8 @@ def zapisz_okres(
     baza — baza spacji nie przepuści (CHECK GLOB sześciu cyfr).
     `podstawa_deklarowana` to kwota albo `None` (nie zadeklarowana); napis
     jest normalizowany do dwóch miejsc po przecinku, żeby w bazie nie
-    stanęły dwa zapisy tej samej kwoty. `podstawa_er_z_etatu` to kwota z
-    etatu w tym okresie albo `None`, normalizowana tak samo."""
+    stanęły dwa zapisy tej samej kwoty. Podstawy z etatu okres nie niesie:
+    jest w kartotece podstaw (`zapisz_podstawe_etatu`), bo zmienia się co rok."""
     kod_kanoniczny = znormalizuj(kod_tytulu)
     if podstawa_zdrowotnej not in PODSTAWY_ZDROWOTNEJ:
         raise NieprawidloweDaneError(
@@ -333,16 +328,13 @@ def zapisz_okres(
         )
 
     podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
-    podstawa_etatu_baza = _zweryfikuj_podstawe_deklarowana(
-        podstawa_er_z_etatu, nazwa="Podstawa emerytalna i rentowa z etatu"
-    )
     with transakcja(conn):
         try:
             kursor = conn.execute(
                 "INSERT INTO okres_ubezpieczenia "
                 "(ubezpieczony_id, kod_tytulu, obowiazuje_od, obowiazuje_do, "
-                "podstawa_zdrowotnej, podstawa_deklarowana, podstawa_er_z_etatu) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "podstawa_zdrowotnej, podstawa_deklarowana) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     ubezpieczony_id,
                     kod_kanoniczny,
@@ -350,7 +342,6 @@ def zapisz_okres(
                     obowiazuje_do.isoformat() if obowiazuje_do else None,
                     podstawa_zdrowotnej,
                     podstawa_baza,
-                    podstawa_etatu_baza,
                 ),
             )
         except sqlite3.IntegrityError as kolizja:
@@ -732,6 +723,146 @@ def zapisz_skladke_reczna(
             (ubezpieczony_id, miesiac),
         ).fetchone()
     return int(wiersz[0])
+
+
+@dataclass(frozen=True)
+class PodstawaEtatu:
+    """Okno podstawy emerytalnej i rentowej z etatu (art. 9 ust. 1a u.s.u.s.)
+    za miesiące od `miesiac_od` do `miesiac_do` włącznie; `None` znaczy, że
+    okno trwa. Miesiące w postaci RRRR-MM."""
+
+    id: int
+    ubezpieczony_id: int
+    miesiac_od: str
+    miesiac_do: str | None
+    kwota: Decimal
+
+
+@dataclass(frozen=True)
+class ZapisPodstawyEtatu:
+    id: int
+    #: Okna osoby przed zapisem i po nim. Zapis może zamknąć okno otwarte
+    #: wcześniej, więc dziennik musi pokazać oba stany.
+    przed: tuple[PodstawaEtatu, ...]
+    po: tuple[PodstawaEtatu, ...]
+
+
+def _miesiac_z_tekstu(tekst: str, nazwa: str) -> str:
+    dopasowanie = re.fullmatch(r"(\d{4})-(\d{2})", tekst.strip())
+    if dopasowanie is None or not 1 <= int(dopasowanie.group(2)) <= 12:
+        raise NieprawidloweDaneError(
+            f"{nazwa} „{tekst}” nie jest miesiącem w postaci RRRR-MM, np. 2027-01.",
+            kod="podatki.podstawa_etatu",
+        )
+    return f"{dopasowanie.group(1)}-{dopasowanie.group(2)}"
+
+
+def _miesiac_poprzedni(miesiac: str) -> str:
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    rok, mies = (rok, mies - 1) if mies > 1 else (rok - 1, 12)
+    return f"{rok:04d}-{mies:02d}"
+
+
+def _okna_nachodza(od_a: str, do_a: str | None, od_b: str, do_b: str | None) -> bool:
+    """Czy dwa okna miesięczne mają wspólny miesiąc (`None` = bez końca)."""
+    return od_a <= (do_b or "9999-12") and od_b <= (do_a or "9999-12")
+
+
+def lista_podstaw_etatu(
+    conn: sqlite3.Connection, ubezpieczony_id: int
+) -> tuple[PodstawaEtatu, ...]:
+    """Okna podstawy z etatu osoby, od najnowszego."""
+    wiersze = conn.execute(
+        "SELECT id, ubezpieczony_id, miesiac_od, miesiac_do, kwota "
+        "FROM podstawa_etatu WHERE ubezpieczony_id = ? ORDER BY miesiac_od DESC",
+        (ubezpieczony_id,),
+    ).fetchall()
+    return tuple(
+        PodstawaEtatu(
+            id=int(w[0]),
+            ubezpieczony_id=int(w[1]),
+            miesiac_od=w[2],
+            miesiac_do=w[3],
+            kwota=Decimal(w[4]),
+        )
+        for w in wiersze
+    )
+
+
+def podstawa_etatu_miesiaca(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac: str
+) -> Decimal | None:
+    """Podstawa z etatu za `miesiac` ('RRRR-MM') albo `None`, gdy żadne okno
+    tej osoby miesiąca nie obejmuje. Brak wpisu nie jest zerem: zbiegu bez
+    podstawy program nie przyjmuje."""
+    wiersz = conn.execute(
+        "SELECT kwota FROM podstawa_etatu WHERE ubezpieczony_id = ? "
+        "AND miesiac_od <= ? AND COALESCE(miesiac_do, '9999-12') >= ?",
+        (ubezpieczony_id, miesiac, miesiac),
+    ).fetchone()
+    return None if wiersz is None else Decimal(wiersz[0])
+
+
+def zapisz_podstawe_etatu(
+    conn: sqlite3.Connection,
+    *,
+    ubezpieczony_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
+    kwota: Decimal,
+) -> ZapisPodstawyEtatu:
+    """Dodaje okno podstawy z etatu. Zmiana pensji od `miesiac_od` zamyka
+    otwarte okno tej osoby, które zaczęło się wcześniej, na miesiąc przed
+    `miesiac_od`. Okno, które w jakimkolwiek miesiącu nachodzi na inne (poza
+    zamykanym), to odmowa: jeden miesiąc ma jedną podstawę."""
+    od = _miesiac_z_tekstu(miesiac_od, "Miesiąc od")
+    do = None if miesiac_do is None else _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
+    if do is not None and do < od:
+        raise NieprawidloweDaneError(
+            f"Miesiąc końca {do} jest wcześniejszy niż miesiąc początku {od}.",
+            kod="podatki.podstawa_etatu",
+        )
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
+        raise NieprawidloweDaneError(
+            f"Podstawa z etatu {kwota} zł musi być kwotą dodatnią do grosza.",
+            kod="podatki.podstawa_etatu",
+        )
+    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma osoby o numerze {ubezpieczony_id} w kartotece.", kod="podatki.podstawa_etatu"
+        )
+
+    przed = lista_podstaw_etatu(conn, ubezpieczony_id)
+    do_zamkniecia: PodstawaEtatu | None = None
+    for w in przed:
+        if w.miesiac_do is None and w.miesiac_od < od:
+            do_zamkniecia = w
+            continue
+        if _okna_nachodza(w.miesiac_od, w.miesiac_do, od, do):
+            raise PodatkiError(
+                f"Podstawa z etatu od {od}{'' if do is None else ' do ' + do} nachodzi na "
+                f"okno od {w.miesiac_od} do {w.miesiac_do or 'nadal'} tej osoby. Okna "
+                "nie mogą się nakładać: zmiana od miesiąca zamyka tylko otwarte okno, "
+                "które zaczęło się wcześniej. Nowe okno zacznij od miesiąca po końcu "
+                "istniejącego.",
+                kod="podatki.nakladanie_podstaw_etatu",
+            )
+
+    with transakcja(conn):
+        if do_zamkniecia is not None:
+            conn.execute(
+                "UPDATE podstawa_etatu SET miesiac_do = ? WHERE id = ?",
+                (_miesiac_poprzedni(od), do_zamkniecia.id),
+            )
+        kursor = conn.execute(
+            "INSERT INTO podstawa_etatu (ubezpieczony_id, miesiac_od, miesiac_do, kwota) "
+            "VALUES (?, ?, ?, ?)",
+            (ubezpieczony_id, od, do, f"{kwota:.2f}"),
+        )
+        id_nowy = wymagany_lastrowid(kursor)
+    return ZapisPodstawyEtatu(
+        id=id_nowy, przed=przed, po=lista_podstaw_etatu(conn, ubezpieczony_id)
+    )
 
 
 def ulgi_okresu(

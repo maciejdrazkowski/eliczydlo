@@ -67,7 +67,9 @@ def _okres(
     zakres: tuple[str, ...] = ZAKRES_PELNY,
     podstawa_er_z_etatu: str | None = None,
 ) -> int:
-    return podatki_ubezpieczenie.zapisz_okres(
+    """Okres ubezpieczenia; podstawa z etatu idzie do kartoteki podstaw za miesiące
+    okresu, jak w kartotece osoby (nie w okresie)."""
+    okres_id = podatki_ubezpieczenie.zapisz_okres(
         conn,
         ubezpieczony_id=uid,
         kod_tytulu=kod_tytulu,
@@ -76,8 +78,16 @@ def _okres(
         podstawa_zdrowotnej="dochod",
         podstawa_deklarowana=podstawa,
         zakres_skladek=zakres,
-        podstawa_er_z_etatu=podstawa_er_z_etatu,
     )
+    if podstawa_er_z_etatu is not None:
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn,
+            ubezpieczony_id=uid,
+            miesiac_od=od.strftime("%Y-%m"),
+            miesiac_do=do.strftime("%Y-%m") if do else None,
+            kwota=Decimal(podstawa_er_z_etatu),
+        )
+    return okres_id
 
 
 def _ulga(
@@ -570,20 +580,75 @@ def test_zbieg_zamkniety_miesiac_bez_podstawy_zostaje_bez_zmian(tmp_path: Path):
     assert wynik.suma_do_zaplaty == Decimal("0.00")
 
 
-def test_zbieg_rozne_podstawy_z_etatu_w_miesiacu_odmowa(tmp_path: Path):
-    """Zmiana pensji w połowie miesiąca: warunek liczy się z jednej podstawy na
-    miesiąc, więc miesiąc z dwiema podstawami odmawia."""
+def test_zmiana_podstawy_od_miesiaca_nastepnego_liczy_sie_z_nowej_kwoty(tmp_path: Path):
+    """Podstawa z etatu jest kwotą za miesiąc, więc zmiana pensji daje nową kwotę
+    od miesiąca, który ją obejmuje. Grudzień z 4 900 zł (≥ 4 806 zł) przechodzi,
+    listopad z 5 000 zł też; nie ma tu odmowy za to, że okresy się zmieniają."""
     conn, uid = _baza(tmp_path)
     _okres(
-        conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 12, 14),
+        conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 11, 30),
         zakres=ZBIEG_ZDROWOTNA, podstawa_er_z_etatu="5000.00",
     )
     _okres(
-        conn, uid, "05 10 00", od=date(2026, 12, 15),
+        conn, uid, "05 10 00", od=date(2026, 12, 1),
         zakres=ZBIEG_ZDROWOTNA, podstawa_er_z_etatu="4900.00",
     )
 
-    with pytest.raises(PodatkiError, match="różne podstawy emerytalne") as blad:
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert listopad.suma_do_zaplaty == Decimal("0.00")
+    assert grudzien.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_pole_podstawa_4806_od_lipca_2026_i_4950_od_stycznia_2027(tmp_path: Path):
+    """Przypadek z pola: 4 806,00 zł od 07.2026 i 4 950,00 zł od 01.2027. Lipiec 2026
+    i styczeń 2027 przechodzą (podstawa równa minimum potwierdza zbieg), a okno 2026
+    zamyka się na 12.2026, bo zmiana od stycznia zamyka tylko otwarte okno wcześniejsze."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 1), zakres=ZBIEG_ZDROWOTNA)
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2027-01", miesiac_do=None, kwota=Decimal("4950.00")
+    )
+
+    okna = [(w.miesiac_od, w.miesiac_do) for w in podatki_ubezpieczenie.lista_podstaw_etatu(conn, uid)]
+    lipiec = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    styczen = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+
+    assert okna == [("2027-01", None), ("2026-07", "2026-12")]
+    assert lipiec.suma_do_zaplaty == Decimal("0.00")
+    assert styczen.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_pole_podstawa_4900_od_stycznia_2027_odmawia_z_nazwa_przepisu(tmp_path: Path):
+    """4 900,00 zł od 01.2027 jest poniżej minimum 4 950,00 zł (art. 18 ust. 4 pkt 5a),
+    więc styczeń odmawia, a poprzednie okno 2026 nie ma wpływu na tę odmowę."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 1), zakres=ZBIEG_ZDROWOTNA)
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2027-01", miesiac_do=None, kwota=Decimal("4900.00")
+    )
+
+    with pytest.raises(PodatkiError, match="art. 18 ust. 4 pkt 5a") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_brak_podstawy_z_etatu_odmowa_podaje_polecenie_do_uzupelnienia(tmp_path: Path):
+    """Brak podstawy za miesiąc otwarty: komunikat podaje polecenie, którym człowiek
+    ją wpisze (program nie zgaduje kwoty)."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 1), zakres=ZBIEG_ZDROWOTNA)
+
+    with pytest.raises(PodatkiError, match="podatki podstawa-etatu") as blad:
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
     conn.close()
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
@@ -599,23 +664,22 @@ def test_wymagaj_zbiegu_art_9_ust_1a_granica_i_brak_podstawy():
         skladki_spoleczne.wymagaj_zbiegu_art_9_ust_1a(None, "2026-12")
 
 
-def test_podstawa_er_z_etatu_zapisana_dziesietnie_i_odrzucana(tmp_path: Path):
-    """Kwota z etatu wchodzi do kartoteki w zapisie dziesiętnym z dwoma miejscami
-    po przecinku; napis nieliczbowy odmawia zanim trafi do bazy."""
+def test_podstawa_z_etatu_czytana_z_kartoteki_podstaw_dziesietnie(tmp_path: Path):
+    """Kwota z kartoteki podstaw wraca dziesiętnie z dwoma miejscami po przecinku,
+    za miesiące okna i tylko za nie."""
     conn, uid = _baza(tmp_path)
-    _okres(
-        conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
-        podstawa_er_z_etatu="4806",
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA)
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-03", miesiac_do="2026-06", kwota=Decimal("4806")
     )
-    zapisany = podatki_ubezpieczenie.okresy_osoby(conn, uid)[0].podstawa_er_z_etatu
 
-    with pytest.raises(NieprawidloweDaneError, match="Podstawa emerytalna i rentowa z etatu"):
-        _okres(
-            conn, uid, "05 10 00", od=date(2027, 1, 1), zakres=ZBIEG_ZDROWOTNA,
-            podstawa_er_z_etatu="sto",
-        )
+    assert podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=uid, miesiac="2026-06"
+    ) == Decimal("4806.00")
+    assert podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=uid, miesiac="2026-07"
+    ) is None
     conn.close()
-    assert zapisany == "4806.00"
 
 
 def test_zakres_rozny_zbieg_bez_podstawy_odmowa(tmp_path: Path):

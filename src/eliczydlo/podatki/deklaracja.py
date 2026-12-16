@@ -758,11 +758,14 @@ def wylicz_narastajaco(
         # początku; wcześniej podawano tu jednak `skladka_narastajaco`,
         # czyli należną, bo program nie miał skąd wziąć wpłat. Ma od
         # migracji 0013.
+        # Tylko okresy tej samej formy co miesiąc docelowy: składka za okres na innej formie
+        # nie należy do odliczenia tej formy, nawet gdy została zapłacona w roku.
         skladka_zaplacona_narastajaco = wplaty.suma_zaplacona_do_miesiaca(
             conn,
             rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
             rok=rok_efektywny,
             do_miesiaca=miesiac,
+            forma=forma,
         )
 
         # Nie więcej niż dochód narastająco do tego miesiąca: odliczenie nie wyprowadza
