@@ -1,0 +1,123 @@
+"""Dywidenda, zaliczka na dywidendę i odsetki od pożyczki wspólnika: sprawdzenie wpisu i podatek.
+
+Spółka wypłaca wspólnikowi pieniądze, a płatnik pobiera od nich 19 % przy wypłacie
+(PIT art. 30a ust. 1 pkt 4 i pkt 1, art. 41 ust. 4). Stawki trzyma rejestr reguł. Tu są
+reguły wpisu z Kodeksu spółek handlowych i arytmetyka, z której korzysta usługa.
+
+- KSH art. 193 § 3: dzień dywidendy wyznacza się w ciągu dwóch miesięcy od uchwały.
+- KSH art. 193 § 4: dywidenda wypłacana w dniu z uchwały; wypłata przed dniem dywidendy
+  to błąd wpisu.
+- KSH art. 194 i art. 195 § 1: zaliczka na poczet dywidendy, najwyżej połowa zysku.
+  Podstawę (zysk po pomniejszeniach z art. 195 § 1) wpisuje człowiek, program sprawdza
+  tylko granicę.
+- DU/2026/1585 od 1.01.2027 zmienia art. 30a ust. 19a, czyli pomniejszenie z ust. 19 przy
+  zysku z ryczałtu od dochodów spółek. Stawka 19 % się nie zmienia. Spółka na ryczałcie
+  jest odrzucana w usłudze, bo to pomniejszenie program nie liczy.
+
+Podatek liczy się od pełnej kwoty wypłaty i zaokrągla do pełnych złotych (Ordynacja
+podatkowa, art. 63 § 1), tak jak wiersz PIT-8AR w `podatki.pit8ar`.
+"""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date
+
+from eliczydlo.bledy import NieprawidloweDaneError
+
+RODZAJ_DYWIDENDA = "dywidenda"
+RODZAJ_ZALICZKA = "zaliczka"
+RODZAJE = (RODZAJ_DYWIDENDA, RODZAJ_ZALICZKA)
+
+#: Dzień dywidendy: w ciągu tylu miesięcy od uchwały (KSH art. 193 § 3).
+MIESIECY_NA_DZIEN_DYWIDENDY = 2
+
+
+def dodaj_miesiace(dzien: date, miesiace: int) -> date:
+    """Dzień tyle miesięcy później. Gdy dnia brak w miesiącu docelowym (31 sierpnia + 2 miesiące),
+    wypada ostatni dzień tego miesiąca."""
+    miesiac = dzien.month - 1 + miesiace
+    rok = dzien.year + miesiac // 12
+    miesiac = miesiac % 12 + 1
+    ostatni = calendar.monthrange(rok, miesiac)[1]
+    return date(rok, miesiac, min(dzien.day, ostatni))
+
+
+def sprawdz_wpis(
+    *,
+    rodzaj: str,
+    uchwala: date,
+    dzien_dywidendy: date | None,
+    podstawa_zaliczki_grosze: int | None,
+    kwota_grosze: int,
+    data_wyplaty: date | None,
+) -> date:
+    """Odmowa, gdy wpis narusza przepis albo brakuje daty, bez której nie ma podatku.
+
+    Zwraca dzień wypłaty po sprawdzeniu. Każdy komunikat mówi, co trzeba poprawić. Program nie
+    wypełnia brakującej daty wartością domyślną, bo wtedy wypłata i termin wpłaty byłyby zgadnięte."""
+    if rodzaj not in RODZAJE:
+        raise NieprawidloweDaneError(
+            f"Rodzaj {rodzaj!r} nie jest dywidendą ani zaliczką.", kod="dywidenda.rodzaj"
+        )
+    if kwota_grosze <= 0:
+        raise NieprawidloweDaneError("Kwota wypłaty musi być dodatnia.", kod="dywidenda.kwota")
+    if data_wyplaty is None:
+        raise NieprawidloweDaneError(
+            "Brak daty wypłaty: bez niej nie ma podatku ani terminu wpłaty. Dzień wypłaty "
+            "jest w uchwale wspólników (KSH art. 193 § 4); wpisz go i zapisz wypłatę ponownie.",
+            kod="dywidenda.brak_daty_wyplaty",
+        )
+    if data_wyplaty < uchwala:
+        raise NieprawidloweDaneError(
+            f"Wypłata {data_wyplaty.isoformat()} jest przed uchwałą {uchwala.isoformat()}.",
+            kod="dywidenda.wyplata",
+        )
+
+    if rodzaj == RODZAJ_DYWIDENDA:
+        if dzien_dywidendy is None:
+            raise NieprawidloweDaneError(
+                "Dywidenda wymaga dnia dywidendy (KSH art. 193 § 3), którego program nie zgaduje.",
+                kod="dywidenda.dzien",
+            )
+        najpozniej = dodaj_miesiace(uchwala, MIESIECY_NA_DZIEN_DYWIDENDY)
+        if not uchwala <= dzien_dywidendy <= najpozniej:
+            raise NieprawidloweDaneError(
+                f"Dzień dywidendy {dzien_dywidendy.isoformat()} nie mieści się w ciągu dwóch "
+                f"miesięcy od uchwały {uchwala.isoformat()} (do {najpozniej.isoformat()}, "
+                "KSH art. 193 § 3).",
+                kod="dywidenda.dzien",
+            )
+        if data_wyplaty < dzien_dywidendy:
+            raise NieprawidloweDaneError(
+                f"Wypłata {data_wyplaty.isoformat()} jest przed dniem dywidendy "
+                f"{dzien_dywidendy.isoformat()} (KSH art. 193 § 4).",
+                kod="dywidenda.wyplata",
+            )
+        if podstawa_zaliczki_grosze is not None:
+            raise NieprawidloweDaneError(
+                "Podstawa zaliczki dotyczy tylko zaliczki (KSH art. 195 § 1), nie dywidendy.",
+                kod="dywidenda.podstawa",
+            )
+        return data_wyplaty
+
+    # Zaliczka: bez dnia dywidendy, z podstawą, której połowa jest górną granicą.
+    if dzien_dywidendy is not None:
+        raise NieprawidloweDaneError(
+            "Zaliczka nie ma dnia dywidendy: ten dzień dotyczy dywidendy (KSH art. 193 § 3).",
+            kod="dywidenda.dzien",
+        )
+    if podstawa_zaliczki_grosze is None:
+        raise NieprawidloweDaneError(
+            "Zaliczka wymaga podstawy: zysku, od którego liczy się połowę (KSH art. 195 § 1). "
+            "Program nie zgaduje tej kwoty.",
+            kod="dywidenda.podstawa",
+        )
+    polowa = podstawa_zaliczki_grosze // 2
+    if kwota_grosze * 2 > podstawa_zaliczki_grosze:
+        raise NieprawidloweDaneError(
+            f"Zaliczka {kwota_grosze / 100:.2f} zł przekracza połowę podstawy "
+            f"({polowa / 100:.2f} zł). Najwyżej połowa zysku (KSH art. 195 § 1).",
+            kod="dywidenda.zaliczka_limit",
+        )
+    return data_wyplaty

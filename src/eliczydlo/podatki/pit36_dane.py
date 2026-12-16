@@ -37,7 +37,7 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
     if wiersz is None:
         raise PodatkiError(
             f"Brak danych zeznania PIT-36 za {rok}: adresu zamieszkania (i małżonka przy wspólnym "
-            "rozliczeniu) nie ma w bazie. Wpisz je poleceniem `podatki pit36-dane ustaw`.",
+            "rozliczeniu) nie ma w bazie. Wpisz je w danych zeznania PIT-36 na ekranie Podatki (sekcja PIT-36).",
             kod="podatki.pit36_brak_danych",
         )
     adres = AdresPolski(

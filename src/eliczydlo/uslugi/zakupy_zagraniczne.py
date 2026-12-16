@@ -14,7 +14,7 @@ Prawo do odliczenia VAT z importu (pełne, pojazd 50 %, proporcja z art. 90, bra
 wybiera człowiek przy zapisie i zapisuje na fakturze; faktury sprzed migracji 0216 go
 nie mają, więc ich JPK odmawia do chwili `ustaw_odliczenie`.
 
-Dostępna tylko dla podmiotu prowadzącego KPiR (`wymagaj_kpir`): tor ksiąg
+Dostępna tylko dla podmiotu prowadzącego KPiR (`wymagaj_ksiege_podatkowej`): tor ksiąg
 handlowych nie ma jeszcze dekretu importu usług."""
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
-from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_kpir, wymagaj_przed_zakonczeniem
+from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -202,7 +202,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `rejestr_vat.import_uslug_odliczenie` (prawo do odliczenia),
     `KpirError` (kody `kpir.miesiac_zamkniety`, `kpir.remanent_wymagany`),
     `NieprawidloweDaneError` (kod `kwoty.nieprawidlowa_kwota`), `KonfiguracjaError`."""
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
     netto = parsuj_kwote(kwota_netto)
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")
     kurs = _opcjonalna_kwota(kurs_nbp)
@@ -230,7 +230,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         prawo_do_odliczenia=prawo,
         proporcja_odliczenia=proporcja,
     )
-    wymagaj_przed_zakonczeniem(cfg, zakup.data_wystawienia)
+    wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")
 
     with operacja(conn, kontekst):

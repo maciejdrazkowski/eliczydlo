@@ -331,3 +331,73 @@ def test_zaplanuj_zmiane_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo,
     assert "OSTRZEŻENIE" in wyjscie
     assert "0202" in wyjscie
     assert "URZĄD SKARBOWY W BOLESŁAWCU" in wyjscie
+
+
+# --- odpowiedź o metodzie kasowej w istniejącym profilu (art. 21 ust. 1 ustawy o VAT) ---
+
+_ZAPISZ_KWARTALNY = (
+    "podatki", "profil", "zapisz",
+    "--od", "2026-01-01",
+    "--forma-opodatkowania", "liniowy",
+    "--status-vat", "czynny",
+    "--czestotliwosc-jpk", "kwartalna",
+    "--kod-urzedu-skarbowego", "1435",
+    "--nazwa-urzedu", "US Test",
+    "--adres-urzedu", "ul. Testowa 1",
+)
+
+
+def _metoda_kasowa_profilu_1(repo: Path) -> int | None:
+    cfg, conn = _polacz(repo)
+    try:
+        wiersz = conn.execute("SELECT metoda_kasowa FROM profil_podatkowy WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    return wiersz[0]
+
+
+def test_ustaw_metode_kasowa_zapisuje_wiersz_profilu_i_dziennik(repo, capsys):
+    # Kwartalny profil bez odpowiedzi odmawia zapisu, więc zakładamy go z "nie" (wartość 0 w bazie).
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNY, "--metoda-kasowa", "nie") == 0
+    assert _metoda_kasowa_profilu_1(repo) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak")
+
+    assert kod == 0
+    assert "Zapisano metodę kasową w profilu nr 1: tak." in capsys.readouterr().out
+    assert _metoda_kasowa_profilu_1(repo) == 1
+
+    _cfg, conn = _polacz(repo)
+    try:
+        zdarzenia = conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'profil_podatkowy_metoda_kasowa'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert zdarzenia == 1
+
+
+def test_ustaw_metode_kasowa_bez_czynnego_vat_odmawia_kodem_1(repo, capsys):
+    assert _uruchom(
+        repo,
+        "podatki", "profil", "zapisz",
+        "--od", "2026-01-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "zwolniony",
+        "--wylaczenia-art113", "brak",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    ) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak")
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD: " in wyjscie
+    assert "czynnego podatnika VAT" in wyjscie
+    # Odmowa nie zostawia śladu: wiersz profilu nadal bez odpowiedzi.
+    assert _metoda_kasowa_profilu_1(repo) is None

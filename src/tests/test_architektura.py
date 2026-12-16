@@ -75,16 +75,20 @@ from typing import Callable
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError, KsiegiError
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.podatki import pit36_xml, rejestr_regul
+from eliczydlo.podatki import pcc, pit36_xml, rejestr_regul
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.podatki.pit36_xml import AdresPolski
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.core.transakcja import transakcja
@@ -836,6 +840,10 @@ _R8_ADRES = pit36_xml.AdresPolski(
 # Lista A z założeń: funkcje
 #: `uslugi.podatki`, które liczą PIT albo składkę zdrowotną
 #: PRZEDSIĘBIORCY, albo opisują OSOBĘ. Każda ma odmówić spółce.
+_R8_ADRES_PIT36 = AdresPolski(
+    wojewodztwo="mazowieckie", powiat="warszawski", gmina="Warszawa", miejscowosc="Warszawa",
+    kod_pocztowy="00-001", nr_domu="1",
+)
 _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dane_zaliczki": lambda cfg, conn: uslugi_podatki.dane_zaliczki(cfg, conn, _R8_OKRES),
     "symbol_zaliczki_pit": lambda cfg, conn: uslugi_podatki.symbol_zaliczki_pit(cfg, conn, _R8_OKRES),
@@ -852,12 +860,19 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         cfg, conn, 2027
     ),
     "zapisz_wydruk_pit36": lambda cfg, conn: uslugi_podatki.zapisz_wydruk_pit36(cfg, conn, 2027),
-    "zeznanie_pit36_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36_xml(
-        cfg, conn, 2027, dzis=_R8_DZIS
+    # Napisy formularza (okno, strona, CLI) przechodzą przez tę samą bramę w `zapisz_dane_pit36`.
+    "zapisz_dane_pit36_z_napisow": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg,
+        conn,
+        2027,
+        wojewodztwo="mazowieckie",
+        powiat="Warszawa",
+        gmina="Warszawa",
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-001",
+        nr_domu="1",
     ),
-    "zapisz_dane_pit36": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36(
-        cfg, conn, 2027, adres=_R8_ADRES, malzonek=None
-    ),
+    "opis_dane_pit36": lambda cfg, conn: uslugi_podatki.opis_dane_pit36(cfg, conn, 2027),
     "pobierz_dane_danina_solidarnosciowa": (
         lambda cfg, conn: uslugi_podatki.pobierz_dane_danina_solidarnosciowa(cfg, conn, 2027)
     ),
@@ -945,6 +960,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         obowiazuje_od_tekst=_R8_START.isoformat(),
         obowiazuje_do_tekst=None,
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+        byly_pracodawca=False,
     ),
     "pobierz_historie_ubezpieczenia": (
         lambda cfg, conn: uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, 1)
@@ -971,11 +987,46 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "zeznanie_pit36l_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36l_xml(
         cfg, conn, 2026, dzis=_R8_DZIS
     ),
+    # zeznanie PIT-36(32) osoby fizycznej i jego dane wpisywane przez człowieka
+    # (adres, małżonek, ulgi z migracji 0218): bramka JDG przed każdym zapisem.
+    "zeznanie_pit36_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36_xml(cfg, conn, 2026, dzis=_R8_DZIS),
+    "zapisz_dane_pit36": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36(
+        cfg, conn, 2026, adres=_R8_ADRES_PIT36, malzonek=None
+    ),
+    "pokaz_ulgi_pit36": lambda cfg, conn: uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, 2026),
+    "dodaj_ulge_pit36": lambda cfg, conn: uslugi_podatki.dodaj_ulge_pit36(
+        cfg, conn, 2026, "ikze", data_wplaty="2026-03-01", kwota=Decimal("100.00")
+    ),
+    "usun_ulge_pit36": lambda cfg, conn: uslugi_podatki.usun_ulge_pit36(cfg, conn, 2026, "internet"),
     # MZP to tytuł JDG (art. 8 ust. 6 pkt 1 u.s.u.s.); na spółce odmawia
     # od razu, bo profil podatkowy (forma opodatkowania roku poprzedniego)
     # nie istnieje.
     "wylicz_podstawe_mzp": lambda cfg, conn: uslugi_podatki.wylicz_podstawe_mzp(
         cfg, conn, rok=2027
+    ),
+    # Wspólnik jednoosobowej spółki z o.o. to osoba fizyczna z JDG: okres i składka zdrowotna wspólnika
+    # idą przez bramę JDG (`wymagaj_kpir`) przed jakimkolwiek zapisem.
+    "zapisz_okres_wspolnika": lambda cfg, conn: uslugi_podatki.zapisz_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        obowiazuje_od_tekst="2027-03-01",
+        obowiazuje_do_tekst=None,
+    ),
+    "zamknij_okres_wspolnika": lambda cfg, conn: uslugi_podatki.zamknij_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        obowiazuje_do_tekst="2027-06-30",
+    ),
+    "ustaw_tytul_skladek_wspolnika": lambda cfg, conn: uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        tytul_skladek_tekst="wspolnik",
+    ),
+    "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
+        cfg, conn, miesiac="2027-03"
     ),
 }
 
@@ -986,7 +1037,28 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
 #: skarbowego` dotyczy PIT-36L **i VAT** i woła ją krok 6 obu form
 #: (`uslugi.rozliczenie`).
 _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    # Tekst wyniku składki wspólnika z gotowego wyniku domenowego; nie czyta bazy ani formy prawnej.
+    "opis_skladki_zdrowotnej_wspolnika": lambda cfg, conn: uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(
+        podatki_wspolnik.SkladkaWspolnika(
+            miesiac="2027-03", podstawa=Decimal("9000.00"), skladka=Decimal("810.00")
+        )
+    ),
     # Zamienia tekst z okna, strony albo CLI na odpowiedź; nie liczy nic o formie prawnej.
+    # Wynik zapisu zeznania PIT-36 zamienia na tekst; nie liczy nic, a sam wynik może
+    # powstać tylko pod bramą (`zeznanie_pit36_xml`).
+    "wydruk_zeznania_pit36": lambda cfg, conn: uslugi_podatki.wydruk_zeznania_pit36(
+        uslugi_podatki.ZeznaniePit36Xml(
+            rok=2027,
+            sciezka=Path("2027-pit36.xml"),
+            sposob_rozliczenia=1,
+            podatek_nalezny=Decimal("0"),
+            podatek_do_zaplaty=Decimal("0"),
+            nadplata=Decimal("0"),
+            dodatkowy_zwrot=Decimal("0"),
+            zalacznik_pit_o=False,
+            sha256="0" * 64,
+        )
+    ),
     "wylaczenia_art113_z_tekstu": lambda cfg, conn: uslugi_podatki.wylaczenia_art113_z_tekstu("brak"),
     "dane_ewidencji_wplat": lambda cfg, conn: uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027),
     "zapisz_wplate": lambda cfg, conn: uslugi_podatki.zapisz_wplate(
@@ -1042,6 +1114,10 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         pierwszy_dzien_okresu=date(2027, 2, 1),
         ostatni_dzien_okresu=date(2027, 2, 28),
         data_wytworzenia=_R8_DZIS,
+    ),
+    # Próg z rejestru reguł (art. 81 § 2b OP) jest jeden dla obu form; nie czyta formy prawnej.
+    "prog_uzasadnienia_korekty": lambda cfg, conn: uslugi_podatki.prog_uzasadnienia_korekty(
+        cfg, conn, na_dzien=date(2027, 2, 1)
     ),
 }
 
@@ -1215,14 +1291,21 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 29 and len(_R8_JAWNIE_WSPOLNE) == 9, (
-        "Zestawienie wylicza 29 funkcji pod bramą i 9 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 38 and len(_R8_JAWNIE_WSPOLNE) == 12, (
+        "Zestawienie wylicza 38 funkcji pod bramą i 12 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są pod bramą, "
         "bo opisują ubezpieczenie osoby fizycznej; "
+        "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
+        "(`opis_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
+        "wydruk zapisanego zeznania (`wydruk_zeznania_pit36`) jest wspólny, bo tylko zamienia wynik na tekst; "
         "zeznanie PIT-36 w XML (`zeznanie_pit36_xml`) i zapis jego danych "
         "(`zapisz_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
+        "ulgi PIT-36 (`pokaz_ulgi_pit36`, `dodaj_ulge_pit36`, `usun_ulge_pit36`) są pod bramą, "
+        "bo opisują dzieci, IKZE i darowizny osoby fizycznej; "
         "tytuł dopłaty z zeznania `tytul_doplaty_z_zeznania` jest pod bramą, "
         "bo symbol formularza (PIT-36L, PIT-36, PIT-28) to zeznanie osoby fizycznej; "
+        "wybór tytułu składek wspólnika (`ustaw_tytul_skladek_wspolnika`) jest pod bramą, bo zapisuje "
+        "decyzję o składkach właściciela JDG, którego zbieg z wspólnictwem dotyczy; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
@@ -1233,7 +1316,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         "pod bramę, a warstwa maszynowa rozstrzygnięcia odbiorcy dokłada "
         "`rozstrzygnij_odbiorce_urzedu_skarbowego` do wspólnych (opakowanie "
         "ekranowe jest już na liście, QR woła tę samą precedencję dla obu "
-        "form prawnych) — zmiana tych liczb jest decyzją wymagająca "
+        "form prawnych); próg `prog_uzasadnienia_korekty` z rejestru reguł "
+        "jest jeden dla obu form — zmiana tych liczb jest decyzją wymagająca "
         "uzasadnienia, nie poprawką w teście."
     )
 
@@ -1350,6 +1434,8 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
 #: od „zapomniano bramy”.
 _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "wymagaj_kpir": "to JEST brama, nie funkcja pod nią",
+    "wymagaj_ksiege_podatkowej": "to JEST brama KPiR, nie funkcja pod nią",
+    "placi_pit_osoby_fizycznej": "predykat formy prawnej dla nawigacji: nic nie czyta z bazy ani nie zapisuje",
     "wymagaj_przed_zakonczeniem": (
         "brama daty zakończenia: odmawia wpisowi z datą po dniu zakończenia i sama niczego nie "
         "zapisuje; wołający sprawdzają ją przed zapisem KPiR, a `wymagaj_kpir` stoi obok"
@@ -1503,7 +1589,7 @@ def test_regula_8_faktury_pod_brama_odmawia_spolce(nazwa, spolka_r8):
 @pytest.mark.parametrize(
     ("modul", "bez_bramy", "wywolanie_bramy"),
     [
-        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_kpir("),
+        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_ksiege_podatkowej("),
         (uslugi_faktury, _R8_FAKTURY_BEZ_BRAMY, "_wymagaj_kpir("),
     ],
     ids=["uslugi.kpir", "uslugi.faktury"],
@@ -1517,7 +1603,8 @@ def test_regula_8_funkcje_bez_bramy_naprawde_jej_nie_maja(
     ewidencji środków trwałych, którą spółka realnie prowadzi) przeszłoby
     niezauważone."""
     for nazwa in sorted(bez_bramy):
-        if nazwa == wywolanie_bramy.rstrip("(").lstrip("_"):
+        if nazwa in ("wymagaj_kpir", wywolanie_bramy.rstrip("(").lstrip("_")):
+            # `wymagaj_kpir` (PIT) jest bramą osobną od bramy KPiR i sam deleguje do niej dla spółki cywilnej.
             # Sama brama zawiera swoją nazwę w linii `def` — pytanie
             # „czy woła bramę” nie ma dla niej sensu.
             continue
@@ -1707,6 +1794,12 @@ _DYSPOZYTORY_GRUP: dict[str, str] = {
         "grupa `cit cit8`: `_uruchom` oddaje jej rozgałęzienie całej tej "
         "funkcji: porównania `args.cit8_polecenie` i `args.cit8_strata_polecenie` "
         "stoją w niej (eksport, odpowiedz, odpowiedzi, strata dodaj, strata odlicz)."
+    ),
+    "_polecenie_estonski": (
+        "grupa `estonski` — `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: "
+        "porównania `args.estonski_polecenie` i `args.estonski_podstawa_polecenie` "
+        "stoją w niej (oswiadczenia, zawiadomienie, podstawa, zestawienie, cit8e), "
+        "tak jak w `_polecenie_vat_ue`."
     ),
 }
 
@@ -3272,7 +3365,7 @@ _R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], 
         cfg, conn, 1, ["K_1"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
     ),
     "potwierdz_zakres": lambda cfg, conn: uslugi_jpk_kr_pd.potwierdz_zakres(
-        cfg, conn, 1, ["cit_estonski"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
+        cfg, conn, 1, ["zalacznik_3"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
     ),
     "stan_zer": lambda cfg, conn: uslugi_jpk_kr_pd.stan_zer(cfg, conn, 1),
     "podglad_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, 1),
@@ -3281,6 +3374,7 @@ _R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], 
 #: Funkcje publiczne `uslugi.jpk_kr_pd` BEZ bramy, z powodem.
 _R8_JPK_KR_PD_BEZ_BRAMY: dict[str, str] = {
     "podglad_z_bajtow": "podgląd bajtów wskazanego pliku; nie czyta ksiąg ani bazy",
+    "podmiot_firmy": "dane podmiotu z config.toml [firma] (nagłówek JPK_KR_PD i CIT-8E); nie czyta ksiąg ani bazy",
 }
 
 
@@ -3387,6 +3481,76 @@ def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
     )
 
 
+# ---------------------------------------------------------------------
+# Wspólnik: dywidenda, odsetki od pożyczki wspólnika i pożyczka między spółką a wspólnikiem są
+# tylko dla spółki z o.o. JDG dostaje odmowę W USŁUDZE, przed wyliczeniem podatku i przed zapisem.
+# Nowa funkcja publiczna tych modułów musi trafić do listy.
+# ---------------------------------------------------------------------
+
+#: Funkcje `uslugi.dywidenda` i `uslugi.pozyczka_wspolnika` pod bramą spółki: każda odmawia JDG.
+_WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    "dywidenda.zapisz_dywidende": lambda cfg, conn: uslugi_dywidenda.zapisz_dywidende(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: dywidenda"),
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026,
+        uchwala=_R8_START,
+        dzien_dywidendy=date(2027, 1, 2),
+        kwota=Decimal("10000"),
+        data_wyplaty=date(2027, 1, 15),
+    ),
+    "dywidenda.zapisz_odsetki_wspolnika": lambda cfg, conn: uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: odsetki"),
+        wspolnik="Wspólnik Pierwszy",
+        kwota=Decimal("5000"),
+        data_wyplaty=date(2027, 3, 10),
+    ),
+    "dywidenda.stan_ryczaltu": lambda cfg, conn: uslugi_dywidenda.stan_ryczaltu(
+        cfg, conn, na_dzien=date(2027, 7, 15), rok=2027
+    ),
+    "dywidenda.podzialy_zysku_ryczaltu": lambda cfg, conn: uslugi_dywidenda.podzialy_zysku_ryczaltu(
+        cfg, conn, rok=2027
+    ),
+    "pozyczka_wspolnika.zapisz_pozyczke_wspolnika": lambda cfg, conn: uslugi_pozyczka.zapisz_pozyczke_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: pożyczka"),
+        kierunek=pcc.POZYCZKA_OD_WSPOLNIKA,
+        wspolnik="Wspólnik Pierwszy",
+        data=date(2027, 3, 10),
+        kwota=Decimal("20000"),
+    ),
+}
+
+
+@pytest.mark.parametrize("nazwa", sorted(_WSPOLNIK_POD_BRAMA))
+def test_wspolnik_odmawia_jdg_przed_wyliczeniem_i_zapisem(nazwa, jdg_r8):
+    cfg, conn = jdg_r8
+    przed = _stan_bazy(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _WSPOLNIK_POD_BRAMA[nazwa](cfg, conn)
+
+    assert blad.value.kod == "place.wspolnik_tylko_spolka"
+    assert _stan_bazy(conn) == przed, (
+        f"`{nazwa}` odmówiła JDG, ale ZMIENIŁA stan bazy: brama musi paść PRZED zapisem."
+    )
+
+
+def test_wspolnik_listy_wyczerpuja_publiczne_funkcje():
+    publiczne = {f"dywidenda.{n}" for n in _publiczne(uslugi_dywidenda)} | {
+        f"pozyczka_wspolnika.{n}" for n in _publiczne(uslugi_pozyczka)
+    }
+    assert publiczne == set(_WSPOLNIK_POD_BRAMA), (
+        "Nowa publiczna funkcja `uslugi.dywidenda` albo `uslugi.pozyczka_wspolnika` musi trafić "
+        f"do listy pod bramą wspólnika (różnica: {sorted(publiczne ^ set(_WSPOLNIK_POD_BRAMA))})."
+    )
+
+
 # Panel „Kartoteka statusu VAT spółki” jest tylko na ekranie VAT i JPK (tor obu ksiąg,
 # a panel sam chowa się u JDG). Każdy nowy ekran z tym panelem to wpis tutaj.
 _R8_EKRANY_Z_PANELEM_VAT_SPOLKI: dict[str, str] = {
@@ -3427,7 +3591,9 @@ def test_regula_8_panel_vat_spolki_osadzony_tylko_w_ekranach_z_listy():
 
 #: Klucz ekranu -> tor (wartości `TOR_KPIR` i `TOR_OBA` z `web/ekrany_gui.py`).
 _R22_EKRANY_Z_PANELEM: dict[str, str] = {
-    "podatki": "kpir",
+    # Podatki to ekran PIT-u osoby fizycznej (tor JDG). Spółka cywilna nie ma go w nawigacji,
+    # a panel DRA i RCA ma ten sam ekran na torze obu ksiąg (`dra_rca_platnika`).
+    "podatki": "jdg",
     "dra_rca_platnika": "oba",
 }
 

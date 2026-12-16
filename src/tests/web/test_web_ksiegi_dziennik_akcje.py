@@ -15,7 +15,13 @@ from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze, zasie
 
 @pokrywa_mutacje("ustal_osobe_odpowiedzialna")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_osoba_bez_okresu_to_odmowa_bez_wpisu(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+def test_osoba_bez_okresu_to_odmowa_bez_wpisu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Fikstura podmiotu spółki wskazuje osobę odpowiedzialną od początku historii; ten test
+    # sprawdza brak okresu, więc usuwa ten wiersz i dopiero wtedy liczy, że odmowa nic nie zapisała.
+    baza_ksiegowa.execute("DELETE FROM osoba_odpowiedzialna_ksiag")
+    baza_ksiegowa.commit()
     odp = klient.post(
         "/ksiegi/dziennik/osoba",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nazwa": "Jan Próbny"},

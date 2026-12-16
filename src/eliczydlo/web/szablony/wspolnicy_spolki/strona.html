@@ -1,0 +1,60 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% block tytul %}Wspólnicy spółki cywilnej{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Udziały wspólników i ich zaliczki PIT. Dochód spółki dzielą wspólnicy według udziałów.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-wspolnicy">
+  <div class="karta-naglowek"><h2 id="naglowek-wspolnicy">Wspólnicy</h2></div>
+  {% if wspolnicy %}
+  <table>
+    <thead><tr><th>Nazwa</th><th>Udział</th><th>Forma opodatkowania</th></tr></thead>
+    <tbody>
+    {% for wspolnik in wspolnicy %}
+    <tr><td>{{ wspolnik.nazwa }}</td><td>{{ wspolnik.udzial }}</td><td>{{ wspolnik.forma }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  {{ komunikat("uwaga", "Spółka nie ma jeszcze wspólników. Udziały sumują się do 1 (np. 1/2 i 1/2), zanim policzysz zaliczki.") }}
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-dodaj">
+  <div class="karta-naglowek"><h2 id="naglowek-dodaj">Dopisz wspólnika</h2></div>
+  {% call formularz("/wspolnicy-spolki/dodaj", "wynik-wspolnicy-dodaj", token_dodaj, "Dopisz wspólnika") %}
+    {{ pole("nazwa", "Imię i nazwisko albo nazwa wspólnika", "", typ="text") }}
+    {{ pole("udzial", "Udział jako ułamek L/M, np. 1/2", "", typ="text") }}
+    <p class="pole"><label for="forma">Forma opodatkowania</label>
+    <select id="forma" name="forma" required>
+      {% for forma in formy %}
+      <option value="{{ forma }}">{{ forma }}</option>
+      {% endfor %}
+    </select></p>
+  {% endcall %}
+</section>
+<section aria-labelledby="naglowek-zaliczki">
+  <div class="karta-naglowek"><h2 id="naglowek-zaliczki">Zaliczki wspólników za miesiąc</h2></div>
+  <form method="get" action="/wspolnicy-spolki">
+    {{ pole("miesiac", "Miesiąc, RRRR-MM", miesiac, typ="text") }}
+    <p><button type="submit">Pokaż zaliczki</button></p>
+  </form>
+  {% if miesiac %}
+    {% if zaliczki %}
+    <table>
+      <thead><tr><th>Wspólnik</th><th>Udział</th><th>Dochód udziału</th><th>Podstawa narastająco</th><th>Zaliczka narastająco</th><th>Zaliczka za miesiąc</th></tr></thead>
+      <tbody>
+      {% for z in zaliczki %}
+      <tr><td>{{ z.nazwa }}</td><td>{{ z.udzial }}</td><td>{{ z.dochod_udzialu }}</td><td>{{ z.podstawa }}</td><td>{{ z.zaliczka_narastajaco }}</td><td>{{ z.zaliczka }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>Za {{ miesiac }} nie ma zapisanych zaliczek wspólników.</p>
+    {% endif %}
+  {% endif %}
+  {% call formularz("/wspolnicy-spolki/policz", "wynik-wspolnicy-policz", token_policz, "Policz zaliczki za miesiąc") %}
+    {{ pole("miesiac", "Miesiąc do policzenia, RRRR-MM", miesiac, typ="text") }}
+  {% endcall %}
+</section>
+{% endblock %}

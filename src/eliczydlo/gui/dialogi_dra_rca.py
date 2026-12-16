@@ -229,7 +229,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_inni.addItem("tak", True)
         self._zasilek_dziecko = QComboBox()
         self._zasilek_dziecko.setObjectName("dra_rca_zasilek_dziecko")
-        self._zasilek_dziecko.addItem("dziecko do 2 lat (art. 34): nie dotyczy", None)
+        self._zasilek_dziecko.addItem("chore dziecko do 2 lat (art. 34 zdanie drugie): nie dotyczy", None)
         self._zasilek_dziecko.addItem("nie", False)
         self._zasilek_dziecko.addItem("tak", True)
         self._zasilek_wniosek30a = QLineEdit()

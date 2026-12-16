@@ -76,6 +76,8 @@ _RODZAJE = {"poczatkowy": "początkowy", "koncowy": "końcowy"}
 #: Pisemne potwierdzenia zapisów zakończenia. Frazę podaje trasa, nie formularz.
 _FRAZA_ZAKONCZENIA = "ZAPISZ ZAKOŃCZENIE"
 _FRAZA_SPISU_ZAKONCZENIA = "ZAPISZ SPIS ZAKOŃCZENIA"
+_FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
+_FRAZA_SPISU_PRZEKSZTALCENIA = "ZAPISZ SPIS PRZEKSZTAŁCENIA"
 _WIERSZE_DOMYSLNIE = 10
 _WIERSZE_MAKS = 50
 
@@ -121,6 +123,39 @@ def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
         "token_spisu": operacje.nowy_token(),
         "fraza_zakonczenia": _FRAZA_ZAKONCZENIA,
         "fraza_spisu": _FRAZA_SPISU_ZAKONCZENIA,
+    }
+
+
+def _widok_przeksztalcenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
+    """Wpis przekształcenia JDG w spółkę. Wykaz i spis są tylko w bazie JDG, bo tam liczy je usługa;
+    baza spółki pokazuje skutki wpisu. Czyta wyłącznie gotowe odczyty `polecenia`."""
+    stan = polecenia.pobierz_stan_przeksztalcenia(kon.cfg, kon.conn, kontekst=kontekst)
+    wykaz = (
+        polecenia.pobierz_wykaz_przeksztalcenia(kon.cfg, kon.conn, kontekst=kontekst)
+        if stan.jdg and stan.data_wpisu is not None
+        else ()
+    )
+    return {
+        "data": stan.data_wpisu.isoformat() if stan.data_wpisu is not None else "",
+        "jdg": stan.jdg,
+        "konsekwencje": list(stan.konsekwencje),
+        "kolumny_wykazu": _KOLUMNY_WYKAZU,
+        "wykaz": [
+            {
+                "lp": str(w.lp),
+                "nazwa": w.nazwa,
+                "data_nabycia": w.data_nabycia.isoformat(),
+                "wydatki": kwota(w.wydatki),
+                "wartosc": kwota(w.wartosc_poczatkowa),
+                "metoda": w.metoda_amortyzacji,
+                "odpisy": kwota(w.suma_odpisow),
+            }
+            for w in wykaz
+        ],
+        "token_przeksztalcenia": operacje.nowy_token(),
+        "token_spisu": operacje.nowy_token(),
+        "fraza_przeksztalcenia": _FRAZA_PRZEKSZTALCENIA,
+        "fraza_spisu": _FRAZA_SPISU_PRZEKSZTALCENIA,
     }
 
 
@@ -198,6 +233,7 @@ def _widok(
         "liczba_wierszy": liczba_wierszy,
         "wiecej_wierszy": liczba_wierszy < _WIERSZE_MAKS,
         "zakonczenie": _widok_zakonczenia(kon, kontekst),
+        "przeksztalcenie": _widok_przeksztalcenia(kon, kontekst),
     }
 
 
@@ -406,6 +442,62 @@ def zakonczenie_data(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dzialalnosc_zakonczenie", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Zakończenie działalności")
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+
+
+@router.post("/remanenty/przeksztalcenie/data")
+def przeksztalcenie_data(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Zapis daty wpisu do KRS w dzienniku. Skutki liczy usługa według rodzaju ksiąg bazy."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, _FRAZA_PRZEKSZTALCENIA)
+        try:
+            wpis = date.fromisoformat(data.strip())
+        except ValueError as blad:
+            raise HTTPException(status_code=400, detail="Data wpisu do KRS w zapisie RRRR-MM-DD.") from blad
+
+        def wykonaj() -> dict[str, Any]:
+            kontekst = kon.kontekst(f"strona: wpis przekształcenia {wpis.isoformat()}")
+            wynik = polecenia.zapisz_przeksztalcenia(kon.cfg, kon.conn, wpis, kontekst=kontekst)
+            return {
+                "tekst": f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku. "
+                + " ".join(wynik.konsekwencje)
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "przeksztalcenie_zapis", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Wpis przekształcenia")
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+
+
+@router.post("/remanenty/przeksztalcenie/spis")
+def przeksztalcenie_spis(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycje: str = Form(""),
+    spis_pusty: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Spis z natury na dzień wpisu przekształcenia (JDG): jedna pozycja w wierszu, jak przy zakończeniu."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, _FRAZA_SPISU_PRZEKSZTALCENIA)
+        wiersze = tuple(linia.strip() for linia in pozycje.splitlines() if linia.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            kontekst = kon.kontekst("strona: spis z natury na dzień przekształcenia")
+            wynik = polecenia.zapisz_spis_przeksztalcenia(
+                kon.cfg, kon.conn, wiersze, kontekst=kontekst, spis_pusty=bool(spis_pusty)
+            )
+            return {
+                "tekst": f"Spis z natury na {wynik.dzien.isoformat()} zapisany: {len(wiersze)} pozycji, "
+                f"wartość {kwota(wynik.wartosc)}, podatek należny VAT {kwota(wynik.podatek_vat)}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "spis_przeksztalcenia", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień przekształcenia")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
 
 

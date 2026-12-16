@@ -7,9 +7,13 @@ prawa sam wpisać pobranej wartości do żadnego dokumentu: wynik to
 PROPOZYCJA do zatwierdzenia, człowiek przepisuje kurs i numer tabeli do
 formularza (`faktura_zakupu.kurs_nbp`, `tabela_nbp`), a księguje dopiero
 zwykła droga `uslugi.zakupy_zagraniczne`.
-Wyjątek: odbiór faktury z KSeF (`ksef.pull`) zapisuje kurs z art. 11a ust. 2 PIT
-razem z fakturą, bo dzień kursu wynika z daty wystawienia na dokumencie, a nie
-z wyboru człowieka. Pozostałe wejścia idą wyłącznie drogą wymienioną wyżej.
+Wyjątki: odbiór faktury z KSeF (`ksef.pull`) zapisuje kurs z art. 11a ust. 2 PIT
+razem z fakturą, a dekret zakupu w walucie obcej zapisuje kurs NBP dla dnia operacji
+przy dekrecie (`uslugi.ksiegi_dokumenty`). Dzień kursu wynika w nich z daty na
+dokumencie albo z operacji, a nie z wyboru człowieka. Kolejny wyjątek to
+`kurs uzupelnij --z-nbp`: uzupełnia kurs faktury, którego odbiór nie dostał (NBP nie
+odpowiedział); samo polecenie jest zatwierdzeniem. Pozostałe wejścia idą wyłącznie
+drogą wymienioną wyżej.
 
 Podstawa reguły dnia: art. 31a ustawy o VAT — przelicza się według
 średniego kursu NBP z ostatniego dnia roboczego poprzedzającego dzień
@@ -261,13 +265,6 @@ def kurs_dnia(
     bo NBP jeszcze nie ogłosił tabeli. Tak samo jak `pobierz`: sieć rusza
     tylko na polecenie, a awaria wraca w `blad`."""
     return pobierz(waluta, dzien, client, tylko_ten_dzien=True)
-
-
-def przelicz_na_zlote(kwota: Decimal, kurs: Decimal) -> Decimal:
-    """Kwota w walucie obcej przeliczona na złote kursem średnim NBP, do grosza
-    (zaokrąglenie połówek w górę). Ta sama reguła dla odbioru z KSeF i dla ręcznego
-    uzupełnienia kursu, żeby `netto_pln` nie zależało od drogi, którą kurs wszedł."""
-    return (kwota * kurs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def przelicz_euro(kwota_euro: Decimal, kurs: Decimal) -> Decimal:

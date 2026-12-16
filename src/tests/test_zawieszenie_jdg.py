@@ -32,6 +32,7 @@ from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
+from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -636,6 +637,36 @@ def test_jpk_zawieszony_miesiac_z_importem_uslug_jest_art_99_ust_7b_pkt_3(miesie
     assert dotyczy("2026-09") is False
 
 
+def test_wnt_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_2(miesieczny):
+    """WNT z rejestru nabyć znosi zwolnienie z art. 99 ust. 7a (pkt 2), więc JPK_V7M za
+    zawieszony miesiąc się składa. Liczy się wiersz w tym miesiącu, a nie w sąsiednim.
+    Kwota 1000 EUR po kursie 4,30 to 4300,00 zł netto (art. 31a ust. 1 ustawy o VAT)."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/8",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 8, 10),
+        data_wystawienia=date(2026, 8, 10),
+        waluta="EUR",
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        kurs=Decimal("4.30"),
+        tabela_nbp="173/A/NBP/2026",
+    )
+
+    assert dotyczy("2026-08") is True
+    # Wrzesień nie dostaje WNT z sierpnia, więc zostaje bez JPK.
+    assert dotyczy("2026-09") is False
+
+
 def test_import_w_innym_miesiacu_nie_znosi_zwolnienia_zawieszonego(miesieczny):
     """Import z lipca nie przechodzi na sierpień: zawieszony sierpień nadal bez JPK."""
     cfg, conn = miesieczny
@@ -744,6 +775,19 @@ def test_dra_za_zawieszony_miesiac_odmowa_bez_pliku(miesieczny):
     assert not uslugi_zus.sciezka_pliku(cfg, "2026-08").exists()
 
 
+def test_rejestr_krs_zapisuje_sie_i_odczytuje_po_wszystkich_migracjach(miesieczny):
+    """Po 0213 kolumna `rejestr` istnieje: wpis KRS czyta się z listy, a obcy rejestr odrzuca CHECK."""
+    _cfg, conn = miesieczny
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, 'krs')",
+        ("2027-02-01", "2027-03-31", "uchwala wspolnikow"),
+    )
+    assert [z.rejestr for z in uslugi_zawieszenie.lista(conn)] == ["krs"]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, 'inny')",
+            ("2027-05-01", "2027-06-30", "zle"),
+        )
 def test_ustaw_przychody_kasowe_zapisuje_odpowiedz_i_dziennik(miesieczny):
     """Odpowiedź z art. 14c PIT trafia do okresu i do dziennika z poprzednią wartością. Dwie zmiany,
     dwa wpisy: dziennik pokazuje, kiedy odpowiedź się zmieniła."""

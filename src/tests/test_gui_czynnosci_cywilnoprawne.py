@@ -1,0 +1,115 @@
+"""Okno: ekran „Czynności cywilnoprawne (PCC)”. Przycisk woła tę samą usługę co strona i CLI,
+więc test sprawdza SKUTEK w bazie (wiersz czynności i wpis w dzienniku), a nie stan widżetu.
+`QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+
+from PySide6.QtCore import QDate
+
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui.screens import czynnosci_cywilnoprawne as ekran_modul
+from eliczydlo.gui.screens.czynnosci_cywilnoprawne import EkranCzynnosciCywilnoprawne
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+from tests.conftest import NIP_TESTOWY
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "regon": "123456789", "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy", "email": ""},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def watek(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _liczba_czynnosci(sciezka) -> int:
+    conn = db.polacz(sciezka)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM czynnosc_cywilnoprawna").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _wpisy(sciezka) -> int:
+    conn = db.polacz(sciezka)
+    try:
+        return len([w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA])
+    finally:
+        conn.close()
+
+
+def test_zakup_z_ekranu_zapisuje_czynnosc_i_wpis_w_dzienniku(qtbot, watek):
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+
+    ekran._zapisz()
+
+    qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 1, timeout=5000)
+    assert _wpisy(sciezka) == 1
+
+
+def test_pozyczka_od_i_grupy_z_ekranu_to_odmowa_bez_wpisu(qtbot, watek, monkeypatch):
+    cfg, watek_, sciezka = watek
+    bledy = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(wyjatek))
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("pozyczka_zaciagnieta"))
+    ekran._pozyczkodawca.setCurrentIndex(ekran._pozyczkodawca.findData("i_grupa"))
+    ekran._wartosc.setText("20000")
+
+    ekran._zapisz()
+
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+    assert "I grupy" in str(bledy[0])
+    assert _liczba_czynnosci(sciezka) == 0
+
+
+def test_pole_pozyczkodawcy_jest_zablokowane_poza_pozyczka_zaciagnieta(qtbot, watek):
+    cfg, watek_, _sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    assert not ekran._pozyczkodawca.isEnabled()
+
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("pozyczka_zaciagnieta"))
+    assert ekran._pozyczkodawca.isEnabled()

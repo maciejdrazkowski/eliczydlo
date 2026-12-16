@@ -22,9 +22,16 @@ import pytest
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.test_place_lista import wpis_choroby_na_liscie
-from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _pesel_nr, _umowa, _wlasciciel_jdg
+from tests.test_zus_kedu_platnika import (
+    _anna_zatwierdzona,
+    _pesel_nr,
+    _umowa,
+    _wlasciciel_jdg,
+    przygotuj_mzp_styczen_2027,
+)
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, liczba_dziennika, tekst_strony, uruchom_cli, wiersze
 
@@ -509,3 +516,53 @@ def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):
     assert _post(klient, csrf_sesji, "/dra-rca-platnika/plik", token="krotki", okres=OKRES).status_code == 400
     assert klient.get("/dra-rca-platnika/plik").status_code == 405
     assert klient.get("/dra-rca-platnika/wplata").status_code == 405
+
+
+# --- JDG na Małym ZUS Plus, styczeń 2027: RCA cz. II (ZUSRCA2) z danymi za 2026 ---
+
+OKRES_MZP = "2027-01"
+WIERSZ_CZ2 = (
+    "RCA cz. II (ZUSRCA2, art. 18c ust. 9 pkt 1): przychód za 2026 60000.00 zł, dochód za 2026 60000.00 zł, "
+    "forma liniowy, podstawa na 2027 2465.76 zł"
+)
+
+
+def _przygotuj_mzp(ustawienia, conn, *, rok_zamkniety: bool = True) -> None:
+    przygotuj_mzp_styczen_2027(
+        ustawienia.cfg, conn, kontekst_testowy("DRA i RCA płatnika: JDG na MZP"), rok_zamkniety=rok_zamkniety
+    )
+    conn.commit()
+
+
+def test_cli_i_strona_jdg_mzp_styczen_2027_niosa_wiersz_rca_cz2(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    _przygotuj_mzp(ustawienia, baza_ksiegowa)
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-rca-kedu", "--okres", OKRES_MZP)
+    assert kod == 0, wyjscie
+    assert WIERSZ_CZ2 in wyjscie
+    plik = uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES_MZP)
+    assert b"<ZUSRCA2" in plik.read_bytes()
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES_MZP)
+    assert odp.status_code == 200, odp.text
+    assert WIERSZ_CZ2 in tekst_strony(odp)
+    assert PESEL_WLASCICIEL not in odp.text
+
+
+def test_jdg_mzp_rok_2026_otwarty_odmawia_w_cli_i_na_stronie(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    _przygotuj_mzp(ustawienia, baza_ksiegowa, rok_zamkniety=False)
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-rca-kedu", "--okres", OKRES_MZP)
+    assert kod == 1
+    assert "kpir zamknij-rok" in wyjscie
+    assert "Plik DRA płatnika NIE powstał" in wyjscie
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES_MZP)
+    assert odp.status_code == 409
+    assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odp)
+    assert "kpir zamknij-rok" in tekst_strony(odp)
+    assert not uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES_MZP).exists()

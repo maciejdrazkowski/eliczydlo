@@ -42,17 +42,22 @@ from __future__ import annotations
 
 import csv
 import sqlite3
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.cit import (
@@ -71,6 +76,10 @@ from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "CzestotliwoscZaliczek",
+    "KandydatZlegoDlugu",
+    "kandydaci_zlych_dlugow",
+    "ujmij_nkup_samochodu",
+    "ujmij_zly_dlug",
     "DochodPodatkowy",
     "EwidencjaRoczna",
     "KorektaDochodu",
@@ -199,6 +208,341 @@ def zapisz_roznice(
             podstawa_prawna=podstawa_prawna,
             dekret_id=dekret_id,
         )
+
+
+#: Rodzaje kosztu samochodu osobowego, którego program nie policzy bez danych człowieka:
+#: `leasing` (pkt 49a, także najem i dzierżawa) i `uzywanie` (pkt 51).
+RODZAJE_KOSZTU_SAMOCHODU = ("leasing", "uzywanie")
+
+PODSTAWA_NKUP_LEASING = (
+    "art. 16 ust. 1 pkt 49a i ust. 5c\u20135e ustawy o CIT: opłata za samochód osobowy "
+    "w części przewyższającej limit z pkt 4 lit. a\u2013c nie jest kosztem uzyskania przychodów"
+)
+PODSTAWA_NKUP_UZYWANIE = (
+    "art. 16 ust. 1 pkt 51 ustawy o CIT: 25 % wydatków na używanie samochodu osobowego, "
+    "który służy także celom niezwiązanym z działalnością, nie jest kosztem uzyskania przychodów"
+)
+
+
+def ujmij_nkup_samochodu(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    data_ujecia: date,
+    rodzaj: str,
+    kwota: Decimal,
+    opis: str,
+    naped: str | None = None,
+    emisja_co2: int | None = None,
+    wartosc_samochodu: Decimal | None = None,
+    czesc_objeta_limitem: Decimal | None = None,
+) -> int:
+    """Nkup z limitu kosztu samochodu osobowego, liczący się z danych wpisanych przez człowieka.
+
+    `leasing` (pkt 49a, także najem i dzierżawa): program nie zna umowy, więc podaje się
+    wartość samochodu, jego napęd, emisję CO2 (z tego kategoria z pkt 4) i część opłaty
+    objętą limitem (spłatę wartości z harmonogramu, ust. 5c; przy najmie całą opłatę).
+    `uzywanie` (pkt 51): sama decyzja, że samochód służy też celom prywatnym, stoi za wywołaniem,
+    a program odejmuje 25 %; wartości samochodu nie potrzebuje, bo limit pkt 51 jej nie zna.
+
+    `kwota` to koszt netto w złotych, w tym VAT nieodliczony (ust. 5a); to wołający go podaje.
+    Odmowa bez zapisu: brak danych, kwota poza okresem, a także opłata mieszcząca się w limicie,
+    bo wtedy nkup wynosi zero."""
+    if rodzaj not in RODZAJE_KOSZTU_SAMOCHODU:
+        raise NieprawidloweDaneError(
+            f"Rodzaj kosztu samochodu „{rodzaj}” nie istnieje. Dozwolone: "
+            + ", ".join(RODZAJE_KOSZTU_SAMOCHODU) + ".",
+            kod="cit.samochod_rodzaj",
+        )
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"Kwota kosztu samochodu musi być dodatnia, podano {kwota} zł.", kod="cit.samochod_kwota"
+        )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    if not okres.data_od <= data_ujecia <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data ujecia {data_ujecia.isoformat()} nie leży w okresie obrotowym „{okres.nazwa}”, "
+            "więc nkup nie ma tam gdzie wejść.",
+            kod="cit.samochod_okres",
+        )
+    if rodzaj == "uzywanie":
+        if any(x is not None for x in (naped, emisja_co2, wartosc_samochodu, czesc_objeta_limitem)):
+            raise NieprawidloweDaneError(
+                "Przy używaniu samochodu program nie przyjmuje danych leasingu ani napędu: "
+                "udział z pkt 51 nie zależy od wartości samochodu.",
+                kod="cit.samochod_dane_zbedne",
+            )
+        koszt = kpir_srodki_trwale.koszt_uzywania_samochodu_mieszany(
+            kwota, data_ujecia, rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51
+        )
+        podstawa = PODSTAWA_NKUP_UZYWANIE
+    else:
+        if naped is None or wartosc_samochodu is None or czesc_objeta_limitem is None:
+            raise NieprawidloweDaneError(
+                "Leasing (pkt 49a) wymaga trzech danych: wartości samochodu, rodzaju napędu i części "
+                "opłaty objętej limitem. Program nie zgaduje ich z umowy.",
+                kod="cit.leasing_dane_niepelne",
+            )
+        kategoria = podatki_cit.kategoria_limitu_samochodu(naped, emisja_co2)
+        leasing = kpir_srodki_trwale.LeasingSamochodu(
+            wartosc_samochodu=wartosc_samochodu,
+            kategoria=kategoria,
+            czesc_objeta_limitem=czesc_objeta_limitem,
+        )
+        try:
+            koszt = kpir_srodki_trwale.koszt_leasingu_samochodu(
+                kwota, leasing, data_ujecia, podatki_cit.KLUCZE_LIMITU_CIT
+            )
+        except ValueError as blad:
+            raise NieprawidloweDaneError(str(blad), kod="cit.leasing_dane") from blad
+        podstawa = PODSTAWA_NKUP_LEASING
+    nkup = kwota - koszt
+    if nkup <= 0:
+        raise NieprawidloweDaneError(
+            "Opłata mieści się w limicie, więc nkup wynosi zero i nie ma czego ujmować.",
+            kod="cit.samochod_bez_nkup",
+        )
+    return zapisz_roznice(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        data_ujecia=data_ujecia,
+        rodzaj="nkup",
+        kwota=nkup,
+        opis=opis,
+        podstawa_prawna=podstawa,
+    )
+
+
+#: Korekty z art. 18f CIT według strony wierzytelności i etapu. Każdy etap to osobny wiersz
+#: `roznica_podatkowa`, a jego rodzaj niesie kierunek. Dłużnik zwiększa podstawę po 90 dniach i
+#: zmniejsza ją po zapłacie, wierzyciel robi odwrotnie.
+_ZLE_DLUGI_KOREKTY: dict[tuple[str, str], tuple[RodzajRoznicy, str]] = {
+    ("zobowiazanie", "dzien_90"): (
+        "nkup",
+        "art. 18f ust. 1 pkt 2 i ust. 6 ustawy o CIT: zobowiązanie niezapłacone po 90 dniach od "
+        "terminu zwiększa podstawę opodatkowania w zeznaniu za rok, w którym upłynęło 90 dni; "
+        "w zaliczkach art. 25 ust. 19 pkt 2 i ust. 22",
+    ),
+    ("zobowiazanie", "rozliczenie"): (
+        "koszt_podatkowy_spoza_ksiag",
+        "art. 18f ust. 8 ustawy o CIT: po zapłacie zobowiązania podstawę zmniejsza się w zeznaniu "
+        "za rok zapłaty; w zaliczkach art. 25 ust. 24",
+    ),
+    ("naleznosc", "dzien_90"): (
+        "przychod_niepodatkowy",
+        "art. 18f ust. 1 pkt 1 i ust. 5 ustawy o CIT: wierzytelność nieuregulowana po 90 dniach od "
+        "terminu zmniejsza podstawę w zeznaniu za rok, w którym upłynęło 90 dni; "
+        "w zaliczkach art. 25 ust. 19 pkt 1 i ust. 21",
+    ),
+    ("naleznosc", "rozliczenie"): (
+        "przychod_podatkowy_spoza_ksiag",
+        "art. 18f ust. 7 ustawy o CIT: po uregulowaniu wierzytelności, której zmniejszenie odliczono, "
+        "podstawę zwiększa się w zeznaniu za rok uregulowania; w zaliczkach art. 25 ust. 23",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class KandydatZlegoDlugu:
+    """Rozrachunek, przy którym program widzi ulgę z art. 18f do ujęcia człowiekiem."""
+
+    rozrachunek_id: int
+    rodzaj: str  # 'zobowiazanie' (dłużnik) albo 'naleznosc' (wierzyciel)
+    kontrahent_nip: str
+    opis: str
+    termin: date
+    dzien_90: date
+    pozostalo: Decimal
+    etap: str  # 'dzien_90' albo 'rozliczenie': co trzeba ująć teraz
+
+
+def _dzien_90(rozrachunek: ksiegi_rozrachunki.Rozrachunek) -> date:
+    dni = int(rejestr_regul.wartosc(rejestr_regul.CIT_ZLE_DLUGI_DNI, rozrachunek.termin))
+    return rozrachunek.termin + timedelta(days=dni)
+
+
+def _w_okresie_ulgi(rozrachunek: ksiegi_rozrachunki.Rozrachunek, na_dzien: date) -> bool:
+    """Art. 18f ust. 10 pkt 2: od wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku."""
+    lat = int(
+        rejestr_regul.wartosc(rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY, rozrachunek.data_operacji)
+    )
+    return na_dzien <= date(rozrachunek.data_operacji.year + lat, 12, 31)
+
+
+def _etapy_ujete(conn: sqlite3.Connection, rozrachunek_id: int) -> dict[str, int]:
+    """Etap -> id wiersza korekty, który już ujęto dla tego rozrachunku."""
+    return {
+        str(etap): int(roznica_id)
+        for etap, roznica_id in conn.execute(
+            "SELECT etap, roznica_id FROM zly_dlug_cit WHERE rozrachunek_id = ?",
+            (rozrachunek_id,),
+        ).fetchall()
+    }
+
+
+def _data_zaplaty(conn: sqlite3.Connection, rozrachunek_id: int) -> date | None:
+    """Dzień ostatniej zapłaty rozrachunku: data operacji dekretu zapisu, który go zdjął."""
+    wiersz = conn.execute(
+        """
+        SELECT MAX(d.data_operacji)
+          FROM rozliczenie_rozrachunku AS rr
+          JOIN zapis AS z ON z.id = rr.zapis_id
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE rr.rozrachunek_id = ?
+        """,
+        (rozrachunek_id,),
+    ).fetchone()
+    return None if wiersz[0] is None else date.fromisoformat(str(wiersz[0])[:10])
+
+
+def kandydaci_zlych_dlugow(
+    conn: sqlite3.Connection, *, na_dzien: date
+) -> tuple[KandydatZlegoDlugu, ...]:
+    """Rozrachunki, przy których ulga z art. 18f czeka na wpis człowieka na dzień `na_dzien`.
+
+    Etap 'dzien_90': rozrachunek nadal niezapłacony, a 90. dzień od terminu już minął. Etap
+    'rozliczenie': ulga z etapu pierwszego już ujęta, a rozrachunek zapłacony w całości. Program
+    niczego nie zapisuje; wskazuje tylko to, co człowiek powinien rozstrzygnąć.
+    """
+    wynik: list[KandydatZlegoDlugu] = []
+    for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=na_dzien):
+        if not _w_okresie_ulgi(r, na_dzien):
+            continue
+        ujete = _etapy_ujete(conn, r.id)
+        if "dzien_90" not in ujete:
+            etap = "dzien_90"
+            gotowe = not r.rozliczony and _dzien_90(r) <= na_dzien
+        elif "rozliczenie" not in ujete:
+            etap = "rozliczenie"
+            gotowe = r.rozliczony
+        else:
+            continue
+        if gotowe:
+            wynik.append(
+                KandydatZlegoDlugu(
+                    rozrachunek_id=r.id,
+                    rodzaj=r.rodzaj,
+                    kontrahent_nip=r.kontrahent_nip,
+                    opis=r.opis,
+                    termin=r.termin,
+                    dzien_90=_dzien_90(r),
+                    pozostalo=r.pozostalo,
+                    etap=etap,
+                )
+            )
+    return tuple(wynik)
+
+
+def ujmij_zly_dlug(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rozrachunek_id: int,
+    na_dzien: date,
+    potwierdzam_warunki: bool,
+) -> int:
+    """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
+
+    Pierwszy wpis ujmuje zwiększenie (dłużnik) albo zmniejszenie (wierzyciel) na 90. dzień od
+    terminu, o kwotę niezapłaconą. Drugi, po zapłacie, ujmuje korektę odwrotną w dniu zapłaty.
+    Program ustala etap sam, a człowiek potwierdza warunki, których sam nie sprawdzi.
+
+    Odmowa bez zapisu: warunki niepotwierdzone, minęły 2 lata, 90 dni jeszcze nie minęło,
+    zobowiązanie już zapłacone przed 90. dniem, okres zamknięty.
+    """
+    if not potwierdzam_warunki:
+        raise NieprawidloweDaneError(
+            "Ulgi z art. 18f CIT nie wpisuje się bez potwierdzenia warunków, których program nie sprawdzi "
+            "sam: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji (ust. 10 pkt 1), transakcja "
+            "jest handlowa w działalności obu stron opodatkowanych w Polsce (ust. 9 i 10 pkt 3), a strony nie "
+            "są podmiotami powiązanymi (ust. 18). Potwierdź je i wpisz ponownie.",
+            kod="cit.zly_dlug_warunki",
+        )
+    with operacja(conn, kontekst):
+        r = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+        if not _w_okresie_ulgi(r, na_dzien):
+            raise NieprawidloweDaneError(
+                f"Od wystawienia faktury rozrachunku {r.id} minęły 2 lata, licząc od końca roku "
+                "wystawienia, więc ulga z art. 18f ust. 10 pkt 2 nie przysługuje.",
+                kod="cit.zly_dlug_2_lata",
+            )
+        ujete = _etapy_ujete(conn, rozrachunek_id)
+        kwota: Decimal
+        if "dzien_90" not in ujete:
+            if r.rozliczony:
+                raise NieprawidloweDaneError(
+                    f"Rozrachunek {r.id} jest już zapłacony. Ulga z art. 18f przysługuje tylko od kwoty "
+                    "niezapłaconej po 90 dniach, więc nie ma czego wpisać.",
+                    kod="cit.zly_dlug_zaplacony",
+                )
+            if _dzien_90(r) > na_dzien:
+                raise NieprawidloweDaneError(
+                    f"90. dzień od terminu rozrachunku {r.id} przypada na {_dzien_90(r).isoformat()}, "
+                    "więc ulga jeszcze nie przysługuje.",
+                    kod="cit.zly_dlug_przed_90",
+                )
+            etap = "dzien_90"
+            data_ujecia = _dzien_90(r)
+            kwota = r.pozostalo
+        elif "rozliczenie" not in ujete:
+            if not r.rozliczony:
+                raise NieprawidloweDaneError(
+                    f"Rozrachunek {r.id} jest nadal niezapłacony. Korekta odwrotna wpisuje się dopiero "
+                    "po zapłacie w całości.",
+                    kod="cit.zly_dlug_niezaplacony",
+                )
+            zaplata = _data_zaplaty(conn, rozrachunek_id)
+            if zaplata is None:  # pragma: no cover — rozliczony rozrachunek ma zapłatę
+                raise NieprawidloweDaneError(
+                    f"Nie znaleziono dnia zapłaty rozrachunku {r.id}.", kod="cit.zly_dlug_zaplata"
+                )
+            etap = "rozliczenie"
+            data_ujecia = zaplata
+            wiersz = conn.execute(
+                "SELECT kwota_grosze FROM roznica_podatkowa WHERE id = ?", (ujete["dzien_90"],)
+            ).fetchone()
+            kwota = ksiegi_model.z_groszy(int(wiersz[0]))
+        else:
+            raise NieprawidloweDaneError(
+                f"Ulga na złe długi rozrachunku {r.id} jest już ujęta w obu etapach.",
+                kod="cit.zly_dlug_ujeto",
+            )
+        okres = ksiegi_model.okres_dla_daty(conn, data_ujecia)
+        if okres is None:
+            raise NieprawidloweDaneError(
+                f"Dzień {data_ujecia.isoformat()} nie należy do żadnego okresu obrotowego, "
+                "więc korekta nie ma gdzie wejść.",
+                kod="cit.zly_dlug_okres",
+            )
+        if okres.status == "zamkniety":
+            raise NieprawidloweDaneError(
+                f"Okres „{okres.nazwa}” jest zamknięty, a korekta z art. 18f wchodzi do zeznania za ten "
+                "rok. Zeznanie już złożone wymaga korekty, której program nie wystawia.",
+                kod="cit.zly_dlug_okres_zamkniety",
+            )
+        rodzaj, podstawa = _ZLE_DLUGI_KOREKTY[(r.rodzaj, etap)]
+        opis = (
+            f"Ulga na złe długi (art. 18f): {r.opis or 'rozrachunek'}, "
+            f"NIP {r.kontrahent_nip}, rozrachunek {r.id}, etap {etap}"
+        )
+        with transakcja(conn):
+            roznica_id = podatki_cit.zapisz_roznice(
+                conn,
+                okres_id=okres.id,
+                data_ujecia=data_ujecia,
+                rodzaj=rodzaj,
+                kwota=kwota,
+                opis=opis,
+                podstawa_prawna=podstawa,
+            )
+            conn.execute(
+                "INSERT INTO zly_dlug_cit (rozrachunek_id, etap, roznica_id, data_ujecia, entity_id) "
+                "VALUES (?, ?, ?, ?, COALESCE((SELECT entity_id FROM podmiot LIMIT 1), ''))",
+                (rozrachunek_id, etap, roznica_id, data_ujecia.isoformat()),
+            )
+    return roznica_id
 
 
 def usun_roznice(

@@ -1,0 +1,67 @@
+# Księgi handlowe (`ksiegi`)
+
+Moduł ksiąg spółki z o.o.: plan kont, dziennik i dekretacja, rozrachunki, amortyzacja, bilans
+otwarcia, obroty i salda, polityka rachunkowości, zamknięcie okresu i sprawozdanie finansowe.
+Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
+
+## Co tu jest
+
+- `polityka.py`: polityka rachunkowości jako wersjonowany wiersz z datą obowiązywania. `ustal`
+  wymaga uchwały i zapisuje nową wersję, a poprzednią domyka dniem poprzedzającym (nie nadpisuje
+  jej). `obowiazujaca` odmawia, gdy na dany dzień nie ma polityki, bo program nie wybiera wariantu
+  sprawozdania ani uproszczeń za jednostkę. Zmiana wchodzi od pierwszego dnia roku obrotowego
+  (UoR art. 8 ust. 2). Amortyzacja bilansowa spółki kapitałowej może być tylko własna (UoR art. 32
+  ust. 8 pkt 2).
+- `zamkniecie.py`: zamknięcie okresu z pieczęcią, która zapisuje politykę, na którą liczono wynik.
+- `sprawozdanie.py`: bilans i RZiS; wariant RZiS i załącznik biorą się z polityki, nie z argumentu.
+
+## Kto wywołuje politykę
+
+- Okno (`gui/screens/ksiegi_polityka.py`) i strona (`web/trasy/ksiegi_polityka.py`) wołają
+  `klienci/polecenia.py` (`pobierz_polityke_rachunkowosci`, `ustal_polityke_rachunkowosci`), które
+  przechodzą przez `uslugi/ksiegi.py`.
+- Wiersz poleceń `ksiegi polityka ustal` i `ksiegi polityka pokaz` wywołuje `uslugi/ksiegi.py`
+  wprost. Wszystkie trzy drogi zapisują ten sam wiersz i pokazują tę samą odmowę.
+
+## Różnica kursowa przy zapłacie zobowiązania (art. 15a CIT)
+
+Faktura zakupu w walucie obcej wchodzi do ksiąg w złotych po kursie NBP z dnia
+poprzedzającego wystawienie (`dekret_kurs_waluty`, migracja 0178). Zobowiązanie
+zapisane w złotych zdejmuje dekret zapłaty, a różnica między tym, co zapłacono,
+a tym, co zapisano, idzie osobnym dekretem:
+
+- zapłacono więcej w złotych: koszt finansowy, konto 755 Wn, bank 130 Ma
+  (art. 15a ust. 3 pkt 2 ustawy o CIT);
+- zapłata mniejsza od zobowiązania: program jej nie rozlicza (patrz niżej).
+
+Różnicę liczy `uslugi.ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu`, czyli ta
+sama droga co zwykłe domknięcie z wyciągu. Warunki, przy których pozycja zostaje
+pominięta z komunikatem zamiast zapisu:
+
+- rachunek, z którego przyszła zapłata, nie jest w złotych (waluta z kartoteki
+  `rachunek_bankowy`); program nie zna kursu zapłaty w walucie obcej;
+- zobowiązanie było już częściowo zapłacone (`rozliczono` różne od zera);
+- kwota z wyciągu jest mniejsza od zobowiązania po kursie z dnia powstania.
+
+**Zapłata mniejsza od zobowiązania nie zamyka faktury.** Z samej kwoty nie da się
+odróżnić części faktury od przychodu kursowego: gdy złoty się umocni, pełna
+zapłata w złotych też jest mniejsza od zobowiązania po dawnym kursie. Program nie
+zgaduje, więc pozostawia pozycję człowiekowi. Wybór za właściciela: zamknięcie
+faktury mniejszą kwotą uznałoby częściową zapłatę za całość i zdjęło z ksiąg dług,
+który może jeszcze istnieć. Przychód kursowy (art. 15a ust. 2 pkt 2 ustawy o CIT)
+w ten sposób nie jest ujmowany automatycznie.
+
+## Zamknięcie roku a zobowiązania w walucie obcej
+
+`ksiegi.zamkniecie` odmawia zamknięcia okresu, dopóki zobowiązanie w walucie obcej
+jest nieopłacone (kod `ksiegi.zamkniecie_waluta`). Powód: UoR art. 30 ust. 1
+każe wycenić je na dzień bilansowy po kursie NBP, a program tej wyceny nie
+prowadzi. Zamknięcie przy takim zobowiązaniu zdjęłoby z ksiąg różnicę, której
+program nie zna. Zobowiązanie zapłacone przed zamknięciem nie blokuje.
+
+## Rozrachunki i termin płatności
+
+Rozrachunek niesie termin płatności (`rozrachunek.termin`). Program liczy z niego
+90 dni dla ulgi na złe długi (art. 18f CIT, opisana w `podatki/README.md`) i
+pokazuje rozrachunki po terminie w Skrzynce pracy. Zapłata rozlicza rozrachunek
+przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo dekret).

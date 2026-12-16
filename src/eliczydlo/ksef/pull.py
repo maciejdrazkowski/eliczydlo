@@ -312,7 +312,7 @@ def _netto_pln(meta: dict, kurs: nbp.WynikKursu | None) -> str | None:
         return netto
     if kurs is None or kurs.kurs is None:
         return None
-    return str(nbp.przelicz_na_zlote(Decimal(netto), kurs.kurs))
+    return str((Decimal(netto) * kurs.kurs).quantize(_GROSZ, rounding=ROUND_HALF_UP))
 
 
 def _waliduj_xsd(walidator: WalidatorXSD, xml_bytes: bytes) -> tuple[str, list[str]]:

@@ -246,8 +246,8 @@ def _zaokraglij(kwota: Decimal) -> Decimal:
 @dataclass(frozen=True)
 class PozycjaRemanentu:
     """Jedna pozycja spisu z natury — nazwa towaru, ilość,
-    jednostka miary, cena jednostkowa (wg cen zakupu/nabycia — art. 24
-    ust. 2 ustawy o PIT). `wartosc` NIE jest polem konstruktora — jest
+    jednostka miary, cena jednostkowa (wg cen zakupu/nabycia — § 22 ust. 1
+    rozporządzenia DU/2025/1299). `wartosc` NIE jest polem konstruktora — jest
     `@property` liczoną tu, wzorem `faktury.model.PozycjaFaktury.
     wartosc_netto` (`_zaokr(self.ilosc * self.cena_netto)`, ten sam
     kształt). Powód tej zmiany (druga tura): `gui/screens/
@@ -644,8 +644,9 @@ def zaksieguj_fakture_zakupu(
                     raise KpirError(
                         f"Faktura KSeF {row['numer_faktury']} w walucie {row['waluta']} nie ma kursu NBP "
                         "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT), więc koszt w złotych "
-                        "nie jest znany, a program nie zgaduje kursu. Uzupełnij kurs i tabelę NBP: "
-                        f"ksef uzupelnij-kurs --faktura-id {row['id']} --kurs KURS --tabela TABELA",
+                        "nie jest znany, a program nie zgaduje kursu. Uzupełnij kurs poleceniem "
+                        f"`kurs uzupelnij --faktura {row['id']} --z-nbp` albo `kurs uzupelnij --faktura {row['id']} "
+                        "--kurs KURS --tabela TABELA`.",
                         kod="kpir.brak_kursu_nbp",
                     )
                 kwota_netto = _dec(row["netto_pln"])

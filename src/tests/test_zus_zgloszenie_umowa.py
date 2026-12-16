@@ -1,0 +1,218 @@
+"""Zgłoszenie ZUS z umowy płacowej, od kartoteki do pliku KEDU 5.7.
+
+Umowa z kartoteki płacowej daje osobę, kod tytułu i datę powstania obowiązku; plik przechodzi
+`kedu_5_7.xsd` sprawdzony tu niezależnie od generatora. Termin 7 dni liczy się ręcznie z art. 36 ust. 4
+ustawy o systemie ubezpieczeń społecznych i nie przesuwa się na dzień roboczy:
+
+* umowa od 4.01.2027 (poniedziałek): 4.01 + 7 dni = 11.01.2027 (poniedziałek);
+* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, bez przesunięcia na poniedziałek.
+
+Kod tytułu z umowy: 011000 (01 10 00, pracownik). Osoba: PESEL testowy 90010100009 (ur. 1.01.1990).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
+from tests.conftest import oznacz_podmiot
+from tests.test_zus_kedu_platnika import _cfg
+
+PESEL_PRACOWNIK = "90010100009"
+NS = {"k": PRZESTRZEN_NAZW}
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _umowa(cfg, conn, kontekst, obowiazuje_od: str) -> int:
+    """Umowa o pracę Anny Testowej z kodem 011000, bez odmiennych pól (ta sama forma co w testach płac)."""
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst=obowiazuje_od,
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+    )
+
+
+def _zxsd_ok(cfg, plik) -> None:
+    """Walidacja niezależna od generatora: plik z dysku przeciw schematowi z konfiguracji."""
+    from eliczydlo.core.xsd import WalidatorXSD
+
+    wynik = WalidatorXSD(cfg.sciezka("xsd") / "kedu_5_7.xsd").waliduj(plik.read_bytes())
+    assert wynik.ok, wynik.bledy
+
+
+def _zgloszenie_z_umowy(cfg, conn, kontekst, obowiazuje_od: str, dzis: date):
+    umowa_id = _umowa(cfg, conn, kontekst, obowiazuje_od)
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg,
+        conn,
+        rodzaj="ZUA",
+        umowa_id=umowa_id,
+        kod_przyczyny="",
+        data_wpisu_tekst="",
+        organ="",
+        data_skladek_tekst="",
+        dzis=dzis,
+    )
+    return umowa_id, wynik
+
+
+def test_umowa_od_4_stycznia_daje_zua_z_terminem_11_stycznia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 4))
+
+    assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "011000"
+    assert wynik.data == date(2027, 1, 4)
+    assert wynik.termin == date(2027, 1, 11) and not wynik.po_terminie
+    assert wynik.sciezka.name == f"ZUA-umowa-{umowa_id}-2027-01-04.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.sciezka.read_bytes())
+    assert root.findtext("k:ZUSZUA/k:I/k:p3", namespaces=NS) == "2027-01-04"
+    assert root.findtext("k:ZUSZUA/k:III/k:p6", namespaces=NS) == "ANNA"
+    assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0110"
+
+
+def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_bez_przesuniecia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
+
+    _umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-02", dzis=date(2027, 1, 2))
+
+    assert wynik.data == date(2027, 1, 2)
+    assert wynik.termin == date(2027, 1, 9) and wynik.termin.weekday() == 5
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_umowa_po_terminie_jest_oznaczona(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+
+    _umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 12))
+
+    assert wynik.termin == date(2027, 1, 11) and wynik.po_terminie
+
+
+def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn):
+    """Właściciel ma w kartotece okres 05 10 od 14.07.2026, a zgłoszenie idzie z podanym kodem i datą:
+    plik niesie to, co podano, i nie czyta okresu."""
+    cfg = _cfg(tmp_path)
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("zdrowotne",),
+    )
+    conn.commit()
+
+    wynik = uslugi_zus.zgloszenie_do_ubezpieczen(
+        cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=date(2027, 1, 4),
+        kod_tytulu="011000", data=date(2027, 1, 4),
+    )
+
+    assert wynik.kod_tytulu == "011000" and wynik.data == date(2027, 1, 4)
+    assert wynik.termin == date(2027, 1, 11)
+    assert wynik.sciezka.name == "ZUA-wlasciciel-2027-01-04.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_podany_tytul_nie_wymaga_okresu_w_kartotece(tmp_path, conn):
+    """Bez okresu właściciel odmawia, gdy tytułu nie podano. Z kodem i datą zgłoszenie powstaje."""
+    cfg = _cfg(tmp_path)
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=date(2027, 1, 4))
+    assert odmowa.value.kod == "zus.zgloszenie_brak_tytulu"
+
+    wynik = uslugi_zus.zgloszenie_do_ubezpieczen(
+        cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=date(2027, 1, 4),
+        kod_tytulu="011000", data=date(2027, 1, 4),
+    )
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+@pytest.mark.parametrize(
+    ("kod_tytulu", "data"),
+    [("011000", None), (None, date(2027, 1, 4))],
+)
+def test_kod_albo_data_bez_drugiego_odmawia(tmp_path, conn, kod_tytulu, data):
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_do_ubezpieczen(
+            cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=date(2027, 1, 4), kod_tytulu=kod_tytulu, data=data
+        )
+
+    assert odmowa.value.kod == "zus.zgloszenie_dane"
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+
+def test_zwua_z_podanym_kodem_i_ostatnim_dniem_bez_kartoteki(tmp_path, conn):
+    """Ostatni dzień tytułu 31.12.2026 (podany): wyrejestrowanie z 1.01.2027, termin 7.01.2027 (art. 36 ust. 11)."""
+    cfg = _cfg(tmp_path)
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    conn.commit()
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1),
+        kod_tytulu="051000", data=date(2026, 12, 31),
+    )
+
+    assert wynik.data == date(2027, 1, 1)
+    assert wynik.termin == date(2027, 1, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zlej_daty_zpa(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(NieprawidloweDaneError, match="RUD"):
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="RUD", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="",
+            organ="", data_skladek_tekst="", dzis=date(2027, 1, 4),
+        )
+    with pytest.raises(NieprawidloweDaneError, match="Data wpisu do KRS"):
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-13-01",
+            organ="Sąd Rejonowy", data_skladek_tekst="2027-03-01", dzis=date(2027, 1, 4),
+        )

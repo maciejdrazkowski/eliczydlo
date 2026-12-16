@@ -38,20 +38,31 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
+    from decimal import Decimal
+
     from eliczydlo.uslugi.podatki import ZeznaniePit36LXml
 
 _POL_XML_PIT36L = "podatki_pit36l_xml"
+_POL_PROG_KOREKTY = "podatki_pit36l_xml_prog_korekty"
 
 _ZDANIE_PUSTE = (
     "Plik powstaje po kliknięciu: program zapisuje zeznanie PIT-36L za wybrany rok "
     "jako XML wzoru z CRD, sprawdza go schematem XSD i pokazuje wydruk kontrolny."
 )
+
+#: Napis pola przed odpowiedzią usługi o próg. Kwota dochodzi, gdy usługa ją poda.
+_NAPIS_UZASADNIENIA_BEZ_PROGU = "Uzasadnienie korekty (przy nadpłacie ponad próg z art. 81 § 2b OP)"
+
+
+def _napis_uzasadnienia(prog: Decimal) -> str:
+    return f"Uzasadnienie korekty (przy nadpłacie ponad {formatuj_kwote(prog)} zł)"
 
 
 class PanelXmlPit36l(QGroupBox):
@@ -87,7 +98,7 @@ class PanelXmlPit36l(QGroupBox):
         self._korekta.setObjectName("pit36l_xml_korekta")
         self._uzasadnienie = QLineEdit()
         self._uzasadnienie.setObjectName("pit36l_xml_uzasadnienie")
-        self._uzasadnienie.setPlaceholderText("Uzasadnienie korekty (przy nadpłacie ponad 10 000 zł)")
+        self._uzasadnienie.setPlaceholderText(_NAPIS_UZASADNIENIA_BEZ_PROGU)
 
         self._uklad_akcji = QHBoxLayout()
         self._uklad_akcji.addWidget(QLabel("Rok:"))
@@ -135,11 +146,26 @@ class PanelXmlPit36l(QGroupBox):
 
         self._przycisk.clicked.connect(self._zapisz_plik)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        self._watek.wynik_gotowy.connect(self._wynik_progu)
         self._watek.router_bledow.zarejestruj(_POL_XML_PIT36L, self._blad)
 
     def dodaj_akcje(self, widget: QWidget) -> None:
         """Kolejny przycisk obok „Plik XML PIT-36L za rok” (wysyłka testowa)."""
         self._uklad_akcji.insertWidget(self._uklad_akcji.count() - 1, widget)
+
+    def odswiez(self) -> None:
+        """Zleca odczyt progu z art. 81 § 2b OP, który wchodzi do napisu pola uzasadnienia.
+
+        Wołane z `EkranPodatki.odswiez`, a nie z konstruktora: kontekst powłoki
+        dopiero wtedy jest wpięty w okno, więc podmiot się nie zamraża."""
+        self._kontekst.wyslij(
+            self._watek, _POL_PROG_KOREKTY, polecenia.pobierz_prog_uzasadnienia_korekty
+        )
+
+    def _wynik_progu(self, id_polecenia: object, prog: Decimal) -> None:
+        if id_polecenia != _POL_PROG_KOREKTY or not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._uzasadnienie.setPlaceholderText(_napis_uzasadnienia(prog))
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu, żeby

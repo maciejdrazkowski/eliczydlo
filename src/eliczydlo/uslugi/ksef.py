@@ -17,11 +17,9 @@ się o tym nie dowiedział."""
 
 from __future__ import annotations
 
-import re
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -34,7 +32,6 @@ from eliczydlo.core.kontekst import Kontekst, ustaw
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
-from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.ksef import dosylka as ksef_dosylka
@@ -628,114 +625,6 @@ def cofnij_pominiecie(
             )
 
         return ksef_pull.sciezka_csv(cfg)
-
-
-#: Kurs w postaci, którą przyjmuje formularz i polecenie: dziesiętny z przecinkiem albo kropką,
-#: najwyżej cztery miejsca, jak w tabeli NBP.
-_KURS_NBP = re.compile(r"\d+(?:[.,]\d{1,4})?")
-#: Numer tabeli kursów NBP, np. `170/A/NBP/2026`. Program nie zgaduje tabeli, więc bierze ją tylko w tej postaci.
-_TABELA_NBP = re.compile(r"\d{1,3}/A/NBP/\d{4}")
-
-
-def _faktura_ksef_bez_kursu(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
-    """Faktura, której kurs NBP można uzupełnić, albo odmowa z powodem.
-
-    Kurs dotyczy tylko faktury KSeF w walucie obcej. Faktura z kursem nie dostaje nowego (program
-    nie zmienia zapisanego kursu), a zaksięgowana nie zmienia się wcale: jej wpis KPiR już liczył koszt."""
-    conn.row_factory = sqlite3.Row
-    wiersz: sqlite3.Row | None = conn.execute(
-        "SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_id,)
-    ).fetchone()
-    if wiersz is None:
-        raise KsefError(f"Brak faktury zakupu id={faktura_id}.", kod="ksef.brak_faktury_zakupu")
-    if wiersz["zrodlo"] != "ksef" or wiersz["waluta"] == "PLN":
-        raise KsefError(
-            f"Faktura {wiersz['numer_faktury']} nie wymaga kursu NBP: kurs dotyczy faktury KSeF "
-            "w walucie obcej.",
-            kod="ksef.kurs_niepotrzebny",
-        )
-    if wiersz["kurs_nbp"] is not None:
-        raise KsefError(
-            f"Faktura {wiersz['numer_faktury']} ma już kurs {wiersz['kurs_nbp']} "
-            f"(tabela {wiersz['tabela_nbp']}). Program nie zmienia zapisanego kursu.",
-            kod="ksef.kurs_juz_jest",
-        )
-    if wiersz["status_ksiegowania"] == "zaksiegowana":
-        raise KsefError(
-            f"Faktura {wiersz['numer_faktury']} jest już zaksięgowana w KPiR. Kurs nie zmieni wpisu, "
-            "który już policzył koszt.",
-            kod="ksef.faktura_zaksiegowana",
-        )
-    return wiersz
-
-
-def propozycja_kursu_faktury(
-    conn: sqlite3.Connection,
-    faktura_id: int,
-    *,
-    client: httpx.Client | None = None,
-) -> kursy_nbp.WynikKursu:
-    """Propozycja kursu dla faktury KSeF bez kursu: średni kurs NBP z ostatniego dnia roboczego
-    przed wystawieniem (art. 11a ust. 2 PIT).
-
-    Sieć działa tylko na polecenie i nic nie zapisuje. Zapis robi `uzupelnij_kurs_faktury`
-    z kursem i tabelą przepisanymi z tabeli NBP, tak jak przy każdym innym kursie w programie."""
-    wiersz = _faktura_ksef_bez_kursu(conn, faktura_id)
-    return kursy_nbp.pobierz(
-        wiersz["waluta"], date.fromisoformat(wiersz["data_wystawienia"]), client=client
-    )
-
-
-def uzupelnij_kurs_faktury(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    faktura_id: int,
-    *,
-    kurs: str,
-    tabela: str,
-    kontekst: Kontekst,
-) -> Decimal:
-    """Zapisuje kurs NBP i tabelę do faktury KSeF, która przyszła bez kursu (NBP nie odpowiedział
-    przy odbiorze), i przelicza `netto_pln` tą samą regułą co odbiór. Zwraca koszt w złotych.
-
-    Kurs wpisuje człowiek z tabeli NBP (program nie wpisuje kursu, którego nie widział). KPiR liczy
-    koszt z tych kolumn, więc odmowa przy księgowaniu przestaje obowiązywać po tym zapisie."""
-    if not _KURS_NBP.fullmatch(kurs.strip()):
-        raise KsefError(
-            f"Kurs {kurs!r} nie jest liczbą z najwyżej czterema miejscami po przecinku, np. 4,3100.",
-            kod="ksef.kurs_nieprawidlowy",
-        )
-    wartosc = Decimal(kurs.strip().replace(",", ".")).quantize(Decimal("0.0001"))
-    if wartosc <= 0:
-        raise KsefError(f"Kurs {kurs!r} musi być dodatni.", kod="ksef.kurs_nieprawidlowy")
-    numer_tabeli = tabela.strip()
-    if not _TABELA_NBP.fullmatch(numer_tabeli):
-        raise KsefError(
-            f"Tabela {tabela!r} nie ma postaci numeru tabeli NBP, np. 170/A/NBP/2026.",
-            kod="ksef.tabela_nbp_nieprawidlowa",
-        )
-    kurs_napis = f"{wartosc:.4f}".replace(".", ",")
-    with operacja(conn, kontekst):
-        with transakcja(conn):
-            wiersz = _faktura_ksef_bez_kursu(conn, faktura_id)
-            netto_pln = kursy_nbp.przelicz_na_zlote(Decimal(wiersz["netto"]), wartosc)
-            conn.execute(
-                "UPDATE faktura_zakupu SET kurs_nbp = ?, tabela_nbp = ?, netto_pln = ? WHERE id = ?",
-                (kurs_napis, numer_tabeli, str(netto_pln), faktura_id),
-            )
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_zakupu_kurs_uzupelniony",
-                encja="faktura_zakupu",
-                encja_id=faktura_id,
-                dane_po={
-                    "numer_faktury": wiersz["numer_faktury"],
-                    "kurs_nbp": kurs_napis,
-                    "tabela_nbp": numer_tabeli,
-                    "netto_pln": str(netto_pln),
-                },
-            )
-    return netto_pln
 
 
 def pull_i_zapisz(

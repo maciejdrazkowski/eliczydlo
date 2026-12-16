@@ -33,7 +33,7 @@
 </section>
 <section aria-labelledby="naglowek-gus">
   <div class="karta-naglowek"><h2 id="naglowek-gus">Sprawdź w GUS i VIES</h2></div>
-  <p class="przytlumiony">REGON (GUS BIR1) poda nazwę, adres i REGON kontrahenta; VIES potwierdza rejestrację VAT UE nabywcy (art. 42 ust. 1 pkt 3 ustawy o VAT). Oba sprawdzenia idą przez worker (strona nie ma łączności z rejestrami); GUS domyślnie działa w środowisku testowym, środowisko produkcyjne wymaga klucza z sekretów.</p>
+  <p class="przytlumiony">REGON (GUS BIR1) poda nazwę, adres i REGON kontrahenta; VIES potwierdza rejestrację VAT UE nabywcy (art. 42 ust. 1 pkt 1 ustawy o VAT). Oba sprawdzenia idą przez worker (strona nie ma łączności z rejestrami); GUS domyślnie działa w środowisku testowym, środowisko produkcyjne wymaga klucza z sekretów.</p>
   <form method="post" action="/kontrahenci/sprawdz-gus" hx-post="/kontrahenci/sprawdz-gus" hx-target="#zadanie-gus" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_gus }}">
@@ -85,7 +85,7 @@
   {% if do_zaplaty %}
   <div class="tabela-przewijana">
     <table class="tabela" id="do-zaplaty">
-      <thead><tr><th scope="col">Faktura</th><th scope="col">Dostawca</th><th scope="col">NIP</th><th scope="col" class="liczba">Brutto</th><th scope="col">Wystawiona</th><th scope="col">Sprawdź rachunek</th></tr></thead>
+      <thead><tr><th scope="col">Faktura</th><th scope="col">Dostawca</th><th scope="col">NIP</th><th scope="col" class="liczba">Brutto</th><th scope="col">Wystawiona</th><th scope="col">Tytuł przelewu</th><th scope="col">Komunikat MPP</th><th scope="col">Sprawdź rachunek</th></tr></thead>
       <tbody>
       {% for f in do_zaplaty %}
         <tr>
@@ -94,6 +94,8 @@
           <td data-label="NIP">{{ f.nip }}</td>
           <td data-label="Brutto" class="liczba">{{ f.brutto }}</td>
           <td data-label="Wystawiona">{{ f.wystawiona }}</td>
+          <td data-label="Tytuł przelewu">{{ f.tytul }}</td>
+          <td data-label="Komunikat MPP">{{ f.mpp }}</td>
           <td data-label="Sprawdź rachunek">
             <form method="post" action="/kontrahenci/sprawdz-rachunek" hx-post="/kontrahenci/sprawdz-rachunek" hx-target="#zadanie-rachunek-{{ f.id }}" class="w-wierszu">
               <input type="hidden" name="csrf" value="{{ csrf }}">

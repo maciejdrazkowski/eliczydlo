@@ -875,6 +875,12 @@ def test_stemple_regul_pit_nie_zmienily_sie_po_dolozeniu_regul_cit() -> None:
         rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY,
         rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
         rejestr_regul.CIT_STRATA_LATA,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_A,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_B,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C,
+        rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51,
+        rejestr_regul.CIT_ZLE_DLUGI_DNI,
+        rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
     }
 
     dzien = date(2026, 8, 31)

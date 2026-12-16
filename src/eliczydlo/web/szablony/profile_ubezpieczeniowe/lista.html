@@ -91,6 +91,7 @@
     {% call formularz("/profile-ubezpieczeniowe/ulga", "wynik-ulga", token_ulga, "Dodaj ulgę") %}
       {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg) }}
       {{ wybor("rodzaj", "Rodzaj", rodzaje_ulg) }}
+      {{ wybor("byly_pracodawca", "Na rzecz byłego pracodawcy (ulga na start i preferencyjne składki)", odpowiedzi_pracodawca, wymagane=False) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="ulga-") }}
       {{ bez_konca("ulga-") }}
       {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}

@@ -23,6 +23,7 @@ import typing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -253,6 +254,8 @@ def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str =
         return b"<xml>\xff\x00</xml>"
     if adnotacja is Decimal:
         return Decimal("1234.50")
+    if adnotacja is Fraction:
+        return Fraction(1, 3)
     if adnotacja is datetime:
         return datetime(2026, 12, 2, 21, 15, 3)
     if adnotacja is date:

@@ -17,7 +17,7 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
 
 - **np I** (`P_18`, odwrotne obciążenie): wymagane „tak” albo „nie”, czy nabywca rozlicza podatek (art. 106e ust. 1 pkt 18). Przy np II zawsze tak; wskazanie poza np I to odmowa.
 - **WDT** (`P_23`): wymagane „tak”/„nie”, czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej (art. 135 ust. 1 pkt 4 lit. b i c). Przy „tak” faktura niesie adnotację i stwierdzenie z art. 136 ust. 1 pkt 1 i 2 oraz numer VAT UE ostatniego w kolejności (pkt 4). Pierwszy nabywca musi mieć numer VAT UE; faktury pośrednika nie da się korygować tym programem. Flaga w `vat-ue posrednik` nie zmienia się po zapisaniu XML, bo P_23 jest już w dokumencie.
-- **Zwolnienie** (`P_19A`): podstawa to art. 113 ust. 1, a w roku rozpoczęcia działalności (`[dzialalnosc].data_rozpoczecia`) art. 113 ust. 9 (art. 106e ust. 1 pkt 19 lit. a).
+- **Zwolnienie** (`P_19A`): podstawa to art. 113 ust. 1, a w roku rozpoczęcia działalności (`[dzialalnosc].data_rozpoczecia`) art. 113 ust. 9 (art. 106e ust. 1 pkt 19 lit. a). Nabywca z numerem VAT UE przy zwolnieniu: faktura się wystawia z ostrzeżeniem „UWAGA VAT UE”, bo program nie odróżnia towaru od usługi. Usługa dla podatnika z UE ma miejsce świadczenia w kraju nabywcy (art. 28b ust. 1 ustawy o VAT), więc wtedy stawka to np, a nie zwolnienie; przy dostawie towaru zwolnienie jest poprawne.
 - **Prefiks PL** przed NIP sprzedawcy przy WDT, np II i pośredniku (art. 97 ust. 10 pkt 2 i 3, art. 136 ust. 1 pkt 3).
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
 - **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
@@ -41,7 +41,11 @@ Klienci to przede wszystkim firmy i instytucje publiczne (`config.toml`: `[dzial
 Procent stawki podstawowej (23 %) i obniżonej (8 %) czyta `rejestr_regul` na dzień P_6
 (`faktury.model.procent_stawki`), nie z liczby wpisanej w kod. Zmiana wartości w rejestrze zmienia
 kwotę VAT każdej faktury wystawionej od tego dnia. Brak reguły na P_6 to odmowa przed rezerwacją
-numeru, bez zgadywania. Stawka 5 % i stawki 0 / zw / zagraniczne nie wchodzą do rejestru i nie
+numeru, bez zgadywania. Okna: 1.01.2011 do 31.12.2018 (art. 146a pkt 1 i 2 ustawy o VAT), 1.01.2019
+do 31.12.2022 (art. 146aa ust. 1 pkt 1 i 2, ust. 1a: niedłużej niż do końca 2022 r.), 1.01.2023 do
+31.12.2023 (art. 146ea pkt 1 i 2), od 1.01.2024 (art. 146ef ust. 1). Okna przylegają bez przerwy, więc
+faktura z 2023 r. czyta 23 % i 8 % z art. 146ea. Przed 1.01.2011 reguły nie ma i faktura odmawia.
+Stawka 5 % i stawki 0 / zw / zagraniczne nie wchodzą do rejestru i nie
 zależą od daty. Kwota VAT pozycji zapisuje się w `pozycja_faktury_sprzedazy`, więc zmiana rejestru
 nie przelicza wystawionych faktur.
 

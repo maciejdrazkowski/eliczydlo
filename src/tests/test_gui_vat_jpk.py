@@ -23,8 +23,10 @@ import httpx
 import pytest
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
 
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -875,3 +877,85 @@ def test_podglad_upo_z_pliku_uzytkownika(
     assert "ABCD1234567890EFGH234567890IJKL" in tekst
     assert "0123456789abcdef" in tekst
     assert ekran._przycisk_podglad_upo_plik.isEnabled()
+
+
+def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomost_zadan, monkeypatch):
+    """WDT bez dowodu i bez stawki krajowej nie wchodzi do JPK za okres. Okno mówi o tym
+    w komunikacie po wygenerowaniu, zamiast pominąć pozycję po cichu."""
+    cfg, watek = watek_z_profilem
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    f_wdt = _dodaj_fakture_sprzedazy(
+        watek.conn,
+        numer="WDT/2026/1",
+        data="2026-10-05",
+        pozycje=(("0 WDT", "1000.00", "0.00"),),
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_wdt)
+
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    # Dostawa z października bez dowodu wypada w grudniu (art. 42 ust. 12 pkt 2): tam bez stawki.
+    _pokaz_okres(qtbot, ekran, "2026-12")
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information",
+        lambda *a, **k: komunikaty.append(a[2]),
+    )
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+        ekran._przycisk_generuj_v7m.click()
+
+    assert any(
+        "Pozycje poza JPK" in tekst and "rejestr-vat stawka-krajowa" in tekst for tekst in komunikaty
+    )
+
+
+def test_korekta_jpk_v7m_przekazuje_uzasadnienie_z_pola_do_adaptera(
+    qtbot, watek_z_profilem, pomost_zadan, monkeypatch
+):
+    """Pole „Uzasadnienie korekty” trafia do `polecenia.generuj_jpk_v7m` (art. 81 § 2b OP).
+    Adapter dostaje przycięty tekst i kończy błędem, więc żadna deklaracja nie
+    powstaje; test sprawdza to, co adapter dostał."""
+    cfg, watek = watek_z_profilem
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    przyjete: list[tuple[str, object]] = []
+
+    def atrapa(cfg_, conn, okres, **kwargs):
+        przyjete.append((okres, kwargs["uzasadnienie"]))
+        raise VatJpkError("atrapa adaptera: generowanie zatrzymane")
+
+    monkeypatch.setattr(polecenia, "generuj_jpk_v7m", atrapa)
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._pole_uzasadnienia.setText("  Zawyżony podatek naliczony ")
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_generuj_v7m.click()
+
+    assert przyjete == [("2026-10", "Zawyżony podatek naliczony")]
+
+
+
+def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monkeypatch):
+    """Próg w napisie pola idzie z usługi: po podmianie odczytu pokazuje nową kwotę."""
+    monkeypatch.setattr(
+        polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")
+    )
+    cfg, watek = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    qtbot.waitUntil(lambda: "12345,67" in ekran._pole_uzasadnienia.placeholderText(), timeout=5000)
+    assert ekran._pole_uzasadnienia.placeholderText() == (
+        "Uzasadnienie korekty (tylko przy nadpłacie ponad 12345,67 zł)"
+    )

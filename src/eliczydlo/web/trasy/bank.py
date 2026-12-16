@@ -313,8 +313,8 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: domknięcie rozrachunków z wyciągu")
             )
             tekst = f"Domknięto rozrachunków: {len(wynik.domkniete)}."
-            if wynik.pominiete:
-                tekst += f" Pominięto: {len(wynik.pominiete)} (faktura bez dekretu)."
+            for pominieta in wynik.pominiete:
+                tekst += f" Pozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
             return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)

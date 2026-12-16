@@ -84,19 +84,6 @@ def procent_stawki(stawka: str, na_dzien: date) -> Decimal:
         return Decimal("5") / Decimal("100")
     return Decimal("0")
 
-#: Próg obowiązkowego mechanizmu podzielonej płatności (MPP) — art. 108a
-#: ust. 1a ustawy o VAT: "kwota należności ogółem" (czyli wartość BRUTTO
-#: całej faktury, nie suma samych pozycji z załącznika nr 15) przekracza
-#: tę kwotę. Odesłanie do art. 19 pkt 2 ustawy z 6.03.2018 r. Prawo
-#: przedsiębiorców (próg 15 000 zł dla obowiązku bezgotówkowego rozliczenia
-#: między przedsiębiorcami). Zweryfikowane wprost w dokumentacji elementu
-#: P_18A schemy FA(3) (`schemat_FA(3)_v1-0E.xsd`): "W przypadku faktur, w
-#: których kwota należności ogółem przekracza kwotę 15 000 zł [...]
-#: obejmujących dokonaną na rzecz podatnika dostawę towarów lub
-#: świadczenie usług, o których mowa w załączniku nr 15 do ustawy [...]
-#: należy podać wartość '1', w przeciwnym przypadku - wartość '2'".
-PROG_MPP_OBOWIAZKOWY_BRUTTO: Decimal = Decimal("15000.00")
-
 #: Podstawy zwolnienia w `P_19A` (art. 106e ust. 1 pkt 19 lit. a). Ust. 9 dotyczy roku rozpoczęcia.
 PODSTAWA_ZWOLNIENIA_UST_1 = "art. 113 ust. 1 ustawy o podatku od towarów i usług"
 PODSTAWA_ZWOLNIENIA_UST_9 = "art. 113 ust. 9 ustawy o podatku od towarów i usług"
@@ -154,7 +141,7 @@ class PozycjaFaktury:
     #: Czy towar/usługa tej pozycji należy do załącznika nr 15 do ustawy
     #: o VAT. To jest DECYZJA PODATNIKA, nie coś wyliczane
     #: automatycznie po PKWiU/nazwie — program tylko ją zapamiętuje i
-    #: egzekwuje konsekwencje (próg MPP, PROG_MPP_OBOWIAZKOWY_BRUTTO).
+    #: egzekwuje konsekwencje (próg MPP z rejestru reguł).
     zalacznik_15: bool = False
     #: `FaWiersz/StanPrzed` FA(3) — wiersz pokazuje stan PRZED korektą
     #: (faktura korygująca metodą „przed i po", patrz `faktury.fa3`).
@@ -185,13 +172,16 @@ class PozycjaFaktury:
         return self.wartosc_netto + self.kwota_vat(na_dzien)
 
 
-def _czy_mpp_obowiazkowy(pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal) -> bool:
+def _czy_mpp_obowiazkowy(
+    pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal, na_dzien: date
+) -> bool:
     """Jedyne miejsce liczące regułę obowiązkowego MPP (art. 106e ust. 1
-    pkt 18a ustawy o VAT, patrz `PROG_MPP_OBOWIAZKOWY_BRUTTO`) —
-    `DaneFaktury.czy_mpp_obowiazkowy` i `podsumuj_pozycje` wołają
+    pkt 18a ustawy o VAT). Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
+    reguł na dzień P_6 — `DaneFaktury.czy_mpp_obowiazkowy` i `podsumuj_pozycje` wołają
     WYŁĄCZNIE tę funkcję („nie duplikuj reguły
     MPP"), żeby próg nie miał dwóch niezależnych implementacji."""
-    return any(p.zalacznik_15 for p in pozycje) and brutto > PROG_MPP_OBOWIAZKOWY_BRUTTO
+    prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, na_dzien)
+    return any(p.zalacznik_15 for p in pozycje) and brutto > prog
 
 
 @dataclass(frozen=True)
@@ -245,7 +235,7 @@ def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...], na_dzien: date) -> S
     vat = sum((_vat(p) for p in pozycje), Decimal("0.00"))
     brutto = netto + vat
 
-    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto)
+    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien)
     mpp_obowiazkowy_opis = (
         "obowiązkowy mechanizm podzielonej płatności (MPP)"
         if mpp_obowiazkowy
@@ -810,10 +800,12 @@ class DaneFaktury:
 
     @property
     def ostrzezenia_vat_ue(self) -> tuple[str, ...]:
-        """Ostrzeżenia przy stawkach 0 WDT i np II. Program nie składa informacji podsumowującej
-        i nie sprawdza numeru VAT UE w VIES, więc może tylko przypomnieć o tym obowiązku:
-        art. 100 ust. 1 pkt 1 i 4 oraz ust. 3 ustawy o VAT (termin: 25. dzień miesiąca następującego
-        po okresie). Stawka 0% WDT zależy też od rejestracji sprzedawcy jako podatnika VAT UE (art. 42 ust. 1)."""
+        """Ostrzeżenia przy stawkach 0 WDT i np II oraz przy zwolnieniu dla nabywcy z numerem VAT UE.
+        Program nie składa informacji podsumowującej i nie sprawdza numeru VAT UE w VIES, więc może tylko
+        przypomnieć o tym obowiązku: art. 100 ust. 1 pkt 1 i 4 oraz ust. 3 ustawy o VAT (termin: 25. dzień
+        miesiąca następującego po okresie). Stawka 0% WDT zależy też od rejestracji sprzedawcy jako podatnika
+        VAT UE (art. 42 ust. 1). Zwolnienie dla takiego nabywcy program przyjmuje, bo nie odróżnia towaru
+        od usługi, więc tylko ostrzega."""
         ostrzezenia: list[str] = []
         if self.czy_wdt:
             ostrzezenia.append(
@@ -828,6 +820,13 @@ class DaneFaktury:
             ostrzezenia.append(
                 "informację podsumowującą VAT UE składasz sam (art. 100 ust. 1 pkt 1 i 4 ustawy o VAT), "
                 "do 25. dnia miesiąca następującego po okresie (art. 100 ust. 3)."
+            )
+        if self.tryb_vat == "zwolniony_113" and self.nabywca.rodzaj_id == "vat_ue":
+            ostrzezenia.append(
+                "faktura zwolniona z art. 113 ust. 1 dla nabywcy z numerem VAT UE. Program nie wie, czy to "
+                "towar czy usługa. Przy usłudze dla podatnika z UE miejscem świadczenia jest kraj nabywcy "
+                "(art. 28b ust. 1 ustawy o VAT), więc właściwa jest stawka „np”, a nie zwolnienie. Przy dostawie "
+                "towaru zwolnienie z art. 113 jest poprawne."
             )
         return tuple(ostrzezenia)
 
@@ -1061,9 +1060,9 @@ class DaneFaktury:
     def czy_mpp_obowiazkowy(self) -> bool:
         """P_18A = "1": jakakolwiek pozycja ma
         `zalacznik_15=True` ORAZ wartość BRUTTO CAŁEJ FAKTURY przekracza
-        `PROG_MPP_OBOWIAZKOWY_BRUTTO` — próg dotyczy sumy brutto całej
+        próg MPP z rejestru reguł (`VAT_PROG_MPP_BRUTTO`) dotyczy sumy brutto całej
         faktury ("kwota należności ogółem"), nie samych pozycji z
-        załącznika 15 (patrz komentarz źródłowy przy stałej progu)."""
+        załącznika 15 (patrz `rejestr_regul.VAT_PROG_MPP_BRUTTO`)."""
         return self._sumy.mpp_obowiazkowy
 
     @property

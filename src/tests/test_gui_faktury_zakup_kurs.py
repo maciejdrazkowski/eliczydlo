@@ -1,8 +1,9 @@
-"""Ekran Faktury zakupu: przycisk „Uzupełnij kurs NBP" dla faktury KSeF w walucie obcej bez kursu.
+"""Okno Faktury zakupu: przycisk „Uzupełnij kurs” dla faktury w walucie bez kursu NBP (K2.3).
 
-Dowodzi trzech rzeczy: okno woła DOKŁADNIE tę funkcję usługową, którą woła `ksef uzupelnij-kurs`
-(reguła 4); przycisk jest wyłączony dla faktury w PLN; anulowanie dialogu nie woła usługi.
-Uruchamiane wyłącznie przez GitHub Actions (testy okna nie biegną lokalnie)."""
+Okno zapisuje kurs przez `polecenia.uzupelnij_kurs_zakupu`, tę samą funkcję co `kurs uzupelnij`
+i strona. Dowód to wiersz w bazie po kliknięciu, a nie stan przycisku sam w sobie.
+Liczba policzona ręcznie: 1000,00 EUR netto po kursie 4,31 to 4310,00 zł.
+"""
 
 from __future__ import annotations
 
@@ -11,107 +12,73 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from decimal import Decimal
-
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
 from eliczydlo.gui.screens import faktury_zakup as ekran_modul
-from eliczydlo.uslugi import ksef as uslugi_ksef
-from tests.test_gui_faktury_zakup_pominiecie import (  # noqa: F401 (fixtura watek_gotowy)
-    _ekran,
-    _wstaw_fakture_zakupu,
-    _zaznacz_pierwszy,
-    watek_gotowy,
+from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from tests.test_gui_faktury_zakup import _wstaw_fakture_zakupu, _z_dysku, watek_gotowy  # noqa: F401
+
+_POMOCNICZE = (
+    ekran_modul._POL_LISTA,
+    ekran_modul._POL_REGULY,
+    ekran_modul._POL_PROPOZYCJE_REGUL,
 )
 
-_NIP = "1122003017"
 
-
-def _wstaw_fakture_eur_bez_kursu(conn) -> None:
-    conn.execute(
-        """
-        INSERT INTO faktura_zakupu (
-            id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
-            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            status_walidacji_xsd, zrodlo
-        ) VALUES (1, 'KSEF-EUR-1', 'FV/EUR/09/2026', '1112223344', 'Dostawca Testowy', ?,
-                  '2026-09-08', '2026-09-08', '2026-09-08', '2026-09-08',
-                  '100.00', '0.00', '100.00', 'EUR', 'zakup.xml', 'ok', 'ksef')
-        """,
-        (_NIP,),
-    )
-    conn.commit()
-
-
-class _DialogKursu(QDialog):
-    """Podstawiony `UzupelnijKursZakupuDialog`: zwraca kurs i tabelę bez otwierania okna."""
-
-    wynik = QDialog.DialogCode.Accepted
-
-    def __init__(self, wiersz, parent=None) -> None:
-        super().__init__(parent)
-        self.wiersz = wiersz
-
-    def exec(self):  # type: ignore[override]
-        return self.wynik
-
-    def kurs(self) -> str:
-        return "4,3100"
-
-    def tabela(self) -> str:
-        return "170/A/NBP/2026"
-
-
-def test_przycisk_wola_te_sama_funkcje_uslugowa_co_cli(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    cfg, watek = watek_gotowy
-    _wstaw_fakture_eur_bez_kursu(watek.conn)
-    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
-    _zaznacz_pierwszy(ekran)
-    assert ekran._przycisk_kurs.isEnabled()
-
-    wolania: list[tuple] = []
-
-    def _przechwyc(cfg_, conn_, faktura_id, *, kurs, tabela, kontekst):
-        wolania.append((faktura_id, kurs, tabela))
-        return Decimal("431.00")
-
-    monkeypatch.setattr(uslugi_ksef, "uzupelnij_kurs_faktury", _przechwyc)
-    monkeypatch.setattr(ekran_modul, "UzupelnijKursZakupuDialog", _DialogKursu)
-
-    with pomost_zadan.czekaj_na(
-        qtbot,
-        ekran_modul._POL_KURS,
-        ekran_modul._POL_LISTA,
-        timeout=5000,
-    ):
-        ekran._przycisk_kurs.click()
-
-    assert wolania == [(1, "4,3100", "170/A/NBP/2026")]
-
-
-def test_przycisk_nieaktywny_dla_faktury_w_pln(qtbot, watek_gotowy, pomost_zadan):
+def _ekran_z_faktura(qtbot, watek_gotowy, *, waluta: str):
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
-    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
-    _zaznacz_pierwszy(ekran)
+    watek.conn.execute("UPDATE faktura_zakupu SET waluta = ? WHERE id = 1", (waluta,))
+    watek.conn.commit()
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    return ekran
 
+
+def test_przycisk_kurs_aktywny_tylko_dla_faktury_w_walucie_bez_kursu(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    ekran = _ekran_z_faktura(qtbot, watek_gotowy, waluta="EUR")
+    with pomost_zadan.czekaj_na(qtbot, *_POMOCNICZE, timeout=5000):
+        ekran.odswiez()
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_kurs.isEnabled()
+
+
+def test_przycisk_kurs_nieaktywny_dla_faktury_w_zlotych(qtbot, watek_gotowy, pomost_zadan):
+    ekran = _ekran_z_faktura(qtbot, watek_gotowy, waluta="PLN")
+    with pomost_zadan.czekaj_na(qtbot, *_POMOCNICZE, timeout=5000):
+        ekran.odswiez()
+    ekran._tabela.selectRow(0)
     assert not ekran._przycisk_kurs.isEnabled()
 
 
-def test_anulowanie_dialogu_nie_wola_uslugi(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    cfg, watek = watek_gotowy
-    _wstaw_fakture_eur_bez_kursu(watek.conn)
-    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
-    _zaznacz_pierwszy(ekran)
+def test_okno_zapisuje_kurs_reczny_przez_usluge(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    ekran = _ekran_z_faktura(qtbot, watek_gotowy, waluta="EUR")
+    with pomost_zadan.czekaj_na(qtbot, *_POMOCNICZE, timeout=5000):
+        ekran.odswiez()
+    ekran._tabela.selectRow(0)
 
-    wolania: list[tuple] = []
-    monkeypatch.setattr(uslugi_ksef, "uzupelnij_kurs_faktury", lambda *a, **k: wolania.append((a, k)))
+    monkeypatch.setattr(
+        dialogi_ksef_modul.UzupelnijKursZakupuDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(dialogi_ksef_modul.UzupelnijKursZakupuDialog, "z_nbp", lambda self: False)
+    monkeypatch.setattr(dialogi_ksef_modul.UzupelnijKursZakupuDialog, "kurs", lambda self: "4,31")
+    monkeypatch.setattr(
+        dialogi_ksef_modul.UzupelnijKursZakupuDialog, "tabela", lambda self: "173/A/NBP/2026"
+    )
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
 
-    class _DialogAnulowany(_DialogKursu):
-        wynik = QDialog.DialogCode.Rejected
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KURS, *_POMOCNICZE, timeout=5000):
+        ekran._przycisk_kurs.click()
 
-    monkeypatch.setattr(ekran_modul, "UzupelnijKursZakupuDialog", _DialogAnulowany)
-    ekran._przycisk_kurs.click()
+    def _odczyt(c):
+        return c.execute(
+            "SELECT kurs_nbp, tabela_nbp, netto_pln FROM faktura_zakupu WHERE id = 1"
+        ).fetchone()
 
-    assert wolania == []
+    wynik = _z_dysku(tmp_path / "test.db", _odczyt)
+    assert tuple(wynik) == ("4,31", "173/A/NBP/2026", "4310.00")

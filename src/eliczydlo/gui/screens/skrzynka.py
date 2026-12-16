@@ -56,8 +56,7 @@ pusta, choć skrzynka pusta nie jest."""
 
 from __future__ import annotations
 
-import sqlite3
-from datetime import date
+from datetime import date, timedelta
 
 from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
@@ -83,7 +82,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -112,40 +110,13 @@ _POL_KALENDARZ = "skrzynka_kalendarz"
 _POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
 
 
-def _zapisz_zdarzenie_z_ekranu(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: object,
-    rodzaj: str,
-    data: date,
-    forma: str,
-    kapital: str,
-    udzial: str,
-    oplaty: str,
-    bilans_tekst: str,
-) -> object:
-    """Wpis daty zdarzenia z ekranu: ta sama funkcja co CLI i strona. Zły napis
-    daty bilansu to odmowa z komunikatem, nie wyjątek biblioteki."""
-    try:
-        bilans = date.fromisoformat(bilans_tekst) if bilans_tekst.strip() else None
-    except ValueError as blad:
-        raise NieprawidloweDaneError(
-            "Dzień bilansowy musi mieć postać RRRR-MM-DD.", kod="podmiot.zle_dane"
-        ) from blad
-    return polecenia.zapisz_zdarzenie_podmiotu(
-        conn,
-        rodzaj=rodzaj,
-        data=data,
-        kontekst=kontekst,  # type: ignore[arg-type]
-        forma=forma or None,
-        kapital=kapital or None,
-        udzial=udzial or None,
-        oplaty=oplaty or None,
-        bilans=bilans,
-    )
 _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
+_POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
+_POL_ZAWIESZENIE = "skrzynka_zawieszenie"
+_POL_OGLOSZENIE = "skrzynka_ogloszenie_likwidacji"
+
+
 
 #: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
 #: stawia jako parę pierwszą — trzymana tu jako stała, bo ekran filtruje
@@ -400,6 +371,9 @@ class EkranSkrzynka(QWidget):
 
         self._szczegoly = self._zbuduj_szczegoly()
         self._zdarzenia = self._zbuduj_zdarzenia()
+        self._likwidacja = self._zbuduj_likwidacje()
+        self._ogloszenie = self._zbuduj_ogloszenie()
+        self._zawieszenie = self._zbuduj_zawieszenie()
 
         self._zbuduj_uklad()
 
@@ -416,6 +390,9 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_POTWIERDZ, self._blad_potwierdzenia)
         self._watek.router_bledow.zarejestruj(_POL_PKD, self._blad_potwierdzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZDARZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_OGLOSZENIE, self._blad_zdarzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -501,6 +478,9 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.addWidget(self._zdanie_stanu)
         kolumna_lewa.addWidget(self._tabela, 1)
         kolumna_lewa.addWidget(self._zdarzenia)
+        kolumna_lewa.addWidget(self._likwidacja)
+        kolumna_lewa.addWidget(self._ogloszenie)
+        kolumna_lewa.addWidget(self._zawieszenie)
 
         self._prawa = QScrollArea()
         self._prawa.setWidget(self._szczegoly)
@@ -622,7 +602,14 @@ class EkranSkrzynka(QWidget):
             self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KALENDARZ:
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_POTWIERDZ, _POL_PKD, _POL_ZDARZENIE):
+        elif id_polecenia in (
+            _POL_POTWIERDZ,
+            _POL_PKD,
+            _POL_ZDARZENIE,
+            _POL_LIKWIDACJA,
+            _POL_ZAWIESZENIE,
+            _POL_OGLOSZENIE,
+        ):
             self._potwierdzono()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -934,7 +921,7 @@ class EkranSkrzynka(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZDARZENIE,
-            _zapisz_zdarzenie_z_ekranu,
+            polecenia.zapisz_zdarzenie_podmiotu,
             rodzaj=self._zdarzenie_rodzaj.currentData(),
             data=self._zdarzenie_data.date().toPython(),
             forma=self._zdarzenie_forma.currentData(),
@@ -949,6 +936,101 @@ class EkranSkrzynka(QWidget):
             return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _zbuduj_likwidacje(self) -> QGroupBox:
+        """Otwarcie likwidacji spółki: data i podstawa. Zamyka księgi dniem przed datą."""
+        grupa = QGroupBox("Otwarcie likwidacji")
+        formularz = QFormLayout(grupa)
+        self._likwidacja_data = QDateEdit(QDate.currentDate())
+        self._likwidacja_data.setCalendarPopup(True)
+        self._likwidacja_podstawa = QLineEdit()
+        self._likwidacja_podstawa.setPlaceholderText("numer uchwały wspólników albo wpis do KRS")
+        formularz.addRow("Dzień otwarcia", self._likwidacja_data)
+        formularz.addRow("Podstawa", self._likwidacja_podstawa)
+        self._przycisk_likwidacja = QPushButton("Otwórz likwidację…")
+        self._przycisk_likwidacja.clicked.connect(self._otworz_likwidacje)
+        formularz.addRow(self._przycisk_likwidacja)
+        return grupa
+
+    def _otworz_likwidacje(self) -> None:
+        """Potwierdzenie, bo operacja zamyka okres obrotowy i nie cofa się z poziomu okna."""
+        if self._zajety:
+            return
+        qdata = self._likwidacja_data.date()
+        data = date(qdata.year(), qdata.month(), qdata.day())
+        dzien_przed = data - timedelta(days=1)
+        odpowiedz = QMessageBox.question(
+            self,
+            "Otwarcie likwidacji",
+            f"Księgi zostaną zamknięte na dzień {dzien_przed.isoformat()}, a od {data.isoformat()} "
+            "prowadzone będą księgi likwidacji. Kontynuować?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LIKWIDACJA,
+            polecenia.otworz_likwidacje,
+            data_tekst=data.isoformat(),
+            podstawa=self._likwidacja_podstawa.text(),
+        )
+
+    def _zbuduj_ogloszenie(self) -> QGroupBox:
+        """Data ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279). Od niej liczy się podział majątku."""
+        grupa = QGroupBox("Ogłoszenie o otwarciu likwidacji")
+        formularz = QFormLayout(grupa)
+        self._ogloszenie_data = QDateEdit(QDate.currentDate())
+        self._ogloszenie_data.setCalendarPopup(True)
+        formularz.addRow("Data ogłoszenia", self._ogloszenie_data)
+        self._przycisk_ogloszenie = QPushButton("Wpisz datę ogłoszenia")
+        self._przycisk_ogloszenie.clicked.connect(self._wpisz_ogloszenie)
+        formularz.addRow(self._przycisk_ogloszenie)
+        return grupa
+
+    def _wpisz_ogloszenie(self) -> None:
+        if self._zajety:
+            return
+        self._ustaw_zajety(True)
+        qdata = self._ogloszenie_data.date()
+        data = date(qdata.year(), qdata.month(), qdata.day())
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OGLOSZENIE,
+            polecenia.wpisz_ogloszenie_likwidacji,
+            data_tekst=data.isoformat(),
+        )
+
+    def _zbuduj_zawieszenie(self) -> QGroupBox:
+        """Zawieszenie działalności: spółka wpisuje je do KRS z datą końca, JDG do CEIDG."""
+        grupa = QGroupBox("Zawieszenie działalności")
+        formularz = QFormLayout(grupa)
+        self._zawieszenie_od = QLineEdit()
+        self._zawieszenie_od.setPlaceholderText("RRRR-MM-DD")
+        self._zawieszenie_do = QLineEdit()
+        self._zawieszenie_do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo (tylko JDG)")
+        self._zawieszenie_podstawa = QLineEdit()
+        self._zawieszenie_podstawa.setPlaceholderText("np. wpis do KRS albo wniosek CEIDG")
+        formularz.addRow("Zawieszenie od", self._zawieszenie_od)
+        formularz.addRow("Zawieszenie do", self._zawieszenie_do)
+        formularz.addRow("Podstawa", self._zawieszenie_podstawa)
+        self._przycisk_zawieszenie = QPushButton("Zapisz zawieszenie")
+        self._przycisk_zawieszenie.clicked.connect(self._zapisz_zawieszenie)
+        formularz.addRow(self._przycisk_zawieszenie)
+        return grupa
+
+    def _zapisz_zawieszenie(self) -> None:
+        if self._zajety:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAWIESZENIE,
+            polecenia.zapisz_zawieszenie,
+            od_tekst=self._zawieszenie_od.text(),
+            do_tekst=self._zawieszenie_do.text(),
+            podstawa=self._zawieszenie_podstawa.text(),
+        )
 
     def _potwierdzono(self) -> None:
         self._ustaw_zajety(False)

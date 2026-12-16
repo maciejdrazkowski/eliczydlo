@@ -452,6 +452,20 @@ class Rozliczenie:
     wyciag_pozycja_id: int | None
 
 
+def waluta_dekretu(conn: sqlite3.Connection, dekret_id: int) -> str | None:
+    """Waluta obca, w jakiej powstała faktura tego dekretu, albo `None` dla złotówek.
+
+    Dekret zakupu w walucie zapisuje kwoty w złotych po kursie NBP (`dekret_kurs_waluty`,
+    migracja 0178). Zobowiązanie z takiego dekretu jest w księgach w złotych, ale wartość
+    w walucie zmienia się z kursem, więc różnica kursowa przy zapłacie i wycena na koniec
+    roku (UoR art. 30 ust. 1) wymagają znajomości waluty.
+    """
+    wiersz = conn.execute(
+        "SELECT waluta FROM dekret_kurs_waluty WHERE dekret_id = ?", (dekret_id,)
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
 def _rozliczono_groszy(conn: sqlite3.Connection, rozrachunek_id: int) -> int:
     wiersz = conn.execute(
         """

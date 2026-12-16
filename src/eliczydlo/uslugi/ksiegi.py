@@ -21,6 +21,7 @@ decyduje, jak je pokazać.
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -66,8 +67,11 @@ from eliczydlo.ksiegi.polityka import (
 )
 from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Sprawozdanie, WierszSprawozdania
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
+from eliczydlo.kpir import kst as kpir_kst
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.ksiegi.rozrachunki import (
     PozycjaWyciaguDoRozliczenia,
@@ -140,6 +144,7 @@ __all__ = [
     "zapisz_podpis_i_badanie",
     "zapisz_zatrudnienie",
     "ustal_stawke_amortyzacji_bilansowej",
+    "ustaw_dane_samochodu",
     "ustaw_znacznik_jpk_kr",
     "wiekowanie",
     "wprowadz_bilans_otwarcia",
@@ -768,6 +773,14 @@ def plan_amortyzacji(
     return ksiegi_amortyzacja.plan_amortyzacji(conn, srodek_trwaly_id)
 
 
+#: Podstawa nkup z limitu odpisu. Literał, bo to przepis, a nie wartość: sama kwota limitu
+#: siedzi w rejestrze reguł, a ten napis tylko wskazuje, skąd bierze się korekta.
+PODSTAWA_NKUP_LIMIT_ODPISU = (
+    "art. 16 ust. 1 pkt 4 ustawy o CIT: odpis od samochodu osobowego w części przewyższającej "
+    "limit z lit. a–c nie jest kosztem uzyskania przychodów"
+)
+
+
 def zaksieguj_odpis_amortyzacyjny(
     conn: sqlite3.Connection,
     *,
@@ -777,13 +790,155 @@ def zaksieguj_odpis_amortyzacyjny(
     data_zaksiegowania: date | None = None,
 ) -> WynikOdpisu:
     """Miesięczna rata amortyzacji bilansowej: dekret Wn 400 / Ma 070
-    (albo 075 dla WNiP) plus wiersz w ewidencji środków trwałych."""
+    (albo 075 dla WNiP) plus wiersz w ewidencji środków trwałych.
+
+    Samochód osobowy: odpis podatkowy ponad limit z art. 16 ust. 1 pkt 4 CIT nie jest kosztem,
+    więc jego nadwyżka trafia do ewidencji różnic jako nkup, w tej samej transakcji co dekret.
+    Dane samochodu (napęd, emisja CO2) muszą być wpisane PRZED odpisem: brak danych odmawia,
+    zanim cokolwiek zapisze się w księgach."""
     with operacja(conn, kontekst):
-        return ksiegi_amortyzacja.zaksieguj_odpis(
+        samochod = _samochod_do_limitu(conn, srodek_trwaly_id)
+        klucz: str | None = None
+        dzien: date | None = None
+        okres: OkresObrotowy | None = None
+        if samochod is not None:
+            klucz = podatki_cit.klucz_limitu_samochodu(
+                samochod["naped_samochodu"], samochod["emisja_co2"]
+            )
+            rok, numer = int(miesiac[:4]), int(miesiac[5:7])
+            dzien = date(rok, numer, calendar.monthrange(rok, numer)[1])
+            okres = ksiegi_model.okres_dla_daty(conn, dzien)
+            if okres is None:
+                raise KsiegiError(
+                    f"Dzień {dzien.isoformat()} nie należy do żadnego okresu obrotowego, "
+                    "więc nkup z limitu odpisu nie ma gdzie wejść.",
+                    kod="ksiegi.okres_nieznany",
+                )
+        wynik = ksiegi_amortyzacja.zaksieguj_odpis(
             conn,
             srodek_trwaly_id=srodek_trwaly_id,
             miesiac=miesiac,
             data_zaksiegowania=data_zaksiegowania,
+        )
+        if samochod is not None and klucz is not None and dzien is not None and okres is not None:
+            _ujmij_nkup_z_limitu_odpisu(
+                conn,
+                wynik=wynik,
+                wartosc_samochodu=Decimal(str(samochod["wartosc_poczatkowa"])),
+                klucz=klucz,
+                dzien=dzien,
+                okres_id=okres.id,
+            )
+        return wynik
+
+
+def _samochod_do_limitu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqlite3.Row | None:
+    """Wiersz składnika, jeśli jest samochodem osobowym (KŚT 741), inaczej `None`."""
+    conn.row_factory = sqlite3.Row
+    wiersz: sqlite3.Row | None = conn.execute(
+        "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+    ).fetchone()
+    if wiersz is None or not kpir_kst.jest_samochod_osobowy(wiersz["kst"]):
+        return None
+    return wiersz
+
+
+def _ujmij_nkup_z_limitu_odpisu(
+    conn: sqlite3.Connection,
+    *,
+    wynik: WynikOdpisu,
+    wartosc_samochodu: Decimal,
+    klucz: str,
+    dzien: date,
+    okres_id: int,
+) -> None:
+    """Nadwyżka odpisu podatkowego ponad limit trafia do ewidencji różnic jako nkup.
+
+    Limit liczy się od odpisu PODATKOWEGO tego miesiąca (rata podatkowa), bo to ona jest
+    kosztem w art. 16 ust. 1 pkt 4. Korekta bilansowa − podatkowa jest osobnym wpisem
+    (`korekty_amortyzacji`), więc ta sama kwota nie wchodzi do dochodu dwa razy."""
+    plan = ksiegi_amortyzacja.plan_amortyzacji(conn, wynik.srodek_trwaly_id)
+    rata = next((r for r in plan if r.miesiac == wynik.miesiac), None)
+    if rata is None:
+        raise KsiegiError(
+            f"Brak raty podatkowej składnika {wynik.srodek_trwaly_id} za {wynik.miesiac}.",
+            kod="ksiegi.odpis_poza_planem",
+        )
+    odpis_podatkowy = rata.kwota_podatkowa
+    koszt = kpir_srodki_trwale.koszt_samochodu(
+        odpis_podatkowy, wartosc_samochodu, klucz, dzien
+    )
+    nkup = odpis_podatkowy - koszt
+    if nkup <= Decimal("0"):
+        return
+    podatki_cit.zapisz_roznice(
+        conn,
+        okres_id=okres_id,
+        data_ujecia=dzien,
+        rodzaj="nkup",
+        kwota=nkup,
+        opis=(
+            f"Odpis {wynik.miesiac} powyżej limitu samochodu osobowego: odpis podatkowy "
+            f"{odpis_podatkowy} zł, koszt {koszt} zł (składnik {wynik.srodek_trwaly_id})"
+        ),
+        podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
+        dekret_id=wynik.dekret_id,
+    )
+
+
+def ustaw_dane_samochodu(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id: int,
+    emisja_co2: int | None,
+    naped: str,
+) -> None:
+    """Rodzaj napędu i emisja CO2 samochodu osobowego, potrzebne do limitu odpisu CIT.
+
+    Odmawia, gdy składnik nie jest samochodem osobowym, gdy napęd spoza listy, gdy emisja
+    jest przy napędzie elektrycznym albo wodorowym (nie ma wtedy wpływu na limit), gdy
+    emisja jest ujemna, i gdy spalinowy nie ma emisji."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise KsiegiError(
+            f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}.",
+            kod="ksiegi.skladnik_nieznany",
+        )
+    if not kpir_kst.jest_samochod_osobowy(wiersz["kst"]):
+        raise NieprawidloweDaneError(
+            f"Składnik {srodek_trwaly_id} nie jest samochodem osobowym (KŚT 741), więc rodzaj "
+            "napędu i emisja CO2 nie mają tu znaczenia.",
+            kod="ksiegi.nie_samochod",
+        )
+    if naped not in podatki_cit.NAPEDY_SAMOCHODU:
+        raise NieprawidloweDaneError(
+            f"Rodzaj napędu „{naped}” nie istnieje. Dozwolone: "
+            + ", ".join(podatki_cit.NAPEDY_SAMOCHODU) + ".",
+            kod="ksiegi.naped_samochodu",
+        )
+    if emisja_co2 is not None and emisja_co2 < 0:
+        raise NieprawidloweDaneError(
+            f"Emisja CO2 nie może być ujemna ({emisja_co2} g/km).", kod="ksiegi.emisja_co2"
+        )
+    if naped != "spalinowy" and emisja_co2 is not None:
+        raise NieprawidloweDaneError(
+            f"Emisja CO2 dotyczy wyłącznie silnika spalinowego, a napęd to „{naped}”. "
+            "Bez emisji limit i tak wynika z napędu, więc wpis byłby zbędną daną.",
+            kod="ksiegi.emisja_co2",
+        )
+    # Spalinowy bez emisji odmawia w samej regule limitu; wołamy ją tu, żeby odmowa padła
+    # przy wpisie danych, a nie dopiero przy odpisie.
+    podatki_cit.klucz_limitu_samochodu(naped, emisja_co2)
+    with operacja(conn, kontekst):
+        ksiegi_amortyzacja.ustaw_dane_samochodu(
+            conn,
+            srodek_trwaly_id=srodek_trwaly_id,
+            emisja_co2=emisja_co2,
+            naped=naped,
         )
 
 

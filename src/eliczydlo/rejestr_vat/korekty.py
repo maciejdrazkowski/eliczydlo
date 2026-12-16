@@ -11,6 +11,7 @@ import sqlite3
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
@@ -18,26 +19,6 @@ _ZERO = Decimal("0")
 _JEDEN = Decimal("1")
 _PROCENT = Decimal("100")
 _GROSZ = Decimal("0.01")
-
-#: Próg proporcji, powyżej którego art. 90 ust. 10 pkt 1 pozwala uznać ją za 100 %.
-_PROG_PROPORCJI_100 = Decimal("0.98")
-#: Próg proporcji, poniżej którego (włącznie) art. 90 ust. 10 pkt 2 pozwala uznać ją za 0 %.
-_PROG_PROPORCJI_0 = Decimal("0.02")
-#: Nieodliczony VAT w skali roku, poniżej którego obowiązuje ust. 10 pkt 1 (art. 90 ust. 10 pkt 1).
-PROG_NIEODLICZONEGO_UST10 = Decimal("10000")
-
-#: Udział odliczenia VAT z wydatku na pojazd używany także poza działalnością
-#: (art. 86a ust. 1 ustawy o VAT).
-UDZIAL_POJAZDU_MIESZANEGO = Decimal("0.5")
-
-#: Wartość początkowa środka trwałego, od której obowiązuje korekta wieloletnia
-#: (art. 91 ust. 2 i 7a ustawy o VAT). Równa 15 000 zł albo niższa idzie pod ust. 7b i 7c:
-#: jednorazowa korekta w deklaracji za okres zmiany.
-PROG_KORYGOWANIA_SRODKA = Decimal("15000")
-
-#: Dni od terminu płatności, po których wierzyciel może skorygować podatek
-#: należny z tytułu nieściągalnej wierzytelności (art. 89a ust. 1 ustawy o VAT).
-DNI_ULGI_ZLE_DLUGI = 90
 
 
 def proporcja_art90(obrot_z_prawem: Decimal, obrot_calkowity: Decimal) -> Decimal:
@@ -62,7 +43,11 @@ def proporcja_art90(obrot_z_prawem: Decimal, obrot_calkowity: Decimal) -> Decima
 
 
 def udzial_pojazdu_art86a(
-    *, przewoz_10_osob: bool, wylacznie_dzialalnosc: bool, ewidencja_przebiegu: bool
+    *,
+    przewoz_10_osob: bool,
+    wylacznie_dzialalnosc: bool,
+    ewidencja_przebiegu: bool,
+    na_dzien: date,
 ) -> Decimal:
     """Udział VAT do odliczenia z wydatku na pojazd (art. 86a ust. 1, 3 i 4 pkt 1).
 
@@ -75,7 +60,7 @@ def udzial_pojazdu_art86a(
         return _JEDEN
     if wylacznie_dzialalnosc and ewidencja_przebiegu:
         return _JEDEN
-    return UDZIAL_POJAZDU_MIESZANEGO
+    return rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, na_dzien)
 
 
 def termin_vat26(pierwszy_wydatek: date, *, data_wyslania_jpk: date | None = None) -> date:
@@ -97,7 +82,9 @@ def termin_vat26(pierwszy_wydatek: date, *, data_wyslania_jpk: date | None = Non
     return termin
 
 
-def korekta_proporcji_ust10(proporcja: Decimal, nieodliczony_w_roku: Decimal) -> Decimal | None:
+def korekta_proporcji_ust10(
+    proporcja: Decimal, nieodliczony_w_roku: Decimal, *, na_dzien: date
+) -> Decimal | None:
     """Proporcja, którą art. 90 ust. 10 pozwala podatnikowi przyjąć zamiast wyliczonej.
 
     Pkt 1: proporcja powyżej 98 % i nieodliczony VAT w skali roku poniżej 10 000 zł
@@ -105,9 +92,12 @@ def korekta_proporcji_ust10(proporcja: Decimal, nieodliczony_w_roku: Decimal) ->
     uznać ją za 0 %. To prawo, a nie obowiązek, więc funkcja tylko podaje wartość,
     którą przepis dopuszcza, i `None`, gdy żadna nie dotyczy. Program jej sam nie
     stosuje."""
-    if proporcja > _PROG_PROPORCJI_100 and nieodliczony_w_roku < PROG_NIEODLICZONEGO_UST10:
+    prog_100 = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_PROPORCJI_100, na_dzien)
+    prog_nieodliczonego = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_NIEODLICZONEGO_UST10, na_dzien)
+    prog_0 = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_PROPORCJI_0, na_dzien)
+    if proporcja > prog_100 and nieodliczony_w_roku < prog_nieodliczonego:
         return _JEDEN
-    if proporcja <= _PROG_PROPORCJI_0:
+    if proporcja <= prog_0:
         return _ZERO
     return None
 
@@ -140,7 +130,10 @@ def korekty_art91_ust7a(
             "z art. 91 ust. 7a: okres korekty z ust. 2 liczy się od roku oddania. To korekta z "
             "art. 91 ust. 7d ustawy o VAT, której program nie liczy."
         )
-    if wartosc_poczatkowa <= PROG_KORYGOWANIA_SRODKA or vat <= _ZERO:
+    prog = rejestr_regul.wartosc(
+        rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_oddania, 1, 1)
+    )
+    if wartosc_poczatkowa <= prog or vat <= _ZERO:
         return {}
     rata = (vat / lata).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     koniec_okresu = rok_oddania + lata
@@ -172,7 +165,8 @@ def okres_ulgi_zle_dlugi(termin_platnosci: date) -> str:
     """Okres `'RRRR-MM'`, w którym wierzyciel koryguje podatek należny z ulgi na złe
     długi (art. 89a ust. 1 ustawy o VAT): miesiąc, w którym upłynęło 90 dni od
     terminu płatności."""
-    dzien = termin_platnosci + timedelta(days=DNI_ULGI_ZLE_DLUGI)
+    dni = int(rejestr_regul.wartosc(rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI, termin_platnosci))
+    dzien = termin_platnosci + timedelta(days=dni)
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
 
@@ -183,6 +177,7 @@ def zasilanie_zakup_pojazdu(
     przewoz_10_osob: bool,
     wylacznie_dzialalnosc: bool,
     ewidencja_przebiegu: bool,
+    na_dzien: date,
     srodek_trwaly: bool = False,
 ) -> int | None:
     """Zasila `rejestr_vat_zakup` fakturą za pojazd: udział z art. 86a wpisuje się
@@ -191,6 +186,7 @@ def zasilanie_zakup_pojazdu(
         przewoz_10_osob=przewoz_10_osob,
         wylacznie_dzialalnosc=wylacznie_dzialalnosc,
         ewidencja_przebiegu=ewidencja_przebiegu,
+        na_dzien=na_dzien,
     )
     if udzial == _JEDEN:
         return rv.zasilanie_zakup(

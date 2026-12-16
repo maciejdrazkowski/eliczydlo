@@ -238,7 +238,6 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
     wiersz = SimpleNamespace(
         id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
         status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
-        mozna_uzupelnic_kurs=False,
     )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
     monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
@@ -264,7 +263,7 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
         return SimpleNamespace(
             id=1, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
             status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
-            mozna_uzupelnic_kurs=False,
+            waluta="PLN", kurs_nbp=None,
         )
 
     ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")
