@@ -89,7 +89,7 @@ from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoP
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, liczba_dziesietna, parsuj_kwote
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
@@ -6110,7 +6110,7 @@ def pobierz_progi(
     okres = _okres_ostatni(conn)
     if okres is None:
         return DaneProgowSprawozdania("", "", "", "", "", ())
-    kurs = None if not kurs_eur.strip() else uslugi_ksiegi.liczba_dziesietna(kurs_eur, "kurs EUR")
+    kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
     ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres.id, kurs_eur=kurs)
     biezacy = ocena.biezacy
     rok_biezacy = (
@@ -6161,7 +6161,7 @@ def zapisz_zatrudnienie(
         conn,
         kontekst=kontekst,
         okres_id=okres.id,
-        zatrudnienie=uslugi_ksiegi.liczba_dziesietna(etaty, "zatrudnienie w etatach"),
+        zatrudnienie=liczba_dziesietna(etaty, "zatrudnienie w etatach"),
         oswiadczyl=oswiadczyl,
         dzien=_data_z_napisu(dzien, "data oświadczenia"),
     )
@@ -7230,3 +7230,67 @@ def potwierdz_monitoring(
     (`gui/watek_bazy.py`)."""
     return uslugi_monitoring.potwierdz(conn, identyfikator, cfg=cfg, kontekst=kontekst)
 
+
+# ---------------------------------------------------------------------
+# e-Sprawozdanie w XML: teksty roku i eksport. Dotyczą ostatniego okresu
+# obrotowego, tak jak reszta sprawozdania; okno i strona wołają je zamiast
+# CLI `ksiegi sprawozdanie xml` i `ksiegi sprawozdanie tekst`.
+# ---------------------------------------------------------------------
+
+
+def zapisz_teksty_sprawozdania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    uproszczenia: str,
+    kontynuacja: str,
+    zagrozenie: str,
+    zagrozenie_opis: str,
+    informacja_dodatkowa: str,
+) -> None:
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        raise RuntimeError(
+            "Nie ma żadnego okresu obrotowego, więc nie ma roku, do którego wpisać teksty. "
+            "Okres zakłada polecenie `ksiegi okres otworz`."
+        )
+    uslugi_ksiegi.zapisz_teksty_sprawozdania(
+        conn,
+        kontekst=kontekst,
+        rok=okres.data_do.year,
+        uproszczenia=uproszczenia,
+        kontynuacja=kontynuacja,
+        zagrozenie=zagrozenie,
+        zagrozenie_opis=zagrozenie_opis,
+        informacja_dodatkowa=informacja_dodatkowa,
+    )
+
+
+@dataclass(frozen=True)
+class WynikXmlSprawozdania:
+    """Zapisany plik e-Sprawozdania i polecenie, którym odnotuje się jego złożenie."""
+
+    sciezka: Path
+    wskazowka_zlozenia: str
+
+
+def eksportuj_sprawozdanie_xml(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, kurs_eur: str = ""
+) -> WynikXmlSprawozdania:
+    """Ten sam zapis, co CLI `ksiegi sprawozdanie xml --rok`, dla roku ostatniego okresu.
+    Kurs wpisany w polu okna albo strony to tekst, parsuje go usługa."""
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        raise RuntimeError(
+            "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "
+            "polecenie `ksiegi okres otworz`."
+        )
+    kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
+    wynik = uslugi_ksiegi.sprawozdanie_xml(
+        cfg, conn, rok=okres.data_do.year, kurs_eur=kurs, kontekst=kontekst
+    )
+    return WynikXmlSprawozdania(
+        sciezka=wynik.sciezka,
+        wskazowka_zlozenia=uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs),
+    )

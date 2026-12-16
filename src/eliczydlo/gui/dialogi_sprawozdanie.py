@@ -157,3 +157,57 @@ class PodpisDialog(QDialog):
             {"Podpisał": self._podpisal.text(), "Data podpisu": self._dzien.text()},
         ):
             super().accept()
+
+
+class TekstySprawozdaniaDialog(QDialog):
+    """Teksty e-Sprawozdania na rok: uproszczenia (P_4), kontynuacja (P_5A), zagrożenie
+    kontynuacji z opisem (P_5B, P_5C) i informacja dodatkowa. Człowiek wpisuje je raz w roku;
+    usługa odmawia pustych pól i opisu bez zagrożenia `tak`."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Teksty e-Sprawozdania")
+        self._uproszczenia = QPlainTextEdit()
+        self._uproszczenia.setObjectName("teksty_uproszczenia")
+        self._kontynuacja = QComboBox()
+        self._kontynuacja.setObjectName("teksty_kontynuacja")
+        self._kontynuacja.addItem("tak", "tak")
+        self._kontynuacja.addItem("nie", "nie")
+        self._zagrozenie = QComboBox()
+        self._zagrozenie.setObjectName("teksty_zagrozenie")
+        self._zagrozenie.addItem("nie", "nie")
+        self._zagrozenie.addItem("tak", "tak")
+        self._zagrozenie_opis = QPlainTextEdit()
+        self._zagrozenie_opis.setObjectName("teksty_zagrozenie_opis")
+        self._informacja_dodatkowa = QPlainTextEdit()
+        self._informacja_dodatkowa.setObjectName("teksty_informacja_dodatkowa")
+
+        formularz = QFormLayout()
+        formularz.addRow("Zastosowane uproszczenia (P_4)", self._uproszczenia)
+        formularz.addRow("Sprawozdanie przy założeniu kontynuacji (P_5A)", self._kontynuacja)
+        formularz.addRow("Okoliczności zagrażające kontynuacji (P_5B)", self._zagrozenie)
+        formularz.addRow("Opis okoliczności (P_5C, tylko przy „tak”)", self._zagrozenie_opis)
+        formularz.addRow("Informacja dodatkowa i objaśnienia", self._informacja_dodatkowa)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(_przyciski(self, "Zapisz teksty"))
+
+    def wartosci(self) -> dict[str, str]:
+        return {
+            "uproszczenia": self._uproszczenia.toPlainText(),
+            "kontynuacja": str(self._kontynuacja.currentData() or ""),
+            "zagrozenie": str(self._zagrozenie.currentData() or ""),
+            "zagrozenie_opis": self._zagrozenie_opis.toPlainText(),
+            "informacja_dodatkowa": self._informacja_dodatkowa.toPlainText(),
+        }
+
+    def accept(self) -> None:
+        if _wymagane(
+            self,
+            {
+                "Zastosowane uproszczenia": self._uproszczenia.toPlainText(),
+                "Informacja dodatkowa": self._informacja_dodatkowa.toPlainText(),
+            },
+        ):
+            super().accept()

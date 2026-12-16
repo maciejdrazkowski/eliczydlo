@@ -1557,6 +1557,45 @@ def _polecenie_ksiegi_progi(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_sprawozdanie_xml(args: argparse.Namespace) -> int:
+    """e-Sprawozdanie roku w XML. Plik przechodzi XSD przed zapisem; po zapisie program
+    podaje polecenie, którym odnotuje złożenie. Złożenie w portalu robi człowiek."""
+    from eliczydlo.core.kwoty import liczba_dziesietna
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    wynik = uslugi_ksiegi.sprawozdanie_xml(
+        cfg,
+        conn,
+        rok=args.rok,
+        kurs_eur=None if args.kurs_eur is None else liczba_dziesietna(args.kurs_eur, "kurs EUR"),
+        kontekst=_kontekst(cfg, "ksiegi sprawozdanie xml"),
+    )
+    zalacznik = "nr 5" if wynik.rodzaj == "mala" else "nr 4"
+    print(f"Zapisano {wynik.sciezka} ({wynik.wzor}, załącznik {zalacznik}). Plik przechodzi schemat MF.")
+    print("Złóż plik w portalu sprawozdawczym, potem odnotuj złożenie:")
+    print("  " + uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs))
+    return 0
+
+
+def _polecenie_ksiegi_sprawozdanie_tekst(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.zapisz_teksty_sprawozdania(
+        conn,
+        kontekst=_kontekst(cfg, "ksiegi sprawozdanie tekst"),
+        rok=args.rok,
+        uproszczenia=args.uproszczenia,
+        kontynuacja=args.kontynuacja,
+        zagrozenie=args.zagrozenie,
+        zagrozenie_opis=args.zagrozenie_opis or "",
+        informacja_dodatkowa=args.informacja_dodatkowa,
+    )
+    print(f"Zapisano teksty e-Sprawozdania za {args.rok}.")
+    return 0
+
+
 def _polecenie_ksiegi_zatrudnienie(args: argparse.Namespace) -> int:
     from decimal import Decimal
 
@@ -12025,7 +12064,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "sprawozdanie",
         help="bilans i rachunek zysków i strat z kontrolą aktywa = pasywa",
     )
-    ksiegi_sprawozdanie.add_argument("--okres", type=int, required=True)
+    ksiegi_sprawozdanie.add_argument(
+        "--okres", type=int, required=False,
+        help="ID okresu obrotowego do wydruku CSV (bez podkomendy xml i tekst)",
+    )
     ksiegi_sprawozdanie.add_argument(
         "--na-dzien", metavar="YYYY-MM-DD",
         help="bilans próbny w środku okresu; domyślnie ostatni dzień okresu",
@@ -12033,6 +12075,38 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_sprawozdanie.add_argument(
         "--wydruk", action="store_true",
         help="zapisz sprawozdanie do 20_BIEZACE/{rok}/sprawozdanie/",
+    )
+    ksiegi_sprawozdanie_sub = ksiegi_sprawozdanie.add_subparsers(dest="sprawozdanie_polecenie")
+    sprawozdanie_xml_parser = ksiegi_sprawozdanie_sub.add_parser(
+        "xml",
+        help="e-Sprawozdanie roku w XML wzoru MF: SFJMAZ(2) dla zał. 5, SFJMIZ(2) dla zał. 4",
+    )
+    sprawozdanie_xml_parser.add_argument(
+        "--rok", type=int, required=True, help="rok obrotowy kończący się 31.12",
+    )
+    sprawozdanie_xml_parser.add_argument(
+        "--kurs-eur", metavar="KURS", default=None,
+        help="kurs NBP z dnia bilansowego roku poprzedniego (obowiązek badania); program go nie pobiera",
+    )
+    sprawozdanie_tekst_parser = ksiegi_sprawozdanie_sub.add_parser(
+        "tekst",
+        help="teksty e-Sprawozdania na rok: uproszczenia, kontynuacja, zagrożenie, informacja dodatkowa",
+    )
+    sprawozdanie_tekst_parser.add_argument("--rok", type=int, required=True)
+    sprawozdanie_tekst_parser.add_argument("--uproszczenia", required=True, help="P_4: zastosowane uproszczenia")
+    sprawozdanie_tekst_parser.add_argument(
+        "--kontynuacja", required=True, choices=["tak", "nie"],
+        help="P_5A: sprawozdanie sporządzone przy założeniu kontynuacji działalności",
+    )
+    sprawozdanie_tekst_parser.add_argument(
+        "--zagrozenie", required=True, choices=["tak", "nie"],
+        help="P_5B: czy wystąpiły okoliczności zagrażające kontynuacji",
+    )
+    sprawozdanie_tekst_parser.add_argument(
+        "--zagrozenie-opis", default=None, help="P_5C: opis okoliczności (tylko przy zagrożeniu tak)",
+    )
+    sprawozdanie_tekst_parser.add_argument(
+        "--informacja-dodatkowa", required=True, help="informacja dodatkowa i objaśnienia",
     )
 
     ksiegi_progi = ksiegi_sub.add_parser(
@@ -15659,6 +15733,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "wynik-rozlicz":
             return _polecenie_ksiegi_wynik_rozlicz(args)
         if args.ksiegi_polecenie == "sprawozdanie":
+            if getattr(args, "sprawozdanie_polecenie", None) == "xml":
+                return _polecenie_ksiegi_sprawozdanie_xml(args)
+            if getattr(args, "sprawozdanie_polecenie", None) == "tekst":
+                return _polecenie_ksiegi_sprawozdanie_tekst(args)
+            if args.okres is None:
+                print(
+                    "ksiegi sprawozdanie: podaj --okres ID (wydruk) albo podkomendę xml lub tekst.",
+                    file=sys.stderr,
+                )
+                return 2
             return _polecenie_ksiegi_sprawozdanie(args)
         if args.ksiegi_polecenie == "progi":
             return _polecenie_ksiegi_progi(args)

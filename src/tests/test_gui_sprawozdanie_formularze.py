@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QComboBox, QLineEdit, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QComboBox, QLineEdit, QMessageBox, QPlainTextEdit  # noqa: E402
 
 from eliczydlo.gui import dialogi_sprawozdanie  # noqa: E402
 from eliczydlo.klienci.polecenia import ZARZADY_PODPISU  # noqa: E402
@@ -52,3 +52,23 @@ def test_podpis_oddaje_rodzaj_zarzadu_jako_wartosc_z_usługi(qtbot) -> None:
     assert wartosci["podpisal"] == "Testowy Prezes"
     assert wartosci["dzien"] == "2027-03-15"
     assert wartosci["dzialalnosc_dzien"] == ""
+
+
+def test_teksty_oddaja_napisy_bez_zmian_i_pusta_informacja_nie_zamyka(qtbot, monkeypatch) -> None:
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: ostrzezenia.append(args[2]))
+    dialog = dialogi_sprawozdanie.TekstySprawozdaniaDialog()
+    qtbot.addWidget(dialog)
+    dialog.findChild(QPlainTextEdit, "teksty_uproszczenia").setPlainText("Nie stosowano uproszczeń.")
+    dialog.findChild(QPlainTextEdit, "teksty_informacja_dodatkowa").setPlainText("")
+    dialog.accept()
+    assert ostrzezenia and "Informacja dodatkowa" in ostrzezenia[0]
+    assert dialog.result() != 1
+
+    dialog.findChild(QComboBox, "teksty_zagrozenie").setCurrentIndex(1)
+    dialog.findChild(QPlainTextEdit, "teksty_zagrozenie_opis").setPlainText("Strata za dwa lata.")
+    dialog.findChild(QPlainTextEdit, "teksty_informacja_dodatkowa").setPlainText("Brak zdarzeń.")
+    wartosci = dialog.wartosci()
+    assert wartosci["zagrozenie"] == "tak"
+    assert wartosci["zagrozenie_opis"] == "Strata za dwa lata."
+    assert wartosci["kontynuacja"] == "tak"

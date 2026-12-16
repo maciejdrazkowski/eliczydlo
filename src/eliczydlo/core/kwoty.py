@@ -188,3 +188,16 @@ def kwota_slownie(kwota: Decimal) -> str:
             slowa.append(_forma(grupa, _RZEDY[rzad]))
     slowa = slowa or ["zero"]
     return f"{' '.join(slowa)} {_forma(zlote, _RZEDY[0])} {grosze:02d}/100"
+
+
+def liczba_dziesietna(tekst: str, pole: str) -> Decimal:
+    """Liczba z pola formularza: przecinek albo kropka, bez spacji. Zła wartość to odmowa,
+    nie zero (program nie zgaduje wpisu). Bez zaokrąglenia do grosza: kurs NBP ma cztery
+    miejsca po przecinku."""
+    try:
+        return Decimal(tekst.strip().replace(",", "."))
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” nie jest liczbą: {tekst!r}.\nCO ZROBIĆ: wpisz liczbę, np. 12,5.",
+            kod="ksiegi.zle_liczba",
+        ) from blad

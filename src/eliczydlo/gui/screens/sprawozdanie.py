@@ -59,7 +59,11 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_sprawozdanie import PodpisDialog, ZatrudnienieDialog
+from eliczydlo.gui.dialogi_sprawozdanie import (
+    PodpisDialog,
+    TekstySprawozdaniaDialog,
+    ZatrudnienieDialog,
+)
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import DaneProgowSprawozdania, DaneSprawozdania, WierszSprawozdania
 from eliczydlo.gui.powloka import (
@@ -77,6 +81,8 @@ _POL_EKSPORT = "ksiegi_sprawozdanie_eksport"
 _POL_PROGI = "ksiegi_sprawozdanie_progi"
 _POL_ZATRUDNIENIE = "ksiegi_sprawozdanie_zatrudnienie"
 _POL_PODPIS = "ksiegi_sprawozdanie_podpis"
+_POL_XML = "ksiegi_sprawozdanie_xml"
+_POL_TEKSTY = "ksiegi_sprawozdanie_teksty"
 
 _NAGLOWKI = ("Pozycja", "Tytuł", "Kwota", "Rok poprzedni")
 
@@ -185,8 +191,12 @@ class EkranSprawozdanie(QWidget):
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_eksport = QPushButton("Eksportuj")
-        self._przycisk_eksport.setEnabled(False)
         self._przycisk_eksport.clicked.connect(self._eksportuj)
+        self._przycisk_xml = QPushButton("Plik e-Sprawozdania XML")
+        self._przycisk_xml.clicked.connect(self._eksportuj_xml)
+        self._przycisk_teksty = QPushButton("Teksty e-Sprawozdania…")
+        self._przycisk_teksty.clicked.connect(self._wpisz_teksty)
+        self._ustaw_wydruki(False)
 
         self._kurs_eur = QLineEdit()
         self._kurs_eur.setObjectName("sprawozdanie_kurs_eur")
@@ -212,6 +222,7 @@ class EkranSprawozdanie(QWidget):
         naglowek_karty.addWidget(tytul_karty)
         naglowek_karty.addStretch(1)
         naglowek_karty.addWidget(self._przycisk_eksport)
+        naglowek_karty.addWidget(self._przycisk_xml)
         naglowek_karty.addWidget(self._przycisk_odswiez)
 
         karta_glowna = Karta()
@@ -245,6 +256,7 @@ class EkranSprawozdanie(QWidget):
         pasek_wpisow = QHBoxLayout()
         pasek_wpisow.addWidget(self._przycisk_zatrudnienie)
         pasek_wpisow.addWidget(self._przycisk_podpis)
+        pasek_wpisow.addWidget(self._przycisk_teksty)
         pasek_wpisow.addStretch(1)
         karta_progi.uklad.addLayout(pasek_wpisow)
         uklad.addWidget(karta_progi)
@@ -258,10 +270,12 @@ class EkranSprawozdanie(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_PROGI, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZATRUDNIENIE, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PODPIS, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_XML, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_TEKSTY, self._blad)
 
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
-        self._przycisk_eksport.setEnabled(False)
+        self._ustaw_wydruki(False)
         self._etykieta_werdykt.setText("")
         self._zaslona.pokaz("Wczytywanie sprawozdania…")
         self._kontekst.wyslij(
@@ -304,11 +318,39 @@ class EkranSprawozdanie(QWidget):
             **dialog.wartosci(),
         )
 
+    def _ustaw_wydruki(self, wlaczone: bool) -> None:
+        """Wydruk CSV i plik XML zależą od tych samych ksiąg, więc włączają się razem."""
+        self._przycisk_eksport.setEnabled(wlaczone)
+        self._przycisk_xml.setEnabled(wlaczone)
+
     def _eksportuj(self) -> None:
-        self._przycisk_eksport.setEnabled(False)
+        self._ustaw_wydruki(False)
         self._zaslona.pokaz("Zapisywanie wydruku…")
         self._kontekst.wyslij(
             self._watek, _POL_EKSPORT, polecenia.eksportuj_sprawozdanie
+        )
+
+    def _eksportuj_xml(self) -> None:
+        self._ustaw_wydruki(False)
+        self._zaslona.pokaz("Zapisuję e-Sprawozdanie XML…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_XML,
+            polecenia.eksportuj_sprawozdanie_xml,
+            kurs_eur=self._kurs_eur.text(),
+        )
+
+    def _wpisz_teksty(self) -> None:
+        dialog = TekstySprawozdaniaDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._zaslona.pokaz("Zapisuję teksty…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_TEKSTY,
+            polecenia.zapisz_teksty_sprawozdania,
+            opis="Teksty e-Sprawozdania.",
+            **dialog.wartosci(),
         )
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
@@ -321,7 +363,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_progi.setText("Kategoria jednostki: —")
         self._etykieta_pozycje.setText("")
         self._przycisk_odswiez.setEnabled(True)
-        self._przycisk_eksport.setEnabled(False)
+        self._ustaw_wydruki(False)
         self._zaslona.ukryj()
         self._stos.setCurrentWidget(self._przewijanie)
         for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
@@ -335,11 +377,26 @@ class EkranSprawozdanie(QWidget):
             self._zaslona.ukryj()
             self._pokaz(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_EKSPORT:
-            self._przycisk_eksport.setEnabled(True)
+            self._ustaw_wydruki(True)
             self._zaslona.ukryj()
             self._panel_pliku.ustaw_pliki([str(wynik)])
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Sprawozdanie zapisane", f"Zapisano {plik}.")
+        elif id_polecenia == _POL_XML:
+            self._ustaw_wydruki(self._dane is not None)
+            self._zaslona.ukryj()
+            self._panel_pliku.ustaw_pliki([str(wynik.sciezka)])
+            plik = opis_pliku(str(wynik.sciezka), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(
+                self,
+                "e-Sprawozdanie zapisane",
+                f"Zapisano {plik}. Plik przeszedł schemat MF.\n\n"
+                "Złóż go w portalu, potem odnotuj złożenie (kanał „inny”):\n"
+                f"{wynik.wskazowka_zlozenia}",
+            )
+        elif id_polecenia == _POL_TEKSTY:
+            self._zaslona.ukryj()
+            QMessageBox.information(self, "Teksty zapisane", "Teksty e-Sprawozdania są zapisane.")
         elif id_polecenia == _POL_PROGI:
             self._przycisk_progi.setEnabled(True)
             self._zaslona.ukryj()
@@ -370,7 +427,7 @@ class EkranSprawozdanie(QWidget):
             self._etykieta_polityka.setText("")
             self._etykieta_wynik.setText("")
             self._etykieta_werdykt.setText("")
-            self._przycisk_eksport.setEnabled(False)
+            self._ustaw_wydruki(False)
             for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
                 tabela.setRowCount(0)
             self._etykieta_stan.setText(_BRAK_OKRESU)
@@ -400,7 +457,7 @@ class EkranSprawozdanie(QWidget):
             f"Suma aktywów: {dane.suma_aktywow}. Suma pasywów: {dane.suma_pasywow}."
         )
         self._etykieta_werdykt.setText(_ZGODNE if dane.zgadza_sie else _NIEZGODNE)
-        self._przycisk_eksport.setEnabled(True)
+        self._ustaw_wydruki(True)
         self._stos.setCurrentWidget(self._przewijanie)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -411,8 +468,8 @@ class EkranSprawozdanie(QWidget):
         if id_polecenia == _POL_SPRAWOZDANIE:
             self._etykieta_stan.setText("Nie udało się wczytać sprawozdania.")
             self._etykieta_werdykt.setText("")
-        elif id_polecenia == _POL_EKSPORT:
-            self._przycisk_eksport.setEnabled(self._dane is not None)
+        elif id_polecenia in (_POL_EKSPORT, _POL_XML):
+            self._ustaw_wydruki(self._dane is not None)
         elif id_polecenia == _POL_PROGI:
             self._przycisk_progi.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)

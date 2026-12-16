@@ -24,7 +24,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -43,6 +43,7 @@ from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
+from eliczydlo.ksiegi import sprawozdanie_xml as ksiegi_sprawozdanie_xml
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji, WynikOdpisu
 from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia, SaldoKapitalu
@@ -133,7 +134,6 @@ __all__ = [
     "ustal_polityke_rachunkowosci",
     "CzlonekZarzadu",
     "czlonek_zarzadu_z_wpisu",
-    "liczba_dziesietna",
     "zapisz_podpis_i_badanie",
     "zapisz_zatrudnienie",
     "ustal_stawke_amortyzacji_bilansowej",
@@ -1026,18 +1026,6 @@ class CzlonekZarzadu:
 _OSWIADCZENIA_CZLONKOW: tuple[str, ...] = ("oswiadczenie", "odmowa")
 
 
-def liczba_dziesietna(tekst: str, pole: str) -> Decimal:
-    """Liczba z pola formularza: przecinek albo kropka, bez spacji. Zła wartość to odmowa,
-    nie zero (program nie zgaduje wpisu)."""
-    try:
-        return Decimal(tekst.strip().replace(",", "."))
-    except InvalidOperation as blad:
-        raise NieprawidloweDaneError(
-            f"Pole „{pole}” nie jest liczbą: {tekst!r}.\nCO ZROBIĆ: wpisz liczbę, np. 12,5.",
-            kod="ksiegi.zle_liczba",
-        ) from blad
-
-
 def czlonek_zarzadu_z_wpisu(wpis: str) -> CzlonekZarzadu:
     """`NAZWISKO:oswiadczenie` albo `NAZWISKO:odmowa`. Dwukropek jest ostatni, bo nazwisko go nie ma."""
     nazwisko, dwukropek, oswiadczenie = wpis.rpartition(":")
@@ -1133,6 +1121,308 @@ def zapisz_podpis_i_badanie(
             "INSERT INTO sprawozdanie_czlonek_zarzadu (okres_id, nazwisko, oswiadczenie) VALUES (?, ?, ?)",
             [(okres.id, nazwisko, czlonek.oswiadczenie) for nazwisko, czlonek in zip(nazwiska, czlonkowie)],
         )
+
+
+#: Załączniki, z których powstaje e-Sprawozdanie: zal. 5 (jednostka mała, SFJMAZ)
+#: i zal. 4 (jednostka mikro, SFJMIZ). Pozycje liczą się z tego samego mapowania.
+ZALACZNIKI_XML: tuple[str, ...] = ("4", "5")
+
+_ODPOWIEDZI_TAK_NIE = ("tak", "nie")
+
+
+@dataclass(frozen=True)
+class TekstySprawozdania:
+    """Teksty roku, których e-Sprawozdanie wymaga, a program nie wyprowadza z ksiąg.
+    `None` w polu to brak wpisu; brak wiersza roku to same `None`."""
+
+    rok: int
+    uproszczenia: str | None
+    kontynuacja: str | None
+    zagrozenie: str | None
+    zagrozenie_opis: str | None
+    informacja_dodatkowa: str | None
+
+    def brakujace(self) -> list[str]:
+        """Pola do uzupełnienia przed eksportem, w kolejności formularza."""
+        brak: list[str] = []
+        if self.uproszczenia is None:
+            brak.append("uproszczenia (P_4)")
+        if self.kontynuacja is None:
+            brak.append("kontynuacja działalności (P_5A)")
+        if self.zagrozenie is None:
+            brak.append("zagrożenie kontynuacji (P_5B)")
+        elif self.zagrozenie == "tak" and self.zagrozenie_opis is None:
+            brak.append("opis zagrożenia (P_5C)")
+        if self.informacja_dodatkowa is None:
+            brak.append("informacja dodatkowa")
+        return brak
+
+
+def zapisz_teksty_sprawozdania(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    uproszczenia: str,
+    kontynuacja: str,
+    zagrozenie: str,
+    zagrozenie_opis: str,
+    informacja_dodatkowa: str,
+) -> None:
+    """Zapisuje cały zestaw tekstów roku. Tekst wpisuje człowiek: pusty tekst to odmowa,
+    a nie wpis pusty. `kontynuacja` i `zagrozenie` to „tak” albo „nie”; opis okoliczności
+    podaje się tylko przy zagrożeniu „tak”, bo inaczej dane byłyby sprzeczne."""
+
+    def tekst(wartosc: str, pole: str) -> str:
+        oczyszczony = wartosc.strip()
+        if not oczyszczony:
+            raise NieprawidloweDaneError(
+                f"Pole „{pole}” jest puste. Ten tekst wpisuje człowiek; program go nie uzupełnia.",
+                kod="ksiegi.teksty_puste",
+            )
+        return oczyszczony
+
+    for wartosc, pole in ((kontynuacja, "kontynuacja"), (zagrozenie, "zagrożenie")):
+        if wartosc not in _ODPOWIEDZI_TAK_NIE:
+            raise NieprawidloweDaneError(
+                f"Pole „{pole}” przyjmuje tylko „tak” albo „nie”, podano {wartosc!r}.",
+                kod="ksiegi.teksty_tak_nie",
+            )
+    opis = zagrozenie_opis.strip()
+    if zagrozenie == "tak" and not opis:
+        raise NieprawidloweDaneError(
+            "Zagrożenie kontynuacji „tak” wymaga opisu okoliczności (P_5C).",
+            kod="ksiegi.teksty_zagrozenie_bez_opisu",
+        )
+    if zagrozenie == "nie" and opis:
+        raise NieprawidloweDaneError(
+            "Opis okoliczności podaje się tylko przy zagrożeniu „tak”.",
+            kod="ksiegi.teksty_opis_bez_zagrozenia",
+        )
+    with operacja(conn, kontekst):
+        conn.execute(
+            "INSERT INTO sprawozdanie_teksty "
+            "(rok, uproszczenia, kontynuacja, zagrozenie, zagrozenie_opis, informacja_dodatkowa) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(rok) DO UPDATE SET uproszczenia = excluded.uproszczenia, "
+            "kontynuacja = excluded.kontynuacja, zagrozenie = excluded.zagrozenie, "
+            "zagrozenie_opis = excluded.zagrozenie_opis, "
+            "informacja_dodatkowa = excluded.informacja_dodatkowa",
+            (
+                rok,
+                tekst(uproszczenia, "uproszczenia"),
+                kontynuacja,
+                zagrozenie,
+                opis if zagrozenie == "tak" else None,
+                tekst(informacja_dodatkowa, "informacja dodatkowa"),
+            ),
+        )
+
+
+def teksty_sprawozdania(conn: sqlite3.Connection, *, rok: int) -> TekstySprawozdania:
+    """Teksty roku. Brak wiersza to pusty zestaw, nie błąd. Czysty odczyt."""
+    wiersz = conn.execute(
+        "SELECT uproszczenia, kontynuacja, zagrozenie, zagrozenie_opis, informacja_dodatkowa "
+        "FROM sprawozdanie_teksty WHERE rok = ?",
+        (rok,),
+    ).fetchone()
+    if wiersz is None:
+        return TekstySprawozdania(rok, None, None, None, None, None)
+    return TekstySprawozdania(rok, wiersz[0], wiersz[1], wiersz[2], wiersz[3], wiersz[4])
+
+
+_WARIANT_RZIS_OPIS = {"porownawczy": "porównawczym", "kalkulacyjny": "kalkulacyjnym"}
+_AMORTYZACJA_OPIS = {
+    "rowna_podatkowej": "amortyzacja bilansowa równa podatkowej",
+    "wlasna": "amortyzacja bilansowa własna, odmienna od podatkowej",
+}
+_LEASING_OPIS = {
+    "podatkowy": "leasing ujmowany według zasad podatkowych",
+    "bilansowy": "leasing ujmowany według zasad bilansowych",
+}
+
+
+def _zasady_z_polityki(
+    polityka: ksiegi_polityka.PolitykaRachunkowosci,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """P_6A, P_6B i P_6C wzoru z pól obowiązującej polityki: wycena, wynik, sposób
+    sporządzenia. Tekst wynika wprost z wyborów zapisanych w polityce, bez własnych
+    sformułowań o zasadach, których program nie stosuje."""
+    wycena = (
+        f"{_AMORTYZACJA_OPIS[polityka.amortyzacja_bilansowa]}; "
+        f"{_LEASING_OPIS[polityka.leasing]}; "
+        f"próg istotności rozliczeń międzyokresowych {polityka.prog_istotnosci_rmk} zł.",
+    )
+    wynik = (
+        f"wynik finansowy ustalany przy rachunku zysków i strat w wariancie "
+        f"{_WARIANT_RZIS_OPIS[polityka.wariant_rzis]}.",
+    )
+    sporzadzenie = (
+        "sprawozdanie sporządzone w złotych z ksiąg prowadzonych metodą podwójnego zapisu, "
+        f"zgodnie z uchwałą {polityka.uchwala_oznaczenie} z dnia {polityka.uchwala_data.isoformat()}.",
+    )
+    return wycena, wynik, sporzadzenie
+
+
+@dataclass(frozen=True)
+class WynikSprawozdaniaXml:
+    rodzaj: str
+    rok: int
+    wzor: str
+    sciezka: Path
+
+
+def wskazowka_zlozenia(wynik: WynikSprawozdaniaXml, krs: str) -> str:
+    """Polecenie, którym odnotowuje się złożenie pliku w portalu (kanał „inny”).
+
+    E-Sprawozdanie nie wraca z portalu z numerem, który dałby się wpisać jako
+    `--identyfikator`, więc identyfikatorem podmiotu w uwagach jest KRS."""
+    return (
+        f"python -m eliczydlo zlozenia dodaj --kanal inny "
+        f"--rodzaj 'e-Sprawozdanie {wynik.wzor} za {wynik.rok}' "
+        f"--zlozono RRRR-MM-DD --okres {wynik.rok} --uwagi 'KRS {krs}'"
+    )
+
+
+def sprawozdanie_xml(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+    kurs_eur: Decimal | None = None,
+) -> WynikSprawozdaniaXml:
+    """e-Sprawozdanie roku w XML wzoru MF: SFJMAZ(2) dla zal. 5, SFJMIZ(2) dla zal. 4.
+
+    Odmawia z komunikatem, gdy brakuje czegokolwiek, co wzór wymaga: roków obrotowych,
+    zgodności ksiąg, kategorii jednostki, kursu do obowiązku badania, daty podpisu,
+    tekstów roku, adresu siedziby. Plik zapisuje się dopiero po przejściu XSD.
+    Wynik trafia do `dane/eksport/`, z wpisem w dzienniku zdarzeń."""
+    dzien_konca = date(rok, 12, 31)
+    okres = ksiegi_model.okres_dla_daty(conn, dzien_konca)
+    if okres is None or okres.data_do != dzien_konca:
+        raise KsiegiError(
+            f"e-Sprawozdanie obejmuje rok obrotowy kończący się 31.12.{rok}, a taki okres nie "
+            "istnieje. Otwórz okres (`ksiegi okres otworz`).",
+            kod="ksiegi.brak_okresu_roku",
+        )
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None, zalaczniki=ZALACZNIKI_XML)
+    spr.sprawdz()
+    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    if ocena.kategoria == "inna":
+        raise KsiegiError(
+            "Jednostka ponad progami małej nie składa e-Sprawozdania w zał. 4 ani 5. "
+            "Wzór dla jednostek średnich i dużych jest poza zakresem programu.",
+            kod="ksiegi.xml_ponad_progi",
+        )
+    if spr.zalacznik == "4":
+        if ocena.kategoria != "mikro":
+            raise KsiegiError(
+                "Polityka wskazuje załącznik nr 4 (jednostka mikro), a według progów jednostka "
+                "jest mała. Zmień załącznik w polityce na nr 5.",
+                kod="ksiegi.xml_zalacznik_nie_pasuje",
+            )
+        rodzaj = "mikro"
+    else:
+        rodzaj = "mala"
+    if ocena.obowiazek_badania is None:
+        raise KsiegiError(
+            "Brak kursu NBP z dnia bilansowego roku poprzedniego, więc nie wiadomo, czy jest obowiązek "
+            "badania. Podaj kurs (--kurs-eur); program nie zgaduje kursu.",
+            kod="ksiegi.xml_brak_kursu",
+        )
+    if cfg.forma_prawna != "sp_zoo":
+        raise KsiegiError(
+            "e-Sprawozdanie w tym wzorze dotyczy spółki z o.o.; [firma] forma_prawna to "
+            f"{cfg.forma_prawna!r}.",
+            kod="ksiegi.xml_forma_nie_spolka",
+        )
+    podpis = conn.execute(
+        "SELECT data_podpisu FROM sprawozdanie_podpis WHERE okres_id = ?", (okres.id,)
+    ).fetchone()
+    if podpis is None:
+        raise KsiegiError(
+            "Brak podpisu sprawozdania (art. 52 ust. 2 ustawy o rachunkowości). Wpisz go poleceniem "
+            "`ksiegi podpis`.",
+            kod="ksiegi.xml_brak_podpisu",
+        )
+    teksty = teksty_sprawozdania(conn, rok=rok)
+    brak = teksty.brakujace()
+    if brak:
+        raise KsiegiError(
+            "Brak tekstów e-Sprawozdania: " + "; ".join(brak) + ". Wpisz je poleceniem "
+            "`ksiegi sprawozdanie tekst` (okno i strona mają te same pola).",
+            kod="ksiegi.xml_brak_tekstow",
+        )
+    polityka = ksiegi_polityka.obowiazujaca(conn, okres.data_do)
+    zasady_wycena, zasady_wynik, zasady_sporzadzenie = _zasady_z_polityki(polityka)
+    # Odmowa o brakujących kluczach `[firma] siedziba_*` wychodzi z `firma_siedziba`.
+    siedziba = cfg.firma_siedziba
+    adres = ksiegi_sprawozdanie_xml.AdresSiedziby(
+        wojewodztwo=str(siedziba["wojewodztwo"]),
+        powiat=str(siedziba["powiat"]),
+        gmina=str(siedziba["gmina"]),
+        miejscowosc=str(siedziba["miejscowosc"]),
+        kod_pocztowy=str(siedziba["kod_pocztowy"]),
+        nr_domu=str(siedziba["nr_domu"]),
+        ulica=siedziba["ulica"],
+        nr_lokalu=siedziba["nr_lokalu"],
+    )
+    podmiot = ksiegi_sprawozdanie_xml.Podmiot(
+        nazwa=cfg.firma_nazwa, nip=cfg.firma_nip, krs=cfg.spolka_krs, adres=adres
+    )
+    naglowek = ksiegi_sprawozdanie_xml.Naglowek(
+        okres_od=okres.data_od,
+        okres_do=okres.data_do,
+        data_sporzadzenia=date.fromisoformat(str(podpis[0])),
+        zatrudnienie=ocena.biezacy.zatrudnienie,
+        badanie=bool(ocena.obowiazek_badania),
+    )
+    teksty_xml = ksiegi_sprawozdanie_xml.Teksty(
+        uproszczenia=str(teksty.uproszczenia),
+        kontynuacja=teksty.kontynuacja == "tak",
+        zagrozenie=teksty.zagrozenie == "tak",
+        zagrozenie_opis=teksty.zagrozenie_opis,
+        informacja_dodatkowa=str(teksty.informacja_dodatkowa),
+        zasady_wycena=zasady_wycena,
+        zasady_wynik=zasady_wynik,
+        zasady_sporzadzenie=zasady_sporzadzenie,
+    )
+    bajty = ksiegi_sprawozdanie_xml.zbuduj(
+        rodzaj,
+        spr,
+        podmiot=podmiot,
+        naglowek=naglowek,
+        teksty=teksty_xml,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    sciezka = cfg.sciezka("eksport") / ksiegi_sprawozdanie_xml.nazwa_pliku(rodzaj, rok)
+    with operacja(conn, kontekst):
+        poprzedni: dict[str, object] | None = None
+        if sciezka.exists():
+            stan = sciezka.stat()
+            poprzedni = {
+                "sciezka": str(sciezka),
+                "rozmiar_bajtow": stan.st_size,
+                "zmodyfikowany": datetime.fromtimestamp(stan.st_mtime, tz=timezone.utc).isoformat(),
+            }
+        with transakcja(conn):
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="sprawozdanie_xml",
+                encja="sprawozdanie",
+                sciezka=sciezka,
+                bajty=bajty,
+                dane_przed=poprzedni,
+                dane_po={
+                    "sciezka": str(sciezka),
+                    "rodzaj": rodzaj,
+                    "rok": rok,
+                    "nadpisanie": poprzedni is not None,
+                },
+            )
+    wzor = "SFJMAZ(2)" if rodzaj == "mala" else "SFJMIZ(2)"
+    return WynikSprawozdaniaXml(rodzaj=rodzaj, rok=rok, wzor=wzor, sciezka=sciezka)
 
 
 def eksportuj_sprawozdanie(

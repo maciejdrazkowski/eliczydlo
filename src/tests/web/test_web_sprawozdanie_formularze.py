@@ -143,3 +143,51 @@ def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolk
         (_okres_id(spolka_z_okresem),),
     ) == [("3",)]
 
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_pokazuje_teksty_i_plik_xml(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    strona = klient.get("/sprawozdanie")
+    assert strona.status_code == 200
+    assert 'action="/sprawozdanie/teksty"' in strona.text
+    assert 'action="/sprawozdanie/xml"' in strona.text
+    assert 'name="kurs_eur"' in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_teksty_zapisuja_wiersz_roku_przez_wspolna_usluge(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    odp = klient.post(
+        "/sprawozdanie/teksty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "uproszczenia": "Nie stosowano uproszczeń.",
+            "kontynuacja": "tak",
+            "zagrozenie": "nie",
+            "zagrozenie_opis": "",
+            "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Teksty e-Sprawozdania zapisany." in odp.text
+    teksty = _wiersze(
+        spolka_z_okresem,
+        "SELECT uproszczenia, kontynuacja, zagrozenie, informacja_dodatkowa FROM sprawozdanie_teksty",
+    )
+    assert teksty == [("Nie stosowano uproszczeń.", "tak", "nie", "Brak zdarzeń po dniu bilansowym.")]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    # Podpis jest sprawdzany przed tekstami, więc bez podpisu odmowa mówi o podpisie.
+    odp = klient.post(
+        "/sprawozdanie/xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "kurs_eur": "4,3100"},
+    )
+    # Odmowa operacji plikowej to strona z komunikatem i statusem 409, nie załącznik.
+    assert odp.status_code == 409
+    assert "Brak podpisu sprawozdania" in odp.text

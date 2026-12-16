@@ -103,6 +103,8 @@ def _strona(
             "token_eksportu": operacje.nowy_token(),
             "token_zatrudnienia": operacje.nowy_token(),
             "token_podpisu": operacje.nowy_token(),
+            "token_xml": operacje.nowy_token(),
+            "token_tekstow": operacje.nowy_token(),
             **widok,
         },
     )
@@ -188,6 +190,54 @@ def podpis(
         )
 
     return _zapis_formularza(request, "sprawozdanie_podpis", token_operacji, kurs_eur, zapis, "Podpis sprawozdania")
+
+
+@router.post(f"{EKRAN.sciezka}/teksty")
+def teksty(
+    request: Request,
+    token_operacji: str = Form(""),
+    kurs_eur: str = Form(""),
+    uproszczenia: str = Form(""),
+    kontynuacja: str = Form(""),
+    zagrozenie: str = Form(""),
+    zagrozenie_opis: str = Form(""),
+    informacja_dodatkowa: str = Form(""),
+) -> Response:
+    def zapis(kon: KontekstEkranu) -> None:
+        polecenia.zapisz_teksty_sprawozdania(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: teksty e-Sprawozdania"),
+            uproszczenia=uproszczenia,
+            kontynuacja=kontynuacja,
+            zagrozenie=zagrozenie,
+            zagrozenie_opis=zagrozenie_opis,
+            informacja_dodatkowa=informacja_dodatkowa,
+        )
+
+    return _zapis_formularza(request, "sprawozdanie_teksty", token_operacji, kurs_eur, zapis, "Teksty e-Sprawozdania")
+
+
+@router.post(f"{EKRAN.sciezka}/xml")
+def xml(request: Request, token_operacji: str = Form(""), kurs_eur: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        wynik = polecenia.eksportuj_sprawozdanie_xml(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: e-Sprawozdanie XML"),
+            kurs_eur=kurs_eur,
+        )
+        return wynik.sciezka
+
+    return plik_po_operacji(
+        request,
+        EKRAN,
+        operacja="sprawozdanie_xml",
+        tytul="e-Sprawozdanie XML",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        wroc=EKRAN.sciezka,
+    )
 
 
 @router.post(f"{EKRAN.sciezka}/eksport")

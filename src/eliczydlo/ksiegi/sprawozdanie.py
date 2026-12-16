@@ -118,6 +118,11 @@ Wplyw = Literal["przychod", "koszt"]
 #: przełączenie na inny załącznik ma być wymianą pliku.
 MAPOWANIE_ZAL5 = Path(__file__).parent / "sprawozdanie_zal5.csv"
 
+#: Załączniki, dla których program liczy pozycje. Zwykłe sprawozdanie (wydruk CSV,
+#: ekran) bierze tylko zał. 5. e-Sprawozdanie mikro (zał. 4) bierze te same
+#: pozycje zał. 5 i sumuje je do pozycji zał. 4 — stąd parametr `zalaczniki`.
+ZALACZNIKI_MAPOWANE: tuple[str, ...] = ("5",)
+
 #: Oznaczenie i tytuł pozycji wyniku netto w pasywach. Jedyna pozycja
 #: bilansu spoza pliku mapowania — uzasadnienie w nagłówku modułu.
 POZYCJA_WYNIK_NETTO = "A.VI"
@@ -590,15 +595,15 @@ def _kolumna(
 
 
 def _polityka_sprawozdania(
-    conn: sqlite3.Connection, dzien: date
+    conn: sqlite3.Connection, dzien: date, zalaczniki: tuple[str, ...]
 ) -> polityka.PolitykaRachunkowosci:
     """Polityka dnia, o ile program ma dla niej mapowanie — albo odmowa."""
     polityka_okresu = polityka.obowiazujaca(conn, dzien)
-    if polityka_okresu.zalacznik_sprawozdania != "5":
+    if polityka_okresu.zalacznik_sprawozdania not in zalaczniki:
         raise KsiegiError(
             f"Polityka rachunkowości wskazuje załącznik nr "
             f"{polityka_okresu.zalacznik_sprawozdania}, a program ma mapowanie "
-            "wyłącznie dla załącznika nr 5 (jednostka mała). Przełączenie jest "
+            f"dla załączników {', '.join(zalaczniki)}. Przełączenie jest "
             "wymianą pliku mapowania, nie zmianą programu — ale plik dla tego "
             "załącznika musi najpierw powstać.", kod="ksiegi.wariant_bez_mapowania"
         )
@@ -686,6 +691,7 @@ def sporzadz(
     okres: OkresObrotowy,
     na_dzien: date | None = None,
     sciezka_mapowania: Path = MAPOWANIE_ZAL5,
+    zalaczniki: tuple[str, ...] = ZALACZNIKI_MAPOWANE,
 ) -> Sprawozdanie:
     """Bilans i RZiS okresu — wariant i załącznik z polityki rachunkowości.
 
@@ -703,7 +709,7 @@ def sporzadz(
             f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
             f"{okres.data_do.isoformat()})."
         )
-    polityka_okresu = _polityka_sprawozdania(conn, koniec)
+    polityka_okresu = _polityka_sprawozdania(conn, koniec, zalaczniki)
     reguly = wczytaj_mapowanie(sciezka_mapowania)
     biezaca = _kolumna(
         conn,
@@ -719,7 +725,7 @@ def sporzadz(
         okres_poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
     polityka_poprzednia: polityka.PolitykaRachunkowosci | None = None
     if okres_poprzedni is not None:
-        polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do)
+        polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do, zalaczniki)
         poprzednia = _kolumna(
             conn,
             okres=okres_poprzedni,

@@ -314,3 +314,19 @@ Już w repozytorium i bajt w bajt zgodne z pobraniem: `StrukturyDanych_v12-0E.xs
 SHA-256 (pierwsze 16 znaków) pobranych plików: `JednostkaMalaStrukturyDanychSprFin_v2-0E.xsd` a599651a7d5d324b, `JednostkaMikroStrukturyDanychSprFin_v2-0E.xsd` 7fce74c846c53af8, `JednostkaInnaStrukturyDanychSprFin_v2-0E.xsd` a0077b666d973767, `StrukturyDanychSprFin_v2-0E.xsd` cbec85e7f791d9df, `struktura.xsd` 43357b41167c34ef, `meta.xsd` fe9e92f38474318a, `instytucja.xsd` 9ac928bc1c91449e, `osoba.xsd` 98ddc0fc996380f0, `adres.xsd` 4e09bc5931caba66, `CountryCode.xsd` bda9c6135f36fa70, `KodyPKD_v3-0E.xsd` 98ec0252fdb63630, `KodyPKD_v4-0E.xsd` e34cfb13eabe3bb7, `KodyCechKrajowWaluty_v6-0E.xsd` 215199738d3fa6e5, `SFJMAZ(2)_v1-0E_schemat.xsd` cde6d07a29272574, `SFJMIZ(2)_v1-0E_schemat.xsd` eb20e39ca85aafc3.
 
 Przed rokiem podatkowym 2027 sprawdź, czy MF nie wydał nowego wzoru SFJMAZ ani SFJMIZ (lista CRWDE na stronie KAS). Nowy wzór to nowe pliki obok tych, nie podmiana.
+
+### Generator e-Sprawozdania w XML (`ksiegi/sprawozdanie_xml.py`)
+
+Generator bierze pozycje zał. 5 z `ksiegi/sprawozdanie_zal5.csv` i zwraca plik zwalidowany tym
+wzorem przed zapisem (`WalidatorXSD`). Mikro (SFJMIZ(2), zał. 4) składa te same konta w pozycje
+zał. 4; zasada złożenia jest w docstringu modułu.
+
+- Teksty roku (P_4, P_5A–P_5C, informacja dodatkowa) wpisuje człowiek raz w roku poleceniem
+  `ksiegi sprawozdanie tekst` (okno i strona: ten sam zapis). Tabela `sprawozdanie_teksty`, migracja 0188.
+  Brak tekstu to odmowa z listą pól, nie wartość domyślna.
+- Adres siedziby (`Siedziba` w `P_1A`) bierze się z kluczy `[firma] siedziba_*` przez
+  `Konfiguracja.firma_siedziba`, tak jak w JPK_KR_PD. Brak któregokolwiek wymaganego klucza to odmowa
+  z listą wszystkich naraz.
+- Forma prawna to kod 17 (spółka z o.o.); KRS do `P_1D` i do wskazówki złożenia bierze się z `[spolka] krs`.
+- Po zapisie pliku program podaje polecenie `zlozenia dodaj --kanal inny ... --uwagi 'KRS …'`.
+  Złożenie w portalu robi człowiek; program go nie wysyła.
