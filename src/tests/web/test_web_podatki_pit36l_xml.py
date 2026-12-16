@@ -469,3 +469,16 @@ def test_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmawia(
 
 def test_znacznik_korekty_spoza_formularza_jest_odrzucony(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa):
     assert _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="2").status_code == 400
+
+
+def test_prog_uzasadnienia_na_stronie_pochodzi_z_uslugi(klient, monkeypatch):
+    """Strona pisze próg z usługi w napisie pola: inna kwota z usługi, inny napis."""
+    monkeypatch.setattr(
+        polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")
+    )
+
+    odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=roczne")
+
+    assert odp.status_code == 200
+    # Strona dzieli tysiące wąską spacją (U+202F), tak jak wszystkie kwoty na stronie.
+    assert "ponad 12\u202f345,67 zł, art. 81 § 2b OP)" in odp.text

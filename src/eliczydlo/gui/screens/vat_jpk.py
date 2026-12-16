@@ -110,6 +110,7 @@ _POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
 _POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
 _POL_PODGLAD_UPO = "vat_jpk_podglad_upo"
 _POL_PODGLAD_UPO_PLIK = "vat_jpk_podglad_upo_plik"
+_POL_PROG_KOREKTY = "vat_jpk_prog_uzasadnienia_korekty"
 
 _NAGLOWKI_SPRZEDAZ = ("Lp", "Kontrahent", "NIP", "Dokument", "Data", "Nr KSeF", "Kwoty wg stawek")
 _NAGLOWKI_ZAKUP = ("Lp", "Dostawca", "NIP", "Dokument", "Data zakupu", "Nr KSeF", "Kwoty wg stawek")
@@ -329,7 +330,9 @@ class EkranVatJpk(QWidget):
         # Uzasadnienie korekty: wymagane przy nadpłacie ponad próg z art. 81 § 2b OP.
         # Puste przy pierwszym złożeniu; usługa odmawia, gdy go brakuje.
         self._pole_uzasadnienia = QLineEdit()
-        self._pole_uzasadnienia.setPlaceholderText("Uzasadnienie korekty (tylko przy nadpłacie ponad 10 000 zł)")
+        self._pole_uzasadnienia.setPlaceholderText(
+            "Uzasadnienie korekty (tylko przy nadpłacie ponad próg z art. 81 § 2b OP)"
+        )
         self._przycisk_pokaz = QPushButton("Pokaż rejestry")
         self._przycisk_generuj_v7m = QPushButton("Generuj JPK_V7M")
         self._wybor_zwrotu = QComboBox()
@@ -558,6 +561,7 @@ class EkranVatJpk(QWidget):
         # pytest — oba pokazywały identyczny objaw: baner trwale
         # utknięty na „Sprawdzanie statusu VAT…").
         self._zapytaj_o_status_vat()
+        self._zapytaj_o_prog_uzasadnienia()
 
     @staticmethod
     def _dopasuj_naglowki(tabela: QTableView, liczba_kolumn: int) -> None:
@@ -579,6 +583,17 @@ class EkranVatJpk(QWidget):
     def _zapytaj_o_status_vat(self) -> None:
         self._kontekst.wyslij(
             self._watek, _POL_STATUS_VAT, polecenia.pobierz_status_vat_biezacy
+        )
+
+    def _zapytaj_o_prog_uzasadnienia(self) -> None:
+        self._kontekst.wyslij(
+            self._watek, _POL_PROG_KOREKTY, polecenia.pobierz_prog_uzasadnienia_korekty
+        )
+
+    def _pokaz_prog_uzasadnienia(self, prog):
+        """Napis pola niesie próg z usługi, nie stałą z okna; kwota w formacie okna."""
+        self._pole_uzasadnienia.setPlaceholderText(
+            f"Uzasadnienie korekty (tylko przy nadpłacie ponad {formatuj_kwote(prog)} zł)"
         )
 
     def _ustaw_status_vat(self, status: str) -> None:
@@ -1076,6 +1091,8 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, str):
                 return
             self._ustaw_status_vat(wynik)
+        elif id_polecenia == _POL_PROG_KOREKTY:
+            self._pokaz_prog_uzasadnienia(wynik)
         elif id_polecenia == _POL_REJESTRY:
             if not isinstance(wynik, DaneOkresuJPK):
                 return

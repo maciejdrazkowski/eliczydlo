@@ -1,0 +1,219 @@
+"""Uzasadnienie korekty z wiersza poleceń: `podatki pit36l-xml --korekta`,
+`jpk v7m --okres` i `jpk v7k --okres` (art. 81 § 2b Ordynacji podatkowej).
+
+Odmowa bez uzasadnienia przy nadpłacie ponad próg z rejestru daje kod 1 i nie
+zostawia pliku ani wiersza w bazie. Z uzasadnieniem plik korekty powstaje obok
+pierwotnego, a wiersz `uzasadnienie_korekty` niesie tekst po przycięciu spacji.
+
+Nadpłata w JPK jest z rejestrów VAT: zakup 50 000,00 zł netto z VAT 11 500,00 zł
+i brak sprzedaży, czyli naliczony 11 500 zł przy należnym 0 zł, nadwyżka P_53
+11 500 zł, ponad próg 10 000 zł. W PIT-36L nadpłatę ustawia `pit36l_roczny.wylicz`
+w teście odmowy, bo rok z zaliczkami nie daje się ułożyć do nadpłaty ponad próg
+bez zmiany wszystkich pozycji zeznania."""
+
+from __future__ import annotations
+
+import dataclasses
+import sqlite3
+from decimal import Decimal
+from pathlib import Path
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.podatki import pit36l_roczny
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.zlozenia import model as zlozenia_model
+from tests.conftest import oznacz_profil_vat
+from tests.test_pit36l_xml import _config, _zbuduj_rok_2026
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+
+def _konfiguracja(tmp_path: Path) -> tuple[Path, core_config.Konfiguracja]:
+    plik = _config(tmp_path)
+    return plik, core_config.wczytaj(sciezka_config=plik)
+
+
+def _baza(cfg: core_config.Konfiguracja) -> sqlite3.Connection:
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    return conn
+
+
+def _uzasadnienia(cfg: core_config.Konfiguracja) -> list[tuple[object, ...]]:
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return [
+            tuple(w)
+            for w in conn.execute(
+                "SELECT rodzaj, okres, nadplata, uzasadnienie FROM uzasadnienie_korekty ORDER BY id"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def _zakup_ponad_prog(conn, data: str) -> None:
+    faktura = _dodaj_fakture_zakupu(conn, netto="50000.00", vat="11500.00", data=data)
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+
+
+def _zloz(conn, rodzaj: str, okres: str) -> None:
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj=rodzaj,
+        zlozono="2026-11-20",
+        status="przyjete",
+        zrodlo="recznie",
+        okres=okres,
+    )
+
+
+# --- PIT-36L -----------------------------------------------------------------
+
+
+def test_cli_pit36l_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys, monkeypatch):
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    _zbuduj_rok_2026(conn)
+    _zloz(conn, "PIT-36L", "2026")
+    conn.close()
+    prawdziwe = pit36l_roczny.wylicz
+    monkeypatch.setattr(
+        pit36l_roczny,
+        "wylicz",
+        lambda c, rok: dataclasses.replace(prawdziwe(c, rok), kwota_do_doplaty=Decimal("-10000.01")),
+    )
+
+    kod = main(["--config", str(plik), "podatki", "pit36l-xml", "--rok", "2026", "--korekta"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "art. 81 § 2b" in wyjscie
+    assert "Plik zeznania NIE powstał." in wyjscie
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []
+
+
+def test_cli_pit36l_korekta_z_uzasadnieniem_pisze_plik_obok_zlozonego_i_wiersz(tmp_path, capsys):
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    _zbuduj_rok_2026(conn)
+    _zloz(conn, "PIT-36L", "2026")
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(plik), "podatki", "pit36l-xml", "--rok", "2026", "--korekta",
+            "--uzasadnienie", "  Pomyłka w poz. 47 ",
+        ]
+    )
+
+    assert kod == 0, capsys.readouterr().out
+    katalog = cfg.sciezka("biezace") / "2026" / "deklaracje"
+    assert (katalog / "2026-pit36l_korekta.xml").exists()
+    assert not (katalog / "2026-pit36l.xml").exists()
+    assert [(rodzaj, okres, tekst) for rodzaj, okres, _nadplata, tekst in _uzasadnienia(cfg)] == [
+        ("PIT-36L", "2026", "Pomyłka w poz. 47")
+    ]
+
+
+def test_cli_pit36l_uzasadnienie_bez_korekty_kod_1_bez_wiersza(tmp_path, capsys):
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    _zbuduj_rok_2026(conn)
+    conn.close()
+
+    kod = main(
+        ["--config", str(plik), "podatki", "pit36l-xml", "--rok", "2026", "--uzasadnienie", "Pomyłka"]
+    )
+
+    assert kod == 1
+    assert "Uzasadnienie dotyczy tylko korekty" in capsys.readouterr().out
+    assert _uzasadnienia(cfg) == []
+
+
+# --- JPK_V7M -----------------------------------------------------------------
+
+
+def test_cli_jpk_v7m_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys):
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn)
+    _zakup_ponad_prog(conn, "2026-10-10")
+    _zloz(conn, "JPK_V7M", "2026-10")
+    conn.close()
+
+    kod = main(["--config", str(plik), "jpk", "v7m", "--okres", "2026-10"])
+
+    assert kod == 1
+    assert "art. 81 § 2b" in capsys.readouterr().out
+    assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-10_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []
+
+
+def test_cli_jpk_v7m_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsys):
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn)
+    _zakup_ponad_prog(conn, "2026-10-10")
+    _zloz(conn, "JPK_V7M", "2026-10")
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(plik), "jpk", "v7m", "--okres", "2026-10",
+            "--uzasadnienie", " Zawyżony podatek naliczony ",
+        ]
+    )
+
+    assert kod == 0, capsys.readouterr().out
+    assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-10_korekta.xml").exists()
+    wiersze = _uzasadnienia(cfg)
+    assert [(rodzaj, okres, tekst) for rodzaj, okres, _nadplata, tekst in wiersze] == [
+        ("JPK_V7M", "2026-10", "Zawyżony podatek naliczony")
+    ]
+    assert Decimal(str(wiersze[0][2])) == Decimal("11500")
+
+
+# --- JPK_V7K -----------------------------------------------------------------
+
+
+def test_cli_jpk_v7k_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys):
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _zakup_ponad_prog(conn, "2026-09-10")
+    _zloz(conn, "JPK_V7K", "2026-09")
+    conn.close()
+
+    kod = main(["--config", str(plik), "jpk", "v7k", "--okres", "2026-09"])
+
+    assert kod == 1
+    assert "art. 81 § 2b" in capsys.readouterr().out
+    assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7K_2026-09_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []
+
+
+def test_cli_jpk_v7k_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsys):
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _zakup_ponad_prog(conn, "2026-09-10")
+    _zloz(conn, "JPK_V7K", "2026-09")
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(plik), "jpk", "v7k", "--okres", "2026-09",
+            "--uzasadnienie", "Zawyżony podatek naliczony",
+        ]
+    )
+
+    assert kod == 0, capsys.readouterr().out
+    assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7K_2026-09_korekta.xml").exists()
+    wiersze = _uzasadnienia(cfg)
+    assert [(rodzaj, okres, tekst) for rodzaj, okres, _nadplata, tekst in wiersze] == [
+        ("JPK_V7K", "2026-09", "Zawyżony podatek naliczony")
+    ]

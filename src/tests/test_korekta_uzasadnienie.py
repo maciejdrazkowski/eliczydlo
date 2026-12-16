@@ -99,6 +99,16 @@ def test_prog_jest_z_rejestru_z_podstawa_art_81_par_2b():
     assert regula.zakres == rejestr_regul.ZAKRES_INFORMACYJNY
 
 
+def test_usluga_prog_uzasadnienia_czyta_regule_na_dzien(jdg):
+    """Okno i strona piszą ten próg przy polu; odczyt idzie z tego samego klucza co odmowa."""
+    cfg, conn = jdg
+    assert (
+        uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date(2026, 7, 1)) == Decimal("10000")
+    )
+    with pytest.raises(PodatkiError):
+        uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date(2025, 6, 1))
+
+
 def test_prog_przed_oknem_reguly_odmawia_zamiast_zgadywac():
     with pytest.raises(PodatkiError):
         korekta.sprawdz(

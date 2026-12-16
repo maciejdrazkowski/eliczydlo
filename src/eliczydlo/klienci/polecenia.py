@@ -5911,6 +5911,15 @@ def pobierz_regule_obowiazujaca(
     return uslugi_podatki.zrodla_reguly(cfg, conn, klucz, na_dzien)
 
 
+def pobierz_prog_uzasadnienia_korekty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> Decimal:
+    """Próg z art. 81 § 2b OP na dziś dla napisu przy polu uzasadnienia korekty w oknie
+    i na stronie. Dzień ten sam, na który PIT-36L i JPK sprawdzają nadpłatę, czyli
+    data wytworzenia pliku, a ta jest dziś."""
+    return uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date.today())
+
+
 def zapisz_wydruk_skladki(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> Path:

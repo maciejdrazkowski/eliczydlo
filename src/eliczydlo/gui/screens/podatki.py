@@ -1034,8 +1034,10 @@ class EkranPodatki(QWidget):
 
         Lista rodzajów wpłat też przychodzi tędy, z domeny (`uslugi.podatki
         .dane_ewidencji_wplat`) — kody techniczne mieszkają w
-        `podatki.wplaty`, okno ich nie powiela własnym literałem."""
+        `podatki.wplaty`, okno ich nie powiela własnym literałem. Próg
+        uzasadnienia korekty PIT-36L też dociąga panel tu, nie w konstruktorze."""
         self._odswiez_wplaty()
+        self.panel_xml_pit36l.odswiez()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Przełączenie podmiotu czyści ekran NATYCHMIAST, do stanu
