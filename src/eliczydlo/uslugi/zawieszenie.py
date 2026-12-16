@@ -3,8 +3,9 @@ migracja 0185).
 
 Ta warstwa zapisuje i odczytuje okresy oraz odmawia zapisu, gdy program
 wie, że zawieszenie byłoby nieważne: krótsze niż 30 dni (art. 23 ust. 1
-ustawy Prawo przedsiębiorców), nakładające się na inny okres, albo w czasie,
-gdy przedsiębiorca ma pracownika w umowie placowej (art. 22 tej ustawy).
+ustawy Prawo przedsiębiorców; wyjątek dla pełnego lutego z art. 23 ust. 3),
+nakładające się na inny okres, albo w czasie, gdy przedsiębiorca ma pracownika
+w umowie placowej (art. 22 tej ustawy).
 Skutki zawieszenia (JPK, składki, zaliczki, faktury, odpis) liczą moduły
 domenowe przez `podatki.profil.czy_zawieszona` i `zawieszony_caly_okres`.
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -21,13 +22,23 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.wejscie import operacja
 
-#: Najkrótsze zawieszenie wpisywane do CEIDG (art. 23 ust. 1 ustawy Prawo
-#: przedsiębiorców). Dni liczą się włącznie z pierwszym i ostatnim.
-MINIMALNY_OKRES_DNI = 30
+
+def _minimalny_okres_dni(na_dzien: date) -> int:
+    """Najkrótsze zawieszenie wpisywane do CEIDG, z rejestru reguł (art. 23 ust. 1)."""
+    return int(rejestr_regul.wartosc(rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, na_dzien))
+
+
+def _pelny_luty(od: date, do: date) -> bool:
+    """Art. 23 ust. 3 ustawy Prawo przedsiębiorców: zawieszenie obejmujące wyłącznie
+    pełny miesiąc luty danego roku ma minimum równe liczbie dni lutego, czyli zawsze
+    przechodzi, gdy zaczyna się 1 lutego i kończy ostatnim dniem lutego."""
+    koniec_lutego = date(od.year, 3, 1) - timedelta(days=1)
+    return od == date(od.year, 2, 1) and do == koniec_lutego
 
 
 @dataclass(frozen=True)
@@ -112,11 +123,15 @@ def sprawdz(
                 f"{od.isoformat()}."
             )
         dni = (do - od).days + 1
-        if dni < MINIMALNY_OKRES_DNI:
+        minimum = _minimalny_okres_dni(od)
+        if dni < minimum and not _pelny_luty(od, do):
             raise NieprawidloweDaneError(
                 f"Zawieszenie od {od.isoformat()} do {do.isoformat()} trwa {dni} dni. "
-                f"Najkrótsze zawieszenie wpisywane do CEIDG to {MINIMALNY_OKRES_DNI} dni "
-                "(art. 23 ust. 1 ustawy Prawo przedsiębiorców). Wpisz dłuższy okres."
+                f"Najkrótsze zawieszenie wpisywane do CEIDG to {minimum} dni: "
+                f"„niekrótszy jednak niż {minimum} dni” (art. 23 ust. 1 ustawy Prawo "
+                "przedsiębiorców). Wpisz dłuższy okres albo, gdy zawieszenie ma objąć "
+                "cały luty, okres od 1.02 do ostatniego dnia lutego: art. 23 ust. 3 mówi "
+                "o zawieszeniu „wyłącznie pełny miesiąc luty danego roku kalendarzowego”."
             )
     nakladajace = _nakladajace(conn, od, do)
     if nakladajace:

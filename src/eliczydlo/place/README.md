@@ -5,7 +5,7 @@ Liczy listę płac (wynagrodzenie, składki, zaliczkę PIT), PIT-11 i PIT-4R z z
 ## Pracownicze plany kapitałowe (PPK)
 
 - Rodzaj wpłaty w umowie: `kartoteka.PPK_ZNANE` to `nie_uczestniczy` i `uczestniczy`. Wpłaty liczy program tylko dla umowy o pracę; przy innym rodzaju `uczestniczy` jest odmową.
-- Wpłata podstawowa pracodawcy 1,5 % (art. 26 ust. 1 ustawy o PPK) jest przychodem pracownika: wchodzi do przychodu w PIT-11 i do podstawy zaliczki. Nie wchodzi do podstawy składek ZUS.
+- Wpłata podstawowa pracodawcy 1,5 % (art. 26 ust. 1 ustawy o PPK) jest przychodem pracownika: wchodzi do przychodu w PIT-11 i do podstawy zaliczki, a w limicie zwolnienia z art. 21 ust. 1 pkt 148 i 152–154 stoi obok wynagrodzenia. Nie wchodzi do podstawy składek ZUS.
 - Wpłata podstawowa uczestnika 2 % (art. 27 ust. 1) jest potrącana z wynagrodzenia po opodatkowaniu (art. 27 ust. 9): nie zmienia zaliczki, tylko zmniejsza netto.
 - Program nie liczy obniżenia wpłaty uczestnika do 0,5 % (art. 27 ust. 2) ani wpłat dodatkowych; ich deklaracji nie przyjmuje.
 - Termin wpłat: do 15. dnia miesiąca następującego po miesiącu wypłaty (art. 28 ust. 4). Terminarz (`terminarz/model.py`, `termin_wplat_ppk`) przesuwa go na dzień roboczy.

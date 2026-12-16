@@ -2585,7 +2585,7 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
 
 def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
     """`podatki zawieszenie dodaj|lista|usun`: okresy zawieszenia z CEIDG
-    (`uslugi.zawieszenie`). Odmowy (krótszy niż 30 dni, nakładanie, pracownik w
+    (`uslugi.zawieszenie`). Odmowy (krótszy niż minimum z rejestru, nakładanie, pracownik w
     umowie) wychodzą jako `BŁĄD:` przed jakimkolwiek zapisem."""
     from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 
@@ -13711,7 +13711,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zawieszenie_sub = zawieszenie_parser.add_subparsers(dest="zawieszenie_polecenie")
     zawieszenie_dodaj = zawieszenie_sub.add_parser(
-        "dodaj", help="wpisz okres zawieszenia (co najmniej 30 dni)"
+        "dodaj", help="wpisz okres zawieszenia (co najmniej 30 dni, albo cały luty)"
     )
     zawieszenie_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     zawieszenie_dodaj.add_argument(
