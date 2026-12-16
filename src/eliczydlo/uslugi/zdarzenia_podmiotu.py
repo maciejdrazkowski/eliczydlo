@@ -1,5 +1,5 @@
 """Zdarzenia podmiotu: daty, które wpisuje człowiek (wpis do KRS, zbycie
-udziałów, zmiana zarządu, umowa spółki, uchwała zatwierdzająca sprawozdanie).
+udziałów, zmiana zarządu, umowa spółki, uchwała zatwierdzająca sprawozdanie, wykreślenie z KRS).
 
 Każda data trafia do dziennika zdarzeń (encja `zdarzenie_podmiotu`), wzorem
 potwierdzenia zer w JPK_KR_PD. Program niczego z niej nie wnioskuje poza
@@ -37,6 +37,7 @@ RODZAJE: dict[str, str] = {
     "zmiana_krs": "zmiana danych w KRS, np. zarządu (data zgłoszenia zmiany)",
     "umowa_spolki": "umowa spółki (data zawarcia; forma s24 albo notarialna)",
     "uchwala_zatwierdzenia": "uchwała zatwierdzająca sprawozdanie (data uchwały, z podaniem dnia bilansowego)",
+    "wykreslenie": "wykreślenie spółki z KRS (data wykreślenia; od tego dnia spółka nie ma okresów)",
 }
 
 #: Formy umowy spółki. Przy notarialnej podatek płaci notariusz, więc spółka

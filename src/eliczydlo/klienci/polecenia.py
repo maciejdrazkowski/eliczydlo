@@ -3426,7 +3426,7 @@ def zapisz_zdarzenie_podmiotu(
     oplaty: str | None = None,
     bilans: date | None = None,
 ) -> uslugi_zdarzenia.Zdarzenie:
-    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała) z okna, strony i CLI.
+    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała, wykreślenie z KRS) z okna, strony i CLI.
     Ta sama usługa co `zdarzenia dodaj`; kwoty w złotych jako napisy, terminy
     liczy skrzynka z dziennika."""
     return uslugi_zdarzenia.zapisz_zdarzenie(
