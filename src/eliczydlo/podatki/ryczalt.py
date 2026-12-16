@@ -274,6 +274,15 @@ def odliczenie_zdrowotnej(
     )
 
 
+def odliczenie_zdrowotnej_roku(zaplacona_w_roku: Decimal, przychod_roku: Decimal) -> Decimal:
+    """Odliczenie w zeznaniu rocznym (poz. 105 PIT-28) z art. 11 ust. 1a: 50 % składek zdrowotnych
+    zapłaconych w roku, nie więcej niż przychód roku z art. 6 ust. 1. Nadwyżka ponad przychód przepada.
+    Zaliczki miesięczne mogą odliczyć mniej, bo miesiąc nie odlicza więcej niż swój przychód; różnicę
+    rozlicza zeznanie jako nadpłatę albo dopłatę."""
+    limit = (zaplacona_w_roku * Decimal("0.5")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    return max(min(limit, przychod_roku), Decimal("0")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
 def zaliczka_miesieczna(przychody: Sequence[tuple[Decimal, Decimal]], odliczenie: Decimal) -> Decimal:
     """Ryczałt za miesiąc (art. 21 ust. 1): kwota każdego wiersza ewidencji razy jego stawka
     (`przychody` to pary kwota, stawka ułamkowa). Odliczenie z art. 11 ust. 1a rozkłada się

@@ -2,10 +2,12 @@
 
 Dane wchodzą z `uslugi.ryczalt.pit28_roczny`: przychody roku według stawki, roczna połowa składki
 zdrowotnej (art. 11 ust. 1a) i miesięczne zaliczki. Moduł wpisuje pozycje, które program wypełnia:
-D (przychody według stawki), E.4 i E.5 (składka zdrowotna), F.2 (odliczenie na stawki, art. 11 ust. 3),
+D (przychody według stawki), E.1 (składki społeczne, poz. 98, 100 i 104), E.4 i E.5 (składka zdrowotna),
+F.1 (odliczenie składek społecznych na stawki), F.2 (odliczenie składki zdrowotnej na stawki, art. 11 ust. 3),
 sumy po odliczeniach, K (podstawa ryczałtu w pełnych złotych), L (ryczałt), N (należny ryczałt,
 w pełnych złotych) i rozliczenie zaliczek (poz. 236 do 250, w tym poz. 267 przy wpłatach kwartalnych).
-Pozycji F.1, odliczeń z lat poprzednich (poz. 185 do 194), doliczenia (poz. 225) i odliczeń z poz. 229
+Odliczenia większe od przychodu obcinają się do przychodu, bo zeznanie nie przenosi nadwyżki na następny rok.
+Odliczeń z lat poprzednich (poz. 185 do 194), doliczenia (poz. 225) i odliczeń z poz. 229
 program nie wypełnia: nie ma ich w danych, a wzorzec je dopuszcza jako puste.
 
 Typy pól z XSD: `TKwotaCNieujemna` to pełne złote (podstawa K, należny ryczałt, zaliczki),
@@ -46,12 +48,14 @@ _SETNE = Decimal("0.01")
 @dataclass(frozen=True)
 class _Stawka:
     """Pozycje wzoru dla jednej stawki: przychód (sekcja D), suma (sekcja z sumami), udział procentowy,
-    odliczenie (F.2), przychód po odliczeniach, po zwiększeniach, podstawa (K) i ryczałt (L)."""
+    odliczenie składek społecznych (F.1), odliczenie zdrowotnej (F.2), przychód po odliczeniu, po zwiekszeniach,
+    podstawa (K) i ryczałt (L)."""
 
     procent: Decimal
     przychod: str
     razem: str
     udzial: str
+    odliczenie_skladek: str
     odliczenie: str
     po_odliczeniu: str
     po_zwiekszeniach: str
@@ -62,15 +66,15 @@ class _Stawka:
 #: Pozycje wzoru dla stawek własnych, z numerami z XSD. Przy parach „najem / własne” (8,5 % i 12,5 %)
 #: wzór ma najpierw pozycję najmu, potem własną; tu zawsze własną, bo najem jest odmową.
 _STAWKI: tuple[_Stawka, ...] = (
-    _Stawka(Decimal("3"), "P_26", "P_52", "P_76", "P_121", "P_132", "P_173", "P_197", "P_212"),
-    _Stawka(Decimal("5.5"), "P_27", "P_53", "P_77", "P_122", "P_133", "P_174", "P_198", "P_213"),
-    _Stawka(Decimal("8.5"), "P_28", "P_55", "P_79", "P_123", "P_135", "P_175", "P_200", "P_215"),
-    _Stawka(Decimal("10"), "P_29", "P_56", "P_80", "P_124", "P_136", "P_176", "P_201", "P_216"),
-    _Stawka(Decimal("12"), "P_30", "P_57", "P_81", "P_125", "P_137", "P_177", "P_202", "P_217"),
-    _Stawka(Decimal("12.5"), "P_31", "P_59", "P_83", "P_126", "P_139", "P_178", "P_204", "P_219"),
-    _Stawka(Decimal("14"), "P_32", "P_60", "P_84", "P_127", "P_140", "P_179", "P_205", "P_220"),
-    _Stawka(Decimal("15"), "P_33", "P_61", "P_85", "P_128", "P_141", "P_180", "P_206", "P_221"),
-    _Stawka(Decimal("17"), "P_34", "P_62", "P_86", "P_129", "P_142", "P_181", "P_207", "P_222"),
+    _Stawka(Decimal("3"), "P_26", "P_52", "P_76", "P_109", "P_121", "P_132", "P_173", "P_197", "P_212"),
+    _Stawka(Decimal("5.5"), "P_27", "P_53", "P_77", "P_110", "P_122", "P_133", "P_174", "P_198", "P_213"),
+    _Stawka(Decimal("8.5"), "P_28", "P_55", "P_79", "P_112", "P_123", "P_135", "P_175", "P_200", "P_215"),
+    _Stawka(Decimal("10"), "P_29", "P_56", "P_80", "P_113", "P_124", "P_136", "P_176", "P_201", "P_216"),
+    _Stawka(Decimal("12"), "P_30", "P_57", "P_81", "P_114", "P_125", "P_137", "P_177", "P_202", "P_217"),
+    _Stawka(Decimal("12.5"), "P_31", "P_59", "P_83", "P_116", "P_126", "P_139", "P_178", "P_204", "P_219"),
+    _Stawka(Decimal("14"), "P_32", "P_60", "P_84", "P_117", "P_127", "P_140", "P_179", "P_205", "P_220"),
+    _Stawka(Decimal("15"), "P_33", "P_61", "P_85", "P_118", "P_128", "P_141", "P_180", "P_206", "P_221"),
+    _Stawka(Decimal("17"), "P_34", "P_62", "P_86", "P_119", "P_129", "P_142", "P_181", "P_207", "P_222"),
 )
 _KWOTY_MIESIECY: tuple[str, ...] = (
     "P_239", "P_240", "P_241", "P_242", "P_243", "P_244",
@@ -79,7 +83,7 @@ _KWOTY_MIESIECY: tuple[str, ...] = (
 #: Pozycje wpłat kwartalnych: „Miesiąc III / I kwartał” i kolejne, czyli ostatni miesiąc kwartału.
 _POZYCJE_KWARTALOW: tuple[str, ...] = ("P_241", "P_244", "P_247", "P_250")
 _POZYCJE_STAWEK: frozenset[str] = frozenset(
-    nazwa for s in _STAWKI for nazwa in (s.przychod, s.razem, s.udzial, s.odliczenie,
+    nazwa for s in _STAWKI for nazwa in (s.przychod, s.razem, s.udzial, s.odliczenie_skladek, s.odliczenie,
                                          s.po_odliczeniu, s.po_zwiekszeniach, s.podstawa, s.ryczalt)
 )
 
@@ -91,6 +95,8 @@ class DanePit28:
     przychody: Mapping[Decimal, Decimal]
     #: Roczne odliczenie połowy składki zdrowotnej (art. 11 ust. 1a), w groszach.
     odliczenie_zdrowotnej: Decimal
+    #: Składki na ubezpieczenie społeczne zapłacone w roku za okresy na ryczałcie (art. 11 ust. 1), w groszach.
+    skladki_spoleczne: Decimal
     #: Zaliczki za styczeń do grudnia (art. 21 ust. 1), w groszach.
     zaliczki: Sequence[Decimal]
     #: Wpłaty kwartalne (art. 21 ust. 1a): zaliczka za kwartał przypada na trzeci miesiąc kwartału.
@@ -115,18 +121,25 @@ def _zloty(kwota: Decimal) -> Decimal:
     return kwota.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
 
 
-def _rozdziel_odliczenie(odliczenie: Decimal, przychody: Mapping[_Stawka, Decimal]) -> dict[_Stawka, Decimal]:
-    """Art. 11 ust. 3: odliczenie proporcjonalnie do przychodów stawek. Każda część w dół do grosza,
-    reszta grosza dla stawki o największym przychodzie, więc suma równa się odliczeniu, a żadna
-    stawka nie dostaje więcej niż swój przychód."""
+def _rozdziel_odliczenie(
+    odliczenie: Decimal, przychody: Mapping[_Stawka, Decimal], limity: Mapping[_Stawka, Decimal]
+) -> dict[_Stawka, Decimal]:
+    """Art. 11 ust. 3: odliczenie proporcjonalnie do przychodów stawek. Każda część w dół do grosza.
+    Reszta grosza idzie na stawki z wolnym miejscem w `limity`, zaczynając od największego przychodu,
+    więc suma równa się odliczeniu, a żadna stawka nie dostaje więcej niż jej limit."""
     suma = sum(przychody.values(), _ZERO)
     wynik: dict[_Stawka, Decimal] = {s: _ZERO for s in przychody}
     if suma == _ZERO:
         return wynik
     for s, przychod in przychody.items():
-        wynik[s] = (odliczenie * przychod / suma).quantize(_GROSZ, rounding=ROUND_DOWN)
-    najwiekszy = max(przychody, key=lambda s: przychody[s])
-    wynik[najwiekszy] += odliczenie - sum(wynik.values(), _ZERO)
+        wynik[s] = min((odliczenie * przychod / suma).quantize(_GROSZ, rounding=ROUND_DOWN), limity[s])
+    reszta = odliczenie - sum(wynik.values(), _ZERO)
+    for s in sorted(przychody, key=lambda s: przychody[s], reverse=True):
+        dodatek = min(reszta, limity[s] - wynik[s])
+        wynik[s] += dodatek
+        reszta -= dodatek
+    if reszta != _ZERO:
+        raise AssertionError("odliczenie nie mieści się w limitach stawek")
     return wynik
 
 
@@ -154,25 +167,33 @@ def wylicz(dane: DanePit28) -> Obliczenie:
             kod=KOD_NIEOBSLUGIWANE,
         )
     suma = sum(przychody.values(), _ZERO)
+    skladki = _grosze(dane.skladki_spoleczne)
     odliczenie = _grosze(dane.odliczenie_zdrowotnej)
-    if odliczenie > suma or odliczenie < _ZERO:
-        raise PodatkiError(
-            "Odliczenie składki zdrowotnej jest większe od przychodów roku albo ujemne.",
-            kod=KOD_NIEOBSLUGIWANE,
-        )
-    odliczenia = _rozdziel_odliczenie(odliczenie, {s: przychody[s] for s in _STAWKI})
+    if odliczenie < _ZERO or skladki < _ZERO:
+        raise PodatkiError("Odliczenie składek jest ujemne.", kod=KOD_NIEOBSLUGIWANE)
+    # Odliczenie większe od przychodu obcina się do przychodu: nadwyżka przepada, bo zeznanie nie ma
+    # z czego jej odjąć. Najpierw składki społeczne (poz. 98), potem zdrowotna (poz. 105).
+    skladki_w_przychodzie = min(skladki, suma)
+    zdrowotna_w_przychodzie = min(odliczenie, suma - skladki_w_przychodzie)
+    odliczenia_skladek = _rozdziel_odliczenie(skladki_w_przychodzie, przychody, przychody)
+    odliczenia = _rozdziel_odliczenie(
+        zdrowotna_w_przychodzie,
+        przychody,
+        {s: przychody[s] - odliczenia_skladek[s] for s in _STAWKI},
+    )
 
     poz: dict[str, Decimal] = {}
     po_odliczeniu_suma = _ZERO
     ryczalt_suma = _ZERO
     for s in _STAWKI:
         przychod = przychody[s]
-        po = przychod - odliczenia[s]
+        po = przychod - odliczenia_skladek[s] - odliczenia[s]
         podstawa = _zloty(po)
         ryczalt = _grosze(podstawa * s.procent / Decimal("100"))
         poz[s.przychod] = przychod
         poz[s.razem] = przychod
         poz[s.udzial] = (przychod * Decimal("100") / suma).quantize(_SETNE, rounding=ROUND_HALF_UP) if suma else _ZERO
+        poz[s.odliczenie_skladek] = odliczenia_skladek[s]
         poz[s.odliczenie] = odliczenia[s]
         poz[s.po_odliczeniu] = po
         poz[s.po_zwiekszeniach] = po
@@ -183,9 +204,12 @@ def wylicz(dane: DanePit28) -> Obliczenie:
 
     poz["P_35"] = suma
     poz["P_63"] = suma
-    poz["P_100"] = suma
-    poz["P_105"] = odliczenie
-    poz["P_107"] = odliczenie
+    poz["P_100"] = suma - skladki_w_przychodzie
+    if skladki_w_przychodzie > _ZERO:
+        poz["P_98"] = skladki_w_przychodzie
+        poz["P_104"] = skladki_w_przychodzie
+    poz["P_105"] = zdrowotna_w_przychodzie
+    poz["P_107"] = zdrowotna_w_przychodzie
     poz["P_144"] = po_odliczeniu_suma
     poz["P_183"] = po_odliczeniu_suma
     poz["P_224"] = ryczalt_suma
