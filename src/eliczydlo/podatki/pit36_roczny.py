@@ -141,7 +141,7 @@ def formy_wystepujace_w_roku(conn: sqlite3.Connection, rok: int) -> set[str]:
     miesiącach byłaby trzecim miejscem liczącym to samo pytanie — stąd
     ta funkcja, nie nowa."""
     return {
-        deklaracja.forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+        deklaracja.forma_w_okresie(conn, m)
         for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok)
     }
 

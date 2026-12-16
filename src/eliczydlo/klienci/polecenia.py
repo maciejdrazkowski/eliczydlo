@@ -2602,6 +2602,7 @@ def zapisz_wydruk_zaliczki(
         conn,
         miesiac_startowy=cfg.data_rozpoczecia.strftime("%Y-%m"),
         miesiac_docelowy=miesiac,
+        od_dzialalnosci=cfg.data_rozpoczecia,
         nip_firmy=cfg.firma_nip,
     )
     rok = int(miesiac[:4])

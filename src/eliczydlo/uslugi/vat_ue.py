@@ -104,7 +104,7 @@ def generuj(
         kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
             cfg,
             conn,
-            pierwszy_dzien_okresu=date(rok, miesiac, 1),
+            pierwszy_dzien_okresu=podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia),
             ostatni_dzien_okresu=date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]),
             data_wytworzenia=wytworzenie.date(),
         )

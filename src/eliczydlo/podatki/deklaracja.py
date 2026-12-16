@@ -371,6 +371,18 @@ def forma_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
     return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
 
 
+def forma_w_okresie(
+    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None = None
+) -> str:
+    """Forma opodatkowania za `okres` ('RRRR-MM'): z profilu obowiązującego dzień
+    rozstrzygnięcia okresu (`podatki.profil.dzien_profilu_w_okresie`). W miesiącu
+    rozpoczęcia działalności to dzień jej rozpoczęcia, więc dni przed nim nie
+    wymagają profilu. `od_dzialalnosci` bierze się z configu; bez niego patrz
+    `podatki.profil.poczatek_dzialalnosci`."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    return forma_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(okres, od))
+
+
 @dataclass(frozen=True)
 class SkladkaZaMiesiacWgProfilu:
     """Wynik `skladka_za_miesiac_wg_profilu` niżej — składka miesięczna
@@ -403,7 +415,11 @@ def _miesiac_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
 
 
 def skladka_za_miesiac_wg_profilu(
-    conn: sqlite3.Connection, miesiac: str, *, skladki_spoleczne: Decimal
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    skladki_spoleczne: Decimal,
+    od_dzialalnosci: date | None = None,
 ) -> SkladkaZaMiesiacWgProfilu:
     """Składka zdrowotna należna ZA `miesiac`, z formą rozstrzygniętą PER
     MIESIĄC przez `forma_na_dzien` (na pierwszy dzień `miesiac`) — w
@@ -420,7 +436,7 @@ def skladka_za_miesiac_wg_profilu(
     z tego samego powodu (stawka ryczałtu zależy od danych, których
     profil dziś nie ma)."""
     pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
-    forma = forma_na_dzien(conn, pierwszy_dzien)
+    forma = forma_w_okresie(conn, miesiac, od_dzialalnosci)
     if forma == "ryczalt" or forma not in ("liniowy", "skala"):
         raise PodatkiError(
             f"Profil podatkowy wskazuje formę {forma!r}, dla której silnik "
@@ -477,6 +493,7 @@ def wylicz_narastajaco(
     skladki_spoleczne_miesiac: Decimal | None = None,
     *,
     rok: int | None = None,
+    od_dzialalnosci: date | None = None,
 ) -> WynikMiesiaca:
     """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
     działalności) do `miesiac_docelowy` włącznie i zwraca wynik dla
@@ -511,6 +528,12 @@ def wylicz_narastajaco(
     — stawka ryczałtu zależy od rodzaju działalności, którego profil dziś
     nie przechowuje, więc policzenie czegokolwiek byłoby zgadywaniem.
 
+    `od_dzialalnosci` to data rozpoczęcia działalności z configu. W miesiącu, w którym
+    się zaczęła, forma idzie z profilu obowiązującego od tego dnia, a dni przed nim
+    nie wymagają profilu. Bez niej startem jest dzień najstarszego profilu w bazie
+    (`podatki.profil.poczatek_dzialalnosci`). Luka w profilu po rozpoczęciu
+    działalności dalej odmawia.
+
     NAPRAWIONE: rozstrzyganie formy WYŁĄCZNIE na
     `miesiac_docelowy` (akapit wyżej) samo w sobie nie wykrywało, że
     forma zmieniła się GDZIEŚ W ŚRODKU przebiegu — dla okresu, w którym
@@ -533,7 +556,8 @@ def wylicz_narastajaco(
     pierwszy_dzien_docelowy = date(
         int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1
     )
-    forma = forma_na_dzien(conn, pierwszy_dzien_docelowy)
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    forma = forma_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(miesiac_docelowy, od))
     if forma == "ryczalt" or forma not in ("liniowy", "skala"):
         raise PodatkiError(
             f"Profil podatkowy wskazuje formę {forma!r}, dla której silnik "
@@ -542,7 +566,7 @@ def wylicz_narastajaco(
         )
 
     formy_w_zakresie = [
-        (m, forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1)))
+        (m, forma_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od)))
         for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy)
     ]
     if len({f for _, f in formy_w_zakresie}) > 1:
@@ -844,6 +868,7 @@ def generuj_wydruk(
     miesiac_startowy: str,
     miesiac_docelowy: str,
     nip_firmy: str,
+    od_dzialalnosci: date | None = None,
 ) -> str:
     """Wydruk czytelny dla człowieka:
     kwota zaliczki, mikrorachunek, dane do ręcznego wpisania w DRA.
@@ -863,17 +888,16 @@ def generuj_wydruk(
     zaliczkę NARASTAJĄCO w trakcie roku, tamta rozlicza rok PO jego
     zamknięciu, dokładnie tak jak `pit36l_roczny` różni się od tej
     funkcji dla liniowca."""
-    pierwszy_dzien_docelowy = date(
-        int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1
-    )
-    forma_wydruku = forma_na_dzien(conn, pierwszy_dzien_docelowy)
+    forma_wydruku = forma_w_okresie(conn, miesiac_docelowy, od_dzialalnosci)
     if forma_wydruku != "liniowy":
         raise PodatkiError(
             f"Profil podatkowy wskazuje formę {forma_wydruku!r} — ten wydruk "
             "istnieje wyłącznie dla podatku liniowego (tekst i wzór "
             "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
-    w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
+    w = wylicz_narastajaco(
+        conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=od_dzialalnosci
+    )
     modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))
     start_okna = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
     # Okno zaliczki zaczyna się w styczniu roku wydruku, więc zaległości z
