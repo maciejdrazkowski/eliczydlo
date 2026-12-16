@@ -228,6 +228,8 @@ def test_zmiana_przeznaczenia_z_panelu_zapisuje_wiersz_jak_usluga(qtbot, tmp_pat
     panel._zmiana_od.setText("2027-01-01")
     panel._zmiana_prawo.setCurrentIndex(panel._zmiana_prawo.findData("pelne"))
     panel._zmiana_nieruchomosc.setCurrentIndex(panel._zmiana_nieruchomosc.findData("nie"))
+    # Środka nie ma w ewidencji KPiR, więc przy wartości powyżej 15 000 zł rok oddania jest wymagany.
+    panel._zmiana_rok.setText("2026")
     panel._przycisk_zmiana.click()
     qtbot.waitUntil(lambda: panel._wynik.text().startswith("Zmiana przeznaczenia zapisana"), timeout=5000)
 
