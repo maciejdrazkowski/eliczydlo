@@ -171,3 +171,33 @@ def test_punkt_1b_z_flaga_przed_2027_odmawia_z_data_obowiazywania(klient, csrf_s
     assert odp.status_code == 200
     assert "obowiązuje od 1.01.2027" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0] == 0
+
+
+TOKEN_PIT28 = "token-pit28-0123456789abcdef"
+
+
+def test_strona_pokazuje_formularz_wydruku_pit28(klient, csrf_sesji):
+    odp = klient.get("/ryczalt")
+    assert 'action="/ryczalt/pit28"' in odp.text
+
+
+def test_wydruk_pit28_pokazuje_sumy_z_ewidencji_i_symbol_ppe(klient, csrf_sesji, baza_ksiegowa):
+    _przychod_2026(baza_ksiegowa, kwota="10000")
+    odp = klient.post(
+        "/ryczalt/pit28",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PIT28, "rok": "2026"},
+    )
+    assert odp.status_code == 200
+    assert "Przychód roku: 10000,00 zł" in odp.text
+    # 10 000 zł × 12 % = 1 200,00 zł, bez odliczenia składki w 2026 r.
+    assert "suma 12 miesięcy: 1200,00 zł" in odp.text
+    assert "PPE" in odp.text
+
+
+def test_wydruk_pit28_zla_liczba_pokazuje_odmowe_bez_500(klient, csrf_sesji):
+    odp = klient.post(
+        "/ryczalt/pit28",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PIT28, "rok": "x"},
+    )
+    assert odp.status_code == 200
+    assert "musi być liczbą" in odp.text

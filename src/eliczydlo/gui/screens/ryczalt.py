@@ -45,6 +45,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.ryczalt import (
     EwidencjaRyczaltu,
+    Pit28Ryczaltu,
     PrzychodRyczaltu,
     RozliczenieZdrowotnejRyczaltu,
     SkladkaZdrowotnaRyczaltu,
@@ -52,6 +53,7 @@ from eliczydlo.uslugi.ryczalt import (
     ZaliczkaKwartalnaRyczaltu,
     ZaliczkaRyczaltu,
     punkty_do_wyboru,
+    tekst_pit28,
 )
 
 _POL_LISTA = "ryczalt_ewidencja"
@@ -62,6 +64,7 @@ _POL_ZALICZKA = "ryczalt_zaliczka"
 _POL_ZDROWOTNA = "ryczalt_zdrowotna"
 _POL_ROCZNA = "ryczalt_zdrowotna_roczna"
 _POL_KWARTALNA = "ryczalt_zaliczka_kwartalna"
+_POL_PIT28 = "ryczalt_pit28"
 
 _KOLUMNY = (
     "Nr",
@@ -161,6 +164,31 @@ class _MiesiacDialog(QDialog):
 
     def miesiac(self) -> str:
         return self._miesiac.text().strip()
+
+
+class _PitDialog(QDialog):
+    """Rok dla wydruku PIT-28 z ewidencji ryczałtu."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Wydruk PIT-28")
+        self._rok = QLineEdit(str(rok))
+
+        formularz = QFormLayout()
+        formularz.addRow("Rok", self._rok)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def rok(self) -> str:
+        return self._rok.text().strip()
 
 
 class _RocznaDialog(QDialog):
@@ -437,6 +465,8 @@ class EkranRyczalt(QWidget):
         self._przycisk_roczna.clicked.connect(self._zdrowotna_roczna)
         self._przycisk_kwartalna = QPushButton("Zaliczka za kwartał…")
         self._przycisk_kwartalna.clicked.connect(self._zaliczka_kwartalna)
+        self._przycisk_pit28 = QPushButton("Wydruk PIT-28…")
+        self._przycisk_pit28.clicked.connect(self._pit28)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_przychod)
@@ -446,6 +476,7 @@ class EkranRyczalt(QWidget):
         pasek_akcji.addWidget(self._przycisk_zdrowotna)
         pasek_akcji.addWidget(self._przycisk_roczna)
         pasek_akcji.addWidget(self._przycisk_kwartalna)
+        pasek_akcji.addWidget(self._przycisk_pit28)
         pasek_akcji.addStretch()
 
         karta = Karta(f"Ewidencja {self._rok}")
@@ -599,6 +630,23 @@ class EkranRyczalt(QWidget):
             miesiace=miesiace,
         )
 
+    def _pit28(self) -> None:
+        dialog = _PitDialog(self._rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            rok = int(dialog.rok())
+        except ValueError:
+            QMessageBox.warning(self, "Brak danych", "Rok musi być liczbą całkowitą.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PIT28,
+            polecenia.pit28_ryczalt_roku,
+            rok=rok,
+        )
+
     def _skoryguj(self) -> None:
         dialog = _KorektaDialog(parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -682,6 +730,10 @@ class EkranRyczalt(QWidget):
             kwartalna: ZaliczkaKwartalnaRyczaltu = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Zaliczka ryczałtu za kwartał", tekst_kwartalnej(kwartalna))
+        elif id_polecenia == _POL_PIT28:
+            pit28: Pit28Ryczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Wydruk PIT-28", tekst_pit28(pit28))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -697,6 +749,7 @@ class EkranRyczalt(QWidget):
         self._przycisk_zdrowotna.setEnabled(not zajety)
         self._przycisk_roczna.setEnabled(not zajety)
         self._przycisk_kwartalna.setEnabled(not zajety)
+        self._przycisk_pit28.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Trwa operacja…")
         else:

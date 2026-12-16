@@ -311,3 +311,28 @@ def test_zdrowotna_roczna_z_cli_odmawia_2027_zdaniem(repo, capsys):
 def test_zdrowotna_roczna_z_cli_odmawia_miesiace_spoza_zakresu(repo, capsys):
     assert _uruchom(repo, "ryczalt", "zdrowotna-roczna", "--rok", "2026", "--miesiace", "13") == 1
     assert "poza zakresem 1-12" in capsys.readouterr().out
+
+
+def test_pit28_z_cli_drukuje_sumy_z_ewidencji(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--kwota", "10000", "--punkt", "2b", "--dowod", "FV/1") == 0
+    capsys.readouterr()
+    # Jedyny przychód to 10 000 zł × 12 % = 1 200,00 zł zaliczki; bez wpłaty składki nic nie odliczono.
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "PIT-28 (ryczałt) za 2026: wydruk z ewidencji, nie zeznanie." in wyjscie
+    assert "Przychód roku: 10000,00 zł" in wyjscie
+    assert "suma 12 miesięcy: 1200,00 zł" in wyjscie
+    assert "art. 11 ust. 1a): 0,00 zł" in wyjscie
+    assert "Symbol wpłaty zaliczki ryczałtu w mikrorachunku: PPE." in wyjscie
+
+
+def test_pit28_xml_z_cli_odmawia_bez_wzoru(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2026", "--xml") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "Brak wzoru XML PIT-28 za 2026" in wyjscie
+
+
+def test_pit28_z_cli_odmawia_rok_spoza_zakresu(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "0") == 1
+    assert "poza zakresem 1-9999" in capsys.readouterr().out

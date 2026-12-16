@@ -131,7 +131,7 @@ _CZESTOTLIWOSCI_JPK: tuple[tuple[str, str], ...] = (
     ("miesieczna", "Miesięczna"),
     ("kwartalna", "Kwartalna"),
 )
-# Spób wpłat ryczałtu (art. 21 ust. 1 i 1a): pierwsza pozycja to reguła ustawy, więc domyślna.
+# Sposób wpłat ryczałtu (art. 21 ust. 1 i 1a): pierwsza pozycja to reguła ustawy, więc domyślna.
 _WPLATY_RYCZALTU: tuple[tuple[str, str], ...] = (
     ("miesieczna", "Miesięcznie (art. 21 ust. 1)"),
     ("kwartalna", "Kwartalnie (art. 21 ust. 1a i 1b)"),

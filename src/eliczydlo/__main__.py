@@ -9119,6 +9119,33 @@ def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ryczalt_pit28(args: argparse.Namespace) -> int:
+    """`ryczalt pit28 --rok [--xml]`: wydruk PIT-28 z ewidencji. `--xml` odmawia, bo wzoru
+    zeznania nie ma w programie. Ta sama usługa co okno i strona (`uslugi.ryczalt.pit28_roczny`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    if not 1 <= args.rok <= 9999:
+        print(f"BŁĄD: --rok {args.rok} jest poza zakresem 1-9999.")
+        return 1
+    if args.xml:
+        try:
+            uslugi_ryczalt.pit28_xml(rok=args.rok)
+        except BladProgramuError as blad:
+            print(f"BŁĄD: {blad}")
+            return 1
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ryczalt.pit28_roczny(conn, rok=args.rok)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_ryczalt.tekst_pit28(wynik))
+    return 0
+
+
 def _polecenie_ryczalt_zdrowotna_roczna(args: argparse.Namespace) -> int:
     """`ryczalt zdrowotna-roczna --rok --miesiace`: roczna składka zdrowotna ryczałtu i dopłata
     względem wpłat roku (art. 81 ust. 2e i 2g). Ta sama usługa co okno i strona
@@ -12513,7 +12540,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     profil_zapisz.add_argument(
         "--wplaty-ryczaltu", default="miesieczna", choices=["miesieczna", "kwartalna"],
-        help="spósob wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
+        help="sposób wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
     )
     profil_zapisz.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
@@ -12556,7 +12583,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     profil_zaplanuj.add_argument(
         "--wplaty-ryczaltu", default="miesieczna", choices=["miesieczna", "kwartalna"],
-        help="spósob wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
+        help="sposób wpłat ryczałtu (art. 21 ust. 1 i 1a): miesięcznie (domyślnie, reguła ustawy) albo kwartalnie (art. 21 ust. 1b)",
     )
     profil_zaplanuj.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
@@ -15407,6 +15434,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--miesiace", type=int, required=True, metavar="1-12", help="miesiące podlegania ubezpieczeniu w roku"
     )
 
+    pit28_parser = ryczalt_sub.add_parser(
+        "pit28", help="wydruk PIT-28 za rok z ewidencji; --xml odmawia (brak wzoru w programie)"
+    )
+    pit28_parser.add_argument("--rok", type=int, required=True)
+    pit28_parser.add_argument(
+        "--xml", action="store_true", help="zeznanie XML: program wzoru nie ma, więc odmawia"
+    )
+
     import_parser = subparsers.add_parser(
         "import-historii", help="import historii z innego programu (faktury FA(3))"
     )
@@ -16304,6 +16339,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_zdrowotna(args)
         if args.ryczalt_polecenie == "zdrowotna-roczna":
             return _polecenie_ryczalt_zdrowotna_roczna(args)
+        if args.ryczalt_polecenie == "pit28":
+            return _polecenie_ryczalt_pit28(args)
 
     if args.polecenie == "straty" and args.straty_polecenie is not None:
         # Strata z art. 9 to strata ze źródła działalności, więc JDG z KPiR;

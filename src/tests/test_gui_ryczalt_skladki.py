@@ -75,6 +75,28 @@ def test_dialog_rocznej_zwraca_teksty_do_walidacji_w_usludze(qtbot):
     assert dialog.miesiace() == "12"
 
 
+def test_dialog_pit28_zwraca_rok_jako_tekst(qtbot):
+    dialog = ekran._PitDialog(2026)
+    qtbot.addWidget(dialog)
+    assert dialog.rok() == "2026"
+    dialog._rok.setText(" 2025 ")
+    assert dialog.rok() == "2025"
+
+
+def test_wydruk_pit28_pokazuje_kwote_z_ewidencji():
+    from eliczydlo.uslugi.ryczalt import Pit28Ryczaltu, tekst_pit28
+
+    wynik = Pit28Ryczaltu(
+        rok=2026,
+        przychod_roku=Decimal("10000"),
+        zaliczki_roku=Decimal("1170.10"),
+        odliczenie_zdrowotnej_roku=Decimal("249.18"),
+    )
+    tekst = tekst_pit28(wynik)
+    assert "Przychód roku: 10000,00 zł" in tekst
+    assert "1170,10 zł" in tekst
+
+
 def test_tekst_kwartalnej_niesie_termin_i_tytul_ppe():
     from decimal import Decimal as D
 

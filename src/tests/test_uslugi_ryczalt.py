@@ -782,3 +782,45 @@ def test_rozliczenie_zdrowotnej_2027_odmawia_bez_przecietnego_wynagrodzenia(baza
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2027, miesiace=12)
     assert blad.value.kod == "ryczalt.brak_przecietnego_wynagrodzenia"
+
+
+def test_pit28_roczny_sumuje_zaliczki_miesieczne_i_polowe_skladki(baza):
+    # Ten sam przykład co dla dopłaty: 330 000 zł, zapłacone 8 638,04 zł. Połowa składki
+    # odliczona od przychodu roku to 4 319,02 zł; zaliczki to suma dwunastu miesięcy z ewidencji.
+    _cfg, conn = baza
+    for m in range(1, 13):
+        _dodaj(conn, kwota="5000" if m <= 6 else "50000", punkt="2b", data_uzyskania=date(2026, m, 1), dowod=f"FV/{m}")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 12, 20),
+        okres="2026-12",
+        kwota=Decimal("8638.04"),
+    )
+    wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
+    assert wynik.przychod_roku == Decimal("330000")
+    assert wynik.odliczenie_zdrowotnej_roku == Decimal("4319.02")
+    miesieczne = sum(
+        (uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=f"2026-{m:02d}").zaliczka for m in range(1, 13)),
+        Decimal("0"),
+    )
+    assert wynik.zaliczki_roku == miesieczne
+
+
+def test_pit28_xml_odmawia_kodem_bez_wzoru():
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.pit28_xml(rok=2026)
+    assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML
+
+
+def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
+    wynik = uslugi_ryczalt.Pit28Ryczaltu(
+        rok=2026,
+        przychod_roku=Decimal("10000"),
+        zaliczki_roku=Decimal("1170.10"),
+        odliczenie_zdrowotnej_roku=Decimal("249.18"),
+    )
+    tekst = uslugi_ryczalt.tekst_pit28(wynik)
+    assert "suma 12 miesięcy: 1170,10 zł" in tekst
+    assert "Odliczona połowa składki zdrowotnej (art. 11 ust. 1a): 249,18 zł" in tekst
+    assert "Symbol wpłaty zaliczki ryczałtu w mikrorachunku: PPE." in tekst

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
@@ -972,6 +973,62 @@ def rozliczenie_zdrowotnej_roku(
         przychod_roku=przychod,
         skladka_roczna=skladka_roczna,
         zaplacona=zaplacona,
+    )
+
+
+@dataclass(frozen=True)
+class Pit28Ryczaltu:
+    rok: int
+    #: Przychód roku z ewidencji, wszystkie punkty, przed odliczeniem składki.
+    przychod_roku: Decimal
+    #: Suma 12 zaliczek miesięcznych z ewidencji (art. 21 ust. 1), po odliczeniu składki.
+    zaliczki_roku: Decimal
+    #: Połowa składki zdrowotnej odliczona od przychodu w roku (art. 11 ust. 1a).
+    odliczenie_zdrowotnej_roku: Decimal
+
+
+KOD_PIT28_XML = "ryczalt.pit28_xml_brak_wzoru"
+
+
+def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
+    """Dane do PIT-28 za `rok` z ewidencji: przychód, suma zaliczek miesięcznych i odliczenie
+    składki. Czysty odczyt; wymaga formy ryczałtu na 1 stycznia roku."""
+    _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
+    zaliczki = _zaliczki_roku_do(conn, rok, 12)
+    przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
+    return Pit28Ryczaltu(
+        rok=rok,
+        przychod_roku=przychod,
+        zaliczki_roku=sum((z.zaliczka for z in zaliczki), Decimal("0")),
+        odliczenie_zdrowotnej_roku=sum((z.odliczenie_zdrowotnej for z in zaliczki), Decimal("0")),
+    )
+
+
+def tekst_pit28(dane: Pit28Ryczaltu) -> str:
+    """Wydruk tekstowy danych do PIT-28. Kwoty bez zaokrągleń do pełnych złotych i bez
+    wpłat, bo wzór PIT-28 za rok nie jest w programie; wydruk nie jest zeznaniem."""
+    return "\n".join(
+        [
+            f"PIT-28 (ryczałt) za {dane.rok}: wydruk z ewidencji, nie zeznanie.",
+            f"Przychód roku: {formatuj_kwote(dane.przychod_roku)} zł",
+            "Zaliczki miesięczne (art. 21 ust. 1), suma 12 miesięcy: "
+            f"{formatuj_kwote(dane.zaliczki_roku)} zł",
+            "Odliczona połowa składki zdrowotnej (art. 11 ust. 1a): "
+            f"{formatuj_kwote(dane.odliczenie_zdrowotnej_roku)} zł",
+            "Zaokrąglenia do pełnych złotych i wpłaty zaliczek nie są w tym wydruku.",
+            f"Symbol wpłaty zaliczki ryczałtu w mikrorachunku: {podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU}.",
+        ]
+    )
+
+
+def pit28_xml(*, rok: int) -> None:
+    """Odmowa XML PIT-28: program nie ma wzoru tego zeznania za `rok` (plik XSD z crd.gov.pl
+    i podatki.gov.pl nie był dostępny), więc nie zgaduje struktury. Wydruk tekstowy:
+    `pit28_roczny` i `tekst_pit28`."""
+    raise PodatkiError(
+        f"Brak wzoru XML PIT-28 za {rok} w programie: zeznanie składa się z wydruku tekstowego, "
+        "a kwoty przepisuje się do formularza.",
+        kod=KOD_PIT28_XML,
     )
 
 

@@ -131,4 +131,17 @@
     <button type="submit" id="przycisk-roczna">Policz rozliczenie roczne</button>
   </form>
 </section>
+
+<section aria-labelledby="naglowek-pit28">
+  <div class="karta-naglowek"><h2 id="naglowek-pit28">Wydruk PIT-28</h2></div>
+  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznania XML program nie składa: nie ma wzoru PIT-28.</p>
+  {% if wynik_pit28 %}{% if wynik_pit28.blad %}{{ komunikat("blad", wynik_pit28.tekst) }}{% else %}<pre id="wydruk-pit28">{{ wynik_pit28.tekst }}</pre>{% endif %}{% endif %}
+  <form method="post" action="/ryczalt/pit28">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pit28 }}">
+    <label for="pit28-rok">Rok</label>
+    <input type="text" id="pit28-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
+    <button type="submit" id="przycisk-pit28">Pokaż wydruk PIT-28</button>
+  </form>
+</section>
 {% endblock %}

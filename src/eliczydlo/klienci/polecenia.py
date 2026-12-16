@@ -7066,6 +7066,17 @@ def rozliczenie_zdrowotnej_ryczalt_roku(
     return uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=rok, miesiace=miesiace)
 
 
+def pit28_ryczalt_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.Pit28Ryczaltu:
+    """Dane do PIT-28 za rok z ewidencji ryczałtu. Ta sama usługa co CLI `ryczalt pit28`."""
+    return uslugi_ryczalt.pit28_roczny(conn, rok=rok)
+
+
 def zapisz_jpk_ewp(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
