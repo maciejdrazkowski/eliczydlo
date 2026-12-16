@@ -15,9 +15,11 @@ import pytest
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import deklaracja, rejestr_regul, stawki, wplaty
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
+from eliczydlo.terminarz import model as terminarz_model
 from tests.conftest import zasiej_zbieg_tytulow
 
 
@@ -45,18 +47,18 @@ def _profil(conn: sqlite3.Connection, **nadpisz) -> None:
     podatki_profil.zapisz(conn, **pola)
 
 
-def _remanent(conn: sqlite3.Connection) -> None:
+def _remanent(conn: sqlite3.Connection, rok: int = 2026) -> None:
     kpir_model.zapisz_remanent_poczatkowy(
-        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+        conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
     )
 
 
-def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str) -> None:
+def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, rok: int = 2026) -> None:
     kpir_model.zaksieguj_przychod(
         conn,
-        rok=2026,
+        rok=rok,
         miesiac=miesiac,
-        data_zdarzenia=date(2026, int(miesiac[5:7]), 15),
+        data_zdarzenia=date(rok, int(miesiac[5:7]), 15),
         kraj_kontrahenta="PL",
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Kontrahent Testowy",
@@ -117,3 +119,84 @@ def test_miesieczne_bez_wyboru_licza_jak_dotychczas(conn):
     _przychod(conn, "2026-01", "10000")
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", rok=2026, rok_startu=2020)
     assert wynik.zaliczka_biezaca > Decimal("0")
+
+
+def _kurs_2027(conn: sqlite3.Connection) -> None:
+    # Kurs z 1.10.2026, czyli pierwszego dnia roboczego października przed rokiem 2027.
+    podatki_maly.zapisz_kurs(
+        conn,
+        rok=2027,
+        kurs=Decimal("4.3770"),
+        tabela="000/A/NBP/2026",
+        data_publikacji=date(2026, 10, 1),
+    )
+
+
+def test_limit_malego_podatnika_pit_2027_przy_kursie_4_3770(conn):
+    # 2 000 000 euro × 4,3770 zł = 8 754 000 zł (art. 5a pkt 20 ustawy o PIT).
+    _kurs_2027(conn)
+    limit = podatki_maly.limit_zl(conn, klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO, rok=2027)
+    assert limit == Decimal("8754000")
+
+
+def test_kwartalne_liniowy_za_pierwszy_kwartal_2027_to_5700_zl(conn):
+    # Dochód za I kwartał 2027: 30 000 zł. Liniowo 19 % × 30 000 zł = 5 700 zł, płatne do
+    # 20.04.2027. Rok 2027 nie jest pierwszym rokiem działalności, więc status małego
+    # podatnika liczy się z limitu i potwierdzonego kursu. Zaliczka wypada dopiero za marzec.
+    _kurs_2027(conn)
+    _profil(conn, zaliczki_sposob="kwartalne")
+    _remanent(conn, rok=2027)
+    for miesiac in ("2027-01", "2027-02", "2027-03"):
+        _przychod(conn, miesiac, "10000", rok=2027)
+
+    wyniki = {
+        m: deklaracja.wylicz_narastajaco(conn, "2027-01", m, rok=2027, rok_startu=2020)
+        for m in ("2027-01", "2027-02", "2027-03")
+    }
+    assert wyniki["2027-01"].zaliczka_biezaca == Decimal("0")
+    assert wyniki["2027-02"].zaliczka_biezaca == Decimal("0")
+    assert wyniki["2027-03"].zaliczka_biezaca == Decimal("5700")
+    termin, _ = terminarz_model.najblizsza_zaliczka_kwartalna(date(2027, 3, 1))
+    assert termin == date(2027, 4, 20)
+
+
+def test_odliczenie_skladki_6j_19_procent_z_limitem_rocznym_2027():
+    # 19 % z 1 000 zł = 190 zł. 19 % z 100 000 zł = 19 000 zł, ale limit roczny na 2027 to
+    # 15 100 zł (art. 30c ust. 2b ustawy o PIT).
+    modul = stawki.pobierz_modul_stawek(2027)
+    assert deklaracja.odliczenie_skladki_6j(modul, Decimal("1000")) == Decimal("190")
+    assert deklaracja.odliczenie_skladki_6j(modul, Decimal("100000")) == Decimal("15100")
+
+
+def test_uproszczone_liniowy_obniza_zaliczke_o_19_procent_skladki_zaplaconej_w_miesiacu(conn):
+    # Zeznanie za 2026: dochód 120 000 zł, czyli 19 % × 120 000 = 22 800 zł i 1 900 zł miesięcznie.
+    # Składka zdrowotna zapłacona: 1 000 zł w styczniu, 2 000 zł w marcu.
+    # Styczeń: 1 900 − 19 % × 1 000 = 1 710 zł. Luty bez wpłaty: 1 900 zł.
+    # Marzec: 1 900 − (19 % × 3 000 − 19 % × 1 000) = 1 900 − 380 = 1 520 zł.
+    _profil(conn, zaliczki_sposob="uproszczone")
+    _remanent(conn, rok=2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 1, 20),
+        okres="2027-01",
+        kwota=Decimal("1000"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 3, 20),
+        okres="2027-03",
+        kwota=Decimal("2000"),
+    )
+
+    def zaliczka(miesiac: str) -> Decimal:
+        wynik = deklaracja.wylicz_narastajaco(
+            conn, "2027-01", miesiac, rok=2027, rok_startu=2020
+        )
+        return wynik.zaliczka_biezaca
+
+    assert zaliczka("2027-01") == Decimal("1710")
+    assert zaliczka("2027-02") == Decimal("1900")
+    assert zaliczka("2027-03") == Decimal("1520")

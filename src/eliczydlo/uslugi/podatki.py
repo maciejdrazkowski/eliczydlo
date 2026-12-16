@@ -927,7 +927,7 @@ def pobierz_dane_pit36_roczny(
     `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
     zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return pit36_roczny.wylicz(conn, rok)
+    return pit36_roczny.wylicz(conn, rok, rok_startu=cfg.data_rozpoczecia.year)
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -961,7 +961,7 @@ def pobierz_dane_danina_solidarnosciowa(
     (`DaninaSolidarnosciowa.czy_nalezna is False`), patrz docstring tamtej
     funkcji."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return danina_solidarnosciowa.wylicz(conn, rok)
+    return danina_solidarnosciowa.wylicz(conn, rok, rok_startu=cfg.data_rozpoczecia.year)
 
 
 def zapisz_wydruk_danina_solidarnosciowa(
@@ -2486,7 +2486,7 @@ def _powod_braku_stawek(rok: int) -> str:
 
 
 def _pozycja_pit36l(
-    conn: sqlite3.Connection, rok: int, *, stawki_dostepne: bool
+    conn: sqlite3.Connection, rok: int, *, stawki_dostepne: bool, rok_startu: int
 ) -> PozycjaListyKontrolnej:
     """`podatki.pit36l_roczny.wylicz(conn, rok)` — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
@@ -2504,7 +2504,7 @@ def _pozycja_pit36l(
             powod=_powod_braku_stawek(rok),
         )
     try:
-        pit36l_roczny.wylicz(conn, rok)
+        pit36l_roczny.wylicz(conn, rok, rok_startu=rok_startu)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
@@ -2896,7 +2896,9 @@ def dane_rozliczenia_rocznego(
     else:
         stawki_dostepne = stawki.czy_dostepne(rok)
         pozycje = (
-            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne),
+            _pozycja_pit36l(
+                conn, rok, stawki_dostepne=stawki_dostepne, rok_startu=cfg.data_rozpoczecia.year
+            ),
             _pozycja_skladka_roczna(
                 cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
             ),
@@ -3053,7 +3055,8 @@ def _zeznanie_pit36l_xml_zapisz(
         data_wytworzenia=dzis,
     )
 
-    dane = pit36l_roczny.wylicz(conn, rok)
+    rok_startu = cfg.data_rozpoczecia.year
+    dane = pit36l_roczny.wylicz(conn, rok, rok_startu=rok_startu)
     if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
         raise PodatkiError(
             f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
@@ -3068,9 +3071,12 @@ def _zeznanie_pit36l_xml_zapisz(
         uzasadnienie=uzasadnienie,
         na_dzien=dzis,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, rok_startu=rok_startu)
     pozycje = pit36l_xml.pozycje(
-        dane, zaliczki, stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA
+        dane,
+        zaliczki,
+        stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA,
+        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok),
     )
     podatnik = pit36l_xml.DanePodatnika(
         nip=nip,

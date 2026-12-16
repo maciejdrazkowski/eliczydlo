@@ -2494,6 +2494,7 @@ def zapisz_wydruk_zaliczki(
         miesiac_startowy=cfg.data_rozpoczecia.strftime("%Y-%m"),
         miesiac_docelowy=miesiac,
         nip_firmy=cfg.firma_nip,
+        rok_startu=cfg.data_rozpoczecia.year,
     )
     rok = int(miesiac[:4])
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
@@ -2870,7 +2871,7 @@ def pobierz_historie_ubezpieczenia(
 def pobierz_dane_pit36l_roczny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> DaneRoczneP36L:
-    return pit36l_roczny.wylicz(conn, rok)
+    return pit36l_roczny.wylicz(conn, rok, rok_startu=cfg.data_rozpoczecia.year)
 
 
 def zapisz_wydruk_pit36l(
@@ -2878,7 +2879,7 @@ def zapisz_wydruk_pit36l(
 ) -> Path:
     """Ten sam wydruk i to samo miejsce co `eliczydlo.__main__
     ._polecenie_podatki_pit36l` (CLI `podatki pit36l --rok`)."""
-    dane = pit36l_roczny.wylicz(conn, rok)
+    dane = pit36l_roczny.wylicz(conn, rok, rok_startu=cfg.data_rozpoczecia.year)
     tresc = pit36l_roczny.formatuj_wydruk(dane)
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
     katalog.mkdir(parents=True, exist_ok=True)

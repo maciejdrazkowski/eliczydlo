@@ -489,7 +489,7 @@ def _zaokraglij_zl(kwota: Decimal) -> Decimal:
     return kwota.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
 
-def _odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Decimal:
+def odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Decimal:
     """Narastające odliczenie 19 % składki zdrowotnej zapłaconej (art. 44 ust. 6j ustawy o PIT
     w związku z art. 30c ust. 2b): sumuje się do rocznego limitu, jak przy zaliczce narastającej."""
     return min(
@@ -784,9 +784,9 @@ def wylicz_narastajaco(
             zaliczka_miesieczna = _zaokraglij_zl(roczna_uproszczona / 12)
             odliczenie_miesiaca = Decimal("0")
             if forma == "liniowy":
-                odliczenie_miesiaca = _odliczenie_skladki_6j(
+                odliczenie_miesiaca = odliczenie_skladki_6j(
                     modul, skladka_zaplacona_narastajaco
-                ) - _odliczenie_skladki_6j(modul, skladka_zaplacona_poprzednia)
+                ) - odliczenie_skladki_6j(modul, skladka_zaplacona_poprzednia)
             zaliczka_biezaca = max(zaliczka_miesieczna - odliczenie_miesiaca, Decimal("0"))
             zaliczka_narastajaco_calk = suma_naleznych_poprzednich + zaliczka_biezaca
         else:
@@ -958,6 +958,7 @@ def generuj_wydruk(
     miesiac_startowy: str,
     miesiac_docelowy: str,
     nip_firmy: str,
+    rok_startu: int | None = None,
 ) -> str:
     """Wydruk czytelny dla człowieka:
     kwota zaliczki, mikrorachunek, dane do ręcznego wpisania w DRA.
@@ -987,7 +988,7 @@ def generuj_wydruk(
             "istnieje wyłącznie dla podatku liniowego (tekst i wzór "
             "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
-    w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
+    w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy, rok_startu=rok_startu)
     modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))
     start_okna = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
     # Okno zaliczki zaczyna się w styczniu roku wydruku, więc zaległości z

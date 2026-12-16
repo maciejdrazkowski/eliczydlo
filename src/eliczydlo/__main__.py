@@ -2594,6 +2594,7 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
             miesiac_startowy=miesiac_startowy,
             miesiac_docelowy=args.miesiac,
             nip_firmy=cfg.firma_nip,
+            rok_startu=cfg.data_rozpoczecia.year,
         )
     except (ValueError, RuntimeError) as e:
         # Odmowy domeny: brak reguł albo stawek, forma bez wydruku, tryb
@@ -6099,7 +6100,7 @@ def _polecenie_podatki_pit36l(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        dane = pit36l_roczny.wylicz(conn, args.rok)
+        dane = pit36l_roczny.wylicz(conn, args.rok, rok_startu=cfg.data_rozpoczecia.year)
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -15731,7 +15732,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.podatki_polecenie == "zaliczka":
             return _polecenie_podatki_zaliczka(args)
         if args.podatki_polecenie == "zaliczka-uproszczona":
-            return _polecenie_podatki_zaliczka_uproszczona(args)
+            if args.zaliczka_uproszczona_polecenie == "zapisz":
+                return _polecenie_podatki_zaliczka_uproszczona(args)
+            if args.zaliczka_uproszczona_polecenie == "pokaz":
+                return _polecenie_podatki_zaliczka_uproszczona(args)
         if args.podatki_polecenie == "pit36l":
             return _polecenie_podatki_pit36l(args)
         if args.podatki_polecenie == "pit36l-xml":

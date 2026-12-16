@@ -412,7 +412,9 @@ def test_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmawia(
     monkeypatch.setattr(
         pit36l_roczny,
         "wylicz",
-        lambda c, rok: dataclasses.replace(prawdziwe(c, rok), kwota_do_doplaty=Decimal("-10000.01")),
+        lambda c, rok, **k: dataclasses.replace(
+            prawdziwe(c, rok, **k), kwota_do_doplaty=Decimal("-10000.01")
+        ),
     )
 
     odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="1")

@@ -74,7 +74,9 @@ def _zloz_pit36l_2026(conn: sqlite3.Connection) -> None:
 
 
 def test_xml_korekty_ma_cel_2_przechodzi_xsd_i_zly_cel_odmowa():
-    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=Decimal("0.19"))
+    poz = pit36l_xml.pozycje(
+        _dane(2026), _zaliczki(), stawka_pit=Decimal("0.19"), sposob_zaliczek="miesieczne"
+    )
     xml = pit36l_xml.buduj_xml(
         poz,
         _PODATNIK,
@@ -187,7 +189,9 @@ def test_zeznanie_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmowa(jdg, mo
     monkeypatch.setattr(
         pit36l_roczny,
         "wylicz",
-        lambda c, rok: dataclasses.replace(prawdziwe(c, rok), kwota_do_doplaty=Decimal("-10000.01")),
+        lambda c, rok, **k: dataclasses.replace(
+            prawdziwe(c, rok, **k), kwota_do_doplaty=Decimal("-10000.01")
+        ),
     )
     with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2)
