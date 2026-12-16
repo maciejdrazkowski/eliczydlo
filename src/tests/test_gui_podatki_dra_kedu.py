@@ -14,6 +14,7 @@ pytestmark = pytest.mark.gui
 
 import hashlib
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
@@ -52,7 +53,9 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00")
         podstawa_zdrowotnej="dochod",
         podstawa_deklarowana=None,
         zakres_skladek=("zdrowotne",),
-        podstawa_er_z_etatu="5000.00",
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("5000.00")
     )
     conn.commit()
     conn.close()

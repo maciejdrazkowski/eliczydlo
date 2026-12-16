@@ -54,7 +54,6 @@ def _baza(tmp_path: Path, rok: int = 2026):
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
         podstawa_deklarowana="5652.00",
-        podstawa_er_z_etatu=None,
     )
     return conn
 

@@ -133,9 +133,10 @@ def test_wakacje_skladkowe_przez_cli_tylko_na_caly_miesiac(repo, monkeypatch):
     assert len(_zapytaj(repo, "SELECT id FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'")) == 1
 
 
-def test_okres_zbiegu_zapisuje_podstawe_z_etatu_z_flagi(repo, monkeypatch):
-    """Zbieg tytułów (05 10, tylko zdrowotna) z podstawą E i R z etatu: flaga
-    `--podstawa-etat` trafia do kartoteki w zapisie dziesiętnym."""
+def test_podstawa_etatu_z_polecenia_trafia_do_kartoteki_okien(repo, monkeypatch):
+    """Zbieg tytułów (05 10, tylko zdrowotna): podstawa E i R z etatu idzie
+    osobnym poleceniem `podatki podstawa-etatu` do kartoteki osoby, a okres
+    ubezpieczenia jej nie przyjmuje."""
     monkeypatch.setattr("sys.stdin", io.StringIO("87010112345\n"))
     assert _uruchom(
         repo, "podatki", "profil-ubezpieczonego",
@@ -147,10 +148,14 @@ def test_okres_zbiegu_zapisuje_podstawe_z_etatu_z_flagi(repo, monkeypatch):
         repo, "podatki", "okres-ubezpieczenia",
         "--ubezpieczony", str(osoba), "--kod-tytulu", "05 10 00",
         "--od", "2026-01-01", "--zakres", "zdrowotne",
-        "--podstawa-zdrowotnej", "dochod", "--podstawa-etat", "5000",
+        "--podstawa-zdrowotnej", "dochod",
     ) == 0
-    okresy = _zapytaj(repo, "SELECT podstawa_er_z_etatu FROM okres_ubezpieczenia")
-    assert [w["podstawa_er_z_etatu"] for w in okresy] == ["5000.00"]
+    assert _uruchom(
+        repo, "podatki", "podstawa-etatu", "--ubezpieczony", str(osoba),
+        "--od", "2026-01", "--kwota", "5000",
+    ) == 0
+    okna = _zapytaj(repo, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu")
+    assert [tuple(w) for w in okna] == [("2026-01", None, "5000.00")]
 
 
 def test_profil_ubezpieczonego_bez_peselu_odmawia(repo, monkeypatch):

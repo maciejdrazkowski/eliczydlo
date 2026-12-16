@@ -21,8 +21,8 @@ albo podstawa Małego ZUS Plus), a składki za miesiąc idą do kolumny budżetu
   zapisaną podstawą albo z zakresem zawierającym emerytalne liczy się
   jako pełny ZUS, okres z zakresem tylko zdrowotnym jako zbieg.
   05 12 = ten sam tryb, z ustalonym prawem do renty. Zbieg wymaga jeszcze
-  podstawy emerytalnej i rentowej z etatu w tym okresie (art. 9 ust. 1a,
-  `wymagaj_zbiegu_art_9_ust_1a`).
+  podstawy emerytalnej i rentowej z etatu za dany miesiąc (art. 9 ust. 1a,
+  `wymagaj_zbiegu_art_9_ust_1a`; kartoteka podstaw z etatu, nie okres).
 * `05 40` — ulga na start (art. 18 ust. 1 Prawa przedsiębiorców):
   tylko zdrowotna, społeczne zerowe; wymaga zapisu ulgi.
 * `05 70` / `05 72` — preferencyjna podstawa (art. 18a u.s.u.s.,
@@ -340,8 +340,9 @@ def wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu: Decimal | None, miesiac: str) ->
             f"Miesiąc {miesiac} ma zbieg tytułów (składki z działalności tylko "
             "zdrowotne), a program nie zna podstawy emerytalnej i rentowej z "
             "etatu. Bez niej nie wie, czy działalność podlega też tym "
-            "ubezpieczeniom (art. 9 ust. 1a u.s.u.s.). Zapisz podstawę w okresie "
-            "ubezpieczenia (CLI: `podatki okres-ubezpieczenia --podstawa-etat`).",
+            "ubezpieczeniom (art. 9 ust. 1a u.s.u.s.). Zapisz ją w kartotece podstaw "
+            "z etatu (CLI: `podatki podstawa-etatu --ubezpieczony ID --od RRRR-MM "
+            "--kwota KWOTA`).",
             kod="podatki.zakres_skladek_nieobslugiwany",
         )
     if podstawa_etatu < minimum:
@@ -357,22 +358,16 @@ def wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu: Decimal | None, miesiac: str) ->
 
 
 def _wymagaj_zbiegu_w_miesiacu(
-    okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...], miesiac: str
+    conn: sqlite3.Connection, ubezpieczony_id: int, miesiac: str
 ) -> None:
-    """Warunek art. 9 ust. 1a dla zbiegu w miesiącu otwartym. Liczy się go z
-    jednej podstawy z etatu na miesiąc: zmiana pensji w połowie miesiąca to
-    odmowa, tak jak zmiana podstawy działalności."""
-    podstawy = {o.podstawa_er_z_etatu for o in okresy}
-    if len(podstawy) > 1:
-        raise PodatkiError(
-            f"W miesiącu {miesiac} okresy ubezpieczenia mają różne podstawy "
-            "emerytalne i rentowe z etatu. Warunek zbiegu liczy się z jednej "
-            "podstawy na miesiąc, więc miesiąc ze zmianą pensji złóż w e-Płatniku "
-            "albo w PUE ZUS.", kod="podatki.zakres_skladek_nieobslugiwany"
-        )
-    podstawa = okresy[0].podstawa_er_z_etatu
+    """Warunek art. 9 ust. 1a dla zbiegu w miesiącu otwartym. Podstawę bierze
+    z kartoteki podstaw z etatu za ten miesiąc: jedna wartość na miesiąc, z
+    okna, które go obejmuje. Brak okna to odmowa z poleceniem, a nie zero."""
     wymagaj_zbiegu_art_9_ust_1a(
-        None if podstawa is None else Decimal(podstawa), miesiac
+        podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+            conn, ubezpieczony_id=ubezpieczony_id, miesiac=miesiac
+        ),
+        miesiac,
     )
 
 
@@ -1009,7 +1004,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             # wyszły, a wynik nie zmienia się po fakcie. W miesiącu otwartym
             # zbieg wymaga podstawy z etatu.
             if not kpir_model.czy_miesiac_zamkniety(conn, miesiac):
-                _wymagaj_zbiegu_w_miesiacu(okresy, miesiac)
+                _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
             return _zlote_bez_skladki(okres.kod_tytulu)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         if okres.podstawa_deklarowana is None:

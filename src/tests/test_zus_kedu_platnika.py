@@ -1478,7 +1478,9 @@ def _wlasciciel_zbieg_od_2025(conn: sqlite3.Connection) -> None:
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
-        podstawa_er_z_etatu="5000.00",
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2025-01", miesiac_do=None, kwota=Decimal("5000.00")
     )
 
 
