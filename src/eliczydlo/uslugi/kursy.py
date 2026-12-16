@@ -15,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 import httpx
 
@@ -69,7 +69,6 @@ def pobierz_kurs_nbp(
         return wynik
 
 
-_GROSZ = Decimal("0.01")
 
 
 @dataclass(frozen=True)
@@ -152,7 +151,7 @@ def uzupelnij_kurs_zakupu(
             kurs_wartosc, tabela_wartosc = kurs, tabela.strip()
             zrodlo, publikacja = "reczny", None
 
-        netto_pln = (Decimal(wiersz["netto"]) * kurs_wartosc).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+        netto_pln = nbp.przelicz_na_zlote(Decimal(wiersz["netto"]), kurs_wartosc)
         kurs_tekst = str(kurs_wartosc).replace(".", ",")
         with transakcja(conn):
             conn.execute(
