@@ -1,0 +1,93 @@
+"""Ekran „Czynności cywilnoprawne (PCC)” na stronie: zakup rzeczy ruchomych od osoby prywatnej
+i pożyczka zaciągnięta przez JDG, z podatkiem i terminem zapłaty. Odpowiednik
+`gui/screens/czynnosci_cywilnoprawne.py`.
+
+Podatek i termin liczy usługa `uslugi.czynnosci_cywilnoprawne`, ta sama co okno i CLI. Odmowę
+(brak danej, pożyczka od osoby z I grupy, zła kwota) wydaje ta sama usługa.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import Response
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+from eliczydlo.web import formaty, operacje
+from eliczydlo.web.akcje import Wynik, uruchom
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="czynnosci_cywilnoprawne", sciezka="/czynnosci-cywilnoprawne")
+
+
+@router.get(EKRAN.sciezka)
+def czynnosci_cywilnoprawne(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        czynnosci = polecenia.stan_czynnosci_cywilnoprawnych(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: czynności cywilnoprawne")
+        )
+        widok = {
+            "rodzaje": list(uslugi_czynnosci.RODZAJE.items()),
+            "pozyczkodawcy": list(uslugi_czynnosci.POZYCZKODAWCY.items()),
+            "czynnosci": [
+                {
+                    "data": f"{czynnosc.data:%d.%m.%Y}",
+                    "rodzaj": uslugi_czynnosci.RODZAJE[czynnosc.rodzaj],
+                    "wartosc": formaty.kwota(czynnosc.wartosc),
+                    "podatek": f"{czynnosc.podatek_zl} zł" if czynnosc.termin else "brak do zapłaty",
+                    "termin": f"{czynnosc.termin:%d.%m.%Y}" if czynnosc.termin else "",
+                }
+                for czynnosc in czynnosci
+            ],
+            "token_zapisu": operacje.nowy_token(),
+        }
+    return strona_ekranu(request, kon, "czynnosci_cywilnoprawne/strona.html", widok)
+
+
+@router.post("/czynnosci-cywilnoprawne/zapisz")
+def zapisz(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    data: str = Form(""),
+    wartosc: str = Form(""),
+    pozyczkodawca: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        try:
+            data_czynnosci = date.fromisoformat(data.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                "Data musi mieć postać RRRR-MM-DD.", kod="czynnosc.nieprawidlowa_data"
+            ) from blad
+        czynnosc = polecenia.zapisz_czynnosc_cywilnoprawna(
+            kon.cfg,
+            kon.conn,
+            rodzaj=rodzaj.strip(),
+            data=data_czynnosci,
+            wartosc=wartosc,
+            pozyczkodawca=pozyczkodawca.strip() or None,
+            kontekst=kon.kontekst(f"strona: czynność cywilnoprawna {rodzaj.strip()}"),
+        )
+        if czynnosc.termin is None:
+            return Wynik((f"Zapisano: {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}, PCC brak do zapłaty.",))
+        return Wynik(
+            (
+                f"Zapisano: {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}, PCC {czynnosc.podatek_zl} zł, "
+                f"zapłata do {czynnosc.termin:%d.%m.%Y}.",
+            )
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="czynnosc_cywilnoprawna_zapisz",
+        tytul="Czynności cywilnoprawne",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )

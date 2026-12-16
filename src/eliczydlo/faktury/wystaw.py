@@ -287,7 +287,7 @@ def _sprawdz_sprzedaz_poza_zawieszeniem(
     if podatki_profil.czy_zawieszona(conn, data_sprzedazy):
         raise FakturyError(
             f"Data sprzedaży {data_sprzedazy.isoformat()} przypada w zawieszeniu działalności "
-            "wpisanym do CEIDG. W okresie zawieszenia nie ma sprzedaży (art. 25 ust. 1 "
+            "wpisanym do CEIDG albo KRS. W okresie zawieszenia nie ma sprzedaży (art. 25 ust. 1 "
             "ustawy Prawo przedsiębiorców). Wybierz datę sprzedaży poza zawieszeniem.",
             kod="faktury.sprzedaz_w_zawieszeniu")
 

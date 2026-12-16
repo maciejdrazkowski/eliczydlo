@@ -68,6 +68,7 @@ _DANE_V7M = SimpleNamespace(
     p_38_podatek_nalezny=Decimal("230.00"),
     p_48_podatek_naliczony=Decimal("115.00"),
     p_51_do_zaplaty=Decimal("115.00"),
+    odmowy_pozycji=(),
 )
 
 

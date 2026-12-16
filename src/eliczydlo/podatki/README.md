@@ -1,0 +1,73 @@
+# podatki — CIT: koszt samochodu i ulga na złe długi
+
+Moduł CIT spółki z o.o. to `podatki/cit.py` (ewidencja różnic, dochód podatkowy,
+zaliczka) i `uslugi/cit.py` (polecenia dla CLI, okna i strony). Wartości liczbowe
+leżą w `podatki/rejestr_regul.py` z podstawą prawną przy każdej.
+
+## Koszt samochodu osobowego (KŚT 741)
+
+Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT:
+
+| Samochód                                   | Limit   | Reguła                         |
+|--------------------------------------------|---------|--------------------------------|
+| elektryczny albo wodorowy                  | 225 000 zł | pkt 4 lit. a               |
+| spalinowy, emisja poniżej 50 g/km          | 150 000 zł | pkt 4 lit. b               |
+| spalinowy, emisja od 50 g/km               | 100 000 zł | pkt 4 lit. c               |
+
+Odpis ponad limit nie jest kosztem; nadwyżka idzie do nkup poleceniem
+`cit samochod nkup` (`--rodzaj leasing` albo `uzywanie`):
+
+- **leasing, najem i dzierżawa (pkt 49a)**: podajesz wartość samochodu, napęd,
+  emisję i część opłaty objętą limitem (spłata wartości z harmonogramu, ust. 5c).
+  Przy najmie cała opłata;
+- **używanie w użytku mieszanym (pkt 51)**: program odejmuje 25 % wydatków
+  (`podatki/rejestr_regul.py`, `CIT_SAMOCHOD_UDZIAL_WYLACZONY_51`).
+
+Napęd i emisję CO2 wpisujesz w karcie środka (okno: „Dane samochodu…”) albo
+poleceniem `ksiegi amortyzacja samochod --srodek ID --naped ... --emisja-co2 ...`.
+Samochód spalinowy bez emisji dostaje odmowę: limit zależy od emisji, a program
+nie zgaduje jej z dokumentu. Leasing bez danych też jest odmawiany, bez wiersza.
+
+## Ulga na złe długi (art. 18f CIT)
+
+Rozrachunek z terminem płatności, niezapłacony po 90 dniach, zmienia podstawę
+opodatkowania. Terminy liczy się od pierwszego dnia po terminie (ust. 11), więc
+90. dzień to `termin + 90 dni`.
+
+| Strona     | 90. dzień (wpis)                         | Zapłata (wpis)                           |
+|------------|------------------------------------------|------------------------------------------|
+| dłużnik    | zwiększa podstawę (nkup), ust. 1 pkt 2 i ust. 6 | zmniejsza podstawę, ust. 8        |
+| wierzyciel | zmniejsza podstawę, ust. 1 pkt 1 i ust. 5 | zwiększa podstawę, ust. 7           |
+
+W zaliczkach ta sama korekta wchodzi od okresu rozliczeniowego, w którym minęło
+90 dni: art. 25 ust. 19 pkt 1 i 2, odwrócenia ust. 23 i 24, terminy wpisu ust. 21 i 22.
+
+Program pokazuje kandydatów, a korektę wpisuje człowiek:
+
+- `cit zle-dlugi kandydaci [--na-dzien RRRR-MM-DD]`: rozrachunki z etapem do
+  wpisu (`dzien_90` albo `rozliczenie`);
+- `cit zle-dlugi ujmij --rozrachunek N --potwierdzam`: wpis korekty. Flaga
+  `--potwierdzam` jest wymagana, bo warunki z ust. 9, 10 i 18 program nie sprawdzi
+  sam: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji (ust. 10
+  pkt 1), transakcja jest handlowa w działalności obu stron opodatkowanych w
+  Polsce (ust. 9 i 10 pkt 3), a strony nie są podmiotami powiązanymi (ust. 18).
+
+Odmowy, bez zapisu: warunki niepotwierdzone (`cit.zly_dlug_warunki`); 90. dzień
+jeszcze nie minął (`cit.zly_dlug_przed_90`); od wystawienia minęły 2 lata
+licząc od końca roku (`cit.zly_dlug_2_lata`, ust. 10 pkt 2); rozrachunek już
+zapłacony przed 90. dniem (`cit.zly_dlug_zaplacony`); okres zamknięty
+(`cit.zly_dlug_okres_zamkniety`), bo korekta wchodzi do zeznania za ten rok.
+
+Każdy wpis to wiersz `roznica_podatkowa` plus wiersz w `zly_dlug_cit`
+(migracja 0196), który wiąże go z rozrachunkiem i etapem. Jeden rozrachunek ma
+co najwyżej jeden wpis na etap. Wiersz `zly_dlug_cit` nie zmienia się po zapisie.
+
+### Wybory za właściciela
+
+- Wpis ujmuje korektę na 90. dzień od terminu, a nie na dzień wpisu, bo ust. 1
+  każe ją ująć w zeznaniu roku, w którym minęło 90 dni.
+- Korekta odwrotna ma datę zapłaty rozrachunku (dekret, który go zdjął).
+- Rozrachunek zapłacony przed 90. dniem nie dostaje korekty i nie pojawia się
+  wśród kandydatów.
+- Program nie łączy ulgi z VAT: korektę VAT (art. 89a i 89b ustawy o VAT) pokazuje
+  Skrzynka pracy w tej samej pozycji, bez wpisu.

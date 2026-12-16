@@ -25,6 +25,10 @@ from dataclasses import dataclass
 TOR_OBA = "oba"
 TOR_KPIR = "kpir"
 TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
+#: Ekran PIT-u osoby fizycznej: tylko JDG. Spółka cywilna prowadzi KPiR, ale PIT płacą wspólnicy.
+TOR_JDG = "jdg"
+#: Ekran wspólników: tylko spółka cywilna.
+TOR_SPOLKA_CYWILNA = "sp_cywilna"
 
 # "w3": bramka TESTOWA e-Deklaracji na
 #: karcie Podatki (wysyłka, status, UPO). Etap otwarty: nie jest w
@@ -36,7 +40,7 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 #: Testy w `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika.py`.
 # "5d": PIT-4R i PIT-11 (E5d): okno i strona, testy w `test_gui_deklaracje_place.py`
 #: i `web/test_web_deklaracje_place.py`.
-ETAPY = ("1e", "2", "3", "4", "5", "5b", "5c", "5d", "w3")
+ETAPY = ("1e", "2", "3", "4", "5", "5b", "5c", "5d", "5e", "w3")
 
 #: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
 # stronie; test egzekwuje to dla każdego etapu z tego zbioru (ekran
@@ -113,7 +117,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("wyliczenia_miesiaca", "wyliczenia", "Wyliczenia", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("wysylki_miesiaca", "wysylki", "Wysyłki", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("platnosci_miesiaca", "platnosci", "Płatności", "Rozliczenie miesiąca", TOR_OBA, "3"),
-    EkranGui("podsumowanie_miesiaca", "podsumowanie_miesiaca", "Podsumowanie", "Rozliczenie miesiąca", TOR_KPIR, "3"),
+    EkranGui("podsumowanie_miesiaca", "podsumowanie_miesiaca", "Podsumowanie", "Rozliczenie miesiąca", TOR_JDG, "3"),
     EkranGui("zamkniecie_krok7", "zamkniecie_krok7", "Zamknięcie", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("ksiega", "ksiega", "KPiR", "Księgowość", TOR_KPIR, "1e"),
     EkranGui("srodki_trwale", "srodki_trwale", "Środki trwałe", "Księgowość", TOR_OBA, "4"),
@@ -122,21 +126,32 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("ksiegi_dziennik", "dziennik", "Dziennik", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("ksiegi_obroty_salda", "obroty_salda", "Obroty i salda", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("sprawozdanie", "sprawozdanie", "Sprawozdanie finansowe", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
+    EkranGui("ksiegi_polityka", "polityka", "Polityka rachunkowości", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("zamkniecia", "zamkniecia", "Zamknięcia", "Księgowość", TOR_OBA, "4"),
-    EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_KPIR, "3"),
-    EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_KPIR, "2"),
+    EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_JDG, "3"),
+    EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_JDG, "2"),
     EkranGui("cit", "cit", "Podatek CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
+    EkranGui("estonski", "estonski", "Estoński CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "5e"),
     EkranGui("jpk_kr_pd", "jpk_kr_pd", "JPK_KR_PD", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
-    EkranGui("podatki_lokalne", "podatki_lokalne", "Podatki lokalne", "Podatki i deklaracje", TOR_KPIR, "3"),
+    EkranGui("podatki_lokalne", "podatki_lokalne", "Podatki lokalne", "Podatki i deklaracje", TOR_JDG, "3"),
+    EkranGui(
+        "czynnosci_cywilnoprawne",
+        "czynnosci_cywilnoprawne",
+        "Czynności cywilnoprawne (PCC)",
+        "Podatki i deklaracje",
+        TOR_JDG,
+        "3",
+    ),
     EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
     EkranGui("ile_odlozyc", "ile_odlozyc", "Ile odłożyć", "Podatki i deklaracje", TOR_OBA, "3"),
     EkranGui("vat_ue", "vat_ue", "VAT-UE", "Podatki i deklaracje", TOR_OBA, "4"),
-    EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_KPIR, "4"),
-    EkranGui("pit11_danina", "pit11_danina", "PIT-11 i danina", "Podatki i deklaracje", TOR_KPIR, "4"),
+    EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_JDG, "4"),
+    EkranGui("pit11_danina", "pit11_danina", "PIT-11 i danina", "Podatki i deklaracje", TOR_JDG, "4"),
     EkranGui("kontrahenci", "kontrahenci", "Kontrahenci", "Kartoteki", TOR_OBA, "2"),
     EkranGui("rachunki_bankowe", "rachunki_bankowe", "Rachunki bankowe", "Kartoteki", TOR_OBA, "5"),
-    EkranGui("profile_podatkowe", "profile_podatkowe", "Profile podatkowe", "Kartoteki", TOR_KPIR, "5"),
-    EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_KPIR, "5"),
+    EkranGui("wspolnicy_spolki", "wspolnicy_spolki", "Wspólnicy spółki cywilnej", "Kartoteki", TOR_SPOLKA_CYWILNA, "5"),
+    EkranGui("profile_podatkowe", "profile_podatkowe", "Profile podatkowe", "Kartoteki", TOR_JDG, "5"),
+    EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_JDG, "5"),
     EkranGui("kartoteka_placowa", "kartoteka_placowa", "Osoby i umowy", "Kartoteki", TOR_OBA, "5"),
     EkranGui("import_historii", "import_historii", "Import historii", "Kartoteki", TOR_OBA, "5"),
     EkranGui("lista_plac", "lista_plac", "Lista płac", "Płace", TOR_OBA, "5b"),
@@ -182,7 +197,25 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "dialogi_pit36l_xml", "dialogi", "gui/dialogi_pit36l_xml.py", "Zapis zeznania PIT-36L za rok jako XML", "w3"
     ),
     ElementGui(
+        "dialogi_pit36_xml",
+        "dialogi",
+        "gui/dialogi_pit36_xml.py",
+        "Zapis zeznania PIT-36 za rok jako XML i dane zeznania (adres, małżonek)",
+        "w3",
+    ),
+    ElementGui(
         "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
+    ),
+    ElementGui(
+        "dialogi_zgloszenia_zus", "dialogi", "gui/dialogi_zgloszenia_zus.py",
+        "Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA i ZPA z kartoteki", "w3",
+    ),
+    ElementGui(
+        "dialogi_wspolnik",
+        "dialogi",
+        "gui/dialogi_wspolnik.py",
+        "Wspólnik jednoosobowej spółki z o.o.: okres w kartotece, tytuł składek, składka zdrowotna",
+        "w3",
     ),
     ElementGui(
         "dialogi_dra_rca",

@@ -1176,7 +1176,7 @@ def _zeznanie_pit28_xml_zapisz(
         # Ten sam wpis co dla PIT-36, ale komunikat musi mówić, do czego brakuje adresu.
         raise PodatkiError(
             f"Zeznanie PIT-28 za {rok} bierze adres zamieszkania z tego samego wpisu co PIT-36, a go nie ma. "
-            f"Wpisz go poleceniem `podatki pit36-dane ustaw --rok {rok}`.",
+            f"Wpisz go w danych zeznania PIT-36 za {rok} na ekranie Podatki (sekcja PIT-36).",
             kod=KOD_PIT28_XML_ADRES,
         ) from None
     kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(

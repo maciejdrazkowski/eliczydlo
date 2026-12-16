@@ -144,8 +144,8 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     zmienił (wartości policzone wprost `wersja_regul` na tym stosie)."""
     # Skróty zmieniła reguła PIT_ZRYCZALT_30A_STAWKA (art. 30a ust. 1 pkt 1–4 ustawy o PIT, od 2024 r.).
     # Bez niej przypięte wartości z poprzedniej wersji zgadzają się co do znaku.
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "f8a5dcf132d1cb53"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "132a49c1a2bef266"
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "9727c9c0a0791d8f"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fc26c562c9dbe80e"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -251,5 +251,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "f8a5dcf132d1cb53"
+    assert stempel == "9727c9c0a0791d8f"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

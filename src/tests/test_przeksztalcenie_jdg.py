@@ -1,0 +1,268 @@
+"""Przekształcenie JDG w jednoosobową spółkę kapitałową: wpis do KRS, wykaz i spis na dzień wpisu,
+koniec KPiR, termin otwarcia ksiąg spółki i stawka CIT w roku wpisu i następnym.
+
+Wartości oczekiwane liczone ręcznie z przepisów:
+- wpis 1.07.2027: KPiR kończy się 30.06.2027 (dzień przed wpisem, art. 24 ust. 3f PIT
+  i art. 12 ust. 1 pkt 3 UoR, który otwiera księgi na dzień zmiany formy).
+- otwarcie ksiąg w ciągu 15 dni od 1.07.2027: 1 + 15 = 16.07.2027.
+- spis 4 000 zł przy stawce VAT 23 %: 4 000 × 23 % = 920 zł do P_33 (art. 14 ust. 5 ustawy o VAT).
+- art. 19 ust. 1a pkt 2 ustawy o CIT: bez stawki 9 % w roku utworzenia (2027) i w roku po nim
+  (2028); od 2029 stawka 9 % wraca tylko po potwierdzeniu człowieka.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.bledy import KpirError
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.ksiegi.model import OkresObrotowy
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+WPIS = date(2027, 7, 1)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _cfg(tmp_path, *, forma: str = "jdg") -> Konfiguracja:
+    firma = {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": forma}
+    if forma == "sp_zoo":
+        firma["krs"] = "0000123456"
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": firma,
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def _zapisz_wpis(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date = WPIS):
+    return uslugi_przeksztalcenie.zapisz(cfg, conn, dzien, kontekst=kontekst_testowy("wpis KRS"))
+
+
+def _remanent_poczatkowy(conn: sqlite3.Connection) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn,
+        rok=2027,
+        data_spisu=date(2027, 1, 1),
+        wartosc=Decimal("10000"),
+        pozycje=[kpir_model.PozycjaRemanentu("Towar startowy", Decimal("1"), "szt", Decimal("10000"))],
+    )
+
+
+def test_brak_wpisu_to_stan_bez_skutkow(tmp_path, conn: sqlite3.Connection):
+    stan = uslugi_przeksztalcenie.stan(_cfg(tmp_path), conn)
+
+    assert stan.data_wpisu is None
+    assert stan.konsekwencje == ()
+
+
+def test_zapis_wpisu_w_bazie_jdg_zostawia_wiersz_i_slad_w_dzienniku(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path)
+
+    wynik = _zapisz_wpis(cfg, conn)
+
+    assert podatki_cit.wpis_przeksztalcenia(conn) == WPIS
+    assert wynik.dziennik_id > 0
+    zdania = " ".join(wynik.konsekwencje)
+    assert "Ostatni dzień KPiR JDG: 2027-06-30" in zdania
+    assert "przeksztalcenie wykaz" in zdania
+    assert "przeksztalcenie spis" in zdania
+    assert "Tytuł wspólnika" in zdania and "podatki wspolnik-okres" in zdania
+    assert "art. 93a § 4" in zdania
+
+
+def test_druga_data_to_odmowa(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path)
+    _zapisz_wpis(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_wpis(cfg, conn, date(2027, 8, 1))
+    assert blad.value.kod == "przeksztalcenie.juz_zapisany"
+    assert podatki_cit.wpis_przeksztalcenia(conn) == WPIS
+
+
+def test_data_przed_rozpoczeciem_dzialalnosci_to_odmowa_w_bazie_jdg(tmp_path, conn: sqlite3.Connection):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_wpis(_cfg(tmp_path), conn, date(2026, 1, 1))
+    assert blad.value.kod == "przeksztalcenie.data_przed_startem"
+    assert podatki_cit.wpis_przeksztalcenia(conn) is None
+
+
+def test_spis_bez_wpisu_to_odmowa_z_kodem(tmp_path, conn: sqlite3.Connection):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_przeksztalcenie.zapisz_spis(
+            _cfg(tmp_path),
+            conn,
+            ("Towar:1:szt:4000:23",),
+            kontekst=kontekst_testowy(),
+            spis_pusty=False,
+        )
+    assert blad.value.kod == "przeksztalcenie.brak_wpisu"
+
+
+def test_spis_na_dzien_wpisu_liczy_wartosc_i_podatek_vat(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path)
+    _remanent_poczatkowy(conn)
+    for miesiac in range(1, 7):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"2027-{miesiac:02d}")
+    _zapisz_wpis(cfg, conn)
+
+    wynik = uslugi_przeksztalcenie.zapisz_spis(
+        cfg,
+        conn,
+        ("Towar:1:szt:4000:23",),
+        kontekst=kontekst_testowy(),
+        spis_pusty=False,
+    )
+
+    assert wynik.dzien == WPIS
+    assert wynik.wartosc == Decimal("4000")
+    assert wynik.podatek_vat == Decimal("920")
+    wiersz = conn.execute(
+        "SELECT data FROM remanent WHERE typ = 'koncowy' AND rok = 2027"
+    ).fetchone()
+    assert wiersz[0] == "2027-07-01"
+
+
+def test_kpir_po_dniu_przed_wpisem_nie_przyjmuje_wpisu(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path)
+    _zapisz_wpis(cfg, conn)
+
+    uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, date(2027, 6, 30))
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, WPIS)
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+
+
+def test_baza_spolki_nie_ma_bramki_kpir(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zapisz_wpis(cfg, conn)
+
+    uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, date(2027, 9, 1))
+
+
+def test_wpis_w_bazie_spolki_daje_skutki_ksiag_i_cit(tmp_path, conn: sqlite3.Connection):
+    wynik = _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
+
+    zdania = " ".join(wynik.konsekwencje)
+    assert "do 2027-07-16" in zdania
+    assert "9 % nie stosuje się w 2027 i 2028" in zdania
+    assert "KPiR" not in zdania
+
+
+def test_wylaczenie_9_procent_obejmuje_rok_wpisu_i_nastepny(tmp_path, conn: sqlite3.Connection):
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
+
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2026, 12, 31))
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 12, 31))
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2028, 6, 30))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2029, 1, 1))
+
+
+def _okres(data_od: date, data_do: date) -> OkresObrotowy:
+    return OkresObrotowy(id=1, nazwa="test", data_od=data_od, data_do=data_do, status="otwarty")
+
+
+def _karta_maly() -> podatki_cit.ProfilCit:
+    return podatki_cit.ProfilCit(
+        id=1,
+        obowiazuje_od=date(2027, 7, 1),
+        obowiazuje_do=None,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: status małego podatnika",
+    )
+
+
+def test_stawka_cit_w_roku_wpisu_i_nastepnym_to_19_procent(tmp_path, conn: sqlite3.Connection):
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
+    okres = _okres(date(2027, 7, 1), date(2028, 6, 30))
+
+    for dzien in (date(2027, 9, 30), date(2028, 3, 31)):
+        stawka = podatki_cit.stawka_cit(conn, okres=okres, karta=_karta_maly(), na_dzien=dzien)
+        assert stawka == Decimal("0.19")
+        assert stawka == rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, dzien)
+
+
+def test_stawka_cit_od_2029_bez_potwierdzenia_to_odmowa(tmp_path, conn: sqlite3.Connection):
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
+    okres = _okres(date(2029, 1, 1), date(2029, 12, 31))
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.stawka_cit(conn, okres=okres, karta=_karta_maly(), na_dzien=date(2029, 3, 31))
+    assert blad.value.kod == "podatki.cit_brak_potwierdzenia_stawki"
+
+
+def test_skrzynka_spolki_pokazuje_termin_otwarcia_ksiag_do_dnia_otwarcia(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zapisz_wpis(cfg, conn)
+    dzisiaj = date(2027, 7, 10)
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj).pozycje
+    otwarcie = [p for p in pozycje if p.identyfikator == "termin:otwarcie-ksiag-przeksztalcenia"]
+    assert len(otwarcie) == 1
+    assert otwarcie[0].termin == date(2027, 7, 16)
+    assert otwarcie[0].termin_tekst == "16.07.2027"
+
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy(),
+        nazwa="2027",
+        data_od=WPIS,
+        data_do=date(2027, 12, 31),
+    )
+    pozycje_po = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj).pozycje
+    assert not [p for p in pozycje_po if p.identyfikator == "termin:otwarcie-ksiag-przeksztalcenia"]
+
+
+def test_skrzynka_jdg_nie_ma_terminu_otwarcia_ksiag(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path)
+    _zapisz_wpis(cfg, conn)
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 7, 10)).pozycje
+    assert not [p for p in pozycje if p.identyfikator == "termin:otwarcie-ksiag-przeksztalcenia"]
+
+
+def test_zapis_wpisu_idzie_do_dziennika_w_tej_samej_transakcji(tmp_path, conn: sqlite3.Connection):
+    _zapisz_wpis(_cfg(tmp_path), conn)
+
+    wpisy = conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'przeksztalcenie'"
+    ).fetchone()[0]
+    assert wpisy == 1
+
+
+def test_konfiguracja_bez_formy_nie_przechodzi(tmp_path):
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"nazwa": "X", "nip": NIP_TESTOWY}, "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)}},
+    )
+    with pytest.raises(KonfiguracjaError):
+        _ = cfg.rodzaj_ksiegi

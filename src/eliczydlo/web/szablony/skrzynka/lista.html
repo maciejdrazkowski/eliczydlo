@@ -19,7 +19,7 @@
     <span class="zadanie-meta">{{ p.termin }} · {{ p.zrodlo }} · {{ p.kategoria }}</span>
     <p>{{ p.zdanie }}</p>
     {% if p.naprawa %}<p>Czym to zdjąć: <code class="polecenie">{{ p.naprawa }}</code></p>{% endif %}
-    {% if p.potwierdz_pkd %}<form method="post" action="/skrzynka/pkd" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="przycisk" type="submit">Potwierdź kod PKD</button></form>{% endif %}
+    {% if p.potwierdz_pkd %}<form method="post" action="/skrzynka/pkd" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_pkd }}"><button class="przycisk" type="submit">Potwierdź kod PKD</button></form>{% endif %}
     {% if p.potwierdz_id %}<form method="post" action="/skrzynka/monitoring" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="identyfikator" value="{{ p.potwierdz_id }}"><button class="przycisk" type="submit">Potwierdź przegląd</button></form>{% endif %}
     {% if p.cel_adres %}<a class="przycisk" href="{{ p.cel_adres }}">Przejdź do ekranu: {{ p.cel }}<svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>{% endif %}
   </li>
@@ -33,6 +33,7 @@
   <p>Wpisz datę, która uruchamia terminy: wpis do KRS, zbycie udziałów, zmianę w KRS, umowę spółki, uchwałę zatwierdzającą sprawozdanie albo wykreślenie z KRS. Program liczy terminy z tych dat, a od dnia wykreślenia nie rodzi okresów.</p>
   <form method="post" action="/skrzynka/zdarzenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zdarzenie }}">
     <label>Rodzaj <select name="rodzaj" required>
       <option value="wpis_krs">wpis do KRS</option>
       <option value="zbycie_udzialow">zbycie udziałów</option>
@@ -48,6 +49,39 @@
     <label>Opłaty sądowe i notarialne (zł) <input type="text" name="oplaty" inputmode="decimal"></label>
     <label>Dzień bilansowy uchwały <input type="date" name="bilans"></label>
     <button class="przycisk" type="submit">Zapisz datę</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-likwidacja">
+  <h2 id="naglowek-likwidacja">Otwarcie likwidacji</h2>
+  <p>Księgi zamyka się na dzień przed datą otwarcia, a od tej daty prowadzi się księgi likwidacji. Podstawą jest uchwała wspólników albo wpis do KRS.</p>
+  <form method="post" action="/skrzynka/likwidacja" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_likwidacja }}">
+    <label>Dzień otwarcia <input type="date" name="data" required></label>
+    <label>Podstawa <input type="text" name="podstawa" required></label>
+    <button class="przycisk" type="submit">Otwórz likwidację</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-ogloszenie-likwidacji">
+  <h2 id="naglowek-ogloszenie-likwidacji">Ogłoszenie o otwarciu likwidacji</h2>
+  <p>Data ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (art. 279 KSH), wpisywana raz po otwarciu. Od niej program liczy najwcześniejszy podział majątku (art. 286 § 1 KSH).</p>
+  <form method="post" action="/skrzynka/likwidacja/ogloszenie" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ogloszenie }}">
+    <label>Data ogłoszenia <input type="date" name="data" required></label>
+    <button class="przycisk" type="submit">Wpisz datę ogłoszenia</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-zawieszenie">
+  <h2 id="naglowek-zawieszenie">Zawieszenie działalności</h2>
+  <p>Spółka wpisuje zawieszenie do KRS z datą końca: od 30 dni do 24 miesięcy od początku. Jednoosobowa działalność wpisuje je do CEIDG, tam koniec może być pusty.</p>
+  <form method="post" action="/skrzynka/zawieszenie" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zawieszenie }}">
+    <label>Zawieszenie od <input type="date" name="od" required></label>
+    <label>Zawieszenie do <input type="date" name="do"></label>
+    <label>Podstawa <input type="text" name="podstawa" required></label>
+    <button class="przycisk" type="submit">Zapisz zawieszenie</button>
   </form>
 </section>
 <section aria-labelledby="naglowek-kalendarz">

@@ -463,3 +463,39 @@ def test_zwolnienie_pkt_153_bez_dzieci_z_okna_to_odmowa_bez_wiersza(qtbot, watek
         assert baza.execute("SELECT count(*) FROM umowa_zwolnienie_art21").fetchone()[0] == 0
     finally:
         baza.close()
+
+
+def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str) -> None:
+    """Okno „Status osoby” z wybranymi polami i „Ok”: `exec` zastępuje klik, `dane()` zostaje prawdziwe."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._pesel.setText(pesel)
+        self._prawo.setCurrentIndex(self._prawo.findData(prawo))
+        self._stopien.setCurrentIndex(self._stopien.findData(stopien))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._StatusOsobyDialog, "exec", wypelnij_i_zatwierdz)
+
+
+def test_status_osoby_z_okna_zapisuje_karte(qtbot, watek_z_umowa, monkeypatch):
+    """Prawo do renty i stopień z okna idą do usługi i zostają w karcie osoby. Te dwa pola dają piąty i szósty
+    znak kodu tytułu w DRA i RCA, więc okno nie podstawia żadnej wartości za użytkownika."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _status_w_oknie(monkeypatch, pesel=PESEL_PRACOWNIKA, prawo="renta", stopien="3")
+
+    ekran._status_osoby()
+
+    def karta() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute(
+                "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony"
+            ).fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(lambda: karta() == [("2", "3")], timeout=5000)
+    assert karta() == [("2", "3")]

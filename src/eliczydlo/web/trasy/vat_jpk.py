@@ -19,7 +19,7 @@ wyłącznie wiersz zlecenia w kolejce.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -159,7 +159,14 @@ def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
 
 
 def _widok(
-    kon: KontekstEkranu, okres: str | None, rok: int, *, blad: str = "", uzgodnienie: bool = False
+    kon: KontekstEkranu,
+    okres: str | None,
+    rok: int,
+    *,
+    blad: str = "",
+    uzgodnienie: bool = False,
+    odmowy: tuple[str, ...] = (),
+    zapisany: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
@@ -171,6 +178,8 @@ def _widok(
         "okres_nawigacji": okres or poprzedni_miesiac(kon.teraz),
         "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
         "blad": blad,
+        "odmowy_pozycji": odmowy,
+        "zapisany_plik": zapisany,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
@@ -189,6 +198,9 @@ def _widok(
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
         "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok),
+        "prog_uzasadnienia_korekty": kwota(
+            polecenia.pobierz_prog_uzasadnienia_korekty(kon.cfg, kon.conn, kontekst=kontekst)
+        ),
         "token_wysylki": operacje.nowy_token(),
         "token_podgladu": operacje.nowy_token(),
     }
@@ -305,8 +317,12 @@ def _strona(
     blad: str = "",
     uzgodnienie: bool = False,
     status: int = 200,
+    odmowy: tuple[str, ...] = (),
+    zapisany: str = "",
 ) -> Response:
-    widok = _widok(kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie)
+    widok = _widok(
+        kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, zapisany=zapisany
+    )
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
@@ -331,6 +347,36 @@ def vat_jpk(request: Request) -> Response:
         okres = okres_z_napisu(napis) if napis and napis.strip() else None
         rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
         return _strona(request, kon, okres, rok, uzgodnienie=request.query_params.get("uzgodnij") == "1")
+
+
+def _wynik_albo_blad(
+    request: Request,
+    kon: KontekstEkranu,
+    okres: str | None,
+    rok: int,
+    wygeneruj: Any,
+    odmowy_z: Callable[[Any], tuple[str, ...]],
+) -> Response:
+    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`),
+    plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
+    użytkownik widzi, czego w pliku nie ma."""
+    try:
+        wynik = wygeneruj()
+    except HTTPException:
+        raise
+    except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
+        return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
+    odmowy = odmowy_z(wynik)
+    if odmowy:
+        return _strona(
+            request,
+            kon,
+            okres,
+            rok,
+            odmowy=odmowy,
+            zapisany=str(wynik.sciezka_xml),
+        )
+    return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 
 
 def _plik_albo_blad(request: Request, kon: KontekstEkranu, okres: str | None, rok: int, wygeneruj: Any) -> Response:
@@ -359,7 +405,7 @@ def generuj_v7m(
     if zwrot is not None and zwrot not in _KODY_ZWROTU:
         raise HTTPException(status_code=400, detail="Wybierz zwrot nadwyżki z listy.")
     with otworz(request, EKRAN) as kon:
-        return _plik_albo_blad(
+        return _wynik_albo_blad(
             request,
             kon,
             napis,
@@ -371,7 +417,8 @@ def generuj_v7m(
                 kontekst=kon.kontekst(f"strona: JPK_V7M za {napis}"),
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
-            ).sciezka_xml,
+            ),
+            lambda wynik: wynik.dane.odmowy_pozycji,
         )
 
 
@@ -628,7 +675,7 @@ def generuj_v7k(
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     with otworz(request, EKRAN) as kon:
-        return _plik_albo_blad(
+        return _wynik_albo_blad(
             request,
             kon,
             napis,
@@ -639,7 +686,8 @@ def generuj_v7k(
                 napis,
                 kontekst=kon.kontekst(f"strona: JPK_V7K za {napis}"),
                 uzasadnienie=uzasadnienie.strip() or None,
-            ).sciezka_xml,
+            ),
+            lambda wynik: wynik.dane.kwartal_dane.odmowy_pozycji,
         )
 
 

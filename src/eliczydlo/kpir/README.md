@@ -124,6 +124,25 @@ Skutki w KPiR:
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
   (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt.
 
+## Przekształcenie JDG w spółkę (`przeksztalcenie`)
+
+Data wpisu do KRS zapisuje się w tabeli `przeksztalcenie` (migracja 0199) przez
+`python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD`; druga data to odmowa. Ten sam wpis czyta
+baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
+
+- W bazie JDG ostatni dzień KPiR to dzień przed wpisem. Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem`
+  odmawia wpisu z datą po tym dniu (kod `kpir.po_zakonczeniu`), a dzień wpisu sam jest już zamknięty.
+- Wykaz składników majątku (`przeksztalcenie wykaz`, art. 24 ust. 3f ustawy o PIT) i spis z natury
+  (`przeksztalcenie spis --pozycja ...`, stawka VAT każdej pozycji) liczą się na dzień wpisu tą samą
+  funkcją co spis przy zakończeniu (`uslugi.zakonczenie.zapisz_spis_na_dzien`). Spis wymaga remanentu
+  początkowego roku wpisu.
+- W bazie spółki termin otwarcia ksiąg to 15 dni od wpisu (art. 12 ust. 1 pkt 3 ustawy o rachunkowości);
+  pozycja w skrzynce znika, gdy okres obrotowy obejmuje dzień wpisu.
+- Stawka CIT w roku wpisu i w roku następnym to 19 % (art. 19 ust. 1a pkt 2 ustawy o CIT), bez
+  potwierdzenia człowieka. Od kolejnego roku 9 % wraca tylko po potwierdzeniu warunków.
+- Sukcesja praw i obowiązków (art. 93a § 4 Ordynacji podatkowej) i tytuł wspólnika to komunikat;
+  program nie przenosi zobowiązań i nie ustala tytułu ubezpieczenia.
+
 - Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
   albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
 - Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027
@@ -144,6 +163,41 @@ wewnętrzny (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol.
 Faktura w złotych nie ma różnicy i nic się nie zmienia. Zapłata przed wystawieniem faktury,
 kurs bez którego nie da się policzyć różnicy, zapłata częściowa i druga pozycja tej samej
 faktury są odmawiane przed zapisem. Automat `bank dopasuj` różnic nie liczy.
+
+## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
+
+Spółka cywilna prowadzi KPiR jak JDG. Wpisy, remanenty, zamknięcia, eksport i JPK_PKPiR
+idą tą samą drogą, a JPK_PKPiR idzie pod NIP-em spółki (`Podmiot1/OsobaNiefizyczna`).
+Podatku dochodowego spółka nie płaci. Dochód dzielą wspólnicy według udziałów, a PIT
+rozlicza każdy z nich. PIT-36L, PIT-37, straty i zaliczki właściciela odmawiają spółce
+kodem `konfiguracja.forma_prawna_bez_pit_spolki`.
+
+Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy`
+(udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`
+liczy zaliczkę każdego wspólnika: dochód narastająco z KPiR, udział, 19 % narastająco,
+minus zaliczki zapisane wcześniej w roku. Zaliczka jest zapisana, więc drugi zapis za ten
+sam miesiąc odmawia. Wspólnik na skali odmawia: jego zaliczka łączy dochód ze spółki z
+innymi dochodami, a program ich nie zna.
+
+Zaliczka liniowa nie odlicza składki zdrowotnej wspólnika, bo program nie prowadzi składek
+wspólników. Wspólnik płacący zdrowotną dostaje zaliczkę wyższą o 19 % tej składki.
+
+Okno i strona: ekran „Wspólnicy spółki cywilnej” (okno w grupie Kartoteki, strona `/wspolnicy-spolki`)
+widzi tylko spółka cywilna. Pokazuje wspólników, dopisuje ich i liczy zaliczki za miesiąc przez te same
+funkcje co CLI (`klienci.polecenia.wspolnicy_spolki`, `dodaj_wspolnika_spolki`, `policz_zaliczki_wspolnikow`,
+`zaliczki_wspolnikow`). Ekrany PIT-u osoby fizycznej (`formy=TYLKO_JDG` w `gui/okno_glowne._GRUPY`, tor
+`TOR_JDG` w `web/ekrany_gui.py`) nie powstają przy spółce cywilnej, a przy odmowie PIT w usłudze
+taka sama odmowa wskazuje drogę do wspólników.
+
+Płatności miesiąca spółki (krok 6, `uslugi.rozliczenie.platnosci_miesiaca`, i `uslugi.podatki.dane_platnosci`)
+nioszą VAT spółki z jej NIP-em i mikrorachunkiem. PIT-36L i składka zdrowotna wspólników nie są pozycjami
+spółki. Zaliczki wspólników to zdania w informacjach, bez kodu QR i bez sumy; przed `spolka zaliczki policz`
+mówią, że zaliczki nie są policzone, a nie podają zera.
+
+DRA płatnika spółki (gdy zatrudnia) idzie jak w spółce z o.o.: płatnikiem jest spółka, nazwa skrócona z
+`[zus] nazwa_skrocona_platnika` w II.p6, a II.p3 oraz p7 do p9 (osoba fizyczna) są puste. Składek wspólników w pliku
+nie ma. DRA właściciela (`zus.dra_kedu`) odmawia spółce kodem `konfiguracja.forma_prawna_bez_pit_spolki`, bo
+składek za siebie spółka nie płaci.
 
 ## Samochód osobowy w użytku mieszanym
 

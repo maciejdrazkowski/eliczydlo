@@ -113,6 +113,7 @@ from eliczydlo.klienci.formularze_faktury import (
     przygotuj_dane_faktury,
     sprzedawca_z_konfiguracji,
 )
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_SZKIC = "kreator_szkic"
@@ -327,7 +328,9 @@ class KreatorFakturyDialog(QDialog):
             self._termin_platnosci = QDateEdit(QDate.currentDate())
             self._termin_platnosci.setCalendarPopup(True)
         self._combo_tryb_vat = QComboBox()
-        self._combo_tryb_vat.addItems(["zwolniony_113", "vat"])
+        # Bez wartości z góry: tryb decyduje o JPK_V7M, więc program nie wybiera go za użytkownika.
+        # Pusty wybór odmawia przed rezerwacją numeru (domena: „Pole tryb VAT”).
+        self._combo_tryb_vat.addItems(["", "zwolniony_113", "vat"])
         # Decyduje o miesiącu, w którym faktura trafi do JPK_V7M
         # — dlatego stoi w nagłówku obok dat, a nie przy
         # pozycjach: dotyczy całej faktury, tak jak moment powstania
@@ -1227,6 +1230,13 @@ class KreatorFakturyDialog(QDialog):
                 self,
                 "Faktura wystawiona: termin wystawienia",
                 "\n\n".join(wystawienie.ostrzezenia_terminu),
+            )
+        # Spółka dekretuje zamiast księgować w KPiR, więc jej wynik nie ma tego pola.
+        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona: termin zapisu w KPiR",
+                wynik.ostrzezenie_zapisu,
             )
         self.faktura_wystawiona.emit()
         self.accept()

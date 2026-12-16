@@ -1,0 +1,128 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, przycisk_pobrania with context %}
+{% block tytul %}Zeznanie PIT-36 XML{% endblock %}
+{% block naglowek_tytul %}Zeznanie PIT-36 XML za {{ rok }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block tresc %}
+<section id="plik-xml-pit36" aria-labelledby="naglowek-plik-xml-pit36">
+  <div class="karta-naglowek"><h2 id="naglowek-plik-xml-pit36">Zeznanie PIT-36(32) za {{ rok }} (plik XML)</h2></div>
+  {% if blad %}
+    {{ komunikat("blad", blad) }}
+  {% endif %}
+  {% if komunikat_ulgi %}
+    {{ komunikat("ok", komunikat_ulgi) }}
+  {% endif %}
+
+  <h3>Ulgi i odliczenia za {{ rok }}</h3>
+  <p class="przytlumiony">Ulgi wpisuje człowiek; program nie zgaduje ich z księgi. Brak wpisu oznacza brak ulgi.</p>
+  <h4>Dzieci do ulgi na dzieci (art. 27f)</h4>
+  {% if ulgi.dzieci %}
+  <table class="tabela">
+    <thead><tr><th>id</th><th>Imię i nazwisko</th><th>Data urodzenia</th><th>Miesiące</th><th>Odlicza</th></tr></thead>
+    <tbody>
+    {% for d in ulgi.dzieci %}
+      <tr><td>{{ d.id }}</td><td>{{ d.imie }} {{ d.nazwisko }}</td><td>{{ d.data_urodzenia.isoformat() }}</td><td>{{ d.miesiace }}</td><td>{{ d.odlicza }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>Brak dzieci.</p>{% endif %}
+
+  <h4>Wpłaty na IKZE (art. 26 ust. 1 pkt 2b)</h4>
+  {% if ulgi.ikze %}
+  <ul>{% for w in ulgi.ikze %}<li>id {{ w.id }}: {{ w.data_wplaty.isoformat() }}, {{ w.kwota }} zł</li>{% endfor %}</ul>
+  {% else %}<p>Brak wpłat.</p>{% endif %}
+
+  <h4>Darowizny (art. 26 ust. 1 pkt 9)</h4>
+  {% if ulgi.darowizny %}
+  <ul>{% for dar in ulgi.darowizny %}<li>id {{ dar.id }}: {{ dar.rodzaj }}, {{ dar.nazwa_obdarowanego }}, {{ dar.identyfikator }}, {{ dar.kraj }}, {{ dar.kwota }} zł</li>{% endfor %}</ul>
+  {% else %}<p>Brak darowizn.</p>{% endif %}
+
+  <h4>Internet (art. 26 ust. 1 pkt 6a)</h4>
+  {% if ulgi.internet %}
+  <p>Wydatki {{ ulgi.internet.wydatki }} zł, rok pierwszego odliczenia {{ ulgi.internet.rok_pierwszego_odliczenia }}.</p>
+  {% else %}<p>Brak wpisu.</p>{% endif %}
+
+  <h4>Dopisz ulgę</h4>
+  <form method="post" action="/podatki/pit36-xml/ulga">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ulgi }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label>Rodzaj
+      <select name="rodzaj">
+        <option value="dziecko">dziecko (art. 27f)</option>
+        <option value="ikze">wpłata na IKZE</option>
+        <option value="darowizna">darowizna</option>
+        <option value="internet">internet (rok pierwszego odliczenia)</option>
+      </select>
+    </label>
+    <fieldset><legend>Dziecko</legend>
+      <label>Imię <input name="imie"></label>
+      <label>Nazwisko <input name="nazwisko"></label>
+      <label>Data urodzenia (RRRR-MM-DD) <input name="data_urodzenia"></label>
+      <label>PESEL (opcjonalnie) <input name="pesel"></label>
+      <label>Miesiące ulgi w roku <input name="miesiace" inputmode="numeric"></label>
+      <label>Odlicza
+        <select name="odlicza"><option value="podatnik">podatnik</option><option value="malzonek">małżonek</option></select>
+      </label>
+    </fieldset>
+    <fieldset><legend>IKZE i darowizna</legend>
+      <label>Data wpłaty IKZE (RRRR-MM-DD) <input name="data_wplaty"></label>
+      <label>Kwota (zł, z groszami) <input name="kwota" inputmode="decimal"></label>
+      <label>Rodzaj darowizny
+        <select name="rodzaj_darowizny">
+          <option value="pozytku">pożytku publicznego</option>
+          <option value="kultu">kultu religijnego</option>
+          <option value="krwiodawstwa">krwiodawstwa</option>
+          <option value="ksztalcenia">kształcenia zawodowego</option>
+          <option value="odbudowy">odbudowy zabytków</option>
+          <option value="odrebna">odrębne ustawy</option>
+        </select>
+      </label>
+      <label>Nazwa obdarowanego <input name="nazwa"></label>
+      <label>KRS albo NIP <input name="identyfikator"></label>
+      <label>Kraj (dwie litery) <input name="kraj" value="PL"></label>
+    </fieldset>
+    <fieldset><legend>Internet</legend>
+      <label>Wydatki w roku (zł) <input name="wydatki" inputmode="decimal"></label>
+      <label>Rok pierwszego odliczenia <input name="rok_pierwszego" inputmode="numeric"></label>
+    </fieldset>
+    <button type="submit">Zapisz ulgę</button>
+  </form>
+
+  <h4>Usuń wpis</h4>
+  <form method="post" action="/podatki/pit36-xml/ulga/usun">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ulgi }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label>Rodzaj
+      <select name="rodzaj">
+        <option value="dziecko">dziecko</option>
+        <option value="ikze">IKZE</option>
+        <option value="darowizna">darowizna</option>
+        <option value="internet">internet (bez numeru)</option>
+      </select>
+    </label>
+    <label>Numer wpisu (id z listy) <input name="id_wpisu" inputmode="numeric"></label>
+    <button type="submit">Usuń</button>
+  </form>
+
+  <h3>Plik zeznania</h3>
+  <form method="post" action="/podatki/pit36-xml">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zeznania }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <button type="submit">Zapisz XML zeznania PIT-36 za {{ rok }}</button>
+  </form>
+  {% if wydruk %}
+    {{ komunikat("ok", "Plik zapisany i zwalidowany schematem XSD.") }}
+    <dl class="dane">
+      <dt>Plik</dt><dd>{{ sciezka }}</dd>
+      <dt>SHA-256</dt><dd><code>{{ sha256 }}</code></dd>
+    </dl>
+    <h3>Wydruk kontrolny</h3>
+    <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
+    {{ przycisk_pobrania("/podatki/pit36-xml/pobierz", token_pobrania, "Pobierz plik XML", [("rok", rok), ("sha256", sha256)]) }}
+  {% endif %}
+  <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>
+</section>
+{% endblock %}

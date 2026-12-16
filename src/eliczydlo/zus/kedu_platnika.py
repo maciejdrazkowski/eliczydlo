@@ -9,7 +9,10 @@ w RCA DRA ma zerowe sumy i tylko RSA; XSD (`t_KEDU`) wymaga jednego elementu z w
 Gdy są nieobecności z wynagrodzeniem za czas
 choroby, plik niesie też jeden ZUSRSA z blokiem III na każdą nieobecność (kod 331), a zasiłki wypłacane przez ZUS (kod 313) bez dni i kwoty.
 Płatnikiem jest spółka (nazwa skrócona w II.p6) albo JDG z pracownikami (osoba fizyczna w II.p3, p7–p9); właściciel
-JDG jest wtedy jednym z bloków III z kodem swojego okresu ubezpieczenia.
+JDG jest wtedy jednym z bloków III z kodem swojego okresu ubezpieczenia. Gdy taki właściciel jest na Małym ZUS Plus
+w styczniu albo w pierwszym miesiącu tej formy, plik niesie też ZUSRCA2 (RCA cz. II) z jego przychodem, dochodem,
+formą opodatkowania i podstawą (art. 18c ust. 9 pkt 1 u.s.u.s.). Gdy płatnik ma osoby w RCA, tę informację
+niosą imienne raporty, a nie deklaracja ZUSDRA2 dla samego właściciela (art. 47 ust. 2 u.s.u.s.).
 Moduł niczego nie liczy poza sumami kontrolnymi formularza; składki
 przychodzą gotowe z zatwierdzonych pozycji listy płac (`place.lista`) albo
 z kartoteki właściciela (`uslugi.zus`), a sumy DRA są wyprowadzane z tych
@@ -73,8 +76,10 @@ from eliczydlo.zus.kedu import (
     PRZESTRZEN_NAZW,
     TERMIN_PRZESYLANIA,
     WERSJA_SCHEMATU,
+    DaneDraCz2,
     RocznaSkladkaWlasciciela,
     _kwota,
+    zapisz_blok_cz2,
     zapisz_blok_rocznego,
 )
 
@@ -195,6 +200,9 @@ class DaneDraRca:
     zasilki_wypadkowe: Decimal = Decimal("0")
     #: Nieobecności z zatwierdzonych list za okres; pusta krotka = brak ZUSRSA w pliku.
     nieobecnosci: tuple[NieobecnoscRsa, ...] = ()
+    #: ZUSRCA2 (RCA cz. II): właściciel JDG na Małym ZUS Plus w styczniu albo w pierwszym miesiącu MZP,
+    #: gdy płatnik zgłasza osoby w RCA (art. 18c ust. 9 pkt 1 u.s.u.s.). Bez osób w RCA blok nie ma sensu.
+    cz2: DaneDraCz2 | None = None
 
 
 def _suma(wartosci: Iterable[Decimal]) -> Decimal:
@@ -304,6 +312,12 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             "Płatnik DRA ma być albo spółką z nazwą skróconą, albo osobą fizyczną, "
             "a nie obiema naraz ani żadną.",
             kod="zus.dra_rca_platnik",
+        )
+    if dane.cz2 is not None and (dane.platnik_osoba is None or not dane.osoby):
+        raise NieprawidloweDaneError(
+            "RCA cz. II (ZUSRCA2) niesie dane właściciela JDG i idzie obok RCA z osobami, "
+            "a w tym pliku brakuje jednego z nich.",
+            kod="zus.dra_rca_cz2_bez_rca",
         )
 
     ub_em = _suma(o.emerytalne_ub for o in dane.osoby)
@@ -486,6 +500,18 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
 
         blok_rca_iv = el(rca, "IV")
         el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
+
+        # ZUSRCA2 (RCA cz. II) zaraz za RCA: ten sam typ co ZUSDRA2, II to dane właściciela jak w RCA.
+        if dane.cz2 is not None:
+            rca2 = etree.SubElement(root, f"{{{ns}}}ZUSRCA2", id_dokumentu=str(nastepny_id))
+            nastepny_id += 1
+            zapisz_blok_cz2(
+                rca2,
+                dane.cz2,
+                okres=dane.okres,
+                data_wypelnienia=dane.data_wypelnienia,
+                zapisz_ii=identyfikacja_platnika,
+            )
 
     # RSA: imienny raport o nieobecnościach z wynagrodzeniem płatnika (kod 331) i o zasiłkach
     # (311, 312, 313, 314, 319, 327); zasiłek wypłacany przez ZUS idzie bez dni i kwoty. Osoba tylko z zasiłkiem nie ma bloku RCA.

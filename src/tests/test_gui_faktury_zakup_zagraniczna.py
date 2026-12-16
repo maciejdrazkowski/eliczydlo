@@ -263,6 +263,7 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
         return SimpleNamespace(
             id=1, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
             status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+            waluta="PLN", kurs_nbp=None,
         )
 
     ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")

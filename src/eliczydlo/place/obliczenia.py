@@ -168,8 +168,9 @@ class Stawki:
     stawka_ppk_uczestnika: Decimal
 
     def pomniejszenie_miesieczne(self, platnikow: int) -> Decimal:
-        """Miesięczne pomniejszenie zaliczki z art. 31b: roczna kwota zmniejszająca podzielona
-        przez dzielnik z rejestru (12 u jednego płatnika, 24 u dwóch, 36 u trzech)."""
+        """Miesięczne pomniejszenie zaliczki z art. 31b ust. 1 (na oświadczenie PIT-2): roczna kwota
+        zmniejszająca podzielona przez dzielnik z rejestru (12 u jednego płatnika, 24 u dwóch, 36 u trzech).
+        Przy jednym płatniku rok 3600 zł daje 300 zł miesięcznie."""
         dzielnik = {
             1: self.pit2_dzielnik_1,
             2: self.pit2_dzielnik_2,
@@ -418,8 +419,9 @@ def wylicz(
     spoleczne_u = e_u + r_u + c_u
 
     # Podstawa składki zdrowotnej: przychód pomniejszony o potrącone składki
-    # społeczne (art. 81 ust. 1 u.ś.o.z.); przy powołaniu składki społeczne
-    # nie istnieją, więc podstawą jest samo wynagrodzenie (art. 81 ust. 5).
+    # społeczne (art. 81 ust. 6 u.ś.o.z.); przy powołaniu składki społeczne
+    # nie istnieją, a podstawą zdrowotnej jest wynagrodzenie z tytułu powołania
+    # (art. 81 ust. 8 pkt 11a u.ś.o.z.).
     podstawa_zdrowotnej = brutto - spoleczne_u
     # Bez zakresu składek nie ma ubezpieczenia (umowa o dzieło): zdrowotna też nie idzie.
     zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej) if zakres else ZERO

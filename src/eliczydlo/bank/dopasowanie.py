@@ -503,7 +503,7 @@ def _klucz_iban(rachunek: str) -> str:
     return bez_znakow[2:] if bez_znakow.startswith("PL") else bez_znakow
 
 
-def _waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | None:
+def waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | None:
     """Waluta, w jakiej wyciąg podaje kwoty: waluta rachunku własnego z kartoteki.
     `None` = rachunku nie ma w kartotece albo waluta nieznana. NULL to nie PLN,
     więc takiej pozycji program nie dopasowuje."""
@@ -554,7 +554,7 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
     kwota = _dec(pozycja["kwota"])
     if kwota == 0:
         return None  # nic do dopasowania (patrz README, sekcja idempotencji)
-    waluta = _waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
+    waluta = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
     if waluta is None:
         return None
     opis = pozycja["opis"] or ""
@@ -777,7 +777,7 @@ def zatwierdz_dopasowanie(
             typ=typ,
             kwota=_dec(pozycja["kwota"]),
             data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
-            waluta_rachunku=_waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+            waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
             kurs_platnosci=kurs_platnosci,
         )
         dziennik.zapisz(

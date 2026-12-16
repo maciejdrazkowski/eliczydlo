@@ -1,0 +1,73 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% block tytul %}Estoński CIT{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Ryczałt od dochodów spółek: warunki wejścia, zawiadomienie ZAW-RD, podstawa, wpłaty i CIT-8E.</p>{% endblock %}
+{% block tresc %}
+{{ komunikat("uwaga", "Program nie wybiera formy za spółkę i nie zgaduje warunku ani stawki. Każde oświadczenie i każdą kwotę wpisujesz sam; odmowa przychodzi przed zapisem i nic nie zostaje zapisane.") }}
+<section aria-labelledby="naglowek-warunki">
+  <div class="karta-naglowek"><h2 id="naglowek-warunki">1. Warunki wejścia w ryczałt</h2></div>
+  {% call formularz("/estonski/oswiadczenia", "wynik-estonski-oswiadczenia", tokeny.oswiadczenia, "Zapisz odpowiedzi") %}
+    {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", podpowiedz="2027-01-01") }}
+    <p>Zaznacz warunki spełnione. Niezaznaczony warunek to odpowiedź „nie” i blokuje zawiadomienie.</p>
+    {% for kod, tekst, podstawa in warunki %}
+    <p class="pole"><label><input type="checkbox" name="{{ kod }}" value="tak"> {{ tekst }} <small>({{ podstawa }})</small></label></p>
+    {% endfor %}
+  {% endcall %}
+</section>
+<section aria-labelledby="naglowek-zawiadomienie">
+  <div class="karta-naglowek"><h2 id="naglowek-zawiadomienie">2. Zawiadomienie ZAW-RD</h2></div>
+  {% for z in zawiadomienia %}
+  <p>Od {{ z.od }}: złożone {{ z.zlozenie }}, stawka: {{ z.stawka }}.</p>
+  {% endfor %}
+  {% call formularz("/estonski/zawiadomienie", "wynik-estonski-zawiadomienie", tokeny.zawiadomienie, "Złóż zawiadomienie") %}
+    {{ pole("od", "Początek roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01") }}
+    {{ pole("data_zlozenia", "Data złożenia ZAW-RD (RRRR-MM-DD)", "", podpowiedz="do końca pierwszego miesiąca roku") }}
+    <p class="pole"><label for="stawka">Status stawki</label>
+    <select id="stawka" name="stawka" required>
+      {% for kod, nazwa in statusy %}
+      <option value="{{ kod }}">{{ nazwa }}</option>
+      {% endfor %}
+    </select></p>
+  {% endcall %}
+</section>
+<section aria-labelledby="naglowek-podstawa">
+  <div class="karta-naglowek"><h2 id="naglowek-podstawa">3. Podstawa ryczałtu</h2></div>
+  <table>
+    <thead><tr><th>Nr</th><th>Rodzaj</th><th>Data</th><th>Rok zysku</th><th>Kwota</th><th>Ryczałt</th><th>Zapłacono</th><th>Termin</th><th>Opis</th></tr></thead>
+    <tbody>
+    {% for p in podstawy %}
+    <tr><td>{{ p.id }}</td><td>{{ p.rodzaj }}</td><td>{{ p.data }}</td><td>{{ p.rok_zysku }}</td><td>{{ p.kwota }}</td><td>{{ p.ryczalt }}</td><td>{{ p.zaplacono }}</td><td>{{ p.termin }}</td><td>{{ p.opis }}</td></tr>
+    {% else %}
+    <tr><td colspan="9">Za {{ rok }} r. nie ma wpisanej podstawy.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% call formularz("/estonski/podstawa", "wynik-estonski-podstawa", tokeny.podstawa, "Dodaj pozycję") %}
+    <p class="pole"><label for="rodzaj">Rodzaj</label>
+    <select id="rodzaj" name="rodzaj" required>
+      {% for kod, nazwa in rodzaje %}
+      <option value="{{ kod }}">{{ nazwa }}</option>
+      {% endfor %}
+    </select></p>
+    {{ pole("data", "Data uchwały, wypłaty albo wydatku (RRRR-MM-DD)", "") }}
+    {{ pole("kwota", "Kwota w zł", "", podpowiedz="np. 100000,00") }}
+    {{ pole("rok_zysku", "Rok zysku (tylko podział i pokrycie straty)", "", wymagane=False) }}
+    {{ pole("opis", "Opis: uchwała, dokument wypłaty albo wydatku", "") }}
+  {% endcall %}
+  {% call formularz("/estonski/zaplata", "wynik-estonski-zaplata", tokeny.zaplata, "Zapisz wpłatę") %}
+    {{ pole("podstawa_id", "Nr pozycji", "", typ="number") }}
+    {{ pole("kwota", "Wpłata w pełnych zł", "", typ="number") }}
+  {% endcall %}
+</section>
+<section aria-labelledby="naglowek-cit8e">
+  <div class="karta-naglowek"><h2 id="naglowek-cit8e">4. Deklaracja CIT-8E</h2></div>
+  {% call formularz("/estonski/cit8e", "wynik-estonski-cit8e", tokeny.cit8e, "Przygotuj CIT-8E") %}
+    {{ pole("rok", "Rok podatkowy (od 2027)", rok, typ="number") }}
+    {{ pole("imie", "Imię osoby do kontaktu (P_224)", "") }}
+    {{ pole("nazwisko", "Nazwisko osoby do kontaktu (P_225)", "") }}
+    {{ pole("data_wypelnienia", "Data wypełnienia deklaracji (RRRR-MM-DD, po końcu roku)", "") }}
+  {% endcall %}
+</section>
+{% endblock %}

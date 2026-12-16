@@ -139,7 +139,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaZakonczenia
+from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaPrzeksztalcenia, SekcjaZakonczenia
 
 _POL_LISTA = "remanenty_lista"
 _POL_POZYCJE = "remanenty_pozycje"
@@ -421,6 +421,8 @@ class EkranRemanenty(QWidget):
         uklad.addLayout(podzial)
         self._zakonczenie = SekcjaZakonczenia(self._kontekst, watek, parent=self)
         uklad.addWidget(self._zakonczenie)
+        self._przeksztalcenie = SekcjaPrzeksztalcenia(self._kontekst, watek, parent=self)
+        uklad.addWidget(self._przeksztalcenie)
 
         self._wyczysc_widok()
 
@@ -459,6 +461,7 @@ class EkranRemanenty(QWidget):
             self._watek, _POL_LISTA, polecenia.pobierz_remanenty_roku, self._rok()
         )
         self._zakonczenie.odswiez()
+        self._przeksztalcenie.odswiez()
 
     def odswiez(self) -> None:
         """Nazwa wspólna z resztą ekranów (`OknoGlowne._odswiez_dane`)."""
@@ -498,6 +501,9 @@ class EkranRemanenty(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if self._zakonczenie.obsluguje(id_polecenia):
             self._zakonczenie.wynik_gotowy(id_polecenia, wynik)
+            return
+        if self._przeksztalcenie.obsluguje(id_polecenia):
+            self._przeksztalcenie.wynik_gotowy(id_polecenia, wynik)
             return
         if not self._kontekst.przyjmij(id_polecenia):
             return
