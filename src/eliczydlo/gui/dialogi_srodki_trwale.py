@@ -36,9 +36,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_procent
 from eliczydlo.gui import powloka
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
 
     PRZYCZYNY_ZBYCIA,
@@ -280,6 +282,60 @@ class ZaksiegujOdpisDialog(QDialog):
 
     def miesiac(self) -> str:
         return self._pole_miesiac.text().strip()
+
+
+class ZmienStawkeDialog(QDialog):
+    """Stawka amortyzacyjna składnika na jeden rok podatkowy (art. 22i ust. 9 PIT,
+    art. 16i ust. 9 CIT). Zbiera rok, stawkę w procentach i przypadek podwyższenia PRZED
+    wywołaniem `polecenia.zmien_stawke_roku`. Termin, granice i tor sprawdza usługa;
+    dialog nie liczy i nie zna terminu."""
+
+    def __init__(self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Stawka na rok — {srodek.nazwa}")
+
+        self._pole_rok = QLineEdit()
+        self._pole_rok.setPlaceholderText("RRRR, np. 2027")
+        self._pole_stawka = QLineEdit()
+        self._pole_stawka.setPlaceholderText("np. 20 %")
+        self._przypadek = QComboBox()
+        self._przypadek.addItem("obniżenie (bez przypadku)", None)
+        for przypadek in polecenia.przypadki_podwyzszenia_stawki():
+            self._przypadek.addItem(przypadek.opis, przypadek.kod)
+
+        formularz = QFormLayout()
+        formularz.addRow("Rok podatkowy:", self._pole_rok)
+        formularz.addRow("Stawka:", self._pole_stawka)
+        formularz.addRow("Przypadek podwyższenia:", self._przypadek)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Nowa stawka obowiązuje odpisy całego wskazanego roku. Od 2027 roku "
+                "termin to zeznanie za ten rok; po nim zmiany nie ma."
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def rok(self) -> int:
+        tekst = self._pole_rok.text().strip()
+        if len(tekst) != 4 or not tekst.isdigit():
+            raise NieprawidloweDaneError("Rok podaj czterema cyframami, np. 2027.")
+        return int(tekst)
+
+    def stawka(self) -> str:
+        """Napis wpisany przez użytkownika; zamianę na ułamek robi ekran przez `core.kwoty.parsuj_procent`."""
+        return self._pole_stawka.text()
+
+    def podstawa(self) -> str | None:
+        return self._przypadek.currentData()
 
 
 class ZbadzSkladnikDialog(OknoPotwierdzenia):

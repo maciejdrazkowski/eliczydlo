@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -31,7 +31,11 @@ from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import reguly as kpir_reguly
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
+from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -840,6 +844,138 @@ def zaksieguj_odpis_i_eksportuj(
 class WynikZbyciaSkladnika:
     zbycie: kpir_srodki_trwale.WynikZbycia
     eksport: list[Path]
+
+
+def zmien_stawke_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id: int,
+    rok: int,
+    stawka: Decimal,
+    podstawa: str | None = None,
+    dzis: date | None = None,
+) -> None:
+    """Zmiana stawki amortyzacyjnej składnika na rok podatkowy (art. 22i ust. 9 PIT,
+    art. 16i ust. 9 CIT): nowa stawka obowiązuje odpisy całego `rok`.
+
+    Tor wybiera forma prawna (`prowadzi_ksiegi_handlowe`), a nie wołający:
+
+    * KPiR: termin to zeznanie PIT-36L albo PIT-36 za `rok` (30 kwietnia roku następnego,
+      przesunięty na dzień roboczy); odpisy już zaksięgowane w KPiR za ten rok blokują
+      zmianę, bo program nie ma korekty odpisów.
+    * księgi rachunkowe: termin to CIT-8 liczony od końca jedynego okresu obrotowego za
+      `rok`; odpisy bilansowe nie zależą od stawki podatkowej, więc nie blokują.
+
+    `podstawa` to przypadek podwyższenia z art. 22i ust. 2 (klucz z
+    `podatki.amortyzacja_stawki.PODSTAWY_PODWYZSZENIA`); przy obniżeniu `None`.
+    `dzis` to dzień, na który liczy się termin; bez niego dzisiejszy.
+    """
+    # Lokalne importy: `ksiegi_dokumenty` ciągnie faktury, a `skrzynka` — kalendarz;
+    # oba wchodzą w łańcuch importów, który tu by się zapętlił.
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+    from eliczydlo.uslugi.skrzynka import _termin_cit8
+
+    dzien = dzis if dzis is not None else date.today()
+    with operacja(conn, kontekst):
+        conn.row_factory = sqlite3.Row
+        srodek = conn.execute(
+            "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+        ).fetchone()
+        if srodek is None:
+            raise NieprawidloweDaneError(
+                f"Brak składnika majątku id={srodek_trwaly_id}.", kod="kpir.srodek_nieznany"
+            )
+        if srodek["data_zbycia"] is not None:
+            raise PodatkiError(
+                "Składnik jest już zbyty. Stawki nie zmienia się po zbyciu.",
+                kod="podatki.zmiana_stawki_zbyty",
+            )
+        if srodek["rodzaj_skladnika"] == "wnip":
+            raise PodatkiError(
+                "Stawka WNiP wynika z art. 22m, a nie z Wykazu stawek; zmiana na rok jej nie dotyczy.",
+                kod="podatki.zmiana_stawki_wnip",
+            )
+        if srodek["metoda_amortyzacji"] != "liniowa":
+            raise PodatkiError(
+                "Zmiana stawki na rok dotyczy amortyzacji liniowej (art. 22i ust. 9). "
+                f"Składnik ma metodę „{srodek['metoda_amortyzacji']}”.",
+                kod="podatki.zmiana_stawki_metoda",
+            )
+
+        amortyzacja_stawki.sprawdz_rok(rok)
+        w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+        if w_ksiegach:
+            koniec_okresu = _koniec_okresu_obrotowego(conn, rok)
+            termin = _termin_cit8(koniec_okresu)
+            warunki_zlozenia = (zlozenia_model.WARUNEK_CIT8,)
+        else:
+            termin = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 4, 30))
+            warunki_zlozenia = (zlozenia_model.WARUNEK_PIT36L, zlozenia_model.WARUNEK_PIT36)
+
+        if dzien > termin:
+            raise PodatkiError(
+                f"Stawkę za {rok} rok można zmienić najpóźniej do {termin.isoformat()}, "
+                "czyli do upływu terminu zeznania za ten rok. Po tym terminie zmiana "
+                "nie jest możliwa.",
+                kod="podatki.zmiana_stawki_po_terminie",
+            )
+        for warunek in warunki_zlozenia:
+            if zlozenia_model.zlozono_warunkiem(conn, warunek, str(rok)):
+                raise PodatkiError(
+                    f"Zeznanie za {rok} rok jest już złożone. Zmiana stawki zmieniłaby złożone "
+                    "liczby, więc potrzebna jest korekta zeznania, a nie zmiana stawki.",
+                    kod="podatki.zmiana_stawki_zlozone_zeznanie",
+                )
+
+        kst = srodek["kst"]
+        stawka_wykazu = kst_slownik.stawka_z_wykazu(kst, date(rok, 1, 1))
+        amortyzacja_stawki.sprawdz_zmiane(
+            rok=rok,
+            stawka=stawka,
+            podstawa=podstawa,
+            stawka_wykazu=stawka_wykazu,
+            stawka_skladnika=Decimal(srodek["stawka_amortyzacji_roczna"]),
+            grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
+        )
+
+        if not w_ksiegach:
+            zaksiegowane = conn.execute(
+                "SELECT COUNT(*) FROM odpis_amortyzacyjny "
+                "WHERE srodek_trwaly_id = ? AND miesiac LIKE ? AND kpir_wpis_id IS NOT NULL",
+                (srodek_trwaly_id, f"{rok}-%"),
+            ).fetchone()[0]
+            if zaksiegowane:
+                raise KpirError(
+                    f"Za {rok} rok są już zaksięgowane odpisy tego składnika w KPiR. Program "
+                    "nie ma korekty odpisów, więc stawkę za ten rok zmienia się przed pierwszym "
+                    "odpisem.",
+                    kod="kpir.zmiana_stawki_odpisy_zaksiegowane",
+                )
+
+        amortyzacja_stawki.zapisz_zmiane(
+            conn,
+            srodek_trwaly_id=srodek_trwaly_id,
+            rok=rok,
+            stawka=stawka,
+            podstawa=podstawa,
+        )
+
+
+def _koniec_okresu_obrotowego(conn: sqlite3.Connection, rok: int) -> date:
+    """Koniec jedynego okresu obrotowego, który kończy się w `rok`. Bez takiego okresu
+    program nie zna terminu CIT-8, więc odmawia zamiast zgadywać datę."""
+    wiersze = conn.execute(
+        "SELECT data_do FROM okres_obrotowy WHERE substr(data_do, 1, 4) = ?", (str(rok),)
+    ).fetchall()
+    if len(wiersze) != 1:
+        raise PodatkiError(
+            f"Za {rok} rok program ma {len(wiersze)} okresów obrotowych kończących się w "
+            "tym roku, a termin CIT-8 liczy się od jednego. Zmiana stawki wymaga jednego okresu.",
+            kod="podatki.zmiana_stawki_brak_okresu",
+        )
+    return date.fromisoformat(str(wiersze[0][0]))
 
 
 def zbadz_skladnik_i_eksportuj(

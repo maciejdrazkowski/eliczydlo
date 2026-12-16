@@ -1,0 +1,327 @@
+"""Zmiana stawki amortyzacyjnej na rok podatkowy (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT,
+DU/2026/1585 art. 1 pkt 9 i art. 2 pkt 8): liczby planu, granice ust. 2–5, terminy
+zeznania i odmowy przez `uslugi.kpir.zmien_stawke_roku`, na obu torach (KPiR i księgi).
+
+Oczekiwane kwoty liczone ręcznie: 100 000 zł × 20 % / 12 = 1 666,666… → 1 666,67 zł;
+rok 2027 sumuje się do 100 000 × 20 % = 20 000,00 zł, bo grudniowa rata wyrównuje rok
+(1 666,67 × 11 + 1 666,63 = 20 000,00). Obniżenie do 10 %: 833,33 zł miesięcznie,
+10 000,00 zł rocznie (grudzień 833,37 zł).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import KpirError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
+from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.zlozenia import model as zlozenia_model
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+
+KST_MASZYNA = "803"  # Wykaz 14 %, grupa 8: podwyższenie do 2,0 (szybki postęp)
+DZIS_PRZED_TERMINEM = date(2027, 6, 1)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _cfg(tmp_path, forma: str) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {
+                "nip": "1122003017",
+                "nazwa": "kowalski.example Jan Kowalski",
+                "forma_prawna": forma,
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+@pytest.fixture
+def cfg_jdg(tmp_path) -> Konfiguracja:
+    return _cfg(tmp_path, "jdg")
+
+
+@pytest.fixture
+def cfg_spolka(tmp_path) -> Konfiguracja:
+    return _cfg(tmp_path, "sp_zoo")
+
+
+def _maszyna(conn: sqlite3.Connection, stawka: str = "0.14", kst: str = KST_MASZYNA) -> int:
+    return kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", kst, date(2026, 1, 15), Decimal("100000"), Decimal(stawka)
+    )
+
+
+def _zmien(cfg, conn, srodek_id: int, rok: int, stawka: str, podstawa: str | None = None,
+           dzis: date = DZIS_PRZED_TERMINEM) -> None:
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("test stawki na rok"),
+        srodek_trwaly_id=srodek_id,
+        rok=rok,
+        stawka=Decimal(stawka),
+        podstawa=podstawa,
+        dzis=dzis,
+    )
+
+
+def _plan_roku(conn: sqlite3.Connection, srodek_id: int, rok: int) -> list[tuple[str, Decimal]]:
+    return [
+        (p.miesiac, p.kwota)
+        for p in kpir_srodki_trwale.plan_odpisow(conn, srodek_id)
+        if p.miesiac.startswith(str(rok))
+    ]
+
+
+# --- liczby z zlecenia: podwyższenie i obniżenie na rok 2027 ---
+
+
+def test_podwyzszenie_do_20_procent_daje_20000_zl_w_2027(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+
+    rok_2027 = _plan_roku(conn, srodek_id, 2027)
+    kwoty = [kwota for _, kwota in rok_2027]
+    assert len(kwoty) == 12
+    assert kwoty[0] == Decimal("1666.67")  # 100 000 × 20 % / 12, do grosza
+    assert kwoty[-1] == Decimal("1666.63")  # grudzień wyrównuje rok do 20 000,00
+    assert sum(kwoty) == Decimal("20000.00")
+
+
+def test_zmiana_na_2027_nie_rusza_roku_2026_ani_planu_dalej(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    base = kpir_srodki_trwale.plan_odpisow(conn, srodek_id)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+    po = kpir_srodki_trwale.plan_odpisow(conn, srodek_id)
+
+    assert [p.kwota for p in po if p.miesiac.startswith("2026")] == [
+        p.kwota for p in base if p.miesiac.startswith("2026")
+    ]
+    assert po[0].kwota == Decimal("1166.67")  # 100 000 × 14 % / 12
+    # Po 2027 stawka wraca do bazowej: 2028 to znowu 1 166,67 zł miesięcznie.
+    assert [p.kwota for p in po if p.miesiac.startswith("2028")][0] == Decimal("1166.67")
+    assert sum(p.kwota for p in po) == Decimal("100000.00")
+
+
+def test_obnizenie_do_10_procent_daje_10000_zl_w_2027(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.10")
+
+    rok_2027 = _plan_roku(conn, srodek_id, 2027)
+    kwoty = [kwota for _, kwota in rok_2027]
+    assert kwoty[0] == Decimal("833.33")
+    assert kwoty[-1] == Decimal("833.37")
+    assert sum(kwoty) == Decimal("10000.00")
+
+
+def test_zmiana_jest_zapisana_w_tabeli_i_w_dzienniku(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+
+    wiersz = conn.execute(
+        "SELECT rok, stawka, podstawa FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?",
+        (srodek_id,),
+    ).fetchone()
+    assert tuple(wiersz) == (2027, "0.20", "szybki_postep")
+    dziennik = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zmiana_stawki_amortyzacji_na_rok'"
+    ).fetchone()[0]
+    assert dziennik == 1
+
+
+def test_ponowna_zmiana_za_ten_sam_rok_zastepuje_stara(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.10")
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 1
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("10000.00")
+
+
+# --- odmowy: rok, termin, złożone zeznanie, odpisy w KPiR ---
+
+
+def test_zmiana_za_2026_jest_odmowa(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2026, "0.20", podstawa="szybki_postep")
+    assert blad.value.kod == "podatki.zmiana_stawki_przed_przepisem"
+
+
+@pytest.mark.parametrize(
+    ("dzis", "dozwolona"),
+    [(date(2028, 5, 2), True), (date(2028, 5, 3), False)],
+    ids=["ostatni_dzien_terminu_PIT", "po_terminie_PIT"],
+)
+def test_zmiana_za_2027_konczy_sie_terminem_zeznania_pit(conn, cfg_jdg, dzis, dozwolona):
+    # 30.04.2028 to niedziela: termin przesuwa się na 2.05.2028 (dzień roboczy).
+    srodek_id = _maszyna(conn)
+    if dozwolona:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep", dzis=dzis)
+        assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("20000.00")
+    else:
+        with pytest.raises(PodatkiError) as blad:
+            _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep", dzis=dzis)
+        assert blad.value.kod == "podatki.zmiana_stawki_po_terminie"
+        assert "2028-05-02" in str(blad.value)
+
+
+def test_zlozone_zeznanie_za_rok_blokuje_zmiane(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-20", okres="2027"
+    )
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+    assert blad.value.kod == "podatki.zmiana_stawki_zlozone_zeznanie"
+
+
+def test_odpis_zaksiegowany_w_kpir_za_rok_blokuje_zmiane(conn, cfg_jdg):
+    srodek_id = _maszyna(conn)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 2), wartosc=Decimal("0")
+    )
+    kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-02")
+
+    with pytest.raises(KpirError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+    assert blad.value.kod == "kpir.zmiana_stawki_odpisy_zaksiegowane"
+
+
+# --- granice ust. 2–5 i stan składnika ---
+
+
+@pytest.mark.parametrize(
+    ("stawka", "podstawa", "kod"),
+    [
+        ("0.30", "szybki_postep", "podatki.zmiana_stawki_poza_granicami"),  # 14 % × 2,0 = 28 %
+        ("0.20", "intensywne", "podatki.zmiana_stawki_poza_granicami"),  # 14 % × 1,4 = 19,6 %
+        ("0.20", None, "podatki.zmiana_stawki_brak_podstawy"),
+        ("0.20", "budynki_zle", "podatki.zmiana_stawki_grupa_poza_przypadkiem"),  # 803 to nie budynek
+        ("0.14", None, "podatki.zmiana_stawki_bez_zmiany"),
+        ("0.10", "szybki_postep", "podatki.zmiana_stawki_podstawa_przy_obnizeniu"),
+        ("1.5", None, "podatki.zmiana_stawki_poza_granicami"),
+    ],
+)
+def test_zmiana_poza_granicami_jest_odmowa(conn, cfg_jdg, stawka, podstawa, kod):
+    srodek_id = _maszyna(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, stawka, podstawa=podstawa)
+    assert blad.value.kod == kod
+    assert conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 0
+
+
+def test_stawka_skladnika_spoza_wykazu_blokuje_zmiane(conn, cfg_jdg):
+    # Stawka indywidualna (0,20 przy Wykazie 0,14) nie jest stawką, którą art. 22i ust. 2–5 zmienia.
+    srodek_id = _maszyna(conn, stawka="0.20")
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.25", podstawa="szybki_postep")
+    assert blad.value.kod == "podatki.zmiana_stawki_nie_z_wykazu"
+
+
+def test_wnip_i_metoda_inna_niz_liniowa_sa_odmowa(conn, cfg_jdg):
+    srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Program",
+        KST_MASZYNA,
+        date(2026, 1, 15),
+        Decimal("100000"),
+        Decimal("0.14"),
+        metoda="degresywna",
+    )
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+    assert blad.value.kod == "podatki.zmiana_stawki_metoda"
+
+
+# --- tor spółki: księgi rachunkowe, termin CIT-8 ---
+
+
+def test_spolka_zmienia_plan_podatkowy_za_2027_i_zamyka_sie_terminem_cit8(conn, cfg_spolka):
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres obrotowy 2027"),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_spolka, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+
+    podatkowy_2027 = [
+        r.kwota_podatkowa
+        for r in ksiegi_amortyzacja.plan_amortyzacji(conn, srodek_id)
+        if r.miesiac.startswith("2027")
+    ]
+    assert sum(podatkowy_2027) == Decimal("20000.00")
+    assert podatkowy_2027[0] == Decimal("1666.67")
+
+    # Termin CIT-8 za rok kalendarzowy 2027: koniec trzeciego miesiąca, 31.03.2028.
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_spolka, conn, srodek_id, 2027, "0.10", dzis=date(2028, 4, 1))
+    assert blad.value.kod == "podatki.zmiana_stawki_po_terminie"
+
+
+def test_spolka_bez_okresu_obrotowego_za_rok_jest_odmowa(conn, cfg_spolka):
+    srodek_id = _maszyna(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_spolka, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+    assert blad.value.kod == "podatki.zmiana_stawki_brak_okresu"
+
+
+# --- reguły zmiany bez bazy (plan liniowy i walidator) ---
+
+
+def test_rozklad_liniowy_bez_zmian_jak_dotad():
+    # Bez wpisów na rok plan to rata wartość × stawka / 12, reszta w ostatniej racie.
+    plan = amortyzacja_stawki.rozklad_liniowy(Decimal("100"), Decimal("0.1"), {}, 2026, 1)
+    assert plan[0] == ("2026-01", Decimal("0.83"))
+    assert sum(k for _, k in plan) == Decimal("100")
+    assert plan[-1][1] < Decimal("0.83")
+
+
+def test_walidator_przypadek_nie_pasuje_do_grupy_budynkow():
+    with pytest.raises(PodatkiError) as blad:
+        amortyzacja_stawki.sprawdz_zmiane(
+            rok=2027,
+            stawka=Decimal("0.20"),
+            podstawa="budynki_zle",
+            stawka_wykazu=Decimal("0.14"),
+            stawka_skladnika=Decimal("0.14"),
+            grupa_kst="8",
+        )
+    assert blad.value.kod == "podatki.zmiana_stawki_grupa_poza_przypadkiem"

@@ -213,7 +213,7 @@ def _brama_cit(args: argparse.Namespace) -> int | None:
 #: a nie dopiero w usłudze. Wyjmie stąd tę nazwę
 #: dopisanie zbycia bilansowego, nie poprawka w tym pliku.
 _SRODEK_TRWALY_POZA_BRAMA: frozenset[str] = frozenset(
-    {"lista", "przyjmij", "uzupelnij", "odpis", "eksportuj"}
+    {"lista", "przyjmij", "uzupelnij", "odpis", "zmien-stawke", "eksportuj"}
 )
 
 #: To samo dla `kpir eksportuj <co>`: eksport ewidencji środków trwałych
@@ -7391,6 +7391,8 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
         return _polecenie_kpir_srodek_uzupelnij(args)
     if args.srodek_polecenie == "odpis":
         return _polecenie_srodek_odpis(args)
+    if args.srodek_polecenie == "zmien-stawke":
+        return _polecenie_kpir_srodek_zmien_stawke(args)
     if args.srodek_polecenie == "zbycie":
         return _polecenie_kpir_srodek_trwaly_zbycie(args)
     if args.srodek_polecenie == "eksportuj":
@@ -7398,6 +7400,46 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
     if args.srodek_polecenie == "nie-srodek":
         return _polecenie_kpir_srodek_nie_srodek(args)
     return None
+
+
+def _polecenie_kpir_srodek_zmien_stawke(args: argparse.Namespace) -> int:
+    """`srodki-trwale zmien-stawke` — stawka amortyzacyjna składnika na jeden rok podatkowy
+    (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT). Tor KPiR albo ksiąg wybiera usługa po formie
+    prawnej, a nie ta funkcja."""
+    from decimal import Decimal, InvalidOperation
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    try:
+        stawka = Decimal(args.stawka)
+    except InvalidOperation as e:
+        print(f"BŁĄD: stawka {args.stawka!r} nie jest liczbą: {e}")
+        return 1
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.zmien_stawke_roku(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"srodki-trwale zmien-stawke {args.id} {args.rok}"),
+            srodek_trwaly_id=args.id,
+            rok=args.rok,
+            stawka=stawka,
+            podstawa=args.podstawa,
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    podstawa = f", przypadek {args.podstawa}" if args.podstawa else ", obniżenie"
+    print(
+        f"Ustalono stawkę {args.stawka} dla składnika id={args.id} za {args.rok} rok"
+        f"{podstawa}. Odpisy za ten rok liczą się z tej stawki."
+    )
+    conn.close()
+    return 0
 
 
 def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
@@ -7747,6 +7789,25 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_odpis.add_argument("--id", type=int, required=True, help="id środka trwałego")
     srodek_odpis.add_argument("--miesiac", required=True, metavar="YYYY-MM")
+
+    from eliczydlo.podatki.amortyzacja_stawki import PODSTAWY_PODWYZSZENIA
+
+    srodek_zmien_stawke = srodek_sub.add_parser(
+        "zmien-stawke",
+        help=(
+            "ustaw stawkę amortyzacyjną składnika na jeden rok podatkowy od 2027 "
+            "(art. 22i ust. 9 PIT, art. 16i ust. 9 CIT); stawka ułamkiem, 0.20 = 20%%"
+        ),
+    )
+    srodek_zmien_stawke.add_argument("--id", type=int, required=True, help="id środka trwałego")
+    srodek_zmien_stawke.add_argument("--rok", type=int, required=True, metavar="RRRR")
+    srodek_zmien_stawke.add_argument("--stawka", required=True, metavar="0.20")
+    srodek_zmien_stawke.add_argument(
+        "--podstawa",
+        choices=sorted(PODSTAWY_PODWYZSZENIA),
+        default=None,
+        help="przypadek podwyższenia z art. 22i ust. 2; przy obniżeniu pomiń",
+    )
 
     srodek_zbycie = srodek_sub.add_parser(
         "zbycie",

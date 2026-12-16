@@ -73,6 +73,27 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-stawka">
+  <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Stawka na rok</h2></div>
+  <p>Nowa stawka obowiązuje odpisy całego wskazanego roku (art. 22i ust. 9 ustawy o PIT, art. 16i ust. 9 ustawy o CIT). Termin to zeznanie za ten rok; po nim zmiany nie ma. Podwyższenie wymaga przypadku z art. 22i ust. 2, obniżenie go nie wymaga.</p>
+  <form method="post" action="/srodki-trwale/stawka-roku">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawki }}">
+    <input type="hidden" name="id" value="{{ wybrany.id }}">
+    <label for="stawka-rok">Rok podatkowy (RRRR)</label>
+    <input type="text" id="stawka-rok" name="rok" pattern="[0-9]{4}" placeholder="RRRR" required autocomplete="off">
+    <label for="stawka-wartosc">Stawka (%)</label>
+    <input type="text" id="stawka-wartosc" name="stawka" placeholder="np. 20" inputmode="decimal" required autocomplete="off">
+    <fieldset class="pole wybor-segmenty"><legend>Przypadek podwyższenia (przy obniżeniu bez wyboru)</legend>
+      <div class="segmenty-radio">
+        <label><input type="radio" name="podstawa" value="" checked><span>obniżenie</span></label>
+        {% for p in przypadki_stawki %}<label><input type="radio" name="podstawa" value="{{ p.kod }}"><span>{{ p.opis }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <button type="submit">Zapisz stawkę na rok</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-jpk">
   <div class="karta-naglowek"><h2 id="naglowek-jpk"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Metadane JPK_ST</h2></div>
   <p class="przytlumiony">Puste pole = „nie zmieniaj”.</p>

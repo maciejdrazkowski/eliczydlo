@@ -1325,7 +1325,11 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "księguje sama, więc spółce nie ma co odmawiać"
     ),
     "propozycje_regul_zakupu": "odczyt propozycji reguł — licznik decyzji, nic nie zapisuje",
-    "reguly_zakupow": "odczyt listy reguł księgowania zakupu — nic nie zapisuje",
+    "reguly_zakupow": "odczyt listy rełek księgowania zakupu — nic nie zapisuje",
+    "zmien_stawke_roku": (
+        "stawka na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) jest wspólna dla obu torów: "
+        "sama wybiera KPiR albo księgi po formie prawnej, więc spółka nie jest odmawiana"
+    ),
 }
 
 #: Funkcje `uslugi.faktury` pod bramą — cztery, wszystkie z toru KPiR.

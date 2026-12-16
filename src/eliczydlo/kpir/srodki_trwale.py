@@ -22,7 +22,7 @@ from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kursy import nbp as kursy_nbp
-from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import amortyzacja_stawki, rejestr_regul
 
 _GROSZ = Decimal("0.01")
 
@@ -529,18 +529,6 @@ def _rozklad_degresywny(
             raise KpirError("Plan odpisów nie zbiega się w rozsądnym okresie.", kod="kpir.plan_niezbiezny")
     return wynik
 
-
-def _rozklad_liniowy(wartosc: Decimal, stawka: Decimal, rok: int, miesiac: int) -> list[tuple[str, Decimal]]:
-    rata = odpis_miesieczny(wartosc, stawka)
-    liczba = liczba_rat(wartosc, stawka)
-    wynik: list[tuple[str, Decimal]] = []
-    suma = Decimal("0")
-    for i in range(liczba):
-        kwota = wartosc - suma if i == liczba - 1 else rata
-        suma += kwota
-        wynik.append((f"{rok:04d}-{miesiac:02d}", kwota))
-        rok, miesiac = _nastepny_miesiac(rok, miesiac)
-    return wynik
 
 
 def uzupelnij_dane_jpk_st(
@@ -1266,7 +1254,14 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
     elif metoda == "degresywna":
         rozklad = _rozklad_degresywny(wartosc, stawka, rok, miesiac_nr)
     else:
-        rozklad = _rozklad_liniowy(wartosc, stawka, rok, miesiac_nr)
+        # Stawki zmienione na rok (art. 22i ust. 9) wchodzą w plan tylko tutaj.
+        rozklad = amortyzacja_stawki.rozklad_liniowy(
+            wartosc,
+            stawka,
+            amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id),
+            rok,
+            miesiac_nr,
+        )
 
     pozycje: list[PozycjaPlanuOdpisow] = []
     for miesiac_str, kwota_planowana in rozklad:

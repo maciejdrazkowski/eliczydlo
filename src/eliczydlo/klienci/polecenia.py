@@ -2258,6 +2258,49 @@ def zaksieguj_odpis(
     )
 
 
+@dataclass(frozen=True)
+class PrzypadekStawki:
+    """Przypadek podwyższenia z art. 22i ust. 2 dla okna i strony: kod do zapisu i opis."""
+
+    kod: str
+    opis: str
+
+
+def przypadki_podwyzszenia_stawki() -> tuple[PrzypadekStawki, ...]:
+    """Przypadki podwyższenia stawki z art. 22i ust. 2 (CIT: art. 16i ust. 2), w kolejności reguły."""
+    from eliczydlo.podatki.amortyzacja_stawki import PODSTAWY_PODWYZSZENIA
+
+    return tuple(
+        PrzypadekStawki(kod=kod, opis=przypadek.opis)
+        for kod, przypadek in PODSTAWY_PODWYZSZENIA.items()
+    )
+
+
+def zmien_stawke_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    rok: int,
+    stawka: Decimal,
+    *,
+    podstawa: str | None = None,
+    kontekst: Kontekst,
+) -> None:
+    """Stawka amortyzacyjna składnika na rok podatkowy (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT).
+
+    Tor KPiR albo ksiąg wybiera `uslugi.kpir.zmien_stawke_roku` po formie prawnej; okno i
+    strona tylko zbierają dane, termin i granice stawki sprawdza usługa."""
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=srodek_trwaly_id,
+        rok=rok,
+        stawka=stawka,
+        podstawa=podstawa,
+    )
+
+
 def zbadz_skladnik(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

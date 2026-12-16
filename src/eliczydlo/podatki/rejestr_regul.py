@@ -97,6 +97,10 @@ ZAKRES_CIT = "cit"
 #: moduł jej nie liczy. Gdy moduł faktur zacznie ją czytać, zakres trzeba ocenić
 #: od nowa, bo wtedy stempel miesiąca powinien ją zawierać.
 ZAKRES_VAT = "vat"
+#: `AMORTYZACJA`: współczynniki i rok zmiany stawek amortyzacyjnych na rok (art. 22i ust. 2 i 9
+#: ustawy o PIT, art. 16i ust. 2 i 9 ustawy o CIT). Osobny zakres z tego samego powodu co `VAT`:
+#: dopisanie tych wartości nie może zmienić stempla zamkniętego miesiąca.
+ZAKRES_AMORTYZACJA = "amortyzacja"
 
 
 @dataclass(frozen=True)
@@ -516,6 +520,13 @@ WNIP_OKRES_POZOSTALE = "wnip_okres_pozostale"
 SAMOCHOD_LIMIT_KAT_A = "samochod_limit_kat_a"
 SAMOCHOD_LIMIT_KAT_B = "samochod_limit_kat_b"
 SAMOCHOD_LIMIT_KAT_C = "samochod_limit_kat_c"
+#: Zmiana stawki amortyzacyjnej na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT): pierwszy rok
+#: podatkowy, w którym wolno ją zmienić, i współczynniki podwyższenia z ust. 2 pkt 1–3.
+AMORT_ZMIANA_STAWKI_OD_ROKU = "amort_zmiana_stawki_od_roku"
+AMORT_PODWYZSZENIE_BUDYNKI_POGORSZONE = "amort_podwyzszenie_budynki_pogorszone"
+AMORT_PODWYZSZENIE_BUDYNKI_ZLE = "amort_podwyzszenie_budynki_zle"
+AMORT_PODWYZSZENIE_INTENSYWNE = "amort_podwyzszenie_intensywne"
+AMORT_PODWYZSZENIE_SZYBKI_POSTEP = "amort_podwyzszenie_szybki_postep"
 SAMOCHOD_LIMIT_UBEZPIECZENIE = "samochod_limit_ubezpieczenie"
 SAMOCHOD_UDZIAL_WYLACZONY_46A = "samochod_udzial_wylaczony_46a"
 SAMOCHOD_UDZIAL_POZA_MAJATKIEM = "samochod_udzial_poza_majatkiem"
@@ -2080,6 +2091,82 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 9"),),
     ),
     Regula(
+        klucz=AMORT_ZMIANA_STAWKI_OD_ROKU,
+        wartosc=Decimal("2027"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22i ust. 9 ustawy o PIT i art. 16i ust. 9 ustawy o CIT (DU/2026/1585 art. 1 pkt 9 "
+            "i art. 2 pkt 8): stawkę na dany rok można podwyższyć albo obniżyć do terminu złożenia "
+            "zeznania za ten rok; przepis stosuje się do dochodów od 1 stycznia 2027 (art. 4 ust. 1 i 2)."
+        ),
+        podstawy=(
+            Podstawa("DU/2026/1585", "art. 1 pkt 9"),
+            Podstawa("DU/2026/1585", "art. 2 pkt 8"),
+        ),
+        zakres=ZAKRES_AMORTYZACJA,
+    ),
+    Regula(
+        klucz=AMORT_PODWYZSZENIE_BUDYNKI_POGORSZONE,
+        wartosc=Decimal("1.2"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22i ust. 2 pkt 1 lit. a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): budynki i budowle "
+            "używane w warunkach pogorszonych, współczynnik niewyższy niż 1,2."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 1 lit. a"),
+            Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 1 lit. a"),
+        ),
+        zakres=ZAKRES_AMORTYZACJA,
+    ),
+    Regula(
+        klucz=AMORT_PODWYZSZENIE_BUDYNKI_ZLE,
+        wartosc=Decimal("1.4"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22i ust. 2 pkt 1 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): budynki i budowle "
+            "używane w warunkach złych, współczynnik niewyższy niż 1,4."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 1 lit. b"),
+            Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 1 lit. b"),
+        ),
+        zakres=ZAKRES_AMORTYZACJA,
+    ),
+    Regula(
+        klucz=AMORT_PODWYZSZENIE_INTENSYWNE,
+        wartosc=Decimal("1.4"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22i ust. 2 pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): maszyny, urządzenia i środki "
+            "transportu używane bardziej intensywnie niż przeciętnie, współczynnik niewyższy niż 1,4."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 2"),
+            Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 2"),
+        ),
+        zakres=ZAKRES_AMORTYZACJA,
+    ),
+    Regula(
+        klucz=AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
+        wartosc=Decimal("2.0"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22i ust. 2 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): maszyny i urządzenia grup 4–6 "
+            "i 8 KŚT poddane szybkiemu postępowi technicznemu, współczynnik niewyższy niż 2,0."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22i ust. 2 pkt 3"),
+            Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 3"),
+        ),
+        zakres=ZAKRES_AMORTYZACJA,
+    ),
+    Regula(
         klucz=SAMOCHOD_LIMIT_KAT_A,
         wartosc=Decimal("225000"),
         obowiazuje_od=date(2026, 1, 1),
@@ -2403,6 +2490,11 @@ GDZIE_SZUKAC: dict[str, str] = {
     AMORT_JEDNORAZOWY_PROG_ZL: (
         "art. 22k ust. 9 ustawy o PIT (próg wyłączenia z limitu jednorazowych odpisów)"
     ),
+    AMORT_ZMIANA_STAWKI_OD_ROKU: "art. 22i ust. 9 ustawy o PIT (DU/2026/1585 art. 1 pkt 9): zmiana stawki na rok od 2027",
+    AMORT_PODWYZSZENIE_BUDYNKI_POGORSZONE: "art. 22i ust. 2 pkt 1 lit. a ustawy o PIT (współczynnik 1,2)",
+    AMORT_PODWYZSZENIE_BUDYNKI_ZLE: "art. 22i ust. 2 pkt 1 lit. b ustawy o PIT (współczynnik 1,4)",
+    AMORT_PODWYZSZENIE_INTENSYWNE: "art. 22i ust. 2 pkt 2 ustawy o PIT (współczynnik 1,4)",
+    AMORT_PODWYZSZENIE_SZYBKI_POSTEP: "art. 22i ust. 2 pkt 3 ustawy o PIT (współczynnik 2,0)",
     WNIP_OKRES_LICENCJA_PROGRAM: "art. 22m ust. 1 pkt 1 ustawy o PIT (licencja na programy komputerowe, prawa autorskie)",
     WNIP_OKRES_LICENCJA_FILM_EMISJA: "art. 22m ust. 1 pkt 2 ustawy o PIT (licencja na wyświetlanie filmów, emisję programów)",
     WNIP_OKRES_PRACE_ROZWOJOWE: "art. 22m ust. 1 pkt 3 ustawy o PIT (zakończone prace rozwojowe)",
