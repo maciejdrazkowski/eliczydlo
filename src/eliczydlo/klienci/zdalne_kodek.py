@@ -138,6 +138,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.jpk.st:WynikGeneracjiST",
     "eliczydlo.jpk.v7k:WynikGeneracjiV7K",
     "eliczydlo.jpk.v7m:WynikGeneracji",
+    "eliczydlo.klienci.polecenia:DaneKursuRokuCit",
     "eliczydlo.klienci.polecenia:DanePotwierdzeniaStawkiCit",
     "eliczydlo.klienci.polecenia:PodmiotRejestru",
     "eliczydlo.klienci.polecenia:WynikDomknieciaMiesiaca",
