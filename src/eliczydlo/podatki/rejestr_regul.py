@@ -321,6 +321,8 @@ LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
 #: reguła nie ma daty końca i liczy się do odwołania.
 VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
+VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
+VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -2413,6 +2415,39 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 2"),
         ),
     ),
+    Regula(
+        klucz=VAT_LATA_KOREKTY_SRODKA,
+        wartosc=Decimal("5"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (tekst jednolity Dz.U. 2026 "
+            "poz. 1263): korekta w ciągu 5 kolejnych lat, licząc od roku oddania do "
+            "użytkowania. Sprawdzone 16.12.2026 w tekście z ELI. Wcześniejszego brzmienia "
+            "ustępu nie przeglądano, więc data początku to wejście w życie ustawy z 2004 r."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 91 ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_LATA_KOREKTY_NIERUCHOMOSCI,
+        wartosc=Decimal("10"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (tekst jednolity Dz.U. 2026 "
+            "poz. 1263): w przypadku nieruchomości i praw wieczystego użytkowania gruntów "
+            "korekta w ciągu 10 lat, licząc od roku oddania do użytkowania. Sprawdzone "
+            "16.12.2026 w tekście z ELI. Wcześniejszego brzmienia ustępu nie przeglądano, "
+            "więc data początku to wejście w życie ustawy z 2004 r."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 91 ust. 2"),
+        ),
+    ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
     # Koniec okna to granica zmiany z Dz.U. 2026 poz. 1585, nie koniec
     # obowiązywania stawki — stawka 17% przechodzi na nowe brzmienie.
@@ -3386,6 +3421,11 @@ GDZIE_SZUKAC: dict[str, str] = {
     VAT_STAWKA_OBNIZONA_8: (
         "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
+    ),
+    VAT_LATA_KOREKTY_SRODKA: "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)",
+    VAT_LATA_KOREKTY_NIERUCHOMOSCI: (
+        "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości "
+        "i prawa wieczystego użytkowania gruntu)"
     ),
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",

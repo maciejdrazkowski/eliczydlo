@@ -34,10 +34,6 @@ UDZIAL_POJAZDU_MIESZANEGO = Decimal("0.5")
 #: (art. 91 ust. 2 ustawy o VAT). Próg jest wyłączny: 15 000 zł korekty nie daje.
 PROG_KORYGOWANIA_SRODKA = Decimal("15000")
 
-#: Liczba lat korekty wieloletniej, licząc od roku zmiany prawa do odliczenia
-#: (art. 91 ust. 2 ustawy o VAT).
-LATA_KOREKTY_SRODKA = 5
-
 #: Dni od terminu płatności, po których wierzyciel może skorygować podatek
 #: należny z tytułu nieściągalnej wierzytelności (art. 89a ust. 1 ustawy o VAT).
 DNI_ULGI_ZLE_DLUGI = 90
@@ -115,24 +111,35 @@ def korekta_proporcji_ust10(proporcja: Decimal, nieodliczony_w_roku: Decimal) ->
     return None
 
 
-def korekty_art91_ust7a(*, wartosc_netto: Decimal, vat: Decimal, rok_zmiany: int) -> dict[str, Decimal]:
+def korekty_art91_ust7a(
+    *,
+    wartosc_netto: Decimal,
+    vat: Decimal,
+    rok_oddania: int,
+    lata: int,
+    rok_zmiany: int,
+) -> dict[str, Decimal]:
     """Korekty podatku naliczonego środka trwałego przy zmianie prawa do odliczenia
     z zera na pełne (art. 91 ust. 2, 3 i 7a ustawy o VAT).
 
-    Korekta obejmuje pięć lat, począwszy od roku zmiany. Każdy rok koryguje się
-    w deklaracji za pierwszy okres następnego roku, więc wynik to słownik
-    `'RRRR-MM'` okresu (zawsze stycznia) na kwotę z danego roku. Kwota roczna to
-    jedna piąta VAT; ostatni rok bierze resztę po zaokrągleniu, żeby suma
-    równała się VAT. Wartość netto równa progowi albo niższa nie daje korekty."""
+    `lata` to okres korekty z rejestru reguł: 5, a 10 dla nieruchomości. Okres liczy się od
+    roku oddania do użytkowania, rok oddania jest pierwszym rokiem. Zmiana koryguje tylko lata
+    okresu, które nie są wcześniejsze niż rok zmiany; po końcu okresu korekty nie ma nic.
+    Roczna korekta to jedna `lata`-ta VAT, a każda rata idzie do deklaracji za pierwszy okres roku
+    następnego, więc kluczem wyniku jest `'RRRR-01'`. Ostatni rok okresu bierze resztę po
+    zaokrągleniu, żeby cały harmonogram sumował się do VAT, a częściowy harmonogram po
+    zmianie jest jego podzbiorem. Wartość netto równa progowi albo niższa nie daje korekty."""
     if wartosc_netto <= PROG_KORYGOWANIA_SRODKA or vat <= _ZERO:
         return {}
-    rata = (vat / LATA_KOREKTY_SRODKA).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    rata = (vat / lata).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    koniec_okresu = rok_oddania + lata
     wynik: dict[str, Decimal] = {}
     pozostalo = vat
-    for indeks in range(LATA_KOREKTY_SRODKA):
-        kwota = rata if indeks < LATA_KOREKTY_SRODKA - 1 else pozostalo
-        wynik[f"{rok_zmiany + indeks + 1:04d}-01"] = kwota
+    for rok in range(rok_oddania, koniec_okresu):
+        kwota = rata if rok < koniec_okresu - 1 else pozostalo
         pozostalo -= kwota
+        if rok >= rok_zmiany:
+            wynik[f"{rok + 1:04d}-01"] = kwota
     return wynik
 
 
