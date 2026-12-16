@@ -232,13 +232,14 @@ def sprawdz_pesel(pesel: str) -> str:
     return oczyszczony
 
 
-def normalizuj_stope(tekst: str) -> str:
+def normalizuj_stope(tekst: str, *, najmniejsza: Decimal, najwieksza: Decimal) -> str:
     """`'1,67'` -> `'1.67'`. Odmowa dla wszystkiego, co nie jest procentem
-    z najwyżej dwoma miejscami po przecinku i z zakresem (0, 10)."""
+    z najwyżej dwoma miejscami po przecinku i spoza zakresu z rejestru (w procentach)."""
     kanoniczna = tekst.strip().replace(",", ".")
-    if not _STOPA.fullmatch(kanoniczna) or not Decimal(0) < Decimal(kanoniczna) < Decimal(10):
+    if not _STOPA.fullmatch(kanoniczna) or not najmniejsza <= Decimal(kanoniczna) <= najwieksza:
         raise NieprawidloweDaneError(
-            f"Stopa wypadkowa „{tekst}” nie jest procentem z zakresu 0–10 (np. 1,67).",
+            f"Stopa wypadkowa „{tekst}” nie jest procentem z zakresu od {najmniejsza} do {najwieksza} % "
+            "(art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych, np. 1,67).",
             kod="place.stopa",
         )
     return kanoniczna

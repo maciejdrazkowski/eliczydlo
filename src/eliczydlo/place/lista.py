@@ -296,6 +296,21 @@ def narastajaco_osoby(
     )
 
 
+def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Dochod PIT (podstawa zaliczki po KUP i składkach) osoby z POZYCJI LIST ZATWIERDZONYCH,
+    narastająco w roku wypłaty. Od niego zależy, która część zaliczki wchodzi w 32 %
+    (art. 32 ust. 2 ustawy o PIT). Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
+    wiersze = conn.execute(
+        "SELECT p.podstawa_pit FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
+        "AND p.umowa_placowa_id IN "
+        "(SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?)",
+        (str(rok), ubezpieczony_id),
+    ).fetchall()
+    # Suma w Pythonie z Decimal, jak w `narastajaco_osoby`: SUM() w SQLite gubi grosze.
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
 def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> bool:
     """Czy umowa ma pozycję na jakiejkolwiek liście (roboczej lub zatwierdzonej) za ten miesiąc."""
     return (

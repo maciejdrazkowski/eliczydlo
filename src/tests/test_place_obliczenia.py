@@ -353,12 +353,21 @@ def test_zaliczka_nie_wychodzi_ujemna():
     assert w.zaliczka == Decimal("0")
 
 
-def test_brak_reguly_na_rok_2027_odmawia():
-    # Na 2027 r. ustawy budżetowej (FP, FS, FGŚP) nie ma — Stawki odmawiają
-    # `podatki.brak_reguly`, zamiast liczyć starą stawką.
+def test_brak_reguly_na_rok_2027_odmawia_tylko_przy_podstawie_er():
+    # Na 2027 r. ustawy budżetowej (FP, FS, FGŚP) nie ma: Stawki ich nie zgadują (`None`),
+    # a pozycja z podstawą E/R odmawia `podatki.brak_reguly`. Zlecenie tylko zdrowotne tych
+    # stawek nie potrzebuje i przechodzi.
+    stawki_2027 = obliczenia.Stawki.z_rejestru(date(2027, 1, 1))
+    assert stawki_2027.stawka_fp_fs is None
+    assert stawki_2027.stawka_fgsp is None
     with pytest.raises(PodatkiError) as blad:
-        obliczenia.Stawki.z_rejestru(date(2027, 1, 1))
+        _wylicz(pierwszy_dzien=date(2027, 1, 1), stawki=stawki_2027)
     assert blad.value.kod == "podatki.brak_reguly"
+    wynik = _wylicz(
+        pierwszy_dzien=date(2027, 1, 1), stawki=stawki_2027,
+        zakres=("zdrowotne",), stopa_wypadkowa=None,
+    )
+    assert wynik.fp_fs == Decimal("0")
 
 
 def test_stawki_licza_kwote_zmniejszajaca_z_rocznej():

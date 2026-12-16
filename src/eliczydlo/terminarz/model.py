@@ -476,6 +476,21 @@ def zus_iwa_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
     ]
 
 
+def zawiadomienie_stopy_roczne(lata_iwa: Sequence[int]) -> list[tuple[date, str]]:
+    """Zawiadomienie ZUS o stopie wypadkowej na rok następny (data ustawowa, opis) za lata ZUS-IWA:
+    płatnik z co najmniej 10 ubezpieczonymi dostaje stopę ustaloną przez ZUS, a ZUS zawiadamia o niej
+    nie później niż 20 kwietnia (art. 28 ust. 2 i art. 32 ust. 1 ustawy o ubezpieczeniach wypadkowych).
+    To termin urzędu, więc nie przesuwa się na dzień roboczy."""
+    return [
+        (
+            date(rok + 1, 4, 20),
+            f"Zawiadomienie ZUS o stopie wypadkowej na {rok + 1} r. (do 20 kwietnia, art. 32 ust. 1 "
+            "ustawy o ubezpieczeniach wypadkowych): wpisz stopę ze zawiadomienia w Płacach",
+        )
+        for rok in sorted(set(lata_iwa))
+    ]
+
+
 def pit11_roczny(lata_z_wyplata: Sequence[int]) -> list[tuple[date, str]]:
     """Terminy PIT-11 (data ustawowa, opis) za lata z zatwierdzoną wypłatą.
 

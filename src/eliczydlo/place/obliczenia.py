@@ -102,6 +102,7 @@ class Stawki:
     kup_podwyzszone: Decimal
     kup_procent_zlecenia: Decimal
     stawka_pit: Decimal
+    stawka_pit_ii: Decimal
     kwota_zmniejszajaca_miesieczna: Decimal
     minimalne_wynagrodzenie: Decimal
     prog_skali: Decimal
@@ -135,6 +136,7 @@ class Stawki:
             kup_podwyzszone=r.wartosc(r.KUP_PODWYZSZONE, na_dzien),
             kup_procent_zlecenia=r.wartosc(r.KUP_PROCENT_ZLECENIA, na_dzien),
             stawka_pit=r.wartosc(r.PIT_SKALA_STAWKA_I, na_dzien),
+            stawka_pit_ii=r.wartosc(r.PIT_SKALA_STAWKA_II, na_dzien),
             # 1/12 kwoty zmniejszającej (art. 32 ust. 6 ustawy o PIT, na
             # oświadczenie PIT-2); rok 3600 zł daje 300 zł miesięcznie.
             kwota_zmniejszajaca_miesieczna=_grosz(
@@ -190,6 +192,7 @@ def wylicz(
     pierwszy_dzien: date,
     stawki: Stawki,
     limit_er: Decimal | None = None,
+    dochod_narastajaco_przed: Decimal = ZERO,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -274,8 +277,24 @@ def wylicz(
     # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
     # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
     podstawa_pit = _zlote(brutto + zasilek_platnika - spoleczne_u - kwota_kup)
-    pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
-    zaliczka = max(ZERO, _zlote(podstawa_pit * stawki.stawka_pit - pomniejszenie))
+    # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
+    # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Kwota
+    # zmniejszająca (1/12 z oświadczenia PIT-2) dotyczy tylko miesiąca w całości w pierwszym
+    # przedziale, bo ust. 3 pkt 1 mówi o zaliczkach 12 %.
+    w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed))
+    nadwyzka_ponad_prog = podstawa_pit - w_pierwszym_przedziale
+    if nadwyzka_ponad_prog > ZERO:
+        pomniejszenie = ZERO
+    else:
+        pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
+    zaliczka = max(
+        ZERO,
+        _zlote(
+            w_pierwszym_przedziale * stawki.stawka_pit
+            + nadwyzka_ponad_prog * stawki.stawka_pit_ii
+            - pomniejszenie
+        ),
+    )
     netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
 
     e_p = _grosz(podstawa_er * stawki.udzial_emerytalny_platnika) \

@@ -824,14 +824,18 @@ def _sprawdz_stope(
     stopa_tekst: str,
     podstawa: str,
 ) -> tuple[date, date | None, str]:
-    stopa = kartoteka.normalizuj_stope(stopa_tekst)
+    od = _data(obowiazuje_od_tekst, "Obowiązuje od")
+    stopa = kartoteka.normalizuj_stope(
+        stopa_tekst,
+        najmniejsza=rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN, od) * 100,
+        najwieksza=rejestr_regul.wartosc(rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX, od) * 100,
+    )
     if not podstawa.strip():
         raise NieprawidloweDaneError(
             "Podaj źródło stopy (" + PODPOWIEDZ_ZRODLA_STOPY + "). Stopa bez źródła "
             "nie trafia do programu.",
             kod="place.stopa",
         )
-    od = _data(obowiazuje_od_tekst, "Obowiązuje od")
     do = _data_do(obowiazuje_do_tekst, "Obowiązuje do")
     if do is not None and do < od:
         raise NieprawidloweDaneError(
@@ -1083,39 +1087,21 @@ def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date)
 def _narastajaco(
     conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: int, rok_naleznosci: int
 ) -> tuple[Decimal, Decimal]:
-    """(przychody, podstawa E+R) osoby z ZATWIERDZONYCH list. Przychody narastają
-    według roku WYPŁATY (przychód powstaje w dniu wypłaty), podstawa według roku
-    MIESIĄCA NALEŻNOŚCI (składka jest za miesiąc należności) — przy wypłacie
-    w styczniu za grudzień to dwa różne roczniki."""
-    przychod, _ = lista_plac.narastajaco_osoby(
-        conn, umowa.ubezpieczony_id, rok=rok_wyplaty, wedlug="data_wyplaty"
-    )
+    """(podstawa E+R, dochód PIT) osoby z ZATWIERDZONYCH list. Podstawa E+R według roku
+    MIESIĄCA NALEŻNOŚCI (składka jest za miesiąc należności), dochód PIT według roku WYPŁATY
+    (zaliczka narasta od początku roku podatkowego, art. 32 ust. 2 ustawy o PIT)."""
     _, podstawa = lista_plac.narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=rok_naleznosci, wedlug="miesiac_naleznosci"
     )
-    return przychod, podstawa
+    dochod = lista_plac.dochod_pit_narastajaco_osoby(
+        conn, umowa.ubezpieczony_id, rok=rok_wyplaty
+    )
+    return podstawa, dochod
 
 
-def _sprawdz_progi(
-    *,
-    przychod: Decimal,
-    podstawa_er: Decimal,
-    prog_skali: Decimal,
-    ograniczenie_roczne: Decimal,
-    rok: int,
-) -> None:
-    """Progi kwotowe narastająco w roku: próg skali dla przychodów (art. 32
-    ust. 1 ustawy o PIT) i roczne ograniczenie podstawy E/R — 30-krotność
-    (art. 19 ust. 1 u.s.u.s.). Obie odmowy nazywają kwotę narastającą; pełne
-    liczenie ponad progami (32%/koniec naliczania składek) to późniejsza warstwa."""
-    if przychod > prog_skali:
-        raise NieprawidloweDaneError(
-            f"Przychody tej osoby w roku {rok} po dodaniu pozycji wyniosłyby "
-            f"{przychod} zł i przekroczyły próg skali {prog_skali} zł "
-            "(art. 32 ust. 1 ustawy o PIT). Program nie liczy zaliczki z dwiema "
-            "stawkami — rozliczenie ponad progiem jest poza zakresem.",
-            kod="place.prog",
-        )
+def _sprawdz_progi(*, podstawa_er: Decimal, ograniczenie_roczne: Decimal, rok: int) -> None:
+    """Roczne ograniczenie podstawy E/R, 30-krotność (art. 19 ust. 1 u.s.u.s.). Próg skali
+    dla przychodów nie odmawia: zaliczkę nad progiem liczy `place.obliczenia` (art. 32 ust. 2)."""
     if podstawa_er > ograniczenie_roczne:
         # Pozycja dostaje tylko resztę limitu, więc wyjście ponad niego oznacza, że inna
         # lista zatwierdzona w międzyczasie zużyła ten limit.
@@ -1232,6 +1218,7 @@ def _licz_pozycje(
     rok_wyplaty: int,
     podstawa_etatu: Decimal | None,
     godziny: Decimal | None,
+    dolicz_wlasciciela: bool,
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
     wyliczenie. Zwraca kwoty po zaokrągleniach."""
@@ -1262,19 +1249,11 @@ def _licz_pozycje(
 
     stopa: Decimal | None = None
     if "wypadkowe" in umowa.zakres:
-        # Stopa obowiązująca na koniec miesiąca należności: pozycja liczy
-        # składki za cały ten miesiąc, więc podstawą jest stan stopy na jego
-        # koniec. Brak stopy to odmowa, nie domyślna stawka.
-        zapis = kartoteka.stopa_na_dzien(conn, ostatni)
-        if zapis is None:
-            raise NieprawidloweDaneError(
-                f"Nie ma stopy wypadkowej płatnika obowiązującej na dzień "
-                f"{ostatni.isoformat()}. Dopisz stopę (CLI: `place stopa-wypadkowa "
-                "dodaj`) ze źródłem — składka wypadkowa płatnika bez stopy nie "
-                "wychodzi z liczenia.",
-                kod="place.stopa",
-            )
-        stopa = Decimal(zapis.stopa) / Decimal(100)
+        # Stopa na cały miesiąc należności: do dziewięciu ubezpieczonych z rozporządzenia, od
+        # dziesięciu z kartoteki (art. 28 ust. 1 i 2 ustawy wypadkowej). Brak stopy to odmowa.
+        stopa = podatki_skladki_spoleczne.stopa_wypadkowa_platnika(
+            conn, pierwszy, dolicz_wlasciciela=dolicz_wlasciciela
+        )
 
     if wynagrodzenie_chorobowe > brutto:
         raise NieprawidloweDaneError(
@@ -1288,7 +1267,7 @@ def _licz_pozycje(
     # Narastanie roku ze zatwierdzonych list: przychód według roku wypłaty podaje wołający.
     # Podstawa emerytalna i rentowa dostaje tylko resztę rocznego limitu, a nadwyżka nie idzie
     # do składek emerytalnej i rentowej (art. 19 ust. 1 u.s.u.s.).
-    przychod_zatw, podstawa_zatw = _narastajaco(
+    podstawa_zatw, dochod_zatw = _narastajaco(
         conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
     )
     wynik = obliczenia.wylicz(
@@ -1304,11 +1283,10 @@ def _licz_pozycje(
         pierwszy_dzien=pierwszy,
         stawki=stawki,
         limit_er=max(Decimal(0), stawki.ograniczenie_roczne - podstawa_zatw),
+        dochod_narastajaco_przed=dochod_zatw,
     )
     _sprawdz_progi(
-        przychod=przychod_zatw + brutto + zasilek_platnika,
         podstawa_er=podstawa_zatw + wynik.podstawa_er,
-        prog_skali=stawki.prog_skali,
         ograniczenie_roczne=stawki.ograniczenie_roczne,
         rok=pierwszy.year,
     )
@@ -1371,7 +1349,7 @@ def dodaj_pozycje_listy_plac(
     etatem) i `godziny_tekst` (zlecenie) są wejściem pozycji, wymaganym tylko tam, gdzie przepis je
     wymaga. Odmowy: lista
     zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, zlecenie
-    pod ryczałtem, brak stopy, brak reguły na rok, progi narastająco, data rachunku
+    pod ryczałtem, brak stopy, brak reguły na rok, 30-krotność narastająco, data rachunku
     przy wynagrodzeniu pracownika. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
     i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
@@ -1422,6 +1400,7 @@ def dodaj_pozycje_listy_plac(
         rok_wyplaty=lista.data_wyplaty.year,
         podstawa_etatu=podstawa_etatu,
         godziny=godziny,
+        dolicz_wlasciciela=cfg.forma_prawna == "jdg",
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -2455,7 +2434,7 @@ def zatwierdz_liste_plac(
     # Progi sprawdzają się PO ARZYSTAĄCO osobno dla każdej osoby listy:
     # stan z zatwierdzonych list (ta lista jest jeszcze robocza) plus jej
     # pozycje z tej listy.
-    po_osobie: dict[int, tuple[Decimal, Decimal]] = {}
+    po_osobie: dict[int, Decimal] = {}
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None:
@@ -2472,25 +2451,15 @@ def zatwierdz_liste_plac(
                 kod="place.kod",
             )
         _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
-        przychod, podstawa = po_osobie.get(
-            umowa.ubezpieczony_id, (Decimal(0), Decimal(0))
-        )
         po_osobie[umowa.ubezpieczony_id] = (
-            przychod + pozycja.brutto + pozycja.zasilek_platnika,
-            podstawa + pozycja.podstawa_er,
+            po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_er
         )
-    for ubezpieczony_id, (przychod, podstawa) in po_osobie.items():
-        przychod_zatw, podstawa_zatw = lista_plac.narastajaco_osoby(
+    for ubezpieczony_id, podstawa in po_osobie.items():
+        _, podstawa_zatw = lista_plac.narastajaco_osoby(
             conn, ubezpieczony_id, rok=pierwszy.year, wedlug="miesiac_naleznosci"
         )
-        # Przychód narasta według roku wypłaty, podstawa według roku należności.
-        przychod_wyplaty, _ = lista_plac.narastajaco_osoby(
-            conn, ubezpieczony_id, rok=lista.data_wyplaty.year, wedlug="data_wyplaty"
-        )
         _sprawdz_progi(
-            przychod=przychod_wyplaty + przychod,
             podstawa_er=podstawa_zatw + podstawa,
-            prog_skali=stawki.prog_skali,
             ograniczenie_roczne=stawki.ograniczenie_roczne,
             rok=pierwszy.year,
         )

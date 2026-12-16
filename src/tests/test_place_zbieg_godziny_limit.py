@@ -16,7 +16,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import obliczenia
@@ -342,6 +342,33 @@ def test_iwa_dla_platnika_z_10_ubezpieczonymi_za_2027(tmp_path, conn, kontekst):
     terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2028, 1, 10))
     iwa = [t for t in terminy if "ZUS-IWA za 2027" in t.opis]
     assert [t.data for t in iwa] == [date(2028, 1, 31)]
+
+
+def test_zawiadomienie_o_stopie_do_20_kwietnia_po_zus_iwa(tmp_path, conn, kontekst):
+    # 10 osób w 2027 r.: stopę na 2028 r. ustala ZUS i zawiadamia o niej do 20 kwietnia 2028 r.
+    # (art. 28 ust. 2 i art. 32 ust. 1 ustawy wypadkowej). 20.04.2028 to czwartek, bez przesunięcia.
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 10)
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2028, 1, 10))
+    zawiadomienia = [t for t in terminy if "Zawiadomienie ZUS o stopie wypadkowej na 2028" in t.opis]
+    assert [t.data for t in zawiadomienia] == [date(2028, 4, 20)]
+
+
+def test_od_10_ubezpieczonych_bez_wpisanej_stopy_odmawia(tmp_path, conn, kontekst):
+    # Od 10 ubezpieczonych stopa wypadkowa jest ustalana przez ZUS (art. 28 ust. 2 ustawy wypadkowej),
+    # więc stopy z rozporządzenia tu nie wolno wziąć. Bez wpisanej stopy na koniec miesiąca
+    # pozycja odmawia i nic nie zapisuje.
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 10)
+    umowa_id = conn.execute("SELECT id FROM umowa_placowa ORDER BY id LIMIT 1").fetchone()[0]
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    with pytest.raises(PodatkiError, match="ustalona przez") as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="6000", godziny_tekst="100",
+        )
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
 
 
 def test_iwa_nie_powstaje_przy_9_ubezpieczonych(tmp_path, conn, kontekst):

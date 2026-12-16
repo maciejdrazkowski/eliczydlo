@@ -7,6 +7,7 @@ Dane fikcyjne: PESEL-e mają poprawną cyfrę kontrolną, nazwiska wymyślone.
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal
 from datetime import date
 
 import pytest
@@ -365,11 +366,15 @@ def test_granice_miesiaca_i_zly_okres():
         kartoteka.granice_miesiaca("11/2026")
 
 
-def test_normalizacja_stopy():
-    assert kartoteka.normalizuj_stope("1,67") == "1.67"
-    for zla in ("0", "10", "abc", "1.234", ""):
+def test_normalizacja_stopy_w_zakresie_0_40_do_8_12():
+    # Zakres z art. 22 ust. 1 pkt 4 u.s.u.s. (0,40 % do 8,12 %): granice przechodzą, poza nimi odmowa.
+    zakres = {"najmniejsza": Decimal("0.40"), "najwieksza": Decimal("8.12")}
+    assert kartoteka.normalizuj_stope("1,67", **zakres) == "1.67"
+    assert kartoteka.normalizuj_stope("0,40", **zakres) == "0.40"
+    assert kartoteka.normalizuj_stope("8,12", **zakres) == "8.12"
+    for zla in ("0,39", "8,13", "0", "10", "abc", "1.234", ""):
         with pytest.raises(NieprawidloweDaneError):
-            kartoteka.normalizuj_stope(zla)
+            kartoteka.normalizuj_stope(zla, **zakres)
 
 
 # Daty w PESEL (fikcyjne numery z poprawną sumą kontrolną, daty policzone i sprawdzone

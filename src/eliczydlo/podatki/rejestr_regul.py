@@ -322,7 +322,11 @@ ZUS_KWOTA_OGRANICZENIA_ROCZNEJ = "zus_kwota_ograniczenia_rocznej"
 ZUS_STAWKA_EMERYTALNA = "zus_stawka_emerytalna"
 ZUS_STAWKA_RENTOWA = "zus_stawka_rentowa"
 ZUS_STAWKA_CHOROBOWA = "zus_stawka_chorobowa"
-ZUS_STAWKA_WYPADKOWA_DZIALALNOSC = "zus_stawka_wypadkowa_dzialalnosc"
+ZUS_NAJWYZSZA_STOPA_WYPADKOWA = "zus_najwyzsza_stopa_wypadkowa"
+#: Zakres stopy składki wypadkowej płatnika, który program przyjmuje przy wpisie (art. 22 ust. 1 pkt 4
+#: ustawy o systemie ubezpieczeń społecznych).
+ZUS_STOPA_WYPADKOWA_MIN = "zus_stopa_wypadkowa_min"
+ZUS_STOPA_WYPADKOWA_MAX = "zus_stopa_wypadkowa_max"
 #: Dolna granica podstawy preferencyjnej jako udział w minimalnym
 #: wynagrodzeniu (art. 18a ust. 1 u.s.u.s.).
 ZUS_PREFERENCYJNE_MINIMUM_UDZIAL = "zus_preferencyjne_minimum_udzial"
@@ -912,35 +916,45 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 3"),
         ),
     ),
-    # Stawka wypadkowa płatnika z do 9 ubezpieczonymi: 50% najwyższej stopy dla
-    # grup działalności (art. 28 ust. 1 ustawy wypadkowej). Od 10 ubezpieczonych
-    # stopę ustala ZUS (art. 28 ust. 2), więc tę wartość bierze się tylko przy
-    # dziewięciu albo mniej. Najwyższa stopa grupy w obecnym t.j. rozporządzenia
-    # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026) ogłasza zryczałtowaną
-    # stawkę 1,67% obowiązującą od 1.04.2018 —
-    # tę ogłoszoną wartość koduje program, a rozjazd 1,665 vs 1,67
-    # odnotowano w WYNIK do potwierdzenia.
+    # Najwyższa stopa grup działalności, z której płatnik do 9 ubezpieczonych ma 50 %
+    # (art. 28 ust. 1 ustawy wypadkowej). W załączniku nr 2 do rozporządzenia (t.j. Dz.U. 2025
+    # poz. 1874) najwyższa stopa to 3,33 % (B-05, B-09). Data od 1.04.2018 jak wcześniej przyjmowana
+    # stawka: t.j. nie podaje wcześniejszego stanu.
     Regula(
-        klucz=ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
-        wartosc=Decimal("0.0167"),
+        klucz=ZUS_NAJWYZSZA_STOPA_WYPADKOWA,
+        wartosc=Decimal("0.0333"),
         obowiazuje_od=date(2018, 4, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 28 ust. 1 ustawy z 30.10.2002 r. o ubezpieczeniu "
-            "społecznym z tytułu wypadków przy pracy i chorób zawodowych "
-            "(t.j. Dz.U. 2025 poz. 1644) — 50% najwyższej stopy dla grup "
-            "działalności; § 2 i załącznik nr 2 rozporządzenia MPiPS w "
-            "sprawie różnicowania stopy procentowej składki wypadkowej "
-            "(t.j. Dz.U. 2025 poz. 1874) podają najwyższą stopę 3,33%; "
-            "ZUS, poradnik „Ustalanie stopy procentowej składki na "
-            "ubezpieczenie wypadkowe”, stan prawny 1.01.2026 (zus.pl): "
-            "„stopa zryczałtowana ... od 1 kwietnia 2018 r. wynosi 1,67%”. "
-            "Sprawdzone 06.12.2026 (t.j. obu aktów i poradnik pobrane)"
+            "art. 28 ust. 1 ustawy z 30.10.2002 r. o ubezpieczeniu społecznym z tytułu wypadków "
+            "przy pracy i chorób zawodowych (t.j. Dz.U. 2025 poz. 1644): 50 % najwyższej stopy dla "
+            "grup działalności; § 3 i załącznik nr 2 rozporządzenia (t.j. Dz.U. 2025 poz. 1874): "
+            "najwyższa stopa 3,33 %; tekst t.j. sprawdzony w tej pracy"
         ),
         podstawy=(
             Podstawa("DU/2002/1673", "art. 28 ust. 1"),
             Podstawa("DU/2002/1692", "§ 6 ust. 2"),
         ),
+    ),
+    # Zakres stopy płatnika przy wpisie: 0,40 % do 8,12 % (art. 22 ust. 1 pkt 4 ustawy o systemie
+    # ubezpieczeń społecznych, t.j. Dz.U. 2026 poz. 1474). Brzmienia z wcześniejszych lat nie
+    # sprawdzono, więc zakres liczy się od wejścia ustawy (1.01.1999), by nie odrzucać wpisów za lata
+    # wcześniejsze.
+    Regula(
+        klucz=ZUS_STOPA_WYPADKOWA_MIN,
+        wartosc=Decimal("0.0040"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 1474): od 0,40 %",
+        podstawy=(Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 4"),),
+    ),
+    Regula(
+        klucz=ZUS_STOPA_WYPADKOWA_MAX,
+        wartosc=Decimal("0.0812"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 1474): do 8,12 %",
+        podstawy=(Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 4"),),
     ),
     # Dolna granica podstawy preferencyjnej (art. 18a ust. 1 u.s.u.s.).
     Regula(
@@ -2190,11 +2204,12 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych "
         "(stawka chorobowa 2,45%)"
     ),
-    ZUS_STAWKA_WYPADKOWA_DZIALALNOSC: (
+    ZUS_NAJWYZSZA_STOPA_WYPADKOWA: (
         "art. 28 ust. 1 ustawy wypadkowej (50% najwyższej stopy grup) i "
-        "rozporządzenie o różnicowaniu stopy wypadkowej; stawka "
-        "zryczałtowana ogłoszona w poradniku ZUS"
+        "załącznik nr 2 rozporządzenia o różnicowaniu stopy wypadkowej"
     ),
+    ZUS_STOPA_WYPADKOWA_MIN: "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (od 0,40 %)",
+    ZUS_STOPA_WYPADKOWA_MAX: "art. 22 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (do 8,12 %)",
     ZUS_PREFERENCYJNE_MINIMUM_UDZIAL: (
         "art. 18a ust. 1 ustawy o systemie ubezpieczeń społecznych "
         "(dolna granica podstawy preferencyjnej)"

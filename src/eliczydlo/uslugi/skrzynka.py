@@ -873,6 +873,11 @@ def _terminy_iwa(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, st
     return terminarz_model.zus_iwa_roczny(place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj))
 
 
+def _terminy_zawiadomienia_stopy(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+    """Zawiadomienie ZUS o stopie na rok następny za każdy rok ZUS-IWA (płatnik od 10 ubezpieczonych)."""
+    return terminarz_model.zawiadomienie_stopy_roczne(place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj))
+
+
 def _terminy_pit11_na_wniosek(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin PIT-11 po wniosku pracownika (art. 39 ust. 2 ustawy o PIT) dla każdego wniosku,
     na który informacja za ten rok jeszcze nie wyszła."""
@@ -924,6 +929,7 @@ def _terminy_spolki(
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
+    nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
@@ -1911,7 +1917,9 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.ZUS_STAWKA_EMERYTALNA,
         rejestr_regul.ZUS_STAWKA_RENTOWA,
         rejestr_regul.ZUS_STAWKA_CHOROBOWA,
-        rejestr_regul.ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
+        rejestr_regul.ZUS_NAJWYZSZA_STOPA_WYPADKOWA,
+        rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN,
+        rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX,
         rejestr_regul.ZUS_PREFERENCYJNE_MINIMUM_UDZIAL,
         rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
         rejestr_regul.FP_STAWKA,

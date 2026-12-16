@@ -909,14 +909,10 @@ def _dane_platnika(
                 "zgłoszonymi nie ma czego zgłosić.",
                 kod="zus.dra_rca_brak_listy",
             )
-    _, ostatni = place_kartoteka.granice_miesiaca(miesiac)
-    stopa = place_kartoteka.stopa_na_dzien(conn, ostatni)
-    if stopa is None:
-        raise NieprawidloweDaneError(
-            f"Brak stopy wypadkowej obowiązującej {ostatni.isoformat()} (koniec "
-            "miesiąca należności). Program nie zgaduje stopy: zapisz ją w Płacach.",
-            kod="zus.dra_rca_brak_stopy",
-        )
+    pierwszy, _ = place_kartoteka.granice_miesiaca(miesiac)
+    stopa = podatki_skladki_spoleczne.stopa_wypadkowa_platnika(
+        conn, pierwszy, dolicz_wlasciciela=cfg.forma_prawna == "jdg"
+    ) * 100
     zbiory, fp_fs, fgsp = _osoby_do_rca(conn, miesiac, zatwierdzone)
     # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
     # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
@@ -995,7 +991,7 @@ def _dane_platnika(
         regon=cfg.firma_regon,
         nazwa_skrocona=nazwa_skrocona,
         platnik_osoba=platnik_osoba,
-        stopa_wypadkowa=f"{Decimal(stopa.stopa):.2f}",
+        stopa_wypadkowa=f"{stopa:.2f}",
         fp_fs=fp_fs,
         fgsp=fgsp,
         osoby=osoby,
