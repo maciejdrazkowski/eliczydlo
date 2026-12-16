@@ -4477,6 +4477,77 @@ def dodaj_nkup_reczny(
     )
 
 
+def _emisja_co2(tekst: str) -> int | None:
+    """Emisja CO2 z pola formularza: pusta to brak (None), inaczej liczba całkowita g/km."""
+    surowy = tekst.strip()
+    if not surowy:
+        return None
+    if not surowy.isdigit():
+        raise NieprawidloweDaneError(
+            f"Emisja CO2 „{tekst}” nie jest liczbą całkowitą w g/km.", kod="ksiegi.emisja_co2"
+        )
+    return int(surowy)
+
+
+def ustaw_dane_samochodu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id: int,
+    emisja_co2_tekst: str,
+    naped: str,
+) -> None:
+    """Rodzaj napędu i emisja CO2 samochodu spółki dla okna i strony (CLI woła tę samą
+    funkcję domenową wprost). Emisja przychodzi jako napis i jest parsowana tutaj."""
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=srodek_trwaly_id,
+        emisja_co2=_emisja_co2(emisja_co2_tekst),
+        naped=naped,
+    )
+
+
+def ujmij_koszt_samochodu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_obrotowy_id: int,
+    data_tekst: str,
+    rodzaj: str,
+    kwota_tekst: str,
+    opis: str,
+    naped: str | None = None,
+    emisja_co2_tekst: str = "",
+    wartosc_tekst: str = "",
+    czesc_tekst: str = "",
+) -> int:
+    """Nkup z limitu kosztu samochodu, leasing (pkt 49a) albo używanie (pkt 51), dla okna i
+    strony. Daty i kwoty przychodzą jako napisy; pola leasingu są puste przy używaniu.
+    Zwraca id różnicy."""
+    try:
+        data_ujecia = date.fromisoformat(data_tekst)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data ujęcia „{data_tekst}” ma postać RRRR-MM-DD.", kod="cit.samochod_okres"
+        ) from None
+    return uslugi_cit.ujmij_nkup_samochodu(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_obrotowy_id,
+        data_ujecia=data_ujecia,
+        rodzaj=rodzaj,
+        kwota=parsuj_kwote(kwota_tekst),
+        opis=opis,
+        naped=naped or None,
+        emisja_co2=_emisja_co2(emisja_co2_tekst),
+        wartosc_samochodu=parsuj_kwote(wartosc_tekst) if wartosc_tekst.strip() else None,
+        czesc_objeta_limitem=parsuj_kwote(czesc_tekst) if czesc_tekst.strip() else None,
+    )
+
+
 def wydruk_listy_plac(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
 ) -> str:

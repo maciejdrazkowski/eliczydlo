@@ -11,6 +11,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
+from collections.abc import Mapping
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import KpirError
@@ -372,10 +373,11 @@ def koszt_samochodu(
     return (kwota * udzial).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
-def koszt_uzywania_samochodu_mieszany(kwota: Decimal, na_dzien: date) -> Decimal:
-    """Koszt używania samochodu w użytku mieszanym (art. 23 ust. 1 pkt 46a): 25 % wydatku
-    nie jest kosztem, więc koszt to pozostałe 75 %."""
-    wylaczony = rejestr_regul.wartosc(rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A, na_dzien)
+def koszt_uzywania_samochodu_mieszany(kwota: Decimal, na_dzien: date, klucz_udzialu: str) -> Decimal:
+    """Koszt używania samochodu w użytku mieszanym: 25 % wydatku nie jest kosztem, więc koszt to
+    pozostałe 75 %. Klucz wskazuje wołający: PIT pkt 46a (`SAMOCHOD_UDZIAL_WYLACZONY_46A`) albo
+    CIT pkt 51 (`CIT_SAMOCHOD_UDZIAL_WYLACZONY_51`)."""
+    wylaczony = rejestr_regul.wartosc(klucz_udzialu, na_dzien)
     return (kwota * (Decimal("1") - wylaczony)).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
@@ -402,14 +404,21 @@ class LeasingSamochodu:
     czesc_objeta_limitem: Decimal
 
 
-def koszt_leasingu_samochodu(kwota: Decimal, leasing: LeasingSamochodu, na_dzien: date) -> Decimal:
-    """Koszt opłaty po ograniczeniu z art. 23 ust. 1 pkt 47a: część objęta limitem razy
-    (1 − udział limitu) nie wchodzi do kosztu. Udział liczy `udzial_limitu_samochodu`, tak jak
-    odpis z pkt 4, więc limit to 225 000, 150 000 albo 100 000 zł zależnie od kategorii."""
-    if leasing.kategoria not in KATEGORIE_SAMOCHODU:
+def koszt_leasingu_samochodu(
+    kwota: Decimal,
+    leasing: LeasingSamochodu,
+    na_dzien: date,
+    klucze_kategorii: Mapping[str, str],
+) -> Decimal:
+    """Koszt opłaty po ograniczeniu z art. 23 ust. 1 pkt 47a (PIT) albo pkt 49a (CIT): część
+    objęta limitem razy (1 − udział limitu) nie wchodzi do kosztu. Udział liczy
+    `udzial_limitu_samochodu`, tak jak odpis z pkt 4, więc limit to 225 000, 150 000 albo
+    100 000 zł zależnie od kategorii. `klucze_kategorii` mapuje a, b, c na klucze rejestru
+    danego podatku (PIT: `KATEGORIE_SAMOCHODU`, CIT: `podatki.cit.KLUCZE_LIMITU_CIT`)."""
+    if leasing.kategoria not in klucze_kategorii:
         raise ValueError(
             f"Nieznana kategoria samochodu {leasing.kategoria!r}. Dozwolone: "
-            f"{', '.join(KATEGORIE_SAMOCHODU)}."
+            f"{', '.join(klucze_kategorii)}."
         )
     if not (Decimal("0") <= leasing.czesc_objeta_limitem <= kwota):
         raise ValueError(
@@ -417,7 +426,7 @@ def koszt_leasingu_samochodu(kwota: Decimal, leasing: LeasingSamochodu, na_dzien
             f"opłaty ({kwota} zł) i nie może być ujemna."
         )
     udzial = udzial_limitu_samochodu(
-        leasing.wartosc_samochodu, KATEGORIE_SAMOCHODU[leasing.kategoria], na_dzien
+        leasing.wartosc_samochodu, klucze_kategorii[leasing.kategoria], na_dzien
     )
     poza_kosztem = (leasing.czesc_objeta_limitem * (Decimal("1") - udzial)).quantize(
         _GROSZ, rounding=ROUND_HALF_UP

@@ -109,6 +109,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "miesiac": miesiac or "",
         "okres_id": "" if okres_id is None else str(okres_id),
         "token_nkup": operacje.nowy_token(),
+        "token_nkup_samochodu": operacje.nowy_token(),
         "token_stawka": operacje.nowy_token(),
         "zaliczka": None,
         "roczne": None,
@@ -212,6 +213,49 @@ def dodaj_nkup(
             return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "cit_nkup_reczny", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
+
+
+@router.post("/cit/samochod/nkup")
+def dodaj_nkup_samochodu(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    data_ujecia: str = Form(""),
+    rodzaj: str = Form(""),
+    kwota: str = Form(""),
+    opis: str = Form(""),
+    naped: str = Form(""),
+    emisja_co2: str = Form(""),
+    wartosc: str = Form(""),
+    czesc: str = Form(""),
+) -> Response:
+    """Nkup z limitu kosztu samochodu osobowego (leasing pkt 49a, używanie pkt 51). Napisy idą
+    wprost do adaptera, ta sama funkcja co CLI i okno; odmowa usługi wraca komunikatem i nic
+    nie zapisuje."""
+    if not okres_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_roznicy = polecenia.ujmij_koszt_samochodu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: nkup z limitu samochodu ({rodzaj})"),
+                okres_obrotowy_id=int(okres_id),
+                data_tekst=data_ujecia,
+                rodzaj=rodzaj,
+                kwota_tekst=kwota,
+                opis=opis,
+                naped=naped or None,
+                emisja_co2_tekst=emisja_co2,
+                wartosc_tekst=wartosc,
+                czesc_tekst=czesc,
+            )
+            return {"tekst": f"Ujęto nkup z limitu samochodu (różnica nr {id_roznicy})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
 
 

@@ -1356,6 +1356,53 @@ def _polecenie_ksiegi_amortyzacja_stawka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
+    """`ksiegi amortyzacja samochod`: rodzaj napędu i emisja CO2 samochodu osobowego społki
+    (limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT)."""
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ksiegi.ustaw_dane_samochodu(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi amortyzacja samochod {args.srodek}"),
+            srodek_trwaly_id=args.srodek,
+            emisja_co2=args.emisja_co2,
+            naped=args.naped,
+        )
+    finally:
+        conn.close()
+    print(f"Składnik {args.srodek}: napęd {args.naped}, emisja CO2 {args.emisja_co2 or 'brak'} g/km.")
+    return 0
+
+
+def _polecenie_cit_samochod_nkup(args: argparse.Namespace) -> int:
+    """`cit samochod nkup`: nkup z limitu kosztu samochodu osobowego, leasing (pkt 49a) albo
+    używanie (pkt 51). Program liczy nadwyżkę, człowiek podaje dane umowy i samochodu."""
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        roznica_id = uslugi_cit.ujmij_nkup_samochodu(
+            conn,
+            kontekst=_kontekst(cfg, f"cit samochod nkup {args.rodzaj}"),
+            okres_id=args.okres,
+            data_ujecia=date.fromisoformat(args.data),
+            rodzaj=args.rodzaj,
+            kwota=parsuj_kwote(args.kwota),
+            opis=args.opis,
+            naped=args.naped,
+            emisja_co2=args.emisja_co2,
+            wartosc_samochodu=None if args.wartosc is None else parsuj_kwote(args.wartosc),
+            czesc_objeta_limitem=None if args.czesc is None else parsuj_kwote(args.czesc),
+        )
+    finally:
+        conn.close()
+    print(f"Ujęto nkup z limitu samochodu ({args.rodzaj}) jako różnica nr {roznica_id}.")
+    return 0
+
+
 def _polecenie_ksiegi_amortyzacja_plan(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -12055,6 +12102,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    ksiegi_amortyzacja_samochod = ksiegi_amortyzacja_sub.add_parser(
+        "samochod", help="rodzaj napędu i emisja CO2 samochodu osobowego (limit odpisu CIT)"
+    )
+    ksiegi_amortyzacja_samochod.add_argument("--srodek", type=int, required=True)
+    ksiegi_amortyzacja_samochod.add_argument(
+        "--naped", required=True, choices=["spalinowy", "elektryczny", "wodorowy"]
+    )
+    ksiegi_amortyzacja_samochod.add_argument(
+        "--emisja-co2",
+        type=int,
+        default=None,
+        metavar="G_NA_KM",
+        help="tylko dla napędu spalinowego: emisja CO2 silnika w g/km",
+    )
+
     ksiegi_amortyzacja_plan = ksiegi_amortyzacja_sub.add_parser(
         "plan",
         help="plan odpisów składnika: rata bilansowa i podatkowa obok siebie",
@@ -12378,6 +12440,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     cit_roznica_lista = cit_roznica_sub.add_parser("lista", help="ewidencja różnic okresu")
     cit_roznica_lista.add_argument("--okres", type=int, required=True)
+
+    cit_samochod_parser = cit_sub.add_parser(
+        "samochod", help="koszt samochodu osobowego: nkup z limitu CIT (pkt 49a i 51)"
+    )
+    cit_samochod_sub = cit_samochod_parser.add_subparsers(dest="cit_samochod_polecenie")
+    cit_samochod_nkup = cit_samochod_sub.add_parser(
+        "nkup", help="ujmij nkup z limitu: leasing (pkt 49a) albo używanie (pkt 51)"
+    )
+    cit_samochod_nkup.add_argument("--okres", type=int, required=True)
+    cit_samochod_nkup.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    cit_samochod_nkup.add_argument("--rodzaj", required=True, choices=["leasing", "uzywanie"])
+    cit_samochod_nkup.add_argument("--kwota", required=True, help="koszt netto w złotych, zawsze DODATNI")
+    cit_samochod_nkup.add_argument("--opis", required=True)
+    cit_samochod_nkup.add_argument(
+        "--naped", choices=["spalinowy", "elektryczny", "wodorowy"], default=None,
+        help="leasing: rodzaj napędu samochodu",
+    )
+    cit_samochod_nkup.add_argument(
+        "--emisja-co2", type=int, default=None, metavar="G_NA_KM",
+        help="leasing spalinowego: emisja CO2 silnika w g/km",
+    )
+    cit_samochod_nkup.add_argument(
+        "--wartosc", default=None, help="leasing: wartość samochodu w złotych"
+    )
+    cit_samochod_nkup.add_argument(
+        "--czesc", default=None,
+        help="leasing: część opłaty objęta limitem (spłata wartości z harmonogramu, ust. 5c; przy najmie cała opłata)",
+    )
 
     cit_zaliczka = cit_sub.add_parser(
         "zaliczka", help="zaliczka CIT narastająco do wskazanego miesiąca"
@@ -15799,6 +15889,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "amortyzacja":
             if args.ksiegi_amortyzacja_polecenie == "stawka":
                 return _polecenie_ksiegi_amortyzacja_stawka(args)
+            if args.ksiegi_amortyzacja_polecenie == "samochod":
+                return _polecenie_ksiegi_amortyzacja_samochod(args)
             if args.ksiegi_amortyzacja_polecenie == "plan":
                 return _polecenie_ksiegi_amortyzacja_plan(args)
             if args.ksiegi_amortyzacja_polecenie == "ksieguj":
@@ -15842,6 +15934,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_cit_roznica_usun(args)
             if args.cit_roznica_polecenie == "lista":
                 return _polecenie_cit_roznica_lista(args)
+        if args.cit_polecenie == "samochod" and args.cit_samochod_polecenie == "nkup":
+            return _polecenie_cit_samochod_nkup(args)
         if args.cit_polecenie == "stawka":
             if args.cit_stawka_polecenie == "potwierdz":
                 return _polecenie_cit_stawka_potwierdz(args)

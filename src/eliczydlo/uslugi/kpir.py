@@ -490,7 +490,9 @@ def _ograniczenie_leasingu(
     if leasing is None:
         return None
     na_dzien = date.fromisoformat(f"{miesiac}-01")
-    return lambda kwota: kpir_srodki_trwale.koszt_leasingu_samochodu(kwota, leasing, na_dzien)
+    return lambda kwota: kpir_srodki_trwale.koszt_leasingu_samochodu(
+        kwota, leasing, na_dzien, kpir_srodki_trwale.KATEGORIE_SAMOCHODU
+    )
 
 
 def zaksieguj_zakup_i_eksportuj(

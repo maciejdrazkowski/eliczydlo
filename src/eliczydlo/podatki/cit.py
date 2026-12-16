@@ -135,6 +135,50 @@ CZESTOTLIWOSCI_ZALICZEK: tuple[CzestotliwoscZaliczek, ...] = (
 #: zestawienie i wydruk muszą go jakoś nazwać.
 RODZAJ_AMORTYZACJA = "amortyzacja"
 
+#: Rodzaje napędu samochodu osobowego, zgodne z `CHECK` migracji 0191.
+NAPEDY_SAMOCHODU: tuple[str, ...] = ("spalinowy", "elektryczny", "wodorowy")
+#: Granica emisji CO2 silnika spalinowego z art. 16 ust. 1 pkt 4 lit. b i c (g/km).
+PROG_EMISJI_CO2_G_KM = 50
+#: Klucze limitu CIT według kategorii z art. 16 ust. 1 pkt 4 lit. a–c. Ta sama kategoria
+#: zasila pkt 49a (leasing, najem), bo ust. 5e i pkt 49a odsyłają do tych samych limitów.
+KLUCZE_LIMITU_CIT: dict[str, str] = {
+    "a": rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_A,
+    "b": rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_B,
+    "c": rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C,
+}
+
+
+def kategoria_limitu_samochodu(naped: str | None, emisja_co2: int | None) -> str:
+    """Kategoria z art. 16 ust. 1 pkt 4 CIT dla samochodu osobowego: `a`, `b` albo `c`.
+
+    Elektryczny i wodorowy to zawsze lit. a. Spalinowy wymaga emisji CO2 silnika: bez niej
+    nie wiadomo, czy limit to 150 000, czy 100 000 zł, więc program odmawia zamiast przyjąć
+    kategorię domyślną."""
+    if naped not in NAPEDY_SAMOCHODU:
+        raise NieprawidloweDaneError(
+            "Samochód nie ma wpisanego rodzaju napędu (spalinowy, elektryczny albo wodorowy). "
+            "Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT zależy od napędu, więc program "
+            "nie policzy odpisu, dopóki go nie wpiszesz poleceniem `ksiegi amortyzacja samochod`.",
+            kod="cit.samochod_bez_napedu",
+        )
+    if naped in ("elektryczny", "wodorowy"):
+        return "a"
+    if emisja_co2 is None:
+        raise NieprawidloweDaneError(
+            "Samochód spalinowy nie ma wpisanej emisji CO2. Limit odpisu z art. 16 ust. 1 pkt 4 "
+            "lit. b albo c ustawy o CIT zależy od tej emisji (poniżej albo od 50 g/km), a program "
+            "nie zgaduje jej z dokumentu. Wpisz ją poleceniem `ksiegi amortyzacja samochod`.",
+            kod="cit.samochod_bez_emisji",
+        )
+    if emisja_co2 < PROG_EMISJI_CO2_G_KM:
+        return "b"
+    return "c"
+
+
+def klucz_limitu_samochodu(naped: str | None, emisja_co2: int | None) -> str:
+    """Klucz rejestru reguł limitu CIT dla samochodu osobowego (patrz `kategoria_limitu_samochodu`)."""
+    return KLUCZE_LIMITU_CIT[kategoria_limitu_samochodu(naped, emisja_co2)]
+
 
 @dataclass(frozen=True)
 class OpisRodzaju:

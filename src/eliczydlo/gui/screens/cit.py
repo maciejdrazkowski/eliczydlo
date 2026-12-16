@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QInputDialog,
     QLineEdit,
     QPushButton,
     QStackedWidget,
@@ -105,6 +106,7 @@ _POL_ZALICZKA = "cit_zaliczka"
 _POL_ROCZNE = "cit_roczne"
 _POL_OKRESY = "cit_okresy"
 _POL_NKUP = "cit_nkup"
+_POL_NKUP_SAMOCHODU = "cit_nkup_samochodu"
 _POL_STAWKA = "cit_stawka"
 
 #: Pytania o warunki stawki 9%, w kolejności z art. 19 ust. 1 pkt 2 i 1a–1c. Klucz
@@ -263,6 +265,7 @@ class EkranCit(QWidget):
             _POL_ROCZNE,
             _POL_OKRESY,
             _POL_NKUP,
+            _POL_NKUP_SAMOCHODU,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
@@ -431,6 +434,10 @@ class EkranCit(QWidget):
         wiersz_przycisk = QHBoxLayout()
         wiersz_przycisk.addStretch(1)
         wiersz_przycisk.addWidget(self._przycisk_nkup)
+        self._przycisk_nkup_samochodu = QPushButton("Nkup z limitu samochodu…")
+        self._przycisk_nkup_samochodu.setEnabled(False)
+        self._przycisk_nkup_samochodu.clicked.connect(self._ujmij_nkup_samochodu)
+        wiersz_przycisk.addWidget(self._przycisk_nkup_samochodu)
 
         self._etykieta_nkup_stan = QLabel("")
         self._etykieta_nkup_stan.setProperty("rola", "podpis")
@@ -453,6 +460,61 @@ class EkranCit(QWidget):
         wypelnione = all(pole.text().strip() for pole in self._pola_nkupu)
         self._przycisk_nkup.setEnabled(
             self._okres_roznice_id is not None and wypelnione
+        )
+        self._przycisk_nkup_samochodu.setEnabled(self._okres_roznice_id is not None)
+
+    def _ujmij_nkup_samochodu(self) -> None:
+        """Pola kosztu samochodu pytane po kolei: leasing (pkt 49a) wymaga danych samochodu,
+        używanie (pkt 51) tylko kwoty. Odmowę usługi pokazuje okno przez router błędów."""
+        okres_id = self._okres_roznice_id
+        if okres_id is None:
+            return
+        rodzaj, ok = QInputDialog.getItem(
+            self, "Nkup z limitu samochodu", "Rodzaj kosztu", ["leasing", "uzywanie"], 0, False
+        )
+        if not ok:
+            return
+        odpowiedzi: dict[str, str] = {"naped": "", "emisja_co2_tekst": "", "wartosc_tekst": "", "czesc_tekst": ""}
+        pytania = [("data_tekst", "Data ujęcia (RRRR-MM-DD)"), ("kwota_tekst", "Koszt netto (zł)"),
+                   ("opis", "Opis")]
+        if rodzaj == "leasing":
+            pytania += [("wartosc_tekst", "Wartość samochodu (zł)"),
+                        ("czesc_tekst", "Część opłaty objęta limitem (zł)")]
+        for klucz, pytanie in pytania:
+            tekst, ok = QInputDialog.getText(self, "Nkup z limitu samochodu", pytanie)
+            if not ok:
+                return
+            odpowiedzi[klucz] = tekst.strip()
+        if rodzaj == "leasing":
+            naped, ok = QInputDialog.getItem(
+                self, "Nkup z limitu samochodu", "Rodzaj napędu",
+                ["spalinowy", "elektryczny", "wodorowy"], 0, False,
+            )
+            if not ok:
+                return
+            odpowiedzi["naped"] = naped
+            co2, ok = QInputDialog.getText(
+                self, "Nkup z limitu samochodu", "Emisja CO2 silnika w g/km (spalinowy)"
+            )
+            if not ok:
+                return
+            odpowiedzi["emisja_co2_tekst"] = co2.strip()
+        self._przycisk_nkup_samochodu.setEnabled(False)
+        self._zaslona.pokaz("Ujmowanie nkup z limitu…")
+        polecenie = functools.partial(
+            polecenia.ujmij_koszt_samochodu,
+            okres_obrotowy_id=okres_id,
+            rodzaj=rodzaj,
+            kwota_tekst=odpowiedzi["kwota_tekst"],
+            data_tekst=odpowiedzi["data_tekst"],
+            opis=odpowiedzi["opis"],
+            naped=odpowiedzi["naped"] or None,
+            emisja_co2_tekst=odpowiedzi["emisja_co2_tekst"],
+            wartosc_tekst=odpowiedzi["wartosc_tekst"],
+            czesc_tekst=odpowiedzi["czesc_tekst"],
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_NKUP_SAMOCHODU, polecenie, opis=f"Nkup z limitu samochodu ({rodzaj})"
         )
 
     def _ujmij_nkup(self) -> None:
@@ -868,6 +930,10 @@ class EkranCit(QWidget):
         elif id_polecenia == _POL_NKUP:
             self._zaslona.ukryj()
             self._pokaz_nkup(wynik)
+        elif id_polecenia == _POL_NKUP_SAMOCHODU:
+            self._zaslona.ukryj()
+            self._etykieta_nkup_stan.setText(f"Ujęto nkup z limitu samochodu (różnica nr {wynik}).")
+            self._ustaw_stan_nkupu()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

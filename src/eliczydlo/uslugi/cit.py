@@ -48,9 +48,11 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.model import OkresObrotowy
@@ -71,6 +73,7 @@ from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "CzestotliwoscZaliczek",
+    "ujmij_nkup_samochodu",
     "DochodPodatkowy",
     "EwidencjaRoczna",
     "KorektaDochodu",
@@ -199,6 +202,111 @@ def zapisz_roznice(
             podstawa_prawna=podstawa_prawna,
             dekret_id=dekret_id,
         )
+
+
+#: Rodzaje kosztu samochodu osobowego, którego program nie policzy bez danych człowieka:
+#: `leasing` (pkt 49a, także najem i dzierżawa) i `uzywanie` (pkt 51).
+RODZAJE_KOSZTU_SAMOCHODU = ("leasing", "uzywanie")
+
+PODSTAWA_NKUP_LEASING = (
+    "art. 16 ust. 1 pkt 49a i ust. 5c\u20135e ustawy o CIT: opłata za samochód osobowy "
+    "w części przewyższającej limit z pkt 4 lit. a\u2013c nie jest kosztem uzyskania przychodów"
+)
+PODSTAWA_NKUP_UZYWANIE = (
+    "art. 16 ust. 1 pkt 51 ustawy o CIT: 25 % wydatków na używanie samochodu osobowego, "
+    "który służy także celom niezwiązanym z działalnością, nie jest kosztem uzyskania przychodów"
+)
+
+
+def ujmij_nkup_samochodu(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    data_ujecia: date,
+    rodzaj: str,
+    kwota: Decimal,
+    opis: str,
+    naped: str | None = None,
+    emisja_co2: int | None = None,
+    wartosc_samochodu: Decimal | None = None,
+    czesc_objeta_limitem: Decimal | None = None,
+) -> int:
+    """Nkup z limitu kosztu samochodu osobowego, liczący się z danych wpisanych przez człowieka.
+
+    `leasing` (pkt 49a, także najem i dzierżawa): program nie zna umowy, więc podaje się
+    wartość samochodu, jego napęd, emisję CO2 (z tego kategoria z pkt 4) i część opłaty
+    objętą limitem (spłatę wartości z harmonogramu, ust. 5c; przy najmie całą opłatę).
+    `uzywanie` (pkt 51): sama decyzja, że samochód służy też celom prywatnym, stoi za wywołaniem,
+    a program odejmuje 25 %; wartości samochodu nie potrzebuje, bo limit pkt 51 jej nie zna.
+
+    `kwota` to koszt netto w złotych, w tym VAT nieodliczony (ust. 5a); to wołający go podaje.
+    Odmowa bez zapisu: brak danych, kwota poza okresem, a także opłata mieszcząca się w limicie,
+    bo wtedy nkup wynosi zero."""
+    if rodzaj not in RODZAJE_KOSZTU_SAMOCHODU:
+        raise NieprawidloweDaneError(
+            f"Rodzaj kosztu samochodu „{rodzaj}” nie istnieje. Dozwolone: "
+            + ", ".join(RODZAJE_KOSZTU_SAMOCHODU) + ".",
+            kod="cit.samochod_rodzaj",
+        )
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"Kwota kosztu samochodu musi być dodatnia, podano {kwota} zł.", kod="cit.samochod_kwota"
+        )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    if not okres.data_od <= data_ujecia <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data ujecia {data_ujecia.isoformat()} nie leży w okresie obrotowym „{okres.nazwa}”, "
+            "więc nkup nie ma tam gdzie wejść.",
+            kod="cit.samochod_okres",
+        )
+    if rodzaj == "uzywanie":
+        if any(x is not None for x in (naped, emisja_co2, wartosc_samochodu, czesc_objeta_limitem)):
+            raise NieprawidloweDaneError(
+                "Przy używaniu samochodu program nie przyjmuje danych leasingu ani napędu: "
+                "udział z pkt 51 nie zależy od wartości samochodu.",
+                kod="cit.samochod_dane_zbedne",
+            )
+        koszt = kpir_srodki_trwale.koszt_uzywania_samochodu_mieszany(
+            kwota, data_ujecia, rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51
+        )
+        podstawa = PODSTAWA_NKUP_UZYWANIE
+    else:
+        if naped is None or wartosc_samochodu is None or czesc_objeta_limitem is None:
+            raise NieprawidloweDaneError(
+                "Leasing (pkt 49a) wymaga trzech danych: wartości samochodu, rodzaju napędu i części "
+                "opłaty objętej limitem. Program nie zgaduje ich z umowy.",
+                kod="cit.leasing_dane_niepelne",
+            )
+        kategoria = podatki_cit.kategoria_limitu_samochodu(naped, emisja_co2)
+        leasing = kpir_srodki_trwale.LeasingSamochodu(
+            wartosc_samochodu=wartosc_samochodu,
+            kategoria=kategoria,
+            czesc_objeta_limitem=czesc_objeta_limitem,
+        )
+        try:
+            koszt = kpir_srodki_trwale.koszt_leasingu_samochodu(
+                kwota, leasing, data_ujecia, podatki_cit.KLUCZE_LIMITU_CIT
+            )
+        except ValueError as blad:
+            raise NieprawidloweDaneError(str(blad), kod="cit.leasing_dane") from blad
+        podstawa = PODSTAWA_NKUP_LEASING
+    nkup = kwota - koszt
+    if nkup <= 0:
+        raise NieprawidloweDaneError(
+            "Opłata mieści się w limicie, więc nkup wynosi zero i nie ma czego ujmować.",
+            kod="cit.samochod_bez_nkup",
+        )
+    return zapisz_roznice(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        data_ujecia=data_ujecia,
+        rodzaj="nkup",
+        kwota=nkup,
+        opis=opis,
+        podstawa_prawna=podstawa,
+    )
 
 
 def usun_roznice(

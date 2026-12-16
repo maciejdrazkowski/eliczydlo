@@ -266,6 +266,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "sprawdz_integralnosc_bazy",
     "ujmij_nkup_skladek_spolki",
     "dodaj_nkup_reczny",
+    "ujmij_koszt_samochodu",
+    "ustaw_dane_samochodu",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
     "ustaw_metode_kasowa_profilu",
