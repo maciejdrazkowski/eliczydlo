@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -23,9 +24,10 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -473,6 +475,156 @@ def test_domkniecie_awarii_miedzy_dekretem_a_rozliczeniem_nie_zostawia_niczego(
 
 
 # ---------------------------------------------------------------------
+# `ksiegi rozrachunki domknij`: zobowiązanie w walucie obcej (art. 15a CIT)
+#
+# Liczby z faktury i z przepisu: zakup 1000,00 EUR netto i 230,00 EUR VAT,
+# brutto 1230,00 EUR, kurs NBP z dnia powstania 4,3100 zł za EUR, więc
+# zobowiązanie w złotych 1230 x 4,31 = 5301,30 zł. Zapłata z rachunku w złotych
+# 5350,00 zł daje różnicę 5350,00 - 5301,30 = 48,70 zł, koszt finansowy na koncie
+# 755 (art. 15a ust. 3 pkt 2). Zapłata 5250,00 zł jest mniejsza od zobowiązania,
+# więc faktura zostaje otwarta, a pozycja wyciągu wraca do człowieka.
+# ---------------------------------------------------------------------
+
+
+def _rachunek_pln(plik: Path) -> None:
+    """Rachunek własny w złotych: bez kartoteki program nie zna waluty wyciągu
+    i odmawia liczenia różnicy kursowej."""
+    conn = db.polacz(_baza(plik))
+    try:
+        wstaw_rachunek_wlasny_domyslny(conn, iban=_RACHUNEK_WLASNY)
+        conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _wstaw_zakup_eur(plik: Path) -> int:
+    """Faktura zakupu w EUR z kursem NBP 4,3100 z dnia poprzedzającego wystawienie,
+    tak jak zapisuje ją odbiór KSeF."""
+    conn = db.polacz(_baza(plik))
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_zakupu (
+                nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+                nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+                data_nadania_numeru, data_trwalego_zapisu, netto, vat,
+                brutto, waluta, sciezka_xml, hash_sha256_ksef,
+                kurs_nbp, tabela_nbp
+            ) VALUES ('KSEF-EUR', 'FZ EUR/2027', ?, 'Dostawca sp. j.', ?, ?, ?,
+                      ?, ?, '1000.00', '230.00', '1230.00', 'EUR',
+                      'zakup-eur.xml', 'hash-eur', '4,3100', '173/A/NBP/2027')
+            """,
+            (
+                _NIP_ODBIORCY,
+                NIP_TESTOWY,
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+            ),
+        )
+        faktura_id = int(cur.lastrowid or 0)
+        conn.execute(
+            """
+            INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
+                                  encja_typ, encja_id)
+            VALUES ('faktura_zakupu', 'FZ EUR/2027', 'zakup-eur.xml', 'ksef',
+                    'faktura_zakupu', ?)
+            """,
+            (faktura_id,),
+        )
+        conn.commit()
+        return faktura_id
+    finally:
+        conn.close()
+
+
+def _zadekretuj_zakup(plik: Path, faktura_id: int) -> None:
+    assert main([
+        "--config", str(plik), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(),
+        "--odliczenie", "pelne", "--srodek-trwaly", "nie",
+    ]) == 0
+
+
+def _wstaw_zaplate_zakupu(plik: Path, *, faktura_id: int, kwota: str) -> None:
+    """Pozycja wyciągu z rachunku własnego, który bank już związał z fakturą zakupu."""
+    conn = db.polacz(_baza(plik))
+    try:
+        conn.execute(
+            """
+            INSERT INTO wyciag_pozycja (
+                rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+                typ_zrodla, hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania
+            ) VALUES (?, ?, ?, 'Zapłata FZ EUR/2027', 'wyciag.mt940', 'mt940', ?, ?, 'pewne')
+            """,
+            (_RACHUNEK_WLASNY, _ZAPLATA.isoformat(), kwota, f"hash-zakup-{kwota}", faktura_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_rozrachunki_domknij_zobowiazanie_eur_wyzsze_w_zlotych_ksieguje_roznice_na_755(
+    spolka: Path,
+) -> None:
+    """Zapłata 5350,00 zł za zobowiązanie 5301,30 zł: faktura zamknięta, różnica 48,70 zł na 755.
+
+    Dowodem są zapisy ostatniego dekretu (dekretu różnicy), a nie komunikat."""
+    _rachunek_pln(spolka)
+    faktura_id = _wstaw_zakup_eur(spolka)
+    _zadekretuj_zakup(spolka, faktura_id)
+    _wstaw_zaplate_zakupu(spolka, faktura_id=faktura_id, kwota="-5350.00")
+    przed = _stan_ksiag(spolka)
+
+    assert main(["--config", str(spolka), "ksiegi", "rozrachunki", "domknij"]) == 0
+
+    po = _stan_ksiag(spolka)
+    assert po["dekret"] == przed["dekret"] + 2, "dekret wpłaty i dekret różnicy powinny powstać"
+    assert po["rozliczenie_rozrachunku"] == przed["rozliczenie_rozrachunku"] + 1
+    conn = db.polacz(_baza(spolka))
+    try:
+        rozrachunek_id = int(conn.execute("SELECT id FROM rozrachunek").fetchone()[0])
+        assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+        dekret_roznicy = int(conn.execute("SELECT MAX(id) FROM dekret").fetchone()[0])
+        pozycje = [
+            (p.konto_numer, p.strona, p.kwota)
+            for p in ksiegi_dziennik.pozycje_dekretu(conn, dekret_roznicy)
+        ]
+    finally:
+        conn.close()
+    assert pozycje == [("755", "Wn", Decimal("48.70")), ("130", "Ma", Decimal("48.70"))]
+
+
+def test_rozrachunki_domknij_zobowiazanie_eur_nizsze_w_zlotych_zostaje_w_wyciagu(
+    spolka: Path, capsys
+) -> None:
+    """Zapłata 5250,00 zł poniżej zobowiązania 5301,30 zł: nic nie powstaje, faktura
+    zostaje otwarta, a wyjście mówi, dlaczego pozycja została pominięta."""
+    _rachunek_pln(spolka)
+    faktura_id = _wstaw_zakup_eur(spolka)
+    _zadekretuj_zakup(spolka, faktura_id)
+    _wstaw_zaplate_zakupu(spolka, faktura_id=faktura_id, kwota="-5250.00")
+    przed = _stan_ksiag(spolka)
+    capsys.readouterr()
+
+    assert main(["--config", str(spolka), "ksiegi", "rozrachunki", "domknij"]) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "POMINIĘTA" in wyjscie
+    assert "mniejsza niż zobowiązanie" in wyjscie
+    assert _stan_ksiag(spolka) == przed
+    conn = db.polacz(_baza(spolka))
+    try:
+        rozrachunek_id = int(conn.execute("SELECT id FROM rozrachunek").fetchone()[0])
+        assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------
 # Faktura od sprzedawcy testowego KSeF —
 # ODMOWA z kodem 1, nie ślad stosu
 # ---------------------------------------------------------------------
@@ -555,26 +707,34 @@ def test_dekret_zakup_faktury_testowej_odmawia_kodem_1_z_droga_wyjscia(
     assert _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen") == wpisy_przed
 
 
-def test_dekret_zakup_w_walucie_obcej_odmawia_kodem_1_bez_sladu(spolka: Path, capsys) -> None:
-    """Faktura zakupu w EUR: polecenie odmawia kodem 1 z komunikatem o walucie,
-    a nie śladem stosu (`main` łapie `FakturyError`, a odmowa waluty jest
-    `BladFormularzaFakturyError`), i nie zapisuje niczego."""
+def test_dekret_zakup_w_walucie_obcej_z_kursem_z_faktury_wypisuje_kurs(
+    spolka: Path, capsys
+) -> None:
+    """Faktura zakupu w EUR z kursem w fakturze (9.03.2027, dzień przed wystawieniem):
+    polecenie księguje dekret w złotych, wypisuje kurs i jego tabelę i zasila rejestr VAT
+    tą samą kwotą. Ręcznie: 1000,00 x 4,3100 = 4310,00 zł; 230,00 x 4,3100 = 991,30 zł.
+    Kurs jest w fakturze, więc sieć nie jest potrzebna."""
     faktura_id = _wstaw_fakture_zakupu(spolka, waluta="EUR")
-    wpisy_przed = _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen")
+    conn = db.polacz(_baza(spolka))
+    conn.execute(
+        "UPDATE faktura_zakupu SET kurs_nbp = '4,3100', tabela_nbp = '173/A/NBP/2027' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    conn.close()
 
-    kod = main([
+    assert main([
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
         "--srodek-trwaly", "nie",
-    ])
+    ]) == 0
 
-    assert kod == 1
     wyjscie = capsys.readouterr().out
-    assert "BŁĄD:" in wyjscie and "walucie obcej" in wyjscie
-    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
-    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
-    assert _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen") == wpisy_przed
+    assert "kurs EUR 4,3100 (tabela 173/A/NBP/2027, dzień kursu 2027-03-09, z faktury)" in wyjscie
+    assert "zasilono rejestr VAT (zakup)" in wyjscie
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 1
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret_kurs_waluty") == 1
 
 
 def test_dekret_zakup_zwyklej_faktury_wypisuje_rejestr_vat(

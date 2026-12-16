@@ -113,6 +113,7 @@ ZRODLA_JAWNE: dict[str, ZalacznikStrony | StalyAdres | KeduZus] = {
     # Import wzorów wskazuje przestrzeń UNECE, której nie ma w repozytorium CRD; kopia pochodzi z CRD.
     "CountryCode.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/zewnetrzne/2008/05/09/CountryCode.xsd"),
     "adres.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/adres/2009/11/09/adres.xsd"),
+    # Słowniki e-Sprawozdania: przestrzenie CRD bez reguły `wzor/`, kopie w katalogu są z CRD.
     "instytucja.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/instytucja/2009/11/16/instytucja.xsd"),
     "meta.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/meta/2009/11/16/meta.xsd"),
     "osoba.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/osoba/2009/11/16/osoba.xsd"),

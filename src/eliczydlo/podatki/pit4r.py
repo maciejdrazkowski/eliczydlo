@@ -1,7 +1,7 @@
 """PIT-4R(13): roczna deklaracja płatnika o zaliczkach na podatek dochodowy.
 
-Podstawa: art. 42 ust. 1a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): płatnicy z art. 41
-(zlecenia, członkowie zarządu) i z art. 32 (zakłady pracy) przesyłają w terminie do końca
+Podstawa: art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): płatnicy z art. 32–35
+(zakłady pracy, umowy o pracę) i z art. 41 (zlecenia, członkowie zarządu) przesyłają w terminie do końca
 stycznia roku następującego po roku podatkowym roczną deklarację według ustalonego wzoru.
 
 Moduł składa XML z liczb, które policzyła i zapisała usługa (`uslugi.place`) z zatwierdzonych

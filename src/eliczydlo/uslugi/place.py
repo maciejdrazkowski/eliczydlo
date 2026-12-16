@@ -3871,7 +3871,7 @@ def zaksieguj_liste_plac(
     # dowolnego z dwóch wpisów zatrzymuje obie księgowania.
     for wpis in (wpis_pracownikow, wpis_zlecen):
         if wpis is not None:
-            wymagaj_przed_zakonczeniem(cfg, wpis.dzien)
+            wymagaj_przed_zakonczeniem(cfg, conn, wpis.dzien)
             _odmow_gdy_zamkniety(cfg, conn, wpis.dzien.strftime("%Y-%m"), lista_id)
     with operacja(conn, kontekst), transakcja(conn):
         id_pracownikow = (
@@ -4300,7 +4300,7 @@ def _zaplac_skladki_jdg(
 
     kol15 = _skladki_platnika_listy(conn, listy)
     with operacja(conn, kontekst), transakcja(conn):
-        wymagaj_przed_zakonczeniem(cfg, data)
+        wymagaj_przed_zakonczeniem(cfg, conn, data)
         kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
             conn,
             rok=int(miesiac_wpisu[:4]),
@@ -4535,7 +4535,7 @@ def zbuduj_pit4r(
 ) -> tuple[bytes, str]:
     """Plik PIT-4R za `rok` z zatwierdzonych list płac z wypłatą w tym roku.
 
-    Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 42 ust. 1
+    Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 38 ust. 1 i art. 42 ust. 1
     ustawy o PIT), a wynagrodzenie płatnika (wiersz 11) liczy się z tego samego miesiąca.
     Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
     sumach), nie ma żadnej zatwierdzonej listy za rok, albo brakuje danych podmiotu lub
@@ -4547,7 +4547,7 @@ def zbuduj_pit4r(
         raise NieprawidloweDaneError(
             f"Rok {rok} się nie skończył (dziś {dzisiaj.strftime('%d.%m.%Y')}). PIT-4R wykazuje "
             f"zaliczki za cały rok, a roczna deklaracja składa się za zakończony rok podatkowy "
-            f"(art. 42 ust. 1a ustawy o PIT), więc zbuduj ją po 31 grudnia {rok}.",
+            f"(art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT), więc zbuduj ją po 31 grudnia {rok}.",
             kod="place.pit4r",
         )
     za_rok = [lista for lista in lista_plac.lista_list(conn) if lista.data_wyplaty.year == rok]

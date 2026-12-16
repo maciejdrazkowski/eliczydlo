@@ -1,0 +1,141 @@
+"""Okno Podatki: panel wspólnika jednoosobowej spółki z o.o. i wybór „Wspólnik” w zgłoszeniach ZUS.
+
+Prawdziwy `WatekBazy` i prawdziwe usługi: wpis do KRS zapisuje okres w bazie, ZUA wspólnika powstaje z kodem
+05 43 00 i terminem 8.03.2027 za wpis 1.03.2027, a składka za miesiąc, której fikstura nie obejmuje, to odmowa
+pokazana w panelu. PESEL płatnika jest zmyślony (dane testowe ZUS).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from pathlib import Path
+
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import ryczalt
+from tests.test_gui_podatki_dra_kedu import _ekran
+
+
+@pytest.fixture
+def zamknij_watek():
+    watki: list[WatekBazy] = []
+    yield watki
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _wiersze_okresow(sciezka_bazy: Path) -> list[tuple]:
+    conn = sqlite3.connect(sciezka_bazy)
+    try:
+        return conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_wspolnika").fetchall()
+    finally:
+        conn.close()
+
+
+def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+    assert _wiersze_okresow(sciezka_bazy) == [("2027-03-01", None)]
+
+    zgloszenia = ekran.panel_zgloszenia_zus
+    qtbot.waitUntil(lambda: zgloszenia._wybor_osoby.findData("wspolnik") != -1, timeout=10000)
+    zgloszenia._wybor_osoby.setCurrentIndex(zgloszenia._wybor_osoby.findData("wspolnik"))
+    zgloszenia._przycisk.click()
+    qtbot.waitUntil(lambda: zgloszenia.ostatni_plik is not None, timeout=10000)
+
+    assert zgloszenia.ostatni_plik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
+    assert zgloszenia.ostatni_plik.kod_tytulu == "054300"
+    assert "termin zgłoszenia: 2027-03-08" in zgloszenia._wydruk.toPlainText()
+
+
+def test_tytul_skladek_w_panelu_wybiera_wspolnika_w_najnowszym_okresie(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+
+    panel._wybor_tytulu.setCurrentIndex(panel._wybor_tytulu.findData("wspolnik"))
+    panel._przycisk_tytulu.click()
+    qtbot.waitUntil(lambda: "Zapisano tytuł składek" in panel._komunikat.text(), timeout=10000)
+
+    polaczenie = sqlite3.connect(sciezka_bazy)
+    try:
+        assert polaczenie.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] == "wspolnik"
+    finally:
+        polaczenie.close()
+
+
+def test_skladka_wspolnika_bez_wartosci_na_rok_pokazuje_odmowe_w_panelu(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.dialogi_wspolnik.pokaz_blad_domenowy", lambda _ekran, wyjatek: pokazane.append(str(wyjatek))
+    )
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+    monkeypatch.delitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, raising=False)
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+
+    panel._pole_miesiac.setText("2027-03")
+    panel._przycisk_skladka.click()
+    qtbot.waitUntil(lambda: "Nie wykonano" in panel._komunikat.text(), timeout=10000)
+    assert "2027" in panel._komunikat.text()
+    assert pokazane and "przeciętnego" in pokazane[0]
+
+
+def test_wykreslenie_z_panelu_zamyka_okres_wspolnika_w_bazie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+
+    panel._pole_wykreslenie.setText("2027-06-30")
+    panel._przycisk_wykreslenie.click()
+    qtbot.waitUntil(lambda: "Zapisano wykreślenie wspólnika z KRS" in panel._komunikat.text(), timeout=10000)
+
+    assert _wiersze_okresow(sciezka_bazy) == [("2027-03-01", "2027-06-30")]
+
+
+def test_wykreslenie_bez_otwartego_okresu_odmawia_i_nic_nie_zapisuje(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.dialogi_wspolnik.pokaz_blad_domenowy", lambda _ekran, wyjatek: pokazane.append(str(wyjatek))
+    )
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wykreslenie.setText("2027-06-30")
+    panel._przycisk_wykreslenie.click()
+    qtbot.waitUntil(lambda: "Nie wykonano" in panel._komunikat.text(), timeout=10000)
+
+    assert "Nie ma otwartego okresu wspólnika do zamknięcia" in panel._komunikat.text()
+    assert pokazane and "Nie ma otwartego okresu wspólnika" in pokazane[0]
+    assert _wiersze_okresow(sciezka_bazy) == []

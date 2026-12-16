@@ -10,6 +10,7 @@ Wartości liczone ręcznie: remanent końcowy na dzień zakończenia, wykaz bez 
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -23,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja  # noqa: E402
 from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from eliczydlo.kpir import model as kpir_model  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 
 ROK = 2026
@@ -158,3 +160,55 @@ def test_wykaz_bez_skladnikow_mowi_zdaniem(qtbot, tmp_path, pomost_zadan, urucho
 
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert komunikaty == ["Na dzień zakończenia nie ma składników majątku w ewidencji."]
+
+
+def test_zapis_spisu_zapisuje_remanent_koncowy_i_pokazuje_wartosc_i_vat(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    # Liczby ręcznie: 1 × 4 000 zł przy VAT 23 % (920 zł) i 2 × 500 zł przy VAT 8 % (80 zł),
+    # razem 5 000 zł wartości i 1 000 zł podatku należnego. Spis wymaga remanentu początkowego roku.
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    finally:
+        conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        ekran_zakonczenia._DialogSpisu,
+        "wiersze",
+        lambda self: ("Towar A:1:szt:4000:23", "Towar B:2:szt:500:8"),
+    )
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    komunikaty: list[str] = []
+    # Wywołanie statyczne: (rodzic, tytuł, tekst), czyli tekst to trzeci argument.
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_ZAPISZ_SPIS):
+        ekran._zakonczenie._zapisz_spis()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == [
+        "Spis z natury na 2026-12-31 zapisany.\nWartość: 5000,00 zł. Podatek należny VAT: 1000,00 zł."
+    ]
+
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        remanent = conn.execute("SELECT data, wartosc FROM remanent WHERE typ = 'koncowy'").fetchone()
+        stawki = [
+            r[0]
+            for r in conn.execute(
+                "SELECT p.stawka_vat FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
+                "WHERE r.typ = 'koncowy' ORDER BY p.id"
+            )
+        ]
+    finally:
+        conn.close()
+    assert remanent[0] == KONIEC.isoformat()
+    assert Decimal(remanent[1]) == Decimal("5000")
+    assert stawki == ["23", "8"]

@@ -1,0 +1,38 @@
+{#- Formularze PIT-36 (skala): zapis danych zeznania (adres, małżonek) i zapis pliku XML za rok.
+    Każdy POST niesie własny token jednorazowy; wynik wraca na stronie PIT-36. -#}
+<div class="pit36-akcje">
+  <form method="post" action="/podatki/pit36-xml" class="pit36-xml">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pit36_xml }}">
+    <button type="submit" id="przycisk-pit36-xml">Plik XML PIT-36 za {{ rok }}</button>
+  </form>
+  <p class="przytlumiony">Program zapisuje plik XML zeznania i pokazuje wydruk kontrolny. Plik do urzędu wysyła właściciel sam.</p>
+  <form method="post" action="/podatki/pit36-dane" class="pit36-dane">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pit36_dane }}">
+    <fieldset>
+      <legend>Adres zamieszkania za {{ rok }}</legend>
+      <label>Województwo <input name="wojewodztwo" required></label>
+      <label>Powiat <input name="powiat" required></label>
+      <label>Gmina <input name="gmina" required></label>
+      <label>Miejscowość <input name="miejscowosc" required></label>
+      <label>Kod pocztowy <input name="kod_pocztowy" required inputmode="numeric" placeholder="00-000"></label>
+      <label>Ulica (puste, gdy brak) <input name="ulica"></label>
+      <label>Nr domu <input name="nr_domu" required></label>
+      <label>Nr lokalu (puste, gdy brak) <input name="nr_lokalu"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Małżonek przy wspólnym rozliczeniu (wszystkie pola puste to rozliczenie indywidualne)</legend>
+      <label>NIP małżonka <input name="malzonek_nip" inputmode="numeric"></label>
+      <label>Imię małżonka <input name="malzonek_imie"></label>
+      <label>Nazwisko małżonka <input name="malzonek_nazwisko"></label>
+      <label>Data urodzenia małżonka (RRRR-MM-DD) <input name="malzonek_data_urodzenia" placeholder="RRRR-MM-DD"></label>
+      <label>Przychód małżonka ze stosunku pracy (zł) <input name="malzonek_przychod" inputmode="decimal"></label>
+      <label>Koszty uzyskania małżonka (zł) <input name="malzonek_koszty" inputmode="decimal"></label>
+      <label>Zaliczka pobrana przez płatnika małżonka (zł, pełne złote) <input name="malzonek_zaliczka" inputmode="numeric"></label>
+    </fieldset>
+    <button type="submit" id="przycisk-pit36-dane">Zapisz dane zeznania PIT-36</button>
+  </form>
+</div>

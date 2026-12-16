@@ -36,6 +36,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.konta import magazyn
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import ekrany_gui, trasy, uklad
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
@@ -157,6 +159,10 @@ def dostepny(tor: str, cfg: Konfiguracja) -> bool:
     toru strony)."""
     if tor == ekrany_gui.TOR_OBA:
         return True
+    if tor == ekrany_gui.TOR_JDG:
+        return uslugi_kpir.placi_pit_osoby_fizycznej(cfg)
+    if tor == ekrany_gui.TOR_SPOLKA_CYWILNA:
+        return uslugi_spolka.jest_spolka_cywilna(cfg)
     handlowe = prowadzi_ksiegi_handlowe(cfg)
     return handlowe if tor == ekrany_gui.TOR_KSIEGI_HANDLOWE else not handlowe
 

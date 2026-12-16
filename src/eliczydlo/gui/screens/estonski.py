@@ -1,0 +1,312 @@
+"""Ekran „Estoński CIT”: warunki wejścia w ryczałt, zawiadomienie ZAW-RD, podstawa, wpłaty i CIT-8E.
+
+Ekran niczego nie liczy i nie zgaduje. Odpowiedzi na warunki, daty i kwoty wpisuje człowiek, a
+zapis idzie przez adaptery `gui.polecenia`, te same co strona i CLI `estonski`. Odmowę (warunek
+niespełniony, termin, nadpłata, brak imienia) wydaje usługa `uslugi.estonski`.
+"""
+
+from __future__ import annotations
+
+import functools
+from datetime import date
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.podatki import estonski as podatki_estonski
+
+_POL_STAN = "estonski.stan"
+_POL_WARUNKI = "estonski.warunki"
+_POL_ZAW = "estonski.zawiadomienie"
+_POL_PODSTAWA = "estonski.podstawa"
+_POL_ZAPLATA = "estonski.zaplata"
+_POL_CIT8E = "estonski.cit8e"
+_ZAPISY = (_POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_ZAPLATA, _POL_CIT8E)
+
+
+def _data(tekst: str, nazwa: str) -> date:
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Pole „{nazwa}”: {tekst.strip()!r} nie jest datą w zapisie RRRR-MM-DD.",
+            kod="gui.estonski_data",
+        ) from blad
+
+
+def _liczba(tekst: str, nazwa: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(f"Pole „{nazwa}” musi być liczbą całkowitą.", kod="gui.estonski_liczba") from blad
+
+
+class EkranEstonski(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._naglowek = naglowek_ekranu("Estoński CIT")
+        self._etykieta = QLabel(
+            "Ryczałt od dochodów spółek. Program nie wybiera formy i nie zgaduje warunku ani stawki: "
+            "każde oświadczenie i kwotę wpisujesz sam. Odmowa przychodzi przed zapisem."
+        )
+        self._etykieta.setWordWrap(True)
+
+        self._rok = QSpinBox()
+        self._rok.setRange(2000, 2100)
+        self._rok.setValue(date.today().year)
+        self._przycisk_odswiez = QPushButton("Odśwież")
+
+        # 1. Warunki wejścia
+        self._od_warunki = QLineEdit(f"{self._rok.value()}-01-01")
+        self._od_warunki.setPlaceholderText("RRRR-MM-DD")
+        self._warunki: dict[str, QCheckBox] = {}
+        for o in podatki_estonski.OSWIADCZENIA:
+            pole = QCheckBox(f"{o.tekst} ({o.podstawa})")
+            self._warunki[o.kod] = pole
+        self._przycisk_warunki = QPushButton("Zapisz odpowiedzi")
+
+        # 2. Zawiadomienie ZAW-RD
+        self._od_zaw = QLineEdit(f"{self._rok.value()}-01-01")
+        self._data_zlozenia = QLineEdit()
+        self._data_zlozenia.setPlaceholderText("RRRR-MM-DD, do końca pierwszego miesiąca")
+        self._stawka = QComboBox()
+        for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
+            self._stawka.addItem(nazwa, userData=kod)
+        self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
+
+        # 3. Podstawa ryczałtu i wpłaty
+        self._rodzaj = QComboBox()
+        for kod, nazwa in podatki_estonski.ETYKIETY_RODZAJU.items():
+            self._rodzaj.addItem(nazwa, userData=kod)
+        self._data_podstawy = QLineEdit()
+        self._data_podstawy.setPlaceholderText("RRRR-MM-DD")
+        self._kwota = QLineEdit()
+        self._kwota.setPlaceholderText("np. 100000,00")
+        self._rok_zysku = QLineEdit()
+        self._rok_zysku.setPlaceholderText("tylko podział i pokrycie straty")
+        self._opis = QLineEdit()
+        self._przycisk_podstawa = QPushButton("Dodaj pozycję")
+        self._nr_pozycji = QLineEdit()
+        self._kwota_wplaty = QLineEdit()
+        self._kwota_wplaty.setPlaceholderText("pełne złote")
+        self._przycisk_zaplata = QPushButton("Zapisz wpłatę")
+
+        # 4. CIT-8E
+        self._imie = QLineEdit()
+        self._nazwisko = QLineEdit()
+        self._data_wypelnienia = QLineEdit()
+        self._data_wypelnienia.setPlaceholderText("RRRR-MM-DD, po końcu roku")
+        self._przycisk_cit8e = QPushButton("Przygotuj CIT-8E")
+
+        self._wynik = QPlainTextEdit()
+        self._wynik.setReadOnly(True)
+
+        pasek = QHBoxLayout()
+        pasek.addWidget(QLabel("Rok:"))
+        pasek.addWidget(self._rok)
+        pasek.addStretch()
+        pasek.addWidget(self._przycisk_odswiez)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._etykieta)
+        uklad.addLayout(pasek)
+        uklad.addWidget(QLabel("1. Warunki wejścia (zaznacz spełnione; niezaznaczony to „nie”)"))
+        uklad.addWidget(QLabel("Początek pierwszego roku w ryczałcie (RRRR-MM-DD):"))
+        uklad.addWidget(self._od_warunki)
+        for pole in self._warunki.values():
+            uklad.addWidget(pole)
+        uklad.addWidget(self._przycisk_warunki)
+        uklad.addWidget(QLabel("2. Zawiadomienie ZAW-RD"))
+        uklad.addWidget(self._od_zaw)
+        uklad.addWidget(self._data_zlozenia)
+        uklad.addWidget(self._stawka)
+        uklad.addWidget(self._przycisk_zaw)
+        uklad.addWidget(QLabel("3. Podstawa ryczałtu i wpłaty"))
+        uklad.addWidget(self._rodzaj)
+        uklad.addWidget(self._data_podstawy)
+        uklad.addWidget(self._kwota)
+        uklad.addWidget(self._rok_zysku)
+        uklad.addWidget(self._opis)
+        uklad.addWidget(self._przycisk_podstawa)
+        uklad.addWidget(self._nr_pozycji)
+        uklad.addWidget(self._kwota_wplaty)
+        uklad.addWidget(self._przycisk_zaplata)
+        uklad.addWidget(QLabel("4. Deklaracja CIT-8E (osoba do kontaktu)"))
+        uklad.addWidget(self._imie)
+        uklad.addWidget(self._nazwisko)
+        uklad.addWidget(self._data_wypelnienia)
+        uklad.addWidget(self._przycisk_cit8e)
+        uklad.addWidget(QLabel("Stan za wybrany rok:"))
+        uklad.addWidget(self._wynik)
+
+        self._przycisk_odswiez.clicked.connect(self.odswiez_stan)
+        self._przycisk_warunki.clicked.connect(self._zapisz_warunki)
+        self._przycisk_zaw.clicked.connect(self._zloz_zawiadomienie)
+        self._przycisk_podstawa.clicked.connect(self._dodaj_podstawe)
+        self._przycisk_zaplata.clicked.connect(self._zaplac)
+        self._przycisk_cit8e.clicked.connect(self._cit8e)
+        self._rok.valueChanged.connect(lambda _wartosc: self.odswiez_stan())
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_STAN, self._blad)
+        for pol in _ZAPISY:
+            router.zarejestruj(pol, self._blad)
+
+    # --- zlecenia ---
+
+    def showEvent(self, zdarzenie) -> None:
+        super().showEvent(zdarzenie)
+        self.odswiez_stan()
+
+    def odswiez_stan(self) -> None:
+        self._zaslona.pokaz("Czytanie ryczałtu…")
+        self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.zestawienie_estonski, rok=self._rok.value())
+
+    def _zapisz_warunki(self) -> None:
+        try:
+            okres_od = _data(self._od_warunki.text(), "początek roku")
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
+        odpowiedzi = {kod: pole.isChecked() for kod, pole in self._warunki.items()}
+        self._zaslona.pokaz("Zapisywanie odpowiedzi…")
+        self._kontekst.wyslij(
+            self._watek, _POL_WARUNKI, polecenia.zapisz_oswiadczenia_estonski,
+            okres_od=okres_od, odpowiedzi=odpowiedzi, opis=f"Warunki ryczałtu od {okres_od.isoformat()}",
+        )
+
+    def _zloz_zawiadomienie(self) -> None:
+        try:
+            okres_od = _data(self._od_zaw.text(), "początek roku")
+            zlozenie = _data(self._data_zlozenia.text(), "data złożenia")
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
+        self._zaslona.pokaz("Zapisywanie zawiadomienia…")
+        self._kontekst.wyslij(
+            self._watek, _POL_ZAW, polecenia.zloz_zawiadomienie_estonski,
+            okres_od=okres_od, data_zlozenia=zlozenie, status_stawki=self._stawka.currentData(),
+            dzisiaj=date.today(), opis=f"ZAW-RD od {okres_od.isoformat()}",
+        )
+
+    def _dodaj_podstawe(self) -> None:
+        try:
+            data = _data(self._data_podstawy.text(), "data")
+            kwota = parsuj_kwote(self._kwota.text())
+            rok_zysku = None if not self._rok_zysku.text().strip() else _liczba(self._rok_zysku.text(), "rok zysku")
+        except (NieprawidloweDaneError, ValueError) as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
+        self._zaslona.pokaz("Zapisywanie pozycji…")
+        polecenie = functools.partial(
+            polecenia.dodaj_podstawe_estonski,
+            rodzaj=self._rodzaj.currentData(), data=data, kwota=kwota, rok_zysku=rok_zysku,
+            opis=self._opis.text(),
+        )
+        self._kontekst.wyslij(self._watek, _POL_PODSTAWA, polecenie, opis="Pozycja podstawy ryczałtu")
+
+    def _zaplac(self) -> None:
+        try:
+            pozycja = _liczba(self._nr_pozycji.text(), "nr pozycji")
+            kwota = _liczba(self._kwota_wplaty.text(), "kwota")
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
+        self._zaslona.pokaz("Zapisywanie wpłaty…")
+        self._kontekst.wyslij(
+            self._watek, _POL_ZAPLATA, polecenia.zaplac_podstawe_estonski,
+            podstawa_id=pozycja, kwota_zl=kwota, opis=f"Wpłata ryczałtu, pozycja {pozycja}",
+        )
+
+    def _cit8e(self) -> None:
+        try:
+            wypelnienie = _data(self._data_wypelnienia.text(), "data wypełnienia")
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
+        self._zaslona.pokaz("Przygotowywanie CIT-8E…")
+        self._kontekst.wyslij(
+            self._watek, _POL_CIT8E, polecenia.cit8e_estonski,
+            rok=self._rok.value(), imie=self._imie.text(), nazwisko=self._nazwisko.text(),
+            data_wypelnienia=wypelnienie, opis=f"CIT-8E za {self._rok.value()} r.",
+        )
+
+    # --- odpowiedzi ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._zaslona.ukryj()
+        if id_polecenia == _POL_STAN:
+            self._pokaz_stan(wynik)
+            return
+        if id_polecenia in _ZAPISY:
+            self._wyczysc_po_zapisie(id_polecenia)
+            self.odswiez_stan()
+
+    def _wyczysc_po_zapisie(self, id_polecenia: object) -> None:
+        if id_polecenia == _POL_PODSTAWA:
+            self._data_podstawy.clear()
+            self._kwota.clear()
+            self._rok_zysku.clear()
+            self._opis.clear()
+        elif id_polecenia == _POL_ZAPLATA:
+            self._nr_pozycji.clear()
+            self._kwota_wplaty.clear()
+
+    def _pokaz_stan(self, zestawienie) -> None:
+        linie: list[str] = []
+        if not zestawienie.zawiadomienia:
+            linie.append(f"Za {zestawienie.rok} r. nie ma zawiadomienia ZAW-RD.")
+        for z in zestawienie.zawiadomienia:
+            linie.append(
+                f"ZAW-RD od {z.okres_od.isoformat()}: złożone {z.data_zlozenia.isoformat()}, "
+                f"stawka: {podatki_estonski.ETYKIETY_STATUSU[z.status_stawki]}."
+            )
+            odpowiedzi = zestawienie.oswiadczenia.get(z.okres_od.isoformat(), {})
+            for kod, spelnia in sorted(odpowiedzi.items()):
+                linie.append(f"  {kod}: {'tak' if spelnia else 'nie'}")
+        for p in zestawienie.podstawy:
+            rok = "" if p.rok_zysku is None else f", rok zysku {p.rok_zysku}"
+            linie.append(
+                f"{p.id}: {podatki_estonski.ETYKIETY_RODZAJU[p.rodzaj]}, {p.data.isoformat()}{rok}, "
+                f"kwota {formatuj_kwote(kwota_groszy(p.kwota_grosze))}, "
+                f"ryczałt {formatuj_kwote(kwota_groszy(p.ryczalt_grosze))}, "
+                f"zapłacono {formatuj_kwote(kwota_groszy(p.zaplacono_grosze))}, wpłata do {p.termin_wplaty.isoformat()}"
+            )
+        self._wynik.setPlainText("\n".join(linie))
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._zaslona.ukryj()
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._wynik.setPlainText("")
+        for pole in self._warunki.values():
+            pole.setChecked(False)
+        self._zaslona.ukryj()

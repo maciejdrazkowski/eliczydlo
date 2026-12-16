@@ -1,0 +1,105 @@
+"""Ekran „Wspólnicy spółki cywilnej” na stronie: lista, dopisanie wspólnika i policzenie
+zaliczek za miesiąc. Ekran jest tylko dla spółki cywilnej (404 dla JDG i sp. z o.o.).
+Mutacje dowodzą skutkiem: wiersz w `wspolnik_spolki` albo `zaliczka_wspolnika` i wpis w
+`dziennik_zdarzen`, nie samym kodem odpowiedzi.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import liczba_dziennika, wiersze
+
+TOKEN_DODAJ = "token-wspolnik-0123456789abcdef"
+TOKEN_ZMIANY = "token-zaliczki-0123456789abcdef"
+
+
+def _liczba(ustawienia, sql: str) -> int:
+    return int(wiersze(ustawienia, sql)[0][0])
+
+
+def _dodaj(klient, csrf: str, *, nazwa: str, udzial: str, forma: str = "liniowy", token: str = TOKEN_DODAJ):
+    return klient.post(
+        "/wspolnicy-spolki/dodaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "nazwa": nazwa,
+            "udzial": udzial,
+            "forma": forma,
+        },
+    )
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_strona_pokazuje_wspolnikow_i_formularze(klient, csrf_sesji):
+    odp = klient.get("/wspolnicy-spolki")
+    assert odp.status_code == 200
+    assert 'action="/wspolnicy-spolki/dodaj"' in odp.text
+    assert 'action="/wspolnicy-spolki/policz"' in odp.text
+    assert "Spółka nie ma jeszcze wspólników" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_pozycja_wspolnikow_jest_w_menu_spolki_cywilnej(klient, csrf_sesji):
+    odp = klient.get("/wspolnicy-spolki")
+    assert 'href="/wspolnicy-spolki"' in odp.text
+    assert "Wspólnicy spółki cywilnej" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_ekran_wspolnikow_nie_istnieje_dla_innej_formy(klient, csrf_sesji):
+    """JDG nie ma wspólników, a sp. z o.o. płaci CIT, nie PIT wspólników: trasa odpowiada 404."""
+    assert klient.get("/wspolnicy-spolki").status_code == 404
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("dodaj_wspolnika_spolki")
+def test_post_dodaje_wspolnika_i_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
+    odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
+    assert odp.status_code == 200
+    assert "Dopisano wspólnika Anna Testowa: udział 1/2, liniowy." in odp.text
+    assert (
+        _liczba(
+            ustawienia,
+            "SELECT count(*) FROM wspolnik_spolki WHERE nazwa = 'Anna Testowa' "
+            "AND udzial_licznik = 1 AND udzial_mianownik = 2 AND forma_opodatkowania = 'liniowy'",
+        )
+        == 1
+    )
+    assert liczba_dziennika(ustawienia, "spolka.wspolnik.dodaj") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pytest.mark.parametrize("udzial", ["50%", "1/0", "0,5"])
+def test_zly_udzial_odmawia_i_nie_zapisuje(klient, csrf_sesji, ustawienia, udzial):
+    odp = _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial=udzial)
+    assert odp.status_code == 200
+    assert "nie jest ułamkiem L/M" in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("policz_zaliczki_wspolnikow")
+def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawienia):
+    """Dwóch wspólników po 1/2: udziały sumują się do 1, więc zaliczki się liczą i zapisują."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    assert (
+        _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/2", token="token-jan-0123456789abcdef").status_code
+        == 200
+    )
+    odp = klient.post(
+        "/wspolnicy-spolki/policz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZMIANY, "miesiac": "2027-01"},
+    )
+    assert odp.status_code == 200
+    assert "Policzono zaliczki wspólników za 2027-01: 2." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM zaliczka_wspolnika WHERE miesiac = '2027-01'") == 2
+    # Jeden wpis dziennika na wspólnika: każda zaliczka zapisana osobno.
+    assert liczba_dziennika(ustawienia, "spolka.zaliczka.policz") == 2
+
+    pokaz = klient.get("/wspolnicy-spolki?miesiac=2027-01")
+    assert pokaz.status_code == 200
+    assert "Zaliczka za miesiąc" in pokaz.text
+    assert "Anna Testowa" in pokaz.text and "Jan Testowy" in pokaz.text

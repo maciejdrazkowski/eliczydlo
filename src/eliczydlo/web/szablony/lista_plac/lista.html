@@ -57,7 +57,7 @@
   {% if wybrana and wybrana.robocza %}
   <details class="sekcja">
     <summary>Dodaj pozycję</summary>
-    <p class="przytlumiony">Kwota brutto w złotych z przecinkiem (np. 6000,00). Data rachunku tylko dla zlecenia i zarządu; nie wpisuj jej przy umowie o pracę. Godziny wpisz przy zleceniu (stawka za godzinę), a podstawę z etatu tylko przy zbiegu z etatem.</p>
+    <p class="przytlumiony">Kwota brutto w złotych z przecinkiem (np. 6000,00). Data rachunku tylko dla zlecenia i zarządu; nie wpisuj jej przy umowie o pracę. Godziny wpisz przy zleceniu (stawka za godzinę). Podstawę z etatu program bierze z kartoteki podstaw osoby.</p>
     {% call formularz("/lista-plac/pozycja", "wynik-pozycja", token_pozycja, "Dodaj pozycję") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="pozycja-umowa">Osoba i umowa</label>

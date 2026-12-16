@@ -322,6 +322,62 @@ def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, m
     plik_eksportu = cfg.sciezka("eksport") / "kpir-2026.csv"
     assert plik_eksportu.is_file()
 
+def test_zmiana_stawki_na_rok_z_ekranu_zapisuje_stawke_za_rok(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # KŚT 803 ma w Wykazie 14 %. Podwyższenie do 20 % z przypadkiem „szybki_postep” (art. 22i ust. 2)
+    # dotyczy tej grupy, a zeznanie za 2027 rok ma termin 30.04.2028, więc zmiana jest w terminie.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Maszyna",
+        kst="803",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("100000"),
+        stawka_amortyzacji_roczna=Decimal("0.14"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_stawka.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._pole_rok.setText("2027")
+        self._pole_stawka.setText("20")
+        self._przypadek.setCurrentIndex(self._przypadek.findData("szybki_postep"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZmienStawkeDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_ZMIEN_STAWKE, ekran_modul._POL_LISTA, timeout=5000
+    ):
+        ekran._przycisk_stawka.click()
+
+    import sqlite3
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT rok, stawka, podstawa FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?",
+            (srodek_id,),
+        ).fetchone()
+
+    wiersz = _z_dysku(sciezka_bazy, _odczyt)
+    assert wiersz is not None
+    assert wiersz["rok"] == 2027
+    assert Decimal(wiersz["stawka"]) == Decimal("0.20")
+    assert wiersz["podstawa"] == "szybki_postep"
+
+
 def test_pokaz_plan_odpisow_otwiera_dialog(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek = watek_gotowy
     srodki_trwale.przyjmij_srodek_trwaly(
@@ -647,3 +703,109 @@ def test_slad_odpisu_nazywa_ten_wiersz_ktory_powstal() -> None:
     assert "Dekret 3" in ksiegi
     assert "Ma 070" in ksiegi
     assert "kpir_wpis" not in ksiegi
+
+
+# --- Dane samochodu osobowego (KŚT 741): rodzaj napędu i emisja CO2 z karty środka ---
+
+
+class _FalszywyDialogSamochodu:
+    """Odpowiedzi „Dane samochodu” bez modalnego okna: napęd, potem CO2."""
+
+    @staticmethod
+    def getItem(*_args, **_kwargs):
+        return ("spalinowy", True)
+
+    @staticmethod
+    def getText(*_args, **_kwargs):
+        return ("120", True)
+
+
+def test_dane_samochodu_z_ekranu_zapisuja_naped_i_emisje(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Przycisk „Dane samochodu…” idzie przez `polecenia.ustaw_dane_samochodu` (ten sam co CLI
+    `ksiegi amortyzacja samochod`) i zapisuje napęd spalinowy z emisją 120 g/km w wierszu środka."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Samochód służbowy",
+        kst="741",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("200000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_samochod.isEnabled()
+
+    monkeypatch.setattr(ekran_modul, "QInputDialog", _FalszywyDialogSamochodu)
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_SAMOCHOD, timeout=5000):
+        ekran._przycisk_samochod.click()
+
+    import sqlite3
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT naped_samochodu, emisja_co2 FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+
+    wiersz = _z_dysku(sciezka_bazy, _odczyt)
+    assert (wiersz["naped_samochodu"], wiersz["emisja_co2"]) == ("spalinowy", 120)
+
+
+def test_dane_samochodu_odmowa_pokazuje_blad_i_nic_nie_zapisuje(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Spalinowy bez emisji CO2: usługa odmawia, okno pokazuje powód, a karta środka zostaje bez
+    napędu, bo program nie zgaduje emisji z dokumentu."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Samochód służbowy",
+        kst="741",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("200000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    ekran._tabela.selectRow(0)
+
+    class _BezEmisji(_FalszywyDialogSamochodu):
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("", True)
+
+    bledy: list[str] = []
+    monkeypatch.setattr(ekran_modul, "QInputDialog", _BezEmisji)
+    monkeypatch.setattr(
+        ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek))
+    )
+    ekran._przycisk_samochod.click()
+    # Odmowa idzie sygnałem `blad`, a `czekaj_na` czeka na `wynik_gotowy`, więc czekamy na skutek w oknie.
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+
+    assert len(bledy) == 1
+    assert "emisji CO2" in bledy[0]
+
+    import sqlite3
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+
+    assert _z_dysku(sciezka_bazy, _odczyt)["naped_samochodu"] is None

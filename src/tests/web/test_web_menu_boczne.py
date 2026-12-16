@@ -25,11 +25,21 @@ import pytest
 from eliczydlo.web import ekrany, ekrany_gui
 
 
+#: Forma prawna, w której ekran danego toru jest w menu (każdy tor ma jedną reprezentantkę).
+_FORMA_DLA_TORU = {
+    ekrany_gui.TOR_OBA: "jdg",
+    ekrany_gui.TOR_KPIR: "jdg",
+    ekrany_gui.TOR_JDG: "jdg",
+    ekrany_gui.TOR_KSIEGI_HANDLOWE: "sp_zoo",
+    ekrany_gui.TOR_SPOLKA_CYWILNA: "sp_cywilna",
+}
+
+
 def _przypadki() -> list[object]:
     przypadki: list[object] = []
     for wpis in ekrany.zaladuj():
         tor = ekrany_gui.ekran(wpis.ekran.klucz).tor
-        forma = "sp_zoo" if tor == ekrany_gui.TOR_KSIEGI_HANDLOWE else "jdg"
+        forma = _FORMA_DLA_TORU[tor]
         przypadki.append(pytest.param(wpis.ekran.klucz, forma, id=wpis.ekran.klucz))
     return przypadki
 

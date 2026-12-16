@@ -134,7 +134,7 @@ def test_cele_skrzynki_zgadzaja_sie_z_oknem():
     slowniki: dict[str, dict[str, str | None]] = {}
     for wezel in drzewo.body:
         if isinstance(wezel, ast.AnnAssign) and isinstance(wezel.target, ast.Name):
-            if wezel.target.id in {"_CELE_SKRZYNKI", "_CELE_SKRZYNKI_KSIEGI_HANDLOWE"}:
+            if wezel.target.id in {"_CELE_SKRZYNKI", "_CELE_SKRZYNKI_KSIEGI_HANDLOWE", "_CELE_SKRZYNKI_SPOLKA_CYWILNA"}:
                 slowniki[wezel.target.id] = ast.literal_eval(wezel.value)  # type: ignore[arg-type]
     nawigacja_na_klucz = {e.klucz_nawigacji: e.klucz for e in ekrany_gui.EKRANY}
 
@@ -143,6 +143,7 @@ def test_cele_skrzynki_zgadzaja_sie_z_oknem():
 
     assert przetlumacz(slowniki["_CELE_SKRZYNKI"]) == trasa_skrzynki.CELE_SKRZYNKI
     assert przetlumacz(slowniki["_CELE_SKRZYNKI_KSIEGI_HANDLOWE"]) == trasa_skrzynki.CELE_SKRZYNKI_KSIEGI_HANDLOWE
+    assert przetlumacz(slowniki["_CELE_SKRZYNKI_SPOLKA_CYWILNA"]) == trasa_skrzynki.CELE_SKRZYNKI_SPOLKA_CYWILNA
 
 
 def test_odczyt_skrzynki_i_historii_nie_zostawia_wpisu_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
