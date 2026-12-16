@@ -103,7 +103,7 @@ def test_gniazda_w_testach_strony_zablokowane():
     with pytest.raises(SiecZablokowanaWebError):
         socket.create_connection(("api.ksef.mf.gov.pl", 443))
     with pytest.raises(SiecZablokowanaWebError):
-        socket.getaddrinfo("wl-api.mf.gov.pl", 443)
+        socket.getaddrinfo("wykazpodatnikowvat.mf.gov.pl", 443)
     gniazdo = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         with pytest.raises(SiecZablokowanaWebError):

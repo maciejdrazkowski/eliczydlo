@@ -24,7 +24,7 @@ wzorzec:mf-magazyn-jpk
 wzorzec:mf-magazyn-jpk-tst
 
 # Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
-wl-api.mf.gov.pl
+wykazpodatnikowvat.mf.gov.pl
 # GitHub Releases (uslugi/aktualizacje.py _URL_NAJNOWSZE_WYDANIE)
 api.github.com
 
