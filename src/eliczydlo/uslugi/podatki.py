@@ -52,7 +52,9 @@ from eliczydlo.podatki import (
     deklaracja,
     korekta,
     obliczenia,
+    pit36_dane,
     pit36_roczny,
+    pit36_xml,
     pit36l_roczny,
     pit36l_xml,
     rejestr_regul,
@@ -3104,3 +3106,135 @@ def _zeznanie_pit36l_xml_zapisz(
         pozycje=pozycje,
         cel_zlozenia=cel_zlozenia,
     )
+
+
+@dataclass(frozen=True)
+class ZeznaniePit36Xml:
+    rok: int
+    sciezka: Path
+    sposob_rozliczenia: int
+    podatek_nalezny: Decimal
+    podatek_do_zaplaty: Decimal
+    nadplata: Decimal
+
+
+def zeznanie_pit36_xml(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzis: date,
+) -> ZeznaniePit36Xml:
+    """Zeznanie PIT-36(32) w XML za `rok` (skala podatkowa, PIT/B i PIT/D, wspólne
+    rozliczenie z małżonkiem gdy wpisany w `pit36-dane`), zwalidowany XSD wzoru
+    PRZED zapisem. Program pliku nie wysyła.
+
+    Dane podatnika z config.toml (`[firma] nip`, `[podatnik]`), adres i małżonek
+    z tabeli `zeznanie_pit36_dane` (brak = odmowa), urząd z profilu na dzień
+    `dzis` (art. 45 ust. 1b ustawy o PIT). Plik:
+    `cfg.sciezka("biezace") / rok / "deklaracje" / "{rok}-pit36.xml"`. Po każdej
+    odmowie i błędzie poprzedni plik tego roku dostaje nazwę `.nieaktualny`.
+
+    """
+    uslugi_kpir.wymagaj_kpir(cfg)
+    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / f"{rok}-pit36.xml"
+    try:
+        return _zeznanie_pit36_xml_zapisz(cfg, conn, rok, dzis, sciezka_pliku)
+    except BaseException as e:
+        try:
+            nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
+        except OSError as blad_nazwy:
+            e.add_note(
+                f"Nie udało się zmienić nazwy {sciezka_pliku}: {blad_nazwy}, plik ma "
+                "stare kwoty, nie składaj go."
+            )
+        else:
+            if nieaktualny is not None:
+                e.add_note(
+                    f"Poprzedni plik zeznania za {rok} miał dane sprzed tego błędu albo "
+                    f"odmowy, więc zmieniono jego nazwę na {nieaktualny}, nie składaj go."
+                )
+        raise
+
+
+def _zeznanie_pit36_xml_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    dzis: date,
+    sciezka_pliku: Path,
+) -> ZeznaniePit36Xml:
+    if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
+        raise PodatkiError(
+            f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
+            "wydzielenia przychodów i kosztów zbycia (poz. 36 i 37 PIT/B), a roczny "
+            "silnik programu ich nie rozdziela, złóż zeznanie ręcznie z wydruku "
+            "`podatki pit36 --rok`.",
+            kod="podatki.zeznanie_nieobslugiwane",
+        )
+    try:
+        data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
+    except ValueError:
+        # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
+        raise KonfiguracjaError(
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD.",
+            kod="konfiguracja.podatnik_data_urodzenia_format",
+        ) from None
+    dane_zeznania = pit36_dane.wczytaj(conn, rok)
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=dzis,
+        ostatni_dzien_okresu=dzis,
+        data_wytworzenia=dzis,
+    )
+    podatnik = pit36_xml.DanePodatnikaP36(
+        nip=cfg.firma_nip,
+        imie=cfg.podatnik_imie,
+        nazwisko=cfg.podatnik_nazwisko,
+        data_urodzenia=data_urodzenia,
+        adres=dane_zeznania.adres,
+        kod_urzedu=kod_urzedu,
+    )
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
+    obl = pit36_xml.wylicz(conn, rok, zaliczki, malzonek=dane_zeznania.malzonek)
+    xml = pit36_xml.buduj_xml(
+        obl,
+        podatnik,
+        dane_zeznania.malzonek,
+        rok=rok,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+
+    sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
+    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
+    tymczasowy.write_bytes(xml)
+    os.replace(tymczasowy, sciezka_pliku)
+    return ZeznaniePit36Xml(
+        rok=rok,
+        sciezka=sciezka_pliku,
+        sposob_rozliczenia=obl.sposob_rozliczenia,
+        podatek_nalezny=obl.poz["P_306"],
+        podatek_do_zaplaty=obl.podatek_do_zaplaty,
+        nadplata=obl.nadplata,
+    )
+
+
+def zapisz_dane_pit36(
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    adres: pit36_xml.AdresPolski,
+    malzonek: pit36_xml.DaneMalzonkaP36 | None,
+) -> None:
+    """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
+    małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
+    odmowa, bo pozycja wzoru jest w pełnych złotych."""
+    if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
+        raise PodatkiError(
+            f"Zaliczka pobrana przez płatnika małżonka ({malzonek.zaliczka_pobrana} zł) ma grosze, "
+            "a pozycja zeznania jest w pełnych złotych. Wpisz kwotę z PIT-11 w pełnych złotach.",
+            kod="podatki.zeznanie_nieobslugiwane",
+        )
+    with transakcja(conn):
+        pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
