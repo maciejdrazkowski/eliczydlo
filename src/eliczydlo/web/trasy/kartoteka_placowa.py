@@ -15,10 +15,13 @@ usługa.
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, inne_zrodla_umowy, opcje_kup, opis_wymiaru
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
@@ -41,13 +44,15 @@ _KODY = (
     ("225000", "225000 — powołanie z wynagrodzeniem"),
     ("brak", "brak — bez kodu (powołanie nieodpłatne, umowa o dzieło)"),
 )
-_KUP = (
-    ("podstawowe", "Podstawowe"),
-    ("podwyzszone", "Podwyższone"),
-    ("procent20", "20% (zlecenie, dzieło)"),
-    ("tworca", "50% z praw autorskich (twórca)"),
-    ("brak", "Brak"),
-)
+def _kup(na_dzien: date) -> tuple[tuple[str, str], ...]:
+    """Opcje KUP z rejestru reguł na dzień: procenty kosztów z ustawy o PIT, nie stałe w stronie."""
+    return (
+        ("podstawowe", "Podstawowe"),
+        ("podwyzszone", "Podwyższone"),
+        ("procent20", f"{rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_ZLECENIA, na_dzien)}% (zlecenie, dzieło)"),
+        ("tworca", f"{rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_TWORCA, na_dzien)}% z praw autorskich (twórca)"),
+        ("brak", "Brak"),
+    )
 _PIT2 = (("tak", "Tak"), ("nie", "Nie"))
 _PRAWO_EMERYTURY_RENTY = (("nie", "Nie"), ("emerytura", "Emerytura"), ("renta", "Renta"))
 _ZWOLNIENIE_ART21 = (
@@ -66,10 +71,13 @@ _STOPIEN_NIEPELNOSPRAWNOSCI = (
 _PIT2_PLATNIKOW = (("1", "Jeden płatnik (1/12)"), ("2", "Dwóch płatników (1/24)"), ("3", "Trzech płatników (1/36)"))
 _WNIOSEK_31C = (("nie", "Nie"), ("tak", "Tak"))
 _PPK = (("nie_uczestniczy", "Nie uczestniczy"), ("uczestniczy", "Uczestniczy"))
-_OSWIADCZENIA = (
-    ("student_do_26", "Student do 26 lat (bez emerytalnego, rentowego i wypadkowego)"),
-    ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu z kartoteki podstaw osoby)"),
-)
+def _oswiadczenia(na_dzien: date) -> tuple[tuple[str, str], ...]:
+    """Oświadczenia o podstawie składek; wiek studenta z rejestru reguł na dzień."""
+    wiek = rejestr_regul.liczba_tekst(rejestr_regul.ZUS_STUDENT_WIEK_DO_LAT, na_dzien)
+    return (
+        ("student_do_26", f"Student do {wiek} lat (bez emerytalnego, rentowego i wypadkowego)"),
+        ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu z kartoteki podstaw osoby)"),
+    )
 
 KOLUMNY_UMOW = (
     Kolumna("osoba", "Osoba"),
@@ -102,15 +110,15 @@ def _kod_z_formularza(kod_tytulu: str) -> str | None:
     return None if kod_tytulu == "brak" else kod_tytulu
 
 
-def _opcje_kup_z_uslugi() -> tuple[tuple[str, str, str], ...]:
+def _opcje_kup_z_uslugi(na_dzien: date) -> tuple[tuple[str, str, str], ...]:
     """KUP z usługi dla formularza: każda opcja niesie zestaw „rodzaj/odpłatność”, w którym
     usługa ją dopuszcza. Strona tylko to odczytuje; odmowę przy zapisie daje usługa."""
-    dla: dict[str, list[str]] = {kup: [] for kup, _ in _KUP}
+    dla: dict[str, list[str]] = {kup: [] for kup, _ in _kup(na_dzien)}
     for rodzaj, _ in _RODZAJE:
         for odplatnosc, _ in _ODPLATNOSC:
             for kup in opcje_kup(rodzaj, wynagradzany=odplatnosc == "tak"):
                 dla[kup].append(f"{rodzaj}/{odplatnosc}")
-    return tuple((kup, etykieta, " ".join(dla[kup])) for kup, etykieta in _KUP)
+    return tuple((kup, etykieta, " ".join(dla[kup])) for kup, etykieta in _kup(na_dzien))
 
 
 def _tak_nie_z_formularza(wartosc: str) -> bool | None:
@@ -138,7 +146,7 @@ def kartoteka_placowa(request: Request) -> Response:
                 "do": u.obowiazuje_do.isoformat() if u.obowiazuje_do else "trwa",
                 "kod": u.kod_tytulu or "—",
                 "zakres": ", ".join(u.zakres) or "—",
-                "kup": _etykieta(_KUP, u.kup),
+                "kup": _etykieta(_kup(kon.teraz.date()), u.kup),
                 "pit2": "tak" if u.pit2 else "nie",
                 "ppk": _etykieta(_PPK, u.ppk),
                 "inne_zrodla": inne_zrodla_umowy(u),
@@ -194,7 +202,10 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_rodzaju": _RODZAJE,
             "opcje_odplatnosci": _ODPLATNOSC,
             "opcje_kodu": _KODY,
-            "opcje_kup": _opcje_kup_z_uslugi(),
+            "opcje_kup": _opcje_kup_z_uslugi(kon.teraz.date()),
+            "limit_mlodych": rejestr_regul.liczba_tekst(rejestr_regul.ZWOLNIENIE_MLODYCH_LIMIT, kon.teraz.date()),
+            "powrot_lat": rejestr_regul.liczba_tekst(rejestr_regul.ZWOLNIENIE_POWROT_LAT, kon.teraz.date()),
+            "rodzina_dzieci": rejestr_regul.liczba_tekst(rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI, kon.teraz.date()),
             "opcje_zarzadu_inny": _TAK_NIE,
             "opcje_dzielo_na_rzecz": _TAK_NIE,
             "opcje_pit2": _PIT2,
@@ -204,7 +215,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_pit2_platnikow": _PIT2_PLATNIKOW,
             "opcje_wniosek_31c": _WNIOSEK_31C,
             "opcje_ppk": _PPK,
-            "opcje_oswiadczenia": _OSWIADCZENIA,
+            "opcje_oswiadczenia": _oswiadczenia(kon.teraz.date()),
             "podpowiedz_zrodla_stopy": PODPOWIEDZ_ZRODLA_STOPY,
             "komunikat_stopy": stan.komunikat,
             "zakres_stopy": stan.zakres,

@@ -29,6 +29,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kontrahenci.gus import SRODOWISKA
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.faktury_sprzedaz import fraza_wysylki
@@ -142,6 +143,7 @@ def kontrahenci(request: Request) -> Response:
         {
             "okres": okres,
             "dzisiaj": dzisiaj.isoformat(),
+            "prog_mpp": rejestr_regul.liczba_tekst(rejestr_regul.VAT_PROG_MPP_BRUTTO, dzisiaj),
             "liczniki": {
                 "sprawdzone": str(sprawdzone),
                 "ostrzezenie": str(ostrzezenie),

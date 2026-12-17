@@ -137,7 +137,7 @@
   </details>
   <details class="sekcja">
     <summary>Zwolnienie z art. 21 ust. 1 pkt 152–154</summary>
-    <p class="przytlumiony">Płatnik stosuje zwolnienie tylko po oświadczeniu pracownika. Pkt 152 liczy cztery lata od podanego roku, pkt 153 wymaga co najmniej czworga dzieci, pkt 154 bierze wiek z PESEL. Limit 85 528 zł rocznie jest wspólny dla pkt 148 i 152–154.</p>
+    <p class="przytlumiony">Płatnik stosuje zwolnienie tylko po oświadczeniu pracownika. Pkt 152 liczy {{ powrot_lat }} lata od podanego roku, pkt 153 wymaga co najmniej {{ rodzina_dzieci }} dzieci, pkt 154 bierze wiek z PESEL. Limit {{ limit_mlodych }} zł rocznie jest wspólny dla pkt 148 i 152–154.</p>
     {% call formularz("/kartoteka-placowa/zwolnienie-art21", "wynik-zwolnienie", token_zwolnienie, "Zapisz zwolnienie") %}
       {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="zwolnienie-") }}
       {{ wybierz("rodzaj", "Zwolnienie", opcje_zwolnienia_art21) }}

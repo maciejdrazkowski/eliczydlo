@@ -150,7 +150,7 @@
     {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
     {{ pole("stawka", "Stawka amortyzacji roczna (%), puste = z Wykazu stawek", wymagane=False, tryb="decimal") }}
     {{ wybor_pola("metoda", "Metoda amortyzacji", [("liniowa", "liniowa (art. 22i)"), ("degresywna", "degresywna (art. 22k ust. 1)"), ("jednorazowa", "jednorazowa (art. 22k ust. 7)")], wybrana="liniowa") }}
-    {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4)", [("a", "lit. a: elektryczny lub wodorowy, 225 000 zł"), ("b", "lit. b: CO2 poniżej 50 g/km, 150 000 zł"), ("c", "lit. c: CO2 od 50 g/km, 100 000 zł")], wymagane=False, pusta="nie dotyczy (nie samochód osobowy)", radio_do=0) }}
+    {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4)", limity_samochodu, wymagane=False, pusta="nie dotyczy (nie samochód osobowy)", radio_do=0) }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="uzywany" value="1"> Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_uprawnienie_jednorazowe" value="1"> Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7): rozpoczęcie działalności albo mały podatnik</label></p>
     {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —", radio_do=0) }}
