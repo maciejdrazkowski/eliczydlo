@@ -4829,6 +4829,13 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"
     ),
+    SME_LIMIT_OBROTU_UE: (
+        "art. 113a ust. 1 pkt 1 ustawy o VAT, na który odsyła art. 113b ust. 1 (tekst jednolity "
+        "Dz.U. 2026 poz. 1263; od 1.01.2027 zmienia się tylko pkt 2, DU/2026/1270)"
+    ),
+    SME_DNI_INFORMACJI_PO_PRZEKROCZENIU: (
+        "art. 113b ust. 17 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263)"
+    ),
     VAT_STAWKA_PODSTAWOWA: (
         "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 23 %, art. 146ef ust. 1 pkt 1)"
