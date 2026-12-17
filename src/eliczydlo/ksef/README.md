@@ -332,6 +332,17 @@ sprzedawcy do nabywcy łańcuchem `ksef.auth` i `ksef.wyslij`. Na wyjściu:
 Testy bez sieci: `tests/test_scripts_ksef_testdata.py` (odmowa poza środowiskiem testowym,
 kontrakt ciała żądań, 30001, sumy kontrolne NIP i PESEL).
 
+## Identyfikatory zbiorcze faktur zakupu (art. 108g ust. 1 ustawy o VAT)
+
+Sprzedawca generuje identyfikator zbiorczy w KSeF dla kilku swoich faktur (`POST /collective-identifiers`), a nabywca go czyta. Program robi to po swojej stronie w `ksef/zbiorcze.py`, wołane z `ksef pull` po zapisie faktur:
+
+- `GET /collective-identifiers/ksef/{ksefNumber}`: identyfikatory dla numeru KSeF faktury zakupu,
+- `POST /collective-identifiers/invoices`: członkowie identyfikatora (numery KSeF), po 10 identyfikatorów w zapytaniu, ze stronicowaniem.
+
+Zapisujemy wszystkich członków (`ksef_identyfikator_zbiorczy`), bo tytuł przelewu wolno złożyć z identyfikatora tylko wtedy, gdy obejmuje dokładnie płacone faktury. Faktura bez identyfikatora dostaje dzień sprawdzenia (`faktura_zakupu.zbiorcze_sprawdzono`) i wraca do sprawdzenia następnego dnia, dopóki jest świeża (90 dni od wystawienia). Błąd API trafia do `WynikPull.zbiorcze_bledy` i nie przerywa pobierania. Pierwsza odmowa przerywa krok, więc niesprawdzone faktury zostają na następny `ksef pull`.
+
+Tytuł składa `bank/przelew_zbiorczy.py`, a lista „Do zapłaty” (`uslugi.kontrahenci.do_zaplaty`) dokleja go do faktur jednego dostawcy.
+
 ## Kody QR KOD I / KOD II (tryb offline24)
 
 Źródło: `CIRFMF/ksef-api`, plik [`kody-qr.md`](https://github.com/CIRFMF/ksef-api/blob/main/kody-qr.md).

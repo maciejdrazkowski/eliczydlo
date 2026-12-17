@@ -2159,24 +2159,31 @@ def _polecenie_cit_profil_ustal(args: argparse.Namespace) -> int:
     umie sprawdzić (limit w euro, przeliczany kursem NBP, od przychodu
     roku poprzedniego). Kartoteka bez podanego źródła statusu byłaby
     stawką wpisaną bez powodu."""
-    from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    profil_id = uslugi_cit.ustal_profil(
-        conn,
-        kontekst=_kontekst(cfg, f"cit profil ustal {args.od}"),
-        obowiazuje_od=date.fromisoformat(args.od),
-        status_podatnika=args.status,
-        czestotliwosc_zaliczek=args.zaliczki,
-        podstawa=args.podstawa,
-    )
+    try:
+        profil_id = polecenia.ustal_profil_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"cit profil ustal {args.od}"),
+            obowiazuje_od_tekst=args.od,
+            status_podatnika=args.status,
+            czestotliwosc_zaliczek=args.zaliczki,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
     print(
         f"Kartoteka podatkowa CIT {profil_id} obowiązuje od {args.od}: "
         f"status {args.status}, zaliczki {args.zaliczki}. Poprzednia, jeśli "
         "była, została DOMKNIĘTA dniem poprzedzającym — rok już policzony "
         "zostaje przy stawce, która wtedy obowiązywała."
     )
-    conn.close()
     return 0
 
 
@@ -2357,48 +2364,25 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
     zawsze, a nie czasem. Argument „kierunek" pozwoliłby wpisać go
     sprzecznie z rodzajem."""
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.podatki.cit import RODZAJE_ROZNIC
-    from eliczydlo.uslugi import cit as uslugi_cit
-    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
-    kontekst = _kontekst(cfg, f"cit roznica dodaj {args.rodzaj}")
     try:
-        if args.rodzaj == "nkup":
-            # Ta sama funkcja domenowa, którą woła adapter okna i strony. Nkup wiąże
-            # się z DRA w tej samej transakcji; bez DRA usługa odmawia.
-            roznica_id = uslugi_place.dodaj_nkup_reczny(
-                cfg,
-                conn,
-                kontekst=kontekst,
-                okres_obrotowy_id=args.okres,
-                data_ujecia=date.fromisoformat(args.data),
-                kwota=parsuj_kwote(args.kwota),
-                opis=args.opis,
-                podstawa_prawna=args.podstawa_prawna,
-                dra=args.dra,
-                dzisiaj=date.today(),
-                dekret_id=args.dekret,
-            )
-        else:
-            if args.dra is not None:
-                raise NieprawidloweDaneError(
-                    "--dra dotyczy wyłącznie rodzaju nkup: okres DRA wiąże się tylko z nkup "
-                    "składek płatnika.",
-                    kod="cit.roznica",
-                )
-            roznica_id = uslugi_cit.zapisz_roznice(
-                conn,
-                kontekst=kontekst,
-                okres_id=args.okres,
-                data_ujecia=date.fromisoformat(args.data),
-                rodzaj=args.rodzaj,
-                kwota=parsuj_kwote(args.kwota),
-                opis=args.opis,
-                podstawa_prawna=args.podstawa_prawna,
-                dekret_id=args.dekret,
-            )
+        roznica_id = polecenia.dodaj_roznice_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"cit roznica dodaj {args.rodzaj}"),
+            okres_obrotowy_id=args.okres,
+            data_tekst=args.data,
+            rodzaj=args.rodzaj,
+            kwota_tekst=args.kwota,
+            opis=args.opis,
+            podstawa_prawna=args.podstawa_prawna,
+            dra=args.dra,
+            dzisiaj=date.today(),
+            dekret_id=args.dekret,
+        )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -2413,14 +2397,20 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_cit_roznica_usun(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    uslugi_cit.usun_roznice(
-        conn, kontekst=_kontekst(cfg, f"cit roznica usun {args.id}"), roznica_id=args.id
-    )
+    try:
+        polecenia.usun_roznice_cit(
+            cfg, conn, kontekst=_kontekst(cfg, f"cit roznica usun {args.id}"), roznica_id=args.id
+        )
+    except BladProgramuError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
     print(f"Korekta {args.id} usunięta z ewidencji różnic.")
-    conn.close()
     return 0
 
 
@@ -3516,6 +3506,7 @@ def _wystaw_fakture_w_ksiegach(
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -3725,6 +3716,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -3890,6 +3882,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
@@ -4621,6 +4614,19 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_termin_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Termin dosyłki faktury wystawionej w trybie offline24, gdy ją ma (art. 106nda ust. 2
+    ustawy o VAT). Faktura online i faktura z przypadkiem awaryjnym terminu tu nie mają."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    termin = uslugi_ksef.termin_dosylki_faktury(conn, faktura_id)
+    if termin is not None:
+        print(
+            f"  dosłać do KSeF najpóźniej {termin.strftime('%d.%m.%Y')} "
+            "(art. 106nda ust. 2 ustawy o VAT): polecenie `ksef dosylka`"
+        )
+
+
 def _tekst_pdf(sciezka: Path | None) -> str:
     """Wiersz PDF w wyniku wystawienia. `None` znaczy, że faktura offline bez
     numeru KSeF nie ma certyfikatu KOD II, więc PDF powstanie po dosłaniu."""
@@ -4843,6 +4849,18 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         print("    " + pozycja.obowiazek_108g.zdanie)
         if pozycja.komunikat_mpp is not None:
             print("    " + pozycja.komunikat_mpp)
+    from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
+
+    grupy: dict[str, TytulZbiorczy] = {}
+    for pozycja in pozycje:
+        if pozycja.przelew_zbiorczy is not None:
+            grupy.setdefault(pozycja.faktura.sprzedawca_nip, pozycja.przelew_zbiorczy)
+    if grupy:
+        print()
+        print("Przelew za kilka faktur jednego dostawcy (art. 108g ustawy o VAT):")
+        for nip, zbiorczy in grupy.items():
+            print(f"  dostawca NIP {nip}: tytuł przelewu: {zbiorczy.tytul}")
+            print(f"    {zbiorczy.zdanie}")
     return 0
 
 
@@ -11382,6 +11400,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -12248,7 +12267,9 @@ def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        plik = uslugi_place.zapisz_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
+        plik = uslugi_place.zapisz_pit4r(
+            cfg, conn, kontekst=_kontekst(cfg, "place pit4r zapisz"), rok=args.rok, dzisiaj=date.today()
+        )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1

@@ -23,6 +23,7 @@ import pytest
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.web import operacje
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import potwierdz_stawke_cit_testowo
@@ -151,8 +152,24 @@ def test_odmowa_uslugi_to_zdanie_bez_nazwy_wyjatku(
     assert "MiesiacPozaOkresemError" not in tekst and "Error:" not in tekst
 
 
+def _dane_roznicy(okres_id: int, **zmiany) -> dict[str, str]:
+    dane = {
+        "csrf": "",
+        "token_operacji": TOKEN,
+        "okres_id": str(okres_id),
+        "rodzaj": "nkup",
+        "data_ujecia": "2026-11-30",
+        "kwota": "1769,70",
+        "opis": "nkup ręczny",
+        "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
+        "dra": "",
+    }
+    dane.update(zmiany)
+    return dane
+
+
 @SPOLKA
-@pokrywa_mutacje("dodaj_nkup_reczny")
+@pokrywa_mutacje("dodaj_roznice_cit")
 @pytest.mark.parametrize(
     ("dra", "komunikat"),
     [
@@ -160,29 +177,115 @@ def test_odmowa_uslugi_to_zdanie_bez_nazwy_wyjatku(
         ("2026-12", "Brak zatwierdzonej listy z wypłatą w 2026-12"),
     ],
 )
-def test_nkup_reczny_na_stronie_odmawia_bez_wiersza(
+def test_nkup_reczny_na_stronie_odmawia_409_bez_wiersza(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, dra, komunikat
 ):
-    """POST formularza nkup odmawia bez DRA i przy DRA bez zatwierdzonej listy płatnika.
-    Skutek: komunikat na stronie, zero wierszy nkup w ewidencji i zero wierszy wiązania."""
+    """POST korekty z rodzajem nkup odmawia bez DRA i przy DRA bez zatwierdzonej listy płatnika.
+    Odmowa idzie 409 z komunikatem pod formularzem, a skutek to zero wierszy nkup i zero wiązań DRA."""
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     odp = klient.post(
-        "/cit/roznica/nkup",
-        data={
-            "csrf": csrf_sesji,
-            "token_operacji": TOKEN,
-            "okres_id": str(okres_id),
-            "data_ujecia": "2026-11-30",
-            "kwota": "1769,70",
-            "opis": "nkup ręczny",
-            "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
-            "dra": dra,
-        },
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(okres_id, csrf=csrf_sesji, dra=dra),
     )
-    assert odp.status_code == 200
+    assert odp.status_code == 409
     assert komunikat in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM nkup_dra") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+def test_korekta_na_stronie_zapisuje_wiersz_i_dziennik(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST korekty innego rodzaju zapisuje wiersz ewidencji i wpis w dzienniku, bez DRA."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_id,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    assert odp.status_code == 200
+    assert "Ujęto korektę" in html.unescape(odp.text)
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'przychod_niepodatkowy' AND kwota_grosze = 50000",
+    ) == 1
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej'",
+    ) == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("usun_roznice_cit")
+def test_usuniecie_roznicy_na_stronie_zapisuje_dziennik(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST usunięcia korekty kasuje wiersz i zostawia wpis w dzienniku; numer bez wiersza to odmowa 409."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_id,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    roznica_id = liczba(baza_ksiegowa, "SELECT id FROM roznica_podatkowa")
+
+    odp = klient.post(
+        "/cit/roznica/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "roznica": str(roznica_id)},
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == 0
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_roznicy_podatkowej'",
+    ) == 1
+
+    # Ponowne wysłanie tym samym tokenem to powtórka sukcesu, nie drugie usunięcie: po odmowę idzie
+    # świeży token, jak przy ponowieniu formularza po odmowie.
+    odp_brak = klient.post(
+        "/cit/roznica/usun",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "roznica": str(roznica_id)},
+    )
+    assert odp_brak.status_code == 409
+    assert "Nie ma korekty" in html.unescape(odp_brak.text)
+
+
+@SPOLKA
+@pokrywa_mutacje("ustal_profil_cit")
+def test_ustalenie_kartoteki_bez_daty_odmawia_409_i_nie_zapisuje(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST kartoteki bez daty (brak wyboru bez domyślnej) odmawia 409, bez wiersza profilu i wpisu dziennika."""
+    odp = klient.post(
+        "/cit/profil/ustal",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": "",
+            "status_podatnika": "maly",
+            "czestotliwosc_zaliczek": "miesieczna",
+            "podstawa": "uchwała wspólników",
+        },
+    )
+    assert odp.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM profil_cit") == 0
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ustalenie_profilu_cit'"
+    ) == 0
 
 
 @SPOLKA

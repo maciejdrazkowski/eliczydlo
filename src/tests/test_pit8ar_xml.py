@@ -132,7 +132,9 @@ def test_xml_ma_naglowek_wzoru_i_przechodzi_xsd(tmp_path, conn):
 def test_zapisz_nazywa_plik_skrotem_tresci(tmp_path, conn):
     _wpisz_rok(conn)
     cfg = _cfg(tmp_path)
-    plik = uslugi_place.zapisz_pit8ar(cfg, conn, rok=ROK, dzisiaj=date(2026, 1, 15))
+    plik = uslugi_place.zapisz_pit8ar(
+        cfg, conn, kontekst=kontekst_testowy(), rok=ROK, dzisiaj=date(2026, 1, 15)
+    )
 
     assert plik.sciezka.parent == cfg.sciezka("biezace") / str(ROK) / "pit8ar"
     assert plik.sciezka.name == f"{plik.sha256[:12]}-PIT-8AR_{ROK}.xml"
