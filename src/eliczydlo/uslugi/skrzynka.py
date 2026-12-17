@@ -2911,6 +2911,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_C,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_LACZNY,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A,
+        # Składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych) dotyczy każdego płatnika z pracownikiem w szczególnych warunkach.
+        rejestr_regul.FEP_STAWKA,
         # Dzielnik ekwiwalentu za urlop i cykl PPK dotyczą każdego pracodawcy, JDG i spółki.
         rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
         rejestr_regul.PPK_CYKL_REZYGNACJI_LAT,

@@ -567,6 +567,9 @@ FS_STAWKA = "fs_stawka"
 #: etatu; zwolnienie wiekowe 55/60 patrz art. 9b ust. 2. Na rok bez ustawy
 #: budżetowej program odmawia, jak przy FP_STAWKA i FS_STAWKA.
 FGSP_STAWKA = "fgsp_stawka"
+#: Składka na Fundusz Emerytur Pomostowych (art. 36 ust. 1 ustawy o emeryturach pomostowych): 1,5 %
+#: podstawy wymiaru składek emerytalnej i rentowej po limicie (art. 36 ust. 2-3). Płatnik finansuje ją w całości (art. 36 ust. 4).
+FEP_STAWKA = "fep_stawka"
 #: Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 i ust. 7 u.s.u.s.),
 #: proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
@@ -4531,6 +4534,17 @@ REGULY: tuple[Regula, ...] = (
         zrodlo="art. 31 ust. 3 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 81,5 % podstawy wymiaru przy wniosku z art. 30a.",
         podstawy=(Podstawa("DU/1999/636", "art. 31 ust. 3"),),
     ),
+    # Art. 36 ust. 1 ustawy o emeryturach pomostowych: stopa składki na FEP 1,5 % podstawy wymiaru. Jednostka nie
+    # zmieniła się w nagłówku t.j. do 2027 r. (jedyna zmiana DU/2024/1243 wchodzi w życie 1.01.2025 i jest już w tekście).
+    Regula(
+        klucz=FEP_STAWKA,
+        wartosc=Decimal("0.015"),
+        obowiazuje_od=date(2009, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696, sprawdzono 2026): 1,5 % podstawy wymiaru składki na FEP.",
+        podstawy=(Podstawa("DU/2008/1656", "art. 36 ust. 1"),),
+    ),
     # Art. 35 ust. 1 ustawy zasiłkowej: miesięczny zasiłek opiekuńczy wynosi 80 % podstawy wymiaru.
     Regula(
         klucz=ZASILEK_OPIEKUNCZY_STOPA,
@@ -5117,6 +5131,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 26 ustawy budżetowej na dany rok (Fundusz Solidarnościowy; "
         "art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). Na 2027 r. — "
         "jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
+    ),
+    FEP_STAWKA: (
+        "art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696): 1,5 % podstawy wymiaru "
+        "składki na FEP; podstawa z art. 36 ust. 2-3 to podstawa emerytalna i rentowa po limicie z art. 19 ust. 1 "
+        "ustawy o systemie ubezpieczeń społecznych. Płatnik finansuje składkę w całości (art. 36 ust. 4)."
     ),
     FGSP_STAWKA: (
         "art. 27 ustawy budżetowej na dany rok na podstawie art. 29 ust. 2 "

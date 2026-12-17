@@ -12730,6 +12730,10 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             kwota_zasilku_bezrobotnego_tekst=args.kwota_zasilku_bezrobotnego,
             przyczyna_100=args.przyczyna_100,
             czas_pracy_tekst=args.czas_pracy,
+            dni_czesci_drugiego_rodzica_tekst=args.dni_czesci_drugiego_rodzica,
+            wymiar_pracy_tekst=args.wymiar_pracy,
+            nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie(args.nie_wykorzystano_urlopu_rodzicielskiego),
+            wyrownanie_do_100=_tak_nie(args.wyrownanie_do_100),
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -12737,6 +12741,33 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Dopisano zasiłek nr {nowy_id} za należności {args.miesiac}.")
+    return 0
+
+
+def _tak_nie(wartosc: str | None) -> bool | None:
+    """Odpowiedź „tak”/„nie” z wiersza poleceń; brak odpowiedzi zostaje `None`, a usługa go odmawia, gdy jest potrzebny."""
+    return None if wartosc is None else wartosc == "tak"
+
+
+def _polecenie_place_fep_ustaw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_znacznik_fep(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place fep ustaw"),
+            umowa_id=args.umowa,
+            od_dnia_tekst=args.od_dnia,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano znacznik FEP umowy nr {args.umowa} od {args.od_dnia}.")
     return 0
 
 
@@ -18432,6 +18463,42 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], rozdzielone średnikami; KWOTA to uzupełnienie z art. 37 ust. 2"
         ),
     )
+    place_zasilek_dodaj.add_argument(
+        "--dni-czesci-drugiego-rodzica",
+        metavar="N",
+        help=(
+            "319: dni zasiłku przypadające na część urlopu rodzicielskiego drugiego "
+            "rodzica (art. 31 ust. 3f), 0, gdy żaden; bez liczby odmowa"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
+        "--wymiar-pracy",
+        metavar="ULAMEK",
+        help="319: wymiar czasu pracy przy urlopie rodzicielskim jako ułamek etatu, np. 0,5; 0, gdy nie pracuje (art. 31 ust. 4a)",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--nie-wykorzystano-urlopu-rodzicielskiego",
+        choices=("tak", "nie"),
+        help=(
+            "319: tak, gdy w pierwszym roku życia dziecka nie wykorzystano ani jednego dnia zasiłku za urlop "
+            "rodzicielski (art. 31 ust. 3g); bez odpowiedzi odmowa"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
+        "--wyrownanie-do-100",
+        choices=("tak", "nie"),
+        help="311 z wariantem art_30a: wniosek o jednorazowe wyrównanie do 100 %% za urlop macierzyński (art. 31 ust. 4); bez wniosku zasiłek 81,5 %%",
+    )
+    place_fep_parser = place_sub.add_parser(
+        "fep", help="znacznik pracownika w szczególnych warunkach albo o szczególnym charakterze (składka FEP)"
+    )
+    place_fep_sub = place_fep_parser.add_subparsers(dest="place_fep_polecenie", required=True)
+    place_fep_ustaw = place_fep_sub.add_parser(
+        "ustaw", help="zapisz znacznik FEP w kartotece osoby z umowy od wskazanego dnia (art. 36 ust. 1 ustawy o emeryturach pomostowych)"
+    )
+    place_fep_ustaw.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_fep_ustaw.add_argument("--od-dnia", required=True, metavar="RRRR-MM-DD", help="od którego dnia składka FEP się liczy")
+    place_fep_ustaw.add_argument("--podstawa", required=True, metavar="TEKST", help="podstawa, na której praca jest szczególna")
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )
@@ -19924,6 +19991,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_osoba_status(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
+        if args.place_polecenie == "fep" and args.place_fep_polecenie == "ustaw":
+            return _polecenie_place_fep_ustaw(args)
         if args.place_polecenie == "zasilek-zus":
             if args.place_zasilek_polecenie == "dodaj":
                 return _polecenie_place_zasilek_zus(args)
