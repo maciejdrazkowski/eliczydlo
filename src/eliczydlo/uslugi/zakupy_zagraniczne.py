@@ -48,7 +48,7 @@ class WynikZakupuZagranicznego:
     rejestr_import_id: int | None
     #: Wiersz strony zakupowej (K_42/K_43); `None` przy zwolnieniu.
     rejestr_zakup_id: int | None
-    #: Miesiąc księgi KPiR (data wystawienia, art. 22 ust. 6b ustawy o PIT).
+    #: Miesiąc księgi KPiR: miesiąc wystawienia, w którym ta ścieżka zawsze księguje.
     okres: str
     #: Miesiąc okresu VAT (dzień obowiązku podatkowego); `None` przy zwolnieniu.
     okres_vat: str | None

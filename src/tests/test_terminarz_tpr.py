@@ -1,6 +1,11 @@
-"""Przypomnienie o informacji TPR (art. 23zf ust. 1 pkt 2 ustawy o PIT) w
-terminarzu JDG: rok ze znacznikiem TP → termin 30.11.R+1 (przesuwany na
-dzień roboczy), rok bez znacznika → brak, spółka → brak."""
+"""Przypomnienie o informacji TPR w terminarzu.
+
+JDG (art. 23zf ust. 1 pkt 2 ustawy o PIT): rok ze znacznikiem TP → termin
+30.11.R+1 (przesuwany na dzień roboczy), rok bez znacznika → brak.
+
+Spółka (art. 11t ust. 1 ustawy o CIT): okres obrotowy ze sprzedażą TP → termin
+koniec jedenastego miesiąca po `data_do` okresu, bez sprzedaży TP → brak,
+sprzedaż TP poza okresami → brak z powodem."""
 
 from __future__ import annotations
 
@@ -14,7 +19,8 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.terminarz import najblizsze, tpr_jdg
+from eliczydlo.ksiegi.model import OkresObrotowy
+from eliczydlo.terminarz import najblizsze, tpr_jdg, tpr_spolka
 from eliczydlo.uslugi import tpr as uslugi_tpr
 
 
@@ -98,9 +104,101 @@ def test_brak_pola_forma_prawna_to_tor_jdg(conn):
     assert len(uslugi_tpr.terminy_tpr(_cfg(None), conn)) == 1
 
 
-def test_spolka_nie_dostaje_pozycji(conn):
+def test_spolka_nie_dostaje_terminu_w_torze_jdg(conn):
     _wstaw(conn, "2026-03", 1)
     assert uslugi_tpr.terminy_tpr(_cfg("sp_zoo"), conn) == []
+
+
+def _okres(nazwa: str, od: date, do: date) -> OkresObrotowy:
+    return OkresObrotowy(id=1, nazwa=nazwa, data_od=od, data_do=do, status="otwarty")
+
+
+def test_spolka_rok_kalendarzowy_z_tp_ma_termin_30_11_za_rok_plus_dwa(conn):
+    # Spółka, rok 2027, sprzedaż z TP. Koniec 11. miesiąca po 31.12.2027 to
+    # 30.11.2028, czwartek, bez przesunięcia.
+    _wstaw(conn, "2027-03", 1)
+    okresy = [_okres("2027", date(2027, 1, 1), date(2027, 12, 31))]
+    terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
+    assert bez_okresu is None
+    assert [d for d, _ in terminy] == [date(2028, 11, 30)]
+    assert date(2028, 11, 30).weekday() == 3
+    wynik = _tpr(date(2028, 1, 10), terminy)
+    assert wynik[0].data == date(2028, 11, 30)
+    assert "Informacja TPR za okres obrotowy 2027" in wynik[0].opis
+    assert "przekroczono progi dokumentacyjne (art. 11k ust. 2 i 2a" in wynik[0].opis
+
+
+def test_spolka_rok_obrotowy_1_07_do_30_06_ma_termin_31_05(conn):
+    # Okres 1.07.2027 do 30.06.2028 z TP. Koniec 11. miesiąca po 30.06.2028 to
+    # 31.05.2029, czwartek.
+    _wstaw(conn, "2028-02", 1)
+    okresy = [_okres("2027/2028", date(2027, 7, 1), date(2028, 6, 30))]
+    terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
+    assert bez_okresu is None
+    assert [d for d, _ in terminy] == [date(2029, 5, 31)]
+    assert date(2029, 5, 31).weekday() == 3
+
+
+def test_spolka_bez_tp_nie_ma_pozycji(conn):
+    # Spółka bez TP nie dostaje ani terminu, ani braku.
+    _wstaw(conn, "2027-03", 0)
+    okresy = [_okres("2027", date(2027, 1, 1), date(2027, 12, 31))]
+    assert uslugi_tpr.terminy_tpr_spolki(conn, okresy) == ([], None)
+
+
+def test_spolka_sprzedaz_tp_poza_okresem_daje_brak_z_data(conn):
+    _wstaw(conn, "2026-03", 1)
+    okresy = [_okres("2027", date(2027, 1, 1), date(2027, 12, 31))]
+    assert uslugi_tpr.terminy_tpr_spolki(conn, okresy) == ([], date(2026, 3, 15))
+
+
+def test_spolka_okres_wedlug_daty_sprzedazy_nie_wystawienia(conn):
+    # Wystawiona 30.12.2027, sprzedana 5.01.2028: wiersz wpada w okres 2028.
+    fid = _wstaw(conn, "2027-12", 1)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2027-12-30', "
+        "data_sprzedazy = '2028-01-05' WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    okresy = [
+        _okres("2027", date(2027, 1, 1), date(2027, 12, 31)),
+        _okres("2028", date(2028, 1, 1), date(2028, 12, 31)),
+    ]
+    terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
+    assert bez_okresu is None
+    assert [d for d, _ in terminy] == [date(2029, 11, 30)]
+
+
+def test_spolka_korekta_z_tp_w_kolejnym_okresie_nie_daje_terminu_za_ten_okres(conn):
+    pierwotna = _wstaw(conn, "2027-12", 1)
+    _wstaw(conn, "2028-01", 1, korekta_do=pierwotna)
+    okresy = [
+        _okres("2027", date(2027, 1, 1), date(2027, 12, 31)),
+        _okres("2028", date(2028, 1, 1), date(2028, 12, 31)),
+    ]
+    terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
+    assert bez_okresu is None
+    assert [d for d, _ in terminy] == [date(2028, 11, 30)]
+
+
+def test_spolka_termin_w_sobote_przesuwany_na_poniedzialek():
+    # Okres do 31.12.2029: koniec 11. miesiąca to 30.11.2030, sobota.
+    terminy = tpr_spolka([("2029", date(2029, 12, 31))])
+    wynik = najblizsze(date(2030, 1, 1), reguly_cykliczne=(), terminy_jednorazowe=terminy)
+    assert wynik[0].data == date(2030, 12, 2)
+    assert wynik[0].data_ustawowa == date(2030, 11, 30)
+
+
+@pytest.mark.parametrize(
+    ("koniec", "oczekiwany"),
+    [
+        (date(2027, 1, 31), date(2027, 12, 31)),  # 11 miesięcy po styczniu to grudzień
+        (date(2027, 2, 28), date(2028, 1, 31)),  # rok przechodzi, koniec luty + 11 to styczeń
+        (date(2027, 12, 31), date(2028, 11, 30)),  # listopad ma 30 dni
+    ],
+)
+def test_spolka_koniec_jedenastego_miesiaca_to_ostatni_dzien_miesiaca(koniec, oczekiwany):
+    assert [d for d, _ in tpr_spolka([("x", koniec)])] == [oczekiwany]
 
 
 def test_termin_przypadajacy_w_weekend_jest_przesuwany():
