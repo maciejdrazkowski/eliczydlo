@@ -54,6 +54,7 @@ from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor, stawki_vat_do_wyboru
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.komponenty import (
+    dzien_z_formularza,
 
     miesiac_z_zapytania,
     nr_ksef_html,
@@ -68,7 +69,7 @@ from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji, okres_z_napisu
 
 router = APIRouter()
-EKRAN = Ekran(klucz="faktury_zakup", sciezka="/faktury-zakup", pokrywa=("dialogi_ksef", "dialogi_vat_rr"))
+EKRAN = Ekran(klucz="faktury_zakup", sciezka="/faktury-zakup", pokrywa=("dialogi_ksef", "dialogi_vat_kasowy", "dialogi_vat_rr"))
 
 KOLUMNY = (
     Kolumna("nr_ksef", "Nr KSeF"),
@@ -602,6 +603,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_pomin": operacje.nowy_token(),
             "token_reprezentacja": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
+            "token_zaplata_kasowa": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
         },
@@ -954,6 +956,33 @@ def reprezentacja(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_reprezentacja", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Oznaczenie reprezentacji", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/zaplata-kasowa")
+def zaplata_kasowa(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    data_zaplaty: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT): ta sama
+    funkcja co `podatki vat-kasowy zaplata-zakup` i okno (reguła 4). Pusty albo zły dzień to odmowa usługi."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.zaplac_zakup_kasowo(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zapłata za zakup na metodzie kasowej, id {faktura_id}"),
+                faktura_zakupu_id=faktura_id,
+                data_zaplaty=dzien_z_formularza(data_zaplaty, "Dzień zapłaty"),
+                kwota=kwota,
+            )
+            return {"wynik": f"Zapisano zapłatę spoza wyciągu za zakup id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
 # --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---

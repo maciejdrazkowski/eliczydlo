@@ -1,0 +1,143 @@
+"""Metoda kasowa VAT od wystawienia faktury do JPK_V7K za II kwartał 2027 (art. 21 ust. 1 ustawy o VAT).
+
+Liczby policzone ręcznie: faktura z 15.03.2027, netto 10 000,00 zł, VAT 2 300,00 zł (23 %), brutto
+12 300,00 zł. Zapłata 4 000,00 zł z 10.05.2027 daje:
+- VAT 2 300 × 4 000 / 12 300 = 747,97 zł (K_20),
+- netto 10 000 × 4 000 / 12 300 = 3 252,03 zł (K_19).
+Nabywca nie jest czynnym podatnikiem z wykazu, więc reszta 8 300 zł przypada w 180. dniu od
+wykonania (11.09.2027, pkt 2) i nie wchodzi do II kwartału.
+
+Faktura idzie w trybie offline: wysyłki do KSeF nie ma, a faktura i tak dostaje XML FA(3) z P_16 = 1.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+
+_IBAN_WLASNY = "PL61109010140000071219812874"
+_NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[ksef]\nsrodowisko_domyslne = "test"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    finally:
+        conn.close()
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _wystaw_fakture_kasowa(repo: Path) -> int:
+    return _uruchom(
+        repo,
+        "faktury",
+        "wystaw",
+        "--rok",
+        "2027",
+        "--data",
+        "2027-03-15",
+        "--miejsce",
+        "Warszawa",
+        "--sprzedawca-adres-l1",
+        "ul. Testowa 1",
+        "--sprzedawca-adres-l2",
+        "00-001 Warszawa",
+        "--nip",
+        "1111111111",
+        "--nazwa",
+        "Kontrahent Testowy",
+        "--adres-l1",
+        "ul. Nabywcy 2",
+        "--adres-l2",
+        "00-002 Warszawa",
+        "--pozycja",
+        "Usługa testowa:1:szt:10000.00:23",
+        "--tryb-vat",
+        "vat",
+        "--tryb",
+        "offline",
+    )
+
+
+def _przygotuj_kpir_i_nabywce(repo: Path) -> None:
+    """Remanent początkowy 2027 (KPiR przyjmuje fakturę tylko z nim) i nabywca z wykazu jako
+    niezarejestrowany: od tego zależy 180-dniowy termin reszty (art. 21 ust. 1 pkt 2)."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+        conn.execute(
+            "INSERT INTO kontrahenci_cache (nip, nazwa, adres, data_zapisu, status_vat) "
+            "VALUES ('1111111111', 'Kontrahent Testowy', 'ul. Nabywcy 2, 00-002 Warszawa', "
+            "'2027-03-01', 'niezarejestrowany')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_faktura_kasowa_zaplata_i_jpk_v7k_za_ii_kwartal_2027(repo, capsys):
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny") == 0
+    assert _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak") == 0
+    capsys.readouterr()
+    _przygotuj_kpir_i_nabywce(repo)
+
+    assert _wystaw_fakture_kasowa(repo) == 0
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        sciezka_xml = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = 1").fetchone()[0]
+    finally:
+        conn.close()
+    faktura = etree.parse(sciezka_xml).getroot()
+    assert faktura.find(f".//{{*}}P_16").text == "1"
+
+    assert _uruchom(repo, "podatki", "vat-kasowy", "zaplata", "--faktura", "1", "--data", "2027-05-10", "--kwota", "4000,00") == 0
+
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        # Ewidencja pliku to jego miesiąc: sprzedaż z 10.05 wchodzi do pliku maja, pierwszego miesiąca II kwartału.
+        maj = uslugi_jpk.generuj_v7k(cfg, conn, "2027-05", kontekst=kontekst_testowy(), uzasadnienie=None)
+        # Plik czerwca zamyka kwartał; reszta 8 300 zł przypada dopiero 11.09.2027, więc nie ma jej tu.
+        uslugi_jpk.generuj_v7k(cfg, conn, "2027-06", kontekst=kontekst_testowy(), uzasadnienie=None)
+    finally:
+        conn.close()
+    jpk = etree.fromstring(maj.xml_bytes)
+    assert jpk.find(f".//{_NS}K_19").text == "3252.03"
+    assert jpk.find(f".//{_NS}K_20").text == "747.97"
+
+
+def test_cli_zaplata_zakupu_odmawia_gdy_zakup_nie_jest_kasowy(repo, capsys):
+    assert _uruchom(repo, "podatki", "vat-kasowy", "zaplata-zakup", "--faktura", "1", "--data", "2027-05-10", "--kwota", "1150,00") == 1
+    assert "nie jest na metodzie kasowej nabywcy" in capsys.readouterr().out
