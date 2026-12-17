@@ -549,6 +549,8 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
         assert ekran._przycisk_dodaj_roznice.isEnabled()
         ekran._pole_roznica_kwota.clear()
+        assert not ekran._przycisk_dodaj_roznice.isEnabled()
+        ekran._pole_roznica_kwota.setText("1769,70")
         assert ekran._przycisk_dodaj_roznice.isEnabled()
         ekran._pole_dra.clear()
         assert not ekran._przycisk_dodaj_roznice.isEnabled()
