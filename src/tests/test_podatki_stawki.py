@@ -101,7 +101,8 @@ def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
     pracowniczych (`fgsp_stawka`, art. 27 budżetowej na 2026, Dz.U. 2026
     poz. 62). Na cały rok 2027 program żadnej z nich nie zna. Kwota świadczenia
     rodzicielskiego (art. 17c ust. 5 ustawy o świadczeniach rodzinnych) jest
-    bezterminowa, więc na 2027 nie brakuje jej. To są jedyne braki tego roku."""
+    bezterminowa, więc na 2027 nie brakuje jej. Do tego dochodzi przeciętne wynagrodzenie GUS za IV
+    kwartał 2026 r. (składka ryczałtu): obwieszczenie ogłasza się w styczniu 2027 r."""
     gotowosc = stawki.gotowosc_roku(2027)
 
     assert gotowosc.modul_dostepny is True
@@ -110,11 +111,13 @@ def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
         (rejestr_regul.FGSP_STAWKA, tuple(range(1, 13))),
         (rejestr_regul.FP_STAWKA, tuple(range(1, 13))),
         (rejestr_regul.FS_STAWKA, tuple(range(1, 13))),
+        (rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW, tuple(range(1, 13))),
     ]
     opis = gotowosc.opis_brakow()
     assert "fgsp_stawka" in opis
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
+    assert "ryczalt_zdrowotna_przecietne_iv_kw" in opis
     assert "swiadczenie_rodzicielskie_miesieczne" not in opis
     assert "2027-01 do 2027-12" in opis
     assert "ustawy budżetowej" in opis
@@ -126,8 +129,8 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     ustawy o ochronie roszczeń pracowniczych), limit zwolnienia z VAT,
     minimalne wynagrodzenie i minimalna stawka godzinowa, FP z FS (dwa klucze), próg sprzedaży konsumentom
     z rozporządzenia o kasach (zwolnienie kończy się 31.12.2027), prognoza i kwota ograniczenia
-    rocznej podstawy ZUS. Kwota świadczenia rodzicielskiego jest bezterminowa, więc
-    nie jest brakiem. Reguły mają okna z końcem 31.12, więc grudzień 2027 pyta o 2028."""
+    rocznej podstawy ZUS, przeciętne wynagrodzenie GUS do składki ryczałtu. Kwota świadczenia
+    rodzicielskiego jest bezterminowa, więc nie jest brakiem. Reguły mają okna z końcem 31.12, więc grudzień 2027 pyta o 2028."""
     gotowosc = stawki.gotowosc_roku(2028)
 
     assert gotowosc.modul_dostepny is False
@@ -166,6 +169,10 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
             tuple(range(2, 13)),
         ),
         (
+            rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
+            tuple(range(1, 13)),
+        ),
+        (
             rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
             tuple(range(1, 13)),
         ),
@@ -188,6 +195,7 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
     assert "skladka_zdrowotna_minimum" in opis
+    assert "ryczalt_zdrowotna_przecietne_iv_kw" in opis
     assert "swiadczenie_rodzicielskie_miesieczne" not in opis
     assert "2028-02 do 2028-12" in opis
     assert "2028-01 do 2028-12" in opis
@@ -214,5 +222,8 @@ def test_braki_roku_2026_i_2027():
         ),
         stawki.BrakKluczaWRoku(
             klucz=rejestr_regul.FS_STAWKA, miesiace=tuple(range(1, 13))
+        ),
+        stawki.BrakKluczaWRoku(
+            klucz=rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW, miesiace=tuple(range(1, 13))
         ),
     )

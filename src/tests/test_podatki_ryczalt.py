@@ -13,7 +13,7 @@ import pytest
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul as rr
-from eliczydlo.podatki import ryczalt
+from eliczydlo.podatki import ryczalt, stawki
 
 _STAWKI_PUNKTOW_2026 = {
     "1": "17",
@@ -162,7 +162,8 @@ def test_zdrowotna_miesieczna_i_roczna_przy_przychodzie_330000_w_2026():
 def test_zdrowotna_2027_bez_przecietnego_wynagrodzenia_odmawia():
     with pytest.raises(PodatkiError) as blad:
         ryczalt.skladka_zdrowotna_ryczalt_miesieczna(2027, Decimal("10000"))
-    assert blad.value.kod == ryczalt.KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA
+    assert blad.value.kod == "podatki.brak_reguly"
+    assert rr.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW in str(blad.value)
 
 
 def test_punkt_nieznany_odmawia_z_lista_przyjmowanych():
@@ -223,17 +224,26 @@ def test_przecietne_wynagrodzenie_2026_z_obwieszczenia_gus():
     assert ryczalt.przecietne_wynagrodzenie_iv_kw(2026) == Decimal("9228.64")
 
 
+def test_przecietne_wynagrodzenie_w_rejestrze_z_podstawa_gus_i_brak_w_gotowosci_roku():
+    """Kwota żyje w rejestrze z podstawą obwieszczenia (M.P. 2026 poz. 117); gotowość roku 2027 pokazuje brak."""
+    klucz = rr.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW
+    podstawy = {(p.eli, p.jednostka) for r in rr.REGULY if r.klucz == klucz for p in r.podstawy}
+    assert ("MP/2026/117", "poz. 117") in podstawy
+    assert klucz not in [b.klucz for b in stawki.gotowosc_roku(2026).braki]
+    assert klucz in [b.klucz for b in stawki.gotowosc_roku(2027).braki]
+
+
 def test_skladka_2027_odmawia_bez_kwoty_gus_i_mowi_skad_ja_wziac():
     """Obwieszczenie za IV kwartał 2026 r. nie jest jeszcze ogłoszone: program nie liczy składki
     kwotą z innego roku, tylko odmawia i wskazuje publikację."""
     with pytest.raises(PodatkiError) as blad:
         ryczalt.skladka_zdrowotna_ryczalt_miesieczna(2027, Decimal("50000"))
-    assert blad.value.kod == ryczalt.KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA
-    assert "IV kwartale 2026" in str(blad.value)
-    assert "styczniu 2027" in str(blad.value)
+    assert blad.value.kod == "podatki.brak_reguly"
+    assert "IV kwartale roku poprzedniego" in str(blad.value)
+    assert "w styczniu roku" in str(blad.value)
     with pytest.raises(PodatkiError) as blad_roczna:
         ryczalt.podstawa_roczna_zdrowotna_ryczalt(2027, 12, Decimal("50000"))
-    assert blad_roczna.value.kod == ryczalt.KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA
+    assert blad_roczna.value.kod == "podatki.brak_reguly"
 
 
 def test_progi_i_procenty_skladki_ryczaltu_w_rejestrze_obowiazuja_w_2027():

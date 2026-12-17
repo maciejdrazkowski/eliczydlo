@@ -35,6 +35,7 @@ ADAPTERY: dict[str, str] = {
     "faktura_zakup_zadekretuj": "zadekretuj_fakture_zakupu_z_formularza",
     "maly_podatnik_kurs": "potwierdz_kurs_malego_podatnika",
     "cit_stawka_potwierdz": "potwierdz_stawke_cit",
+    "cit_kurs_art38ae": "zapisz_kurs_roku_art38ae_cit",
     "backup_wyslij": "wyslij_kopie_do_celow",
     "backup_pliki": "wyslij_pliki_do_celow",
     "edeklaracje_wyslij_test": "wyslij_zeznanie_testowo_edeklaracje",
