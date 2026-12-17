@@ -169,36 +169,15 @@ def stawka_procent_tekst(stawka: Decimal) -> str:
     return format((stawka * 100).normalize(), "f")
 
 
-KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA = "ryczalt.brak_przecietnego_wynagrodzenia"
-
-#: Przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw w IV kwartale
-#: roku poprzedniego (art. 5 pkt 31 ustawy o świadczeniach), podstawa składki
-#: zdrowotnej ryczałtu za dany rok składki. Kwotę ogłasza Prezes GUS w M.P.
-#: Obwieszczenie za IV kwartał roku R wychodzi w styczniu R+1, więc składka za R+1
-#: nie może się policzyć wcześniej. Rok bez wpisu odmawia. Kwoty nie ma w
-#: rejestrze reguł (`podatki/rejestr_regul.py`): brak na rok oznaczałby brak
-#: całego roku dla `podatki/stawki.py`.
-PRZECIETNE_WYNAGRODZENIE_IV_KW: dict[int, Decimal] = {
-    # Obwieszczenie Prezesa GUS z 22.01.2026, M.P. 2026 poz. 117: 9228,64 zł.
-    2026: Decimal("9228.64"),
-}
-
 _GROSZ = Decimal("0.01")
 
 
+#: Przeciętne wynagrodzenie z IV kwartału roku poprzedniego, z którego liczy się podstawa składki
+#: zdrowotnej ryczałtu, czyta się z rejestru reguł. Obwieszczenie na rok R ogłasza się w styczniu R, więc
+#: rok bez wpisu w rejestrze odmawia `podatki.brak_reguly`, a nie liczy kwotą z innego roku.
 def przecietne_wynagrodzenie_iv_kw(rok: int) -> Decimal:
-    """Kwota z obwieszczenia GUS dla składki zdrowotnej ryczałtu za `rok`. Rok bez wpisu odmawia."""
-    wartosc_roku = PRZECIETNE_WYNAGRODZENIE_IV_KW.get(rok)
-    if wartosc_roku is None:
-        raise PodatkiError(
-            f"Składka zdrowotna ryczałtu za {rok} r. liczy się od przeciętnego wynagrodzenia "
-            f"w IV kwartale {rok - 1} r. (obwieszczenie Prezesa GUS w Monitorze Polskim, art. 5 pkt 31 "
-            f"ustawy o świadczeniach). Program nie ma tej kwoty. Obwieszczenie ogłasza się w styczniu "
-            f"{rok} r.; po publikacji kwotę dopisuje się do PRZECIETNE_WYNAGRODZENIE_IV_KW. "
-            "Nie liczy się kwotą z innego roku.",
-            kod=KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA,
-        )
-    return wartosc_roku
+    """Kwota z obwieszczenia GUS dla składki zdrowotnej ryczałtu za `rok`."""
+    return rr.wartosc(rr.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW, date(rok, 1, 1))
 
 
 def _procent_przecietnego(przychody_narastajaco: Decimal, na_dzien: date) -> Decimal:

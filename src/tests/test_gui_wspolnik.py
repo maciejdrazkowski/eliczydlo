@@ -16,7 +16,6 @@ import sqlite3
 from pathlib import Path
 
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.podatki import ryczalt
 from tests.test_gui_podatki_dra_kedu import _ekran
 
 
@@ -83,7 +82,7 @@ def test_tytul_skladek_w_panelu_wybiera_wspolnika_w_najnowszym_okresie(
 
 
 def test_skladka_wspolnika_bez_wartosci_na_rok_pokazuje_odmowe_w_panelu(
-    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch, przecietne_iv_kw
 ):
     pokazane: list[str] = []
     monkeypatch.setattr(
@@ -92,7 +91,7 @@ def test_skladka_wspolnika_bez_wartosci_na_rok_pokazuje_odmowe_w_panelu(
     cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
     panel = ekran.panel_wspolnik
-    monkeypatch.delitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, raising=False)
+    przecietne_iv_kw(2027, None)
 
     panel._pole_wpis.setText("2027-03-01")
     panel._przycisk_wpis.click()

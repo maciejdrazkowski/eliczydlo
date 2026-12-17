@@ -984,9 +984,11 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     ),
     "pokaz_ulgi_pit36": lambda cfg, conn: uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, 2026),
     "dodaj_ulge_pit36": lambda cfg, conn: uslugi_podatki.dodaj_ulge_pit36(
-        cfg, conn, 2026, "ikze", data_wplaty="2026-03-01", kwota=Decimal("100.00")
+        cfg, conn, 2026, "ikze", kontekst=kontekst_testowy("reguła 8"), data_wplaty="2026-03-01", kwota=Decimal("100.00")
     ),
-    "usun_ulge_pit36": lambda cfg, conn: uslugi_podatki.usun_ulge_pit36(cfg, conn, 2026, "internet"),
+    "usun_ulge_pit36": lambda cfg, conn: uslugi_podatki.usun_ulge_pit36(
+        cfg, conn, 2026, "internet", kontekst=kontekst_testowy("reguła 8")
+    ),
     # MZP to tytuł JDG (art. 8 ust. 6 pkt 1 u.s.u.s.); na spółce odmawia
     # od razu, bo profil podatkowy (forma opodatkowania roku poprzedniego)
     # nie istnieje.

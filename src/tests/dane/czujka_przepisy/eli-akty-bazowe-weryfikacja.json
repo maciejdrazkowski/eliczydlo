@@ -76,6 +76,20 @@
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
   },
+  "DU/2018/2215": {
+    "opis_programowy": "ustawa o PPK",
+    "tytul": "Ustawa z dnia 4 października 2018 r. o pracowniczych planach kapitałowych",
+    "displayAddress": "Dz.U. 2018 poz. 2215",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2025/1299": {
+    "opis_programowy": "rozporządzenie o KPiR",
+    "tytul": "Rozporządzenie Ministra Finansów i Gospodarki z dnia 6 września 2025 r. w sprawie prowadzenia podatkowej księgi przychodów i rozchodów",
+    "displayAddress": "Dz.U. 2025 poz. 1299",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
   "DU/2002/1679": {
     "opis_programowy": "ustawa o minimalnym wynagrodzeniu",
     "tytul": "Ustawa z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę.",
@@ -297,6 +311,13 @@
     "opis_programowy": "ustawa zmieniająca PIT, CIT i ryczałt (zmiana stawki amortyzacji na rok od 2027)",
     "tytul": "Ustawa z dnia 5 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne",
     "displayAddress": "Dz.U. 2026 poz. 1585",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2026/1584": {
+    "opis_programowy": "ustawa o wsparciu sektorów energochłonnych",
+    "tytul": "Ustawa z dnia 5 listopada 2026 r. o wsparciu przedsiębiorców sektorów energochłonnych z tytułu ponoszenia kosztów energii elektrycznej",
+    "displayAddress": "Dz.U. 2026 poz. 1584",
     "status": "obowiązujący",
     "ma_tekst_jednolity": false
   },

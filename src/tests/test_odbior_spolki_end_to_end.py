@@ -657,7 +657,7 @@ def test_krok8_zaliczka_cit_liczy_sie_z_wyniku_ksiag(
     podatnika z kartoteki, nie z argumentu wywołania."""
     przebieg = spolka_po_pelnym_obiegu
     zaliczka = uslugi_cit.zaliczka(
-        przebieg.conn, okres_id=przebieg.okres_id, miesiac=_OKRES_JPK
+        przebieg.cfg, przebieg.conn, okres_id=przebieg.okres_id, miesiac=_OKRES_JPK
     )
     assert zaliczka.dochod.wynik_rachunkowy == _WYNIK
     assert zaliczka.dochod.dochod == _WYNIK

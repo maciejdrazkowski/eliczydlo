@@ -18,6 +18,7 @@ from eliczydlo.terminarz.model import (
     przesun_na_dzien_roboczy,
     roczne_kpir,
     tpr_jdg,
+    tpr_spolka,
     wystapienia,
 )
 from eliczydlo.terminarz.swieta import swieta_ustawowe, wielkanoc
@@ -28,6 +29,7 @@ __all__ = [
     "przesun_na_dzien_roboczy",
     "roczne_kpir",
     "tpr_jdg",
+    "tpr_spolka",
     "wystapienia",
     "swieta_ustawowe",
     "wielkanoc",

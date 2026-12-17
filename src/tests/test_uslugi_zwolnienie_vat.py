@@ -344,17 +344,19 @@ def test_kazdy_rok_ze_stawkami_ma_limit_w_rejestrze():
 
 
 def test_rejestr_ma_okna_limitu_na_2027_a_nie_na_2028():
-    """Grudniowa karta gotowości roku: 2027 ma trzy braki (stawki FP i FS
+    """Grudniowa karta gotowości roku: 2027 ma cztery braki (stawki FP i FS
     oraz FGŚ — wszystkie z ustaw budżetowych za 2026 r.; FGŚ idzie z art. 27
     budżetowej na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
     pracowniczych; kwota świadczenia rodzicielskiego z art. 17c ust. 5 ustawy o
-    świadczeniach rodzinnych jest bezterminowa, więc jej brakiem nie jest), 2028 ma brak limitu
-    VAT — więc w grudniu 2027 skrzynka każe sprawdzić Dziennik Ustaw,
+    świadczeniach rodzinnych jest bezterminowa, więc jej brakiem nie jest; przeciętne
+    wynagrodzenie GUS do składki ryczałtu za IV kwartał 2026 r. ogłasza się w styczniu 2027 r.),
+    2028 ma brak limitu VAT — więc w grudniu 2027 skrzynka każe sprawdzić Dziennik Ustaw,
     zanim program wciągnie starą kwotę w nowy rok."""
     assert rejestr_regul.brakujace(date(2027, 7, 1)) == (
         rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
     )
     assert rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113 in set(
         rejestr_regul.brakujace(date(2028, 7, 1))
