@@ -56,9 +56,12 @@ def test_rolnik_rr_z_zla_data_oswiadczenia_to_400_i_nic_nie_zapisuje(klient, csr
 
 @pokrywa_mutacje("wystaw_fakture_rr")
 def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawienia):
-    """Skutek w bazie: wiersz `faktura_rr` z numerem RR/2027/0001 i zwrotem 7 % od 10 000 zł netto."""
+    """Skutek w bazie: wiersz `faktura_rr` z numerem RR/2027/0001 i zwrotem 7 % od 10 000 zł netto, koszt netto
+    w KPiR z dnia wystawienia, bez rejestru VAT (ten powstaje przy zapłacie)."""
     polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
     try:
+        # KPiR wymaga remanentu początkowego roku przy każdym wpisie (kpir.model).
+        kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -82,7 +85,11 @@ def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawien
     )
     assert odpowiedz.status_code == 200
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_rr WHERE numer = 'RR/2027/0001'") == 1
-    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+    assert liczba(
+        ustawienia,
+        "SELECT count(*) FROM kpir_wpis WHERE miesiac = '2027-04' AND kol12_zakup_towarow = '10000.00'",
+    ) == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
 
 
 @pokrywa_mutacje("zaplac_fakture_rr")
@@ -114,6 +121,7 @@ def test_zaplata_rr_ksieguje_zakup_i_rejestr_vat(klient, csrf_sesji, ustawienia)
             "data_zaplaty": "2027-04-20",
             "forma": "przelew",
             "rachunek": "10203040506070809010111213",
+            "tytul_przelewu": "Zapłata faktury VAT RR/2027/0001 z 15.04.2027",
         },
     )
     assert odpowiedz.status_code == 200

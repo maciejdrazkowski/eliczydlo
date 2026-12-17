@@ -113,7 +113,7 @@ class WystawRRDialog(QDialog):
 
 
 class ZaplataRRDialog(QDialog):
-    """Zapłata faktury VAT RR: numer faktury, dzień, forma i rachunek, na który poszła zapłata."""
+    """Zapłata faktury VAT RR: numer faktury, dzień, forma, rachunek i tytuł przelewu z numerem i datą faktury."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -127,14 +127,18 @@ class ZaplataRRDialog(QDialog):
         self._forma.addItem("gotówka", "gotowka")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("26 cyfr NRB, tylko przy przelewie")
+        self._tytul = QLineEdit()
+        self._tytul.setPlaceholderText("numer i data faktury RR, np. Zapłata faktury VAT RR/2026/0001 z 20.12.2026")
         self._ostrzezenie = QLabel(
-            "Gotówka nie spełnia art. 116 ust. 6 pkt 2: zwrot nie wejdzie do odliczenia, a koszt pójdzie brutto."
+            "Gotówka nie spełnia art. 116 ust. 6 pkt 2: zwrot nie wejdzie do odliczenia, a zwrot pójdzie w koszt KPiR "
+            "w miesiącu wystawienia. Przelew bez tytułu z numerem i datą faktury (pkt 3) też nie daje odliczenia."
         )
         formularz = QFormLayout()
         formularz.addRow("Numer faktury RR (id z listy):", self._faktura_id)
         formularz.addRow("Dzień zapłaty:", self._data_zaplaty)
         formularz.addRow("Forma zapłaty:", self._forma)
         formularz.addRow("Rachunek, na który zapłacono:", self._rachunek)
+        formularz.addRow("Tytuł przelewu (numer i data faktury RR):", self._tytul)
         formularz.addRow("", self._ostrzezenie)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -151,4 +155,5 @@ class ZaplataRRDialog(QDialog):
             "data_zaplaty": self._data_zaplaty.wartosc,
             "forma": forma,
             "rachunek": self._rachunek.text() or None,
+            "tytul_przelewu": self._tytul.text() or None,
         }

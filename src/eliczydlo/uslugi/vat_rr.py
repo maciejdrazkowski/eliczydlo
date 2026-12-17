@@ -2,15 +2,16 @@
 
 JEDNA funkcja dla wiersza poleceń, okna i strony (reguła 4 `AGENTS.md`).
 
-Wystawienie zapisuje tylko dokument RR we własnej serii numeracji. Faktura nie wchodzi do
-zakupów ani do KPiR, dopóki nie ma zapłaty, bo od niej zależy prawo do zwrotu (art. 116 ust. 6).
-Zapłata robi wszystko naraz w jednej transakcji: wiersz `faktura_zakupu`, koszt w KPiR
-i wiersz rejestru VAT zakupu. Jeśli zwrot nie wchodzi do odliczenia, wiersz rejestru ma
-prawo `brak` i pusty K_42/K_43, a koszt w KPiR jest brutto (netto plus zwrot).
+Wystawienie zapisuje dokument RR we własnej serii numeracji i od razu wpisuje koszt netto do KPiR
+w miesiącu wystawienia (art. 22 ust. 6b PIT: dzień wystawienia to dzień poniesienia kosztu). Zwrot
+w tym momencie nie jest jeszcze ani kosztem, ani podatkiem naliczonym, bo o tym decyduje zapłata
+(art. 116 ust. 6).
 
-Dla KPiR zakup spoza KSeF czyta koszt z `netto_pln` i `vat_obcy_pln` (flaga
-`vat_obcy_do_kosztow`), więc zwrot idzie tam jako VAT dokumentu. Zakup poza KSeF nie
-przyjmuje `vat_nieodliczony`, stąd ta droga.
+Zapłata rozstrzyga zwrot. Jeśli wchodzi do odliczenia, rejestr VAT zakupu dostaje K_42/K_43 w miesiącu
+zapłaty, także w następnym roku. Jeśli nie wchodzi, zwrot dopisuje się do KPiR w miesiącu wystawienia
+(art. 23 ust. 1 pkt 43 lit. a PIT), a rejestr dostaje prawo `brak` i pusty K_42/K_43.
+
+Koszt KPiR idzie w roku wystawienia, bo zwykła faktura potrąca koszt w roku poniesienia (art. 22 ust. 4).
 
 Obowiązek KSeF i PEF: faktury RR wystawiamy poza KSeF, bo rolnik nie wskazał nabywcy
 w KSeF (odmowa, gdy wskazał). Zamawiający publiczni odbierają faktury przez PEF, a wykonawca
@@ -36,7 +37,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
-from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
+from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 
 _DZIESIETNA = re.compile(r"^\d+(?:[.,]\d+)?$")
@@ -50,6 +51,10 @@ class WynikRR:
     kwota_zwrotu: Decimal
     wartosc_brutto: Decimal
     stawka: Decimal
+    #: Koszt netto wpisany do KPiR w dniu wystawienia.
+    kpir_wpis_id: int
+    koszt_kpir: Decimal
+    eksport: list[Path]
 
 
 @dataclass(frozen=True)
@@ -59,13 +64,13 @@ class WynikZaplatyRR:
     numer: str
     ma_prawo_odliczenia: bool
     powod: str
-    #: Okres VAT, w którym zwrot wchodzi do podatku naliczonego (miesiąc zapłaty), także gdy
-    #: prawa brak: wtedy wiersz rejestru ma prawo `brak`, a w okresie nic nie idzie do K_42/K_43.
+    #: Okres VAT, w którym zwrot wchodzi do podatku naliczonego (miesiąc zapłaty). Bez prawa wiersz
+    #: rejestru ma `brak` i pusty K_42/K_43.
     okres_vat: str
     rejestr_zakup_id: int
-    kpir_wpis_id: int
-    koszt_kpir: Decimal
-    opis_kosztu: str
+    #: Zwrot dopisany do KPiR w miesiącu wystawienia, gdy prawa nie ma; przy prawie `None`.
+    zwrot_kpir_wpis_id: int | None
+    zwrot_w_kpir: Decimal | None
     eksport: list[Path]
 
 
@@ -83,6 +88,8 @@ class WierszRR:
     forma_zaplaty: str | None
     ma_prawo_odliczenia: bool | None
     powod_odliczenia: str | None
+    #: Tytuł przelewu, który spełnia art. 116 ust. 6 pkt 3, podpowiadany dla faktur jeszcze nieopłaconych.
+    tytul_przelewu_podpowiedz: str | None
 
 
 def _dziesietna(tekst: str, pole: str) -> Decimal:
@@ -100,6 +107,17 @@ def _wymagany_tekst(tekst: str, pole: str) -> str:
     if not czysty:
         raise NieprawidloweDaneError(f"Pole {pole} jest puste.", kod="rr.pole_puste")
     return czysty
+
+
+_WYJSCIE_ZAMKNIETY_MIESIAC = (
+    "program nie otwiera zamkniętego miesiąca i nie przenosi kosztu na inny. Zgłoś to biuru rachunkowemu, "
+    "bo korekta KPiR za zamknięty miesiąc to decyzja księgowa, nie program."
+)
+_WYJSCIE_ZWROT_ZAMKNIETY_MIESIAC = (
+    "zapłata z tytułem przelewu z numerem i datą faktury RR daje odliczenie, a wtedy zwrot nie idzie w koszt "
+    "i ten miesiąc nie jest potrzebny. Bez tytułu zwrot musi wejść w KPiR za zamknięty miesiąc, więc zgłoś to "
+    "biuru rachunkowemu."
+)
 
 
 #: nazwa, adres, pesel, nip, rachunek, wskazany_w_ksef: kolejność jak w SELECT poniżej.
@@ -176,12 +194,13 @@ def wystaw_fakture(
     cena: str,
     zwiazane_z_dostawa: bool,
 ) -> WynikRR:
-    """Wystawia fakturę VAT RR poza KSeF i zapisuje ją w serii RR. Nie księguje jej:
-    księgowanie i prawo do zwrotu przychodzą z zapłatą (`zaplac_fakture`).
+    """Wystawia fakturę VAT RR poza KSeF, zapisuje ją w serii RR i wpisuje koszt netto do KPiR
+    w miesiącu wystawienia (art. 22 ust. 6b PIT). Zwrot i rejestr VAT rozstrzyga zapłata.
 
     Odmowy, zanim cokolwiek zapisze się w bazie: rolnik wskazał nabywcę w KSeF (art. 116
     ust. 3i), data wystawienia poza 7 dniem od nabycia (ust. 5b), brak stawki zwrotu na
-    dzień nabycia (program nie zgaduje stawki)."""
+    dzień nabycia (program nie zgaduje stawki), miesiąc wystawienia zamknięty w KPiR (koszt nie ma
+    gdzie wejść)."""
     wymagaj_ksiege_podatkowej(cfg)
     rolnik = _rolnik(conn, rolnik_id)
     if rolnik[5] == 1:
@@ -213,6 +232,8 @@ def wystaw_fakture(
     netto = (ilosc_dec * cena_dec).quantize(dom.GROSZ, rounding=ROUND_HALF_UP)
     zwrot = dom.zwrot(netto, stawka)
     rok = data_wystawienia.year
+    wymagaj_przed_zakonczeniem(cfg, conn, data_wystawienia)
+    _wymagaj_miesiaca_kpir(conn, data_wystawienia, "wystawienia", wyjscie=_WYJSCIE_ZAMKNIETY_MIESIAC)
     with operacja(conn, kontekst), transakcja(conn):
         kolejny = int(
             conn.execute(
@@ -247,6 +268,18 @@ def wystaw_fakture(
             ),
         )
         faktura_id = int(cursor.lastrowid or 0)
+        fz_id, ksiegowanie = _zaksieguj_netto(
+            conn,
+            cfg,
+            faktura_rr_id=faktura_id,
+            numer=numer,
+            rolnik=rolnik,
+            data_nabycia=data_nabycia,
+            data_wystawienia=data_wystawienia,
+            netto=zwrot.netto,
+            zwrot=zwrot.kwota,
+        )
+        eksport = eksportuj_po_zmianie(cfg, conn, rok)
     return WynikRR(
         id=faktura_id,
         numer=numer,
@@ -254,7 +287,88 @@ def wystaw_fakture(
         kwota_zwrotu=zwrot.kwota,
         wartosc_brutto=zwrot.brutto,
         stawka=stawka,
+        kpir_wpis_id=ksiegowanie.wpis_id,
+        koszt_kpir=ksiegowanie.koszt_w_kpir,
+        eksport=eksport,
     )
+
+
+def _wymagaj_miesiaca_kpir(conn: sqlite3.Connection, data: date, co: str, *, wyjscie: str) -> None:
+    """Zamknięty miesiąc KPiR nie przyjmie kosztu faktury RR, a program nie przenosi kosztu do innego
+    miesiąca (art. 22 ust. 6b PIT), więc odmawia przed zapisem i mówi, co zrobić (`wyjscie`)."""
+    miesiac = data.strftime("%Y-%m")
+    if kpir_model.czy_miesiac_zamkniety(conn, miesiac):
+        raise NieprawidloweDaneError(
+            f"Miesiąc KPiR {miesiac} jest zamknięty, a koszt {co} faktury RR z {data.isoformat()} ma wejść w "
+            f"ten miesiąc (art. 22 ust. 6b ustawy o PIT). CO ZROBIĆ: {wyjscie}",
+            kod="rr.miesiac_zamkniety",
+        )
+
+
+def _zaksieguj_netto(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    *,
+    faktura_rr_id: int,
+    numer: str,
+    rolnik: _Rolnik,
+    data_nabycia: date,
+    data_wystawienia: date,
+    netto: Decimal,
+    zwrot: Decimal,
+) -> tuple[int, kpir_model.WynikKsiegowaniaFaktury]:
+    """Koszt netto do KPiR w miesiącu wystawienia (art. 22 ust. 6b PIT). Wiersz `faktura_zakupu` powstaje tu,
+    a `faktura_zakupu_id` w fakturze RR zostaje puste do zapłaty (CHECK z migracji 0238). Zwrot nie wchodzi
+    tu w koszt: nie wiadomo jeszcze, czy będzie podatkiem naliczonym. Gdy odliczenia nie będzie, zwrot
+    dopisuje `zaplac_fakture`.
+
+    `vat_obcy_do_kosztow = 0`: KPiR czyta z tego wiersza sam netto."""
+    miesiac = data_wystawienia.strftime("%Y-%m")
+    cursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            zrodlo, kraj_dostawcy, dostawca_nr_vat, kurs_nbp, tabela_nbp,
+            data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
+            podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
+            tabela_vat, netto_vat_pln, usluga_zwolniona,
+            prawo_do_odliczenia_importu, proporcja_odliczenia_importu
+        ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLN', '',
+                  'poza_ksef', 'PL', NULL, NULL, NULL,
+                  NULL, ?, ?, 0,
+                  NULL, ?, ?, NULL,
+                  NULL, NULL, NULL,
+                  NULL, NULL)
+        """,
+        (
+            f"VATRR/{numer}",
+            numer,
+            rolnik[0],
+            cfg.firma_nip,
+            data_wystawienia.isoformat(),
+            data_wystawienia.isoformat(),
+            data_wystawienia.isoformat(),
+            data_wystawienia.isoformat(),
+            str(netto),
+            str(zwrot),
+            str(netto + zwrot),
+            str(netto),
+            str(zwrot),
+            data_nabycia.isoformat(),
+            data_nabycia.isoformat(),
+        ),
+    )
+    fz_id = int(cursor.lastrowid or 0)
+    ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(conn, fz_id, miesiac=miesiac, kolumna_kosztu="12")
+    if ksiegowanie is None:
+        raise RuntimeError("Księgowanie faktury RR zwróciło brak wpisu. To błąd programu, nie danych.")
+    conn.execute(
+        "UPDATE faktura_rr SET faktura_zakupu_wystawienia_id = ? WHERE id = ?",
+        (fz_id, faktura_rr_id),
+    )
+    return fz_id, ksiegowanie
 
 
 def zaplac_fakture(
@@ -266,19 +380,21 @@ def zaplac_fakture(
     data_zaplaty: date,
     forma: str,
     rachunek: str | None,
+    tytul_przelewu: str | None,
 ) -> WynikZaplatyRR:
-    """Zapisuje zapłatę faktury RR i księguje ją: wiersz zakupu, KPiR i rejestr VAT.
+    """Zapisuje zapłatę faktury RR i rozstrzyga zwrot: rejestr VAT zakupu i, gdy odliczenia nie ma,
+    zwrot w KPiR.
 
-    Forma `przelew` wymaga numeru rachunku, na który poszła zapłata. Forma `gotowka` idzie
-    też do zapłat bez rachunku. Zapłata nie może być wcześniejsza niż wystawienie faktury:
-    dokument zapłaty ma nieść numer faktury (art. 116 ust. 6 pkt 3).
+    Forma `przelew` wymaga numeru rachunku, na który poszła zapłata. Odliczenie wymaga też tytułu
+    przelewu z numerem i datą faktury (art. 116 ust. 6 pkt 3). Brak tytułu to zapłata bez odliczenia,
+    nie odmowa. Forma `gotowka` idzie też do zapłat bez rachunku i bez tytułu.
 
-    Okres zwrotu w rejestrze to miesiąc zapłaty (art. 116 ust. 6: rozliczenie za okres, w którym
-    dokonano zapłaty). Termin zapłaty nie jest warunkiem, więc zapłata po kilku tygodniach nie
-    odbiera prawa, jeśli są spełnione warunki z ust. 6.
+    Zapłata nie może być wcześniejsza niż wystawienie faktury. Okres zwrotu w rejestrze to miesiąc
+    zapłaty (art. 116 ust. 6: rozliczenie za okres, w którym dokonano zapłaty). Termin zapłaty nie jest
+    warunkiem, więc zapłata po kilku tygodniach nie odbiera prawa, jeśli są spełnione warunki z ust. 6.
 
-    KPiR liczy zakup w roku wystawienia (zasada zwykłej faktury zakupu), więc zapłata w innym
-    roku niż wystawienie odmawia z komunikatem z KPiR, a nie wchodzi w zły rok."""
+    Koszt netto już jest w KPiR z dnia wystawienia. Zwrot bez odliczenia wchodzi w koszt w miesiącu
+    wystawienia (art. 22 ust. 6b PIT), także gdy zapłata jest w następnym roku."""
     wymagaj_ksiege_podatkowej(cfg)
     if forma not in dom.FORMY_ZAPLATY:
         raise NieprawidloweDaneError(f"Forma zapłaty {forma!r}: dozwolone przelew albo gotowka.", kod="rr.forma_zaplaty")
@@ -289,17 +405,28 @@ def zaplac_fakture(
     else:
         if rachunek is not None and rachunek.strip():
             raise NieprawidloweDaneError("Zapłata gotówką nie ma rachunku. Usuń rachunek.", kod="rr.rachunek_przy_gotowce")
+        if tytul_przelewu is not None and tytul_przelewu.strip():
+            raise NieprawidloweDaneError("Zapłata gotówką nie ma tytułu przelewu. Usuń tytuł.", kod="rr.tytul_przy_gotowce")
         rachunek_zaplaty = None
     wiersz = conn.execute(
         "SELECT rolnik_id, numer, data_nabycia, data_wystawienia, zwiazane_z_dostawa, wartosc_netto, "
-        "kwota_zwrotu, wartosc_brutto, faktura_zakupu_id FROM faktura_rr WHERE id = ?",
+        "kwota_zwrotu, wartosc_brutto, faktura_zakupu_id, faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?",
         (faktura_rr_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(f"Nie ma faktury VAT RR o id={faktura_rr_id}.", kod="rr.brak_faktury")
-    rolnik_id, numer, data_nabycia_txt, data_wystawienia_txt, zwiazane, netto_txt, zwrot_txt, brutto_txt, zaksiegowana = tuple(
-        wiersz
-    )
+    (
+        rolnik_id,
+        numer,
+        data_nabycia_txt,
+        data_wystawienia_txt,
+        zwiazane,
+        netto_txt,
+        zwrot_txt,
+        brutto_txt,
+        zaksiegowana,
+        zakup_wystawienia_id,
+    ) = tuple(wiersz)
     if zaksiegowana is not None:
         raise NieprawidloweDaneError(f"Faktura {numer} jest już zapłacona i zaksięgowana.", kod="rr.juz_zaplacona")
     data_wystawienia = date.fromisoformat(data_wystawienia_txt)
@@ -310,60 +437,43 @@ def zaplac_fakture(
         )
     rolnik = _rolnik(conn, rolnik_id)
     rachunek_rolnika = rolnik[4]
+    tytul_wskazuje = tytul_przelewu is not None and dom.tytul_wskazuje_numer_i_date(
+        tytul_przelewu, numer, data_wystawienia
+    )
     decyzja = dom.decyzja_odliczenia(
         zwiazane_z_dostawa=bool(zwiazane),
         forma=forma,
         rachunek_zaplaty=rachunek_zaplaty,
         rachunek_rolnika=rachunek_rolnika,
+        tytul_wskazuje_fakture=tytul_wskazuje,
     )
     netto = Decimal(netto_txt)
     zwrot = Decimal(zwrot_txt)
     brutto = Decimal(brutto_txt)
     miesiac = data_zaplaty.strftime("%Y-%m")
+    miesiac_wystawienia = data_wystawienia.strftime("%Y-%m")
+    if not decyzja.ma_prawo:
+        # Zwrot bez odliczenia idzie w koszt miesiąca wystawienia, więc ten miesiąc musi być otwarty.
+        _wymagaj_miesiaca_kpir(conn, data_wystawienia, "zwrotu", wyjscie=_WYJSCIE_ZWROT_ZAMKNIETY_MIESIAC)
     with operacja(conn, kontekst), transakcja(conn):
         wymagaj_przed_zakonczeniem(cfg, conn, data_zaplaty)
-        cursor = conn.execute(
-            """
-            INSERT INTO faktura_zakupu (
-                nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
-                data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-                data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-                zrodlo, kraj_dostawcy, dostawca_nr_vat, kurs_nbp, tabela_nbp,
-                data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
-                podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
-                tabela_vat, netto_vat_pln, usluga_zwolniona,
-                prawo_do_odliczenia_importu, proporcja_odliczenia_importu
-            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLN', '',
-                      'poza_ksef', 'PL', NULL, NULL, NULL,
-                      ?, ?, ?, ?,
-                      NULL, ?, ?, NULL,
-                      NULL, NULL, NULL,
-                      NULL, NULL)
-            """,
-            (
-                f"VATRR/{numer}",
-                numer,
-                rolnik[0],
-                cfg.firma_nip,
-                data_wystawienia.isoformat(),
-                data_wystawienia.isoformat(),
-                data_wystawienia.isoformat(),
-                data_wystawienia.isoformat(),
-                str(netto),
-                str(zwrot),
-                str(brutto),
-                data_zaplaty.isoformat(),
-                str(netto),
-                str(zwrot),
-                0 if decyzja.ma_prawo else 1,
-                data_nabycia_txt,
-                data_nabycia_txt,
-            ),
-        )
-        faktura_zakupu_id = int(cursor.lastrowid or 0)
-        ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(conn, faktura_zakupu_id, miesiac=miesiac, kolumna_kosztu="12")
-        if ksiegowanie is None:
-            raise RuntimeError("Księgowanie faktury RR zwróciło brak wpisu. To błąd programu, nie danych.")
+        if zakup_wystawienia_id is None:
+            # Faktura z czasu przed wpisem kosztu przy wystawieniu: netto idzie do KPiR teraz, w miesiącu wystawienia.
+            _wymagaj_miesiaca_kpir(conn, data_wystawienia, "wystawienia", wyjscie=_WYJSCIE_ZAMKNIETY_MIESIAC)
+            fz_id, _ = _zaksieguj_netto(
+                conn,
+                cfg,
+                faktura_rr_id=faktura_rr_id,
+                numer=numer,
+                rolnik=rolnik,
+                data_nabycia=date.fromisoformat(data_nabycia_txt),
+                data_wystawienia=data_wystawienia,
+                netto=netto,
+                zwrot=zwrot,
+            )
+        else:
+            fz_id = int(zakup_wystawienia_id)
+        conn.execute("UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", (data_zaplaty.isoformat(), fz_id))
         if decyzja.ma_prawo:
             prawo = "pelne"
             k42: str | None = str(netto)
@@ -382,7 +492,7 @@ def zaplac_fakture(
             """,
             (
                 miesiac,
-                faktura_zakupu_id,
+                fz_id,
                 _identyfikator_dostawcy(rolnik),
                 rolnik[0],
                 numer,
@@ -393,6 +503,20 @@ def zaplac_fakture(
             ),
         )
         rejestr_zakup_id = int(cursor_rejestr.lastrowid or 0)
+        zwrot_wpis_id: int | None = None
+        zwrot_w_kpir: Decimal | None = None
+        if not decyzja.ma_prawo:
+            zwrot_wpis_id = kpir_model.zaksieguj_zwrot_rr_w_koszcie(
+                conn,
+                faktura_zakupu_id=fz_id,
+                rok=data_wystawienia.year,
+                miesiac=miesiac_wystawienia,
+                data_zdarzenia=data_wystawienia,
+                numer=numer,
+                nazwa_rolnika=rolnik[0],
+                kwota=zwrot,
+            )
+            zwrot_w_kpir = zwrot
         conn.execute(
             """
             UPDATE faktura_rr
@@ -401,7 +525,7 @@ def zaplac_fakture(
              WHERE id = ?
             """,
             (
-                faktura_zakupu_id,
+                fz_id,
                 data_zaplaty.isoformat(),
                 forma,
                 rachunek_zaplaty,
@@ -414,30 +538,32 @@ def zaplac_fakture(
             # Gotówka nie przechodzi przez wyciąg, więc bez tego zapisu faktura wyglądałaby na nieopłaconą.
             uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
                 conn,
-                faktura_zakupu_id=faktura_zakupu_id,
+                faktura_zakupu_id=fz_id,
                 data=data_zaplaty,
                 kwota_tekst=str(brutto),
                 kontekst=kontekst,
             )
         eksport = eksportuj_po_zmianie(cfg, conn, data_zaplaty.year)
+        if zwrot_wpis_id is not None and data_wystawienia.year != data_zaplaty.year:
+            eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)]
     return WynikZaplatyRR(
         faktura_rr_id=faktura_rr_id,
-        faktura_zakupu_id=faktura_zakupu_id,
+        faktura_zakupu_id=fz_id,
         numer=numer,
         ma_prawo_odliczenia=decyzja.ma_prawo,
         powod=decyzja.powod,
         okres_vat=miesiac,
         rejestr_zakup_id=rejestr_zakup_id,
-        kpir_wpis_id=ksiegowanie.wpis_id,
-        koszt_kpir=ksiegowanie.koszt_w_kpir,
-        opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
+        zwrot_kpir_wpis_id=zwrot_wpis_id,
+        zwrot_w_kpir=zwrot_w_kpir,
         eksport=eksport,
     )
 
 
 def _identyfikator_dostawcy(rolnik: tuple[object, ...]) -> str:
-    """Pole `NrDostawcy` w JPK_V7M(3) jest wymagane, a ta wersja schematu nie ma wariantu bez numeru.
-    Rolnik z NIP-em podaje NIP, bez NIP-u PESEL, bo to jedyny numer, który go identyfikuje."""
+    """`NrDostawcy` dla faktury VAT RR: „W przypadku faktur VAT-RR wykazuje się NIP lub PESEL dostawcy”, a „BRAK”
+    tylko gdy żadnego nie ma (broszura JPK_VAT z deklaracją, od 1.02.2026, opis pola NrDostawcy). Rolnik zawsze ma
+    NIP albo PESEL (`rr.rolnik_bez_identyfikatora`), więc „BRAK” tu nie wystąpi."""
     return str(rolnik[3] or rolnik[2])
 
 
@@ -456,10 +582,12 @@ def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
     wiersze = []
     for w in conn.execute(sql, parametry).fetchall():
         prawo = w[10]
+        numer = str(w[1])
+        wystawiona = date.fromisoformat(str(w[4]))
         wiersze.append(
             WierszRR(
                 id=int(w[0]),
-                numer=str(w[1]),
+                numer=numer,
                 rolnik_nazwa=str(w[2]),
                 data_nabycia=str(w[3]),
                 data_wystawienia=str(w[4]),
@@ -470,6 +598,9 @@ def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
                 forma_zaplaty=None if w[9] is None else str(w[9]),
                 ma_prawo_odliczenia=None if prawo is None else bool(prawo),
                 powod_odliczenia=None if w[11] is None else str(w[11]),
+                tytul_przelewu_podpowiedz=(
+                    None if w[8] is not None else dom.tytul_podpowiedz(numer, wystawiona)
+                ),
             )
         )
     return wiersze
