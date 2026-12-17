@@ -10675,6 +10675,127 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def _polecenie_rr(args: argparse.Namespace) -> int:
+    """`rr`: faktury VAT RR (art. 116 ustawy o VAT). Ta sama usługa co okno i strona
+    (`uslugi.vat_rr`, adaptery `klienci.polecenia.*_rr`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as adaptery
+
+    try:
+        if args.rr_polecenie == "rolnik":
+            return _polecenie_rr_rolnik(args, adaptery)
+        cfg, conn = _otworz_baze(args)
+        try:
+            if args.rr_polecenie == "wystaw":
+                try:
+                    data_nabycia = date.fromisoformat(args.data_nabycia)
+                    data_wystawienia = (
+                        data_nabycia if args.data_wystawienia is None else date.fromisoformat(args.data_wystawienia)
+                    )
+                except ValueError:
+                    print("BŁĄD: data w zapisie RRRR-MM-DD nie jest poprawną datą.")
+                    return 1
+                wynik = adaptery.wystaw_fakture_rr(
+                    cfg,
+                    conn,
+                    rolnik_id=args.rolnik,
+                    data_nabycia=data_nabycia,
+                    data_wystawienia=data_wystawienia,
+                    produkt=args.produkt,
+                    jednostka=args.jednostka,
+                    ilosc=args.ilosc,
+                    cena=args.cena,
+                    zwiazane_z_dostawa=not args.nabycie_niezwiazane_z_dostawa,
+                    kontekst=_kontekst(cfg, f"rr: wystawienie faktury, rolnik {args.rolnik}"),
+                )
+                print(
+                    f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id}): netto {wynik.wartosc_netto} zł, "
+                    f"zwrot {wynik.kwota_zwrotu} zł ({wynik.stawka * 100:f}%), razem {wynik.wartosc_brutto} zł. "
+                    "Zapłata księguje zakup: `rr zaplac`."
+                )
+                return 0
+            if args.rr_polecenie == "zaplac":
+                try:
+                    data_zaplaty = date.fromisoformat(args.data)
+                except ValueError:
+                    print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+                    return 1
+                wynik = adaptery.zaplac_fakture_rr(
+                    cfg,
+                    conn,
+                    faktura_rr_id=args.id,
+                    data_zaplaty=data_zaplaty,
+                    forma=args.forma,
+                    rachunek=args.rachunek,
+                    kontekst=_kontekst(cfg, f"rr: zapłata faktury {args.id}"),
+                )
+                prawo = (
+                    f"odliczenie zwrotu w okresie {wynik.okres_vat}"
+                    if wynik.ma_prawo_odliczenia
+                    else "bez odliczenia zwrotu"
+                )
+                print(
+                    f"Zapłacono fakturę VAT RR {wynik.numer}: koszt w KPiR {wynik.koszt_kpir} zł, {prawo}. "
+                    f"Powód: {wynik.powod}."
+                )
+                return 0
+            if args.rr_polecenie == "lista":
+                wiersze = adaptery.lista_faktur_rr(cfg, conn, rok=args.rok)
+                if not wiersze:
+                    print("Brak faktur VAT RR.")
+                    return 0
+                for w in wiersze:
+                    odliczenie = (
+                        "niezapłacona" if w.ma_prawo_odliczenia is None
+                        else ("odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia")
+                    )
+                    print(
+                        f"{w.id}\t{w.numer}\t{w.data_wystawienia}\t{w.rolnik_nazwa}\t{w.wartosc_netto}\t"
+                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}"
+                    )
+                return 0
+            if args.rr_polecenie == "pdf":
+                sciezka = adaptery.pdf_faktury_rr(cfg, conn, faktura_rr_id=args.id)
+                print(f"Zapisano wydruk: {sciezka}")
+                return 0
+        finally:
+            conn.close()
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    print("BŁĄD: podaj podpolecenie: rr rolnik, rr wystaw, rr zaplac, rr lista albo rr pdf.")
+    return 1
+
+
+def _polecenie_rr_rolnik(args: argparse.Namespace, adaptery) -> int:
+    if args.rr_rolnik_polecenie != "dodaj":
+        print("BŁĄD: podaj podpolecenie: rr rolnik dodaj.")
+        return 1
+    try:
+        data_oswiadczenia = date.fromisoformat(args.data_oswiadczenia)
+    except ValueError:
+        print(f"BŁĄD: --data-oswiadczenia {args.data_oswiadczenia!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        rolnik_id = adaptery.dodaj_rolnika_rr(
+            cfg,
+            conn,
+            nazwa=args.nazwa,
+            adres=args.adres,
+            pesel=args.pesel,
+            nip=args.nip,
+            rachunek=args.rachunek,
+            data_oswiadczenia=data_oswiadczenia,
+            wskazany_w_ksef=args.wskazany_w_ksef,
+            kontekst=_kontekst(cfg, "rr: rolnik ryczałtowy"),
+        )
+    finally:
+        conn.close()
+    print(f"Zapisano rolnika {rolnik_id}: {args.nazwa}.")
+    return 0
+
+
 def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     """`ryczalt przychod dodaj`: wpis przychodu do ewidencji ryczałtowca.
     Ta sama usługa co okno i strona (`uslugi.ryczalt.dodaj_przychod`, adapter
@@ -18632,6 +18753,57 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wykaz składników majątku na dzień wpisu (JDG, art. 24 ust. 3f ustawy o PIT)",
     )
 
+    rr_parser = subparsers.add_parser(
+        "rr", help="faktury VAT RR (art. 116 ustawy o VAT): rolnicy ryczałtowi, wystawienie, zapłata, lista"
+    )
+    rr_sub = rr_parser.add_subparsers(dest="rr_polecenie")
+    rr_rolnik = rr_sub.add_parser("rolnik", help="rolnik ryczałtowy do faktur VAT RR")
+    rr_rolnik_sub = rr_rolnik.add_subparsers(dest="rr_rolnik_polecenie")
+    rr_rolnik_dodaj = rr_rolnik_sub.add_parser("dodaj", help="zapisz rolnika (PESEL albo NIP)")
+    rr_rolnik_dodaj.add_argument("--nazwa", required=True, help="imię i nazwisko albo nazwa rolnika")
+    rr_rolnik_dodaj.add_argument("--adres", required=True, help="adres zamieszkania rolnika")
+    rr_rolnik_dodaj.add_argument("--pesel", default=None, help="PESEL rolnika (11 cyfr)")
+    rr_rolnik_dodaj.add_argument("--nip", default=None, help="NIP rolnika (10 cyfr)")
+    rr_rolnik_dodaj.add_argument(
+        "--rachunek", default=None, help="numer NRB rolnika (26 cyfr), bez niego zwrot nie wchodzi do odliczenia"
+    )
+    rr_rolnik_dodaj.add_argument(
+        "--data-oswiadczenia", required=True, metavar="YYYY-MM-DD", help="data oświadczenia rolnika (art. 116 ust. 3)"
+    )
+    rr_rolnik_dodaj.add_argument(
+        "--wskazany-w-ksef",
+        action="store_true",
+        help="rolnik wskazał nabywcę w KSeF: faktura RR idzie wtedy wyłącznie przez KSeF",
+    )
+    rr_wystaw = rr_sub.add_parser("wystaw", help="wystaw fakturę VAT RR poza KSeF (bez księgowania)")
+    rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
+    rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
+    rr_wystaw.add_argument(
+        "--data-wystawienia", default=None, metavar="YYYY-MM-DD", help="data wystawienia (domyślnie dzień nabycia)"
+    )
+    rr_wystaw.add_argument("--produkt", required=True, help="nazwa produktu rolnego, np. pszenica konsumpcyjna")
+    rr_wystaw.add_argument("--jednostka", required=True, help="jednostka miary, np. t albo kg")
+    rr_wystaw.add_argument("--ilosc", required=True, help="ilość, np. 10 albo 10,5")
+    rr_wystaw.add_argument("--cena", required=True, help="cena jednostkowa netto bez zwrotu, np. 1000,00")
+    rr_wystaw.add_argument(
+        "--nabycie-niezwiazane-z-dostawa",
+        action="store_true",
+        help="nabycie niezwiązane z dostawą opodatkowaną: zwrot nie wchodzi do odliczenia (art. 116 ust. 6 pkt 1)",
+    )
+    rr_zaplac = rr_sub.add_parser(
+        "zaplac", help="zapłata faktury VAT RR: księguje zakup, KPiR i rejestr VAT, ocenia prawo do zwrotu"
+    )
+    rr_zaplac.add_argument("--id", required=True, type=int, help="numer faktury RR (`rr lista`)")
+    rr_zaplac.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zapłaty")
+    rr_zaplac.add_argument(
+        "--forma", required=True, choices=("przelew", "gotowka"), help="przelew na rachunek rolnika albo gotówka"
+    )
+    rr_zaplac.add_argument("--rachunek", default=None, help="numer NRB, na który poszła zapłata (przy przelewie)")
+    rr_lista = rr_sub.add_parser("lista", help="faktury VAT RR i ich zapłata")
+    rr_lista.add_argument("--rok", default=None, type=int, help="rok wystawienia (domyślnie wszystkie)")
+    rr_pdf = rr_sub.add_parser("pdf", help="wydruk faktury VAT RR do PDF")
+    rr_pdf.add_argument("--id", required=True, type=int, help="numer faktury RR")
+
     ryczalt_parser = subparsers.add_parser(
         "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
     )
@@ -19774,6 +19946,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_przeksztalcenie(args)
         if args.przeksztalcenie_polecenie == "wykaz":
             return _polecenie_przeksztalcenie(args)
+
+    if args.polecenie == "rr" and args.rr_polecenie is not None:
+        # Zapłata faktury RR księguje zakup w KPiR, więc wymaga księgi podatkowej jak `kpir`.
+        odmowa = _brama_ksiege_kpir(args)
+        if odmowa is not None:
+            return odmowa
+        return _polecenie_rr(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":

@@ -258,6 +258,7 @@ from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -9302,3 +9303,94 @@ def eksportuj_sprawozdanie_xml(
         sciezka=wynik.sciezka,
         wskazowka_zlozenia=uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs),
     )
+
+
+def wystaw_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rolnik_id: int,
+    data_nabycia: date,
+    data_wystawienia: date,
+    produkt: str,
+    jednostka: str,
+    ilosc: str,
+    cena: str,
+    zwiazane_z_dostawa: bool,
+    kontekst: Kontekst,
+) -> uslugi_vat_rr.WynikRR:
+    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF, bez księgowania.
+    `ilosc` i `cena` to tekst z formularza, usługa go parsuje."""
+    return uslugi_vat_rr.wystaw_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rolnik_id=rolnik_id,
+        data_nabycia=data_nabycia,
+        data_wystawienia=data_wystawienia,
+        produkt=produkt,
+        jednostka=jednostka,
+        ilosc=ilosc,
+        cena=cena,
+        zwiazane_z_dostawa=zwiazane_z_dostawa,
+    )
+
+
+def zaplac_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_rr_id: int,
+    data_zaplaty: date,
+    forma: str,
+    rachunek: str | None,
+    kontekst: Kontekst,
+) -> uslugi_vat_rr.WynikZaplatyRR:
+    """Zapłata faktury RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji."""
+    return uslugi_vat_rr.zaplac_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_rr_id=faktura_rr_id,
+        data_zaplaty=data_zaplaty,
+        forma=forma,
+        rachunek=rachunek,
+    )
+
+
+def dodaj_rolnika_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    adres: str,
+    pesel: str | None,
+    nip: str | None,
+    rachunek: str | None,
+    data_oswiadczenia: date,
+    wskazany_w_ksef: bool,
+) -> int:
+    """Rolnik ryczałtowy do faktur VAT RR. Wymaga PESEL albo NIP. `cfg` jest tu dla spójności
+    sygnatury z pozostałymi adapterami RR; zapis go nie czyta."""
+    del cfg
+    return uslugi_vat_rr.dodaj_rolnika(
+        conn,
+        kontekst=kontekst,
+        nazwa=nazwa,
+        adres=adres,
+        pesel=pesel,
+        nip=nip,
+        rachunek=rachunek,
+        data_oswiadczenia=data_oswiadczenia,
+        wskazany_w_ksef=wskazany_w_ksef,
+    )
+
+
+def lista_faktur_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int | None = None) -> list[uslugi_vat_rr.WierszRR]:
+    del cfg
+    return uslugi_vat_rr.lista(conn, rok)
+
+
+def pdf_faktury_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> Path:
+    return uslugi_vat_rr.pdf(cfg, conn, faktura_rr_id=faktura_rr_id)
