@@ -444,6 +444,10 @@ LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
 #: reguła nie ma daty końca i liczy się do odwołania.
 VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
+#: Stawka zryczałtowanego zwrotu podatku przy nabyciu produktów rolnych od rolnika ryczałtowego
+#: (art. 115 ust. 2, art. 116 ust. 2 pkt 9 i 10 ustawy o VAT). Zakres VAT: ta sama podstawa co
+#: stawki z art. 146ef, a przy wystawieniu faktury VAT RR czytana na dzień nabycia.
+VAT_ZWROT_ROLNIK_STAWKA = "vat_zwrot_rolnik_stawka"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
 VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
@@ -2953,6 +2957,27 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 2"),
         ),
     ),
+    # Art. 146ef ust. 1 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): w okresie warunku
+    # obronnego stawka zryczałtowanego zwrotu podatku z art. 115 ust. 2 wynosi 7 %. Po ustaniu tego okresu
+    # obowiązuje art. 115 ust. 2 (6,5 %), ale jego początek ustala obwieszczenie z art. 146ef ust. 2.
+    # W M.P. 2026 takiego obwieszczenia nie ma (przeszukanie listy ELI na 17.12.2026), więc reguła nie ma
+    # daty końca i liczy się do odwołania, tak jak stawki z art. 146ef ust. 1 pkt 1 i 2.
+    Regula(
+        klucz=VAT_ZWROT_ROLNIK_STAWKA,
+        wartosc=Decimal("0.07"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 146ef ust. 1 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): stawka "
+            "zryczałtowanego zwrotu podatku z art. 115 ust. 2 wynosi 7 % w okresie warunku obronnego. "
+            "Koniec okresu ustala obwieszczenie MF z art. 146ef ust. 2, którego w M.P. 2026 nie ma "
+            "(przeszukanie ELI 17.12.2026). Sprawdzone 17.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 3"),
+        ),
+    ),
     Regula(
         klucz=VAT_LATA_KOREKTY_SRODKA,
         wartosc=Decimal("5"),
@@ -5201,6 +5226,11 @@ GDZIE_SZUKAC: dict[str, str] = {
     VAT_STAWKA_OBNIZONA_8: (
         "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
+    ),
+    VAT_ZWROT_ROLNIK_STAWKA: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (zwrot 7 %, art. 146ef ust. 1 pkt 3; "
+        "po okresie 6,5 % z art. 115 ust. 2)"
     ),
     VAT_LATA_KOREKTY_SRODKA: "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)",
     VAT_LATA_KOREKTY_NIERUCHOMOSCI: (
