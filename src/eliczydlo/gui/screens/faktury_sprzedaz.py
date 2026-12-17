@@ -35,7 +35,11 @@ from eliczydlo.gui.dialogi_ksef import (
     TerminDokonczeniaDekretacjiDialog,
     ZadekretujFaktureSprzedazyDialog,
 )
-from eliczydlo.gui.dialogi_plany_faktur import PlanyFakturDialog
+from eliczydlo.gui.dialogi_plany_faktur import (
+    KartotekaPozycjiDialog,
+    PlanyFakturDialog,
+    SzablonyCykliczneDialog,
+)
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
 from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
 from eliczydlo.gui.dialogi_wezwanie import WezwanieDoZaplatyDialog
@@ -186,6 +190,16 @@ class EkranFakturySprzedazy(QWidget):
             "cykliczne): żadna z nich nie ma numeru i nic nie poszło do KSeF. "
             "Otwiera listę z podglądem, wystawieniem i odrzuceniem."
         )
+        self._przycisk_kartoteka = QPushButton("Kartoteka pozycji…")
+        self._przycisk_kartoteka.setToolTip(
+            "Definicje pozycji z ceną netto, które wpisuje się na fakturę. Wycofana pozycja "
+            "nie zmienia wystawionych faktur."
+        )
+        self._przycisk_szablony = QPushButton("Szablony cykliczne…")
+        self._przycisk_szablony.setToolTip(
+            "Szablony faktur powtarzanych co miesiąc: dodanie, zatrzymanie i wznowienie. "
+            "Plany z nich przygotowuje „Plany do zatwierdzenia”."
+        )
         # Tor ksiąg handlowych: wystawienie
         # faktury spółki NIE księguje jej — to robi dopiero dekret,
         # osobnym krokiem właściciela. Dla JDG ten przycisk jest ukryty:
@@ -219,6 +233,8 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
         pasek.addWidget(self._przycisk_plany)
+        pasek.addWidget(self._przycisk_kartoteka)
+        pasek.addWidget(self._przycisk_szablony)
         pasek.addWidget(self._przycisk_raport_kasy)
         pasek.addWidget(self._przycisk_dosylka)
         pasek.addWidget(self._przycisk_przypadek)
@@ -272,6 +288,8 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_przerwane_wysylki.clicked.connect(self._otworz_przerwane_wysylki)
         self._przycisk_plany.clicked.connect(self._otworz_plany)
+        self._przycisk_kartoteka.clicked.connect(self._otworz_kartoteke)
+        self._przycisk_szablony.clicked.connect(self._otworz_szablony)
         self._przycisk_raport_kasy.clicked.connect(self._dodaj_raport_kasy)
         self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
@@ -815,6 +833,16 @@ class EkranFakturySprzedazy(QWidget):
         # `wynik_gotowy`/`blad`.
         dialog.deleteLater()
         self.odswiez()
+
+    def _otworz_kartoteke(self) -> None:
+        dialog = KartotekaPozycjiDialog(self._cfg, self._watek, parent=self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _otworz_szablony(self) -> None:
+        dialog = SzablonyCykliczneDialog(self._cfg, self._watek, parent=self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _otworz_plany(self) -> None:
         dialog = PlanyFakturDialog(self._cfg, self._watek, self._stan, parent=self)

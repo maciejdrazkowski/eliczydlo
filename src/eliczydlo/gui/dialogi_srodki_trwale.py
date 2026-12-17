@@ -29,9 +29,12 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -39,9 +42,12 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_procent
 from eliczydlo.gui import powloka
-from eliczydlo.gui.dialogi import OknoPotwierdzenia
+from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
+from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
 
@@ -482,3 +488,128 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     def dokument_przyjecia(self) -> str:
         return self._pole_dokument.text().strip()
+
+
+_POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"
+_POL_WYPOSAZENIE_DODAJ = "wyposazenie_dodaj"
+_POLA_WYPOSAZENIA = (
+    Pole("data_nabycia", "Data nabycia", "RRRR-MM-DD"),
+    Pole("data_przyjecia", "Data przyjęcia", "RRRR-MM-DD"),
+    Pole("numer_dowodu_zakupu", "Numer dowodu zakupu"),
+    Pole("nazwa", "Nazwa"),
+    Pole("cena_nabycia", "Cena nabycia", "np. 1 200,00"),
+    Pole("uwagi", "Uwagi", opcjonalne=True),
+)
+_NAGLOWKI_WYPOSAZENIA = ("Lp", "Nazwa", "Data nabycia", "Data przyjęcia", "Nr dowodu zakupu", "Cena nabycia")
+
+
+class WyposazenieDialog(QDialog):
+    """Ewidencja wyposażenia: lista pozycji i dopisanie nowej. Każde pole wpisuje człowiek, program
+    niczego nie podstawia; brak pola albo zła data to odmowa usługi z nazwą pola."""
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
+        self._pozycje: tuple = ()
+        self._zajety = False
+
+        self.setWindowTitle("Ewidencja wyposażenia")
+        self.resize(860, 440)
+
+        self._tabela = QTableWidget(0, len(_NAGLOWKI_WYPOSAZENIA))
+        self._tabela.setHorizontalHeaderLabels(_NAGLOWKI_WYPOSAZENIA)
+        powloka.zastosuj_wyglad_tabeli(self._tabela)
+        self._przycisk_dodaj = QPushButton("Dodaj pozycję…")
+        self._przycisk_dodaj.clicked.connect(self._dodaj)
+        self._przycisk_odswiez = QPushButton("Odśwież")
+        self._przycisk_odswiez.clicked.connect(self.odswiez)
+        przycisk_zamknij = QPushButton("Zamknij")
+        przycisk_zamknij.clicked.connect(self.reject)
+        self._etykieta = QLabel()
+        self._etykieta.setWordWrap(True)
+
+        pasek = QHBoxLayout()
+        pasek.addWidget(self._przycisk_dodaj)
+        pasek.addStretch()
+        pasek.addWidget(self._przycisk_odswiez)
+        pasek.addWidget(przycisk_zamknij)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._tabela)
+        uklad.addWidget(self._etykieta)
+        uklad.addLayout(pasek)
+
+        self._zaslona = powloka.NakladkaZajetosci(self)
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        for id_polecenia in (_POL_WYPOSAZENIE_LISTA, _POL_WYPOSAZENIE_DODAJ):
+            self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        self.odswiez()
+
+    def odswiez(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_WYPOSAZENIE_LISTA, polecenia.lista_wyposazenia)
+
+    def _pokaz(self, pozycje) -> None:
+        self._pozycje = tuple(pozycje)
+        self._tabela.setRowCount(len(self._pozycje))
+        for wiersz, pozycja in enumerate(self._pozycje):
+            wartosci = (
+                str(pozycja.lp),
+                pozycja.nazwa,
+                pozycja.data_nabycia,
+                pozycja.data_przyjecia,
+                pozycja.numer_dowodu_zakupu,
+                pozycja.cena_nabycia,
+            )
+            for kolumna, tekst in enumerate(wartosci):
+                self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        if self._pozycje:
+            self._etykieta.setText(f"Pozycji w ewidencji: {len(self._pozycje)}.")
+        else:
+            self._etykieta.setText("Ewidencja wyposażenia jest pusta. Dodaj pozycję przyciskiem na dole okna.")
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
+        self._przycisk_dodaj.setEnabled(not zajety)
+        self._przycisk_odswiez.setEnabled(not zajety)
+        if zajety:
+            self._zaslona.pokaz("Zapisywanie…")
+        else:
+            self._zaslona.ukryj()
+
+    def _dodaj(self) -> None:
+        dialog = FormularzZapisu("Dodaj pozycję ewidencji wyposażenia", _POLA_WYPOSAZENIA, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        w = dialog.wartosci()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYPOSAZENIE_DODAJ,
+            polecenia.dodaj_wyposazenie,
+            opis=f"Dodanie pozycji wyposażenia: {w['nazwa']}.",
+            data_nabycia=w["data_nabycia"],
+            data_przyjecia=w["data_przyjecia"],
+            numer_dowodu_zakupu=w["numer_dowodu_zakupu"],
+            nazwa=w["nazwa"],
+            cena_nabycia=w["cena_nabycia"],
+            uwagi=w["uwagi"] or None,
+        )
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_WYPOSAZENIE_LISTA:
+            self._pokaz(wynik)
+            return
+        self._ustaw_zajety(False)
+        QMessageBox.information(
+            self, "Ewidencja wyposażenia", f"Dodano pozycję nr {wynik.lp}: {wynik.nazwa}."
+        )
+        self.odswiez()
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
