@@ -47,6 +47,13 @@ class Wpis(NamedTuple):
 MAPA: dict[str, Wpis] = {
     # --- etap ---
     "eksportuj_ksiege": Wpis("ksiega", "1e"),
+    # Ręczny przychód bez faktury: okno, strona i CLI wołają tę samą usługę.
+    "zaksieguj_przychod": Wpis("ksiega", "1e"),
+    "drukuj_ksiege": Wpis("ksiega", "1e"),
+    "eksportuj_zamkniecia": Wpis("zamkniecia", "4"),
+    "eksportuj_srodki_trwale": Wpis("srodki_trwale", "4"),
+    "eksportuj_rejestr_vat": Wpis("vat_jpk", "4"),
+    "eksportuj_wyciagi": Wpis("bank", "3"),
     "ustaw_wynagrodzenie_natura": Wpis("ksiega", "1e"),
     "korekta_vat_po_utracie": Wpis("ksiega", "1e"),
     # Pulpit: „Sprawdź integralność bazy” (docelowo także Centrum → Backup).
@@ -381,6 +388,7 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     # Zapis pliku zgłoszenia idzie przez `zgloszenie_zus` -> `zgloszenie_do_ubezpieczen` -> `_zapisz_zgloszenie`;
     # heurystyka sięga dwóch poziomów w głąb, a zapis pliku jest na trzecim.
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
+    "drukuj_ksiege": "zapis PDF w 20_BIEZACE przez `kpir_wydruk.zbuduj_pdf`; heurystyka nie widzi zapisu w bibliotece PDF",
 }
 
 #: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest

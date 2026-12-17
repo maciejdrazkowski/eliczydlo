@@ -323,6 +323,81 @@ def eksportuj_ksiege(
     return eksportuj_kpir(conn, rok, sciezka)
 
 
+def zaksieguj_przychod(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_zdarzenia: date,
+    nip_kontrahenta: str,
+    nazwa_kontrahenta: str,
+    opis_wpisu: str,
+    kwota: str,
+    nr_dowodu: str,
+    potwierdzono_9a: bool = False,
+) -> uslugi_kpir.WynikZaksiegowaniaPrzychodu:
+    """Ręczny przychód KPiR bez faktury (`kpir zaksieguj przychod`). Okno i strona
+    wołają tę samą usługę co CLI. Miesiąc wpisu to miesiąc daty zdarzenia, a kwota
+    przychodzi napisem z formularza. Dowód jest wymagany: pusty numer to odmowa,
+    nie wartość domyślna. Opis wpisu nazywa się `opis_wpisu`, bo okno przekazuje
+    `opis` do `KontekstPowloki.wyslij` jako opis zlecenia w kopercie."""
+    if not nr_dowodu.strip():
+        raise NieprawidloweDaneError("Podaj numer dowodu sprzedaży.", kod="kpir.brak_dowodu")
+    return uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=data_zdarzenia.year,
+        miesiac=f"{data_zdarzenia.year:04d}-{data_zdarzenia.month:02d}",
+        data_zdarzenia=data_zdarzenia,
+        nip_kontrahenta=nip_kontrahenta,
+        nazwa_kontrahenta=nazwa_kontrahenta,
+        opis=opis_wpisu,
+        kwota_netto=parsuj_kwote(kwota),
+        nip_pracodawcow=cfg.nip_pracodawcow,
+        potwierdzono_9a=potwierdzono_9a,
+        nr_dowodu=nr_dowodu.strip(),
+    )
+
+
+def drukuj_ksiege(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int) -> Path | None:
+    """Wydruk PDF księgi KPiR za rok (`kpir wydruk`). `None`, gdy księga roku nie ma wpisów."""
+    return uslugi_kpir.drukuj_ksiege(cfg, conn, rok)
+
+
+def eksportuj_srodki_trwale(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> Path | None:
+    """Re-eksport ewidencji środków trwałych (`kpir eksportuj srodki-trwale`, `srodki-trwale eksportuj`)."""
+    return uslugi_kpir.eksportuj_srodki_trwale(cfg, conn)
+
+
+def eksportuj_zamkniecia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> Path | None:
+    """Re-eksport zamknięć miesięcy KPiR (`kpir eksportuj zamkniecia`)."""
+    return uslugi_kpir.eksportuj_zamkniecia(cfg, conn)
+
+
+def eksportuj_rejestr_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rodzaj: str, rok: int
+) -> Path | None:
+    """Plik rejestru VAT sprzedaży albo zakupu za `rok` (`rejestr-vat eksportuj-sprzedaz|zakup`).
+    Usługa regeneruje pliki wszystkich lat, więc tu wybieramy plik roku; `None`, gdy rejestr roku jest pusty.
+    Inny `rodzaj` to odmowa: rejestr nie ma trzeciego rodzaju."""
+    if rodzaj == "sprzedaz":
+        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+    elif rodzaj == "zakup":
+        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn)
+    else:
+        raise NieprawidloweDaneError(f"Rejestr VAT {rodzaj!r}: wybierz sprzedaż albo zakup.", kod="rejestr_vat.rodzaj")
+    nazwa = f"rejestr-vat-{rodzaj}-{rok}.csv"
+    return next((p for p in pliki if p.name == nazwa), None)
+
+
+def eksportuj_wyciagi(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int) -> Path | None:
+    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa regeneruje wszystkie lata,
+    więc plik roku wybiera adapter; `None`, gdy wyciągi roku nie mają pozycji."""
+    nazwa = f"wyciagi-{rok}.csv"
+    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn) if p.name == nazwa), None)
+
+
 # --- Faktury sprzedaży ---
 
 

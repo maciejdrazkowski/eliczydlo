@@ -876,6 +876,7 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
             nr_ksef=args.nr_ksef,
             potwierdzono_9a=args.potwierdz_9a,
             zrodlo_id=args.zrodlo_id,
+            nr_dowodu=args.nr_dowodu,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -14029,6 +14030,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przychod_parser.add_argument("--opis", required=True)
     przychod_parser.add_argument("--kwota", required=True, help="kwota netto w zł")
     przychod_parser.add_argument("--nr-ksef", default=None)
+    przychod_parser.add_argument("--dowod", default=None, dest="nr_dowodu", help="numer dowodu sprzedaży (kolumna 4 KPiR)")
     przychod_parser.add_argument(
         "--faktura-id",
         type=int,
