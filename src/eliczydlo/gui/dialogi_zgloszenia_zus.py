@@ -1,9 +1,9 @@
-"""Panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie Podatki, pod panelem DRA.
+"""Panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy” (tor OBA: JDG i spółka).
 
 Wybór: rodzaj (ZUA, ZZA, ZWUA albo ZPA), osoba (właściciel albo umowa z kartoteki płacowej),
 przy ZWUA kod przyczyny wyrejestrowania, przy ZPA data wpisu, organ i data powstania składek.
 Przycisk woła `polecenia.zapisz_zgloszenie_zus` na wątku roboczym, czyli usługę `zgloszenie_zus`,
-którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie` i `zus zgloszenie-platnika`. Okno niczego
+którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika` i `zus zgloszenie-platnika`. Okno niczego
 nie liczy i nie składa XML: pokazuje ścieżkę pliku, SHA-256 i wydruk kontrolny bez PESEL-u
 i nazwiska. Odmowa wraca wyjątkiem domenowym: router błędów pokazuje okno, a panel zostawia ten sam
 komunikat pod przyciskiem.
@@ -53,7 +53,7 @@ class PanelZgloszeniaZus(QGroupBox):
         super().__init__("Zgłoszenia ZUS (KEDU 5.7) do ePłatnika", parent)
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
-        self._spolka = cfg.forma_prawna == "sp_zoo"
+        self._spolka = polecenia.zpa_dostepne(cfg)
         self.ostatni_plik: PlikZgloszeniaKedu | None = None
 
         self._wybor_rodzaju = QComboBox()

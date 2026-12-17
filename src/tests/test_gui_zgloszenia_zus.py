@@ -1,8 +1,8 @@
-"""Panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie Podatki.
+"""Panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy” (tor OBA: JDG i spółka).
 
-Prawdziwy `WatekBazy` i prawdziwa usługa `zgloszenie_zus`: przycisk zapisuje plik ZUA właściciela z okresu
-ubezpieczenia, okno pokazuje ścieżkę, SHA-256 i wydruk bez PESEL-u, a ZWUA bez daty końca tytułu to odmowa
-z powodem pod przyciskiem. ZPA w JDG nie jest na liście. PESEL płatnika jest zmyślony (dane testowe ZUS).
+Prawdziwy `WatekBazy` i prawdziwa usługa `zgloszenie_zus`. JDG: ZUA właściciela zapisuje plik z okresu ubezpieczenia,
+ZWUA bez daty końca tytułu to odmowa pod przyciskiem. Spółka i JDG: ZUA pracownika z umowy zapisuje plik KEDU i wpis
+w dzienniku zdarzeń. ZPA jest tylko w spółce i zapisuje plik płatnika z KRS. PESEL jest zmyślony (dane testowe ZUS).
 """
 
 from __future__ import annotations
@@ -13,14 +13,22 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 import hashlib
+import json
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
 from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.test_gui_kartoteka_placowa import PESEL_PRACOWNIKA
+from tests.test_gui_kartoteka_placowa import _cfg as _cfg_kartoteki
+from tests.test_gui_kartoteka_placowa import _zasiej_umowe_pracownika
 from tests.test_gui_podatki_dra_kedu import PESEL_TESTOWY, _ekran
+
+KRS_TESTOWY = "0000123456"
 
 
 @pytest.fixture
@@ -40,11 +48,43 @@ def bez_okien(monkeypatch):
     return okna
 
 
+def _kartoteka_z_umowa(qtbot, tmp_path: Path, pomost_zadan, zamknij_watek, forma: str):
+    """Ekran „Osoby i umowy” z jedną umową pracownika (kod 011000) w podanej formie prawnej."""
+    cfg = _cfg_kartoteki(tmp_path, forma)
+    cfg.dane_surowe["spolka"] = {"krs": KRS_TESTOWY}
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_umowe_pracownika(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    zamknij_watek.append(watek)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: len(ekran._umowy) == 1, timeout=10000)
+    return cfg, ekran, sciezka_bazy
+
+
+def _dziennik_zgloszen(sciezka_bazy: Path) -> list[dict]:
+    baza = sqlite3.connect(sciezka_bazy)
+    try:
+        return [
+            json.loads(dane)
+            for (dane,) in baza.execute(
+                "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'zgloszenie_zus_zapisane' ORDER BY id"
+            )
+        ]
+    finally:
+        baza.close()
+
+
 def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
-    cfg, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    cfg, watek, _podatki, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
     panel = ekran.panel_zgloszenia_zus
     qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
     assert panel._wybor_osoby.itemData(0) == "wlasciciel"
@@ -64,13 +104,25 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     assert PESEL_TESTOWY not in tekst and "Platnikowy" not in tekst
     assert panel._komunikat.text().startswith("Plik zapisany i zwalidowany")
     assert panel._przycisk.isEnabled()
+    assert _dziennik_zgloszen(sciezka_bazy) == [
+        {
+            "rodzaj": "ZUA",
+            "plik": "ZUA-wlasciciel-2026-07-14.xml",
+            "sha256": sha,
+            "kod_tytulu": "051000",
+            "data": "2026-07-14",
+            "termin": "2026-07-21",
+        }
+    ]
 
 
 def test_zwua_bez_daty_konca_tytulu_pokazuje_odmowe_bez_pliku(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, bez_okien
 ):
-    cfg, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    cfg, watek, _podatki, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
     panel = ekran.panel_zgloszenia_zus
     qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
     panel._wybor_rodzaju.setCurrentIndex(panel._wybor_rodzaju.findData("ZWUA"))
@@ -85,11 +137,14 @@ def test_zwua_bez_daty_konca_tytulu_pokazuje_odmowe_bez_pliku(
     assert panel._przycisk.isEnabled()
     assert len(bez_okien) == 1
     assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+    assert _dziennik_zgloszen(sciezka_bazy) == []
 
 
 def test_lista_osob_dodaje_umowy_z_kodem_tytulu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
-    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    cfg, watek, _podatki, _sciezka = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
     panel = ekran.panel_zgloszenia_zus
     qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
 
@@ -105,3 +160,62 @@ def test_lista_osob_dodaje_umowy_z_kodem_tytulu(qtbot, tmp_path, pomost_zadan, z
     assert panel._wybor_osoby.findData(7) == 2
     assert panel._wybor_osoby.findData(8) == -1, "nieodpłatne powołanie nie ma kodu tytułu"
     assert "umowa nr 7, kod 011000" in panel._wybor_osoby.itemText(2)
+
+
+@pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
+def test_zua_pracownika_zapisuje_plik_i_wpis_dziennika_w_obu_formach(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, forma
+):
+    """Pracownik z umowy: plik KEDU 5.7 z kodem tytułu 011000 i wpis `zgloszenie_zus_zapisane` z tym samym SHA-256."""
+    cfg, ekran, sciezka_bazy = _kartoteka_z_umowa(qtbot, tmp_path, pomost_zadan, zamknij_watek, forma)
+    panel = ekran.panel_zgloszenia_zus
+    umowa_id = ekran._umowy[0].id
+    qtbot.waitUntil(lambda: panel._wybor_osoby.findData(umowa_id) != -1, timeout=10000)
+
+    panel._wybor_osoby.setCurrentIndex(panel._wybor_osoby.findData(umowa_id))
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
+
+    plik = cfg.sciezka("eksport") / f"ZUA-umowa-{umowa_id}-2026-01-01.xml"
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+    assert panel.ostatni_plik.sciezka == plik and panel.ostatni_plik.sha256 == sha
+    tekst = panel._wydruk.toPlainText()
+    assert "kod tytułu 01 10 00" in tekst
+    assert PESEL_PRACOWNIKA not in tekst and "Testowa" not in tekst
+    assert _dziennik_zgloszen(sciezka_bazy) == [
+        {
+            "rodzaj": "ZUA",
+            "plik": plik.name,
+            "sha256": sha,
+            "kod_tytulu": "011000",
+            "data": "2026-01-01",
+            "termin": "2026-01-08",
+        }
+    ]
+
+
+def test_zpa_w_jdg_nie_jest_na_liscie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    _cfg, ekran, _sciezka = _kartoteka_z_umowa(qtbot, tmp_path, pomost_zadan, zamknij_watek, "jdg")
+    panel = ekran.panel_zgloszenia_zus
+    qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
+
+    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA tylko w spółce"
+
+
+def test_zpa_w_spolce_zapisuje_plik_platnika_i_wpis_dziennika(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, ekran, sciezka_bazy = _kartoteka_z_umowa(qtbot, tmp_path, pomost_zadan, zamknij_watek, "sp_zoo")
+    panel = ekran.panel_zgloszenia_zus
+    qtbot.waitUntil(lambda: panel._wybor_rodzaju.findData("ZPA") != -1, timeout=10000)
+
+    panel._wybor_rodzaju.setCurrentIndex(panel._wybor_rodzaju.findData("ZPA"))
+    assert not panel._pasek_zpa.isHidden()
+    panel._pole_data_wpisu.setText("2027-03-01")
+    panel._pole_organ.setText("Sąd Rejonowy w Testowie")
+    panel._pole_data_skladek.setText("2027-03-01")
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
+
+    plik = cfg.sciezka("eksport") / "ZPA-spolka-2027-03-01.xml"
+    assert panel.ostatni_plik.sciezka == plik
+    assert panel.ostatni_plik.sha256 == hashlib.sha256(plik.read_bytes()).hexdigest()
+    assert [wpis["rodzaj"] for wpis in _dziennik_zgloszen(sciezka_bazy)] == ["ZPA"]

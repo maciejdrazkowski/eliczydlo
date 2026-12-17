@@ -42,6 +42,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_zgloszenia_zus import PanelZgloszeniaZus
 from eliczydlo.gui.powloka import (
     Karta,
     KafelekLiczby,
@@ -60,6 +61,7 @@ from eliczydlo.uslugi.place import (
     opcje_kup,
     opis_wymiaru,
 )
+from eliczydlo.uslugi.podatki import PodstawaEtatu
 
 _POL_UMOWY = "kartoteka_placowa_umowy"
 _POL_STOPY = "kartoteka_placowa_stopy"
@@ -74,6 +76,7 @@ _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
 _POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 _POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
+_POL_PODSTAWY = "kartoteka_placowa_podstawy"
 
 _KOLUMNY_UMOW = (
     "Osoba",
@@ -90,6 +93,11 @@ _KOLUMNY_UMOW = (
     "Inne źródła",
 )
 _KOLUMNY_STOP = ("Od", "Do", "Stopa", "Źródło")
+_KOLUMNY_PODSTAW = ("Miesiąc od", "Miesiąc do", "Kwota za miesiąc (zł)")
+_ZDANIE_PODSTAWY_BEZ_OSOBY = "Zaznacz osobę w tabeli „Osoby i umowy”, żeby zobaczyć jej podstawę z etatu."
+_ZDANIE_PODSTAWY_PUSTE = (
+    "Ta osoba nie ma jeszcze podstawy z etatu. Zbieg tytułów odmawia za każdy miesiąc bez niej."
+)
 
 #: Wartość pozycji „— wybierz —". Każde pole formularza musi mieć jawny wybór,
 #: a nie domyślną wartość, której program by zgadywał.
@@ -657,6 +665,18 @@ class EkranKartotekaPlacowa(QWidget):
         self._werdykt_stop = QLabel()
         self._werdykt_stop.setWordWrap(True)
 
+        # Podstawa z etatu należy do osoby, nie do umowy: tabela pokazuje okna osoby ostatnio zaznaczonej
+        # w umowach i po zapisie czyta je ponownie, bez względu na to, czy zaznaczenie zostało.
+        self._tabela_podstaw = QTableWidget(0, len(_KOLUMNY_PODSTAW))
+        self._tabela_podstaw.setHorizontalHeaderLabels(_KOLUMNY_PODSTAW)
+        zastosuj_wyglad_tabeli(self._tabela_podstaw)
+        self._werdykt_podstaw = QLabel(_ZDANIE_PODSTAWY_BEZ_OSOBY)
+        self._werdykt_podstaw.setWordWrap(True)
+        self._osoba_podstaw: int | None = None
+
+        # Zgłoszenia ZUS na tym samym ekranie co osoby: ZUA, ZZA, ZWUA dla każdej formy, ZPA tylko dla spółki.
+        self.panel_zgloszenia_zus = PanelZgloszeniaZus(cfg, watek)
+
         self._przycisk_dodaj_umowe = QPushButton("+ Dodaj umowę…")
         self._przycisk_dodaj_umowe.setProperty("rola", "glowny")
         self._przycisk_dodaj_umowe.clicked.connect(self._dodaj_umowe)
@@ -721,13 +741,19 @@ class EkranKartotekaPlacowa(QWidget):
         karta_stop.dodaj(self._tabela_stop)
         karta_stop.dodaj(self._werdykt_stop)
 
+        karta_podstawy = Karta("Podstawa z etatu wybranej osoby")
+        karta_podstawy.dodaj(self._tabela_podstaw)
+        karta_podstawy.dodaj(self._werdykt_podstaw)
+
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
         uklad_tresci.addWidget(self._naglowek)
         uklad_tresci.addLayout(kafelki)
         uklad_tresci.addWidget(karta_umow)
+        uklad_tresci.addWidget(karta_podstawy)
         uklad_tresci.addWidget(karta_stop)
+        uklad_tresci.addWidget(self.panel_zgloszenia_zus)
 
         # Obszar przewijania, jak w `rachunki_bankowe.py`: dwie karty z tabelami
         # razem mogą przerosnąć 1180 × 820.
@@ -755,6 +781,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
+            _POL_PODSTAWY,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -781,6 +808,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._tabela_stop.setRowCount(0)
         self._werdykt_umow.setText("")
         self._werdykt_stop.setText("")
+        self._tabela_podstaw.setRowCount(0)
+        self._werdykt_podstaw.setText(_ZDANIE_PODSTAWY_BEZ_OSOBY)
+        self._osoba_podstaw = None
         for kafelek in (self._kafelek_umow, self._kafelek_otwarte, self._kafelek_stopy):
             kafelek.ustaw_nieznana()
         self._pokaz()
@@ -789,6 +819,9 @@ class EkranKartotekaPlacowa(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_PODSTAWY:
+            self._pokaz_podstawy(wynik)  # type: ignore[arg-type]
             return
         if id_polecenia == _POL_UMOWY:
             self._pokaz_umowy(wynik)  # type: ignore[arg-type]
@@ -810,6 +843,8 @@ class EkranKartotekaPlacowa(QWidget):
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
+            if id_polecenia == _POL_PODSTAWA_ETATU and self._osoba_podstaw is not None:
+                self._wczytaj_podstawy(self._osoba_podstaw)
             return
         if not self._oczekiwane:
             self._ustaw_zajety(False)
@@ -863,6 +898,24 @@ class EkranKartotekaPlacowa(QWidget):
         self._kafelek_stopy.ustaw(str(len(stopy)))
         self._werdykt_stop.setText(stan.komunikat or "")
 
+    def _wczytaj_podstawy(self, ubezpieczony_id: int) -> None:
+        self._osoba_podstaw = ubezpieczony_id
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODSTAWY,
+            polecenia.lista_podstaw_etatu,
+            opis="Podstawy z etatu wybranej osoby.",
+            ubezpieczony_id=ubezpieczony_id,
+        )
+
+    def _pokaz_podstawy(self, podstawy: tuple[PodstawaEtatu, ...]) -> None:
+        self._tabela_podstaw.setRowCount(len(podstawy))
+        for i, p in enumerate(podstawy):
+            kolumny = (p.miesiac_od, p.miesiac_do or "nadal", p.kwota_tekst)
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_podstaw.setItem(i, kolumna, QTableWidgetItem(tekst))
+        self._werdykt_podstaw.setText("" if podstawy else _ZDANIE_PODSTAWY_PUSTE)
+
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
@@ -906,6 +959,8 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_zakoncz.setToolTip("")
         else:
             self._przycisk_zakoncz.setToolTip("Ta umowa ma już datę końca.")
+        if u is not None and u.ubezpieczony_id != self._osoba_podstaw:
+            self._wczytaj_podstawy(u.ubezpieczony_id)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_dodaj_umowe.setEnabled(not zajety)

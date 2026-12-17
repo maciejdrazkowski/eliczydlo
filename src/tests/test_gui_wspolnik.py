@@ -15,8 +15,16 @@ pytestmark = pytest.mark.gui
 import sqlite3
 from pathlib import Path
 
+from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.test_gui_podatki_dra_kedu import _ekran
+
+
+def _zgloszenia_zus(qtbot, cfg, watek):
+    """Panel ZUS żyje na ekranie „Osoby i umowy”; ekran trzymany w zmiennej, bo panel należy do niego."""
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    return ekran, ekran.panel_zgloszenia_zus
 
 
 @pytest.fixture
@@ -48,7 +56,7 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
     qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
     assert _wiersze_okresow(sciezka_bazy) == [("2027-03-01", None)]
 
-    zgloszenia = ekran.panel_zgloszenia_zus
+    kartoteka, zgloszenia = _zgloszenia_zus(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: zgloszenia._wybor_osoby.findData("wspolnik") != -1, timeout=10000)
     zgloszenia._wybor_osoby.setCurrentIndex(zgloszenia._wybor_osoby.findData("wspolnik"))
     zgloszenia._przycisk.click()

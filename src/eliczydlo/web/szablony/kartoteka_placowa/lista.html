@@ -41,6 +41,11 @@
   {{ tabela(kolumny_stop, wiersze_stop, "Brak stóp wypadkowych.") }}
 </section>
 
+<section aria-labelledby="naglowek-podstawy">
+  <div class="karta-naglowek"><h2 id="naglowek-podstawy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalkulator"/></svg>Podstawa z etatu</h2></div>
+  {{ tabela(kolumny_podstaw, wiersze_podstaw, "Żadna osoba nie ma jeszcze podstawy z etatu.") }}
+</section>
+
 <section aria-labelledby="naglowek-zmiany">
   <div class="karta-naglowek"><h2 id="naglowek-zmiany"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj lub zakończ</h2></div>
   <details class="sekcja">
@@ -185,5 +190,10 @@
       {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie", prefiks="podstawa-") }}
     {% endcall %}
   </details>
+</section>
+
+<section aria-labelledby="naglowek-zgloszenia">
+  <div class="karta-naglowek"><h2 id="naglowek-zgloszenia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Zgłoszenia ZUS</h2></div>
+  {% include "kartoteka_placowa/_zgloszenia_zus_akcja.html" %}
 </section>
 {% endblock %}

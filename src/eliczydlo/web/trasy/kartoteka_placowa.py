@@ -1,11 +1,11 @@
 """Osoby i umowy płacowe płatnika (kartoteka płacowa) — odpowiednik
 `gui/screens/kartoteka_placowa.py`.
 
-Odczyt: `polecenia.lista_umow_placowych` i `polecenia.lista_stop_wypadkowych`.
+Odczyt: `polecenia.lista_umow_placowych`, `polecenia.stan_stop_wypadkowych` i `polecenia.lista_podstaw_etatu`.
 Czynności jak w oknie: dodanie osoby z umową, korekta umowy, zakończenie umowy
-otwartej, dodanie stopy, zakończenie stopy i korekta stopy. Strona niczego nie
-liczy; odmowy usługi (w tym odmowa zmiany okresu rozliczonego w DRA) wracają
-jako komunikat. PESEL przychodzi tylko w formularzu dodania, nigdy nie wraca
+otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu i zgłoszenia ZUS w KEDU
+5.7 (ZUA, ZZA, ZWUA, ZPA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
+rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi tylko w formularzu dodania, nigdy nie wraca
 w wyniku ani na stronę (tam wyłącznie zamaskowany).
 
 Wybór kodu tytułu i rodzaju idzie z zamkniętej listy: „brak" przy kodzie
@@ -16,8 +16,9 @@ usługa.
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
@@ -26,9 +27,15 @@ from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, inne_zrodla_umowy, o
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import koniec_miesiaca_okna, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, SKROT_SHA256, odmowa_xml
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 
 router = APIRouter()
-EKRAN = Ekran(klucz="kartoteka_placowa", sciezka="/kartoteka-placowa", pokrywa=("dialogi_ubezpieczenie",))
+EKRAN = Ekran(
+    klucz="kartoteka_placowa",
+    sciezka="/kartoteka-placowa",
+    pokrywa=("dialogi_ubezpieczenie", "dialogi_zgloszenia_zus"),
+)
 
 _RODZAJE = (
     ("umowa_o_prace", "Umowa o pracę"),
@@ -98,6 +105,12 @@ KOLUMNY_STOP = (
     Kolumna("do", "Do"),
     Kolumna("stopa", "Stopa"),
     Kolumna("zrodlo", "Źródło"),
+)
+KOLUMNY_PODSTAW = (
+    Kolumna("osoba", "Osoba"),
+    Kolumna("od", "Miesiąc od"),
+    Kolumna("do", "Miesiąc do"),
+    Kolumna("kwota", "Kwota za miesiąc (zł)"),
 )
 
 
@@ -169,6 +182,16 @@ def kartoteka_placowa(request: Request) -> Response:
                 for u in umowy
             }.items()
         )
+        # Tabela pokazuje okna podstaw wszystkich osób z kartoteki, każda osoba z osobnym odczytem usługi.
+        kontekst_podstaw = kon.kontekst("kartoteka płacowa: podstawy z etatu")
+        wiersze_podstaw = [
+            {"osoba": etykieta, "od": p.miesiac_od, "do": p.miesiac_do or "nadal", "kwota": p.kwota_tekst}
+            for ubezpieczony_id, etykieta in osoby_podstawy
+            for p in polecenia.lista_podstaw_etatu(
+                kon.cfg, kon.conn, kontekst=kontekst_podstaw, ubezpieczony_id=int(ubezpieczony_id)
+            )
+        ]
+        zgloszenia_zus = _formularz_zgloszen(kon)
         otwarte = [
             (str(u.id), f"{u.imie} {u.nazwisko} — {u.pesel_zamaskowany} — od {u.obowiazuje_od.isoformat()}")
             for u in umowy
@@ -205,6 +228,10 @@ def kartoteka_placowa(request: Request) -> Response:
             "do_zakonczenia": otwarte,
             "do_skorygowania": wszystkie_umowy,
             "osoby_podstawy": osoby_podstawy,
+            "kolumny_podstaw": KOLUMNY_PODSTAW,
+            "wiersze_podstaw": wiersze_podstaw,
+            "zgloszenia_zus": zgloszenia_zus,
+            "token_zgloszenia": operacje.nowy_token(),
             "stopy_do_zakonczenia": stopy_otwarte,
             "stopy_do_skorygowania": stopy_wszystkie,
             "opcje_rodzaju": _RODZAJE,
@@ -689,3 +716,171 @@ def skoryguj_stope(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )
+
+
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA (tor OBA: JDG i spółka) ---
+#
+# `POST /kartoteka-placowa/zgloszenie-zus` zapisuje plik tą samą usługą co CLI (`zus zgloszenie`, `zus wyrejestrowanie`,
+# `zus zgloszenie-platnika`) i pokazuje wydruk kontrolny z SHA-256. `POST /kartoteka-placowa/zgloszenie-zus/pobierz` oddaje
+# plik zapisany na nowo; inny SHA-256 niż na wydruku to 409, jak przy DRA. Wysyłkę i wpis w rejestrze robi człowiek.
+
+_ODMOWA_ZGLOSZENIA = "Zgłoszenie nie powstało. "
+_POLECENIE_CLI_ZGLOSZENIA = {
+    "ZUA": "zus zgloszenie",
+    "ZZA": "zus zgloszenie",
+    "ZWUA": "zus wyrejestrowanie",
+    "ZPA": "zus zgloszenie-platnika",
+}
+
+
+def _umowa_z_formularza(osoba: str) -> int | None:
+    """Pusty wybór albo „wlasciciel” to właściciel; liczba to id umowy z kartoteki płacowej."""
+    if osoba in ("", "wlasciciel"):
+        return None
+    if not osoba.isdigit():
+        raise HTTPException(status_code=400, detail="Zła osoba zgłoszenia.")
+    return int(osoba)
+
+
+def _pola_zgloszenia(
+    rodzaj: str, osoba: str, kod_przyczyny: str, data_wpisu: str, organ: str, data_skladek: str
+) -> dict[str, str]:
+    """Pola formularza w postaci, w jakiej wracają do przycisku „Pobierz” (ukryte pola)."""
+    return {
+        "rodzaj": rodzaj.strip(),
+        "osoba": osoba.strip(),
+        "kod_przyczyny": kod_przyczyny.strip(),
+        "data_wpisu": data_wpisu.strip(),
+        "organ": organ.strip(),
+        "data_skladek": data_skladek.strip(),
+    }
+
+
+def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
+    """Argumenty `polecenia.zapisz_zgloszenie_zus` z pól formularza; zła osoba to 400 przed zapisem.
+    Wybór „wspolnik” to wspólnik jednoosobowej spółki z o.o., bez umowy."""
+    wspolnik = pola["osoba"] == "wspolnik"
+    return {
+        "rodzaj": pola["rodzaj"],
+        "umowa_id": None if wspolnik else _umowa_z_formularza(pola["osoba"]),
+        "kod_przyczyny": pola["kod_przyczyny"],
+        "data_wpisu_tekst": pola["data_wpisu"],
+        "organ": pola["organ"],
+        "data_skladek_tekst": pola["data_skladek"],
+        "wspolnik": wspolnik,
+    }
+
+
+def _strona_zgloszenia(
+    request: Request,
+    kon: KontekstEkranu,
+    pola: dict[str, str],
+    *,
+    wynik: Any = None,
+    blad: str = "",
+    status: int = 200,
+) -> Response:
+    kontekst: dict[str, Any] = {
+        "blad": blad,
+        "wydruk": polecenia.wydruk_kontrolny_zgloszenia_zus(wynik) if wynik is not None else "",
+        "sciezka": str(wynik.sciezka) if wynik is not None else "",
+        "sha256": wynik.sha256 if wynik is not None else "",
+        "pola_pobrania": [*pola.items(), ("sha256", wynik.sha256 if wynik is not None else "")],
+        "token_pobrania": operacje.nowy_token(),
+        "powrot": "/kartoteka-placowa",
+    }
+    return strona_ekranu(request, kon, "kartoteka_placowa/zgloszenie_zus.html", kontekst, status=status)
+
+
+@router.post("/kartoteka-placowa/zgloszenie-zus")
+def plik_zgloszenia_zus(
+    request: Request,
+    rodzaj: str = Form(""),
+    osoba: str = Form(""),
+    kod_przyczyny: str = Form(""),
+    data_wpisu: str = Form(""),
+    organ: str = Form(""),
+    data_skladek: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    argumenty = _argumenty_zgloszenia(pola)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_zgloszenie_zus(
+                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: zgłoszenie ZUS {pola['rodzaj']}"), **argumenty
+            )
+        except ODMOWY_DOMENOWE as blad:
+            odmowa = odmowa_xml(
+                blad,
+                wstep=_ODMOWA_ZGLOSZENIA,
+                polecenie_cli=_POLECENIE_CLI_ZGLOSZENIA.get(pola["rodzaj"], "zus zgloszenie"),
+            )
+            return _strona_zgloszenia(request, kon, pola, blad=odmowa, status=409)
+        return _strona_zgloszenia(request, kon, pola, wynik=wynik)
+
+
+@router.post("/kartoteka-placowa/zgloszenie-zus/pobierz")
+def pobierz_zgloszenie_zus(
+    request: Request,
+    rodzaj: str = Form(""),
+    osoba: str = Form(""),
+    kod_przyczyny: str = Form(""),
+    data_wpisu: str = Form(""),
+    organ: str = Form(""),
+    data_skladek: str = Form(""),
+    sha256: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Oddaje plik zgłoszenia zapisany na nowo tą samą usługą; inny SHA-256 niż na wydruku to 409 z nowym wydrukiem."""
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    argumenty = _argumenty_zgloszenia(pola)
+    if not SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_zgloszenie_zus(
+                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pobranie zgłoszenia ZUS {pola['rodzaj']}"), **argumenty
+            )
+        except ODMOWY_DOMENOWE as blad:
+            odmowa = odmowa_xml(
+                blad,
+                wstep=_ODMOWA_ZGLOSZENIA,
+                polecenie_cli=_POLECENIE_CLI_ZGLOSZENIA.get(pola["rodzaj"], "zus zgloszenie"),
+            )
+            return _strona_zgloszenia(request, kon, pola, blad=odmowa, status=409)
+        if wynik.sha256 != sha256:
+            return _strona_zgloszenia(
+                request,
+                kon,
+                pola,
+                wynik=wynik,
+                blad=(
+                    "Dane zmieniły się od wygenerowania pliku (inny SHA-256). Plik zapisano na nowo. "
+                    "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
+                ),
+                status=409,
+            )
+        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
+    """Wybory w sekcji „Zgłoszenia ZUS”: rodzaje, osoby z kartoteki płacowej (z kodem tytułu), kody przyczyny."""
+    umowy = polecenia.lista_umow_placowych(kon.cfg, kon.conn, kontekst=kon.kontekst("Osoby i umowy: zgłoszenia ZUS"))
+    return {
+        "rodzaje": [
+            ("ZUA", "ZUA (zgłoszenie do ubezpieczeń)"),
+            ("ZZA", "ZZA (zgłoszenie zmiany tytułu)"),
+            ("ZWUA", "ZWUA (wyrejestrowanie)"),
+            *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
+        ],
+        "umowy": [
+            {"id": umowa.id, "opis": f"{umowa.imie} {umowa.nazwisko}, umowa nr {umowa.id}, kod {umowa.kod_tytulu}"}
+            for umowa in umowy
+            if umowa.kod_tytulu is not None
+        ],
+        "przyczyny": polecenia.KODY_PRZYCZYN_WYREJESTROWANIA,
+        "spolka": polecenia.zpa_dostepne(kon.cfg),
+    }

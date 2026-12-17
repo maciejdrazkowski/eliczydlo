@@ -117,14 +117,14 @@ def test_wspolnik_bez_jdg_odmawia_z_kodem_i_nie_zapisuje_okresu(tmp_path, conn):
     assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
 
 
-def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_path, conn):
+def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
         data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
     )
 
@@ -138,7 +138,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0543"
 
 
-def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn):
+def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
@@ -146,7 +146,7 @@ def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn):
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
+        cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
         data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
     )
 
@@ -157,7 +157,7 @@ def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn):
     _zxsd_ok(cfg, wynik.sciezka)
 
 
-def test_zwua_przy_trwajacym_okresie_odmawia(tmp_path, conn):
+def test_zwua_przy_trwajacym_okresie_odmawia(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
@@ -165,7 +165,7 @@ def test_zwua_przy_trwajacym_okresie_odmawia(tmp_path, conn):
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
+            cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
             data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
         )
     assert odmowa.value.kod == "zus.zgloszenie_tytul_trwa"
@@ -213,7 +213,7 @@ def test_zamkniecie_bez_otwartego_okresu_odmawia(tmp_path, conn):
     assert odmowa.value.kod == "podatki.wspolnik_brak_otwartego"
 
 
-def test_zgloszenie_wspolnika_odmawia_zza_i_osoby_z_umowa(tmp_path, conn):
+def test_zgloszenie_wspolnika_odmawia_zza_i_osoby_z_umowa(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
@@ -221,14 +221,14 @@ def test_zgloszenie_wspolnika_odmawia_zza_i_osoby_z_umowa(tmp_path, conn):
 
     with pytest.raises(NieprawidloweDaneError) as zza:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
+            cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
             data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
         )
     assert zza.value.kod == "zus.zgloszenie_dane"
 
     with pytest.raises(NieprawidloweDaneError) as dwie_osoby:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, rodzaj="ZUA", umowa_id=7, kod_przyczyny="", data_wpisu_tekst="", organ="",
+            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=7, kod_przyczyny="", data_wpisu_tekst="", organ="",
             data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
         )
     assert dwie_osoby.value.kod == "zus.zgloszenie_dane"

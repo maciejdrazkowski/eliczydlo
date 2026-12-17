@@ -123,11 +123,13 @@ Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
 - CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID]`,
   `zus zgloszenie-platnika --data-wpisu --organ --data-skladek`, `zus zgloszenie-wspolnika --rodzaj ZUA|ZWUA [--przyczyna KOD]`;
-- okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie Podatki, pod panelem DRA (`gui/dialogi_zgloszenia_zus.py`),
-  z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; obok panel „Wspólnik jednoosobowej spółki z o.o.”
-  (`gui/dialogi_wspolnik.py`): wpis i wykreślenie w KRS oraz składka za miesiąc;
-- strona: formularz na karcie „Składka zdrowotna” ekranu Podatki (`POST /podatki/zgloszenie-zus`, wybór osoby
-  `wspolnik`), a obok formularze `POST /podatki/wspolnik/okres`, `/podatki/wspolnik/zamknij` i `/podatki/wspolnik/skladka`.
+- okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy”, w sekcji pod kartą stopy wypadkowej
+  (`gui/dialogi_zgloszenia_zus.py`), z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; na ekranie Podatki
+  zostaje panel „Wspólnik jednoosobowej spółki z o.o.” (`gui/dialogi_wspolnik.py`): wpis i wykreślenie w KRS oraz
+  składka za miesiąc;
+- strona: sekcja „Zgłoszenia ZUS” na ekranie „Osoby i umowy” (`POST /kartoteka-placowa/zgloszenie-zus`, wybór osoby
+  `wspolnik`), a obok formularze `POST /podatki/wspolnik/okres`, `/podatki/wspolnik/zamknij` i `/podatki/wspolnik/skladka`
+  na karcie „Składka zdrowotna” ekranu Podatki.
 
 Okno i strona wołają `klienci/polecenia.zapisz_zgloszenie_zus`, czyli `uslugi.zus.zgloszenie_zus`, który dla
 rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi człowiek.

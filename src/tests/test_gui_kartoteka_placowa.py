@@ -11,6 +11,7 @@ odmawia usługa; ekran pokazuje tę odmowę, nie ją obchodzi."""
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import QDialog
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
@@ -611,3 +613,59 @@ def test_podstawa_z_etatu_nakladajaca_sie_z_okna_to_odmowa_bez_zapisu(
 
     assert "nachodzi" in str(odmowy[0])
     assert _podstawy_i_dziennik(sciezka_bazy) == ([(osoba, "2026-07", "2026-12", "4806.00")], 1)
+
+
+def _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, forma: str):
+    """Kartoteka z jedną umową pracownika na podanej formie prawnej; zwraca konfigurację, wątek i ścieżkę bazy."""
+    cfg = _cfg(tmp_path, forma)
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_umowe_pracownika(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+@pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
+def test_tabela_podstaw_pokazuje_okno_zapisane_z_ekranu(qtbot, tmp_path, pomost_zadan, monkeypatch, forma):
+    """Podstawa z etatu idzie z okna do usługi, a tabela „Podstawa z etatu wybranej osoby” pokazuje zapisane okno.
+    Przed zapisem osoba bez okien dostaje werdykt, nie stare dane. Obie formy: spółka zapisuje bez odczytu."""
+    cfg, watek, _sciezka_bazy = _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, forma)
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    qtbot.waitUntil(lambda: "Ta osoba nie ma jeszcze podstawy" in ekran._werdykt_podstaw.text(), timeout=5000)
+    assert ekran._tabela_podstaw.rowCount() == 0
+    _podstawa_w_oknie(monkeypatch, miesiac_od="2027-01", kwota="4950,00")
+
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_PODSTAWA_ETATU, timeout=5000):
+        ekran._przycisk_podstawa_etatu.click()
+
+    qtbot.waitUntil(lambda: ekran._tabela_podstaw.rowCount() == 1, timeout=5000)
+    assert _teksty_tabeli(ekran._tabela_podstaw) == ["2027-01", "nadal", formatuj_kwote(Decimal("4950.00"))]
+    assert ekran._werdykt_podstaw.text() == ""
+
+
+def test_tabela_podstaw_wraca_do_osoby_po_zapisie_i_znika_po_zmianie_podmiotu(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Zapis przeładowuje umowy, a tabela czyta okna tej samej osoby; po zmianie podmiotu tabela znika."""
+    cfg, watek, _sciezka_bazy = _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, "sp_zoo")
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    _podstawa_w_oknie(monkeypatch, miesiac_od="2027-01", kwota="4950,00")
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_PODSTAWA_ETATU, timeout=5000):
+        ekran._przycisk_podstawa_etatu.click()
+    qtbot.waitUntil(lambda: ekran._tabela_podstaw.rowCount() == 1, timeout=5000)
+
+    assert ekran._osoba_podstaw is not None
+    assert _teksty_tabeli(ekran._tabela_podstaw)[0] == "2027-01"
+
+    ekran._podmiot_zmieniony("0000000000")
+    assert ekran._tabela_podstaw.rowCount() == 0
+    assert ekran._osoba_podstaw is None
+    assert ekran._werdykt_podstaw.text() == modul_ekranu._ZDANIE_PODSTAWY_BEZ_OSOBY

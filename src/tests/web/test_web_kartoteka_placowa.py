@@ -8,8 +8,11 @@ na początku) -> czerwony `test_korekta_okresu_w_dra_to_odmowa`. Po cofnięciu z
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -574,7 +577,10 @@ def test_podstawa_z_etatu_ze_strony_zapisuje_okno_i_dziennik(klient, konto, csrf
         ustawienia, "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
     ) == [(osoba, "2027-01", None, "4950.00")]
     assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 1
-    assert "Zapisz podstawę z etatu" in klient.get(URL).text
+    strona = klient.get(URL).text
+    assert "Zapisz podstawę z etatu" in strona
+    # Tabela „Podstawa z etatu” pokazuje zapisane okno tej osoby, kwota tak jak w usłudze.
+    assert formatuj_kwote(Decimal("4950.00")) in strona and "nadal" in strona
 
 
 @pokrywa_mutacje("zapisz_podstawe_etatu")
