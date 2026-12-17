@@ -2699,15 +2699,14 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
-    """`podatki decyzja …`: decyzje organu o ratach. Idzie przez `klienci.polecenia`, tę samą
-    bramkę co okno i strona; napisy parsuje usługa, więc odmowa wygląda tak samo wszędzie."""
-    from eliczydlo.klienci import polecenia
+    """`podatki decyzja …`: decyzje organu o ratach. Wołają te same funkcje `uslugi`, co okno
+    i strona (przez `klienci.polecenia`), a napisy parsuje usługa, więc odmowa wygląda tak samo."""
     from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
 
     cfg, conn = _otworz_baze(args)
     try:
         if args.decyzja_polecenie == "lista":
-            decyzje = polecenia.lista_decyzji_organu(cfg, conn, kontekst=_kontekst(cfg, "podatki decyzja lista"))
+            decyzje = uslugi_decyzje_organu.lista(conn)
             if not decyzje:
                 print("Brak decyzji organu w rejestrze.")
                 return 0
@@ -2737,9 +2736,10 @@ def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
                     print(f"BŁĄD: rata „{wpis}” ma postać TERMIN:KWOTA, np. 2027-03-20:2000.")
                     return 1
                 raty.append((termin, kwota))
-            nowa = polecenia.dodaj_decyzje_organu(
+            nowa = uslugi_decyzje_organu.dodaj(
                 cfg,
                 conn,
+                kontekst=_kontekst(cfg, "podatki decyzja dodaj"),
                 zobowiazanie=args.zobowiazanie,
                 okres=args.okres,
                 rodzaj=args.rodzaj,
@@ -2749,25 +2749,24 @@ def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
                 raty=raty,
                 oplata_prolongacyjna=args.oplata_prolongacyjna,
                 uwagi=args.uwagi,
-                kontekst=_kontekst(cfg, "podatki decyzja dodaj"),
             )
             print(f"Zapisano decyzję nr {nowa}: {len(raty)} rat.")
             return 0
         if args.decyzja_polecenie == "usun":
-            polecenia.usun_decyzje_organu(
-                cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki decyzja usuń")
+            uslugi_decyzje_organu.usun(
+                cfg, conn, kontekst=_kontekst(cfg, "podatki decyzja usuń"), decyzja_id=args.id
             )
             print(f"Usunięto decyzję nr {args.id}.")
             return 0
         if args.decyzja_polecenie == "zaplac":
-            polecenia.zaplac_rate_decyzji(
+            uslugi_decyzje_organu.zaplac(
                 cfg,
                 conn,
-                args.id,
-                args.rata,
-                args.data,
-                args.kwota,
                 kontekst=_kontekst(cfg, "podatki decyzja zapłać"),
+                decyzja_id=args.id,
+                rata_nr=args.rata,
+                data_wplaty=args.data,
+                kwota=args.kwota,
             )
             print(f"Zapisano wpłatę {args.kwota} zł na ratę {args.rata} decyzji nr {args.id}.")
             return 0
