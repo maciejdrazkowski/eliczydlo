@@ -300,6 +300,11 @@ MAPA: dict[str, Wpis] = {
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
     "wydruk_dziennika": Wpis("ksiegi_dziennik", "5"),
     "ustal_osobe_odpowiedzialna": Wpis("ksiegi_dziennik", "5"),
+    # Plan kont spółki: okno, strona i CLI `ksiegi konto …` wołają te same adaptery.
+    "zasiej_plan_kont": Wpis("ksiegi_plan_kont", "5"),
+    "dodaj_konto": Wpis("ksiegi_plan_kont", "5"),
+    "zamknij_konto": Wpis("ksiegi_plan_kont", "5"),
+    "ustaw_znacznik_jpk_kr": Wpis("ksiegi_plan_kont", "5"),
     # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
     "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),

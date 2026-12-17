@@ -7089,6 +7089,104 @@ def pobierz_plan_kont(
     )
 
 
+def _wymagany(tekst: str, pole: str) -> str:
+    wartosc = tekst.strip()
+    if not wartosc:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” jest wymagane. Program nie wpisuje za jednostkę wartości domyślnej.",
+            kod="ksiegi.pole_wymagane",
+        )
+    return wartosc
+
+
+def _wybor_z_listy(pole: str, wartosc: str, dozwolone: tuple[str, ...]) -> str:
+    if wartosc not in dozwolone:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” wymaga wyboru z listy: {', '.join(dozwolone)}.",
+            kod="ksiegi.wybor_z_listy",
+        )
+    return wartosc
+
+
+def zasiej_plan_kont(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_od_tekst: str
+) -> int:
+    """Zakłada wzorcowy plan kont z pliku dostarczonego z programem; zwraca liczbę kont.
+
+    Ten sam zapis co `ksiegi konto zasiej --od`. Zasianie działa tylko na pustym planie,
+    więc powtórka odmawia zamiast dublować konta."""
+    return uslugi_ksiegi.zasiej_plan_kont(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_data_z_napisu(obowiazuje_od_tekst, "obowiązuje od"),
+    )
+
+
+def dodaj_konto(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer: str,
+    nazwa: str,
+    rodzaj: str,
+    typ_salda: str,
+    obowiazuje_od_tekst: str,
+    znacznik_jpk_kr: str = "",
+) -> int:
+    """Dodaje konto do planu. Ten sam zapis co `ksiegi konto dodaj`.
+
+    Rodzaj i typ salda są wyborami z listy: wartość spoza niej to odmowa przed zapisem.
+    Znacznik JPK_KR jest opcjonalny; pusty znaczy brak znacznika, nie wartość domyślną."""
+    return uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        nazwa=_wymagany(nazwa, "nazwa konta"),
+        rodzaj=cast(
+            ksiegi_model.RodzajKonta,
+            _wybor_z_listy("rodzaj", rodzaj, ("bilansowe", "wynikowe", "pozabilansowe")),
+        ),
+        typ_salda=cast(
+            ksiegi_model.TypSalda,
+            _wybor_z_listy("typ salda", typ_salda, ("Wn", "Ma", "dwustronne")),
+        ),
+        obowiazuje_od=_data_z_napisu(obowiazuje_od_tekst, "obowiązuje od"),
+        znacznik_jpk_kr=znacznik_jpk_kr.strip() or None,
+    )
+
+
+def zamknij_konto(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer: str,
+    obowiazuje_do_tekst: str,
+) -> None:
+    """Wycofuje konto z użycia datą. Konto z zapisami zostaje w planie (ten sam zapis co
+    `ksiegi konto zamknij --do`)."""
+    uslugi_ksiegi.zamknij_konto(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        obowiazuje_do=_data_z_napisu(obowiazuje_do_tekst, "zamknięte z dniem"),
+    )
+
+
+def ustaw_znacznik_jpk_kr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, znacznik: str
+) -> None:
+    """Przypisuje kontu znacznik JPK_KR_PD. Ten sam zapis co `ksiegi konto znacznik`; pusty
+    znacznik to odmowa, bo samo przypisanie bez wartości nic nie znaczy."""
+    uslugi_ksiegi.ustaw_znacznik_jpk_kr(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        znacznik=_wymagany(znacznik, "znacznik JPK_KR"),
+    )
+
+
 @dataclass(frozen=True)
 class WierszDziennika:
     numer: str

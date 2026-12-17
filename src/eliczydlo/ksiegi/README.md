@@ -23,6 +23,15 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
 - Wiersz poleceń `ksiegi polityka ustal` i `ksiegi polityka pokaz` wywołuje `uslugi/ksiegi.py`
   wprost. Wszystkie trzy drogi zapisują ten sam wiersz i pokazują tę samą odmowę.
 
+## Kto zmienia plan kont
+
+- Zasianie wzorca, dodanie konta, zamknięcie datą i znacznik JPK_KR: okno (`gui/screens/ksiegi_plan_kont.py`),
+  strona (`web/trasy/ksiegi_plan_kont.py`) i wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik`)
+  wołają `klienci/polecenia.py` (`zasiej_plan_kont`, `dodaj_konto`, `zamknij_konto`,
+  `ustaw_znacznik_jpk_kr`), a te przechodzą przez `uslugi/ksiegi.py`.
+- Zasianie działa tylko na pustym planie. Konto z zapisami nie znika: zamknięcie ustawia datę
+  ostatniego dnia użycia, a późniejszy dekret na nim odmawia.
+
 ## Różnica kursowa przy zapłacie zobowiązania (art. 15a CIT)
 
 Faktura zakupu w walucie obcej wchodzi do ksiąg w złotych po kursie NBP z dnia

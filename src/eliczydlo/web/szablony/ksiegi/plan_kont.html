@@ -1,11 +1,55 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
 {% block tytul %}Plan kont{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Plan w całości, także konta zamknięte: konto wychodzi z użycia przez datę „Obowiązuje do”, nigdy nie znika.</p>{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-plan">
   <div class="karta-naglowek"><h2 id="naglowek-plan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#drzewo"/></svg>Konta</h2></div>
-  {{ tabela(kolumny, wiersze, "Plan kont jest pusty — zakłada go polecenie `ksiegi konto zasiej` (wiersz poleceń programu, poza stroną).", "plan-kont") }}
+  {{ tabela(kolumny, wiersze, "Plan kont jest pusty — zasiej wzorcowy plan poniżej albo dodaj konto.", "plan-kont") }}
+</section>
+
+<section aria-labelledby="naglowek-zapisy">
+  <div class="karta-naglowek"><h2 id="naglowek-zapisy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Zmiana planu</h2></div>
+
+  <details class="sekcja"{% if not wiersze %} open{% endif %}>
+    <summary>Zasiej wzorcowy plan kont</summary>
+    <p class="przytlumiony">Wzorzec dostarczony z programem, tylko na pustej księdze. Znaczniki JPK_KR zostają puste.</p>
+    {% call formularz("/ksiegi/plan-kont/zasiej", "wynik-zasiej", token_zasiej, "Zasiej plan") %}
+      {{ pole("obowiazuje_od_tekst", "Obowiązuje od (zwykle pierwszy dzień okresu)", typ="date") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Dodaj konto</summary>
+    <p class="przytlumiony">Analityka: numer z kropką, np. 200.1122003017. Znacznik JPK_KR można pominąć.</p>
+    {% call formularz("/ksiegi/plan-kont/dodaj", "wynik-dodaj", token_dodaj, "Dodaj konto") %}
+      {{ pole("numer", "Numer konta", podpowiedz="np. 200.1122003017") }}
+      {{ pole("nazwa", "Nazwa konta") }}
+      {{ wybor("rodzaj", "Rodzaj", wybory["rodzaj"], radio_do=0, pusta="— wybierz —") }}
+      {{ wybor("typ_salda", "Typ salda", wybory["typ_salda"], radio_do=0, pusta="— wybierz —") }}
+      {{ pole("obowiazuje_od_tekst", "Obowiązuje od", typ="date") }}
+      {{ pole("znacznik_jpk_kr", "Znacznik JPK_KR", wymagane=False, podpowiedz="opcjonalnie, ze słownika JPK_KR_PD") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Zamknij konto</summary>
+    <p class="przytlumiony">Konto z zapisami zostaje w planie; od dnia po ostatnim dniu użycia nie przyjmuje zapisów.</p>
+    {% call formularz("/ksiegi/plan-kont/zamknij", "wynik-zamknij", token_zamknij, "Zamknij konto") %}
+      {{ pole("numer", "Numer konta", podpowiedz="np. 200.1122003017") }}
+      {{ pole("obowiazuje_do_tekst", "Ostatni dzień użycia", typ="date") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Znacznik JPK_KR konta</summary>
+    <p class="przytlumiony">Znacznik przypisuje się leniwie, gdy jest znany, a nie przy zakładaniu konta.</p>
+    {% call formularz("/ksiegi/plan-kont/znacznik", "wynik-znacznik", token_znacznik, "Przypisz znacznik") %}
+      {{ pole("numer", "Numer konta", podpowiedz="np. 200.1122003017") }}
+      {{ pole("znacznik", "Znacznik JPK_KR", podpowiedz="wartość ze słownika JPK_KR_PD") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}
