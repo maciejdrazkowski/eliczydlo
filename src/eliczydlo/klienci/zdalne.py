@@ -514,6 +514,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "zaplac_skladki_platnika": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "zaplac_skladki_platnika_z_bajtow"),),
     ),
+    # Metoda kasowa VAT: zapłata spoza wyciągu za fakturę sprzedaży (art. 21 ust. 1 ustawy o VAT); same parametry, bez plików.
+    "zaplac_fakture_kasowo": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
