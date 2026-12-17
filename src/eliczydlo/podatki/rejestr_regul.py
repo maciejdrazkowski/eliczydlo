@@ -362,6 +362,10 @@ PIT_DAROWIZNA_PROCENT = "pit_darowizna_procent"
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
+#: Progi przychodów roku poprzedniego z art. 38ae ust. 4 pkt 3 i ust. 5 (podwyższona stawka
+#: CIT dla sektora paliwowo-energetycznego). Zakres CIT: liczy je tor podatku spółki, nie stempel miesiąca.
+CIT_ART38AE_PROG_PRZYCHODOW_EURO = "cit_art38ae_prog_przychodow_euro"
+CIT_ART38AE_PROG_GRUPY_EURO = "cit_art38ae_prog_grupy_euro"
 UOR_MIKRO_AKTYWA_ZL = "uor_mikro_aktywa_zl"
 UOR_MIKRO_PRZYCHODY_ZL = "uor_mikro_przychody_zl"
 UOR_MIKRO_ZATRUDNIENIE = "uor_mikro_zatrudnienie"
@@ -2452,6 +2456,37 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2 lit. a"),
         ),
+    ),
+    Regula(
+        klucz=CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        wartosc=Decimal("50000000"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 38ae ust. 4 pkt 3 ustawy o podatku dochodowym od osób prawnych, wprowadzony "
+            "art. 24 ustawy z 5.11.2026 (Dz.U. 2026 poz. 1584): przychody roku podatkowego "
+            "poprzedzającego ponad równowartość 50 000 000 euro przeliczone na złote według "
+            "średniego kursu NBP z ostatniego dnia roboczego tego roku. Ust. 6: rok poprzedni "
+            "krótszy albo dłuższy niż 12 miesięcy ma próg iloczynem 1/12 kwoty i pełnych miesięcy. "
+            "Stosowanie od roku rozpoczynającego się po 31.12.2026 (art. 26 tej ustawy)."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/2026/1584", "art. 24"),),
+    ),
+    Regula(
+        klucz=CIT_ART38AE_PROG_GRUPY_EURO,
+        wartosc=Decimal("750000000"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 38ae ust. 5 ustawy o podatku dochodowym od osób prawnych, wprowadzony "
+            "art. 24 ustawy z 5.11.2026 (Dz.U. 2026 poz. 1584): przy przychodach roku poprzedniego "
+            "ponad 750 000 000 euro (kurs NBP jak w ust. 4 pkt 3) warunek z pkt 2, czyli bycie "
+            "jednostką składową grupy z ustawy o opodatkowaniu wyrównawczym, nie dotyczy. "
+            "Ust. 6 stosuje się także do tego progu."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/2026/1584", "art. 24"),),
     ),
     Regula(
         klucz=UOR_MIKRO_AKTYWA_ZL,
@@ -4708,6 +4743,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    CIT_ART38AE_PROG_PRZYCHODOW_EURO: "art. 38ae ust. 4 pkt 3 ustawy o CIT (DU/2026/1584 art. 24)",
+    CIT_ART38AE_PROG_GRUPY_EURO: "art. 38ae ust. 5 ustawy o CIT (DU/2026/1584 art. 24)",
     UOR_MIKRO_AKTYWA_ZL: "art. 3 ust. 1 pkt 1a lit. a ustawy o rachunkowości (suma aktywów mikro)",
     UOR_MIKRO_PRZYCHODY_ZL: "art. 3 ust. 1 pkt 1a lit. b ustawy o rachunkowości (przychody mikro)",
     UOR_MIKRO_ZATRUDNIENIE: "art. 3 ust. 1 pkt 1a lit. c ustawy o rachunkowości (zatrudnienie mikro)",
@@ -4918,6 +4955,12 @@ def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
 
 def wartosc(klucz: str, na_dzien: date) -> Decimal:
     return obowiazujaca(klucz, na_dzien).wartosc
+
+
+def obowiazuje_klucz(klucz: str, na_dzien: date) -> bool:
+    """Czy reguła o tym kluczu ma wartość na dzień. Bez wyjątku: wołający, dla którego
+    brak reguły jest zwykłym wynikiem (np. przepis wchodzi od roku późniejszego), pyta tu."""
+    return any(r.klucz == klucz and r.obowiazuje(na_dzien) for r in REGULY)
 
 
 def liczba_tekst(klucz: str, na_dzien: date) -> str:

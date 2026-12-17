@@ -315,7 +315,7 @@ def eksport(
     # Adres siedziby z `[firma] siedziba_*`: `firma_siedziba` sam odmawia, z listą brakujących kluczy.
     siedziba = cfg.firma_siedziba
 
-    ewidencja = podatki_cit.ewidencja_roczna(conn, okres=okres)
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres.id)
     dochod = ewidencja.dochod.dochod
     odliczenie = ewidencja.odliczenie_straty
     if odliczenie > _ZERO and dochod <= _ZERO:
