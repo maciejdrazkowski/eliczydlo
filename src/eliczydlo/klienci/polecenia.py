@@ -3520,6 +3520,14 @@ def zapisz_wydruk_pit36l(
     return sciezka_pliku
 
 
+def zapisz_wydruk_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> Path:
+    """Wydruk PIT-36 (skala) za `rok` w katalogu deklaracji roku: ta sama funkcja co CLI
+    `podatki pit36 --rok`, okno i strona."""
+    return uslugi_podatki.zapisz_wydruk_pit36(cfg, conn, rok)
+
+
 # --- Podatki > Oś progów roku -----------------------
 
 
@@ -3883,6 +3891,21 @@ def stan_metody_jpk(
     if metoda is None:
         return "nieznana"
     return "kwartalna" if metoda else "miesieczna"
+
+
+def zamknij_probe_jpk_odrzucona(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    srodowisko: str,
+) -> int:
+    """Zamknięcie nierozstrzygniętej próby wysyłki JPK za `okres` jako odrzuconej: ta sama
+    funkcja co CLI `jpk zamknij-probe`, okno i strona. Wolno po sprawdzeniu w e-Urzędzie
+    Skarbowym, że deklaracja nie jest zarejestrowana; okno i strona pytają o to przed wywołaniem.
+    Zwraca id zamkniętej próby."""
+    return uslugi_jpk.zamknij_probe_odrzucona(conn, okres, srodowisko, kontekst=kontekst)
 
 
 def ostrzezenie_jpk_v7k(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
@@ -5652,12 +5675,6 @@ def przychody_pit8ar(
 ) -> dict[tuple[int, int], Decimal]:
     """Czysty odczyt wpisanych kwot PIT-8AR za rok: (wiersz, miesiąc) -> kwota."""
     return uslugi_place.przychody_pit8ar(conn, rok)
-
-
-def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[bytes, str]:
-    """„Zbuduj PIT-8AR”: XML za rok (XSD sprawdzony) i wydruk kontrolny, bez zapisu na dysk. Ta sama
-    usługa co CLI `place pit8ar zbuduj`."""
-    return uslugi_place.zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
 
 
 def zapisz_pit8ar(
@@ -7668,6 +7685,59 @@ class ObrotyISalda:
     zgadza_sie: bool
 
 
+def zapisz_zestawienie_obrotow_csv(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int | None = None,
+    na_dzien: date | None = None,
+    syntetycznie: bool = False,
+) -> Path:
+    """Zrzut zestawienia obrotów i sald do `dane/eksport/`: ta sama funkcja co CLI
+    `ksiegi obroty --okres --csv` i co przycisk na ekranie obrotów. Bez `okres_id` bierze
+    ostatni okres obrotowy, tak jak `pobierz_obroty_i_salda`."""
+    if okres_id is None:
+        okres = _okres_ostatni(conn)
+        if okres is None:
+            raise RuntimeError(
+                "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "
+                "polecenie `ksiegi okres otworz`."
+            )
+        okres_id = okres.id
+    zestawienie = uslugi_ksiegi.obroty_i_salda(
+        conn, okres_id=okres_id, na_dzien=na_dzien, syntetycznie=syntetycznie
+    )
+    return uslugi_ksiegi.eksportuj_zestawienie(cfg, conn, zestawienie)
+
+
+def zapisz_ksiege_glowna_csv(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int | None = None,
+    konto_numer: str,
+    na_dzien: date | None = None,
+    z_analityka: bool = False,
+) -> Path:
+    """Zrzut księgi głównej jednego konta do `dane/eksport/`: ta sama funkcja co CLI
+    `ksiegi ksiega --okres --konto --csv` i co pole na ekranie obrotów. Bez `okres_id`
+    bierze ostatni okres obrotowy."""
+    if okres_id is None:
+        okres = _okres_ostatni(conn)
+        if okres is None:
+            raise RuntimeError(
+                "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "
+                "polecenie `ksiegi okres otworz`."
+            )
+        okres_id = okres.id
+    ksiega = uslugi_ksiegi.ksiega_glowna(
+        conn, okres_id=okres_id, konto_numer=konto_numer, na_dzien=na_dzien, z_analityka=z_analityka
+    )
+    return uslugi_ksiegi.eksportuj_ksiege_glowna(cfg, conn, ksiega)
+
+
 def pobierz_obroty_i_salda(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> ObrotyISalda:
@@ -8650,13 +8720,21 @@ def ustal_polityke_rachunkowosci(
     )
 
 
+def zapisz_wydruk_ewidencji_rocznej_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> Path:
+    """Wydruk zestawienia danych do CIT-8 za WSKAZANY okres obrotowy w `20_BIEZACE/{rok}/cit/`:
+    ta sama funkcja co CLI `cit roczne --okres --wydruk`, okno i strona. Zestawienie nie jest
+    deklaracją; wydruk to dane, z których właściciel wypełnia CIT-8."""
+    return uslugi_cit.eksportuj_ewidencje_roczna(cfg, uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id))
+
+
 def pobierz_ewidencje_roczna_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
 ) -> DaneEwidencjiRocznejCit:
     """Zestawienie danych do CIT-8 za WSKAZANY okres obrotowy — ten sam
-    wynik, co CLI `cit roczne --okres`, bez zapisu pliku (wydruk zostaje
-    CLI, `uslugi.cit.eksportuj_ewidencje_roczna` — poza zakresem tej
-    zmiany, patrz `screens/cit.py`).
+    wynik, co CLI `cit roczne --okres`, bez zapisu pliku (wydruk:
+    `zapisz_wydruk_ewidencji_rocznej_cit`).
 
     `okres_id` przychodzi Z EKRANU, z listy bez wartości początkowej
     Przedtem adapter brał `_okres_ostatni`, czyli

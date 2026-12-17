@@ -620,3 +620,34 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
     assert "Pozycje poza JPK" in odp.text
     assert "JPK_V7M_2026-09.xml" in odp.text
     assert "Content-Disposition" not in odp.headers
+
+
+@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'")
+    odp = klient.post(
+        "/vat-jpk/zamknij-probe",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": "2026-08", "potwierdzenie": "tak"},
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'") == przed
+
+
+@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-jpk/zamknij-probe",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-08",
+            "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-08",
+        },
+    )
+    assert odp.status_code == 409
+    assert "nierozstrzygniętej próby" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk") == 0

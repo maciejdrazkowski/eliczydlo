@@ -9,11 +9,14 @@ wyjątek. Tor: księgi handlowe (KPiR: 404).
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
+from eliczydlo.web.okres_miesiaca import wykonaj_lub_409
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 
 router = APIRouter()
 EKRAN = Ekran(klucz="ksiegi_obroty_salda", sciezka="/ksiegi/obroty-salda")
@@ -57,5 +60,44 @@ def obroty_salda(request: Request) -> Response:
         request,
         kon,
         "ksiegi/obroty_salda.html",
-        {"kolumny": KOLUMNY, "wiersze": wiersze, "okres": okres, "liczba_kont": liczba_kont, "zgadza_sie": zgadza_sie},
+        {
+            "kolumny": KOLUMNY,
+            "wiersze": wiersze,
+            "okres": okres,
+            "liczba_kont": liczba_kont,
+            "zgadza_sie": zgadza_sie,
+            "tokeny_wydrukow": {"csv": operacje.nowy_token(), "ksiega": operacje.nowy_token()},
+        },
     )
+
+
+@router.post("/ksiegi/obroty-salda/csv")
+def zestawienie_csv(request: Request, token_operacji: str = Form("")) -> Response:
+    """Zestawienie obrotów i sald za ostatni okres do pobrania (CSV). Ta sama funkcja co CLI `ksiegi obroty --csv`."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.zapisz_zestawienie_obrotow_csv(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: zestawienie obrotów i sald CSV")
+            )
+        )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/ksiegi/obroty-salda/ksiega-csv")
+def ksiega_konta_csv(request: Request, konto: str = Form(""), token_operacji: str = Form("")) -> Response:
+    """Księga główna jednego konta za ostatni okres do pobrania (CSV). Ta sama funkcja co CLI `ksiegi ksiega --csv`."""
+    numer = konto.strip()
+    if not numer:
+        raise HTTPException(status_code=400, detail="Brak numeru konta.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.zapisz_ksiege_glowna_csv(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: księga konta {numer} CSV"),
+                konto_numer=numer,
+            )
+        )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))

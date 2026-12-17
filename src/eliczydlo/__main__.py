@@ -2026,16 +2026,29 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     każdy zatwierdzony dekret ma sumę Wn równą sumie Ma, więc różnica
     nie może pochodzić z poprawnie zaksięgowanego dokumentu."""
     from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     cfg, conn = _otworz_baze(args)
+    na_dzien = None if args.na_dzien is None else date.fromisoformat(args.na_dzien)
     zestawienie = uslugi_ksiegi.obroty_i_salda(
         conn,
         okres_id=args.okres,
-        na_dzien=None if args.na_dzien is None else date.fromisoformat(args.na_dzien),
+        na_dzien=na_dzien,
         syntetycznie=args.syntetycznie,
     )
-    plik = uslugi_ksiegi.eksportuj_zestawienie(cfg, conn, zestawienie) if args.csv else None
+    plik = (
+        polecenia.zapisz_zestawienie_obrotow_csv(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi obroty {args.okres}"),
+            okres_id=args.okres,
+            na_dzien=na_dzien,
+            syntetycznie=args.syntetycznie,
+        )
+        if args.csv
+        else None
+    )
     conn.close()
 
     zwiniete = " (analityka doliczona do kont syntetycznych)" if zestawienie.syntetycznie else ""
@@ -2113,17 +2126,31 @@ def _polecenie_ksiegi_ksiega(args: argparse.Namespace) -> int:
     pozycji tego okresu — bez tego wiersza czytający musiałby zgadywać,
     skąd wzięła się różnica między sumą kwot a saldem końcowym."""
     from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     cfg, conn = _otworz_baze(args)
+    na_dzien = None if args.na_dzien is None else date.fromisoformat(args.na_dzien)
     ksiega = uslugi_ksiegi.ksiega_glowna(
         conn,
         okres_id=args.okres,
         konto_numer=args.konto,
-        na_dzien=None if args.na_dzien is None else date.fromisoformat(args.na_dzien),
+        na_dzien=na_dzien,
         z_analityka=args.z_analityka,
     )
-    plik = uslugi_ksiegi.eksportuj_ksiege_glowna(cfg, conn, ksiega) if args.csv else None
+    plik = (
+        polecenia.zapisz_ksiege_glowna_csv(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi ksiega {args.okres} {args.konto}"),
+            okres_id=args.okres,
+            konto_numer=args.konto,
+            na_dzien=na_dzien,
+            z_analityka=args.z_analityka,
+        )
+        if args.csv
+        else None
+    )
     conn.close()
 
     z_pionem = " wraz z analityką" if args.z_analityka else ""
@@ -2692,12 +2719,17 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     którym dochód nie zgadza się z sumą korekt, jest gorsze niż jego
     brak."""
     from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import cit as uslugi_cit
 
     cfg, conn = _otworz_baze(args)
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=args.okres)
     plik = (
-        uslugi_cit.eksportuj_ewidencje_roczna(cfg, ewidencja) if args.wydruk else None
+        polecenia.zapisz_wydruk_ewidencji_rocznej_cit(
+            cfg, conn, kontekst=_kontekst(cfg, f"cit roczne {args.okres}"), okres_id=args.okres
+        )
+        if args.wydruk
+        else None
     )
     miesiace = uslugi_cit.miesiace_zaliczek(conn, okres_id=args.okres)
     conn.close()
@@ -3410,18 +3442,12 @@ def _polecenie_podatki_zaliczka_uproszczona(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
-    from eliczydlo.podatki import deklaracja
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
-
     try:
-        tresc = deklaracja.generuj_wydruk(
-            conn,
-            miesiac_startowy=miesiac_startowy,
-            miesiac_docelowy=args.miesiac,
-            od_dzialalnosci=cfg.data_rozpoczecia,
-            nip_firmy=cfg.firma_nip,
+        sciezka_pliku = polecenia.zapisz_wydruk_zaliczki(
+            cfg, conn, args.miesiac, kontekst=_kontekst(cfg, f"podatki zaliczka {args.miesiac}")
         )
     except (ValueError, RuntimeError) as e:
         # Odmowy domeny: brak reguł albo stawek, forma bez wydruku, tryb
@@ -3430,12 +3456,6 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-
-    rok = int(args.miesiac[:4])
-    katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
-    katalog.mkdir(parents=True, exist_ok=True)
-    sciezka_pliku = katalog / f"{args.miesiac}-zaliczka.md"
-    sciezka_pliku.write_text(tresc, encoding="utf-8", newline="\n")
 
     print(f"Zapisano: {sciezka_pliku}")
     conn.close()
@@ -4740,12 +4760,12 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
             "e-Urzędzie Skarbowym, czy deklaracja za ten okres jest zarejestrowana."
         )
         return 1
-    from eliczydlo.uslugi import jpk as uslugi_jpk
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        proba_id = uslugi_jpk.zamknij_probe_odrzucona(
-            conn, args.okres, args.srodowisko, kontekst=_kontekst(cfg, "jpk zamknij-probe")
+        proba_id = polecenia.zamknij_probe_jpk_odrzucona(
+            cfg, conn, kontekst=_kontekst(cfg, "jpk zamknij-probe"), okres=args.okres, srodowisko=args.srodowisko
         )
     except VatJpkError as e:
         print(f"BŁĄD (JPK): {e}")
@@ -7211,23 +7231,19 @@ def _polecenie_plik_ponow(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_pit36l(args: argparse.Namespace) -> int:
-    from eliczydlo.podatki import pit36l_roczny
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        dane = pit36l_roczny.wylicz(conn, args.rok, od_dzialalnosci=cfg.data_rozpoczecia)
+        sciezka_pliku = polecenia.zapisz_wydruk_pit36l(
+            cfg, conn, args.rok, kontekst=_kontekst(cfg, f"podatki pit36l {args.rok}")
+        )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
-    tresc = pit36l_roczny.formatuj_wydruk(dane)
-    katalog = cfg.sciezka("biezace") / str(args.rok) / "deklaracje"
-    katalog.mkdir(parents=True, exist_ok=True)
-    sciezka_pliku = katalog / f"{args.rok}-pit36l.md"
-    sciezka_pliku.write_text(tresc, encoding="utf-8", newline="\n")
-
-    print(tresc)
+    print(sciezka_pliku.read_text(encoding="utf-8"))
     print(f"Zapisano: {sciezka_pliku}")
     conn.close()
     return 0
@@ -7681,17 +7697,15 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_pit36(args: argparse.Namespace) -> int:
-    """PIT-36 (skala) — odpowiednik `_polecenie_podatki_pit36l`
-    wyżej dla liniowca, ale przez warstwę usług
-    (`uslugi.podatki.pobierz_dane_pit36_roczny`/`zapisz_wydruk_pit36`),
-    nie przez `podatki.pit36_roczny` wprost — PIT-36L woła moduł domenowy
-    bezpośrednio z czasów sprzed tej warstwy; ten nowy odpowiednik
-    idzie od razu tam, gdzie dziś powinien."""
-    from eliczydlo.uslugi import podatki as uslugi_podatki
+    """PIT-36 (skala) — odpowiednik `_polecenie_podatki_pit36l` dla
+    skali podatkowej: ten sam adapter co okno i strona."""
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        sciezka_pliku = uslugi_podatki.zapisz_wydruk_pit36(cfg, conn, args.rok)
+        sciezka_pliku = polecenia.zapisz_wydruk_pit36(
+            cfg, conn, args.rok, kontekst=_kontekst(cfg, f"podatki pit36 {args.rok}")
+        )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -12541,24 +12555,27 @@ def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_pit4r_zbuduj(args: argparse.Namespace) -> int:
-    """`place pit4r zbuduj --rok RRRR --plik PLIK` — zapis XML PIT-4R; odmowa przed zapisem pliku."""
-    import hashlib
+    """`place pit4r zbuduj --rok RRRR --plik PLIK` — XML PIT-4R. Plik zapisuje ta sama funkcja co
+    „Zapisz PIT-4R” w oknie i na stronie (katalog programu, nazwa z SHA-256), a `--plik` dostaje
+    jego kopię; ten sam XML i ten sam SHA-256. Odmowa przed zapisem pliku."""
     from pathlib import Path
 
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        xml, wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
+        plik = polecenia.zapisz_pit4r(
+            cfg, conn, kontekst=_kontekst(cfg, f"place pit4r zbuduj {args.rok}"), rok=args.rok
+        )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    Path(args.plik).write_bytes(xml)
-    print(wydruk)
-    print(f"Zapisano {args.plik} (SHA-256 {hashlib.sha256(xml).hexdigest()}).")
+    Path(args.plik).write_bytes(plik.sciezka.read_bytes())
+    print(plik.wydruk)
+    print(f"Zapisano {args.plik} (SHA-256 {plik.sha256}).")
     return 0
 
 
@@ -12629,8 +12646,9 @@ def _polecenie_place_pit8ar_wpisz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
-    """`place pit8ar zbuduj --rok RRRR --plik PLIK` — zapis XML PIT-8AR; odmowa przed zapisem pliku."""
-    import hashlib
+    """`place pit8ar zbuduj --rok RRRR --plik PLIK` — XML PIT-8AR. Plik zapisuje ta sama funkcja co
+    „Zapisz PIT-8AR” w oknie i na stronie (katalog programu, nazwa z SHA-256), a `--plik` dostaje
+    jego kopię; ten sam XML i ten sam SHA-256. Odmowa przed zapisem pliku."""
     from pathlib import Path
 
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
@@ -12638,15 +12656,17 @@ def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        xml, wydruk = polecenia.zbuduj_pit8ar(cfg, conn, rok=args.rok)
+        plik = polecenia.zapisz_pit8ar(
+            cfg, conn, kontekst=_kontekst(cfg, f"place pit8ar zbuduj {args.rok}"), rok=args.rok
+        )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    Path(args.plik).write_bytes(xml)
-    print(wydruk)
-    print(f"Zapisano {args.plik} (SHA-256 {hashlib.sha256(xml).hexdigest()}).")
+    Path(args.plik).write_bytes(plik.sciezka.read_bytes())
+    print(plik.wydruk)
+    print(f"Zapisano {args.plik} (SHA-256 {plik.sha256}).")
     return 0
 
 
