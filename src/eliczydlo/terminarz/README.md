@@ -6,7 +6,8 @@ stawek ani kwot: rok bez wzoru albo bez stawki to odmowa w module, który liczy 
 ## Co tu jest
 
 - `model.py`: terminy miesięczne, kwartalne i roczne (zaliczka PIT `REGULA_ZALICZKA_PIT`, PIT-4R,
-  VAT-UE, roczne KPiR `roczne_kpir`), terminy cykliczne (`wystapienia`), najbliższy termin
+  VAT-UE, roczne KPiR `roczne_kpir`, informacja TPR JDG `tpr_jdg` i spółki `tpr_spolka`), terminy
+  cykliczne (`wystapienia`), najbliższy termin
   (`najblizsze`) i przesuwanie na dzień roboczy (`przesun_na_dzien_roboczy`).
 - `swieta.py`: Wielkanoc, święta ustawowe i ostatni dzień roboczy przed datą.
 - `ics.py`: eksport terminów do pliku kalendarza (`buduj`).

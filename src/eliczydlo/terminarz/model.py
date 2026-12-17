@@ -519,6 +519,39 @@ def tpr_jdg(lata_z_tp: Sequence[int]) -> list[tuple[date, str]]:
     ]
 
 
+#: Informacja TPR spółki (księgi handlowe): art. 11t ust. 1 ustawy o CIT (t.j.
+#: Dz.U. 2026 poz. 554, sprawdzone w ELI). Składa ją podmiot obowiązany do lokalnej
+#: dokumentacji (art. 11k ust. 1) w zakresie transakcji objętych tym obowiązkiem
+#: albo podmiot realizujący transakcje z art. 11n pkt 1 do 2 lub 10 do 12, w terminie
+#: „do końca jedenastego miesiąca” po zakończeniu roku podatkowego, czyli okresu
+#: obrotowego spółki. Progi dokumentacyjne (art. 11k ust. 2 i 2a) są kwotowe, a program
+#: nie zna kwot transakcji, więc pozycja nie stwierdza obowiązku, tylko każe go sprawdzić.
+#: Termin przesuwa się na dzień roboczy jak pozostałe terminy ustawowe (art. 12 § 5 Ordynacji).
+def tpr_spolka(okresy_z_tp: Sequence[tuple[str, date]]) -> list[tuple[date, str]]:
+    """Terminy informacji TPR spółki (data ustawowa, opis) dla okresów obrotowych
+    `(nazwa, data_do)`, w których jest sprzedaż z podmiotem powiązanym. Termin to koniec
+    jedenastego miesiąca po `data_do`: okres do 31.12.2027 daje 30.11.2028, a okres do
+    30.06.2028 daje 31.05.2029. Przesunięcie na dzień roboczy robi `najblizsze`."""
+    return [
+        (
+            _koniec_miesiaca_po(koniec, 11),
+            (
+                f"Informacja TPR za okres obrotowy {nazwa} (art. 11t ust. 1 ustawy o CIT)\n"
+                "Sprawdź, czy przekroczono progi dokumentacyjne (art. 11k ust. 2 i 2a ustawy o CIT) "
+                "albo czy transakcje są z art. 11n pkt 1 do 2 lub 10 do 12 (znacznik TP)."
+            ),
+        )
+        for nazwa, koniec in okresy_z_tp
+    ]
+
+
+def _koniec_miesiaca_po(dzien: date, miesiace: int) -> date:
+    """Ostatni dzień miesiąca oddalonego o `miesiace` od miesiąca `dzien`."""
+    rok, miesiac = divmod(dzien.year * 12 + dzien.month - 1 + miesiace, 12)
+    miesiac += 1
+    return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+
+
 def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     """Terminy PIT-4R (data ustawowa, opis) dla lat, w których są zatwierdzone listy płac.
 

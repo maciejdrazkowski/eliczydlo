@@ -265,8 +265,13 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #: * `zawieszenie` — okresy zawieszenia dla OBU form prawnych: `uslugi.zawieszenie`
 #:   wybiera rejestr po formie podmiotu (KRS dla spółki, CEIDG dla JDG), więc
 #:   bramka KPiR odmawiałaby spółce wpisu, który ma trafić do KRS.
+#:
+#: * `podstawa-etatu`: kartoteka podstaw z etatu jest o osobie, nie o formie
+#:   prawnej: zleceniobiorca w zbiegu z etatem ma tę samą podstawę w obu formach,
+#:   a pozycja listy płac czyta ją z kartoteki. Brama odmawiałaby spółce wpisania
+#:   podstawy, a zbieg bez niej nie przechodzi.
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie"}
+    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie", "podstawa-etatu"}
 )
 
 
@@ -12615,7 +12620,6 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             umowa_id=args.umowa,
             brutto_tekst=args.brutto,
             data_rachunku_tekst=args.data_rachunku,
-            podstawa_etatu_tekst=args.podstawa_etatu,
             godziny_tekst=args.godziny,
             dni_przepracowane_tekst=args.dni_przepracowane,
             natura_tekst=args.natura,
@@ -18192,12 +18196,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="RRRR-MM-DD",
         help="data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); bez niej dowódem dzień zatwierdzenia listy",
-    )
-    place_lista_pozycja.add_argument(
-        "--podstawa-etatu",
-        default=None,
-        metavar="KWOTA",
-        help="zbieg z etatem: podstawa emerytalna i rentowa z etatu u innego płatnika za miesiąc (np. 4950,00); wymagana tylko przy oświadczeniu zbieg_z_etatem",
     )
     place_lista_pozycja.add_argument(
         "--godziny",

@@ -20,8 +20,10 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import obliczenia
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
@@ -105,6 +107,14 @@ def _kolumna(conn, pozycja_id: int, kolumna: str) -> str | None:
     ).fetchone()[0]
 
 
+def _podstawa_etatu(conn, umowa_id: int, miesiac: str, kwota: str) -> None:
+    # Kartoteka podstaw jest jedynym źródłem podstawy z etatu, także dla zleceniobiorcy.
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id,
+        miesiac_od=miesiac, miesiac_do=None, kwota=Decimal(kwota),
+    )
+
+
 def _pesel_z_numerem(nr: int) -> str:
     """PESEL z poprawną cyfrą kontrolną: urodzony 1985-01-01, numer seryjny `nr`."""
     cyfry = [int(c) for c in f"850101{nr:04d}"]
@@ -126,9 +136,10 @@ def test_zbieg_4950_w_2027_zlecenie_tylko_zdrowotna(tmp_path, conn, kontekst):
         oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
     )
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    _podstawa_etatu(conn, umowa_id, "2027-01", "4950.00")
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        brutto_tekst="3000", godziny_tekst="90", podstawa_etatu_tekst="4950",
+        brutto_tekst="3000", godziny_tekst="90",
     )
     assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "0.00"
     assert _kolumna(conn, pozycja_id, "rentowe_ubezpieczonego") == "0.00"
@@ -138,7 +149,6 @@ def test_zbieg_4950_w_2027_zlecenie_tylko_zdrowotna(tmp_path, conn, kontekst):
     assert _kolumna(conn, pozycja_id, "fgsp") == "0.00"
     assert _kolumna(conn, pozycja_id, "podstawa_er") == "0.00"
     assert _kolumna(conn, pozycja_id, "zdrowotna") == "270.00"
-    assert _kolumna(conn, pozycja_id, "podstawa_etatu") == "4950.00"
     assert _kolumna(conn, pozycja_id, "godziny") == "90.00"
 
 
@@ -151,10 +161,11 @@ def test_zbieg_4949_99_w_2027_odmawia_bez_zapisu(tmp_path, conn, kontekst):
         oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
     )
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    _podstawa_etatu(conn, umowa_id, "2027-01", "4949.99")
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-            brutto_tekst="3000", godziny_tekst="90", podstawa_etatu_tekst="4949.99",
+            brutto_tekst="3000", godziny_tekst="90",
         )
     assert blad.value.kod == "place.zbieg"
     assert "niższa" in str(blad.value)
@@ -175,22 +186,23 @@ def test_zbieg_bez_podstawy_z_etatu_odmawia(tmp_path, conn, kontekst):
             brutto_tekst="3000", godziny_tekst="90",
         )
     assert blad.value.kod == "place.zbieg"
-    assert "podstawa z etatu" in str(blad.value)
+    assert "kartoteka podstaw" in str(blad.value)
     assert _pozycje(conn) == 0
 
 
-def test_podstawa_z_etatu_bez_zbiegu_odmawia(tmp_path, conn, kontekst):
-    # Podstawa z etatu ma sens tylko przy oświadczeniu zbieg_z_etatem.
+def test_zlecenie_bez_zbiegu_nie_czyta_kartoteki(tmp_path, conn, kontekst):
+    # Bez oświadczenia zbieg nie zachodzi, więc podstawa z etatu w kartotece nie zmienia pozycji.
+    # Zlecenie 3000 zł w 2026 r.: emerytalne 9,76 % x 3000 = 292,80 zł, mimo wpisu 4950,00 zł.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
-    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.dodaj_pozycje_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-            brutto_tekst="3000", godziny_tekst="90", podstawa_etatu_tekst="4950",
-        )
-    assert blad.value.kod == "place.zbieg"
-    assert _pozycje(conn) == 0
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _podstawa_etatu(conn, umowa_id, "2026-11", "4950.00")
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="3000", godziny_tekst="90",
+    )
+    assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "292.80"
 
 
 # --- stawka godzinowa zlecenia (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu) ---
@@ -380,3 +392,26 @@ def test_iwa_nie_powstaje_przy_9_ubezpieczonych(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _umowy_wypadkowe(cfg, conn, kontekst, 9)
     assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10)) == ()
+
+
+def test_zbieg_4950_w_spolce_podstawa_wpisana_przez_usluge_kartoteki(tmp_path, conn, kontekst):
+    # Zleceniobiorca spółki w zbiegu: podstawę wpisuje usługa kartoteki podstaw (brama KPiR jej nie
+    # dotyczy), a pozycja spółki ją czyta. Etat u innego płatnika 4950,00 zł = minimum 2027 (art. 9
+    # ust. 1a): zlecenie 3000 zł niesie tylko zdrowotną, 9 % x 3000 = 270,00 zł.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, od="2027-01-01",
+        oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
+    )
+    osoba = place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id
+    uslugi_podatki.zapisz_podstawe_etatu(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba,
+        miesiac_od="2027-01", miesiac_do=None, kwota_tekst="4950,00",
+    )
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="3000", godziny_tekst="90",
+    )
+    assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "0.00"
+    assert _kolumna(conn, pozycja_id, "zdrowotna") == "270.00"
