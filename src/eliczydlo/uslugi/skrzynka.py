@@ -2817,6 +2817,37 @@ _KLUCZE_WSPOLNE = frozenset(
         # dotyczy każdego pracodawcy, więc listy płac JDG i spółki czytają go tak samo.
         rejestr_regul.CHOROBOWE_LIMIT_DNI,
         rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50,
+        # Zasiłki z ustawy zasiłkowej i wypadkowej wypłaca płatnik obu form (art. 61 ust. 1 pkt 1 ustawy zasiłkowej),
+        # a ich stopy, progi i limity czyta `place.zasilki` dla obu form tak samo.
+        rejestr_regul.ZASILEK_CHOROBOWY_STOPA,
+        rejestr_regul.ZASILEK_CHOROBOWY_STOPA_100,
+        rejestr_regul.ZASILEK_DNI_MIESIACA_ZASILKOWEGO,
+        rejestr_regul.ZASILEK_MIESIECY_PODSTAWY,
+        rejestr_regul.ZASILEK_ODLICZENIE_OD_PRZYCHODU,
+        rejestr_regul.ZASILEK_PROG_LICZBY_UBEZPIECZONYCH,
+        rejestr_regul.ZASILEK_WYPADKOWY_STOPA,
+        rejestr_regul.ZASILEK_WYNAGRODZENIE_PLATNIKA_STOPA,
+        rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100,
+        rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_RODZICIELSKI,
+        rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A,
+        rejestr_regul.ZASILEK_OPIEKUNCZY_STOPA,
+        rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_A,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_B,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_C,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_LACZNY,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A,
+        # Dzielnik ekwiwalentu za urlop i cykl PPK dotyczą każdego pracodawcy, JDG i spółki.
+        rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
+        rejestr_regul.PPK_CYKL_REZYGNACJI_LAT,
+        rejestr_regul.PPK_ROK_POCZATKU_CYKLU,
+        # Granica wieku studenta (art. 6 ust. 4 ustawy systemowej) i próg wypadkowy płatnika (art. 28 ustawy wypadkowej)
+        # dotyczą płatnika obu form.
+        rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA,
+        rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH,
+        rejestr_regul.ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU,
+        # Termin wypłaty wynagrodzenia (art. 85 § 2 KP) dotyczy każdego pracodawcy, JDG i spółki.
+        rejestr_regul.WYNAGRODZENIE_TERMIN_WYPLATY_DNIA,
         # Podwyższenie i zmiana stawki amortyzacji z art. 22i ustawy o PIT oraz art. 16i ustawy o CIT:
         # obie formy liczą odpisy z tych współczynników.
         rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU,

@@ -93,3 +93,38 @@ def test_cli_zawieszenie_spolki_ponad_24_miesiace_odmawia_bez_wpisu(
     ])
     assert kod == 0
     assert _wiersze(spolka.sciezka_bazy) == [("2027-02-01", "2029-01-31", "krs")]
+
+
+def _dziennik(sciezka_bazy: Path, operacja: str) -> int:
+    conn: sqlite3.Connection = db.polacz(sciezka_bazy)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_cli_usun_zawieszenie_usuwa_wiersz_i_zostawia_wpis(spolka, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([
+        "--config", str(spolka.plik_config),
+        "podatki", "zawieszenie", "dodaj",
+        "--od", "2027-02-01", "--do", "2027-03-31", "--podstawa", "wpis KRS 1/2027",
+    ]) == 0
+    capsys.readouterr()
+
+    kod = main(["--config", str(spolka.plik_config), "podatki", "zawieszenie", "usun", "--id", "1"])
+
+    assert kod == 0
+    assert "Usunięto zawieszenie nr 1." in capsys.readouterr().out
+    assert _wiersze(spolka.sciezka_bazy) == []
+    assert _dziennik(spolka.sciezka_bazy, "zawieszenie_usuniete") == 1
+
+
+def test_cli_usun_nieistniejacy_numer_to_kod_1(spolka, capsys: pytest.CaptureFixture[str]) -> None:
+    kod = main(["--config", str(spolka.plik_config), "podatki", "zawieszenie", "usun", "--id", "99"])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD:" in wydruk
+    assert "Nie ma okresu zawieszenia nr 99." in wydruk
+    assert "Traceback" not in wydruk
+    assert _dziennik(spolka.sciezka_bazy, "zawieszenie_usuniete") == 0
