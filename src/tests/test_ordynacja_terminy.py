@@ -1,0 +1,152 @@
+"""Terminy i doręczenia korespondencji z organem (Ordynacja podatkowa). Oczekiwane daty liczone ręcznie
+z przepisu w komentarzu: dzień zdarzenia się nie wlicza (art. 12 § 1), koniec na sobotę albo dzień
+wolny przechodzi na następny dzień roboczy (art. 12 § 5), a miesiące kończą się tym samym dniem
+miesiąca (art. 12 § 3). Dni tygodnia z kalendarza, np. 13.03.2027 to sobota."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.podatki import ordynacja_terminy as r
+
+
+@pytest.mark.parametrize(
+    ("od", "dni", "oczekiwany"),
+    [
+        # 10.03.2027 (śr) + 7 dni, dzień 10.03 się nie wlicza: 17.03.2027 (śr).
+        (date(2027, 3, 10), 7, date(2027, 3, 17)),
+        # 27.02.2027 (sob) + 14 dni: koniec 13.03.2027 to sobota, więc 15.03.2027 (pon).
+        (date(2027, 2, 27), 14, date(2027, 3, 15)),
+        # 1.10.2026 (czw) + 30 dni: koniec 31.10.2026 to sobota, 1.11 to niedziela i święto, więc 2.11.2026.
+        (date(2026, 10, 1), 30, date(2026, 11, 2)),
+    ],
+)
+def test_termin_w_dniach_z_przesunieciem_art12(od, dni, oczekiwany):
+    assert r.dodaj_dni(od, dni) == oczekiwany
+
+
+def test_termin_w_miesiacach_koniec_na_niedziele_przechodzi_na_poniedzialek():
+    # art. 12 § 3: 31.01.2027 + 1 miesiąc to 28.02.2027, niedziela, więc 1.03.2027 (pon).
+    assert r.termin_miesiace(date(2027, 1, 31), 1) == date(2027, 3, 1)
+
+
+def test_dodaj_miesiace_bez_dnia_daje_ostatni_dzien_miesiaca():
+    # art. 12 § 3: w lutym nie ma 31., koniec to ostatni dzień miesiąca (28.02.2027).
+    assert r.dodaj_miesiace(date(2027, 1, 31), 1) == date(2027, 2, 28)
+
+
+def test_pismo_doreczone_10_03_z_terminem_7_dni_konczy_sie_17_03():
+    doreczenie = r.doreczenie_awizo(date(2027, 3, 3), date(2027, 3, 10))
+    assert doreczenie == date(2027, 3, 10)
+    assert r.termin_pisma(doreczenie, "dni", 7) == date(2027, 3, 17)
+
+
+def test_termin_14_dni_konczacy_sie_w_sobote_przesuwa_sie_na_poniedzialek():
+    # Doręczenie 27.02.2027, 14 dni: koniec 13.03.2027 (sob) -> 15.03.2027 (pon).
+    assert r.termin_pisma(date(2027, 2, 27), "dni", 14) == date(2027, 3, 15)
+
+
+def test_awizo_pierwsze_1_02_bez_odbioru_doreczone_15_02():
+    # art. 150 § 1 pkt 2, § 4: 14 dni od pierwszego zawiadomienia, 1.02 + 14 = 15.02.2027 (pon).
+    assert r.doreczenie_awizo(date(2027, 2, 1)) == date(2027, 2, 15)
+
+
+def test_awizo_odebrane_przed_koncem_doreczone_w_dniu_odebrania():
+    assert r.doreczenie_awizo(date(2027, 2, 1), date(2027, 2, 9)) == date(2027, 2, 9)
+
+
+def test_e_doreczenie_bez_odbioru_w_dniu_po_14_dniach_od_wplyniecia():
+    # art. 42 ust. 2 ustawy o doręczeniach elektronicznych: wpływ 10.03 + 14 = 24.03, doręczone 25.03.2027.
+    assert r.doreczenie_e_doreczenia(date(2027, 3, 10)) == date(2027, 3, 25)
+
+
+def test_e_doreczenie_odebrane_przed_terminem_doreczone_w_dniu_odebrania():
+    assert r.doreczenie_e_doreczenia(date(2027, 3, 10), date(2027, 3, 12)) == date(2027, 3, 12)
+
+
+def test_e_doreczenie_odebrane_po_terminie_nie_cofa_fikcji():
+    # Odebranie 30.03, po 24.03: pismo było już doręczone z upływem terminu, 25.03.2027.
+    assert r.doreczenie_e_doreczenia(date(2027, 3, 10), date(2027, 3, 30)) == date(2027, 3, 25)
+
+
+def test_e_us_umieszczone_14_12_2026_doreczone_28_12_bez_odbioru():
+    # Przykład z DU/2016/1947 art. 35e ust. 10: dzień 1 to 15.12, dzień 14 to 28.12.2026.
+    assert r.doreczenie_e_us(date(2026, 12, 14)) == date(2026, 12, 28)
+
+
+def test_e_us_odebrane_20_12_doreczone_20_12():
+    assert r.doreczenie_e_us(date(2026, 12, 14), date(2026, 12, 20)) == date(2026, 12, 20)
+
+
+@pytest.mark.parametrize(
+    ("termin", "nadanie", "oczekiwany"),
+    [
+        # art. 12 § 6: przed upływem terminu, dzień końca się liczy.
+        (date(2027, 3, 17), date(2027, 3, 17), True),
+        (date(2027, 3, 17), date(2027, 3, 18), False),
+    ],
+)
+def test_zachowanie_terminu_nadaniem_w_placowce(termin, nadanie, oczekiwany):
+    assert r.termin_zachowany(termin, nadanie) is oczekiwany
+
+
+def test_wniosek_o_interpretacje_15_01_2027_termin_15_04_2027():
+    # art. 14d § 1: 3 miesiące od otrzymania wniosku.
+    assert r.termin_wydania_interpretacji(date(2027, 1, 15), 0) == date(2027, 4, 15)
+
+
+def test_dni_wylaczone_z_art_139_przedluzaja_termin_interpretacji():
+    # 15.01 + 3 miesiące = 15.04 (czw), plus 10 dni wyłączonych: 25.04 (niedz), więc 26.04.2027 (pon).
+    assert r.termin_wydania_interpretacji(date(2027, 1, 15), 10) == date(2027, 4, 26)
+
+
+def test_interpretacja_milczaca_od_dnia_po_terminie_art_14o():
+    assert r.interpretacja_milczaca_od(date(2027, 4, 15)) == date(2027, 4, 16)
+
+
+def test_oplata_interpretacji_7_dni_od_zlozenia_art_14f():
+    # 15.01.2027 + 7 dni = 22.01.2027 (pt).
+    assert r.oplata_interpretacji_do(date(2027, 1, 15)) == date(2027, 1, 22)
+
+
+@pytest.mark.parametrize(
+    ("zmiana", "rozliczenie", "oczekiwany"),
+    [
+        # art. 14m § 2 pkt 1: koniec roku podatkowego, w którym zmieniono.
+        (date(2027, 5, 10), "roczne", date(2027, 12, 31)),
+        # pkt 2: koniec kwartału (30.06.2027) i kwartał następny (30.09.2027).
+        (date(2027, 5, 10), "kwartalne", date(2027, 9, 30)),
+        # pkt 3: koniec miesiąca (31.12.2027) i miesiąc następny (31.01.2028).
+        (date(2027, 12, 5), "miesieczne", date(2028, 1, 31)),
+    ],
+)
+def test_ochrona_po_zmianie_interpretacji_art_14m(zmiana, rozliczenie, oczekiwany):
+    assert r.koniec_ochrony_interpretacji(zmiana, rozliczenie) == oczekiwany
+
+
+def test_mdr_stosowania_za_2026_do_konca_kwietnia_2027_art_86j():
+    # art. 86j § 1: do końca czwartego miesiąca po zakończeniu roku, czyli 30.04.2027 (pt).
+    assert r.termin_mdr_stosowania(2026) == date(2027, 4, 30)
+
+
+def test_mdr_schemat_art_86b_30_dni_od_zdarzenia_z_przesunieciem():
+    assert r.termin_mdr_schemat(date(2026, 10, 1)) == date(2026, 11, 2)
+
+
+@pytest.mark.parametrize(
+    ("do", "odwolanie", "na_dzien", "oczekiwany"),
+    [
+        # Od 1.01.2027 do 31.12.2027 włącznie.
+        (date(2027, 12, 31), None, date(2027, 6, 1), True),
+        (date(2027, 12, 31), None, date(2028, 1, 1), False),
+        (None, None, date(2027, 6, 1), True),
+        (None, None, date(2026, 12, 31), False),
+        # Odwołanie 1.04.2027 działa do 31.03 włącznie.
+        (None, date(2027, 4, 1), date(2027, 3, 31), True),
+        (None, date(2027, 4, 1), date(2027, 4, 1), False),
+    ],
+)
+def test_pelnomocnictwo_aktywne_w_dniu(do, odwolanie, na_dzien, oczekiwany):
+    assert r.pelnomocnictwo_aktywne(date(2027, 1, 1), do, odwolanie, na_dzien) is oczekiwany

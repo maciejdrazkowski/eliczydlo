@@ -1,0 +1,100 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
+{% block tytul %}Korespondencja z urzędem{% endblock %}
+{% block podtytul %}<p class="podtytul">Pełnomocnictwa, interpretacje indywidualne, pisma z terminami i informacje MDR. Daty końca i doręczenia liczy program z przepisów Ordynacji (art. 12, 14d, 14o, 144a, 150).</p>{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block tresc %}
+
+<section aria-labelledby="naglowek-pelnomocnictwa">
+  <div class="karta-naglowek"><h2 id="naglowek-pelnomocnictwa">Pełnomocnictwa (art. 138a-138e Ordynacji)</h2></div>
+  {% if pelnomocnictwa %}{{ tabela(kolumny_pelnomocnictw, pelnomocnictwa, "Brak pełnomocnictw.") }}{% else %}<p>Brak pełnomocnictw.</p>{% endif %}
+  {% call formularz("/korespondencja-urzedu/pelnomocnictwo", "wynik-pelnomocnictwo", token_pelnomocnictwo, "Dodaj pełnomocnictwo") %}
+    {{ wybor("rodzaj", "Rodzaj", rodzaje_pelnomocnictw, pusta="wybierz", radio_do=0) }}
+    {{ pole("pelnomocnik", "Pełnomocnik (imię i nazwisko albo firma)") }}
+    {{ pole("zakres", "Zakres spraw") }}
+    {{ pole("data_od", "Od (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_do", "Do (RRRR-MM-DD), gdy czasowe", "", wymagane=False, typ="date") }}
+    {{ pole("numer_crpo", "Numer z CRPO, gdy już nadany", "", wymagane=False) }}
+  {% endcall %}
+  {% if opcje_pelnomocnictw %}
+  {% call formularz("/korespondencja-urzedu/pelnomocnictwo/odwolaj", "wynik-odwolaj-pelnomocnictwo", token_odwolanie, "Odwołaj pełnomocnictwo") %}
+    {{ wybor("wpis_id", "Pełnomocnictwo", opcje_pelnomocnictw, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_odwolania", "Data odwołania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+  {% endcall %}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-interpretacje">
+  <div class="karta-naglowek"><h2 id="naglowek-interpretacje">Interpretacje indywidualne (art. 14b-14o Ordynacji)</h2></div>
+  {% if interpretacje %}{{ tabela(kolumny_interpretacji, interpretacje, "Brak wniosków o interpretację.") }}{% else %}<p>Brak wniosków o interpretację.</p>{% endif %}
+  {% call formularz("/korespondencja-urzedu/interpretacja", "wynik-interpretacja", token_interpretacja, "Zapisz wniosek o interpretację") %}
+    {{ pole("znak", "Znak sprawy") }}
+    {{ pole("zakres", "Zakres (stan faktyczny albo zdarzenie przyszłe)") }}
+    {{ pole("data_zlozenia", "Data otrzymania wniosku (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("dni_wylaczone", "Dni wyłączone z art. 139 § 4 (0, gdy nie było)", "0", wymagane=False) }}
+  {% endcall %}
+  {% if opcje_interpretacji %}
+  {% call formularz("/korespondencja-urzedu/interpretacja/doreczenie", "wynik-doreczenie-interpretacji", token_doreczenie_interpretacji, "Wpisz doręczenie interpretacji") %}
+    {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", dzisiaj, typ="date") }}
+  {% endcall %}
+  {% call formularz("/korespondencja-urzedu/interpretacja/zmiana", "wynik-zmiana-interpretacji", token_zmiana_interpretacji, "Wpisz zmianę interpretacji") %}
+    {{ wybor("wpis_id", "Interpretacja", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_zmiany", "Data zmiany, wygaśnięcia albo uchylenia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ wybor("rozliczenie", "Rozliczenie podatku", rozliczenia, pusta="wybierz", radio_do=0) }}
+  {% endcall %}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-pisma">
+  <div class="karta-naglowek"><h2 id="naglowek-pisma">Pisma od organu i do organu z terminem (art. 12, 144a, 150 Ordynacji)</h2></div>
+  {% if pisma %}{{ tabela(kolumny_pism, pisma, "Brak pism.") }}{% else %}<p>Brak pism.</p>{% endif %}
+  {% call formularz("/korespondencja-urzedu/pismo", "wynik-pismo", token_pismo, "Zapisz pismo od organu") %}
+    {{ pole("organ", "Organ") }}
+    {{ pole("znak", "Znak pisma") }}
+    {{ wybor("sposob", "Sposób doręczenia", sposoby_od_organu, pusta="wybierz", radio_do=0) }}
+    {{ pole("zdarzenie", "Zdarzenie: doręczenie, pierwsze awizo, wpłynięcie albo umieszczenie (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("odebranie", "Podjęcie przed upływem okresu (RRRR-MM-DD), gdy było", "", wymagane=False, typ="date") }}
+    {{ wybor("termin_rodzaj", "Termin do wykonania, jednostka", rodzaje_terminu, pusta="bez terminu", radio_do=0, wymagane=False) }}
+    {{ pole("termin_liczba", "Liczba dni albo miesięcy", "", wymagane=False) }}
+  {% endcall %}
+  {% if opcje_wezwan %}
+  {% call formularz("/korespondencja-urzedu/pismo/odpowiedz", "wynik-odpowiedz", token_odpowiedz, "Zapisz odpowiedź do organu") %}
+    {{ wybor("odpowiedz_na", "Wezwanie z terminem", opcje_wezwan, pusta="wybierz", radio_do=0) }}
+    {{ pole("organ", "Organ") }}
+    {{ pole("znak", "Znak naszego pisma") }}
+    {{ wybor("sposob", "Sposób wysłania", sposoby_do_organu, pusta="wybierz", radio_do=0) }}
+    {{ pole("nadanie", "Data nadania albo wysłania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("dowod", "Dowód otrzymania przy wysłaniu elektronicznym (RRRR-MM-DD)", "", wymagane=False, typ="date") }}
+  {% endcall %}
+  {% endif %}
+  {% if opcje_do_odbioru %}
+  {% call formularz("/korespondencja-urzedu/pismo/odbior", "wynik-odbior", token_odbior, "Wpisz odebranie pisma") %}
+    {{ wybor("wpis_id", "Pismo", opcje_do_odbioru, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_odebrania", "Data odebrania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+  {% endcall %}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-mdr">
+  <div class="karta-naglowek"><h2 id="naglowek-mdr">Schematy podatkowe MDR (art. 86b, 86c, 86j Ordynacji)</h2></div>
+  {% if mdr %}{{ tabela(kolumny_mdr, mdr, "Brak informacji MDR.") }}{% else %}<p>Brak informacji MDR.</p>{% endif %}
+  {% call formularz("/korespondencja-urzedu/mdr/schemat", "wynik-mdr-schemat", token_mdr_schemat, "Zapisz schemat (MDR-1)") %}
+    {{ wybor("rola", "Rola", role_mdr, pusta="wybierz", radio_do=0) }}
+    {{ pole("zdarzenie", "Najwcześniejsze zdarzenie (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ wybor("podstawa", "Podstawa korzystającego (art. 86c § 1), tylko korzystający", podstawy_korzystajacego, pusta="nie dotyczy", radio_do=0, wymagane=False) }}
+  {% endcall %}
+  {% call formularz("/korespondencja-urzedu/mdr/stosowanie", "wynik-mdr-stosowanie", token_mdr_stosowanie, "Zapisz stosowanie (MDR-3)") %}
+    {{ pole("rok", "Rok podatkowy albo kalendarzowy", "", typ="number") }}
+    {{ pole("nsp", "Numer schematu podatkowego (NSP)") }}
+    {{ pole("korzysc", "Korzyść w zł, gdy wystąpiła", "", wymagane=False) }}
+  {% endcall %}
+  {% if opcje_mdr %}
+  {% call formularz("/korespondencja-urzedu/mdr/przekaz", "wynik-mdr-przekaz", token_mdr_przekaz, "Wpisz przekazanie informacji") %}
+    {{ wybor("wpis_id", "Informacja", opcje_mdr, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_przekazania", "Data przekazania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+  {% endcall %}
+  {% endif %}
+</section>
+{% endblock %}

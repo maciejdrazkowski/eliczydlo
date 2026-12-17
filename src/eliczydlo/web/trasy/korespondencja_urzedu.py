@@ -1,0 +1,431 @@
+"""Korespondencja z urzędem (Ordynacja podatkowa), odpowiednik `gui/screens/korespondencja_urzedu.py`.
+
+Odczyt: `polecenia.lista_*` (ta sama funkcja co CLI `ordynacja ... lista`). Każdy POST woła funkcję
+z `klienci/polecenia.py`, którą woła też CLI i okno. Walidację i daty robi usługa, strona przekazuje napisy.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import Response
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import ordynacja as podatki_ordynacja
+from eliczydlo.podatki import ordynacja_terminy
+from eliczydlo.web import operacje
+from eliczydlo.web.akcje import uruchom, uzupelnij
+from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="korespondencja_urzedu", sciezka="/korespondencja-urzedu")
+
+KOLUMNY_PELNOMOCNICTW = (
+    Kolumna("id", "Nr"),
+    Kolumna("rodzaj", "Rodzaj"),
+    Kolumna("pelnomocnik", "Pełnomocnik"),
+    Kolumna("zakres", "Zakres"),
+    Kolumna("od", "Od"),
+    Kolumna("koniec", "Do albo odwołanie"),
+    Kolumna("crpo", "Numer CRPO"),
+    Kolumna("aktywne", "Działa dziś"),
+)
+KOLUMNY_INTERPRETACJI = (
+    Kolumna("id", "Nr"),
+    Kolumna("znak", "Znak"),
+    Kolumna("zlozenie", "Złożony"),
+    Kolumna("termin", "Termin wydania"),
+    Kolumna("doreczona", "Doręczona"),
+    Kolumna("milczaca", "Milcząca od (art. 14o)"),
+    Kolumna("ochrona", "Ochrona do (art. 14m)"),
+)
+KOLUMNY_PISM = (
+    Kolumna("id", "Nr"),
+    Kolumna("kierunek", "Kierunek"),
+    Kolumna("organ", "Organ"),
+    Kolumna("znak", "Znak"),
+    Kolumna("sposob", "Sposób"),
+    Kolumna("zdarzenie", "Zdarzenie"),
+    Kolumna("doreczenie", "Doręczenie"),
+    Kolumna("termin", "Termin"),
+    Kolumna("zachowany", "Termin zachowany"),
+)
+KOLUMNY_MDR = (
+    Kolumna("id", "Nr"),
+    Kolumna("rodzaj", "Rodzaj"),
+    Kolumna("kto", "Rola albo rok"),
+    Kolumna("nsp", "NSP"),
+    Kolumna("termin", "Termin"),
+    Kolumna("przekazano", "Przekazano"),
+)
+
+RODZAJE_PELNOMOCNICTW = tuple(podatki_ordynacja.RODZAJE_PELNOMOCNICTWA.items())
+SPOSOBY_OD_ORGANU = tuple(podatki_ordynacja.SPOSOBY_OD_ORGANU.items())
+SPOSOBY_DO_ORGANU = tuple(podatki_ordynacja.SPOSOBY_DO_ORGANU.items())
+PODSTAWY_KORZYSTAJACEGO = tuple(podatki_ordynacja.PODSTAWY_KORZYSTAJACEGO.items())
+ROLE_MDR = (("promotor", "Promotor"), ("korzystajacy", "Korzystający"))
+ROZLICZENIA = (
+    ("roczne", "Roczne (koniec roku)"),
+    ("kwartalne", "Kwartalne (koniec kwartału i następny)"),
+    ("miesieczne", "Miesięczne (koniec miesiąca i następny)"),
+)
+RODZAJE_TERMINU = (("dni", "Dni"), ("miesiace", "Miesiące"))
+
+
+def _opcje(wiersze, etykieta) -> list[tuple[str, str]]:
+    return [(str(w.id), etykieta(w)) for w in wiersze]
+
+
+def _aktywne(p: podatki_ordynacja.Pelnomocnictwo, dzisiaj) -> bool:
+    return ordynacja_terminy.pelnomocnictwo_aktywne(p.data_od, p.data_do, p.data_odwolania, dzisiaj)
+
+
+@router.get(EKRAN.sciezka)
+def korespondencja_urzedu(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        dzisiaj = kon.teraz.date()
+        pelnomocnictwa = polecenia.lista_pelnomocnictw(kon.cfg, kon.conn, kontekst=kon.kontekst("korespondencja: pełnomocnictwa"))
+        interpretacje = polecenia.lista_interpretacji(kon.cfg, kon.conn, kontekst=kon.kontekst("korespondencja: interpretacje"))
+        pisma = polecenia.lista_pism(kon.cfg, kon.conn, kontekst=kon.kontekst("korespondencja: pisma"))
+        mdr = polecenia.lista_mdr(kon.cfg, kon.conn, kontekst=kon.kontekst("korespondencja: MDR"))
+        wiersze_pelnomocnictw = [
+            {
+                "id": str(p.id),
+                "rodzaj": podatki_ordynacja.RODZAJE_PELNOMOCNICTWA[p.rodzaj],
+                "pelnomocnik": p.pelnomocnik,
+                "zakres": p.zakres,
+                "od": p.data_od.isoformat(),
+                "koniec": (
+                    f"odwołane {p.data_odwolania.isoformat()}" if p.data_odwolania
+                    else f"do {p.data_do.isoformat()}" if p.data_do else "bez końca"
+                ),
+                "crpo": p.numer_crpo or "brak",
+                "aktywne": "tak" if _aktywne(p, dzisiaj) else "nie",
+            }
+            for p in pelnomocnictwa
+        ]
+        wiersze_interpretacji = [
+            {
+                "id": str(i.id),
+                "znak": i.znak,
+                "zlozenie": i.data_zlozenia.isoformat(),
+                "termin": i.termin_wydania.isoformat(),
+                "doreczona": i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
+                "milczaca": i.milczaca_od.isoformat(),
+                "ochrona": i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
+            }
+            for i in interpretacje
+        ]
+        wiersze_pism = [
+            {
+                "id": str(w.id),
+                "kierunek": "od organu" if w.kierunek == "od_organu" else "do organu",
+                "organ": w.organ,
+                "znak": w.znak,
+                "sposob": dict(SPOSOBY_OD_ORGANU if w.kierunek == "od_organu" else SPOSOBY_DO_ORGANU)[w.sposob],
+                "zdarzenie": w.data_zdarzenia.isoformat(),
+                "doreczenie": w.doreczenie.isoformat() if w.doreczenie else "—",
+                "termin": w.termin_koniec.isoformat() if w.termin_koniec else "bez terminu",
+                "zachowany": {True: "tak", False: "nie", None: "—"}[w.zachowany],
+            }
+            for w in pisma
+        ]
+        wiersze_mdr = [
+            {
+                "id": str(m.id),
+                "rodzaj": "schemat (MDR-1)" if m.rodzaj == "schemat" else "stosowanie (MDR-3)",
+                "kto": (dict(ROLE_MDR)[m.rola] if m.rola else f"rok {m.rok}"),
+                "nsp": m.nsp or "—",
+                "termin": m.termin.isoformat(),
+                "przekazano": m.przekazano.isoformat() if m.przekazano else "nie",
+            }
+            for m in mdr
+        ]
+        return strona_ekranu(
+            request,
+            kon,
+            "korespondencja_urzedu/lista.html",
+            {
+                "kolumny_pelnomocnictw": KOLUMNY_PELNOMOCNICTW,
+                "pelnomocnictwa": wiersze_pelnomocnictw,
+                "kolumny_interpretacji": KOLUMNY_INTERPRETACJI,
+                "interpretacje": wiersze_interpretacji,
+                "kolumny_pism": KOLUMNY_PISM,
+                "pisma": wiersze_pism,
+                "kolumny_mdr": KOLUMNY_MDR,
+                "mdr": wiersze_mdr,
+                "rodzaje_pelnomocnictw": RODZAJE_PELNOMOCNICTW,
+                "opcje_pelnomocnictw": _opcje(pelnomocnictwa, lambda p: f"{p.id}: {p.pelnomocnik}"),
+                "opcje_interpretacji": _opcje(interpretacje, lambda i: f"{i.id}: {i.znak}"),
+                "opcje_wezwan": _opcje(
+                    [w for w in pisma if w.kierunek == "od_organu" and w.termin_koniec is not None],
+                    lambda w: f"{w.id}: {w.znak}, termin {w.termin_koniec.isoformat()}",
+                ),
+                "opcje_do_odbioru": _opcje(
+                    [w for w in pisma if w.kierunek == "od_organu" and w.sposob in ("awizo", "e_doreczenie", "e_us")
+                     and w.data_odebrania is None],
+                    lambda w: f"{w.id}: {w.znak}, {w.sposob}",
+                ),
+                "opcje_mdr": _opcje(mdr, lambda m: f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}"),
+                "sposoby_od_organu": SPOSOBY_OD_ORGANU,
+                "sposoby_do_organu": SPOSOBY_DO_ORGANU,
+                "rodzaje_terminu": RODZAJE_TERMINU,
+                "podstawy_korzystajacego": PODSTAWY_KORZYSTAJACEGO,
+                "role_mdr": ROLE_MDR,
+                "rozliczenia": ROZLICZENIA,
+                "dzisiaj": dzisiaj.isoformat(),
+                "token_pelnomocnictwo": operacje.nowy_token(),
+                "token_odwolanie": operacje.nowy_token(),
+                "token_interpretacja": operacje.nowy_token(),
+                "token_doreczenie_interpretacji": operacje.nowy_token(),
+                "token_zmiana_interpretacji": operacje.nowy_token(),
+                "token_pismo": operacje.nowy_token(),
+                "token_odpowiedz": operacje.nowy_token(),
+                "token_odbior": operacje.nowy_token(),
+                "token_mdr_schemat": operacje.nowy_token(),
+                "token_mdr_stosowanie": operacje.nowy_token(),
+                "token_mdr_przekaz": operacje.nowy_token(),
+            },
+        )
+
+
+def _uruchom_zapis(request: Request, token: str, operacja: str, tytul: str, wykonaj) -> Response:
+    return uruchom(request, EKRAN, operacja=operacja, tytul=tytul, token=token, wykonaj=wykonaj, odswiez=EKRAN.sciezka)
+
+
+@router.post(f"{EKRAN.sciezka}/pelnomocnictwo")
+def dodaj_pelnomocnictwo(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    pelnomocnik: str = Form(""),
+    zakres: str = Form(""),
+    data_od: str = Form(""),
+    data_do: str = Form(""),
+    numer_crpo: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"rodzaj": rodzaj, "pełnomocnik": pelnomocnik, "zakres": zakres, "od": data_od})
+        nowy_id = polecenia.zapisz_pelnomocnictwo(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pełnomocnictwo {rodzaj}"),
+            rodzaj=rodzaj, pelnomocnik=pelnomocnik, zakres=zakres, data_od=data_od,
+            data_do=data_do or None, numer_crpo=numer_crpo or None,
+        )
+        return f"Zapisano pełnomocnictwo nr {nowy_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pelnomocnictwo_dodaj", "Pełnomocnictwo", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pelnomocnictwo/odwolaj")
+def odwolaj_pelnomocnictwo(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_odwolania: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"data odwołania": data_odwolania})
+        polecenia.odwolaj_pelnomocnictwo(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: odwołanie pełnomocnictwa {wpis_id}"),
+            wpis_id=wpis_id, data_odwolania=data_odwolania,
+        )
+        return f"Odwołano pełnomocnictwo nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pelnomocnictwo_odwolaj", "Odwołanie pełnomocnictwa", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/interpretacja")
+def dodaj_interpretacje(
+    request: Request,
+    token_operacji: str = Form(""),
+    znak: str = Form(""),
+    zakres: str = Form(""),
+    data_zlozenia: str = Form(""),
+    dni_wylaczone: str = Form("0"),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"znak": znak, "zakres": zakres, "data złożenia": data_zlozenia})
+        try:
+            dni = int(dni_wylaczone.strip() or "0")
+        except ValueError:
+            raise NieprawidloweDaneError(
+                f"„{dni_wylaczone}” nie jest liczbą dni, wpisz np. 0.", kod="ordynacja.zla_liczba_dni"
+            )
+        nowy_id = polecenia.zapisz_interpretacje(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wniosek o interpretację"),
+            znak=znak, zakres=zakres, data_zlozenia=data_zlozenia, dni_wylaczone=dni,
+        )
+        return f"Zapisano wniosek o interpretację nr {nowy_id}."
+
+    return _uruchom_zapis(request, token_operacji, "interpretacja_dodaj", "Wniosek o interpretację", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/interpretacja/doreczenie")
+def doreczenie_interpretacji(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_doreczenia: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"data doręczenia": data_doreczenia})
+        polecenia.zapisz_doreczenie_interpretacji(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: doręczenie interpretacji {wpis_id}"),
+            wpis_id=wpis_id, data_doreczenia=data_doreczenia,
+        )
+        return f"Zapisano doręczenie interpretacji nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "interpretacja_doreczenie", "Doręczenie interpretacji", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/interpretacja/zmiana")
+def zmiana_interpretacji(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_zmiany: str = Form(""),
+    rozliczenie: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"data zmiany": data_zmiany, "rozliczenie": rozliczenie})
+        polecenia.zapisz_zmiane_interpretacji(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: zmiana interpretacji {wpis_id}"),
+            wpis_id=wpis_id, data_zmiany=data_zmiany, rozliczenie=rozliczenie,
+        )
+        return f"Zapisano zmianę interpretacji nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "interpretacja_zmiana", "Zmiana interpretacji", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pismo")
+def dodaj_pismo(
+    request: Request,
+    token_operacji: str = Form(""),
+    organ: str = Form(""),
+    znak: str = Form(""),
+    sposob: str = Form(""),
+    zdarzenie: str = Form(""),
+    odebranie: str = Form(""),
+    termin_rodzaj: str = Form(""),
+    termin_liczba: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"organ": organ, "znak": znak, "sposób": sposob, "data zdarzenia": zdarzenie})
+        liczba: int | None = None
+        if termin_liczba.strip():
+            try:
+                liczba = int(termin_liczba.strip())
+            except ValueError:
+                raise NieprawidloweDaneError(
+                    f"„{termin_liczba}” nie jest liczbą, wpisz np. 7.", kod="ordynacja.zla_liczba_terminu"
+                )
+        nowy_id = polecenia.zapisz_pismo_organu(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pismo od organu {znak}"),
+            kierunek="od_organu", organ=organ, znak=znak, sposob=sposob, data_zdarzenia=zdarzenie,
+            data_odebrania=odebranie or None,
+            termin_rodzaj=termin_rodzaj or None, termin_liczba=liczba,
+        )
+        return f"Zapisano pismo od organu nr {nowy_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pismo_dodaj", "Pismo od organu", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pismo/odpowiedz")
+def odpowiedz_na_pismo(
+    request: Request,
+    token_operacji: str = Form(""),
+    odpowiedz_na: int = Form(...),
+    organ: str = Form(""),
+    znak: str = Form(""),
+    sposob: str = Form(""),
+    nadanie: str = Form(""),
+    dowod: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"organ": organ, "znak": znak, "sposób": sposob, "data nadania": nadanie})
+        nowy_id = polecenia.zapisz_pismo_organu(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: odpowiedź na pismo {odpowiedz_na}"),
+            kierunek="do_organu", organ=organ, znak=znak, sposob=sposob, data_zdarzenia=nadanie,
+            dowod_otrzymania=dowod or None, odpowiedz_na=odpowiedz_na,
+        )
+        return f"Zapisano odpowiedź do organu nr {nowy_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pismo_odpowiedz", "Odpowiedź do organu", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pismo/odbior")
+def odbior_pisma(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_odebrania: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"data odebrania": data_odebrania})
+        polecenia.zapisz_odbior_pisma(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: odbiór pisma {wpis_id}"),
+            wpis_id=wpis_id, data_odebrania=data_odebrania,
+        )
+        return f"Zapisano odebranie pisma nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pismo_odbior", "Odebranie pisma", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/mdr/schemat")
+def dodaj_mdr_schemat(
+    request: Request,
+    token_operacji: str = Form(""),
+    rola: str = Form(""),
+    zdarzenie: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"rola": rola, "data zdarzenia": zdarzenie})
+        nowy_id = polecenia.zapisz_mdr_schemat(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: schemat podatkowy MDR-1"),
+            rola=rola, data_zdarzenia=zdarzenie, podstawa=podstawa or None,
+        )
+        return f"Zapisano schemat podatkowy nr {nowy_id}."
+
+    return _uruchom_zapis(request, token_operacji, "mdr_schemat", "Schemat podatkowy", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/mdr/stosowanie")
+def dodaj_mdr_stosowanie(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    nsp: str = Form(""),
+    korzysc: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"rok": rok, "NSP": nsp})
+        try:
+            rok_liczba = int(rok.strip())
+        except ValueError:
+            raise NieprawidloweDaneError(f"„{rok}” nie jest rokiem, wpisz np. 2026.", kod="ordynacja.zly_rok")
+        nowy_id = polecenia.zapisz_mdr_stosowanie(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: stosowanie schematu MDR-3"),
+            rok=rok_liczba, nsp=nsp, korzysc=korzysc or None,
+        )
+        return f"Zapisano stosowanie schematu nr {nowy_id}."
+
+    return _uruchom_zapis(request, token_operacji, "mdr_stosowanie", "Stosowanie schematu", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/mdr/przekaz")
+def przekaz_mdr(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_przekazania: str = Form(""),
+) -> Response:
+    def wykonaj(kon) -> str:
+        uzupelnij({"data przekazania": data_przekazania})
+        polecenia.zapisz_przekazanie_mdr(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: przekazanie MDR {wpis_id}"),
+            wpis_id=wpis_id, data_przekazania=data_przekazania,
+        )
+        return f"Zapisano przekazanie informacji MDR nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "mdr_przekaz", "Przekazanie informacji MDR", wykonaj)

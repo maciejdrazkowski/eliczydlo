@@ -154,6 +154,7 @@ from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import pit37 as podatki_pit37
+from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36_ulgi, pit36l_roczny
@@ -207,6 +208,7 @@ from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
 from eliczydlo.uslugi import postepowania as uslugi_postepowania
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
@@ -9515,3 +9517,189 @@ def eksportuj_sprawozdanie_xml(
         sciezka=wynik.sciezka,
         wskazowka_zlozenia=uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs),
     )
+
+
+def zapisz_pelnomocnictwo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    pelnomocnik: str,
+    zakres: str,
+    data_od: str,
+    data_do: str | None = None,
+    numer_crpo: str | None = None,
+) -> int:
+    """„+ Pełnomocnictwo” (ekran korespondencji z urzędem, strona, CLI `ordynacja pelnomocnictwo dodaj`):
+    ta sama funkcja co `uslugi.ordynacja.zapisz_pelnomocnictwo`. Zwraca id wpisu."""
+    return uslugi_ordynacja.zapisz_pelnomocnictwo(
+        conn,
+        kontekst,
+        rodzaj=rodzaj,
+        pelnomocnik=pelnomocnik,
+        zakres=zakres,
+        data_od=data_od,
+        data_do=data_do,
+        numer_crpo=numer_crpo,
+    )
+
+
+def odwolaj_pelnomocnictwo(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_odwolania: str
+) -> None:
+    """„Odwołaj pełnomocnictwo” (ekran, strona, CLI `ordynacja pelnomocnictwo odwolaj`)."""
+    uslugi_ordynacja.odwolaj_pelnomocnictwo(conn, kontekst, wpis_id=wpis_id, data_odwolania=data_odwolania)
+
+
+def lista_pelnomocnictw(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[podatki_ordynacja.Pelnomocnictwo, ...]:
+    """Rejestr pełnomocnictw (ekran, strona i CLI): czysty odczyt."""
+    return tuple(podatki_ordynacja.lista_pelnomocnictw(conn))
+
+
+def zapisz_interpretacje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    znak: str,
+    zakres: str,
+    data_zlozenia: str,
+    dni_wylaczone: int = 0,
+) -> int:
+    """„+ Wniosek o interpretację” (ekran, strona, CLI `ordynacja interpretacja dodaj`): ta sama funkcja
+    co `uslugi.ordynacja.zapisz_interpretacje`. Zwraca id wpisu."""
+    return uslugi_ordynacja.zapisz_interpretacje(
+        conn,
+        kontekst,
+        znak=znak,
+        zakres=zakres,
+        data_zlozenia=data_zlozenia,
+        dni_wylaczone=dni_wylaczone,
+    )
+
+
+def zapisz_doreczenie_interpretacji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_doreczenia: str
+) -> None:
+    """„Wpisz doręczenie interpretacji” (ekran, strona, CLI `ordynacja interpretacja doreczenie`)."""
+    uslugi_ordynacja.zapisz_doreczenie_interpretacji(
+        conn, kontekst, wpis_id=wpis_id, data_doreczenia=data_doreczenia
+    )
+
+
+def zapisz_zmiane_interpretacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_zmiany: str,
+    rozliczenie: str,
+) -> None:
+    """„Wpisz zmianę interpretacji” (ekran, strona, CLI `ordynacja interpretacja zmiana`): od tej daty
+    liczy się ochrona z art. 14k-14m Ordynacji."""
+    uslugi_ordynacja.zapisz_zmiane_interpretacji(
+        conn, kontekst, wpis_id=wpis_id, data_zmiany=data_zmiany, rozliczenie=rozliczenie
+    )
+
+
+def lista_interpretacji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[podatki_ordynacja.Interpretacja, ...]:
+    """Rejestr interpretacji indywidualnych (ekran, strona i CLI): czysty odczyt."""
+    return tuple(podatki_ordynacja.lista_interpretacji(conn))
+
+
+def zapisz_pismo_organu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kierunek: str,
+    organ: str,
+    znak: str,
+    sposob: str,
+    data_zdarzenia: str,
+    data_odebrania: str | None = None,
+    dowod_otrzymania: str | None = None,
+    termin_rodzaj: str | None = None,
+    termin_liczba: int | None = None,
+    odpowiedz_na: int | None = None,
+) -> int:
+    """„+ Pismo” (ekran, strona, CLI `ordynacja pismo dodaj|odpowiedz`): ta sama funkcja co
+    `uslugi.ordynacja.zapisz_pismo_organu`. Zwraca id pisma."""
+    return uslugi_ordynacja.zapisz_pismo_organu(
+        conn,
+        kontekst,
+        kierunek=kierunek,
+        organ=organ,
+        znak=znak,
+        sposob=sposob,
+        data_zdarzenia=data_zdarzenia,
+        data_odebrania=data_odebrania,
+        dowod_otrzymania=dowod_otrzymania,
+        termin_rodzaj=termin_rodzaj,
+        termin_liczba=termin_liczba,
+        odpowiedz_na=odpowiedz_na,
+    )
+
+
+def zapisz_odbior_pisma(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_odebrania: str
+) -> None:
+    """„Wpisz odebranie pisma” (ekran, strona, CLI `ordynacja pismo odbior`)."""
+    uslugi_ordynacja.zapisz_odbior_pisma(conn, kontekst, wpis_id=wpis_id, data_odebrania=data_odebrania)
+
+
+def lista_pism(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[podatki_ordynacja.Pismo, ...]:
+    """Rejestr pism od organu i do organu z terminami (ekran, strona i CLI): czysty odczyt."""
+    return tuple(podatki_ordynacja.lista_pism(conn))
+
+
+def zapisz_mdr_schemat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rola: str,
+    data_zdarzenia: str,
+    podstawa: str | None = None,
+) -> int:
+    """„+ Schemat podatkowy (MDR-1)” (ekran, strona, CLI `ordynacja mdr schemat`): ta sama funkcja co
+    `uslugi.ordynacja.zapisz_mdr_schemat`. Zwraca id wpisu."""
+    return uslugi_ordynacja.zapisz_mdr_schemat(
+        conn, kontekst, rola=rola, data_zdarzenia=data_zdarzenia, podstawa=podstawa
+    )
+
+
+def zapisz_mdr_stosowanie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    nsp: str,
+    korzysc: str | None = None,
+) -> int:
+    """„+ Stosowanie schematu (MDR-3)” (ekran, strona, CLI `ordynacja mdr stosowanie`): ta sama funkcja co
+    `uslugi.ordynacja.zapisz_mdr_stosowanie`. Zwraca id wpisu."""
+    return uslugi_ordynacja.zapisz_mdr_stosowanie(conn, kontekst, rok=rok, nsp=nsp, korzysc=korzysc)
+
+
+def zapisz_przekazanie_mdr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_przekazania: str
+) -> None:
+    """„Wpisz przekazanie MDR” (ekran, strona, CLI `ordynacja mdr przekaz`)."""
+    uslugi_ordynacja.zapisz_przekazanie_mdr(conn, kontekst, wpis_id=wpis_id, data_przekazania=data_przekazania)
+
+
+def lista_mdr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[podatki_ordynacja.Mdr, ...]:
+    """Rejestr informacji MDR (ekran, strona i CLI): czysty odczyt."""
+    return tuple(podatki_ordynacja.lista_mdr(conn))

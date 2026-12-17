@@ -2835,6 +2835,187 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
     return None if wartosc is None else wartosc == "tak"
 
 
+def _polecenie_ordynacja(args: argparse.Namespace) -> int:
+    """`ordynacja pelnomocnictwo|interpretacja|pismo|mdr dodaj|...|lista`: rejestry korespondencji z organem
+    (Ordynacja podatkowa). Wpis robi człowiek, a daty końca i doręczenia liczy `podatki.ordynacja_terminy`.
+    Ta sama usługa co okno i strona (`klienci.polecenia`)."""
+    from eliczydlo.podatki import ordynacja as podatki_ordynacja
+    from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.ordynacja_polecenie == "pelnomocnictwo":
+            if args.pelnomocnictwo_polecenie == "dodaj":
+                id_nowy = uslugi_ordynacja.zapisz_pelnomocnictwo(
+                    conn,
+                    _kontekst(cfg, "ordynacja pelnomocnictwo dodaj"),
+                    rodzaj=args.rodzaj,
+                    pelnomocnik=args.pelnomocnik,
+                    zakres=args.zakres,
+                    data_od=args.od,
+                    data_do=args.do,
+                    numer_crpo=args.crpo,
+                )
+                print(f"Zapisano pełnomocnictwo nr {id_nowy}.")
+            elif args.pelnomocnictwo_polecenie == "odwolaj":
+                uslugi_ordynacja.odwolaj_pelnomocnictwo(
+                    conn,
+                    _kontekst(cfg, f"ordynacja pelnomocnictwo odwolaj {args.id}"),
+                    wpis_id=args.id,
+                    data_odwolania=args.data,
+                )
+                print(f"Odwołano pełnomocnictwo nr {args.id} z dnia {args.data}.")
+            elif args.pelnomocnictwo_polecenie == "lista":
+                for p in podatki_ordynacja.lista_pelnomocnictw(conn):
+                    koniec = (
+                        f"odwołane {p.data_odwolania.isoformat()}" if p.data_odwolania
+                        else f"do {p.data_do.isoformat()}" if p.data_do else "bez końca"
+                    )
+                    print(
+                        f"{p.id}: {p.rodzaj}, pełnomocnik {p.pelnomocnik}, zakres {p.zakres}, "
+                        f"od {p.data_od.isoformat()}, {koniec}, numer CRPO: {p.numer_crpo or 'brak'}"
+                    )
+        elif args.ordynacja_polecenie == "interpretacja":
+            if args.interpretacja_polecenie == "dodaj":
+                id_nowy = uslugi_ordynacja.zapisz_interpretacje(
+                    conn,
+                    _kontekst(cfg, "ordynacja interpretacja dodaj"),
+                    znak=args.znak,
+                    zakres=args.zakres,
+                    data_zlozenia=args.zlozenie,
+                    dni_wylaczone=args.dni_wylaczone,
+                )
+                print(f"Zapisano wniosek o interpretację nr {id_nowy}.")
+            elif args.interpretacja_polecenie == "doreczenie":
+                uslugi_ordynacja.zapisz_doreczenie_interpretacji(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja doreczenie {args.id}"),
+                    wpis_id=args.id,
+                    data_doreczenia=args.data,
+                )
+                print(f"Zapisano doręczenie interpretacji nr {args.id} z dnia {args.data}.")
+            elif args.interpretacja_polecenie == "zmiana":
+                uslugi_ordynacja.zapisz_zmiane_interpretacji(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja zmiana {args.id}"),
+                    wpis_id=args.id,
+                    data_zmiany=args.data,
+                    rozliczenie=args.rozliczenie,
+                )
+                print(f"Zapisano zmianę interpretacji nr {args.id} z dnia {args.data}.")
+            elif args.interpretacja_polecenie == "lista":
+                for i in podatki_ordynacja.lista_interpretacji(conn):
+                    doreczona = i.data_doreczenia.isoformat() if i.data_doreczenia else "brak"
+                    ochrona = f", ochrona do {i.ochrona_do.isoformat()}" if i.ochrona_do else ""
+                    print(
+                        f"{i.id}: znak {i.znak}, złożony {i.data_zlozenia.isoformat()}, "
+                        f"termin wydania {i.termin_wydania.isoformat()} "
+                        f"(wyłączenia art. 139 § 4: {i.dni_wylaczone} dni), doręczona: {doreczona}, "
+                        f"interpretacja milcząca od {i.milczaca_od.isoformat()} (art. 14o), "
+                        f"opłata 40 zł do {i.oplata_do.isoformat()}{ochrona}"
+                    )
+        elif args.ordynacja_polecenie == "pismo":
+            if args.pismo_polecenie == "dodaj":
+                id_nowy = uslugi_ordynacja.zapisz_pismo_organu(
+                    conn,
+                    _kontekst(cfg, "ordynacja pismo dodaj"),
+                    kierunek="od_organu",
+                    organ=args.organ,
+                    znak=args.znak,
+                    sposob=args.sposob,
+                    data_zdarzenia=args.zdarzenie,
+                    data_odebrania=args.odebranie,
+                    termin_rodzaj="dni" if args.termin_dni is not None else
+                    ("miesiace" if args.termin_miesiace is not None else None),
+                    termin_liczba=args.termin_dni if args.termin_dni is not None else args.termin_miesiace,
+                )
+                print(f"Zapisano pismo od organu nr {id_nowy}.")
+            elif args.pismo_polecenie == "odpowiedz":
+                id_nowy = uslugi_ordynacja.zapisz_pismo_organu(
+                    conn,
+                    _kontekst(cfg, f"ordynacja pismo odpowiedz {args.na}"),
+                    kierunek="do_organu",
+                    organ=args.organ,
+                    znak=args.znak,
+                    sposob=args.sposob,
+                    data_zdarzenia=args.nadanie,
+                    dowod_otrzymania=args.dowod,
+                    odpowiedz_na=args.na,
+                )
+                print(f"Zapisano odpowiedź do organu nr {id_nowy}.")
+            elif args.pismo_polecenie == "odbior":
+                uslugi_ordynacja.zapisz_odbior_pisma(
+                    conn,
+                    _kontekst(cfg, f"ordynacja pismo odbior {args.id}"),
+                    wpis_id=args.id,
+                    data_odebrania=args.data,
+                )
+                print(f"Zapisano odebranie pisma nr {args.id} z dnia {args.data}.")
+            elif args.pismo_polecenie == "lista":
+                for w in podatki_ordynacja.lista_pism(conn):
+                    if w.kierunek == "od_organu":
+                        termin = (
+                            f"termin {w.termin_koniec.isoformat()}" if w.termin_koniec else "bez terminu"
+                        )
+                        print(
+                            f"{w.id}: od organu {w.organ}, znak {w.znak}, {w.sposob}, zdarzenie "
+                            f"{w.data_zdarzenia.isoformat()}, doręczone {w.doreczenie.isoformat()}, {termin}"
+                        )
+                    else:
+                        zachowany = {True: "zachowany", False: "nie zachowany", None: "bez terminu"}[w.zachowany]
+                        print(
+                            f"{w.id}: do organu {w.organ}, znak {w.znak}, {w.sposob}, nadane "
+                            f"{w.data_zdarzenia.isoformat()}, na wezwanie {w.odpowiedz_na}, {zachowany}"
+                        )
+        elif args.ordynacja_polecenie == "mdr":
+            if args.mdr_polecenie == "schemat":
+                id_nowy = uslugi_ordynacja.zapisz_mdr_schemat(
+                    conn,
+                    _kontekst(cfg, "ordynacja mdr schemat"),
+                    rola=args.rola,
+                    data_zdarzenia=args.zdarzenie,
+                    podstawa=args.podstawa,
+                )
+                print(f"Zapisano schemat podatkowy nr {id_nowy}.")
+            elif args.mdr_polecenie == "stosowanie":
+                id_nowy = uslugi_ordynacja.zapisz_mdr_stosowanie(
+                    conn,
+                    _kontekst(cfg, "ordynacja mdr stosowanie"),
+                    rok=args.rok,
+                    nsp=args.nsp,
+                    korzysc=args.korzysc,
+                )
+                print(f"Zapisano stosowanie schematu nr {id_nowy}.")
+            elif args.mdr_polecenie == "przekaz":
+                uslugi_ordynacja.zapisz_przekazanie_mdr(
+                    conn,
+                    _kontekst(cfg, f"ordynacja mdr przekaz {args.id}"),
+                    wpis_id=args.id,
+                    data_przekazania=args.data,
+                )
+                print(f"Zapisano przekazanie informacji MDR nr {args.id} z dnia {args.data}.")
+            elif args.mdr_polecenie == "lista":
+                for m in podatki_ordynacja.lista_mdr(conn):
+                    if m.rodzaj == "schemat":
+                        print(
+                            f"{m.id}: schemat, rola {m.rola}, zdarzenie {m.data_zdarzenia.isoformat()}, "
+                            f"termin {m.termin.isoformat()}, przekazano: "
+                            f"{m.przekazano.isoformat() if m.przekazano else 'nie'}"
+                        )
+                    else:
+                        print(
+                            f"{m.id}: stosowanie za {m.rok}, NSP {m.nsp}, korzyść {m.korzysc or 'brak'}, "
+                            f"termin {m.termin.isoformat()}, przekazano: "
+                            f"{m.przekazano.isoformat() if m.przekazano else 'nie'}"
+                        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
     """`podatki postepowanie dodaj|zakoncz|doreczenie|lista`: rejestr kontroli i postępowań podatkowych
     (art. 81b Ordynacji). Wpisuje człowiek, bo program nie zna kontroli urzędu. Gdy wpis
@@ -14969,6 +15150,94 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     spolka_zaliczki_lista_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
 
+    ordynacja_parser = subparsers.add_parser(
+        "ordynacja",
+        help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
+    )
+    ordynacja_sub = ordynacja_parser.add_subparsers(dest="ordynacja_polecenie")
+    ord_pel = ordynacja_sub.add_parser("pelnomocnictwo", help="rejestr pełnomocnictw (PPO-1, PPS-1, KSeF)")
+    ord_pel_sub = ord_pel.add_subparsers(dest="pelnomocnictwo_polecenie")
+    ord_pel_dodaj = ord_pel_sub.add_parser("dodaj", help="wpisz pełnomocnictwo")
+    ord_pel_dodaj.add_argument("--rodzaj", required=True, choices=["ogolne", "szczegolne", "ksef"])
+    ord_pel_dodaj.add_argument("--pelnomocnik", required=True, help="imię, nazwisko albo firma pełnomocnika")
+    ord_pel_dodaj.add_argument("--zakres", required=True, help="sprawy objęte pełnomocnictwem")
+    ord_pel_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    ord_pel_dodaj.add_argument("--do", metavar="RRRR-MM-DD", help="koniec, gdy pełnomocnictwo jest czasowe")
+    ord_pel_dodaj.add_argument(
+        "--crpo", metavar="NUMER", help="numer z Centralnego Rejestru Pełnomocnictw Ogólnych, gdy już nadany"
+    )
+    ord_pel_odwolaj = ord_pel_sub.add_parser("odwolaj", help="wpisz odwołanie pełnomocnictwa")
+    ord_pel_odwolaj.add_argument("--id", required=True, type=int)
+    ord_pel_odwolaj.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pel_sub.add_parser("lista", help="pokaż pełnomocnictwa")
+    ord_int = ordynacja_sub.add_parser("interpretacja", help="rejestr interpretacji indywidualnych (art. 14b-14o)")
+    ord_int_sub = ord_int.add_subparsers(dest="interpretacja_polecenie")
+    ord_int_dodaj = ord_int_sub.add_parser("dodaj", help="wpisz złożony wniosek o interpretację")
+    ord_int_dodaj.add_argument("--znak", required=True, help="znak sprawy nadany przez organ albo nasz")
+    ord_int_dodaj.add_argument("--zakres", required=True, help="stan faktyczny albo zdarzenie przyszłe, w skrócie")
+    ord_int_dodaj.add_argument("--zlozenie", required=True, metavar="RRRR-MM-DD", help="dzień otrzymania wniosku")
+    ord_int_dodaj.add_argument(
+        "--dni-wylaczone",
+        type=int,
+        default=0,
+        metavar="N",
+        help="dni z art. 139 § 4, które nie wliczają się do terminu; bez wpisu termin liczy się bez wyłączeń",
+    )
+    ord_int_doreczenie = ord_int_sub.add_parser("doreczenie", help="wpisz doręczenie interpretacji")
+    ord_int_doreczenie.add_argument("--id", required=True, type=int)
+    ord_int_doreczenie.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD",
+        help="dzień doręczenia; przy e-doręczeniu dzień dowodu wysłania (art. 14d § 2)",
+    )
+    ord_int_zmiana = ord_int_sub.add_parser("zmiana", help="wpisz zmianę, wygaśnięcie albo uchylenie interpretacji")
+    ord_int_zmiana.add_argument("--id", required=True, type=int)
+    ord_int_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_int_zmiana.add_argument("--rozliczenie", required=True, choices=["roczne", "kwartalne", "miesieczne"])
+    ord_int_sub.add_parser("lista", help="pokaż interpretacje i ich terminy")
+    ord_pis = ordynacja_sub.add_parser("pismo", help="pisma od organu i do organu z terminem (art. 12, 150, 144a)")
+    ord_pis_sub = ord_pis.add_subparsers(dest="pismo_polecenie")
+    ord_pis_dodaj = ord_pis_sub.add_parser("dodaj", help="wpisz pismo od organu")
+    ord_pis_dodaj.add_argument("--organ", required=True)
+    ord_pis_dodaj.add_argument("--znak", required=True)
+    ord_pis_dodaj.add_argument(
+        "--sposob", required=True, choices=["bezposrednio", "awizo", "e_doreczenie", "e_us"],
+        help="bezposrednio: data doręczenia; awizo: pierwsze zawiadomienie; e_doreczenie: wpłynięcie; e_us: umieszczenie",
+    )
+    ord_pis_dodaj.add_argument("--zdarzenie", required=True, metavar="RRRR-MM-DD")
+    ord_pis_dodaj.add_argument("--odebranie", metavar="RRRR-MM-DD", help="dzień podjęcia pisma przed upływem okresu")
+    termin = ord_pis_dodaj.add_mutually_exclusive_group()
+    termin.add_argument("--termin-dni", type=int, metavar="N", help="termin do wykonania w dniach od doręczenia")
+    termin.add_argument("--termin-miesiace", type=int, metavar="N", help="termin do wykonania w miesiącach od doręczenia")
+    ord_pis_odpowiedz = ord_pis_sub.add_parser("odpowiedz", help="wpisz nasze pismo do organu na wezwanie z terminem")
+    ord_pis_odpowiedz.add_argument("--na", required=True, type=int, metavar="ID", help="id wezwania z terminem")
+    ord_pis_odpowiedz.add_argument("--organ", required=True)
+    ord_pis_odpowiedz.add_argument("--znak", required=True, help="znak naszego pisma")
+    ord_pis_odpowiedz.add_argument("--sposob", required=True, choices=["placowka", "e_doreczenie"])
+    ord_pis_odpowiedz.add_argument("--nadanie", required=True, metavar="RRRR-MM-DD", help="dzień nadania albo wysłania")
+    ord_pis_odpowiedz.add_argument(
+        "--dowod", metavar="RRRR-MM-DD", help="dowód otrzymania przy wysłaniu elektronicznym (art. 12 § 6 pkt 1)"
+    )
+    ord_pis_odbior = ord_pis_sub.add_parser("odbior", help="wpisz podjęcie pisma przed upływem okresu")
+    ord_pis_odbior.add_argument("--id", required=True, type=int)
+    ord_pis_odbior.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pis_sub.add_parser("lista", help="pokaż pisma, doręczenia i terminy")
+    ord_mdr = ordynacja_sub.add_parser("mdr", help="informacje o schematach podatkowych (art. 86b-86j)")
+    ord_mdr_sub = ord_mdr.add_subparsers(dest="mdr_polecenie")
+    ord_mdr_schemat = ord_mdr_sub.add_parser("schemat", help="MDR-1: schemat do przekazania w 30 dni")
+    ord_mdr_schemat.add_argument("--rola", required=True, choices=["promotor", "korzystajacy"])
+    ord_mdr_schemat.add_argument("--zdarzenie", required=True, metavar="RRRR-MM-DD", help="najwcześniejsze zdarzenie")
+    ord_mdr_schemat.add_argument(
+        "--podstawa", choices=["promotor_nie_wystepuje", "nie_poinformowany", "poinformowany_o_obowiazku"],
+        help="tylko dla korzystającego, art. 86c § 1 pkt 1-3",
+    )
+    ord_mdr_stosowanie = ord_mdr_sub.add_parser("stosowanie", help="MDR-3: korzystanie ze schematu za rok")
+    ord_mdr_stosowanie.add_argument("--rok", required=True, type=int)
+    ord_mdr_stosowanie.add_argument("--nsp", required=True, help="numer schematu podatkowego")
+    ord_mdr_stosowanie.add_argument("--korzysc", metavar="KWOTA", help="korzyść w zł, gdy wystąpiła")
+    ord_mdr_przekaz = ord_mdr_sub.add_parser("przekaz", help="wpisz datę przekazania informacji")
+    ord_mdr_przekaz.add_argument("--id", required=True, type=int)
+    ord_mdr_przekaz.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_mdr_sub.add_parser("lista", help="pokaż informacje MDR i ich terminy")
     podatki_parser = subparsers.add_parser("podatki", help="wyliczenia PIT-36L i dane do DRA")
     podatki_sub = podatki_parser.add_subparsers(dest="podatki_polecenie")
 
@@ -18921,6 +19190,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if cfg_proxy is not None:
             sesja_proxy.ustaw_proxy_jesli_jest_poswiadczenie(cfg_proxy)
 
+    if args.polecenie == "ordynacja":
+        return _polecenie_ordynacja(args)
     if args.polecenie == "zdalnie":
         from eliczydlo.klienci import wykonawca_zdalny
 

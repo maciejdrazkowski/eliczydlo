@@ -1,0 +1,236 @@
+"""Strona „Korespondencja z urzędem” (Ordynacja podatkowa): każdy zapis woła tę samą funkcję co CLI i okno.
+
+Skutek sprawdzany w bazie. Terminy w odpowiedzi liczone ręcznie z przepisu (komentarze przy testach).
+"""
+
+from __future__ import annotations
+
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from eliczydlo.web import operacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, token_formularza, wiersze  # noqa: F401
+
+EKRAN = "/korespondencja-urzedu"
+
+_PISMO = {
+    "organ": "Urząd Skarbowy testowy",
+    "znak": "WSO.1",
+    "sposob": "bezposrednio",
+    "zdarzenie": "2027-03-10",
+    "odebranie": "",
+    "termin_rodzaj": "dni",
+    "termin_liczba": "7",
+}
+
+
+def test_ekran_renderuje_wszystkie_cztery_rejestry(klient, konto, csrf_sesji):
+    odp = klient.get(EKRAN)
+    assert odp.status_code == 200
+    for tekst in (
+        "Pełnomocnictwa (art. 138a-138e Ordynacji)",
+        "Interpretacje indywidualne (art. 14b-14o Ordynacji)",
+        "Pisma od organu i do organu z terminem (art. 12, 144a, 150 Ordynacji)",
+        "Schematy podatkowe MDR (art. 86b, 86c, 86j Ordynacji)",
+    ):
+        assert tekst in odp.text
+
+
+@pokrywa_mutacje("zapisz_pelnomocnictwo")
+def test_pelnomocnictwo_zapisuje_wiersz_i_slad(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{EKRAN}/pelnomocnictwo",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "rodzaj": "ksef",
+            "pelnomocnik": "Anna Testowa",
+            "zakres": "KSeF",
+            "data_od": "2027-01-01",
+            "data_do": "",
+            "numer_crpo": "",
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano pełnomocnictwo nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj, pelnomocnik, data_od, data_do FROM pelnomocnictwo") == [
+        ("ksef", "Anna Testowa", "2027-01-01", None)
+    ]
+
+
+@pokrywa_mutacje("zapisz_pelnomocnictwo")
+def test_pelnomocnictwo_koniec_przed_poczatkiem_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{EKRAN}/pelnomocnictwo",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "rodzaj": "ogolne",
+            "pelnomocnik": "Anna",
+            "zakres": "wszystko",
+            "data_od": "2027-05-01",
+            "data_do": "2027-04-30",
+            "numer_crpo": "",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pelnomocnictwo") == [(0,)]
+
+
+@pokrywa_mutacje("odwolaj_pelnomocnictwo")
+def test_odwolanie_pelnomocnictwa_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/pelnomocnictwo",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rodzaj": "ogolne",
+            "pelnomocnik": "Anna", "zakres": "wszystko", "data_od": "2027-01-01", "data_do": "",
+            "numer_crpo": "",
+        },
+    )
+    odp = klient.post(
+        f"{EKRAN}/pelnomocnictwo/odwolaj",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_odwolania": "2027-06-30",
+        },
+    )
+    assert odp.status_code == 200
+    assert wiersze(ustawienia, "SELECT data_odwolania FROM pelnomocnictwo") == [("2027-06-30",)]
+
+
+@pokrywa_mutacje("zapisz_interpretacje")
+def test_wniosek_o_interpretacje_zapisuje_zlozenie(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{EKRAN}/interpretacja",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "znak": "DKIS-1",
+            "zakres": "VAT", "data_zlozenia": "2027-01-15", "dni_wylaczone": "0",
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano wniosek o interpretację nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT znak, data_zlozenia, dni_wylaczone FROM interpretacja_indywidualna") == [
+        ("DKIS-1", "2027-01-15", 0)
+    ]
+
+
+@pokrywa_mutacje("zapisz_doreczenie_interpretacji")
+def test_doreczenie_interpretacji_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/interpretacja",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "znak": "DKIS-1",
+            "zakres": "VAT", "data_zlozenia": "2027-01-15", "dni_wylaczone": "0",
+        },
+    )
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/doreczenie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_doreczenia": "2027-02-01",
+        },
+    )
+    assert odp.status_code == 200
+    assert wiersze(ustawienia, "SELECT data_doreczenia FROM interpretacja_indywidualna") == [("2027-02-01",)]
+
+
+@pokrywa_mutacje("zapisz_zmiane_interpretacji")
+def test_zmiana_interpretacji_bez_doreczenia_odmawia(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/interpretacja",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "znak": "DKIS-1",
+            "zakres": "VAT", "data_zlozenia": "2027-01-15", "dni_wylaczone": "0",
+        },
+    )
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/zmiana",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_zmiany": "2027-05-10", "rozliczenie": "kwartalne",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT data_zmiany FROM interpretacja_indywidualna") == [(None,)]
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_pismo_od_organu_z_terminem_zapisuje_wiersz(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{EKRAN}/pismo",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **_PISMO},
+    )
+    assert odp.status_code == 200 and "Zapisano pismo od organu nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT kierunek, termin_rodzaj, termin_liczba FROM pismo_organu") == [
+        ("od_organu", "dni", 7)
+    ]
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_odpowiedz_na_wezwanie_bez_terminu_odmawia(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/pismo",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **{**_PISMO, "termin_rodzaj": "", "termin_liczba": ""}},
+    )
+    odp = klient.post(
+        f"{EKRAN}/pismo/odpowiedz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "odpowiedz_na": "1",
+            "organ": "Urząd", "znak": "nasz", "sposob": "placowka", "nadanie": "2027-03-17", "dowod": "",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pismo_organu WHERE kierunek = 'do_organu'") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_odbior_pisma")
+def test_odbior_pisma_z_awizo_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/pismo",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(),
+            **{**_PISMO, "sposob": "awizo", "zdarzenie": "2027-02-01", "termin_rodzaj": "", "termin_liczba": ""},
+        },
+    )
+    odp = klient.post(
+        f"{EKRAN}/pismo/odbior",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1", "data_odebrania": "2027-02-09"},
+    )
+    assert odp.status_code == 200
+    assert wiersze(ustawienia, "SELECT data_odebrania FROM pismo_organu") == [("2027-02-09",)]
+
+
+@pokrywa_mutacje("zapisz_mdr_schemat")
+def test_mdr_schemat_zapisuje_promotora(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{EKRAN}/mdr/schemat",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rola": "promotor",
+            "zdarzenie": "2026-10-01", "podstawa": "",
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano schemat podatkowy nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT rola, data_zdarzenia FROM mdr_informacja") == [("promotor", "2026-10-01")]
+
+
+@pokrywa_mutacje("zapisz_mdr_stosowanie")
+def test_mdr_stosowanie_zapisuje_korzysc_z_przecinkiem(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{EKRAN}/mdr/stosowanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rok": "2026",
+            "nsp": "NSP-123", "korzysc": "1500,5",
+        },
+    )
+    assert odp.status_code == 200
+    assert wiersze(ustawienia, "SELECT rok, nsp, korzysc FROM mdr_informacja") == [(2026, "NSP-123", "1500.50")]
+
+
+@pokrywa_mutacje("zapisz_przekazanie_mdr")
+def test_przekazanie_mdr_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/mdr/stosowanie",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rok": "2026", "nsp": "NSP-1", "korzysc": ""},
+    )
+    odp = klient.post(
+        f"{EKRAN}/mdr/przekaz",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1", "data_przekazania": "2027-04-20"},
+    )
+    assert odp.status_code == 200
+    assert wiersze(ustawienia, "SELECT przekazano FROM mdr_informacja") == [("2027-04-20",)]

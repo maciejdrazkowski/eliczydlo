@@ -153,6 +153,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("profile_podatkowe", "profile_podatkowe", "Profile podatkowe", "Kartoteki", TOR_JDG, "5"),
     EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_JDG, "5"),
     EkranGui("kartoteka_placowa", "kartoteka_placowa", "Osoby i umowy", "Kartoteki", TOR_OBA, "5"),
+    EkranGui("korespondencja_urzedu", "korespondencja_urzedu", "Korespondencja z urzędem", "Kartoteki", TOR_OBA, "5"),
     EkranGui("import_historii", "import_historii", "Import historii", "Kartoteki", TOR_OBA, "5"),
     EkranGui("lista_plac", "lista_plac", "Lista płac", "Płace", TOR_OBA, "5b"),
     EkranGui("dra_rca_platnika", "dra_rca_platnika", "DRA i RCA płatnika", "Płace", TOR_OBA, "5c"),
