@@ -294,6 +294,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.estonski:Zawiadomienie",
     "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
     "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
+    "eliczydlo.uslugi.zawieszenie:Zawieszenie",
     "eliczydlo.uslugi.zus:PlikZgloszeniaKedu",
     "eliczydlo.wyposazenie.model:Wyposazenie",
 )

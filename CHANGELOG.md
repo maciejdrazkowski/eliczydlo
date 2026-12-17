@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Przekształcenie w spółkę na Skrzynce pracy, w bazie spółki: wpis daty do KRS w oknie (sekcja „Przekształcenie w spółkę”) i na stronie, ta sama usługa co `przeksztalcenie zapisz`. Na stronie zapis wymaga pisemnego potwierdzenia `ZAPISZ WPIS PRZEKSZTAŁCENIA`. Wariant JDG zostaje na Remanentach.
+- Lista okresów zawieszenia na Skrzynce pracy, dla CEIDG i KRS, z usuwaniem wybranego okresu. W oknie usunięcie idzie po pytaniu tak/nie, na stronie po pisemnym potwierdzeniu `USUŃ ZAWIESZENIE`. Ta sama usługa co `podatki zawieszenie usun`.
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
 - Rejestr umów i polis (`umowy dodaj`, `umowy zamknij`) na stronie Dokumenty: umowa ze skanem (PDF albo obraz, do 1 MiB) trafia do rejestru dokumentów, zamknięcie po numerze przestaje przypominać o umowie w Skrzynce. Ta sama usługa co CLI.
 - Kartoteka pozycji na stronie Faktury sprzedaży: dodanie definicji, zmiana ceny, aktywacja i dezaktywacja (`pozycje dodaj|cena|aktywuj|dezaktywuj`). Wycofana pozycja nie zmienia wystawionych faktur.

@@ -101,10 +101,13 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaPrzeksztalcenia
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka
+from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
@@ -115,6 +118,10 @@ _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
 _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
+_POL_ZAWIESZENIA = "skrzynka_zawieszenia"
+_POL_USUN_ZAWIESZENIE = "skrzynka_usun_zawieszenie"
+_KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa")
+_BRAK_ZAWIESZEN = "Brak wpisanych zawieszeń działalności."
 _POL_OGLOSZENIE = "skrzynka_ogloszenie_likwidacji"
 
 
@@ -289,6 +296,7 @@ class EkranSkrzynka(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._skrzynka: Skrzynka | None = None
+        self._zawieszenia: tuple[Zawieszenie, ...] = ()
         #: Pozycje POKAZANE w tabeli, w kolejności wierszy — po zawężeniu
         #: zakładką. Wiersz tabeli nie może szukać swojej pozycji po
         #: numerze w `Skrzynka.pozycje`, bo to są dwie różne numeracje,
@@ -382,6 +390,8 @@ class EkranSkrzynka(QWidget):
         self._zdarzenia = self._zbuduj_zdarzenia()
         self._likwidacja = self._zbuduj_likwidacje()
         self._ogloszenie = self._zbuduj_ogloszenie()
+        self._przeksztalcenie = SekcjaPrzeksztalcenia(self._kontekst, self._watek, parent=self, miejsce="skrzynka")
+        self._przeksztalcenie.setVisible(prowadzi_ksiegi_handlowe(self._cfg))
         self._zawieszenie = self._zbuduj_zawieszenie()
 
         self._zbuduj_uklad()
@@ -402,6 +412,8 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_OGLOSZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIA, self._blad_zawieszen)
+        self._watek.router_bledow.zarejestruj(_POL_USUN_ZAWIESZENIE, self._blad_potwierdzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -490,6 +502,7 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.addWidget(self._zdarzenia)
         kolumna_lewa.addWidget(self._likwidacja)
         kolumna_lewa.addWidget(self._ogloszenie)
+        kolumna_lewa.addWidget(self._przeksztalcenie)
         kolumna_lewa.addWidget(self._zawieszenie)
 
         self._prawa = QScrollArea()
@@ -560,6 +573,9 @@ class EkranSkrzynka(QWidget):
             polecenia.pobierz_skrzynke_pracy,
             self._pole_okres.text(),
         )
+        if prowadzi_ksiegi_handlowe(self._cfg):
+            self._przeksztalcenie.odswiez()
+        self._kontekst.wyslij(self._watek, _POL_ZAWIESZENIA, polecenia.lista_zawieszen)
 
     def _zapisz_kalendarz(self) -> None:
         """Otwiera dialog zakresu i zleca eksport. TA SAMA funkcja co CLI
@@ -595,6 +611,10 @@ class EkranSkrzynka(QWidget):
 
     def _wyczysc_widok(self) -> None:
         self._widoczne = ()
+        self._zawieszenia = ()
+        self._tabela_zawieszen.setRowCount(0)
+        self._tabela_zawieszen.setVisible(False)
+        self._zawieszenia_puste.setVisible(False)
         self._tabela.setRowCount(0)
         self._pas_zrodel.clear()
         self._pas_zrodel.setVisible(False)
@@ -605,6 +625,11 @@ class EkranSkrzynka(QWidget):
     # ------------------------------------------------------------------
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        # Sekcja przekształcenia przyjmuje własne odpowiedzi (jej kolejka zleceń), zanim ekran
+        # zapyta swoją kolejkę: inaczej odpowiedź sekcji zostałaby cudzym zleceniem.
+        if self._przeksztalcenie.obsluguje(id_polecenia):
+            self._przeksztalcenie.wynik_gotowy(id_polecenia, wynik)
+            return
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_SKRZYNKA:
@@ -612,6 +637,8 @@ class EkranSkrzynka(QWidget):
             self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KALENDARZ:
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAWIESZENIA:
+            self._pokaz_zawieszenia(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (
             _POL_POTWIERDZ,
             _POL_PKD,
@@ -619,6 +646,7 @@ class EkranSkrzynka(QWidget):
             _POL_LIKWIDACJA,
             _POL_ZAWIESZENIE,
             _POL_OGLOSZENIE,
+            _POL_USUN_ZAWIESZENIE,
         ):
             self._potwierdzono()
 
@@ -1014,7 +1042,25 @@ class EkranSkrzynka(QWidget):
     def _zbuduj_zawieszenie(self) -> QGroupBox:
         """Zawieszenie działalności: spółka wpisuje je do KRS z datą końca, JDG do CEIDG."""
         grupa = QGroupBox("Zawieszenie działalności")
-        formularz = QFormLayout(grupa)
+        uklad = QVBoxLayout(grupa)
+        self._tabela_zawieszen = QTableWidget(0, len(_KOLUMNY_ZAWIESZEN))
+        self._tabela_zawieszen.setHorizontalHeaderLabels(_KOLUMNY_ZAWIESZEN)
+        self._tabela_zawieszen.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_zawieszen.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_zawieszen.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_zawieszen.itemSelectionChanged.connect(self._zawieszenie_zaznaczone)
+        self._tabela_zawieszen.setVisible(False)
+        self._zawieszenia_puste = QLabel(_BRAK_ZAWIESZEN)
+        self._zawieszenia_puste.setWordWrap(True)
+        self._zawieszenia_puste.setVisible(False)
+        self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
+        self._przycisk_usun_zawieszenie.setEnabled(False)
+        self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
+        uklad.addWidget(self._tabela_zawieszen)
+        uklad.addWidget(self._zawieszenia_puste)
+        uklad.addWidget(self._przycisk_usun_zawieszenie)
+        formularz = QFormLayout()
+        uklad.addLayout(formularz)
         self._zawieszenie_od = QLineEdit()
         self._zawieszenie_od.setPlaceholderText("RRRR-MM-DD")
         self._zawieszenie_do = QLineEdit()
@@ -1061,6 +1107,63 @@ class EkranSkrzynka(QWidget):
         # jest nieaktualna: czytamy ją od nowa, zamiast zostawiać znikniętą pozycję.
         self.odswiez()
 
+    def _pokaz_zawieszenia(self, zawieszenia: tuple[Zawieszenie, ...]) -> None:
+        self._zawieszenia = tuple(zawieszenia)
+        self._tabela_zawieszen.setRowCount(len(self._zawieszenia))
+        for wiersz, z in enumerate(self._zawieszenia):
+            do_tekst = z.do.isoformat() if z.do else "odwołania"
+            for kolumna, tekst in enumerate((str(z.id), z.od.isoformat(), do_tekst, z.podstawa)):
+                self._tabela_zawieszen.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._zawieszenia_puste.setText(_BRAK_ZAWIESZEN)
+        self._zawieszenia_puste.setVisible(not self._zawieszenia)
+        self._tabela_zawieszen.setVisible(bool(self._zawieszenia))
+        self._zawieszenie_zaznaczone()
+
+    def _blad_zawieszen(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        # Nieodczytana lista nie jest pusta: napis mówi, że nie wiadomo, a nie że nic nie ma.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._zawieszenia = ()
+        self._tabela_zawieszen.setRowCount(0)
+        self._tabela_zawieszen.setVisible(False)
+        self._zawieszenia_puste.setText("Nie udało się odczytać okresów zawieszenia, więc nie wiadomo, co jest wpisane.")
+        self._zawieszenia_puste.setVisible(True)
+        self._zawieszenie_zaznaczone()
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _zaznaczone_zawieszenie(self) -> Zawieszenie | None:
+        indeksy = self._tabela_zawieszen.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._zawieszenia[wiersz] if wiersz < len(self._zawieszenia) else None
+
+    def _zawieszenie_zaznaczone(self, *_: object) -> None:
+        zaznaczone = self._zaznaczone_zawieszenie() is not None
+        self._przycisk_usun_zawieszenie.setEnabled(zaznaczone and not self._zajety)
+
+    def _usun_zawieszenie(self) -> None:
+        # Usunięcie okresu zmienia to, co program wie o zawieszeniu, więc idzie po potwierdzeniu.
+        zawieszenie = self._zaznaczone_zawieszenie()
+        if self._zajety or zawieszenie is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie zawieszenia",
+            f"Usunąć okres zawieszenia nr {zawieszenie.id} (od {zawieszenie.od.isoformat()})? "
+            "Zapis zostaje w dzienniku zdarzeń.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_ZAWIESZENIE,
+            polecenia.usun_zawieszenie,
+            opis=f"Usunięcie zawieszenia nr {zawieszenie.id}.",
+            zawieszenie_id=zawieszenie.id,
+        )
+
     def _przejdz(self) -> None:
         pozycja = self._zaznaczona
         if pozycja is None or not pozycja.cel_nawigacji:
@@ -1089,6 +1192,7 @@ class EkranSkrzynka(QWidget):
         self._przycisk_potwierdz.setEnabled(not zajety and self._zaznaczona_kalendarzowa())
         self._przycisk_pkd.setEnabled(not zajety and self._zaznaczona_pkd())
         self._przycisk_zdarzenie.setEnabled(not zajety)
+        self._przycisk_usun_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
         if zajety:
             self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")
