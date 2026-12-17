@@ -70,6 +70,14 @@ ETYKIETY_RODZAJOW_ID = {
     "nr_id": "Identyfikator podatkowy spoza UE",
     "brak_id": "Bez NIP (krajowy nabywca bez identyfikatora)",
 }
+#: Rodzaj sprzedaży OSS pozycji (art. 130a-130d ustawy o VAT). Pusty wybór to pozycja bez oznaczenia OSS:
+#: domena odmawia, gdy nabywca jest konsumentem z UE, a w pozostałych przypadkach pozycja idzie jak zwykle.
+ETYKIETY_RODZAJOW_OSS = {
+    "": "wybierz rodzaj",
+    "wsto": "WSTO (wysyłka towarów)",
+    "tbe": "TBE (usługi telekomunikacyjne, nadawcze i elektroniczne)",
+    "poza_oss": "poza OSS (rozliczenie w Polsce)",
+}
 
 
 @dataclass(frozen=True)
@@ -103,6 +111,9 @@ class FormularzFaktury:
                 "cena_netto": str(p["cena_netto"]),
                 "stawka_vat": str(p["stawka_vat"]),
                 "zalacznik_15": "tak" if p["zalacznik_15"] else "nie",
+                "oss_rodzaj": str(p["oss_rodzaj"]),
+                "oss_stawka_panstwa": str(p["oss_stawka_panstwa"]),
+                "oss_zrodlo_stawki": str(p["oss_zrodlo_stawki"]),
             }
             for p in self.pozycje
         ]
@@ -175,13 +186,31 @@ async def formularz_faktury(
     poz_stawka_vat: list[str] = Form([]),
     poz_zalacznik_15: list[str] = Form([]),
     poz_id: list[str] = Form([]),
+    poz_oss_rodzaj: list[str] = Form([]),
+    poz_oss_stawka_panstwa: list[str] = Form([]),
+    poz_oss_zrodlo_stawki: list[str] = Form([]),
 ) -> FormularzFaktury:
     """Zależność FastAPI: pola formularza kreatora jako `FormularzFaktury`."""
     if poz_id:
         pola_formularza = await request.form()
         poz_stawka_vat = [str(pola_formularza.get(f"stawka_{i}", "")) for i in poz_id]
         poz_zalacznik_15 = [str(pola_formularza.get(f"zal15_{i}", "")) for i in poz_id]
-    kolumny = (poz_nazwa, poz_ilosc, poz_jm, poz_cena_netto, poz_stawka_vat, poz_zalacznik_15)
+    # Brak list OSS w żądaniu to brak oznaczenia we wszystkich wierszach, nie wartość domyślna:
+    # domena i tak odmawia tam, gdzie oznaczenie jest wymagane (konsument z UE).
+    oss_rodzaje = poz_oss_rodzaj or [""] * len(poz_nazwa)
+    oss_stawki = poz_oss_stawka_panstwa or [""] * len(poz_nazwa)
+    oss_zrodla = poz_oss_zrodlo_stawki or [""] * len(poz_nazwa)
+    kolumny = (
+        poz_nazwa,
+        poz_ilosc,
+        poz_jm,
+        poz_cena_netto,
+        poz_stawka_vat,
+        poz_zalacznik_15,
+        oss_rodzaje,
+        oss_stawki,
+        oss_zrodla,
+    )
     if len({len(k) for k in kolumny}) != 1:
         raise HTTPException(status_code=400, detail="Wiersze pozycji są niekompletne (różna liczba pól).")
     # Brak waluty, kraju albo rodzaju identyfikatora to odmowa, nie wartość domyślna:
@@ -228,8 +257,11 @@ async def formularz_faktury(
             "cena_netto": cena,
             "stawka_vat": stawka,
             "zalacznik_15": _tak_nie(zal15, "załącznik 15"),
+            "oss_rodzaj": rodzaj.strip(),
+            "oss_stawka_panstwa": stawka_panstwa.strip(),
+            "oss_zrodlo_stawki": zrodlo.strip(),
         }
-        for nazwa, ilosc, jm, cena, stawka, zal15 in zip(*kolumny, strict=True)
+        for nazwa, ilosc, jm, cena, stawka, zal15, rodzaj, stawka_panstwa, zrodlo in zip(*kolumny, strict=True)
     ]
     return FormularzFaktury(
         rok=rok.strip(),

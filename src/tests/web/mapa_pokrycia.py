@@ -198,10 +198,10 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_zera_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     "potwierdz_zakres_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     "zapisz_vat_ue": Wpis("vat_ue", "4"),
-    # VIU-DO (OSS): okno i strona jeszcze nie mają tych operacji, etap otwarty.
-    "zarejestruj_oss": Wpis("vat_ue", "w3"),
-    "ustaw_kurs_ebc_oss": Wpis("vat_ue", "w3"),
-    "zloz_viu_do": Wpis("vat_ue", "w3"),
+    # Procedura OSS (VIU-DO): okno, strona i CLI `oss` wołają te same funkcje; ekran „OSS” w etapie 4.
+    "zarejestruj_oss": Wpis("oss", "4"),
+    "ustaw_kurs_ebc_oss": Wpis("oss", "4"),
+    "zloz_viu_do": Wpis("oss", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
     "ustaw_posrednika_vat_ue": Wpis("vat_ue", "4"),
     "zapisz_wnt_ue": Wpis("vat_ue", "4"),

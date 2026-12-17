@@ -9154,7 +9154,9 @@ def zloz_viu_do(
     )
 
 
-def wydruk_viu_do(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int) -> str:
+def wydruk_viu_do(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int, kontekst: Kontekst
+) -> str:
     """Kwoty VIU-DO za kwartał do przepisania do e-formularza, tekstem. Ten sam tekst idzie do CLI,
     okna i strony. Tylko odczyt."""
     dekl = uslugi_oss.deklaracja(conn, rok, kwartal)
@@ -9162,7 +9164,7 @@ def wydruk_viu_do(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwar
     return uslugi_oss.wydruk_deklaracji(dekl, cfg.firma_nip, termin)
 
 
-def stan_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str) -> str:
+def stan_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kontekst: Kontekst) -> str:
     """Rejestracja, próg i sumy WSTO/TBE na dzień, tekstem. Tylko odczyt."""
     dzien = _data_oss(na_dzien, "na_dzien")
     stan = uslugi_oss.stan(conn, dzien)

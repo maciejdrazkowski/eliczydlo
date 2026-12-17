@@ -7509,7 +7509,7 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
     try:
         if args.oss_polecenie == "stan":
             na_dzien = args.na_dzien or date.today().isoformat()
-            print(polecenia.stan_oss(cfg, conn, na_dzien=na_dzien))
+            print(polecenia.stan_oss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss stan {na_dzien}")))
         elif args.oss_polecenie == "zarejestruj":
             polecenia.zarejestruj_oss(
                 cfg,
@@ -7529,7 +7529,15 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
             )
             print(f"OSS: kurs EBC z {args.dzien} zapisany.")
         elif args.oss_polecenie == "deklaracja":
-            print(polecenia.wydruk_viu_do(cfg, conn, rok=args.rok, kwartal=args.kwartal))
+            print(
+                polecenia.wydruk_viu_do(
+                    cfg,
+                    conn,
+                    rok=args.rok,
+                    kwartal=args.kwartal,
+                    kontekst=_kontekst(cfg, f"oss deklaracja {args.rok}-K{args.kwartal}"),
+                )
+            )
         elif args.oss_polecenie == "zloz":
             id_wpisu = polecenia.zloz_viu_do(
                 cfg,

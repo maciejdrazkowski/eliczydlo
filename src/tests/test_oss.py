@@ -18,6 +18,7 @@ from eliczydlo.oss import model as oss_model
 from eliczydlo.oss import sprzedaz
 from eliczydlo.oss.model import OssPozycja
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -210,7 +211,7 @@ def test_deklaracja_pusty_kwartal_to_deklaracja_zerowa_z_terminem(cfg_i_baza):
     dekl = uslugi_oss.deklaracja(conn, 2027, 2)
     assert dekl.wiersze == ()
     assert dekl.vat_ogolem == Decimal("0")
-    tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=2)
+    tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=2, kontekst=_kontekst())
     assert "Brak sprzedaży" in tekst
     # 31.07.2027 to sobota: termin przesuwa się na poniedziałek 2.08.2027 (art. 130c ust. 3 ustawy o VAT).
     assert "2027-08-02" in tekst
@@ -252,7 +253,7 @@ def test_wydruk_deklaracji_ma_kwoty_termin_i_kurs(cfg_i_baza):
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
     )
-    tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=1)
+    tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=1, kontekst=_kontekst())
     assert "2027-04-30" in tekst
     assert "DE, stawka 19%: netto 2000.00 EUR, VAT 380.00 EUR" in tekst
     assert "Kwota podatku należnego ogółem: 380.00 EUR." in tekst
@@ -420,9 +421,9 @@ def test_polecenia_adaptery_oss_zapisuja_i_czytaja(cfg_i_baza):
         cfg, conn, dzien="2027-03-31", kurs="4,25", zrodlo="test", kontekst=_kontekst()
     )
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
-    tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=1)
+    tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=1, kontekst=_kontekst())
     assert "DE, stawka 19%: netto 2000.00 EUR, VAT 380.00 EUR" in tekst
-    stan = polecenia.stan_oss(cfg, conn, na_dzien="2027-03-31")
+    stan = polecenia.stan_oss(cfg, conn, na_dzien="2027-03-31", kontekst=_kontekst())
     assert "Rejestracja OSS: 2026-12-01" in stan
     assert "Próg przekroczony: nie" in stan
     polecenia.zloz_viu_do(
@@ -551,3 +552,24 @@ def test_wiersz_poleceniowy_przyjmuje_pola_oss_a_nieznane_pole_odmawia():
             [{"nazwa": "Towar", "ilosc": "1", "jm": "szt", "cena_netto": "8000", "stawka_vat": "np I",
               "oss_nieznane": "x"}]
         )
+
+
+def test_pozycja_wsto_idzie_w_k_11_rejestru_vat(cfg_i_baza):
+    """Sprzedaż WSTO w kraju konsumenta to dostawa towarów poza terytorium kraju (§ 10 ust. 1 pkt 2
+    lit. b rozporządzenia MF z 19.12.2019, DU/2019/1988), a w JPK_V7M to pole K_11. Pozycja niesie
+    `np I`, więc 1000,00 zł netto wpada w K_11 i nie wpada w K_10 ani K_19. Oczekiwane wartości
+    liczone ręcznie: netto 1000,00 zł, podstawa w K_11, zero w kolumnach stawek."""
+    cfg, conn = cfg_i_baza
+    faktura_id = _sprzedaz(
+        conn, 1, data="2027-02-10", netto="1000.00", waluta="PLN", kod="DE",
+        stawka_panstwa="19", zrodlo="DE: 19 %",
+    )
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    k_10, k_11, k_13, k_19 = conn.execute(
+        "SELECT k_10, k_11, k_13, k_19 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert Decimal(k_11) == Decimal("1000.00")
+    assert Decimal(k_10 or "0") == 0
+    assert Decimal(k_13 or "0") == 0
+    assert Decimal(k_19 or "0") == 0
