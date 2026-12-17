@@ -67,7 +67,7 @@ from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji, okres_z_napisu
 
 router = APIRouter()
-EKRAN = Ekran(klucz="faktury_zakup", sciezka="/faktury-zakup", pokrywa=("dialogi_ksef",))
+EKRAN = Ekran(klucz="faktury_zakup", sciezka="/faktury-zakup", pokrywa=("dialogi_ksef", "dialogi_vat_kasowy"))
 
 KOLUMNY = (
     Kolumna("nr_ksef", "Nr KSeF"),
