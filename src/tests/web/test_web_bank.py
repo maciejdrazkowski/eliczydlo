@@ -284,6 +284,43 @@ def test_domkniecie_zobowiazania_eur_nizsza_zaplata_zostaje_w_wyciagu(
 # --- upload MT940 ------------------------------------------------------------
 
 
+CSV_WYCIAG = (
+    "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+    "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+    "2026-09-01;2026-09-01;Zaplata FV/2026/1;1230,00;11230,00;"
+    "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF001\n"
+).encode("utf-8")
+RACHUNEK_WLASNY_CSV = "PL27114020040000300201355387"
+
+
+def _wgraj_csv(klient, csrf, tresc, rachunek="", token=TOKEN):
+    return klient.post(
+        "/bank/csv",
+        data={"csrf": csrf, "token_operacji": token, "okres": OKRES, "rachunek": rachunek},
+        files={"plik": ("wyciag.csv", tresc, "text/csv")},
+    )
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow", "importuj_csv_wyciagu")
+def test_upload_csv_importuje_pozycje_i_zapisuje_kopie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wyciąg CSV ze strony: pozycja trafia do `wyciag_pozycja` z typem `csv`, a oryginał zostaje
+    w `bank/wyciagi`. Numer rachunku własnego idzie z formularza, bo eksport go nie ma."""
+    odp = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    assert odp.status_code == 200, odp.text
+    assert "zaimportowane 1" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*), min(typ_zrodla) FROM wyciag_pozycja").fetchone() == (1, "csv")
+    assert [p.name for p in _wyciagi(ustawienia)] == ["wyciag.csv"]
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
+def test_upload_csv_bez_rachunku_odmawia_i_nie_zostawia_kopii(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Eksport bez kolumny rachunku i bez numeru z formularza: odmowa, zero pozycji i zero kopii na dysku."""
+    odp = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, token=TOKEN + "b")
+    assert "komunikat-blad" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 0
+    assert _wyciagi(ustawienia) == []
+
+
 @pokrywa_mutacje("importuj_mt940_i_eksportuj")
 def test_upload_mt940_importuje_pozycje_zapisuje_kopie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     tresc = FIXTURE_20.read_bytes()
@@ -778,6 +815,48 @@ def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_formularza(klient, c
     assert z_kursem.status_code == 200 and "dopasowana" in z_kursem.text
     assert baza_ksiegowa.execute("SELECT kurs_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "4.2500"
     assert baza_ksiegowa.execute("SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == "10.80"
+
+
+def test_rozstrzygniecie_zakupu_z_mpp_bierze_odpowiedz_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path):
+    """Pole `mpp` formularza: faktura podlegająca MPP bez odpowiedzi to odmowa, „nie” zapisuje znacznik 0,
+    a odpowiedź spoza tak/nie to 400 przed zużyciem tokenu."""
+    from eliczydlo.bank import model as bank_model
+    from tests.test_bank_zaplata_mpp import _zakup
+
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL9', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    faktura_id = _zakup(baza_ksiegowa, tmp_path, numer="FZ-WEB", data="2027-01-04")
+    pozycja_id = bank_model.importuj(
+        baza_ksiegowa,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL9",
+                data_waluty="2027-01-05",
+                kwota=Decimal("-24600.00"),
+                opis="przelew za FZ-WEB",
+                zrodlo_pliku="test.sta",
+                typ_zrodla="mt940",
+            )
+        ],
+    ).zaimportowane[0]
+    dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "wybor": "zakup", "faktura_id": str(faktura_id), "kurs": ""}
+
+    bez_odpowiedzi = klient.post("/bank/rozstrzygnij", data={**dane, "token_operacji": TOKEN + "m1"})
+
+    assert "podlega MPP" in bez_odpowiedzi.text
+    assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    z_odpowiedzia = klient.post("/bank/rozstrzygnij", data={**dane, "mpp": "nie", "token_operacji": TOKEN + "m2"})
+
+    assert z_odpowiedzia.status_code == 200 and "dopasowana" in z_odpowiedzia.text
+    assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == 0
+
+    zla = klient.post("/bank/rozstrzygnij", data={**dane, "mpp": "moze", "token_operacji": TOKEN + "m3"})
+
+    assert zla.status_code == 400
 
 
 def test_dopasowanie_wyciagu_pokazuje_uwage_108g_zakupu(klient, csrf_sesji, ustawienia, baza_ksiegowa):

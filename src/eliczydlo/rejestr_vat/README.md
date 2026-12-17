@@ -318,3 +318,5 @@ DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to o
 przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
 bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
 przysługuje. Suma liczy tylko to, co wpisano w programie.
+
+Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) z oznaczeniem MK. Zakup w walucie obcej na metodzie kasowej odmawia wpisu, bo kursu zapłaty program nie zna.

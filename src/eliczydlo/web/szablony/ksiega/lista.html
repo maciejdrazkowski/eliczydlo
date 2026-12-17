@@ -3,7 +3,7 @@
 {% block tytul %}KPiR {{ rok }}{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/ksiega.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Księga przychodów i rozchodów — rok {{ rok }}, tylko do odczytu</p>{% endblock %}
-{% block akcje %}{{ wybor_roku(rok, lata) }}{{ przycisk_pobrania("/ksiega/eksport", token_eksportu, "Eksportuj do CSV", [("rok", rok)]) }}<form method="post" action="/ksiega/korekta-vat" class="formularz-akcji" title="Zmniejsza koszty o VAT odliczony przed utratą zwolnienia z VAT (art. 113 ust. 5 VAT) i wpisuje to do KPiR w miesiącu po utracie"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_korekta_vat }}"><input type="hidden" name="rok" value="{{ rok }}"><button type="submit">Korekta VAT po utracie zwolnienia</button></form>{% endblock %}
+{% block akcje %}{{ wybor_roku(rok, lata) }}{{ przycisk_pobrania("/ksiega/eksport", token_eksportu, "Eksportuj do CSV", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/wydruk", token_wydruku, "Wydruk PDF", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/zamkniecia", token_zamknieci, "Eksport zamknięć") }}<form method="post" action="/ksiega/korekta-vat" class="formularz-akcji" title="Zmniejsza koszty o VAT odliczony przed utratą zwolnienia z VAT (art. 113 ust. 5 VAT) i wpisuje to do KPiR w miesiącu po utracie"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_korekta_vat }}"><input type="hidden" name="rok" value="{{ rok }}"><button type="submit">Korekta VAT po utracie zwolnienia</button></form>{% endblock %}
 {% block tresc %}
 <div class="kafelki kafelki-ksiegi">
   <div class="kafelek">
@@ -19,6 +19,29 @@
     <div class="podpis">Koszty narastająco</div><div class="wartosc" id="kafel-koszty">{{ kafle.koszty }}</div>
   </div>
 </div>
+
+<section aria-labelledby="naglowek-przychod">
+  <div class="karta-naglowek"><h2 id="naglowek-przychod">Zaksięguj przychód bez faktury</h2></div>
+  <p class="przytlumiony">Ręczny wpis przychodu: sprzedaż bez faktury albo przychód z raportu kasy. Miesiącem wpisu jest miesiąc daty zdarzenia.</p>
+  <form method="post" action="/ksiega/przychod">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_przychod }}">
+    <label for="data-zdarzenia-ksiegi">Data zdarzenia</label>
+    <input type="date" id="data-zdarzenia-ksiegi" name="data" required>
+    <label for="nip-ksiegi">NIP kontrahenta</label>
+    <input type="text" id="nip-ksiegi" name="nip" required autocomplete="off">
+    <label for="nazwa-ksiegi">Nazwa kontrahenta</label>
+    <input type="text" id="nazwa-ksiegi" name="nazwa" required autocomplete="off">
+    <label for="opis-ksiegi">Opis zdarzenia</label>
+    <input type="text" id="opis-ksiegi" name="opis" required autocomplete="off">
+    <label for="kwota-ksiegi">Kwota netto (zł)</label>
+    <input type="text" id="kwota-ksiegi" name="kwota" required inputmode="decimal" autocomplete="off" placeholder="1234,56">
+    <label for="dowod-ksiegi">Numer dowodu</label>
+    <input type="text" id="dowod-ksiegi" name="dowod" required autocomplete="off">
+    <label><input type="checkbox" name="potwierdz_9a" value="on"> Zakres usług nie pokrywa się z obowiązkami pracowniczymi (art. 9a ust. 3 ustawy o PIT)</label>
+    <button type="submit" id="przycisk-przychod-ksiegi">Zaksięguj przychód</button>
+  </form>
+</section>
 
 <section aria-labelledby="naglowek-wpisow">
   {% if pusty %}

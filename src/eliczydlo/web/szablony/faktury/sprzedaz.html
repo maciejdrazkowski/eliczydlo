@@ -48,4 +48,21 @@
   </form>
   <div id="wynik-raportu-kasy" aria-live="polite"></div>
 </section>
+
+<section>
+  <h2>Zapłata na metodzie kasowej</h2>
+  <p>Zapłata spoza wyciągu bankowego za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Zapłata z dopasowanego wyciągu wchodzi do rozliczenia sama. Żadne pole nie ma wartości domyślnej: brak id, dnia albo kwoty to odmowa.</p>
+  <form method="post" action="/faktury-sprzedaz/zaplata-kasowa" hx-post="/faktury-sprzedaz/zaplata-kasowa" hx-target="#wynik-zaplaty-kasowej">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zaplata_kasowa }}">
+    <label for="zk_faktura">Id faktury (jak w poleceniu `podatki vat-kasowy zaplata --faktura`)</label>
+    <input type="text" id="zk_faktura" name="faktura_id" inputmode="numeric" required>
+    <label for="zk_data">Dzień otrzymania zapłaty</label>
+    <input type="date" id="zk_data" name="data_zaplaty" required>
+    <label for="zk_kwota">Kwota brutto w zł</label>
+    <input type="text" id="zk_kwota" name="kwota" inputmode="decimal" required>
+    <button type="submit">Zapisz zapłatę</button>
+  </form>
+  <div id="wynik-zaplaty-kasowej" aria-live="polite"></div>
+</section>
 {% endblock %}

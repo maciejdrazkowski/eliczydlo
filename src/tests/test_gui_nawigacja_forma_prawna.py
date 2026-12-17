@@ -640,3 +640,43 @@ def test_dialog_jpk_nazywa_bramke_mf_zamiast_ksef(qtbot, srodowisko):
     else:
         assert "NIEODWRACALNA" in teksty
         assert "bez mocy złożenia" not in teksty
+
+
+def test_csv_obrotow_i_ksiegi_konta_wola_te_same_adaptery_co_cli(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Przyciski CSV na ekranie Obroty i salda wołają `zapisz_zestawienie_obrotow_csv` i
+    `zapisz_ksiege_glowna_csv`, czyli te same funkcje co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
+    Pusty numer konta nie wywołuje adaptera."""
+    from eliczydlo.gui import polecenia
+    from eliczydlo.gui.screens import ksiegi_obroty_salda as obroty_modul
+
+    _jdg, spolka, _rejestr = dwie_formy
+    _zasiej_ksiegi(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    wolania: list[tuple[str, dict]] = []
+
+    def _spy_zestawienie(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(("zestawienie", kwargs))
+        return Path("zestawienie.csv")
+
+    def _spy_ksiega(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(("ksiega", kwargs))
+        return Path("ksiega.csv")
+
+    monkeypatch.setattr(polecenia, "zapisz_zestawienie_obrotow_csv", _spy_zestawienie)
+    monkeypatch.setattr(polecenia, "zapisz_ksiege_glowna_csv", _spy_ksiega)
+    monkeypatch.setattr(obroty_modul.QMessageBox, "information", staticmethod(lambda *_a, **_k: None))
+    monkeypatch.setattr(obroty_modul.QMessageBox, "warning", staticmethod(lambda *_a, **_k: None))
+    try:
+        obroty = okno._ekran_obroty_salda
+        assert obroty is not None
+        with pomost_zadan.czekaj_na(qtbot, obroty_modul._POL_ZAPISZ_CSV, timeout=10000):
+            obroty._zapisz_csv()
+        obroty._konto.setText("  ")
+        obroty._zapisz_ksiege()
+        obroty._konto.setText("200")
+        with pomost_zadan.czekaj_na(qtbot, obroty_modul._POL_ZAPISZ_KSIEGE, timeout=10000):
+            obroty._zapisz_ksiege()
+        assert wolania == [("zestawienie", {}), ("ksiega", {"konto_numer": "200"})]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

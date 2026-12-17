@@ -68,9 +68,10 @@ from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, nazwa_bledu
+from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, PodatkiError, nazwa_bledu
 from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 
 __all__ = [
     "OfflinePrzypadek",
@@ -315,14 +316,45 @@ def _sprawdz_zgodnosc_serii(
             kod="faktury.wystaw_faktury")
 
 
-def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, dzien: date) -> None:
-    """Faktura nie wychodzi z programu, gdy podatnik rozlicza się metodą kasową (art. 21
-    ust. 1 ustawy o VAT) albo program nie zna tej odpowiedzi. Odmowa przed rezerwacją numeru."""
-    zdanie = podatki_profil.komunikat_metody_kasowej(
-        podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
-    )
-    if zdanie is not None:
-        raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
+def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury) -> bool:
+    """Czy faktura idzie na metodzie kasowej (art. 21 ust. 1 ustawy o VAT), zwraca P_16 = 1.
+
+    Brak odpowiedzi w profilu to odmowa: program nie wie, czy podatnik rozlicza się kasowo.
+    Przy metodzie kasowej odmowa, gdy profil nie jest kwartalny, podatnik przekroczył limit małego
+    podatnika, faktura nie jest w PLN, to korekta albo nabywca nie jest znany z wykazu. Te
+    sprawdzenia biegną przed rezerwacją numeru (reguła twarda 8)."""
+    dzien = probe.data_sprzedazy
+    metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
+    if metoda is not True:
+        zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+        if zdanie is not None:
+            raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
+        return False
+    try:
+        podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien)
+    except PodatkiError as blad:
+        raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad
+    if probe.waluta != "PLN":
+        raise FakturyError(
+            "Faktury nie wystawiono. Faktura na metodzie kasowej w walucie obcej nie jest jeszcze "
+            "rozliczana: podatek liczy się w złotych po kursie z dnia wykonania, a program tego "
+            "nie wylicza.",
+            kod="faktury.metoda_kasowa_waluta",
+        )
+    if probe.korekta is not None:
+        raise FakturyError(
+            "Faktury nie wystawiono. Korekta faktury na metodzie kasowej nie jest jeszcze rozliczana.",
+            kod="faktury.metoda_kasowa_korekta",
+        )
+    if probe.nabywca.rodzaj_id != "brak_id":
+        if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip) is None:
+            raise FakturyError(
+                "Faktury nie wystawiono. Metoda kasowa: nie wiadomo, czy nabywca jest czynnym podatnikiem "
+                "VAT. Sprawdź NIP nabywcy w wykazie (kontrahenci), od tego zależy termin 180 dni "
+                "(art. 21 ust. 1 pkt 2 ustawy o VAT).",
+                kod="faktury.metoda_kasowa_nabywca",
+            )
+    return True
 
 
 def wystaw(
@@ -429,7 +461,14 @@ def wystaw(
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
-    _sprawdz_metode_kasowa_faktury(conn, probe.data_wystawienia)
+    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe)
+    if metoda_kasowa and seria in ("ZAL", "ROZ"):
+        raise FakturyError(
+            "Faktury nie wystawiono. Faktura zaliczkowa albo rozliczeniowa na metodzie kasowej nie jest "
+            "jeszcze rozliczana (obowiązek przy zaliczce idzie z zapłaty, art. 19a ust. 8).",
+            kod="faktury.metoda_kasowa_zaliczka",
+        )
+    probe = replace(probe, metoda_kasowa=metoda_kasowa)
     _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
     oss_sprzedaz.sprawdz_sprzedaz(conn, probe)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
@@ -460,7 +499,7 @@ def wystaw(
                 dane_po={"faktura_id": szkic.id, "nabywca_nip": nabywca_nip},
             )
 
-    dane = zbuduj_dane(szkic.numer)
+    dane = replace(zbuduj_dane(szkic.numer), metoda_kasowa=metoda_kasowa)
     if dane.numer != szkic.numer:
         raise FakturyError(
             f"Numer w DaneFaktury ({dane.numer!r}) nie zgadza się z numerem "

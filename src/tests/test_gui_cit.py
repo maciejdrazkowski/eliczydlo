@@ -1035,3 +1035,31 @@ def test_usuniecie_korekty_bez_potwierdzenia_nie_wola_adaptera(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_wydruk_zestawienia_rocznego_wola_adapter_z_okresem_z_listy(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Przycisk wydruku zestawienia zleca `zapisz_wydruk_ewidencji_rocznej_cit` z okresem wybranym
+    na liście (nie z wartości domyślnej) przez prawdziwy `WatekBazy`; ten sam adapter co CLI `cit roczne --wydruk`."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[int] = []
+
+    def _spy_adapter(cfg, conn, *, kontekst, okres_id):
+        wolania.append(okres_id)
+        return Path("zestawienie.md")
+
+    monkeypatch.setattr(polecenia, "zapisz_wydruk_ewidencji_rocznej_cit", _spy_adapter)
+    monkeypatch.setattr(cit_modul.QMessageBox, "information", staticmethod(lambda *_a, **_k: None))
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._lista_okresow.addItem("2026", 7)
+        ekran._lista_okresow.setCurrentIndex(ekran._lista_okresow.count() - 1)
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_WYDRUK_ROCZNE, timeout=10000):
+            ekran._zapisz_wydruk_roczne()
+        assert wolania == [7]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
