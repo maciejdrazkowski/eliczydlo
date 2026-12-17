@@ -1577,25 +1577,30 @@ def _kwota_grosze(tekst: str, pole: str) -> Decimal:
     return kwota
 
 
+def _podstawa_z_etatu(conn: sqlite3.Connection, umowa: UmowaPlacowa, pierwszy: date) -> Decimal | None:
+    """Podstawa emerytalna i rentowa z etatu za miesiąc listy z kartoteki podstaw tej osoby.
+    Kartoteka jest jedynym źródłem tej kwoty: ta sama osoba, którą składki z działalności
+    czytają pod swoim numerem. Zlecenie bez zbiegu jej nie czyta."""
+    if umowa.oswiadczenie != "zbieg_z_etatem":
+        return None
+    return podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=umowa.ubezpieczony_id, miesiac=pierwszy.strftime("%Y-%m")
+    )
+
+
 def _sprawdz_zbieg(umowa: UmowaPlacowa, podstawa_etatu: Decimal | None, pierwszy: date) -> None:
     """Zbieg z etatem (art. 9 ust. 1a u.s.u.s.): zlecenie niesie tylko zdrowotną, gdy podstawa
     emerytalna i rentowa z etatu za miesiąc nie jest niższa od minimalnego wynagrodzenia. Warunek
     sprawdza ta sama funkcja, którą czytają składki z działalności, więc obie drogi odmawiają tak samo."""
-    miesiac = pierwszy.strftime("%Y-%m")
     if umowa.oswiadczenie != "zbieg_z_etatem":
-        if podstawa_etatu is not None:
-            raise NieprawidloweDaneError(
-                "Podstawa z etatu dotyczy wyłącznie zlecenia w zbiegu z etatem (art. 9 ust. 1a "
-                "u.s.u.s.). Ta umowa nie ma takiego oświadczenia.",
-                kod="place.zbieg",
-            )
         return
+    miesiac = pierwszy.strftime("%Y-%m")
     if podstawa_etatu is None:
         raise NieprawidloweDaneError(
-            f"Umowa nr {umowa.id} ma zbieg z etatem, a pozycja za {miesiac} nie ma podstawy "
-            "emerytalnej i rentowej z etatu u innego płatnika. Podaj ją w polu "
-            "„podstawa z etatu” (CLI: `--podstawa-etatu`): bez niej program nie wie, czy zlecenie "
-            "podlega też emerytalnemu i rentowym.",
+            f"Umowa nr {umowa.id} ma zbieg z etatem, a kartoteka podstaw osoby nr "
+            f"{umowa.ubezpieczony_id} nie ma podstawy emerytalnej i rentowej z etatu za {miesiac}. "
+            "Bez niej program nie wie, czy zlecenie podlega też emerytalnemu i rentowym. Wpisz ją: "
+            f"`podatki podstawa-etatu --ubezpieczony {umowa.ubezpieczony_id} --od {miesiac} --kwota KWOTA`.",
             kod="place.zbieg",
         )
     try:
@@ -1603,7 +1608,7 @@ def _sprawdz_zbieg(umowa: UmowaPlacowa, podstawa_etatu: Decimal | None, pierwszy
     except PodatkiError as blad:
         if blad.kod != "podatki.zakres_skladek_nieobslugiwany":
             raise
-        # Komunikat z K2.10 jest o działalności; tu chodzi o zlecenie na liście płac.
+        # Komunikat warunku dotyczy składek z działalności; tu chodzi o zlecenie na liście płac.
         raise NieprawidloweDaneError(
             f"Podstawa z etatu {podstawa_etatu} zł za {miesiac} jest niższa niż minimalne "
             "wynagrodzenie (art. 18 ust. 4 pkt 5a): wtedy zlecenie podlega też emerytalnemu i "
@@ -2040,7 +2045,6 @@ def dodaj_pozycje_listy_plac(
     umowa_id: int,
     brutto_tekst: str,
     data_rachunku_tekst: str | None = None,
-    podstawa_etatu_tekst: str | None = None,
     godziny_tekst: str | None = None,
     natura_tekst: str = "",
     samochod: str | None = None,
@@ -2053,8 +2057,9 @@ def dodaj_pozycje_listy_plac(
     w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
     samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
     w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
-    `podstawa_etatu_tekst` (zbieg z etatem) i `godziny_tekst` (zlecenie) są wejściem pozycji,
-    wymaganym tylko tam, gdzie przepis je wymaga. Pusta kwota to zero. Odmowy: lista
+    `godziny_tekst` (zlecenie) jest wejściem pozycji, wymaganym tylko tam, gdzie przepis je wymaga.
+    Podstawa z etatu (zbieg z etatem) idzie z kartoteki podstaw osoby, nie z wejścia pozycji.
+    Pusta kwota to zero. Odmowy: lista
     zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, brak stopy, brak
     reguły na rok, 30-krotność narastająco, data rachunku przy wynagrodzeniu pracownika,
     zasiłek w pozycji ryczałtowej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
@@ -2110,11 +2115,6 @@ def dodaj_pozycje_listy_plac(
                 "więc pozycja pracownika nie ma rachunku.",
                 kod="place.ksiegowanie",
             )
-    podstawa_etatu = (
-        None
-        if podstawa_etatu_tekst is None or not podstawa_etatu_tekst.strip()
-        else _kwota_grosze(podstawa_etatu_tekst, "Podstawa z etatu")
-    )
     godziny = (
         None if godziny_tekst is None or not godziny_tekst.strip() else _kwota_grosze(godziny_tekst, "Godziny")
     )
@@ -2130,6 +2130,7 @@ def dodaj_pozycje_listy_plac(
         # Ekwiwalent za urlop (art. 171 § 4 Kodeksu pracy) to wynagrodzenie tej wypłaty: składki i zaliczka liczą się od sumy.
         brutto += ekwiwalent.kwota
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    podstawa_etatu = _podstawa_z_etatu(conn, umowa, pierwszy)
     natura_kwota = _kwota(natura_tekst, "Natura") if natura_tekst.strip() else Decimal("0")
     autorskie = _kwota(autorskie_tekst, "Udział z praw autorskich") if autorskie_tekst.strip() else Decimal("0")
     samochod_dni: int | None = None
@@ -2182,7 +2183,6 @@ def dodaj_pozycje_listy_plac(
                 umowa_id=umowa_id,
                 kwoty=kwoty,
                 data_rachunku=data_rachunku,
-                podstawa_etatu=podstawa_etatu,
                 godziny=godziny,
                 dni_przepracowane=dni_przepracowane,
             )

@@ -7,16 +7,35 @@ Test od strony właściciela: polecenie przez `main(argv)`, asercje na wiersz w
 from __future__ import annotations
 
 import io
+from datetime import date
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_cli_parytet_polecenia import _dziennik, _uruchom, _zapytaj, _zbuduj_repo
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     return _zbuduj_repo(tmp_path)
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> tuple[Path, Path]:
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    return wynik.plik_config, wynik.sciezka_bazy
 
 
 def _osoba(repo: Path, monkeypatch: pytest.MonkeyPatch) -> int:
@@ -94,3 +113,30 @@ def test_dodanie_bez_od_albo_kwoty_to_odmowa_z_poleceniem(repo, monkeypatch, cap
     assert _uruchom(repo, "podatki", "podstawa-etatu", "--ubezpieczony", str(osoba)) == 1
     assert "--od RRRR-MM i --kwota KWOTA" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT id FROM podstawa_etatu") == []
+
+
+def test_podstawa_etatu_dla_spolki_zapisuje_okno_przez_cli(spolka: tuple[Path, Path]) -> None:
+    """Zleceniobiorca spółki w zbiegu z etatem: kartoteka podstaw jest o osobie, więc
+    `podatki podstawa-etatu` zapisuje okno także przy formie spółki. Brama KPiR by tę
+    komendę odmówiła, a zbieg spółki bez tej podstawy nie przechodzi."""
+    plik, sciezka_bazy = spolka
+    conn = db.polacz(sciezka_bazy)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112345", rola="pracownik"
+    )
+    conn.commit()
+    conn.close()
+
+    assert main([
+        "--config", str(plik), "podatki", "podstawa-etatu", "--ubezpieczony", str(osoba),
+        "--od", "2027-01", "--kwota", "4950,00",
+    ]) == 0
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        okna = conn.execute(
+            "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in okna] == [(osoba, "2027-01", None, "4950.00")]

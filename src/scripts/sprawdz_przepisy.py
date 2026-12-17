@@ -135,6 +135,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
     "DU/1995/702": AktBazowy("ustawa o zasadach ewidencji i identyfikacji podatników i płatników"),
     "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców"),
+    "DU/2018/2215": AktBazowy("ustawa o pracowniczych planach kapitałowych"),
+    "DU/2025/1299": AktBazowy("rozporządzenie o prowadzeniu podatkowej księgi przychodów i rozchodów"),
     # Ustawa ramowa: wartości przychodzą z rozporządzeń pod jej podstawą.
     "DU/2002/1679": AktBazowy("ustawa o minimalnym wynagrodzeniu za pracę"),
     "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia"),

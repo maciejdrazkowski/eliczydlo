@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 
@@ -65,8 +66,8 @@ class Termin:
 #: Osobna pozycja od zaliczki PIT-36L, bo to dwa obowiązki w dwóch
 #: urzędach, z osobnym śladem złożenia (rejestr `zlozenie`, kanał
 #: `zus_dra`).
-REGULA_DRA: tuple[int, str] = (
-    20,
+REGULA_DRA: tuple[str, str] = (
+    rejestr_regul.DRA_DZIEN_POZOSTALI,
     "ZUS DRA i składka zdrowotna za poprzedni miesiąc",
 )
 #: (dzień miesiąca, opis) — ZUS DRA i RCA płatnika z OSOBOWOŚCIĄ PRAWNĄ:
@@ -84,15 +85,15 @@ REGULA_DRA: tuple[int, str] = (
 #: prowadząca pełne księgi rachunkowe nadal składa do 20., spółka z o.o.
 #: do 15. Tego wyboru tu nie ma, bo ten moduł nie pyta o cechy podmiotu;
 #: dobór reguły robi warstwa usług (`uslugi.zus.regula_dra_terminu`).
-REGULA_DRA_OSOBY_PRAWNEJ: tuple[int, str] = (
-    15,
+REGULA_DRA_OSOBY_PRAWNEJ: tuple[str, str] = (
+    rejestr_regul.DRA_DZIEN_OSOBY_PRAWNEJ,
     "ZUS DRA i RCA za poprzedni miesiąc",
 )
 
 #: (dzień miesiąca, opis) — zaliczka PIT-36L, art. 44 ust. 6 ustawy o PIT.
 #: Miesięcznej deklaracji nie ma, obowiązkiem jest sama wpłata.
-REGULA_ZALICZKA_PIT: tuple[int, str] = (
-    20,
+REGULA_ZALICZKA_PIT: tuple[str, str] = (
+    rejestr_regul.ZALICZKA_PIT_DZIEN,
     "Zaliczka PIT-36L za poprzedni miesiąc",
 )
 
@@ -107,16 +108,16 @@ REGULA_ZALICZKA_PIT: tuple[int, str] = (
 # zna i znać nie może, więc zostaje w nim sam DZIEŃ
 #: miesiąca; miesiące wybiera `uslugi.skrzynka` i podaje gotowe terminy
 #: jednorazowe.
-REGULA_ZALICZKA_CIT: tuple[int, str] = (
-    20,
+REGULA_ZALICZKA_CIT: tuple[str, str] = (
+    rejestr_regul.ZALICZKA_CIT_DZIEN,
     "Zaliczka CIT",
 )
 
 #: (dzień miesiąca, opis) — JPK_V7 i wpłata VAT; ten sam termin dla
 #: każdego czynnego podatnika VAT, bez względu na to, jaką księgę
 #: prowadzi.
-REGULA_JPK_VAT: tuple[int, str] = (
-    25,
+REGULA_JPK_VAT: tuple[str, str] = (
+    rejestr_regul.JPK_VAT_DZIEN,
     "JPK_V7 i wpłata VAT za poprzedni miesiąc (dotyczy okresu, w którym "
     "firma jest czynnym podatnikiem VAT)",
 )
@@ -128,8 +129,8 @@ REGULA_JPK_VAT: tuple[int, str] = (
 #: Wpłata VAT w tych miesiącach NIE istnieje — przy kwartale jest JEDNA
 #: wpłata za kwartał (art. 103 ust. 2, zaliczki miesięczne z ust. 2a-2g
 #: uchylone) — dlatego reguła mówi tylko o pliku.
-REGULA_JPK_V7K_EWIDENCJA: tuple[int, str] = (
-    25,
+REGULA_JPK_V7K_EWIDENCJA: tuple[str, str] = (
+    rejestr_regul.JPK_V7K_EWIDENCJA_DZIEN,
     "Plik JPK_V7K (ewidencja miesiąca kwartału) za poprzedni miesiąc — deklaracja "
     "kwartalna pójdzie w pliku za ostatni miesiąc kwartału (bez wpłaty VAT w tym "
     "miesiącu)",
@@ -138,8 +139,8 @@ REGULA_JPK_V7K_EWIDENCJA: tuple[int, str] = (
 #: (dzień miesiąca, opis) — plik JPK_V7K za OSTATNI miesiąc kwartału: plik
 #: z deklaracją kwartalną PLUS jedyna wpłata VAT za kwartał (art. 109 ust. 3c
 #: i art. 103 ust. 2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).
-REGULA_JPK_V7K_KWARTAL: tuple[int, str] = (
-    25,
+REGULA_JPK_V7K_KWARTAL: tuple[str, str] = (
+    rejestr_regul.JPK_V7K_KWARTAL_DZIEN,
     "Plik JPK_V7K z deklaracją kwartalną i wpłata VAT za kwartał — termin 25. dnia "
     "miesiąca następującego po kwartale",
 )
@@ -148,10 +149,29 @@ REGULA_JPK_V7K_KWARTAL: tuple[int, str] = (
 #: miesiąca NASTĘPUJĄCEGO po miesiącu powstania obowiązku. Dotyczy miesiąca,
 #: w którym były WDT albo usługi art. 28b na rzecz podatnika UE (program sprawdza
 #: to w `uslugi.vat_ue`, nie w katalogu). Termin liczy `termin_vat_ue`.
-REGULA_VAT_UE: tuple[int, str] = (
-    25,
+REGULA_VAT_UE: tuple[str, str] = (
+    rejestr_regul.VAT_UE_DZIEN,
     "VAT-UE za poprzedni miesiąc (WDT, usługi art. 28b na rzecz podatnika UE)",
 )
+
+
+def _liczba_z_rejestru(klucz: str, okres_od: date) -> int:
+    """Dzień miesiąca albo liczba dni z rejestru dla terminu, wg reguły obowiązującej
+    pierwszego dnia okresu, za który termin."""
+    return int(rejestr_regul.wartosc(klucz, okres_od))
+
+
+def dzien_terminu(regula: tuple[str, str], okres_od: date) -> int:
+    """Dzień miesiąca terminu `regula` z rejestru na `okres_od` (pierwszy dzień okresu,
+    za który termin). Przepis zmienia dzień, więc nie jest stałą modułu."""
+    return _liczba_z_rejestru(regula[0], okres_od)
+
+
+def _poczatek_okresu_przed(rok: int, miesiac: int) -> date:
+    """Pierwszy dzień okresu, którego termin wypada w miesiącu `rok`-`miesiac`: okres to
+    miesiąc poprzedni."""
+    rok_o, miesiac_o = (rok - 1, 12) if miesiac == 1 else (rok, miesiac - 1)
+    return date(rok_o, miesiac_o, 1)
 
 
 def termin_vat_ue(okres: str) -> Termin:
@@ -160,30 +180,29 @@ def termin_vat_ue(okres: str) -> Termin:
     terminy ustawowe (`przesun_na_dzien_roboczy`)."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
-    ustawowa = date(rok_t, miesiac_t, REGULA_VAT_UE[0])
+    ustawowa = date(rok_t, miesiac_t, _liczba_z_rejestru(rejestr_regul.VAT_UE_DZIEN, date(rok, miesiac, 1)))
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis=REGULA_VAT_UE[1],
         data_ustawowa=ustawowa,
     )
 
+def dni_na_wycene_spisu(koniec_spisu: date) -> int:
+    """Wycena spisu z natury: najpóźniej tyle dni od zakończenia spisu (§ 22 ust. 7 rozporządzenia
+    o KPiR, DU/2025/1299). Liczba z rejestru na dzień zakończenia spisu, a nie dzień wyceny."""
+    return _liczba_z_rejestru(rejestr_regul.WYCENA_SPISU_DNI, koniec_spisu)
+
+
 #: Zaliczki PIT płatnika (art. 38 ust. 1, art. 42 ust. 1 ustawy o PIT, t.j. Dz.U. 2026
 #: poz. 592): do 20. dnia miesiąca następującego po miesiącu wypłaty, na mikrorachunek
-#: podatkowy. Dzień 20. jest stały; przesunięcie na dzień roboczy jak przy pozostałych
-#: terminach ustawowych (`przesun_na_dzien_roboczy`).
-REGULA_PIT4_DZIEN = 20
-
-#: Wycena spisu z natury: najpóźniej 14 dni od zakończenia spisu (rozporządzenie DU/2025/1299,
-#: § 22 ust. 7). Termin liczy od dnia zakończenia spisu, a nie od dnia wyceny.
-DNI_NA_WYCENE_SPISU = 14
-
-
+#: podatkowy. Dzień jest w rejestrze (`rejestr_regul.PIT4_DZIEN_ZALICZKI`); przesunięcie na
+#: dzień roboczy jak przy pozostałych terminach ustawowych (`przesun_na_dzien_roboczy`).
 def termin_pit4(okres: str) -> Termin:
     """Termin wpłaty zaliczek PIT płatnika pobranych w miesiącu `okres` ('RRRR-MM',
     miesiąc wypłaty z zatwierdzonej listy)."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
-    ustawowa = date(rok_t, miesiac_t, REGULA_PIT4_DZIEN)
+    ustawowa = date(rok_t, miesiac_t, _liczba_z_rejestru(rejestr_regul.PIT4_DZIEN_ZALICZKI, date(rok, miesiac, 1)))
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis=(
@@ -196,9 +215,8 @@ def termin_pit4(okres: str) -> Termin:
 
 #: Wpłaty PPK (art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych, t.j. Dz.U. 2026
 #: poz. 192): do 15. dnia miesiąca następującego po miesiącu wypłaty, bo wpłaty oblicza się
-#: i pobiera w terminie wypłaty (art. 28 ust. 3). Przesunięcie na dzień roboczy jak przy pozostałych
-#: terminach ustawowych (`przesun_na_dzien_roboczy`).
-REGULA_WPLATY_PPK_DZIEN = 15
+#: i pobiera w terminie wypłaty (art. 28 ust. 3). Dzień jest w rejestrze (`rejestr_regul.PPK_WPLATY_DZIEN`);
+#: przesunięcie na dzień roboczy jak przy pozostałych terminach ustawowych (`przesun_na_dzien_roboczy`).
 
 
 def termin_wplat_ppk(okres: str) -> Termin:
@@ -206,7 +224,7 @@ def termin_wplat_ppk(okres: str) -> Termin:
     następującego, przesunięty na dzień roboczy."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
-    ustawowa = date(rok_t, miesiac_t, REGULA_WPLATY_PPK_DZIEN)
+    ustawowa = date(rok_t, miesiac_t, _liczba_z_rejestru(rejestr_regul.PPK_WPLATY_DZIEN, date(rok, miesiac, 1)))
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis=(
@@ -222,7 +240,10 @@ def termin_zryczaltowanego_podatku(data_pobrania: date) -> Termin:
     od pożyczki wspólnika (PIT art. 42 ust. 1): 20. dnia miesiąca następującego po miesiącu
     pobrania, z przesunięciem na dzień roboczy jak przy `termin_pit4`."""
     rok_t, miesiac_t = _nastepny_miesiac(data_pobrania.year, data_pobrania.month)
-    ustawowa = date(rok_t, miesiac_t, REGULA_PIT4_DZIEN)
+    dzien = _liczba_z_rejestru(
+        rejestr_regul.PIT4_DZIEN_ZALICZKI, date(data_pobrania.year, data_pobrania.month, 1)
+    )
+    ustawowa = date(rok_t, miesiac_t, dzien)
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis=(
@@ -241,7 +262,7 @@ def termin_zryczaltowanego_podatku(data_pobrania: date) -> Termin:
 #: wołającego, który zestawu nie podaje (`uslugi.pulpit`). Wołający, który
 #: rozgałęzia się po rodzaju prowadzonej księgi, MUSI podać zestaw jawnie:
 #: robi to `uslugi.skrzynka._pozycje_terminow`.
-_REGULY_CYKLICZNE: tuple[tuple[int, str], ...] = (
+_REGULY_CYKLICZNE: tuple[tuple[str, str], ...] = (
     REGULA_DRA,
     REGULA_ZALICZKA_PIT,
     REGULA_JPK_VAT,
@@ -253,7 +274,11 @@ def termin_zawiadomienia_kwartalnego(poczatek_kwartalu: date) -> Termin:
     kwartału, za który po raz pierwszy będzie złożona kwartalna deklaracja. Przesunięcie na
     dzień roboczy jak przy pozostałych terminach ustawowych (`przesun_na_dzien_roboczy`).
     Dla podatnika na metodzie kasowej (art. 99 ust. 2) zawiadomienia nie ma."""
-    ustawowa = date(poczatek_kwartalu.year, poczatek_kwartalu.month + 1, 25)
+    ustawowa = date(
+        poczatek_kwartalu.year,
+        poczatek_kwartalu.month + 1,
+        _liczba_z_rejestru(rejestr_regul.ZAWIADOMIENIE_KWARTALNE_VAT_DZIEN, poczatek_kwartalu),
+    )
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis="Zawiadomienie o kwartalnych deklaracjach VAT (art. 99 ust. 3 ustawy o VAT)",
@@ -287,7 +312,8 @@ def termin_zapisu_przychodu(okres: str) -> date:
     dzień roboczy (art. 12 § 5 Ordynacji podatkowej)."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     nastepny_rok, nastepny_miesiac = _nastepny_miesiac(rok, miesiac)
-    return przesun_na_dzien_roboczy(date(nastepny_rok, nastepny_miesiac, 20))
+    dzien = _liczba_z_rejestru(rejestr_regul.ZAPIS_PRZYCHODU_KPIR_DZIEN, date(rok, miesiac, 1))
+    return przesun_na_dzien_roboczy(date(nastepny_rok, nastepny_miesiac, dzien))
 
 
 def ostrzezenie_zapisu_przychodu(okres: str, dzisiaj: date) -> str | None:
@@ -302,15 +328,15 @@ def ostrzezenie_zapisu_przychodu(okres: str, dzisiaj: date) -> str | None:
     )
 
 
-def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple[date, date]:
+def _nastepne_wystapienie_cykliczne(od_daty: date, klucz: str) -> tuple[date, date]:
     """Zwraca (data_ustawowa, data_efektywna) najbliższego, jeszcze
-    nieminionego wystąpienia reguły cyklicznej `dzien_miesiaca` liczonego
+    nieminionego wystąpienia reguły cyklicznej `klucz` z rejestru liczonego
     od `od_daty` — porównanie po dacie EFEKTYWNEJ (po przesunięciu), nie
     ustawowej, żeby termin którego ustawowy dzień już minął, ale
     przesunięcie wypada dziś albo później, nie zniknął z listy."""
     rok, miesiac = od_daty.year, od_daty.month
     while True:
-        ustawowa = date(rok, miesiac, dzien_miesiaca)
+        ustawowa = date(rok, miesiac, _liczba_z_rejestru(klucz, _poczatek_okresu_przed(rok, miesiac)))
         efektywna = przesun_na_dzien_roboczy(ustawowa)
         if efektywna >= od_daty:
             return ustawowa, efektywna
@@ -331,21 +357,21 @@ def _miesiac_pozniej(dzien: date) -> date:
 
 
 def wystapienia(
-    od: date, do: date, regula: tuple[int, str]
+    od: date, do: date, regula: tuple[str, str]
 ) -> list[tuple[str, Termin]]:
     """Wszystkie wystąpienia reguły miesięcznej dla okresów od miesiąca
     `od` włącznie, których data EFEKTYWNA (po przesunięciu na dzień
     roboczy) nie jest późniejsza niż `do`. Para `(okres 'RRRR-MM',
-    termin)`: termin dnia `regula[0]` miesiąca NASTĘPUJĄCEGO po okresie.
+    termin)`: termin w dniu z rejestru (klucz `regula[0]`, wg okresu) miesiąca NASTĘPUJĄCEGO po okresie.
 
     `najblizsze` daje jedno, nieminione wystąpienie; ta funkcja daje
     przeszłe — z nich warstwa usług liczy zaległości."""
-    dzien_miesiaca, opis = regula
+    klucz, opis = regula
     wynik: list[tuple[str, Termin]] = []
     rok, miesiac = od.year, od.month
     while True:
         rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
-        ustawowa = date(rok_t, miesiac_t, dzien_miesiaca)
+        ustawowa = date(rok_t, miesiac_t, _liczba_z_rejestru(klucz, date(rok, miesiac, 1)))
         efektywna = przesun_na_dzien_roboczy(ustawowa)
         if efektywna > do:
             return wynik
@@ -410,7 +436,7 @@ def termin_jpk_kpir(rok: int, uwaga: str = "", *, jpk_st: bool = True) -> tuple[
     return date(rok + 1, 4, 30), opis
 
 
-def regula_obowiazuje_do(regula: tuple[int, str], od_daty: date, koniec: date) -> bool:
+def regula_obowiazuje_do(regula: tuple[str, str], od_daty: date, koniec: date) -> bool:
     """Prawda, gdy najbliższy nieminiony termin cykliczny dotyczy okresu nie późniejszego
     niż miesiąc `koniec`. Okres to miesiąc PRZED miesiącem terminu (DRA, zaliczka, JPK za
     poprzedni miesiąc), więc po zakończeniu działalności termin za pierwszy miesiąc bez
@@ -517,6 +543,39 @@ def tpr_jdg(lata_z_tp: Sequence[int]) -> list[tuple[date, str]]:
         )
         for rok in sorted(set(lata_z_tp))
     ]
+
+
+#: Informacja TPR spółki (księgi handlowe): art. 11t ust. 1 ustawy o CIT (t.j.
+#: Dz.U. 2026 poz. 554, sprawdzone w ELI). Składa ją podmiot obowiązany do lokalnej
+#: dokumentacji (art. 11k ust. 1) w zakresie transakcji objętych tym obowiązkiem
+#: albo podmiot realizujący transakcje z art. 11n pkt 1 do 2 lub 10 do 12, w terminie
+#: „do końca jedenastego miesiąca” po zakończeniu roku podatkowego, czyli okresu
+#: obrotowego spółki. Progi dokumentacyjne (art. 11k ust. 2 i 2a) są kwotowe, a program
+#: nie zna kwot transakcji, więc pozycja nie stwierdza obowiązku, tylko każe go sprawdzić.
+#: Termin przesuwa się na dzień roboczy jak pozostałe terminy ustawowe (art. 12 § 5 Ordynacji).
+def tpr_spolka(okresy_z_tp: Sequence[tuple[str, date]]) -> list[tuple[date, str]]:
+    """Terminy informacji TPR spółki (data ustawowa, opis) dla okresów obrotowych
+    `(nazwa, data_do)`, w których jest sprzedaż z podmiotem powiązanym. Termin to koniec
+    jedenastego miesiąca po `data_do`: okres do 31.12.2027 daje 30.11.2028, a okres do
+    30.06.2028 daje 31.05.2029. Przesunięcie na dzień roboczy robi `najblizsze`."""
+    return [
+        (
+            _koniec_miesiaca_po(koniec, 11),
+            (
+                f"Informacja TPR za okres obrotowy {nazwa} (art. 11t ust. 1 ustawy o CIT)\n"
+                "Sprawdź, czy przekroczono progi dokumentacyjne (art. 11k ust. 2 i 2a ustawy o CIT) "
+                "albo czy transakcje są z art. 11n pkt 1 do 2 lub 10 do 12 (znacznik TP)."
+            ),
+        )
+        for nazwa, koniec in okresy_z_tp
+    ]
+
+
+def _koniec_miesiaca_po(dzien: date, miesiace: int) -> date:
+    """Ostatni dzień miesiąca oddalonego o `miesiace` od miesiąca `dzien`."""
+    rok, miesiac = divmod(dzien.year * 12 + dzien.month - 1 + miesiace, 12)
+    miesiac += 1
+    return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
 def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
@@ -680,7 +739,7 @@ def najblizsza_zaliczka_kwartalna(od_daty: date) -> tuple[date, str]:
 def najblizsze(
     od_daty: date,
     *,
-    reguly_cykliczne: Sequence[tuple[int, str]] | None = None,
+    reguly_cykliczne: Sequence[tuple[str, str]] | None = None,
     terminy_jednorazowe: Sequence[tuple[date, str]] | None = None,
     terminy_jednorazowe_nieprzesuwane: Sequence[tuple[date, str]] | None = None,
 ) -> list[Termin]:
@@ -710,10 +769,10 @@ def najblizsze(
     roczne i jednorazowe daty podaje wołający, który zna ich podstawę."""
     terminy: list[Termin] = []
 
-    for dzien_miesiaca, opis in (
+    for klucz, opis in (
         _REGULY_CYKLICZNE if reguly_cykliczne is None else reguly_cykliczne
     ):
-        ustawowa, efektywna = _nastepne_wystapienie_cykliczne(od_daty, dzien_miesiaca)
+        ustawowa, efektywna = _nastepne_wystapienie_cykliczne(od_daty, klucz)
         terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
 
     for ustawowa, opis in terminy_jednorazowe or ():
