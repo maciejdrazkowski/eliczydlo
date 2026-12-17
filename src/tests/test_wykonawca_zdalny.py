@@ -475,7 +475,7 @@ def test_potwierdzenie_nie_jest_potrzebne_zapisom_zwyklym(repo: Path) -> None:
     assert naglowek["ok"] is True, naglowek
 
 
-def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_cztery_nieodwracalne() -> None:
+def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwracalne_bez_klienta() -> None:
     import inspect
 
     from eliczydlo.klienci import zdalne
@@ -488,8 +488,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_cztery_nie
     assert z_http <= zdalne.WYMAGAJA_POTWIERDZENIA
     assert zdalne.WYMAGAJA_POTWIERDZENIA <= set(zdalne.ZAPISY)
     # wysyłka JPK, zamknięcia, ręczne rozstrzygnięcie próby, list do
-    # kontrahenta i usunięcie straty albo odliczenia nie mają klienta HTTP,
-    # a wymagają potwierdzenia
+    # kontrahenta, usunięcie straty albo odliczenia, zasianie planu kont i
+    # storno dekretu nie mają klienta HTTP, a wymagają potwierdzenia
     assert zdalne.WYMAGAJA_POTWIERDZENIA == z_http | {
         "wyslij_jpk_v7m",
         "wyslij_fakture_email",
@@ -500,6 +500,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_cztery_nie
         "rozstrzygnij_probe_ksef_recznie",
         "usun_odliczenie_straty",
         "usun_strate",
+        "zasiej_plan_kont",
+        "stornuj_dekret",
     }
 
 
