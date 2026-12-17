@@ -816,8 +816,9 @@ def rr_zaplac(
     data_zaplaty: str = Form(""),
     forma: str = Form(""),
     rachunek: str = Form(""),
+    tytul_przelewu: str = Form(""),
 ) -> Response:
-    """Zapłata faktury VAT RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji.
+    """Zapłata faktury VAT RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
     Ta sama usługa co CLI `rr zaplac`."""
     dzien = _data_formularza(data_zaplaty, "Dzień zapłaty")
     try:
@@ -836,8 +837,12 @@ def rr_zaplac(
                 data_zaplaty=dzien,
                 forma=forma,
                 rachunek=rachunek or None,
+                tytul_przelewu=tytul_przelewu or None,
             )
-            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. Koszt w KPiR {wynik.koszt_kpir} zł."}
+            zwrot_w_kpir = (
+                f"Zwrot {wynik.zwrot_w_kpir} zł w KPiR." if wynik.zwrot_w_kpir is not None else "Bez wpisu zwrotu w KPiR."
+            )
+            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "rr_zaplac", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zapłata faktury VAT RR", wynik, stan)
