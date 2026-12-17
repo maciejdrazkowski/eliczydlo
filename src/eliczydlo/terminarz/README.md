@@ -6,8 +6,12 @@ stawek ani kwot: rok bez wzoru albo bez stawki to odmowa w module, który liczy 
 ## Co tu jest
 
 - `model.py`: terminy miesięczne, kwartalne i roczne (zaliczka PIT `REGULA_ZALICZKA_PIT`, PIT-4R,
-  VAT-UE, roczne KPiR `roczne_kpir`), terminy cykliczne (`wystapienia`), najbliższy termin
+  VAT-UE, roczne KPiR `roczne_kpir`, informacja TPR JDG `tpr_jdg` i spółki `tpr_spolka`), terminy
+  cykliczne (`wystapienia`), najbliższy termin
   (`najblizsze`) i przesuwanie na dzień roboczy (`przesun_na_dzien_roboczy`).
+- dni terminów (dzień miesiąca albo liczba dni) czyta z rejestru reguł (`podatki/rejestr_regul.py`, zakres
+  `ZAKRES_TERMINY`) na pierwszy dzień okresu, za który termin (`dzien_terminu`, `dni_na_wycene_spisu`); moduł nie zna
+  żadnej z tych liczb.
 - `swieta.py`: Wielkanoc, święta ustawowe i ostatni dzień roboczy przed datą.
 - `ics.py`: eksport terminów do pliku kalendarza (`buduj`).
 
@@ -18,7 +22,7 @@ Po dniu `data_zakonczenia` z `[dzialalnosc]` terminy przestają wynikać z dzia�
 - zaliczka PIT za miesiąc zakończenia, płatna do 20. dnia następnego miesiąca;
 - ZWUA do 7 dni od ostatniego dnia tytułu ubezpieczeń (`zus/kedu.py`, `termin_wyrejestrowania`);
 - ZUA do 7 dni od powstania obowiązku umowy z kodem tytułu, bez przesunięcia (`uslugi/zus.py`, `terminy_zgloszen_zus`);
-- wycena spisu z natury do 14 dni od jego zakończenia (`DNI_NA_WYCENE_SPISU`, § 22 ust. 7 rozporządzenia, DU/2025/1299);
+- wycena spisu z natury do 14 dni od jego zakończenia (`dni_na_wycene_spisu`, § 22 ust. 7 rozporządzenia, DU/2025/1299);
 - PIT-36L i JPK_PKPiR za rok zakończenia do 30 kwietnia następnego roku.
 
 Nie ma już miesięcznych zaliczek ani deklaracji za kolejne miesiące, a spis z natury nie pojawia się

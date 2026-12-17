@@ -70,7 +70,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from pathlib import Path
 from typing import Callable, Mapping
 
@@ -703,10 +703,6 @@ class KursDekretu:
     zrodlo: str
 
 
-def _przelicz_na_zlote(kwota: Decimal, kurs: Decimal) -> Decimal:
-    return (kwota * kurs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-
 def _dzien_operacji_zakupu(faktura: sqlite3.Row) -> date:
     """Dzień operacji zakupu: wykonanie, a bez niego wystawienie.
 
@@ -888,8 +884,8 @@ def zadekretuj_fakture_zakupu(
     if str(faktura["waluta"]) != "PLN":
         dzien_operacji = _dzien_operacji_zakupu(faktura)
         kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
-        netto = _przelicz_na_zlote(netto, kurs.kurs)
-        vat = _przelicz_na_zlote(vat, kurs.kurs)
+        netto = kursy_nbp.przelicz_na_zlote(netto, kurs.kurs)
+        vat = kursy_nbp.przelicz_na_zlote(vat, kurs.kurs)
         brutto = netto + vat
         data_operacji = dzien_operacji
     podstawienia = dict(konta or {})

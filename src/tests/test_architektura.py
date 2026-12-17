@@ -80,6 +80,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import pcc, pit36_xml, rejestr_regul
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -965,18 +966,6 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "pobierz_historie_ubezpieczenia": (
         lambda cfg, conn: uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, 1)
     ),
-    "zapisz_podstawe_etatu": lambda cfg, conn: uslugi_podatki.zapisz_podstawe_etatu(
-        cfg,
-        conn,
-        kontekst=kontekst_testowy("reguła 8"),
-        ubezpieczony_id=1,
-        miesiac_od="2026-07",
-        miesiac_do=None,
-        kwota_tekst="4806,00",
-    ),
-    "lista_podstaw_etatu": lambda cfg, conn: uslugi_podatki.lista_podstaw_etatu(
-        cfg, conn, ubezpieczony_id=1
-    ),
     "rozliczenie_roczne_skladki": lambda cfg, conn: uslugi_podatki.rozliczenie_roczne_skladki(
         cfg, conn, rok_skladkowy=2027, dzis=_R8_DZIS
     ),
@@ -1030,6 +1019,13 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     ),
 }
 
+def _osoba_r8(conn: sqlite3.Connection) -> int:
+    """Osoba w kartotece spółki, bo kartoteka podstaw odmawia zapisu dla nieistniejącego id."""
+    return podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112345", rola="pracownik"
+    )
+
+
 #: Lista B z założeń: funkcje `uslugi.podatki` JAWNIE WSPÓLNE dla obu form.
 #: Bramy nie dostają i dostać nie mogą — ewidencja wpłat jest jedna dla
 #: obu form (od migracji 0037 przyjmuje `zaliczka_cit`), almanach
@@ -1060,6 +1056,20 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         )
     ),
     "wylaczenia_art113_z_tekstu": lambda cfg, conn: uslugi_podatki.wylaczenia_art113_z_tekstu("brak"),
+    # Kartoteka podstaw z etatu jest o osobie: zleceniobiorca spółki w zbiegu ma tę samą podstawę,
+    # co zleceniobiorca JDG, a pozycja listy płac czyta ją stąd.
+    "zapisz_podstawe_etatu": lambda cfg, conn: uslugi_podatki.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=_osoba_r8(conn),
+        miesiac_od="2026-07",
+        miesiac_do=None,
+        kwota_tekst="4806,00",
+    ),
+    "lista_podstaw_etatu": lambda cfg, conn: uslugi_podatki.lista_podstaw_etatu(
+        cfg, conn, ubezpieczony_id=_osoba_r8(conn)
+    ),
     "dane_ewidencji_wplat": lambda cfg, conn: uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027),
     "zapisz_wplate": lambda cfg, conn: uslugi_podatki.zapisz_wplate(
         cfg,
@@ -1291,10 +1301,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 38 and len(_R8_JAWNIE_WSPOLNE) == 12, (
-        "Zestawienie wylicza 38 funkcji pod bramą i 12 jawnie wspólnych; "
-        "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są pod bramą, "
-        "bo opisują ubezpieczenie osoby fizycznej; "
+    assert len(_R8_POD_BRAMA) == 36 and len(_R8_JAWNIE_WSPOLNE) == 14, (
+        "Zestawienie wylicza 36 funkcji pod bramą i 14 jawnie wspólnych; "
+        "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
+        "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
         "(`opis_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
         "wydruk zapisanego zeznania (`wydruk_zeznania_pit36`) jest wspólny, bo tylko zamienia wynik na tekst; "
