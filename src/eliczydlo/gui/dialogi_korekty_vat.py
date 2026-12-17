@@ -35,7 +35,14 @@ _POL_ZMIANA = "zmiana"
 _POL_ULGA = "ulga"
 _POL_PROPORCJA = "proporcja"
 _POL_HARMONOGRAM = "harmonogram"
-_UDZIALY = ((50, "50 % VAT"), (100, "100 % VAT"))
+
+
+def _udzialy(dzis: date) -> tuple[tuple[int, str], ...]:
+    """Udział odliczenia z pojazdu: 50 % z rejestru na dzień (art. 86a), a 100 % to pełne odliczenie."""
+    procent = rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, dzis)
+    return ((int(procent), f"{procent} % VAT"), (100, "100 % VAT"))
+
+
 _PRAWA = (
     ("pelne", "Pełne (czynności opodatkowane)"),
     ("czesciowe", "Częściowe (proporcja)"),
@@ -56,7 +63,7 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_faktura.setPlaceholderText("numer faktury zakupu")
         self._pojazd_udzial = QComboBox()
         self._pojazd_udzial.setObjectName("korekty_pojazd_udzial")
-        for wartosc, napis in _UDZIALY:
+        for wartosc, napis in _udzialy(date.today()):
             self._pojazd_udzial.addItem(napis, wartosc)
         self._pojazd_przebieg = QCheckBox("ewidencja przebiegu (wyłączne użycie)")
         self._pojazd_przebieg.setObjectName("korekty_pojazd_przebieg")
@@ -86,7 +93,8 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_rok.setPlaceholderText("RRRR, tylko gdy środka nie ma w ewidencji")
         self._zmiana_miesiac = QLineEdit()
         self._zmiana_miesiac.setObjectName("korekty_zmiana_miesiac_oddania")
-        self._zmiana_miesiac.setPlaceholderText("MM, tylko do 15 000 zł bez ewidencji")
+        prog_korygowania = rejestr_regul.liczba_tekst(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.today())
+        self._zmiana_miesiac.setPlaceholderText(f"MM, tylko do {prog_korygowania} zł bez ewidencji")
         self._zmiana_nieruchomosc = QComboBox()
         self._zmiana_nieruchomosc.setObjectName("korekty_zmiana_nieruchomosc")
         self._zmiana_nieruchomosc.addItem("wybierz", "")
@@ -151,7 +159,7 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana_srodek.addWidget(self._zmiana_nieruchomosc)
 
         uklad_zmiana_miesiac = QHBoxLayout()
-        uklad_zmiana_miesiac.addWidget(QLabel("Miesiąc oddania (do 15 000 zł, bez ewidencji):"))
+        uklad_zmiana_miesiac.addWidget(QLabel(f"Miesiąc oddania (do {prog_korygowania} zł, bez ewidencji):"))
         uklad_zmiana_miesiac.addWidget(self._zmiana_miesiac)
         uklad_zmiana_miesiac.addStretch()
 

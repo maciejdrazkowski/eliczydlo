@@ -49,6 +49,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
     OPISY_PRZYCZYN_CHOROBY_LISTY,
     STATUS_ROBOCZY,
@@ -200,10 +201,13 @@ class _DodajPozycjeDialog(QDialog):
         self._natura = QLineEdit()
         self._natura.setPlaceholderText("bez samochodu, np. 300,00")
         self._samochod = QComboBox()
+        dzis = date.today()
+        do_60kw = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, dzis)
+        powyzej_60kw = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE, dzis)
         self._samochod.addItem("— brak —", None)
-        self._samochod.addItem("do 60 kW (250 zł miesięcznie)", "do_60kw")
-        self._samochod.addItem("powyżej 60 kW (400 zł miesięcznie)", "powyzej_60kw")
-        self._samochod.addItem("elektryczny albo wodorowy (250 zł)", "elektryczny")
+        self._samochod.addItem(f"do 60 kW ({do_60kw} zł miesięcznie)", "do_60kw")
+        self._samochod.addItem(f"powyżej 60 kW ({powyzej_60kw} zł miesięcznie)", "powyzej_60kw")
+        self._samochod.addItem(f"elektryczny albo wodorowy ({do_60kw} zł)", "elektryczny")
         self._samochod_dni = QLineEdit()
         self._samochod_dni.setPlaceholderText("1-30; puste = cały miesiąc")
         self._samochod_odplatnosc = QLineEdit()
@@ -275,7 +279,8 @@ class _DodajNieobecnoscDialog(QDialog):
         for klucz, opis in OPISY_PRZYCZYN_CHOROBY_LISTY:
             self._przyczyna.addItem(opis, klucz)
         self._czas_pracy = QLineEdit()
-        self._czas_pracy.setPlaceholderText("RRRR-MM:tak:KWOTA;RRRR-MM:nie, 12 miesięcy przed należnością")
+        miesiecy = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())
+        self._czas_pracy.setPlaceholderText(f"RRRR-MM:tak:KWOTA;RRRR-MM:nie, {miesiecy} miesięcy przed należnością")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)

@@ -10524,7 +10524,7 @@ def wystaw_fakture_rr(
     zwiazane_z_dostawa: bool,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikRR:
-    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF, bez księgowania.
+    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF i koszt netto w KPiR z dnia wystawienia.
     `ilosc` i `cena` to tekst z formularza, usługa go parsuje."""
     return uslugi_vat_rr.wystaw_fakture(
         cfg,
@@ -10549,9 +10549,11 @@ def zaplac_fakture_rr(
     data_zaplaty: date,
     forma: str,
     rachunek: str | None,
+    tytul_przelewu: str | None,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikZaplatyRR:
-    """Zapłata faktury RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji."""
+    """Zapłata faktury RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
+    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia."""
     return uslugi_vat_rr.zaplac_fakture(
         cfg,
         conn,
@@ -10560,6 +10562,7 @@ def zaplac_fakture_rr(
         data_zaplaty=data_zaplaty,
         forma=forma,
         rachunek=rachunek,
+        tytul_przelewu=tytul_przelewu,
     )
 
 

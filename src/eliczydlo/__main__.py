@@ -11048,7 +11048,8 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 print(
                     f"Wystawiono fakturę VAT RR {wystawiona.numer} (id {wystawiona.id}): netto {wystawiona.wartosc_netto} zł, "
                     f"zwrot {wystawiona.kwota_zwrotu} zł ({wystawiona.stawka * 100:f}%), razem {wystawiona.wartosc_brutto} zł. "
-                    "Zapłata księguje zakup: `rr zaplac`."
+                    f"Koszt netto {wystawiona.koszt_kpir} zł wpisany do KPiR (dzień wystawienia). "
+                    "Zapłata rozstrzyga zwrot i rejestr VAT: `rr zaplac`."
                 )
                 return 0
             if args.rr_polecenie == "zaplac":
@@ -11064,17 +11065,17 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     data_zaplaty=data_zaplaty,
                     forma=args.forma,
                     rachunek=args.rachunek,
+                    tytul_przelewu=args.tytul,
                     kontekst=_kontekst(cfg, f"rr: zapłata faktury {args.id}"),
                 )
                 prawo = (
                     f"odliczenie zwrotu w okresie {zaplata.okres_vat}"
                     if zaplata.ma_prawo_odliczenia
-                    else "bez odliczenia zwrotu"
+                    else "bez odliczenia zwrotu, zwrot w KPiR"
                 )
-                print(
-                    f"Zapłacono fakturę VAT RR {zaplata.numer}: koszt w KPiR {zaplata.koszt_kpir} zł, {prawo}. "
-                    f"Powód: {zaplata.powod}."
-                )
+                print(f"Zapłacono fakturę VAT RR {zaplata.numer}: {prawo}. Powód: {zaplata.powod}.")
+                if zaplata.zwrot_w_kpir is not None:
+                    print(f"Zwrot {zaplata.zwrot_w_kpir} zł wpisany do KPiR w miesiącu wystawienia (wpis {zaplata.zwrot_kpir_wpis_id}).")
                 return 0
             if args.rr_polecenie == "lista":
                 wiersze = uslugi_vat_rr.lista(conn, args.rok)
@@ -11086,9 +11087,13 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                         "niezapłacona" if w.ma_prawo_odliczenia is None
                         else ("odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia")
                     )
+                    podpowiedz = (
+                        "" if w.tytul_przelewu_podpowiedz is None
+                        else f"\ttytuł przelewu: {w.tytul_przelewu_podpowiedz}"
+                    )
                     print(
                         f"{w.id}\t{w.numer}\t{w.data_wystawienia}\t{w.rolnik_nazwa}\t{w.wartosc_netto}\t"
-                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}"
+                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}{podpowiedz}"
                     )
                 return 0
             if args.rr_polecenie == "pdf":
@@ -19399,7 +19404,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="nabycie niezwiązane z dostawą opodatkowaną: zwrot nie wchodzi do odliczenia (art. 116 ust. 6 pkt 1)",
     )
     rr_zaplac = rr_sub.add_parser(
-        "zaplac", help="zapłata faktury VAT RR: księguje zakup, KPiR i rejestr VAT, ocenia prawo do zwrotu"
+        "zaplac", help="zapłata faktury VAT RR: rejestr VAT zakupu i ocena prawa do zwrotu (zwrot bez prawa idzie w KPiR)"
     )
     rr_zaplac.add_argument("--id", required=True, type=int, help="numer faktury RR (`rr lista`)")
     rr_zaplac.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zapłaty")
@@ -19407,6 +19412,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--forma", required=True, choices=("przelew", "gotowka"), help="przelew na rachunek rolnika albo gotówka"
     )
     rr_zaplac.add_argument("--rachunek", default=None, help="numer NRB, na który poszła zapłata (przy przelewie)")
+    rr_zaplac.add_argument(
+        "--tytul",
+        default=None,
+        help="tytuł przelewu z numerem i datą faktury RR (art. 116 ust. 6 pkt 3); bez niego zwrot nie wchodzi do odliczenia",
+    )
     rr_lista = rr_sub.add_parser("lista", help="faktury VAT RR i ich zapłata")
     rr_lista.add_argument("--rok", default=None, type=int, help="rok wystawienia (domyślnie wszystkie)")
     rr_pdf = rr_sub.add_parser("pdf", help="wydruk faktury VAT RR do PDF")

@@ -1,5 +1,5 @@
 """Faktury VAT RR przez CLI i adaptery klientów (reguła 4: CLI, okno i strona idą przez
-`klienci/polecenia.py`, każdy klient z testem). Trzy przypadki z zlecenia idą przez `main`."""
+`klienci/polecenia.py`, każdy klient z testem). Przypadki z zlecenia idą przez `main`."""
 
 from __future__ import annotations
 
@@ -14,10 +14,12 @@ from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.klienci import polecenia as adaptery
+from eliczydlo.rejestr_vat import vat_rr as dom
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 
 RACHUNEK_ROLNIKA = "10203040506070809010111213"
+TYTUL_2027 = "Zapłata faktury VAT RR/2027/0001 z 15.04.2027"
 
 
 @pytest.fixture
@@ -93,12 +95,12 @@ def _rejestr(sciezka, numer: str) -> list[tuple]:
         baza.close()
 
 
-def test_przypadek_1_cli_zaplata_na_rachunek_daje_odliczenie_700_zl(sciezka, capsys):
+def test_przypadek_1_cli_zaplata_z_tytulem_daje_odliczenie_700_zl(sciezka, capsys):
     rolnik_id = _rolnik_cli(sciezka)
     faktura_id = _wystaw_cli(sciezka, rolnik_id)
     assert _cli(
         sciezka, "rr", "zaplac", "--id", str(faktura_id), "--data", "2027-04-20",
-        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA,
+        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA, "--tytul", TYTUL_2027,
     ) == 0
     wyjscie = capsys.readouterr().out
     assert "RR/2027/0001" in wyjscie
@@ -106,27 +108,40 @@ def test_przypadek_1_cli_zaplata_na_rachunek_daje_odliczenie_700_zl(sciezka, cap
     assert _rejestr(sciezka, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "10000.00", "700.00")]
 
 
-def test_przypadek_2_cli_gotowka_odbiera_odliczenie_z_przepisem(sciezka, capsys):
+def test_przypadek_2_cli_gotowka_zwrot_idzie_w_koszt_kpir(sciezka, capsys):
     rolnik_id = _rolnik_cli(sciezka)
     faktura_id = _wystaw_cli(sciezka, rolnik_id)
     assert _cli(sciezka, "rr", "zaplac", "--id", str(faktura_id), "--data", "2027-04-20", "--forma", "gotowka") == 0
     wyjscie = capsys.readouterr().out
-    assert "bez odliczenia zwrotu" in wyjscie
+    assert "bez odliczenia zwrotu, zwrot w KPiR" in wyjscie
+    assert "Zwrot 700.00 zł wpisany do KPiR" in wyjscie
     assert "art. 116 ust. 6 pkt 2" in wyjscie
     assert _rejestr(sciezka, "RR/2027/0001") == [("2027-04", "VAT_RR", "brak", None, None)]
 
 
-def test_przypadek_3_cli_zaplata_po_14_dniach_nadal_daje_odliczenie(sciezka, capsys):
+def test_przypadek_3_cli_zaplata_po_14_dniach_z_tytulem_nadal_daje_odliczenie(sciezka, capsys):
     """Zapłata 20 dni po wystawieniu: ustawa nie wiąże odliczenia z terminem zapłaty, więc
     warunki z ust. 6 decydują, a nie dzień zapłaty."""
     rolnik_id = _rolnik_cli(sciezka)
     faktura_id = _wystaw_cli(sciezka, rolnik_id)
     assert _cli(
         sciezka, "rr", "zaplac", "--id", str(faktura_id), "--data", "2027-05-05",
-        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA,
+        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA, "--tytul", TYTUL_2027,
     ) == 0
     assert "odliczenie zwrotu w okresie 2027-05" in capsys.readouterr().out
     assert _rejestr(sciezka, "RR/2027/0001")[0][:3] == ("2027-05", "VAT_RR", "pelne")
+
+
+def test_cli_zaplata_w_nastepnym_roku_z_tytulem_rejestr_w_styczniu(sciezka, capsys):
+    rolnik_id = _rolnik_cli(sciezka)
+    faktura_id = _wystaw_cli(sciezka, rolnik_id, data="2026-12-20")
+    tytul = dom.tytul_podpowiedz("RR/2026/0001", date(2026, 12, 20))
+    assert _cli(
+        sciezka, "rr", "zaplac", "--id", str(faktura_id), "--data", "2027-01-08",
+        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA, "--tytul", tytul,
+    ) == 0
+    assert "odliczenie zwrotu w okresie 2027-01" in capsys.readouterr().out
+    assert _rejestr(sciezka, "RR/2026/0001") == [("2027-01", "VAT_RR", "pelne", "10000.00", "700.00")]
 
 
 def test_cli_wystawienie_po_7_dniu_zwraca_blad(sciezka, capsys):
@@ -139,7 +154,14 @@ def test_cli_wystawienie_po_7_dniu_zwraca_blad(sciezka, capsys):
     assert "7. dnia" in capsys.readouterr().out
 
 
-def test_cli_lista_pokazuja_fakture(sciezka, capsys):
+def test_cli_wystawienie_podaje_koszt_netto_w_kpir(sciezka, capsys):
+    rolnik_id = _rolnik_cli(sciezka)
+    _wystaw_cli(sciezka, rolnik_id)
+    wyjscie = capsys.readouterr().out
+    assert "Koszt netto 10000.00 zł wpisany do KPiR (dzień wystawienia)" in wyjscie
+
+
+def test_cli_lista_pokazuja_fakture_i_podpowiedz_tytulu(sciezka, capsys):
     rolnik_id = _rolnik_cli(sciezka)
     faktura_id = _wystaw_cli(sciezka, rolnik_id)
     assert _cli(sciezka, "rr", "lista", "--rok", "2027") == 0
@@ -147,11 +169,59 @@ def test_cli_lista_pokazuja_fakture(sciezka, capsys):
     assert str(faktura_id) in wyjscie
     assert "RR/2027/0001" in wyjscie
     assert "niezapłacona" in wyjscie
+    assert f"tytuł przelewu: {TYTUL_2027}" in wyjscie
 
 
 def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
     """Okno i strona wołają adaptery z `(cfg, conn, kontekst=...)`, tak jak CLI: wynik adaptera
     to wynik usługi, bez osobnej logiki."""
+    cfg = _cfg(sciezka)
+    baza = _baza_otwarta(sciezka)
+    try:
+        rolnik_id = adaptery.dodaj_rolnika_rr(
+            cfg,
+            baza,
+            nazwa="Jan Kowalski",
+            adres="Wieś 1, 00-001 Wieś",
+            pesel="44051401458",
+            nip=None,
+            rachunek=RACHUNEK_ROLNIKA,
+            data_oswiadczenia=date(2027, 1, 2),
+            wskazany_w_ksef=False,
+            kontekst=_kontekst(),
+        )
+        wystawiona = adaptery.wystaw_fakture_rr(
+            cfg,
+            baza,
+            rolnik_id=rolnik_id,
+            data_nabycia=date(2027, 4, 15),
+            data_wystawienia=date(2027, 4, 15),
+            produkt="Pszenica",
+            jednostka="t",
+            ilosc="10",
+            cena="1000,00",
+            zwiazane_z_dostawa=True,
+            kontekst=_kontekst(),
+        )
+        assert wystawiona.koszt_kpir == Decimal("10000.00")
+        zaplata = adaptery.zaplac_fakture_rr(
+            cfg,
+            baza,
+            faktura_rr_id=wystawiona.id,
+            data_zaplaty=date(2027, 4, 20),
+            forma="przelew",
+            rachunek=RACHUNEK_ROLNIKA,
+            tytul_przelewu=TYTUL_2027,
+            kontekst=_kontekst(),
+        )
+        assert zaplata.ma_prawo_odliczenia
+        assert zaplata.zwrot_w_kpir is None
+        assert adaptery.lista_faktur_rr(cfg, baza, rok=2027)[0].numer == "RR/2027/0001"
+    finally:
+        baza.close()
+
+
+def test_adapter_zaplaty_bez_tytulu_zwrot_w_kpir(sciezka):
     cfg = _cfg(sciezka)
     baza = _baza_otwarta(sciezka)
     try:
@@ -187,11 +257,11 @@ def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
             data_zaplaty=date(2027, 4, 20),
             forma="przelew",
             rachunek=RACHUNEK_ROLNIKA,
+            tytul_przelewu=None,
             kontekst=_kontekst(),
         )
-        assert zaplata.ma_prawo_odliczenia
-        assert zaplata.koszt_kpir == Decimal("10000.00")
-        assert adaptery.lista_faktur_rr(cfg, baza, rok=2027)[0].numer == "RR/2027/0001"
+        assert not zaplata.ma_prawo_odliczenia
+        assert zaplata.zwrot_w_kpir == Decimal("700.00")
     finally:
         baza.close()
 
