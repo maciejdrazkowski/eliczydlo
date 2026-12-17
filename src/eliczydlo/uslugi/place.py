@@ -5086,20 +5086,71 @@ class PlikPit4R:
     wydruk: str
 
 
-def zapisz_pit4r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> PlikPit4R:
+def zapisz_pit4r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, dzisiaj: date
+) -> PlikPit4R:
     """XML PIT-4R z `zbuduj_pit4r` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit4r/`.
 
     Nazwa zaczyna się od SHA-256 treści, więc ten sam XML zawsze trafia w ten sam plik,
     a odnotowanie z tego pliku liczy ten sam skrót (jak `odnotuj_pit4r_z_bajtow`). Odmowa
-    `zbuduj_pit4r` zostawia katalog nietknięty."""
+    `zbuduj_pit4r` zostawia katalog nietknięty. Zapisany plik zostawia wpis `pit4r_zapisany`."""
     xml, wydruk = zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
     skrot = hashlib.sha256(xml).hexdigest()
     katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
     sciezka = katalog / f"{skrot[:12]}-PIT-4R_{rok}.xml"
-    if not sciezka.exists():
+    _zapisz_deklaracje(
+        cfg, conn, kontekst=kontekst, rodzaj="pit4r", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
+    )
+    return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
+
+
+def _zapisz_deklaracje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    rok: int,
+    katalog: Path,
+    sciezka: Path,
+    xml: bytes,
+    skrot: str,
+) -> None:
+    """Plik deklaracji na dysk, a po nim wpis `<rodzaj>_zapisany` w dzienniku.
+
+    Wpis idzie PO zapisie pliku, więc opisuje bajty, które są na dysku. Gdy wpis się nie zapisze,
+    plik utworzony przez to wywołanie znika: bajt bez śladu w dzienniku jest tym, czego program
+    nie zostawia. Plik, który już stał pod tą nazwą, zostaje; nazwa niesie skrót treści."""
+    utworzony = not sciezka.exists()
+    if utworzony:
         katalog.mkdir(parents=True, exist_ok=True)
         _zapisz_plik(sciezka, xml)
-    return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
+    try:
+        with operacja(conn, kontekst), transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja=f"{rodzaj}_zapisany",
+                encja=rodzaj,
+                dane_po={
+                    "rok": rok,
+                    "sciezka": _sciezka_wzgledem_katalogu_glownego(cfg, sciezka),
+                    "sha256": skrot,
+                },
+            )
+    except BaseException:
+        if utworzony:
+            with contextlib.suppress(OSError):
+                sciezka.unlink(missing_ok=True)
+        raise
+
+
+def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str:
+    """Ścieżka pliku względem katalogu głównego programu, żeby wpis nie niósł układu dysku tej
+    maszyny. Katalog ustawiony poza katalogiem głównym zostaje bezwzględny."""
+    try:
+        return sciezka.resolve().relative_to(cfg.katalog_glowny.resolve()).as_posix()
+    except ValueError:
+        return str(sciezka)
 
 
 def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
@@ -5267,18 +5318,20 @@ class PlikPit8ar:
     wydruk: str
 
 
-def zapisz_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> PlikPit8ar:
+def zapisz_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, dzisiaj: date
+) -> PlikPit8ar:
     """XML PIT-8AR z `zbuduj_pit8ar` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit8ar/`.
 
     Nazwa zaczyna się od SHA-256 treści, jak przy PIT-4R. Odmowa `zbuduj_pit8ar` zostawia
-    katalog nietknięty."""
+    katalog nietknięty. Zapisany plik zostawia wpis `pit8ar_zapisany`."""
     xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj)
     skrot = hashlib.sha256(xml).hexdigest()
     katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
     sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
-    if not sciezka.exists():
-        katalog.mkdir(parents=True, exist_ok=True)
-        _zapisz_plik(sciezka, xml)
+    _zapisz_deklaracje(
+        cfg, conn, kontekst=kontekst, rodzaj="pit8ar", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
+    )
     return PlikPit8ar(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 

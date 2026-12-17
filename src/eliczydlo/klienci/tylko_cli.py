@@ -58,10 +58,7 @@ TYLKO_CLI: dict[str, str] = {
 #: Polecenie zapisu bez adaptera -> czego brakuje w oknie i na stronie.
 ZNANE_LUKI: dict[str, str] = {
     "bank eksportuj": "brak eksportu wyciągów do pliku (`uslugi.bank.eksportuj_wyciagi`)",
-    "cit profil ustal": "brak ustalenia profilu CIT (`uslugi.cit.ustal_profil`)",
     "cit roczne": "brak eksportu ewidencji rocznej CIT do pliku (`uslugi.cit.eksportuj_ewidencje_roczna`)",
-    "cit roznica dodaj": "brak zapisu różnicy CIT (`uslugi.cit.zapisz_roznice`)",
-    "cit roznica usun": "brak usunięcia różnicy CIT (`uslugi.cit.usun_roznice`)",
     "kpir eksportuj srodki-trwale": "brak eksportu środków trwałych KPiR do pliku (`uslugi.kpir.eksportuj_srodki_trwale`)",
     "kpir eksportuj zamkniecia": "brak eksportu zamknięć KPiR do pliku (`uslugi.kpir.eksportuj_zamkniecia`)",
     "kpir wydruk": "brak wydruku PDF księgi KPiR (`uslugi.kpir.drukuj_ksiege`)",

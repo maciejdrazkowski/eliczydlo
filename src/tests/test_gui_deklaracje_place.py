@@ -7,6 +7,8 @@ złożeń) i na dysku (plik PIT-4R w katalogu programu).
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -539,6 +541,12 @@ def test_zapis_pit4r_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monke
     wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / pit4r.PLIK_XSD).waliduj(xml)
     assert wynik.ok, wynik.bledy
     assert _pola_pit4r(xml)["P_33"] == "291"
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy = conn.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit4r_zapisany'").fetchall()
+    finally:
+        conn.close()
+    assert [json.loads(w[0])["sha256"] for w in wpisy] == [hashlib.sha256(xml).hexdigest()]
 
 
 def test_zapis_pit8ar_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monkeypatch):
@@ -571,6 +579,12 @@ def test_zapis_pit8ar_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monk
     assert wynik.ok, wynik.bledy
     # Wiersz 17, marzec: 19 % z 126,32 zł to 24 zł (art. 63 § 1 OP).
     assert _pola_pit8ar(xml)[204] == "24"
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy = conn.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit8ar_zapisany'").fetchall()
+    finally:
+        conn.close()
+    assert [json.loads(w[0])["sha256"] for w in wpisy] == [hashlib.sha256(xml).hexdigest()]
 
 
 def test_wpis_pit8ar_wiersz_6_w_oknie_zapisuje_kwote_bez_listy(qtbot, watek, monkeypatch):
