@@ -17,7 +17,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -191,3 +191,25 @@ def test_odrzuc_flagi_dotyczy_tylko_plikow_poza_czescia():
         "--deselect tests/web/test_c.py",
     ]
     assert podziel_testy._odrzuc_flagi(pliki, ["tests/test_a.py", "tests/test_b.py", "tests/web/test_c.py"]) == []
+
+
+def test_zbierz_testy_dodaje_marker_tylko_gdy_podany(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Bez markera polecenie zbierania nie ma `-m`, bo nadpisałoby `addopts`.
+    Z markerem wyrażenie idzie jako ostatnie dwa argumenty `-m WYRAZENIE`, a wynik
+    to tylko wiersze identyfikatorów, bez podsumowania zbierania."""
+    wywolania: list[list[str]] = []
+
+    def falszywy_pytest(polecenie: list[str], **_: object) -> SimpleNamespace:
+        wywolania.append(polecenie)
+        return SimpleNamespace(
+            returncode=0,
+            stdout="tests/test_b.py::test_a\n1 test collected in 0.01s\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(podziel_testy.subprocess, "run", falszywy_pytest)
+    assert podziel_testy._zbierz_testy(tmp_path) == ["tests/test_b.py::test_a"]
+    bazowe = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    assert wywolania[0] == bazowe
+    assert podziel_testy._zbierz_testy(tmp_path, "gui and not ksef_test") == ["tests/test_b.py::test_a"]
+    assert wywolania[1] == [*bazowe, "-m", "gui and not ksef_test"]
