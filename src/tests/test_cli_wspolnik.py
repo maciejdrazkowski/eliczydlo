@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.podatki import ryczalt
 from tests.conftest import NIP_TESTOWY
 
 PESEL_WLASCICIELA = "75031500005"
@@ -122,9 +121,9 @@ def test_wspolnik_okres_bez_od_i_bez_tytulu_odmawia(repo, monkeypatch, capsys):
     assert "podaj --od" in capsys.readouterr().out
 
 
-def test_skladka_wspolnika_przez_cli_i_brak_okresu(repo, monkeypatch, capsys):
+def test_skladka_wspolnika_przez_cli_i_brak_okresu(repo, monkeypatch, capsys, przecietne_iv_kw):
     _wlasciciel_z_jdg(repo, monkeypatch)
-    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))
+    przecietne_iv_kw(2027, Decimal("9000"))
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0
     capsys.readouterr()
 

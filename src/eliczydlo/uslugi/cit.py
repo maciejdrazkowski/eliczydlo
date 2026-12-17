@@ -65,6 +65,7 @@ from eliczydlo.podatki.cit import (
     DochodPodatkowy,
     EwidencjaRoczna,
     KorektaDochodu,
+    KursRokuPodatkowego,
     PotwierdzenieStawki,
     ProfilCit,
     RodzajRoznicy,
@@ -72,6 +73,7 @@ from eliczydlo.podatki.cit import (
     StatusPodatnika,
     Zaliczka,
 )
+from eliczydlo.uslugi import zdarzenia_podmiotu
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -93,10 +95,14 @@ __all__ = [
     "eksportuj_ewidencje_roczna",
     "ewidencja_roczna",
     "historia_profili",
+    "kurs_roku_art38ae",
     "miesiace_zaliczek",
     "PotwierdzenieStawki",
     "potwierdz_stawke",
     "potwierdzenie_stawki",
+    "KursRokuPodatkowego",
+    "ustaw_dzialalnosc_art38ae",
+    "zapisz_kurs_roku_art38ae",
     "profil",
     "profil_lub_brak",
     "roznice",
@@ -616,6 +622,65 @@ def potwierdz_stawke(
     return potwierdzenie
 
 
+def zapisz_kurs_roku_art38ae(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    client: httpx.Client | None = None,
+) -> KursRokuPodatkowego:
+    """Pobiera kurs NBP z ostatniego dnia roboczego roku tego okresu i zapisuje go w dzienniku.
+
+    Próg art. 38ae ust. 4 pkt 3 liczy się z tego kursu. Sieć rusza tylko tu, na polecenie,
+    a nie w czasie liczenia stawki. Brak kursu odmawia i nic nie zapisuje."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    dzien = podatki_cit.ostatni_dzien_roboczy(okres.data_do)
+    # Sieć przed zapisem: transakcja nie trzyma blokady bazy przez czas odpowiedzi NBP.
+    wynik = nbp.kurs_dnia("EUR", dzien, client=client)
+    if wynik.blad is not None or wynik.kurs is None:
+        raise PodatkiError(
+            wynik.blad or "NBP nie podał kursu.",
+            kod="podatki.cit_brak_kursu_nbp",
+        )
+    assert wynik.tabela is not None
+    assert wynik.data_publikacji is not None
+    with operacja(conn, kontekst):
+        podatki_cit.zapisz_kurs_roku_art38ae(
+            conn,
+            okres=okres,
+            dzien_kursu=dzien,
+            kurs=wynik.kurs,
+            tabela=wynik.tabela,
+            data_publikacji=wynik.data_publikacji,
+        )
+    zapisany = podatki_cit.kurs_roku_art38ae(conn, okres)
+    assert zapisany is not None
+    return zapisany
+
+
+def kurs_roku_art38ae(
+    conn: sqlite3.Connection, *, okres_id: int
+) -> KursRokuPodatkowego | None:
+    """Ostatni zapisany kurs roku okresu albo `None`. Czysty odczyt."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.kurs_roku_art38ae(conn, okres)
+
+
+def ustaw_dzialalnosc_art38ae(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    odpowiedz: str,
+) -> None:
+    """Odpowiedź spółki „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 w kartotece
+    CIT. Bez sieci. Okno, strona i CLI wołają tę samą funkcję."""
+    with operacja(conn, kontekst):
+        podatki_cit.ustaw_dzialalnosc_art38ae(
+            conn, profil_id=profil_id, odpowiedz=odpowiedz
+        )
+
+
 def potwierdzenie_stawki(
     conn: sqlite3.Connection, *, okres_id: int
 ) -> PotwierdzenieStawki | None:
@@ -637,10 +702,30 @@ def dochod_podatkowy(
     return podatki_cit.dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
 
 
-def zaliczka(conn: sqlite3.Connection, *, okres_id: int, miesiac: str) -> Zaliczka:
+def poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Najwcześniejszy dzień, od którego spółka istnieje: wpis do KRS ze zdarzeń podmiotu albo
+    data rozpoczęcia z `[dzialalnosc]` configu. `None`, gdy nie ma żadnej z nich.
+
+    Najwcześniejszy ślad, bo o tym, czy był rok poprzedni, decyduje samo istnienie spółki: spółka
+    wpisana do KRS wcześniej niż zaczęła działać już wtedy istniała."""
+    dane = cfg.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
+    daty = [zdarzenie.data for zdarzenie in zdarzenia_podmiotu.odczytaj(conn, "wpis_krs")]
+    if isinstance(dane, date):
+        daty.append(dane)
+    return min(daty, default=None)
+
+
+def zaliczka(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int, miesiac: str
+) -> Zaliczka:
     """Zaliczka CIT narastająco do wskazanego miesiąca włącznie."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    return podatki_cit.zaliczka(conn, okres=okres, miesiac=miesiac)
+    return podatki_cit.zaliczka(
+        conn,
+        okres=okres,
+        miesiac=miesiac,
+        poczatek_dzialalnosci=poczatek_spolki(cfg, conn),
+    )
 
 
 def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
@@ -653,10 +738,14 @@ def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, 
     return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
 
 
-def ewidencja_roczna(conn: sqlite3.Connection, *, okres_id: int) -> EwidencjaRoczna:
+def ewidencja_roczna(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int
+) -> EwidencjaRoczna:
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    return podatki_cit.ewidencja_roczna(conn, okres=okres)
+    return podatki_cit.ewidencja_roczna(
+        conn, okres=okres, poczatek_dzialalnosci=poczatek_spolki(cfg, conn)
+    )
 
 
 def wiersze_ewidencji(
