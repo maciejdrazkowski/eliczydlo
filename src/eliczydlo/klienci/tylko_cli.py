@@ -72,8 +72,6 @@ ZNANE_LUKI: dict[str, str] = {
     "kpir eksportuj zamkniecia": "brak eksportu zamknięć KPiR do pliku (`uslugi.kpir.eksportuj_zamkniecia`)",
     "kpir wydruk": "brak wydruku PDF księgi KPiR (`uslugi.kpir.drukuj_ksiege`)",
     "kpir zaksieguj przychod": "brak zaksięgowania przychodu KPiR z eksportem (`uslugi.kpir.zaksieguj_przychod_i_eksportuj`)",
-    "ksef dosylka": "brak dosłania do KSeF faktur sprzedaży z trybu offline (`uslugi.ksef.dosylka_i_eksportuj`)",
-    "ksef przypadek": "brak zadeklarowania przypadku offline KSeF (`uslugi.ksef.zadeklaruj_przypadek_offline`)",
     "ksiegi amortyzacja stawka": "brak ustalenia stawki amortyzacji bilansowej (`uslugi.ksiegi.ustal_stawke_amortyzacji_bilansowej`)",
     "ksiegi bilans-otwarcia": "brak wprowadzenia bilansu otwarcia (`uslugi.ksiegi.wprowadz_bilans_otwarcia`)",
     "ksiegi dekret ksieguj": "brak zaksięgowania dekretu (`uslugi.ksiegi.zaksieguj_dekret`)",

@@ -131,3 +131,15 @@ Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
 Okno i strona wołają `klienci/polecenia.zapisz_zgloszenie_zus`, czyli `uslugi.zus.zgloszenie_zus`, który dla
 rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi człowiek.
+
+## Terminy zgłoszeń w skrzynce
+
+- ZUA z umowy płacowej z kodem tytułu: 7 dni od `obowiazuje_od` umowy (`uslugi.zus.terminy_zgloszen_zus`), bez
+  przesunięcia na dzień roboczy. Pozycja znika, gdy plik `ZUA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` ma skrót
+  odnotowany w rejestrze złożeń jako nieodrzucony; złożenie innego pliku jej nie zdejmuje. Umowy bez kodu tytułu
+  (nieodpłatne powołanie, umowa o dzieło) nie mają ZUA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
+  przez wpis do CEIDG.
+- ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`
+  z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Gdy okres
+  właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu pliku
+  `ZWUA-wlasciciel-RRRR-MM-DD.xml` jako złożonego.

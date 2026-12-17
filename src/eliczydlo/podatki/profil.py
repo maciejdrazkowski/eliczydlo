@@ -1155,3 +1155,16 @@ def kod_urzedu_dla_okresu(
                 "python -m eliczydlo podatki urzedy --szukaj <miasto>."
             ) from None
         return kod
+
+
+def na_dzien_albo_brak(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy | None:
+    """Profil obowiązujący `na_dzien` albo `None`, gdy profilu na ten dzień nie ma.
+
+    Brak profilu to dane podmiotu, a nie błąd programu, więc tylko ten kod jest tu odmową w wartości;
+    inne błędy (na przykład uszkodzony wiersz) lecą dalej."""
+    try:
+        return obowiazujacy(conn, na_dzien)
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        return None
