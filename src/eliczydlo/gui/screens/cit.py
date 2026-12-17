@@ -612,6 +612,8 @@ class EkranCit(QWidget):
             self._pole_roznica_opis,
             self._pole_roznica_podstawa,
         )
+        for pole in self._pola_korekty:
+            pole.textChanged.connect(self._pola_korekty_zmienione)
 
         wiersz_rodzaj = QHBoxLayout()
         wiersz_rodzaj.addWidget(QLabel("Rodzaj:"))
@@ -661,17 +663,25 @@ class EkranCit(QWidget):
     def _rodzaj_zmieniony(self, _indeks: int) -> None:
         self._ustaw_stan_korekty()
 
+    def _pola_korekty_zmienione(self, _tekst: str) -> None:
+        self._ustaw_stan_korekty()
+
     def _wybrany_rodzaju(self) -> str | None:
         klucz = self._wybor_rodzaju.currentData()
         return klucz if isinstance(klucz, str) else None
 
     def _ustaw_stan_korekty(self) -> None:
-        """Przycisk działa przy znanym okresie i wybranym rodzaju. Pustych pól nie uzupełnia program:
-        data, kwota, DRA i podstawa trafiają do ewidencji, a brak podstawy odmawia usługa, pod przyciskiem."""
+        """Przycisk działa przy znanym okresie, wybranym rodzaju i wypełnionych polach. Pustego pola nie
+        uzupełnia program: data, kwota i podstawa trafiają do ewidencji; DRA wymaga tylko nkup. Brak
+        treści w polu to brak przycisku, a nie domyślna wartość."""
         rodzaj = self._wybrany_rodzaju()
         okres = self._okres_roznice_id is not None
         self._pole_dra.setEnabled(rodzaj == "nkup")
-        self._przycisk_dodaj_roznice.setEnabled(okres and rodzaj is not None)
+        pola = [self._pole_roznica_data, self._pole_roznica_kwota, self._pole_roznica_opis, self._pole_roznica_podstawa]
+        if rodzaj == "nkup":
+            pola.append(self._pole_dra)
+        wypelnione = all(pole.text().strip() for pole in pola)
+        self._przycisk_dodaj_roznice.setEnabled(okres and rodzaj is not None and wypelnione)
         self._przycisk_nkup_samochodu.setEnabled(okres)
 
     def _ustaw_stan_usuwania(self) -> None:

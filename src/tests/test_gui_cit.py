@@ -628,8 +628,7 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
             ekran.odswiez_roznice()
 
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICA_DODAJ, timeout=10000):
-            ekran._przycisk_dodaj_roznice.click()
+        ekran._przycisk_dodaj_roznice.click()
         qtbot.waitUntil(lambda: "Odmowa:" in ekran._etykieta_roznica_stan.text(), timeout=10000)
 
         assert "Brak zatwierdzonej listy z wypłatą w 2027-01" in ekran._etykieta_roznica_stan.text()
