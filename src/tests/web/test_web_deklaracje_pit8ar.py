@@ -14,7 +14,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 
@@ -99,6 +99,7 @@ def test_zapis_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
     assert "komunikat-blad" in odp.text, odp.text
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+    assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 0
 
 
 @pokrywa_mutacje("zapisz_pit8ar")

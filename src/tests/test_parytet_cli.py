@@ -597,6 +597,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_podstaw_etatu"),
         (_MODUL_ADAPTERA, "ustaw_dzialalnosc_art38ae_cit"),
         (_MODUL_ADAPTERA, "zapisz_kurs_roku_art38ae_cit"),
+        (_MODUL_ADAPTERA, "ustal_profil_cit"),
+        (_MODUL_ADAPTERA, "dodaj_roznice_cit"),
+        (_MODUL_ADAPTERA, "usun_roznice_cit"),
     }
 )
 

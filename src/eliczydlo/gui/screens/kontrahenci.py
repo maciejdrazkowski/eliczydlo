@@ -146,6 +146,7 @@ _KOLUMNY_DO_ZAPLATY: tuple[str, ...] = (
     "Wystawiona",
     "Tytuł przelewu",
     "Komunikat MPP",
+    "Art. 108g",
 )
 
 #: Kolumna "Adres" (indeks 2) jest jedyną o nieprzewidywalnie długiej
@@ -275,6 +276,9 @@ class EkranKontrahenci(QWidget):
         )
         self._werdykt_do_zaplaty = QLabel()
         self._werdykt_do_zaplaty.setWordWrap(True)
+        # Tytuł przelewu za wszystkie faktury jednego dostawcy z listy (art. 108g ustawy o VAT).
+        self._etykieta_zbiorcze = QLabel()
+        self._etykieta_zbiorcze.setWordWrap(True)
 
         self._pole_rachunek = QLineEdit()
         self._pole_rachunek.setPlaceholderText(
@@ -378,6 +382,7 @@ class EkranKontrahenci(QWidget):
         karta_do_zaplaty = Karta("Do zapłaty — rachunki do sprawdzenia")
         karta_do_zaplaty.dodaj(self._etykieta_liczniki)
         karta_do_zaplaty.dodaj(self._tabela_do_zaplaty)
+        karta_do_zaplaty.dodaj(self._etykieta_zbiorcze)
         karta_do_zaplaty.dodaj(self._werdykt_do_zaplaty)
         karta_do_zaplaty.dodaj(_owin(pasek_rachunku))
         karta_do_zaplaty.dodaj(_owin(pasek_zaw_nr))
@@ -738,6 +743,16 @@ class EkranKontrahenci(QWidget):
         self._pozycje_do_zaplaty = [p.faktura for p in pozycje]
         # Komunikat dotyczy faktury z dawnego zaznaczenia; po odświeżeniu listy znika.
         self._werdykt_kosztu.setText("")
+        zbiorcze: dict[str, str] = {}
+        for platnosc in self._platnosci_do_zaplaty:
+            zbiorczy = platnosc.przelew_zbiorczy
+            if zbiorczy is not None:
+                zbiorcze.setdefault(
+                    platnosc.faktura.sprzedawca_nip,
+                    f"Przelew za wszystkie faktury z listy od dostawcy NIP {platnosc.faktura.sprzedawca_nip}: "
+                    f"tytuł „{zbiorczy.tytul}”. {zbiorczy.zdanie}",
+                )
+        self._etykieta_zbiorcze.setText("\n".join(zbiorcze.values()))
         self._tabela_do_zaplaty.setRowCount(len(self._pozycje_do_zaplaty))
         for nr, platnosc in enumerate(self._platnosci_do_zaplaty):
             pozycja = platnosc.faktura
@@ -749,6 +764,7 @@ class EkranKontrahenci(QWidget):
                 pozycja.data_wystawienia,
                 platnosc.tytul_przelewu or "brak numeru KSeF: tytuł bez numeru KSeF",
                 platnosc.komunikat_mpp or "",
+                platnosc.obowiazek_108g.zdanie,
             )
             for kolumna, tekst in enumerate(komorki):
                 self._tabela_do_zaplaty.setItem(nr, kolumna, QTableWidgetItem(tekst))

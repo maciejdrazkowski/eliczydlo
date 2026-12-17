@@ -77,6 +77,11 @@ from eliczydlo.podatki import rejestr_regul
 
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 
+#: Konta, na które uchwała o podziale wyniku przenosi saldo 860: 820 „Rozliczenie
+#: wyniku finansowego” (uchwały jeszcze nie ma) albo 801 „Kapitał zapasowy”.
+KONTO_KAPITAL_ZAPASOWY = "801"
+KONTA_PODZIALU_WYNIKU = (KONTO_ROZLICZENIE_WYNIKU, KONTO_KAPITAL_ZAPASOWY)
+
 
 @dataclass(frozen=True)
 class WynikZamknieciaOkresu:
@@ -465,6 +470,12 @@ def rozlicz_wynik(
     odbiłby się od wyzwalaczy migracji 0036 i słusznie: rok zamknięty
     jest zamknięty także dla podziału swojego własnego wyniku.
     """
+    if konto_docelowe not in KONTA_PODZIALU_WYNIKU:
+        raise KsiegiError(
+            f"Podział wyniku przenosi saldo na konto {' albo '.join(KONTA_PODZIALU_WYNIKU)}, "
+            f"a podano „{konto_docelowe}”. Inne konto nie jest rozliczeniem wyniku finansowego spółki.",
+            kod="ksiegi.konto_podzialu_wyniku",
+        )
     with transakcja(conn):
         saldo_g = _saldo_konta_groszy(
             conn, konto_numer=KONTO_WYNIK_FINANSOWY, na_dzien=data_operacji

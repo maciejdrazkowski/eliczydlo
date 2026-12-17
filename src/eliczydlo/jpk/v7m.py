@@ -50,6 +50,7 @@ from eliczydlo.jpk.dane import (
     pole_deklaracji,
 )
 from eliczydlo.podatki import korekta as podatki_korekta
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
@@ -504,6 +505,14 @@ def generuj(
     with transakcja(conn):
         dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()
+        podatki_postepowania.sprawdz_korekty(
+            conn,
+            deklaracja="JPK_V7M",
+            okres_od=okres,
+            okres_do=okres,
+            cel_zlozenia=dane.cel_zlozenia,
+            na_dzien=wytworzenie.date(),
+        )
         tekst_uzasadnienia = podatki_korekta.sprawdz(
             cel_zlozenia=dane.cel_zlozenia,
             nadplata=dane.p_53_nadwyzka_naliczonego,

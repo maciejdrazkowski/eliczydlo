@@ -190,11 +190,12 @@ def test_do_zaplaty_podaje_tytul_przelewu_z_numerem_ksef(repo, capsys):
     samą funkcją, której używa dopasowanie wyciągu (reguła twarda 4)."""
     _zasiej_fakture_zakupu(repo)
 
-    assert _uruchom(repo, "kontrahenci", "do-zaplaty") == 0
+    assert _uruchom(repo, "kontrahenci", "do-zaplaty", "--data", "2027-01-04") == 0
 
     wyjscie = capsys.readouterr().out
     assert "tytuł przelewu: Za fakturę FZ/1; nr KSeF KSEF-FZ/1" in wyjscie
-    assert "art. 108g" in wyjscie
+    # Firma nie ma kartoteki statusu VAT w tej bazie, więc program nie wie, czy art. 108g obowiązuje.
+    assert "Nie wiadomo, czy art. 108g ustawy o VAT obowiązuje" in wyjscie
 
 def test_do_zaplaty_pomija_faktury_ponizej_progu(repo, capsys):
     _zasiej_fakture_zakupu(repo, brutto="14999.99", numer="FZ/2")
