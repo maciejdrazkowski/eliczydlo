@@ -988,7 +988,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         try:
             argumenty, _ = _argumenty_podsumowania(kon, f)
             podsumowanie = polecenia.podsumuj_fakture_z_formularza(kon.cfg, kon.conn, **argumenty)
-        except (*ODMOWY_DOMENOWE, HTTPException) as blad:
+        except (ValueError, RuntimeError, HTTPException) as blad:
             # BladFormularzaFakturyError jest ValueError, odmowa SME (FakturyError) to RuntimeError; HTTPException to zły zapis daty terminu
             komunikat = str(blad.detail) if isinstance(blad, HTTPException) else str(blad)
             kontekst = _ctx_kreatora(
