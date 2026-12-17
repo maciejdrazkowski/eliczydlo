@@ -1,0 +1,373 @@
+"""Decyzje organu o ratach i odroczeniu płatności.
+
+Podstawy: art. 67a § 1 pkt 1 i 2 ustawy Ordynacja podatkowa (podatek i zaległość z odsetkami)
+oraz art. 29 ust. 1 ustawy o systemie ubezpieczeń społecznych (składki; tam ulga zapada
+w formie umowy, ust. 1a, a nie decyzji).
+
+Program nie układa harmonogramu. Raty są takie, jak wpisano je z dokumentu: numer, termin
+i kwota. Program liczy tylko termin po przesunięciu na dzień roboczy (art. 12 § 5 OP)
+i stan rat (zapłacono, pozostało). Dokument nie wpływa na zobowiązanie, z którego wynika:
+zmienia tylko to, co zaległości pokazują o tym zobowiązaniu.
+
+Wpłaty rat są w osobnej tabeli, nie w `wplata`. Rata ma inny termin i kwotę niż
+zobowiązanie za okres, więc zapis w `wplata` zmieniłby stan zaliczek i VAT.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
+from eliczydlo.uslugi.wejscie import operacja
+
+__all__ = [
+    "NAZWY_ZOBOWIAZAN",
+    "DecyzjaOrganu",
+    "Rata",
+    "dodaj",
+    "lista",
+    "usun",
+    "zaplac",
+    "termin_po_doreczeniu",
+]
+
+#: Zobowiązania, których dotyczy dokument. Klucze zapisane w CHECK migracji 0230.
+NAZWY_ZOBOWIAZAN: dict[str, str] = {
+    "vat": "VAT",
+    "zaliczka-pit": "Zaliczka PIT",
+    "skladka-zdrowotna": "Składka zdrowotna",
+    "zus-dra": "ZUS DRA",
+    "doplata-zeznania": "Dopłata z zeznania",
+}
+
+#: Rodzaj ulgi wybiera podstawę. Składki idą zawsze na ustawie o SUS, a podatki na Ordynacji.
+PODSTAWY: dict[str, str] = {
+    "podatek": "art. 67a § 1 pkt 1 OP",
+    "zaleglosc": "art. 67a § 1 pkt 2 OP",
+    "skladka": "art. 29 ust. 1 SUS",
+}
+
+_SKLADKOWE = frozenset({"skladka-zdrowotna", "zus-dra"})
+_DATA = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+@dataclass(frozen=True)
+class Rata:
+    nr: int
+    #: Termin wpisany z dokumentu.
+    termin_podany: date
+    #: Termin po przesunięciu na dzień roboczy (art. 12 § 5 OP).
+    termin: date
+    kwota: Decimal
+    zaplacono: Decimal
+
+    @property
+    def pozostalo(self) -> Decimal:
+        return self.kwota - self.zaplacono
+
+
+@dataclass(frozen=True)
+class DecyzjaOrganu:
+    id: int
+    zobowiazanie: str
+    okres: str
+    rodzaj: str
+    podstawa: str
+    data_decyzji: date
+    doreczono: date | None
+    kwota: Decimal
+    oplata_prolongacyjna: Decimal | None
+    uwagi: str | None
+    raty: tuple[Rata, ...]
+
+
+def _data(tekst: str, pole: str) -> date:
+    if not _DATA.fullmatch(tekst.strip()):
+        raise NieprawidloweDaneError(
+            f"{pole}: podaj datę w postaci RRRR-MM-DD, jest „{tekst}”.",
+            kod="decyzja.data",
+        )
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"{pole}: „{tekst}” nie jest istniejącą datą.", kod="decyzja.data"
+        ) from blad
+
+
+def _kwota(tekst: str, pole: str) -> Decimal:
+    wartosc = parsuj_kwote(tekst)
+    if wartosc <= 0:
+        raise NieprawidloweDaneError(f"{pole}: kwota musi być dodatnia.", kod="decyzja.kwota")
+    return wartosc
+
+
+def _sprawdz_okres(zobowiazanie: str, okres: str) -> None:
+    if zobowiazanie == "doplata-zeznania":
+        # Dopłata z zeznania idzie za rok, bez miesiąca (`wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA`).
+        if not re.fullmatch(r"\d{4}", okres):
+            raise NieprawidloweDaneError(
+                f"Dopłata z zeznania ma okres w postaci RRRR, jest „{okres}”.",
+                kod="decyzja.okres",
+            )
+        return
+    wplaty.sprawdz_okres(okres)
+
+
+def dodaj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zobowiazanie: str,
+    okres: str,
+    rodzaj: str,
+    data_decyzji: str,
+    doreczono: str | None,
+    kwota: str,
+    raty: Sequence[tuple[str, str]],
+    oplata_prolongacyjna: str | None = None,
+    uwagi: str | None = None,
+) -> int:
+    """Zapisuje dokument z ratami. Odmawia, gdy raty nie dają kwoty dokumentu: program
+    nie dopisuje reszty ani nie zgaduje brakującej raty."""
+    if zobowiazanie not in NAZWY_ZOBOWIAZAN:
+        raise NieprawidloweDaneError(
+            "Nieznane zobowiązanie. Dopuszczalne: " + ", ".join(NAZWY_ZOBOWIAZAN) + ".",
+            kod="decyzja.zobowiazanie",
+        )
+    if rodzaj not in PODSTAWY:
+        raise NieprawidloweDaneError(
+            "Nieznany rodzaj ulgi. Dopuszczalne: " + ", ".join(PODSTAWY) + ".",
+            kod="decyzja.rodzaj",
+        )
+    if (zobowiazanie in _SKLADKOWE) != (rodzaj == "skladka"):
+        raise NieprawidloweDaneError(
+            "Składki (skladka-zdrowotna, zus-dra) idą z rodzajem „skladka” (art. 29 ust. 1 SUS), "
+            "podatki z „podatek” albo „zaleglosc” (art. 67a § 1 OP).",
+            kod="decyzja.rodzaj",
+        )
+    _sprawdz_okres(zobowiazanie, okres)
+    data_dok = _data(data_decyzji, "data decyzji")
+    data_dor = None if not doreczono else _data(doreczono, "data doręczenia")
+    kwota_dok = _kwota(kwota, "kwota dokumentu")
+    oplata = None if not oplata_prolongacyjna else _kwota(oplata_prolongacyjna, "opłata prolongacyjna")
+    if not raty:
+        raise NieprawidloweDaneError("Dokument bez rat nie jest rozłożeniem na raty.", kod="decyzja.raty")
+
+    wiersze: list[tuple[date, date, Decimal]] = []
+    for termin_tekst, kwota_raty in raty:
+        termin_podany = _data(termin_tekst, "termin raty")
+        if wiersze and termin_podany <= wiersze[-1][0]:
+            raise NieprawidloweDaneError(
+                f"Terminy rat muszą rosnąć: {termin_podany:%d.%m.%Y} nie jest po "
+                f"{wiersze[-1][0]:%d.%m.%Y}.",
+                kod="decyzja.raty",
+            )
+        wiersze.append(
+            (termin_podany, przesun_na_dzien_roboczy(termin_podany), _kwota(kwota_raty, "kwota raty"))
+        )
+    suma = sum((kwota for _, _, kwota in wiersze), Decimal("0"))
+    if suma != kwota_dok:
+        raise NieprawidloweDaneError(
+            f"Raty dają {formatuj_kwote(suma)} zł, a dokument {formatuj_kwote(kwota_dok)} zł. "
+            "Popraw raty albo kwotę z dokumentu; program nie dopisuje reszty.",
+            kod="decyzja.suma_rat",
+        )
+
+    with operacja(conn, kontekst), transakcja(conn):
+        cur = conn.execute(
+            "INSERT INTO decyzja_organu (zobowiazanie, okres, rodzaj, podstawa, data_decyzji, "
+            "doreczono, kwota, oplata_prolongacyjna, uwagi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                zobowiazanie,
+                okres,
+                rodzaj,
+                PODSTAWY[rodzaj],
+                data_dok.isoformat(),
+                None if data_dor is None else data_dor.isoformat(),
+                str(kwota_dok),
+                None if oplata is None else str(oplata),
+                (uwagi or "").strip() or None,
+            ),
+        )
+        id_nowy = wymagany_lastrowid(cur)
+        for nr, (podany, efektywny, kwota_raty) in enumerate(wiersze, start=1):
+            conn.execute(
+                "INSERT INTO decyzja_organu_rata (decyzja_id, nr, termin_podany, termin, kwota) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (id_nowy, nr, podany.isoformat(), efektywny.isoformat(), str(kwota_raty)),
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="decyzja_organu_dodana",
+            encja="decyzja_organu",
+            encja_id=id_nowy,
+            dane_po={
+                "zobowiazanie": zobowiazanie,
+                "okres": okres,
+                "podstawa": PODSTAWY[rodzaj],
+                "data_decyzji": data_dok.isoformat(),
+                "kwota": str(kwota_dok),
+                "raty": len(wiersze),
+            },
+        )
+    return id_nowy
+
+
+def _wczytaj(conn: sqlite3.Connection, where: str, parametry: tuple[object, ...]) -> tuple[DecyzjaOrganu, ...]:
+    wiersze = conn.execute(
+        "SELECT id, zobowiazanie, okres, rodzaj, podstawa, data_decyzji, doreczono, kwota, "
+        f"oplata_prolongacyjna, uwagi FROM decyzja_organu {where} ORDER BY data_decyzji, id",
+        parametry,
+    ).fetchall()
+    wynik: list[DecyzjaOrganu] = []
+    for w in wiersze:
+        raty_wiersze = conn.execute(
+            "SELECT id, nr, termin_podany, termin, kwota FROM decyzja_organu_rata "
+            "WHERE decyzja_id = ? ORDER BY nr",
+            (w[0],),
+        ).fetchall()
+        raty: list[Rata] = []
+        for rata_id, nr, podany, efektywny, kwota_raty in raty_wiersze:
+            zaplacono = sum(
+                (
+                    Decimal(kwota)
+                    for (kwota,) in conn.execute(
+                        "SELECT kwota FROM decyzja_organu_wplata WHERE rata_id = ?", (rata_id,)
+                    ).fetchall()
+                ),
+                Decimal("0"),
+            )
+            raty.append(
+                Rata(
+                    nr=nr,
+                    termin_podany=date.fromisoformat(podany),
+                    termin=date.fromisoformat(efektywny),
+                    kwota=Decimal(kwota_raty),
+                    zaplacono=zaplacono,
+                )
+            )
+        wynik.append(
+            DecyzjaOrganu(
+                id=w[0],
+                zobowiazanie=w[1],
+                okres=w[2],
+                rodzaj=next(k for k, v in PODSTAWY.items() if v == w[4]),
+                podstawa=w[4],
+                data_decyzji=date.fromisoformat(w[5]),
+                doreczono=None if w[6] is None else date.fromisoformat(w[6]),
+                kwota=Decimal(w[7]),
+                oplata_prolongacyjna=None if w[8] is None else Decimal(w[8]),
+                uwagi=w[9],
+                raty=tuple(raty),
+            )
+        )
+    return tuple(wynik)
+
+
+def lista(conn: sqlite3.Connection) -> tuple[DecyzjaOrganu, ...]:
+    return _wczytaj(conn, "", ())
+
+
+def termin_po_doreczeniu(decyzja: DecyzjaOrganu) -> date | None:
+    """Termin z art. 47 § 1 OP (14 dni od doręczenia), na który wraca termin raty po jej
+    niezapłaceniu (art. 49 § 2 OP). `None`, gdy nie ma daty doręczenia: program nie
+    zgaduje daty z daty decyzji."""
+    if decyzja.doreczono is None:
+        return None
+    dni = int(rejestr_regul.wartosc(rejestr_regul.ZAPLATA_DNI_OD_DORECZENIA, decyzja.data_decyzji))
+    return przesun_na_dzien_roboczy(decyzja.doreczono + timedelta(days=dni))
+
+
+def usun(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, decyzja_id: int
+) -> None:
+    """Usuwa dokument wpisany błędnie. Stan przed usunięciem (z ratami i wpłatami) idzie do
+    dziennika, więc wpłaty nie znikają bez śladu."""
+    wynik = _wczytaj(conn, "WHERE id = ?", (decyzja_id,))
+    if not wynik:
+        raise NieprawidloweDaneError(f"Nie ma decyzji organu nr {decyzja_id}.", kod="decyzja.brak")
+    decyzja = wynik[0]
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="decyzja_organu_usunieta",
+            encja="decyzja_organu",
+            encja_id=decyzja_id,
+            dane_przed={
+                "zobowiazanie": decyzja.zobowiazanie,
+                "okres": decyzja.okres,
+                "kwota": str(decyzja.kwota),
+                "raty": [
+                    {"nr": r.nr, "termin": r.termin.isoformat(), "kwota": str(r.kwota), "zaplacono": str(r.zaplacono)}
+                    for r in decyzja.raty
+                ],
+            },
+        )
+        conn.execute("DELETE FROM decyzja_organu WHERE id = ?", (decyzja_id,))
+
+
+def zaplac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    decyzja_id: int,
+    rata_nr: int,
+    data_wplaty: str,
+    kwota: str,
+) -> None:
+    """Rejestruje wpłatę jednej raty. Ponad kwotę raty program nie przyjmuje: nadpłaty raty
+    nie ma w dokumencie, więc nie wie, dokąd ją zaliczyć."""
+    wynik = _wczytaj(conn, "WHERE id = ?", (decyzja_id,))
+    if not wynik:
+        raise NieprawidloweDaneError(f"Nie ma decyzji organu nr {decyzja_id}.", kod="decyzja.brak")
+    decyzja = wynik[0]
+    rata = next((r for r in decyzja.raty if r.nr == rata_nr), None)
+    if rata is None:
+        raise NieprawidloweDaneError(
+            f"Decyzja nr {decyzja_id} nie ma raty nr {rata_nr}.", kod="decyzja.brak_raty"
+        )
+    dzien = _data(data_wplaty, "data wpłaty")
+    kwota_wplaty = _kwota(kwota, "kwota wpłaty")
+    if kwota_wplaty > rata.pozostalo:
+        raise NieprawidloweDaneError(
+            f"Rata nr {rata_nr} ma pozostało {formatuj_kwote(rata.pozostalo)} zł; "
+            f"wpłata {formatuj_kwote(kwota_wplaty)} zł przekracza ją.",
+            kod="decyzja.nadplata_raty",
+        )
+    rata_id = conn.execute(
+        "SELECT id FROM decyzja_organu_rata WHERE decyzja_id = ? AND nr = ?",
+        (decyzja_id, rata_nr),
+    ).fetchone()[0]
+    with operacja(conn, kontekst), transakcja(conn):
+        cur = conn.execute(
+            "INSERT INTO decyzja_organu_wplata (rata_id, data_wplaty, kwota) VALUES (?, ?, ?)",
+            (rata_id, dzien.isoformat(), str(kwota_wplaty)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="decyzja_organu_rata_zaplacona",
+            encja="decyzja_organu_wplata",
+            encja_id=wymagany_lastrowid(cur),
+            dane_po={
+                "decyzja_id": decyzja_id,
+                "rata_nr": rata_nr,
+                "data_wplaty": dzien.isoformat(),
+                "kwota": str(kwota_wplaty),
+            },
+        )

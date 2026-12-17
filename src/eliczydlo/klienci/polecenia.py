@@ -253,6 +253,7 @@ from eliczydlo.uslugi.pulpit import DanePulpitu, dane_pulpitu
 # jednej nazwie w jednym module to nie jest ryzyko teoretyczne — to jest
 # `AttributeError` w adnotacji, którą mypy sprawdzi dopiero, gdy ktoś jej
 # użyje.
+from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
@@ -2668,6 +2669,74 @@ def usun_wplate(
     cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, kontekst: Kontekst
 ) -> None:
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
+
+
+# --- Decyzje organu (raty i odroczenie, art. 67a OP, art. 29 SUS) ---
+
+
+def dodaj_decyzje_organu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    zobowiazanie: str,
+    okres: str,
+    rodzaj: str,
+    data_decyzji: str,
+    doreczono: str | None,
+    kwota: str,
+    raty: list[tuple[str, str]],
+    oplata_prolongacyjna: str | None,
+    uwagi: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Zapisuje dokument z ratami. Wszystkie napisy idą do usług, które je parsują i odmawiają."""
+    return uslugi_decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie=zobowiazanie,
+        okres=okres,
+        rodzaj=rodzaj,
+        data_decyzji=data_decyzji,
+        doreczono=doreczono,
+        kwota=kwota,
+        raty=raty,
+        oplata_prolongacyjna=oplata_prolongacyjna,
+        uwagi=uwagi,
+    )
+
+
+def lista_decyzji_organu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_decyzje_organu.DecyzjaOrganu, ...]:
+    return uslugi_decyzje_organu.lista(conn)
+
+
+def usun_decyzje_organu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, decyzja_id: int, *, kontekst: Kontekst
+) -> None:
+    uslugi_decyzje_organu.usun(cfg, conn, kontekst=kontekst, decyzja_id=decyzja_id)
+
+
+def zaplac_rate_decyzji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    decyzja_id: int,
+    rata_nr: int,
+    data_wplaty: str,
+    kwota: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    uslugi_decyzje_organu.zaplac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        decyzja_id=decyzja_id,
+        rata_nr=rata_nr,
+        data_wplaty=data_wplaty,
+        kwota=kwota,
+    )
 
 
 def zapisz_wydruk_zaliczki(

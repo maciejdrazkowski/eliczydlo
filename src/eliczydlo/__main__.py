@@ -2698,6 +2698,88 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
+    """`podatki decyzja …`: decyzje organu o ratach. Idzie przez `klienci.polecenia`, tę samą
+    bramkę co okno i strona; napisy parsuje usługa, więc odmowa wygląda tak samo wszędzie."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.decyzja_polecenie == "lista":
+            decyzje = polecenia.lista_decyzji_organu(cfg, conn, kontekst=_kontekst(cfg, "podatki decyzja lista"))
+            if not decyzje:
+                print("Brak decyzji organu w rejestrze.")
+                return 0
+            for d in decyzje:
+                print(
+                    f"Decyzja nr {d.id}: {uslugi_decyzje_organu.NAZWY_ZOBOWIAZAN[d.zobowiazanie]} "
+                    f"za {d.okres}, {d.podstawa}, z {d.data_decyzji.isoformat()}, kwota {d.kwota} zł"
+                    + (f", doręczono {d.doreczono.isoformat()}" if d.doreczono else "")
+                    + (f", opłata prolongacyjna {d.oplata_prolongacyjna} zł" if d.oplata_prolongacyjna else "")
+                )
+                for r in d.raty:
+                    print(
+                        f"  rata {r.nr}: termin {r.termin.isoformat()}"
+                        + (
+                            f" (z dokumentu {r.termin_podany.isoformat()})"
+                            if r.termin != r.termin_podany
+                            else ""
+                        )
+                        + f", kwota {r.kwota} zł, zapłacono {r.zaplacono} zł"
+                    )
+            return 0
+        if args.decyzja_polecenie == "dodaj":
+            raty: list[tuple[str, str]] = []
+            for wpis in args.rata:
+                termin, _, kwota = wpis.partition(":")
+                if not termin or not kwota:
+                    print(f"BŁĄD: rata „{wpis}” ma postać TERMIN:KWOTA, np. 2027-03-20:2000.")
+                    return 1
+                raty.append((termin, kwota))
+            nowa = polecenia.dodaj_decyzje_organu(
+                cfg,
+                conn,
+                zobowiazanie=args.zobowiazanie,
+                okres=args.okres,
+                rodzaj=args.rodzaj,
+                data_decyzji=args.data_decyzji,
+                doreczono=args.doreczono,
+                kwota=args.kwota,
+                raty=raty,
+                oplata_prolongacyjna=args.oplata_prolongacyjna,
+                uwagi=args.uwagi,
+                kontekst=_kontekst(cfg, "podatki decyzja dodaj"),
+            )
+            print(f"Zapisano decyzję nr {nowa}: {len(raty)} rat.")
+            return 0
+        if args.decyzja_polecenie == "usun":
+            polecenia.usun_decyzje_organu(
+                cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki decyzja usuń")
+            )
+            print(f"Usunięto decyzję nr {args.id}.")
+            return 0
+        if args.decyzja_polecenie == "zaplac":
+            polecenia.zaplac_rate_decyzji(
+                cfg,
+                conn,
+                args.id,
+                args.rata,
+                args.data,
+                args.kwota,
+                kontekst=_kontekst(cfg, "podatki decyzja zapłać"),
+            )
+            print(f"Zapisano wpłatę {args.kwota} zł na ratę {args.rata} decyzji nr {args.id}.")
+            return 0
+        print("Podaj polecenie: dodaj, lista, usun albo zaplac (python -m eliczydlo podatki decyzja --help).")
+        return 1
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+
 def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     """Idzie przez `uslugi.podatki`, nie wprost do `podatki.wplaty` —
     ta sama brama, z której korzysta okno (reguła 1 testu architektury).
@@ -14954,6 +15036,52 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
     )
 
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+
+    decyzja_parser = podatki_sub.add_parser(
+        "decyzja",
+        help=(
+            "decyzje organu o ratach i odroczeniu (art. 67a OP) i umowy o ratach ze składek (art. 29 SUS): "
+            "dodaj, lista, usuń, zapłać ratę"
+        ),
+    )
+    decyzja_sub = decyzja_parser.add_subparsers(dest="decyzja_polecenie")
+    decyzja_dodaj = decyzja_sub.add_parser("dodaj", help="zapisz decyzję albo umowę z ratami")
+    decyzja_dodaj.add_argument(
+        "--zobowiazanie",
+        required=True,
+        choices=list(uslugi_decyzje_organu.NAZWY_ZOBOWIAZAN),
+    )
+    decyzja_dodaj.add_argument("--okres", required=True, help="RRRR-MM, a dla dopłaty z zeznania RRRR")
+    decyzja_dodaj.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=list(uslugi_decyzje_organu.PODSTAWY),
+        help="podatek: art. 67a § 1 pkt 1 OP; zaleglosc: art. 67a § 1 pkt 2 OP; skladka: art. 29 ust. 1 SUS",
+    )
+    decyzja_dodaj.add_argument("--data-decyzji", required=True, help="RRRR-MM-DD")
+    decyzja_dodaj.add_argument(
+        "--doreczono", default=None, help="RRRR-MM-DD; bez niej termin z art. 47 § 1 OP jest nieznany"
+    )
+    decyzja_dodaj.add_argument("--kwota", required=True, help="kwota z dokumentu, w zł")
+    decyzja_dodaj.add_argument(
+        "--rata",
+        action="append",
+        required=True,
+        metavar="TERMIN:KWOTA",
+        help="rata z dokumentu, np. 2027-03-20:2000; powtórz dla każdej raty",
+    )
+    decyzja_dodaj.add_argument("--oplata-prolongacyjna", default=None, help="kwota z dokumentu, w zł")
+    decyzja_dodaj.add_argument("--uwagi", default=None)
+    decyzja_sub.add_parser("lista", help="pokaż decyzje i stan rat")
+    decyzja_usun = decyzja_sub.add_parser("usun", help="usuń decyzję wpisaną błędnie")
+    decyzja_usun.add_argument("--id", type=int, required=True)
+    decyzja_zaplac = decyzja_sub.add_parser("zaplac", help="zapisz wpłatę jednej raty")
+    decyzja_zaplac.add_argument("--id", type=int, required=True)
+    decyzja_zaplac.add_argument("--rata", type=int, required=True, help="numer raty z dokumentu")
+    decyzja_zaplac.add_argument("--data", required=True, help="RRRR-MM-DD, dzień obciążenia rachunku")
+    decyzja_zaplac.add_argument("--kwota", required=True, help="kwota wpłaty w zł")
+
     zawieszenie_parser = podatki_sub.add_parser(
         "zawieszenie",
         help=(
@@ -19056,6 +19184,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_usun(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
+        if args.podatki_polecenie == "decyzja":
+            if args.decyzja_polecenie == "dodaj":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "lista":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "usun":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "zaplac":
+                return _polecenie_podatki_decyzja(args)
         if args.podatki_polecenie == "zawieszenie":
             if args.zawieszenie_polecenie == "dodaj":
                 return _polecenie_podatki_zawieszenie(args)
