@@ -68,7 +68,7 @@ _WNIOSEK_31C = (("nie", "Nie"), ("tak", "Tak"))
 _PPK = (("nie_uczestniczy", "Nie uczestniczy"), ("uczestniczy", "Uczestniczy"))
 _OSWIADCZENIA = (
     ("student_do_26", "Student do 26 lat (bez emerytalnego, rentowego i wypadkowego)"),
-    ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu w każdej pozycji)"),
+    ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu z kartoteki podstaw osoby)"),
 )
 
 KOLUMNY_UMOW = (

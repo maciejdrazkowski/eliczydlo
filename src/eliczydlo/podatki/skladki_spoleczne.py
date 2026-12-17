@@ -369,7 +369,7 @@ def wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu: Decimal | None, miesiac: str) ->
 
     Podstawa jest kwotą za miesiąc; `None` znaczy, że podstawy z etatu nie
     zapisano. Wołają ją składki z działalności (`tryb_skladek_w_miesiacu`)
-    i kolejne wyliczenia opierające się na zbiegu."""
+    oraz zlecenie w zbiegu z etatem (`uslugi.place`)."""
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
     minimum = rejestr_regul.wartosc(
         rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(rok, mies, 1)
