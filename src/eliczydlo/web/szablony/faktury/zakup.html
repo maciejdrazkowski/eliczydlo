@@ -66,7 +66,7 @@
     <select id="z_odliczenie" name="odliczenie">
       <option value="" selected>— wybierz —</option>
       <option value="pelne">pełne</option>
-      <option value="pojazd-50">pojazd 50 % (art. 86a)</option>
+      <option value="pojazd-50">pojazd {{ pojazd_udzial }} % (art. 86a)</option>
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
@@ -89,7 +89,7 @@
     <select id="oi-odliczenie" name="odliczenie" required>
       <option value="">wybierz prawo</option>
       <option value="pelne">pełne</option>
-      <option value="pojazd-50">pojazd 50 % (art. 86a)</option>
+      <option value="pojazd-50">pojazd {{ pojazd_udzial }} % (art. 86a)</option>
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
@@ -218,9 +218,7 @@
     <label for="w_stawka">Stawka VAT</label>
     <select id="w_stawka" name="stawka" required>
       <option value="" selected>— wybierz —</option>
-      <option value="23">23%</option>
-      <option value="8">8%</option>
-      <option value="5">5%</option>
+      {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
     </select>
     <label for="w_ilosc">Liczba sztuk (tylko prezent)</label>
     <input type="text" id="w_ilosc" name="ilosc" inputmode="numeric">

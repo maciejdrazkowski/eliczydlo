@@ -69,6 +69,8 @@ MAPA: dict[str, Wpis] = {
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
+    # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
+    "wykonaj_ksef_identyfikator_zbiorczy": Wpis("kontrahenci", "2"),
     # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
     "zadeklaruj_przypadek_offline": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
@@ -93,6 +95,10 @@ MAPA: dict[str, Wpis] = {
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
+    # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
+    "dodaj_rolnika_rr": Wpis("faktury_zakup", "2"),
+    "wystaw_fakture_rr": Wpis("faktury_zakup", "2"),
+    "zaplac_fakture_rr": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
@@ -247,6 +253,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
     "ustaw_zwolnienie_art21_umowy": Wpis("kartoteka_placowa", "5"),
+    "ustaw_znacznik_fep": Wpis("kartoteka_placowa", "5"),
     "potwierdz_ciaglosc_zgloszenia_iwa": Wpis("kartoteka_placowa", "5"),
     "skoryguj_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
@@ -317,6 +324,17 @@ MAPA: dict[str, Wpis] = {
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
     "wydruk_dziennika": Wpis("ksiegi_dziennik", "5"),
     "ustal_osobe_odpowiedzialna": Wpis("ksiegi_dziennik", "5"),
+    # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
+    "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
+    # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
+    "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),
+    # Plan kont spółki: okno, strona i CLI `ksiegi konto …` wołają te same adaptery.
+    "zasiej_plan_kont": Wpis("ksiegi_plan_kont", "5"),
+    "dodaj_konto": Wpis("ksiegi_plan_kont", "5"),
+    "zamknij_konto": Wpis("ksiegi_plan_kont", "5"),
+    "ustaw_znacznik_jpk_kr": Wpis("ksiegi_plan_kont", "5"),
     # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
     "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),
