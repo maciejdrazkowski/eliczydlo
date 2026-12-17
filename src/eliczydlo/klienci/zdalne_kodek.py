@@ -105,6 +105,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.core.podmiot:Podmiot",
     "eliczydlo.dokumenty.model:Dokument",
     "eliczydlo.faktury.kartoteka:PlanFaktury",
+    "eliczydlo.faktury.kartoteka:PozycjaKartoteki",
+    "eliczydlo.faktury.kartoteka:SzablonCykliczny",
     "eliczydlo.faktury.model:DaneFaktury",
     "eliczydlo.faktury.model:DaneKorekty",
     "eliczydlo.faktury.model:DaneZaliczki",
@@ -289,6 +291,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
     "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
     "eliczydlo.uslugi.zus:PlikZgloszeniaKedu",
+    "eliczydlo.wyposazenie.model:Wyposazenie",
 )
 
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.

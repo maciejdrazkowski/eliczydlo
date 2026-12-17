@@ -291,6 +291,7 @@ from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.podatki.wspolnicy import ZaliczkaWspolnika
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
+from eliczydlo.wyposazenie.model import Wyposazenie
 
 
 def pobierz_dane_pulpitu(
@@ -7283,7 +7284,9 @@ def zmien_stan_pozycji_kartoteki(
     return uslugi_kartoteka.zmien_stan_pozycji(conn, pozycja_id, aktywna=aktywna, kontekst=kontekst)
 
 
-def lista_wyposazenia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst):
+def lista_wyposazenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[Wyposazenie, ...]:
     """Ewidencja wyposazenia wg liczby porzadkowej. Czysty odczyt dla okna i strony."""
     del cfg, kontekst
     return uslugi_wyposazenie.lista(conn)
@@ -7300,7 +7303,7 @@ def dodaj_wyposazenie(
     nazwa: str | None,
     cena_nabycia: str | None,
     uwagi: str | None = None,
-):
+) -> Wyposazenie:
     """`wyposazenie dodaj`: ewidencja wyposazenia. Zadne pole nie ma wartosci domyslnej; brak pola
     to odmowa uslugi z nazwa pola (ten sam wymog dla okna, strony i CLI)."""
     del cfg
