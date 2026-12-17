@@ -77,6 +77,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "dzien_obowiazku_importu",
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "zestawienie_pfron",
+        "zestawienie_zfss",
         "stan_stop_wypadkowych",
         "pobierz_wykaz_zakonczenia",
         "odpowiedzi_cit8",

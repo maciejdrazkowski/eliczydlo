@@ -2178,7 +2178,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
     try:
         zestawienie = uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
     except (PodatkiError, NieprawidloweDaneError) as blad:
-        termin = najblizsze(
+        raty = najblizsze(
             dzisiaj,
             reguly_cykliczne=(),
             terminy_jednorazowe=(
@@ -2199,7 +2199,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
                 cel_nawigacji="Kartoteka płacowa",
                 naprawa=f"python -m eliczydlo place zfss zestawienie --rok {rok}",
             )
-            for rata in termin
+            for rata in raty
         )
     odpis = zestawienie.odpis
     if odpis.kwota == 0:

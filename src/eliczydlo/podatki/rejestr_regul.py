@@ -5651,12 +5651,23 @@ def _klucze_gotowosci() -> tuple[str, ...]:
     """Klucze, do których gotowość ROKU się stosuje: wszystkie poza tymi,
     których każda reguła ma zakres `ZAKRES_WEZWANIA`. Odsetki mają okna
     półroczne, więc rok kalendarzowy nie da się mieć kompletnego
-    w grudniu poprzedzającym; ich kompletności pilnuje `obowiazujaca`."""
+    w grudniu poprzedzającym; ich kompletności pilnuje `obowiazujaca`.
+    Obwieszczenia GUS wchodzą do inwentarza, ale nie do `brakujace`
+    (patrz `_obwieszczenie`)."""
     return tuple(
         k
         for k in klucze_regul()
-        if any(r.zakres not in (ZAKRES_WEZWANIA, ZAKRES_OBWIESZCZENIA) for r in REGULY if r.klucz == k)
+        if any(r.zakres != ZAKRES_WEZWANIA for r in REGULY if r.klucz == k)
     )
+
+
+def _obwieszczenie(klucz: str) -> bool:
+    """Czy klucz to wyłącznie obwieszczenia GUS (`ZAKRES_OBWIESZCZENIA`).
+
+    Kwota z obwieszczenia pojawia się w Monitorze Polskim po zakończeniu okresu, więc
+    brak jej na nowy rok nie jest brakiem gotowości roku. Program odmawia dopiero przy
+    wyliczeniu tej kwoty (`wartosc`), a nie przy przygotowaniu roku."""
+    return all(r.zakres == ZAKRES_OBWIESZCZENIA for r in REGULY if r.klucz == klucz)
 
 
 def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
@@ -5692,11 +5703,13 @@ def brakujace(na_dzien: date) -> tuple[str, ...]:
     Pusta krotka znaczy „na ten dzień program policzy"; niepusta znaczy
     „odmówi, i to są brakujące przepisy". Klucz, którego pierwsza reguła zaczyna się później, nie
     jest brakiem na wcześniejszy dzień: rok bez jego wartości nie staje się przez to nieliczalny. Wyliczenie
-    dla takiego klucza i tak odmawia (`wartosc`), a wydruk gotowości pokazuje go osobno."""
+    dla takiego klucza i tak odmawia (`wartosc`), a wydruk gotowości pokazuje go osobno.
+    Obwieszczenia GUS (`_obwieszczenie`) nie wchodzą tu wcale: ich brak odmawia przy wyliczeniu
+    tej kwoty, a nie przy gotowości roku."""
     return tuple(
         s.klucz
         for s in inwentarz(na_dzien)
-        if not s.znana and not s.przed_poczatkiem(na_dzien)
+        if not s.znana and not s.przed_poczatkiem(na_dzien) and not _obwieszczenie(s.klucz)
     )
 
 
@@ -5715,7 +5728,9 @@ def nieznane_przepisy(na_dzien: date) -> tuple[str, ...]:
     może — przeszłość jest domknięta. Brak zza horyzontu może, bo czeka na
     Dziennik Ustaw. Tylko ten drugi ma prawo podważać stempel."""
     return tuple(
-        s.klucz for s in inwentarz(na_dzien) if s.przepisow_jeszcze_nie_znamy(na_dzien)
+        s.klucz
+        for s in inwentarz(na_dzien)
+        if s.przepisow_jeszcze_nie_znamy(na_dzien) and not _obwieszczenie(s.klucz)
     )
 
 
