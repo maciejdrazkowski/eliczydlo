@@ -1,4 +1,4 @@
-"""Miesiąc wpisu KPiR dla faktury KSeF w walucie obcej (koszt uproszczony, art. 22 ust. 4 PIT).
+"""Miesiąc wpisu KPiR dla faktury KSeF w walucie obcej (koszt w roku poniesienia, art. 22 ust. 4 PIT).
 
 Kurs ustawia `uslugi.kursy.uzupelnij_kurs_zakupu`, ta sama funkcja co okno, strona i `kurs uzupelnij`.
 Liczby policzone ręcznie: 100,00 EUR × 4,3100 = 431,00 zł (art. 11a ust. 2 PIT), kurs z dnia
@@ -98,3 +98,30 @@ def test_bez_kursu_odmawia_z_poleceniem_uzupelnienia(conn):
 
     assert blad.value.kod == "kpir.brak_kursu_nbp"
     assert f"kurs uzupelnij --faktura {f} --z-nbp" in str(blad.value)
+
+
+def test_faktura_z_grudnia_w_grudniu_daje_koszt_grudnia(conn):
+    # Dzień poniesienia kosztu to dzień wystawienia faktury (art. 22 ust. 6b PIT), 28.12.2026,
+    # więc koszt idzie do grudnia 2026, także gdy wpis robi się 5.01.2027 i podaje miesiąc 2026-12.
+    f = _faktura(conn, data_wystawienia="2026-12-28")
+    _uzupelnij_kurs(conn, f)
+
+    wynik = kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-12", kolumna_kosztu="15")
+
+    assert wynik.koszt_w_kpir == Decimal("431.00")
+    assert tuple(conn.execute("SELECT miesiac, rok FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()) == (
+        "2026-12",
+        2026,
+    )
+
+
+def test_faktura_z_grudnia_nie_wchodzi_do_roku_nastepnego(conn):
+    # Koszt z 28.12.2026 jest kosztem roku 2026 (art. 22 ust. 4 i 6b PIT): wpis w styczniu 2027 odmawia.
+    f = _faktura(conn, data_wystawienia="2026-12-28")
+    _uzupelnij_kurs(conn, f)
+
+    with pytest.raises(kpir_model.KpirError) as blad:
+        kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2027-01", kolumna_kosztu="15")
+
+    assert blad.value.kod == "kpir.rok_inny_niz_wystawienia"
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
