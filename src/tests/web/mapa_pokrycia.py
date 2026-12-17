@@ -118,6 +118,10 @@ MAPA: dict[str, Wpis] = {
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
     "powiaz_dokument_z_encja": Wpis("dokumenty", "2"),
+    # Rejestr umów i polis na stronie Dokumenty: skan bajtami, zamknięcie po numerze (ta sama usługa co CLI `umowy`).
+    "dodaj_umowe": Wpis("dokumenty", "2"),
+    "dodaj_umowe_z_bajtow": Wpis("dokumenty", "2"),
+    "zamknij_umowe": Wpis("dokumenty", "2"),
     # --- etap: rozliczenie miesiąca i podatki miesięczne ---
     "zapisz_wplate": Wpis("podatki", "3"),
     "usun_wplate": Wpis("podatki", "3"),

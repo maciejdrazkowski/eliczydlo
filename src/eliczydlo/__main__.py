@@ -11739,12 +11739,12 @@ def _polecenie_umowy_dodaj(args: argparse.Namespace) -> int:
     przez rejestr dokumentów (`uslugi.umowy.dodaj_umowe`)."""
     from pathlib import Path
 
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-    from eliczydlo.uslugi import umowy as uslugi_umowy
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_umowy.dodaj_umowe(
+        wynik = klienci_polecenia.dodaj_umowe(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "umowy dodaj"),
@@ -11812,11 +11812,12 @@ def _polecenie_umowy_zamknij(args: argparse.Namespace) -> int:
     (`uslugi.umowy.zamknij_umowe`)."""
     from datetime import date
 
-    from eliczydlo.uslugi import umowy as uslugi_umowy
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        umowa = uslugi_umowy.zamknij_umowe(
+        umowa = klienci_polecenia.zamknij_umowe(
+            cfg,
             conn,
             args.id,
             dzisiaj=date.today(),

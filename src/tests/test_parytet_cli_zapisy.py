@@ -105,8 +105,6 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "rejestr-vat eksportuj-sprzedaz",
         "rejestr-vat eksportuj-zakup",
         "srodki-trwale eksportuj",
-        "umowy dodaj",
-        "umowy zamknij",
         "wyposazenie dodaj",
     }
 )

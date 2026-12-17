@@ -91,8 +91,6 @@ ZNANE_LUKI: dict[str, str] = {
     "rejestr-vat eksportuj-sprzedaz": "brak eksportu rejestru sprzedaży VAT do pliku (`uslugi.rejestr_vat.eksportuj_sprzedaz`)",
     "rejestr-vat eksportuj-zakup": "brak eksportu rejestru zakupów VAT do pliku (`uslugi.rejestr_vat.eksportuj_zakup`)",
     "srodki-trwale eksportuj": "brak eksportu środków trwałych do pliku (`uslugi.kpir.eksportuj_srodki_trwale`) pod grupą `srodki-trwale`",
-    "umowy dodaj": "brak dodania umowy (`uslugi.umowy.dodaj_umowe`)",
-    "umowy zamknij": "brak zamknięcia umowy (`uslugi.umowy.zamknij_umowe`)",
     "wyposazenie dodaj": "brak dodania wyposażenia (`uslugi.wyposazenie.dodaj`)",
     "jpk zamknij-probe": "brak zamknięcia nierozstrzygniętej próby wysyłki JPK jako odrzuconej (`uslugi.jpk.zamknij_probe_odrzucona`)",
 }

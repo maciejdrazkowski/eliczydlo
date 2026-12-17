@@ -368,6 +368,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_miesiac",
     "zakoncz_stope_wypadkowa",
     "zakoncz_umowe_placowa",
+    "dodaj_umowe",
+    "dodaj_umowe_z_bajtow",
+    "zamknij_umowe",
     "ustaw_zwolnienie_art21_umowy",
     "potwierdz_ciaglosc_zgloszenia_iwa",
     "zamknij_rok",
@@ -534,6 +537,9 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Wyciąg CSV z dysku laptopa: plik idzie bajtami, zdalnie woła się zastępca z nazwą i zawartością.
     "importuj_csv_wyciagu": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "importuj_csv_wyciagu_z_bajtow"),),
+    ),
+    "dodaj_umowe": OpisZapisu(
+        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "dodaj_umowe_z_bajtow"),),
     ),
     # Kopie zapasowe: katalog próby wybiera serwer, zrzut pochodzi z odczytu serwera.
     "testuj_odtworzenie_kopii": OpisZapisu(pliki=(ArgumentPlikowy("katalog_probny", WYBIERA_SERWER),)),

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Form, HTTPException, Query, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 
 from pathlib import Path
@@ -31,11 +31,14 @@ from pathlib import Path
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.ekrany import LIMIT_MT940, Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji, okres_z_napisu
 
 router = APIRouter()
-EKRAN = Ekran(klucz="dokumenty", sciezka="/dokumenty")
+EKRAN = Ekran(klucz="dokumenty", sciezka="/dokumenty", limity_wgrywania={"/dokumenty/umowa": LIMIT_MT940})
+
+ROZSZERZENIA_UMOWA = frozenset({".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff"})
 
 #: Cztery wartości `encja_typ` dopuszczone przez CHECK migracji 0026
 #: (wartość zapisywana, etykieta) — ten sam zestaw i kolejność co okno.
@@ -126,6 +129,7 @@ def dokumenty(request: Request) -> Response:
         }
         wiersze_lezace = [widok_lezacego(d) for d in lezace]
         pary = [widok_pary(a, b) for a, b in duplikaty]
+        umowy = polecenia.lista_umow(kon.cfg, kon.conn, kontekst=kontekst)
     return strona_ekranu(
         request,
         kon,
@@ -137,6 +141,17 @@ def dokumenty(request: Request) -> Response:
             "pary": pary,
             "typy_encji": TYPY_ENCJI,
             "token_teka": operacje.nowy_token(),
+            "token_umowa": operacje.nowy_token(),
+            "umowy": [
+                {
+                    "id": str(u.id),
+                    "rodzaj": u.rodzaj,
+                    "nazwa": u.nazwa,
+                    "wygasa": u.data_wygasniecia.isoformat() if u.data_wygasniecia else "bezterminowa",
+                    "zamknieta": "tak" if u.zamknieta_dnia else "nie",
+                }
+                for u in umowy
+            ],
         },
     )
 
@@ -211,6 +226,74 @@ def powiaz(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_powiaz", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Powiązanie dokumentu", wynik, stan)
+
+
+@router.post("/dokumenty/umowa")
+async def dodaj_umowe(
+    request: Request,
+    plik: UploadFile,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    nazwa: str = Form(""),
+    wygasa: str = Form(""),
+    bezterminowa: str = Form(""),
+    kontrahent: str = Form(""),
+    numer: str = Form(""),
+    uwagi: str = Form(""),
+) -> Response:
+    """Umowa albo polisa z opcjonalnym skanem (limit `LIMIT_MT940`). Ta sama usługa co CLI
+    `umowy dodaj` i okno: skan idzie bajtami przez `dodaj_umowe_z_bajtow`. Odmowa usługi zwalnia
+    token, bo nic nie zostało zapisane."""
+    nazwa_pliku, tresc = await wczytaj_plik(plik, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_UMOWA)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.dodaj_umowe_z_bajtow(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: umowa {nazwa.strip()}"),
+                rodzaj=rodzaj.strip(),
+                nazwa=nazwa.strip(),
+                data_wygasniecia_tekst=wygasa.strip() or None,
+                bezterminowa=bezterminowa == "1",
+                nazwa_pliku=nazwa_pliku,
+                zawartosc=tresc,
+                kontrahent=kontrahent.strip() or None,
+                numer=numer.strip() or None,
+                uwagi=uwagi.strip() or None,
+            )
+            return {"wynik": f"Zapisano umowę nr {wynik.umowa_id}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_umowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Umowa", wynik, stan)
+
+
+@router.post("/dokumenty/umowa/zamknij")
+def zamknij_umowe(
+    request: Request,
+    token_operacji: str = Form(""),
+    umowa_id: str = Form(""),
+) -> Response:
+    """Zamknięcie umowy (odnowiona, wypowiedziana, wygasła): ta sama usługa co `umowy zamknij`."""
+    identyfikator = liczba_calkowita(umowa_id, "umowa")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            umowa = polecenia.zamknij_umowe(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                dzisiaj=kon.teraz.date(),
+                kontekst=kon.kontekst(f"strona: zamknięcie umowy nr {identyfikator}"),
+            )
+            return {"wynik": f"Zamknięto umowę nr {umowa.id} ({umowa.nazwa})."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"dokumenty_umowa_zamknij:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Zamknięcie umowy", wynik, stan)
 
 
 @router.post("/dokumenty/oznacz-duplikat")

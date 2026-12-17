@@ -53,8 +53,10 @@ zmianie w warstwie usług i rozjeżdża się po cichu."""
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sqlite3
+import tempfile
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
 from pathlib import Path
@@ -172,6 +174,8 @@ from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import umowy as uslugi_umowy
+from eliczydlo.dokumenty.umowy import Umowa
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -7035,6 +7039,100 @@ _SYGNATURY_ZALACZNIKOW_ROCZNYCH: dict[str, tuple[bytes, ...] | None] = {
 #: Rozszerzenia przyjmowane przez `zarejestruj_zalacznik_roczny_z_bajtow`
 #: (formularz strony pokazuje ten sam zbiór).
 ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH: tuple[str, ...] = tuple(_SYGNATURY_ZALACZNIKOW_ROCZNYCH)
+
+
+def dodaj_umowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    nazwa: str,
+    data_wygasniecia_tekst: str | None,
+    bezterminowa: bool,
+    kontrahent: str | None = None,
+    numer: str | None = None,
+    plik: Path | None = None,
+    uwagi: str | None = None,
+) -> uslugi_umowy.WynikDodania:
+    """`umowy dodaj` dla CLI: skan z dysku (`plik`) i ta sama usluga co strona i okno."""
+    return uslugi_umowy.dodaj_umowe(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        nazwa=nazwa,
+        data_wygasniecia_tekst=data_wygasniecia_tekst,
+        bezterminowa=bezterminowa,
+        kontrahent=kontrahent,
+        numer=numer,
+        plik=plik,
+        uwagi=uwagi,
+    )
+
+
+def dodaj_umowe_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    nazwa: str,
+    data_wygasniecia_tekst: str | None,
+    bezterminowa: bool,
+    nazwa_pliku: str,
+    zawartosc: bytes,
+    kontrahent: str | None = None,
+    numer: str | None = None,
+    uwagi: str | None = None,
+) -> uslugi_umowy.WynikDodania:
+    """Strona i okno nie maja sciezki na dysku: skan przychodzi bajtami. Bajty ida do pliku
+    tymczasowego, ktory usluga kopiuje do `dane/zalaczniki/` (`zarejestruj_kopie`); tymczasowy
+    plik znika zawsze, takze przy odmowie, wiec na dysku nie zostaje cos, czego nie ma w rejestrze.
+    Umowa bez skanu idzie przez `dodaj_umowe` bez pliku."""
+    if not zawartosc:
+        raise NieprawidloweDaneError("Plik umowy jest pusty.", kod="umowy.nieprawidlowa")
+    rozszerzenie = Path(nazwa_pliku).suffix
+    fd, tymczasowy = tempfile.mkstemp(suffix=rozszerzenie)
+    sciezka = Path(tymczasowy)
+    try:
+        with os.fdopen(fd, "wb") as plik:
+            plik.write(zawartosc)
+        return dodaj_umowe(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rodzaj=rodzaj,
+            nazwa=nazwa,
+            data_wygasniecia_tekst=data_wygasniecia_tekst,
+            bezterminowa=bezterminowa,
+            kontrahent=kontrahent,
+            numer=numer,
+            plik=sciezka,
+            uwagi=uwagi,
+        )
+    finally:
+        sciezka.unlink(missing_ok=True)
+
+
+def lista_umow(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[Umowa, ...]:
+    """Rejestr umów i polis (otwarte i zamknięte): odczyt dla okna i strony Dokumenty."""
+    del cfg, kontekst
+    return uslugi_umowy.lista_umow(conn)
+
+
+def zamknij_umowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    umowa_id: int,
+    *,
+    dzisiaj: date,
+    kontekst: Kontekst,
+) -> Umowa:
+    """`umowy zamknij`: umowa odnowiona, wypowiedziana albo wygasla. Ta sama usluga co CLI,
+    strona i okno; brak umowy albo juz zamknieta to odmowa uslugi."""
+    del cfg
+    return uslugi_umowy.zamknij_umowe(conn, umowa_id, dzisiaj=dzisiaj, kontekst=kontekst)
 
 
 def zarejestruj_zalacznik_roczny_z_bajtow(

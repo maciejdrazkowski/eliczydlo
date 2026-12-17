@@ -596,6 +596,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "importuj_csv_wyciagu"),
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
         (_MODUL_ADAPTERA, "zapisz_kontrahenta"),
+        (_MODUL_ADAPTERA, "dodaj_umowe"),
+        (_MODUL_ADAPTERA, "zamknij_umowe"),
     }
 )
 
