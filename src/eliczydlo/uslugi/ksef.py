@@ -18,6 +18,7 @@ się o tym nie dowiedział."""
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -38,6 +39,7 @@ from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji, odswiez_wizualizacje
 from eliczydlo.uslugi.wejscie import operacja
@@ -644,6 +646,25 @@ def cofnij_pominiecie(
             )
 
         return ksef_pull.sciezka_csv(cfg)
+
+
+def generuj_identyfikator_zbiorczy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktury_zakupu_ids: Sequence[int],
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> ksef_zbiorcze.WygenerowanyIdentyfikator:
+    """Identyfikator zbiorczy KSeF dla faktur zakupu jednego dostawcy: ta sama usługa dla
+    `ksef identyfikator-zbiorczy`, okna i strony. Wysyłka do KSeF jest nieodwracalna, a odmowa
+    zestawu (różni dostawcy, za mało faktur, spoza KSeF) pada przed wywołaniem API."""
+    podmiot.wymagaj_zgodny(conn, kontekst.entity_id)
+    with ustaw(kontekst):
+        return ksef_zbiorcze.generuj(
+            cfg, conn, faktury_zakupu_ids=faktury_zakupu_ids, srodowisko=srodowisko, http=http
+        )
 
 
 def pull_i_zapisz(

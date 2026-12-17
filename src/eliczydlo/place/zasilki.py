@@ -39,10 +39,8 @@ urlopów z Kodeksu pracy.
 Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 (niezdolność przed
 pełnym miesiącem ubezpieczenia) oraz z art. 36 ust. 2 (niezdolność przed pełnymi 12 miesiącami).
 Uzupełnienie z art. 37 ust. 2 wpisuje płatnik, program go nie wylicza. Przypadków, których program nie liczy, usługa nie wpisuje: odmawia z nazwanym przepisem, zanim
-powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to 70 % za część urlopu rodzicielskiego zastrzeżoną dla
-drugiego rodzica i za nieużyty urlop w pierwszym roku (art. 31 ust. 3f-3g), zasiłku ojca przy matce
-nieobjętej ubezpieczeniem (ust. 3h), jednorazowego wyrównania do 100 % (ust. 4) i zmniejszenia przy
-łączeniu urlopu z pracą (ust. 4a). Podwyższenie do świadczenia rodzicielskiego (art. 31 ust. 3a i 3c) program
+powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to zasiłku ojca przy matce
+nieobjętej ubezpieczeniem (ust. 3h). Ust. 3f, 3g, 4 i 4a liczy `kwota_macierzynskiego` z pól wpisanych przy zasiłku. Podwyższenie do świadczenia rodzicielskiego (art. 31 ust. 3a i 3c) program
 liczy sam (`podwyzszenie_do_swiadczenia_rodzicielskiego`), w kwocie zasiłku. Wariant `art_30a` wymaga daty porodu
 i daty złożenia wniosku; program liczy termin z art. 30a ust. 1 (21 dni po porodzie) i odmawia po terminie. Samo oświadczenie wołającego o dacie wniosku nie wystarcza: program sprawdza termin
 sam, a bez daty porodu odmawia.
@@ -76,12 +74,9 @@ KODY_Z_UBEZPIECZENIA_CHOROBOWEGO = ("311", "312", "313", "319", "327")
 #: Warianty wysokości zasiłku macierzyńskiego: `standard` (art. 31 ust. 1 i 2) albo `art_30a` (ust. 3).
 WARIANTY_MACIERZYNSKIE = ("standard", "art_30a")
 #: Przypadki art. 31, których program nie liczy (311, 319, 327). Zgłoszony przypadek to odmowa.
+#: Ust. 3f, 3g, 4 i 4a program liczy z pól wpisanych przy zasiłku (`kwota_macierzynskiego`).
 PRZYPADKI_ART_31: dict[str, str] = {
-    "3f": "art. 31 ust. 3f: 70 % za część urlopu rodzicielskiego zastrzeżoną dla drugiego rodzica",
-    "3g": "art. 31 ust. 3g: 70 % za nieużyty urlop rodzicielski w pierwszym roku życia dziecka",
     "3h": "art. 31 ust. 3h: zasiłek ojca, gdy matka nie jest objęta ubezpieczeniem chorobowym",
-    "4": "art. 31 ust. 4: jednorazowe wyrównanie zasiłku macierzyńskiego do 100 % na wniosek",
-    "4a": "art. 31 ust. 4a: zmniejszenie zasiłku przy łączeniu urlopu rodzicielskiego z pracą",
 }
 #: Kody RSA spoza zakresu programu, z nazwanym przepisem odmowy (kod 329: art. 31 ust. 3a-3c).
 KODY_POZA_ZAKRESEM: dict[str, str] = {
@@ -352,6 +347,163 @@ def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int, *, na_dzien: date) -> bo
             kod="zasilki.liczba",
         )
     return liczba_ubezpieczonych > _liczba(rejestr_regul.ZASILEK_PROG_LICZBY_UBEZPIECZONYCH, na_dzien)
+
+
+@dataclass(frozen=True)
+class PolaMacierzynskiego:
+    """Pola zasiłku macierzyńskiego z art. 31 ust. 3f-4a, wpisane przez człowieka. Bez wartości domyślnych:
+    `None` znaczy, że pola nie wpisano (albo nie dotyczą kodu), a nie „nie”."""
+
+    #: Dni zasiłku tego wpisu przypadające na część urlopu rodzicielskiego drugiego rodzica (art. 182^1a § 4 KP).
+    dni_czesci_drugiego_rodzica: int | None
+    #: Wymiar czasu pracy, w którym pracownik łączy urlop rodzicielski z pracą u tego pracodawcy, ułamek etatu 0 do 1.
+    wymiar_pracy: Decimal | None
+    #: Czy w pierwszym roku życia dziecka nie wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (ust. 3g). Dotyczy 319.
+    nie_wykorzystano_urlopu_rodzicielskiego: bool | None
+    #: Czy pracownik złożył wniosek o jednorazowe wyrównanie do 100 % za urlop macierzyński (ust. 4). `None` to brak wniosku,
+    #: czyli zasiłek 81,5 % bez wyrównania; wyrównanie to świadczenie na wniosek, nie odpowiedź o stan faktyczny.
+    wyrownanie_do_100: bool | None
+
+
+def sprawdz_pola_macierzynskiego(
+    kod_swiadczenia: str, wariant_wniosku: str | None, dni: int, pola: PolaMacierzynskiego
+) -> None:
+    """Odmowa, gdy pól brak albo nie pasują do kodu i wariantu. Program nie zgaduje, czy część urlopu jest
+    zastrzeżona albo czy urlop łączy się z pracą.
+
+    319 (urlop rodzicielski) pyta zawsze o trzy rzeczy: część drugiego rodzica, wymiar pracy i brak wykorzystania
+    urlopu w pierwszym roku, bo każda z nich zmienia stopę albo kwotę zasiłku. 311 z wariantem `art_30a` przyjmuje
+    tylko wniosek o wyrównanie (ust. 4), bez wniosku zasiłek zostaje 81,5 %. Pozostałe kody i 311 ze standardowym
+    wariantem takich pól nie mają."""
+    if kod_swiadczenia == "319":
+        if pola.dni_czesci_drugiego_rodzica is None:
+            raise NieprawidloweDaneError(
+                "Zasiłek za urlop rodzicielski (319) wymaga liczby dni przypadających na część drugiego rodzica "
+                "(art. 31 ust. 3f). Wpisz 0, gdy żaden dzień nie przypada na tę część. Program nie zgaduje.",
+                kod="place.nieobecnosci",
+            )
+        if not 0 <= pola.dni_czesci_drugiego_rodzica <= dni:
+            raise NieprawidloweDaneError(
+                f"Dni części drugiego rodzica ({pola.dni_czesci_drugiego_rodzica}) muszą mieścić się w "
+                f"długości zasiłku ({dni} dni).",
+                kod="place.nieobecnosci",
+            )
+        if pola.wymiar_pracy is None:
+            raise NieprawidloweDaneError(
+                "Zasiłek za urlop rodzicielski (319) wymaga wymiaru czasu pracy, w którym pracownik łączy urlop z pracą "
+                "(art. 31 ust. 4a). Wpisz 0, gdy nie pracuje. Program nie zgaduje.",
+                kod="place.nieobecnosci",
+            )
+        if not Decimal("0") <= pola.wymiar_pracy < Decimal("1"):
+            raise NieprawidloweDaneError(
+                f"Wymiar czasu pracy ({pola.wymiar_pracy}) to ułamek etatu z przedziału 0 do mniej niż 1.",
+                kod="place.nieobecnosci",
+            )
+        if pola.nie_wykorzystano_urlopu_rodzicielskiego is None:
+            raise NieprawidloweDaneError(
+                "Zasiłek za urlop rodzicielski (319) wymaga odpowiedzi, czy w pierwszym roku życia dziecka nie "
+                "wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (art. 31 ust. 3g). Program nie zgaduje.",
+                kod="place.nieobecnosci",
+            )
+        if pola.wyrownanie_do_100 is not None:
+            raise NieprawidloweDaneError(
+                "Wyrównanie do 100 % (art. 31 ust. 4) dotyczy zasiłku za urlop macierzyński (311), a kod 319 go nie ma.",
+                kod="place.nieobecnosci",
+            )
+        return
+    if kod_swiadczenia == "311" and wariant_wniosku == "art_30a":
+        if pola.dni_czesci_drugiego_rodzica is not None or pola.wymiar_pracy is not None:
+            raise NieprawidloweDaneError(
+                "Dni części drugiego rodzica i wymiar czasu pracy dotyczą zasiłku za urlop rodzicielski (319), "
+                "a 311 z wariantem art_30a ich nie ma.",
+                kod="place.nieobecnosci",
+            )
+        if pola.nie_wykorzystano_urlopu_rodzicielskiego is not None:
+            raise NieprawidloweDaneError(
+                "Brak wykorzystania urlopu rodzicielskiego (ust. 3g) dotyczy zasiłku za urlop rodzicielski (319), "
+                "a 311 z wariantem art_30a go nie ma.",
+                kod="place.nieobecnosci",
+            )
+        return
+    pusta = [
+        nazwa
+        for nazwa, wartosc in (
+            ("dni części drugiego rodzica", pola.dni_czesci_drugiego_rodzica),
+            ("wymiar czasu pracy", pola.wymiar_pracy),
+            ("brak wykorzystania urlopu rodzicielskiego", pola.nie_wykorzystano_urlopu_rodzicielskiego),
+            ("wyrównanie do 100 %", pola.wyrownanie_do_100),
+        )
+        if wartosc is not None
+    ]
+    if pusta:
+        raise NieprawidloweDaneError(
+            f"Pola {', '.join(pusta)} dotyczą zasiłku za urlop rodzicielski (319) albo macierzyński przy wniosku "
+            f"z art. 30a (311, wariant art_30a), a kod {kod_swiadczenia} z wariantem {wariant_wniosku} ich nie ma.",
+            kod="place.nieobecnosci",
+        )
+
+
+def czesci_macierzynskiego(
+    kod_swiadczenia: str, wariant_wniosku: str | None, dni: int, pola: PolaMacierzynskiego, *, na_dzien: date
+) -> tuple[tuple[int, Decimal], ...]:
+    """Podział dni zasiłku na części o różnej stopie (art. 31 ust. 1-3 i 3f-3g). Każda część to (dni, stopa).
+
+    311 standard: 100 %. 311 z art. 30a: 81,5 % (ust. 3; wyrównanie do 100 % dolicza `kwota_macierzynskiego`).
+    319 standard: 70 % (ust. 2). 319 z art. 30a: 81,5 % poza częścią drugiego rodzica, a 70 % w tej części (ust. 3f);
+    gdy nie wykorzystano urlopu rodzicielskiego w pierwszym roku, całość 70 % (ust. 3g)."""
+    stopa_100 = rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, na_dzien)
+    stopa_rodzicielska = rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_RODZICIELSKI, na_dzien)
+    stopa_art_30a = rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, na_dzien)
+    if kod_swiadczenia == "311":
+        return ((dni, stopa_art_30a),) if wariant_wniosku == "art_30a" else ((dni, stopa_100),)
+    if kod_swiadczenia == "319":
+        if wariant_wniosku != "art_30a" or pola.nie_wykorzystano_urlopu_rodzicielskiego:
+            return ((dni, stopa_rodzicielska),)
+        czesc = pola.dni_czesci_drugiego_rodzica or 0
+        return tuple(
+            (d, s) for d, s in ((czesc, stopa_rodzicielska), (dni - czesc, stopa_art_30a)) if d > 0
+        )
+    return ((dni, stopa_100),)
+
+
+def kwota_macierzynskiego(
+    podstawa: Decimal,
+    dni: int,
+    kod_swiadczenia: str,
+    wariant_wniosku: str | None,
+    pola: PolaMacierzynskiego,
+    *,
+    na_dzien: date,
+) -> Decimal:
+    """Kwota zasiłku macierzyńskiego za `dni` dni przed podwyższeniem z art. 31 ust. 3a (ono idzie osobno).
+
+    Suma części z `czesci_macierzynskiego`, plus wyrównanie do 100 % za urlop macierzyński (ust. 4): różnica
+    między 100 % a 81,5 % za te same dni, gdy wpisano wniosek o wyrównanie. Potem zmniejszenie z ust. 4a: zasiłek
+    pomniejsza się o ułamek etatu, w którym pracownik łączy urlop z pracą. Każda część zaokrąglana osobno do grosza."""
+    sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni, pola)
+    kwota = sum(
+        (kwota_zasilku(podstawa, d, s, na_dzien=na_dzien) for d, s in czesci_macierzynskiego(
+            kod_swiadczenia, wariant_wniosku, dni, pola, na_dzien=na_dzien)),
+        Decimal("0"),
+    )
+    if kod_swiadczenia == "311" and pola.wyrownanie_do_100:
+        roznica = (
+            rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, na_dzien)
+            - rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, na_dzien)
+        )
+        kwota += kwota_zasilku(podstawa, dni, roznica, na_dzien=na_dzien)
+    if kod_swiadczenia == "319" and pola.wymiar_pracy:
+        kwota = _grosz(kwota * (Decimal("1") - pola.wymiar_pracy))
+    return _grosz(kwota)
+
+
+def stopa_srednia_macierzynskiego(
+    kod_swiadczenia: str, wariant_wniosku: str | None, dni: int, pola: PolaMacierzynskiego, *, na_dzien: date
+) -> Decimal:
+    """Stopa za cały miesiąc ważona dniami: wejście do porównania z art. 31 ust. 3a, które dotyczy miesięcznej
+    kwoty z ust. 1-3 (bez wyrównania i bez zmniejszenia z ust. 4a)."""
+    czesci = czesci_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni, pola, na_dzien=na_dzien)
+    return sum((Decimal(d) * s for d, s in czesci), Decimal("0")) / Decimal(dni)
 
 
 def stopa_zasilku(

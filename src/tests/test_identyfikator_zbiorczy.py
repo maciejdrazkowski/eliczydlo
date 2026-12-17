@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from eliczydlo.bank import przelew_zbiorczy
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.ksef import zbiorcze
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
@@ -258,3 +258,129 @@ def test_lista_do_zaplaty_dokleja_tytul_zbiorczy_tylko_do_wspolnego_dostawcy(con
     for nr in numery:
         assert zbiorcze[nr] is not None
         assert zbiorcze[nr].identyfikator == IDENTYFIKATOR
+
+
+# --- Generowanie identyfikatora (`POST /collective-identifiers`) ---
+
+#: Konfiguracja atrapa: `generuj` czyta tylko środowisko domyślne i adres API.
+CFG = SimpleNamespace(ksef_srodowisko_domyslne="test", ksef_base_url=lambda srodowisko: "https://api.test")
+
+
+@pytest.fixture
+def bez_logowania(monkeypatch):
+    monkeypatch.setattr(zbiorcze.auth, "uwierzytelnij", lambda *_, **__: SESJA)
+
+
+def _id_faktur(conn) -> list[int]:
+    return [w[0] for w in conn.execute("SELECT id FROM faktura_zakupu ORDER BY id").fetchall()]
+
+
+def _generuj(conn, ids: list[int], handler):
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        return zbiorcze.generuj(CFG, conn, faktury_zakupu_ids=ids, http=http)
+
+
+def _api_generowania(zadane: list[dict], zapytania: list[str], *, odpowiedz: httpx.Response | None = None):
+    """Odgrywa `POST /collective-identifiers`: zapisuje ciało żądania i zwraca nowy identyfikator."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        zapytania.append(f"{request.method} {request.url.path}")
+        if odpowiedz is not None:
+            return odpowiedz
+        zadane.extend(json.loads(request.content)["invoices"])
+        return httpx.Response(201, json={"collectiveIdentifierNumber": INNY_IDENTYFIKATOR})
+
+    return handler
+
+
+def test_generuje_identyfikator_dla_trzech_faktur_i_zapisuje_czlonkow(conn, bez_logowania):
+    numery = _trzy_faktury(conn)
+    zadane: list[dict] = []
+    zapytania: list[str] = []
+
+    wynik = _generuj(conn, _id_faktur(conn), _api_generowania(zadane, zapytania))
+
+    assert wynik.identyfikator == INNY_IDENTYFIKATOR
+    assert wynik.nr_ksef == tuple(numery)
+    assert [f["ksefNumber"] for f in zadane] == numery
+    # Jedno wywołanie API na cały zestaw; `payment` nie idzie, bo kwoty nie są wiążące dla tego kroku.
+    assert zapytania == ["POST /collective-identifiers"]
+    assert all("payment" not in f for f in zadane)
+    czlonkowie = conn.execute(
+        "SELECT identyfikator, nr_ksef FROM ksef_identyfikator_zbiorczy ORDER BY nr_ksef"
+    ).fetchall()
+    assert [tuple(w) for w in czlonkowie] == [(INNY_IDENTYFIKATOR, nr) for nr in numery]
+    wpisy = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE operacja = 'ksef_identyfikator_zbiorczy_wygenerowany'"
+    ).fetchall()
+    assert len(wpisy) == 1
+
+
+def test_wygenerowany_identyfikator_wchodzi_do_tytulu_przelewu(conn, bez_logowania):
+    numery = _trzy_faktury(conn)
+
+    _generuj(conn, _id_faktur(conn), _api_generowania([], []))
+
+    tytul = przelew_zbiorczy.tytul_za_faktury(conn, numery)
+    assert tytul.identyfikator == INNY_IDENTYFIKATOR
+
+
+def test_faktury_od_dwoch_dostawcow_odmawiaja_przed_wywolaniem_api(conn, bez_logowania):
+    _zasiej(conn, "KSEF-1", NIP_DOSTAWCY)
+    _zasiej(conn, "KSEF-2", NIP_INNEGO)
+    zapytania: list[str] = []
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _generuj(conn, _id_faktur(conn), _api_generowania([], zapytania))
+
+    assert blad.value.kod == "ksef.zbiorcze_rozni_dostawcy"
+    assert zapytania == []
+    assert conn.execute("SELECT COUNT(*) FROM ksef_identyfikator_zbiorczy").fetchone()[0] == 0
+
+
+def test_jedna_faktura_odmawia_przed_wywolaniem_api(conn, bez_logowania):
+    _zasiej(conn, "KSEF-1")
+    zapytania: list[str] = []
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _generuj(conn, _id_faktur(conn), _api_generowania([], zapytania))
+
+    assert blad.value.kod == "ksef.zbiorcze_za_malo_faktur"
+    assert zapytania == []
+
+
+def test_zestaw_juz_objety_identyfikatorem_odmawia_drugiego_wyslania(conn, bez_logowania):
+    numery = _trzy_faktury(conn)
+    _uzupelnij(
+        conn,
+        _api(
+            identyfikatory={nr: [IDENTYFIKATOR] for nr in numery},
+            czlonkowie={IDENTYFIKATOR: numery},
+            zapytania=[],
+        ),
+    )
+    zapytania: list[str] = []
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _generuj(conn, _id_faktur(conn), _api_generowania([], zapytania))
+
+    assert blad.value.kod == "ksef.zbiorcze_istnieje"
+    assert IDENTYFIKATOR in str(blad.value)
+    assert zapytania == []
+
+
+def test_blad_api_nie_zostawia_wiersza_ani_wpisu_w_dzienniku(conn, bez_logowania):
+    _trzy_faktury(conn)
+    odmowa = httpx.Response(
+        400, json={"exception": {"exceptionDetailList": [{"exceptionCode": 71004}]}}
+    )
+
+    with pytest.raises(KsefError) as blad:
+        _generuj(conn, _id_faktur(conn), _api_generowania([], [], odpowiedz=odmowa))
+
+    assert "400" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM ksef_identyfikator_zbiorczy").fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_identyfikator_zbiorczy_wygenerowany'"
+    ).fetchone()[0]
+    assert wpisy == 0

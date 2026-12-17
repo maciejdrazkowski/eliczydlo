@@ -155,6 +155,17 @@
     <button type="submit">Pokaż komunikat kosztu</button>
   </form>
   <div id="komunikat-kosztu" aria-live="polite"></div>
+  <form method="post" action="/kontrahenci/identyfikator-zbiorczy" hx-post="/kontrahenci/identyfikator-zbiorczy" hx-target="#zadanie-identyfikator">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_identyfikator }}">
+    <fieldset><legend>Faktury jednego dostawcy, co najmniej dwie (identyfikator zbiorczy KSeF)</legend>
+    {% for f in do_zaplaty %}<label><input type="checkbox" name="faktury" value="{{ f.id }}"> {{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }} zł</label><br>{% endfor %}
+    </fieldset>
+    <div class="pole"><label for="identyfikator-potwierdzenie">Wpisz dokładnie: {{ fraza_identyfikator }}</label>
+    <input type="text" id="identyfikator-potwierdzenie" name="potwierdzenie" autocomplete="off" required></div>
+    <button type="submit">Wygeneruj identyfikator zbiorczy w KSeF</button>
+  </form>
+  <div id="zadanie-identyfikator" aria-live="polite"></div>
   {% else %}
   <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak faktur na liście „Do zapłaty”, więc nie ma czego zapisać.</p>
   {% endif %}

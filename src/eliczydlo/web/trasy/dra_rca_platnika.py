@@ -324,6 +324,10 @@ def zasilek_zus_platnika(
     kwota_zasilku_bezrobotnego: str = Form(""),
     przyczyna_100: str = Form(""),
     czas_pracy: str = Form(""),
+    dni_czesci_drugiego_rodzica: str = Form(""),
+    wymiar_pracy: str = Form(""),
+    nie_wykorzystano_urlopu_rodzicielskiego: str = Form(""),
+    wyrownanie_do_100: str = Form(""),
 ) -> Response:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
     i okno. Kod domyślnie 313; pola 312, wariant 311/319 i przypadek art. 31 idą z formularza. Napisy idą
@@ -356,6 +360,10 @@ def zasilek_zus_platnika(
                 kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego.strip() or None,
                 przyczyna_100=przyczyna_100.strip() or None,
                 czas_pracy_tekst=czas_pracy.strip() or None,
+                dni_czesci_drugiego_rodzica_tekst=dni_czesci_drugiego_rodzica.strip() or None,
+                wymiar_pracy_tekst=wymiar_pracy.strip() or None,
+                nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie_albo_brak(nie_wykorzystano_urlopu_rodzicielskiego),
+                wyrownanie_do_100=_tak_nie_albo_brak(wyrownanie_do_100),
                 kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}

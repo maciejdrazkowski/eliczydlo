@@ -225,6 +225,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "token_stopa": operacje.nowy_token(),
             "token_status_osoby": operacje.nowy_token(),
             "token_zwolnienie": operacje.nowy_token(),
+            "token_fep": operacje.nowy_token(),
             "token_iwa": operacje.nowy_token(),
             "token_stopa_zakoncz": operacje.nowy_token(),
             "token_stopa_skoryguj": operacje.nowy_token(),
@@ -441,6 +442,40 @@ def dodaj_stope(
         EKRAN,
         operacja="stopa_wypadkowa_dodaj",
         tytul="Dodanie stopy wypadkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/fep")
+def znacznik_fep_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    umowa_id: int = Form(...),
+    od_dnia: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Znacznik FEP w kartotece osoby: ta sama funkcja co CLI `place fep ustaw`. Brak podstawy albo daty to odmowa
+    z komunikatem, bez zgadywania."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"od dnia FEP": od_dnia, "podstawa FEP": podstawa})
+        polecenia.ustaw_znacznik_fep(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: znacznik FEP umowy nr {umowa_id}"),
+            umowa_id=umowa_id,
+            od_dnia_tekst=od_dnia.strip(),
+            podstawa=podstawa,
+        )
+        return f"Zapisano znacznik FEP w umowie nr {umowa_id} od {od_dnia.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="umowa_placowa_znacznik_fep",
+        tytul="Znacznik FEP w kartotece osoby",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

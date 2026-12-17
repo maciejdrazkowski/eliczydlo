@@ -243,6 +243,14 @@ _KLIENT_HTTP = ("client",)
 #: Zapisy bez argumentów dokładanych na serwerze i bez argumentów plikowych
 #: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
 _ZAPISY_PROSTE: tuple[str, ...] = (
+    "zaksieguj_dekret",
+    "stornuj_dekret",
+    "wprowadz_bilans_otwarcia",
+    "ustal_stawke_amortyzacji_bilansowej",
+    "zasiej_plan_kont",
+    "dodaj_konto",
+    "ustaw_znacznik_jpk_kr",
+    "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
     "cofnij_pominiecie_faktury_zakupu",
     "cofnij_zwiazek_zakupu",
@@ -271,6 +279,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_decyzje_organu",
     "zaplac_rate_decyzji",
     "dodaj_zakup_zagraniczny",
+    "dodaj_rolnika_rr",
+    "wystaw_fakture_rr",
+    "zaplac_fakture_rr",
     "odlicz_strate_cit8",
     "odpowiedz_cit8",
     "ustaw_dzialalnosc_art38ae_cit",
@@ -421,6 +432,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
     "skoryguj_umowe_placowa",
+    "ustaw_znacznik_fep",
     "zapisz_spis_zakonczenia",
     "zapisz_stope_wypadkowa",
     "zapisz_ulge_skladkowa",
@@ -478,6 +490,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # Identyfikator zbiorczy KSeF: wysyłka do KSeF, więc klienta HTTP dokłada serwer (jak przy dosyłce).
+    "wykonaj_ksef_identyfikator_zbiorczy": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Wniosek o certyfikat KSeF: siec jak pull i wysylka wychodzi z serwera,
     # certyfikat z kluczem trafia do sekretow podmiotu na serwerze.
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
@@ -557,6 +571,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
         "wykonaj_ksef_dosylke",
+        "wykonaj_ksef_identyfikator_zbiorczy",
         "wyslij_jpk_v7k",
         "wystaw_zaliczke_z_formularza",
         "koryguj_fakture_z_formularza",
@@ -569,6 +584,10 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wyslij_podsumowanie_email",
         "usun_odliczenie_straty",
         "usun_strate",
+        # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
+        "zasiej_plan_kont",
+        # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
+        "stornuj_dekret",
     }
 )
 
