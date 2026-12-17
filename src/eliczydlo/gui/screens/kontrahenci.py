@@ -146,6 +146,7 @@ _KOLUMNY_DO_ZAPLATY: tuple[str, ...] = (
     "Wystawiona",
     "Tytuł przelewu",
     "Komunikat MPP",
+    "Art. 108g",
 )
 
 #: Kolumna "Adres" (indeks 2) jest jedyną o nieprzewidywalnie długiej
@@ -749,6 +750,7 @@ class EkranKontrahenci(QWidget):
                 pozycja.data_wystawienia,
                 platnosc.tytul_przelewu or "brak numeru KSeF: tytuł bez numeru KSeF",
                 platnosc.komunikat_mpp or "",
+                platnosc.obowiazek_108g.zdanie,
             )
             for kolumna, tekst in enumerate(komorki):
                 self._tabela_do_zaplaty.setItem(nr, kolumna, QTableWidgetItem(tekst))

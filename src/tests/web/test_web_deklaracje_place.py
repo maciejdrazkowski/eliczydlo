@@ -8,6 +8,8 @@ zależał od dnia uruchomienia.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -16,12 +18,14 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
+from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
-from tests.test_place_lista import PESEL_PRACOWNIK
+from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
+from tests.test_place_lista import _umowa as _umowa_placowa
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 KARTOTEKA = "/kartoteka-placowa"
@@ -35,8 +39,28 @@ class _DzisiajPrzedKoncemRoku(date):
         return date(2026, 12, 9)
 
 
+class _DzisiajPoKoncuRoku(date):
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 1, 15)
+
+
 def _post(klient, csrf, sciezka, token=TOKEN, **pola):
     return klient.post(f"{URL}{sciezka}", data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def _zatwierdzona_lista_zlecenia_2026(ustawienia, conn) -> None:
+    """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście: płatnik ma wypłatę w roku 2026."""
+    cfg = ustawienia.cfg
+    kontekst = kontekst_testowy(reason="zasiew strony PIT-4R", nip=cfg.firma_nip)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa_placowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-20", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="200,00", godziny_tekst="4",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
 def _umowa(klient, csrf) -> None:
@@ -92,6 +116,26 @@ def test_zapis_pit4r_przed_koncem_roku_to_odmowa_bez_pliku(
     assert "komunikat-blad" in odp.text, odp.text
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("PIT-4R*.xml"))
     assert wiersze(ustawienia, "SELECT count(*) FROM zlozenie") == [(0,)]
+    assert liczba_dziennika(ustawienia, "pit4r_zapisany") == 0
+
+
+@pokrywa_mutacje("zapisz_pit4r")
+def test_zapis_pit4r_ze_strony_zostawia_plik_i_wpis_dziennika(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
+
+    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026")
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert "Zapisano PIT-4R za 2026 r." in tekst_widoczny(odp.text)
+    pliki = list(ustawienia.cfg.sciezka("biezace").glob("2026/pit4r/*-PIT-4R_2026.xml"))
+    assert len(pliki) == 1
+    xml = pliki[0].read_bytes()
+    wpisy = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit4r_zapisany'")
+    assert [json.loads(w[0])["sha256"] for w in wpisy] == [hashlib.sha256(xml).hexdigest()]
 
 
 @pokrywa_mutacje("odnotuj_pit4r", "odnotuj_pit4r_z_bajtow")

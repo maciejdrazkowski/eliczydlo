@@ -456,3 +456,20 @@ def test_rozliczenie_wyniku_odmawia_przy_saldzie_zerowym(spolka) -> None:
             opis="Przedwczesny podział",
         )
     assert exc.value.kod == "ksiegi.brak_wyniku_do_rozliczenia"
+
+
+def test_rozliczenie_odmawia_konta_spoza_820_i_801_bez_dekretu(spolka) -> None:
+    """Konto podziału wyniku to 820 albo 801. Inne konto nie jest rozliczeniem wyniku, więc
+    odmowa przychodzi przed jakimkolwiek dekretem, także przed sprawdzeniem salda 860."""
+    conn, _, _ = spolka
+    dekrety_przed = conn.execute("SELECT count(*) FROM dekret").fetchone()[0]
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.rozlicz_wynik_finansowy(
+            conn,
+            kontekst=kontekst_testowy("podział wyniku"),
+            data_operacji=date(2028, 6, 30),
+            konto_docelowe="999",
+            opis="Podział na konto spoza listy",
+        )
+    assert exc.value.kod == "ksiegi.konto_podzialu_wyniku"
+    assert conn.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed

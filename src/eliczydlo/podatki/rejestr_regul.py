@@ -119,6 +119,11 @@ ZAKRES_MALY_PODATNIK = "maly_podatnik"
 #: ustawy o PIT, art. 16i ust. 2 i 9 ustawy o CIT). Osobny zakres z tego samego powodu co `VAT`:
 #: dopisanie tych wartości nie może zmienić stempla zamkniętego miesiąca.
 ZAKRES_AMORTYZACJA = "amortyzacja"
+#: `PLACE`: wartości modułu płac, które program czyta przy liczeniu zasiłków (ustawa zasiłkowa i wypadkowa),
+#: ekwiwalentu za urlop, PPK, granicy wieku studenta i progu ubezpieczonych wypadkowego. Osobny zakres, nie
+#: `MIESIECZNY`: moduł płac nie wchodzi do stempla `wersja_regul`, więc dopisanie tych wartości nie zmienia
+#: stempla zamkniętego miesiąca. Nie jest to `ROCZNY`, bo zasiłek liczy się miesięcznie w liście płac.
+ZAKRES_PLACE = "place"
 
 
 @dataclass(frozen=True)
@@ -335,6 +340,39 @@ PIT_STRATA_LATA = "pit_strata_lata"
 #: Zakres ROCZNY: limit liczy się w roku kalendarzowym, a czytają go wyłącznie listy płac.
 CHOROBOWE_LIMIT_DNI = "chorobowe_limit_dni"
 CHOROBOWE_LIMIT_DNI_PO_50 = "chorobowe_limit_dni_po_50"
+#: Zasiłki z ubezpieczenia chorobowego i wypadkowego (ustawa zasiłkowa DU/1999/636, ustawa wypadkowa DU/2002/1673).
+#: Wszystkie czyta `place/zasilki.py` na dzień zasiłku; żaden z nich nie wchodzi do stempla miesiąca KPiR.
+ZASILEK_CHOROBOWY_STOPA = "zasilek_chorobowy_stopa"
+ZASILEK_CHOROBOWY_STOPA_100 = "zasilek_chorobowy_stopa_100"
+ZASILEK_DNI_MIESIACA_ZASILKOWEGO = "zasilek_dni_miesiaca_zasilkowego"
+ZASILEK_MIESIECY_PODSTAWY = "zasilek_miesiecy_podstawy"
+ZASILEK_ODLICZENIE_OD_PRZYCHODU = "zasilek_odliczenie_od_przychodu"
+ZASILEK_PROG_LICZBY_UBEZPIECZONYCH = "zasilek_prog_liczby_ubezpieczonych"
+ZASILEK_WYPADKOWY_STOPA = "zasilek_wypadkowy_stopa"
+ZASILEK_WYNAGRODZENIE_PLATNIKA_STOPA = "zasilek_wynagrodzenie_platnika_stopa"
+ZASILEK_MACIERZYNSKI_STOPA_100 = "zasilek_macierzynski_stopa_100"
+ZASILEK_MACIERZYNSKI_STOPA_RODZICIELSKI = "zasilek_macierzynski_stopa_rodzicielski"
+ZASILEK_MACIERZYNSKI_STOPA_ART_30A = "zasilek_macierzynski_stopa_art_30a"
+ZASILEK_OPIEKUNCZY_STOPA = "zasilek_opiekunczy_stopa"
+ZASILEK_TERMIN_WNIOSKU_30A_DNI = "zasilek_termin_wniosku_30a_dni"
+ZASILEK_OPIEKA_LIMIT_GRUPA_A = "zasilek_opieka_limit_grupa_a"
+ZASILEK_OPIEKA_LIMIT_GRUPA_B = "zasilek_opieka_limit_grupa_b"
+ZASILEK_OPIEKA_LIMIT_GRUPA_C = "zasilek_opieka_limit_grupa_c"
+ZASILEK_OPIEKA_LIMIT_LACZNY = "zasilek_opieka_limit_laczny"
+ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A = "zasilek_opieka_limit_bez_grupy_a"
+#: Wspólny dzielnik ekwiwalentu za urlop: § 19 ust. 2 rozporządzenia o urlopach (DU/1997/14), w każdym roku.
+EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA = "ekwiwalent_dzielnik_wspolczynnika"
+#: Ustawa o PPK: wpłaty co 4 lata (art. 23 ust. 5 i 6), a pierwszy cykl od 1 stycznia 2023 r. (art. 144 pkt 4).
+PPK_CYKL_REZYGNACJI_LAT = "ppk_cykl_rezygnacji_lat"
+PPK_ROK_POCZATKU_CYKLU = "ppk_rok_poczatku_cyklu"
+#: Student w ubezpieczeniu emerytalnym i rentowym do ukończenia 26 lat (art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych).
+STUDENT_WIEK_DO_UKONCZENIA = "student_wiek_do_ukonczenia"
+#: Próg ubezpieczonych, od którego stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy wypadkowej).
+WYPADKOWA_PROG_IWA_UBEZPIECZONYCH = "wypadkowa_prog_iwa_ubezpieczonych"
+#: Udział w najwyższej stopie wypadkowej dla płatnika do dziewięciu ubezpieczonych (art. 28 ust. 1 ustawy wypadkowej).
+ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU = "zus_udzial_wypadkowej_do_dziewieciu"
+#: Dzień miesiąca, do którego wynagrodzenie za poprzedni miesiąc wypada wypłacić (art. 85 § 2 KP).
+WYNAGRODZENIE_TERMIN_WYPLATY_DNIA = "wynagrodzenie_termin_wyplaty_dnia"
 #: Straty z lat ubiegłych CIT (art. 7 ust. 5): te same trzy liczby co w PIT, ale z własnym
 #: przepisem, więc osobne klucze.
 CIT_STRATA_UDZIAL_ROCZNY = "cit_strata_udzial_roczny"
@@ -4377,6 +4415,263 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 4"),),
     ),
+    # Art. 11 ust. 1 ustawy zasiłkowej (DU/1999/636): miesięczny zasiłek chorobowy wynosi 80 % podstawy wymiaru.
+    Regula(
+        klucz=ZASILEK_CHOROBOWY_STOPA,
+        wartosc=Decimal("0.80"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 11 ust. 1 ustawy z dnia 25 czerwca 1999 r. o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa (t.j. Dz.U. 2026 poz. 854): 80 % podstawy wymiaru.",
+        podstawy=(Podstawa("DU/1999/636", "art. 11 ust. 1"),),
+    ),
+    # Art. 11 ust. 2 ustawy zasiłkowej: 100 % podstawy w przypadkach z tego ustępu (ciąża, badania dawcy, wypadek w drodze).
+    Regula(
+        klucz=ZASILEK_CHOROBOWY_STOPA_100,
+        wartosc=Decimal("1.00"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 11 ust. 2 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 100 % podstawy wymiaru.",
+        podstawy=(Podstawa("DU/1999/636", "art. 11 ust. 2"),),
+    ),
+    # Art. 11 ust. 5 ustawy zasiłkowej: za miesiąc uważa się 30 dni, a art. 36 ust. 3 dzieli podstawę przez 30.
+    Regula(
+        klucz=ZASILEK_DNI_MIESIACA_ZASILKOWEGO,
+        wartosc=Decimal("30"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 11 ust. 5 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): za miesiąc uważa się 30 dni.",
+        podstawy=(
+            Podstawa("DU/1999/636", "art. 11 ust. 5"),
+            Podstawa("DU/1999/636", "art. 36 ust. 3"),
+        ),
+    ),
+    # Art. 36 ust. 1 ustawy zasiłkowej: podstawa to przeciętne wynagrodzenie za 12 miesięcy kalendarzowych przed miesiącem niezdolności.
+    Regula(
+        klucz=ZASILEK_MIESIECY_PODSTAWY,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 36 ust. 1 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 12 miesięcy kalendarzowych przed miesiącem niezdolności.",
+        podstawy=(Podstawa("DU/1999/636", "art. 36 ust. 1"),),
+    ),
+    # Art. 3 pkt 4 i art. 45 ust. 1 ustawy zasiłkowej: 13,71 % odliczane od przychodu niepracownika i od minimum.
+    Regula(
+        klucz=ZASILEK_ODLICZENIE_OD_PRZYCHODU,
+        wartosc=Decimal("0.1371"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 3 pkt 4 i art. 45 ust. 1 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 13,71 % podstawy wymiaru składki na ubezpieczenie chorobowe.",
+        podstawy=(
+            Podstawa("DU/1999/636", "art. 3 pkt 4"),
+            Podstawa("DU/1999/636", "art. 45 ust. 1"),
+        ),
+    ),
+    # Art. 61 ust. 1 pkt 1 ustawy zasiłkowej: płatnik wypłaca zasiłki, gdy zgłasza powyżej 20 ubezpieczonych.
+    Regula(
+        klucz=ZASILEK_PROG_LICZBY_UBEZPIECZONYCH,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 61 ust. 1 pkt 1 i ust. 2 pkt 2 lit. a ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): płatnik zgłaszający powyżej 20 ubezpieczonych wypłaca zasiłki; przy liczbie niewiększej niż 20 wypłaca ZUS.",
+        podstawy=(Podstawa("DU/1999/636", "art. 61 ust. 1 pkt 1"),),
+    ),
+    # Art. 9 ust. 1 ustawy wypadkowej: zasiłek z ubezpieczenia wypadkowego wynosi 100 % podstawy wymiaru.
+    Regula(
+        klucz=ZASILEK_WYPADKOWY_STOPA,
+        wartosc=Decimal("1.00"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 9 ust. 1 ustawy z dnia 30 października 2002 r. o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych (t.j. Dz.U. 2025 poz. 1644): 100 % podstawy wymiaru.",
+        podstawy=(Podstawa("DU/2002/1673", "art. 9 ust. 1"),),
+    ),
+    # § 1 rozporządzenia MPiPS z 14.12.1998 (DU/1998/1005): wynagrodzenie płatnika za zadania z zasiłków, 0,1 % wypłaconych świadczeń.
+    Regula(
+        klucz=ZASILEK_WYNAGRODZENIE_PLATNIKA_STOPA,
+        wartosc=Decimal("0.001"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="§ 1 rozporządzenia o wysokości i trybie wypłaty wynagrodzenia płatnikom składek z tytułu zadań z ubezpieczenia społecznego w razie choroby i macierzyństwa (DU/1998/1005, status w ELI: obowiązujący, sprawdzono 2026): 0,1 % kwoty prawidłowo wypłaconych świadczeń.",
+        podstawy=(Podstawa("DU/1998/1005", "§ 1"),),
+    ),
+    # Art. 31 ust. 1 ustawy zasiłkowej: 100 % podstawy za urlop macierzyński, uzupełniający i ojcowski (311, 327).
+    Regula(
+        klucz=ZASILEK_MACIERZYNSKI_STOPA_100,
+        wartosc=Decimal("1.00"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 31 ust. 1 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 100 % podstawy wymiaru.",
+        podstawy=(Podstawa("DU/1999/636", "art. 31 ust. 1"),),
+    ),
+    # Art. 31 ust. 2 ustawy zasiłkowej: 70 % podstawy za urlop rodzicielski (319).
+    Regula(
+        klucz=ZASILEK_MACIERZYNSKI_STOPA_RODZICIELSKI,
+        wartosc=Decimal("0.70"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 31 ust. 2 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 70 % podstawy wymiaru za urlop rodzicielski.",
+        podstawy=(Podstawa("DU/1999/636", "art. 31 ust. 2"),),
+    ),
+    # Art. 31 ust. 3 ustawy zasiłkowej: przy wniosku z art. 30a 81,5 % podstawy za cały urlop macierzyński i rodzicielski.
+    Regula(
+        klucz=ZASILEK_MACIERZYNSKI_STOPA_ART_30A,
+        wartosc=Decimal("0.815"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 31 ust. 3 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 81,5 % podstawy wymiaru przy wniosku z art. 30a.",
+        podstawy=(Podstawa("DU/1999/636", "art. 31 ust. 3"),),
+    ),
+    # Art. 35 ust. 1 ustawy zasiłkowej: miesięczny zasiłek opiekuńczy wynosi 80 % podstawy wymiaru.
+    Regula(
+        klucz=ZASILEK_OPIEKUNCZY_STOPA,
+        wartosc=Decimal("0.80"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 35 ust. 1 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 80 % podstawy wymiaru.",
+        podstawy=(Podstawa("DU/1999/636", "art. 35 ust. 1"),),
+    ),
+    # Art. 30a ust. 1 ustawy zasiłkowej: wniosek o zasiłek według 81,5 % składa się niepóźniej niż 21 dni po porodzie.
+    Regula(
+        klucz=ZASILEK_TERMIN_WNIOSKU_30A_DNI,
+        wartosc=Decimal("21"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 30a ust. 1 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): wniosek niepóźniej niż 21 dni po porodzie.",
+        podstawy=(Podstawa("DU/1999/636", "art. 30a ust. 1"),),
+    ),
+    # Art. 33 ust. 1 pkt 1 ustawy zasiłkowej: 60 dni w roku na opiekę nad dziećmi z art. 32 ust. 1 pkt 1 i 2 (grupa A).
+    Regula(
+        klucz=ZASILEK_OPIEKA_LIMIT_GRUPA_A,
+        wartosc=Decimal("60"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 33 ust. 1 pkt 1 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 60 dni w roku kalendarzowym dla grupy A.",
+        podstawy=(Podstawa("DU/1999/636", "art. 33 ust. 1 pkt 1"),),
+    ),
+    # Art. 33 ust. 1 pkt 1a ustawy zasiłkowej: 30 dni w roku na opiekę nad dziećmi z art. 32 ust. 1 pkt 2a i 2b (grupa B).
+    Regula(
+        klucz=ZASILEK_OPIEKA_LIMIT_GRUPA_B,
+        wartosc=Decimal("30"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 33 ust. 1 pkt 1a ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 30 dni w roku kalendarzowym dla grupy B.",
+        podstawy=(Podstawa("DU/1999/636", "art. 33 ust. 1 pkt 1a"),),
+    ),
+    # Art. 33 ust. 1 pkt 2 ustawy zasiłkowej: 14 dni w roku na opiekę nad innymi członkami rodziny (grupa C).
+    Regula(
+        klucz=ZASILEK_OPIEKA_LIMIT_GRUPA_C,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 33 ust. 1 pkt 2 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 14 dni w roku kalendarzowym dla grupy C.",
+        podstawy=(Podstawa("DU/1999/636", "art. 33 ust. 1 pkt 2"),),
+    ),
+    # Art. 33 ust. 2 ustawy zasiłkowej: łącznie 60 dni w roku na opiekę nad dziećmi i członkami rodziny.
+    Regula(
+        klucz=ZASILEK_OPIEKA_LIMIT_LACZNY,
+        wartosc=Decimal("60"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 33 ust. 2 zdanie pierwsze ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): łącznie 60 dni w roku kalendarzowym.",
+        podstawy=(Podstawa("DU/1999/636", "art. 33 ust. 2"),),
+    ),
+    # Art. 33 ust. 2 zdanie drugie ustawy zasiłkowej: 30 dni w roku, gdy opieka dotyczy wyłącznie grup B i C.
+    Regula(
+        klucz=ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A,
+        wartosc=Decimal("30"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 33 ust. 2 zdanie drugie ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 30 dni w roku kalendarzowym, gdy opieka dotyczy wyłącznie osób z art. 32 ust. 1 pkt 2a, 2b i 3.",
+        podstawy=(Podstawa("DU/1999/636", "art. 33 ust. 2"),),
+    ),
+    # § 19 ust. 2 rozporządzenia o urlopach (DU/1997/14, tekst pierwotny i zmiany z 2002 i 2003 r.): wynik dzieli się przez 12.
+    Regula(
+        klucz=EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="§ 19 ust. 2 rozporządzenia Ministra Pracy i Polityki Socjalnej z 8.01.1997 r. w sprawie szczegółowych zasad udzielania urlopu wypoczynkowego, ustalania i wypłacania wynagrodzenia za czas urlopu oraz ekwiwalentu pieniężnego za urlop (DU/1997/14, status w ELI: obowiązujący, sprawdzono 2026): współczynnik odejmuje dni wolne od liczby dni roku i wynik dzieli się przez 12.",
+        podstawy=(Podstawa("DU/1997/14", "§ 19 ust. 2"),),
+    ),
+    # Art. 23 ust. 5 ustawy o PPK: co 4 lata podmiot informuje o ponownych wpłatach.
+    Regula(
+        klucz=PPK_CYKL_REZYGNACJI_LAT,
+        wartosc=Decimal("4"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 23 ust. 5 i 6 ustawy o pracowniczych planach kapitałowych (t.j. Dz.U. 2026 poz. 192): co 4 lata rezygnacja z PPK wygasa.",
+        podstawy=(Podstawa("DU/2018/2215", "art. 23 ust. 5"),),
+    ),
+    # Art. 144 pkt 4 ustawy o PPK: art. 23 ust. 5 i 6 wchodzą w życie 1 stycznia 2023 r., od tego roku liczy się cykl.
+    Regula(
+        klucz=PPK_ROK_POCZATKU_CYKLU,
+        wartosc=Decimal("2023"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 144 pkt 4 ustawy o pracowniczych planach kapitałowych (t.j. Dz.U. 2026 poz. 192): art. 23 ust. 5 i 6 wchodzą w życie 1 stycznia 2023 r.",
+        podstawy=(Podstawa("DU/2018/2215", "art. 144 pkt 4"),),
+    ),
+    # Art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (DU/1998/887): student do ukończenia 26 lat nie podlega emerytalnemu i rentowym.
+    Regula(
+        klucz=STUDENT_WIEK_DO_UKONCZENIA,
+        wartosc=Decimal("26"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 1474): studenci do ukończenia 26 lat.",
+        podstawy=(Podstawa("DU/1998/887", "art. 6 ust. 4"),),
+    ),
+    # Art. 28 ust. 2 ustawy wypadkowej (DU/2002/1673): od co najmniej 10 ubezpieczonych stopę ustala ZUS.
+    Regula(
+        klucz=WYPADKOWA_PROG_IWA_UBEZPIECZONYCH,
+        wartosc=Decimal("10"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 28 ust. 2 ustawy z dnia 30 października 2002 r. o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych (t.j. Dz.U. 2025 poz. 1644): płatnik zgłaszający co najmniej 10 ubezpieczonych.",
+        podstawy=(Podstawa("DU/2002/1673", "art. 28 ust. 2"),),
+    ),
+    # Art. 28 ust. 1 ustawy wypadkowej (DU/2002/1673): płatnik do 9 ubezpieczonych ma 50 % najwyższej stopy grup.
+    Regula(
+        klucz=ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU,
+        wartosc=Decimal("0.50"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 28 ust. 1 ustawy wypadkowej (t.j. Dz.U. 2025 poz. 1644): stopa płatnika do 9 ubezpieczonych wynosi 50 % najwyższej stopy procentowej dla grup działalności.",
+        podstawy=(Podstawa("DU/2002/1673", "art. 28 ust. 1"),),
+    ),
+    # Art. 85 § 2 Kodeksu pracy: wynagrodzenie płatne raz w miesiącu wypłaca się niepóźniej niż w ciągu pierwszych 10 dni
+    # następnego miesiąca kalendarzowego (§ 3 przesuwa wypłatę przypadającą w dzień wolny na dzień wcześniejszy).
+    Regula(
+        klucz=WYNAGRODZENIE_TERMIN_WYPLATY_DNIA,
+        wartosc=Decimal("10"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 85 § 2 Kodeksu pracy (t.j. Dz.U. 2026 poz. 1245): wynagrodzenie płatne raz w miesiącu wypłaca się niepóźniej niż w ciągu pierwszych 10 dni następnego miesiąca kalendarzowego.",
+        podstawy=(Podstawa("DU/1974/141", "art. 85 § 2"),),
+    ),
     # Dni terminów z przepisów (ZAKRES_TERMINY): zmiana dnia to nowe okno, a nie edycja kodu.
     Regula(
         klucz=DRA_DZIEN_POZOSTALI,
@@ -4574,7 +4869,7 @@ REGULY: tuple[Regula, ...] = (
         ),
         zakres=ZAKRES_TERMINY,
         podstawy=(Podstawa("DU/2018/2215", "art. 28 ust. 4"),),
-    ),
+   ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -4770,6 +5065,31 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 22 ust. 1 pkt 2 ustawy o systemie ubezpieczeń społecznych "
         "(stawka rentowa 8%)"
     ),
+    ZASILEK_CHOROBOWY_STOPA: "art. 11 ust. 1 ustawy zasiłkowej (80 % podstawy wymiaru zasiłku chorobowego)",
+    ZASILEK_CHOROBOWY_STOPA_100: "art. 11 ust. 2 ustawy zasiłkowej (100 % podstawy w przypadkach z tego ustępu)",
+    ZASILEK_DNI_MIESIACA_ZASILKOWEGO: "art. 11 ust. 5 ustawy zasiłkowej (miesiąc zasiłkowy to 30 dni)",
+    ZASILEK_MIESIECY_PODSTAWY: "art. 36 ust. 1 ustawy zasiłkowej (12 miesięcy przed miesiącem niezdolności)",
+    ZASILEK_ODLICZENIE_OD_PRZYCHODU: "art. 3 pkt 4 ustawy zasiłkowej (13,71 % przychodu niepracownika)",
+    ZASILEK_PROG_LICZBY_UBEZPIECZONYCH: "art. 61 ust. 1 pkt 1 ustawy zasiłkowej (płatnik zgłaszający powyżej 20 ubezpieczonych wypłaca zasiłki)",
+    ZASILEK_WYPADKOWY_STOPA: "art. 9 ust. 1 ustawy wypadkowej (100 % podstawy wymiaru zasiłku wypadkowego)",
+    ZASILEK_WYNAGRODZENIE_PLATNIKA_STOPA: "§ 1 rozporządzenia o wypłacie wynagrodzenia płatnikom składek (0,1 % wypłaconych świadczeń, DU/1998/1005)",
+    ZASILEK_MACIERZYNSKI_STOPA_100: "art. 31 ust. 1 ustawy zasiłkowej (100 % za urlop macierzyński i ojcowski)",
+    ZASILEK_MACIERZYNSKI_STOPA_RODZICIELSKI: "art. 31 ust. 2 ustawy zasiłkowej (70 % za urlop rodzicielski)",
+    ZASILEK_MACIERZYNSKI_STOPA_ART_30A: "art. 31 ust. 3 ustawy zasiłkowej (81,5 % przy wniosku z art. 30a)",
+    ZASILEK_OPIEKUNCZY_STOPA: "art. 35 ust. 1 ustawy zasiłkowej (80 % podstawy zasiłku opiekuńczego)",
+    ZASILEK_TERMIN_WNIOSKU_30A_DNI: "art. 30a ust. 1 ustawy zasiłkowej (wniosek niepóźniej niż 21 dni po porodzie)",
+    ZASILEK_OPIEKA_LIMIT_GRUPA_A: "art. 33 ust. 1 pkt 1 ustawy zasiłkowej (60 dni w roku, dzieci z art. 32 ust. 1 pkt 1 i 2)",
+    ZASILEK_OPIEKA_LIMIT_GRUPA_B: "art. 33 ust. 1 pkt 1a ustawy zasiłkowej (30 dni w roku, dzieci z art. 32 ust. 1 pkt 2a i 2b)",
+    ZASILEK_OPIEKA_LIMIT_GRUPA_C: "art. 33 ust. 1 pkt 2 ustawy zasiłkowej (14 dni w roku, inni członkowie rodziny)",
+    ZASILEK_OPIEKA_LIMIT_LACZNY: "art. 33 ust. 2 ustawy zasiłkowej (łącznie 60 dni w roku)",
+    ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A: "art. 33 ust. 2 ustawy zasiłkowej (30 dni w roku, bez grupy A)",
+    EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA: "§ 19 ust. 2 rozporządzenia o urlopach wypoczynkowych i ekwiwalencie (DU/1997/14, dzielnik 12)",
+    PPK_CYKL_REZYGNACJI_LAT: "art. 23 ust. 5 ustawy o pracowniczych planach kapitałowych (co 4 lata)",
+    PPK_ROK_POCZATKU_CYKLU: "art. 144 pkt 4 ustawy o pracowniczych planach kapitałowych (1 stycznia 2023 r.)",
+    STUDENT_WIEK_DO_UKONCZENIA: "art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (student do 26 lat)",
+    WYPADKOWA_PROG_IWA_UBEZPIECZONYCH: "art. 28 ust. 2 ustawy wypadkowej (co najmniej 10 ubezpieczonych, stopę ustala ZUS)",
+    ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU: "art. 28 ust. 1 ustawy wypadkowej (50 % najwyższej stopy, do 9 ubezpieczonych)",
+    WYNAGRODZENIE_TERMIN_WYPLATY_DNIA: "art. 85 § 2 Kodeksu pracy (do 10. dnia następnego miesiąca)",
     ZUS_STAWKA_CHOROBOWA: (
         "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych "
         "(stawka chorobowa 2,45%)"

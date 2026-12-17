@@ -48,6 +48,7 @@ from eliczydlo.jpk import v7m
 from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -272,6 +273,15 @@ def generuj(
         # Nadpłatę niesie deklaracja kwartalna. Plik za miesiąc 1 lub 2 kwartału jej
         # nie zawiera, więc nie ma z czego liczyć progu.
         nadplata = dane.kwartal_dane.p_53_nadwyzka_naliczonego if dane.z_deklaracja else Decimal(0)
+        kw_od, kw_do = podatki_postepowania.okres_kwartalu(okres)
+        podatki_postepowania.sprawdz_korekty(
+            conn,
+            deklaracja="JPK_V7K",
+            okres_od=kw_od,
+            okres_do=kw_do,
+            cel_zlozenia=dane.cel_zlozenia,
+            na_dzien=wytworzenie.date(),
+        )
         tekst_uzasadnienia = podatki_korekta.sprawdz(
             cel_zlozenia=dane.cel_zlozenia,
             nadplata=nadplata,

@@ -21,6 +21,9 @@ from eliczydlo.place import ekwiwalent as place_ekwiwalent
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import zasilki as z
 from eliczydlo.uslugi import place as uslugi_place
+
+#: Dzień, na który liczą się wartości z rejestru reguł.
+NA_DZIEN = date(2026, 6, 1)
 from tests.conftest import czas_pracy_tak, oznacz_podmiot
 from tests.test_place_lista import _cfg, _ewidencja, _historia_12, _stopa, _umowa
 
@@ -43,18 +46,18 @@ def conn(tmp_path):
 @pytest.mark.parametrize("przyczyna, stopa", [("brak", D("0.80")), ("ciaza", D("1.00")),
                                               ("wypadek_w_drodze", D("1.00")), ("dawca", D("1.00"))])
 def test_stopa_chorobowego_wedlug_przyczyny(przyczyna, stopa):
-    assert z.stopa_wynagrodzenia_chorobowego(przyczyna) == stopa
+    assert z.stopa_wynagrodzenia_chorobowego(przyczyna, na_dzien=NA_DZIEN) == stopa
 
 
 @pytest.mark.parametrize("przyczyna", [None, "", "inna"])
 def test_stopa_chorobowego_bez_przyczyny_odmawia(przyczyna):
     with pytest.raises(NieprawidloweDaneError):
-        z.stopa_wynagrodzenia_chorobowego(przyczyna)
+        z.stopa_wynagrodzenia_chorobowego(przyczyna, na_dzien=NA_DZIEN)
 
 
 def test_kwota_6000_10_dni_to_1600_i_ciaza_2000():
-    assert z.kwota_zasilku(D("6000"), 10, z.stopa_wynagrodzenia_chorobowego("brak")) == D("1600.00")
-    assert z.kwota_zasilku(D("6000"), 10, z.stopa_wynagrodzenia_chorobowego("ciaza")) == D("2000.00")
+    assert z.kwota_zasilku(D("6000"), 10, z.stopa_wynagrodzenia_chorobowego("brak", na_dzien=NA_DZIEN), na_dzien=NA_DZIEN) == D("1600.00")
+    assert z.kwota_zasilku(D("6000"), 10, z.stopa_wynagrodzenia_chorobowego("ciaza", na_dzien=NA_DZIEN), na_dzien=NA_DZIEN) == D("2000.00")
 
 
 def test_limit_dni_po_50_roku_zycia():
