@@ -237,7 +237,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0229_status_vat_dostawcy_na_dzien",
         "0230_decyzja_organu",
         "0234_identyfikator_zbiorczy",
-        "0235_oss",
+        "0244_oss",
         "0236_zasilek_macierzynski_art31_fep",
         "0238_vat_rr",
     ]
