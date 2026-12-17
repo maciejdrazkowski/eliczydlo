@@ -28,7 +28,9 @@ CREATE TABLE decyzja_organu (
     kwota TEXT NOT NULL CHECK (length(kwota) > 0),
     -- Opłata prolongacyjna wpisana z dokumentu, bez wyliczania przez program.
     oplata_prolongacyjna TEXT CHECK (oplata_prolongacyjna IS NULL OR length(oplata_prolongacyjna) > 0),
-    uwagi TEXT
+    uwagi TEXT,
+    -- Znacznik podmiotu jak w migracji 0016: tabela biznesowa nosi `entity_id`.
+    entity_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE decyzja_organu_rata (
@@ -38,6 +40,7 @@ CREATE TABLE decyzja_organu_rata (
     termin_podany TEXT NOT NULL CHECK (length(termin_podany) = 10),
     termin TEXT NOT NULL CHECK (length(termin) = 10),
     kwota TEXT NOT NULL CHECK (length(kwota) > 0),
+    entity_id TEXT NOT NULL DEFAULT '',
     UNIQUE (decyzja_id, nr)
 );
 
@@ -45,8 +48,36 @@ CREATE TABLE decyzja_organu_wplata (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     rata_id INTEGER NOT NULL REFERENCES decyzja_organu_rata (id) ON DELETE CASCADE,
     data_wplaty TEXT NOT NULL CHECK (length(data_wplaty) = 10),
-    kwota TEXT NOT NULL CHECK (length(kwota) > 0)
+    kwota TEXT NOT NULL CHECK (length(kwota) > 0),
+    entity_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_decyzja_organu_rata_decyzja ON decyzja_organu_rata (decyzja_id);
 CREATE INDEX idx_decyzja_organu_wplata_rata ON decyzja_organu_wplata (rata_id);
+
+CREATE TRIGGER trg_decyzja_organu_entity_id
+AFTER INSERT ON decyzja_organu
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE decyzja_organu
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER trg_decyzja_organu_rata_entity_id
+AFTER INSERT ON decyzja_organu_rata
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE decyzja_organu_rata
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER trg_decyzja_organu_wplata_entity_id
+AFTER INSERT ON decyzja_organu_wplata
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE decyzja_organu_wplata
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
