@@ -71,6 +71,23 @@ def test_cli_dywidenda_zapisuje_wiersz_i_podaje_podatek_i_termin(tmp_path: Path,
     assert [tuple(w) for w in wiersze] == [(190000, "2027-08-20")]
 
 
+def test_cli_dywidenda_z_wyplaty_w_czerwcu_2026_podaje_pit8ar_w_dniu_roboczym(tmp_path: Path, capsys) -> None:
+    # PIT-8AR za 2026 r. ma datę ustawową 31.01.2027 (niedziela), więc termin to 1.02.2027 (art. 12 § 5 Ordynacji).
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2026-06-01", "--dzien-dywidendy", "2026-06-02",
+            "--kwota", "10000", "--wyplata", "2026-06-15",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "PIT-8AR do 01.02.2027" in wyjscie
+
+
 def test_cli_dywidenda_bez_wyplaty_odmawia_i_nic_nie_zapisuje(tmp_path: Path, capsys) -> None:
     plik = _config_spolka(tmp_path)
 
