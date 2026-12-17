@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -166,6 +167,7 @@ def ksiega(request: Request) -> Response:
             "pusty": not wiersze,
             "token_eksportu": operacje.nowy_token(),
             "token_korekta_vat": operacje.nowy_token(),
+            "token_przychod": operacje.nowy_token(),
         },
     )
 
@@ -190,6 +192,62 @@ def eksportuj(request: Request, token_operacji: str = Form(""), rok: str = Form(
                 status_code=409 if stan == "w_toku" else 400,
             )
         return odpowiedz_plikiem(Path(wynik["plik"]), korzenie=dozwolone_korzenie(kon.cfg))
+
+
+def _data_zdarzenia(napis: str) -> date:
+    try:
+        return date.fromisoformat(napis)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Zła data zdarzenia.") from None
+
+
+@router.post("/ksiega/przychod")
+def zaksieguj_przychod(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    nip: str = Form(""),
+    nazwa: str = Form(""),
+    opis: str = Form(""),
+    kwota: str = Form(""),
+    dowod: str = Form(""),
+    potwierdz_9a: str = Form(""),
+) -> Response:
+    """Ręczny przychód KPiR bez faktury: ta sama usługa co `kpir zaksieguj przychod` i okno."""
+    data_zdarzenia = _data_zdarzenia(data)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zaksieguj_przychod(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: przychód KPiR bez faktury"),
+                data_zdarzenia=data_zdarzenia,
+                nip_kontrahenta=nip,
+                nazwa_kontrahenta=nazwa,
+                opis=opis,
+                kwota=kwota,
+                nr_dowodu=dowod,
+                potwierdzono_9a=potwierdz_9a == "on",
+            )
+            zdanie = f"Zaksięgowano przychód jako wpis KPiR id={wynik.wpis_id}."
+            if wynik.ostrzezenie is not None:
+                zdanie = f"{zdanie} {wynik.ostrzezenie}"
+            return {"tekst": zdanie}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_przychod", token_operacji, wykonaj)
+        if "blad" in wynik:
+            return SZABLONY.TemplateResponse(
+                request,
+                "_wynik.html",
+                {"tytul": "Przychód KPiR", "tekst": tekst(wynik["blad"]), "blad": True, "powtorka": stan == "powtorka"},
+                status_code=409 if stan == "w_toku" else 400,
+            )
+        return SZABLONY.TemplateResponse(
+            request,
+            "_wynik.html",
+            {"tytul": "Przychód KPiR", "tekst": tekst(wynik["tekst"]), "blad": False, "powtorka": False},
+        )
 
 
 @router.post("/ksiega/natura")

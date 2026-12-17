@@ -309,6 +309,42 @@ def eksportuj_ksiege(
     return eksportuj_kpir(conn, rok, sciezka)
 
 
+def zaksieguj_przychod(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_zdarzenia: date,
+    nip_kontrahenta: str,
+    nazwa_kontrahenta: str,
+    opis: str,
+    kwota: str,
+    nr_dowodu: str,
+    potwierdzono_9a: bool = False,
+) -> uslugi_kpir.WynikZaksiegowaniaPrzychodu:
+    """Ręczny przychód KPiR bez faktury (`kpir zaksieguj przychod`). Okno i strona
+    wołają tę samą usługę co CLI. Miesiąc wpisu to miesiąc daty zdarzenia, a kwota
+    przychodzi napisem z formularza. Dowód jest wymagany: pusty numer to odmowa,
+    nie wartość domyślna."""
+    if not nr_dowodu.strip():
+        raise NieprawidloweDaneError("Podaj numer dowodu sprzedaży.", kod="kpir.brak_dowodu")
+    return uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=data_zdarzenia.year,
+        miesiac=f"{data_zdarzenia.year:04d}-{data_zdarzenia.month:02d}",
+        data_zdarzenia=data_zdarzenia,
+        nip_kontrahenta=nip_kontrahenta,
+        nazwa_kontrahenta=nazwa_kontrahenta,
+        opis=opis,
+        kwota_netto=parsuj_kwote(kwota),
+        nip_pracodawcow=cfg.nip_pracodawcow,
+        potwierdzono_9a=potwierdzono_9a,
+        nr_dowodu=nr_dowodu.strip(),
+    )
+
+
 # --- Faktury sprzedaży ---
 
 

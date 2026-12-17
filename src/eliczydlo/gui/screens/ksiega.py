@@ -57,14 +57,21 @@ nawigację samemu — ekran nie zna `OknoGlowne`; sygnał podłącza
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QStackedWidget,
@@ -153,10 +160,84 @@ def _szczegoly_wiersza(wiersz: WierszKpir) -> list[tuple[str, str]]:
     ]
 
 
+class _PrzychodDialog(QDialog):
+    """Ręczny przychód KPiR bez faktury (sprzedaż bez faktury, przychód z raportu kasy).
+
+    Wszystkie pola startują puste: datę, kwotę i numer dowodu wpisuje człowiek.
+    Dialog niczego nie wylicza; kwotę parsuje usługa."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zaksięguj przychód bez faktury")
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD")
+        self._nip = QLineEdit()
+        self._nazwa = QLineEdit()
+        self._opis = QLineEdit()
+        self._kwota = QLineEdit()
+        self._kwota.setPlaceholderText("1234,56")
+        self._dowod = QLineEdit()
+        self._potwierdz_9a = QCheckBox(
+            "Zakres usług nie pokrywa się z obowiązkami pracowniczymi (art. 9a ust. 3 ustawy o PIT)"
+        )
+
+        formularz = QFormLayout()
+        formularz.addRow("Data zdarzenia", self._data)
+        formularz.addRow("NIP kontrahenta", self._nip)
+        formularz.addRow("Nazwa kontrahenta", self._nazwa)
+        formularz.addRow("Opis zdarzenia", self._opis)
+        formularz.addRow("Kwota netto (zł)", self._kwota)
+        formularz.addRow("Numer dowodu", self._dowod)
+        formularz.addRow(self._potwierdz_9a)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._zatwierdz)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def _zatwierdz(self) -> None:
+        pola = (
+            ("data zdarzenia", self._data),
+            ("NIP kontrahenta", self._nip),
+            ("nazwa kontrahenta", self._nazwa),
+            ("opis", self._opis),
+            ("kwota", self._kwota),
+            ("numer dowodu", self._dowod),
+        )
+        brak = [etykieta for etykieta, pole in pola if not pole.text().strip()]
+        if brak:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brak) + ".")
+            return
+        try:
+            date.fromisoformat(self._data.text().strip())
+        except ValueError:
+            QMessageBox.warning(self, "Zła data", "Datę wpisz w formie RRRR-MM-DD.")
+            return
+        self.accept()
+
+    def wartosci(self) -> dict[str, object]:
+        return {
+            "data_zdarzenia": date.fromisoformat(self._data.text().strip()),
+            "nip_kontrahenta": self._nip.text().strip(),
+            "nazwa_kontrahenta": self._nazwa.text().strip(),
+            "opis": self._opis.text().strip(),
+            "kwota": self._kwota.text().strip(),
+            "nr_dowodu": self._dowod.text().strip(),
+            "potwierdzono_9a": self._potwierdz_9a.isChecked(),
+        }
+
+
 class EkranKsiega(QWidget):
     #: Wynagrodzenie w naturze wpisu (id wpisu, kwota z dialogu). Zapis robi `okno_glowne`
     #: przez `polecenia.ustaw_wynagrodzenie_natura`, bo ekran nie zna `WatekBazy`.
     natura_zadana = Signal(int, str)
+    #: Przychód bez faktury z dialogu: słownik argumentów `uslugi` adaptera, bez `cfg`, `conn` i `kontekst`.
+    przychod_zadany = Signal(object)
     #: Korekta kosztu o VAT po utracie zwolnienia za rok (id roku). Zapis robi `okno_glowne`
     #: przez `polecenia.korekta_vat_po_utracie`, tą samą funkcją co CLI i strona.
     korekta_vat_zadana = Signal(int)
@@ -190,6 +271,8 @@ class EkranKsiega(QWidget):
         self._filtr_miesiaca.currentTextChanged.connect(self._zastosuj_filtr)
 
         self._przycisk_eksport = QPushButton("Eksportuj do CSV")
+        self._przycisk_przychod = QPushButton("Zaksięguj przychód…")
+        self._przycisk_przychod.clicked.connect(self._zadaj_przychod)
         self._przycisk_natura = QPushButton("Wynagrodzenie w naturze…")
         self._przycisk_natura.setEnabled(False)
         self._przycisk_natura.clicked.connect(self._zadaj_nature)
@@ -249,6 +332,7 @@ class EkranKsiega(QWidget):
         pasek.addWidget(QLabel("Miesiąc:"))
         pasek.addWidget(self._filtr_miesiaca)
         pasek.addStretch()
+        pasek.addWidget(self._przycisk_przychod)
         pasek.addWidget(self._przycisk_natura)
         pasek.addWidget(self._przycisk_korekta_vat)
         pasek.addWidget(self._przycisk_eksport)
@@ -451,6 +535,12 @@ class EkranKsiega(QWidget):
         else:
             self._kafel_przychod.ustaw(_BRAK)
             self._kafel_koszty.ustaw(_BRAK)
+
+    def _zadaj_przychod(self) -> None:
+        dialog = _PrzychodDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.przychod_zadany.emit(dialog.wartosci())
 
     def _zadaj_nature(self) -> None:
         wiersz = self._wybrany

@@ -259,6 +259,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_nieobecnosc_listy_plac",
     "dodaj_nieobecnosc_zus_rsa",
     "dodaj_przychod_ryczalt",
+    "zaksieguj_przychod",
     "dodaj_rachunek",
     "dodaj_regule_bankowa",
     "dodaj_regule_zakupu",

@@ -888,6 +888,7 @@ def zaksieguj_przychod(
     kol10_pozostale_przychody: Decimal = Decimal("0"),
     potwierdzono_9a: bool = False,
     zrodlo_id: int | None = None,
+    nr_dowodu: str | None = None,
 ) -> int:
     """Księguje przychód (kol. 9 + 10 -> kol. 11) na kontrahenta B2B/B2G.
 
@@ -926,12 +927,12 @@ def zaksieguj_przychod(
             """
             INSERT INTO kpir_wpis (
                 rok, lp, miesiac, data_zdarzenia,
-                kol3_nr_ksef, kol5_id_podatkowy_kraj, kol6_nazwa, kol7_adres, kol8_opis,
+                kol3_nr_ksef, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol6_nazwa, kol7_adres, kol8_opis,
                 kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
                 kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
                 kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
                 kol18_koszty_br, zrodlo_typ, zrodlo_id
-            ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_sprzedazy', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_sprzedazy', ?)
             """,
             (
                 rok,
@@ -939,6 +940,7 @@ def zaksieguj_przychod(
                 miesiac,
                 data_zdarzenia.isoformat(),
                 nr_ksef,
+                nr_dowodu,
                 kol5,
                 opis,
                 _fmt(kol9),

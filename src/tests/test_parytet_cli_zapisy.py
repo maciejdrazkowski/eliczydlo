@@ -83,7 +83,6 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "kpir eksportuj srodki-trwale",
         "kpir eksportuj zamkniecia",
         "kpir wydruk",
-        "kpir zaksieguj przychod",
         "ksef dosylka",
         "ksef przypadek",
         "ksiegi amortyzacja stawka",

@@ -47,6 +47,8 @@ class Wpis(NamedTuple):
 MAPA: dict[str, Wpis] = {
     # --- etap ---
     "eksportuj_ksiege": Wpis("ksiega", "1e"),
+    # Ręczny przychód bez faktury: okno, strona i CLI wołają tę samą usługę.
+    "zaksieguj_przychod": Wpis("ksiega", "1e"),
     "ustaw_wynagrodzenie_natura": Wpis("ksiega", "1e"),
     "korekta_vat_po_utracie": Wpis("ksiega", "1e"),
     # Pulpit: „Sprawdź integralność bazy” (docelowo także Centrum → Backup).
