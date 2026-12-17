@@ -40,18 +40,13 @@ Liczba kont w planie zostaje tym, czym była — zdaniem pod tabelą."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtWidgets import (
-    QComboBox,
     QDialog,
-    QDialogButtonBox,
-    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -66,6 +61,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.gui.polecenia import WierszPlanuKont
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -189,85 +185,23 @@ _MINIMALNA_SZEROKOSC_NAZWY = 100
 _SZEROKOSC_PANELU_SZCZEGOLOW = 140
 
 
-@dataclass(frozen=True)
-class _Pole:
-    """Pole formularza zapisu planu. `klucz` to nazwa parametru adaptera; `wybory` to pary
-    (wartość, etykieta) dla pola z listy, a bez nich pole jest tekstowe."""
-
-    klucz: str
-    etykieta: str
-    podpowiedz: str = ""
-    wybory: tuple[tuple[str, str], ...] | None = None
-    opcjonalne: bool = False
-
-
-_POLA_ZASIEJ = (_Pole("obowiazuje_od_tekst", "Obowiązuje od", "RRRR-MM-DD, zwykle pierwszy dzień okresu"),)
+_POLA_ZASIEJ = (Pole("obowiazuje_od_tekst", "Obowiązuje od", "RRRR-MM-DD, zwykle pierwszy dzień okresu"),)
 _POLA_DODAJ = (
-    _Pole("numer", "Numer konta", "np. 200.1122003017"),
-    _Pole("nazwa", "Nazwa konta"),
-    _Pole("rodzaj", "Rodzaj", wybory=_RODZAJE_KONTA),
-    _Pole("typ_salda", "Typ salda", wybory=_TYPY_SALDA),
-    _Pole("obowiazuje_od_tekst", "Obowiązuje od", "RRRR-MM-DD"),
-    _Pole("znacznik_jpk_kr", "Znacznik JPK_KR", "pusty: konto bez znacznika", opcjonalne=True),
+    Pole("numer", "Numer konta", "np. 200.1122003017"),
+    Pole("nazwa", "Nazwa konta"),
+    Pole("rodzaj", "Rodzaj", wybory=_RODZAJE_KONTA),
+    Pole("typ_salda", "Typ salda", wybory=_TYPY_SALDA),
+    Pole("obowiazuje_od_tekst", "Obowiązuje od", "RRRR-MM-DD"),
+    Pole("znacznik_jpk_kr", "Znacznik JPK_KR", "pusty: konto bez znacznika", opcjonalne=True),
 )
 _POLA_ZAMKNIJ = (
-    _Pole(
+    Pole(
         "obowiazuje_do_tekst",
         "Ostatni dzień użycia",
         "RRRR-MM-DD, zapisy do tego dnia zostają, po nim konto nie przyjmuje zapisów",
     ),
 )
-_POLA_ZNACZNIK = (_Pole("znacznik", "Znacznik JPK_KR", "wartość ze słownika JPK_KR_PD"),)
-
-
-class _FormularzZapisu(QDialog):
-    """Formularz z pustymi polami. Program nie wpisuje wartości za jednostkę: puste pole
-    wymagane zatrzymuje formularz komunikatem, a lista startuje bez zaznaczenia."""
-
-    def __init__(self, tytul: str, pola: tuple[_Pole, ...], parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(tytul)
-        self._pola = pola
-        self._widzety: dict[str, QWidget] = {}
-        formularz = QFormLayout()
-        for pole in pola:
-            widzet: QWidget
-            if pole.wybory is None:
-                tekst = QLineEdit()
-                tekst.setPlaceholderText(pole.podpowiedz)
-                widzet = tekst
-            else:
-                lista = QComboBox()
-                for wartosc, etykieta in pole.wybory:
-                    lista.addItem(etykieta, userData=wartosc)
-                lista.setCurrentIndex(-1)
-                widzet = lista
-            self._widzety[pole.klucz] = widzet
-            formularz.addRow(f"{pole.etykieta}:", widzet)
-        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
-        przyciski.rejected.connect(self.reject)
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(formularz)
-        uklad.addWidget(przyciski)
-
-    def wartosci(self) -> dict[str, str]:
-        wynik: dict[str, str] = {}
-        for klucz, widzet in self._widzety.items():
-            if isinstance(widzet, QComboBox):
-                dane = widzet.currentData()
-                wynik[klucz] = "" if dane is None else str(dane)
-            elif isinstance(widzet, QLineEdit):
-                wynik[klucz] = widzet.text().strip()
-        return wynik
-
-    def _sprobuj_zaakceptowac(self) -> None:
-        wartosci = self.wartosci()
-        brak = [pole.etykieta for pole in self._pola if not pole.opcjonalne and not wartosci[pole.klucz]]
-        if brak:
-            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brak) + ".")
-            return
-        self.accept()
+_POLA_ZNACZNIK = (Pole("znacznik", "Znacznik JPK_KR", "wartość ze słownika JPK_KR_PD"),)
 
 
 class EkranPlanKont(QWidget):
@@ -558,7 +492,7 @@ class EkranPlanKont(QWidget):
         self._kontekst.wyslij(self._watek, id_polecenia, polecenie, opis=opis, **wartosci)
 
     def _zasiej(self) -> None:
-        dialog = _FormularzZapisu("Zasiej wzorcowy plan kont", _POLA_ZASIEJ, self)
+        dialog = FormularzZapisu("Zasiej wzorcowy plan kont", _POLA_ZASIEJ, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._wyslij_zapis(
@@ -566,7 +500,7 @@ class EkranPlanKont(QWidget):
         )
 
     def _dodaj(self) -> None:
-        dialog = _FormularzZapisu("Dodaj konto", _POLA_DODAJ, self)
+        dialog = FormularzZapisu("Dodaj konto", _POLA_DODAJ, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wartosci = dialog.wartosci()
@@ -578,7 +512,7 @@ class EkranPlanKont(QWidget):
         konto = self._zaznaczony_konto()
         if konto is None:
             return
-        dialog = _FormularzZapisu(f"Zamknij konto {konto.numer}", _POLA_ZAMKNIJ, self)
+        dialog = FormularzZapisu(f"Zamknij konto {konto.numer}", _POLA_ZAMKNIJ, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._wyslij_zapis(
@@ -593,7 +527,7 @@ class EkranPlanKont(QWidget):
         konto = self._zaznaczony_konto()
         if konto is None:
             return
-        dialog = _FormularzZapisu(f"Znacznik JPK_KR konta {konto.numer}", _POLA_ZNACZNIK, self)
+        dialog = FormularzZapisu(f"Znacznik JPK_KR konta {konto.numer}", _POLA_ZNACZNIK, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._wyslij_zapis(

@@ -21,7 +21,8 @@ from PySide6.QtWidgets import QDialog
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import ksiegi_plan_kont as ekran_modul
-from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont, _FormularzZapisu
+from eliczydlo.gui.formularz_zapisu import FormularzZapisu
+from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
@@ -104,8 +105,8 @@ def _czekaj_na_odczyt(qtbot, watek: WatekBazy, ekran: EkranPlanKont) -> None:
 
 
 def _formularz_zaakceptowany(monkeypatch, wartosci: dict[str, str]) -> None:
-    monkeypatch.setattr(_FormularzZapisu, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(_FormularzZapisu, "wartosci", lambda self: dict(wartosci))
+    monkeypatch.setattr(FormularzZapisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(FormularzZapisu, "wartosci", lambda self: dict(wartosci))
 
 
 def _przechwyc_komunikaty(monkeypatch) -> list[str]:
@@ -128,7 +129,7 @@ def _przechwyc_odmowy(monkeypatch) -> list[str]:
 
 
 def test_formularz_nie_podstawia_zadnej_wartosci(qtbot):
-    dialog = _FormularzZapisu("Dodaj konto", ekran_modul._POLA_DODAJ)
+    dialog = FormularzZapisu("Dodaj konto", ekran_modul._POLA_DODAJ)
     qtbot.addWidget(dialog)
     assert dialog.wartosci() == {
         "numer": "",
@@ -141,7 +142,7 @@ def test_formularz_nie_podstawia_zadnej_wartosci(qtbot):
 
 
 def test_pusty_formularz_zatrzymuje_sie_na_pierwszym_wymaganym_polu(qtbot, monkeypatch):
-    dialog = _FormularzZapisu("Dodaj konto", ekran_modul._POLA_DODAJ)
+    dialog = FormularzZapisu("Dodaj konto", ekran_modul._POLA_DODAJ)
     qtbot.addWidget(dialog)
     ostrzezenia: list[str] = []
     monkeypatch.setattr(

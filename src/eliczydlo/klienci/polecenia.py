@@ -7187,8 +7187,152 @@ def ustaw_znacznik_jpk_kr(
     )
 
 
+def _liczba_ksiegi(tekst: str, pole: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” musi być liczbą całkowitą, jest {tekst!r}.", kod="ksiegi.liczba"
+        ) from None
+
+
+def _pozycje_dekretu(pozycje: list[dict[str, str]]) -> list[PozycjaDekretu]:
+    """Pozycje z formularza (konto, strona, kwota, opis) na pozycje dekretu.
+
+    Strona spoza Wn i Ma oraz pusta kwota to odmowa przed zapisem. Kwota ujemna zostaje,
+    bo znaczy storno czerwone. Zbilansowania nie liczy tu nikt: odmawia usługa."""
+    from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+
+    wynik: list[PozycjaDekretu] = []
+    for numer, pozycja in enumerate(pozycje, start=1):
+        strona = _wybor_z_listy(f"strona (pozycja {numer})", pozycja.get("strona", ""), ("Wn", "Ma"))
+        wynik.append(
+            PozycjaDekretu(
+                konto_numer=_wymagany(pozycja.get("konto", ""), f"konto (pozycja {numer})"),
+                strona=cast(ksiegi_model.Strona, strona),
+                kwota=parsuj_kwote(_wymagany(pozycja.get("kwota", ""), f"kwota (pozycja {numer})")),
+                opis=pozycja.get("opis", "").strip() or None,
+            )
+        )
+    return wynik
+
+
+#: Typy dowodu dekretu do list wyboru w oknie i na stronie; ta sama lista, co walidacja usługi.
+TYPY_DOWODU_DEKRETU: tuple[str, ...] = ksiegi_model.TYPY_DOWODU
+
+
+def _typ_dowodu(tekst: str) -> ksiegi_model.TypDowodu | None:
+    if not tekst.strip():
+        return None
+    return cast(
+        ksiegi_model.TypDowodu,
+        _wybor_z_listy("typ dowodu", tekst.strip(), TYPY_DOWODU_DEKRETU),
+    )
+
+
+def zaksieguj_dekret(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_operacji_tekst: str,
+    data_zaksiegowania_tekst: str,
+    opis_dekretu: str,
+    pozycje: list[dict[str, str]],
+    dokument_id_tekst: str = "",
+    typ_dowodu: str = "",
+    uzasadnienie_dowodu: str = "",
+    wykaz_dowodow: str = "",
+) -> int:
+    """Dekret i jego zatwierdzenie w jednej operacji; ten sam zapis co `ksiegi dekret ksieguj`.
+
+    Dekret niezbilansowany dostaje odmowę usługi i nie zostawia w bazie ani wiersza.
+    Pusty typ dowodu znaczy „nie wskazano”, bo tak go przyjmuje usługa, a nie domyślna wartość."""
+    dokument = dokument_id_tekst.strip()
+    return uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=_data_z_napisu(data_operacji_tekst, "data operacji"),
+        data_zaksiegowania=_data_z_napisu(data_zaksiegowania_tekst, "data zaksięgowania"),
+        opis=_wymagany(opis_dekretu, "opis dekretu"),
+        pozycje=_pozycje_dekretu(pozycje),
+        dokument_id=None if not dokument else _liczba_ksiegi(dokument, "dokument"),
+        typ_dowodu=_typ_dowodu(typ_dowodu),
+        uzasadnienie_dowodu=uzasadnienie_dowodu.strip() or None,
+        wykaz_dowodow=wykaz_dowodow.strip() or None,
+    )
+
+
+def stornuj_dekret(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id_tekst: str,
+    data_zaksiegowania_tekst: str,
+    opis_storna: str,
+) -> int:
+    """Storno czerwone zatwierdzonego dekretu; ten sam zapis co `ksiegi dekret storno`.
+
+    To jedyna korekta w programie: kwoty idą ujemne po tych samych stronach, a obroty nie rosną."""
+    return uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst,
+        dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret"),
+        data_zaksiegowania=_data_z_napisu(data_zaksiegowania_tekst, "data zaksięgowania"),
+        opis=_wymagany(opis_storna, "opis storna"),
+    )
+
+
+def wprowadz_bilans_otwarcia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id_tekst: str,
+    pozycje: list[dict[str, str]],
+    opis_bilansu: str = "",
+) -> int:
+    """Bilans otwarcia jako pierwszy dekret spółki; ten sam zapis co `ksiegi bilans-otwarcia`.
+
+    Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
+    Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
+    from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
+
+    return uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
+        pozycje=[
+            PozycjaBilansuOtwarcia(konto_numer=p.konto_numer, strona=p.strona, kwota=p.kwota)
+            for p in _pozycje_dekretu(pozycje)
+        ],
+        opis=opis_bilansu.strip() or "Bilans otwarcia",
+    )
+
+
+def ustal_stawke_amortyzacji_bilansowej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id_tekst: str,
+    stawka_tekst: str,
+) -> None:
+    """Roczna stawka amortyzacji BILANSOWEJ składnika; ten sam zapis co `ksiegi amortyzacja stawka`.
+
+    Stawka ułamkowa: 0,20 znaczy 20 % rocznie. Program nie podstawia tu stawki podatkowej."""
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=_liczba_ksiegi(srodek_trwaly_id_tekst, "składnik"),
+        stawka=parsuj_kwote(_wymagany(stawka_tekst, "stawka roczna")),
+    )
+
+
 @dataclass(frozen=True)
 class WierszDziennika:
+    id: int
     numer: str
     data_operacji: str
     data_zaksiegowania: str
@@ -7205,6 +7349,8 @@ class DziennikOkresu:
     okres_zakres: str
     okres_status: str
     wiersze: tuple[WierszDziennika, ...]
+    #: Identyfikator okresu, na który wskazuje ekran (bilans otwarcia wymaga pierwszego okresu).
+    okres_id: int | None = None
 
 
 def pobierz_dziennik(
@@ -7216,6 +7362,7 @@ def pobierz_dziennik(
         return DziennikOkresu("", "", "", ())
     wiersze = tuple(
         WierszDziennika(
+            id=int(wiersz["id"]),
             numer=str(wiersz["numer"]),
             data_operacji=str(wiersz["data_operacji"]),
             data_zaksiegowania=str(wiersz["data_zaksiegowania"]),
@@ -7232,6 +7379,7 @@ def pobierz_dziennik(
         okres_zakres=f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}",
         okres_status=okres.status,
         wiersze=wiersze,
+        okres_id=okres.id,
     )
 
 

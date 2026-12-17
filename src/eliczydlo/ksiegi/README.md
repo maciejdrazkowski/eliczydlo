@@ -74,3 +74,13 @@ Rozrachunek niesie termin płatności (`rozrachunek.termin`). Program liczy z ni
 90 dni dla ulgi na złe długi (art. 18f CIT, opisana w `podatki/README.md`) i
 pokazuje rozrachunki po terminie w Skrzynce pracy. Zapłata rozlicza rozrachunek
 przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo dekret).
+
+## Kto księguje dekret i bilans
+
+- Dekret, storno, bilans otwarcia i stawka amortyzacji bilansowej: okno (`gui/screens/ksiegi_dziennik.py`),
+  strona (`web/trasy/ksiegi_dziennik.py`) i wiersz poleceń (`ksiegi dekret ksieguj|storno`, `ksiegi bilans-otwarcia`,
+  `ksiegi amortyzacja stawka`) wołają `klienci/polecenia.py`, a te przechodzą przez `uslugi/ksiegi.py`.
+- Storno nie edytuje dekretu: zapisuje nowy dekret z kwotami ujemnymi po tych samych stronach. Dekret
+  niezbilansowany dostaje odmowę przed zapisem. Bilans otwarcia przyjmuje tylko pierwszy okres spółki.
+- Stawka amortyzacji bilansowej nie jest stawką podatkową. Program nie podstawia jednej za drugą.
+
