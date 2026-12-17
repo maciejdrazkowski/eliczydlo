@@ -81,6 +81,9 @@ def rachunki_bankowe(request: Request) -> Response:
             if r.aktywny and not r.domyslny
         ]
         do_dezaktywacji = list(do_domyslnego)
+        do_waluty = [
+            (str(r.rachunek_id), f"{r.wlasciciel_nazwa}, {r.iban}") for r in rachunki if not r.waluta
+        ]
         nazwa_firmy = str(kon.cfg.dane_surowe.get("firma", {}).get("nazwa", ""))
     return strona_ekranu(
         request,
@@ -93,10 +96,12 @@ def rachunki_bankowe(request: Request) -> Response:
             "ma_domyslny": ma_domyslny,
             "do_domyslnego": do_domyslnego,
             "do_dezaktywacji": do_dezaktywacji,
+            "do_waluty": do_waluty,
             "nazwa_firmy": nazwa_firmy,
             "token_dodaj": operacje.nowy_token(),
             "token_domyslny": operacje.nowy_token(),
             "token_dezaktywuj": operacje.nowy_token(),
+            "token_waluta": operacje.nowy_token(),
         },
     )
 
@@ -152,6 +157,35 @@ def ustaw_domyslny(request: Request, token_operacji: str = Form(""), rachunek_id
         EKRAN,
         operacja="rachunek_domyslny",
         tytul="Rachunek domyślny",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/waluta")
+def ustaw_walute(
+    request: Request, token_operacji: str = Form(""), rachunek_id: int = Form(...), waluta: str = Form("")
+) -> Response:
+    """Waluta rachunku bez waluty: ta sama usługa co okno i `bank rachunek ustaw-walute`.
+    Pusta waluta i znana waluta to odmowa usługi, nie cicha zamiana."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"waluta": waluta})
+        polecenia.ustaw_walute_rachunku(
+            kon.cfg,
+            kon.conn,
+            rachunek_id,
+            waluta.strip(),
+            kontekst=kon.kontekst(f"strona: waluta rachunku nr {rachunek_id}"),
+        )
+        return f"Rachunek nr {rachunek_id}: waluta {waluta.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="rachunek_waluta",
+        tytul="Waluta rachunku",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

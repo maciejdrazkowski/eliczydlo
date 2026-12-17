@@ -94,6 +94,16 @@ MAPA: dict[str, Wpis] = {
     "wznow_plan_faktury": Wpis("faktury_sprzedaz", "2"),
     "zaplanuj_podobna": Wpis("faktury_sprzedaz", "2"),
     "przygotuj_plany_cykliczne": Wpis("faktury_sprzedaz", "2"),
+    # Zatrzymanie i wznowienie szablonu cyklicznego: strona planów i CLI wołają tę samą usługę.
+    "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
+    "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    "ustaw_cene_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    "zmien_stan_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    # Ewidencja wyposażenia na stronie środków trwałych (ta sama usługa co CLI `wyposazenie dodaj`).
+    "dodaj_wyposazenie": Wpis("srodki_trwale", "2"),
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
@@ -130,6 +140,8 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
     "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),
+    # Ręczna karta kontrahenta: okno, strona i `kontrahenci dodaj` wołają tę samą funkcję.
+    "zapisz_kontrahenta": Wpis("kontrahenci", "2"),
     # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
     "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
     "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
@@ -137,6 +149,10 @@ MAPA: dict[str, Wpis] = {
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
     "powiaz_dokument_z_encja": Wpis("dokumenty", "2"),
+    # Rejestr umów i polis na stronie Dokumenty: skan bajtami, zamknięcie po numerze (ta sama usługa co CLI `umowy`).
+    "dodaj_umowe": Wpis("dokumenty", "2"),
+    "dodaj_umowe_z_bajtow": Wpis("dokumenty", "2"),
+    "zamknij_umowe": Wpis("dokumenty", "2"),
     # --- etap: rozliczenie miesiąca i podatki miesięczne ---
     "zapisz_wplate": Wpis("podatki", "3"),
     "usun_wplate": Wpis("podatki", "3"),
@@ -173,6 +189,9 @@ MAPA: dict[str, Wpis] = {
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
     "dopasuj_wyciag_i_eksportuj": Wpis("bank", "3"),
     "importuj_mt940_i_eksportuj": Wpis("bank", "3"),
+    # CSV z dysku (wiersz poleceń i okno) i z bajtów (strona, okno zdalne): ta sama usługa.
+    "importuj_csv_wyciagu": Wpis("bank", "3"),
+    "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
@@ -331,6 +350,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
+    "ustaw_walute_rachunku": Wpis("rachunki_bankowe", "5"),
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),

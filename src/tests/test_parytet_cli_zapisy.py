@@ -68,21 +68,8 @@ _INFRASTRUKTURA: frozenset[Klucz] = frozenset(
 #: kolejny wpis wymaga zmiany tutaj i jest widoczny w recenzji.
 _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
     {
-        "bank import-csv",
-        "bank rachunek ustaw-walute",
-        "faktury cykliczne dodaj",
-        "faktury cykliczne wznow",
-        "faktury cykliczne zatrzymaj",
-        "kontrahenci dodaj",
         "ksef dosylka",
         "ksef przypadek",
-        "pozycje aktywuj",
-        "pozycje cena",
-        "pozycje dezaktywuj",
-        "pozycje dodaj",
-        "umowy dodaj",
-        "umowy zamknij",
-        "wyposazenie dodaj",
     }
 )
 

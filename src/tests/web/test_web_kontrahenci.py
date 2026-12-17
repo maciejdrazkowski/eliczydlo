@@ -48,6 +48,31 @@ def _zasiej(baza) -> None:
     baza.commit()
 
 
+@pokrywa_mutacje("zapisz_kontrahenta")
+@DWA_TORY
+def test_dodaj_kontrahenta_zapisuje_wiersz_i_dziennik(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Ręczna karta kontrahenta ze strony: wiersz w cache i wpis `kontrahent_zapisany_recznie`,
+    ta sama usługa co okno i `kontrahenci dodaj`. Zły NIP to odmowa bez wiersza i bez zwolnienia tokenu."""
+    odp = klient.post(
+        "/kontrahenci/dodaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1112223344", "nazwa": "Ręczny", "adres": "ul. Ręczna 2"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT nip, nazwa, adres FROM kontrahenci_cache WHERE nip = '1112223344'") == (
+        "1112223344",
+        "Ręczny",
+        "ul. Ręczna 2",
+    )
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kontrahent_zapisany_recznie'") == 1
+
+    zly = klient.post(
+        "/kontrahenci/dodaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "nip": "12ab", "nazwa": "X", "adres": "Y"},
+    )
+    assert "komunikat-blad" in zly.text or zly.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kontrahenci_cache WHERE nip = '12ab'") == 0
+
+
 @DWA_TORY
 def test_odczyt_zgodny_z_adapterami_okna(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     _zasiej(baza_ksiegowa)
