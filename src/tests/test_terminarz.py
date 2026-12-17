@@ -7,9 +7,11 @@ i jednorazowych."""
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz import Termin, najblizsze, przesun_na_dzien_roboczy, roczne_kpir, swieta_ustawowe, wielkanoc
 from eliczydlo.terminarz import model as terminarz_model
 
@@ -186,8 +188,9 @@ def test_regula_dra_osoby_prawnej_ma_dzien_15_i_opis_o_dra():
     # następnego miesiąca – dla płatników składek posiadających osobowość
     # prawną”. Pkt 4 — „do 20 dnia następnego miesiąca – dla pozostałych
     # płatników składek” — to `REGULA_DRA` na dzień 20.
-    dzien, opis = terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ
-    assert dzien == 15
+    klucz, opis = terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ
+    assert klucz == rejestr_regul.DRA_DZIEN_OSOBY_PRAWNEJ
+    assert terminarz_model.dzien_terminu(terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ, date(2026, 11, 1)) == 15
     assert "DRA" in opis
 
 
@@ -235,3 +238,27 @@ def test_najblizsze_dra_osoby_prawnej_od_siodmego_grudnia_2026():
     assert [(t.data, t.data_ustawowa) for t in terminy] == [
         (date(2026, 12, 15), date(2026, 12, 15))
     ]
+
+
+def test_podmiana_reguly_w_rejestrze_zmienia_termin(monkeypatch):
+    # DRA za styczeń 2027 (JDG) przypada na 20. dzień lutego, czyli 20.02.2027 (sobota, przesunięcie
+    # na poniedziałek). Nowa wartość od 1.01.2027 w rejestrze to 25. dzień: termin ustawowy staje się
+    # 25.02.2027, a za grudzień 2026 zostaje dawny dzień 20. Dzień czytany jest z okresu, nie ze stałej.
+    okres_styczen = (date(2027, 1, 1), date(2027, 2, 28), terminarz_model.REGULA_DRA)
+    assert terminarz_model.wystapienia(*okres_styczen)[0][1].data_ustawowa == date(2027, 2, 20)
+
+    nowa = rejestr_regul.Regula(
+        klucz=rejestr_regul.DRA_DZIEN_POZOSTALI,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="test podmiany dnia terminu w rejestrze",
+        podstawy=(rejestr_regul.Podstawa("DU/1998/887", "art. 47 ust. 1 pkt 4"),),
+        zakres=rejestr_regul.ZAKRES_TERMINY,
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", (*rejestr_regul.REGULY, nowa))
+
+    styczen = terminarz_model.wystapienia(*okres_styczen)
+    assert [(okres, t.data_ustawowa) for okres, t in styczen] == [("2027-01", date(2027, 2, 25))]
+    grudzien = terminarz_model.wystapienia(date(2026, 12, 1), date(2027, 1, 31), terminarz_model.REGULA_DRA)
+    assert [(okres, t.data_ustawowa) for okres, t in grudzien] == [("2026-12", date(2027, 1, 20))]

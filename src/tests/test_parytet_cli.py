@@ -72,6 +72,10 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
+        "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
+        "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."
+    ),
     ("eliczydlo.uslugi.estonski", "oswiadczenia"): (
         "odczyt zapisanych oświadczeń CIT estońskiego (tak/nie za okres): okno i strona pokazują stan przed zapisem; "
         "CLI zapisuje odpowiedzi przez `estonski oswiadczenia` i wypisuje dokładnie to, co zapisał."
@@ -566,6 +570,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),
         (_MODUL_ADAPTERA, "zdania_proporcji_vat"),
         (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
+        (_MODUL_ADAPTERA, "wpisz_przychod_pit8ar"),
+        (_MODUL_ADAPTERA, "przychody_pit8ar"),
+        (_MODUL_ADAPTERA, "zbuduj_pit8ar"),
+        (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
         (_MODUL_ADAPTERA, "odpowiedz_cit8"),
         (_MODUL_ADAPTERA, "odpowiedzi_cit8"),
@@ -582,6 +590,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "skoryguj_umowe_placowa"),
         (_MODUL_ADAPTERA, "zapisz_podstawe_etatu"),
         (_MODUL_ADAPTERA, "lista_podstaw_etatu"),
+        (_MODUL_ADAPTERA, "ustaw_dzialalnosc_art38ae_cit"),
+        (_MODUL_ADAPTERA, "zapisz_kurs_roku_art38ae_cit"),
     }
 )
 

@@ -94,12 +94,11 @@ def sciezka_pliku(cfg: Konfiguracja, okres: str, numer: int = 1) -> Path:
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-{numer:02d}-kedu.xml"
 
 
-def regula_dra_terminu(cfg: Konfiguracja) -> tuple[int, str]:
-    """Reguła DNIA deklaracji rozliczeniowej podmiotu: (15, …) dla płatnika
-    z osobowością prawną, (20, …) dla pozostałych — art. 47 ust. 1 pkt 3
-    i pkt 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026
-    poz. 1474, sprawdzone w ELI; tekst jednolity poz. 199 wygasł
-    8.11.2026), komentarz przy stałych w `terminarz.model`.
+def regula_dra_terminu(cfg: Konfiguracja) -> tuple[str, str]:
+    """Reguła DNIA deklaracji rozliczeniowej podmiotu: klucz rejestru z dniem 15 dla płatnika
+    z osobowością prawną, z dniem 20 dla pozostałych: art. 47 ust. 1 pkt 3
+    i pkt 4 ustawy o systemie ubezpieczeń społecznych (rejestr `podatki.rejestr_regul`,
+    komentarz przy kluczach i przy stałych w `terminarz.model`).
 
     Dzień wynika z OSOBOWOŚCI PRAWNEJ płatnika, nie z tego, jaką księgę
     prowadzi: działalność gospodarcza prowadząca pełne księgi rachunkowe

@@ -1,4 +1,4 @@
-"""PIT-8AR(14): roczna deklaracja płatnika z wpisanych przychodów wierszy 14–17.
+"""PIT-8AR(14): roczna deklaracja płatnika z wierszy 6 (z zatwierdzonych list płac) i 14–17 (z wpisów).
 
 Liczby oczekiwane policzone ręcznie z przepisów, nie z kodu usługi. Źródło: ustawa o PIT
 t.j. Dz.U. 2026 poz. 592 (`art. 30a ust. 1 pkt 1–4`: 19% przychodu z odsetek od pożyczek,
@@ -25,6 +25,7 @@ Dane fikcyjne: nazwa i NIP testowe z konftestu.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from datetime import date
 from decimal import Decimal
@@ -35,8 +36,11 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
+from eliczydlo.place import obliczenia
 from eliczydlo.podatki import pit8ar as podatki_pit8ar
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.pit4r import PlatnikNiefizyczny
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -212,3 +216,205 @@ def test_rok_przed_wzorem_nie_buduje_xml(tmp_path):
 
 def _platnik() -> PlatnikNiefizyczny:
     return PlatnikNiefizyczny(nip=NIP_TESTOWY, pelna_nazwa="Testowa Spółka")
+
+
+# --- wiersz 6: ryczałt 12 % z zatwierdzonych list płac (art. 30 ust. 1 pkt 5a ustawy o PIT) ---
+
+ROK_LISTY = 2026
+PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna; dane fikcyjne, suma kontrolna poprawna
+
+
+def _zlecenie(cfg, conn, kontekst) -> int:
+    """Umowa zlecenia z KUP 20 % i stopą wypadkową, tak jak w testach listy płac."""
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2025-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Jan",
+        nazwisko="Testowy",
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="041100",
+        kup="procent20",
+        zarzad_inny_platnik=None,
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+    )
+
+
+def _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, *, brutto: str, data_wyplaty: str,
+                        numer: str, miesiac: str = "2026-11") -> None:
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=numer,
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst=brutto, godziny_tekst="4",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def _podmien_regule(monkeypatch, klucz: str, wartosc: Decimal | None) -> None:
+    """Na czas testu zastępuje wartość reguły; `None` usuwa klucz z rejestru."""
+    nowe = []
+    for regula in rejestr_regul.REGULY:
+        if regula.klucz != klucz:
+            nowe.append(regula)
+        elif wartosc is not None:
+            nowe.append(dataclasses.replace(regula, wartosc=wartosc))
+    monkeypatch.setattr(rejestr_regul, "REGULY", tuple(nowe))
+
+
+def test_zlecenie_200_zl_wyplacone_20_11_daje_wiersz_6_24_zl(tmp_path, conn):
+    # Ręcznie: 200 zł × 12 % = 24 zł. Wypłata 20.11.2026, więc miesiąc wiersza 6 to listopad:
+    # P_80, a suma wierszy 1–35 (wiersz 36) za listopad to P_440.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+
+    xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    pola = _pola(xml)
+    assert pola[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
+    assert pola[podatki_pit8ar.pole_wiersza(6, 10)] == "0"
+    assert pola[podatki_pit8ar.pole_wiersza(36, 11)] == "24"
+    assert "wiersz 6" in wydruk
+    assert "razem: podatek 24 zł" in wydruk
+    # Termin z art. 42 ust. 1a: 31.01.2027 to niedziela, więc termin przesuwa się na 1.02.2027.
+    terminy = terminarz_model.najblizsze(
+        date(2027, 1, 1), reguly_cykliczne=(), terminy_jednorazowe=terminarz_model.pit8ar_roczny([ROK_LISTY])
+    )
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 2, 1), date(2027, 1, 31))]
+
+
+def test_dywidenda_10000_i_zlecenie_w_tym_samym_miesiacu_daja_razem_1924(tmp_path, conn):
+    # Wiersz 17: 10 000 zł × 19 % = 1 900 zł (P_212). Wiersz 6: 24 zł. Suma wiersza 36: 1 924 zł.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    _wpisz(conn, 17, 11, "10000.00", rok=ROK_LISTY)
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    pola = _pola(xml)
+    assert pola[podatki_pit8ar.pole_wiersza(17, 11)] == "1900"
+    assert pola[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
+    assert pola[podatki_pit8ar.pole_wiersza(36, 11)] == "1924"
+
+
+def test_stawka_13_w_rejestrze_daje_wiersz_6_26_zl(tmp_path, conn, monkeypatch):
+    # Przy stawce 13 % zamiast 12 %: 200 zł × 13 % = 26 zł. Budowa czyta stawkę z rejestru w chwili
+    # zbudowania, więc działa też dla listy zatwierdzonej wcześniej (lista miała 24 zł).
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+    _podmien_regule(monkeypatch, rejestr_regul.RYCZALT_ZLECENIA_STAWKA, Decimal("0.13"))
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "26"
+
+
+def test_brak_stawki_ryczaltu_odmawia_z_kodem_gdy_sa_listy(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+    _podmien_regule(monkeypatch, rejestr_regul.RYCZALT_ZLECENIA_STAWKA, None)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "podatki.brak_reguly"
+
+
+def test_brak_stawki_ryczaltu_nie_blokuje_bazy_bez_list(tmp_path, conn, monkeypatch):
+    # Baza bez zleceń nie czyta stawki ryczałtu, więc brak tej reguły nie odbiera jej deklaracji.
+    _wpisz(conn, 14, 3, "1000.00", rok=ROK_LISTY)
+    _podmien_regule(monkeypatch, rejestr_regul.RYCZALT_ZLECENIA_STAWKA, None)
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(14, 3)] == "190"
+
+
+def test_reczny_wpis_wiersza_6_przy_liscie_z_ryczaltem_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wpisz(conn, 6, 11, "24", rok=ROK_LISTY)
+    assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
+    assert uslugi_place.przychody_pit8ar(conn, ROK_LISTY) == {}
+
+
+def test_reczny_wpis_wiersza_6_bez_listy_przechodzi(tmp_path, conn):
+    # Ręcznie: 100 zł × 12 % = 12 zł, bo bez listy kwota wiersza 6 to wpis płatnika.
+    _wpisz(conn, 6, 3, "100.00", rok=ROK_LISTY)
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 3)] == "12"
+
+
+def test_lista_zatwierdzona_po_recznym_wpisie_odmawia_budowy(tmp_path, conn):
+    # Wpis wiersza 6 sprzed listy nie może zostać drugim źródłem, gdy lista z ryczałtem zatwierdzi się później.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    _wpisz(conn, 6, 12, "100.00", rok=ROK_LISTY)
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-12-10",
+                        numer="12/2026", miesiac="2026-12")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
+
+
+def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
+    # 200,01 zł przekracza próg, więc pozycja idzie zwykłą skalą i nie jest przychodem PIT-8AR.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,01", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar"
+
+
+def test_czy_ryczalt_zlecenia_granica_progu_i_rodzaj():
+    prog = Decimal("200.00")
+    assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), prog)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.01"), prog)
+    assert obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("150"), prog)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_prace", Decimal("150"), prog)

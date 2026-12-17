@@ -8,15 +8,19 @@ odmowę przed końcem roku sprawdza sam CLI, a wpis idzie do bazy, nie do pliku.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 
 
 def _config_spolka(katalog: Path) -> Path:
@@ -124,6 +128,79 @@ def test_cli_zapisz_odmawia_przed_koncem_roku(tmp_path: Path, capsys) -> None:
     assert kod == 1
     assert "nie skończył" in capsys.readouterr().out
     assert not (tmp_path / "biezace" / "2100").exists()
+
+
+class _DzisiajZaRokPodatkowy(date):
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 1, 15)
+
+
+def _zatwierdzona_lista_zlecenia(plik: Path) -> None:
+    """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście z ryczałtem: źródło wiersza 6."""
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(plik.parent / "dane" / "k.db")
+    try:
+        kontekst = kontekst_testowy(reason="zasiew CLI PIT-8AR")
+        _stopa(cfg, conn, kontekst)
+        umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
+        lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-20", numer="11/2026")
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="200,00", godziny_tekst="4",
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    finally:
+        conn.close()
+
+
+def test_cli_wpisz_wiersz_6_odmawia_przy_zatwierdzonej_liscie_z_ryczaltem(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    _zatwierdzona_lista_zlecenia(plik)
+
+    kod = main(
+        [
+            "--config", str(plik), "place", "pit8ar", "wpisz",
+            "--rok", "2026", "--wiersz", "6", "--miesiac", "11", "--kwota", "24",
+        ]
+    )
+
+    assert kod == 1
+    assert "zatwierdzona lista płac z ryczałtem" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert uslugi_place.przychody_pit8ar(conn, 2026) == {}
+    finally:
+        conn.close()
+
+
+def test_cli_wpisz_wiersz_6_bez_listy_przechodzi(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik), "place", "pit8ar", "wpisz",
+            "--rok", "2025", "--wiersz", "6", "--miesiac", "3", "--kwota", "100",
+        ]
+    )
+
+    assert kod == 0
+    assert "wiersz 6, miesiąc 3, 100 zł." in capsys.readouterr().out
+
+
+def test_cli_zbuduj_wydruk_pokazuje_wiersz_6_z_listy(tmp_path: Path, capsys, monkeypatch) -> None:
+    plik = _config_spolka(tmp_path)
+    _zatwierdzona_lista_zlecenia(plik)
+    monkeypatch.setattr(polecenia, "date", _DzisiajZaRokPodatkowy)
+    wynik = tmp_path / "pit8ar-2026.xml"
+
+    kod = main(["--config", str(plik), "place", "pit8ar", "zbuduj", "--rok", "2026", "--plik", str(wynik)])
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "wiersz 6" in wyjscie
+    assert "razem: podatek 24 zł" in wyjscie
+    assert wynik.read_bytes().startswith(b"<?xml")
 
 
 def test_cli_pit8_nie_przyjmuje_pit8ar(tmp_path: Path) -> None:

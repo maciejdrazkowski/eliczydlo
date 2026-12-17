@@ -40,13 +40,13 @@
 
 <section aria-labelledby="naglowek-pit8ar">
   <div class="karta-naglowek"><h2 id="naglowek-pit8ar">PIT-8AR za {{ rok }}</h2></div>
-  <p class="przytlumiony">Roczna deklaracja płatnika o zryczałtowanym podatku od odsetek i dywidend (wiersze 14–17, art. 30a ust. 1 pkt 1–4 ustawy o PIT). Program liczy podatek z wpisanych kwot; deklarację składa płatnik sam. Zapis odmówi, dopóki rok się nie skończył.</p>
+  <p class="przytlumiony">Roczna deklaracja płatnika o zryczałtowanym podatku od zleceń, odsetek i dywidend (wiersze 6 i 14–17: art. 30 ust. 1 pkt 5a i art. 30a ust. 1 pkt 1–4 ustawy o PIT). Wiersz 6 bierze kwotę z zatwierdzonych list płac z ryczałtem, więc wpis ręczny za ten miesiąc odmawia. Program liczy podatek z kwot; deklarację składa płatnik sam. Zapis odmówi, dopóki rok się nie skończył.</p>
   {{ tabela(kolumny_pit8ar, wiersze_pit8ar, "Nie wpisano jeszcze przychodów PIT-8AR za ten rok.") }}
 
   <h3>Wpisz przychód</h3>
   {% call formularz("/deklaracje-place/pit8ar/wpisz", "wynik-pit8ar-wpisz", token_wpisz_pit8ar, "Wpisz przychód") %}
     <input type="hidden" name="rok" value="{{ rok }}">
-    {{ pole("wiersz", "Wiersz wzoru", podpowiedz="14, 15, 16 albo 17", prefiks="pit8ar-") }}
+    {{ pole("wiersz", "Wiersz wzoru", podpowiedz="6, 14, 15, 16 albo 17", prefiks="pit8ar-") }}
     {{ pole("miesiac", "Miesiąc wypłaty", podpowiedz="1-12", prefiks="pit8ar-") }}
     {{ pole("kwota", "Kwota przychodu (zł)", podpowiedz="np. 126,32", prefiks="pit8ar-") }}
   {% endcall %}
