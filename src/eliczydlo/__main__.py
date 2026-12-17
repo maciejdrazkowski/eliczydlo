@@ -5374,6 +5374,7 @@ def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
     try:
         wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=_kontekst(cfg, "ksef przypadek"),
             faktura_id=args.faktura,
             offline_przypadek=args.awaria,
             zakonczono=zakonczono,
