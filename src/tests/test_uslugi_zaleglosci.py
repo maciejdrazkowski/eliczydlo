@@ -610,25 +610,31 @@ def test_cli_zaleglosci_zla_data_to_czytelny_blad(tmp_path, capsys):
 
 
 def test_roczne_terminy_kpir_maja_daty_z_przepisow():
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(date(2026, 10, 27), jpk_za_rok=None)
+    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
+        date(2026, 10, 27), jpk_za_rok=None, forma_zeznania="liniowy"
+    )
 
     # Wniosek RZS-R za 2026: zeznanie do 30.04.2027, miesiąc później to 30.05 (niedziela), więc 31.05.
     assert [d for d, _ in przesuwane] == [date(2027, 4, 30), date(2027, 5, 20), date(2027, 5, 31)]
     assert [d for d, _ in nieprzesuwane] == [date(2026, 12, 31), date(2027, 1, 14)]
-    assert "PIT-36L za 2026" in przesuwane[0][1]
+    assert przesuwane[0][1] == "Zeznanie PIT-36L za 2026 i wpłata podatku z zeznania"
     assert "w ZUS DRA za kwiecień 2027" in przesuwane[1][1]
     assert "Wniosek o zwrot nadpłaty składki zdrowotnej za 2026" in przesuwane[2][1]
 
 
 def test_roczne_terminy_po_30_kwietnia_ida_na_nastepny_rok():
-    przesuwane, _ = terminarz_model.roczne_kpir(date(2027, 5, 1), jpk_za_rok=None)
+    przesuwane, _ = terminarz_model.roczne_kpir(
+        date(2027, 5, 1), jpk_za_rok=None, forma_zeznania="liniowy"
+    )
 
     assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2027, 5, 20), date(2027, 5, 31)]
 
 
 def test_pit36l_za_2027_wypada_2_05_2028():
     """30.04.2028 to niedziela, 1.05 to święto, więc zeznanie upływa 2.05.2028 (wtorek)."""
-    przesuwane, _ = terminarz_model.roczne_kpir(date(2028, 1, 1), jpk_za_rok=None)
+    przesuwane, _ = terminarz_model.roczne_kpir(
+        date(2028, 1, 1), jpk_za_rok=None, forma_zeznania="liniowy"
+    )
 
     assert terminarz_model.przesun_na_dzien_roboczy(przesuwane[0][0]) == date(2028, 5, 2)
 
@@ -1091,8 +1097,8 @@ def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatc
     )
     pozycje = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH).pozycje
     assert [z.obowiazek for z in pozycje if z.okres == "2026-07" and z.brakuje == 2000] == [
-        "Zaliczka PIT-36"
-    ]
+        "Zaliczka PIT (PIT-36)"
+        ]
 
 
 def test_zaliczka_za_grudzien_jest_zalegla_mimo_zlozonego_pit_36l(tmp_path, conn, monkeypatch):
@@ -1385,7 +1391,7 @@ def test_zeznanie_pit36l_skala_podatkowa_nie_daje_pozycji(tmp_path, conn):
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
 
     assert _zeznania_pit36l(wynik) == []
-    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"] == []
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie roczne"] == []
 
 
 def test_zeznanie_pit36l_bez_profilu_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn):
@@ -1394,8 +1400,8 @@ def test_zeznanie_pit36l_bez_profilu_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path,
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
 
     assert _zeznania_pit36l(wynik) == []
-    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"] == [
-        ("2026", "zeznanie PIT-36L")
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie roczne"] == [
+        ("2026", "zeznanie roczne")
     ]
 
 
@@ -1418,7 +1424,7 @@ def test_zeznanie_pit36l_za_2025_nie_daje_pozycji(tmp_path, conn):
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 6, 1))
 
     assert _zeznania_pit36l(wynik) == []
-    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"] == []
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie roczne"] == []
 
 
 def test_zeznanie_pit36l_termin_w_niedziele_przesuwa_sie_na_dzien_roboczy(tmp_path, conn):
@@ -1512,6 +1518,6 @@ def test_zeznanie_pit36l_start_w_trakcie_roku_podaje_date_w_nie_sprawdzono(tmp_p
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
 
-    tresc = [n.powod for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"]
+    tresc = [n.powod for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie roczne"]
     assert len(tresc) == 1 and "14.07.2026" in tresc[0]
     assert "pierwszego dnia roku albo działalności" in tresc[0]

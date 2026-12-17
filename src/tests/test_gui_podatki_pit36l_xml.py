@@ -164,7 +164,7 @@ def test_odmowa_pokazuje_nazwe_brakujacego_klucza_i_zdanie_o_wysylce(
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
         panel._przycisk.click()
-    qtbot.wait(50)
+    qtbot.waitUntil(lambda: len(okna) >= 1, timeout=5000)
 
     assert len(okna) == 1 and "adres_zamieszkania" in okna[0]
     assert "adres_zamieszkania" in panel._komunikat.text()
@@ -197,7 +197,7 @@ def test_notatka_uslugi_o_nieaktualnym_pliku_jest_w_oknie_i_pod_przyciskiem(
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
         panel._przycisk.click()
-    qtbot.wait(50)
+    qtbot.waitUntil(lambda: len(okna) >= 1, timeout=5000)
 
     assert len(okna) == 1
     assert "kończy się stratą" in okna[0] and ".nieaktualny — nie składaj go." in okna[0]
@@ -216,7 +216,7 @@ def test_rok_bez_wzoru_to_odmowa_z_powodem(qtbot, tmp_path, pomost_zadan, zamkni
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
         panel._przycisk.click()
-    qtbot.wait(50)
+    qtbot.waitUntil(lambda: len(okna) >= 1, timeout=5000)
 
     assert len(okna) == 1 and "2031" in okna[0] and "wzoru" in okna[0]
     assert "2031" in panel._komunikat.text()
@@ -387,7 +387,7 @@ def test_korekta_ponad_prog_bez_pola_pokazuje_odmowe_w_panelu(
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
         panel._przycisk.click()
-    qtbot.wait(50)
+    qtbot.waitUntil(lambda: len(okna) >= 1, timeout=5000)
 
     assert len(okna) == 1 and "art. 81 § 2b" in okna[0]
     assert "art. 81 § 2b" in panel._komunikat.text()

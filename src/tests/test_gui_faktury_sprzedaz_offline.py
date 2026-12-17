@@ -1,0 +1,235 @@
+"""Dosyłka i przypadek trybu offline z ekranu Faktury sprzedaży.
+
+Okno woła te same funkcje co CLI (`polecenia.wykonaj_ksef_dosylke`,
+`polecenia.zadeklaruj_przypadek_offline`) przez prawdziwy `WatekBazy`.
+KSeF jest podstawiony: uwierzytelnienie i wysyłka to atrapy, więc sieci
+w teście nie ma. Dialogi zatwierdza test, nie człowiek.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import httpx
+from PySide6.QtWidgets import QDialog, QLabel
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.gui import dialogi_ksef
+from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
+from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.klienci import polecenia
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import dosylka as ksef_dosylka
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+
+_FIRMA_NIP = "1122003017"
+_NABYWCA_NIP = "1111111111"
+_NR_KSEF = "GUI-OFFLINE-KSEF-0001"
+
+
+class _WynikPrzyjety:
+    """Atrapa wyniku wysyłki z KSeF (`ksef.wyslij.WynikWysylki`), przyjęta bez UPO."""
+
+    session_ref = "GUI-OFFLINE-SESJA"
+    nr_ksef = _NR_KSEF
+    upo_ref = None
+    upo_xml = None
+    status_kod = 200
+    status_opis = "ok"
+    przyjeta = True
+    odrzucona = False
+    powod_odrzucenia = None
+
+
+def _biala_lista(request: httpx.Request) -> httpx.Response:
+    if "/api/search/nip/" not in request.url.path:
+        raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {request.url.path}")
+    return httpx.Response(
+        200,
+        json={
+            "result": {
+                "requestId": "GUI-OFFLINE-BL-1",
+                "requestDateTime": "2026-08-25T09:00:00",
+                "subject": {
+                    "name": "Gmina Testowa",
+                    "statusVat": "Czynny",
+                    "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                    "accountNumbers": [],
+                },
+            }
+        },
+    )
+
+
+def _zbuduj_dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip=_FIRMA_NIP, nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip=_NABYWCA_NIP, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(nazwa="Usługa offline", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),
+        ),
+    )
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "kowalski.example Jan Kowalski", "nip": _FIRMA_NIP, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Kowalski"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def watek_offline(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    kpir_model.zapisz_remanent_poczatkowy(conn_setup, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    wstaw_rachunek_wlasny_domyslny(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _zasiej_fakture_offline(cfg: Konfiguracja, sciezka_bazy) -> int:
+    """Faktura wystawiona offline przez usługę, czyli z wpisem KPiR bez numeru KSeF.
+
+    Zapis idzie osobnym połączeniem: połączenie wątku roboczego należy do wątku, więc
+    test go nie rusza z wątku głównego."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+            wynik = uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_dane,
+                kontekst=kontekst_testowy(),
+                rok=2026,
+                nabywca_nip=_NABYWCA_NIP,
+                tryb="offline",
+                http=klient_bl,
+            )
+    finally:
+        conn.close()
+    return int(wynik.wystawienie.faktura_id)
+
+
+def _podstaw_ksef(monkeypatch) -> None:
+    wazny = datetime.now(timezone.utc) + timedelta(hours=1)
+    sesja = ksef_auth.SesjaKSeF(
+        access_token=ksef_auth.TokenSesyjny("ACCESS", wazny),
+        refresh_token=ksef_auth.TokenSesyjny("REFRESH", wazny),
+    )
+    monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", lambda *a, **k: sesja)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjety())
+
+
+def _wycisz_okna(monkeypatch) -> None:
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(ekran_modul.QMessageBox, "warning", lambda *a, **k: None)
+
+
+def _odswiez(qtbot, pomost_zadan, ekran) -> None:
+    with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_lista", "faktury_sprzedazy_otwarte_proby_ksef"):
+        ekran.odswiez()
+
+
+def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offline, pomost_zadan, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_offline
+    _zasiej_fakture_offline(cfg, sciezka_bazy)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+
+    widziane: list[tuple[str, str]] = []
+
+    def _exec(self):
+        # Potwierdzenie pokazuje środowisko z ustawień okna, zanim cokolwiek pójdzie do KSeF.
+        widziane.append((self.windowTitle(), " ".join(e.text() for e in self.findChildren(QLabel))))
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(dialogi_ksef.PotwierdzenieDosylkiDialog, "exec", _exec)
+    zlecenia: list[object] = []
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_dosylke", lambda *a, **k: zlecenia.append((a, k)))
+
+    ekran._przycisk_dosylka.click()
+
+    assert len(widziane) == 1
+    tytul, skutki = widziane[0]
+    assert tytul == "Doślij faktury offline do KSeF"
+    assert "Środowisko: TEST" in skutki
+    assert zlecenia == [], "anulowanie potwierdzenia nie zleca dosyłki"
+
+
+def test_zatwierdzona_dosylka_idzie_przez_watek_i_nadaje_numer_ksef(qtbot, watek_offline, pomost_zadan, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_offline
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
+    _podstaw_ksef(monkeypatch)
+    _wycisz_okna(monkeypatch)
+    monkeypatch.setattr(dialogi_ksef.PotwierdzenieDosylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=10000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_DOSYLKA,
+    ):
+        ekran._przycisk_dosylka.click()
+
+    # Sprawdzamy skutek w osobnym połączeniu, bo `watek.conn` jest własnością wątku roboczego.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        nr = conn.execute("SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    finally:
+        conn.close()
+    assert nr == _NR_KSEF
+
+
+def test_przypadek_offline_nie_ma_wartosci_domyslnych(qtbot, watek_offline, monkeypatch):
+    """Oba pola dialogu startują puste: przypadku ani daty program nie zgaduje (reguła 5)."""
+    dialog = dialogi_ksef.PrzypadekOfflineDialog("FV/2026/1")
+    qtbot.addWidget(dialog)
+    assert dialog.przypadek() is None
+    assert dialog.zakonczono() is None

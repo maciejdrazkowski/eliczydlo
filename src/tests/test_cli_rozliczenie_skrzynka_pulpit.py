@@ -142,7 +142,14 @@ def test_skrzynka_jednoosobowej_dzialalnosci_bez_zmiany(
     jdg: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Para poprzedniego: liczby odwrotne. Bez niej „spółka nie widzi
-    PIT-36L" mogłoby znaczyć, że terminarz przestał liczyć KOMUKOLWIEK."""
+    PIT-36L" mogłoby znaczyć, że terminarz przestał liczyć KOMPLETNIE. Forma liniowa
+    jest w profilu, bo bez profilu program nie podstawia PIT-36L (`test_skrzynka_jdg_bez_profilu`)."""
+    assert main(["--config", str(jdg), "podatki", "profil", "zapisz", "--od", _START.isoformat(),
+                 "--forma-opodatkowania", "liniowy", "--status-vat", "niezarejestrowany",
+                 "--czestotliwosc-jpk", "miesieczna", "--kod-urzedu-skarbowego", "1471",
+                 "--nazwa-urzedu", "Urząd Skarbowy Testowy",
+                 "--adres-urzedu", "ul. Testowa 1, 00-001 Warszawa"]) == 0
+    capsys.readouterr()
     wyjscie = _wyjscie(
         jdg, ["rozliczenie", "skrzynka", "--na-dzien", _DZIS.isoformat()], capsys
     )
@@ -150,6 +157,22 @@ def test_skrzynka_jednoosobowej_dzialalnosci_bez_zmiany(
     assert "PIT-36L" in wyjscie
     assert "JPK_PKPiR" in wyjscie
     assert "Zaliczka CIT" not in wyjscie
+
+
+def test_skrzynka_jdg_bez_profilu_nie_podstawia_pit_36l(
+    jdg: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bez profilu nie ma formy, a z nią wzoru: program nie wpisuje PIT-36L za domyślnie. Pozycja
+    braku mówi, czego brakuje, i podaje polecenie profilu."""
+    wyjscie = _wyjscie(
+        jdg, ["rozliczenie", "skrzynka", "--na-dzien", _DZIS.isoformat()], capsys
+    )
+
+    # Brak opisuje wszystkie trzy wzory jako możliwość, ale żadnej pozycji zeznania ani zaliczki nie nazywa.
+    assert "Zeznanie PIT-36L" not in wyjscie
+    assert "Zaliczka PIT-36L" not in wyjscie
+    assert "Zeznanie roczne za 2026" in wyjscie
+    assert "podatki profil zapisz" in wyjscie
 
 
 def _zdarzen(plik: Path) -> int:

@@ -58,15 +58,15 @@ oznacza „podatek od początku roku”. Nazwa obowiązku zależy od formy
 opodatkowania z profilu (liniowy — PIT-36L, skala — PIT-36); bez profilu
 albo przy innej formie — neutralne „Zaliczka PIT”.
 
-Zeznanie roczne PIT-36L za rok R (art. 45 ust. 1 ustawy o PIT, termin 30
-kwietnia roku R+1, przesuwany na dzień roboczy jak inne terminy): sprawdzane
-od roku 2026, tylko gdy profil na początek roku R mówi „liniowy”. Zaległe
-po terminie, gdy w rejestrze złożeń nie ma wiersza o rodzaju `PIT-36L` i
-okresie `RRRR` (dowolny kanał, status inny niż `odrzucone`). Wysyłka na
-bramkę TESTOWĄ e-Deklaracji nie tworzy wiersza, więc zaległości nie
-zdejmuje. Skala (PIT-36) nie daje pozycji; brak profilu daje wpis w
-`nie_sprawdzono`. Kwoty ani stawek rok nie wymaga, więc brak modułu stawek
-nie zmienia tej pozycji (zaliczki tego roku idą osobno do `nie_sprawdzono`).
+Zeznanie roczne za rok R (art. 45 ust. 1 ustawy o PIT, art. 21 ust. 2 pkt 2 ustawy
+o ryczałcie; termin 30 kwietnia roku R+1, przesuwany na dzień roboczy jak inne
+terminy): sprawdzane od roku 2026. Wzór (PIT-36L, PIT-36, PIT-28) to forma z profilu
+na początek roku R. Zaległe po terminie, gdy w rejestrze złożeń nie ma wiersza
+o rodzaju tego wzoru i okresie `RRRR` (dowolny kanał, status inny niż `odrzucone`).
+Wysyłka na bramkę TESTOWĄ e-Deklaracji nie tworzy wiersza, więc zaległości nie
+zdejmuje. Brak profilu daje wpis w `nie_sprawdzono`. Kwoty ani stawek rok nie wymaga,
+więc brak modułu stawek nie zmienia tej pozycji (zaliczki tego roku idą osobno
+do `nie_sprawdzono`).
 
 ## Czego ten moduł nie zgaduje (reguła twarda 5)
 
@@ -118,6 +118,8 @@ from eliczydlo.zlozenia.model import (
     WARUNEK_DRA,
     WARUNEK_JPK,
     WARUNEK_JPK_V7K,
+    WARUNEK_PIT28,
+    WARUNEK_PIT36,
     WARUNEK_PIT36L,
     zlozono_warunkiem,
 )
@@ -134,7 +136,7 @@ __all__ = [
 class Zaleglosc:
     """Jeden obowiązek po terminie."""
 
-    #: 'ZUS DRA', 'Składka zdrowotna', 'Zaliczka PIT-36L' (albo 'Zaliczka PIT-36', 'Zaliczka PIT'), 'Zeznanie PIT-36L', 'JPK_V7M', 'VAT'.
+    #: 'ZUS DRA', 'Składka zdrowotna', 'Zaliczka PIT-36L' (albo 'Zaliczka PIT (PIT-36)', 'Zaliczka PIT'), 'Zeznanie PIT-36L' (albo 'Zeznanie PIT-36', 'Zeznanie PIT-28'), 'JPK_V7M', 'VAT'.
     obowiazek: str
     #: 'złożenie' albo 'wpłata' — czego w bazie brakuje.
     czego_brak: str
@@ -200,6 +202,13 @@ _OBOWIAZKI_SKLADKOWE = frozenset({"ZUS DRA", OBOWIAZEK_SKLADKA_ZDROWOTNA})
 #: Pierwszy rok zeznania, za który moduł sprawdza złożenie PIT-36L.
 #: Wcześniej program nie przygotowywał zeznania.
 _PIERWSZY_ROK_ZEZNANIA_PIT36L = 2026
+
+#: Złożenie zeznania rocznego czyta się z rejestru po rodzaju wzoru danej formy.
+_WARUNEK_ZEZNANIA: dict[str, str] = {
+    "liniowy": WARUNEK_PIT36L,
+    "skala": WARUNEK_PIT36,
+    "ryczalt": WARUNEK_PIT28,
+}
 
 
 def _wplacono(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
@@ -289,12 +298,12 @@ def _forma_opodatkowania(
 
 def _nazwa_zaliczki(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> str:
     """Nazwa obowiązku zaliczki wg formy opodatkowania z profilu na pierwszy
-    dzień okresu: liniowy — PIT-36L, skala — PIT-36. Bez profilu albo przy
-    innej formie program nie zgaduje: neutralne „Zaliczka PIT”."""
+    dzień okresu (`terminarz.model.opis_formy`). Bez profilu program nie zgaduje:
+    neutralne „Zaliczka PIT”."""
     forma = _forma_opodatkowania(conn, okres, od_dzialalnosci)
-    return {"liniowy": "Zaliczka PIT-36L", "skala": "Zaliczka PIT-36"}.get(
-        forma or "", "Zaliczka PIT"
-    )
+    if forma is None:
+        return "Zaliczka PIT"
+    return terminarz_model.opis_formy(forma).zaliczka
 
 
 def _naprawa_wplaty(rodzaj: str, okres: str) -> str:
@@ -520,17 +529,17 @@ def zaleglosci(
                 )
             )
 
-        # Zeznanie roczne PIT-36L za rok R: do 30.04 roku R+1 (art. 45 ust. 1
-        # ustawy o PIT), tylko dla lat od 2026 i formy „liniowy” z profilu na
-        # początek roku R. Złożenie czyta się z rejestru po rodzaju i roku, w
-        # dowolnym kanale: zeznanie składa się też poza programem. Wysyłka na
-        # bramkę testową nie zostawia wiersza w rejestrze, więc zaległości nie
-        # zdejmuje.
+        # Zeznanie roczne za rok R: do 30.04 roku R+1 (art. 45 ust. 1 ustawy o PIT,
+        # art. 21 ust. 2 pkt 2 ustawy o ryczałcie), tylko dla lat od 2026. Wzór zeznania
+        # (PIT-36L, PIT-36, PIT-28) bierze się z formy z profilu na początek roku R. Złożenie
+        # czyta się z rejestru po rodzaju i roku, w dowolnym kanale: zeznanie składa się też
+        # poza programem. Wysyłka na bramkę testową nie zostawia wiersza w rejestrze, więc
+        # zaległości nie zdejmuje.
         for rok in range(max(_PIERWSZY_ROK_ZEZNANIA_PIT36L, start.year), wczoraj.year + 1):
             ustawowy = date(rok + 1, 4, 30)
             termin_zeznania = terminarz_model.Termin(
                 data=terminarz_model.przesun_na_dzien_roboczy(ustawowy),
-                opis=f"Zeznanie PIT-36L za {rok}",
+                opis=f"Zeznanie roczne za {rok}",
                 data_ustawowa=ustawowy,
             )
             if termin_zeznania.data > wczoraj:
@@ -541,25 +550,26 @@ def zaleglosci(
                 nie_sprawdzono.append(
                     Nieustalone(
                         str(rok),
-                        "zeznanie PIT-36L",
-                        "zeznanie PIT-36L: żaden profil podatkowy nie obejmuje "
+                        "zeznanie roczne",
+                        "zeznanie roczne: żaden profil podatkowy nie obejmuje "
                         f"{data_profilu:%d.%m.%Y} (pierwszego dnia roku albo "
                         "działalności) — program nie wie, czy podatnik "
-                        "rozlicza się liniowo",
+                        "rozlicza się liniowo, skalą czy ryczałtem",
                     )
                 )
                 continue
-            if forma != "liniowy" or zlozono_warunkiem(conn, WARUNEK_PIT36L, str(rok)):
+            deklaracja = terminarz_model.opis_formy(forma).zeznanie
+            if zlozono_warunkiem(conn, _WARUNEK_ZEZNANIA[forma], str(rok)):
                 continue
             pozycje.append(
                 _pozycja(
-                    "Zeznanie PIT-36L",
+                    f"Zeznanie {deklaracja}",
                     "złożenie",
                     str(rok),
                     termin_zeznania,
                     dzisiaj,
                     "złożone poza programem: python -m eliczydlo zlozenia dodaj "
-                    f"--kanal inny --rodzaj PIT-36L --okres {rok} "
+                    f"--kanal inny --rodzaj {deklaracja} --okres {rok} "
                     "--zlozono <data z UPO>",
                 )
             )

@@ -67,6 +67,10 @@ MAPA: dict[str, Wpis] = {
     "zadekretuj_fakture_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
+    # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
+    "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
+    # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
+    "zadeklaruj_przypadek_offline": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
