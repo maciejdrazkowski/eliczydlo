@@ -26,6 +26,7 @@ import contextlib
 import hashlib
 import os
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -3626,11 +3627,57 @@ def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> p
     return pit36_ulgi.wczytaj(conn, rok)
 
 
-def dodaj_ulge_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, /, **dane: object) -> None:
+# Dane osób nie idą do dziennika zdarzeń: imiona, nazwiska, PESEL i dane obdarowanego zostają
+# w tabelach ulg. Dziennik ma rodzaj, rok i kwoty, czyli to, co trzeba do odtworzenia zapisu.
+_DANE_OSOB_W_ULGACH = frozenset({"imie", "nazwisko", "data_urodzenia", "pesel", "nazwa_obdarowanego", "identyfikator"})
+
+
+def _szczegoly_ulgi_do_dziennika(rok: int, rodzaj: str, dane: Mapping[str, object]) -> dict[str, str]:
+    # Pole `rodzaj` darowizny to rodzaj darowizny, a nie rodzaj ulgi, więc w dzienniku
+    # idzie pod własną nazwą.
+    szczegoly = {"rok": str(rok), "rodzaj": rodzaj}
+    for klucz, wartosc in dane.items():
+        if klucz not in _DANE_OSOB_W_ULGACH:
+            szczegoly["rodzaj_darowizny" if klucz == "rodzaj" else klucz] = str(wartosc)
+    return szczegoly
+
+
+def _wpis_ulgi_przed_usunieciem(ulgi: pit36_ulgi.UlgiZeznania, rodzaj: str, id_wpisu: int | None) -> dict[str, str]:
+    """Kwoty i liczby wpisu, który zaraz zostanie usunięty, do dziennika."""
+    if rodzaj == "dziecko":
+        return next(
+            ({"miesiace": str(d.miesiace), "odlicza": d.odlicza} for d in ulgi.dzieci if d.id == id_wpisu), {}
+        )
+    if rodzaj == "ikze":
+        return next(
+            ({"data_wplaty": w.data_wplaty.isoformat(), "kwota": str(w.kwota)} for w in ulgi.ikze if w.id == id_wpisu),
+            {},
+        )
+    if rodzaj == "darowizna":
+        return next(
+            (
+                {"rodzaj_darowizny": d.rodzaj, "kwota": str(d.kwota)}
+                for d in ulgi.darowizny
+                if d.id == id_wpisu
+            ),
+            {},
+        )
+    if ulgi.internet is not None:
+        return {
+            "wydatki": str(ulgi.internet.wydatki),
+            "rok_pierwszego_odliczenia": str(ulgi.internet.rok_pierwszego_odliczenia),
+        }
+    return {}
+
+
+def dodaj_ulge_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, /, *, kontekst: Kontekst, **dane: object
+) -> None:
     """Wpisuje jedną ulgę do zeznania za `rok`. `rodzaj` z `RODZAJE_ULG_PIT36`; pola
-    zależą od rodzaju (`pit36_ulgi`). Przekroczenie limitu odmawia przed zapisem."""
+    zależą od rodzaju (`pit36_ulgi`). Przekroczenie limitu odmawia przed zapisem.
+    Wpis trafia do dziennika zdarzeń (`ulga_pit36_dodana`) z rodzajem, rokiem i kwotami."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         if rodzaj == "dziecko":
             pit36_ulgi.dodaj_dziecko(conn, rok, **dane)  # type: ignore[arg-type]
         elif rodzaj == "ikze":
@@ -3644,14 +3691,28 @@ def dodaj_ulge_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodz
                 f"Nieznany rodzaj ulgi {rodzaj!r}: {', '.join(RODZAJE_ULG_PIT36)}.",
                 kod="podatki.pit36_ulgi_dane",
             )
+        dziennik.zapisz(
+            conn,
+            operacja="ulga_pit36_dodana",
+            encja="zeznanie_pit36_ulga",
+            dane_po=_szczegoly_ulgi_do_dziennika(rok, rodzaj, dane),
+        )
 
 
 def usun_ulge_pit36(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, id_wpisu: int | None = None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    rodzaj: str,
+    id_wpisu: int | None = None,
+    *,
+    kontekst: Kontekst,
 ) -> None:
-    """Usuwa wpis ulgi za `rok`. Internet ma jeden wiersz za rok, więc bez numeru."""
+    """Usuwa wpis ulgi za `rok`. Internet ma jeden wiersz za rok, więc bez numeru.
+    Dziennik (`ulga_pit36_usunieta`) dostaje to, co zostało skasowane, czytane przed usunięciem."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = _wpis_ulgi_przed_usunieciem(pit36_ulgi.wczytaj(conn, rok), rodzaj, id_wpisu)
         if rodzaj == "dziecko" and id_wpisu is not None:
             pit36_ulgi.usun_dziecko(conn, rok, id_wpisu)
         elif rodzaj == "ikze" and id_wpisu is not None:
@@ -3665,6 +3726,13 @@ def usun_ulge_pit36(
                 f"Usunięcie ulgi {rodzaj!r} wymaga numeru wpisu z `pokaz` (internet: bez numeru).",
                 kod="podatki.pit36_ulgi_dane",
             )
+        dziennik.zapisz(
+            conn,
+            operacja="ulga_pit36_usunieta",
+            encja="zeznanie_pit36_ulga",
+            encja_id=id_wpisu,
+            dane_przed={"rok": str(rok), "rodzaj": rodzaj, **przed},
+        )
 
 
 def zapisz_dane_pit36(

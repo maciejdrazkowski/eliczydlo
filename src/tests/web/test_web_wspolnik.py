@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.podatki import ryczalt
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -124,8 +123,8 @@ def test_wspolnik_bez_jdg_na_stronie_to_odmowa_z_kodem_w_tekscie(klient, csrf_se
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
 
 
-def test_skladka_wspolnika_na_stronie_podaje_810_zl(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
-    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))
+def test_skladka_wspolnika_na_stronie_podaje_810_zl(klient, csrf_sesji, ustawienia, baza_ksiegowa, przecietne_iv_kw):
+    przecietne_iv_kw(2027, Decimal("9000"))
     _wlasciciel_z_jdg(baza_ksiegowa)
     podatki_wspolnik.zapisz_okres(baza_ksiegowa, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
     baza_ksiegowa.commit()

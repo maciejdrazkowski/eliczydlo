@@ -1753,6 +1753,28 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
+def zadeklaruj_przypadek_offline(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    offline_przypadek: str | None = None,
+    zakonczono: date | None = None,
+) -> uslugi_ksef.ZadeklarowanyPrzypadek:
+    """Przypadek trybu offline i data zakończenia przyczyny wystawionej faktury
+    (art. 106nha ustawy o VAT): ta sama funkcja co `ksef przypadek` w wierszu
+    poleceń. Brak przypadku i brak daty to odmowa usługi, a nie wartość domyślna."""
+    return uslugi_ksef.zadeklaruj_przypadek_offline(
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura_id,
+        offline_przypadek=offline_przypadek,
+        zakonczono=zakonczono,
+        dzisiaj=date.today(),
+    )
+
+
 # --- KSeF: wniosek o certyfikat (wejście bez pliku .p12 z aplikacji web) ---
 
 
@@ -1810,6 +1832,21 @@ def wykonaj_ksef_pull(
     return uslugi_ksef.pull_i_zapisz(
         cfg, conn, kontekst=kontekst, srodowisko=srodowisko, od_daty=od_daty, http=client
     )
+
+
+def wykonaj_ksef_dosylke(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> list[uslugi_ksef.WynikDosylkiPozycji]:
+    """Dosłanie do KSeF wszystkich faktur offline czekających na dosyłkę:
+    ta sama funkcja co `ksef dosylka` w wierszu poleceń. Środowisko podaje
+    wołający; okno i strona biorą je z ustawień, tak jak pobranie i wystawienie.
+    `None` znaczy środowisko domyślne z configu."""
+    return uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst, srodowisko=srodowisko, http=http)
 
 
 def zaksieguj_fakture_zakupu(
@@ -5430,6 +5467,12 @@ def przychody_pit8ar(
     return uslugi_place.przychody_pit8ar(conn, rok)
 
 
+def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[bytes, str]:
+    """„Zbuduj PIT-8AR”: XML za rok (XSD sprawdzony) i wydruk kontrolny, bez zapisu na dysk. Ta sama
+    usługa co CLI `place pit8ar zbuduj`."""
+    return uslugi_place.zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
+
+
 def zapisz_pit8ar(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
 ) -> uslugi_place.PlikPit8ar:
@@ -7566,6 +7609,12 @@ _ETYKIETY_CZESTOTLIWOSC_ZALICZEK: dict[str, str] = {
     "kwartalna": "Kwartalna",
 }
 
+_ETYKIETY_DZIALALNOSCI_38AE: dict[str | None, str] = {
+    "tak": "tak",
+    "nie": "nie",
+    None: "brak odpowiedzi",
+}
+
 _ETYKIETY_KIERUNKU_ROZNICY: dict[str, str] = {
     "zwieksza": "zwiększa dochód",
     "zmniejsza": "zmniejsza dochód",
@@ -7578,10 +7627,25 @@ class DaneProfiluCit:
     `obowiazuje_od` znaczy „nie ma kartoteki" — ten sam sentynel, co w
     `DaneSprawozdania`, żeby ekran wiedział bez łapania wyjątku."""
 
+    id: int
     obowiazuje_od: str
     status_podatnika: str
     czestotliwosc_zaliczek: str
     podstawa: str
+    #: „tak”, „nie” albo „brak odpowiedzi”: odpowiedź o działalności z art. 38ae ust. 4 pkt 1.
+    dzialalnosc_38ae: str
+
+
+@dataclass(frozen=True)
+class DaneKursuRokuCit:
+    """Kurs NBP z ostatniego dnia roboczego roku, z którego liczy się próg art. 38ae,
+    już jako napisy dla okna i strony."""
+
+    okres_id: int
+    dzien_kursu: str
+    kurs: str
+    tabela: str
+    data_publikacji: str
 
 
 @dataclass(frozen=True)
@@ -7679,12 +7743,14 @@ def pobierz_profil_cit(
     if profil is None:
         return None
     return DaneProfiluCit(
+        id=profil.id,
         obowiazuje_od=profil.obowiazuje_od.isoformat(),
         status_podatnika=_ETYKIETY_STATUS_PODATNIKA[profil.status_podatnika],
         czestotliwosc_zaliczek=_ETYKIETY_CZESTOTLIWOSC_ZALICZEK[
             profil.czestotliwosc_zaliczek
         ],
         podstawa=profil.podstawa,
+        dzialalnosc_38ae=_ETYKIETY_DZIALALNOSCI_38AE[profil.dzialalnosc_38ae],
     )
 
 
@@ -7733,6 +7799,56 @@ def potwierdz_stawke_cit(
             zyski_kapitalowe=zyski_kapitalowe,
             client=client,
         )
+    )
+
+
+def _dane_kursu_roku_cit(kurs: uslugi_cit.KursRokuPodatkowego) -> DaneKursuRokuCit:
+    return DaneKursuRokuCit(
+        okres_id=kurs.okres_id,
+        dzien_kursu=kurs.dzien_kursu.isoformat(),
+        kurs=str(kurs.kurs).replace(".", ","),
+        tabela=kurs.tabela,
+        data_publikacji=kurs.data_publikacji.isoformat(),
+    )
+
+
+def pobierz_kurs_roku_art38ae_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> DaneKursuRokuCit | None:
+    """Ostatni zapisany kurs roku z art. 38ae albo `None`, gdy go jeszcze nie ma. Czysty odczyt."""
+    wynik = uslugi_cit.kurs_roku_art38ae(conn, okres_id=okres_id)
+    return None if wynik is None else _dane_kursu_roku_cit(wynik)
+
+
+def zapisz_kurs_roku_art38ae_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    client: httpx.Client | None = None,
+) -> DaneKursuRokuCit:
+    """Pobranie kursu NBP z ostatniego dnia roboczego roku i zapis w dzienniku. Ta sama
+    funkcja co CLI `cit art38ae kurs`; sieć rusza tu, na polecenie, a odmowa NBP nic nie zapisuje."""
+    return _dane_kursu_roku_cit(
+        uslugi_cit.zapisz_kurs_roku_art38ae(
+            conn, kontekst=kontekst, okres_id=okres_id, client=client
+        )
+    )
+
+
+def ustaw_dzialalnosc_art38ae_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    odpowiedz: str,
+) -> None:
+    """Odpowiedź „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 w kartotece CIT.
+    Ta sama funkcja co CLI `cit art38ae odpowiedz`, okno i strona; bez sieci."""
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst, profil_id=profil_id, odpowiedz=odpowiedz
     )
 
 
@@ -7801,7 +7917,7 @@ def policz_zaliczke_cit(
             "nie ma okresu, za który liczyłaby się zaliczka CIT narastająco — "
             "okres zakłada polecenie `ksiegi okres otworz`."
         )
-    wynik = uslugi_cit.zaliczka(conn, okres_id=okres.id, miesiac=miesiac)
+    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
     return DaneZaliczkiCit(
         miesiac=wynik.miesiac,
         status_podatnika=_ETYKIETY_STATUS_PODATNIKA[wynik.status_podatnika],
@@ -8020,7 +8136,7 @@ def pobierz_ewidencje_roczna_cit(
     Przedtem adapter brał `_okres_ostatni`, czyli
     okno wybierało rok podatkowy za właściciela — a zestawienie roczne
     idzie do CIT-8."""
-    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     wiersze = tuple(
         WierszEwidencjiCit(pozycja=pozycja, tytul=tytul, kwota=kwota)
         for pozycja, tytul, kwota in uslugi_cit.wiersze_ewidencji(ewidencja)
@@ -8194,7 +8310,9 @@ def usun_strate(
 # --- XML PIT-36L ---
 
 
-def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
+def pokaz_ulgi_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> pit36_ulgi.UlgiZeznania:
     """Ulgi wpisane do zeznania PIT-36 za `rok` (okno i strona): czysty odczyt tabel z migracji 0218."""
     return uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, rok)
 
@@ -8223,6 +8341,7 @@ def dodaj_ulge_pit36(
     rok: int,
     rodzaj: str,
     *,
+    kontekst: Kontekst,
     imie: str = "",
     nazwisko: str = "",
     data_urodzenia: str = "",
@@ -8264,14 +8383,20 @@ def dodaj_ulge_pit36(
             "wydatki": parsuj_kwote(wydatki),
             "rok_pierwszego_odliczenia": _liczba_calkowita(rok_pierwszego, "rok pierwszego odliczenia"),
         }
-    uslugi_podatki.dodaj_ulge_pit36(cfg, conn, rok, rodzaj, **dane)
+    uslugi_podatki.dodaj_ulge_pit36(cfg, conn, rok, rodzaj, kontekst=kontekst, **dane)
 
 
 def usun_ulge_pit36(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, id_wpisu: int | None = None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    rodzaj: str,
+    id_wpisu: int | None = None,
+    *,
+    kontekst: Kontekst,
 ) -> None:
     """Usuwa wpis ulgi za `rok` (numer z `pokaz`; internet bez numeru)."""
-    uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu)
+    uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu, kontekst=kontekst)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:

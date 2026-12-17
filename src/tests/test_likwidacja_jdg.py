@@ -28,6 +28,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
@@ -216,8 +217,23 @@ def test_zakonczenie_przy_zapisanym_configu_i_przed_startem_to_odmowa(tmp_path, 
     assert dziennik.wpisy(conn, encja="dzialalnosc") == []
 
 
+def _profil_liniowy(conn: sqlite3.Connection) -> None:
+    """Forma z profilu: bez niej program nie nazywa zaliczki ani zeznania PIT-36L (brak profilu to brak nazwy)."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        status_vat="czynny",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
 def test_terminy_po_zakonczeniu(tmp_path, conn: sqlite3.Connection):
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _profil_liniowy(conn)
 
     na_pazdziernik = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 10, 1))
 
@@ -231,6 +247,7 @@ def test_terminy_po_zakonczeniu(tmp_path, conn: sqlite3.Connection):
 
 def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sqlite3.Connection):
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _profil_liniowy(conn)
 
     terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2028, 1, 10))
 
@@ -238,7 +255,7 @@ def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sq
     assert any(t.opis.startswith("Zeznanie PIT-36L za 2027") and t.data == date(2028, 5, 2) for t in terminy)
     # JPK_PKPiR zależy od profilu (`_termin_jpk_kpir`), więc tu sprawdzam sam mechanizm roczny.
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
-        date(2028, 1, 10), jpk_za_rok=2027, po_zakonczeniu=KONIEC
+        date(2028, 1, 10), jpk_za_rok=2027, forma_zeznania=None, po_zakonczeniu=KONIEC
     )
     # Data ustawowa 30.04.2028 (niedziela); przesuniecie na 2.05 robi `najblizsze`.
     assert [d for d, o in przesuwane if o.startswith("JPK_PKPiR")] == [date(2028, 4, 30)]

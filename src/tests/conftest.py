@@ -367,6 +367,31 @@ def rejestr_do_konca_2027(monkeypatch: pytest.MonkeyPatch):
     ustaw()
     return ustaw
 
+
+@pytest.fixture
+def przecietne_iv_kw(monkeypatch: pytest.MonkeyPatch):
+    """Ustawia przeciętne wynagrodzenie IV kw. za rok w rejestrze reguł.
+
+    Kwota z obwieszczenia GUS ma okno roczne, więc podmiana to kopia reguły z tym oknem
+    i nową wartością; reguła tego roku z rejestru znika. `wartosc=None` tylko zdejmuje regułę
+    roku, więc test odmowy nie zależy od tego, czy rejestr ma już kwotę na ten rok.
+    `monkeypatch` cofa zmianę po teście."""
+
+    def ustaw(rok: int, wartosc: Decimal | None) -> None:
+        klucz = rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW
+        reguly = tuple(r for r in rejestr_regul.REGULY if r.klucz != klucz or r.obowiazuje_od.year != rok)
+        if wartosc is not None:
+            wzor = next(r for r in rejestr_regul.REGULY if r.klucz == klucz)
+            reguly += (
+                dataclasses.replace(
+                    wzor, wartosc=wartosc, obowiazuje_od=date(rok, 1, 1), obowiazuje_do=date(rok, 12, 31)
+                ),
+            )
+        monkeypatch.setattr(rejestr_regul, "REGULY", reguly)
+
+    return ustaw
+
+
 class SiecZablokowanaError(httpx.ConnectError):
     """Test w domyślnym biegu spróbował wyjść na prawdziwą sieć przez
     `httpx`. Patrz komunikat wyjątku — mówi, co z tym zrobić.

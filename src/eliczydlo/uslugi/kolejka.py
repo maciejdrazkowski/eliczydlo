@@ -53,6 +53,7 @@ __all__ = [
 RODZAJE: frozenset[str] = frozenset(
     {
         "ksef_pull",
+        "ksef_dosylka",
         "faktura_wystaw",
         "faktura_wystaw_z_planu",
         "faktura_wznow_planu",
@@ -71,6 +72,7 @@ RODZAJE: frozenset[str] = frozenset(
         "maly_podatnik_kurs",
         "srodek_przyjmij",
         "cit_stawka_potwierdz",
+        "cit_kurs_art38ae",
         "backup_wyslij",
         "backup_pliki",
         "edeklaracje_wyslij_test",
@@ -122,6 +124,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 #: testach (`client`, `http`, `klient`) kolejka nie przyjmuje.
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
+    "ksef_dosylka": {"srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",
         # Brak NIP (rodzaj `brak_id`, BrakID): klucz nie idzie wcale, bo pusty napis odmawia.
@@ -233,6 +236,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "ust_1c": "bool",
         "zyski_kapitalowe": "bool",
     },
+    "cit_kurs_art38ae": {"okres_id": "int"},
     "backup_wyslij": {"zrzut": "sciezka"},
     "backup_pliki": {},
     # Sprawdzenie GitHub Releases nie ma parametrów: wersja programu jest
