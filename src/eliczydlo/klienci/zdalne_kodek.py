@@ -145,6 +145,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.klienci.polecenia:WynikDomknieciaMiesiaca",
     "eliczydlo.kontrahenci.bialalista:WynikRachunku",
     "eliczydlo.kontrahenci.bialalista:WynikWeryfikacji",
+    "eliczydlo.kontrahenci.cache:KontrahentCache",
     "eliczydlo.kontrahenci.gus:WynikGus",
     "eliczydlo.kontrahenci.vies:WynikVies",
     "eliczydlo.kpir.model:CiaglaoscRemanentow",

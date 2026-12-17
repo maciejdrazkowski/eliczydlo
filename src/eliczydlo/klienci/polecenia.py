@@ -490,6 +490,21 @@ def sprawdz_kontrahenta(
     )
 
 
+def zapisz_kontrahenta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    nazwa: str,
+    adres: str,
+    kontekst: Kontekst,
+) -> KontrahentCache:
+    """Ręczna karta kontrahenta (`kontrahenci dodaj`): ten sam zapis dla okna, strony i wiersza
+    poleceń. Pusty albo niepełny NIP, brak nazwy lub adresu to odmowa usługi przed zapisem."""
+    del cfg
+    return uslugi_kontrahenci.zapisz_kontrahenta(conn, nip=nip, nazwa=nazwa, adres=adres, kontekst=kontekst)
+
+
 def pobierz_kurs_nbp(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

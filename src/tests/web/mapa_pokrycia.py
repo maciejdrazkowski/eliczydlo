@@ -109,6 +109,8 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
     "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),
+    # Ręczna karta kontrahenta: okno, strona i `kontrahenci dodaj` wołają tę samą funkcję.
+    "zapisz_kontrahenta": Wpis("kontrahenci", "2"),
     # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
     "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
     "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),

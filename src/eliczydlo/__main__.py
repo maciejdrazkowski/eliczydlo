@@ -11193,11 +11193,12 @@ def _polecenie_pozycje_stan(args: argparse.Namespace, *, aktywna: bool) -> int:
 
 def _polecenie_kontrahenci_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        kontrahent = uslugi_kontrahenci.zapisz_kontrahenta(
+        kontrahent = klienci_polecenia.zapisz_kontrahenta(
+            cfg,
             conn,
             nip=args.nip,
             nazwa=args.nazwa,

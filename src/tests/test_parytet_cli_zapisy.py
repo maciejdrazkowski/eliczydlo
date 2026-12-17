@@ -77,7 +77,6 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "faktury cykliczne wznow",
         "faktury cykliczne zatrzymaj",
         "jpk zamknij-probe",
-        "kontrahenci dodaj",
         "kpir eksportuj srodki-trwale",
         "kpir eksportuj zamkniecia",
         "kpir wydruk",

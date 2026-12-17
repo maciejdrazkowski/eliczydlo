@@ -271,6 +271,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odpowiedz_cit8",
     "ustaw_dzialalnosc_art38ae_cit",
     "zapisz_dokument_wewnetrzny",
+    "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
     "domknij_miesiac",

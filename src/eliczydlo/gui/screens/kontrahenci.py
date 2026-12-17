@@ -71,6 +71,9 @@ from datetime import date
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -137,6 +140,7 @@ _POL_SPRAWDZ_VIES = "kontrahenci_sprawdz_vies"
 _POL_ZAW_NR = "kontrahenci_zaw_nr"
 _POL_ZAPLATA_BEZ_RACHUNKU = "kontrahenci_zaplata_bez_rachunku"
 _POL_KOMUNIKAT_KOSZTU = "kontrahenci_komunikat_kosztu"
+_POL_DODAJ = "kontrahenci_dodaj"
 
 _KOLUMNY_DO_ZAPLATY: tuple[str, ...] = (
     "Faktura",
@@ -186,6 +190,40 @@ def _owin(uklad: QHBoxLayout) -> QWidget:
     return pojemnik
 
 
+class _DodajKontrahentaDialog(QDialog):
+    """Trzy pola bez wartości domyślnych. NIP, nazwę i adres waliduje usługa, więc dialog
+    tylko je zbiera (ten sam wymóg co CLI `kontrahenci dodaj`)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dodaj kontrahenta")
+        self._nip = QLineEdit()
+        self._nip.setPlaceholderText("10 cyfr")
+        self._nazwa = QLineEdit()
+        self._adres = QLineEdit()
+        formularz = QFormLayout()
+        formularz.addRow("NIP:", self._nip)
+        formularz.addRow("Nazwa:", self._nazwa)
+        formularz.addRow("Adres:", self._adres)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def nip(self) -> str:
+        return self._nip.text().strip()
+
+    def nazwa(self) -> str:
+        return self._nazwa.text().strip()
+
+    def adres(self) -> str:
+        return self._adres.text().strip()
+
+
 class EkranKontrahenci(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -230,6 +268,8 @@ class EkranKontrahenci(QWidget):
 
         self._pole_nip = QLineEdit()
         self._pole_nip.setPlaceholderText("NIP do sprawdzenia")
+        self._przycisk_dodaj = QPushButton("Dodaj kontrahenta…")
+        self._przycisk_dodaj.clicked.connect(self._dodaj_kontrahenta)
         self._przycisk_sprawdz = QPushButton("Sprawdź NIP")
         self._przycisk_sprawdz.setProperty("rola", "glowny")
         self._przycisk_odswiez = QPushButton("Odśwież")
@@ -438,6 +478,7 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_WIERSZE_KONTRAHENTOW, self._blad)
         router.zarejestruj(_POL_HISTORIA_RACHUNKU, self._blad)
         router.zarejestruj(_POL_LICZNIKI, self._blad)
+        router.zarejestruj(_POL_DODAJ, self._blad)
 
         router.zarejestruj(_POL_SPRAWDZ_GUS, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_VIES, self._blad)
@@ -564,6 +605,10 @@ class EkranKontrahenci(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_gus(wynik)  # type: ignore[arg-type]
             self.odswiez()
+        elif id_polecenia == _POL_DODAJ:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Dodanie kontrahenta", "Zapisano kartę kontrahenta.")
+            self.odswiez()
         elif id_polecenia == _POL_SPRAWDZ_VIES:
             self._ustaw_zajety(False)
             self._pokaz_wynik_vies(wynik)  # type: ignore[arg-type]
@@ -599,6 +644,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_komunikat_kosztu.setEnabled(not zajety)
         self._przycisk_sprawdz_gus.setEnabled(not zajety)
         self._przycisk_sprawdz_vies.setEnabled(not zajety)
+        self._przycisk_dodaj.setEnabled(not zajety)
         # WYŁĄCZNIE `enabled`, nigdy przemalowanie `_tabela_rachunkow` —
         # patrz `gui/README.md`, sekcja „Przemalowanie widgetu zależnego
         # od zaznaczenia".
@@ -645,6 +691,22 @@ class EkranKontrahenci(QWidget):
         for ostrzezenie in wynik.ostrzezenia:
             tresc += f"\nOSTRZEŻENIE: {ostrzezenie}"
         QMessageBox.information(self, "Wynik sprawdzenia", tresc)
+
+    def _dodaj_kontrahenta(self) -> None:
+        """Ręczna karta kontrahenta: ta sama usługa co `kontrahenci dodaj` i strona."""
+        dialog = _DodajKontrahentaDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ,
+            polecenia.zapisz_kontrahenta,
+            nip=dialog.nip(),
+            nazwa=dialog.nazwa(),
+            adres=dialog.adres(),
+            opis="Ręczna karta kontrahenta.",
+        )
 
     def _sprawdz_gus(self) -> None:
         nip = self._pole_nip_gus.text().strip()

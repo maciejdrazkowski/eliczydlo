@@ -147,6 +147,7 @@ def kontrahenci(request: Request) -> Response:
             "token_vies": operacje.nowy_token(),
             "token_zaw_nr": operacje.nowy_token(),
             "token_zaplata": operacje.nowy_token(),
+            "token_dodaj": operacje.nowy_token(),
         },
     )
 
@@ -259,6 +260,36 @@ def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int) -> FakturaDoSprawdzen
         if f.faktura_zakupu_id == faktura_id:
             return f
     return None
+
+
+@router.post("/kontrahenci/dodaj")
+def dodaj_kontrahenta(
+    request: Request,
+    token_operacji: str = Form(""),
+    nip: str = Form(""),
+    nazwa: str = Form(""),
+    adres: str = Form(""),
+) -> Response:
+    """Ręczna karta kontrahenta: ta sama usługa co okno i `kontrahenci dodaj`. Walidację NIP, nazwy
+    i adresu robi usługa, a odmowa zwalnia token, bo nic nie zostało zapisane."""
+    token = sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zapisz_kontrahenta(
+                kon.cfg,
+                kon.conn,
+                nip=nip.strip(),
+                nazwa=nazwa.strip(),
+                adres=adres.strip(),
+                kontekst=kon.kontekst("strona: dodanie kontrahenta"),
+            )
+            return {"wynik": f"Zapisano kontrahenta NIP {nip.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"kontrahenci_dodaj:{nip.strip()}", token, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan)
 
 
 @router.post("/kontrahenci/zaw-nr")

@@ -65,7 +65,6 @@ ZNANE_LUKI: dict[str, str] = {
     "faktury cykliczne dodaj": "brak dodania szablonu faktury cyklicznej (`uslugi.kartoteka.dodaj_szablon`)",
     "faktury cykliczne wznow": "brak wznowienia szablonu faktury cyklicznej (`uslugi.kartoteka.wznow_szablon`)",
     "faktury cykliczne zatrzymaj": "brak zatrzymania szablonu faktury cyklicznej (`uslugi.kartoteka.zatrzymaj_szablon`)",
-    "kontrahenci dodaj": "brak dodania kontrahenta (`uslugi.kontrahenci.zapisz_kontrahenta`)",
     "kpir eksportuj srodki-trwale": "brak eksportu środków trwałych KPiR do pliku (`uslugi.kpir.eksportuj_srodki_trwale`)",
     "kpir eksportuj zamkniecia": "brak eksportu zamknięć KPiR do pliku (`uslugi.kpir.eksportuj_zamkniecia`)",
     "kpir wydruk": "brak wydruku PDF księgi KPiR (`uslugi.kpir.drukuj_ksiege`)",
