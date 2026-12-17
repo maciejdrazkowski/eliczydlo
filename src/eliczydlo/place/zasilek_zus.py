@@ -18,7 +18,8 @@ from decimal import Decimal
 _KOLUMNY = (
     "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
     "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu, "
-    "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100"
+    "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100, dni_czesci_drugiego_rodzica, "
+    "wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego, wyrownanie_do_100"
 )
 
 
@@ -51,6 +52,14 @@ class ZasilekZus:
     kwota_zasilku_bezrobotnego: Decimal | None
     #: Przyczyna z art. 11 ust. 2 przy 313 (`brak` to 80 %, pozostałe 100 %); None dla pozostałych kodów.
     przyczyna_100: str | None
+    #: Dni zasiłku przypadające na część urlopu rodzicielskiego drugiego rodzica (art. 31 ust. 3f); tylko 319.
+    dni_czesci_drugiego_rodzica: int | None
+    #: Wymiar czasu pracy przy urlopie rodzicielskim (art. 31 ust. 4a), ułamek etatu; tylko 319.
+    wymiar_pracy: Decimal | None
+    #: Brak wykorzystania urlopu rodzicielskiego w pierwszym roku (art. 31 ust. 3g); 319 i 311 z art. 30a.
+    nie_wykorzystano_urlopu_rodzicielskiego: bool | None
+    #: Wniosek o wyrównanie do 100 % (art. 31 ust. 4); tylko 311 z art. 30a.
+    wyrownanie_do_100: bool | None
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -72,6 +81,10 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         pobiera_zasilek_dla_bezrobotnych=None if w[14] is None else bool(w[14]),
         kwota_zasilku_bezrobotnego=None if w[15] is None else Decimal(w[15]),
         przyczyna_100=w[16],
+        dni_czesci_drugiego_rodzica=w[17],
+        wymiar_pracy=None if w[18] is None else Decimal(w[18]),
+        nie_wykorzystano_urlopu_rodzicielskiego=None if w[19] is None else bool(w[19]),
+        wyrownanie_do_100=None if w[20] is None else bool(w[20]),
     )
 
 
@@ -94,13 +107,18 @@ def wstaw(
     pobiera_zasilek_dla_bezrobotnych: bool | None,
     kwota_zasilku_bezrobotnego: Decimal | None,
     przyczyna_100: str | None,
+    dni_czesci_drugiego_rodzica: int | None,
+    wymiar_pracy: Decimal | None,
+    nie_wykorzystano_urlopu_rodzicielskiego: bool | None,
+    wyrownanie_do_100: bool | None,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa "
         "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
         "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu, "
-        "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100, dni_czesci_drugiego_rodzica, "
+        "wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego, wyrownanie_do_100) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             umowa_id,
             miesiac_naleznosci,
@@ -118,6 +136,10 @@ def wstaw(
             None if pobiera_zasilek_dla_bezrobotnych is None else int(pobiera_zasilek_dla_bezrobotnych),
             None if kwota_zasilku_bezrobotnego is None else str(kwota_zasilku_bezrobotnego),
             przyczyna_100,
+            dni_czesci_drugiego_rodzica,
+            None if wymiar_pracy is None else str(wymiar_pracy),
+            None if nie_wykorzystano_urlopu_rodzicielskiego is None else int(nie_wykorzystano_urlopu_rodzicielskiego),
+            None if wyrownanie_do_100 is None else int(wyrownanie_do_100),
         ),
     )
     return int(kursor.lastrowid or 0)

@@ -85,6 +85,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_decyzje_organu import DialogDecyzjeOrganu
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     STAN_NIEZNANY,
@@ -283,6 +284,7 @@ class EkranSkrzynka(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
+        self._dialog_decyzji: DialogDecyzjeOrganu | None = None
         self._kontekst = PowlokaEkranu(
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
@@ -309,6 +311,13 @@ class EkranSkrzynka(QWidget):
         self._pole_okres.setMaximumWidth(240)
         self._przycisk_pokaz = QPushButton("Pokaż")
         self._przycisk_pokaz.clicked.connect(self.odswiez)
+        self._przycisk_decyzje = QPushButton("Decyzje organu…")
+        self._przycisk_decyzje.setObjectName("skrzynka_decyzje_organu")
+        self._przycisk_decyzje.setToolTip(
+            "Decyzje organu o ratach i odroczeniu: dodanie, wpłata raty, usunięcie. Ta sama funkcja "
+            "co `podatki decyzja` w CLI."
+        )
+        self._przycisk_decyzje.clicked.connect(self._otworz_decyzje)
         self._przycisk_kalendarz = QPushButton("Zapisz kalendarz (.ics)")
         self._przycisk_kalendarz.setToolTip(
             "Plik iCalendar z terminami podmiotu za wybrany okres, do "
@@ -469,6 +478,7 @@ class EkranSkrzynka(QWidget):
         pasek_okres.addWidget(self._pole_okres)
         pasek_okres.addWidget(self._przycisk_pokaz)
         pasek_okres.addStretch(1)
+        pasek_okres.addWidget(self._przycisk_decyzje)
         pasek_okres.addWidget(self._przycisk_kalendarz)
 
         self._lewa = QWidget()
@@ -1031,6 +1041,12 @@ class EkranSkrzynka(QWidget):
             do_tekst=self._zawieszenie_do.text(),
             podstawa=self._zawieszenie_podstawa.text(),
         )
+
+    def _otworz_decyzje(self) -> None:
+        """Dialog decyzji organu o ratach; okno trzyma go przy życiu, bo odpowiedzi wątku idą do niego."""
+        if self._dialog_decyzji is None:
+            self._dialog_decyzji = DialogDecyzjeOrganu(self._cfg, self._watek, self)
+        self._dialog_decyzji.exec()
 
     def _potwierdzono(self) -> None:
         self._ustaw_zajety(False)

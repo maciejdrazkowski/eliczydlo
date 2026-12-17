@@ -23,6 +23,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -118,6 +119,39 @@ def ostrzezenie_zrodel(skrzynka: Any) -> str:
     )
 
 
+def _widoki_decyzji(decyzje: tuple[uslugi_decyzje.DecyzjaOrganu, ...]) -> list[dict[str, Any]]:
+    """Wiersze tabeli rat: jeden wiersz na ratę z własnym tokenem wpłaty. Usunięcie decyzji idzie z jej
+    pierwszego wiersza, z tokenem jednorazowym; bez tego powtórne wysłanie formularza po wpłacie
+    dostałoby wynik poprzedniej operacji."""
+    wiersze: list[dict[str, Any]] = []
+    for decyzja in decyzje:
+        token_usun = operacje.nowy_token()
+        for indeks, rata in enumerate(decyzja.raty):
+            wiersze.append(
+                {
+                    "decyzja_id": decyzja.id,
+                    "zobowiazanie": uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie],
+                    "okres": decyzja.okres,
+                    "podstawa": decyzja.podstawa,
+                    "rata_nr": rata.nr,
+                    "termin": rata.termin.isoformat(),
+                    "kwota": str(rata.kwota),
+                    "zaplacono": str(rata.zaplacono),
+                    "pozostalo": str(rata.pozostalo),
+                    "oplacona": rata.oplacona,
+                    "token_zaplac": operacje.nowy_token(),
+                    "token_usun": token_usun if indeks == 0 else None,
+                }
+            )
+    return wiersze
+
+
+def _liczba_formularza(tekst: str, nazwa: str) -> int:
+    if not tekst.strip().isdigit():
+        raise HTTPException(status_code=400, detail=f"{nazwa}: liczba całkowita.")
+    return int(tekst)
+
+
 @router.get(EKRAN.sciezka)
 def skrzynka(request: Request) -> Response:
     okres = request.query_params.get("okres", "").strip()
@@ -131,6 +165,9 @@ def skrzynka(request: Request) -> Response:
             dane = polecenia.pobierz_skrzynke_pracy(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("skrzynka"))
         except ValueError as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
+        decyzje = polecenia.lista_decyzji_organu(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: decyzje organu o ratach")
+        )
         handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
         spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
         pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
@@ -168,6 +205,10 @@ def skrzynka(request: Request) -> Response:
             "ostrzezenie": ostrzezenie_zrodel(dane),
             "zdanie": zdanie_stanu(dane, kategoria, len(pozycje)),
             "pozycje": widoki,
+            "decyzje": _widoki_decyzji(decyzje),
+            "zobowiazania": list(uslugi_decyzje.NAZWY_ZOBOWIAZAN.items()),
+            "rodzaje_ulgi": list(uslugi_decyzje.PODSTAWY.items()),
+            "token_decyzja_dodaj": operacje.nowy_token(),
             "token_kalendarz": operacje.nowy_token(),
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
@@ -408,3 +449,103 @@ def monitoring_potwierdz(request: Request, identyfikator: str = Form("")) -> Res
         except NieprawidloweDaneError as blad:
             raise HTTPException(status_code=409, detail=str(blad)) from blad
     return RedirectResponse(EKRAN.sciezka, status_code=303)
+
+
+@router.post(f"{EKRAN.sciezka}/decyzje/dodaj")
+def decyzja_dodaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    zobowiazanie: str = Form(""),
+    okres_decyzji: str = Form(""),
+    rodzaj: str = Form(""),
+    data_decyzji: str = Form(""),
+    doreczono: str = Form(""),
+    kwota: str = Form(""),
+    raty: str = Form(""),
+    oplata_prolongacyjna: str = Form(""),
+    uwagi: str = Form(""),
+) -> Response:
+    """Zapisuje decyzję organu z ratami: TA SAMA usługa co okno i CLI (`klienci.polecenia.dodaj_decyzje_organu`).
+    Każda rata to wiersz `RRRR-MM-DD:kwota`. Odmowa usługi (zły termin, suma rat różna od kwoty, brak
+    zobowiązania) to 409 bez zapisu i zwolnienie tokenu, żeby poprawiony formularz wysłał się ponownie."""
+    operacje.sprawdz_token(token_operacji)
+    lista_rat = [wiersz.strip() for wiersz in raty.splitlines() if wiersz.strip()]
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            nowa = polecenia.dodaj_decyzje_organu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: decyzja organu o ratach"),
+                zobowiazanie=zobowiazanie,
+                okres=okres_decyzji,
+                rodzaj=rodzaj,
+                data_decyzji=data_decyzji,
+                doreczono=doreczono.strip() or None,
+                kwota=kwota,
+                raty=lista_rat,
+                oplata_prolongacyjna=oplata_prolongacyjna.strip() or None,
+                uwagi=uwagi.strip() or None,
+            )
+            return {"tekst": f"Zapisano decyzję nr {nowa}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_decyzja_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/decyzje/zaplac")
+def decyzja_zaplac(
+    request: Request,
+    token_operacji: str = Form(""),
+    decyzja_id: str = Form(""),
+    rata_nr: str = Form(""),
+    data_wplaty: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Wpłata jednej raty: TA SAMA usługa co okno i CLI (`klienci.polecenia.zaplac_rate_decyzji`).
+    Nadpłata raty to odmowa 409 bez wpisu."""
+    operacje.sprawdz_token(token_operacji)
+    numer_decyzji = _liczba_formularza(decyzja_id, "Numer decyzji")
+    numer_raty = _liczba_formularza(rata_nr, "Numer raty")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zaplac_rate_decyzji(
+                kon.cfg,
+                kon.conn,
+                numer_decyzji,
+                numer_raty,
+                data_wplaty=data_wplaty,
+                kwota=kwota,
+                kontekst=kon.kontekst("strona: wpłata raty decyzji organu"),
+            )
+            return {"tekst": f"Zapisano wpłatę raty nr {numer_raty} decyzji nr {numer_decyzji}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_decyzja_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/decyzje/usun")
+def decyzja_usun(request: Request, token_operacji: str = Form(""), decyzja_id: str = Form("")) -> Response:
+    """Usuwa decyzję wpisaną błędnie: TA SAMA usługa co okno i CLI (`klienci.polecenia.usun_decyzje_organu`)."""
+    operacje.sprawdz_token(token_operacji)
+    numer = _liczba_formularza(decyzja_id, "Numer decyzji")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_decyzje_organu(
+                kon.cfg,
+                kon.conn,
+                numer,
+                kontekst=kon.kontekst("strona: usunięcie decyzji organu"),
+            )
+            return {"tekst": f"Usunięto decyzję nr {numer}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_decyzja_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
