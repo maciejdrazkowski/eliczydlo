@@ -80,6 +80,10 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
             ("Status podatnika", profil.status_podatnika),
             ("Częstotliwość zaliczek", profil.czestotliwosc_zaliczek),
             ("Podstawa", profil.podstawa),
+            (
+                "Działalność z art. 38ae ust. 4 pkt 1",
+                "brak odpowiedzi" if profil.dzialalnosc_38ae is None else profil.dzialalnosc_38ae,
+            ),
         ],
         "kolumny_historii": _KOLUMNY_HISTORII,
         "historia": [
@@ -126,6 +130,10 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
             )
         ],
         "token_stawka": operacje.nowy_token(),
+        "token_38ae": operacje.nowy_token(),
+        "token_kurs_38ae": operacje.nowy_token(),
+        "profil_id": "" if profil is None else str(profil.id),
+        "kurs_38ae": None,
         "zaliczka": None,
         "roczne": None,
         "kolumny_rocznych": _KOLUMNY_ROCZNE,
@@ -137,6 +145,20 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         widok["blad"] = BRAK_PROFILU
         return widok, 409
     try:
+        if okres_id is not None:
+            kurs = polecenia.pobierz_kurs_roku_art38ae_cit(
+                kon.cfg, kon.conn, kontekst=kontekst, okres_id=okres_id
+            )
+            widok["kurs_38ae"] = (
+                None
+                if kurs is None
+                else [
+                    ("Dzień kursu", kurs.dzien_kursu),
+                    ("Kurs EUR", kurs.kurs),
+                    ("Tabela NBP", kurs.tabela),
+                    ("Data publikacji", kurs.data_publikacji),
+                ]
+            )
         if okres_id is not None:
             potwierdzenie = polecenia.pobierz_potwierdzenie_stawki_cit(
                 kon.cfg, kon.conn, kontekst=kontekst, okres_id=okres_id
@@ -336,6 +358,57 @@ def potwierdz_stawke(
                     "zyski_kapitalowe": zyski_kapitalowe == "tak",
                 },
                 kontekst=kon.kontekst(f"strona: warunki stawki 9% okresu {okres_id}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/cit/art38ae/odpowiedz")
+def odpowiedz_art38ae(
+    request: Request,
+    token_operacji: str = Form(""),
+    profil_id: str = Form(""),
+    odpowiedz: str = Form(""),
+) -> Response:
+    """Odpowiedź „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 w kartotece CIT. Bez
+    sieci, więc idzie wprost. Ta sama funkcja co CLI `cit art38ae odpowiedz`."""
+    if not profil_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer kartoteki CIT.")
+    if odpowiedz not in _ODPOWIEDZI_TAK_NIE:
+        raise HTTPException(status_code=400, detail="Trzeba odpowiedzieć tak albo nie.")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustaw_dzialalnosc_art38ae_cit(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: działalność z art. 38ae, kartoteka {profil_id}"),
+                profil_id=int(profil_id),
+                odpowiedz=odpowiedz,
+            )
+            return {"tekst": f"Zapisano: działalność z art. 38ae ust. 4 pkt 1 to {odpowiedz}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit_art38ae_odpowiedz", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Art. 38ae", wynik, stan)
+
+
+@router.post("/cit/art38ae/kurs")
+def kurs_art38ae(request: Request, token_operacji: str = Form(""), okres_id: str = Form("")) -> Response:
+    """Kurs NBP z ostatniego dnia roboczego roku okresu. Kurs idzie z sieci, więc zlecenie trafia
+    do kolejki workera, jak potwierdzenie stawki 9%. Ta sama funkcja co CLI `cit art38ae kurs`."""
+    if not okres_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "cit_kurs_art38ae",
+                {"okres_id": int(okres_id)},
+                kontekst=kon.kontekst(f"strona: kurs NBP do progu art. 38ae okresu {okres_id}"),
             )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400

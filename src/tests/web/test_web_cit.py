@@ -242,3 +242,73 @@ def test_potwierdzenie_stawki_bez_jednej_odpowiedzi_to_400_i_nic_nie_zapisuje(
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit'",
     ) == przed
+
+
+@SPOLKA
+@pokrywa_mutacje("ustaw_dzialalnosc_art38ae_cit")
+def test_odpowiedz_art38ae_na_stronie_zapisuje_w_kartotece_i_dzienniku(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST odpowiedzi o działalności z art. 38ae zapisuje ją w kartotece CIT i w dzienniku."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    profil_id = baza_ksiegowa.execute("SELECT id FROM profil_cit").fetchone()[0]
+    odp = klient.post(
+        "/cit/art38ae/odpowiedz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "profil_id": str(profil_id),
+            "odpowiedz": "tak",
+        },
+    )
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute(
+        "SELECT dzialalnosc_38ae FROM profil_cit WHERE id = ?", (profil_id,)
+    ).fetchone()[0] == "tak"
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'odpowiedz_art38ae'",
+    ) == 1
+
+
+@SPOLKA
+def test_odpowiedz_art38ae_spoza_zbioru_to_400_i_nic_nie_zapisuje(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    profil_id = baza_ksiegowa.execute("SELECT id FROM profil_cit").fetchone()[0]
+    odp = klient.post(
+        "/cit/art38ae/odpowiedz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "profil_id": str(profil_id),
+            "odpowiedz": "może",
+        },
+    )
+    assert odp.status_code == 400
+    assert baza_ksiegowa.execute(
+        "SELECT dzialalnosc_38ae FROM profil_cit WHERE id = ?", (profil_id,)
+    ).fetchone()[0] is None
+
+
+@SPOLKA
+@pokrywa_mutacje("zapisz_kurs_roku_art38ae_cit")
+def test_kurs_art38ae_na_stronie_zleca_zadanie_do_kolejki(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST kursu roku z art. 38ae zleca `cit_kurs_art38ae` do kolejki workera: strona nie ma
+    sieci. Kurs i dziennik pojawiają się dopiero po wykonaniu przez workera."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/art38ae/kurs",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id)},
+    )
+    assert odp.status_code == 200
+    zadania = baza_ksiegowa.execute("SELECT rodzaj, stan, parametry FROM kolejka_zadan").fetchall()
+    assert [(r, s) for r, s, _ in zadania] == [("cit_kurs_art38ae", "oczekuje")]
+    assert json.loads(zadania[0][2]) == {"okres_id": okres_id}
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_roku_art38ae'",
+    ) == 0

@@ -11,6 +11,18 @@
   <section aria-labelledby="naglowek-kartoteka">
     <div class="karta-naglowek"><h2 id="naglowek-kartoteka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#teczka"/></svg>Kartoteka podatkowa (dziś)</h2></div>
     {% if profil %}{{ dane(profil) }}{% else %}{{ komunikat("uwaga", brak_profilu) }}{% endif %}
+    {% if profil %}
+    <p class="przypis">Odpowiedź o działalności z art. 38ae ust. 4 pkt 1 (wydobycie gazu lub ropy, produkcja paliw ciekłych, obrót gazem, paliwami lub ropą, przesył lub dystrybucja energii). Program pyta o nią dopiero, gdy przychód roku poprzedniego przekracza próg; bez odpowiedzi nie liczy stawki takiego roku.</p>
+    <form method="post" action="/cit/art38ae/odpowiedz" hx-post="/cit/art38ae/odpowiedz" hx-target="#wynik-art38ae">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_38ae }}">
+      <input type="hidden" name="profil_id" value="{{ profil_id }}">
+      <div class="pole"><label for="art38ae-odpowiedz">Prowadzi działalność z art. 38ae ust. 4 pkt 1</label>
+      <select id="art38ae-odpowiedz" name="odpowiedz" required><option value="">— wybierz —</option><option value="nie">nie</option><option value="tak">tak</option></select></div>
+      <button type="submit">Zapisz odpowiedź</button>
+    </form>
+    <div id="wynik-art38ae" aria-live="polite"></div>
+    {% endif %}
     <h3>Historia kartotek</h3>
     {{ tabela(kolumny_historii, historia, "Brak zapisanych kartotek.", "historia-kartotek") }}
   </section>
@@ -137,6 +149,22 @@
   </form>
   <div id="wynik-stawka" aria-live="polite"></div>
   {% if stawka %}{{ dane(stawka) }}{% elif okres_id %}{{ komunikat("uwaga", "Okres nie ma potwierdzenia warunków stawki 9%. Bez niego program nie liczy stawki 9%.") }}{% endif %}
+</section>
+
+<section aria-labelledby="naglowek-kurs-38ae">
+  <div class="karta-naglowek"><h2 id="naglowek-kurs-38ae"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Kurs NBP do progu art. 38ae</h2></div>
+  <p class="przypis">Próg przychodów roku poprzedniego z art. 38ae ust. 4 pkt 3 liczy się kursem NBP z ostatniego dnia roboczego tego roku. Wybierz okres roku poprzedniego i pobierz kurs; program zapisuje go w dzienniku okresu.</p>
+  <form method="post" action="/cit/art38ae/kurs" hx-post="/cit/art38ae/kurs" hx-target="#wynik-kurs-38ae">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kurs_38ae }}">
+    <div class="pole"><label for="kurs-38ae-okres">Okres obrotowy roku poprzedniego</label>
+    <select id="kurs-38ae-okres" name="okres_id" required>
+      {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
+    </select></div>
+    <button type="submit">Pobierz kurs z NBP</button>
+  </form>
+  <div id="wynik-kurs-38ae" aria-live="polite"></div>
+  {% if kurs_38ae %}{{ dane(kurs_38ae) }}{% elif okres_id %}{{ komunikat("uwaga", "Okres nie ma kursu NBP do progu art. 38ae. Bez niego program odmawia liczenia roku następnego, gdy przychód tego okresu przekracza próg.") }}{% endif %}
 </section>
 {% endif %}
 
