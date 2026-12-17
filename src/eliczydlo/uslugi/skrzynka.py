@@ -2754,6 +2754,8 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.OSS_PROG_SPRZEDAZY_EUR,
+        rejestr_regul.OSS_PROG_SPRZEDAZY_PLN,
         rejestr_regul.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
         # Dni terminów wspólne obu formom: płatnik zaliczek PIT-4, PPK, deklaracje i JPK VAT, VAT-UE oraz
         # zawiadomienie o kwartalnych deklaracjach.

@@ -12,10 +12,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from eliczydlo.bledy import OssError
-from eliczydlo.faktury.model import KRAJE_UE, DaneFaktury
+from eliczydlo.faktury.model import KRAJE_UE, DaneFaktury, PozycjaFaktury
 from eliczydlo.oss.model import (
     RODZAJ_POZA_OSS,
     RODZAJE_PROGOWE,
+    OssPozycja,
     STAWKA_VAT_POZA_KRAJEM,
     cel_zagraniczny,
     czy_konsument_z_ue,
@@ -155,20 +156,22 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
         return
     for numer, pozycja in enumerate(dane.pozycje, start=1):
         if pozycja.oss is not None and pozycja.oss.rodzaj == RODZAJ_POZA_OSS and (
-            pozycja.oss.stawka_panstwa is not None or pozycja.oss.zrodlo is not None
+            oss.stawka_panstwa is not None or oss.zrodlo is not None
         ):
             raise OssError(
                 f"Pozycja {numer}: stawka państwa i źródło są tylko przy WSTO albo TBE, nie przy poza_oss.",
                 kod="oss.stawka_przy_poza_oss",
             )
-    progowe = [(numer, p) for numer, p in enumerate(dane.pozycje, start=1)
-               if p.oss is not None and p.oss.rodzaj in RODZAJE_PROGOWE]
+    progowe: list[tuple[int, PozycjaFaktury, OssPozycja]] = []
+    for numer, pozycja in enumerate(dane.pozycje, start=1):
+        if pozycja.oss is not None and pozycja.oss.rodzaj in RODZAJE_PROGOWE:
+            progowe.append((numer, pozycja, pozycja.oss))
     if not progowe:
         return
     kurs = dane.kurs.kurs if dane.kurs is not None else None
     try:
         wartosc = sum(
-            (wartosc_pln(p.wartosc_netto, dane.waluta, kurs) for _n, p in progowe),
+            (wartosc_pln(p.wartosc_netto, dane.waluta, kurs) for _n, p, _o in progowe),
             Decimal("0"),
         )
     except ValueError as blad:
@@ -182,28 +185,28 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
         data_sprzedazy=dzien,
     )
     if not zagraniczna:
-        for numer, pozycja in progowe:
-            if pozycja.oss.stawka_panstwa is not None or pozycja.oss.zrodlo is not None:
+        for numer, pozycja, oss in progowe:
+            if oss.stawka_panstwa is not None or oss.zrodlo is not None:
                 raise OssError(
                     f"Pozycja {numer}: stawka państwa przy sprzedaży opodatkowanej w Polsce. "
-                    "Próg nie przekroczony i brak rejestracji OSS, więc stawka krajowa; wpisz ją "
-                    "przy stawce VAT, nie przy OSS.",
+                    "Próg nie przekroczony i brak zgłoszenia OSS, więc sprzedaż idzie wg stawki krajowej; "
+                    "stawki państwa nie wpisuje się przy takiej sprzedaży.",
                     kod="oss.stawka_przy_sprzedazy_krajowej",
                 )
         return
     # Brak zgłoszenia OSS nie blokuje faktury: po przekroczeniu progu sprzedaż i tak idzie w kraju
     # konsumenta (art. 22a ust. 2 ustawy o VAT), a rozliczyć ją można też poza OSS. Odmowa dotyczy
     # tylko tego, czego program nie może policzyć: stawki państwa i jej źródła.
-    for numer, pozycja in progowe:
-        if pozycja.oss.stawka_panstwa is None:
+    for numer, pozycja, oss in progowe:
+        if oss.stawka_panstwa is None:
             raise OssError(
                 f"Pozycja {numer}: brak stawki VAT państwa konsumenta ({nabywca.kod_kraju}). "
                 "Wpisz stawkę ze źródłem przy pozycji; program nie przyjmuje wartości domyślnej.",
                 kod="oss.brak_stawki_panstwa",
             )
-        if pozycja.oss.zrodlo is None:
+        if oss.zrodlo is None:
             raise OssError(
-                f"Pozycja {numer}: stawka {pozycja.oss.stawka_panstwa}% bez źródła. Wpisz, skąd ją wzięto.",
+                f"Pozycja {numer}: stawka {oss.stawka_panstwa}% bez źródła. Wpisz, skąd ją wzięto.",
                 kod="oss.brak_zrodla_stawki",
             )
         if pozycja.stawka_vat != STAWKA_VAT_POZA_KRAJEM:

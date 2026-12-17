@@ -42,5 +42,15 @@ END;
 CREATE TABLE IF NOT EXISTS oss_kurs_ebc (
     dzien TEXT PRIMARY KEY CHECK (date(dzien) IS dzien),
     kurs_pln TEXT NOT NULL CHECK (CAST(kurs_pln AS REAL) > 0),
-    zrodlo TEXT NOT NULL CHECK (length(zrodlo) > 0)
+    zrodlo TEXT NOT NULL CHECK (length(zrodlo) > 0),
+    entity_id TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TRIGGER IF NOT EXISTS trg_oss_kurs_ebc_entity_id
+AFTER INSERT ON oss_kurs_ebc
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE oss_kurs_ebc
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;

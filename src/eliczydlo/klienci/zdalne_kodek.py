@@ -159,6 +159,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.ksef.rozstrzygnij:WynikRozstrzygniecia",
     "eliczydlo.ksiegi.amortyzacja:WynikOdpisu",
     "eliczydlo.kursy.nbp:WynikKursu",
+    "eliczydlo.oss.model:OssPozycja",
     "eliczydlo.podatki.maly_podatnik:KursMalego",
     "eliczydlo.podatki.pcc:RozstrzygniecieUmowyPozyczki",
     "eliczydlo.podatki.pit36l_xml:DanePodatnika",
