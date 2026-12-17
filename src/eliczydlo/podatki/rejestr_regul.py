@@ -50,7 +50,8 @@ from hashlib import sha256
 #:
 #: `ROCZNY` obejmuje daninę solidarnościową: to rozliczenie z art. 30h
 #: liczone od PODSTAWY ROCZNEJ (`podatki/danina_solidarnosciowa.py`), progi
-#: i procenty składki zdrowotnej ryczałtu (art. 81 ust. 2e-2f) oraz ewidencję
+#: i procenty składki zdrowotnej ryczałtu (art. 81 ust. 2e-2f), kwota przeciętnego
+#: wynagrodzenia z IV kwartału, z której ta składka się liczy, oraz ewidencję
 #: strat z lat ubiegłych (art. 9 ust. 3, `podatki/straty.py`). Do nich żaden
 #: miesięczny moduł (`obliczenia.py`, `deklaracja.py`, `uslugi/rozliczenie.py`)
 #: się nie odwołuje; gdy któryś zacznie, zakres trzeba przenieść, bo zmieni
@@ -222,9 +223,7 @@ SWIADCZENIE_RODZICIELSKIE_MIESIECZNE = "swiadczenie_rodzicielskie_miesieczne"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
 #: Składka zdrowotna ryczałtu, art. 81 ust. 2e i 2f ustawy o świadczeniach.
 #: Progi przychodów narastająco od 1 stycznia i procent przeciętnego
-#: wynagrodzenia dla trzech przedziałów. Kwoty przeciętnego wynagrodzenia z
-#: IV kwartału nie ma tutaj: rok bez tej kwoty czyniłby cały rok niedostępnym
-#: dla `podatki/stawki.py`. Patrz `podatki/ryczalt.py`.
+#: wynagrodzenia dla trzech przedziałów.
 RYCZALT_ZDROWOTNA_PROG_NISKI = "ryczalt_zdrowotna_prog_niski"
 RYCZALT_ZDROWOTNA_PROG_WYSOKI = "ryczalt_zdrowotna_prog_wysoki"
 RYCZALT_ZDROWOTNA_PROCENT_NISKI = "ryczalt_zdrowotna_procent_niski"
@@ -233,6 +232,10 @@ RYCZALT_ZDROWOTNA_PROCENT_SREDNI = "ryczalt_zdrowotna_procent_sredni"
 #: jedynego w spółce z o.o. (art. 81 ust. 2za): 100 %.
 ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO = "zdrowotna_wspolnika_procent_przecietnego"
 RYCZALT_ZDROWOTNA_PROCENT_WYSOKI = "ryczalt_zdrowotna_procent_wysoki"
+#: Przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw z IV kwartału roku poprzedniego
+#: (art. 5 pkt 31 ustawy o świadczeniach), z którego liczy się podstawa tej składki za dany rok.
+#: Ogłasza je GUS w Monitorze Polskim na początku roku, więc okno jest roczne.
+RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW = "ryczalt_zdrowotna_przecietne_iv_kw"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
 #: Wniosek o zmianę wpisu w CEIDG w terminie 7 dni od zmiany danych, art. 15 ust. 1 pkt 1 lit. a.
 #: Ten wniosek aktualizuje też dane zgłoszenia NIP (art. 9 ust. 6 pkt 2 ustawy o NIP), więc drugiego terminu nie ma.
@@ -1710,6 +1713,26 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 3"),
             Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 3"),
+        ),
+    ),
+    # Obwieszczenie Prezesa GUS z 22.01.2026 (M.P. 2026 poz. 117): przeciętne wynagrodzenie w IV kwartale 2025 r.
+    # to podstawa składki zdrowotnej ryczałtu za cały 2026 r., więc okno obejmuje rok kalendarzowy. Brak
+    # obwieszczenia na nowy rok to odmowa wyliczenia, nie kwota z poprzedniego roku.
+    Regula(
+        klucz=RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
+        wartosc=Decimal("9228.64"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "obwieszczenie Prezesa Głównego Urzędu Statystycznego z 22.01.2026 r. w sprawie przeciętnego "
+            "miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym "
+            "kwartale 2025 r. (M.P. 2026 poz. 117): 9228,64 zł, w związku z art. 5 pkt 31 ustawy o świadczeniach "
+            "opieki zdrowotnej finansowanych ze środków publicznych (t.j. Dz.U. 2025 poz. 1461). Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 5 pkt 31"),
+            Podstawa("MP/2026/117", "poz. 117"),
         ),
     ),
     Regula(
@@ -4572,6 +4595,11 @@ GDZIE_SZUKAC: dict[str, str] = {
     RYCZALT_ZDROWOTNA_PROCENT_WYSOKI: (
         "art. 81 ust. 2e pkt 3 i ust. 2f pkt 3 ustawy o świadczeniach opieki "
         "zdrowotnej: 180 % przeciętnego wynagrodzenia"
+    ),
+    RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW: (
+        "obwieszczenie Prezesa Głównego Urzędu Statystycznego w M.P. o wysokości przeciętnego "
+        "wynagrodzenia w sektorze przedsiębiorstw w IV kwartale roku poprzedniego (art. 5 pkt 31 ustawy o "
+        "świadczeniach opieki zdrowotnej); ogłasza się w styczniu roku, za który liczy się składkę"
     ),
     ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO: (
         "art. 81 ust. 2za ustawy o świadczeniach opieki zdrowotnej: 100 % "
