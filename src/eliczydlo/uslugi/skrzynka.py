@@ -2803,6 +2803,9 @@ _KLUCZE_WSPOLNE = frozenset(
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
         rejestr_regul.VAT_STAWKA_PODSTAWOWA,
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+        # Zryczałtowany zwrot przy nabyciu od rolnika (art. 115 ust. 2 i art. 146ef ust. 1 pkt 3 ustawy o VAT)
+        # liczy każdy nabywca, JDG i spółka tak samo, więc jest w liście wspólnej.
+        rejestr_regul.VAT_ZWROT_ROLNIK_STAWKA,
         # Okresy korekty z art. 91 ust. 2 ustawy o VAT liczą JDG i spółkę tak samo.
         rejestr_regul.VAT_LATA_KOREKTY_SRODKA,
         rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI,

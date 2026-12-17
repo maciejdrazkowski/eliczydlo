@@ -4827,6 +4827,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
     ),
+    VAT_ZWROT_ROLNIK_STAWKA: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (zwrot 7 %, art. 146ef ust. 1 pkt 3; "
+        "po okresie 6,5 % z art. 115 ust. 2)"
+    ),
     VAT_LATA_KOREKTY_SRODKA: "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)",
     VAT_LATA_KOREKTY_NIERUCHOMOSCI: (
         "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości "

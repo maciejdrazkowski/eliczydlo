@@ -10680,10 +10680,11 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
     (`uslugi.vat_rr`, adaptery `klienci.polecenia.*_rr`)."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.klienci import polecenia as adaptery
+    from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 
     try:
         if args.rr_polecenie == "rolnik":
-            return _polecenie_rr_rolnik(args, adaptery)
+            return _polecenie_rr_rolnik(args)
         cfg, conn = _otworz_baze(args)
         try:
             if args.rr_polecenie == "wystaw":
@@ -10695,7 +10696,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 except ValueError:
                     print("BŁĄD: data w zapisie RRRR-MM-DD nie jest poprawną datą.")
                     return 1
-                wystawiona = adaptery.wystaw_fakture_rr(
+                wystawiona = uslugi_vat_rr.wystaw_fakture(
                     cfg,
                     conn,
                     rolnik_id=args.rolnik,
@@ -10720,7 +10721,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 except ValueError:
                     print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
                     return 1
-                zaplata = adaptery.zaplac_fakture_rr(
+                zaplata = uslugi_vat_rr.zaplac_fakture(
                     cfg,
                     conn,
                     faktura_rr_id=args.id,
@@ -10740,7 +10741,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 )
                 return 0
             if args.rr_polecenie == "lista":
-                wiersze = adaptery.lista_faktur_rr(cfg, conn, rok=args.rok)
+                wiersze = uslugi_vat_rr.lista(conn, args.rok)
                 if not wiersze:
                     print("Brak faktur VAT RR.")
                     return 0
@@ -10755,7 +10756,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     )
                 return 0
             if args.rr_polecenie == "pdf":
-                sciezka = adaptery.pdf_faktury_rr(cfg, conn, faktura_rr_id=args.id)
+                sciezka = uslugi_vat_rr.pdf(cfg, conn, faktura_rr_id=args.id)
                 print(f"Zapisano wydruk: {sciezka}")
                 return 0
         finally:
@@ -10767,7 +10768,9 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
     return 1
 
 
-def _polecenie_rr_rolnik(args: argparse.Namespace, adaptery) -> int:
+def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
+
     if args.rr_rolnik_polecenie != "dodaj":
         print("BŁĄD: podaj podpolecenie: rr rolnik dodaj.")
         return 1
@@ -10778,8 +10781,7 @@ def _polecenie_rr_rolnik(args: argparse.Namespace, adaptery) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        rolnik_id = adaptery.dodaj_rolnika_rr(
-            cfg,
+        rolnik_id = uslugi_vat_rr.dodaj_rolnika(
             conn,
             nazwa=args.nazwa,
             adres=args.adres,
@@ -19952,7 +19954,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         odmowa = _brama_ksiege_kpir(args)
         if odmowa is not None:
             return odmowa
-        return _polecenie_rr(args)
+        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie == "dodaj":
+            return _polecenie_rr(args)
+        if args.rr_polecenie in ("wystaw", "zaplac", "lista", "pdf"):
+            return _polecenie_rr(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":
