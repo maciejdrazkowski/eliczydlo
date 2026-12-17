@@ -132,6 +132,7 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
     }, (
         "brakuje dokładnie tego, co ZUS i Minister Finansów ogłaszają co "
         "roku (minimalne wynagrodzenie i minimalna stawka godzinowa to coroczne "
@@ -140,6 +141,7 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         "na koniec 2027 r. oraz FP, FS i FGŚ z ustaw budżetowych za rok "
         "2026 (FGŚ na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń "
         "pracowniczych), którą 06.12.2026 jeszcze nie ogłoszono (trzy klucze); "
+        "przeciętne wynagrodzenie GUS za IV kwartał 2027 r. (jeden klucz, obwieszczenie w styczniu 2028 r.); "
         "próg sprzedaży konsumentom z rozporządzenia o kasach kończy się razem ze "
         "zwolnieniem 31.12.2027 (jeden klucz); stawki ustawowe "
         "(19%, 4,9%, 9%) są bezterminowe"
@@ -211,11 +213,13 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
     ), (
         "w styczniu 2028 brakuje już minimalnego wynagrodzenia i minimalnej stawki godzinowej na 2028 r., "
+        "przeciętnego wynagrodzenia GUS do składki ryczałtu na 2028 r., "
         "limitu odliczenia, limitu VAT (wszystkie idzą za rokiem "
         "kalendarzowym), próg sprzedaży konsumentom (zwolnienie do 31.12.2027), FP+FS (okno reguły zamknięte na 2026 r.) oraz "
         "prognozy i kwoty ograniczenia (zakodowane do 2027 r.), ale "
@@ -229,10 +233,12 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
     Styczeń 2027 to ostatni miesiąc roku składkowego 2026/2027 i liczy
     się kwotą 432,54 zł, choć luty 2027 ma już 445,50 zł. Limit odliczenia
     na 2027 r. jest już ogłoszony, więc styczeń 2027 jest dniem
-    PEŁNYM dla składki zdrowotnej. Jedyne braki to FP, FS i FGŚP — ustawy
+    PEŁNYM dla składki zdrowotnej. Braki to FP, FS i FGŚP, bo ustawy
     budżetowe na 2027 r. nie są jeszcze ogłoszone (patrz
     `FP_STAWKA`, `FS_STAWKA` i `FGSP_STAWKA`), więc FP za 2027 program
-    nie policzy, choć składkę zdrowotną tak."""
+    nie policzy, choć składkę zdrowotną tak. Do tego przeciętne wynagrodzenie GUS za IV kwartał
+    2026 r. (`RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW`): obwieszczenie ogłasza się dopiero w styczniu
+    2027 r., więc składkę ryczałtu na 2027 r. program odmawia, a składki minimalnej nie dotyczy."""
     assert rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, STYCZEN_2027
     ) == Decimal("432.54")
@@ -244,6 +250,7 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
         rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
     )
 
 
@@ -299,10 +306,13 @@ def test_modul_stawek_na_rok_nie_moze_wyprzedzic_rejestru():
         # ust. 5) jest bezterminowa i też nie wchodzi do modułu.
         # Odmowę za FP/FS bierze `_skladka_fp_fs`, nie moduł stawek.
         braki = rejestr_regul.brakujace(date(rok, 7, 1))
+        # Przeciętne wynagrodzenie GUS czyta `podatki/ryczalt.py` (składka ryczałtu), a nie moduł stawek,
+        # i obwieszczenie na rok ogłasza się w styczniu tego roku: to też brak znany z góry.
         assert set(braki) <= {
             rejestr_regul.FGSP_STAWKA,
             rejestr_regul.FP_STAWKA,
             rejestr_regul.FS_STAWKA,
+            rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         }, (
             f"rok {rok} uznany za dostępny, ale rejestr nie zna na niego "
             f"reguł: {', '.join(braki)}"

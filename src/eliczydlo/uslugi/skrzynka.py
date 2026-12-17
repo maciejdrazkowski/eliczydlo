@@ -111,6 +111,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki import pcc as podatki_pcc
+from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
@@ -128,6 +129,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
@@ -1605,24 +1607,24 @@ def terminy_podmiotu(
             [*_terminy_spolki(cfg, conn, dzisiaj)[0], *_terminy_zmian_ksef(dzisiaj)],
             key=lambda t: (t.data, t.opis),
         )
-    # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK_V7 tylko gdy
-    # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`;
-    # JPK_PKPiR wchodzi tylko za rok, którego obowiązek profil rozstrzyga; JPK_ST dochodzi do
-    # tego terminu, gdy za ten rok zwolnienie nie obowiązuje.
+    # Tor KPiR: DRA jako cykliczna pozycja, JPK_V7 tylko gdy dotyczy okresu, zaliczki i ryczałt
+    # (`_wplaty_pit_i_ryczaltu`, każda wg formy z profilu na swój okres), roczne terminy z
+    # `terminarz.model.roczne_kpir` (zeznanie wg formy na 1.01 roku zeznania); JPK_PKPiR wchodzi
+    # tylko za rok, którego obowiązek profil rozstrzyga; JPK_ST dochodzi do tego terminu, gdy za
+    # ten rok zwolnienie nie obowiązuje.
     koniec = cfg.data_zakonczenia
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
         dzisiaj,
         jpk_za_rok=jpk_za_rok,
+        forma_zeznania=_forma_zeznania(cfg, conn, dzisiaj),
         jpk_uwaga=jpk_uwaga,
         jpk_st=jpk_za_rok is None or _jpk_st_za_rok(jpk_za_rok),
         po_zakonczeniu=koniec,
     )
-    kwartalne = zaliczki_sposob.sposob_na_dzien(conn, dzisiaj) == zaliczki_sposob.SPOSOB_KWARTALNE
     reguly_cykliczne: tuple[tuple[str, str], ...] = (
         terminarz_model.REGULA_DRA,
-        *(() if kwartalne else (terminarz_model.REGULA_ZALICZKA_PIT,)),
         *_reguly_jpk(cfg, conn, dzisiaj),
     )
     if koniec is not None:
@@ -1636,7 +1638,6 @@ def terminy_podmiotu(
                 dzisiaj,
                 reguly_cykliczne=reguly_cykliczne,
                 terminy_jednorazowe=(
-                    *(() if not kwartalne else (terminarz_model.najblizsza_zaliczka_kwartalna(dzisiaj),)),
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn, koniec),
@@ -1656,10 +1657,161 @@ def terminy_podmiotu(
                     *uslugi_zmiana_danych.terminy(conn),
                 ),
             ),
+            *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
             *_terminy_zmian_ksef(dzisiaj),
             *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
         ],
         key=lambda t: (t.data, t.opis),
+    )
+
+
+def _forma_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> str | None:
+    """Forma z profilu na 1 stycznia roku zeznania rocznego (zeznanie za R wg formy na 1.01.R, przy
+    początku działalności, gdy ten jest późniejszy). `None`, gdy profilu nie ma: wtedy nie ma pozycji
+    zeznania, a `uwaga_terminow` mówi dlaczego."""
+    rok = terminarz_model.rok_zeznania_nastepnego(dzisiaj)
+    profil = podatki_profil.na_dzien_albo_brak(
+        conn, podatki_profil.dni_okresu(f"{rok}-01", cfg.data_rozpoczecia)[0]
+    )
+    return profil.forma_opodatkowania if profil is not None else None
+
+
+#: Naprawa braku profilu podatkowego: zapis profilu z formą. Wspólna dla braku zeznania i wpłat.
+_NAPRAWA_PROFILU = (
+    "python -m eliczydlo podatki profil zapisz --od <RRRR-MM-DD> "
+    "--forma-opodatkowania <liniowy|skala|ryczalt> "
+    "--status-vat <czynny|zwolniony|niezarejestrowany> "
+    "--czestotliwosc-jpk <miesieczna|kwartalna> "
+    "--kod-urzedu-skarbowego <KOD> --nazwa-urzedu <nazwa> "
+    "--adres-urzedu <adres>"
+)
+
+
+def _profil_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> podatki_profil.ProfilPodatkowy | None:
+    """Profil obowiązujący pierwszego dnia okresu `okres` (przycięty do początku działalności)."""
+    return podatki_profil.na_dzien_albo_brak(
+        conn, podatki_profil.dni_okresu(okres, cfg.data_rozpoczecia)[0]
+    )
+
+
+def _wplata_za_okres(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, profil: podatki_profil.ProfilPodatkowy
+) -> tuple[str, str] | None:
+    """`("miesieczna" albo "kwartalna", opis)` wpłaty zaliczki PIT albo ryczałtu płatnej w terminie za
+    miesiąc `okres` (RRRR-MM); `None`, gdy za ten miesiąc wpłaty nie ma (kwartalne miesiące 1 i 2).
+
+    `profil` to profil obowiązujący pierwszego dnia okresu. Wpłatę rozstrzyga też profil pierwszego
+    dnia kwartału przy wpłatach kwartalnych ryczałtu (art. 21 ust. 1a ustawy o ryczałcie); jego brak
+    rzuca `_BrakProfiluWplaty`, bo program nie wie, czy wpłata była miesięczna czy kwartalna."""
+    forma = profil.forma_opodatkowania
+    zaliczka = terminarz_model.opis_formy(forma).zaliczka
+    if forma == "ryczalt":
+        if profil.wplaty_ryczaltu == "miesieczna":
+            return "miesieczna", f"{zaliczka} za {okres[5:7]}.{okres[:4]}"
+        if not zaliczki_sposob.koniec_kwartalu(okres):
+            return None
+        pierwszy = f"{okres[:5]}{int(okres[5:7]) - 2:02d}"
+        profil_kwartalu = _profil_okresu(cfg, conn, pierwszy)
+        if profil_kwartalu is None:
+            raise _BrakProfiluWplaty(date(int(pierwszy[:4]), int(pierwszy[5:7]), 1))
+        if profil_kwartalu.wplaty_ryczaltu != "kwartalna":
+            return None
+        return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
+    sposob = zaliczki_sposob.sposob_na_dzien(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
+        if not zaliczki_sposob.koniec_kwartalu(okres):
+            return None
+        return "kwartalna", f"{zaliczka} za kwartał"
+    return "miesieczna", f"{zaliczka} za poprzedni miesiąc"
+
+
+class _BrakProfiluWplaty(Exception):
+    """Wpłata nie ma profilu na dzień `dzien`: program nie wie, jaka wpłata i jaka nazwa."""
+
+    def __init__(self, dzien: date) -> None:
+        super().__init__(dzien)
+        self.dzien = dzien
+
+
+def _wplaty_pit_i_ryczaltu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[list[terminarz_model.Termin], date | None]:
+    """Najbliższa wpłata miesięczna i najbliższa kwartalna zaliczki PIT albo ryczałtu osoby fizycznej
+    (art. 44 ust. 6 ustawy o PIT, art. 21 ust. 1 i 1a ustawy o ryczałcie); każda z nich wg formy z
+    profilu na pierwszy dzień swojego okresu. Zmiana formy albo sposobu wpłat od 1 stycznia zmienia
+    więc terminy od tej daty, a wpłata za grudzień dalej należy się wg profilu grudnia.
+
+    Zwraca terminy i dzień pierwszego okresu bez profilu, zanim obie wpłaty są znane (`None`, gdy
+    wszystkie okresy mają profil). Taki okres to brak, nie wpłata z domyślną nazwą."""
+    koniec = cfg.data_zakonczenia
+    od = (dzisiaj.replace(day=1) - timedelta(days=1)).replace(day=1)
+    wynik: dict[str, terminarz_model.Termin] = {}
+    brak: date | None = None
+    for okres, termin in terminarz_model.wystapienia(
+        od, dzisiaj + timedelta(days=400), terminarz_model.REGULA_ZALICZKA_PIT
+    ):
+        if termin.data < dzisiaj:
+            continue
+        if koniec is not None and okres > f"{koniec.year:04d}-{koniec.month:02d}":
+            break
+        profil = _profil_okresu(cfg, conn, okres)
+        if profil is None:
+            brak = brak or date(int(okres[:4]), int(okres[5:7]), 1)
+            continue
+        try:
+            wplata = _wplata_za_okres(cfg, conn, okres, profil)
+        except _BrakProfiluWplaty as blad:
+            brak = brak or blad.dzien
+            continue
+        if wplata is None or wplata[0] in wynik:
+            continue
+        rodzaj, opis = wplata
+        wynik[rodzaj] = terminarz_model.Termin(
+            data=termin.data, opis=opis, data_ustawowa=termin.data_ustawowa
+        )
+        if len(wynik) == 2:
+            break
+    return list(wynik.values()), brak
+
+
+def _brak_wplaty(dzien: date) -> _BrakTerminu:
+    """Brak wpłaty zaliczki PIT albo ryczałtu za miesiąc `dzien`: profilu na ten dzień nie ma."""
+    return _BrakTerminu(
+        identyfikator=f"termin:wplata-forma:{dzien:%Y-%m}",
+        tytul=f"Wpłata PIT albo ryczałtu za {dzien:%m.%Y}: brak profilu",
+        zdanie=(
+            f"Wpłata za {dzien:%m.%Y} zależy od formy opodatkowania i sposobu wpłat z profilu, a profilu "
+            f"na {dzien:%d.%m.%Y} nie ma. Program nie wie, czy wpłata jest miesięczna czy kwartalna "
+            "ani jaką ma nazwę, więc terminu nie wstawia."
+        ),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa=_NAPRAWA_PROFILU,
+    )
+
+
+def _brak_zeznania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, koniec: date | None
+) -> _BrakTerminu | None:
+    """Brak profilu na 1 stycznia roku zeznania: program nie wie, czy zeznanie to PIT-36L, PIT-36 czy
+    PIT-28, i nie wstawia pozycji zeznania za domyślny wzór. `None`, gdy zeznanie jest znane albo
+    rok leży po zakończeniu działalności (wtedy zeznania nie ma)."""
+    rok = terminarz_model.rok_zeznania_nastepnego(dzisiaj)
+    if koniec is not None and rok > koniec.year:
+        return None
+    if _forma_zeznania(cfg, conn, dzisiaj) is not None:
+        return None
+    return _BrakTerminu(
+        identyfikator=f"termin:zeznanie-forma:{rok}",
+        tytul=f"Zeznanie roczne za {rok}: brak profilu, nie wiadomo, który wzór",
+        zdanie=(
+            f"Zeznanie roczne za {rok} r.: brak profilu podatkowego na 1 stycznia {rok} "
+            "(albo na początek działalności), więc program nie wie, czy to PIT-36L, PIT-36 czy PIT-28. "
+            "Pozycji zeznania nie wstawia, dopóki forma nie jest znana."
+        ),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa=_NAPRAWA_PROFILU,
     )
 
 
@@ -1673,8 +1825,8 @@ def uwaga_terminow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     programu, który ma być widoczny na ekranie, a nie zamilczany pustym
     miejscem (reguła twarda 5)."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        brak = _termin_jpk_kpir(cfg, conn, dzisiaj)[1]
-        return brak.zdanie if brak is not None else ""
+        braki = _braki_toru_kpir(cfg, conn, dzisiaj)
+        return " ".join(brak.zdanie for brak in braki)
     return " ".join(brak.zdanie for brak in _terminy_spolki(cfg, conn, dzisiaj)[1])
 
 
@@ -1977,14 +2129,25 @@ def _pozycje_towarzyszace(
     DATY — powód niepełnej listy dostaje osobno, jednym zdaniem z
     `uwaga_terminow`."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        brak = _termin_jpk_kpir(cfg, conn, dzisiaj)[1]
-        return () if brak is None else (_pozycja_braku_terminu(brak),)
+        return tuple(_pozycja_braku_terminu(b) for b in _braki_toru_kpir(cfg, conn, dzisiaj))
     braki = _terminy_spolki(cfg, conn, dzisiaj)[1]
     pozycje = [_pozycja_braku_terminu(b) for b in braki]
     otwarta = uslugi_likwidacja.stan(conn)
     if otwarta is not None:
         pozycje.extend(_obowiazki_likwidacji_bez_terminu(otwarta))
     return tuple(pozycje)
+
+
+def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[_BrakTerminu]:
+    """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak profilu na
+    zeznanie roczne i brak profilu na wpłatę zaliczki albo ryczałtu."""
+    brak_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1]
+    braki = [
+        _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
+        _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
+        None if brak_wplaty is None else _brak_wplaty(brak_wplaty),
+    ]
+    return [b for b in braki if b is not None]
 
 
 def _obowiazki_likwidacji_bez_terminu(otwarta: uslugi_likwidacja.Likwidacja) -> tuple[PozycjaSkrzynki, ...]:
@@ -2494,6 +2657,10 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_NISKI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_SREDNI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_WYSOKI,
+        # Przeciętne wynagrodzenie IV kw. liczy składkę zdrowotną ryczałtu JDG i składkę wspólnika. Wspólnik
+        # wymaga kartoteki JDG, więc to forma osoby fizycznej; klucz roczny nie trafia do kluczy wspólnych,
+        # które są bezterminowe.
+        rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_STAWKA_EMERYTALNA,
@@ -2539,6 +2706,8 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_ART38AE_PROG_GRUPY_EURO,
         rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,
         rejestr_regul.CIT_PROG_NIE_WPLACANIA_ZALICZKI,
         rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
@@ -3840,6 +4009,9 @@ def _pozycje_formy_opodatkowania(
     dostaje pozycji — jej decyzją jest kartoteka CIT (źródło niżej)."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzisiaj)
+    if profil is not None and profil.forma_opodatkowania == "ryczalt":
+        return _pozycja_oswiadczenia_ryczaltu(cfg, conn, dzisiaj)
     miesiac = uslugi_kontrole.miesiac_pierwszego_przychodu(conn, rok=dzisiaj.year)
     if miesiac is None:
         return ()
@@ -3858,32 +4030,47 @@ def _pozycje_formy_opodatkowania(
     miesiac_przychodu = (
         f"{uslugi_kontrole.MIESIAC_DOPELNIK[int(miesiac[5:7]) - 1]} {miesiac[:4]} r."
     )
+    if _wyjscie_z_ryczaltu(cfg, conn, dzisiaj.year):
+        # Wybór ryczałtu z art. 9 ust. 1 ustawy o ryczałcie obowiązuje w kolejnych latach, dopóki nie
+        # złożono rezygnacji (art. 9 ust. 1b), więc termin rezygnacji i wyboru liniowego to ten sam termin.
+        tytul = "Termin rezygnacji z ryczałtu albo wyboru formy liniowej (art. 9 ust. 1b ustawy o ryczałcie)"
+        podstawa = (
+            "Art. 9 ust. 1b ustawy o ryczałcie: wybór ryczałtu obowiązuje także w kolejnych latach, "
+            "chyba że rezygnację z ryczałtu albo oświadczenie o wyborze formy liniowej (art. 9a ust. 2 "
+            "ustawy o PIT) złoży się w terminie z art. 9 ust. 1 ustawy o ryczałcie: do 20. dnia miesiąca "
+            "następującego po miesiącu pierwszego przychodu w roku podatkowym, albo do końca roku, gdy "
+            "pierwszy przychód przypada w grudniu. "
+        )
+        zamkniecie = "Program liczy zaliczki wg formy z profilu, a oświadczenie składa się poza programem."
+    else:
+        tytul = "Termin oświadczenia o wyborze formy liniowej (art. 30c)"
+        podstawa = (
+            "Art. 9a ust. 2 ustawy o PIT: oświadczenie o wyborze "
+            "opodatkowania na zasadach art. 30c (formy liniowej) "
+            "składa się do 20. dnia miesiąca następującego po "
+            "miesiącu pierwszego przychodu w roku podatkowym, albo "
+            "do końca roku podatkowego, gdy pierwszy przychód "
+            "przypada w grudniu; w tym samym terminie można też "
+            "zrezygnować z liniowego (art. 9a ust. 2a). "
+        )
+        zamkniecie = "Program liczy zaliczki wg formy z profilu (skala i liniowy), oświadczeń nie składa."
     return (
         PozycjaSkrzynki(
             identyfikator=f"kontrola:forma-opodatkowania:{ustawowy.year}",
             kategoria="Do decyzji",
             waga="Średni",
-            tytul="Termin oświadczenia o wyborze formy liniowej (art. 30c)",
+            tytul=tytul,
             zdanie=(
-                "Art. 9a ust. 2 ustawy o PIT: oświadczenie o wyborze "
-                "opodatkowania na zasadach art. 30c (formy liniowej) "
-                "składa się do 20. dnia miesiąca następującego po "
-                "miesiącu pierwszego przychodu w roku podatkowym, albo "
-                "do końca roku podatkowego, gdy pierwszy przychód "
-                "przypada w grudniu; w tym samym terminie można też "
-                "zrezygnować z liniowego (art. 9a ust. 2a). Pierwszy "
-                "przychód z ksiąg: "
-                f"{miesiac_przychodu}, więc termin ustawowy to "
-                f"{ustawowy.strftime('%d.%m.%Y')}"
+                podstawa
+                + f"Pierwszy przychód z ksiąg: {miesiac_przychodu}, więc termin ustawowy to "
+                + f"{ustawowy.strftime('%d.%m.%Y')}"
                 + (
                     f", przesunięty na {termin.strftime('%d.%m.%Y')}, bo "
                     "termin ustawowy przypadał w dzień wolny"
                     if termin != ustawowy
                     else ""
                 )
-                + ". Program liczy zaliczki wg zaimplementowanych form "
-                "(skala i liniowy), ryczałtu nie liczy, oświadczeń nie "
-                f"składa.{dopisek_formy}"
+                + f". {zamkniecie}{dopisek_formy}"
             ),
             termin=termin,
             termin_tekst=_termin_tekst(termin, dzisiaj),
@@ -3894,6 +4081,84 @@ def _pozycje_formy_opodatkowania(
                 f"{_okres_z_daty(dzisiaj)} — wyliczenie w bieżącej formie; "
                 "oświadczenie złóż w urzędzie poza programem."
             ),
+        ),
+    )
+
+
+def _forma_na_1_stycznia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str | None:
+    """Forma z profilu na 1 stycznia `rok`, a gdy działalność zaczęła się później, na jej dzień
+    rozpoczęcia. `None`, gdy profilu nie ma."""
+    profil = _profil_okresu(cfg, conn, f"{rok}-01")
+    return profil.forma_opodatkowania if profil is not None else None
+
+
+def _forma_na_koniec_roku(conn: sqlite3.Connection, rok: int) -> str | None:
+    """Forma z profilu na 31 grudnia `rok` albo `None`, gdy profilu nie ma."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, 12, 31))
+    return profil.forma_opodatkowania if profil is not None else None
+
+
+def _wejscie_na_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> bool:
+    """Ryczałt zaczyna obowiązywać w `rok`: profil na 1 stycznia to ryczałt, a na koniec roku
+    poprzedniego innej formy albo go nie ma. Wybór z art. 9 ust. 1 ustawy o ryczałcie obowiązuje w
+    kolejnych latach (art. 9 ust. 1b), więc w następnych latach na ryczałcie oświadczenia już nie ma."""
+    return (
+        _forma_na_1_stycznia(cfg, conn, rok) == "ryczalt"
+        and _forma_na_koniec_roku(conn, rok - 1) != "ryczalt"
+    )
+
+
+def _wyjscie_z_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> bool:
+    """Ryczałt kończy się w `rok`: profil na 1 stycznia to inna forma, a na koniec roku poprzedniego
+    był ryczałt. Wtedy rezygnacja z ryczałtu i wybór formy liniowej mają ten sam termin."""
+    forma = _forma_na_1_stycznia(cfg, conn, rok)
+    return forma is not None and forma != "ryczalt" and _forma_na_koniec_roku(conn, rok - 1) == "ryczalt"
+
+
+def _pozycja_oswiadczenia_ryczaltu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Termin oświadczenia o wyborze ryczałtu (art. 9 ust. 1 ustawy o ryczałcie), kontrolka 17 dla
+    formy ryczałtu. Pozycja jest tylko w roku, w którym ryczałt zaczyna obowiązywać. Pierwszy
+    przychód czyta się z ewidencji ryczałtu; bez przychodu w roku termin nie istnieje i pozycji nie
+    ma (reguła twarda 5)."""
+    if not _wejscie_na_ryczalt(cfg, conn, dzisiaj.year):
+        return ()
+    miesiac = uslugi_ryczalt.miesiac_pierwszego_przychodu(conn, rok=dzisiaj.year)
+    if miesiac is None:
+        return ()
+    ustawowy = podatki_ryczalt.termin_oswiadczenia_o_ryczalcie(miesiac)
+    termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+    if termin < dzisiaj:
+        return ()
+    miesiac_przychodu = (
+        f"{uslugi_kontrole.MIESIAC_DOPELNIK[int(miesiac[5:7]) - 1]} {miesiac[:4]} r."
+    )
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:forma-opodatkowania:{ustawowy.year}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="Termin oświadczenia o wyborze ryczałtu (art. 9 ust. 1)",
+            zdanie=(
+                "Art. 9 ust. 1 ustawy o ryczałcie: oświadczenie o wyborze ryczałtu składa się "
+                "do 20. dnia miesiąca następującego po miesiącu pierwszego przychodu w roku "
+                "podatkowym, a gdy pierwszy przychód przypadł w grudniu, do końca roku. "
+                f"Pierwszy przychód w ewidencji: {miesiac_przychodu}, więc termin ustawowy to "
+                f"{ustawowy.strftime('%d.%m.%Y')}"
+                + (
+                    f", przesunięty na {termin.strftime('%d.%m.%Y')}, bo "
+                    "termin ustawowy przypadał w dzień wolny"
+                    if termin != ustawowy
+                    else ""
+                )
+                + ". Program liczy ryczałt wg profilu, oświadczenia nie składa."
+            ),
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="Forma opodatkowania",
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa="oświadczenie złóż w urzędzie skarbowym poza programem.",
         ),
     )
 

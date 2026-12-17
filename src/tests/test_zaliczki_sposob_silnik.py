@@ -156,7 +156,14 @@ def test_kwartalne_liniowy_za_pierwszy_kwartal_2027_to_5700_zl(conn):
     assert wyniki["2027-01"].zaliczka_biezaca == Decimal("0")
     assert wyniki["2027-02"].zaliczka_biezaca == Decimal("0")
     assert wyniki["2027-03"].zaliczka_biezaca == Decimal("5700")
-    termin, _ = terminarz_model.najblizsza_zaliczka_kwartalna(date(2027, 3, 1))
+    # Zaliczka za I kwartał 2027 (okres 2027-03) płatna 20.04.2027 (art. 44 ust. 6 PIT).
+    termin = next(
+        t.data
+        for okres, t in terminarz_model.wystapienia(
+            date(2027, 3, 1), date(2027, 5, 1), terminarz_model.REGULA_ZALICZKA_PIT
+        )
+        if okres == "2027-03"
+    )
     assert termin == date(2027, 4, 20)
 
 

@@ -19,7 +19,6 @@ import pytest
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.podatki import ryczalt
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_ZUS_PLATNIKA
@@ -37,8 +36,8 @@ def _wspolnik_od_wrzesnia(conn, tytul: str | None) -> None:
 
 
 @pytest.fixture
-def przecietne_2026(monkeypatch):
-    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2026, Decimal("9000"))
+def przecietne_2026(przecietne_iv_kw):
+    przecietne_iv_kw(2026, Decimal("9000"))
 
 
 def _sprawdz_xsd(wynik) -> None:

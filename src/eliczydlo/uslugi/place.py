@@ -1843,7 +1843,7 @@ def _licz_pozycje(
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
-    ryczalt = umowa.rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= stawki.ryczalt_zlecenia_prog
+    ryczalt = obliczenia.czy_ryczalt_zlecenia(umowa.rodzaj, przychod, stawki.ryczalt_zlecenia_prog)
     if ryczalt and zasilek_platnika:
         raise NieprawidloweDaneError(
             f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, a w tej samej "
@@ -5102,6 +5102,29 @@ def zapisz_pit4r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisi
     return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 
+def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
+    """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`,
+    według miesiąca wypłaty. Pozycja idzie ryczałtem według tej samej reguły co przy liczeniu listy,
+    a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
+    sumy: dict[int, Decimal] = {}
+    for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
+        prog = rejestr_regul.wartosc(
+            rejestr_regul.RYCZALT_ZLECENIA_PROG, date.fromisoformat(poz.miesiac_naleznosci + "-01")
+        )
+        if obliczenia.czy_ryczalt_zlecenia(poz.rodzaj, poz.brutto, prog):
+            miesiac = poz.data_wyplaty.month
+            sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
+    return sumy
+
+
+def _podwojne_zrodlo(rok: int, miesiac: int) -> NieprawidloweDaneError:
+    return NieprawidloweDaneError(
+        f"Za miesiąc {miesiac:02d}.{rok} r. jest zatwierdzona lista płac z ryczałtem 12 % (wiersz 6 bierze "
+        "kwotę z tej listy). Ręczny wpis tego wiersza byłby drugim źródłem tej samej kwoty.",
+        kod="place.pit8ar_podwojne_zrodlo",
+    )
+
+
 def wpisz_przychod_pit8ar(
     conn: sqlite3.Connection,
     *,
@@ -5115,7 +5138,8 @@ def wpisz_przychod_pit8ar(
 
     Odmowa, gdy rok jest przed 2024 (wzór 14), wiersz nie jest obsługiwany, miesiąc jest spoza
     1-12, kwota ujemna albo ma więcej niż dwa miejsca po przecinku. Ponowny wpis tego samego
-    wiersza i miesiąca zastępuje poprzedni."""
+    wiersza i miesiąca zastępuje poprzedni. Wiersz 6 przy zatwierdzonej liście z ryczałtem za ten
+    miesiąc odmawia: kwotę daje lista, a ręczny wpis byłby drugim źródłem."""
     if rok < podatki_pit8ar.ROK_PIERWSZY:
         raise NieprawidloweDaneError(
             f"PIT-8AR za {rok} r. nie ma wzoru w programie: wzór 14 stosuje się od dochodów 2024 r.",
@@ -5124,7 +5148,7 @@ def wpisz_przychod_pit8ar(
     if wiersz not in podatki_pit8ar.WIERSZE:
         raise NieprawidloweDaneError(
             f"Wiersz {wiersz} PIT-8AR program nie wypełnia: ma stawkę w rejestrze reguł tylko dla "
-            f"wierszy {', '.join(map(str, podatki_pit8ar.WIERSZE))} (art. 30a ust. 1 pkt 1-4 ustawy o PIT).",
+            f"wierszy {', '.join(map(str, podatki_pit8ar.WIERSZE))} (art. 30 ust. 1 pkt 5a i art. 30a ust. 1 pkt 1-4 ustawy o PIT).",
             kod="place.pit8ar_wiersz",
         )
     if not 1 <= miesiac <= 12:
@@ -5137,6 +5161,8 @@ def wpisz_przychod_pit8ar(
         raise NieprawidloweDaneError(
             "Kwota przychodu w PIT-8AR ma więcej niż dwa miejsca po przecinku.", kod="place.pit8ar_kwota"
         )
+    if wiersz == podatki_pit8ar.WIERSZ_ZLECEN and miesiac in _ryczalt_zlecen_miesiecy(conn, rok):
+        raise _podwojne_zrodlo(rok, miesiac)
     with operacja(conn, kontekst), transakcja(conn):
         place_pit8ar.zapisz_przychod(conn, rok, wiersz, miesiac, kwota)
         dziennik.zapisz(
@@ -5148,12 +5174,14 @@ def wpisz_przychod_pit8ar(
 
 
 def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
-    """Plik PIT-8AR za `rok` z wpisanych przychodów (wiersze 14-17).
+    """Plik PIT-8AR za `rok`: wiersz 6 z zatwierdzonych list, wiersze 14-17 z wpisanych przychodów.
 
-    Zwraca `(xml, wydruk kontrolny)`. Podatek wiersza liczy się z ze stawki z rejestru reguł
-    obowiązującej w miesiącu wypłaty i zaokrągla do złotego, a wynagrodzenie płatnika z tego
-    samego miesiąca. Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok),
-    nie ma żadnego wpisu za rok albo brakuje danych podmiotu lub kodu urzędu skarbowego."""
+    Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze przychód z zatwierdzonych list z ryczałtem,
+    pozostałe wiersze z wpisów. Podatek wiersza liczy się z stawki z rejestru reguł obowiązującej
+    w miesiącu wypłaty i zaokrągla do złotego, a wynagrodzenie płatnika z tego samego miesiąca.
+    Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok), nie ma żadnego
+    wpisu ani listy za rok, wpis wiersza 6 i lista z ryczałtem za ten sam miesiąc się powtarzają, albo
+    brakuje danych podmiotu lub kodu urzędu skarbowego."""
     if dzisiaj < date(rok + 1, 1, 1):
         raise NieprawidloweDaneError(
             f"Rok {rok} się nie skończył (dziś {dzisiaj.strftime('%d.%m.%Y')}). PIT-8AR wykazuje "
@@ -5161,7 +5189,8 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
             kod="place.pit8ar",
         )
     przychody = place_pit8ar.przychody_roku(conn, rok)
-    if not przychody:
+    ryczalt = _ryczalt_zlecen_miesiecy(conn, rok)
+    if not przychody and not ryczalt:
         raise NieprawidloweDaneError(
             f"Nie wpisano przychodów PIT-8AR za {rok} r.: nie ma czego wykazać.", kod="place.pit8ar"
         )
@@ -5172,8 +5201,20 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
                 f"W bazie jest przychód w wierszu {wiersz}, którego program nie wypełnia.",
                 kod="place.pit8ar_wiersz",
             )
-        stawka = rejestr_regul.wartosc(rejestr_regul.PIT_ZRYCZALT_30A_STAWKA, date(rok, miesiac, 1))
+        if wiersz == podatki_pit8ar.WIERSZ_ZLECEN and miesiac in ryczalt:
+            raise _podwojne_zrodlo(rok, miesiac)
+        klucz = (
+            rejestr_regul.RYCZALT_ZLECENIA_STAWKA
+            if wiersz == podatki_pit8ar.WIERSZ_ZLECEN
+            else rejestr_regul.PIT_ZRYCZALT_30A_STAWKA
+        )
+        stawka = rejestr_regul.wartosc(klucz, date(rok, miesiac, 1))
         podatki[wiersz][miesiac - 1] = int(podatki_pit8ar.wiersz_pit8ar(kwota, stawka).podatek)
+    for miesiac, przychod in ryczalt.items():
+        stawka = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_STAWKA, date(rok, miesiac, 1))
+        podatki[podatki_pit8ar.WIERSZ_ZLECEN][miesiac - 1] = int(
+            podatki_pit8ar.wiersz_pit8ar(przychod, stawka).podatek
+        )
     wynagrodzenia = [
         _wynagrodzenie_platnika(
             sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE),

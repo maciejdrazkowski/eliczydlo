@@ -268,6 +268,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_zakup_zagraniczny",
     "odlicz_strate_cit8",
     "odpowiedz_cit8",
+    "ustaw_dzialalnosc_art38ae_cit",
     "zapisz_dokument_wewnetrzny",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -319,6 +320,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zdarzenie_podmiotu",
     "przyjmij_srodek_trwaly",
     "rozstrzygnij_probe_ksef_recznie",
+    "zadeklaruj_przypadek_offline",
     "rozstrzygnij_rozjazd_salda_bankowy",
     "skoryguj_przychod_ryczalt",
     "sprawdz_aktualizacje_programu",
@@ -455,11 +457,14 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Kurs euro małego podatnika z NBP: sieć po stronie serwera, okno przesyła tylko rok.
     "potwierdz_kurs_malego_podatnika": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "potwierdz_stawke_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "zapisz_kurs_roku_art38ae_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_rachunek_dostawcy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_kontrahenta_gus": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_vies_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "rozstrzygnij_probe_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
+    "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Wniosek o certyfikat KSeF: siec jak pull i wysylka wychodzi z serwera,
     # certyfikat z kluczem trafia do sekretow podmiotu na serwerze.
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
@@ -538,6 +543,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_formularza",
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
+        "wykonaj_ksef_dosylke",
         "wyslij_jpk_v7k",
         "wystaw_zaliczke_z_formularza",
         "koryguj_fakture_z_formularza",

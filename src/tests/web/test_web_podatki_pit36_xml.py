@@ -1,10 +1,11 @@
 """Zeznanie PIT-36(32) XML na stronie: ulgi (migracja 0218) i plik zeznania.
 
 `POST /podatki/pit36-xml/ulga` i `.../ulga/usun` wołają te same funkcje co CLI
-`podatki pit36-ulgi` i okno (`dodaj_ulge_pit36`, `usun_ulge_pit36`); `POST
-/podatki/pit36-xml` zapisuje plik zeznania (`zapisz_xml_pit36`). Każdy test
-mutujący sprawdza skutek w bazie albo na dysku, a odmowa domeny to 409 bez
-zapisu.
+`podatki pit36-ulgi` i okno (`dodaj_ulge_pit36`, `usun_ulge_pit36`), a każdy zapis
+ulgi trafia do `dziennik_zdarzen` (`ulga_pit36_dodana`, `ulga_pit36_usunieta`).
+`POST /podatki/pit36-xml` zapisuje plik zeznania (`zapisz_xml_pit36`). Test mutujący
+sprawdza wiersz w bazie, na dysku albo liczbę wpisów dziennika; odmowa domeny to
+409 bez wiersza i bez wpisu w dzienniku.
 """
 
 from __future__ import annotations
@@ -28,6 +29,12 @@ def _zbieg_tytulow(baza_ksiegowa):
 
 def _post(klient, csrf, sciezka, token=TOKEN, **pola):
     return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def _wpisy_dziennika(baza_ksiegowa, operacja: str) -> int:
+    return baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)
+    ).fetchone()[0]
 
 
 def _dziecko(**zmiany):
@@ -63,6 +70,7 @@ def test_dziecko_zapisuje_sie_w_tabeli_i_wraca_na_strone(klient, csrf_sesji, baz
         "SELECT imie, miesiace, odlicza FROM zeznanie_pit36_dziecko WHERE rok = ?", (int(ROK),)
     ).fetchall()
     assert wiersze == [("Jan", 12, "podatnik")]
+    assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_dodana") == 1
 
 
 @pokrywa_mutacje("dodaj_ulge_pit36")
@@ -93,6 +101,8 @@ def test_wplaty_ikze_ponad_limit_odmawiaja_i_nie_zapisuja_nadwyzki(klient, csrf_
         "SELECT COUNT(*) FROM zeznanie_pit36_ikze_wplata WHERE rok = ?", (int(ROK),)
     ).fetchone()[0]
     assert liczba == 1
+    # Odmowa nie zostawia wpisu: w dzienniku jest tylko pierwsza, przyjęta wpłata.
+    assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_dodana") == 1
 
 
 @pokrywa_mutacje("usun_ulge_pit36")
@@ -120,6 +130,7 @@ def test_usuniecie_darowizny_kasuje_wiersz(klient, csrf_sesji, baza_ksiegowa):
         "SELECT COUNT(*) FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
     ).fetchone()[0]
     assert pozostalo == 0
+    assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_usunieta") == 1
 
 
 @pokrywa_mutacje("zapisz_xml_pit36")

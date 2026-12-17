@@ -67,6 +67,10 @@ MAPA: dict[str, Wpis] = {
     "zadekretuj_fakture_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
+    # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
+    "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
+    # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
+    "zadeklaruj_przypadek_offline": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
@@ -278,6 +282,8 @@ MAPA: dict[str, Wpis] = {
     "ujmij_zly_dlug": Wpis("cit", "5c"),
     "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),
     "potwierdz_stawke_cit": Wpis("cit", "5c"),
+    "ustaw_dzialalnosc_art38ae_cit": Wpis("cit", "5c"),
+    "zapisz_kurs_roku_art38ae_cit": Wpis("cit", "5c"),
     # Zeznanie CIT-8 na ekranie „Podatek CIT” (etap 4): okno, strona i CLI wołają te same funkcje.
     "odpowiedz_cit8": Wpis("cit", "4"),
     "zapisz_xml_cit8": Wpis("cit", "4"),

@@ -23,7 +23,6 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul as rr
-from eliczydlo.podatki import ryczalt
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -72,9 +71,9 @@ def _zxsd_ok(cfg, plik) -> None:
     assert wynik.ok, wynik.bledy
 
 
-def test_skladka_zdrowotna_wspolnika_to_9_procent_przecietnego_bez_skladki_jdg(tmp_path, conn, monkeypatch):
+def test_skladka_zdrowotna_wspolnika_to_9_procent_przecietnego_bez_skladki_jdg(tmp_path, conn, przecietne_iv_kw):
     """Podstawa z fikstury 9 000,00 zł: 9 000,00 × 100 % × 9 % = 810,00 zł za marzec 2027. JDG zostaje z jednym okresem."""
-    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))
+    przecietne_iv_kw(2027, Decimal("9000"))
     uid = _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
     conn.commit()
@@ -88,15 +87,17 @@ def test_skladka_zdrowotna_wspolnika_to_9_procent_przecietnego_bez_skladki_jdg(t
     assert len(podatki_ubezpieczenie.okresy_osoby(conn, uid)) == 1
 
 
-def test_skladka_wspolnika_bez_wartosci_na_rok_odmawia(tmp_path, conn):
+def test_skladka_wspolnika_bez_wartosci_na_rok_odmawia(tmp_path, conn, przecietne_iv_kw):
     """Brak kwoty przeciętnego wynagrodzenia na 2027 r.: odmowa, a nie wartość z innego roku."""
+    przecietne_iv_kw(2027, None)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
     conn.commit()
 
     with pytest.raises(PodatkiError) as odmowa:
         podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 3, 1))
-    assert odmowa.value.kod == "ryczalt.brak_przecietnego_wynagrodzenia"
+    assert odmowa.value.kod == "podatki.brak_reguly"
+    assert rr.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW in str(odmowa.value)
 
 
 def test_procent_przecietnego_wspolnika_jest_w_rejestrze_z_podstawa(tmp_path):
@@ -256,8 +257,8 @@ def test_usluga_zapisu_okresu_wpisuje_dziennik_i_odmawia_bez_kpir(tmp_path, conn
         )
 
 
-def test_opis_skladki_podaje_kwote_i_odrebnosc_od_jdg(tmp_path, conn, monkeypatch):
-    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))
+def test_opis_skladki_podaje_kwote_i_odrebnosc_od_jdg(tmp_path, conn, przecietne_iv_kw):
+    przecietne_iv_kw(2027, Decimal("9000"))
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
     conn.commit()
