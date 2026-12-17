@@ -230,7 +230,7 @@ POWOD_BLAD_ODCZYTU = (
 
 class _DialogKalendarza(QDialog):
     """Zakres dat eksportu kalendarza (.ics). Domyślnie BIEŻĄCY rok: terminy
-    rozrzucone są po całym roku (JPK co miesiąc, PIT-36L wiosną, spis z
+    rozrzucone są po całym roku (JPK co miesiąc, zeznanie roczne wiosną, spis z
     natury w grudniu), więc miesiąc byłby eksportem na pół gwizdka. Zakres
     sprawdza dopiero funkcja usługowa (`uslugi.kalendarz.zapisz_kalendarz`):
     „od" po „do" to odmowa z komunikatem, nie cisza."""

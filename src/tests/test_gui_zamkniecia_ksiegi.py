@@ -1,0 +1,246 @@
+"""Okres obrotowy spółki na ekranie „Zamknięcia" (tylko księgi handlowe).
+
+Okno zapisuje przez te same funkcje co CLI (`ksiegi okres otworz`, `ksiegi zamknij`,
+`ksiegi wynik-rozlicz`) i co strona (`klienci/polecenia.py`). Testy idą przez prawdziwy
+`WatekBazy`, a skutek mierzą w bazie: wiersz okresu, wiersz `zamkniecie_okresu` z pieczęcią,
+dekret na 860 i przeniesienie salda na 801 pod datą uchwały. Sekcja nie pojawia się dla KPiR.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+from decimal import Decimal
+
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QDialog
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui.screens import zamkniecia as ekran_modul
+from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+
+ROK = 2026
+_WYNIK = Decimal("600.00")  # przychody 1000,00 netto minus usługa obca 400,00 netto
+
+
+def _cfg(tmp_path, *, forma: str, nip: str) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa firma", "nip": nip, "forma_prawna": forma},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _zasiej_spolke(conn) -> None:
+    """Okres 2026 spółki z planem kont, polityką, bilansem otwarcia i trzema dekretami
+    (ten sam scenariusz co `test_ksiegi_zamkniecie.py::spolka`): wynik 600,00 zł na 860."""
+    kontekst = kontekst_testowy("zasiew okresu spółki", nip=NIP_TESTOWY_SPOLKA)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa=str(ROK),
+        data_od=date(ROK, 1, 1),
+        data_do=date(ROK, 12, 31),
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(ROK, 1, 1),
+        uchwala_data=date(ROK - 1, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        pozycje=[
+            uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer="130", strona="Wn", kwota=Decimal("5000.00")),
+            uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=Decimal("5000.00")),
+        ],
+    )
+
+    def dekret(dzien: date, opis: str, pozycje: list[tuple[str, str, str]]) -> None:
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst,
+            data_operacji=dzien,
+            data_zaksiegowania=dzien,
+            opis=opis,
+            pozycje=[PozycjaDekretu(konto_numer=k, strona=s, kwota=Decimal(kw)) for k, s, kw in pozycje],
+        )
+
+    dekret(date(ROK, 3, 10), "Faktura sprzedaży 1/2026", [("200", "Wn", "1230.00"), ("700", "Ma", "1000.00"), ("221", "Ma", "230.00")])
+    dekret(date(ROK, 4, 5), "Faktura zakupu, usługa obca", [("402", "Wn", "400.00"), ("222", "Wn", "92.00"), ("210", "Ma", "492.00")])
+    dekret(date(ROK, 5, 20), "Wpłata odbiorcy", [("130", "Wn", "1230.00"), ("200", "Ma", "1230.00")])
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, *, forma: str, nip: str, przygotuj=None):
+    """Wzorzec z `test_gui_polityka.py`: dane zakładane PRZED startem wątku, przez krótkotrwałe
+    połączenie, które zamyka się przed `watek.start()`."""
+    cfg = _cfg(tmp_path, forma=forma, nip=nip)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup, nip=nip, nazwa="Testowa")
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+def _z_dysku(sciezka_bazy, odczyt):
+    """Stan bazy świeżym, krótkotrwałym połączeniem: wątek roboczy jest właścicielem swojego
+    połączenia, więc test go nie odpytuje (wzorzec `test_gui_zamkniecia.py::_z_dysku`)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return odczyt(conn)
+    finally:
+        conn.close()
+
+
+def _wybierz_okres(ekran: EkranZamkniecia, nazwa: str) -> int:
+    """Ustawia listę na okres o tej nazwie i oddaje jego identyfikator."""
+    for indeks in range(ekran._combo_okres.count()):
+        if ekran._combo_okres.itemText(indeks).startswith(f"{nazwa} ("):
+            ekran._combo_okres.setCurrentIndex(indeks)
+            return int(ekran._combo_okres.itemData(indeks))
+    raise AssertionError(f"brak okresu {nazwa} na liście")
+
+
+def _saldo(zestawienie, konto: str) -> Decimal:
+    for wiersz in zestawienie.wiersze:
+        if wiersz.konto_numer == konto:
+            return wiersz.saldo
+    return Decimal("0")
+
+
+def test_sekcja_okresu_jest_tylko_dla_ksiag_handlowych(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, forma="jdg", nip=NIP_TESTOWY)
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        assert not ekran._ksiegi_handlowe
+        assert ekran._sekcja_ksiegi.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_sekcja_okresu_widoczna_dla_spolki(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_spolke
+    )
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        assert ekran._ksiegi_handlowe
+        assert not ekran._sekcja_ksiegi.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_spolke
+    )
+    komunikaty: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
+    monkeypatch.setattr(
+        ekran_modul._PotwierdzZamkniecieOkresuDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        okres_2026 = _wybierz_okres(ekran, str(ROK))
+
+        # 1. Otwarcie okresu 2027 przez formularz okna.
+        ekran._pole_nazwa_okresu.setText(str(ROK + 1))
+        ekran._pole_od.setDate(QDate(ROK + 1, 1, 1))
+        ekran._pole_do.setDate(QDate(ROK + 1, 12, 31))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OTWORZ_OKRES, timeout=5000):
+            ekran._przycisk_otworz_okres.click()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 3, timeout=5000)
+        okres_2027 = _wybierz_okres(ekran, str(ROK + 1))
+        assert okres_2027 != okres_2026
+        assert _z_dysku(
+            sciezka_bazy,
+            lambda c: c.execute("SELECT status FROM okres_obrotowy WHERE id = ?", (okres_2027,)).fetchone()[0],
+        ) == "otwarty"
+
+        # 2. Zamknięcie okresu 2026: pieczęć w bazie i w komunikacie, wynik na 860.
+        okres_2026 = _wybierz_okres(ekran, str(ROK))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAMKNIJ_OKRES, timeout=5000):
+            ekran._przycisk_zamknij_okres.click()
+        assert _z_dysku(sciezka_bazy, lambda c: ksiegi_zamkniecie.czy_zamkniety(c, okres_2026))
+        pieczec = _z_dysku(
+            sciezka_bazy,
+            lambda c: c.execute(
+                "SELECT suma_kontrolna, dekret_wyniku_id FROM zamkniecie_okresu WHERE okres_id = ?",
+                (okres_2026,),
+            ).fetchone(),
+        )
+        assert pieczec[0].startswith("sha256=") and ";wynik=" in pieczec[0]
+        assert pieczec[1] is not None
+        qtbot.waitUntil(lambda: any(pieczec[0] in str(a[2]) for a in komunikaty), timeout=5000)
+
+        # 3. Rozliczenie wyniku na 801 pod datą uchwały, w okresie 2027 otwartym.
+        ekran._pole_data_uchwaly.setDate(QDate(ROK + 1, 6, 30))
+        ekran._combo_konto.setCurrentIndex(ekran._combo_konto.findData("801"))
+        ekran._pole_opis_wyniku.setText("Uchwała nr 1/2027, zysk na kapitał zapasowy")
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ROZLICZ_WYNIK, timeout=5000):
+            ekran._przycisk_rozlicz_wynik.click()
+        zestawienie = _z_dysku(sciezka_bazy, lambda c: uslugi_ksiegi.obroty_i_salda(c, okres_id=okres_2027))
+        assert _saldo(zestawienie, "860") == Decimal("0")
+        assert _saldo(zestawienie, "801") == -_WYNIK
+        zestawienie.sprawdz()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0

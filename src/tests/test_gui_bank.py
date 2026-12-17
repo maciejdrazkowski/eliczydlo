@@ -285,6 +285,55 @@ def test_dopasuj_automatycznie_z_ekranu_pokazuje_wynik_i_odswieza(
         watek.wait()
 
 
+def _zakup_108g_w_firmie_czynnej(conn: sqlite3.Connection) -> None:
+    """Firma czynna, dostawca czynny w wykazie na 4.01.2027 i płatność 24 600,00 zł z opisem bez numeru KSeF."""
+    from eliczydlo.kontrahenci import cache as kontrahenci_cache
+    from tests.conftest import oznacz_profil_vat
+    from tests.test_bank_108g_status import NIP_A, _zakup
+    from tests.test_bank_dopasowanie import _rachunek_wlasny
+
+    _rachunek_wlasny(conn, "PL00", "PLN")
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip=NIP_A, dzien=date(2027, 1, 4), status_vat="Czynny", request_id="REQ-GUI"
+    )
+    _dodaj_pozycje_wyciagu(conn, data_waluty="2027-01-04", kwota="-24600.00", opis="Przelew za FZ/1")
+
+
+def test_zakup_od_2027_z_uwaga_108g_idzie_do_przejrzenia_z_tytulem(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Firma i dostawca czynni, opis bez numeru KSeF: automat nie zapisuje takiej płatności jako pewnej.
+    Trafia do przejrzenia z dopiskiem art. 108g i gotowym tytułem, który widzi człowiek na ekranie."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zakup_108g_w_firmie_czynnej)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        # Płatność z 4.01.2027 jest w miesiącu 2027-01, więc ekran pokazuje ten miesiąc.
+        ekran._pole_okres.setText("2027-01")
+        ekran._pokaz()
+        qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+
+        wolania = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "information",
+            lambda *a, **k: wolania.append(a) or QMessageBox.StandardButton.Ok,
+        )
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        tekst = ekran._tabela_do_przejrzenia.item(0, 2).text()
+        assert "art. 108g" in tekst
+        assert "tytuł: Za fakturę FZ/1; nr KSeF KSEF-A" in tekst
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _zobowiazanie_eur_w_spolce(cfg: Konfiguracja, conn: sqlite3.Connection, kwota: str) -> None:
     """Spółka z zakupem 1000,00 EUR zadekretowanym po kursie 4,3100 (zobowiązanie 5301,30 zł)
     i pozycją wyciągu z rachunku w złotych o kwocie `kwota`, której rozrachunek jeszcze nie zamknął."""

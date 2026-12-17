@@ -40,7 +40,15 @@ def _podmiot(katalog: Path, forma: str, nip: str) -> Path:
 
 @pytest.fixture
 def jdg(tmp_path: Path) -> Path:
-    return _podmiot(tmp_path / "jdg", "jdg", NIP_TESTOWY)
+    """Jednoosobowa działalność z profilem liniowym: zaliczka PIT dostaje nazwę z formy, a bez profilu
+    program jej nie wpisuje (`uslugi.skrzynka._wplaty_pit_i_ryczaltu`)."""
+    plik = _podmiot(tmp_path / "jdg", "jdg", NIP_TESTOWY)
+    assert main(["--config", str(plik), "podatki", "profil", "zapisz", "--od", "2026-01-01",
+                 "--forma-opodatkowania", "liniowy", "--status-vat", "niezarejestrowany",
+                 "--czestotliwosc-jpk", "miesieczna", "--kod-urzedu-skarbowego", "1471",
+                 "--nazwa-urzedu", "Urząd Skarbowy Testowy",
+                 "--adres-urzedu", "ul. Testowa 1, 00-001 Warszawa"]) == 0
+    return plik
 
 
 @pytest.fixture

@@ -127,7 +127,7 @@ def test_najblizsze_posortowane_i_zawiera_oba_terminy_cykliczne():
 
 
 def _jpk_roczne(od: date, jpk_za_rok: int | None) -> list:
-    przesuwane, nieprzesuwane = roczne_kpir(od, jpk_za_rok=jpk_za_rok)
+    przesuwane, nieprzesuwane = roczne_kpir(od, jpk_za_rok=jpk_za_rok, forma_zeznania=None)
     return najblizsze(
         od,
         reguly_cykliczne=(),
@@ -159,13 +159,13 @@ def test_jpk_kpir_za_2027_przesuwa_niedziele_30_04_2028_przez_swieto():
 
 
 def test_roczne_kpir_bez_roku_jpk_nie_dodaje_terminu_jpk():
-    przesuwane, _ = roczne_kpir(date(2027, 4, 1), jpk_za_rok=None)
+    przesuwane, _ = roczne_kpir(date(2027, 4, 1), jpk_za_rok=None, forma_zeznania=None)
     assert not any("JPK_PKPiR" in opis for _, opis in przesuwane)
 
 
 def test_jpk_kpir_bez_jpk_st_nazywa_tylko_pkpir():
     # Zwolnienie z DU/2026/1695 § 1 pkt 2 znosi JPK_ST za 2026 r., termin 30.04.2027 zostaje.
-    przesuwane, _ = roczne_kpir(date(2027, 4, 1), jpk_za_rok=2026, jpk_st=False)
+    przesuwane, _ = roczne_kpir(date(2027, 4, 1), jpk_za_rok=2026, forma_zeznania=None, jpk_st=False)
     jpk = [(data, opis) for data, opis in przesuwane if "JPK_PKPiR" in opis]
     assert jpk == [(date(2027, 4, 30), "JPK_PKPiR (ryczałt: JPK_EWP) za 2026 r.: wysyłka do urzędu skarbowego")]
 

@@ -163,7 +163,7 @@ def test_brak_danych_konfiguracyjnych_dla_pit36l_pokazuje_komunikat_a_nie_wywala
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._przycisk_pit36l.click()
 
-    qtbot.wait(50)
+    qtbot.waitUntil(lambda: len(wywolania) >= 1, timeout=5000)
     assert len(wywolania) == 1
     assert "remanent" in wywolania[0].lower()
     assert ekran._przycisk_pit36l.isEnabled()

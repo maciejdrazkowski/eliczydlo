@@ -588,7 +588,7 @@ def test_zapytaj_ksef_gdy_proba_juz_rozstrzygnieta_pokazuje_blad_domenowy(
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
         dialog._przycisk_zapytaj.click()
-    qtbot.wait(50)
+    qtbot.waitUntil(lambda: len(okna) >= 1, timeout=5000)
 
     assert len(okna) == 1, "Dokładnie jedno okno błędu domenowego — nie cisza, nie duplikat."
     assert "już" in okna[0] and "rozstrzygnięta" in okna[0]

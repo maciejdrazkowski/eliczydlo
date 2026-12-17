@@ -1290,7 +1290,9 @@ def _dane_platnika(
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
-        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(wynagrodzenie_podstawa),
+        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(
+            wynagrodzenie_podstawa, na_dzien=date(int(okres[:4]), int(okres[5:7]), 1)
+        ),
         cz2=cz2,
     )
 
@@ -1524,11 +1526,32 @@ def _dane_osoby_zgloszenia(osoba: podatki_ubezpieczenie.Ubezpieczony) -> kedu.Os
     )
 
 
+def _sciezka_zgloszenia(cfg: Konfiguracja, *, rodzaj: str, klucz: str, data: date) -> Path:
+    """Miejsce pliku zgłoszenia w `dane/eksport/`: rodzaj, klucz i data, bez PESEL-u w nazwie."""
+    return cfg.sciezka("eksport") / f"{rodzaj}-{klucz}-{data.isoformat()}.xml"
+
+
+def zgloszenie_zlozone(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, klucz: str, data: date
+) -> bool:
+    """Czy plik zgłoszenia o tym rodzaju, kluczu i dacie jest złożony: jego skrót z dysku stoi w rejestrze złożeń
+    jako nieodrzucony. Brak pliku to brak dowodu, więc zgłoszenie uchodzi za niezłożone: program zna tylko to, co
+    sam wytworzył i co człowiek odnotował."""
+    sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, klucz=klucz, data=data)
+    if not sciezka.is_file():
+        return False
+    skrot = hashlib.sha256(sciezka.read_bytes()).hexdigest()
+    return any(
+        z.sha256_pliku == skrot and z.rodzaj == rodzaj and z.status != "odrzucone"
+        for z in uslugi_zlozenia.lista(conn)
+    )
+
+
 def _zapisz_zgloszenie(
     cfg: Konfiguracja, *, rodzaj: str, klucz: str, xml: bytes, kod_tytulu: str, data: date, termin: date | None, dzis: date
 ) -> PlikZgloszeniaKedu:
     """Plik zgłoszenia do `dane/eksport/` pod nazwą z rodzajem, kluczem i datą (bez PESEL-u w nazwie)."""
-    sciezka = cfg.sciezka("eksport") / f"{rodzaj}-{klucz}-{data.isoformat()}.xml"
+    sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, klucz=klucz, data=data)
     _zapisz_atomowo(sciezka, xml)
     return PlikZgloszeniaKedu(
         rodzaj=rodzaj,
@@ -1580,6 +1603,22 @@ def zgloszenie_do_ubezpieczen(
     )
 
 
+def _koniec_tytulu_wlasciciela(cfg: Konfiguracja, z_kartoteki: date | None) -> date | None:
+    """Ostatni dzień tytułu właściciela: data z okresu ubezpieczeń albo koniec działalności z configu
+    (`[dzialalnosc] data_zakonczenia`, wpisywany przy zamknięciu firmy). Obie daty podane i różne to odmowa: program
+    nie wybiera między dwiema datami tego samego końca. Komunikat nie zawiera daty z kartoteki, bo to dane zgłaszanej osoby."""
+    koniec = cfg.data_zakonczenia
+    if koniec is None:
+        return z_kartoteki
+    if z_kartoteki is not None and z_kartoteki != koniec:
+        raise NieprawidloweDaneError(
+            "Koniec okresu ubezpieczenia właściciela w kartotece i data zakończenia działalności w configu są różne: "
+            "popraw jedną z nich, zanim zgłoszenie ZWUA pójdzie do pliku.",
+            kod="zus.zgloszenie_dane",
+        )
+    return koniec
+
+
 def wyrejestrowanie_zwua(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1596,6 +1635,8 @@ def wyrejestrowanie_zwua(
     daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze.
     Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki."""
     osoba, kod, _od, do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    if umowa_id is None and kod_tytulu is None:
+        do = _koniec_tytulu_wlasciciela(cfg, do)
     if do is None:
         raise NieprawidloweDaneError(
             "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
@@ -1747,6 +1788,33 @@ def zgloszenie_zus(
     raise NieprawidloweDaneError(
         f"Rodzaj zgłoszenia {rodzaj!r} nie jest ani ZUA, ZZA, ZWUA, ani ZPA.", kod="zus.zgloszenie_dane"
     )
+
+
+def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
+    """Terminy ZUA z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe_nieprzesuwane`.
+
+    Termin to 7 dni od dnia powstania obowiązku (`obowiazuje_od` umowy, art. 36 ust. 4 u.s.u.s.) i nie przesuwa się na
+    dzień roboczy. Pozycja znika, gdy plik ZUA tej umowy jest odnotowany jako złożony. Umowa bez kodu tytułu (nieodpłatne
+    powołanie, umowa o dzieło) nie ma ZUA. ZUA właściciela JDG nie wchodzi: jego zgłoszenie idzie przez wpis do CEIDG.
+    Terminy minione odpada `najblizsze`, więc stare umowy nie wracają na listę."""
+    wynik: list[tuple[date, str]] = []
+    for umowa in place_kartoteka.lista_umow(conn):
+        if umowa.kod_tytulu is None:
+            continue
+        if zgloszenie_zlozone(
+            cfg, conn, rodzaj="ZUA", klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
+        ):
+            continue
+        wynik.append(
+            kedu.termin_zgloszenia(
+                umowa.obowiazuje_od,
+                f"ZUS ZUA, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): zgłoszenie do ubezpieczeń "
+                "w 7 dni od powstania obowiązku\n"
+                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa.id}; po złożeniu odnotuj "
+                "plik poleceniem `zlozenia dodaj --kanal inny --rodzaj ZUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+            )
+        )
+    return tuple(wynik)
 
 
 def opis_zgloszenia(wynik: PlikZgloszeniaKedu) -> str:
