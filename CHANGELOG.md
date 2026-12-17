@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Informacja o cenach transferowych spółki w skrzynce (art. 11t ust. 1 ustawy o CIT): okres obrotowy ze sprzedażą z podmiotem powiązanym (znacznik TP) dostaje termin koniec 11. miesiąca po końcu okresu, przesuwany na dzień roboczy, z poleceniem sprawdzenia progów z art. 11k ust. 2 i 2a. Pozycja wraca w `rozliczenie skrzynka`, na stronie i w oknie Skrzynka. Sprzedaż z TP poza okresem obrotowym to brak z datą, a spółka bez TP pozycji nie ma. Bez migracji.
 - Obowiązki likwidatorów po otwarciu w skrzynce: otwarcie ksiąg w 15 dni od dnia otwarcia (UoR art. 12 ust. 1 pkt 5), zamknięcie ksiąg w 3 miesiące od dnia otwarcia (UoR art. 12 ust. 2 pkt 6), a bez terminu w ustawie bilans otwarcia i sprawozdania likwidatorów do zatwierdzenia (KSH art. 281), sprawozdanie likwidacyjne, przechowanie ksiąg (KSH art. 288) i zamknięcie ksiąg na dzień zakończenia likwidacji (UoR art. 12 ust. 2 pkt 2).
 - Ogłoszenie o otwarciu likwidacji i wezwaniu wierzycieli (`ksiegi likwidacja ogloszenie --data RRRR-MM-DD`, okno Skrzynka, strona skrzynki): data ogłoszenia (KSH art. 279) wpisywana raz po otwarciu; skrzynka pokazuje najwcześniejszy dzień podziału majątku, dzień po upływie sześciu miesięcy od ogłoszenia (art. 286 § 1 KSH, termin według art. 112 KC), do tego dnia (migracja 0202).
 - Dywidenda i zaliczka wypłacana w okresie likwidacji są odmawiane przed zapisem, z cytatem art. 275 § 2 KSH (`place dywidenda`, okno i strona).
@@ -167,6 +168,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno i strona kartoteki płacowej nie piszą „Brak wpisanej stopy wypadkowej”, gdy do dziewięciu ubezpieczonych stopę daje rozporządzenie (1,67 % z rejestru); formularz stopy podpowiada zakres 0,40 do 8,12 % z rejestru reguł. Tak samo `place stopa-wypadkowa lista`.
 
 - Zeznanie CIT-8 na stronie (`/cit/cit8`): odpowiedzi, straty, odliczenie straty i plik XML przechodzą przez obsługę tokenu operacji jak pozostałe formularze. Powtórka wysłania tego samego formularza pokazuje wynik pierwszego zapisu i nie zapisuje odliczenia drugi raz. Każde pytanie ma własny token. Drugie odliczenie tej straty za ten sam rok nadal odmawia (art. 7 ust. 5 ustawy o CIT).
+- Test parytetu zapisów sprawdza polecenia zapisujące bazy albo pliki w wierszu poleceń: każde ma okno i stronę albo wpis z powodem w `klienci/tylko_cli.py`, a lista znanych luk tylko maleje.
 - Okno Profile podatkowe: przyciski „Kurs euro małego podatnika…” i „Podstawa zaliczek uproszczonych…” przestają kończyć się błędem wywołania. Oba polecenia dostają `cfg` pierwszym argumentem, tak jak pozostałe polecenia wołane przez wątek bazy.
 - Okno zdalne przy kursie euro małego podatnika przesyła tylko rok, a klienta HTTP dokłada serwer. Strona nie pobiera już kursu z NBP w miejscu, bo nie ma sieci.
 - Strona „Kurs euro małego podatnika” nie zwraca kursu w odpowiedzi: zlecenie idzie do kolejki (rodzaj `maly_podatnik_kurs`), a kurs zapisuje worker tą samą funkcją co `maly-podatnik kurs zapisz`. Stan zadania pokazuje się pod formularzem.
