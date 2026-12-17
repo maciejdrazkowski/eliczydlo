@@ -440,6 +440,80 @@ class RegulaZakupuDialog(QDialog):
         return self._checkbox_srodek_trwaly.isChecked()
 
 
+class PotwierdzenieDosylkiDialog(OknoPotwierdzenia):
+    """Potwierdzenie dosyłki wszystkich faktur offline do KSeF. Środowisko
+    przychodzi od wołającego, czyli z ustawień okna, tak samo jak przy
+    pobraniu i wystawieniu. Wysyłka jest nieodwracalna, więc dialog mówi to wprost."""
+
+    def __init__(self, srodowisko: str, parent: QWidget | None = None) -> None:
+        skutki = (
+            f"Środowisko: {srodowisko.upper()}\n"
+            "Wszystkie faktury offline, które czekają na dosyłkę, pójdą do KSeF.\n"
+            "Numer KSeF trafi do kolumny 3 KPiR, a dowód do dziennika zdarzeń."
+        )
+        if srodowisko == "test":
+            skutki += "\nŚrodowisko testowe KSeF: wysyłka nie trafia do produkcyjnego systemu."
+        else:
+            skutki += "\nŚrodowisko produkcyjne: faktury trafią do KSeF nieodwracalnie."
+        super().__init__(
+            parent,
+            "Doślij faktury offline do KSeF",
+            skutki=skutki,
+            napis_potwierdzenia="Doślij do KSeF",
+        )
+
+
+#: Przypadki trybu offline, które okno proponuje (art. 106ne, 106ng, 106nh ustawy o VAT);
+#: usługa sprawdza wybór i odmawia zamiast zgadywać.
+_PRZYPADKI_OFFLINE_OKNO: tuple[tuple[str, str], ...] = (
+    ("awaria", "awaria ogłoszona w Biuletynie Informacji Publicznej (art. 106ne ust. 1)"),
+    ("niedostepnosc", "niedostępność KSeF (art. 106nh)"),
+    ("komunikat", "komunikat w środkach przekazu, bez dosyłki (art. 106ng)"),
+)
+
+
+class PrzypadekOfflineDialog(QDialog):
+    """Przypadek trybu offline i data zakończenia przyczyny zaznaczonej faktury
+    offline. Oba pola startują PUSTE: przypadku ani daty program nie zgaduje
+    (reguła 5). Odmowę (brak obu, data z przyszłości, data przed wystawieniem)
+    daje usługa po zatwierdzeniu, a nie dialog."""
+
+    def __init__(self, numer: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Przypadek trybu offline: {numer}")
+        uklad = QVBoxLayout(self)
+        opis = QLabel(
+            "Przypadek i data zakończenia przyczyny z komunikatu MF ustalają termin "
+            "dosyłki (art. 106nha ustawy o VAT). Pola nie mają wartości domyślnych."
+        )
+        opis.setWordWrap(True)
+        uklad.addWidget(opis)
+
+        self._combo = QComboBox()
+        self._combo.addItem("wybierz", "")
+        for kod, etykieta in _PRZYPADKI_OFFLINE_OKNO:
+            self._combo.addItem(etykieta, kod)
+        self._data = PoleDatyBezWartosciPoczatkowej(self)
+        formularz = QFormLayout()
+        formularz.addRow("Przypadek:", self._combo)
+        formularz.addRow("Data zakończenia przyczyny:", self._data)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz przypadek")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+    def przypadek(self) -> str | None:
+        return self._combo.currentData() or None
+
+    def zakonczono(self) -> date | None:
+        return self._data.wartosc()
+
+
 class PotwierdzenieZmianySrodowiskaDialog(OknoPotwierdzenia):
     """Potwierdzenie przełączenia środowiska KSeF `test`/`prod` —
     wołane z `gui.screens.ustawienia.EkranUstawienia._srodowisko_zmienione`
