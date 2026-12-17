@@ -9,6 +9,7 @@ wraca sygnałem. Program niczego nie wysyła do urzędu.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import cast
 
 from PySide6.QtWidgets import (
@@ -38,6 +39,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.nabycie import WynikNabycia
 from eliczydlo.uslugi.vat_ue import WpisInformacji, WynikInformacji
 
@@ -56,14 +58,17 @@ _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
 _INDEKS_RODZAJ, _INDEKS_SHA, _INDEKS_ZLOZONO = range(3)
 
 
-#: Wybór prawa do odliczenia: etykieta w oknie i wartość dla `uslugi.towary_ue`. Pusty wybór to odmowa zapisu.
-_ODLICZENIA = (
-    ("wybierz prawo", None),
-    ("pełne", "pelne"),
-    ("pojazd 50 % (art. 86a)", "pojazd-50"),
-    ("proporcja z art. 90", "proporcja-art90"),
-    ("brak prawa (art. 88)", "brak"),
-)
+def _odliczenia(dzis: date) -> tuple[tuple[str, str | None], ...]:
+    """Wybór prawa do odliczenia: etykieta w oknie i wartość dla `uslugi.towary_ue`. Pusty wybór to odmowa zapisu.
+    Udział pojazdu mieszanego z rejestru na dzień."""
+    udzial = rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, dzis)
+    return (
+        ("wybierz prawo", None),
+        ("pełne", "pelne"),
+        (f"pojazd {udzial} % (art. 86a)", "pojazd-50"),
+        ("proporcja z art. 90", "proporcja-art90"),
+        ("brak prawa (art. 88)", "brak"),
+    )
 
 
 @dataclass
@@ -94,11 +99,18 @@ def _formularz(
         uklad.addRow(QLabel(etykieta), edycja)
         edycje[nazwa] = edycja
     wybor_stawki = QComboBox()
-    wybor_stawki.addItems(["23", "8", "5"])
+    dzis = date.today()
+    wybor_stawki.addItems(
+        [
+            rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzis),
+            rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzis),
+            rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_OBNIZONA_5, dzis),
+        ]
+    )
     wybor_rodzaju = QComboBox()
     wybor_rodzaju.addItems(["WDT", "EKS"])
     wybor_odliczenia = QComboBox()
-    for etykieta, wartosc in _ODLICZENIA:
+    for etykieta, wartosc in _odliczenia(dzis):
         wybor_odliczenia.addItem(etykieta, wartosc)
     if stawka:
         uklad.addRow(QLabel("Stawka VAT (%)"), wybor_stawki)

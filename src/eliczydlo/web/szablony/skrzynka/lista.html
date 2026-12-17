@@ -74,7 +74,7 @@
 </section>
 <section aria-labelledby="naglowek-zawieszenie">
   <h2 id="naglowek-zawieszenie">Zawieszenie działalności</h2>
-  <p>Spółka wpisuje zawieszenie do KRS z datą końca: od 30 dni do 24 miesięcy od początku. Jednoosobowa działalność wpisuje je do CEIDG, tam koniec może być pusty.</p>
+  <p>Spółka wpisuje zawieszenie do KRS z datą końca: od {{ zawieszenie_min_dni }} dni do {{ zawieszenie_maks_miesiecy }} miesięcy od początku. Jednoosobowa działalność wpisuje je do CEIDG, tam koniec może być pusty.</p>
   <form method="post" action="/skrzynka/zawieszenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zawieszenie }}">
@@ -93,6 +93,66 @@
     <p class="pole"><label for="kalendarz-od">Od</label><input type="date" id="kalendarz-od" name="od" value="{{ kalendarz_od }}" required></p>
     <p class="pole"><label for="kalendarz-do">Do</label><input type="date" id="kalendarz-do" name="do" value="{{ kalendarz_do }}" required></p>
     <button type="submit">Zapisz kalendarz (.ics)</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-decyzje">
+  <h2 id="naglowek-decyzje">Decyzje organu o ratach</h2>
+  <p>Decyzja organu rozkłada zobowiązanie na raty (art. 67a § 1 OP), a umowa o ratach ze składek jest z art. 29 ust. 1 SUS. Raty są takie, jak w dokumencie. Niezapłacona rata po terminie wraca do zaległości.</p>
+  {% if decyzje %}
+  <table class="tabela" id="decyzje-organu">
+    <thead><tr><th>Decyzja</th><th>Zobowiązanie</th><th>Okres</th><th>Podstawa</th><th>Rata</th><th>Termin</th><th>Kwota</th><th>Zapłacono</th><th>Pozostało</th><th>Akcja</th></tr></thead>
+    <tbody>
+    {% for r in decyzje %}
+    <tr>
+      <td>nr {{ r.decyzja_id }}</td><td>{{ r.zobowiazanie }}</td><td>{{ r.okres }}</td><td>{{ r.podstawa }}</td>
+      <td>{{ r.rata_nr }}</td><td>{{ r.termin }}</td><td>{{ r.kwota }}</td><td>{{ r.zaplacono }}</td><td>{{ r.pozostalo }}</td>
+      <td>
+        {% if r.oplacona %}<span>zapłacona</span>{% else %}
+        <form method="post" action="/skrzynka/decyzje/zaplac" class="w-wierszu">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="token_operacji" value="{{ r.token_zaplac }}">
+          <input type="hidden" name="decyzja_id" value="{{ r.decyzja_id }}">
+          <input type="hidden" name="rata_nr" value="{{ r.rata_nr }}">
+          <label>Data wpłaty <input type="date" name="data_wplaty" required></label>
+          <label>Kwota <input type="text" name="kwota" required></label>
+          <button class="przycisk" type="submit">Zapłać ratę</button>
+        </form>
+        {% endif %}
+        {% if r.token_usun %}
+        <form method="post" action="/skrzynka/decyzje/usun" class="w-wierszu">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="token_operacji" value="{{ r.token_usun }}">
+          <input type="hidden" name="decyzja_id" value="{{ r.decyzja_id }}">
+          <button class="przycisk" type="submit">Usuń decyzję</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="przytlumiony">W bazie nie ma decyzji organu o ratach.</p>
+  {% endif %}
+  <form method="post" action="/skrzynka/decyzje/dodaj" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_decyzja_dodaj }}">
+    <label>Zobowiązanie <select name="zobowiazanie" required>
+      <option value="">wybierz zobowiązanie</option>
+      {% for klucz, nazwa in zobowiazania %}<option value="{{ klucz }}">{{ nazwa }}</option>{% endfor %}
+    </select></label>
+    <label>Okres <input type="text" name="okres_decyzji" placeholder="RRRR-MM, a dla dopłaty z zeznania RRRR" required></label>
+    <label>Rodzaj ulgi <select name="rodzaj" required>
+      <option value="">wybierz rodzaj</option>
+      {% for klucz, podstawa in rodzaje_ulgi %}<option value="{{ klucz }}">{{ klucz }} ({{ podstawa }})</option>{% endfor %}
+    </select></label>
+    <label>Data decyzji <input type="date" name="data_decyzji" required></label>
+    <label>Doręczono <input type="date" name="doreczono"></label>
+    <label>Kwota z dokumentu, w zł <input type="text" name="kwota" required></label>
+    <label>Raty z dokumentu, jedna w wierszu: RRRR-MM-DD:kwota <textarea name="raty" rows="4" required></textarea></label>
+    <label>Opłata prolongacyjna, w zł <input type="text" name="oplata_prolongacyjna"></label>
+    <label>Uwagi <input type="text" name="uwagi"></label>
+    <button class="przycisk" type="submit">Dodaj decyzję</button>
   </form>
 </section>
 {% endblock %}

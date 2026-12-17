@@ -34,7 +34,7 @@ nie dotyczy w inny sposób niż reszty modułu.
 | `csv_import.py` | Parser CSV z parametryzowalnym mapowaniem kolumn (`ProfilCSV`) |
 | `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga; od 1.01.2027 r. kontrola tytułu przelewu (art. 108g: numer KSeF, gdy nabywca i dostawca są czynni na dzień płatności, status dostawcy z `status_vat_dostawcy_na_dzien`; jeden przelew za kilka faktur; art. 105a przy P_18A = 1) |
 | `przelew_mpp.py` | Komunikat przelewu MPP (art. 108a ust. 3) dla zakupu z P_18A = 1: kwota podatku, brutto, numer faktury albo KSeF (od 1.01.2027 r.), NIP dostawcy; P_18A czytany z dokumentu XML, a brak pewnego P_18A to odmowa |
-| `przelew_zbiorczy.py` | Tytuł przelewu za kilka faktur jednego dostawcy (art. 108g ust. 1 ustawy o VAT): identyfikator zbiorczy z KSeF tylko wtedy, gdy obejmuje dokładnie te faktury; inaczej numery KSeF i wskazanie polecenia `ksef pull`. Faktury od różnych dostawców to odmowa |
+| `przelew_zbiorczy.py` | Tytuł przelewu za kilka faktur jednego dostawcy (art. 108g ust. 1 ustawy o VAT): identyfikator zbiorczy z KSeF tylko wtedy, gdy obejmuje dokładnie te faktury; inaczej numery KSeF i wskazanie polecenia `ksef pull` albo `ksef identyfikator-zbiorczy` (generuje identyfikator z KSeF). Faktury od różnych dostawców to odmowa |
 | `eksport.py` | `dane/eksport/wyciagi-{rok}.csv`, deterministyczny, wzorowany na `rejestr_vat/eksport.py` |
 | `rozrachunki.py` | Raport: nieopłacone faktury + wpłaty bez faktury |
 | `reguly.py` | Propozycje wpisów dla pozycji bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów); czysty odczyt |
@@ -125,7 +125,7 @@ czym go zamknąć.
 
 Rozstrzygnięcie to co najmniej dwie różne czynności:
 
-- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None)`
+- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None, zaplata_mpp=None)`
   — łączy pozycję z KONKRETNYM kandydatem (`typ` = `'sprzedaz'` albo
   `'zakup'`), ustawia FK i `pewnosc_dopasowania = 'pewne'` (ta sama
   wartość co dopasowanie automatyczne — potwierdzenie właściciela jest
@@ -274,6 +274,12 @@ python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
     Kolejne profile dochodzą, gdy poznamy realny format banku — dziś
     istnieje jeden, syntetyczny (patrz sekcja o formacie CSV wyżej).
+    To samo robi okno Bank („Importuj wyciąg CSV…”) i strona Bank („Wgraj wyciąg CSV”):
+    wszystkie trzy wołają jedną usługę (`uslugi.bank.importuj_csv_i_eksportuj`).
+
+python -m eliczydlo bank rachunek ustaw-walute --id ID --waluta KOD
+    Ustawia walutę rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje).
+    Znanej waluty nie zmienia i odmawia. Okno Rachunki bankowe i strona robią to samo.
 
 python -m eliczydlo bank dopasuj
     `bank.dopasowanie.dopasuj_wszystkie()` na wszystkich niedopasowanych
@@ -281,7 +287,7 @@ python -m eliczydlo bank dopasuj
     listę do ręcznego przejrzenia z uzasadnieniem każdego wiersza
     (`Kandydat.powod` albo "brak propozycji").
 
-python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS]
+python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--mpp tak|nie]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
@@ -290,6 +296,11 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--brak-dopasowania` zapisuje, że żaden
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
+    `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
+    podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232).
+    Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` w opisie
+    wyciągu odpowiedź jest wymagana, bez wartości domyślnej. Zapłata poza MPP
+    trafia do skrzynki z ryzykiem 30 % podatku (art. 108a ust. 7 ustawy o VAT).
 
 python -m eliczydlo bank eksportuj
     Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku obecnego

@@ -103,10 +103,16 @@ def _kategorie_leasingu(dzis: date) -> tuple[tuple[str, str], ...]:
 
 
 def _wybor_stawek_vat(dzis: date) -> list[tuple[str, str]]:
-    """Stawki VAT do wyboru: 23 i 8 % z rejestru reguł. Stawki 5 % rejestr nie ma, więc zostaje ta jedna liczba w tekście."""
+    """Stawki VAT do wyboru: 23, 8 i 5 % z rejestru reguł na dzień."""
     podstawowa = rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzis)
     obnizona = rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzis)
-    return [("", "— wybierz —"), (podstawowa, f"{podstawowa} %"), (obnizona, f"{obnizona} %"), ("5", "5 %")]
+    obnizona_5 = rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_OBNIZONA_5, dzis)
+    return [
+        ("", "— wybierz —"),
+        (podstawowa, f"{podstawowa} %"),
+        (obnizona, f"{obnizona} %"),
+        (obnizona_5, f"{obnizona_5} %"),
+    ]
 
 _ODLICZENIA: tuple[tuple[str, str], ...] = (
     ("pelne", "pełne"),
@@ -678,20 +684,23 @@ class ParametryZakupuZagranicznego(TypedDict):
     opis: str | None
 
 
-#: Prawo do odliczenia z importu usług (`uslugi.prawo_odliczenia`), kod i etykieta.
-_ODLICZENIA_IMPORTU: tuple[tuple[str, str], ...] = (
-    ("pelne", "pełne"),
-    ("pojazd-50", "pojazd 50 % (art. 86a)"),
-    ("proporcja-art90", "proporcja z art. 90"),
-    ("brak", "brak prawa (art. 88)"),
-)
+def _odliczenia_importu(dzis: date) -> tuple[tuple[str, str], ...]:
+    """Prawo do odliczenia z importu usług (`uslugi.prawo_odliczenia`): kod i etykieta.
+    Udział pojazdu mieszanego z rejestru na dzień."""
+    udzial = rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, dzis)
+    return (
+        ("pelne", "pełne"),
+        ("pojazd-50", f"pojazd {udzial} % (art. 86a)"),
+        ("proporcja-art90", "proporcja z art. 90"),
+        ("brak", "brak prawa (art. 88)"),
+    )
 
 
 def _combo_odliczenia_importu() -> QComboBox:
     """Lista bez domyślnego wyboru: pusta pozycja to brak odpowiedzi, a usługa odmówi przy VAT."""
     combo = QComboBox()
     combo.addItem("— wybierz —", None)
-    for kod, etykieta in _ODLICZENIA_IMPORTU:
+    for kod, etykieta in _odliczenia_importu(date.today()):
         combo.addItem(etykieta, kod)
     return combo
 

@@ -61,6 +61,7 @@ _POL_KOPIA = "centrum_backup_kopia"
 _POL_INTEGRALNOSC = "centrum_backup_integralnosc"
 _POL_ODTWORZENIE = "centrum_backup_odtworzenie"
 _POL_WYSLIJ = "centrum_backup_wyslij"
+_POL_PLIKI = "centrum_backup_pliki"
 
 #: Kolumna „Plik" (indeks 0) rozciąga się; reszta dopasowuje szerokość do
 #: zawartości — ten sam wzorzec co pozostałe ekrany tabelaryczne.
@@ -95,6 +96,14 @@ _SKUTKI_WYSYLKA = (
     "WYŁĄCZNIE do celu wymagającego szyfrowania po stronie klienta (remote "
     "rclone typu crypt) — hasła tego remote'u program nie zna i nie ma prawa "
     "znać.\n\nPlik: {plik}"
+)
+
+#: Treść bannera dla „Wyślij pliki do chmury”: katalog 20_BIEZACE i eksporty z dane/eksport
+#: idą tym samym szyfrowanym celem co zrzut bazy, więc to samo potwierdzenie.
+_SKUTKI_WYSYLKA_PLIKI = (
+    "Wysyłka zawiera katalog 20_BIEZACE i eksporty z dane/eksport. Pliki opuszczą to "
+    "urządzenie WYŁĄCZNIE do celu wymagającego szyfrowania po stronie klienta (remote "
+    "rclone typu crypt). Po wysyłce program sprawdza kopię poleceniem rclone check."
 )
 
 
@@ -164,6 +173,8 @@ class EkranCentrumBackup(QWidget):
         self._przycisk_odtworzenie.setEnabled(False)
         self._przycisk_wyslij = QPushButton("Wyślij do chmury")
         self._przycisk_wyslij.setEnabled(False)
+        self._przycisk_pliki = QPushButton("Wyślij pliki do chmury")
+        self._przycisk_pliki.setEnabled(False)
         self._przycisk_odswiez = QPushButton("Odśwież")
 
         pasek = QHBoxLayout()
@@ -171,6 +182,7 @@ class EkranCentrumBackup(QWidget):
         pasek.addWidget(self._przycisk_integralnosc)
         pasek.addWidget(self._przycisk_odtworzenie)
         pasek.addWidget(self._przycisk_wyslij)
+        pasek.addWidget(self._przycisk_pliki)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -241,6 +253,7 @@ class EkranCentrumBackup(QWidget):
         self._przycisk_integralnosc.clicked.connect(self._sprawdz_integralnosc)
         self._przycisk_odtworzenie.clicked.connect(self._testuj_odtworzenie)
         self._przycisk_wyslij.clicked.connect(self._wyslij_do_chmury)
+        self._przycisk_pliki.clicked.connect(self._wyslij_pliki)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
@@ -258,7 +271,7 @@ class EkranCentrumBackup(QWidget):
         # wyszarza WYŁĄCZNIE „Wyślij do chmury".
         #
         # Zmierzone, które polecenia tego ekranu w ogóle dotykają sieci:
-        # TYLKO `_POL_WYSLIJ`. `_POL_KOPIA` i `_POL_INTEGRALNOSC` chodzą po
+        # TYLKO `_POL_WYSLIJ` i `_POL_PLIKI`. `_POL_KOPIA` i `_POL_INTEGRALNOSC` chodzą po
         # lokalnym pliku bazy, a `_POL_ODTWORZENIE` — wbrew temu, czego
         # można by się spodziewać po nazwie „testuj odtworzenie kopii" —
         # robi zrzut i odtwarza go do katalogu próbnego NA TYM DYSKU
@@ -276,6 +289,7 @@ class EkranCentrumBackup(QWidget):
         router.zarejestruj(_POL_INTEGRALNOSC, self._blad)
         router.zarejestruj(_POL_ODTWORZENIE, self._blad)
         router.zarejestruj(_POL_WYSLIJ, self._blad)
+        router.zarejestruj(_POL_PLIKI, self._blad)
 
     def odswiez(self) -> None:
         self._wyczysc_cel_niedostepny()
@@ -363,6 +377,13 @@ class EkranCentrumBackup(QWidget):
             cele: tuple[str, ...] = wynik  # type: ignore[assignment]
             QMessageBox.information(
                 self, "Wysłano do chmury", "Cele: " + ", ".join(cele)
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_PLIKI:
+            self._ustaw_zajety(False)
+            cele_plikow: tuple[str, ...] = wynik  # type: ignore[assignment]
+            QMessageBox.information(
+                self, "Wysłano pliki do chmury", "Cele: " + ", ".join(cele_plikow)
             )
             self.odswiez()
 
@@ -512,6 +533,23 @@ class EkranCentrumBackup(QWidget):
             powod = ""
         self._przycisk_wyslij.setToolTip(powod)
 
+        # Pliki idą do tego samego celu crypt co zrzut, ale nie potrzebują zaznaczonego wiersza.
+        self._przycisk_pliki.setEnabled(
+            not zajety and ma_cele and crypt_gotowy and not self._cel_niedostepny
+        )
+        if self._cel_niedostepny:
+            powod_plikow = (
+                "Zdalny cel backupu jest nieosiągalny. "
+                f"{self._cel_niedostepny} Kliknij „Odśwież”, aby spróbować ponownie."
+            )
+        elif not ma_cele:
+            powod_plikow = "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać plików."
+        elif not crypt_gotowy:
+            powod_plikow = stan.powod_blokady_wysylki if stan is not None else ""
+        else:
+            powod_plikow = ""
+        self._przycisk_pliki.setToolTip(powod_plikow)
+
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
         if zajety:
@@ -640,6 +678,23 @@ class EkranCentrumBackup(QWidget):
             polecenia.testuj_odtworzenie_kopii,
             katalog,
             opis=f"Test odtworzenia kopii bazy na katalogu próbnym {katalog}.",
+        )
+
+    def _wyslij_pliki(self) -> None:
+        # Z potwierdzeniem: katalog roboczy i eksporty opuszczają maszynę.
+        if not potwierdz_nieodwracalne(
+            self,
+            "Potwierdź wysyłkę plików do chmury",
+            skutki=_SKUTKI_WYSYLKA_PLIKI,
+            napis_potwierdzenia="Wyślij pliki",
+        ):
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PLIKI,
+            polecenia.wyslij_pliki_do_celow,
+            opis="Wysyłka plików (20_BIEZACE i dane/eksport) do celów backupu.",
         )
 
     def _sciezka_wybranego_zrzutu(self, wiersz: ZrzutLokalny) -> Path:

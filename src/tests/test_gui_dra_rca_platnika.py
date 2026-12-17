@@ -14,6 +14,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 import hashlib
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -25,6 +26,7 @@ from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
@@ -343,6 +345,44 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     assert liczba == 0
 
 
+def test_zasilek_319_pola_art_31_w_oknie_przez_usluge(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Okno dla 319 bez pól art. 31 ust. 3f-4a odmawia bez wiersza; z dniami w części drugiego rodzica, wymiarem pracy
+    # i odpowiedzią o brak wykorzystania urlopu zapisuje wiersz. Wszystko przez `dodaj_nieobecnosc_zus_rsa`.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-01")
+    panel._zasilek_do.setText("2026-11-30")
+    panel._zasilek_kod.setCurrentIndex(panel._zasilek_kod.findData("319"))
+    panel._zasilek_wariant.setCurrentIndex(panel._zasilek_wariant.findData("standard"))
+
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert "liczby dni przypadających na część drugiego rodzica" in panel._wynik_zasilku.text()
+
+    panel._zasilek_dni_czesci.setText("30")
+    panel._zasilek_wymiar.setText("0")
+    panel._zasilek_nie_wykorzystano.setCurrentIndex(panel._zasilek_nie_wykorzystano.findData(False))
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 1."
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT kod_swiadczenia, dni_czesci_drugiego_rodzica, wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego "
+            "FROM nieobecnosc_zus_rsa ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert wiersze == [("319", 30, "0", 0)]
+
+
 def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Dopisany zasiłek pojawia się na liście nieobecności DRA sam, bez „Sprawdź wymóg DRA i RCA”.
     _cfg_, watek, ekran, _sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
@@ -426,3 +466,21 @@ def test_jdg_mzp_styczen_2027_okno_pokazuje_wiersz_rca_cz2(qtbot, tmp_path, pomo
     wydruk = panel._wydruk.toPlainText()
     assert WIERSZ_CZ2 in wydruk
     assert PESEL_WLASCICIEL not in wydruk
+
+
+def _podmien_regule(monkeypatch, klucz: str, wartosc: Decimal) -> None:
+    nowe = tuple(replace(r, wartosc=wartosc) if r.klucz == klucz else r for r in rejestr_regul.REGULY)
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+
+def test_zasilek_30a_i_miesiace_podstawy_w_panelu_z_rejestru(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    _podmien_regule(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, Decimal("0.8"))
+    _podmien_regule(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, Decimal("6"))
+    _cfg_okna, watek, ekran, _sciezka = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    indeks_30a = panel._zasilek_wariant.findData("art_30a")
+    assert panel._zasilek_wariant.itemText(indeks_30a) == "wniosek art. 30a: 80 %"
+    assert panel._zasilek_czas_pracy.placeholderText().startswith("6 miesięcy:")

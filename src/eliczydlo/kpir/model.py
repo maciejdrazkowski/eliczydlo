@@ -794,6 +794,78 @@ def zaksieguj_fakture_zakupu(
     )
 
 
+def zaksieguj_zwrot_rr_w_koszcie(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer: str,
+    nazwa_rolnika: str,
+    kwota: Decimal,
+) -> int:
+    """Zwrot zryczałtowany z faktury VAT RR, którego nabywca nie odlicza, idzie w koszt (art. 23 ust. 1
+    pkt 43 lit. a ustawy o PIT). Dzień poniesienia kosztu to dzień wystawienia faktury (art. 22 ust. 6b),
+    więc wpis idzie w miesiącu i roku wystawienia, tak jak koszt netto, nawet gdy zapłata była później.
+
+    Wpis powstaje dopiero przy zapłacie, gdy wiadomo, że odliczenia nie będzie. Zwrot nie wchodzi do
+    zakupu, który już jest w KPiR z netto, bo ta funkcja dopisuje osobny wpis, a nie zmienia tamtego."""
+    if kwota <= Decimal("0"):
+        raise ValueError(f"Zwrot w koszcie musi być dodatni: {kwota}")
+    zero = Decimal("0")
+    opis = _opis_zakupu(
+        "Zwrot zryczałtowany: ", nazwa_rolnika, f", faktura VAT RR {numer} (art. 23 ust. 1 pkt 43 lit. a PIT)"
+    )
+    with transakcja(conn):
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                numer,
+                opis,
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(kwota),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                faktura_zakupu_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="zwrot_rr_w_koszcie",
+            encja="kpir_wpis",
+            encja_id=wpis_id,
+            dane_po={
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "miesiac": miesiac,
+                "kwota": _fmt(kwota),
+            },
+        )
+    return wpis_id
+
+
 @dataclass(frozen=True)
 class WynikKorektyKosztuVat:
     wpis_id: int
@@ -889,6 +961,7 @@ def zaksieguj_przychod(
     kol10_pozostale_przychody: Decimal = Decimal("0"),
     potwierdzono_9a: bool = False,
     zrodlo_id: int | None = None,
+    nr_dowodu: str | None = None,
 ) -> int:
     """Księguje przychód (kol. 9 + 10 -> kol. 11) na kontrahenta B2B/B2G.
 
@@ -927,12 +1000,12 @@ def zaksieguj_przychod(
             """
             INSERT INTO kpir_wpis (
                 rok, lp, miesiac, data_zdarzenia,
-                kol3_nr_ksef, kol5_id_podatkowy_kraj, kol6_nazwa, kol7_adres, kol8_opis,
+                kol3_nr_ksef, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol6_nazwa, kol7_adres, kol8_opis,
                 kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
                 kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
                 kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
                 kol18_koszty_br, zrodlo_typ, zrodlo_id
-            ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_sprzedazy', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_sprzedazy', ?)
             """,
             (
                 rok,
@@ -940,6 +1013,7 @@ def zaksieguj_przychod(
                 miesiac,
                 data_zdarzenia.isoformat(),
                 nr_ksef,
+                nr_dowodu,
                 kol5,
                 opis,
                 _fmt(kol9),

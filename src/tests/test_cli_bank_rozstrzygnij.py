@@ -193,3 +193,55 @@ def test_rozstrzygnij_wymaga_dokladnie_jednej_opcji(repo, capsys):
     argparse ma odmówić, zanim polecenie w ogóle dotknie bazy."""
     with pytest.raises(SystemExit):
         _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", "1")
+
+
+def test_rozstrzygnij_zakup_z_mpp_bez_odpowiedzi_odmawia_a_z_odpowiedzia_zapisuje(repo, capsys, tmp_path):
+    """Faktura zakupu z P_18A = 1 powyżej progu: bez `--mpp` program odmawia, nie zgaduje.
+    Z `--mpp nie` zapisuje znacznik 0, który rodzi pozycję skrzynki (art. 108a ust. 7 VAT)."""
+    from tests.test_bank_zaplata_mpp import _platnosc, _zakup
+
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        faktura_id = _zakup(conn, tmp_path, numer="FZ-CLI", data="2027-01-04")
+        pozycja_id = _platnosc(conn, data="2027-01-05")
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-zakup", str(faktura_id))
+
+    assert kod == 1
+    assert "--mpp" in capsys.readouterr().out
+    assert _wiersz_pozycji(repo, pozycja_id)["faktura_zakupu_id"] is None
+
+    kod = _uruchom(
+        repo,
+        "bank",
+        "rozstrzygnij",
+        "--pozycja",
+        str(pozycja_id),
+        "--faktura-zakup",
+        str(faktura_id),
+        "--mpp",
+        "nie",
+    )
+
+    assert kod == 0
+    wiersz = _wiersz_pozycji(repo, pozycja_id)
+    assert wiersz["faktura_zakupu_id"] == faktura_id
+    assert wiersz["zaplata_mpp"] == 0
+
+
+def test_rozstrzygnij_mpp_przy_fakturze_sprzedazy_odmawia(repo, capsys):
+    faktura_id, pozycja_id = _przygotuj_pozycje_niepewna(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-sprzedaz", str(faktura_id), "--mpp", "tak"
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _wiersz_pozycji(repo, pozycja_id)["faktura_sprzedazy_id"] is None

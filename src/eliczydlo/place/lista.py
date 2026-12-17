@@ -54,6 +54,7 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "wypadkowe_platnika",
     "fp_fs",
     "fgsp",
+    "fep",
     "koszt_pracodawcy",
     "zasilek_platnika",
     "zwolniony_art21",
@@ -122,6 +123,8 @@ class PozycjaListy:
     wypadkowe_platnika: Decimal
     fp_fs: Decimal
     fgsp: Decimal
+    #: Składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych), koszt płatnika; zero bez znacznika.
+    fep: Decimal
     koszt_pracodawcy: Decimal
     zasilek_platnika: Decimal
     zwolniony_art21: Decimal

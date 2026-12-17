@@ -47,6 +47,13 @@ class Wpis(NamedTuple):
 MAPA: dict[str, Wpis] = {
     # --- etap ---
     "eksportuj_ksiege": Wpis("ksiega", "1e"),
+    # Ręczny przychód bez faktury: okno, strona i CLI wołają tę samą usługę.
+    "zaksieguj_przychod": Wpis("ksiega", "1e"),
+    "drukuj_ksiege": Wpis("ksiega", "1e"),
+    "eksportuj_zamkniecia": Wpis("zamkniecia", "4"),
+    "eksportuj_srodki_trwale": Wpis("srodki_trwale", "4"),
+    "eksportuj_rejestr_vat": Wpis("vat_jpk", "4"),
+    "eksportuj_wyciagi": Wpis("bank", "3"),
     "ustaw_wynagrodzenie_natura": Wpis("ksiega", "1e"),
     "korekta_vat_po_utracie": Wpis("ksiega", "1e"),
     # Pulpit: „Sprawdź integralność bazy” (docelowo także Centrum → Backup).
@@ -69,11 +76,17 @@ MAPA: dict[str, Wpis] = {
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
+    # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
+    "wykonaj_ksef_identyfikator_zbiorczy": Wpis("kontrahenci", "2"),
     # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
     "zadeklaruj_przypadek_offline": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
+    # Decyzje organu o ratach (ekran Skrzynka, przycisk „Decyzje organu”): okno i strona wołają te same funkcje co CLI `podatki decyzja`.
+    "dodaj_decyzje_organu": Wpis("skrzynka", "2"),
+    "usun_decyzje_organu": Wpis("skrzynka", "2"),
+    "zaplac_rate_decyzji": Wpis("skrzynka", "2"),
     "otworz_likwidacje": Wpis("skrzynka", "2"),
     "wpisz_ogloszenie_likwidacji": Wpis("skrzynka", "2"),
     "wystaw_fakture_z_planu": Wpis("faktury_sprzedaz", "2"),
@@ -81,6 +94,16 @@ MAPA: dict[str, Wpis] = {
     "wznow_plan_faktury": Wpis("faktury_sprzedaz", "2"),
     "zaplanuj_podobna": Wpis("faktury_sprzedaz", "2"),
     "przygotuj_plany_cykliczne": Wpis("faktury_sprzedaz", "2"),
+    # Zatrzymanie i wznowienie szablonu cyklicznego: strona planów i CLI wołają tę samą usługę.
+    "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
+    "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    "ustaw_cene_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    "zmien_stan_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    # Ewidencja wyposażenia na stronie środków trwałych (ta sama usługa co CLI `wyposazenie dodaj`).
+    "dodaj_wyposazenie": Wpis("srodki_trwale", "2"),
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
@@ -91,8 +114,16 @@ MAPA: dict[str, Wpis] = {
     "przejecie_call_off": Wpis("faktury_zakup", "2"),
     "rozlicz_call_off": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
+    # Zapłata spoza wyciągu za fakturę sprzedaży na metodzie kasowej: okno, strona i CLI wołają tę samą funkcję.
+    "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
+    # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
+    "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
+    # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
+    "dodaj_rolnika_rr": Wpis("faktury_zakup", "2"),
+    "wystaw_fakture_rr": Wpis("faktury_zakup", "2"),
+    "zaplac_fakture_rr": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
@@ -113,6 +144,8 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
     "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),
+    # Ręczna karta kontrahenta: okno, strona i `kontrahenci dodaj` wołają tę samą funkcję.
+    "zapisz_kontrahenta": Wpis("kontrahenci", "2"),
     # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
     "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
     "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
@@ -120,11 +153,23 @@ MAPA: dict[str, Wpis] = {
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
     "powiaz_dokument_z_encja": Wpis("dokumenty", "2"),
+    # Rejestr umów i polis na stronie Dokumenty: skan bajtami, zamknięcie po numerze (ta sama usługa co CLI `umowy`).
+    "dodaj_umowe": Wpis("dokumenty", "2"),
+    "dodaj_umowe_z_bajtow": Wpis("dokumenty", "2"),
+    "zamknij_umowe": Wpis("dokumenty", "2"),
     # --- etap: rozliczenie miesiąca i podatki miesięczne ---
     "zapisz_wplate": Wpis("podatki", "3"),
     "usun_wplate": Wpis("podatki", "3"),
     "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
+    "zapisz_wydruk_pit36": Wpis("podatki", "3"),
+    # Obroty i salda: okno i strona wołają tę samą funkcję co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
+    "zapisz_zestawienie_obrotow_csv": Wpis("ksiegi_obroty_salda", "5"),
+    "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
+    # Zamknięcie próby JPK odrzuconej: okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
+    "zamknij_probe_jpk_odrzucona": Wpis("vat_jpk", "4"),
+    # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
+    "zapisz_wydruk_ewidencji_rocznej_cit": Wpis("cit", "4"),
     "zapisz_wydruk_skladki": Wpis("podatki", "3"),
     # --- plik PNG z kodem QR przelewu (standard ZBP 2D), ekran kroku 6 ---
     "zapisz_kod_qr_przelewu": Wpis("platnosci_miesiaca", "3"),
@@ -148,6 +193,9 @@ MAPA: dict[str, Wpis] = {
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
     "dopasuj_wyciag_i_eksportuj": Wpis("bank", "3"),
     "importuj_mt940_i_eksportuj": Wpis("bank", "3"),
+    # CSV z dysku (wiersz poleceń i okno) i z bajtów (strona, okno zdalne): ta sama usługa.
+    "importuj_csv_wyciagu": Wpis("bank", "3"),
+    "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
@@ -243,6 +291,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
     "ustaw_zwolnienie_art21_umowy": Wpis("kartoteka_placowa", "5"),
+    "ustaw_znacznik_fep": Wpis("kartoteka_placowa", "5"),
     "potwierdz_ciaglosc_zgloszenia_iwa": Wpis("kartoteka_placowa", "5"),
     "skoryguj_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
@@ -305,6 +354,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
+    "ustaw_walute_rachunku": Wpis("rachunki_bankowe", "5"),
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),
@@ -313,6 +363,17 @@ MAPA: dict[str, Wpis] = {
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
     "wydruk_dziennika": Wpis("ksiegi_dziennik", "5"),
     "ustal_osobe_odpowiedzialna": Wpis("ksiegi_dziennik", "5"),
+    # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
+    "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
+    # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
+    "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),
+    # Plan kont spółki: okno, strona i CLI `ksiegi konto …` wołają te same adaptery.
+    "zasiej_plan_kont": Wpis("ksiegi_plan_kont", "5"),
+    "dodaj_konto": Wpis("ksiegi_plan_kont", "5"),
+    "zamknij_konto": Wpis("ksiegi_plan_kont", "5"),
+    "ustaw_znacznik_jpk_kr": Wpis("ksiegi_plan_kont", "5"),
     # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
     "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),
@@ -363,6 +424,7 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     # Zapis pliku zgłoszenia idzie przez `zgloszenie_zus` -> `zgloszenie_do_ubezpieczen` -> `_zapisz_zgloszenie`;
     # heurystyka sięga dwóch poziomów w głąb, a zapis pliku jest na trzecim.
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
+    "drukuj_ksiege": "zapis PDF w 20_BIEZACE przez `kpir_wydruk.zbuduj_pdf`; heurystyka nie widzi zapisu w bibliotece PDF",
 }
 
 #: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest

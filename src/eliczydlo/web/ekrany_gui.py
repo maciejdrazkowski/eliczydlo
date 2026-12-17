@@ -171,8 +171,10 @@ ELEMENTY: tuple[ElementGui, ...] = (
     ElementGui("dialogi_faktury", "dialogi", "gui/dialogi_faktury.py", "Dialogi faktur sprzedaży", "2"),
     ElementGui("dialogi_plany_faktur", "dialogi", "gui/dialogi_plany_faktur.py", "Dialogi planów faktur (podgląd, zatwierdzenie, odrzucenie)", "2"),
     ElementGui("dialogi_ksef", "dialogi", "gui/dialogi_ksef.py", "Dialogi KSeF (pobranie, księgowanie, środowisko)", "2"),
+    ElementGui("dialogi_vat_rr", "dialogi", "gui/dialogi_vat_rr.py", "Dialogi faktur VAT RR (rolnik, wystawienie, zapłata)", "2"),
     ElementGui("dialogi_proby_ksef", "dialogi", "gui/dialogi_proby_ksef.py", "Rozstrzyganie prób wysyłki do KSeF", "2"),
     ElementGui("dialogi_wezwanie", "dialogi", "gui/dialogi_wezwanie.py", "Wezwanie do zapłaty (odsetki, rekompensata)", "2"),
+    ElementGui("dialogi_vat_kasowy", "dialogi", "gui/dialogi_vat_kasowy.py", "Zapłata na metodzie kasowej", "2"),
     ElementGui("dialogi_jpk", "dialogi", "gui/dialogi_jpk.py", "Dialogi JPK", "4"),
     ElementGui(
         "dialogi_cit8", "dialogi", "gui/dialogi_cit8.py",
@@ -204,6 +206,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "w3",
     ),
     ElementGui(
+        "dialogi_decyzje_organu",
+        "dialogi",
+        "gui/dialogi_decyzje_organu.py",
+        "Decyzje organu o ratach: lista rat, dodanie decyzji, wpłata raty, usunięcie",
+        "w3",
+    ),
+    ElementGui(
         "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
     ),
     ElementGui(
@@ -216,6 +225,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "gui/dialogi_wspolnik.py",
         "Wspólnik jednoosobowej spółki z o.o.: okres w kartotece, tytuł składek, składka zdrowotna",
         "w3",
+    ),
+    ElementGui(
+        "dialogi_ubezpieczenie",
+        "dialogi",
+        "gui/dialogi_ubezpieczenie.py",
+        "Podstawa z etatu osoby: dialog wspólny dla ekranów Profile ubezpieczeniowe i Osoby i umowy",
+        "5",
     ),
     ElementGui(
         "dialogi_dra_rca",

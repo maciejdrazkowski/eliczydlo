@@ -15,6 +15,7 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
@@ -44,6 +45,7 @@ def czynnosci_cywilnoprawne(request: Request) -> Response:
                 for czynnosc in czynnosci
             ],
             "token_zapisu": operacje.nowy_token(),
+            "termin_pcc_dni": rejestr_regul.liczba_tekst(rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI, kon.teraz.date()),
         }
     return strona_ekranu(request, kon, "czynnosci_cywilnoprawne/strona.html", widok)
 

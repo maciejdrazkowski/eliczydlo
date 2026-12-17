@@ -15,6 +15,8 @@ PESEL: w formularzu tylko do wysłania; w tabeli wyłącznie zamaskowany.
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -39,6 +41,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
 from eliczydlo.gui.powloka import (
     Karta,
     KafelekLiczby,
@@ -47,6 +50,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
     PODPOWIEDZ_ZRODLA_STOPY,
     StanStopWypadkowych,
@@ -67,7 +71,9 @@ _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
+_POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
+_POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
 
 _KOLUMNY_UMOW = (
     "Osoba",
@@ -102,13 +108,17 @@ _KODY: tuple[tuple[str, str], ...] = (
     ("225000", "225000 — powołanie z wynagrodzeniem"),
     ("", "brak — bez kodu (powołanie nieodpłatne, umowa o dzieło)"),
 )
-_KUP: tuple[tuple[str, str], ...] = (
-    ("podstawowe", "Podstawowe"),
-    ("podwyzszone", "Podwyższone"),
-    ("procent20", "20% (zlecenie, dzieło)"),
-    ("tworca", "50% z praw autorskich (twórca)"),
-    ("brak", "Brak"),
-)
+def _kup_wybory(na_dzien: date) -> tuple[tuple[str, str], ...]:
+    """Rodzaje KUP z udziałami z rejestru na dzień: 20 % dla zlecenia i dzieła, 50 % z praw autorskich."""
+    procent_zlecenia = rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_ZLECENIA, na_dzien)
+    procent_tworcy = rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_TWORCA, na_dzien)
+    return (
+        ("podstawowe", "Podstawowe"),
+        ("podwyzszone", "Podwyższone"),
+        ("procent20", f"{procent_zlecenia}% (zlecenie, dzieło)"),
+        ("tworca", f"{procent_tworcy}% z praw autorskich (twórca)"),
+        ("brak", "Brak"),
+    )
 _PIT2: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 _PIT2_PLATNIKOW: tuple[tuple[str, str], ...] = (
     ("1", "Jeden płatnik (1/12)"),
@@ -257,7 +267,7 @@ class _DodajUmoweDialog(QDialog):
         self._kup.addItem("— wybierz —", userData=_WYBIERZ)
         if rodzaj is None or odplatnosc is None:
             return
-        etykiety = dict(_KUP)
+        etykiety = dict(_kup_wybory(date.today()))
         for kup in opcje_kup(rodzaj, wynagradzany=odplatnosc == "tak"):
             self._kup.addItem(etykiety[kup], userData=kup)
 
@@ -533,6 +543,33 @@ _RODZAJE_ZWOLNIENIA_ART21: tuple[tuple[str, str | None], ...] = (
 )
 
 
+class _ZnacznikFepDialog(QDialog):
+    """Znacznik FEP w kartotece osoby: od którego dnia składka się liczy i podstawa (tekst z uzasadnieniem).
+    Program nie ocenia pracy; pusta data albo podstawa to odmowa usługi, nie wartość domyślna."""
+
+    def __init__(self, u: UmowaPlacowa, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Znacznik FEP: {u.imie} {u.nazwisko}")
+        self._od_dnia = QLineEdit()
+        self._od_dnia.setObjectName("fep_od_dnia")
+        self._od_dnia.setPlaceholderText("RRRR-MM-DD")
+        self._podstawa = QLineEdit()
+        self._podstawa.setObjectName("fep_podstawa")
+        self._podstawa.setPlaceholderText("na jakiej podstawie praca jest szczególna")
+        formularz = QFormLayout(self)
+        formularz.addRow("Od dnia (składka za cały miesiąc, w którym dzień przypada)", self._od_dnia)
+        formularz.addRow("Podstawa", self._podstawa)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        formularz.addRow(przyciski)
+
+    def dane(self) -> dict[str, str]:
+        return {"od_dnia_tekst": self._od_dnia.text().strip(), "podstawa": self._podstawa.text()}
+
+
 class _ZwolnienieArt21Dialog(QDialog):
     """„Zwolnienie z art. 21 ust. 1 pkt 152–154”: rodzaj i data oświadczenia pracownika. Program nie
     zgaduje warunków: rok z pkt 152 i liczbę dzieci z pkt 153 podaje oświadczenie, a odmowę wraca usługa."""
@@ -629,9 +666,15 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz = QPushButton("Zakończ umowę…")
         self._przycisk_zakoncz.setEnabled(False)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz_umowe)
+        self._przycisk_fep = QPushButton("Znacznik FEP…")
+        self._przycisk_fep.setEnabled(False)
+        self._przycisk_fep.clicked.connect(self._znacznik_fep)
         self._przycisk_zwolnienie = QPushButton("Zwolnienie art. 21…")
         self._przycisk_zwolnienie.setEnabled(False)
         self._przycisk_zwolnienie.clicked.connect(self._zwolnienie)
+        self._przycisk_podstawa_etatu = QPushButton("Podstawa z etatu…")
+        self._przycisk_podstawa_etatu.setEnabled(False)
+        self._przycisk_podstawa_etatu.clicked.connect(self._podstawa_etatu)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_iwa = QPushButton("Potwierdź ciągłość ZUS-IWA…")
@@ -650,7 +693,9 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_dodaj_umowe)
         pasek_umow.addWidget(self._przycisk_skoryguj_umowe)
         pasek_umow.addWidget(self._przycisk_zakoncz)
+        pasek_umow.addWidget(self._przycisk_fep)
         pasek_umow.addWidget(self._przycisk_zwolnienie)
+        pasek_umow.addWidget(self._przycisk_podstawa_etatu)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_iwa)
         pasek_umow.addStretch()
@@ -709,6 +754,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_STATUS_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
+            _POL_PODSTAWA_ETATU,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -760,6 +806,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_STATUS_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
+            _POL_PODSTAWA_ETATU,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
@@ -780,7 +827,7 @@ class EkranKartotekaPlacowa(QWidget):
                 u.obowiazuje_do.isoformat() if u.obowiazuje_do else "trwa",
                 u.kod_tytulu or "—",
                 ", ".join(u.zakres) or "—",
-                _etykieta(_KUP, u.kup),
+                _etykieta(_kup_wybory(date.today()), u.kup),
                 "tak" if u.pit2 else "nie",
                 _etykieta(_PPK, u.ppk),
                 inne_zrodla_umowy(u),
@@ -853,6 +900,8 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz.setEnabled(mozna_zakonczyc)
         self._przycisk_skoryguj_umowe.setEnabled(u is not None)
         self._przycisk_zwolnienie.setEnabled(u is not None)
+        self._przycisk_podstawa_etatu.setEnabled(u is not None)
+        self._przycisk_fep.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
             self._przycisk_zakoncz.setToolTip("")
         else:
@@ -867,6 +916,8 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_zakoncz.setEnabled(False)
             self._przycisk_skoryguj_umowe.setEnabled(False)
             self._przycisk_zwolnienie.setEnabled(False)
+            self._przycisk_podstawa_etatu.setEnabled(False)
+            self._przycisk_fep.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
             self._przycisk_skoryguj_stope.setEnabled(False)
             self._zaslona.pokaz("Wczytywanie danych…")
@@ -928,6 +979,23 @@ class EkranKartotekaPlacowa(QWidget):
             rok_tekst=rok,
         )
 
+    def _znacznik_fep(self) -> None:
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = _ZnacznikFepDialog(u, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_FEP,
+            polecenia.ustaw_znacznik_fep,
+            opis=f"Znacznik FEP w umowie nr {u.id}.",
+            umowa_id=u.id,
+            **dialog.dane(),
+        )
+
     def _zwolnienie(self) -> None:
         u = self._zaznaczona_umowa()
         if u is None:
@@ -943,6 +1011,27 @@ class EkranKartotekaPlacowa(QWidget):
             opis=f"Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {u.id}.",
             umowa_id=u.id,
             **dialog.dane(),
+        )
+
+    def _podstawa_etatu(self) -> None:
+        # Podstawa z etatu należy do osoby, nie do umowy: identyfikator osoby bierze się
+        # z zaznaczonej umowy, bo to ona wskazuje osobę w kartotece.
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = PodstawaEtatuDialog(f"{u.imie} {u.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODSTAWA_ETATU,
+            polecenia.zapisz_podstawe_etatu,
+            opis=f"Podstawa z etatu dla {u.imie} {u.nazwisko} od {dialog.miesiac_od()}.",
+            ubezpieczony_id=u.ubezpieczony_id,
+            miesiac_od=dialog.miesiac_od(),
+            miesiac_do=dialog.miesiac_do(),
+            kwota_tekst=dialog.kwota(),
         )
 
     def _status_osoby(self) -> None:

@@ -449,12 +449,13 @@ def zaplanuj_zmiane(
         )
 
 
-#: Odmowa faktury i JPK przy metodzie kasowej „tak”: art. 21 ust. 1 i art. 99 ust. 2
-#: ustawy o VAT, t.j. Dz.U. 2026 poz. 1263.
+#: Odmowa przy metodzie kasowej „tak” w profilu miesięcznym: art. 21 ust. 1 i art. 99 ust. 2
+#: ustawy o VAT, t.j. Dz.U. 2026 poz. 1263. Mały podatnik na metodzie kasowej składa
+#: deklaracje kwartalne, więc odpowiedź „tak” wymaga profilu kwartalnego.
 TEKST_METODA_KASOWA_TAK = (
-    "Podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT, t.j. Dz.U. 2026 "
-    "poz. 1263). Mali podatnicy na tej metodzie składają deklaracje kwartalne (art. 99 ust. 2). "
-    "Program nie prowadzi metody kasowej VAT: fakturę i JPK za ten okres rozlicz poza programem."
+    "Metoda kasowa (art. 21 ust. 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263) wymaga rozliczania "
+    "kwartalnego: mały podatnik na tej metodzie składa deklaracje kwartalne (art. 99 ust. 2). "
+    "Profil miesięczny nie może mieć odpowiedzi „tak”: ustaw profil kwartalny albo odpowiedz „nie”."
 )
 
 

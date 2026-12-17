@@ -1,0 +1,153 @@
+"""Faktury VAT RR na stronie zakupów (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata.
+
+Trasy wołają te same adaptery co CLI i okno (`klienci/polecenia.py`, `uslugi/vat_rr.py`),
+więc tu sprawdzam tylko granicę HTTP: odmowę bez tokena, zły numer, zapis rolnika i pokrycie."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from tests.web.dane_faktur import TOKEN, liczba
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+
+
+def _podstawa(csrf: str, token: str = TOKEN) -> dict[str, str]:
+    return {"csrf": csrf, "token_operacji": token}
+
+
+@pokrywa_mutacje("dodaj_rolnika_rr")
+def test_rolnik_rr_zapisuje_rolnika_i_nie_wystawia_faktury(klient, csrf_sesji, ustawienia):
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rolnik",
+        data={
+            **_podstawa(csrf_sesji),
+            "nazwa": "Jan Kowalski",
+            "adres": "Wieś 1, 00-001 Wieś",
+            "pesel": "44051401458",
+            "nip": "",
+            "rachunek": "10203040506070809010111213",
+                "data_oswiadczenia": "2027-01-02",
+                "wskazany_w_ksef": "nie",
+            },
+        )
+    assert odpowiedz.status_code == 200
+    assert liczba(ustawienia, "SELECT count(*) FROM rolnik_ryczaltowy") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_rr") == 0
+
+
+def test_rolnik_rr_z_zla_data_oswiadczenia_to_400_i_nic_nie_zapisuje(klient, csrf_sesji, ustawienia):
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rolnik",
+        data={
+            **_podstawa(csrf_sesji),
+            "nazwa": "Jan Kowalski",
+            "adres": "Wieś 1",
+            "pesel": "44051401458",
+            "data_oswiadczenia": "2027-13-45",
+            "wskazany_w_ksef": "nie",
+        },
+    )
+    assert odpowiedz.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM rolnik_ryczaltowy") == 0
+
+
+@pokrywa_mutacje("wystaw_fakture_rr")
+def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawienia):
+    """Skutek w bazie: wiersz `faktura_rr` z numerem RR/2027/0001 i zwrotem 7 % od 10 000 zł netto, koszt netto
+    w KPiR z dnia wystawienia, bez rejestru VAT (ten powstaje przy zapłacie)."""
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        # KPiR wymaga remanentu początkowego roku przy każdym wpisie (kpir.model).
+        kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        polaczenie.execute(
+            "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
+            "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/wystaw",
+        data={
+            **_podstawa(csrf_sesji),
+            "rolnik_id": "1",
+            "data_nabycia": "2027-04-15",
+            "data_wystawienia": "2027-04-15",
+            "produkt": "Pszenica konsumpcyjna",
+            "jednostka": "t",
+            "ilosc": "10",
+            "cena": "1000,00",
+            "zwiazane_z_dostawa": "tak",
+        },
+    )
+    assert odpowiedz.status_code == 200
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_rr WHERE numer = 'RR/2027/0001'") == 1
+    assert liczba(
+        ustawienia,
+        "SELECT count(*) FROM kpir_wpis WHERE miesiac = '2027-04' AND kol12_zakup_towarow = '10000.00'",
+    ) == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
+
+
+@pokrywa_mutacje("zaplac_fakture_rr")
+def test_zaplata_rr_ksieguje_zakup_i_rejestr_vat(klient, csrf_sesji, ustawienia):
+    """Skutek w bazie: zapłata przelewem na rachunek rolnika daje wiersz `faktura_zakupu`,
+    wpis rejestru zakupu z `VAT_RR` i prawo `pelne` (art. 116 ust. 6 pkt 2)."""
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        # KPiR wymaga remanentu początkowego roku przy każdym zaksięgowaniu (art. 22 ust. 4 PIT, kpir.model).
+        kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        polaczenie.execute(
+            "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
+            "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
+        )
+        polaczenie.execute(
+            "INSERT INTO faktura_rr (rolnik_id, rok, numer_kolejny, numer, data_nabycia, data_wystawienia, "
+            "zwiazane_z_dostawa, produkt, jednostka, ilosc, cena_jednostkowa, wartosc_netto, stawka_zwrotu, "
+            "kwota_zwrotu, wartosc_brutto) VALUES (1, 2027, 1, 'RR/2027/0001', '2027-04-15', '2027-04-15', 1, "
+            "'Pszenica', 't', '10', '1000.00', '10000.00', '0.07', '700.00', '10700.00')"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={
+            **_podstawa(csrf_sesji),
+            "faktura_rr_id": "1",
+            "data_zaplaty": "2027-04-20",
+            "forma": "przelew",
+            "rachunek": "10203040506070809010111213",
+            "tytul_przelewu": "Zapłata faktury VAT RR/2027/0001 z 15.04.2027",
+        },
+    )
+    assert odpowiedz.status_code == 200
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE numer_faktury = 'RR/2027/0001'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE dokument_zakupu = 'VAT_RR' AND prawo_do_odliczenia = 'pelne'") == 1
+
+
+def test_zaplata_rr_bez_tokena_csrf_jest_odrzucona(klient, ustawienia):
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={
+            "faktura_rr_id": "1",
+            "data_zaplaty": "2027-04-20",
+            "forma": "przelew",
+            "rachunek": "10203040506070809010111213",
+        },
+    )
+    # Bez sesji i CSRF trasa nie wykonuje zapisu: przekierowanie do logowania (303), nie 200.
+    assert odpowiedz.status_code == 303
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+def test_zaplata_rr_z_niepoprawnym_numerem_to_400(klient, csrf_sesji, ustawienia):
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={**_podstawa(csrf_sesji), "faktura_rr_id": "nie-liczba", "data_zaplaty": "2027-04-20", "forma": "gotowka"},
+    )
+    assert odpowiedz.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
