@@ -105,6 +105,38 @@ def pobierz(conn: sqlite3.Connection, nip: str) -> KontrahentCache | None:
     return _z_wiersza(row)
 
 
+def zapisz_status_na_dzien(
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    dzien: date,
+    status_vat: str,
+    request_id: str | None,
+) -> None:
+    """Zapisuje odpowiedź wykazu o statusie VAT `nip` na `dzien` (tabela
+    `status_vat_dostawcy_na_dzien`, migracja 0229). Każde zapytanie to osobny wiersz:
+    `request_id` jest dowodem zapytania, więc nie wolno go kasować przy kolejnym."""
+    with transakcja(conn):
+        conn.execute(
+            """
+            INSERT INTO status_vat_dostawcy_na_dzien (nip, dzien, status_vat, request_id)
+            VALUES (?, ?, ?, ?)
+            """,
+            (nip, dzien.isoformat(), status_vat, request_id),
+        )
+
+
+def status_na_dzien(conn: sqlite3.Connection, nip: str, dzien: date) -> str | None:
+    """Status VAT z wykazu, jaki program ma na `dzien` dla `nip`: najnowsza odpowiedź na
+    ten dzień. `None`, gdy nikt nie pytał wykazu o ten dzień: brak wiedzy, nie domysł."""
+    wiersz = conn.execute(
+        "SELECT status_vat FROM status_vat_dostawcy_na_dzien "
+        "WHERE nip = ? AND dzien = ? ORDER BY id DESC LIMIT 1",
+        (nip, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
 def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentCache, ...]:
     """Wszyscy kontrahenci w cache, posortowani po NIP-ie — ekran
     Kontrahenci GUI. Ten moduł

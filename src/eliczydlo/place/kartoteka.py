@@ -24,6 +24,7 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
 from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
 
@@ -33,10 +34,6 @@ KUP_ZNANE: tuple[str, ...] = ("podstawowe", "podwyzszone", "procent20", "tworca"
 PPK_ZNANE: tuple[str, ...] = ("nie_uczestniczy", "uczestniczy")
 #: Zwolnienia z art. 21 ust. 1 pkt 152–154 ustawy o PIT, które płatnik stosuje po oświadczeniu pracownika.
 ZWOLNIENIA_ART21: tuple[str, ...] = ("powrot_152", "rodzina_153", "emeryt_154")
-#: Informacja o ponownym zapisie (art. 23 ust. 5 ustawy o PPK) wypada co 4 lata do ostatniego dnia lutego.
-#: Obowiązek wszedł w życie 1.01.2023 (art. 144 pkt 4 tej ustawy), więc cykle wypadają w latach 2023 + 4k.
-PPK_LAT_W_CYKLU_REZYGNACJI = 4
-PPK_ROK_POCZATKU_CYKLU = 2023
 SKLADKI: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
 OSWIADCZENIA_INNEGO_TYTULU: tuple[str, ...] = ("student_do_26", "zbieg_z_etatem")
 
@@ -53,9 +50,6 @@ PARY_DOPUSZCZALNE_NAKLADANIE: frozenset[frozenset[str]] = frozenset(
     {frozenset({"umowa_o_prace", "powolanie"})}
 )
 
-#: Wiek, do którego student zleceniobiorca jest wyjęty z emerytalnego i rentowego
-#: (art. 6 ust. 4 u.s.u.s.).
-WIEK_STUDENTA_GRANICA = 26
 
 _KONIEC_SWIATA = "9999-12-31"
 _OKRES = re.compile(r"[0-9]{4}-[0-9]{2}")
@@ -243,7 +237,8 @@ def dzien_konca_wieku_studenta(pesel: str) -> date:
     którego dnia wypada granica."""
     urodzony = data_urodzenia_z_pesel(pesel)
     try:
-        return urodzony.replace(year=urodzony.year + WIEK_STUDENTA_GRANICA)
+        wiek = int(rejestr_regul.wartosc(rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA, urodzony))
+        return urodzony.replace(year=urodzony.year + wiek)
     except ValueError as blad:
         raise NieprawidloweDaneError(
             "Data 26. urodzin tej osoby nie istnieje w tym roku (urodzona 29 lutego). "
@@ -632,8 +627,10 @@ def termin_ponownego_zapisu_ppk(dzien: date) -> date:
     """Najbliższy ostatni dzień lutego, w którym wypada informacja o ponownym zapisie, w dniu
     `dzien` włącznie albo później. Cykle to lata 2023 + 4k (art. 23 ust. 5 i art. 144 pkt 4)."""
     rok = dzien.year
+    cykl = int(rejestr_regul.wartosc(rejestr_regul.PPK_CYKL_REZYGNACJI_LAT, dzien))
+    poczatek = int(rejestr_regul.wartosc(rejestr_regul.PPK_ROK_POCZATKU_CYKLU, dzien))
     while True:
-        if (rok - PPK_ROK_POCZATKU_CYKLU) % PPK_LAT_W_CYKLU_REZYGNACJI == 0:
+        if (rok - poczatek) % cykl == 0:
             koniec = date(rok, 2, calendar.monthrange(rok, 2)[1])
             if koniec >= dzien:
                 return koniec
@@ -724,10 +721,6 @@ def pobierz_stope(conn: sqlite3.Connection, stopa_id: int) -> StopaWypadkowa | N
     return None if w is None else _z_wiersza_stopy(w)
 
 
-#: Próg z art. 28 ust. 2 ustawy o ubezpieczeniach wypadkowych: płatnik zgłaszający co najmniej
-#: tylu ubezpieczonych ma stopę ustalaną przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
-PROG_IWA_UBEZPIECZONYCH = 10
-
 
 def lata_z_potwierdzona_ciagloscia(conn: sqlite3.Connection) -> tuple[int, ...]:
     """Lata, za które człowiek potwierdził ciągłość zgłoszenia w ZUS (art. 31 ust. 7)."""
@@ -772,7 +765,10 @@ def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int,
             ubezpieczonych += len(
                 {u.ubezpieczony_id for u in nachodzace if "wypadkowe" in u.zakres}
             )
-        if miesiace and ubezpieczonych >= PROG_IWA_UBEZPIECZONYCH * miesiace:
+        # Próg z art. 28 ust. 2 ustawy wypadkowej: płatnik zgłaszający co najmniej tylu ubezpieczonych ma stopę ustalaną
+        # przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
+        prog = int(rejestr_regul.wartosc(rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH, date(rok, 1, 1)))
+        if miesiace and ubezpieczonych >= prog * miesiace:
             wynik.append(rok)
     return tuple(wynik)
 

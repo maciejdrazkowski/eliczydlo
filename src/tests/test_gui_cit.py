@@ -522,11 +522,12 @@ def test_brak_kartoteki_wyszarza_akcje_zaliczki_z_powodem(
 
 
 def _wypelnij_nkup(ekran, *, data: str, dra: str) -> None:
-    ekran._pole_nkup_data.setText(data)
-    ekran._pole_nkup_kwota.setText("1769,70")
-    ekran._pole_nkup_opis.setText("nkup ręczny: składki płatnika")
-    ekran._pole_nkup_podstawa.setText("art. 15 ust. 4h ustawy o CIT")
-    ekran._pole_nkup_dra.setText(dra)
+    ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("nkup"))
+    ekran._pole_roznica_data.setText(data)
+    ekran._pole_roznica_kwota.setText("1769,70")
+    ekran._pole_roznica_opis.setText("nkup ręczny: składki płatnika")
+    ekran._pole_roznica_podstawa.setText("art. 15 ust. 4h ustawy o CIT")
+    ekran._pole_dra.setText(dra)
 
 
 def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
@@ -538,17 +539,21 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        assert not ekran._przycisk_nkup.isEnabled()
+        assert not ekran._przycisk_dodaj_roznice.isEnabled()
 
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
             ekran.odswiez_roznice()
         assert isinstance(ekran._okres_roznice_id, int)
-        assert not ekran._przycisk_nkup.isEnabled()
+        assert not ekran._przycisk_dodaj_roznice.isEnabled()
 
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
-        assert ekran._przycisk_nkup.isEnabled()
-        ekran._pole_nkup_dra.clear()
-        assert not ekran._przycisk_nkup.isEnabled()
+        assert ekran._przycisk_dodaj_roznice.isEnabled()
+        ekran._pole_roznica_kwota.clear()
+        assert not ekran._przycisk_dodaj_roznice.isEnabled()
+        ekran._pole_roznica_kwota.setText("1769,70")
+        assert ekran._przycisk_dodaj_roznice.isEnabled()
+        ekran._pole_dra.clear()
+        assert not ekran._przycisk_dodaj_roznice.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -557,9 +562,9 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
 def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
-    """Formularz woła NAZWANY adapter `polecenia.dodaj_nkup_reczny` (ten sam co CLI i strona)
-    z napisami 1:1, okresem z ekranu i dzisiejszą datą. Spy zastępuje tylko adapter; po wyniku
-    formularz pokazuje numer różnicy, czyści pola i odświeża ewidencję."""
+    """Formularz woła NAZWANY adapter `polecenia.dodaj_roznice_cit` (ten sam co CLI i strona)
+    z napisami 1:1, rodzajem, okresem z ekranu i dzisiejszą datą. Spy zastępuje tylko adapter; po
+    wyniku formularz pokazuje numer różnicy, czyści pola i odświeża ewidencję."""
     dwa = dwa_podmioty_jdg_i_spolka
     _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
@@ -577,27 +582,28 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
             wolania.append(kwargs)
             return 42
 
-        monkeypatch.setattr(polecenia, "dodaj_nkup_reczny", _spy_adapter)
+        monkeypatch.setattr(polecenia, "dodaj_roznice_cit", _spy_adapter)
 
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
         with pomost_zadan.czekaj_na(
-            qtbot, cit_modul._POL_NKUP, cit_modul._POL_ROZNICE, timeout=10000
+            qtbot, cit_modul._POL_ROZNICA_DODAJ, cit_modul._POL_ROZNICE, timeout=10000
         ):
-            ekran._przycisk_nkup.click()
+            ekran._przycisk_dodaj_roznice.click()
 
         assert len(wolania) == 1
         assert isinstance(wolania[0].pop("dzisiaj"), date)
         assert wolania[0] == {
             "okres_obrotowy_id": okres_id,
             "data_tekst": "2027-01-15",
+            "rodzaj": "nkup",
             "kwota_tekst": "1769,70",
             "opis": "nkup ręczny: składki płatnika",
             "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
             "dra": "2027-01",
         }
-        assert "nr 42" in ekran._etykieta_nkup_stan.text()
-        assert ekran._pole_nkup_data.text() == ""
-        assert not ekran._przycisk_nkup.isEnabled()
+        assert "nr 42" in ekran._etykieta_roznica_stan.text()
+        assert ekran._pole_roznica_data.text() == ""
+        assert not ekran._przycisk_dodaj_roznice.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -606,16 +612,16 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
 def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
-    """Odmowa usługi (DRA 2027-01 bez zatwierdzonej listy płatnika) wraca do okna komunikatem.
-    W bazie nie ma wiersza nkup ani wiązania `nkup_dra`, a przycisk wraca, żeby poprawić DRA."""
+    """Odmowa usługi (DRA 2027-01 bez zatwierdzonej listy płatnika) zostaje pod przyciskiem, a nie w
+    dialogu. W bazie nie ma wiersza nkup ani wiązania `nkup_dra`, a przycisk wraca, żeby poprawić DRA."""
     dwa = dwa_podmioty_jdg_i_spolka
     _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
-    bledy: list[str] = []
+    bledy_dialogu: list[str] = []
     monkeypatch.setattr(
         cit_modul,
         "pokaz_blad_domenowy",
-        lambda _rodzic, wyjatek: bledy.append(str(wyjatek)),
+        lambda _rodzic, wyjatek: bledy_dialogu.append(str(wyjatek)),
     )
     try:
         ekran = okno._ekran_cit
@@ -624,11 +630,12 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
             ekran.odswiez_roznice()
 
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
-        ekran._przycisk_nkup.click()
-        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=10000)
+        ekran._przycisk_dodaj_roznice.click()
+        qtbot.waitUntil(lambda: "Odmowa:" in ekran._etykieta_roznica_stan.text(), timeout=10000)
 
-        assert "Brak zatwierdzonej listy z wypłatą w 2027-01" in bledy[0]
-        assert ekran._przycisk_nkup.isEnabled()
+        assert "Brak zatwierdzonej listy z wypłatą w 2027-01" in ekran._etykieta_roznica_stan.text()
+        assert bledy_dialogu == []
+        assert ekran._przycisk_dodaj_roznice.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -765,7 +772,7 @@ def test_nkup_samochodu_z_okna_przekazuje_odpowiedzi_do_adaptera(
                 "czesc_tekst": "",
             }
         ]
-        assert "nr 77" in ekran._etykieta_nkup_stan.text()
+        assert "nr 77" in ekran._etykieta_roznica_stan.text()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -924,6 +931,107 @@ def test_dzialalnosc_art38ae_bez_kartoteki_jest_wylaczona(
         qtbot.waitUntil(lambda: ekran._stos_profil.currentWidget() is ekran._pusty_profil, timeout=10000)
         assert ekran._profil_id is None
         assert not ekran._przycisk_art38ae.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- kartoteka i korekty: wybory bez wartości domyślnej, adaptery z napisami 1:1 ---
+
+
+def test_ustalenie_kartoteki_bez_wyboru_nie_wola_adaptera(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Status zostawiony na „— wybierz —” zatrzymuje zapis: okno nie ma wartości domyślnej
+    (reguła 5 AGENTS.md), więc adapter `ustal_profil_cit` nie dostaje żadnego wywołania."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[dict] = []
+    monkeypatch.setattr(polecenia, "ustal_profil_cit", lambda *_a, **kw: wolania.append(kw) or 1)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _FalszywyDialog.teksty = [("2027-01-01", True), ("podstawa", True)]
+        _FalszywyDialog.wybor = [(cit_modul._NAPIS_WYBIERZ, True)]
+        monkeypatch.setattr(cit_modul, "QInputDialog", _FalszywyDialog)
+
+        ekran._ustal_kartoteke()
+
+        assert wolania == []
+        assert _FalszywyDialog.wybor == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ustalenie_kartoteki_przekazuje_wybory_do_adaptera(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Pełne wybory z dialogów idą do adaptera `polecenia.ustal_profil_cit` 1:1: data, status,
+    zaliczki i podstawa jako napisy, bez wartości domyślnej po stronie okna."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[dict] = []
+
+    def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs)
+        return 9
+
+    monkeypatch.setattr(polecenia, "ustal_profil_cit", _spy_adapter)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _FalszywyDialog.teksty = [("2027-01-01", True), ("uchwała wspólników", True)]
+        _FalszywyDialog.wybor = [("Mały podatnik", True), ("Miesięczna", True)]
+        monkeypatch.setattr(cit_modul, "QInputDialog", _FalszywyDialog)
+
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_PROFIL_USTAL, timeout=10000):
+            ekran._ustal_kartoteke()
+
+        assert wolania == [
+            {
+                "obowiazuje_od_tekst": "2027-01-01",
+                "status_podatnika": "maly",
+                "czestotliwosc_zaliczek": "miesieczna",
+                "podstawa": "uchwała wspólników",
+            }
+        ]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_usuniecie_korekty_bez_potwierdzenia_nie_wola_adaptera(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Pytanie o usunięcie ma domyślną odpowiedź „Nie”: bez wyraźnego „Tak” wpis zostaje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[dict] = []
+    monkeypatch.setattr(polecenia, "usun_roznice_cit", lambda *_a, **kw: wolania.append(kw))
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._wiersze_roznic = (
+            polecenia.WierszRoznicyCit(
+                id=5, data_ujecia="2027-05-12", kwota="500,00", kierunek="zmniejsza",
+                rodzaj="przychod_niepodatkowy", opis="Dywidenda", podstawa_prawna="art. 12 ust. 1",
+            ),
+        )
+        ekran._tabela_roznice.setRowCount(1)
+        ekran._tabela_roznice.setCurrentCell(0, 0)
+        ekran._ustaw_stan_usuwania()
+        assert ekran._przycisk_usun_roznice.isEnabled()
+        monkeypatch.setattr(
+            cit_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: cit_modul.QMessageBox.StandardButton.No)
+        )
+
+        ekran._usun_roznice()
+
+        assert wolania == []
     finally:
         watek.zatrzymaj()
         watek.wait()

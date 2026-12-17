@@ -517,6 +517,8 @@ class EkranRyczalt(QWidget):
             _POL_ZDROWOTNA,
             _POL_ROCZNA,
             _POL_KWARTALNA,
+            _POL_PIT28,
+            _POL_PIT28_XML,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
