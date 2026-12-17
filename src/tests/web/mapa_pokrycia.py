@@ -245,6 +245,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "ustaw_zfss_dobrowolny": Wpis("kartoteka_placowa", "5"),
     "ustaw_zwolnienie_art21_umowy": Wpis("kartoteka_placowa", "5"),
+    "ustaw_znacznik_fep": Wpis("kartoteka_placowa", "5"),
     "potwierdz_ciaglosc_zgloszenia_iwa": Wpis("kartoteka_placowa", "5"),
     "skoryguj_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
@@ -315,6 +316,17 @@ MAPA: dict[str, Wpis] = {
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
     "wydruk_dziennika": Wpis("ksiegi_dziennik", "5"),
     "ustal_osobe_odpowiedzialna": Wpis("ksiegi_dziennik", "5"),
+    # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
+    "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
+    # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
+    "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),
+    # Plan kont spółki: okno, strona i CLI `ksiegi konto …` wołają te same adaptery.
+    "zasiej_plan_kont": Wpis("ksiegi_plan_kont", "5"),
+    "dodaj_konto": Wpis("ksiegi_plan_kont", "5"),
+    "zamknij_konto": Wpis("ksiegi_plan_kont", "5"),
+    "ustaw_znacznik_jpk_kr": Wpis("ksiegi_plan_kont", "5"),
     # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
     "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),

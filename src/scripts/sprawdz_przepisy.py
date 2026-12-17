@@ -180,6 +180,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2018/647": AktBazowy("ustawa o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy"),
     # Limit wpłat na IKZE (art. 13a ust. 1a ustawy o IKE i IKZE).
     "DU/2004/1205": AktBazowy("ustawa o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego"),
+    # Składka na FEP (art. 36 ust. 1) z reguły `fep_stawka`.
+    "DU/2008/1656": AktBazowy("ustawa o emeryturach pomostowych"),
 }
 
 #: Statusy w rejestrze ELI, przy których akt daje zgłoszenie; reszta (uchylony,

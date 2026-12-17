@@ -362,5 +362,12 @@
     "displayAddress": "Dz.U. 1997 nr 123 poz. 776",
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
+  },
+  "DU/2008/1656": {
+    "opis_programowy": "składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych) z reguły fep_stawka",
+    "tytul": "Ustawa z dnia 19 grudnia 2008 r. o emeryturach pomostowych",
+    "displayAddress": "Dz.U. 2008 nr 237 poz. 1656",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
   }
 }

@@ -833,6 +833,12 @@ def _zasilek(umowa_id: int, **zmiany) -> dict:
     dane.update(zmiany)
     if dane["kod_swiadczenia"] == "313":
         dane.setdefault("przyczyna_100", "brak")
+    if dane["kod_swiadczenia"] == "319":
+        # Pola art. 31 ust. 3f-3g i 4a są wymagane przy 319; w testach płatnika to odpowiedzi „cała część drugiego
+        # rodzica zero, pełny etat, urlop wykorzystany”, a brak tych pól odmawia test_place_zasilki_macierzynski_art31.
+        dane.setdefault("dni_czesci_drugiego_rodzica_tekst", "0")
+        dane.setdefault("wymiar_pracy_tekst", "0")
+        dane.setdefault("nie_wykorzystano_urlopu_rodzicielskiego", False)
     dane.setdefault("czas_pracy_tekst", czas_pracy_tak(dane["miesiac_naleznosci"]))
     return dane
 
