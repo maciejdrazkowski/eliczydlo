@@ -70,10 +70,7 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
     {
         "bank import-csv",
         "bank rachunek ustaw-walute",
-        "cit profil ustal",
         "cit roczne",
-        "cit roznica dodaj",
-        "cit roznica usun",
         "faktury cykliczne dodaj",
         "faktury cykliczne wznow",
         "faktury cykliczne zatrzymaj",

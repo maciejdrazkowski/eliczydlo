@@ -537,9 +537,10 @@ def zaksieguj_fakture_zakupu(
     ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
 
     Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
-    wcześniej niż w miesiącu wystawienia: koszt uproszczony potrąca się w roku poniesienia
-    (art. 22 ust. 4 ustawy o PIT). Program nie zna metody memoriałowej, więc przyjmuje
-    uproszczoną dla każdego podatnika.
+    wcześniej niż w miesiącu wystawienia: koszt potrąca się w roku poniesienia (art. 22 ust. 4
+    ustawy o PIT), a dzień poniesienia to dzień wystawienia (art. 22 ust. 6b). Ustawa nie daje
+    wyboru metody, a wpis w późniejszym miesiącu tego roku przechodzi: przesuwa koszt miesięczny,
+    nie roczny.
 
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
@@ -602,8 +603,8 @@ def zaksieguj_fakture_zakupu(
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
-        # Zwykła faktura to koszt uproszczony (art. 22 ust. 4 ustawy o PIT): potrąca się w roku,
-        # w którym go poniesiono, a nie przed wystawieniem faktury. Korekta ma swój miesiąc (ust. 7c).
+        # Zwykła faktura: koszt potrąca się w roku, w którym go poniesiono (art. 22 ust. 4 ustawy
+        # o PIT), a nie przed wystawieniem faktury. Korekta ma swój miesiąc (ust. 7c).
         if not korekta:
             wystawiona = row["data_wystawienia"]
             if miesiac[:4] != wystawiona[:4]:

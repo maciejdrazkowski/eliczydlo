@@ -2160,24 +2160,31 @@ def _polecenie_cit_profil_ustal(args: argparse.Namespace) -> int:
     umie sprawdzić (limit w euro, przeliczany kursem NBP, od przychodu
     roku poprzedniego). Kartoteka bez podanego źródła statusu byłaby
     stawką wpisaną bez powodu."""
-    from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    profil_id = uslugi_cit.ustal_profil(
-        conn,
-        kontekst=_kontekst(cfg, f"cit profil ustal {args.od}"),
-        obowiazuje_od=date.fromisoformat(args.od),
-        status_podatnika=args.status,
-        czestotliwosc_zaliczek=args.zaliczki,
-        podstawa=args.podstawa,
-    )
+    try:
+        profil_id = polecenia.ustal_profil_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"cit profil ustal {args.od}"),
+            obowiazuje_od_tekst=args.od,
+            status_podatnika=args.status,
+            czestotliwosc_zaliczek=args.zaliczki,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
     print(
         f"Kartoteka podatkowa CIT {profil_id} obowiązuje od {args.od}: "
         f"status {args.status}, zaliczki {args.zaliczki}. Poprzednia, jeśli "
         "była, została DOMKNIĘTA dniem poprzedzającym — rok już policzony "
         "zostaje przy stawce, która wtedy obowiązywała."
     )
-    conn.close()
     return 0
 
 
@@ -2358,48 +2365,25 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
     zawsze, a nie czasem. Argument „kierunek" pozwoliłby wpisać go
     sprzecznie z rodzajem."""
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.podatki.cit import RODZAJE_ROZNIC
-    from eliczydlo.uslugi import cit as uslugi_cit
-    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
-    kontekst = _kontekst(cfg, f"cit roznica dodaj {args.rodzaj}")
     try:
-        if args.rodzaj == "nkup":
-            # Ta sama funkcja domenowa, którą woła adapter okna i strony. Nkup wiąże
-            # się z DRA w tej samej transakcji; bez DRA usługa odmawia.
-            roznica_id = uslugi_place.dodaj_nkup_reczny(
-                cfg,
-                conn,
-                kontekst=kontekst,
-                okres_obrotowy_id=args.okres,
-                data_ujecia=date.fromisoformat(args.data),
-                kwota=parsuj_kwote(args.kwota),
-                opis=args.opis,
-                podstawa_prawna=args.podstawa_prawna,
-                dra=args.dra,
-                dzisiaj=date.today(),
-                dekret_id=args.dekret,
-            )
-        else:
-            if args.dra is not None:
-                raise NieprawidloweDaneError(
-                    "--dra dotyczy wyłącznie rodzaju nkup: okres DRA wiąże się tylko z nkup "
-                    "składek płatnika.",
-                    kod="cit.roznica",
-                )
-            roznica_id = uslugi_cit.zapisz_roznice(
-                conn,
-                kontekst=kontekst,
-                okres_id=args.okres,
-                data_ujecia=date.fromisoformat(args.data),
-                rodzaj=args.rodzaj,
-                kwota=parsuj_kwote(args.kwota),
-                opis=args.opis,
-                podstawa_prawna=args.podstawa_prawna,
-                dekret_id=args.dekret,
-            )
+        roznica_id = polecenia.dodaj_roznice_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"cit roznica dodaj {args.rodzaj}"),
+            okres_obrotowy_id=args.okres,
+            data_tekst=args.data,
+            rodzaj=args.rodzaj,
+            kwota_tekst=args.kwota,
+            opis=args.opis,
+            podstawa_prawna=args.podstawa_prawna,
+            dra=args.dra,
+            dzisiaj=date.today(),
+            dekret_id=args.dekret,
+        )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -2414,14 +2398,20 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_cit_roznica_usun(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    uslugi_cit.usun_roznice(
-        conn, kontekst=_kontekst(cfg, f"cit roznica usun {args.id}"), roznica_id=args.id
-    )
+    try:
+        polecenia.usun_roznice_cit(
+            cfg, conn, kontekst=_kontekst(cfg, f"cit roznica usun {args.id}"), roznica_id=args.id
+        )
+    except BladProgramuError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
     print(f"Korekta {args.id} usunięta z ewidencji różnic.")
-    conn.close()
     return 0
 
 
@@ -2737,6 +2727,81 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
         return 1
     print(f"  Kontrola — dochód = wynik rachunkowy + suma korekt: {formatuj_kwote(ewidencja.dochod.suma_korekt)} zgadza się")
     return 0
+
+
+def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
+    """`podatki decyzja …`: decyzje organu o ratach. Wołają te same funkcje `uslugi`, co okno
+    i strona (przez `klienci.polecenia`), a napisy parsuje usługa, więc odmowa wygląda tak samo."""
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.decyzja_polecenie == "lista":
+            decyzje = uslugi_decyzje_organu.lista(conn)
+            if not decyzje:
+                print("Brak decyzji organu w rejestrze.")
+                return 0
+            for d in decyzje:
+                print(
+                    f"Decyzja nr {d.id}: {uslugi_decyzje_organu.NAZWY_ZOBOWIAZAN[d.zobowiazanie]} "
+                    f"za {d.okres}, {d.podstawa}, z {d.data_decyzji.isoformat()}, kwota {d.kwota} zł"
+                    + (f", doręczono {d.doreczono.isoformat()}" if d.doreczono else "")
+                    + (f", opłata prolongacyjna {d.oplata_prolongacyjna} zł" if d.oplata_prolongacyjna else "")
+                )
+                for r in d.raty:
+                    print(
+                        f"  rata {r.nr}: termin {r.termin.isoformat()}"
+                        + (
+                            f" (z dokumentu {r.termin_podany.isoformat()})"
+                            if r.termin != r.termin_podany
+                            else ""
+                        )
+                        + f", kwota {r.kwota} zł, zapłacono {r.zaplacono} zł"
+                    )
+            return 0
+        if args.decyzja_polecenie == "dodaj":
+            raty = uslugi_decyzje_organu.rozbij_rate(args.rata)
+            nowa = uslugi_decyzje_organu.dodaj(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki decyzja dodaj"),
+                zobowiazanie=args.zobowiazanie,
+                okres=args.okres,
+                rodzaj=args.rodzaj,
+                data_decyzji=args.data_decyzji,
+                doreczono=args.doreczono,
+                kwota=args.kwota,
+                raty=raty,
+                oplata_prolongacyjna=args.oplata_prolongacyjna,
+                uwagi=args.uwagi,
+            )
+            print(f"Zapisano decyzję nr {nowa}: {len(raty)} rat.")
+            return 0
+        if args.decyzja_polecenie == "usun":
+            uslugi_decyzje_organu.usun(
+                cfg, conn, kontekst=_kontekst(cfg, "podatki decyzja usuń"), decyzja_id=args.id
+            )
+            print(f"Usunięto decyzję nr {args.id}.")
+            return 0
+        if args.decyzja_polecenie == "zaplac":
+            uslugi_decyzje_organu.zaplac(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki decyzja zapłać"),
+                decyzja_id=args.id,
+                rata_nr=args.rata,
+                data_wplaty=args.data,
+                kwota=args.kwota,
+            )
+            print(f"Zapisano wpłatę {args.kwota} zł na ratę {args.rata} decyzji nr {args.id}.")
+            return 0
+        print("Podaj polecenie: dodaj, lista, usun albo zaplac (python -m eliczydlo podatki decyzja --help).")
+        return 1
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
 
 
 def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
@@ -3517,6 +3582,7 @@ def _wystaw_fakture_w_ksiegach(
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -3726,6 +3792,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -3891,6 +3958,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
@@ -4622,6 +4690,19 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_termin_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Termin dosyłki faktury wystawionej w trybie offline24, gdy ją ma (art. 106nda ust. 2
+    ustawy o VAT). Faktura online i faktura z przypadkiem awaryjnym terminu tu nie mają."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    termin = uslugi_ksef.termin_dosylki_faktury(conn, faktura_id)
+    if termin is not None:
+        print(
+            f"  dosłać do KSeF najpóźniej {termin.strftime('%d.%m.%Y')} "
+            "(art. 106nda ust. 2 ustawy o VAT): polecenie `ksef dosylka`"
+        )
+
+
 def _tekst_pdf(sciezka: Path | None) -> str:
     """Wiersz PDF w wyniku wystawienia. `None` znaczy, że faktura offline bez
     numeru KSeF nie ma certyfikatu KOD II, więc PDF powstanie po dosłaniu."""
@@ -4844,6 +4925,18 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         print("    " + pozycja.obowiazek_108g.zdanie)
         if pozycja.komunikat_mpp is not None:
             print("    " + pozycja.komunikat_mpp)
+    from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
+
+    grupy: dict[str, TytulZbiorczy] = {}
+    for pozycja in pozycje:
+        if pozycja.przelew_zbiorczy is not None:
+            grupy.setdefault(pozycja.faktura.sprzedawca_nip, pozycja.przelew_zbiorczy)
+    if grupy:
+        print()
+        print("Przelew za kilka faktur jednego dostawcy (art. 108g ustawy o VAT):")
+        for nip, zbiorczy in grupy.items():
+            print(f"  dostawca NIP {nip}: tytuł przelewu: {zbiorczy.tytul}")
+            print(f"    {zbiorczy.zdanie}")
     return 0
 
 
@@ -11382,6 +11475,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -12248,7 +12342,9 @@ def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        plik = uslugi_place.zapisz_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
+        plik = uslugi_place.zapisz_pit4r(
+            cfg, conn, kontekst=_kontekst(cfg, "place pit4r zapisz"), rok=args.rok, dzisiaj=date.today()
+        )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -15086,6 +15182,52 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_lista.add_argument(
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
     )
+
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+
+    decyzja_parser = podatki_sub.add_parser(
+        "decyzja",
+        help=(
+            "decyzje organu o ratach i odroczeniu (art. 67a OP) i umowy o ratach ze składek (art. 29 SUS): "
+            "dodaj, lista, usuń, zapłać ratę"
+        ),
+    )
+    decyzja_sub = decyzja_parser.add_subparsers(dest="decyzja_polecenie")
+    decyzja_dodaj = decyzja_sub.add_parser("dodaj", help="zapisz decyzję albo umowę z ratami")
+    decyzja_dodaj.add_argument(
+        "--zobowiazanie",
+        required=True,
+        choices=list(uslugi_decyzje_organu.NAZWY_ZOBOWIAZAN),
+    )
+    decyzja_dodaj.add_argument("--okres", required=True, help="RRRR-MM, a dla dopłaty z zeznania RRRR")
+    decyzja_dodaj.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=list(uslugi_decyzje_organu.PODSTAWY),
+        help="podatek: art. 67a § 1 pkt 1 OP; zaleglosc: art. 67a § 1 pkt 2 OP; skladka: art. 29 ust. 1 SUS",
+    )
+    decyzja_dodaj.add_argument("--data-decyzji", required=True, help="RRRR-MM-DD")
+    decyzja_dodaj.add_argument(
+        "--doreczono", default=None, help="RRRR-MM-DD; bez niej termin z art. 47 § 1 OP jest nieznany"
+    )
+    decyzja_dodaj.add_argument("--kwota", required=True, help="kwota z dokumentu, w zł")
+    decyzja_dodaj.add_argument(
+        "--rata",
+        action="append",
+        required=True,
+        metavar="TERMIN:KWOTA",
+        help="rata z dokumentu, np. 2027-03-20:2000; powtórz dla każdej raty",
+    )
+    decyzja_dodaj.add_argument("--oplata-prolongacyjna", default=None, help="kwota z dokumentu, w zł")
+    decyzja_dodaj.add_argument("--uwagi", default=None)
+    decyzja_sub.add_parser("lista", help="pokaż decyzje i stan rat")
+    decyzja_usun = decyzja_sub.add_parser("usun", help="usuń decyzję wpisaną błędnie")
+    decyzja_usun.add_argument("--id", type=int, required=True)
+    decyzja_zaplac = decyzja_sub.add_parser("zaplac", help="zapisz wpłatę jednej raty")
+    decyzja_zaplac.add_argument("--id", type=int, required=True)
+    decyzja_zaplac.add_argument("--rata", type=int, required=True, help="numer raty z dokumentu")
+    decyzja_zaplac.add_argument("--data", required=True, help="RRRR-MM-DD, dzień obciążenia rachunku")
+    decyzja_zaplac.add_argument("--kwota", required=True, help="kwota wpłaty w zł")
 
     postepowanie_parser = podatki_sub.add_parser(
         "postepowanie",
@@ -19231,6 +19373,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_usun(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
+        if args.podatki_polecenie == "decyzja":
+            if args.decyzja_polecenie == "dodaj":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "lista":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "usun":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "zaplac":
+                return _polecenie_podatki_decyzja(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "dodaj":
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "zakoncz":

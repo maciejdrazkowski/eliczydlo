@@ -81,6 +81,10 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
+    # Decyzje organu o ratach (ekran Skrzynka, przycisk „Decyzje organu”): okno i strona wołają te same funkcje co CLI `podatki decyzja`.
+    "dodaj_decyzje_organu": Wpis("skrzynka", "2"),
+    "usun_decyzje_organu": Wpis("skrzynka", "2"),
+    "zaplac_rate_decyzji": Wpis("skrzynka", "2"),
     "otworz_likwidacje": Wpis("skrzynka", "2"),
     "wpisz_ogloszenie_likwidacji": Wpis("skrzynka", "2"),
     "wystaw_fakture_z_planu": Wpis("faktury_sprzedaz", "2"),
@@ -291,7 +295,9 @@ MAPA: dict[str, Wpis] = {
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
-    "dodaj_nkup_reczny": Wpis("cit", "5c"),
+    "dodaj_roznice_cit": Wpis("cit", "5c"),
+    "ustal_profil_cit": Wpis("cit", "5c"),
+    "usun_roznice_cit": Wpis("cit", "5c"),
     "ujmij_koszt_samochodu": Wpis("cit", "5c"),
     "ujmij_zly_dlug": Wpis("cit", "5c"),
     "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),

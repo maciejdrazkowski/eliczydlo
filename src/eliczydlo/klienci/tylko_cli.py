@@ -59,10 +59,7 @@ TYLKO_CLI: dict[str, str] = {
 ZNANE_LUKI: dict[str, str] = {
     "bank import-csv": "brak importu wyciągu CSV (`uslugi.bank.importuj_csv_i_eksportuj`); okno importuje tylko MT940",
     "bank rachunek ustaw-walute": "brak zmiany waluty rachunku (`uslugi.bank.ustaw_walute_rachunku`)",
-    "cit profil ustal": "brak ustalenia profilu CIT (`uslugi.cit.ustal_profil`)",
     "cit roczne": "brak eksportu ewidencji rocznej CIT do pliku (`uslugi.cit.eksportuj_ewidencje_roczna`)",
-    "cit roznica dodaj": "brak zapisu różnicy CIT (`uslugi.cit.zapisz_roznice`)",
-    "cit roznica usun": "brak usunięcia różnicy CIT (`uslugi.cit.usun_roznice`)",
     "faktury cykliczne dodaj": "brak dodania szablonu faktury cyklicznej (`uslugi.kartoteka.dodaj_szablon`)",
     "faktury cykliczne wznow": "brak wznowienia szablonu faktury cyklicznej (`uslugi.kartoteka.wznow_szablon`)",
     "faktury cykliczne zatrzymaj": "brak zatrzymania szablonu faktury cyklicznej (`uslugi.kartoteka.zatrzymaj_szablon`)",
