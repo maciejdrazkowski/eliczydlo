@@ -48,13 +48,16 @@ __all__ = [
     "InformacjaKwartalna",
     "Przekroczenie",
     "SprzedazUE",
+    "StanRoku",
     "Zwolnienie",
     "granice_kwartalu",
     "informacja_kwartalna",
     "kurs_euro",
+    "kurs_wpis",
     "kurs_z_tekstu",
     "limit_roku",
     "przekroczenie",
+    "stan_roku",
     "suma_roku",
     "termin_nominalny_informacji",
     "termin_informacji_kwartalnej",
@@ -95,6 +98,42 @@ class Zwolnienie:
     numer_ex: str
     panstwa: tuple[str, ...]
     od: date
+
+
+@dataclass(frozen=True)
+class StanRoku:
+    """Stan zwolnienia SME roku dla ekranu: numer EX, kurs EBC z jego źródłem, obrót UE wobec limitu.
+
+    `obrot` jest `None`, gdy nie da się go policzyć (np. faktura w walucie obcej bez kursu). Powód
+    jest w `brak_obrotu`, żeby ekran pokazał przyczynę zamiast zera."""
+
+    rok: int
+    zwolnienie: Zwolnienie | None
+    kurs: Decimal | None
+    kurs_dzien: date | None
+    kurs_zrodlo: str | None
+    limit: Decimal
+    obrot: Decimal | None
+    brak_obrotu: str | None
+    przekroczenie: Przekroczenie | None
+
+    @property
+    def kurs_tekst(self) -> str | None:
+        """Kurs z przecinkiem, tak jak go zapisano (cztery miejsca zostają): `4,2500`."""
+        return None if self.kurs is None else format(self.kurs, "f").replace(".", ",")
+
+    def opis_przekroczenia(self) -> str | None:
+        """Zdanie dla człowieka: która sprzedaż przekroczyła limit i do kiedy informacja (art. 113b ust. 17)."""
+        if self.przekroczenie is None:
+            return None
+        sprzedaz = self.przekroczenie.sprzedaz
+        return (
+            f"Limit przekroczony sprzedażą {sprzedaz.numer} z {sprzedaz.dzien.strftime('%d.%m.%Y')} "
+            f"({sprzedaz.kraj}): obrót {formatuj_kwote(self.przekroczenie.suma)} euro wobec limitu "
+            f"{formatuj_kwote(self.przekroczenie.limit)} euro. Od tej sprzedaży zwolnienie SME traci moc "
+            "(art. 113a ust. 7 ustawy o VAT), a informacja o przekroczeniu jest do "
+            f"{termin_przekroczenia(sprzedaz.dzien).strftime('%d.%m.%Y')} (art. 113b ust. 17)."
+        )
 
 
 @dataclass(frozen=True)
@@ -224,10 +263,18 @@ def zapisz_zwolnienie(
     return Zwolnienie(numer_ex=numer, panstwa=tuple(kody), od=od)
 
 
+def kurs_wpis(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, date, str] | None:
+    """Kurs euro EBC roku `rok` z dniem ogłoszenia i źródłem, albo `None`, gdy nikt go nie wpisał."""
+    wiersz = conn.execute("SELECT kurs, dzien_kursu, zrodlo FROM kurs_euro_sme WHERE rok = ?", (rok,)).fetchone()
+    if wiersz is None:
+        return None
+    return Decimal(wiersz[0]), date.fromisoformat(wiersz[1]), wiersz[2]
+
+
 def kurs_euro(conn: sqlite3.Connection, rok: int) -> Decimal | None:
     """Kurs euro EBC roku `rok`, albo `None`, gdy nikt go nie wpisał."""
-    wiersz = conn.execute("SELECT kurs FROM kurs_euro_sme WHERE rok = ?", (rok,)).fetchone()
-    return None if wiersz is None else Decimal(wiersz[0])
+    wpis = kurs_wpis(conn, rok)
+    return None if wpis is None else wpis[0]
 
 
 def zapisz_kurs_euro(
@@ -365,6 +412,34 @@ def przekroczenie(conn: sqlite3.Connection, rok: int) -> Przekroczenie | None:
         if suma > limit:
             return Przekroczenie(sprzedaz=sprzedaz, suma=suma.quantize(_GROSZ, ROUND_HALF_UP), limit=limit)
     return None
+
+
+def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
+    """Stan zwolnienia SME roku. Brak danych do policzenia obrotu nie przerywa odczytu: obrót zostaje
+    pusty z powodem (`brak_obrotu`), a numer EX i kurs są widoczne, żeby człowiek wiedział, co wpisać."""
+    wpis = kurs_wpis(conn, rok)
+    obrot: Decimal | None
+    przekroczenie_roku: Przekroczenie | None
+    brak: str | None
+    try:
+        obrot = suma_roku(conn, rok)
+        przekroczenie_roku = przekroczenie(conn, rok)
+        brak = None
+    except NieprawidloweDaneError as blad:
+        obrot = None
+        przekroczenie_roku = None
+        brak = str(blad)
+    return StanRoku(
+        rok=rok,
+        zwolnienie=zwolnienie(conn),
+        kurs=None if wpis is None else wpis[0],
+        kurs_dzien=None if wpis is None else wpis[1],
+        kurs_zrodlo=None if wpis is None else wpis[2],
+        limit=limit_roku(rok),
+        obrot=obrot,
+        brak_obrotu=brak,
+        przekroczenie=przekroczenie_roku,
+    )
 
 
 def termin_przekroczenia(dzien: date) -> date:

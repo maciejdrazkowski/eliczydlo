@@ -1,0 +1,166 @@
+"""Zwolnienie SME (art. 113b ustawy o VAT) na stronie: ekran z profilem, kursem i limitem, zapis numeru
+EX, kursu euro EBC i informacji kwartalnej do pliku, oraz pole zwolnienia na fakturze.
+
+Dowody to skutki: wiersz w `zwolnienie_sme` i `kurs_euro_sme`, wpis w `dziennik_zdarzen`, plik w katalogu
+eksportu i brak wiersza w `kolejka_zadan` przy odmowie. Limit 100 000 euro to art. 113a ust. 1 pkt 1 ustawy
+o VAT, wartość z rejestru reguł dla roku 2026.
+"""
+
+from __future__ import annotations
+
+from eliczydlo.klienci import polecenia
+from tests.conftest import kontekst_testowy
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
+from tests.web.test_web_faktury_sprzedaz_kreator import _dane_wystawienia, _formularz
+
+ADRES = "/sme"
+NUMER_EX = "PL123456EX"
+
+
+def _zasiej_zwolnienie(ustawienia, baza_ksiegowa) -> None:
+    polecenia.zapisz_zwolnienie_sme(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        numer_ex=NUMER_EX,
+        panstwa_tekst="DE,CZ",
+        od_tekst="2026-01-01",
+        kontekst=kontekst_testowy("zasiew SME na stronie", nip=ustawienia.cfg.firma_nip),
+    )
+
+
+def _zasiej_kurs(ustawienia, baza_ksiegowa) -> None:
+    """Kurs EBC z pierwszego dnia roku 2026 (art. 113a ust. 8): potrzebny do przeliczenia faktur w PLN."""
+    polecenia.zapisz_kurs_euro_sme(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        rok=2026,
+        dzien_kursu_tekst="2026-01-02",
+        kurs_tekst="4,2500",
+        zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+        kontekst=kontekst_testowy("zasiew kursu SME na stronie", nip=ustawienia.cfg.firma_nip),
+    )
+
+
+def _post(klient, csrf: str, sciezka: str, token: str, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def test_ekran_pokazuje_profil_brak_kursu_i_limit(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(ADRES)
+    assert strona.status_code == 200
+    assert NUMER_EX in strona.text
+    assert "CZ, DE" in strona.text
+    assert "Brak kursu euro EBC na ten rok" in strona.text
+    # Limit obrotu UE z rejestru reguł: 100 000 euro (art. 113a ust. 1 pkt 1), z separatorem jak na stronie.
+    assert "100\u202f000,00 euro" in strona.text
+
+
+def test_ekran_bez_numeru_ex_mowi_ze_faktura_nie_przejdzie(klient, konto, csrf_sesji):
+    strona = klient.get(ADRES)
+    assert strona.status_code == 200
+    assert "Brak numeru EX" in strona.text
+
+
+@pokrywa_mutacje("zapisz_zwolnienie_sme")
+def test_zapis_numeru_ex_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    przed = liczba_dziennika(ustawienia, "zwolnienie_sme_zapisane")
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/zwolnienie", TOKEN,
+        numer_ex="pl123456ex", panstwa="de, cz", od="2026-01-01",
+    )
+    assert odp.status_code == 200 and "Zapisano numer EX PL123456EX" in odp.text
+    assert wiersze(ustawienia, "SELECT numer_ex, panstwa, od FROM zwolnienie_sme") == [
+        (NUMER_EX, "CZ,DE", "2026-01-01"),
+    ]
+    assert liczba_dziennika(ustawienia, "zwolnienie_sme_zapisane") == przed + 1
+
+    # Ten sam token to ten sam wynik: drugi POST z innym numerem nie zmienia zapisu.
+    powtorka = _post(klient, csrf_sesji, f"{ADRES}/zwolnienie", TOKEN, numer_ex="PL999999EX", panstwa="DE", od="2026-01-01")
+    assert powtorka.status_code == 200
+    assert wiersze(ustawienia, "SELECT numer_ex FROM zwolnienie_sme") == [(NUMER_EX,)]
+
+
+def test_zly_numer_ex_odmowa_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, f"{ADRES}/zwolnienie", TOKEN + "z", numer_ex="DE123EX", panstwa="DE", od="2026-01-01")
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert "Numer EX" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM zwolnienie_sme") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_kurs_euro_sme")
+def test_zapis_kursu_zapisuje_wiersz_i_nie_nadpisuje_roku(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs", TOKEN,
+        rok="2026", dzien_kursu="2026-01-02", kurs="4,2500", zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+    )
+    assert odp.status_code == 200 and "Zapisano kurs euro EBC 4,2500 na rok 2026" in odp.text
+    assert wiersze(ustawienia, "SELECT rok, kurs, dzien_kursu, zrodlo FROM kurs_euro_sme") == [
+        (2026, "4.2500", "2026-01-02", "kurs EBC EUR/PLN z 2.01.2026"),
+    ]
+
+    drugi = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs", TOKEN + "b",
+        rok="2026", dzien_kursu="2026-01-02", kurs="4,3000", zrodlo="inne źródło",
+    )
+    assert drugi.status_code == 200 and "już jest" in drugi.text
+    assert wiersze(ustawienia, "SELECT kurs FROM kurs_euro_sme") == [("4.2500",)]
+
+
+@pokrywa_mutacje("wydruk_informacji_sme")
+def test_informacja_kwartalna_zapisuje_plik_w_eksporcie(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN, rok="2026", kwartal="1")
+    assert odp.status_code == 200 and "Informacja kwartalna SME zapisana w pliku" in odp.text
+
+    plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt"
+    tekst = plik.read_text(encoding="utf-8")
+    assert f"Numer identyfikacyjny EX: {NUMER_EX}" in tekst
+    # Koniec kwietnia 2026 (czwartek) to ostatni dzień terminu za I kwartał (art. 113b ust. 14 pkt 1).
+    assert "Termin złożenia: 30.04.2026" in tekst
+    assert "brak sprzedaży w kwartale" in tekst
+
+
+def test_informacja_bez_numeru_ex_odmawia_bez_pliku(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN + "i", rok="2026", kwartal="1")
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert "Brak numeru EX" in odp.text
+    assert not (ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt").exists()
+
+
+def test_formularz_faktury_ma_pole_sme_bez_wartosci_domyslnej(klient, konto, csrf_sesji):
+    strona = klient.get("/faktury-sprzedaz/nowa")
+    assert strona.status_code == 200
+    assert 'id="zwolnienie_sme_kraj" name="zwolnienie_sme_kraj" value=""' in strona.text
+
+
+def test_faktura_z_panstwem_spoza_listy_odmawia_przed_kolejka(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    _zasiej_kurs(ustawienia, baza_ksiegowa)
+    dane = _formularz(csrf_sesji, zwolnienie_sme_kraj="FR")
+
+    podsumowanie = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+    assert "nie jest na liście państw ze zwolnieniem SME" in podsumowanie.text
+
+    wystawienie = klient.post(
+        "/faktury-sprzedaz/nowa/wystaw",
+        data={**dane, "token_operacji": TOKEN, "potwierdzenie": "WYSLIJ TEST 1"},
+    )
+    assert wystawienie.status_code == 400 and "nie jest na liście" in wystawienie.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM kolejka_zadan") == [(0,)]
+
+
+def test_faktura_z_panstwem_z_listy_trafia_do_kolejki(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    _zasiej_kurs(ustawienia, baza_ksiegowa)
+
+    podsumowanie = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, zwolnienie_sme_kraj="DE"))
+    assert podsumowanie.status_code == 200 and "nie jest na liście" not in podsumowanie.text
+
+    wystawienie = klient.post(
+        "/faktury-sprzedaz/nowa/wystaw",
+        data=_dane_wystawienia(csrf_sesji, podsumowanie.text, zwolnienie_sme_kraj="DE"),
+    )
+    assert wystawienie.status_code == 200, wystawienie.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM kolejka_zadan") == [(1,)]

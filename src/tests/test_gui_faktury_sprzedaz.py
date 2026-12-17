@@ -1663,3 +1663,18 @@ def test_kreator_np_i_przekazuje_wskazanie_kto_rozlicza_podatek(
 
     assert len(zebrane) == 1
     assert zebrane[0].nabywca_rozlicza_podatek is oczekiwane
+
+
+def test_pole_zwolnienia_sme_bez_wartosci_domyslnej_idzie_do_formularza(qtbot, watek_gotowy, pomost_zadan):
+    """Pole „Zwolnienie SME, państwo” startuje puste (program nie zgaduje państwa) i trafia do
+    formularza wystawienia dopiero po wpisaniu kraju."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        qtbot.addWidget(dialog)
+
+    assert dialog._pole_zwolnienie_sme.text() == ""
+    assert dialog._pola_naglowka()["zwolnienie_sme_kraj"] == ""
+    dialog._pole_zwolnienie_sme.setText("DE")
+    assert dialog._pola_naglowka()["zwolnienie_sme_kraj"] == "DE"

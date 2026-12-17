@@ -1,0 +1,163 @@
+"""Zwolnienie SME (art. 113b ustawy o VAT) na stronie — odpowiednik `gui/screens/sme.py`.
+
+Odczyt: `polecenia.pobierz_zwolnienie_sme` i `polecenia.pobierz_stan_sme` (te same funkcje co CLI
+`sme pokaz` i okno). Zapisy: numer EX z państwami, kurs EBC roku i informacja kwartalna do pliku,
+każdy jako operacja z jednorazowym tokenem (`uruchom`), a odmowa usługi wraca komunikatem. Strona
+układa napisy z formularza, a kwoty formatuje `formaty`; nie liczy.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import formaty, operacje
+from eliczydlo.web.akcje import Wynik, uruchom, uzupelnij, wybor_z
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="sme", sciezka="/sme")
+
+KWARTALY = (("1", "I kwartał"), ("2", "II kwartał"), ("3", "III kwartał"), ("4", "IV kwartał"))
+
+
+def _rok(tekst: str) -> int:
+    uzupelnij({"rok": tekst})
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        raise ValueError("Pole „rok” musi być liczbą, np. 2027.") from None
+
+
+@router.get(EKRAN.sciezka)
+def sme(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.teraz.year)
+        zwolnienie = polecenia.pobierz_zwolnienie_sme(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("zwolnienie SME")
+        )
+        stan = polecenia.pobierz_stan_sme(kon.cfg, kon.conn, rok=rok, kontekst=kon.kontekst("stan SME"))
+        profil = None
+        if zwolnienie is not None:
+            profil = {
+                "numer_ex": zwolnienie.numer_ex,
+                "panstwa": ", ".join(zwolnienie.panstwa),
+                "od": zwolnienie.od.isoformat(),
+            }
+    return strona_ekranu(
+        request,
+        kon,
+        "sme.html",
+        {
+            "rok": str(rok),
+            "lata": [(r, r) for r in lata_do_wyboru(kon.teraz.year, rok)],
+            "profil": profil,
+            "kurs": stan.kurs_tekst,
+            "kurs_dzien": "" if stan.kurs_dzien is None else stan.kurs_dzien.isoformat(),
+            "kurs_zrodlo": stan.kurs_zrodlo or "",
+            "limit": formaty.euro(stan.limit),
+            "obrot": formaty.euro(stan.obrot),
+            "brak_obrotu": stan.brak_obrotu or "",
+            "przekroczenie": stan.opis_przekroczenia() or "",
+            "kwartaly": KWARTALY,
+            "token_zwolnienie": operacje.nowy_token(),
+            "token_kurs": operacje.nowy_token(),
+            "token_informacja": operacje.nowy_token(),
+        },
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zwolnienie")
+def zapisz_zwolnienie(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer_ex: str = Form(""),
+    panstwa: str = Form(""),
+    od: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"numer EX": numer_ex, "państwa": panstwa, "od": od})
+        polecenia.zapisz_zwolnienie_sme(
+            kon.cfg,
+            kon.conn,
+            numer_ex=numer_ex,
+            panstwa_tekst=panstwa,
+            od_tekst=od,
+            kontekst=kon.kontekst(f"strona: zwolnienie SME {numer_ex.strip()}"),
+        )
+        return f"Zapisano numer EX {numer_ex.strip().upper()} dla państw {panstwa.strip().upper()} od {od.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_zwolnienie",
+        tytul="Zapis numeru EX",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kurs")
+def zapisz_kurs(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    dzien_kursu: str = Form(""),
+    kurs: str = Form(""),
+    zrodlo: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        rok_liczba = _rok(rok)
+        uzupelnij({"dzień kursu": dzien_kursu, "kurs": kurs, "źródło": zrodlo})
+        polecenia.zapisz_kurs_euro_sme(
+            kon.cfg,
+            kon.conn,
+            rok=rok_liczba,
+            dzien_kursu_tekst=dzien_kursu,
+            kurs_tekst=kurs,
+            zrodlo=zrodlo,
+            kontekst=kon.kontekst(f"strona: kurs euro EBC na rok {rok_liczba}"),
+        )
+        return f"Zapisano kurs euro EBC {kurs.strip()} na rok {rok_liczba} (dzień kursu {dzien_kursu.strip()})."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_kurs",
+        tytul="Zapis kursu euro EBC",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/informacja")
+def informacja_kwartalna(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    kwartal: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_liczba = _rok(rok)
+        kwartal_wybrany = int(wybor_z(kwartal, (k for k, _ in KWARTALY), "kwartał"))
+        sciezka = polecenia.wydruk_informacji_sme(
+            kon.cfg,
+            kon.conn,
+            rok=rok_liczba,
+            kwartal=kwartal_wybrany,
+            kontekst=kon.kontekst(f"strona: informacja kwartalna SME {rok_liczba} kw{kwartal_wybrany}"),
+        )
+        return Wynik(linie=(f"Informacja kwartalna SME zapisana w pliku: {sciezka}",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_informacja",
+        tytul="Informacja kwartalna SME",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )

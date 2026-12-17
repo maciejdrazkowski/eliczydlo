@@ -637,8 +637,9 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
         "vat_ue_ostatni",
     }
 )
-#: Pole opcjonalne: brak wpisu znaczy zwykłą fakturę (bez oznaczenia FP).
-_POLA_OPCJONALNE_FAKTURY = frozenset({"faktura_do_paragonu"})
+#: Pola opcjonalne: brak wpisu albo pusty napis znaczy zwykłą fakturę (bez oznaczenia FP, bez zwolnienia SME).
+#: Zwolnienie SME nie ma wartości domyślnej: państwo wpisuje człowiek, a program go nie zgaduje.
+_POLA_OPCJONALNE_FAKTURY = frozenset({"faktura_do_paragonu", "zwolnienie_sme_kraj"})
 _POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
 
 
@@ -726,6 +727,7 @@ def _przygotuj_dane_z_formularza(
             vat_ue_posrednik=pola.get("vat_ue_posrednik"),
             vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
             faktura_do_paragonu=pola.get("faktura_do_paragonu", False),
+            zwolnienie_sme_kraj=_napis_opcjonalny(pola.get("zwolnienie_sme_kraj")),
         ),
         pozycje_faktury,
         rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
@@ -1672,9 +1674,15 @@ def podsumuj_fakture_z_formularza(
     liczy) i sprawdzenie art. 9a (`core.stop_9a`). Walidacja formularza
     (`BladFormularzaFakturyError`) wychodzi tu, zanim cokolwiek trafi do
     kolejki, a numer faktury nie jest rezerwowany."""
-    _zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
+    zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
+    # Faktura SME odmawia już tutaj, przed kolejką: podgląd idzie tą samą drogą co wystawienie.
+    # Numer jeszcze nie istnieje, więc w komunikacie stoi jego opis zamiast numeru. Zwykłe faktury
+    # zostają bez zmian: ich odmowy zwolnienia z art. 113 działają jak dotychczas, przy wystawieniu.
+    if pola.get("zwolnienie_sme_kraj"):
+        zbuduj_z_limitem, _ostrzezenia = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(cfg, conn, zbuduj_dane)
+        zbuduj_z_limitem("(przed numeracją)")
     sumy = podsumuj_pozycje(pozycje_faktury, date.fromisoformat(str(pola["data_sprzedazy"])))
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
     return PodsumowanieFaktury(
@@ -9524,36 +9532,69 @@ def eksportuj_sprawozdanie_xml(
 # ---------------------------------------------------------------------
 
 
-def pobierz_zwolnienie_sme(conn: sqlite3.Connection) -> uslugi_sme.Zwolnienie | None:
+def pobierz_zwolnienie_sme(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_sme.Zwolnienie | None:
     """Wpisany numer EX i państwa SME, albo `None`. Czysty odczyt."""
     return uslugi_sme.zwolnienie(conn)
 
 
+def pobierz_stan_sme(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> uslugi_sme.StanRoku:
+    """Stan SME roku: numer EX, kurs EBC z źródłem, obrót UE wobec limitu. Czysty odczyt dla okna i strony."""
+    return uslugi_sme.stan_roku(conn, rok)
+
+
+def _data_sme(tekst: str, pole: str) -> date:
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” musi mieć postać RRRR-MM-DD.", kod="sme.data"
+        ) from None
+
+
 def zapisz_zwolnienie_sme(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     numer_ex: str,
-    panstwa: Sequence[str],
-    od: date,
+    panstwa_tekst: str,
+    od_tekst: str,
     kontekst: Kontekst,
 ) -> None:
-    """Zapisuje numer EX, państwa i dzień obowiązywania (art. 113b ust. 4 pkt 1). Bez wyniku:
-    wykonawca zdalny przesyła tylko dane proste, a odczyt idzie przez `pobierz_zwolnienie_sme`."""
-    uslugi_sme.zapisz_zwolnienie(conn, numer_ex=numer_ex, panstwa=panstwa, od=od, kontekst=kontekst)
+    """Zapisuje numer EX, państwa (kody po przecinku) i dzień obowiązywania (art. 113b ust. 4 pkt 1).
+    Okno i strona przekazują napisy z formularza; dzieli je i czyta ten adapter. Bez wyniku: odczyt idzie przez
+    `pobierz_zwolnienie_sme`."""
+    uslugi_sme.zapisz_zwolnienie(
+        conn,
+        numer_ex=numer_ex,
+        panstwa=[kod for kod in panstwa_tekst.split(",") if kod.strip()],
+        od=_data_sme(od_tekst, "od"),
+        kontekst=kontekst,
+    )
 
 
 def zapisz_kurs_euro_sme(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     rok: int,
-    dzien_kursu: date,
-    kurs: Decimal,
+    dzien_kursu_tekst: str,
+    kurs_tekst: str,
     zrodlo: str,
     kontekst: Kontekst,
 ) -> None:
-    """Zapisuje kurs euro EBC roku `rok`, którym przelicza się złotówki na euro przy limicie SME."""
+    """Zapisuje kurs euro EBC roku `rok`, którym przelicza się złotówki na euro przy limicie SME.
+    Kurs i dzień przychodzą napisami z formularza (jak w `ustal_polityke_rachunkowosci`)."""
     uslugi_sme.zapisz_kurs_euro(
-        conn, rok=rok, dzien_kursu=dzien_kursu, kurs=kurs, zrodlo=zrodlo, kontekst=kontekst
+        conn,
+        rok=rok,
+        dzien_kursu=_data_sme(dzien_kursu_tekst, "dzień kursu"),
+        kurs=uslugi_sme.kurs_z_tekstu(kurs_tekst),
+        zrodlo=zrodlo,
+        kontekst=kontekst,
     )
 
 
@@ -9563,6 +9604,7 @@ def wydruk_informacji_sme(
     *,
     rok: int,
     kwartal: int,
+    kontekst: Kontekst,
 ) -> str:
     """Zapisuje do katalogu eksportu treść informacji kwartalnej SME (art. 113b ust. 15) i zwraca
     jej ścieżkę jako napis (wynik idzie przez wykonawcę zdalnego). Składa ją człowiek przez

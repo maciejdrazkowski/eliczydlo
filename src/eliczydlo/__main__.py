@@ -9915,11 +9915,12 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
 
 
 def _polecenie_sme(args: argparse.Namespace) -> int:
-    """`sme`: zwolnienie SME (art. 113b ustawy o VAT). Okno i strona przechodzą przez te same
-    adaptery `klienci/polecenia.py`."""
+    """`sme`: zwolnienie SME (art. 113b ustawy o VAT). Okno i strona wołają te same funkcje
+    domenowe przez `klienci/polecenia.py`."""
     from datetime import date as data
 
     from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import sme as uslugi_sme
 
     cfg, conn = _otworz_baze(args)
@@ -9932,6 +9933,23 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 print(f"Numer EX: {zw.numer_ex}")
                 print(f"Państwa: {', '.join(zw.panstwa)}")
                 print(f"Od: {zw.od.isoformat()}")
+            if args.rok is not None:
+                stan = uslugi_sme.stan_roku(conn, args.rok)
+                print(f"Limit obrotu UE w {args.rok}: {formatuj_kwote(stan.limit)} euro")
+                if stan.kurs_tekst is None or stan.kurs_dzien is None or stan.kurs_zrodlo is None:
+                    print(f"Kurs euro EBC na rok {args.rok}: brak, wpisz go poleceniem `sme kurs`.")
+                else:
+                    print(
+                        f"Kurs euro EBC na rok {args.rok}: {stan.kurs_tekst} z {stan.kurs_dzien.isoformat()}, "
+                        f"źródło: {stan.kurs_zrodlo}"
+                    )
+                if stan.obrot is None:
+                    print(f"Obrót UE w roku: nie da się policzyć. {stan.brak_obrotu or ''}".rstrip())
+                else:
+                    print(f"Obrót UE w roku: {formatuj_kwote(stan.obrot)} euro")
+                przekroczenie = stan.opis_przekroczenia()
+                if przekroczenie is not None:
+                    print(przekroczenie)
             return 0
         if args.sme_polecenie == "ustaw":
             zw = uslugi_sme.zapisz_zwolnienie(
@@ -15717,7 +15735,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sme_ustaw_parser.add_argument(
         "--od", required=True, metavar="RRRR-MM-DD", help="dzień, od którego numer EX obowiązuje"
     )
-    sme_sub.add_parser("pokaz", help="wypisz numer EX i państwa")
+    sme_pokaz_parser = sme_sub.add_parser(
+        "pokaz", help="wypisz numer EX i państwa; z --rok także kurs, obrót i limit roku"
+    )
+    sme_pokaz_parser.add_argument("--rok", type=int, default=None, help="rok, dla którego pokazać kurs i obrót")
     sme_kurs_parser = sme_sub.add_parser(
         "kurs",
         help="zapisz kurs euro EBC roku (z pierwszego dnia roku), którym przelicza się limit SME",

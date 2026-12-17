@@ -145,6 +145,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
     EkranGui("ile_odlozyc", "ile_odlozyc", "Ile odłożyć", "Podatki i deklaracje", TOR_OBA, "3"),
     EkranGui("vat_ue", "vat_ue", "VAT-UE", "Podatki i deklaracje", TOR_OBA, "4"),
+    EkranGui("sme", "sme", "Zwolnienie SME", "Podatki i deklaracje", TOR_OBA, "5"),
     EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_JDG, "4"),
     EkranGui("pit11_danina", "pit11_danina", "PIT-11 i danina", "Podatki i deklaracje", TOR_JDG, "4"),
     EkranGui("kontrahenci", "kontrahenci", "Kontrahenci", "Kartoteki", TOR_OBA, "2"),

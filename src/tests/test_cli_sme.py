@@ -108,6 +108,12 @@ def test_cli_ustaw_pokaz_kurs_i_informacja_kwartalna(repo, capsys):
 
     assert _uruchom(repo, "sme", "kurs", "--rok", "2027", "--kurs", "4,2500", "--dzien", "2027-01-04",
                     "--zrodlo", "kurs EBC EUR/PLN z 4.01.2027") == 0
+    # Limit 100 000 euro (art. 113a ust. 1 pkt 1); obrót bez sprzedaży to 0,00 euro, a kurs ma źródło.
+    assert _uruchom(repo, "sme", "pokaz", "--rok", "2027") == 0
+    stan = capsys.readouterr().out
+    assert "Limit obrotu UE w 2027: 100000,00 euro" in stan
+    assert "Kurs euro EBC na rok 2027: 4,2500 z 2027-01-04, źródło: kurs EBC EUR/PLN z 4.01.2027" in stan
+    assert "Obrót UE w roku: 0,00 euro" in stan
 
     assert _uruchom(repo, "sme", "informacja", "--rok", "2027", "--kwartal", "2") == 0
     sciezka = repo / "dane" / "eksport" / "sme-informacja-2027-kw2.txt"

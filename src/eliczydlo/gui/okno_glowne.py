@@ -87,6 +87,7 @@ from eliczydlo.gui.screens.sprawozdanie import EkranSprawozdanie
 from eliczydlo.gui.screens.srodki_trwale import EkranSrodkiTrwale
 from eliczydlo.gui.screens.ustawienia import EkranUstawienia
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
+from eliczydlo.gui.screens.sme import EkranSme
 from eliczydlo.gui.screens.vat_ue import EkranVatUe
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
@@ -337,6 +338,7 @@ _GRUPY: tuple[Grupa, ...] = (
             # CIT; VAT wspólny.
             Pozycja("Ile odłożyć", "podatki", "ile_odlozyc"),
             Pozycja("VAT-UE", "wyliczenia", "vat_ue"),
+            Pozycja("Zwolnienie SME", "wyliczenia", "sme"),
             Pozycja(
                 "Rozliczenie roczne",
                 "kalendarz",
@@ -742,6 +744,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_dra_rca_platnika = EkranDraRcaPlatnika(cfg, watek)
         self._ekran_vat_jpk = EkranVatJpk(cfg, watek, stan)
         self._ekran_vat_ue = EkranVatUe(cfg, watek)
+        self._ekran_sme = EkranSme(cfg, watek)
         self._ekran_ustawienia = EkranUstawienia(cfg, watek, stan)
         self._ekran_centrum_podmioty = EkranCentrumPodmioty(cfg, watek)
         self._ekran_centrum_ustawienia_firmy = EkranCentrumUstawieniaFirmy(cfg, watek)
@@ -818,6 +821,7 @@ class OknoGlowne(QMainWindow):
             "dra_rca_platnika": self._ekran_dra_rca_platnika,
             "vat_jpk": self._ekran_vat_jpk,
             "vat_ue": self._ekran_vat_ue,
+            "sme": self._ekran_sme,
             "ustawienia": self._ekran_ustawienia,
             "centrum_podmioty": self._ekran_centrum_podmioty,
             "centrum_ustawienia_firmy": self._ekran_centrum_ustawienia_firmy,
