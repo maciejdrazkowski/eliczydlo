@@ -156,7 +156,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
         return
     for numer, pozycja in enumerate(dane.pozycje, start=1):
         if pozycja.oss is not None and pozycja.oss.rodzaj == RODZAJ_POZA_OSS and (
-            oss.stawka_panstwa is not None or oss.zrodlo is not None
+            pozycja.oss.stawka_panstwa is not None or pozycja.oss.zrodlo is not None
         ):
             raise OssError(
                 f"Pozycja {numer}: stawka państwa i źródło są tylko przy WSTO albo TBE, nie przy poza_oss.",
