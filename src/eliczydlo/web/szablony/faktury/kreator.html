@@ -135,6 +135,13 @@
         </div>
       </fieldset>
       <fieldset class="pole wybor-segmenty">
+        <legend>Tryb wystawienia</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="tryb" value="online"{% if z.tryb != "offline" %} checked{% endif %}><span>online (wysyłka do KSeF od razu)</span></label>
+          <label><input type="radio" name="tryb" value="offline"{% if z.tryb == "offline" %} checked{% endif %}><span>offline24 (dosyłka do KSeF najpóźniej następnego dnia roboczego)</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="pole wybor-segmenty">
         <legend>Usługa budowlana lub budowlano-montażowa</legend>
         <div class="segmenty-radio">
           <label><input type="radio" name="usluga_budowlana" value="nie"{% if p.usluga_budowlana != "tak" %} checked{% endif %}><span>Nie</span></label>

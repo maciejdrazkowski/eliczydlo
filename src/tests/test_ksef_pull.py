@@ -283,8 +283,10 @@ base_url = "https://mock-ksef-test/api/v2"
 
 
 def _auth_handlers(request: httpx.Request) -> httpx.Response | None:
-    """Zwraca odpowiedź dla wywołań łańcucha auth, albo None, jeśli to
-    nie jest wywołanie auth (wołający obsługuje resztę)."""
+    """Zwraca odpowiedź dla wywołań łańcucha auth i dla identyfikatorów zbiorczych (faktury
+    testowe ich nie mają), albo None, jeśli to nie jest takie wywołanie (wołający obsługuje resztę)."""
+    if "/collective-identifiers/" in request.url.path:
+        return httpx.Response(200, json={"collectiveIdentifiers": [], "invoices": []})
     przyszlosc = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
     if request.url.path.endswith("/auth/challenge"):
         return httpx.Response(200, json={"challenge": "x", "timestamp": "2026-01-01T00:00:00Z"})
