@@ -1769,6 +1769,28 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
+def zadeklaruj_przypadek_offline(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    offline_przypadek: str | None = None,
+    zakonczono: date | None = None,
+) -> uslugi_ksef.ZadeklarowanyPrzypadek:
+    """Przypadek trybu offline i data zakończenia przyczyny wystawionej faktury
+    (art. 106nha ustawy o VAT): ta sama funkcja co `ksef przypadek` w wierszu
+    poleceń. Brak przypadku i brak daty to odmowa usługi, a nie wartość domyślna."""
+    return uslugi_ksef.zadeklaruj_przypadek_offline(
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura_id,
+        offline_przypadek=offline_przypadek,
+        zakonczono=zakonczono,
+        dzisiaj=date.today(),
+    )
+
+
 # --- KSeF: wniosek o certyfikat (wejście bez pliku .p12 z aplikacji web) ---
 
 
@@ -1826,6 +1848,21 @@ def wykonaj_ksef_pull(
     return uslugi_ksef.pull_i_zapisz(
         cfg, conn, kontekst=kontekst, srodowisko=srodowisko, od_daty=od_daty, http=client
     )
+
+
+def wykonaj_ksef_dosylke(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> list[uslugi_ksef.WynikDosylkiPozycji]:
+    """Dosłanie do KSeF wszystkich faktur offline czekających na dosyłkę:
+    ta sama funkcja co `ksef dosylka` w wierszu poleceń. Środowisko podaje
+    wołający; okno i strona biorą je z ustawień, tak jak pobranie i wystawienie.
+    `None` znaczy środowisko domyślne z configu."""
+    return uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst, srodowisko=srodowisko, http=http)
 
 
 def zaksieguj_fakture_zakupu(
