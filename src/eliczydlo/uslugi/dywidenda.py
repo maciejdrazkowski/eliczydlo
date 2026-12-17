@@ -407,3 +407,39 @@ def zapisz_odsetki_wspolnika(
         termin_pit8ar=termin_8ar,
         wiersz=wiersz,
     )
+
+
+@dataclass(frozen=True)
+class WyplataWspolnika:
+    """Jedna wypłata dla wspólnika w roku: dywidenda, zaliczka na dywidendę albo odsetki od pożyczki."""
+
+    rodzaj: str
+    wspolnik: str
+    data_wyplaty: date
+    kwota: Decimal
+    pit: Decimal
+
+
+def wyplaty_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[WyplataWspolnika, ...]:
+    """Wypłaty dochodów wspólników z datą w `rok`, po dacie. Program nie zna rezydencji odbiorcy, więc listuje
+    wszystkie: to podstawa do IFT-1R (art. 42 ust. 2 pkt 2 PIT), a rozstrzyga ją człowiek."""
+    wymagaj_spolki_wspolnika(cfg)
+    wiersze = conn.execute(
+        "SELECT rodzaj, wspolnik, data_wyplaty, kwota_grosze, pit_grosze FROM dywidenda "
+        "WHERE substr(data_wyplaty, 1, 4) = ? "
+        "UNION ALL "
+        "SELECT 'odsetki', wspolnik, data_wyplaty, kwota_grosze, pit_grosze FROM odsetki_wspolnika "
+        "WHERE substr(data_wyplaty, 1, 4) = ? "
+        "ORDER BY data_wyplaty, wspolnik",
+        (str(rok), str(rok)),
+    ).fetchall()
+    return tuple(
+        WyplataWspolnika(
+            rodzaj=str(w[0]),
+            wspolnik=str(w[1]),
+            data_wyplaty=date.fromisoformat(str(w[2])),
+            kwota=Decimal(int(w[3])) / 100,
+            pit=Decimal(int(w[4])) / 100,
+        )
+        for w in wiersze
+    )

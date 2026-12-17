@@ -24,3 +24,7 @@ PIT-8AR w większości nie wynika z listy płac: `pit8ar.py` zapisuje i czyta wp
 - Pozycja z zasiłkiem płatnika może mieć brutto 0, gdy cała należność za miesiąc to zasiłek.
 
 Czego moduł nie robi: nie sprawdza obowiązku zawarcia umowy o zarządzanie PPK (art. 7 ust. 1) ani umowy o prowadzenie PPK (art. 8 ust. 1, 10 dni roboczych), nie stosuje wyłączenia dla mikroprzedsiębiorcy (art. 13 ust. 1 pkt 1) i nie przekazuje wpłat instytucji finansowej.
+
+## Wpłaty płatnika: PFRON, ZFŚS
+
+`pfron.py` liczy wpłatę na PFRON za miesiąc (art. 21 ust. 1 i 2 ustawy o rehabilitacji): 40,65 % przeciętnego wynagrodzenia kwartalnego razy brakujące etaty do wskaźnika 6 %, od 25 etatów. `zfss.py` liczy odpis na ZFŚS za rok (art. 3, 5 i 6 ustawy o ZFŚS): obowiązek od 50 etatów na 1 stycznia albo fundusz na wniosek, odpis 37,5 % wyższej z podstaw z art. 5 ust. 2 razy przeciętne etaty, raty 75 % do 31 maja i reszta do 30 września. Moduł nie czyta bazy: etaty i wpisy kartoteki podaje `uslugi/place.py`, a wartości z `podatki/rejestr_regul.py`. Brak wartości kwartalnej albo rocznej w rejestrze to odmowa z komunikatem, nie zero.

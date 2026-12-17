@@ -12679,6 +12679,103 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_znacznik_ustaw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        znacznik_id = uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place znacznik ustaw"),
+            pesel_tekst=args.pesel,
+            stopien_tekst=args.stopien,
+            od_tekst=args.od,
+            do_tekst=args.do,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"Nie zapisano znacznika: {blad}", file=sys.stderr)
+        return 2
+    print(f"Zapisano znacznik niepełnosprawności (numer {znacznik_id}, stopień {args.stopien}).")
+    return 0
+
+
+def _polecenie_place_zfss_dobrowolny(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    wlaczony = bool(args.wlacz)
+    uslugi_place.ustaw_zfss_dobrowolny(
+        cfg, conn, kontekst=_kontekst(cfg, "place zfss dobrowolny"), wlaczony=wlaczony
+    )
+    print(
+        "Fundusz na wniosek pracodawcy: włączony." if wlaczony else "Fundusz na wniosek pracodawcy: wyłączony."
+    )
+    return 0
+
+
+def _polecenie_place_zfss_zestawienie(args: argparse.Namespace) -> int:
+    from datetime import date
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_place.zestawienie_zfss(conn, args.rok, dzisiaj=date.today())
+    except PodatkiError as blad:
+        print(f"Brak odpisu na ZFŚS: {blad}", file=sys.stderr)
+        return 2
+    odpis = wynik.odpis
+    print(f"Odpis na ZFŚS za {wynik.rok} rok")
+    print(f"Etaty na 1 stycznia: {wynik.etaty_na_1_stycznia}")
+    if wynik.etaty_przecietne is not None:
+        print(f"Przeciętna liczba etatów: {wynik.etaty_przecietne}")
+    if odpis.kwota == 0:
+        print(f"Brak odpisu: {odpis.powod_braku}")
+        return 0
+    print(f"Podstawa (art. 5 ust. 2): {odpis.podstawa} zł miesięcznie")
+    print(f"Odpis razem: {odpis.kwota} zł")
+    print(f"Do 31 maja {args.rok}: {odpis.pierwsza_rata} zł (co najmniej 75 %, art. 6 ust. 2)")
+    print(f"Do 30 września {args.rok}: {odpis.druga_rata} zł (reszta odpisu)")
+    return 0
+
+
+def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wplata = uslugi_place.zestawienie_pfron(conn, args.okres)
+    except PodatkiError as blad:
+        print(f"Brak wpłaty na PFRON za {args.okres}: {blad}", file=sys.stderr)
+        return 2
+    print(f"Wpłata na PFRON za {wplata.okres}")
+    print(f"Etaty zatrudnienia: {wplata.etaty_zatrudnienia}")
+    print(f"Etaty osób niepełnosprawnych: {wplata.etaty_niepelnosprawnych}")
+    if not wplata.obowiazek:
+        print(f"Brak obowiązku wpłaty: {wplata.powod_braku}")
+        return 0
+    print(f"Brakujące etaty do 6 %: {wplata.brakujace_etaty}")
+    print(f"Przeciętne wynagrodzenie (kwartał, art. 2 pkt 4): {wplata.przecietne_wynagrodzenie} zł")
+    print(f"Kwota wpłaty (DEK-I-0): {wplata.kwota} zł")
+    return 0
+
+
+def _polecenie_place_ift1r_zestawienie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+
+    cfg, conn = _otworz_baze(args)
+    wyplaty = uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, args.rok)
+    if not wyplaty:
+        print(f"Brak wypłat dywidend i odsetek wspólników w {args.rok} r.: IFT-1R nie dotyczy tych wypłat.")
+        return 0
+    print(f"Wypłaty wspólników w {args.rok} r. (IFT-1R, art. 42 ust. 2 pkt 2 PIT); program nie zna rezydencji odbiorców:")
+    for w in wyplaty:
+        print(f"{w.data_wyplaty.isoformat()}  {w.rodzaj:<9} {w.wspolnik}  kwota {w.kwota} zł  podatek {w.pit} zł")
+    return 0
+
+
 def _polecenie_place_wplata(args: argparse.Namespace) -> int:
     return _zaplac_skladki_platnika(args, "place wplata")
 
@@ -18052,6 +18149,46 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=("0", "1", "2", "3", "4"),
         help="stopień niepełnosprawności z orzeczenia: 0 brak, 1 lekki, 2 umiarkowany, 3 znaczny, 4 do 16. roku życia",
     )
+    place_znacznik_parser = place_sub.add_parser(
+        "znacznik",
+        help="znacznik niepełnosprawności pracownika z orzeczenia: wchodzi do wskaźnika zatrudnienia (art. 21 ust. 1 ustawy o rehabilitacji)",
+    )
+    place_znacznik_sub = place_znacznik_parser.add_subparsers(dest="place_znacznik_polecenie")
+    place_znacznik_ustaw = place_znacznik_sub.add_parser("ustaw", help="wpisz znacznik z oknem dat i podstawą")
+    place_znacznik_ustaw.add_argument("--pesel", required=True, metavar="PESEL")
+    place_znacznik_ustaw.add_argument(
+        "--stopien", required=True, choices=["lekki", "umiarkowany", "znaczny"], help="stopień z orzeczenia"
+    )
+    place_znacznik_ustaw.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    place_znacznik_ustaw.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = orzeczenie bez terminu")
+    place_znacznik_ustaw.add_argument("--podstawa", required=True, help="numer orzeczenia albo decyzji")
+    place_zfss_parser = place_sub.add_parser(
+        "zfss",
+        help="Zakładowy Fundusz Świadczeń Socjalnych: wybór na wniosek i odpis za rok (ustawa o ZFŚS)",
+    )
+    place_zfss_sub = place_zfss_parser.add_subparsers(dest="place_zfss_polecenie")
+    place_zfss_dobrowolny = place_zfss_sub.add_parser(
+        "dobrowolny", help="fundusz na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1)"
+    )
+    place_zfss_dobrowolny_grupa = place_zfss_dobrowolny.add_mutually_exclusive_group(required=True)
+    place_zfss_dobrowolny_grupa.add_argument("--wlacz", action="store_true")
+    place_zfss_dobrowolny_grupa.add_argument("--wylacz", action="store_true")
+    place_zfss_zestawienie = place_zfss_sub.add_parser(
+        "zestawienie", help="odpis za rok: obowiązek, przeciętna liczba etatów, raty do 31 maja i 30 września"
+    )
+    place_zfss_zestawienie.add_argument("--rok", type=int, required=True)
+    place_pfron_parser = place_sub.add_parser(
+        "pfron", help="wpłata na PFRON za miesiąc: zestawienie kwot do przepisania do DEK-I-0"
+    )
+    place_pfron_sub = place_pfron_parser.add_subparsers(dest="place_pfron_polecenie")
+    place_pfron_zestawienie = place_pfron_sub.add_parser("zestawienie", help="wpłata za miesiąc z etatów kartoteki")
+    place_pfron_zestawienie.add_argument("--okres", required=True, metavar="RRRR-MM")
+    place_ift1r_parser = place_sub.add_parser(
+        "ift1r", help="IFT-1R: wypłaty dywidend i odsetek wspólników w roku, kwoty do przepisania (art. 42 ust. 2 pkt 2 PIT)"
+    )
+    place_ift1r_sub = place_ift1r_parser.add_subparsers(dest="place_ift1r_polecenie")
+    place_ift1r_zestawienie = place_ift1r_sub.add_parser("zestawienie", help="wypłaty wspólników z roku")
+    place_ift1r_zestawienie.add_argument("--rok", required=True, type=int, metavar="RRRR")
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 38 ust. 1a i art. 42 ust. 1a u.p.d.o.f.)",
@@ -19668,6 +19805,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "osoba":
             if args.place_osoba_polecenie == "status":
                 return _polecenie_place_osoba_status(args)
+        if args.place_polecenie == "znacznik":
+            if args.place_znacznik_polecenie == "ustaw":
+                return _polecenie_place_znacznik_ustaw(args)
+        if args.place_polecenie == "zfss":
+            if args.place_zfss_polecenie == "dobrowolny":
+                return _polecenie_place_zfss_dobrowolny(args)
+            if args.place_zfss_polecenie == "zestawienie":
+                return _polecenie_place_zfss_zestawienie(args)
+        if args.place_polecenie == "pfron":
+            if args.place_pfron_polecenie == "zestawienie":
+                return _polecenie_place_pfron_zestawienie(args)
+        if args.place_polecenie == "ift1r":
+            if args.place_ift1r_polecenie == "zestawienie":
+                return _polecenie_place_ift1r_zestawienie(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "zasilek-zus":

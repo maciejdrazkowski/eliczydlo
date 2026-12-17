@@ -499,3 +499,80 @@ def test_status_osoby_z_okna_zapisuje_karte(qtbot, watek_z_umowa, monkeypatch):
 
     qtbot.waitUntil(lambda: karta() == [("2", "3")], timeout=5000)
     assert karta() == [("2", "3")]
+
+
+def _znacznik_w_oknie(monkeypatch, *, pesel: str, stopien: str, od: str, do: str, podstawa: str) -> None:
+    """Okno „Znacznik niepełnosprawności” z wpisanymi polami i „Ok”: `exec` zastępuje klik, `dane()` zostaje prawdziwe."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._pesel.setText(pesel)
+        self._stopien.setCurrentIndex(self._stopien.findData(stopien))
+        self._od.setText(od)
+        self._do.setText(do)
+        self._podstawa.setText(podstawa)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZnacznikDialog, "exec", wypelnij_i_zatwierdz)
+
+
+def test_znacznik_z_okna_zapisuje_wiersz(qtbot, watek_z_umowa, monkeypatch):
+    """Znacznik z okna idzie przez `zapisz_znacznik_niepelnosprawnosci` i zostaje w tabeli z podstawą.
+    Puste pole „Do” znaczy orzeczenie bez terminu (NULL)."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _znacznik_w_oknie(
+        monkeypatch,
+        pesel=PESEL_PRACOWNIKA,
+        stopien="umiarkowany",
+        od="2026-01-01",
+        do="",
+        podstawa="orzeczenie testowe",
+    )
+
+    ekran._znacznik()
+
+    def wiersze_znacznika() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute(
+                "SELECT stopien, od, do, podstawa FROM znacznik_niepelnosprawnosci"
+            ).fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(
+        lambda: wiersze_znacznika() == [("umiarkowany", "2026-01-01", None, "orzeczenie testowe")],
+        timeout=5000,
+    )
+
+
+def test_zestawienie_zfss_z_okna_pokazuje_odpis(qtbot, watek_z_umowa, monkeypatch):
+    """Odpis na ZFŚS z okna: ta sama usługa co w CLI; po wyborze funduszu na wniosek jeden etat daje 2943,23 zł."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    baza = db.polacz(sciezka_bazy)
+    try:
+        baza.execute("INSERT INTO zfss_fundusz (id, dobrowolny) VALUES (1, 1)")
+        baza.commit()
+    finally:
+        baza.close()
+
+    def wpisz_rok(self):
+        self._pole.setText("2026")
+        return QDialog.DialogCode.Accepted
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(modul_ekranu._OkresDialog, "exec", wpisz_rok)
+    monkeypatch.setattr(
+        modul_ekranu.QMessageBox,
+        "information",
+        lambda _rodzic, _tytul, tekst: komunikaty.append(tekst),
+    )
+
+    ekran._zestawienie_zfss()
+
+    qtbot.waitUntil(lambda: any("2943.23 zł" in k for k in komunikaty), timeout=5000)

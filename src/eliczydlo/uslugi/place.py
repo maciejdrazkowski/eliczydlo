@@ -68,6 +68,9 @@ from eliczydlo.terminarz.swieta import swieta_ustawowe
 from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu_platnika
+from eliczydlo.place import pfron as place_pfron
+from eliczydlo.place.pfron import WplataPfron as WplataPfron
+from eliczydlo.place import zfss as place_zfss
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
@@ -5318,3 +5321,139 @@ def wiersze_pit11(conn: sqlite3.Connection, rok: int) -> tuple[WierszPit11, ...]
             )
         )
     return tuple(wiersze)
+
+
+#: Stopnie z orzeczenia, które wchodzą do znacznika. Zapis stopnia z kodu tytułu (0 do 4) to inna wartość
+#: i inne pole karty osoby; znacznik zna tylko stopnie z orzeczenia, bo tak wymaga wskaźnik zatrudnienia.
+STOPNIE_ZNACZNIKA: tuple[str, ...] = ("lekki", "umiarkowany", "znaczny")
+
+
+def zapisz_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    stopien_tekst: str,
+    od_tekst: str,
+    do_tekst: str | None,
+    podstawa: str,
+) -> int:
+    """Znacznik niepełnosprawności pracownika z oknem dat i podstawą. Osoba wchodzi do wskaźnika
+    zatrudnienia (art. 21 ust. 1 ustawy o rehabilitacji) tylko w miesiącach, które przypadają w oknie.
+    Bez podstawy znacznik nie zapisuje się: wskaźnik bez orzeczenia byłby zgadywaniem."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    stopien = stopien_tekst.strip().lower()
+    if stopien not in STOPNIE_ZNACZNIKA:
+        raise NieprawidloweDaneError(
+            "Stopień w znaczniku: lekki, umiarkowany albo znaczny (z orzeczenia).", kod="place.znacznik"
+        )
+    if not podstawa.strip():
+        raise NieprawidloweDaneError(
+            "Podaj podstawę znacznika: numer orzeczenia albo decyzji, z której wynika stopień. "
+            "Znacznik bez podstawy nie trafia do wskaźnika.",
+            kod="place.znacznik",
+        )
+    od = _data(od_tekst, "Od kiedy")
+    do = _data_do(do_tekst, "Do kiedy")
+    if do is not None and do < od:
+        raise NieprawidloweDaneError("Data końca znacznika jest wcześniejsza niż jego początek.", kod="place.okres")
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError(
+            "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
+        )
+    ubezpieczony_id, imie, nazwisko, _ = osoba
+    with operacja(conn, kontekst), transakcja(conn):
+        try:
+            id_nowy = kartoteka.wstaw_znacznik(
+                conn,
+                ubezpieczony_id=ubezpieczony_id,
+                stopien=stopien,
+                od=od,
+                do=do,
+                podstawa=podstawa.strip(),
+            )
+        except sqlite3.IntegrityError as blad:
+            raise NieprawidloweDaneError(f"Baza odrzuciła znacznik: {blad}", kod="place.znacznik") from blad
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_niepelnosprawnosci_zapisany",
+            encja="znacznik_niepelnosprawnosci",
+            encja_id=id_nowy,
+            dane_po={
+                "osoba": f"{imie} {nazwisko}",
+                "stopien": stopien,
+                "od": od.isoformat(),
+                "do": None if do is None else do.isoformat(),
+                "podstawa": podstawa.strip(),
+            },
+        )
+    return id_nowy
+
+
+def ustaw_zfss_dobrowolny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wlaczony: bool
+) -> None:
+    """Wybór Zakładowego Funduszu Świadczeń Socjalnych na wniosek pracodawcy. Dla firmy poniżej progu
+    z art. 3 ust. 1 ustawy o ZFŚS to jedyna droga, żeby fundusz i jego odpis pojawiły się w programie."""
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = kartoteka.zfss_dobrowolny(conn)
+        kartoteka.ustaw_zfss_dobrowolny(conn, wlaczony)
+        dziennik.zapisz(
+            conn,
+            operacja="zfss_dobrowolny_ustawiony",
+            encja="zfss_fundusz",
+            encja_id=1,
+            dane_przed={"dobrowolny": przed},
+            dane_po={"dobrowolny": wlaczony},
+        )
+
+
+def zestawienie_pfron(conn: sqlite3.Connection, okres: str) -> place_pfron.WplataPfron:
+    """Wpłata na PFRON za `okres` (RRRR-MM) z etatów kartoteki. Tylko odczyt: zestawienie do przepisania
+    do DEK-I-0, bez pliku, bo program nie ma schematu tej deklaracji."""
+    pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
+    return place_pfron.oblicz(
+        okres=okres,
+        etaty_zatrudnienia=kartoteka.etaty_w_okresie(conn, pierwszy, ostatni),
+        etaty_niepelnosprawnych=kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni),
+        dzien=pierwszy,
+    )
+
+
+@dataclass(frozen=True)
+class ZestawienieZfss:
+    rok: int
+    etaty_na_1_stycznia: Decimal
+    #: `None`, gdy żaden miesiąc roku jeszcze się nie zaczął: przeciętnej nie ma z czego policzyć.
+    etaty_przecietne: Decimal | None
+    odpis: place_zfss.Odpis
+
+
+def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> ZestawienieZfss:
+    """Odpis na ZFŚS za `rok`: obowiązek z etatów na 1 stycznia, przeciętna liczba etatów z miesięcy,
+    które już się zaczęły (średnia z etatów na pierwszy dzień każdego miesiąca), kwoty rat.
+    Brak obwieszczenia GUS dla roku poprzedniego to wyjątek z rejestru, nie zero."""
+    styczen = date(rok, 1, 1)
+    etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
+    obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)
+    dobrowolny = kartoteka.zfss_dobrowolny(conn)
+    miesiace = [date(rok, m, 1) for m in range(1, 13) if date(rok, m, 1) <= dzisiaj]
+    przecietne: Decimal | None = None
+    if miesiace:
+        suma = sum(
+            (kartoteka.etaty_w_okresie(conn, d, d) for d in miesiace), Decimal("0")
+        )
+        przecietne = suma / len(miesiace)
+    if przecietne is None:
+        odpis = place_zfss.bez_odpisu(
+            rok,
+            Decimal("0"),
+            f"rok {rok} jeszcze się nie zaczął, przeciętna liczba etatów nie ma z czego powstać",
+        )
+        return ZestawienieZfss(rok, etaty_1, None, odpis)
+    odpis = place_zfss.odpis(
+        rok=rok, etaty_przecietne=przecietne, obowiazkowy=obowiazkowy, dobrowolny=dobrowolny
+    )
+    return ZestawienieZfss(rok, etaty_1, przecietne, odpis)

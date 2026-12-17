@@ -4901,6 +4901,56 @@ def zapisz_status_osoby(
     )
 
 
+def zapisz_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    stopien_tekst: str,
+    od_tekst: str,
+    do_tekst: str | None,
+    podstawa: str,
+) -> int:
+    """„Znacznik niepełnosprawności”: orzeczenie pracownika z oknem dat, które wchodzi do wskaźnika zatrudnienia PFRON."""
+    return uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=pesel_tekst,
+        stopien_tekst=stopien_tekst,
+        od_tekst=od_tekst,
+        do_tekst=do_tekst,
+        podstawa=podstawa,
+    )
+
+
+def ustaw_zfss_dobrowolny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wlaczony: bool
+) -> None:
+    """„Fundusz na wniosek”: ZFŚS poniżej progu z art. 3 ust. 1 ustawy o ZFŚS, wybór pracodawcy."""
+    uslugi_place.ustaw_zfss_dobrowolny(cfg, conn, kontekst=kontekst, wlaczony=wlaczony)
+
+
+def zestawienie_pfron(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_place.WplataPfron:
+    """Wpłata na PFRON za miesiąc do przepisania do DEK-I-0: tylko odczyt."""
+    return uslugi_place.zestawienie_pfron(conn, okres)
+
+
+def zestawienie_zfss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzisiaj: date,
+    kontekst: Kontekst,
+) -> uslugi_place.ZestawienieZfss:
+    """Odpis na ZFŚS za rok z kwotami rat: tylko odczyt."""
+    return uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
+
+
 def ustaw_zwolnienie_art21_umowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

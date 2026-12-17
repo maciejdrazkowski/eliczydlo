@@ -504,3 +504,78 @@ def test_zwolnienie_art21_ze_strony_zapisuje_odmawia_i_kasuje(klient, konto, csr
     )
     assert "Skasowano zwolnienie" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_zwolnienie_art21") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_znacznik_niepelnosprawnosci")
+def test_znacznik_ze_strony_zapisuje_wiersz(klient, konto, csrf_sesji, ustawienia):
+    """Znacznik z formularza strony idzie przez tę samą usługę co CLI i okno; puste „Do” to orzeczenie bez terminu."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/znacznik",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "znacznik",
+            "pesel": PESEL,
+            "stopien": "umiarkowany",
+            "od": "2026-01-01",
+            "do": "",
+            "podstawa": "orzeczenie testowe",
+        },
+    )
+    assert "Zapisano znacznik niepełnosprawności" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT stopien, od, do, podstawa FROM znacznik_niepelnosprawnosci") == [
+        ("umiarkowany", "2026-01-01", None, "orzeczenie testowe")
+    ]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_zapisany") == 1
+
+
+def test_znacznik_ze_strony_bez_podstawy_odmawia_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/znacznik",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "znacznik-bez-podstawy",
+            "pesel": PESEL,
+            "stopien": "lekki",
+            "od": "2026-01-01",
+            "do": "",
+            "podstawa": "",
+        },
+    )
+    assert "Uzupełnij: podstawa." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)]
+
+
+@pokrywa_mutacje("ustaw_zfss_dobrowolny")
+def test_zfss_dobrowolny_ze_strony_zapisuje_wybor(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{URL}/zfss-dobrowolny",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zfss-tak", "wlaczony": "tak"},
+    )
+    assert "Fundusz na wniosek pracodawcy: włączony." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT dobrowolny FROM zfss_fundusz") == [(1,)]
+
+
+def test_zestawienie_zfss_ze_strony_pokazuje_odpis(klient, konto, csrf_sesji, ustawienia):
+    """Jeden etat, fundusz na wniosek: odpis 7848,60 x 37,5 % = 2943,23 zł (ta sama usługa co w CLI i oknie)."""
+    _umowa(klient, csrf_sesji)
+    klient.post(
+        f"{URL}/zfss-dobrowolny",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zfss-zestaw-tak", "wlaczony": "tak"},
+    )
+    odp = klient.post(
+        f"{URL}/zestawienie-zfss",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zestaw-zfss", "rok": "2026"},
+    )
+    assert "Odpis za 2026: 2943.23 zł" in odp.text, odp.text
+
+
+def test_zestawienie_pfron_ze_strony_bez_obowiazku_pisze_powod(klient, konto, csrf_sesji, ustawienia):
+    """Jedna osoba to za mało na obowiązek PFRON (art. 21 ust. 1): strona pisze powód, bez kwoty."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/zestawienie-pfron",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zestaw-pfron", "okres": "2026-12"},
+    )
+    assert "Brak obowiązku wpłaty" in odp.text, odp.text

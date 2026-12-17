@@ -796,3 +796,147 @@ def lista_stop(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
         "FROM stopa_wypadkowa_platnika ORDER BY obowiazuje_od DESC, id DESC"
     ).fetchall()
     return [_z_wiersza_stopy(w) for w in wiersze]
+
+
+#: Wymiar etatu „licznik/mianownik” (`1/2`) na ułamek. Wymiar, którego nie ma, to odmowa:
+#: wyliczenie etatów z domyślnego pełnego etatu zgadywałoby wymiar, którego nikt nie wpisał.
+def etat_umowy(umowa: UmowaPlacowa) -> Decimal:
+    if umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            f"Umowa {umowa.imie} {umowa.nazwisko} nie ma wymiaru etatu, a bez niego "
+            "nie ma etatów do wpłaty na PFRON ani do odpisu na ZFŚS. Wpisz go poleceniem "
+            f"`place umowa skoryguj --id {umowa.id} --wymiar-etatu L/M` z pozostałymi polami umowy.",
+            kod="place.wymiar",
+        )
+    licznik, mianownik = umowy_wymiar_czesci(umowa.wymiar_etatu)
+    return Decimal(licznik) / Decimal(mianownik)
+
+
+def umowy_wymiar_czesci(wymiar: str) -> tuple[int, int]:
+    licznik, mianownik = wymiar.split("/")
+    return int(licznik), int(mianownik)
+
+
+def umowy_o_prace_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> list[UmowaPlacowa]:
+    """Umowy o pracę, które obejmują choć jeden dzień z `[pierwszy, ostatni]`. Tylko etatowi pracownicy:
+    zlecenie i dzieło nie wchodzą do liczby zatrudnionych w przeliczeniu na etaty (art. 21 ust. 1 PFRON,
+    art. 3 ust. 1 ZFŚS)."""
+    return [
+        umowa
+        for umowa in lista_umow(conn)
+        if umowa.rodzaj == "umowa_o_prace"
+        and umowa.obowiazuje_od <= ostatni
+        and (umowa.obowiazuje_do is None or umowa.obowiazuje_do >= pierwszy)
+    ]
+
+
+def etaty_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> Decimal:
+    """Suma etatów z umów o pracę nachodzących na `[pierwszy, ostatni]`. Umowa bez wymiaru to odmowa (`etat_umowy`)."""
+    return sum(
+        (etat_umowy(u) for u in umowy_o_prace_w_okresie(conn, pierwszy, ostatni)), Decimal("0")
+    )
+
+
+def etaty_niepelnosprawnych_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> Decimal:
+    """Etaty pracowników, którzy mają znacznik niepełnosprawności nachodzący na `[pierwszy, ostatni]`,
+    liczone z ich umów o pracę w tym samym okresie."""
+    osoby = {
+        int(w[0])
+        for w in conn.execute(
+            "SELECT ubezpieczony_id FROM znacznik_niepelnosprawnosci "
+            "WHERE od <= ? AND (do IS NULL OR do >= ?)",
+            (ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchall()
+    }
+    return sum(
+        (
+            etat_umowy(u)
+            for u in umowy_o_prace_w_okresie(conn, pierwszy, ostatni)
+            if u.ubezpieczony_id in osoby
+        ),
+        Decimal("0"),
+    )
+
+
+@dataclass(frozen=True)
+class ZnacznikNiepelnosprawnosci:
+    id: int
+    ubezpieczony_id: int
+    imie: str
+    nazwisko: str
+    stopien: str
+    od: date
+    do: date | None
+    podstawa: str
+
+
+def znaczniki_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> list[ZnacznikNiepelnosprawnosci]:
+    wiersze = conn.execute(
+        "SELECT z.id, z.ubezpieczony_id, p.imie, p.nazwisko, z.stopien, z.od, z.do, z.podstawa "
+        "FROM znacznik_niepelnosprawnosci AS z "
+        "JOIN ubezpieczony AS p ON p.id = z.ubezpieczony_id "
+        "WHERE z.ubezpieczony_id = ? ORDER BY z.od",
+        (ubezpieczony_id,),
+    ).fetchall()
+    return [_z_wiersza_znacznika(w) for w in wiersze]
+
+
+def lista_znacznikow(conn: sqlite3.Connection) -> list[ZnacznikNiepelnosprawnosci]:
+    wiersze = conn.execute(
+        "SELECT z.id, z.ubezpieczony_id, p.imie, p.nazwisko, z.stopien, z.od, z.do, z.podstawa "
+        "FROM znacznik_niepelnosprawnosci AS z "
+        "JOIN ubezpieczony AS p ON p.id = z.ubezpieczony_id "
+        "ORDER BY p.nazwisko, p.imie, z.od"
+    ).fetchall()
+    return [_z_wiersza_znacznika(w) for w in wiersze]
+
+
+def _z_wiersza_znacznika(w: tuple) -> ZnacznikNiepelnosprawnosci:
+    return ZnacznikNiepelnosprawnosci(
+        id=int(w[0]),
+        ubezpieczony_id=int(w[1]),
+        imie=w[2],
+        nazwisko=w[3],
+        stopien=w[4],
+        od=date.fromisoformat(w[5]),
+        do=None if w[6] is None else date.fromisoformat(w[6]),
+        podstawa=w[7],
+    )
+
+
+def wstaw_znacznik(
+    conn: sqlite3.Connection,
+    *,
+    ubezpieczony_id: int,
+    stopien: str,
+    od: date,
+    do: date | None,
+    podstawa: str,
+) -> int:
+    """Zapisuje znacznik. Nakładanie okien odrzuca wyzwalacz migracji 0237 (IntegrityError)."""
+    kursor = conn.execute(
+        "INSERT INTO znacznik_niepelnosprawnosci (ubezpieczony_id, stopien, od, do, podstawa) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (
+            ubezpieczony_id,
+            stopien,
+            od.isoformat(),
+            None if do is None else do.isoformat(),
+            podstawa,
+        ),
+    )
+    return wymagany_lastrowid(kursor)
+
+
+def zfss_dobrowolny(conn: sqlite3.Connection) -> bool:
+    """Czy pracodawca wybrał Fundusz na wniosek, mimo że nie ma obowiązku. Brak wiersza to „nie”."""
+    wiersz = conn.execute("SELECT dobrowolny FROM zfss_fundusz WHERE id = 1").fetchone()
+    return wiersz is not None and int(wiersz[0]) == 1
+
+
+def ustaw_zfss_dobrowolny(conn: sqlite3.Connection, wlaczony: bool) -> None:
+    conn.execute(
+        "INSERT INTO zfss_fundusz (id, dobrowolny) VALUES (1, ?) "
+        "ON CONFLICT(id) DO UPDATE SET dobrowolny = excluded.dobrowolny",
+        (1 if wlaczony else 0,),
+    )

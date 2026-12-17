@@ -81,6 +81,7 @@ JPK_PKPiR), podpowiedzi `kpir zamknij` ani karty rozliczenia rocznego osoby
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import sqlite3
 from collections.abc import Callable
@@ -89,7 +90,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -144,6 +145,9 @@ from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.place import zfss as place_zfss
 from eliczydlo.zus.kedu import termin_wyrejestrowania
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
@@ -2048,7 +2052,170 @@ def _pozycje_terminow(
         + _pozycje_towarzyszace(cfg, conn, dzisiaj)
         + _pozycja_konca_poza_ksef(dzisiaj)
         + _pozycje_wyrejestrowania_vat(cfg, conn)
+        + _pozycje_wplat_placowych(conn, dzisiaj)
+        + _pozycje_ift1r(cfg, conn, dzisiaj)
     )
+
+
+def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """IFT-1R za poprzedni rok: informacja o dochodach nierezydentów (art. 42 ust. 2 pkt 2 PIT), do końca lutego.
+    Pozycja pyta, czy ktoś z wypłat był nierezydentem; program nie zna rezydencji i nie wypełnia wzoru."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    rok = dzisiaj.year - 1
+    koniec_lutego = date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
+    termin = najblizsze(
+        dzisiaj,
+        reguly_cykliczne=(),
+        terminy_jednorazowe=((koniec_lutego, "IFT-1R za poprzedni rok"),),
+    )
+    if not termin:
+        return ()
+    wyplaty = uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, rok)
+    if not wyplaty:
+        return ()
+    suma = sum((w.kwota for w in wyplaty), Decimal("0"))
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"placowe:ift1r:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=f"IFT-1R za {rok}: czy wypłaty dla wspólników były dla nierezydenta",
+            zdanie=(
+                f"W {rok} r. było {len(wyplaty)} wypłat dochodów wspólników na łączną kwotę {suma} zł. "
+                "Jeśli którykolwiek odbiorca był nierezydentem, składa się IFT-1R (art. 42 ust. 2 pkt 2 PIT) "
+                "i przepisuje kwoty z zestawienia; program nie ma wzoru tej deklaracji i nie zgaduje rezydencji."
+            ),
+            termin=termin[0].data,
+            termin_tekst=_termin_tekst(termin[0].data, dzisiaj),
+            zrodlo="Podatki",
+            cel_nawigacji="Dywidendy i odsetki wspólników",
+            naprawa=f"python -m eliczydlo place ift1r zestawienie --rok {rok}",
+        ),
+    )
+
+
+def _pozycje_wplat_placowych(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Wpłata na PFRON za poprzedni miesiąc i odpis na ZFŚS za bieżący rok: kwota z programu albo
+    zdanie, czego brakuje w rejestrze. Pozycja PFRON istnieje tylko, gdy firma ma obowiązek (art. 21 ust. 1),
+    a odpis ZFŚS tylko przy obowiązku albo wyborze Funduszu na wniosek (art. 3 ust. 1)."""
+    return _pozycje_pfron(conn, dzisiaj) + _pozycje_zfss(conn, dzisiaj)
+
+
+def _pozycje_pfron(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    termin = najblizsze(
+        dzisiaj, reguly_cykliczne=(terminarz_model.REGULA_PFRON_WPLATA,), terminy_jednorazowe=()
+    )[0]
+    okres = _okres_z_daty(termin.data_ustawowa.replace(day=1) - timedelta(days=1))
+    identyfikator = f"placowe:pfron:{okres}"
+    try:
+        wplata = uslugi_place.zestawienie_pfron(conn, okres)
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        return (
+            PozycjaSkrzynki(
+                identyfikator=identyfikator,
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul=f"Wpłata na PFRON za {okres} bez kwoty",
+                zdanie=str(blad),
+                termin=termin.data,
+                termin_tekst=_termin_tekst(termin.data, dzisiaj),
+                zrodlo="Płace",
+                cel_nawigacji="Kartoteka płacowa",
+                naprawa=f"python -m eliczydlo place pfron zestawienie --okres {okres}",
+            ),
+        )
+    if not wplata.obowiazek:
+        return ()
+    stawka = rejestr_regul.procent_tekst(rejestr_regul.PFRON_STAWKA_WPLATY, date.fromisoformat(f"{okres}-01"))
+    return (
+        PozycjaSkrzynki(
+            identyfikator=identyfikator,
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul=f"Wpłata na PFRON za {okres}: {wplata.kwota} zł",
+            zdanie=(
+                f"Przy {wplata.etaty_zatrudnienia} etatach brakuje {wplata.brakujace_etaty} etatu do wskaźnika "
+                f"6 % osób niepełnosprawnych (art. 21 ust. 1). Kwota to {stawka} % przeciętnego wynagrodzenia "
+                f"z komunikatu GUS ({wplata.przecietne_wynagrodzenie} zł) razy brakujące etaty. "
+                "Wpłać i przepisz kwoty do deklaracji DEK-I-0 do dnia terminu."
+            ),
+            termin=termin.data,
+            termin_tekst=_termin_tekst(termin.data, dzisiaj),
+            zrodlo="Płace",
+            cel_nawigacji="Kartoteka płacowa",
+            naprawa=f"python -m eliczydlo place pfron zestawienie --okres {okres}",
+        ),
+    )
+
+
+def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    rok = dzisiaj.year
+    styczen = date(rok, 1, 1)
+    obowiazkowy = place_zfss.obowiazek(place_kartoteka.etaty_w_okresie(conn, styczen, styczen), dzien=styczen)
+    if not place_kartoteka.zfss_dobrowolny(conn) and not obowiazkowy:
+        return ()
+    try:
+        zestawienie = uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        termin = najblizsze(
+            dzisiaj,
+            reguly_cykliczne=(),
+            terminy_jednorazowe=(
+                (date(rok, 5, 31), "Odpis na ZFŚS: pierwsza rata"),
+                (date(rok, 9, 30), "Odpis na ZFŚS: druga rata"),
+            ),
+        )
+        return tuple(
+            PozycjaSkrzynki(
+                identyfikator=f"placowe:zfss:{rok}:{rata.data_ustawowa.isoformat()}",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul=f"Odpis na ZFŚS za {rok} bez kwoty: rata do {rata.data_ustawowa.strftime('%d.%m.%Y')}",
+                zdanie=str(blad),
+                termin=rata.data,
+                termin_tekst=_termin_tekst(rata.data, dzisiaj),
+                zrodlo="Płace",
+                cel_nawigacji="Kartoteka płacowa",
+                naprawa=f"python -m eliczydlo place zfss zestawienie --rok {rok}",
+            )
+            for rata in termin
+        )
+    odpis = zestawienie.odpis
+    if odpis.kwota == 0:
+        return ()
+    rozkład = (
+        (date(rok, 5, 31), odpis.pierwsza_rata, "co najmniej 75 % odpisu do 31 maja (art. 6 ust. 2)"),
+        (date(rok, 9, 30), odpis.druga_rata, "reszta odpisu, całość do 30 września (art. 6 ust. 2)"),
+    )
+    terminy = najblizsze(
+        dzisiaj,
+        reguly_cykliczne=(),
+        terminy_jednorazowe=tuple((data, opis) for data, _, opis in rozkład),
+    )
+    pozycje: list[PozycjaSkrzynki] = []
+    for termin in terminy:
+        kwota = next(k for data, k, _ in rozkład if data == termin.data_ustawowa)
+        opis = next(o for data, _, o in rozkład if data == termin.data_ustawowa)
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"placowe:zfss:{rok}:{termin.data_ustawowa.isoformat()}",
+                kategoria="Terminy",
+                waga="Wysoki",
+                tytul=f"Odpis na ZFŚS za {rok}: {kwota} zł do {termin.data_ustawowa.strftime('%d.%m.%Y')}",
+                zdanie=(
+                    f"Odpis {odpis.kwota} zł: {odpis.etaty_przecietne} etatu przeciętnie razy "
+                    f"37,5 % podstawy {odpis.podstawa} zł (art. 5 ust. 2 ustawy o ZFŚS). "
+                    f"Do przekazania {opis}."
+                ),
+                termin=termin.data,
+                termin_tekst=_termin_tekst(termin.data, dzisiaj),
+                zrodlo="Płace",
+                cel_nawigacji="Kartoteka płacowa",
+                naprawa=f"python -m eliczydlo place zfss zestawienie --rok {rok}",
+            )
+        )
+    return tuple(pozycje)
 
 
 def _pozycje_wyrejestrowania_vat(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
@@ -2772,6 +2939,18 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.PIT_ZRYCZALT_30A_STAWKA,
         rejestr_regul.OPLATA_ZA_POLECENIE,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+        # PFRON (art. 21 ust. 1 ustawy o rehabilitacji) i ZFŚS (art. 3 ust. 1 ustawy o ZFŚS) dotyczą każdego
+        # pracodawcy zatrudniającego etatowo, bez względu na formę: JDG i spółka liczą je tak samo.
+        rejestr_regul.PFRON_STAWKA_WPLATY,
+        rejestr_regul.PFRON_PROG_ZATRUDNIENIA,
+        rejestr_regul.PFRON_WSKAZNIK_ZATRUDNIENIA,
+        rejestr_regul.PFRON_DZIEN_WPLATY,
+        rejestr_regul.PRZECIETNE_KWARTALNE_PFRON,
+        rejestr_regul.ZFSS_PROG_ETATOW,
+        rejestr_regul.ZFSS_PROCENT_ODPISU,
+        rejestr_regul.ZFSS_PROCENT_PIERWSZEJ_RATY,
+        rejestr_regul.ZFSS_PRZECIETNE_ROK,
+        rejestr_regul.ZFSS_PRZECIETNE_II_POLROCZE,
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
         rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
         rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,

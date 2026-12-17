@@ -413,6 +413,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_ulge_skladkowa",
     "zapisz_umowe_placowa",
     "zapisz_status_osoby",
+    "zapisz_znacznik_niepelnosprawnosci",
+    "ustaw_zfss_dobrowolny",
     "zapisz_ustawienia_firmy",
     "zapisz_wplate",
     "zapisz_vat_ue",
