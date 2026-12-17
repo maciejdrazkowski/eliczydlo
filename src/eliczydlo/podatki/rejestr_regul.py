@@ -4407,6 +4407,15 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZAWIESZENIE_MINIMALNY_OKRES_DNI: (
         "art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646), najkrótszy okres zawieszenia w CEIDG"
     ),
+    ZAWIESZENIE_KRS_MAKS_MIESIECY: (
+        "art. 23 ust. 2 ustawy Prawo przedsiębiorców (DU/2018/646), okres zawieszenia spółki wpisanej do KRS: od 30 dni do 24 miesięcy"
+    ),
+    PCC_ZGLOSZENIE_TERMIN_DNI: (
+        "art. 10 ust. 1 ustawy o podatku od czynności cywilnoprawnych (DU/2000/959), termin 14 dni od powstania obowiązku"
+    ),
+    ZUS_STUDENT_WIEK_DO_LAT: (
+        "art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (DU/1998/887), wiek ucznia albo studenta: 26 lat"
+    ),
     CRBR_TERMIN_DNI_ROBOCZYCH: (
         "art. 60 ust. 1 pkt 1, ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy "
         "(DU/2018/723): dni roboczych, bez sobót i dni wolnych; 7 dni do 9.11.2022, 14 dni od 10.11.2022 "
