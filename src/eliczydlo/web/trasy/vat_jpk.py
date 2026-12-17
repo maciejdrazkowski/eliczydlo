@@ -19,6 +19,7 @@ wyłącznie wiersz zlecenia w kolejce.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Callable
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
@@ -27,6 +28,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 from eliczydlo.web.wgrywanie import wczytaj_plik
@@ -43,6 +45,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.formaty import kwota, opis_odmowy
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, poprzedni_miesiac
@@ -309,6 +312,17 @@ def _numer_formularza(tekst: str, pole: str) -> int:
     return int(tekst.strip())
 
 
+def _przepisy_korekt(na_dzien: date) -> dict[str, str]:
+    """Liczby z art. 91 i 89a ustawy o VAT na dzień wejścia na stronę, gotowe do zdań: szablon ich nie liczy."""
+    return {
+        "lata_srodka": rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_SRODKA, na_dzien),
+        "lata_nieruchomosci": rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI, na_dzien),
+        "miesiecy_do_15_tys": rejestr_regul.liczba_tekst(rejestr_regul.VAT_MIESIECY_KOREKTY_7C, na_dzien),
+        "prog_korekty": rejestr_regul.liczba_tekst(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, na_dzien),
+        "dni_ulgi": rejestr_regul.liczba_tekst(rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI, na_dzien),
+    }
+
+
 def _strona(
     request: Request,
     kon: KontekstEkranu,
@@ -325,9 +339,12 @@ def _strona(
         kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, zapisany=zapisany
     )
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
+    widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()
+    widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
+    widok["token_rejestru_zakup"] = operacje.nowy_token()
     widok["zwroty"] = _ZWROTY_WIDOK
     # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
     if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
@@ -390,6 +407,35 @@ def _plik_albo_blad(request: Request, kon: KontekstEkranu, okres: str | None, ro
     except Exception as blad:  # noqa: BLE001 — odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
     return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/vat-jpk/rejestr-eksport")
+def eksport_rejestru_vat(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    rok: str = Form(""),
+) -> Response:
+    """Plik rejestru VAT sprzedaży albo zakupu za rok: ta sama usługa co `rejestr-vat eksportuj-*` i okno."""
+    if not rok.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj rok rejestru VAT.")
+    rok_rejestru = int(rok)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_rejestr_vat(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: eksport rejestru VAT {rodzaj} za {rok_rejestru}"),
+                rodzaj=rodzaj,
+                rok=rok_rejestru,
+            )
+            if sciezka is None:
+                return {"blad": f"Rejestr VAT {rodzaj} za {rok_rejestru} nie ma pozycji — nic do wyeksportowania."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "vat_rejestr_eksport", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport rejestru VAT", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/vat-jpk/generuj-v7m")

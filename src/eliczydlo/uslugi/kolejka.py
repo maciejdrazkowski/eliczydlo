@@ -54,6 +54,7 @@ RODZAJE: frozenset[str] = frozenset(
     {
         "ksef_pull",
         "ksef_dosylka",
+        "ksef_identyfikator_zbiorczy",
         "faktura_wystaw",
         "faktura_wystaw_z_planu",
         "faktura_wznow_planu",
@@ -116,7 +117,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 #: liczba JSON jest odrzucana, bo `float` nie jest kwotą), `obiekt`
 #: (słownik napisów, wartości logicznych i `null`), `lista_obiektow`
 #: (lista takich słowników) i `lista` (niepusta lista niepustych napisów,
-#: adapter dostaje krotkę — odbiorcy e-maila). Dwa pierwsze rodzaje kolekcji
+#: adapter dostaje krotkę: odbiorcy e-maila), `lista_int` (niepusta lista liczb całkowitych, adapter dostaje krotkę: id faktur). Dwa pierwsze rodzaje kolekcji
 #: to napisy formularza faktury, które zamienia dopiero adapter. `?` na końcu
 #: = pole wolno pominąć albo podać `null`. Nazwy to dokładnie argumenty
 #: adaptera z `klienci/polecenia.py` poza `cfg`, `conn` i `kontekst`, co
@@ -125,6 +126,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
     "ksef_dosylka": {"srodowisko": "str?"},
+    "ksef_identyfikator_zbiorczy": {"faktury_zakupu_ids": "lista_int", "srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",
         # Brak NIP (rodzaj `brak_id`, BrakID): klucz nie idzie wcale, bo pusty napis odmawia.
@@ -350,6 +352,13 @@ def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
         ):
             # Krotka, nie lista: adapter odbiorców e-maila bierze niezmienne
             # `tuple[str, ...]`, tak samo jak wołają go okno i wiersz poleceń.
+            wynik[nazwa] = tuple(wartosc)
+        elif (
+            typ == "lista_int"
+            and isinstance(wartosc, list)
+            and wartosc
+            and all(isinstance(element, int) and not isinstance(element, bool) for element in wartosc)
+        ):
             wynik[nazwa] = tuple(wartosc)
         elif typ in ("str", "data", "sciezka", "kwota", "procent") and isinstance(wartosc, str) and wartosc:
             if typ == "data":

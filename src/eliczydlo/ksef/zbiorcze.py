@@ -14,12 +14,14 @@ przerywa pobierania faktur, które już są w bazie.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import httpx
 
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError
+from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksef import auth, ponawianie
@@ -176,3 +178,147 @@ def uzupelnij(
         if identyfikatory:
             wynik.z_identyfikatorem += 1
     return sesja, wynik
+
+
+#: Najwięcej faktur w jednym identyfikatorze: domyślny limit KSeF (`limity.md`), zob. `invoices`
+#: w `GenerateCollectiveIdentifierRequest`.
+_MAKS_FAKTUR_W_IDENTYFIKATORZE = 500
+_MIN_FAKTUR_W_IDENTYFIKATORZE = 2  # API odrzuca żądanie z jedną fakturą (`minItems: 2`)
+_TIMEOUT_GENEROWANIA_S = 30.0
+
+
+@dataclass(frozen=True)
+class WygenerowanyIdentyfikator:
+    identyfikator: str
+    #: Numery KSeF faktur wchodzących w skład identyfikatora, w kolejności podanej przez wołającego.
+    nr_ksef: tuple[str, ...]
+
+
+def _numery_ksef_zestawu(conn: sqlite3.Connection, faktury_zakupu_ids: Sequence[int]) -> tuple[str, ...]:
+    """Numery KSeF faktur zakupu, jeśli to zestaw, który KSeF przyjmie: co najmniej dwie różne
+    faktury z KSeF, wszystkie od jednego sprzedawcy. Każda odmowa pada tu, przed wywołaniem API."""
+    ids = list(dict.fromkeys(faktury_zakupu_ids))
+    if len(ids) < _MIN_FAKTUR_W_IDENTYFIKATORZE:
+        raise NieprawidloweDaneError(
+            "Identyfikator zbiorczy dotyczy co najmniej dwóch faktur.", kod="ksef.zbiorcze_za_malo_faktur"
+        )
+    if len(ids) > _MAKS_FAKTUR_W_IDENTYFIKATORZE:
+        raise NieprawidloweDaneError(
+            f"Identyfikator zbiorczy obejmuje najwyżej {_MAKS_FAKTUR_W_IDENTYFIKATORZE} faktur.",
+            kod="ksef.zbiorcze_za_duzo_faktur",
+        )
+    znaki = ", ".join("?" for _ in ids)
+    wiersze = conn.execute(
+        f"SELECT id, nr_ksef, sprzedawca_nip FROM faktura_zakupu WHERE id IN ({znaki})", ids
+    ).fetchall()
+    po_id = {int(w[0]): (w[1], w[2]) for w in wiersze}
+    brakujace = [str(i) for i in ids if i not in po_id]
+    if brakujace:
+        raise NieprawidloweDaneError(
+            f"Faktur zakupu o id {', '.join(brakujace)} nie ma w bazie.", kod="ksef.zbiorcze_brak_faktury"
+        )
+    spoza_ksef = [str(i) for i in ids if po_id[i][0] is None]
+    if spoza_ksef:
+        raise NieprawidloweDaneError(
+            f"Faktury zakupu o id {', '.join(spoza_ksef)} są spoza KSeF, nie mają numeru KSeF i nie wejdą do identyfikatora.",
+            kod="ksef.zbiorcze_spoza_ksef",
+        )
+    if len({po_id[i][1] for i in ids}) != 1:
+        raise NieprawidloweDaneError(
+            "Identyfikator zbiorczy wystawia jeden sprzedawca. Faktury od różnych dostawców "
+            "wymagają osobnych identyfikatorów.",
+            kod="ksef.zbiorcze_rozni_dostawcy",
+        )
+    return tuple(po_id[i][0] for i in ids)
+
+
+def _istniejacy_identyfikator(conn: sqlite3.Connection, numery: tuple[str, ...]) -> str | None:
+    """Identyfikator, który już obejmuje dokładnie te faktury. Drugi taki byłby zbędnym wysłaniem."""
+    znaki = ", ".join("?" for _ in numery)
+    kandydaci = conn.execute(
+        f"""
+        SELECT identyfikator FROM ksef_identyfikator_zbiorczy
+         WHERE nr_ksef IN ({znaki})
+         GROUP BY identyfikator
+        HAVING COUNT(DISTINCT nr_ksef) = ?
+        """,
+        [*numery, len(numery)],
+    ).fetchall()
+    for (identyfikator,) in kandydaci:
+        czlonkowie = {
+            w[0]
+            for w in conn.execute(
+                "SELECT nr_ksef FROM ksef_identyfikator_zbiorczy WHERE identyfikator = ?", (identyfikator,)
+            ).fetchall()
+        }
+        if czlonkowie == set(numery):
+            return str(identyfikator)
+    return None
+
+
+def generuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktury_zakupu_ids: Sequence[int],
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> WygenerowanyIdentyfikator:
+    """Generuje identyfikator zbiorczy KSeF dla faktur zakupu jednego sprzedawcy (`POST
+    /collective-identifiers`) i zapisuje go wraz z członkami.
+
+    Wysyłka jest nieodwracalna, więc zestaw sprawdza się przed uwierzytelnieniem i wywołaniem.
+    Odmowa API nie zostawia wiersza w bazie. Żądanie idzie przez `ponawianie` jak każde wywołanie
+    KSeF, ale bez ponowień: POST tworzy identyfikator, więc 429 zwraca się jako wynik, a nie
+    powtarza na ślepo."""
+    numery = _numery_ksef_zestawu(conn, faktury_zakupu_ids)
+    istniejacy = _istniejacy_identyfikator(conn, numery)
+    if istniejacy is not None:
+        raise NieprawidloweDaneError(
+            f"Identyfikator zbiorczy {istniejacy} już obejmuje dokładnie te faktury.",
+            kod="ksef.zbiorcze_istnieje",
+        )
+    srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
+    base_url = cfg.ksef_base_url(srodowisko)
+
+    wlasny_klient = http is None
+    klient = http or httpx.Client(timeout=_TIMEOUT_GENEROWANIA_S)
+    try:
+        sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: klient.post(
+                f"{base_url}/collective-identifiers",
+                json={"invoices": [{"ksefNumber": nr} for nr in numery]},
+                headers=dict(sesja.naglowek_autoryzacji),
+            ),
+            metoda="POST",
+            sciezka="/collective-identifiers",
+            wyjatek=_blad_zbiorczych,
+            conn=conn,
+        )
+    finally:
+        if wlasny_klient:
+            klient.close()
+    if r.status_code >= 400:
+        raise KsefError(
+            f"POST /collective-identifiers nieudane ({r.status_code}): {r.text}", kod="ksef.zbiorcze"
+        )
+    identyfikator = r.json().get("collectiveIdentifierNumber")
+    if not isinstance(identyfikator, str) or len(identyfikator) != 35:
+        raise KsefError(
+            "KSeF nie zwrócił identyfikatora zbiorczego o długości 35 znaków; nic nie zapisano.",
+            kod="ksef.zbiorcze",
+        )
+
+    with transakcja(conn):
+        conn.executemany(
+            "INSERT OR IGNORE INTO ksef_identyfikator_zbiorczy (identyfikator, nr_ksef) VALUES (?, ?)",
+            [(identyfikator, nr) for nr in numery],
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ksef_identyfikator_zbiorczy_wygenerowany",
+            encja="ksef_identyfikator_zbiorczy",
+            dane_po={"identyfikator": identyfikator, "srodowisko": srodowisko, "faktury": list(numery)},
+        )
+    return WygenerowanyIdentyfikator(identyfikator=identyfikator, nr_ksef=numery)

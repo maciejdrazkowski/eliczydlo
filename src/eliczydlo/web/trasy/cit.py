@@ -22,6 +22,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -52,10 +53,14 @@ _KOLUMNY_ROZNIC = (
 )
 _KOLUMNY_ROCZNE = (Kolumna("pozycja", "Pozycja"), Kolumna("tytul", "Tytuł"), Kolumna("kwota", "Kwota", liczba=True))
 
-BRAK_PROFILU = (
-    "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej program nie wie, czy dochód liczyć stawką 9% "
-    "czy 19% — zakłada ją polecenie `cit profil ustal`."
-)
+def _brak_profilu(dzien: date) -> str:
+    """Komunikat o braku kartoteki z obiema stawkami CIT z rejestru reguł na dzień."""
+    obnizona = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, dzien)
+    podstawowa = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_PODSTAWOWA, dzien)
+    return (
+        "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej program nie wie, czy dochód liczyć stawką "
+        f"{obnizona}% czy {podstawowa}% — zakłada ją polecenie `cit profil ustal`."
+    )
 _BRAK_OKRESU_ROZNICE = (
     "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do pokazania. "
     "Okres zakłada polecenie `ksiegi okres otworz`."
@@ -73,7 +78,10 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     roznice = polecenia.pobierz_roznice_cit(kon.cfg, kon.conn, kontekst=kontekst)
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
     widok: dict[str, Any] = {
-        "brak_profilu": BRAK_PROFILU,
+        "brak_profilu": _brak_profilu(kon.teraz.date()),
+        "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
+        "udzial_samochod_wylaczony": rejestr_regul.procent_tekst(rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51, kon.teraz.date()),
+        "zle_dlugi_dni": rejestr_regul.liczba_tekst(rejestr_regul.CIT_ZLE_DLUGI_DNI, kon.teraz.date()),
         "profil": None
         if profil is None
         else [
@@ -153,7 +161,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     }
     status = 200
     if profil is None and (miesiac or okres_id is not None):
-        widok["blad"] = BRAK_PROFILU
+        widok["blad"] = _brak_profilu(kon.teraz.date())
         return widok, 409
     try:
         if okres_id is not None:
@@ -447,7 +455,7 @@ def potwierdz_stawke(
                     "ust_1c": wylaczenie_1c == "tak",
                     "zyski_kapitalowe": zyski_kapitalowe == "tak",
                 },
-                kontekst=kon.kontekst(f"strona: warunki stawki 9% okresu {okres_id}"),
+                kontekst=kon.kontekst(f"strona: warunki stawki CIT okresu {okres_id}"),
             )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
@@ -563,6 +571,8 @@ def _strona_cit8(
         "wydruk": plik.get("wydruk", ""),
         "sciezka": plik.get("sciezka", ""),
         "sha256": plik.get("sha256", ""),
+        "limit_jednorazowy_straty": rejestr_regul.liczba_tekst(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, kon.teraz.date()),
+        "udzial_straty_rocznie": rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, kon.teraz.date()),
         "token_operacji": operacje.nowy_token(),
     }
     return strona_ekranu(request, kon, _STRONA_CIT8, kontekst, status=status)
