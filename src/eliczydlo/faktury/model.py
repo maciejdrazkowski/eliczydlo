@@ -16,6 +16,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
 
+from eliczydlo.oss.model import OssPozycja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit, termin_wystawienia_faktury
 from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
@@ -147,6 +148,9 @@ class PozycjaFaktury:
     #: korygującej to różnice (P_13_x/P_14_x/P_15 — art. 106j ust. 2 pkt 5
     #: ustawy o VAT). Dozwolony wyłącznie w `DaneFaktury` z `korekta`.
     stan_przed: bool = False
+    #: Oznaczenie w procedurze OSS (art. 130a-130d ustawy o VAT): rodzaj sprzedaży i stawka
+    #: państwa konsumenta ze źródłem. `None` dla każdej pozycji poza OSS.
+    oss: OssPozycja | None = None
 
     def __post_init__(self) -> None:
         if self.stawka_vat not in STAWKI_DOPUSZCZONE:
@@ -510,10 +514,12 @@ class Podmiot:
         if self.rodzaj_id not in RODZAJE_IDENTYFIKATORA:
             raise ValueError(f"Nieznany rodzaj identyfikatora {self.rodzaj_id!r}.")
         if self.rodzaj_id == "brak_id":
-            if self.kod_kraju != "PL":
+            # Konsument z państwa UE nie ma numeru VAT UE, a sprzedaż do niego w procedurze OSS
+            # niesie BrakID (art. 22a i 28k ustawy o VAT). Spoza UE identyfikator podaje się zawsze.
+            if self.kod_kraju not in KRAJE_UE:
                 raise ValueError(
-                    "Brak identyfikatora (BrakID) dotyczy nabywcy krajowego. Nabywca spoza Polski "
-                    "podaje numer VAT UE albo inny identyfikator podatkowy."
+                    "Brak identyfikatora (BrakID) dotyczy nabywcy z Polski albo z państwa UE. "
+                    "Nabywca spoza UE podaje identyfikator podatkowy."
                 )
             if self.nip:
                 raise ValueError("Nabywca bez identyfikatora (BrakID) nie ma NIP. Wybierz rodzaj „nip” albo wyczyść pole.")

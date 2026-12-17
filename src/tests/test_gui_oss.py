@@ -1,0 +1,162 @@
+"""Ekran „OSS” w oknie: próg i rejestracja, kurs EBC, deklaracja VIU-DO i odnotowanie złożenia.
+
+Ekran woła te same funkcje co strona i CLI `oss` (`polecenia.*_oss`). Test sprawdza skutek w bazie
+(`oss_rejestracja`, `oss_kurs_ebc`, `zlozenie`), a nie tylko napis w oknie. Liczby oczekiwane
+policzono ręcznie: 2000,00 EUR netto x 19 % = 380,00 EUR VAT.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test okna OSS wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from eliczydlo.core import db  # noqa: E402
+from eliczydlo.gui.screens.oss import (  # noqa: E402
+    _POL_DEKLARACJA,
+    _POL_KURS,
+    _POL_REJESTRACJA,
+    _POL_STAN,
+    _POL_ZLOZENIE,
+    EkranOss,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from tests.conftest import oznacz_podmiot  # noqa: E402
+from tests.test_gui_vat_ue import _cfg  # noqa: E402
+
+
+@pytest.fixture
+def watek_oss(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _wsto_w_bazie(sciezka_bazy) -> None:
+    """Faktura WSTO do konsumenta z DE w EUR, z pozycją `np I` i stawką państwa 19 % ze źródłem."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+                tryb_vat, netto, vat, brutto, status, nr_ksef,
+                nabywca_kod_kraju, nabywca_rodzaj_id, waluta, kurs_nbp
+            ) VALUES ('FV/2027/1', 2027, 1, '2027-02-10', '2027-02-10', '1122003017', '', 'Klient',
+                      'Berlin 1', 'vat', '0', '0', '0', 'przyjeta', 'KSEF-OSS-1', 'DE', 'brak_id', 'EUR', '4.30')
+            """
+        )
+        faktura_id = db.wymagany_lastrowid(cur)
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
+            ) VALUES (?, 1, 'Towar', '1', 'szt', '2000.00', '2000.00', 'np I', '0', '2000.00',
+                      'wsto', '19', 'DE: 19 %')
+            """,
+            (faktura_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_zarejestruj_bez_dnia_nie_idzie_do_bazy(qtbot, watek_oss):
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran.zarejestruj()
+
+    assert "Podaj dzień rejestracji" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_rejestracja.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
+
+
+def test_rejestracja_przez_okno_zapisuje_date(qtbot, watek_oss, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._dzien_rejestracji.setText("2026-01-01")
+    with pomost_zadan.czekaj_na(qtbot, _POL_REJESTRACJA, timeout=5000):
+        ekran.zarejestruj()
+
+    assert "Rejestracja w OSS zapisana." in ekran._wynik.toPlainText()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2026-01-01",)]
+    finally:
+        conn.close()
+
+
+def test_stan_pokazuje_prog_z_rejestru(qtbot, watek_oss, pomost_zadan):
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._dzien_stanu.setText("2027-03-31")
+    with pomost_zadan.czekaj_na(qtbot, _POL_STAN, timeout=5000):
+        ekran.pokaz_stan()
+
+    assert "równowartość 10 000 euro" in ekran._wynik.toPlainText()
+    assert "Rejestracja OSS: brak" in ekran._wynik.toPlainText()
+
+
+def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._dzien_kursu.setText("2027-03-31")
+    ekran._kurs.setText("4,25")
+    ekran._zrodlo_kursu.setText("EBC, kurs referencyjny")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KURS, timeout=5000):
+        ekran.zapisz_kurs()
+    assert "Kurs EBC zapisany." in ekran._wynik.toPlainText()
+
+    ekran._rok_zlozenia.setText("2027")
+    ekran._kwartal_zlozenia.setCurrentIndex(0)
+    ekran._dzien_zlozenia.setText("2027-04-20")
+    with pomost_zadan.czekaj_na(qtbot, _POL_ZLOZENIE, timeout=5000):
+        ekran.odnotuj_zlozenie()
+    assert "Złożenie VIU-DO odnotowane" in ekran._wynik.toPlainText()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT dzien, kurs_pln FROM oss_kurs_ebc").fetchall() == [("2027-03-31", "4.25")]
+        assert conn.execute("SELECT rodzaj, okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [
+            ("VIU-DO", "2027-03")
+        ]
+    finally:
+        conn.close()
+
+
+def test_deklaracja_pokazuje_kwoty_w_euro(qtbot, watek_oss, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_oss
+    _wsto_w_bazie(sciezka_bazy)
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_deklaracji.setText("2027")
+    ekran._kwartal_deklaracji.setCurrentIndex(0)
+    with pomost_zadan.czekaj_na(qtbot, _POL_DEKLARACJA, timeout=5000):
+        ekran.pokaz_deklaracje()
+
+    tekst = ekran._wynik.toPlainText()
+    assert "VIU-DO za 1. kwartał 2027" in tekst
+    assert "DE, stawka 19%: netto 2000.00 EUR, VAT 380.00 EUR" in tekst
