@@ -562,6 +562,11 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 #: przy spółce).
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
+        (_MODUL_ADAPTERA, "zarejestruj_oss"),
+        (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
+        (_MODUL_ADAPTERA, "zloz_viu_do"),
+        (_MODUL_ADAPTERA, "wydruk_viu_do"),
+        (_MODUL_ADAPTERA, "stan_oss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),

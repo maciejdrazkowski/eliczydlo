@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
+- Procedura OSS w oknie i na stronie (art. 130a-130d ustawy o VAT): ekran „OSS” z progiem 10 000 euro i stanem sprzedaży, zgłoszeniem do OSS, kursem EBC, wydrukiem deklaracji VIU-DO za kwartał z kwotami w euro i odnotowaniem złożenia (strona `/oss`). Pozycja faktury w kreatorze okna i na stronie ma rodzaj sprzedaży (WSTO, TBE, poza OSS), stawkę państwa i źródło stawki, bez wartości domyślnych; brak stawki albo źródła przy sprzedaży po progu odmawia przed wysyłką do KSeF. Pozycja WSTO idzie w K_11 JPK_V7M (dostawa poza terytorium kraju).
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
 - Rejestr umów i polis (`umowy dodaj`, `umowy zamknij`) na stronie Dokumenty: umowa ze skanem (PDF albo obraz, do 1 MiB) trafia do rejestru dokumentów, zamknięcie po numerze przestaje przypominać o umowie w Skrzynce. Ta sama usługa co CLI.
 - Kartoteka pozycji na stronie Faktury sprzedaży: dodanie definicji, zmiana ceny, aktywacja i dezaktywacja (`pozycje dodaj|cena|aktywuj|dezaktywuj`). Wycofana pozycja nie zmienia wystawionych faktur.
