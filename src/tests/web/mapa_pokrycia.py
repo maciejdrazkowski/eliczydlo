@@ -292,7 +292,9 @@ MAPA: dict[str, Wpis] = {
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
-    "dodaj_nkup_reczny": Wpis("cit", "5c"),
+    "dodaj_roznice_cit": Wpis("cit", "5c"),
+    "ustal_profil_cit": Wpis("cit", "5c"),
+    "usun_roznice_cit": Wpis("cit", "5c"),
     "ujmij_koszt_samochodu": Wpis("cit", "5c"),
     "ujmij_zly_dlug": Wpis("cit", "5c"),
     "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),

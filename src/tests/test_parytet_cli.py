@@ -72,10 +72,6 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
-    ("eliczydlo.uslugi.place", "zbuduj_pit8ar"): (
-        "odczyt XML PIT-8AR bez zapisu na dysk (okno i strona: podgląd i pobranie); CLI zapisuje "
-        "ten sam XML przez `zapisz_pit8ar`, bo `place pit8ar zbuduj --plik` kopiuje plik z katalogu programu."
-    ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
         "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."
@@ -603,6 +599,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_podstaw_etatu"),
         (_MODUL_ADAPTERA, "ustaw_dzialalnosc_art38ae_cit"),
         (_MODUL_ADAPTERA, "zapisz_kurs_roku_art38ae_cit"),
+        (_MODUL_ADAPTERA, "ustal_profil_cit"),
+        (_MODUL_ADAPTERA, "dodaj_roznice_cit"),
+        (_MODUL_ADAPTERA, "usun_roznice_cit"),
     }
 )
 

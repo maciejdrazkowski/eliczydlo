@@ -60,7 +60,7 @@ from glob import escape as glob_escape
 from pathlib import Path
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Callable, Literal, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, cast, get_args
 
 # `Decimal`, `httpx` i wiersz sprawozdania domeny TYLKO dla adnotacji
 # Import pod `TYPE_CHECKING` nie istnieje w
@@ -158,7 +158,13 @@ from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36_ulgi, pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
-from eliczydlo.podatki.cit import PotwierdzenieStawki, RODZAJE_ROZNIC
+from eliczydlo.podatki.cit import (
+    CzestotliwoscZaliczek,
+    PotwierdzenieStawki,
+    RODZAJE_ROZNIC,
+    RodzajRoznicy,
+    StatusPodatnika,
+)
 from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
@@ -5298,13 +5304,25 @@ def ujmij_nkup_skladek_spolki(
     )
 
 
-def dodaj_nkup_reczny(
+def _z_zbioru(wartosc: str, dozwolone: tuple[Any, ...], pole: str, kod: str) -> Any:
+    """Wybór z listy (status, zaliczki, rodzaj różnicy) z napisu formularza. Napis spoza listy
+    to odmowa, nigdy wartość domyślna. Zwraca element zbioru, więc typ literału trafia do usługi."""
+    for dozwolona in dozwolone:
+        if wartosc == dozwolona:
+            return dozwolona
+    raise NieprawidloweDaneError(
+        f"{pole} „{wartosc}” nie jest znany. Dopuszczalne: " + ", ".join(dozwolone) + ".", kod=kod
+    )
+
+
+def dodaj_roznice_cit(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
     okres_obrotowy_id: int,
     data_tekst: str,
+    rodzaj: str,
     kwota_tekst: str,
     opis: str,
     podstawa_prawna: str,
@@ -5312,26 +5330,48 @@ def dodaj_nkup_reczny(
     dzisiaj: date,
     dekret_id: int | None = None,
 ) -> int:
-    """Ręczny nkup spółki z wiązaniem DRA (ta sama funkcja dla okna i strony; CLI woła
-    funkcję domenową wprost). Data i kwota przychodzą jako napisy i są parsowane tutaj.
-    Zwraca id różnicy; odmowy wychodzą jako `NieprawidloweDaneError`."""
+    """Korekta dochodu podatkowego spółki: CLI `cit roznica dodaj`, okno i strona wołają tę samą
+    funkcję. Rodzaj wybiera drogę: `nkup` wiąże się z okresem DRA w jednej transakcji
+    (`uslugi.place`), a okres DRA przy innym rodzaju odmawia zamiast go pominąć. Data i kwota
+    przychodzą jako napisy i są parsowane tutaj. Zwraca id różnicy; odmowy wychodzą jako
+    `NieprawidloweDaneError`."""
+    rodzaj_roznicy = _z_zbioru(rodzaj, get_args(RodzajRoznicy), "Rodzaj różnicy", "cit.roznica")
     try:
         data_ujecia = date.fromisoformat(data_tekst)
     except ValueError:
         raise NieprawidloweDaneError(
             f"Data ujęcia „{data_tekst}” ma postać RRRR-MM-DD.", kod="cit.roznica"
         ) from None
-    return uslugi_place.dodaj_nkup_reczny(
-        cfg,
+    kwota = parsuj_kwote(kwota_tekst)
+    numer_dra = (dra or "").strip() or None
+    if rodzaj_roznicy == "nkup":
+        return uslugi_place.dodaj_nkup_reczny(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            okres_obrotowy_id=okres_obrotowy_id,
+            data_ujecia=data_ujecia,
+            kwota=kwota,
+            opis=opis,
+            podstawa_prawna=podstawa_prawna,
+            dra=numer_dra,
+            dzisiaj=dzisiaj,
+            dekret_id=dekret_id,
+        )
+    if numer_dra is not None:
+        raise NieprawidloweDaneError(
+            "Okres DRA dotyczy wyłącznie rodzaju nkup: wiąże się tylko z nkup składek płatnika.",
+            kod="cit.roznica",
+        )
+    return uslugi_cit.zapisz_roznice(
         conn,
         kontekst=kontekst,
-        okres_obrotowy_id=okres_obrotowy_id,
+        okres_id=okres_obrotowy_id,
         data_ujecia=data_ujecia,
-        kwota=parsuj_kwote(kwota_tekst),
+        rodzaj=rodzaj_roznicy,
+        kwota=kwota,
         opis=opis,
         podstawa_prawna=podstawa_prawna,
-        dra=dra,
-        dzisiaj=dzisiaj,
         dekret_id=dekret_id,
     )
 
@@ -5464,7 +5504,7 @@ def zapisz_pit4r(
     """„Zapisz PIT-4R”: XML za rok z zatwierdzonych list (XSD sprawdzony) i wydruk kontrolny.
     Ta sama usługa co CLI `place pit4r zbuduj`; plik nazwany SHA-256 leży w `biezace/<rok>/pit4r/`.
     Rok bez zakończenia to odmowa z usługi. Dzisiejsza data idzie do usługi tu, nie z formularza."""
-    return uslugi_place.zapisz_pit4r(cfg, conn, rok=rok, dzisiaj=date.today())
+    return uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today())
 
 
 def wpisz_przychod_pit8ar(
@@ -5491,19 +5531,13 @@ def przychody_pit8ar(
     return uslugi_place.przychody_pit8ar(conn, rok)
 
 
-def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[bytes, str]:
-    """„Zbuduj PIT-8AR”: XML za rok (XSD sprawdzony) i wydruk kontrolny, bez zapisu na dysk. Ta sama
-    usługa co CLI `place pit8ar zbuduj`."""
-    return uslugi_place.zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
-
-
 def zapisz_pit8ar(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
 ) -> uslugi_place.PlikPit8ar:
     """„Zapisz PIT-8AR”: XML za rok z wpisanych przychodów (XSD sprawdzony) i wydruk kontrolny.
     Ta sama usługa co CLI `place pit8ar zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit8ar/`.
     Dzisiejsza data idzie do usługi tu, nie z formularza."""
-    return uslugi_place.zapisz_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
+    return uslugi_place.zapisz_pit8ar(cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today())
 
 
 def lista_pit11(
@@ -7674,14 +7708,14 @@ def zapisz_podpis(
 #: Etykiety statusu podatnika CIT — mapowanie WYŁĄCZNIE nazw, bez żadnej
 #: stawki: stawka (9%/19%) przychodzi już policzona z `rejestr_regul`
 #: przez `uslugi.cit.zaliczka`/`ewidencja_roczna`, nigdy z tego słownika.
-_ETYKIETY_STATUS_PODATNIKA: dict[str, str] = {
+WYBORY_STATUSU_CIT: dict[str, str] = {
     "maly": "Mały podatnik",
     "rozpoczynajacy": "Podatnik rozpoczynający działalność",
     "pozostaly": "Pozostały podatnik",
     "ryczalt": "Ryczałt od dochodów spółek (estoński CIT)",
 }
 
-_ETYKIETY_CZESTOTLIWOSC_ZALICZEK: dict[str, str] = {
+WYBORY_ZALICZEK_CIT: dict[str, str] = {
     "miesieczna": "Miesięczna",
     "kwartalna": "Kwartalna",
 }
@@ -7696,6 +7730,10 @@ _ETYKIETY_KIERUNKU_ROZNICY: dict[str, str] = {
     "zwieksza": "zwiększa dochód",
     "zmniejsza": "zmniejsza dochód",
 }
+
+#: Wybory formularzy okna i strony (wartość usługi -> napis dla człowieka): kartoteka CIT i rodzaj korekty.
+#: Okno i strona nie mają własnych list, więc nowy rodzaj pojawia się w obu naraz.
+WYBORY_RODZAJU_ROZNICY_CIT: dict[str, str] = {rodzaj: opis.nazwa for rodzaj, opis in RODZAJE_ROZNIC.items()}
 
 
 @dataclass(frozen=True)
@@ -7751,6 +7789,7 @@ class WierszHistoriiCit:
 
 @dataclass(frozen=True)
 class WierszRoznicyCit:
+    id: int
     data_ujecia: str
     kwota: str
     kierunek: str
@@ -7810,6 +7849,39 @@ class DaneEwidencjiRocznejCit:
     wiersze: tuple[WierszEwidencjiCit, ...]
 
 
+def ustal_profil_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    status_podatnika: str,
+    czestotliwosc_zaliczek: str,
+    podstawa: str,
+) -> int:
+    """Kartoteka podatkowa spółki od wskazanego dnia: CLI `cit profil ustal`, okno i strona wołają
+    tę samą funkcję. Data i wybory przychodzą jako napisy i są sprawdzane tutaj, bez wartości
+    domyślnej. Zwraca id kartoteki; brak podstawy i nakładanie się kartotek odmawiają w usłudze."""
+    try:
+        obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data „{obowiazuje_od_tekst}” ma postać RRRR-MM-DD.", kod="cit.profil"
+        ) from None
+    return uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=obowiazuje_od,
+        status_podatnika=_z_zbioru(
+            status_podatnika, get_args(StatusPodatnika), "Status podatnika", "cit.profil"
+        ),
+        czestotliwosc_zaliczek=_z_zbioru(
+            czestotliwosc_zaliczek, get_args(CzestotliwoscZaliczek), "Częstotliwość zaliczek", "cit.profil"
+        ),
+        podstawa=podstawa,
+    )
+
+
 def pobierz_profil_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> DaneProfiluCit | None:
@@ -7822,8 +7894,8 @@ def pobierz_profil_cit(
     return DaneProfiluCit(
         id=profil.id,
         obowiazuje_od=profil.obowiazuje_od.isoformat(),
-        status_podatnika=_ETYKIETY_STATUS_PODATNIKA[profil.status_podatnika],
-        czestotliwosc_zaliczek=_ETYKIETY_CZESTOTLIWOSC_ZALICZEK[
+        status_podatnika=WYBORY_STATUSU_CIT[profil.status_podatnika],
+        czestotliwosc_zaliczek=WYBORY_ZALICZEK_CIT[
             profil.czestotliwosc_zaliczek
         ],
         podstawa=profil.podstawa,
@@ -7938,8 +8010,8 @@ def pobierz_historie_cit(
         WierszHistoriiCit(
             obowiazuje_od=p.obowiazuje_od.isoformat(),
             obowiazuje_do="—" if p.obowiazuje_do is None else p.obowiazuje_do.isoformat(),
-            status_podatnika=_ETYKIETY_STATUS_PODATNIKA[p.status_podatnika],
-            czestotliwosc_zaliczek=_ETYKIETY_CZESTOTLIWOSC_ZALICZEK[
+            status_podatnika=WYBORY_STATUSU_CIT[p.status_podatnika],
+            czestotliwosc_zaliczek=WYBORY_ZALICZEK_CIT[
                 p.czestotliwosc_zaliczek
             ],
             podstawa=p.podstawa,
@@ -7959,6 +8031,7 @@ def pobierz_roznice_cit(
         return DaneRoznicCit("", (), None)
     wiersze = tuple(
         WierszRoznicyCit(
+            id=r.id,
             data_ujecia=r.data_ujecia.isoformat(),
             kwota=formatuj_kwote(r.kwota),
             kierunek=_ETYKIETY_KIERUNKU_ROZNICY[r.kierunek],
@@ -7969,6 +8042,14 @@ def pobierz_roznice_cit(
         for r in uslugi_cit.roznice(conn, okres_id=okres.id)
     )
     return DaneRoznicCit(okres.nazwa, wiersze, okres.id)
+
+
+def usun_roznice_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
+) -> None:
+    """Usunięcie wpisu ewidencji różnic: CLI `cit roznica usun`, okno i strona wołają tę samą
+    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po zamknięciu okresu usługa odmawia."""
+    uslugi_cit.usun_roznice(conn, kontekst=kontekst, roznica_id=roznica_id)
 
 
 def policz_zaliczke_cit(
@@ -7997,7 +8078,7 @@ def policz_zaliczke_cit(
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
     return DaneZaliczkiCit(
         miesiac=wynik.miesiac,
-        status_podatnika=_ETYKIETY_STATUS_PODATNIKA[wynik.status_podatnika],
+        status_podatnika=WYBORY_STATUSU_CIT[wynik.status_podatnika],
         stawka=formatuj_procent(wynik.stawka),
         wynik_rachunkowy=formatuj_kwote(wynik.dochod.wynik_rachunkowy),
         suma_korekt=formatuj_kwote(wynik.dochod.suma_korekt),
@@ -8278,8 +8359,8 @@ def pobierz_ewidencje_roczna_cit(
     )
     return DaneEwidencjiRocznejCit(
         okres_nazwa=ewidencja.okres.nazwa,
-        status_podatnika=_ETYKIETY_STATUS_PODATNIKA[ewidencja.status_podatnika],
-        czestotliwosc_zaliczek=_ETYKIETY_CZESTOTLIWOSC_ZALICZEK[
+        status_podatnika=WYBORY_STATUSU_CIT[ewidencja.status_podatnika],
+        czestotliwosc_zaliczek=WYBORY_ZALICZEK_CIT[
             ewidencja.czestotliwosc_zaliczek
         ],
         podstawa_statusu=ewidencja.podstawa_statusu,

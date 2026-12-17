@@ -2186,24 +2186,31 @@ def _polecenie_cit_profil_ustal(args: argparse.Namespace) -> int:
     umie sprawdzić (limit w euro, przeliczany kursem NBP, od przychodu
     roku poprzedniego). Kartoteka bez podanego źródła statusu byłaby
     stawką wpisaną bez powodu."""
-    from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    profil_id = uslugi_cit.ustal_profil(
-        conn,
-        kontekst=_kontekst(cfg, f"cit profil ustal {args.od}"),
-        obowiazuje_od=date.fromisoformat(args.od),
-        status_podatnika=args.status,
-        czestotliwosc_zaliczek=args.zaliczki,
-        podstawa=args.podstawa,
-    )
+    try:
+        profil_id = polecenia.ustal_profil_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"cit profil ustal {args.od}"),
+            obowiazuje_od_tekst=args.od,
+            status_podatnika=args.status,
+            czestotliwosc_zaliczek=args.zaliczki,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
     print(
         f"Kartoteka podatkowa CIT {profil_id} obowiązuje od {args.od}: "
         f"status {args.status}, zaliczki {args.zaliczki}. Poprzednia, jeśli "
         "była, została DOMKNIĘTA dniem poprzedzającym — rok już policzony "
         "zostaje przy stawce, która wtedy obowiązywała."
     )
-    conn.close()
     return 0
 
 
@@ -2384,48 +2391,25 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
     zawsze, a nie czasem. Argument „kierunek" pozwoliłby wpisać go
     sprzecznie z rodzajem."""
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.podatki.cit import RODZAJE_ROZNIC
-    from eliczydlo.uslugi import cit as uslugi_cit
-    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
-    kontekst = _kontekst(cfg, f"cit roznica dodaj {args.rodzaj}")
     try:
-        if args.rodzaj == "nkup":
-            # Ta sama funkcja domenowa, którą woła adapter okna i strony. Nkup wiąże
-            # się z DRA w tej samej transakcji; bez DRA usługa odmawia.
-            roznica_id = uslugi_place.dodaj_nkup_reczny(
-                cfg,
-                conn,
-                kontekst=kontekst,
-                okres_obrotowy_id=args.okres,
-                data_ujecia=date.fromisoformat(args.data),
-                kwota=parsuj_kwote(args.kwota),
-                opis=args.opis,
-                podstawa_prawna=args.podstawa_prawna,
-                dra=args.dra,
-                dzisiaj=date.today(),
-                dekret_id=args.dekret,
-            )
-        else:
-            if args.dra is not None:
-                raise NieprawidloweDaneError(
-                    "--dra dotyczy wyłącznie rodzaju nkup: okres DRA wiąże się tylko z nkup "
-                    "składek płatnika.",
-                    kod="cit.roznica",
-                )
-            roznica_id = uslugi_cit.zapisz_roznice(
-                conn,
-                kontekst=kontekst,
-                okres_id=args.okres,
-                data_ujecia=date.fromisoformat(args.data),
-                rodzaj=args.rodzaj,
-                kwota=parsuj_kwote(args.kwota),
-                opis=args.opis,
-                podstawa_prawna=args.podstawa_prawna,
-                dekret_id=args.dekret,
-            )
+        roznica_id = polecenia.dodaj_roznice_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"cit roznica dodaj {args.rodzaj}"),
+            okres_obrotowy_id=args.okres,
+            data_tekst=args.data,
+            rodzaj=args.rodzaj,
+            kwota_tekst=args.kwota,
+            opis=args.opis,
+            podstawa_prawna=args.podstawa_prawna,
+            dra=args.dra,
+            dzisiaj=date.today(),
+            dekret_id=args.dekret,
+        )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -2440,14 +2424,20 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_cit_roznica_usun(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    uslugi_cit.usun_roznice(
-        conn, kontekst=_kontekst(cfg, f"cit roznica usun {args.id}"), roznica_id=args.id
-    )
+    try:
+        polecenia.usun_roznice_cit(
+            cfg, conn, kontekst=_kontekst(cfg, f"cit roznica usun {args.id}"), roznica_id=args.id
+        )
+    except BladProgramuError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
     print(f"Korekta {args.id} usunięta z ewidencji różnic.")
-    conn.close()
     return 0
 
 
@@ -12264,7 +12254,9 @@ def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        plik = uslugi_place.zapisz_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
+        plik = uslugi_place.zapisz_pit4r(
+            cfg, conn, kontekst=_kontekst(cfg, "place pit4r zapisz"), rok=args.rok, dzisiaj=date.today()
+        )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
