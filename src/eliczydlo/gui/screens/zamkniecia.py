@@ -1298,10 +1298,10 @@ class EkranZamkniecia(QWidget):
         pasek_wyniku.addStretch()
         pasek_wyniku.addWidget(self._przycisk_rozlicz_wynik)
 
-        etykieta = QLabel("Okres obrotowy (księgi handlowe)")
-        etykieta.setProperty("rola", "naglowek-karty")
+        naglowek = QLabel("Okres obrotowy (księgi handlowe)")
+        naglowek.setProperty("rola", "naglowek-karty")
         uklad = QVBoxLayout(sekcja)
-        uklad.addWidget(etykieta)
+        uklad.addWidget(naglowek)
         uklad.addLayout(pasek_zamkniecia)
         uklad.addLayout(pasek_otwarcia)
         uklad.addLayout(pasek_wyniku)
