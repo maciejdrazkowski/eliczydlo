@@ -235,6 +235,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0227_podstawa_etatu_z_pozycji",
         "0228_postepowanie_podatkowe",
         "0229_status_vat_dostawcy_na_dzien",
+        "0234_identyfikator_zbiorczy",
         "0237_znacznik_niepelnosprawnosci_zfss",
         "0241_rezydencja_odbiorcy",
     ]
