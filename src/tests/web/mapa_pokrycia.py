@@ -165,6 +165,10 @@ MAPA: dict[str, Wpis] = {
     # --- etap: zamknięcia, rok, środki trwałe, VAT/JPK ---
     "zamknij_miesiac": Wpis("zamkniecia", "4"),
     "zamknij_rok": Wpis("zamkniecia", "4"),
+    # Okres obrotowy spółki (księgi handlowe): ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij`, `ksiegi wynik-rozlicz`.
+    "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
+    "zamknij_okres": Wpis("zamkniecia", "4"),
+    "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
     "zapisz_zakonczenie_dzialalnosci": Wpis("remanenty", "4"),
@@ -228,6 +232,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
+    "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
+    "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
+    "zapisz_doreczenie_postepowania": Wpis("profile_podatkowe", "5"),
     "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),

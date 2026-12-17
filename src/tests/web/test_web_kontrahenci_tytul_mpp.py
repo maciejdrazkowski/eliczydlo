@@ -18,4 +18,6 @@ def test_do_zaplaty_pokazuje_kolumny_tytulu_i_mpp_z_numerem_ksef(klient, csrf_se
 
     assert "<th scope=\"col\">Tytuł przelewu</th>" in html
     assert "<th scope=\"col\">Komunikat MPP</th>" in html
+    assert "<th scope=\"col\">Art. 108g</th>" in html
+    assert "108g ustawy o VAT" in html
     assert f"Za fakturę FV/ZAKUP/DUZA; nr KSeF {nr_ksef}" in html

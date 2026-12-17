@@ -22,7 +22,7 @@ from eliczydlo.bank import przelew_mpp
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
 
 _NIP = "1112223344"
@@ -34,6 +34,8 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     _rachunek_wlasny(polaczenie, "PL0", "PLN")
+    # Firma jest czynnym podatnikiem VAT, więc o obowiązku decyduje dostawca.
+    _status_nabywcy(polaczenie, "czynny")
     yield polaczenie
     polaczenie.close()
 
@@ -76,8 +78,16 @@ def _zakup(
     return db.wymagany_lastrowid(cur)
 
 
+def _status_nabywcy(conn: sqlite3.Connection, status: str) -> None:
+    """Profil podatkowy firmy od 1.01.2026: status VAT nabywcy, czyli tej firmy."""
+    oznacz_profil_vat(conn, status_vat=status)
+
+
 def _status_dostawcy(conn: sqlite3.Connection, status: str, nip: str = _NIP) -> None:
-    kontrahenci_cache.zapisz(conn, nip=nip, adres="ul. Testowa 1", status_vat=status)
+    """Odpowiedź wykazu na 4.01.2027, czyli dzień płatności z testów tej sekcji."""
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip=nip, dzien=date(2027, 1, 4), status_vat=status, request_id="REQ-TEST"
+    )
 
 
 # --- komunikat MPP (art. 108a ust. 3) ---

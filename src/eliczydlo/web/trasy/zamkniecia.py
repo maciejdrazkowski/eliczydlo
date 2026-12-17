@@ -9,10 +9,12 @@ pisemne potwierdzenie (`ZAMKNIJ RRRR-MM`, `ZAMKNIJ ROK RRRR`) i
 jednorazowy token operacji. Frazę buduje trasa, nie formularz.
 
 Tor: pieczęć miesiąca i roku to operacja toru KPiR. Dla podmiotu
-prowadzącego księgi handlowe ekran pokazuje tylko wskazówkę (miękkie
-domknięcie miesiąca spółki to krok 7 „Rozliczenie miesiąca”, etap);
-akcje odpowiadają tam 404. Rozstrzyga `ekrany.dostepny` (jeden predykat,
-reguła 6/13).
+prowadzącego księgi handlowe ekran pokazuje okres obrotowy: otwarcie,
+zamknięcie z pieczęcią i rozliczenie wyniku finansowego, wszystko przez
+te same funkcje co okno i CLI (`klienci/polecenia.py`). Miękkie domknięcie
+miesiąca spółki to krok 7 „Rozliczenie miesiąca”, etap. Akcje pieczęci
+miesiąca i roku dla spółki odpowiadają 404. Rozstrzyga `ekrany.dostepny`
+(jeden predykat, reguła 6/13).
 
 Remanenty wpisuje się na ekranie „Remanenty” (`/remanenty`) — okno miało
 ten sam formularz w dwóch miejscach, strona ma jedno.
@@ -20,12 +22,14 @@ ten sam formularz w dwóch miejscach, strona ma jedno.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -48,16 +52,30 @@ EKRAN = Ekran(klucz="zamkniecia", sciezka="/zamkniecia")
 
 _KOLUMNY_KROKOW = (Kolumna("krok", "Krok"), Kolumna("stan", "Stan"), Kolumna("powod", "Powód blokady"))
 _KOLUMNY_ROKU = (Kolumna("warunek", "Warunek"), Kolumna("stan", "Stan"))
+_KOLUMNY_OKRESOW = (Kolumna("okres", "Okres obrotowy"),)
+#: Konta podziału wyniku z napisami dla formularza; tę samą listę zna `ksiegi.zamkniecie`.
+_KONTA_PODZIALU = (
+    {"konto": "820", "nazwa": "820 Rozliczenie wyniku finansowego"},
+    {"konto": "801", "nazwa": "801 Kapitał zapasowy"},
+)
 
 
 def _nazwy(sciezki: Any) -> str:
     return ", ".join(p.name for p in sciezki)
 
 
+def _data(napis: str, pole: str) -> date:
+    try:
+        return date.fromisoformat(napis.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail=f"{pole}: oczekiwano RRRR-MM-DD, jest {napis!r}.") from blad
+
+
 def _widok(
     kon: KontekstEkranu, rok: int, okres_zapytania: str | None, *, wynik: dict[str, str] | None = None
 ) -> dict[str, Any]:
     kpir = dostepny(ekrany_gui.TOR_KPIR, kon.cfg)
+    ksiegi = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
     widok: dict[str, Any] = {
         "rok": str(rok),
         "lata": [str(r) for r in range(kon.rok_biezacy - 5, kon.rok_biezacy + 1)],
@@ -81,8 +99,22 @@ def _widok(
         "werdykt_roku": "",
         "mozna_zamknac_rok": False,
         "fraza_rok": "",
+        "ksiegi": ksiegi,
+        "kolumny_okresow": _KOLUMNY_OKRESOW,
+        "okresy": [],
+        "konta_podzialu": _KONTA_PODZIALU,
+        "token_otworz": operacje.nowy_token(),
+        "token_zamknij_okres": operacje.nowy_token(),
+        "token_rozlicz": operacje.nowy_token(),
     }
     if not kpir:
+        if ksiegi:
+            widok["okresy"] = [
+                {"id": wiersz.okres_id, "etykieta": wiersz.etykieta, "okres": wiersz.etykieta}
+                for wiersz in polecenia.pobierz_okresy_obrotowe(
+                    kon.cfg, kon.conn, kontekst=kon.kontekst("zamknięcia: odczyt okresów")
+                )
+            ]
         return widok
     kontekst = kon.kontekst("zamknięcia: odczyt")
     miesiace = polecenia.pobierz_miesiace_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
@@ -169,6 +201,11 @@ def _strona(
 def _tylko_kpir(kon: KontekstEkranu) -> None:
     if not dostepny(ekrany_gui.TOR_KPIR, kon.cfg):
         raise HTTPException(status_code=404, detail="Pieczęć miesiąca i roku dotyczy toru KPiR.")
+
+
+def _tylko_ksiegi_handlowe(kon: KontekstEkranu) -> None:
+    if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+        raise HTTPException(status_code=404, detail="Okres obrotowy dotyczy ksiąg handlowych.")
 
 
 @router.get(EKRAN.sciezka)
@@ -258,3 +295,111 @@ def zamknij_rok(
         wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_rok", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie roku {rok_i}")
         return _strona(request, kon, rok_i, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/okres-otworz")
+def otworz_okres(
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        nazwa_okresu = nazwa.strip()
+        if not nazwa_okresu:
+            raise HTTPException(status_code=400, detail="Nazwa okresu jest wymagana.")
+        data_od = _data(od, "Początek okresu")
+        data_do = _data(do, "Koniec okresu")
+
+        def wykonaj() -> dict[str, Any]:
+            okres_id = polecenia.otworz_okres_obrotowy(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: otwarcie okresu {nazwa_okresu}"),
+                nazwa=nazwa_okresu,
+                data_od=data_od,
+                data_do=data_do,
+            )
+            return {"tekst": f"Okres „{nazwa_okresu}” (id {okres_id}) otwarty od {data_od.isoformat()} do {data_do.isoformat()}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "otworz_okres_obrotowy", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Otwarcie okresu „{nazwa_okresu}”")
+        return _strona(request, kon, data_od.year, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/okres-zamknij")
+def zamknij_okres(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not okres_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Wybierz okres z listy.")
+        id_okresu = int(okres_id)
+        sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ OKRES {id_okresu}")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik_zamkniecia = polecenia.zamknij_okres(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zamknięcie okresu {id_okresu}"),
+                okres_id=id_okresu,
+            )
+            return {
+                "tekst": (
+                    f"Okres „{wynik_zamkniecia.okres.nazwa}” zamknięty. Wynik finansowy: "
+                    f"{formatuj_kwote(wynik_zamkniecia.wynik_finansowy)}, przeksięgowany na konto 860. "
+                    f"Pieczęć: {wynik_zamkniecia.suma_kontrolna}."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_okres", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie okresu {id_okresu}")
+        return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/wynik-rozlicz")
+def rozlicz_wynik(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    konto: str = Form(""),
+    opis: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        data_uchwaly = _data(data, "Data uchwały")
+        if not konto.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Wybierz konto podziału wyniku: 820 albo 801. Program nie ustala podziału sam.",
+            )
+        opis_dekretu = opis.strip()
+        if not opis_dekretu:
+            raise HTTPException(status_code=400, detail="Opis dekretu jest wymagany.")
+        konto_docelowe = konto.strip()
+
+        def wykonaj() -> dict[str, Any]:
+            dekret_id = polecenia.rozlicz_wynik_finansowy(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: rozliczenie wyniku na {konto_docelowe}"),
+                data_operacji=data_uchwaly,
+                konto_docelowe=konto_docelowe,
+                opis=opis_dekretu,
+            )
+            return {
+                "tekst": (
+                    f"Wynik przeniesiony z konta 860 na {konto_docelowe} dekretem {dekret_id} "
+                    f"pod datą {data_uchwaly.isoformat()}."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "rozlicz_wynik", token_operacji, wykonaj)
+        opis_wyniku, kod = widok_wyniku(wynik, stan, "Rozliczenie wyniku finansowego")
+        return _strona(request, kon, data_uchwaly.year, None, wynik=opis_wyniku, status=kod)

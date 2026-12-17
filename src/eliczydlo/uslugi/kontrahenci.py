@@ -13,6 +13,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 
 import httpx
 from lxml import etree
@@ -38,6 +39,9 @@ from eliczydlo.kontrahenci.bialalista import (
 )
 from eliczydlo.uslugi.wejscie import operacja
 
+if TYPE_CHECKING:
+    from eliczydlo.bank.dopasowanie import Obowiazek108g
+
 
 def sprawdz_i_zapisz_cache(
     cfg: Konfiguracja,
@@ -51,12 +55,24 @@ def sprawdz_i_zapisz_cache(
     """Sprawdza `nip` na białej liście VAT na `na_dzien` (domyślnie
     dziś) i, gdy kontrahent jest znaleziony z adresem, zapisuje go do
     `kontrahenci_cache` — DOKŁADNIE ten sam warunek co dotychczasowe CLI
-    (`wynik.znaleziony and wynik.adres`). Nigdy nie blokuje: błąd sieci
+    (`wynik.znaleziony and wynik.adres`). Ta sama odpowiedź z wykazu, jeśli ma
+    status, zostaje zapisana na ten dzień w `status_vat_dostawcy_na_dzien`: to
+    z niej art. 108g ustawy o VAT czyta status dostawcy na dzień płatności.
+    Nigdy nie blokuje: błąd sieci
     albo kontrahent niezweryfikowany trafiają do `wynik.ostrzezenia`,
     nie do wyjątku."""
     with operacja(conn, kontekst):
         dzien = na_dzien or date.today()
         wynik = bialalista.sprawdz(nip, dzien, client=client)
+
+        if wynik.znaleziony and wynik.status_vat is not None:
+            kontrahenci_cache.zapisz_status_na_dzien(
+                conn,
+                nip=nip,
+                dzien=dzien,
+                status_vat=wynik.status_vat,
+                request_id=wynik.request_id,
+            )
 
         if wynik.znaleziony and wynik.adres:
             kontrahenci_cache.zapisz(
@@ -1033,11 +1049,15 @@ class PlatnoscDoZaplaty:
     #: Komunikat MPP (art. 108a ust. 3 ustawy o VAT) dla faktury z P_18A = 1. Gdy nie da się
     #: go złożyć, zdanie z powodem. `None` dla P_18A = 2.
     komunikat_mpp: str | None
+    #: Art. 108g ust. 1 na dzień płatności: czy numer KSeF w tytule jest obowiązkowy, z
+    #: jednym zdaniem dla człowieka (przy `nie` zdanie, że obowiązku nie ma, i dlaczego).
+    obowiazek_108g: Obowiazek108g
 
 
 def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[PlatnoscDoZaplaty, ...]:
-    """Lista „Do zapłaty” z tytułem przelewu i komunikatem MPP na dzień płatności. CLI, okno
-    i strona biorą ją stąd; żaden klient nie składa tytułu ani komunikatu sam."""
+    """Lista „Do zapłaty” z tytułem przelewu, komunikatem MPP i stanem art. 108g na dzień
+    płatności. CLI, okno i strona biorą ją stąd; żaden klient nie składa tytułu ani
+    komunikatu sam."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
 
@@ -1048,11 +1068,21 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
             if faktura.nr_ksef is None
             else bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(faktura.nr_ksef, faktura.numer_faktury)
         )
+        obowiazek = bank_dopasowanie.obowiazek_108g(
+            conn,
+            nip=faktura.sprzedawca_nip,
+            nr_ksef=faktura.nr_ksef,
+            data_platnosci=data_platnosci,
+        )
         try:
             mpp: str | None = bank_przelew_mpp.komunikat_mpp_dla_faktury(
                 conn, faktura.faktura_zakupu_id, data_platnosci
             )
         except BankError as blad:
             mpp = f"komunikat MPP nie powstaje: {blad}"
-        pozycje.append(PlatnoscDoZaplaty(faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp))
+        pozycje.append(
+            PlatnoscDoZaplaty(
+                faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp, obowiazek_108g=obowiazek
+            )
+        )
     return tuple(pozycje)

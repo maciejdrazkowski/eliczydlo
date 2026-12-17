@@ -1290,7 +1290,9 @@ def _dane_platnika(
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
-        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(wynagrodzenie_podstawa),
+        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(
+            wynagrodzenie_podstawa, na_dzien=date(int(okres[:4]), int(okres[5:7]), 1)
+        ),
         cz2=cz2,
     )
 

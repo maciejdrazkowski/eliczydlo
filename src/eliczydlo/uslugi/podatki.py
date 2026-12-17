@@ -67,6 +67,7 @@ from eliczydlo.podatki import (
 )
 from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
@@ -3431,6 +3432,14 @@ def _zeznanie_pit36l_xml_zapisz(
             "`podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
         )
     nadplata = max(-dane.kwota_do_doplaty, Decimal("0"))
+    podatki_postepowania.sprawdz_korekty(
+        conn,
+        deklaracja="PIT-36L",
+        okres_od=f"{rok}-01",
+        okres_do=f"{rok}-12",
+        cel_zlozenia=cel_zlozenia,
+        na_dzien=dzis,
+    )
     tekst_uzasadnienia = korekta.sprawdz(
         cel_zlozenia=cel_zlozenia,
         nadplata=nadplata,
