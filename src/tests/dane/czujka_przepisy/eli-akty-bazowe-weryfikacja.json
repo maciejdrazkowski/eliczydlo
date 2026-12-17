@@ -76,6 +76,20 @@
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
   },
+  "DU/2018/2215": {
+    "opis_programowy": "ustawa o PPK",
+    "tytul": "Ustawa z dnia 4 października 2018 r. o pracowniczych planach kapitałowych",
+    "displayAddress": "Dz.U. 2018 poz. 2215",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2025/1299": {
+    "opis_programowy": "rozporządzenie o KPiR",
+    "tytul": "Rozporządzenie Ministra Finansów i Gospodarki z dnia 6 września 2025 r. w sprawie prowadzenia podatkowej księgi przychodów i rozchodów",
+    "displayAddress": "Dz.U. 2025 poz. 1299",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
   "DU/2002/1679": {
     "opis_programowy": "ustawa o minimalnym wynagrodzeniu",
     "tytul": "Ustawa z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę.",
