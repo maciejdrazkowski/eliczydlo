@@ -1377,3 +1377,25 @@ def test_komunikat_kosztu_przycisk_pokazuje_tekst_zaznaczonej_faktury(
         ekran._przycisk_komunikat_kosztu.click()
 
     assert ekran._werdykt_kosztu.text().startswith("Faktura wystawiona")
+
+
+def test_opis_bramki_do_zaplaty_z_rejestru(qtbot, monkeypatch, watek_gotowy):
+    """Próg 15 000 zł idzie z rejestru reguł: opis zlecenia „do zapłaty” pokazuje wartość z rejestru."""
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.podatki import rejestr_regul
+
+    nowe = tuple(
+        replace(r, wartosc=Decimal("20000")) if r.klucz == rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+    ekran.odswiez()
+    opisy = [k.get("opis") for k in wyslane]
+    assert "Faktury powyżej 20 000 zł czekające na sprawdzenie rachunku" in opisy
