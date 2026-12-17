@@ -273,6 +273,12 @@ python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
     Kolejne profile dochodzą, gdy poznamy realny format banku — dziś
     istnieje jeden, syntetyczny (patrz sekcja o formacie CSV wyżej).
+    To samo robi okno Bank („Importuj wyciąg CSV…”) i strona Bank („Wgraj wyciąg CSV”):
+    wszystkie trzy wołają jedną usługę (`uslugi.bank.importuj_csv_i_eksportuj`).
+
+python -m eliczydlo bank rachunek ustaw-walute --id ID --waluta KOD
+    Ustawia walutę rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje).
+    Znanej waluty nie zmienia i odmawia. Okno Rachunki bankowe i strona robią to samo.
 
 python -m eliczydlo bank dopasuj
     `bank.dopasowanie.dopasuj_wszystkie()` na wszystkich niedopasowanych

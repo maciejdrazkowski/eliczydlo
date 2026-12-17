@@ -58,8 +58,6 @@ TYLKO_CLI: dict[str, str] = {
 #: Polecenie zapisu bez adaptera -> czego brakuje w oknie i na stronie.
 ZNANE_LUKI: dict[str, str] = {
     "bank eksportuj": "brak eksportu wyciągów do pliku (`uslugi.bank.eksportuj_wyciagi`)",
-    "bank import-csv": "brak importu wyciągu CSV (`uslugi.bank.importuj_csv_i_eksportuj`); okno importuje tylko MT940",
-    "bank rachunek ustaw-walute": "brak zmiany waluty rachunku (`uslugi.bank.ustaw_walute_rachunku`)",
     "cit profil ustal": "brak ustalenia profilu CIT (`uslugi.cit.ustal_profil`)",
     "cit roczne": "brak eksportu ewidencji rocznej CIT do pliku (`uslugi.cit.eksportuj_ewidencje_roczna`)",
     "cit roznica dodaj": "brak zapisu różnicy CIT (`uslugi.cit.zapisz_roznice`)",

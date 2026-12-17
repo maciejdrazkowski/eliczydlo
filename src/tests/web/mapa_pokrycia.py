@@ -144,6 +144,9 @@ MAPA: dict[str, Wpis] = {
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
     "dopasuj_wyciag_i_eksportuj": Wpis("bank", "3"),
     "importuj_mt940_i_eksportuj": Wpis("bank", "3"),
+    # CSV z dysku (wiersz poleceń i okno) i z bajtów (strona, okno zdalne): ta sama usługa.
+    "importuj_csv_wyciagu": Wpis("bank", "3"),
+    "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
@@ -299,6 +302,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
+    "ustaw_walute_rachunku": Wpis("rachunki_bankowe", "5"),
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),

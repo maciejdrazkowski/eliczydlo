@@ -289,11 +289,30 @@
   <section id="wgraj-wyciag" aria-labelledby="naglowek-mt940">
     <div class="karta-naglowek"><h2 id="naglowek-mt940"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Wgraj wyciąg MT940</h2></div>
     <p class="przytlumiony">Import jest idempotentny: ponowne wgranie tego samego pliku nie dubluje pozycji. Oryginał zostaje w katalogu bieżących dokumentów firmy.</p>
-    {% if wynik_importu %}
+    {% if wynik_importu and wynik_importu.zrodlo == "mt940" %}
       {{ komunikat("blad" if wynik_importu.blad else "ok", wynik_importu.tekst) }}
       {% if wynik_importu.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza — import nie został wykonany drugi raz.</p>{% endif %}
     {% endif %}
     {{ formularz_wgrywania("/bank/mt940", token_mt940, "plik", ".mt940,.sta", limit_mt940, "Wgraj wyciąg", [("okres", okres)]) }}
+  </section>
+
+  <section id="wgraj-wyciag-csv" aria-labelledby="naglowek-csv">
+    <div class="karta-naglowek"><h2 id="naglowek-csv"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Wgraj wyciąg CSV</h2></div>
+    <p class="przytlumiony">Import jest idempotentny jak przy MT940. Numer rachunku wpisz tylko wtedy, gdy eksport z banku nie ma kolumny z numerem rachunku; bez niego program odmówi, zamiast zgadywać.</p>
+    {% if wynik_importu and wynik_importu.zrodlo == "csv" %}
+      {{ komunikat("blad" if wynik_importu.blad else "ok", wynik_importu.tekst) }}
+      {% if wynik_importu.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza, import nie został wykonany drugi raz.</p>{% endif %}
+    {% endif %}
+    <form method="post" action="/bank/csv" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_csv }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <label for="plik-csv">Plik (.csv, do {{ limit_mt940 }})</label>
+      <input type="file" id="plik-csv" name="plik" accept=".csv" required>
+      <label for="rachunek-csv">Numer rachunku, tylko gdy wyciąg go nie ma (IBAN)</label>
+      <input type="text" id="rachunek-csv" name="rachunek" autocomplete="off">
+      <button type="submit">Wgraj wyciąg</button>
+    </form>
   </section>
 
   <section aria-labelledby="naglowek-dopasowania">

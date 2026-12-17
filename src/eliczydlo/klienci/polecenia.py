@@ -4705,6 +4705,19 @@ def importuj_mt940_i_eksportuj(
     `zrodlo_pliku` w bazie to ta sama, końcowa nazwa. Gdy import się nie
     uda (parser odmawia, błąd bazy), kopia jest usuwana: na dysku nie
     zostaje wyciąg, którego nie ma w bazie."""
+    sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
+    try:
+        wynik = uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst)
+    except BaseException:
+        sciezka.unlink(missing_ok=True)
+        raise
+    return wynik, sciezka
+
+
+def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
+    """Oryginał wyciągu z uploadu w `20_BIEZACE/bank/wyciagi/` (MT940 i CSV ze strony).
+    Nazwa jest oczyszczona, zajęta nazwa dostaje sufiks `_2`, `_3`, … i istniejący
+    plik nigdy nie jest nadpisany (`open("xb")`)."""
     import re
 
     szczatek = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(nazwa_pliku.replace("\\", "/")).name).strip("._")
@@ -4720,15 +4733,60 @@ def importuj_mt940_i_eksportuj(
         try:
             with sciezka.open("xb") as plik:
                 plik.write(tresc)
-            break
+            return sciezka
         except FileExistsError:
             numer += 1
+
+
+def importuj_csv_wyciagu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plik: Path,
+    *,
+    kontekst: Kontekst,
+    rachunek_wlasny: str | None = None,
+) -> uslugi_bank.WynikImportu:
+    """Import wyciągu CSV z pliku na tym komputerze: wiersz poleceń `bank import-csv`
+    i okno pracujące lokalnie. Plik zostaje w miejscu, jak przy MT940 z wiersza poleceń.
+    Strona i zdalne okno idą przez `importuj_csv_wyciagu_z_bajtow`, która kopiuje bajty."""
+    return uslugi_bank.importuj_csv_i_eksportuj(
+        cfg, conn, plik, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny
+    )
+
+
+def importuj_csv_wyciagu_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nazwa: str,
+    zawartosc: bytes,
+    *,
+    kontekst: Kontekst,
+    rachunek_wlasny: str | None = None,
+) -> uslugi_bank.WynikImportu:
+    """Wyciąg CSV przysłany przez stronę albo okno zdalne: bajty, nie ścieżka na dysku
+    użytkownika. Oryginał zostaje w `20_BIEZACE/bank/wyciagi/` (jak MT940); gdy import
+    odmówi, kopia jest usuwana, żeby na dysku nie został wyciąg, którego nie ma w bazie.
+    Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
+    sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
     try:
-        wynik = uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst)
+        return importuj_csv_wyciagu(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
     except BaseException:
         sciezka.unlink(missing_ok=True)
         raise
-    return wynik, sciezka
+
+
+def ustaw_walute_rachunku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rachunek_id: int,
+    waluta: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Waluta rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje). Okno, strona
+    i `bank rachunek ustaw-walute` wołają tę samą usługę; znanej waluty usługa nie zmienia."""
+    del cfg
+    uslugi_bank.ustaw_walute_rachunku(conn, rachunek_id, waluta, kontekst=kontekst)
 
 
 # --- Kartoteka płacowa: osoby zgłaszane przez płatnika ---

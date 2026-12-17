@@ -69,8 +69,6 @@ _INFRASTRUKTURA: frozenset[Klucz] = frozenset(
 _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
     {
         "bank eksportuj",
-        "bank import-csv",
-        "bank rachunek ustaw-walute",
         "cit profil ustal",
         "cit roczne",
         "cit roznica dodaj",

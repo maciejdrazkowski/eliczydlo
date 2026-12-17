@@ -53,10 +53,11 @@ EKRAN = Ekran(
     klucz="bank",
     sciezka="/bank",
     pokrywa=("dialogi",),
-    limity_wgrywania={"/bank/mt940": LIMIT_MT940},
+    limity_wgrywania={"/bank/mt940": LIMIT_MT940, "/bank/csv": LIMIT_MT940},
 )
 
 ROZSZERZENIA_MT940 = frozenset({".mt940", ".sta"})
+ROZSZERZENIA_CSV = frozenset({".csv"})
 _TYPY_FAKTUR = {"sprzedaz", "zakup"}
 _KROK = 2
 _RODZAJE_WPLAT_FORMULARZ = (
@@ -167,6 +168,7 @@ def _strona(
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
+        "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
         "limit_mt940": "1 MiB",
         "wynik_importu": wynik_importu,
@@ -356,6 +358,49 @@ async def wgraj_mt940(
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
             "powtorka": stan == "powtorka",
+            "zrodlo": "mt940",
+        }
+        return _strona(request, kon, okres_widoku, wynik_importu, status=409 if stan == "w_toku" else 200)
+
+
+@router.post("/bank/csv")
+async def wgraj_csv(
+    request: Request,
+    plik: UploadFile,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    rachunek: str = Form(""),
+) -> Response:
+    """Import wyciągu CSV z uploadu (limit `LIMIT_MT940`, rozszerzenie `.csv`). Ta sama usługa
+    co CLI `bank import-csv`: bajty idzą do `importuj_csv_wyciagu_z_bajtow`, który zapisuje kopię
+    oryginału. Numer rachunku podaje formularz, gdy eksport z banku nie ma kolumny z numerem."""
+    operacje.sprawdz_token(token_operacji)
+    nazwa, tresc = await wczytaj_plik(plik, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_CSV)
+    with otworz(request, EKRAN) as kon:
+        okres_widoku = okres_z_napisu(okres or None, okres_ekranu(request, kon.teraz))
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.importuj_csv_wyciagu_z_bajtow(
+                kon.cfg,
+                kon.conn,
+                nazwa,
+                tresc,
+                kontekst=kon.kontekst(f"strona: import wyciągu CSV {nazwa}"),
+                rachunek_wlasny=rachunek.strip() or None,
+            )
+            return {
+                "tekst": (
+                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "bank_csv", token_operacji, wykonaj)
+        wynik_importu = {
+            "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
+            "blad": "blad" in wynik,
+            "powtorka": stan == "powtorka",
+            "zrodlo": "csv",
         }
         return _strona(request, kon, okres_widoku, wynik_importu, status=409 if stan == "w_toku" else 200)
 

@@ -7938,6 +7938,7 @@ def _polecenie_rozliczenie_kalendarz(args: argparse.Namespace) -> int:
 def _polecenie_bank_import(args: argparse.Namespace) -> int:
     from pathlib import Path
 
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import bank as uslugi_bank
 
     sciezka_pliku = Path(args.plik)
@@ -7959,7 +7960,7 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
                 cfg, conn, sciezka_pliku, kontekst=kontekst
             )
         else:
-            wynik = uslugi_bank.importuj_csv_i_eksportuj(
+            wynik = klienci_polecenia.importuj_csv_wyciagu(
                 cfg,
                 conn,
                 sciezka_pliku,
@@ -8621,11 +8622,12 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_bank_rachunek_ustaw_walute(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import bank as uslugi_bank
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.ustaw_walute_rachunku(
+        klienci_polecenia.ustaw_walute_rachunku(
+            cfg,
             conn,
             args.id,
             args.waluta,

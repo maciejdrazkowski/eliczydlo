@@ -59,12 +59,15 @@ tego ekranu."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -95,7 +98,12 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.bank import DecyzjaPropozycji, WynikDopasowania, WynikZatwierdzeniaPropozycji
+from eliczydlo.uslugi.bank import (
+    DecyzjaPropozycji,
+    WynikDopasowania,
+    WynikImportu,
+    WynikZatwierdzeniaPropozycji,
+)
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
@@ -114,6 +122,7 @@ _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
 _POL_REGULY = "bank_reguly"
 _POL_REGULA_DODAJ = "bank_regula_dodaj"
 _POL_REGULA_USUN = "bank_regula_usun"
+_POL_IMPORT_CSV = "bank_import_csv"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
@@ -408,6 +417,40 @@ class _DialogRozstrzygniecia(QDialog):
         return self._kurs
 
 
+class _ImportCsvDialog(QDialog):
+    """Numer rachunku do wyciągu CSV: pole bez wartości domyślnej. Pusty zostaje pusty, a usługa
+    odmawia, gdy eksport nie ma kolumny z numerem rachunku i pola nie podano (ten sam wymóg co CLI
+    `bank import-csv --rachunek`)."""
+
+    def __init__(self, plik: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Import wyciągu CSV")
+
+        etykieta_info = QLabel(
+            f"Plik: {plik}. Numer rachunku wpisz tylko wtedy, gdy eksport z banku nie ma kolumny z numerem rachunku."
+        )
+        etykieta_info.setWordWrap(True)
+
+        self._rachunek = QLineEdit()
+        self._rachunek.setPlaceholderText("IBAN rachunku własnego (opcjonalnie)")
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Rachunek:", self._rachunek)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(etykieta_info)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def rachunek(self) -> str | None:
+        return self._rachunek.text().strip() or None
+
+
 class EkranBank(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -483,6 +526,8 @@ class EkranBank(QWidget):
         self._przycisk_domknij = QPushButton("Domknij rozrachunki")
         self._przycisk_domknij.clicked.connect(self._domknij_rozrachunki)
         self._przycisk_domknij.setVisible(self._ksiegi_handlowe)
+        self._przycisk_import_csv = QPushButton("Importuj wyciąg CSV…")
+        self._przycisk_import_csv.clicked.connect(self._importuj_csv)
         self._etykieta_nierozliczone = QLabel()
         self._etykieta_nierozliczone.setWordWrap(True)
 
@@ -492,6 +537,7 @@ class EkranBank(QWidget):
         pasek_nierozliczone = QHBoxLayout()
         pasek_nierozliczone.addWidget(self._przycisk_dopasuj)
         pasek_nierozliczone.addWidget(self._przycisk_domknij)
+        pasek_nierozliczone.addWidget(self._przycisk_import_csv)
         pasek_nierozliczone.addStretch()
         karta_nierozliczone.uklad.addLayout(pasek_nierozliczone)
 
@@ -688,6 +734,7 @@ class EkranBank(QWidget):
             _POL_REGULY,
             _POL_REGULA_DODAJ,
             _POL_REGULA_USUN,
+            _POL_IMPORT_CSV,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -833,6 +880,10 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_REGULA_USUN:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu usunięta.")
+        elif id_polecenia == _POL_IMPORT_CSV:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_importu(wynik)  # type: ignore[arg-type]
+            self._pokaz()
 
     def _pokaz_stan(self, stan: StanRozliczenia) -> None:
         self._stan = stan
@@ -1216,6 +1267,7 @@ class EkranBank(QWidget):
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_dopasuj.setEnabled(not zajety)
         self._przycisk_domknij.setEnabled(not zajety)
+        self._przycisk_import_csv.setEnabled(not zajety)
         self._przycisk_dodaj_regule.setEnabled(not zajety)
         if zajety:
             self._przycisk_rozstrzygnij.setEnabled(False)
@@ -1248,6 +1300,32 @@ class EkranBank(QWidget):
             polecenia.dopasuj_wyciag_i_eksportuj,
             opis="Dopasowanie automatyczne wyciągu bankowego do faktur.",
         )
+
+    def _importuj_csv(self) -> None:
+        """Wyciąg CSV z dysku tego komputera: ta sama usługa co `bank import-csv` i strona
+        (`polecenia.importuj_csv_wyciagu`; zdalne okno wysyła plik bajtami)."""
+        sciezka, _ = QFileDialog.getOpenFileName(self, "Wybierz wyciąg CSV", "", "Wyciąg CSV (*.csv)")
+        if not sciezka:
+            return
+        dialog = _ImportCsvDialog(Path(sciezka).name, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IMPORT_CSV,
+            polecenia.importuj_csv_wyciagu,
+            Path(sciezka),
+            rachunek_wlasny=dialog.rachunek(),
+            opis=f"Import wyciągu CSV {Path(sciezka).name}.",
+        )
+
+    def _pokaz_wynik_importu(self, wynik: WynikImportu) -> None:
+        tresc = (
+            f"Pozycji w pliku: {wynik.liczba_pozycji}. Zaimportowane: {len(wynik.zaimportowane)}, "
+            f"pominięte duplikaty: {wynik.pominiete_duplikaty}."
+        )
+        QMessageBox.information(self, "Import wyciągu CSV", tresc)
 
     def _domknij_rozrachunki(self) -> None:
         """Tor ksiąg handlowych: zamienia dopasowania bankowe na dekrety

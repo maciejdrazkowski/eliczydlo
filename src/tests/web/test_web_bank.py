@@ -284,6 +284,43 @@ def test_domkniecie_zobowiazania_eur_nizsza_zaplata_zostaje_w_wyciagu(
 # --- upload MT940 ------------------------------------------------------------
 
 
+CSV_WYCIAG = (
+    "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+    "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+    "2026-09-01;2026-09-01;Zaplata FV/2026/1;1230,00;11230,00;"
+    "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF001\n"
+).encode("utf-8")
+RACHUNEK_WLASNY_CSV = "PL27114020040000300201355387"
+
+
+def _wgraj_csv(klient, csrf, tresc, rachunek="", token=TOKEN):
+    return klient.post(
+        "/bank/csv",
+        data={"csrf": csrf, "token_operacji": token, "okres": OKRES, "rachunek": rachunek},
+        files={"plik": ("wyciag.csv", tresc, "text/csv")},
+    )
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow", "importuj_csv_wyciagu")
+def test_upload_csv_importuje_pozycje_i_zapisuje_kopie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wyciąg CSV ze strony: pozycja trafia do `wyciag_pozycja` z typem `csv`, a oryginał zostaje
+    w `bank/wyciagi`. Numer rachunku własnego idzie z formularza, bo eksport go nie ma."""
+    odp = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    assert odp.status_code == 200, odp.text
+    assert "zaimportowane 1" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*), min(typ_zrodla) FROM wyciag_pozycja").fetchone() == (1, "csv")
+    assert [p.name for p in _wyciagi(ustawienia)] == ["wyciag.csv"]
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
+def test_upload_csv_bez_rachunku_odmawia_i_nie_zostawia_kopii(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Eksport bez kolumny rachunku i bez numeru z formularza: odmowa, zero pozycji i zero kopii na dysku."""
+    odp = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, token=TOKEN + "b")
+    assert "komunikat-blad" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 0
+    assert _wyciagi(ustawienia) == []
+
+
 @pokrywa_mutacje("importuj_mt940_i_eksportuj")
 def test_upload_mt940_importuje_pozycje_zapisuje_kopie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     tresc = FIXTURE_20.read_bytes()
