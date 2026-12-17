@@ -115,6 +115,7 @@ _LIMIT_2025_PRZEJSCIOWY = Decimal("240000.00")
 #: państwa UE (art. 113 ust. 1a, Dz.U. 2026 poz. 1270, art. 1 pkt 29; za
 #: rok 2026 obowiązuje stara treść, art. 5 poz. 1270).
 ROK_PRZEMIESZCZENIA_W_LIMICIE = 2027
+_PRZESUNIECIE_ID_PRZEMIESZCZEN = 10**9
 
 #: Kod wyjątku, gdy moduł stawek roku nie niesie limitu. Program nie zgaduje
 #: limitu: bez niego nie ma oceny, a wołający to zgłasza.
@@ -381,6 +382,23 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
                 netto=netto,
             )
         )
+    # Przemieszczenie własnego towaru do innego państwa UE (art. 13 ust. 3) wlicza się do wartości
+    # sprzedaży od 1.01.2027 (art. 113 ust. 1a). Dzień obowiązku to dzień przemieszczenia.
+    if rok >= ROK_PRZEMIESZCZENIA_W_LIMICIE:
+        for przem in conn.execute(
+            "SELECT id, dowod_sprzedazy, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie "
+            "WHERE rodzaj = 'wdt' AND okres LIKE ?",
+            (f"{rok:04d}-%",),
+        ).fetchall():
+            wyniki.append(
+                _Wiersz(
+                    # Id przemieszczeń po przesunięciu poza zakres id sprzedaży, żeby sortowanie było jednoznaczne.
+                    id=_PRZESUNIECIE_ID_PRZEMIESZCZEN + int(przem[0]),
+                    numer=str(przem[1]),
+                    dzien=date.fromisoformat(przem[2]),
+                    netto=Decimal(str(przem[3])),
+                )
+            )
     return tuple(sorted(wyniki, key=lambda w: (w.dzien, w.id)))
 
 

@@ -33,7 +33,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_ksef import (
+    CallOffDialog,
     DokumentWewnetrznyDialog,
+    PrzemieszczenieDialog,
     OdliczenieImportuDialog,
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
@@ -69,6 +71,8 @@ _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
+_POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
+_POL_CALL_OFF = "faktury_zakupu_call_off"
 _POL_REGULY = "faktury_zakupu_reguly"
 _POL_PROPOZYCJE_REGUL = "faktury_zakupu_propozycje_regul"
 _POL_REGULA_DODAJ = "faktury_zakupu_regula_dodaj"
@@ -183,6 +187,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
+        self._przycisk_przemieszczenie = QPushButton("Przemieszczenie towaru (UE)")
+        self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
         # tor ksiąg handlowych nie ma jeszcze dekretu importu usług.
         self._przycisk_zagraniczny.setVisible(not self._ksiegi_handlowe)
@@ -208,6 +214,8 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_wewnetrzny)
+        pasek.addWidget(self._przycisk_przemieszczenie)
+        pasek.addWidget(self._przycisk_call_off)
         pasek.addWidget(self._przycisk_pomin)
         pasek.addWidget(self._przycisk_reprezentacja)
         pasek.addWidget(self._przycisk_cofnij_reprezentacje)
@@ -275,6 +283,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
+        self._przycisk_przemieszczenie.clicked.connect(self._dodaj_przemieszczenie)
+        self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
         self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
         self._przycisk_cofnij_reprezentacje.clicked.connect(lambda: self._zmien_reprezentacje(False))
@@ -626,6 +636,14 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_WEWNETRZNY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
+        elif id_polecenia == _POL_PRZEMIESZCZENIE:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Przemieszczenie towaru", wynik.opis)
+        elif id_polecenia == _POL_CALL_OFF:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Magazyn call-off", f"Zapisano wysyłkę call-off id={wynik}."
+            )
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -774,6 +792,8 @@ class EkranFakturyZakupu(QWidget):
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
+        self._przycisk_przemieszczenie.setEnabled(wolny)
+        self._przycisk_call_off.setEnabled(wolny)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
         self._przycisk_xml.setEnabled(
@@ -1138,6 +1158,51 @@ class EkranFakturyZakupu(QWidget):
                 ewidencja=parametry["ewidencja"],
             ),
             opis=f"Dokument wewnętrzny VAT ({parametry['rodzaj'] or 'bez rodzaju'})",
+        )
+
+    def _dodaj_przemieszczenie(self) -> None:
+        dialog = PrzemieszczenieDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZEMIESZCZENIE,
+            partial(
+                polecenia.zapisz_przemieszczenie,
+                rodzaj=parametry["rodzaj"],
+                data=parametry["data"],
+                kraj=parametry["kraj"],
+                wartosc=parametry["wartosc"],
+                nr_vat_ue=parametry["nr_vat_ue"] or None,
+                stawka=parametry["stawka"],
+                odliczenie=parametry["odliczenie"],
+                punkt=parametry["punkt"],
+                data_powrotu=parametry["data_powrotu"],
+            ),
+            opis=f"Przemieszczenie towaru ({parametry['rodzaj'] or 'bez rodzaju'})",
+        )
+
+    def _dodaj_call_off(self) -> None:
+        dialog = CallOffDialog(parent=self)
+        if dialog.exec() != CallOffDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF,
+            partial(
+                polecenia.zapisz_call_off,
+                nazwa_nabywcy=parametry["nazwa_nabywcy"],
+                nr_vat_nabywcy=parametry["nr_vat_nabywcy"],
+                nr_vat_wlasny=parametry["nr_vat_wlasny"],
+                data_wysylki=parametry["data_wysylki"],
+                data_wprowadzenia=parametry["data_wprowadzenia"],
+                wartosc=parametry["wartosc"],
+            ),
+            opis="Magazyn call-off (wysyłka do magazynu)",
         )
 
     def _pokaz_wynik_wewnetrzny(self, wynik) -> None:

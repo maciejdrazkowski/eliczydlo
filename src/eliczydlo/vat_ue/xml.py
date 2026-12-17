@@ -19,7 +19,15 @@ from lxml import etree
 
 from eliczydlo.bledy import KonfiguracjaError, VatUeError
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.vat_ue.model import GRUPA_USL, GRUPA_WDT, GRUPA_WNT, KOLEJNOSC_GRUP, Klucz, klucz_sortowania
+from eliczydlo.vat_ue.model import (
+    GRUPA_CALL_OFF,
+    GRUPA_USL,
+    GRUPA_WDT,
+    GRUPA_WNT,
+    KOLEJNOSC_GRUP,
+    Klucz,
+    klucz_sortowania,
+)
 
 TNS_VAT_UE = "http://crd.gov.pl/wzor/2021/01/12/10293/"
 TNS_VAT_UEK = "http://crd.gov.pl/wzor/2021/01/26/10316/"
@@ -169,6 +177,12 @@ def _grupa_vat_ue(poz: etree._Element, klucz: Klucz, kwota: int) -> None:
         _el(g, f"{{{TNS_VAT_UE}}}P_Ua", kraj)
         _el(g, f"{{{TNS_VAT_UE}}}P_Ub", nr)
         _el(g, f"{{{TNS_VAT_UE}}}P_Uc", str(kwota))
+    elif grupa == GRUPA_CALL_OFF:
+        # Grupa4 nie ma kwoty; wybór P_Cc (zastąpiony) albo P_Cd (flaga powrotu) jest obowiązkowy.
+        g = _el(poz, f"{{{TNS_VAT_UE}}}Grupa4")
+        _el(g, f"{{{TNS_VAT_UE}}}P_Ca", kraj)
+        _el(g, f"{{{TNS_VAT_UE}}}P_Cb", nr)
+        _el(g, f"{{{TNS_VAT_UE}}}P_Cd", str(flaga))
     else:
         raise VatUeError(f"Nieznana grupa informacji VAT-UE: {grupa!r}.", kod="vat_ue.grupa")
 
@@ -209,6 +223,12 @@ def buduj_vat_uek(
 
 def _grupa_vat_uek(poz: etree._Element, klucz: Klucz, byl: int, jest: int) -> None:
     grupa, kraj, nr, flaga = klucz
+    if grupa == GRUPA_CALL_OFF:
+        raise VatUeError(
+            "Korekta VAT-UEK pozycji call-off (grupa 4) nie jest obsługiwana w tym programie. "
+            "Pozycję trzeba skorygować poza programem, a program nie wysyła takiej korekty.",
+            kod="vat_ue.call_off_korekta",
+        )
     if grupa == GRUPA_WDT:
         g = _el(poz, f"{{{TNS_VAT_UEK}}}Grupa1")
         prefiks = "P_D"

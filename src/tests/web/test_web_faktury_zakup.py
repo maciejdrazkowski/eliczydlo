@@ -497,6 +497,100 @@ def test_dokument_wewnetrzny_dziala_tez_dla_spolki(klient, csrf_sesji, baza_ksie
     assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_wewnetrzny") == ("200.00", "46.00")
 
 
+# --- przemieszczenie towaru i magazyn call-off (art. 11, 13, 13h-13l) ----------
+
+
+def _dane_przemieszczenia(csrf: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "rodzaj": "wdt",
+        "data": "2027-03-15",
+        "kraj": "DE",
+        "nr_vat_ue": "DE123456789",
+        "wartosc": "20000,00",
+        "stawka": "",
+        "odliczenie": "",
+        "punkt": "",
+        "data_powrotu": "",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie")
+@JDG
+def test_przemieszczenie_wdt_20000_zl_daje_k21_i_wiersz_jpk(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    odp = klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert "WEW/2027/0001" in odp.text
+    assert wiersz(ustawienia, "SELECT rodzaj, k_21 FROM rejestr_vat_przemieszczenie") == ("wdt", "20000.00")
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie")
+@JDG
+def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    dane = _dane_przemieszczenia(csrf_sesji, rodzaj="wnt", stawka="23", odliczenie="", wartosc="10000,00")
+
+    odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie")
+@JDG
+def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    dane = _dane_przemieszczenia(
+        csrf_sesji, rodzaj="wylaczenie", kraj="DE", nr_vat_ue="", wartosc="3000,00", punkt="6", data_powrotu="2027-05-20"
+    )
+
+    odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT rodzaj, k_21, data_powrotu FROM rejestr_vat_przemieszczenie") == (
+        "wylaczenie",
+        None,
+        "2027-05-20",
+    )
+
+
+@pokrywa_mutacje("zapisz_call_off", "przejecie_call_off", "rozlicz_call_off")
+@JDG
+def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    dane = {
+        **_podstawa(csrf_sesji, "token-call-off-dodaj-0123456789"),
+        "nazwa_nabywcy": "Muster GmbH",
+        "nr_vat_nabywcy": "DE987654321",
+        "nr_vat_wlasny": "DE123456789",
+        "data_wysylki": "2027-01-10",
+        "data_wprowadzenia": "2027-01-10",
+        "wartosc": "15000,00",
+    }
+    zapis = klient.post("/faktury-zakup/call-off", data=dane)
+    assert zapis.status_code == 200, zapis.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off") == 1
+
+    # Każda operacja ma własny token, bo ten sam token daje powtórkę (`operacje.jednorazowo`).
+    # Przejęcie po terminie (11.01.2028 > 10.01.2028) jest odmową, a rozliczenie po terminie daje WDT z art. 13 ust. 3.
+    odmowa = klient.post(
+        "/faktury-zakup/call-off/przejecie",
+        data={**_podstawa(csrf_sesji, "token-call-off-przejecie-0123"), "call_off_id": "1", "data": "2028-01-11"},
+    )
+    assert odmowa.status_code == 400, odmowa.text
+
+    rozliczenie = klient.post(
+        "/faktury-zakup/call-off/rozlicz",
+        data={**_podstawa(csrf_sesji, "token-call-off-rozlicz-0123"), "call_off_id": "1", "na_dzien": "2028-01-11"},
+    )
+    assert rozliczenie.status_code == 200, rozliczenie.text
+    assert "WEW/2028/0001" in rozliczenie.text
+    assert wiersz(ustawienia, "SELECT rodzaj, data_przemieszczenia FROM rejestr_vat_przemieszczenie") == (
+        "wdt",
+        "2028-01-11",
+    )
+
+
 # --- dekretacja (księgi handlowe) ---------------------------------------
 
 

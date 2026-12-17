@@ -25,6 +25,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
@@ -460,6 +461,9 @@ def zbierz(
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
     usług bez utraty zwolnienia zostawiają `BRAK_KOREKT`."""
     conn.row_factory = sqlite3.Row
+    # Przemieszczenie bez rozliczonego call-off po terminie nie ma WDT w okresie, więc JPK
+    # za ten okres nie powstaje, dopóki wysyłka nie zostanie rozliczona.
+    rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
     # WDT i eksport nie wchodzą tu z okresu powstania obowiązku: ich okres wykazania
@@ -553,6 +557,59 @@ def zbierz(
             )
         )
 
+    # Przemieszczenia bez faktury (art. 11 ust. 1 i 13 ust. 3 ustawy o VAT): WDT i WNT z dokumentem
+    # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
+    zakup_przemieszczen: list[WierszZakupu] = []
+    for p in conn.execute(
+        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') ORDER BY id",
+        (okres,),
+    ).fetchall():
+        nazwa = (
+            f"Przemieszczenie własnego towaru do {p['kraj']}"
+            if p["rodzaj"] == "wdt"
+            else f"Przemieszczenie własnego towaru z {p['kraj']}"
+        )
+        kwoty_sprzedazy = (
+            {"k_21": _dec(p["k_21"])}
+            if p["rodzaj"] == "wdt"
+            else {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])}
+        )
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta="BRAK",
+                nazwa_kontrahenta=nazwa,
+                dowod_sprzedazy=p["dowod_sprzedazy"],
+                data_wystawienia=p["data_przemieszczenia"],
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu="WEW",
+                gtu=(),
+                tp=False,
+                kwoty=kwoty_sprzedazy,
+                kod_kraju_tin=p["kraj"] if p["rodzaj"] == "wnt" else None,
+                bfk=True,
+            )
+        )
+        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] == "pelne":
+            zakup_przemieszczen.append(
+                WierszZakupu(
+                    lp=0,
+                    nr_dostawcy="BRAK",
+                    nazwa_dostawcy=nazwa,
+                    dowod_zakupu=p["dowod_sprzedazy"],
+                    data_zakupu=p["data_przemieszczenia"],
+                    data_wplywu=None,
+                    nr_ksef=None,
+                    dokument_zakupu="WEW",
+                    imp=False,
+                    srodek_trwaly=False,
+                    kwoty={"k_42": _dec(p["k_42"]), "k_43": _dec(p["k_43"])},
+                    kod_kraju_tin=p["kraj"],
+                    bfk=True,
+                )
+            )
+
     # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
     # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
     # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
@@ -614,6 +671,9 @@ def zbierz(
         (okres, json.dumps(sorted(korekty.dopisane))),
     ).fetchall()
     zakup = []
+    # Wiersze zakupu z WNT przemieszczenia otwierają ewidencję zakupu; lp nadaje się po kolei.
+    for wiersz in zakup_przemieszczen:
+        zakup.append(replace(wiersz, lp=len(zakup) + 1))
     wiersze_zakup = [w for w in wiersze_zakup if w["faktura_zakupu_id"] not in korekty.wykluczone]
     # Import usług zapisany przed wyborem prawa do odliczenia (migracja 0216) ma wiersz zakupu z dawnym
     # pełnym odliczeniem. Program tego prawa nie zgaduje, więc JPK za okres, w którym ten wiersz wchodzi, odmawia.

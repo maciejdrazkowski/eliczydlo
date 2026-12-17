@@ -210,6 +210,10 @@ def faktury_zakup(request: Request) -> Response:
             "token_odliczenie_importu": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
+            "token_przemieszczenie": operacje.nowy_token(),
+            "token_call_off": operacje.nowy_token(),
+            "token_call_off_przejecie": operacje.nowy_token(),
+            "token_call_off_rozlicz": operacje.nowy_token(),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
@@ -519,6 +523,134 @@ def dodaj_dokument_wewnetrzny(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan)
+
+
+@router.post("/faktury-zakup/przemieszczenie")
+def dodaj_przemieszczenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    data: str = Form(""),
+    kraj: str = Form(""),
+    wartosc: str = Form(""),
+    nr_vat_ue: str = Form(""),
+    stawka: str = Form(""),
+    odliczenie: str = Form(""),
+    punkt: str = Form(""),
+    data_powrotu: str = Form(""),
+) -> Response:
+    """Przemieszczenie własnego towaru bez faktury (art. 11 ust. 1, art. 13 ust. 3 i 4): ta sama
+    funkcja co `rejestr-vat przemieszczenie` i okno (reguła 4). Pusty wybór zostaje pusty, a usługa
+    odmawia zamiast zgadywać (reguła 5)."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zapisz_przemieszczenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: przemieszczenie {rodzaj.strip()}"),
+                rodzaj=rodzaj.strip(),
+                data=data.strip(),
+                kraj=kraj.strip(),
+                wartosc=wartosc,
+                nr_vat_ue=nr_vat_ue.strip() or None,
+                stawka=stawka.strip(),
+                odliczenie=odliczenie.strip(),
+                punkt=punkt.strip(),
+                data_powrotu=data_powrotu.strip(),
+            )
+            return {"wynik": wynik.opis}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "przemieszczenie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Przemieszczenie towaru (VAT bez faktury)", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off")
+def dodaj_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa_nabywcy: str = Form(""),
+    nr_vat_nabywcy: str = Form(""),
+    nr_vat_wlasny: str = Form(""),
+    data_wysylki: str = Form(""),
+    data_wprowadzenia: str = Form(""),
+    wartosc: str = Form(""),
+) -> Response:
+    """Wysyłka do magazynu call-off z Polski (art. 13h): ta sama funkcja co `rejestr-vat call-off dodaj`."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            id_wysylki = polecenia.zapisz_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: call-off dodaj"),
+                nazwa_nabywcy=nazwa_nabywcy,
+                nr_vat_nabywcy=nr_vat_nabywcy.strip(),
+                nr_vat_wlasny=nr_vat_wlasny.strip(),
+                data_wysylki=data_wysylki.strip(),
+                data_wprowadzenia=data_wprowadzenia.strip(),
+                wartosc=wartosc,
+            )
+            return {"wynik": f"Zapisano wysyłkę call-off id={id_wysylki}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_dodaj", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Magazyn call-off (wysyłka)", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/przejecie")
+def przejecie_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    call_off_id: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    """Nabywca przejął towar z magazynu call-off: ta sama funkcja co `rejestr-vat call-off przejecie`."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.przejecie_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: call-off przejecie"),
+                call_off_id=_id_call_off(call_off_id),
+                data=data.strip(),
+            )
+            return {"wynik": f"Zapisano przejęcie wysyłki call-off id={call_off_id.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_przejecie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Magazyn call-off (przejęcie)", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/rozlicz")
+def rozlicz_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    call_off_id: str = Form(""),
+    na_dzien: str = Form(""),
+) -> Response:
+    """Rozliczenie wysyłki po terminie: WDT z art. 13 ust. 3 (art. 13l). Ta sama funkcja co
+    `rejestr-vat call-off rozlicz`."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            id_przem, dowod = polecenia.rozlicz_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: call-off rozlicz"),
+                call_off_id=_id_call_off(call_off_id),
+                na_dzien=na_dzien.strip(),
+            )
+            return {"wynik": f"Rozliczono wysyłkę call-off id={call_off_id.strip()}: WDT z art. 13 ust. 3 jako {dowod}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_rozlicz", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Magazyn call-off (rozliczenie)", wynik, stan)
+
+
+def _id_call_off(tekst: str) -> int:
+    napis = tekst.strip()
+    if not napis.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj numer wysyłki call-off (liczbę).")
+    return int(napis)
 
 
 @router.get("/faktury-zakup/{faktura_id}")

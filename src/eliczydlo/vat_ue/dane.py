@@ -37,10 +37,12 @@ from decimal import Decimal
 from eliczydlo.bledy import VatUeError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.vat_ue.model import (
     FLAGA_POSREDNIK,
     FLAGA_USLUGA,
     FLAGA_ZWYKLA,
+    GRUPA_CALL_OFF,
     GRUPA_USL,
     GRUPA_WDT,
     GRUPA_WNT,
@@ -78,6 +80,7 @@ ORDER BY r.id
 
 def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży."""
+    rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
     sumy: dict[Klucz, Decimal] = {}
     # WDT wykazuje się w okresie, który wyznacza dowód wywozu (art. 42 ust. 12 ustawy o VAT),
     # a nie w okresie powstania obowiązku. Do informacji wchodzi WDT wykazany w tym okresie ze stawką 0 %.
@@ -126,6 +129,28 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
                 (GRUPA_WNT, nabycie.kod_kraju_tin, nabycie.nr_kontrahenta, FLAGA_ZWYKLA),
                 nabycie.netto_pln,
             )
+
+    # Przemieszczenia bez faktury: WDT (art. 13 ust. 3) grupa 1 z numerem VAT UE podatnika w tym
+    # kraju, WNT (art. 11 ust. 1) grupa 2. Numer z prefiksem kraju; w kluczu bez prefiksu.
+    for p in conn.execute(
+        "SELECT rodzaj, kraj, nr_vat_ue, k_21, k_23 FROM rejestr_vat_przemieszczenie "
+        "WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') ORDER BY id",
+        (okres,),
+    ).fetchall():
+        rodzaj, kraj, nr_vat, k_21, k_23 = p
+        nr = nr_vat[2:]
+        if rodzaj == "wdt":
+            _dodaj(sumy, (GRUPA_WDT, prefiks_vat_ue(kraj), nr, FLAGA_ZWYKLA), Decimal(k_21))
+        else:
+            _dodaj(sumy, (GRUPA_WNT, prefiks_vat_ue(kraj), nr, FLAGA_ZWYKLA), Decimal(k_23))
+
+    # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz dostaje wartość 1 jako
+    # znacznik obecności. Okres to miesiąc wysyłki.
+    for kraj, nr_nabywcy in conn.execute(
+        "SELECT kraj, nr_vat_nabywcy FROM rejestr_vat_call_off WHERE substr(data_wysylki, 1, 7) = ? ORDER BY id",
+        (okres,),
+    ).fetchall():
+        _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA), Decimal(1))
 
     ostrzezenia: list[str] = []
     pozycje: dict[Klucz, int] = {}

@@ -9079,6 +9079,80 @@ def ustaw_posrednika_vat_ue(
     )
 
 
+def zapisz_przemieszczenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data: str,
+    kraj: str,
+    wartosc: str,
+    nr_vat_ue: str | None = None,
+    stawka: str | None = None,
+    odliczenie: str | None = None,
+    punkt: str | None = None,
+    data_powrotu: str | None = None,
+) -> uslugi_rejestr_vat.WynikPrzemieszczenia:
+    """Przemieszczenie własnego towaru bez faktury (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1,
+    wyłączenie z art. 13 ust. 4): ta sama funkcja co `rejestr-vat przemieszczenie` i strona.
+    `cfg` stoi pierwszy, bo wątek roboczy okna woła każde zlecenie jako `(cfg, conn, ...)`."""
+    return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        data=data,
+        kraj=kraj,
+        wartosc=wartosc,
+        nr_vat_ue=nr_vat_ue,
+        stawka=stawka,
+        odliczenie=odliczenie,
+        punkt=punkt,
+        data_powrotu=data_powrotu,
+    )
+
+
+def zapisz_call_off(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa_nabywcy: str,
+    nr_vat_nabywcy: str,
+    nr_vat_wlasny: str,
+    data_wysylki: str,
+    data_wprowadzenia: str,
+    wartosc: str,
+) -> int:
+    """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
+    i strona."""
+    return uslugi_rejestr_vat.zapisz_call_off(
+        conn,
+        kontekst=kontekst,
+        nazwa_nabywcy=nazwa_nabywcy,
+        nr_vat_nabywcy=nr_vat_nabywcy,
+        nr_vat_wlasny=nr_vat_wlasny,
+        data_wysylki=data_wysylki,
+        data_wprowadzenia=data_wprowadzenia,
+        wartosc=wartosc,
+    )
+
+
+def przejecie_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str
+) -> None:
+    """Przejęcie towaru z magazynu call-off: ta sama funkcja co `rejestr-vat call-off przejecie`."""
+    uslugi_rejestr_vat.przejecie_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, data=data)
+
+
+def rozlicz_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
+) -> tuple[int, str]:
+    """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
+    funkcja co `rejestr-vat call-off rozlicz` i strona."""
+    return uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
+
+
 def zapisz_wnt_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

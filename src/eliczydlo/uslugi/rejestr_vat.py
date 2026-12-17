@@ -34,6 +34,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -264,3 +265,142 @@ def zapisz_dokument_wewnetrzny(
         kwoty=dokument.kwoty,
         powod_braku_vat=dokument.powod_braku_vat,
     )
+
+
+@dataclass(frozen=True)
+class WynikPrzemieszczenia:
+    """Zapisane przemieszczenie: numer WEW, kwoty K_xx i zdanie o VAT dla CLI, okna i strony."""
+
+    rejestr_id: int
+    dowod: str
+    okres: str
+    rodzaj: str
+    podstawa: str
+    podatek: Decimal
+    kwoty: dict[str, Decimal]
+    powod_braku_vat: str | None
+
+    @property
+    def opis(self) -> str:
+        if self.powod_braku_vat is not None:
+            return f"Zapisano {self.dowod} (okres {self.okres}): {self.powod_braku_vat}"
+        pola = ", ".join(f"{k.upper()} {v}" for k, v in self.kwoty.items())
+        return f"Zapisano {self.dowod} (okres {self.okres}, {self.podstawa}): {pola}."
+
+
+_PRAWO_WNT: dict[str, str] = {"tak": "pelne", "nie": "brak"}
+
+
+def _data_przemieszczenia(tekst: str, pole: str) -> date:
+    try:
+        return date.fromisoformat(tekst)
+    except (TypeError, ValueError):
+        raise NieprawidloweDaneError(
+            f"{pole}: {tekst!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.przemieszczenie"
+        ) from None
+
+
+def zapisz_przemieszczenie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data: str,
+    kraj: str,
+    wartosc: str,
+    nr_vat_ue: str | None = None,
+    stawka: str | None = None,
+    odliczenie: str | None = None,
+    punkt: str | None = None,
+    data_powrotu: str | None = None,
+) -> WynikPrzemieszczenia:
+    """Przemieszczenie własnego towaru (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1, wyłączenie z
+    art. 13 ust. 4). Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`). Pola
+    przychodzą jako napisy z formularza; pusty wybór to brak odpowiedzi, a brak wymaganego to odmowa.
+
+    Odmowy: `rejestr_vat.przemieszczenie` (dane), `NieprawidloweDaneError` (kwota, data)."""
+    dzien = _data_przemieszczenia(data, "Data przemieszczenia")
+    powrot = None if not (data_powrotu or "").strip() else _data_przemieszczenia(data_powrotu, "Data powrotu")
+    kwota = parsuj_kwote(wartosc)
+    stawka_wybor = None if not (stawka or "").strip() else stawka.strip()
+    if stawka_wybor is not None and stawka_wybor not in rv_przemieszczenia.STAWKI:
+        raise NieprawidloweDaneError(
+            f"Stawka {stawka_wybor!r} nie jest dopuszczona. Dopuszczone: 23, 8, 5.",
+            kod="rejestr_vat.przemieszczenie",
+        )
+    prawo = None
+    if odliczenie is not None and odliczenie.strip():
+        if odliczenie.strip() not in _PRAWO_WNT:
+            raise NieprawidloweDaneError(
+                f"Prawo do odliczenia {odliczenie!r}: wybierz tak albo nie.", kod="rejestr_vat.przemieszczenie"
+            )
+        prawo = _PRAWO_WNT[odliczenie.strip()]
+    punkt_wybor = None if not (punkt or "").strip() else punkt.strip()
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            dokument = rv_przemieszczenia.przygotuj(
+                rodzaj=rodzaj,
+                data=dzien,
+                kraj=kraj,
+                wartosc=kwota,
+                nr_vat_ue=nr_vat_ue,
+                stawka=stawka_wybor,
+                prawo_do_odliczenia=prawo,
+                punkt=punkt_wybor,
+                data_powrotu=powrot,
+            )
+            rejestr_id, dowod = rv_przemieszczenia.zapisz(conn, dokument)
+    return WynikPrzemieszczenia(
+        rejestr_id=rejestr_id,
+        dowod=dowod,
+        okres=dokument.okres,
+        rodzaj=dokument.rodzaj,
+        podstawa=dokument.podstawa,
+        podatek=dokument.podatek,
+        kwoty=dokument.kwoty,
+        powod_braku_vat=dokument.powod_braku_vat,
+    )
+
+
+def zapisz_call_off(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa_nabywcy: str,
+    nr_vat_nabywcy: str,
+    nr_vat_wlasny: str,
+    data_wysylki: str,
+    data_wprowadzenia: str,
+    wartosc: str,
+) -> int:
+    """Wysyłka do magazynu call-off z Polski (art. 13h). Zwraca id wysyłki. Odmowy: `rejestr_vat.przemieszczenie`."""
+    wysylka = rv_przemieszczenia.przygotuj_call_off(
+        nazwa_nabywcy=nazwa_nabywcy,
+        nr_vat_nabywcy=nr_vat_nabywcy,
+        nr_vat_wlasny=nr_vat_wlasny,
+        data_wysylki=_data_przemieszczenia(data_wysylki, "Data wysyłki"),
+        data_wprowadzenia=_data_przemieszczenia(data_wprowadzenia, "Data wprowadzenia do magazynu"),
+        wartosc=parsuj_kwote(wartosc),
+    )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            return rv_przemieszczenia.zapisz_call_off(conn, wysylka)
+
+
+def przejecie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str) -> None:
+    """Nabywca przejął towar z magazynu call-off (art. 13i): wpis zamyka zaległość konwersji."""
+    dzien = _data_przemieszczenia(data, "Data przejęcia")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien)
+
+
+def rozlicz_call_off(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
+) -> tuple[int, str]:
+    """Po terminie bez przejęcia zapisuje WDT z art. 13 ust. 3 dnia następnego po terminie
+    (art. 13l). Zwraca (id przemieszczenia, numer WEW)."""
+    dzien = _data_przemieszczenia(na_dzien, "Dzień rozliczenia")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            return rv_przemieszczenia.rozlicz(conn, call_off_id=call_off_id, na_dzien=dzien)
