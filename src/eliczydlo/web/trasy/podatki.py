@@ -1381,7 +1381,9 @@ def _strona_pit36_xml(
     komunikat_ulgi: str = "",
     status: int = 200,
 ) -> Response:
-    ulgi = polecenia.pokaz_ulgi_pit36(kon.cfg, kon.conn, rok)
+    ulgi = polecenia.pokaz_ulgi_pit36(
+        kon.cfg, kon.conn, rok, kontekst=kon.kontekst(f"strona: ulgi PIT-36 za {rok}")
+    )
     kontekst: dict[str, Any] = {
         "rok": str(rok),
         "blad": blad,
@@ -1475,6 +1477,7 @@ def dodaj_ulge_pit36_strona(
                 kon.conn,
                 rok_zeznania,
                 rodzaj,
+                kontekst=kon.kontekst(f"strona: ulga PIT-36 ({rodzaj}) za {rok_zeznania}"),
                 imie=imie,
                 nazwisko=nazwisko,
                 data_urodzenia=data_urodzenia,
@@ -1512,7 +1515,14 @@ def usun_ulge_pit36_strona(
     numer = int(id_wpisu) if id_wpisu.strip() else None
     with otworz(request, EKRAN) as kon:
         try:
-            polecenia.usun_ulge_pit36(kon.cfg, kon.conn, rok_zeznania, rodzaj, numer)
+            polecenia.usun_ulge_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                rodzaj,
+                numer,
+                kontekst=kon.kontekst(f"strona: usunięcie ulgi PIT-36 ({rodzaj}) za {rok_zeznania}"),
+            )
         except ODMOWY_DOMENOWE as blad:
             return _strona_pit36_xml(
                 request, kon, rok_zeznania, blad=odmowa_xml(blad, wstep="Ulgi nie usunięto. ", polecenie_cli=_POLECENIE_PIT36_ULGI), status=409
