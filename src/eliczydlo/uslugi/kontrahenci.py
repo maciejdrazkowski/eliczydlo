@@ -27,6 +27,7 @@ from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kontrahenci.bialalista import (
@@ -1033,6 +1034,9 @@ class PlatnoscDoZaplaty:
     #: Komunikat MPP (art. 108a ust. 3 ustawy o VAT) dla faktury z P_18A = 1. Gdy nie da się
     #: go złożyć, zdanie z powodem. `None` dla P_18A = 2.
     komunikat_mpp: str | None
+    #: Tytuł jednego przelewu za wszystkie faktury tego dostawcy z listy, gdy na liście są co
+    #: najmniej dwie. `None` przy jednej fakturze albo bez numeru KSeF.
+    przelew_zbiorczy: TytulZbiorczy | None = None
 
 
 def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[PlatnoscDoZaplaty, ...]:
@@ -1055,4 +1059,29 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
         except BankError as blad:
             mpp = f"komunikat MPP nie powstaje: {blad}"
         pozycje.append(PlatnoscDoZaplaty(faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp))
-    return tuple(pozycje)
+    return tuple(_z_przelewami_zbiorczymi(conn, pozycje))
+
+
+def _z_przelewami_zbiorczymi(
+    conn: sqlite3.Connection, pozycje: list[PlatnoscDoZaplaty]
+) -> list[PlatnoscDoZaplaty]:
+    """Dokleja tytuł przelewu zbiorczego do faktur tego samego dostawcy z listy. Dostawca
+    z jedną fakturą na liście nie dostaje tytułu zbiorczego: nie ma co łączyć."""
+    from dataclasses import replace
+
+    from eliczydlo.bank import przelew_zbiorczy as bank_przelew_zbiorczy
+
+    numery_po_dostawcy: dict[str, list[str]] = {}
+    for pozycja in pozycje:
+        f = pozycja.faktura
+        if f.nr_ksef is not None:
+            numery_po_dostawcy.setdefault(f.sprzedawca_nip, []).append(f.nr_ksef)
+    zbiorcze = {
+        nip: bank_przelew_zbiorczy.tytul_za_faktury(conn, numery)
+        for nip, numery in numery_po_dostawcy.items()
+        if len(set(numery)) >= 2
+    }
+    return [
+        replace(pozycja, przelew_zbiorczy=zbiorcze.get(pozycja.faktura.sprzedawca_nip))
+        for pozycja in pozycje
+    ]

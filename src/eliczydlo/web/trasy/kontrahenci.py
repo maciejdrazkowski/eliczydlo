@@ -113,6 +113,13 @@ def kontrahenci(request: Request) -> Response:
             }
             for p in do_zaplaty
         ]
+        widok_zbiorcze: list[dict[str, str]] = []
+        for p in do_zaplaty:
+            zbiorczy = p.przelew_zbiorczy
+            if zbiorczy is not None and p.faktura.sprzedawca_nip not in {w["nip"] for w in widok_zbiorcze}:
+                widok_zbiorcze.append(
+                    {"nip": p.faktura.sprzedawca_nip, "tytul": zbiorczy.tytul, "zdanie": zbiorczy.zdanie}
+                )
         rachunki = [
             {
                 "nip": w.nip,
@@ -140,6 +147,7 @@ def kontrahenci(request: Request) -> Response:
             "kontrahenci": widok_listy,
             "sa_przestarzale": any(k["przestarzaly"] for k in widok_listy),
             "do_zaplaty": widok_do_zaplaty,
+            "zbiorcze_do_zaplaty": widok_zbiorcze,
             "rachunki": rachunki,
             "token_nip": operacje.nowy_token(),
             "token_gus": operacje.nowy_token(),

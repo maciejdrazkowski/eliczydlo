@@ -3462,6 +3462,7 @@ def _wystaw_fakture_w_ksiegach(
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -3671,6 +3672,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
@@ -3836,6 +3838,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
@@ -4567,6 +4570,19 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_termin_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Termin dosyłki faktury wystawionej w trybie offline24, gdy ją ma (art. 106nda ust. 2
+    ustawy o VAT). Faktura online i faktura z przypadkiem awaryjnym terminu tu nie mają."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    termin = uslugi_ksef.termin_dosylki_faktury(conn, faktura_id)
+    if termin is not None:
+        print(
+            f"  dosłać do KSeF najpóźniej {termin.strftime('%d.%m.%Y')} "
+            "(art. 106nda ust. 2 ustawy o VAT): polecenie `ksef dosylka`"
+        )
+
+
 def _tekst_pdf(sciezka: Path | None) -> str:
     """Wiersz PDF w wyniku wystawienia. `None` znaczy, że faktura offline bez
     numeru KSeF nie ma certyfikatu KOD II, więc PDF powstanie po dosłaniu."""
@@ -4791,6 +4807,18 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
             print("    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
         if pozycja.komunikat_mpp is not None:
             print("    " + pozycja.komunikat_mpp)
+    from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
+
+    grupy: dict[str, TytulZbiorczy] = {}
+    for pozycja in pozycje:
+        if pozycja.przelew_zbiorczy is not None:
+            grupy.setdefault(pozycja.faktura.sprzedawca_nip, pozycja.przelew_zbiorczy)
+    if grupy:
+        print()
+        print("Przelew za kilka faktur jednego dostawcy (art. 108g ustawy o VAT):")
+        for nip, zbiorczy in grupy.items():
+            print(f"  dostawca NIP {nip}: tytuł przelewu: {zbiorczy.tytul}")
+            print(f"    {zbiorczy.zdanie}")
     return 0
 
 
@@ -11322,6 +11350,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
     if wystawienie.nr_ksef:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
