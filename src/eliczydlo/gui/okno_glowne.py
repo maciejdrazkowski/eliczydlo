@@ -1178,7 +1178,12 @@ class OknoGlowne(QMainWindow):
         if self._ekran_ksiega is None:
             return
         self._naglowek.status.pracuje("Księgowanie przychodu…")
-        self.kontekst_powloki.wyslij(self._watek, _POL_PRZYCHOD, polecenia.zaksieguj_przychod, **dane)
+        # `opis` z dialogu idzie do koperty jako opis zlecenia (`wyslij`), a do polecenia jako `opis_wpisu`.
+        przychod = dict(dane)
+        opis = przychod.pop("opis")
+        self.kontekst_powloki.wyslij(
+            self._watek, _POL_PRZYCHOD, polecenia.zaksieguj_przychod, opis=opis, opis_wpisu=opis, **przychod
+        )
 
     def _drukuj_ksiege(self) -> None:
         # Warunek jak przy eksporcie: metoda jest publiczną powierzchnią okna dla testów.

@@ -227,7 +227,7 @@ def zaksieguj_przychod(
                 data_zdarzenia=data_zdarzenia,
                 nip_kontrahenta=nip,
                 nazwa_kontrahenta=nazwa,
-                opis=opis,
+                opis_wpisu=opis,
                 kwota=kwota,
                 nr_dowodu=dowod,
                 potwierdzono_9a=potwierdz_9a == "on",

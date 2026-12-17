@@ -320,7 +320,7 @@ def zaksieguj_przychod(
     data_zdarzenia: date,
     nip_kontrahenta: str,
     nazwa_kontrahenta: str,
-    opis: str,
+    opis_wpisu: str,
     kwota: str,
     nr_dowodu: str,
     potwierdzono_9a: bool = False,
@@ -328,7 +328,8 @@ def zaksieguj_przychod(
     """Ręczny przychód KPiR bez faktury (`kpir zaksieguj przychod`). Okno i strona
     wołają tę samą usługę co CLI. Miesiąc wpisu to miesiąc daty zdarzenia, a kwota
     przychodzi napisem z formularza. Dowód jest wymagany: pusty numer to odmowa,
-    nie wartość domyślna."""
+    nie wartość domyślna. Opis wpisu nazywa się `opis_wpisu`, bo okno przekazuje
+    `opis` do `KontekstPowloki.wyslij` jako opis zlecenia w kopercie."""
     if not nr_dowodu.strip():
         raise NieprawidloweDaneError("Podaj numer dowodu sprzedaży.", kod="kpir.brak_dowodu")
     return uslugi_kpir.zaksieguj_przychod_i_eksportuj(
@@ -340,7 +341,7 @@ def zaksieguj_przychod(
         data_zdarzenia=data_zdarzenia,
         nip_kontrahenta=nip_kontrahenta,
         nazwa_kontrahenta=nazwa_kontrahenta,
-        opis=opis,
+        opis=opis_wpisu,
         kwota_netto=parsuj_kwote(kwota),
         nip_pracodawcow=cfg.nip_pracodawcow,
         potwierdzono_9a=potwierdzono_9a,
