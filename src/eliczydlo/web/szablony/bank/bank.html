@@ -62,6 +62,13 @@
                   <label for="k-{{ p.id }}">Kurs NBP z ostatniego dnia roboczego przed zapłatą (tylko rachunek w walucie faktury w walucie obcej; puste przy zapłacie w złotych)</label>
                   <input type="text" id="k-{{ p.id }}" name="kurs" inputmode="decimal" placeholder="np. 4,2500">
                 </div>
+                <fieldset class="pole wybor-segmenty">
+                  <legend>Przy fakturze zakupu: zapłacono w mechanizmie podzielonej płatności (MPP)? Wymagane, gdy faktura podlega MPP i opis wyciągu nie mówi tego sam</legend>
+                  <div class="segmenty-radio">
+                    <label><input type="radio" id="m-tak-{{ p.id }}" name="mpp" value="tak"><span>Tak, w MPP</span></label>
+                    <label><input type="radio" id="m-nie-{{ p.id }}" name="mpp" value="nie"><span>Nie, zwykłym przelewem</span></label>
+                  </div>
+                </fieldset>
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>

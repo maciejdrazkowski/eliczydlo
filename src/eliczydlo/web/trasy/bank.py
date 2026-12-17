@@ -258,6 +258,7 @@ def rozstrzygnij(
     wybor: str = Form(""),
     faktura_id: str = Form(""),
     kurs: str = Form(""),
+    mpp: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -271,6 +272,8 @@ def rozstrzygnij(
         )
     if wybor != "brak" and not faktura_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Podaj dodatnią liczbę całkowitą — id faktury.")
+    if mpp.strip() not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
@@ -293,6 +296,7 @@ def rozstrzygnij(
                     f"strona: pozycja wyciągu #{pozycja} — dopasowanie do faktury {wybor} id={int(faktura_id)}"
                 ),
                 kurs_platnosci=kurs.strip() or None,
+                zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 

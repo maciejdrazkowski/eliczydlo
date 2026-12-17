@@ -1,0 +1,226 @@
+"""Zapłata za fakturę zakupu w MPP albo poza nią (art. 108a ust. 1a i 7 ustawy o VAT, art. 22p
+ust. 1 pkt 3 ustawy o PIT, art. 15d ust. 1 pkt 3 ustawy o CIT).
+
+Wartości oczekiwane liczone ręcznie:
+- faktura 24 600,00 zł brutto, VAT 4 600,00 zł (netto 20 000,00 zł, 23 %), próg 15 000 zł:
+  obowiązek MPP, bo P_18A = 1 i kwota należności powyżej progu;
+- dodatkowe zobowiązanie z art. 108a ust. 7 dla płatności od 1.01.2027: 30 % × 4 600,00 zł = 1 380,00 zł;
+- faktura 12 000,00 zł brutto (poniżej progu): brak obowiązku MPP, więc brak pozycji;
+- koszt z art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT dotyczy tylko faktury wystawionej
+  przed 1.01.2027 (DU/2026/1371 art. 3 ust. 2); w tej części wyłącza kwotę podatku z faktury,
+  ograniczoną kwotą zapłaty.
+P_18A czyta się z dokumentu XML, więc każdy test zapisuje minimalny dokument FA(3) w katalogu tymczasowym.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bank import dopasowanie as dop
+from eliczydlo.bledy import BankError
+from eliczydlo.core import db
+from eliczydlo.uslugi import skrzynka
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
+
+_NIP = "1112223344"
+_NAMESPACE = "http://crd.gov.pl/wzor/2025/06/25/13775/"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    _rachunek_wlasny(polaczenie, "PL0", "PLN")
+    yield polaczenie
+    polaczenie.close()
+
+
+def _xml(tmp_path: Path, nazwa: str, p18a: str | None) -> str:
+    """Dokument FA(3) z polem P_18A. `p18a=None` to ścieżka do nieistniejącego pliku, czyli brak wiedzy o P_18A."""
+    if p18a is None:
+        return str(tmp_path / nazwa)
+    sciezka = tmp_path / nazwa
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE}">'
+        f"<Fa><Adnotacje><P_18A>{p18a}</P_18A></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def _zakup(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    numer: str,
+    brutto: str = "24600.00",
+    vat: str = "4600.00",
+    p18a: str | None = "1",
+    data: str = "2027-01-04",
+) -> int:
+    netto = str(Decimal(brutto) - Decimal(vat))
+    sciezka = _xml(tmp_path, f"{numer}.xml", p18a)
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, ?, ?, 'Dostawca Sp. z o.o.', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', ?)
+        """,
+        (f"KSEF-{numer}", numer, _NIP, data, data, data, data, netto, vat, brutto, sciezka),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _platnosc(conn: sqlite3.Connection, *, data: str, kwota: str = "-24600.00", opis: str = "PRZELEW ZA FV") -> int:
+    return _dodaj_pozycje(conn, data_waluty=data, kwota=Decimal(kwota), opis=opis)
+
+
+def _rozstrzygnij(conn, pozycja_id: int, faktura_id: int, zaplata_mpp: bool | None) -> None:
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="zakup", zaplata_mpp=zaplata_mpp
+    )
+
+
+def _znacznik(conn, pozycja_id: int) -> int | None:
+    return conn.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]
+
+
+def test_zwykly_przelew_zal15_powyzej_progu_daje_sankcje_1380_i_koszt_nie_wraca_w_2027(conn, tmp_path):
+    """Przypadek 1 z zlecenia: faktura z 4.01.2027, zapłata zwykłym przelewem 5.01.2027. Sankcja
+    z art. 108a ust. 7 to 30 % z 4 600,00 zł. Koszt nie jest wyłączony: od 1.01.2027 art. 22p ust. 1
+    PIT i art. 15d ust. 1 CIT wyłączają koszt tylko przy płatności bez rachunku płatniczego."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-1")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    pozycje = skrzynka._pozycje_zaplat_poza_mpp(conn)
+
+    assert [p.identyfikator for p in pozycje] == [f"zaplata-poza-mpp-sankcja:{pozycja}"]
+    assert "1380,00" in pozycje[0].tytul
+    assert "1380,00" in pozycje[0].zdanie
+
+
+def test_zwykly_przelew_faktura_sprzed_2027_dodaje_koszt_w_miesiacu_zaplaty(conn, tmp_path):
+    """Faktura z 20.12.2026 opłacona 5.01.2027 zwykłym przelewem: dawne brzmienie art. 22p ust. 1
+    pkt 3 i art. 15d ust. 1 pkt 3 wyłącza koszt w kwocie podatku z faktury (4 600,00 zł) i koryguje
+    go w miesiącu zapłaty, czyli 01.2027."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-2", data="2026-12-20")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "4600,00" in koszt[0].zdanie
+    assert "01.2027" in koszt[0].zdanie
+
+
+def test_platnosc_w_grudniu_2026_nie_ma_sankcji_ale_koszt_tak(conn, tmp_path):
+    """Sankcja z art. 108a ust. 7 dotyczy płatności od 1.01.2027. Płatność 30.12.2026 jej nie rodzi,
+    a koszt z faktury sprzed 2027 już tak i wypada w grudniu 2026."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-3", data="2026-12-20")
+    pozycja = _platnosc(conn, data="2026-12-30")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    pozycje = skrzynka._pozycje_zaplat_poza_mpp(conn)
+
+    assert [p.identyfikator for p in pozycje] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "12.2026" in pozycje[0].zdanie
+
+
+def test_zaplata_w_mpp_nie_daje_pozycji(conn, tmp_path):
+    """Przypadek 2 z zlecenia: ten sam zakup zapłacony w MPP. Brak pozycji ani sankcji, ani kosztu."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-4")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=True)
+
+    assert _znacznik(conn, pozycja) == 1
+    assert skrzynka._pozycje_zaplat_poza_mpp(conn) == ()
+
+
+def test_zakup_ponizej_progu_zwyklym_przelewem_nie_daje_pozycji(conn, tmp_path):
+    """Przypadek 3 z zlecenia: 12 000,00 zł brutto z P_18A = 1 jest poniżej progu, więc MPP nie
+    obowiązuje i zwykły przelew nie rodzi ani sankcji, ani wyłączenia kosztu."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-5", brutto="12000.00", vat="2000.00", data="2026-12-20")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-12000.00")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    assert skrzynka._pozycje_zaplat_poza_mpp(conn) == ()
+
+
+def test_faktura_bez_p18a_nie_daje_pozycji_i_nie_wymaga_odpowiedzi(conn, tmp_path):
+    """Brak pewnego P_18A to brak obowiązku w tym zapisie, a nie obowiązek. Zatwierdzenie przechodzi
+    bez odpowiedzi, a znacznik zostaje pusty."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-6", p18a=None)
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert _znacznik(conn, pozycja) is None
+    assert skrzynka._pozycje_zaplat_poza_mpp(conn) == ()
+
+
+def test_obowiazek_mpp_bez_odpowiedzi_i_bez_vat_w_opisie_odmawia(conn, tmp_path):
+    """Brak wartości domyślnej: przy obowiązku program nie zgaduje, czy było MPP, i odmawia
+    zatwierdzenia z kodem, który wskazuje odpowiedź. Pozycja zostaje do przejrzenia."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-7")
+    pozycja = _platnosc(conn, data="2027-01-05")
+
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
+
+
+def test_vat_w_opisie_wyciagu_daje_mpp_bez_odpowiedzi(conn, tmp_path):
+    """Podpole /VAT/ z kwotą podatku tej faktury w opisie wyciągu to dowód zapłaty w MPP."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-8")
+    pozycja = _platnosc(conn, data="2027-01-05", opis="/VAT/4600,00/IDC/1112223344/INV/FZ-8/TXT/zaplata")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert _znacznik(conn, pozycja) == 1
+    assert skrzynka._pozycje_zaplat_poza_mpp(conn) == ()
+
+
+def test_vat_w_opisie_przeczy_odpowiedzi_nie_zapisuje_zatwierdzenia(conn, tmp_path):
+    """Opis mówi MPP, a człowiek odpowiada „nie”: sprzeczność to odmowa, a nie cicha decyzja."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-9")
+    pozycja = _platnosc(conn, data="2027-01-05", opis="/VAT/4600,00/IDC/1112223344")
+
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    assert blad.value.kod == "bank.mpp_sprzeczne"
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
+
+
+def test_vat_w_opisie_z_inna_kwota_nie_jest_dowodem(conn, tmp_path):
+    """Podpole /VAT/ z kwotą innej faktury nie dotyczy tej faktury: wtedy znowu trzeba odpowiedzi."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-10")
+    pozycja = _platnosc(conn, data="2027-01-05", opis="/VAT/100,00/IDC/1112223344")
+
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
+
+
+def test_oznaczenie_mpp_przy_fakturze_sprzedazy_odmawia(conn, tmp_path):
+    """Sprzedawca nie płaci w MPP, więc znacznik ma sens tylko przy fakturze zakupu."""
+    faktura_sprzedazy = _dodaj_fakture_sprzedazy(conn, data="2027-01-04")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="24600.00")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja, faktura_id=faktura_sprzedazy, typ="sprzedaz", zaplata_mpp=True
+        )
+
+    assert blad.value.kod == "bank.mpp_nie_dotyczy"

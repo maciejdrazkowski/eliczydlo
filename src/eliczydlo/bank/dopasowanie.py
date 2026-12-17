@@ -54,7 +54,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bank.przelew_mpp import czy_mpp_z_dokumentu, numer_ksef_w_komunikacie
+from eliczydlo.bank.przelew_mpp import (
+    czy_mpp_z_dokumentu,
+    kwota_vat_w_opisie,
+    numer_ksef_w_komunikacie,
+    obowiazek_mpp,
+)
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -730,6 +735,40 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
     return pozycja
 
 
+def _ustal_zaplate_mpp(
+    conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int, odpowiedz: bool | None
+) -> int | None:
+    """Znacznik MPP przy zapłacie za fakturę zakupu. Źródłem jest opis wyciągu (`/VAT/` z kwotą
+    podatku tej faktury), a odpowiedź człowieka tylko wtedy, gdy opis nic nie mówi. Program nie
+    przyjmuje odpowiedzi domyślnej: gdy faktura podlega MPP, brak i odpowiedzi, i opisu to odmowa.
+    Opis z kwotą innej faktury nie świadczy o tej, więc się go nie bierze."""
+    faktura = conn.execute(
+        "SELECT numer_faktury, brutto, vat, sciezka_xml FROM faktura_zakupu WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if faktura is None:
+        raise BankError(f"Brak faktury zakupu id={faktura_id}", kod="bank.nieznana_faktura")
+    data_platnosci = date.fromisoformat(pozycja["data_waluty"])
+    kwota_z_opisu = kwota_vat_w_opisie(pozycja["opis"] or "")
+    if kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura["vat"]):
+        if odpowiedz is False:
+            raise BankError(
+                "Opis wyciągu niesie podpole /VAT/ z kwotą podatku tej faktury, czyli zapłatę w MPP, "
+                "a odpowiedź mówi „nie”. Popraw odpowiedź albo sprawdź, którą fakturę pozycja pokrywa.",
+                kod="bank.mpp_sprzeczne",
+            )
+        return 1
+    if odpowiedz is None:
+        if obowiazek_mpp(_dec(faktura["brutto"]), faktura["sciezka_xml"], data_platnosci):
+            raise BankError(
+                f"Faktura {faktura['numer_faktury'] or faktura_id} podlega MPP (P_18A = 1, kwota "
+                "powyżej progu), a opis wyciągu nie mówi, jak zapłacono. Wskaż: `--mpp tak` albo `--mpp nie`.",
+                kod="bank.mpp_brak_odpowiedzi",
+            )
+        return None
+    return 1 if odpowiedz else 0
+
+
 def zatwierdz_dopasowanie(
     conn: sqlite3.Connection,
     pozycja_id: int,
@@ -737,6 +776,7 @@ def zatwierdz_dopasowanie(
     faktura_id: int,
     typ: str,
     kurs_platnosci: Decimal | None = None,
+    zaplata_mpp: bool | None = None,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -764,9 +804,19 @@ def zatwierdz_dopasowanie(
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
+        if typ == "zakup":
+            znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)
+        elif zaplata_mpp is not None:
+            raise BankError(
+                "Oznaczenie MPP dotyczy tylko zapłaty za fakturę zakupu.",
+                kod="bank.mpp_nie_dotyczy",
+            )
+        else:
+            znacznik_mpp = None
         conn.execute(
-            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
-            (faktura_id, pozycja_id),
+            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ? "
+            "WHERE id = ?",
+            (faktura_id, znacznik_mpp, pozycja_id),
         )
         # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
         # przypisanie też nie zostaje zapisane.
@@ -785,7 +835,13 @@ def zatwierdz_dopasowanie(
             operacja="dopasowanie_platnosci_reczne",
             encja="wyciag_pozycja",
             encja_id=pozycja_id,
-            dane_po={"id": pozycja_id, "typ": typ, "faktura_id": faktura_id, "recznie": True},
+            dane_po={
+                "id": pozycja_id,
+                "typ": typ,
+                "faktura_id": faktura_id,
+                "recznie": True,
+                "zaplata_mpp": znacznik_mpp,
+            },
         )
 
 

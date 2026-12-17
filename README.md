@@ -161,7 +161,7 @@ Poniższe obowiązki są poza programem. Tam, gdzie program zna przypadek i nie 
 - **Nadpłata zryczałtowanego podatku** (art. 31d ust. 1 ustawy o PIT): wniosek o stwierdzenie nadpłaty składa płatnik do urzędu; program takiego wniosku nie przygotowuje.
 - **Szczególne przypadki zasiłku macierzyńskiego** (art. 31 ust. 3f-3h, 4 i 4a ustawy zasiłkowej) oraz kod RSA 329 (art. 31 ust. 3a-3c): program odmawia zapisu takiego świadczenia z przepisem; rozlicz je poza programem.
 - **Korespondencja z organem podatkowym i sprawy poza księgami**: pisma, pełnomocnictwa, e-Urząd Skarbowy, interpretacje i MDR, decyzje o zwrocie nadpłaty, raty i przedawnienie składek (Ordynacja podatkowa, art. 12 § 2-4 i § 6, art. 82). Program prowadzi księgi, a te sprawy załatwia się w urzędzie.
-- **Mechanizm podzielonej płatności poza przelewem** (art. 108a-108c ustawy o VAT): program tworzy komunikat przelewu MPP i zapisuje płatność z rachunku, ale solidarnej odpowiedzialności nabywcy i sankcji z decyzji organu nie liczy.
+- **Mechanizm podzielonej płatności poza przelewem** (art. 108a-108c ustawy o VAT): program tworzy komunikat przelewu MPP i przy zapłacie za fakturę zakupu z P_18A = 1 powyżej 15 000 zł pyta, czy zapłacono w MPP (`bank rozstrzygnij --mpp tak|nie`, okno i strona). Zapłatę poza MPP pokazuje w skrzynce z ryzykiem dodatkowego zobowiązania 30 % podatku z faktury (art. 108a ust. 7) i z kosztem do zmniejszenia w miesiącu zapłaty. Solidarnej odpowiedzialności nabywcy z art. 105a i decyzji organu program nie liczy.
 
 ## Zrzuty ekranu
 

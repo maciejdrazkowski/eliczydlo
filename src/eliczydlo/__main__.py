@@ -7984,6 +7984,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             typ=typ,
             kontekst=_kontekst(cfg, powod),
             kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
+            zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -16665,6 +16666,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "kurs NBP z ostatniego dnia roboczego przed zapłatą; tylko przy rachunku w walucie faktury "
             "(art. 24c ust. 4 ustawy o PIT), przy zapłacie w złotych kurs wynika z kwoty"
+        ),
+    )
+    bank_rozstrzygnij_parser.add_argument(
+        "--mpp",
+        default=None,
+        choices=("tak", "nie"),
+        help=(
+            "czy zapłacono w mechanizmie podzielonej płatności; wymagane przy fakturze zakupu z P_18A = 1 "
+            "i kwotą powyżej progu, chyba że opis wyciągu niesie podpole /VAT/; bez wartości domyślnej"
         ),
     )
 
