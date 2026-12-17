@@ -5355,6 +5355,12 @@ def przychody_pit8ar(
     return uslugi_place.przychody_pit8ar(conn, rok)
 
 
+def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[bytes, str]:
+    """„Zbuduj PIT-8AR”: XML za rok (XSD sprawdzony) i wydruk kontrolny, bez zapisu na dysk. Ta sama
+    usługa co CLI `place pit8ar zbuduj`."""
+    return uslugi_place.zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
+
+
 def zapisz_pit8ar(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
 ) -> uslugi_place.PlikPit8ar:
