@@ -10695,7 +10695,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 except ValueError:
                     print("BŁĄD: data w zapisie RRRR-MM-DD nie jest poprawną datą.")
                     return 1
-                wynik = adaptery.wystaw_fakture_rr(
+                wystawiona = adaptery.wystaw_fakture_rr(
                     cfg,
                     conn,
                     rolnik_id=args.rolnik,
@@ -10709,8 +10709,8 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     kontekst=_kontekst(cfg, f"rr: wystawienie faktury, rolnik {args.rolnik}"),
                 )
                 print(
-                    f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id}): netto {wynik.wartosc_netto} zł, "
-                    f"zwrot {wynik.kwota_zwrotu} zł ({wynik.stawka * 100:f}%), razem {wynik.wartosc_brutto} zł. "
+                    f"Wystawiono fakturę VAT RR {wystawiona.numer} (id {wystawiona.id}): netto {wystawiona.wartosc_netto} zł, "
+                    f"zwrot {wystawiona.kwota_zwrotu} zł ({wystawiona.stawka * 100:f}%), razem {wystawiona.wartosc_brutto} zł. "
                     "Zapłata księguje zakup: `rr zaplac`."
                 )
                 return 0
@@ -10720,7 +10720,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 except ValueError:
                     print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
                     return 1
-                wynik = adaptery.zaplac_fakture_rr(
+                zaplata = adaptery.zaplac_fakture_rr(
                     cfg,
                     conn,
                     faktura_rr_id=args.id,
@@ -10730,13 +10730,13 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     kontekst=_kontekst(cfg, f"rr: zapłata faktury {args.id}"),
                 )
                 prawo = (
-                    f"odliczenie zwrotu w okresie {wynik.okres_vat}"
-                    if wynik.ma_prawo_odliczenia
+                    f"odliczenie zwrotu w okresie {zaplata.okres_vat}"
+                    if zaplata.ma_prawo_odliczenia
                     else "bez odliczenia zwrotu"
                 )
                 print(
-                    f"Zapłacono fakturę VAT RR {wynik.numer}: koszt w KPiR {wynik.koszt_kpir} zł, {prawo}. "
-                    f"Powód: {wynik.powod}."
+                    f"Zapłacono fakturę VAT RR {zaplata.numer}: koszt w KPiR {zaplata.koszt_kpir} zł, {prawo}. "
+                    f"Powód: {zaplata.powod}."
                 )
                 return 0
             if args.rr_polecenie == "lista":

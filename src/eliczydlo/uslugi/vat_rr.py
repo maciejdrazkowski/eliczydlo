@@ -102,14 +102,19 @@ def _wymagany_tekst(tekst: str, pole: str) -> str:
     return czysty
 
 
-def _rolnik(conn: sqlite3.Connection, rolnik_id: int) -> tuple[object, ...]:
+#: nazwa, adres, pesel, nip, rachunek, wskazany_w_ksef: kolejność jak w SELECT poniżej.
+_Rolnik = tuple[str, str, str | None, str | None, str | None, int]
+
+
+def _rolnik(conn: sqlite3.Connection, rolnik_id: int) -> _Rolnik:
     wiersz = conn.execute(
         "SELECT nazwa, adres, pesel, nip, rachunek, wskazany_w_ksef FROM rolnik_ryczaltowy WHERE id = ?",
         (rolnik_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(f"Nie ma rolnika o id={rolnik_id}.", kod="rr.brak_rolnika")
-    return tuple(wiersz)
+    nazwa, adres, pesel, nip, rachunek, wskazany = tuple(wiersz)
+    return (str(nazwa), str(adres), None if pesel is None else str(pesel), None if nip is None else str(nip), None if rachunek is None else str(rachunek), int(wskazany))
 
 
 def dodaj_rolnika(
@@ -138,7 +143,7 @@ def dodaj_rolnika(
         raise NieprawidloweDaneError("PESEL ma 11 cyfr.", kod="rr.rolnik_zle_dane")
     if nip_czysty is not None and (len(nip_czysty) != 10 or not nip_czysty.isdigit()):
         raise NieprawidloweDaneError("NIP ma 10 cyfr.", kod="rr.rolnik_zle_dane")
-    rachunek_czysty = dom.znormalizuj_rachunek(rachunek) if (rachunek or "").strip() else None
+    rachunek_czysty = dom.znormalizuj_rachunek(rachunek) if rachunek is not None and rachunek.strip() else None
     with operacja(conn, kontekst), transakcja(conn):
         cursor = conn.execute(
             "INSERT INTO rolnik_ryczaltowy "
