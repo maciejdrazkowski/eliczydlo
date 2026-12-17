@@ -271,10 +271,10 @@ class DialogDecyzjeOrganu(QDialog):
         self._zaznaczenie_zmienione()
 
     def _zaznaczenie(self) -> tuple[int, int] | None:
-        wiersz = self._tabela.currentRow()
-        if wiersz < 0:
+        pozycja = self._tabela.item(self._tabela.currentRow(), 0)
+        if pozycja is None:
             return None
-        return self._tabela.item(wiersz, 0).data(Qt.ItemDataRole.UserRole)
+        return pozycja.data(Qt.ItemDataRole.UserRole)
 
     def _zaznaczenie_zmienione(self) -> None:
         zaznaczono = self._zaznaczenie() is not None
@@ -300,10 +300,12 @@ class DialogDecyzjeOrganu(QDialog):
         if zaznaczenie is None:
             return
         decyzja_id, rata_nr = zaznaczenie
-        wiersz = self._tabela.currentRow()
+        pozostalo = self._tabela.item(self._tabela.currentRow(), 8)
+        if pozostalo is None:
+            return
         opis = (
             f"Decyzja nr {decyzja_id}, rata nr {rata_nr}: pozostało "
-            f"{self._tabela.item(wiersz, 8).text()} zł. Podaj datę i kwotę wpłaty."
+            f"{pozostalo.text()} zł. Podaj datę i kwotę wpłaty."
         )
         dialog = DialogZaplacRate(opis, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:

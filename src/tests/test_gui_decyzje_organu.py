@@ -11,6 +11,10 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
