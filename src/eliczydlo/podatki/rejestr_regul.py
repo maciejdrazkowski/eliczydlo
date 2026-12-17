@@ -469,11 +469,18 @@ VAT_PROG_KORYGOWANIA_SRODKA = "vat_prog_korygowania_srodka"
 VAT_DNI_ULGI_ZLE_DLUGI = "vat_dni_ulgi_zle_dlugi"
 VAT_DZIEN_DEKLARACJI = "vat_dzien_deklaracji"
 VAT_DNI_FAKTURY_BUDOWLANEJ = "vat_dni_faktury_budowlanej"
+#: Dni od wykonania usługi albo wydania towaru, do których obowiązek przy metodzie kasowej musi
+#: powstać, gdy nabywca nie jest czynnym podatnikiem VAT (art. 21 ust. 1 pkt 2 ustawy o VAT).
+VAT_DNI_KASOWA_NABYWCA_NIECZYNNY = "vat_dni_kasowa_nabywca_nieczynny"
 VAT_PROG_MPP_BRUTTO = "vat_prog_mpp_brutto"
 VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE = "vat_mpp_numer_ksef_w_komunikacie"
 PRAWO_PRZEDS_PROG_TRANSAKCJI = "prawo_przedsiebiorcow_prog_transakcji"
 BIALA_LISTA_DNI_ZAW_NR = "biala_lista_dni_zaw_nr"
 BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT = "biala_lista_zaplata_spoza_wykazu_wyklucza_koszt"
+#: Dodatkowe zobowiązanie za zapłatę poza MPP (art. 108a ust. 7 ustawy o VAT), w ułamku kwoty podatku.
+VAT_ZAPLATA_POZA_MPP_STAWKA = "vat_zaplata_poza_mpp_stawka"
+#: Koszt z faktury zapłaconej z pominięciem MPP (art. 22p ust. 1 pkt 3 PIT, art. 15d ust. 1 pkt 3 CIT).
+MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT = "mpp_zaplata_poza_mpp_wyklucza_koszt"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -3177,6 +3184,23 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=VAT_DNI_KASOWA_NABYWCA_NIECZYNNY,
+        wartosc=Decimal("180"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): przy metodzie "
+            "kasowej obowiązek podatkowy powstaje z dniem otrzymania całości lub części zapłaty, nie "
+            "później niż 180. dnia, licząc od dnia wydania towaru lub wykonania usługi, gdy nabywca nie "
+            "jest podatnikiem VAT czynnym (pkt 1 dotyczy czynnego nabywcy, bez limitu). Sprawdzone "
+            "17.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 21 ust. 1 pkt 2"),
+        ),
+    ),
+    Regula(
         klucz=VAT_DNI_FAKTURY_BUDOWLANEJ,
         wartosc=Decimal("30"),
         obowiazuje_od=date(2004, 5, 1),
@@ -3304,6 +3328,61 @@ REGULY: tuple[Regula, ...] = (
             "art. 22p ust. 1 ustawy o PIT i art. 15d ust. 1 ustawy o CIT w brzmieniu DU/2026/1371 art. 1 pkt 2 "
             "lit. a i art. 2 pkt 4 (od 1.01.2027): koszt wyłącza tylko płatność bez rachunku płatniczego, a "
             "płatność spoza wykazu rodzi odpowiedzialność z art. 117ba OP. Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22p ust. 1"),
+            Podstawa("DU/1992/86", "art. 15d ust. 1"),
+        ),
+    ),
+    # Zapłata poza MPP od płatności z 1.01.2027: 30 % kwoty podatku z faktury (art. 108a ust. 7). Wyłączenia
+    # z ust. 7 i 8 program nie widzi, więc skrzynka pokazuje pozycję, a nie zapis.
+    Regula(
+        klucz=VAT_ZAPLATA_POZA_MPP_STAWKA,
+        wartosc=Decimal("0.30"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 108a ust. 7 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263) w brzmieniu nadanym ustawą "
+            "z 5.08.2025 (Dz.U. 2025 poz. 1203): 30 % kwoty podatku z faktury za płatność z naruszeniem ust. 1a. "
+            "Przepis przejściowy stosuje to brzmienie do płatności dokonanych od 1.01.2027. Wyłączenia: ust. 8 "
+            "(dostawca rozliczył cały podatek) i zdanie drugie ust. 7 (osoby fizyczne ścigane za wykroczenie albo "
+            "przestępstwo skarbowe). Sprawdzone 17.12.2026 w tekstach z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 108a ust. 7"),
+            Podstawa("DU/2004/535", "art. 108a ust. 8"),
+        ),
+    ),
+    # Koszt z faktury zapłaconej z pominięciem MPP. Okno wg daty wystawienia faktury, jak biała lista:
+    # DU/2026/1371 art. 3 ust. 2 zostawia dawne brzmienie art. 22p i art. 15d dla faktur wystawionych przed 1.01.2027.
+    Regula(
+        klucz=MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2018, 7, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 22p ust. 1 pkt 3 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592) i art. 15d ust. 1 pkt 3 "
+            "ustawy o CIT (Dz.U. 2026 poz. 554): płatność z pominięciem MPP przy fakturze z wyrazami \"mechanizm "
+            "podzielonej płatności\" nie jest kosztem w tej części. Dla faktur wystawionych przed 1.01.2027 stosuje "
+            "się to brzmienie (DU/2026/1371 art. 3 ust. 2). Sprawdzone 17.12.2026 w tekstach z ELI."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22p ust. 1 pkt 3"),
+            Podstawa("DU/1992/86", "art. 15d ust. 1 pkt 3"),
+        ),
+    ),
+    Regula(
+        klucz=MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT,
+        wartosc=Decimal("0"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22p ust. 1 ustawy o PIT i art. 15d ust. 1 ustawy o CIT w brzmieniu DU/2026/1371 art. 1 pkt 2 "
+            "lit. a i art. 2 pkt 4 lit. a (dla faktur wystawionych od 1.01.2027): koszt wyłącza tylko płatność "
+            "bez pośrednictwa rachunku płatniczego, pominięcie MPP już nie. Sprawdzone 17.12.2026 w tekstach z ELI."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(
@@ -5327,11 +5406,14 @@ GDZIE_SZUKAC: dict[str, str] = {
     VAT_DNI_ULGI_ZLE_DLUGI: "art. 89a ust. 1a ustawy o VAT (90 dni od terminu płatności)",
     VAT_DZIEN_DEKLARACJI: "art. 103 ust. 1 i 2 ustawy o VAT (25. dzień miesiąca następującego po okresie)",
     VAT_DNI_FAKTURY_BUDOWLANEJ: "art. 106i ust. 3 pkt 1 ustawy o VAT (30 dni od wykonania usługi budowlanej)",
+    VAT_DNI_KASOWA_NABYWCA_NIECZYNNY: "art. 21 ust. 1 pkt 2 ustawy o VAT (180 dni dla nabywcy niebędącego czynnym podatnikiem)",
     VAT_PROG_MPP_BRUTTO: "art. 108a ust. 1a ustawy o VAT i załącznik nr 15 (kwota należności ogółem powyżej 15 000 zł)",
     VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE: "art. 108a ust. 3 pkt 3 ustawy o VAT (numer KSeF w komunikacie MPP od 1.01.2027)",
     PRAWO_PRZEDS_PROG_TRANSAKCJI: "art. 19 pkt 2 ustawy Prawo przedsiębiorców (jednorazowa wartość transakcji powyżej 15 000 zł)",
     BIALA_LISTA_DNI_ZAW_NR: "art. 117ba § 3 pkt 2 Ordynacji podatkowej (ZAW-NR w terminie 7 dni od zlecenia przelewu)",
     BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT: "art. 22p ust. 1 pkt 2 ustawy o PIT i art. 15d ust. 1 pkt 2 ustawy o CIT (płatność spoza wykazu wyłącza koszt, faktury sprzed 1.01.2027)",
+    VAT_ZAPLATA_POZA_MPP_STAWKA: "art. 108a ust. 7 ustawy o VAT (30 % kwoty podatku z faktury za zapłatę poza MPP, płatności od 1.01.2027)",
+    MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT: "art. 22p ust. 1 pkt 3 ustawy o PIT i art. 15d ust. 1 pkt 3 ustawy o CIT (zapłata z pominięciem MPP wyłącza koszt, faktury sprzed 1.01.2027)",
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",
     RYCZALT_STAWKA_PKT_2A: "art. 12 ust. 1 pkt 2a ustawy o zryczałtowanym podatku dochodowym (stawka 14%)",

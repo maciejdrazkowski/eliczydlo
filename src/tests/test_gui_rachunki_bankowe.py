@@ -33,6 +33,7 @@ from eliczydlo.gui.screens.rachunki_bankowe import (
     EkranRachunkiBankowe,
     _DodajRachunekDialog,
     _PowodDezaktywacjiDialog,
+    _UstawWaluteDialog,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.bank import dodaj_rachunek as uslugi_dodaj_rachunek
@@ -412,6 +413,35 @@ def test_dezaktywacja_z_ekranu_mutuje(qtbot, watek_gotowy, pomost_zadan, monkeyp
         for w in polecenia.pobierz_wiersze_rachunkow(cfg, conn, kontekst=kontekst_testowy())
     }[id_drugi]
     assert wiersz.aktywny is False
+    conn.close()
+
+def test_ustaw_walute_z_ekranu_mutuje_i_zapisuje_dziennik(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Rachunek bez waluty (wyciąg CSV jej nie podaje) dostaje walutę przez `WatekBazy`: wiersz w bazie
+    i wpis w dzienniku zdarzeń. Pole dialogu nie ma wartości domyślnej, więc waluta idzie z wpisu."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_rachunku = _dodaj_rachunek_wprost(conn, cfg)
+    conn.execute("UPDATE rachunek_bankowy SET waluta = NULL WHERE id = ?", (id_rachunku,))
+    conn.commit()
+    conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek)
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
+    ekran._tabela.selectRow(_indeks_wiersza(ekran, id_rachunku))
+
+    monkeypatch.setattr(_UstawWaluteDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_UstawWaluteDialog, "waluta", lambda self: "EUR")
+    ekran._ustaw_walute()
+    qtbot.waitUntil(
+        lambda: any(w.rachunek_id == id_rachunku and w.waluta == "EUR" for w in ekran._wiersze),
+        timeout=5000,
+    )
+
+    conn = db.polacz(sciezka_bazy)
+    assert conn.execute("SELECT waluta FROM rachunek_bankowy WHERE id = ?", (id_rachunku,)).fetchone()[0] == "EUR"
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rachunek_bankowy_ustaw_walute'"
+    ).fetchone()[0] == 1
     conn.close()
 
 # --- ekran: dodawanie rachunku ---

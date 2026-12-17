@@ -211,6 +211,7 @@
 </section>
 {% endif %}
 
+{% from "wspolne/makra.html" import przycisk_pobrania with context %}
 <section aria-labelledby="naglowek-roczne">
   <div class="karta-naglowek"><h2 id="naglowek-roczne"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Zestawienie roczne (dane do CIT-8)</h2></div>
   {% if profil %}
@@ -233,6 +234,7 @@
   {% if roczne %}
   {{ dane(roczne) }}
   {{ tabela(kolumny_rocznych, wiersze_roczne, "Brak wierszy.", "zestawienie-roczne") }}
+  {{ przycisk_pobrania("/cit/roczne/wydruk", tokeny_wydrukow.roczne, "Zapisz i pobierz wydruk zestawienia (.md)", [("okres_id", okres_id)]) }}
   {% endif %}
   {% else %}
   {{ komunikat("uwaga", brak_profilu) }}

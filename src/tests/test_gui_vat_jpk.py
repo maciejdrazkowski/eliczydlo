@@ -959,3 +959,37 @@ def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monke
     assert ekran._pole_uzasadnienia.placeholderText() == (
         "Uzasadnienie korekty (tylko przy nadpłacie ponad 12345,67 zł)"
     )
+
+
+def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierdzeniu(
+    qtbot, watek_gotowy, monkeypatch
+):
+    """Przycisk „Zamknij próbę jako odrzuconą” pojawia się przy nierozstrzygniętej wysyłce. Adapter
+    `zamknij_probe_jpk_odrzucona` wołany jest dopiero po „Tak” w dialogu, z okresem ostatniej wysyłki."""
+    from types import SimpleNamespace
+
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-08")
+    ekran._pokaz_wysylke_nierozstrzygnieta(RuntimeError("bramka nie odpowiedziała"))
+    assert not ekran._przycisk_zamknij_probe.isHidden()
+
+    wolania: list[dict] = []
+
+    def _spy_adapter(cfg_, conn, *, kontekst, okres, srodowisko):
+        wolania.append({"okres": okres, "srodowisko": srodowisko})
+        return 5
+
+    monkeypatch.setattr(polecenia, "zamknij_probe_jpk_odrzucona", _spy_adapter)
+    monkeypatch.setattr(vat_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes))
+    monkeypatch.setattr(vat_modul.QMessageBox, "information", staticmethod(lambda *_a, **_k: None))
+
+    ekran._przycisk_zamknij_probe.click()
+    qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
+
+    assert wolania == [{"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg)}]

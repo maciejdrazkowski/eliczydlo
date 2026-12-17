@@ -111,6 +111,7 @@ _POL_LISTA = "rachunki_bankowe_lista"
 _POL_DODAJ = "rachunki_bankowe_dodaj"
 _POL_USTAW_DOMYSLNY = "rachunki_bankowe_ustaw_domyslny"
 _POL_DEZAKTYWUJ = "rachunki_bankowe_dezaktywuj"
+_POL_USTAW_WALUTE = "rachunki_bankowe_ustaw_walute"
 
 _KOLUMNY = (
     "Właściciel",
@@ -261,6 +262,40 @@ class _PowodDezaktywacjiDialog(QDialog):
         return self._powod.text().strip()
 
 
+class _UstawWaluteDialog(QDialog):
+    """Jedno pole bez wartości domyślnej: `bank.rachunki.ustaw_walute_rachunku` odmawia
+    pustej waluty, nieznanego kodu i rachunku, który walutę już ma (ten sam wymóg co CLI
+    `bank rachunek ustaw-walute --waluta`). Odmowę pokazuje okno domeny, nie ten dialog."""
+
+    def __init__(self, iban: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Ustaw walutę rachunku")
+
+        etykieta_info = QLabel(
+            f"Rachunek {iban} nie ma waluty. Wyciąg CSV jej nie podaje, więc wpisz ją ręcznie."
+        )
+        etykieta_info.setWordWrap(True)
+
+        self._waluta = QLineEdit()
+        self._waluta.setPlaceholderText("kod ISO 4217, np. PLN albo EUR")
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Waluta:", self._waluta)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(etykieta_info)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def waluta(self) -> str:
+        return self._waluta.text().strip()
+
+
 class EkranRachunkiBankowe(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -331,11 +366,15 @@ class EkranRachunkiBankowe(QWidget):
         self._przycisk_dezaktywuj = QPushButton("Dezaktywuj…")
         self._przycisk_dezaktywuj.setEnabled(False)
         self._przycisk_dezaktywuj.clicked.connect(self._dezaktywuj)
+        self._przycisk_waluta = QPushButton("Ustaw walutę…")
+        self._przycisk_waluta.setEnabled(False)
+        self._przycisk_waluta.clicked.connect(self._ustaw_walute)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
         pasek_akcji.addWidget(self._przycisk_domyslny)
         pasek_akcji.addWidget(self._przycisk_dezaktywuj)
+        pasek_akcji.addWidget(self._przycisk_waluta)
         pasek_akcji.addStretch()
 
         kafelki = QHBoxLayout()
@@ -388,7 +427,7 @@ class EkranRachunkiBankowe(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_USTAW_DOMYSLNY, _POL_DEZAKTYWUJ):
+        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_USTAW_DOMYSLNY, _POL_DEZAKTYWUJ, _POL_USTAW_WALUTE):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Dopiero TERAZ, po `connect`/rejestracji routera wyżej —
@@ -466,6 +505,9 @@ class EkranRachunkiBankowe(QWidget):
             )
             self._pokaz()
         elif id_polecenia == _POL_DEZAKTYWUJ:
+            self._ustaw_zajety(False)
+            self._pokaz()
+        elif id_polecenia == _POL_USTAW_WALUTE:
             self._ustaw_zajety(False)
             self._pokaz()
 
@@ -609,6 +651,7 @@ class EkranRachunkiBankowe(QWidget):
         # „Dezaktywuj…" — wymaganie (b): rachunek DOMYŚLNY jest
         # wyłączony Z POWODEM, zanim właściciel w ogóle kliknie, zamiast
         # pokazać `BankError` dopiero po nieudanej próbie.
+        self._przycisk_waluta.setEnabled(w is not None)
         mozna_dezaktywowac = w is not None and w.aktywny and not w.domyslny
         self._przycisk_dezaktywuj.setEnabled(mozna_dezaktywowac)
         if w is None or mozna_dezaktywowac:
@@ -627,6 +670,7 @@ class EkranRachunkiBankowe(QWidget):
         if zajety:
             self._przycisk_domyslny.setEnabled(False)
             self._przycisk_dezaktywuj.setEnabled(False)
+            self._przycisk_waluta.setEnabled(False)
             self._zaslona.pokaz("Wczytywanie danych…")
         else:
             self._selekcja_zmieniona()
@@ -658,6 +702,22 @@ class EkranRachunkiBankowe(QWidget):
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek, _POL_USTAW_DOMYSLNY, polecenia.ustaw_rachunek_domyslny, w.rachunek_id
+        )
+
+    def _ustaw_walute(self) -> None:
+        w = self._zaznaczony_wiersz()
+        if w is None:
+            return
+        dialog = _UstawWaluteDialog(w.iban, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USTAW_WALUTE,
+            polecenia.ustaw_walute_rachunku,
+            w.rachunek_id,
+            dialog.waluta(),
         )
 
     def _dezaktywuj(self) -> None:

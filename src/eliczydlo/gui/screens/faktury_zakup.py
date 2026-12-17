@@ -32,6 +32,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
 from eliczydlo.gui.dialogi_ksef import (
     DokumentWewnetrznyDialog,
     OdliczenieImportuDialog,
@@ -69,6 +70,7 @@ _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
+_POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
 _POL_RR_ZAPLAC = "faktury_zakupu_rr_zaplac"
@@ -186,6 +188,13 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
+        # Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT).
+        self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
+        self._przycisk_zaplata_kasowa.setEnabled(False)
+        self._przycisk_zaplata_kasowa.setToolTip(
+            "Zapisuje zapłatę spoza wyciągu za zaznaczony zakup, gdy nabywca rozlicza go na metodzie kasowej. "
+            "Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama."
+        )
         self._przycisk_rr_rolnik = QPushButton("Rolnik VAT RR")
         self._przycisk_rr_wystaw = QPushButton("Wystaw fakturę VAT RR")
         self._przycisk_rr_zaplac = QPushButton("Zapłać fakturę VAT RR")
@@ -214,6 +223,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_wewnetrzny)
+        pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_wystaw)
         pasek.addWidget(self._przycisk_rr_zaplac)
@@ -284,6 +294,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
+        self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
         self._przycisk_rr_zaplac.clicked.connect(self._zaplac_rr)
@@ -635,6 +646,13 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ODLICZENIE_IMPORTU:
             self._ustaw_zajety(False)
             self.odswiez()
+        elif id_polecenia == _POL_ZAPLATA_KASOWA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Zapłata na metodzie kasowej",
+                "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń.",
+            )
         elif id_polecenia == _POL_WEWNETRZNY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
@@ -786,6 +804,7 @@ class EkranFakturyZakupu(QWidget):
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
+        self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
         self._przycisk_xml.setEnabled(
@@ -1058,6 +1077,34 @@ class EkranFakturyZakupu(QWidget):
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
             srodek_trwaly=dialog.srodek_trwaly(),
+        )
+
+    def _zaplata_kasowa(self) -> None:
+        """Zapłata spoza wyciągu za zaznaczony zakup na metodzie kasowej nabywcy: ta sama funkcja co
+        `podatki vat-kasowy zaplata-zakup` (`polecenia.zaplac_zakup_kasowo`). Dialog nie ma wartości
+        domyślnych, a anulowanie nie zapisuje niczego."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = ZaplataKasowaDialog(
+            "Zapłata za zakup na metodzie kasowej",
+            wiersz.numer_faktury,
+            "Wpisz dzień zapłaty i kwotę brutto. Usługa sprawdzi, czy zakup ma wiersz kasowy w rejestrze "
+            "zakupu i czy zapłaty nie przekraczają brutto.",
+            parent=self,
+        )
+        if dialog.exec() != ZaplataKasowaDialog.DialogCode.Accepted:
+            return
+        dzien, kwota = dialog.zaplata()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPLATA_KASOWA,
+            polecenia.zaplac_zakup_kasowo,
+            faktura_zakupu_id=wiersz.id,
+            data_zaplaty=dzien,
+            kwota=kwota,
+            opis=f"Zapłata za zakup na metodzie kasowej {wiersz.numer_faktury}",
         )
 
     def _zmien_reprezentacje(self, reprezentacja: bool) -> None:

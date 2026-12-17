@@ -57,26 +57,4 @@ TYLKO_CLI: dict[str, str] = {
 
 #: Polecenie zapisu bez adaptera -> czego brakuje w oknie i na stronie.
 ZNANE_LUKI: dict[str, str] = {
-    "bank import-csv": "brak importu wyciągu CSV (`uslugi.bank.importuj_csv_i_eksportuj`); okno importuje tylko MT940",
-    "bank rachunek ustaw-walute": "brak zmiany waluty rachunku (`uslugi.bank.ustaw_walute_rachunku`)",
-    "cit roczne": "brak eksportu ewidencji rocznej CIT do pliku (`uslugi.cit.eksportuj_ewidencje_roczna`)",
-    "faktury cykliczne dodaj": "brak dodania szablonu faktury cyklicznej (`uslugi.kartoteka.dodaj_szablon`)",
-    "faktury cykliczne wznow": "brak wznowienia szablonu faktury cyklicznej (`uslugi.kartoteka.wznow_szablon`)",
-    "faktury cykliczne zatrzymaj": "brak zatrzymania szablonu faktury cyklicznej (`uslugi.kartoteka.zatrzymaj_szablon`)",
-    "kontrahenci dodaj": "brak dodania kontrahenta (`uslugi.kontrahenci.zapisz_kontrahenta`)",
-    "ksiegi ksiega": "brak eksportu księgi głównej do pliku (`uslugi.ksiegi.eksportuj_ksiege_glowna`)",
-    "ksiegi obroty": "brak eksportu zestawienia obrotów i sald do pliku (`uslugi.ksiegi.eksportuj_zestawienie`)",
-    "place pit4r zbuduj": "brak zapisu XML PIT-4R do wskazanego pliku; okno zapisuje tylko do katalogu programu (`place pit4r zapisz`)",
-    "place pit8ar zbuduj": "brak zapisu XML PIT-8AR do wskazanego pliku; okno zapisuje tylko do katalogu programu (`place pit8ar zapisz`)",
-    "podatki pit36": "brak zapisu wydruku PIT-36 (`uslugi.podatki.zapisz_wydruk_pit36`)",
-    "podatki pit36l": "brak zapisu wydruku PIT-36L jako pliku; w oknie jest tylko XML (`podatki pit36l-xml`)",
-    "podatki zaliczka": "brak zapisu wydruku deklaracji zaliczkowej (`podatki.deklaracja.generuj_wydruk`) w oknie",
-    "pozycje aktywuj": "brak aktywacji pozycji kartoteki (`uslugi.kartoteka.zmien_stan_pozycji`)",
-    "pozycje cena": "brak ustawienia ceny pozycji kartoteki (`uslugi.kartoteka.ustaw_cene`)",
-    "pozycje dezaktywuj": "brak dezaktywacji pozycji kartoteki (`uslugi.kartoteka.zmien_stan_pozycji`)",
-    "pozycje dodaj": "brak dodania pozycji do kartoteki (`uslugi.kartoteka.dodaj_pozycje`)",
-    "umowy dodaj": "brak dodania umowy (`uslugi.umowy.dodaj_umowe`)",
-    "umowy zamknij": "brak zamknięcia umowy (`uslugi.umowy.zamknij_umowe`)",
-    "wyposazenie dodaj": "brak dodania wyposażenia (`uslugi.wyposazenie.dodaj`)",
-    "jpk zamknij-probe": "brak zamknięcia nierozstrzygniętej próby wysyłki JPK jako odrzuconej (`uslugi.jpk.zamknij_probe_odrzucona`)",
 }

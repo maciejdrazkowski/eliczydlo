@@ -138,3 +138,38 @@ def test_wydruk_bez_okresu_to_odmowa_bez_pliku(klient, konto, csrf_sesji, ustawi
     assert odp.status_code == 409 and "Nie ma żadnego okresu obrotowego" in odp.text
     assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "sprawozdanie").exists()
     assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("zapisz_zestawienie_obrotow_csv")
+def test_zestawienie_obrotow_csv_zapisuje_plik_i_oddaje_go_do_pobrania(
+    klient, csrf_sesji, konto, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    odp = klient.post(
+        "/ksiegi/obroty-salda/csv", data={"csrf": csrf_sesji, "token_operacji": TOKEN}
+    )
+    assert odp.status_code == 200, odp.text
+    plik = max(ustawienia.cfg.sciezka("eksport").iterdir(), key=lambda p: p.stat().st_mtime)
+    assert plik.name in odp.headers["content-disposition"]
+    assert odp.content == plik.read_bytes()
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("zapisz_ksiege_glowna_csv")
+def test_ksiega_konta_csv_bez_numeru_i_z_nieistniejacym_kontem_nie_zapisuje_pliku(
+    klient, csrf_sesji, konto, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    eksport = ustawienia.cfg.sciezka("eksport")
+    przed = sorted(eksport.iterdir()) if eksport.exists() else []
+    assert klient.post(
+        "/ksiegi/obroty-salda/ksiega-csv",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "konto": "  "},
+    ).status_code == 400
+    odp = klient.post(
+        "/ksiegi/obroty-salda/ksiega-csv",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "konto": "99999"},
+    )
+    assert odp.status_code == 409
+    assert (sorted(eksport.iterdir()) if eksport.exists() else []) == przed

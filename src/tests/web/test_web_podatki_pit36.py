@@ -135,3 +135,15 @@ def test_plik_xml_pit36_przechodzi_xsd_i_pokazuje_wydruk(klient, csrf_sesji, ust
     tekst = tekst_strony(odp)
     assert "2026-pit36.xml" in tekst
     assert "Podatek należny (poz. 306)" in tekst
+
+
+@pokrywa_mutacje("zapisz_wydruk_pit36")
+def test_wydruk_pit36_zapisuje_plik_i_oddaje_go_do_pobrania(klient, csrf_sesji, ustawienia, skala):
+    odp = _post(klient, csrf_sesji, "/podatki/wydruk-pit36", token="pit36-wydruk-0001", rok="2026")
+
+    assert odp.status_code == 200, odp.text
+    assert "2026-pit36.md" in odp.headers["content-disposition"]
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.md"
+    assert plik.exists()
+    assert odp.content == plik.read_bytes()
+    assert b"PIT-36" in odp.content

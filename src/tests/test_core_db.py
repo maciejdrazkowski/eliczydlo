@@ -236,9 +236,13 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0228_postepowanie_podatkowe",
         "0229_status_vat_dostawcy_na_dzien",
         "0230_decyzja_organu",
+        "0231_vat_metoda_kasowa",
+        "0232_zaplata_mpp_wyciag",
         "0234_identyfikator_zbiorczy",
         "0236_zasilek_macierzynski_art31_fep",
         "0238_vat_rr",
+        "0239_vat_kasowy_zakup",
+        "0244_vat_rr_koszt_przy_wystawieniu",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 

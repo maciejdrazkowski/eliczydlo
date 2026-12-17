@@ -412,6 +412,7 @@ def _strona(
             "zaliczka": operacje.nowy_token(),
             "skladka": operacje.nowy_token(),
             "pit36l": operacje.nowy_token(),
+            "pit36": operacje.nowy_token(),
         },
     }
     return strona_ekranu(request, kon, "podatki/podatki.html", kontekst, status=status)
@@ -534,6 +535,21 @@ def wydruk_pit36l(request: Request, rok: str = Form(""), token_operacji: str = F
         sciezka = wykonaj_lub_409(
             lambda: polecenia.zapisz_wydruk_pit36l(
                 kon.cfg, kon.conn, rok_wydruku, kontekst=kon.kontekst(f"strona: wydruk PIT-36L za {rok_wydruku}")
+            )
+        )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/podatki/wydruk-pit36")
+def wydruk_pit36(request: Request, rok: str = Form(""), token_operacji: str = Form("")) -> Response:
+    rok_wydruku = rok_z_napisu(rok or None, 0)
+    if rok_wydruku == 0:
+        raise HTTPException(status_code=400, detail="Brak roku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.zapisz_wydruk_pit36(
+                kon.cfg, kon.conn, rok_wydruku, kontekst=kon.kontekst(f"strona: wydruk PIT-36 za {rok_wydruku}")
             )
         )
         return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
@@ -722,6 +738,7 @@ def _strona_pit36(
         "dane": dane,
         "token_pit36_xml": operacje.nowy_token(),
         "token_pit36_dane": operacje.nowy_token(),
+        "tokeny_wydrukow": {"pit36": operacje.nowy_token()},
         "powrot": "/podatki?" + urlencode({"karta": "roczne", "rok": str(rok)}),
     }
     return strona_ekranu(request, kon, "podatki/pit36.html", kontekst, status=status)

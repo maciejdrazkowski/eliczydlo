@@ -13,10 +13,17 @@ import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 
-from eliczydlo.gui.dialogi_ksef import _kategorie_leasingu, _wybor_stawek_vat
+from eliczydlo.gui.dialogi_ksef import (
+    _combo_odliczenia_importu,
+    _kategorie_leasingu,
+    _wybor_stawek_vat,
+)
 from eliczydlo.gui.dialogi_srodki_trwale import PrzyjmijSrodekDialog
 from eliczydlo.gui.screens.cit import _brak_profilu
+from eliczydlo.gui.screens.kartoteka_placowa import _kup_wybory
+from eliczydlo.gui.screens.lista_plac import _DodajPozycjeDialog
 from eliczydlo.gui.screens.profile_podatkowe import _formy_opodatkowania
+from eliczydlo.gui.screens.vat_ue import _formularz
 from eliczydlo.podatki import rejestr_regul
 
 pytestmark = pytest.mark.gui
@@ -58,3 +65,48 @@ def test_kategoria_samochodu_srodka_trwalego_z_rejestru(qtbot, monkeypatch):
     okno = PrzyjmijSrodekDialog()
     qtbot.addWidget(okno)
     assert okno._kategoria.itemText(3) == "lit. c: CO2 od 50 g/km, 120 000 zł"
+
+
+def _etykiety(combo) -> dict:
+    return {combo.itemData(i): combo.itemText(i) for i in range(combo.count())}
+
+
+def test_pojazd_w_imporcie_uslug_z_rejestru(qtbot, monkeypatch):
+    _podmien_wartosc(monkeypatch, rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, Decimal("0.3"))
+    combo = _combo_odliczenia_importu()
+    qtbot.addWidget(combo)
+    assert _etykiety(combo)["pojazd-50"] == "pojazd 30 % (art. 86a)"
+
+
+def test_stawka_5_proc_na_wyborze_z_rejestru(monkeypatch):
+    assert _wybor_stawek_vat(DZIS)[3] == ("5", "5 %")
+    _podmien_wartosc(monkeypatch, rejestr_regul.VAT_STAWKA_OBNIZONA_5, Decimal("0.03"))
+    assert _wybor_stawek_vat(DZIS)[3] == ("3", "3 %")
+
+
+def test_stawki_i_pojazd_w_vat_ue_z_rejestru(qtbot, monkeypatch):
+    _podmien_wartosc(monkeypatch, rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, Decimal("0.3"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.VAT_STAWKA_OBNIZONA_5, Decimal("0.03"))
+    formularz = _formularz((), stawka=True, odliczenie=True)
+    qtbot.addWidget(formularz.widget)
+    assert [formularz.stawka.itemText(i) for i in range(formularz.stawka.count())] == ["23", "8", "3"]
+    assert _etykiety(formularz.odliczenie)["pojazd-50"] == "pojazd 30 % (art. 86a)"
+
+
+def test_kup_w_kartotece_placowej_z_rejestru(monkeypatch):
+    _podmien_wartosc(monkeypatch, rejestr_regul.KUP_PROCENT_ZLECENIA, Decimal("0.25"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.KUP_PROCENT_TWORCA, Decimal("0.4"))
+    etykiety = dict(_kup_wybory(DZIS))
+    assert etykiety["procent20"] == "25% (zlecenie, dzieło)"
+    assert etykiety["tworca"] == "40% z praw autorskich (twórca)"
+
+
+def test_samochod_na_liscie_plac_z_rejestru(qtbot, monkeypatch):
+    _podmien_wartosc(monkeypatch, rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, Decimal("300.00"))
+    _podmien_wartosc(monkeypatch, rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE, Decimal("500.00"))
+    okno = _DodajPozycjeDialog(())
+    qtbot.addWidget(okno)
+    etykiety = _etykiety(okno._samochod)
+    assert etykiety["do_60kw"] == "do 60 kW (300 zł miesięcznie)"
+    assert etykiety["powyzej_60kw"] == "powyżej 60 kW (500 zł miesięcznie)"
+    assert etykiety["elektryczny"] == "elektryczny albo wodorowy (300 zł)"
