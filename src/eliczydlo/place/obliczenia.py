@@ -292,6 +292,13 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
+def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal) -> bool:
+    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie albo dzieło, którego
+    należność nie przekracza progu z rejestru. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
+    zapisanych kwot, więc zmiana progu działa w obu miejscach tak samo."""
+    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= prog
+
+
 def natura_samochodu(
     stawki: Stawki, silnik: str, dni: int | None, odplatnosc: Decimal = ZERO
 ) -> Decimal:

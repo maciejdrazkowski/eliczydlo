@@ -288,8 +288,8 @@ def okres_obejmujacy_miesiac(conn: sqlite3.Connection, miesiac: date) -> OkresWs
 def skladka_zdrowotna_za_miesiac(conn: sqlite3.Connection, miesiac: date) -> SkladkaWspolnika | None:
     """Składka zdrowotna wspólnika za miesiąc (art. 81 ust. 2za): 9 % z 100 % przeciętnego
     wynagrodzenia z IV kwartału roku poprzedniego, zaokrąglone do grosza. Składka jest odrębna
-    od zdrowotnej JDG. Brak okresu w miesiącu to `None`; brak kwoty na rok to odmowa z
-    `ryczalt.brak_przecietnego_wynagrodzenia`."""
+    od zdrowotnej JDG. Brak okresu w miesiącu to `None`; brak kwoty na rok to odmowa
+    `podatki.brak_reguly` z kluczem rejestru."""
     if okres_obejmujacy_miesiac(conn, miesiac) is None:
         return None
     pierwszy = miesiac.replace(day=1)

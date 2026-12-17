@@ -856,6 +856,19 @@ class ZaliczkaKwartalnaRyczaltu:
     tytul_przelewu: str
 
 
+def miesiac_pierwszego_przychodu(conn: sqlite3.Connection, *, rok: int) -> str | None:
+    """Miesiąc ('RRRR-MM') pierwszego przychodu w ewidencji ryczałtu w `rok` albo `None`, gdy
+    ewidencja nie ma w tym roku żadnego wpisu. Korekty (`korygowany_id`) nie są przychodem pierwszym."""
+    wiersz = conn.execute(
+        "SELECT MIN(data_uzyskania) FROM ryczalt_przychod "
+        "WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ?",
+        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return str(wiersz[0])[:7]
+
+
 def _termin_zaliczki_kwartalnej(rok: int, kwartal: int) -> date:
     """Do 20. dnia miesiąca po kwartale; za ostatni kwartał roku do 20 stycznia następnego roku (art. 21 ust. 1a)."""
     if kwartal == 4:

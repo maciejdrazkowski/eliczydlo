@@ -236,7 +236,7 @@ class EkranDeklaracjePlace(QWidget):
         karta_pit4r.dodaj(self._werdykt_wyniku)
         karta_pit4r.dodaj(self._wydruk)
 
-        karta_pit8ar = Karta("PIT-8AR (płatnik, wiersze 14–17)")
+        karta_pit8ar = Karta("PIT-8AR (płatnik, wiersze 6 i 14–17)")
         karta_pit8ar.dodaj(_owin(pasek_pit8ar))
         karta_pit8ar.dodaj(self._werdykt_pit8ar)
         karta_pit8ar.dodaj(self._wydruk_pit8ar)
@@ -488,7 +488,7 @@ class EkranDeklaracjePlace(QWidget):
         if rok is None:
             return
         wiersz, ok = QInputDialog.getText(
-            self, "Wpisz przychód PIT-8AR", "Wiersz wzoru (14, 15, 16 albo 17):"
+            self, "Wpisz przychód PIT-8AR", "Wiersz wzoru (6, 14, 15, 16 albo 17):"
         )
         if not ok:
             return
