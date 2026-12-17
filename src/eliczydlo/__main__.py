@@ -9869,12 +9869,13 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
         if args.sme_polecenie == "kurs":
             uslugi_sme.zapisz_kurs_euro(
                 conn,
-                dzien=data.fromisoformat(args.dzien),
+                rok=args.rok,
+                dzien_kursu=data.fromisoformat(args.dzien),
                 kurs=uslugi_sme.kurs_z_tekstu(args.kurs),
-                tabela=args.tabela,
-                kontekst=_kontekst(cfg, f"sme kurs {args.dzien}"),
+                zrodlo=args.zrodlo,
+                kontekst=_kontekst(cfg, f"sme kurs {args.rok}"),
             )
-            print(f"Zapisano kurs euro {args.kurs} z dnia {args.dzien} (tabela {args.tabela}).")
+            print(f"Zapisano kurs euro EBC {args.kurs} na rok {args.rok} (dzień kursu {args.dzien}).")
             return 0
         sciezka = uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=args.rok, kwartal=args.kwartal)
         print(f"Informacja kwartalna SME zapisana w pliku: {sciezka}")
@@ -15601,12 +15602,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     sme_sub.add_parser("pokaz", help="wypisz numer EX i państwa")
     sme_kurs_parser = sme_sub.add_parser(
-        "kurs", help="zapisz kurs euro NBP ogłoszony danego dnia (przelicza faktury do limitu SME)"
+        "kurs",
+        help="zapisz kurs euro EBC roku (z pierwszego dnia roku), którym przelicza się limit SME",
     )
-    sme_kurs_parser.add_argument("--dzien", required=True, metavar="RRRR-MM-DD")
-    sme_kurs_parser.add_argument("--kurs", required=True, metavar="KURS", help="np. 4,2500")
+    sme_kurs_parser.add_argument("--rok", required=True, type=int)
     sme_kurs_parser.add_argument(
-        "--tabela", required=True, metavar="NUMER", help="numer tabeli NBP, np. 245/A/NBP/2026"
+        "--kurs", required=True, metavar="KURS", help="kurs EUR/PLN EBC, np. 4,2500"
+    )
+    sme_kurs_parser.add_argument(
+        "--dzien", required=True, metavar="RRRR-MM-DD",
+        help="dzień ogłoszenia kursu: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował",
+    )
+    sme_kurs_parser.add_argument(
+        "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC EUR/PLN z 4.01.2027”"
     )
     sme_informacja_parser = sme_sub.add_parser(
         "informacja", help="przygotuj informację kwartalną (art. 113b ust. 15) do pliku w eksporcie"

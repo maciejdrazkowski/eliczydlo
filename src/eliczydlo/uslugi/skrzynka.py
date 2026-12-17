@@ -3222,7 +3222,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                     tytul=f"Informacja kwartalna SME za {kwartal}. kwartał {rok} r.",
                     zdanie=(
                         "Składa się ją przez e-Urząd Skarbowy z obrotami per państwo (art. 113b ust. 14 i 15). "
-                        "Termin to ostatni dzień miesiąca po kwartale i nie przesuwa się na dzień roboczy."
+                        "Termin to ostatni dzień miesiąca po kwartale; gdy wypada w dzień wolny, przechodzi na najbliższy dzień roboczy (art. 113b ust. 14 pkt 1)."
                     ),
                     termin=termin_kw,
                     termin_tekst=termin_kw.strftime("%d.%m.%Y"),

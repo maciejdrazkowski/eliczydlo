@@ -1,14 +1,15 @@
 """Zwolnienie z VAT w innym państwie UE: procedura SME (art. 113b ustawy o VAT).
 
 Człowiek wpisuje numer EX nadany przez naczelnika urzędu skarbowego (art. 113b ust. 4 pkt 1),
-państwa, w których z niego korzysta, i kurs euro z tabeli NBP. Z tego program liczy:
+państwa, w których z niego korzysta, i kurs euro EBC roku (art. 113a ust. 8 w zw. z art. 113b
+ust. 21). Z tego program liczy:
 
 - roczny obrót na terytorium UE z faktur sprzedaży: nabywcom z Polski i z państw UE, w euro.
   Limit 100 000 euro w poprzednim i w bieżącym roku (art. 113a ust. 1 pkt 1, na który odsyła
   art. 113b ust. 1). Kraj nabywcy przesądza o miejscu świadczenia, bo faktura niesie kraj
-  nabywcy, a nie miejsce czynności,
+  nabywcy, a nie miejsce czynności. Złotówki przelicza się kursem euro EBC roku sprzedaży,
 - odmowę faktury ze zwolnieniem SME, gdy brakuje numeru EX, państwa nie ma na liście, numer
-  jeszcze nie obowiązuje albo sprzedaż przekracza limit od dnia tej sprzedaży,
+  jeszcze nie obowiązuje albo sprzedaż przekracza limit od dnia tej sprzedaży (art. 113a ust. 7),
 - informację kwartalną (art. 113b ust. 14 i 15) i termin jej złożenia.
 
 Zwolnienie w innym państwie dotyczy tylko sprzedaży, którą to państwo opodatkowuje. Adnotację
@@ -34,7 +35,8 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.terminarz.swieta import dzien_roboczy_numer, ostatni_dzien_roboczy_przed
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
+from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
@@ -54,10 +56,11 @@ __all__ = [
     "limit_roku",
     "przekroczenie",
     "suma_roku",
+    "termin_nominalny_informacji",
     "termin_informacji_kwartalnej",
-    "zapisz_wydruk_informacji",
     "termin_przekroczenia",
     "zapisz_kurs_euro",
+    "zapisz_wydruk_informacji",
     "zapisz_zwolnienie",
     "zastosuj_zwolnienie",
     "zwolnienie",
@@ -123,6 +126,7 @@ class InformacjaKwartalna:
     numer_ex: str
     obroty: tuple[tuple[str, Decimal], ...]
     termin: date
+    termin_nominalny: date
 
     @property
     def razem(self) -> Decimal:
@@ -134,8 +138,13 @@ class InformacjaKwartalna:
             f"Informacja kwartalna SME za {self.kwartal}. kwartał {self.rok} r.",
             f"Numer identyfikacyjny EX: {self.numer_ex}",
             f"Termin złożenia: {self.termin.strftime('%d.%m.%Y')} (art. 113b ust. 14 pkt 1 ustawy o VAT)",
-            "Obroty w euro per państwo (art. 113b ust. 15):",
         ]
+        if self.termin != self.termin_nominalny:
+            linie.append(
+                f"  ostatni dzień terminu {self.termin_nominalny.strftime('%d.%m.%Y')} przypada na dzień wolny, "
+                "więc termin przechodzi na najbliższy dzień roboczy"
+            )
+        linie.append("Obroty w euro per państwo (art. 113b ust. 15):")
         if not self.obroty:
             linie.append("  brak sprzedaży w kwartale")
         for kraj, eur in self.obroty:
@@ -215,44 +224,54 @@ def zapisz_zwolnienie(
     return Zwolnienie(numer_ex=numer, panstwa=tuple(kody), od=od)
 
 
-def kurs_euro(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
-    """Kurs euro NBP ogłoszony `dzien`, albo `None`, gdy nikt go nie wpisał."""
-    wiersz = conn.execute("SELECT kurs FROM kurs_euro_sme WHERE dzien = ?", (dzien.isoformat(),)).fetchone()
+def kurs_euro(conn: sqlite3.Connection, rok: int) -> Decimal | None:
+    """Kurs euro EBC roku `rok`, albo `None`, gdy nikt go nie wpisał."""
+    wiersz = conn.execute("SELECT kurs FROM kurs_euro_sme WHERE rok = ?", (rok,)).fetchone()
     return None if wiersz is None else Decimal(wiersz[0])
 
 
 def zapisz_kurs_euro(
     conn: sqlite3.Connection,
     *,
-    dzien: date,
+    rok: int,
+    dzien_kursu: date,
     kurs: Decimal,
-    tabela: str,
+    zrodlo: str,
     kontekst: Kontekst,
 ) -> None:
-    """Zapisuje kurs euro z tabeli NBP ogłoszonej `dzien`. Kurs na dany dzień jest niezmienny:
-    wpis z przeliczonymi już fakturami nie może się zmienić po cichu."""
+    """Zapisuje kurs euro EBC roku `rok`, ogłoszony `dzien_kursu`: pierwszy dzień roku albo najbliższy,
+    w którym EBC go opublikował. Kurs roku jest niezmienny, bo wpływa na przeliczone faktury."""
     if kurs <= 0:
         raise NieprawidloweDaneError("Kurs euro musi być dodatni.")
-    if not tabela.strip():
-        raise NieprawidloweDaneError("Podaj numer tabeli NBP, z której wzięto kurs (np. 245/A/NBP/2026).")
-    if kurs_euro(conn, dzien) is not None:
+    if dzien_kursu.year != rok:
         raise NieprawidloweDaneError(
-            f"Kurs euro na dzień {dzien.strftime('%d.%m.%Y')} już jest. Kursu zapisanego nie zmienia się, "
-            "bo wpływa na przeliczone faktury."
+            f"Kurs EBC z {dzien_kursu.strftime('%d.%m.%Y')} nie jest kursem roku {rok}. Podaj dzień z roku {rok}: "
+            "pierwszy dzień roku albo najbliższy, w którym EBC go opublikował."
+        )
+    if not zrodlo.strip():
+        raise NieprawidloweDaneError("Podaj źródło kursu, np. „kurs EBC EUR/PLN z 4.01.2027”.")
+    if kurs_euro(conn, rok) is not None:
+        raise NieprawidloweDaneError(
+            f"Kurs euro EBC na rok {rok} już jest. Kursu roku nie zmienia się, bo wpływa na przeliczone faktury."
         )
     with operacja(conn, kontekst):
         with transakcja(conn):
             conn.execute(
-                "INSERT INTO kurs_euro_sme (dzien, kurs, tabela) VALUES (?, ?, ?)",
-                (dzien.isoformat(), format(kurs, "f"), tabela.strip()),
+                "INSERT INTO kurs_euro_sme (rok, kurs, dzien_kursu, zrodlo) VALUES (?, ?, ?, ?)",
+                (rok, format(kurs, "f"), dzien_kursu.isoformat(), zrodlo.strip()),
             )
             dziennik.zapisz(
                 conn,
                 operacja="kurs_euro_sme_zapisany",
                 encja="kurs_euro_sme",
-                dane_po={"dzien": dzien.isoformat(), "kurs": format(kurs, "f"), "tabela": tabela.strip()},
+                encja_id=rok,
+                dane_po={
+                    "rok": rok,
+                    "kurs": format(kurs, "f"),
+                    "dzien_kursu": dzien_kursu.isoformat(),
+                    "zrodlo": zrodlo.strip(),
+                },
             )
-
 
 def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int) -> Path:
     """Zapisuje do katalogu eksportu treść informacji kwartalnej (art. 113b ust. 15) i zwraca jej
@@ -266,7 +285,7 @@ def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok
 
 def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, netto: Decimal, netto_pln: Decimal | None) -> Decimal:
     """Wartość netto faktury w euro. Waluta euro idzie wprost, złotówki i inne waluty przez kurs
-    euro z dnia ogłoszenia poprzedzającego sprzedaż (art. 31a ust. 1 ustawy o VAT)."""
+    euro EBC roku sprzedaży (art. 113a ust. 8 w zw. z art. 113b ust. 21 ustawy o VAT)."""
     if waluta == "EUR":
         return netto.quantize(_GROSZ, ROUND_HALF_UP)
     pln = netto if waluta == "PLN" else netto_pln
@@ -275,13 +294,13 @@ def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, nett
             f"Faktura {numer} w walucie {waluta} nie ma wartości w złotych, więc nie da się jej policzyć "
             "w euro do limitu SME."
         )
-    dzien_kursu = ostatni_dzien_roboczy_przed(dzien)
-    kurs = kurs_euro(conn, dzien_kursu)
+    kurs = kurs_euro(conn, dzien.year)
     if kurs is None:
         raise NieprawidloweDaneError(
-            f"Brak kursu euro z dnia {dzien_kursu.strftime('%d.%m.%Y')}, potrzebnego do przeliczenia faktury "
-            f"{numer} na euro (limit SME). CO ZROBIĆ: przepisz kurs średni NBP z tej daty i zapisz go: "
-            f"sme kurs --dzien {dzien_kursu.isoformat()} --kurs KURS --tabela NUMER_TABELI."
+            f"Brak kursu euro EBC na rok {dzien.year}, potrzebnego do przeliczenia faktury {numer} na euro "
+            f"(limit SME). CO ZROBIĆ: wpisz kurs EBC z pierwszego dnia roku {dzien.year} (albo najbliższego, "
+            f"w którym EBC go opublikował): sme kurs --rok {dzien.year} --kurs KURS --dzien RRRR-MM-DD "
+            "--zrodlo OPIS_ZRODLA."
         )
     return (pln / kurs).quantize(_GROSZ, ROUND_HALF_UP)
 
@@ -349,20 +368,29 @@ def przekroczenie(conn: sqlite3.Connection, rok: int) -> Przekroczenie | None:
 
 
 def termin_przekroczenia(dzien: date) -> date:
-    """Termin informacji kwartalnej po przekroczeniu limitu: 15 dni roboczych od dnia przekroczenia
-    (art. 113b ust. 17), bez przesunięcia z soboty i święta, bo ust. 17 tak nie każe."""
+    """Termin informacji kwartalnej po przekroczeniu limitu: 15 dni roboczych liczonych od dnia
+    przekroczenia (art. 113b ust. 17). Dzień przekroczenia się nie liczy, więc wynik to dzień roboczy."""
     return dzien_roboczy_numer(dzien, int(rejestr_regul.wartosc(rejestr_regul.SME_DNI_INFORMACJI_PO_PRZEKROCZENIU, dzien)))
 
 
-def termin_informacji_kwartalnej(rok: int, kwartal: int) -> date:
-    """Ostatni dzień miesiąca po kwartale (art. 113b ust. 14 pkt 1). Termin nie przesuwa się na dzień
-    roboczy: gdy wypada w sobotę albo święto, pozostaje tym dniem."""
+def termin_nominalny_informacji(rok: int, kwartal: int) -> date:
+    """Ostatni dzień miesiąca po kwartale. „W terminie miesiąca od końca kwartału” to termin miesięczny
+    liczony od pierwszego dnia po kwartale (art. 113b ust. 14 pkt 1 w zw. z art. 111 § 1 i 115 § 3
+    Ordynacji podatkowej). Może wypaść w dzień wolny."""
     if kwartal not in (1, 2, 3, 4):
         raise NieprawidloweDaneError(f"Kwartał {kwartal} nie istnieje: podaj 1, 2, 3 albo 4.")
     miesiac = 3 * kwartal + 1
     rok_terminu = rok + 1 if miesiac > 12 else rok
     miesiac = 1 if miesiac > 12 else miesiac
     return date(rok_terminu, miesiac, calendar.monthrange(rok_terminu, miesiac)[1])
+
+
+def termin_informacji_kwartalnej(rok: int, kwartal: int) -> date:
+    """Termin złożenia informacji kwartalnej. Gdy ostatni dzień terminu przypada na sobotę, niedzielę
+    albo dzień ustawowo wolny, termin przechodzi na najbliższy dzień roboczy: art. 113b ust. 14 pkt 1
+    („termin ten upływa również, gdy ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny
+    od pracy”), tak jak art. 12 § 5 Ordynacji podatkowej (`terminarz.model.przesun_na_dzien_roboczy`)."""
+    return przesun_na_dzien_roboczy(termin_nominalny_informacji(rok, kwartal))
 
 
 def granice_kwartalu(rok: int, kwartal: int) -> tuple[date, date]:
@@ -391,6 +419,7 @@ def informacja_kwartalna(conn: sqlite3.Connection, *, rok: int, kwartal: int) ->
         numer_ex=zw.numer_ex,
         obroty=tuple(sorted((k, v.quantize(_GROSZ, ROUND_HALF_UP)) for k, v in obroty.items())),
         termin=termin_informacji_kwartalnej(rok, kwartal),
+        termin_nominalny=termin_nominalny_informacji(rok, kwartal),
     )
 
 

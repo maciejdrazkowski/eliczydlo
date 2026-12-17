@@ -9296,13 +9296,16 @@ def zapisz_zwolnienie_sme(
 def zapisz_kurs_euro_sme(
     conn: sqlite3.Connection,
     *,
-    dzien: date,
+    rok: int,
+    dzien_kursu: date,
     kurs: Decimal,
-    tabela: str,
+    zrodlo: str,
     kontekst: Kontekst,
 ) -> None:
-    """Zapisuje kurs euro NBP ogłoszony `dzien`, którym przelicza się faktury do limitu SME."""
-    uslugi_sme.zapisz_kurs_euro(conn, dzien=dzien, kurs=kurs, tabela=tabela, kontekst=kontekst)
+    """Zapisuje kurs euro EBC roku `rok`, którym przelicza się złotówki na euro przy limicie SME."""
+    uslugi_sme.zapisz_kurs_euro(
+        conn, rok=rok, dzien_kursu=dzien_kursu, kurs=kurs, zrodlo=zrodlo, kontekst=kontekst
+    )
 
 
 def wydruk_informacji_sme(

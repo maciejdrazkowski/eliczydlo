@@ -2783,8 +2783,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 113a ust. 1 pkt 1 ustawy o VAT, na który odsyła art. 113b ust. 1 (tekst jednolity "
             "Dz.U. 2026 poz. 1263): roczny obrót na terytorium UE nie przekroczył w poprzednim ani "
             "bieżącym roku podatkowym 100 000 euro. Nowelizacja Dz.U. 2026 poz. 1270 zmieniła w art. 113a "
-            "ust. 1 pkt 2 tylko odesłanie do art. 113 (od 1.01.2027), kwoty z pkt 1 nie ruszyła. "
-            "Sprawdzone 17.12.2026"
+            "ust. 1 pkt 2 tylko odesłanie do art. 113 (od 1.01.2027), kwoty z pkt 1 nie ruszyła."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(
@@ -2800,7 +2799,7 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 113b ust. 17 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): po przekroczeniu "
             "100 000 euro podatnik w terminie 15 dni roboczych od dnia przekroczenia składa informację "
-            "kwartalną za okres od początku kwartału do dnia przekroczenia. Sprawdzone 17.12.2026"
+            "kwartalną za okres od początku kwartału do dnia przekroczenia."
         ),
         zakres=ZAKRES_TERMINY,
         podstawy=(Podstawa("DU/2004/535", "art. 113b ust. 17"),),
