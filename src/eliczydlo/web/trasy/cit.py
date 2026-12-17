@@ -123,7 +123,16 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "okresy": [{"id": str(o.okres_id), "etykieta": o.etykieta} for o in okresy],
         "miesiac": miesiac or "",
         "okres_id": "" if okres_id is None else str(okres_id),
-        "token_nkup": operacje.nowy_token(),
+        "token_profil_ustal": operacje.nowy_token(),
+        "token_roznica": operacje.nowy_token(),
+        "token_roznica_usun": operacje.nowy_token(),
+        "wybory_statusu": list(polecenia.WYBORY_STATUSU_CIT.items()),
+        "wybory_zaliczek": list(polecenia.WYBORY_ZALICZEK_CIT.items()),
+        "wybory_rodzaju": list(polecenia.WYBORY_RODZAJU_ROZNICY_CIT.items()),
+        "korekty_do_usuniecia": [
+            {"id": str(r.id), "etykieta": f"nr {r.id}: {r.rodzaj}, {r.kwota} zł, ujmowano {r.data_ujecia}"}
+            for r in roznice.wiersze
+        ],
         "token_nkup_samochodu": operacje.nowy_token(),
         "token_zle_dlugi": operacje.nowy_token(),
         "zle_dlugi": [
@@ -222,20 +231,66 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     return widok, status
 
 
-@router.post("/cit/roznica/nkup")
-def dodaj_nkup(
+def _odpowiedz_zapisu(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
+    """Wynik zapisu z formularza tej strony. Odmowa usługi to 409 bez zapisu: fragment `_wynik.html`
+    pokazuje ją pod formularzem, a `htmx:beforeSwap` w `ui.js` podmienia takie odpowiedzi. Sukces
+    odświeża widok, żeby lista pokazała nowy stan bez klikania."""
+    odpowiedz = odpowiedz_wyniku(request, tytul, wynik, stan, odswiez_widok=True)
+    if "blad" in wynik and stan == "wykonano":
+        odpowiedz.status_code = 409
+    return odpowiedz
+
+
+@router.post("/cit/profil/ustal")
+def ustal_profil(
+    request: Request,
+    token_operacji: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    status_podatnika: str = Form(""),
+    czestotliwosc_zaliczek: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Kartoteka podatkowa spółki od wskazanego dnia. Ta sama funkcja co CLI `cit profil ustal` i okno.
+    Brak daty, wyboru albo podstawy odmawia usługa; strona nie wpisuje wartości domyślnej."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_profilu = polecenia.ustal_profil_cit(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: kartoteka CIT od {obowiazuje_od or 'brak daty'}"),
+                obowiazuje_od_tekst=obowiazuje_od,
+                status_podatnika=status_podatnika,
+                czestotliwosc_zaliczek=czestotliwosc_zaliczek,
+                podstawa=podstawa,
+            )
+            return {
+                "tekst": f"Kartoteka podatkowa zapisana (nr {id_profilu}). Poprzednia, jeśli była, "
+                "została zamknięta dniem poprzedzającym."
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit_profil_ustal", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_zapisu(request, "Kartoteka podatkowa", wynik, stan)
+
+
+@router.post("/cit/roznica/dodaj")
+def dodaj_roznice(
     request: Request,
     token_operacji: str = Form(""),
     okres_id: str = Form(""),
+    rodzaj: str = Form(""),
     data_ujecia: str = Form(""),
     kwota: str = Form(""),
     opis: str = Form(""),
     podstawa_prawna: str = Form(""),
     dra: str = Form(""),
 ) -> Response:
-    """Ręczny nkup spółki z okresem DRA. Napisy idą wprost do adaptera (ta sama funkcja, co
-    CLI i okno); odmowa usługi (brak DRA, DRA bez listy, DRA z nkup) wraca komunikatem,
-    a ewidencja zostaje bez wiersza."""
+    """Korekta dochodu podatkowego, ta sama funkcja co CLI `cit roznica dodaj` i okno. Napisy idą wprost
+    do adaptera; rodzaj `nkup` wymaga DRA, pozostałe rodzaje go nie przyjmują. Odmowa usługi wraca
+    pod formularzem i nie zostawia wiersza."""
     if not okres_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
     operacje.sprawdz_token(token_operacji)
@@ -243,22 +298,55 @@ def dodaj_nkup(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_roznicy = polecenia.dodaj_nkup_reczny(
+            id_roznicy = polecenia.dodaj_roznice_cit(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst(f"strona: nkup ręczny za DRA {numer_dra or 'brak'}"),
+                kontekst=kon.kontekst(f"strona: korekta dochodu CIT, rodzaj {rodzaj or 'brak'}"),
                 okres_obrotowy_id=int(okres_id),
                 data_tekst=data_ujecia,
+                rodzaj=rodzaj,
                 kwota_tekst=kwota,
                 opis=opis,
                 podstawa_prawna=podstawa_prawna,
-                dra=numer_dra or None,
+                dra=numer_dra,
                 dzisiaj=date.today(),
             )
-            return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
+            if rodzaj == "nkup":
+                return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
+            return {"tekst": f"Ujęto korektę (różnica nr {id_roznicy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit_nkup_reczny", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit_roznica_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
+
+
+@router.post("/cit/roznica/usun")
+def usun_roznice(
+    request: Request,
+    token_operacji: str = Form(""),
+    roznica: str = Form(""),
+) -> Response:
+    """Usunięcie wpisu ewidencji różnic: ta sama funkcja co CLI `cit roznica usun` i okno. Numer bez
+    wiersza to odmowa usługi, nie ciche powodzenie."""
+    if not roznica.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wskaż numer korekty do usunięcia.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_roznice_cit(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: usunięcie korekty nr {roznica}"),
+                roznica_id=int(roznica),
+            )
+            return {"tekst": f"Korekta nr {roznica} usunięta z ewidencji różnic."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit_roznica_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
 
 @router.post("/cit/zle-dlugi/ujmij")

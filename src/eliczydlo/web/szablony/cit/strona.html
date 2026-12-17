@@ -23,6 +23,28 @@
     </form>
     <div id="wynik-art38ae" aria-live="polite"></div>
     {% endif %}
+    <h3>Ustal kartotekę od dnia</h3>
+    <p class="przypis">Kartoteka obowiązuje od wskazanego dnia; poprzednia, jeśli była, zostaje zamknięta dniem wcześniej, a nie nadpisana. Każdą odpowiedź wpisujesz sam: program nie podpowiada daty, statusu, zaliczek ani podstawy.</p>
+    <form method="post" action="/cit/profil/ustal" hx-post="/cit/profil/ustal" hx-target="#wynik-profil-ustal">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_profil_ustal }}">
+      <div class="pole"><label for="profil-od">Obowiązuje od</label>
+      <input type="date" id="profil-od" name="obowiazuje_od" required></div>
+      <div class="pole"><label for="profil-status">Status podatnika</label>
+      <select id="profil-status" name="status_podatnika" required>
+        <option value="">— wybierz —</option>
+        {% for kod, napis in wybory_statusu %}<option value="{{ kod }}">{{ napis }}</option>{% endfor %}
+      </select></div>
+      <div class="pole"><label for="profil-zaliczki">Częstotliwość zaliczek</label>
+      <select id="profil-zaliczki" name="czestotliwosc_zaliczek" required>
+        <option value="">— wybierz —</option>
+        {% for kod, napis in wybory_zaliczek %}<option value="{{ kod }}">{{ napis }}</option>{% endfor %}
+      </select></div>
+      <div class="pole"><label for="profil-podstawa">Podstawa statusu (skąd wiadomo, że spółka ma ten status)</label>
+      <input type="text" id="profil-podstawa" name="podstawa" required></div>
+      <button type="submit">Ustal kartotekę</button>
+    </form>
+    <div id="wynik-profil-ustal" aria-live="polite" data-pokaz-odmowe></div>
     <h3>Historia kartotek</h3>
     {{ tabela(kolumny_historii, historia, "Brak zapisanych kartotek.", "historia-kartotek") }}
   </section>
@@ -36,28 +58,49 @@
     {{ komunikat("uwaga", brak_okresu) }}
     {% endif %}
     {% if okresy %}
-    <h3>Nkup składek płatnika (ręcznie)</h3>
-    <p class="przypis">Nkup wiąże się z okresem DRA. Bez niego, przy DRA bez zatwierdzonej listy płatnika albo przy DRA, za którą nkup już jest, program odmawia i nic nie zapisuje.</p>
-    <form method="post" action="/cit/roznica/nkup" hx-post="/cit/roznica/nkup" hx-target="#wynik-nkup">
+    <h3>Korekta dochodu podatkowego (ręcznie)</h3>
+    <p class="przypis">Rodzaj wybiera drogę. Nkup składek płatnika wiąże się z okresem DRA: bez niego, przy DRA bez zatwierdzonej listy płatnika albo przy DRA, za którą nkup już jest, program odmawia i nic nie zapisuje. Pozostałe rodzaje nie przyjmują DRA.</p>
+    <form method="post" action="/cit/roznica/dodaj" hx-post="/cit/roznica/dodaj" hx-target="#wynik-roznica">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="token_operacji" value="{{ token_nkup }}">
-      <div class="pole"><label for="nkup-okres">Okres obrotowy</label>
-      <select id="nkup-okres" name="okres_id" required>
+      <input type="hidden" name="token_operacji" value="{{ token_roznica }}">
+      <div class="pole"><label for="roznica-okres">Okres obrotowy</label>
+      <select id="roznica-okres" name="okres_id" required>
+        <option value="">— wybierz okres obrotowy —</option>
         {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
       </select></div>
-      <div class="pole"><label for="nkup-data">Data ujęcia</label>
-      <input type="date" id="nkup-data" name="data_ujecia" required></div>
-      <div class="pole"><label for="nkup-kwota">Kwota (zł)</label>
-      <input type="text" id="nkup-kwota" name="kwota" placeholder="np. 1769,70" required></div>
-      <div class="pole"><label for="nkup-opis">Opis</label>
-      <input type="text" id="nkup-opis" name="opis" required></div>
-      <div class="pole"><label for="nkup-podstawa">Podstawa prawna</label>
-      <input type="text" id="nkup-podstawa" name="podstawa_prawna" required></div>
-      <div class="pole"><label for="nkup-dra">Okres DRA (RRRR-MM)</label>
-      <input type="text" id="nkup-dra" name="dra" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM" required></div>
-      <button type="submit">Ujmij nkup</button>
+      <div class="pole"><label for="roznica-rodzaj">Rodzaj</label>
+      <select id="roznica-rodzaj" name="rodzaj" required>
+        <option value="">— wybierz —</option>
+        {% for kod, napis in wybory_rodzaju %}<option value="{{ kod }}">{{ napis }}</option>{% endfor %}
+      </select></div>
+      <div class="pole"><label for="roznica-data">Data ujęcia</label>
+      <input type="date" id="roznica-data" name="data_ujecia" required></div>
+      <div class="pole"><label for="roznica-kwota">Kwota (zł)</label>
+      <input type="text" id="roznica-kwota" name="kwota" placeholder="np. 1769,70" required></div>
+      <div class="pole"><label for="roznica-opis">Opis</label>
+      <input type="text" id="roznica-opis" name="opis" required></div>
+      <div class="pole"><label for="roznica-podstawa">Podstawa prawna</label>
+      <input type="text" id="roznica-podstawa" name="podstawa_prawna" required></div>
+      <div class="pole"><label for="roznica-dra">Okres DRA (RRRR-MM), tylko dla nkup</label>
+      <input type="text" id="roznica-dra" name="dra" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM"></div>
+      <button type="submit">Ujmij korektę</button>
     </form>
-    <div id="wynik-nkup" aria-live="polite"></div>
+    <div id="wynik-roznica" aria-live="polite" data-pokaz-odmowe></div>
+    {% if korekty_do_usuniecia %}
+    <h3>Usunięcie korekty</h3>
+    <p class="przypis">Usunięcie zmienia dochód podatkowy okresu; korektę można dodać ponownie. Po zamknięciu okresu program odmawia.</p>
+    <form method="post" action="/cit/roznica/usun" hx-post="/cit/roznica/usun" hx-target="#wynik-roznica-usun">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_roznica_usun }}">
+      <div class="pole"><label for="roznica-usun">Korekta</label>
+      <select id="roznica-usun" name="roznica" required>
+        <option value="">— wybierz —</option>
+        {% for k in korekty_do_usuniecia %}<option value="{{ k.id }}">{{ k.etykieta }}</option>{% endfor %}
+      </select></div>
+      <button type="submit">Usuń korektę</button>
+    </form>
+    <div id="wynik-roznica-usun" aria-live="polite" data-pokaz-odmowe></div>
+    {% endif %}
     <h3>Ulga na złe długi (art. 18f CIT)</h3>
     <p class="przypis">Rozrachunki z terminem sprzed {{ zle_dlugi_dni }} dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>
     {% if zle_dlugi %}
