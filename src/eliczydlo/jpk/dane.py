@@ -670,7 +670,7 @@ def zbierz(
         "ORDER BY faktura_zakupu_id",
         (okres, json.dumps(sorted(korekty.dopisane))),
     ).fetchall()
-    zakup = []
+    zakup: list[WierszZakupu] = []
     # Wiersze zakupu z WNT przemieszczenia otwierają ewidencję zakupu; lp nadaje się po kolei.
     for wiersz in zakup_przemieszczen:
         zakup.append(replace(wiersz, lp=len(zakup) + 1))

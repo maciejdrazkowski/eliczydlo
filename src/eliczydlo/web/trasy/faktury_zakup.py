@@ -553,7 +553,7 @@ def dodaj_przemieszczenie(
                 data=data.strip(),
                 kraj=kraj.strip(),
                 wartosc=wartosc,
-                nr_vat_ue=nr_vat_ue.strip() or None,
+                nr_vat_ue=nr_vat_ue.strip(),
                 stawka=stawka.strip(),
                 odliczenie=odliczenie.strip(),
                 punkt=punkt.strip(),

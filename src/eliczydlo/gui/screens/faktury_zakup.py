@@ -638,7 +638,7 @@ class EkranFakturyZakupu(QWidget):
             self._pokaz_wynik_wewnetrzny(wynik)
         elif id_polecenia == _POL_PRZEMIESZCZENIE:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Przemieszczenie towaru", wynik.opis)
+            self._pokaz_wynik_przemieszczenia(wynik)
         elif id_polecenia == _POL_CALL_OFF:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -1175,7 +1175,7 @@ class EkranFakturyZakupu(QWidget):
                 data=parametry["data"],
                 kraj=parametry["kraj"],
                 wartosc=parametry["wartosc"],
-                nr_vat_ue=parametry["nr_vat_ue"] or None,
+                nr_vat_ue=parametry["nr_vat_ue"],
                 stawka=parametry["stawka"],
                 odliczenie=parametry["odliczenie"],
                 punkt=parametry["punkt"],
@@ -1204,6 +1204,9 @@ class EkranFakturyZakupu(QWidget):
             ),
             opis="Magazyn call-off (wysyłka do magazynu)",
         )
+
+    def _pokaz_wynik_przemieszczenia(self, wynik) -> None:
+        QMessageBox.information(self, "Przemieszczenie towaru", wynik.opis)
 
     def _pokaz_wynik_wewnetrzny(self, wynik) -> None:
         QMessageBox.information(self, "Dokument wewnętrzny", wynik.opis)

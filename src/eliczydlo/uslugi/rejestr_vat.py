@@ -308,11 +308,11 @@ def zapisz_przemieszczenie(
     data: str,
     kraj: str,
     wartosc: str,
-    nr_vat_ue: str | None = None,
-    stawka: str | None = None,
-    odliczenie: str | None = None,
-    punkt: str | None = None,
-    data_powrotu: str | None = None,
+    nr_vat_ue: str = "",
+    stawka: str = "",
+    odliczenie: str = "",
+    punkt: str = "",
+    data_powrotu: str = "",
 ) -> WynikPrzemieszczenia:
     """Przemieszczenie własnego towaru (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1, wyłączenie z
     art. 13 ust. 4). Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`). Pola
@@ -320,7 +320,7 @@ def zapisz_przemieszczenie(
 
     Odmowy: `rejestr_vat.przemieszczenie` (dane), `NieprawidloweDaneError` (kwota, data)."""
     dzien = _data_przemieszczenia(data, "Data przemieszczenia")
-    powrot = None if not (data_powrotu or "").strip() else _data_przemieszczenia(data_powrotu, "Data powrotu")
+    powrot = None if not data_powrotu.strip() else _data_przemieszczenia(data_powrotu, "Data powrotu")
     kwota = parsuj_kwote(wartosc)
     stawka_wybor = None if not (stawka or "").strip() else stawka.strip()
     if stawka_wybor is not None and stawka_wybor not in rv_przemieszczenia.STAWKI:
@@ -343,7 +343,7 @@ def zapisz_przemieszczenie(
                 data=dzien,
                 kraj=kraj,
                 wartosc=kwota,
-                nr_vat_ue=nr_vat_ue,
+                nr_vat_ue=nr_vat_ue.strip() or None,
                 stawka=stawka_wybor,
                 prawo_do_odliczenia=prawo,
                 punkt=punkt_wybor,

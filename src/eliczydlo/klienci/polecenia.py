@@ -9088,11 +9088,11 @@ def zapisz_przemieszczenie(
     data: str,
     kraj: str,
     wartosc: str,
-    nr_vat_ue: str | None = None,
-    stawka: str | None = None,
-    odliczenie: str | None = None,
-    punkt: str | None = None,
-    data_powrotu: str | None = None,
+    nr_vat_ue: str = "",
+    stawka: str = "",
+    odliczenie: str = "",
+    punkt: str = "",
+    data_powrotu: str = "",
 ) -> uslugi_rejestr_vat.WynikPrzemieszczenia:
     """Przemieszczenie własnego towaru bez faktury (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1,
     wyłączenie z art. 13 ust. 4): ta sama funkcja co `rejestr-vat przemieszczenie` i strona.

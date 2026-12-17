@@ -17190,7 +17190,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kraj", required=True, help="kod ISO państwa UE: przeznaczenia (wdt) albo wysyłki (wnt), np. DE"
     )
     przemieszczenie_parser.add_argument(
-        "--nr-vat-ue", default=None, help="numer VAT UE podatnika w tym państwie z prefiksem, np. DE123456789 (wdt, wnt)"
+        "--nr-vat-ue", default="", help="numer VAT UE podatnika w tym państwie z prefiksem, np. DE123456789 (wdt, wnt)"
     )
     przemieszczenie_parser.add_argument(
         "--wartosc",
@@ -17199,22 +17199,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="cena nabycia towaru albo koszt wytworzenia (art. 29a ust. 3), bez VAT, w złotych",
     )
     przemieszczenie_parser.add_argument(
-        "--stawka", default=None, choices=["23", "8", "5"], help="wnt: stawka krajowa towaru"
+        "--stawka", default="", choices=["23", "8", "5"], help="wnt: stawka krajowa towaru"
     )
     przemieszczenie_parser.add_argument(
         "--odliczenie",
-        default=None,
+        default="",
         choices=["tak", "nie"],
         help="wnt: czy przysługuje pełne prawo do odliczenia VAT z tego nabycia",
     )
     przemieszczenie_parser.add_argument(
         "--punkt",
-        default=None,
+        default="",
         choices=["6", "7", "8"],
         help="wylaczenie: punkt art. 13 ust. 4, na podstawie którego towar nie jest WDT",
     )
     przemieszczenie_parser.add_argument(
-        "--data-powrotu", default=None, metavar="YYYY-MM-DD", help="wylaczenie: dzień powrotu towaru do Polski"
+        "--data-powrotu", default="", metavar="YYYY-MM-DD", help="wylaczenie: dzień powrotu towaru do Polski"
     )
 
     call_off_parser = rejestr_vat_sub.add_parser(
