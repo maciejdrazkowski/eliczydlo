@@ -118,6 +118,7 @@ def odwolaj_pelnomocnictwo(conn: sqlite3.Connection, kontekst: Kontekst, *, wpis
                 f"Pełnomocnictwo nr {wpis_id} odwołano już {odwolane_s}.", kod="ordynacja.juz_odwolane"
             )
         odwolanie = _data(data_odwolania, "Data odwołania")
+        assert od_s is not None  # NOT NULL w migracji 0242
         if odwolanie < date.fromisoformat(od_s):
             raise NieprawidloweDaneError(
                 f"Odwołanie {odwolanie.isoformat()} jest przed początkiem pełnomocnictwa {od_s}.",
@@ -191,6 +192,7 @@ def zapisz_doreczenie_interpretacji(
                 f"Interpretacja nr {wpis_id} ma już datę doręczenia {dor_s}.", kod="ordynacja.doreczenie_juz_jest"
             )
         doreczenie = _data(data_doreczenia, "Data doręczenia")
+        assert zlozenie_s is not None  # NOT NULL w migracji 0242
         if doreczenie < date.fromisoformat(zlozenie_s):
             raise NieprawidloweDaneError(
                 f"Doręczenie {doreczenie.isoformat()} jest przed złożeniem wniosku {zlozenie_s}.",
@@ -391,6 +393,7 @@ def zapisz_odbior_pisma(conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id
                 f"Pismo nr {wpis_id} ma już datę odebrania {odebrane_s}.", kod="ordynacja.odbior_juz_jest"
             )
         odebranie = _data(data_odebrania, "Data odebrania")
+        assert zdarzenie_s is not None  # NOT NULL w migracji 0242
         if odebranie < date.fromisoformat(zdarzenie_s):
             raise NieprawidloweDaneError(
                 f"Odebranie {odebranie.isoformat()} jest przed zdarzeniem {zdarzenie_s}.",
@@ -500,6 +503,8 @@ def zapisz_przekazanie_mdr(
                 f"Informacja nr {wpis_id} ma już datę przekazania {przekazano_s}.", kod="ordynacja.mdr_juz_przekazana"
             )
         przekazanie = _data(data_przekazania, "Data przekazania")
+        if rodzaj_s == "schemat":
+            assert zdarzenie_s is not None  # CHECK w migracji 0242: schemat ma datę zdarzenia
         if rodzaj_s == "schemat" and przekazanie < date.fromisoformat(zdarzenie_s):
             raise NieprawidloweDaneError(
                 f"Przekazanie {przekazanie.isoformat()} jest przed zdarzeniem {zdarzenie_s}.",
