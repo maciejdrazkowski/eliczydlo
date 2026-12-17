@@ -25,7 +25,7 @@ from eliczydlo.web.akcje import koniec_miesiaca_okna, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
-EKRAN = Ekran(klucz="kartoteka_placowa", sciezka="/kartoteka-placowa")
+EKRAN = Ekran(klucz="kartoteka_placowa", sciezka="/kartoteka-placowa", pokrywa=("dialogi_ubezpieczenie",))
 
 _RODZAJE = (
     ("umowa_o_prace", "Umowa o pracę"),
