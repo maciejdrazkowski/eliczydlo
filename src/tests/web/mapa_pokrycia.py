@@ -74,6 +74,10 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
+    # Decyzje organu o ratach (ekran Skrzynka, przycisk „Decyzje organu”): okno i strona wołają te same funkcje co CLI `podatki decyzja`.
+    "dodaj_decyzje_organu": Wpis("skrzynka", "2"),
+    "usun_decyzje_organu": Wpis("skrzynka", "2"),
+    "zaplac_rate_decyzji": Wpis("skrzynka", "2"),
     "otworz_likwidacje": Wpis("skrzynka", "2"),
     "wpisz_ogloszenie_likwidacji": Wpis("skrzynka", "2"),
     "wystaw_fakture_z_planu": Wpis("faktury_sprzedaz", "2"),
