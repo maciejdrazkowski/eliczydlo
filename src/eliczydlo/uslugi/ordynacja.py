@@ -47,8 +47,10 @@ def _tekst(wartosc: str, nazwa_pola: str) -> str:
     return wartosc.strip()
 
 
-def _wiersz(conn: sqlite3.Connection, tabela: str, wpis_id: int, kolumny: str, nazwa: str) -> tuple:
-    wiersz = conn.execute(f"SELECT {kolumny} FROM {tabela} WHERE id = ?", (wpis_id,)).fetchone()
+def _wiersz(conn: sqlite3.Connection, tabela: str, wpis_id: int, kolumny: str, nazwa: str) -> tuple[object, ...]:
+    wiersz: tuple[object, ...] | None = conn.execute(
+        f"SELECT {kolumny} FROM {tabela} WHERE id = ?", (wpis_id,)
+    ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(f"Nie ma {nazwa} nr {wpis_id}.", kod="ordynacja.brak_wpisu")
     return wiersz

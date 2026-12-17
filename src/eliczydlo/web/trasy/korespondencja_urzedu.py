@@ -15,7 +15,7 @@ from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import ordynacja_terminy
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
-from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
 EKRAN = Ekran(klucz="korespondencja_urzedu", sciezka="/korespondencja-urzedu")
@@ -204,7 +204,7 @@ def dodaj_pelnomocnictwo(
     data_do: str = Form(""),
     numer_crpo: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"rodzaj": rodzaj, "pełnomocnik": pelnomocnik, "zakres": zakres, "od": data_od})
         nowy_id = polecenia.zapisz_pelnomocnictwo(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pełnomocnictwo {rodzaj}"),
@@ -223,7 +223,7 @@ def odwolaj_pelnomocnictwo(
     wpis_id: int = Form(...),
     data_odwolania: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"data odwołania": data_odwolania})
         polecenia.odwolaj_pelnomocnictwo(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: odwołanie pełnomocnictwa {wpis_id}"),
@@ -243,7 +243,7 @@ def dodaj_interpretacje(
     data_zlozenia: str = Form(""),
     dni_wylaczone: str = Form("0"),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"znak": znak, "zakres": zakres, "data złożenia": data_zlozenia})
         try:
             dni = int(dni_wylaczone.strip() or "0")
@@ -267,7 +267,7 @@ def doreczenie_interpretacji(
     wpis_id: int = Form(...),
     data_doreczenia: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"data doręczenia": data_doreczenia})
         polecenia.zapisz_doreczenie_interpretacji(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: doręczenie interpretacji {wpis_id}"),
@@ -286,7 +286,7 @@ def zmiana_interpretacji(
     data_zmiany: str = Form(""),
     rozliczenie: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"data zmiany": data_zmiany, "rozliczenie": rozliczenie})
         polecenia.zapisz_zmiane_interpretacji(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: zmiana interpretacji {wpis_id}"),
@@ -309,7 +309,7 @@ def dodaj_pismo(
     termin_rodzaj: str = Form(""),
     termin_liczba: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"organ": organ, "znak": znak, "sposób": sposob, "data zdarzenia": zdarzenie})
         liczba: int | None = None
         if termin_liczba.strip():
@@ -341,7 +341,7 @@ def odpowiedz_na_pismo(
     nadanie: str = Form(""),
     dowod: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"organ": organ, "znak": znak, "sposób": sposob, "data nadania": nadanie})
         nowy_id = polecenia.zapisz_pismo_organu(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: odpowiedź na pismo {odpowiedz_na}"),
@@ -360,7 +360,7 @@ def odbior_pisma(
     wpis_id: int = Form(...),
     data_odebrania: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"data odebrania": data_odebrania})
         polecenia.zapisz_odbior_pisma(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: odbiór pisma {wpis_id}"),
@@ -379,7 +379,7 @@ def dodaj_mdr_schemat(
     zdarzenie: str = Form(""),
     podstawa: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"rola": rola, "data zdarzenia": zdarzenie})
         nowy_id = polecenia.zapisz_mdr_schemat(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: schemat podatkowy MDR-1"),
@@ -398,7 +398,7 @@ def dodaj_mdr_stosowanie(
     nsp: str = Form(""),
     korzysc: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"rok": rok, "NSP": nsp})
         try:
             rok_liczba = int(rok.strip())
@@ -420,7 +420,7 @@ def przekaz_mdr(
     wpis_id: int = Form(...),
     data_przekazania: str = Form(""),
 ) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"data przekazania": data_przekazania})
         polecenia.zapisz_przekazanie_mdr(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: przekazanie MDR {wpis_id}"),

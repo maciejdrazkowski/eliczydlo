@@ -7,8 +7,9 @@ i doręczenia liczy `podatki.ordynacja_terminy` w odczycie, więc ekran pokazuje
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
+from typing import Protocol, TypeVar
 
 from PySide6.QtWidgets import (
     QComboBox,
@@ -66,6 +67,13 @@ _ROZLICZENIA = (("roczne", "Roczne"), ("kwartalne", "Kwartalne"), ("miesieczne",
 _TERMINY = (("dni", "Dni"), ("miesiace", "Miesiące"))
 
 
+class _Identyfikowalny(Protocol):
+    id: int
+
+
+_Z = TypeVar("_Z", bound=_Identyfikowalny)
+
+
 class _FormularzDialog(QDialog):
     """Pola jednego zapisu. Pole z listą opcji to wybór, bez listy to tekst; walidację robi usługa."""
 
@@ -81,13 +89,15 @@ class _FormularzDialog(QDialog):
         uklad = QFormLayout(self)
         for nazwa, etykieta, opcje, domyslna in pola:
             if opcje is None:
-                pole = QLineEdit(domyslna)
+                tekst = QLineEdit(domyslna)
+                self._pola[nazwa] = tekst
+                uklad.addRow(etykieta, tekst)
             else:
-                pole = QComboBox()
+                wybor = QComboBox()
                 for wartosc, opis in opcje:
-                    pole.addItem(opis, wartosc)
-            self._pola[nazwa] = pole
-            uklad.addRow(etykieta, pole)
+                    wybor.addItem(opis, wartosc)
+                self._pola[nazwa] = wybor
+                uklad.addRow(etykieta, wybor)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -119,8 +129,8 @@ def _wypelnij(tabela: QTableWidget, wiersze: Sequence[Sequence[str]]) -> None:
             tabela.setItem(r, c, QTableWidgetItem(tekst))
 
 
-def _opcje(wiersze: Sequence[object], etykieta) -> tuple[tuple[str, str], ...]:
-    return tuple((str(w.id), etykieta(w)) for w in wiersze)  # type: ignore[attr-defined]
+def _opcje(wiersze: Sequence[_Z], etykieta: Callable[[_Z], str]) -> tuple[tuple[str, str], ...]:
+    return tuple((str(w.id), etykieta(w)) for w in wiersze)
 
 
 class EkranKorespondencjiUrzedu(QWidget):
@@ -398,7 +408,7 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     def _odpowiedz_na_pismo(self) -> None:
         wezwania = [p for p in self._pisma if p.kierunek == "od_organu" and p.termin_koniec is not None]
-        opcje = _opcje(wezwania, lambda p: f"{p.id}: {p.znak}, termin {p.termin_koniec.isoformat()}")  # type: ignore[union-attr]
+        opcje = _opcje(wezwania, lambda p: f"{p.id}: {p.znak}, termin {p.termin_koniec.isoformat()}")
         if not opcje:
             self._brak("Nie ma wezwań z terminem.")
             return

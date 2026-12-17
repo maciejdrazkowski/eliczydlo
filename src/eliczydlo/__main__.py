@@ -2954,6 +2954,8 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
             elif args.pismo_polecenie == "lista":
                 for w in podatki_ordynacja.lista_pism(conn):
                     if w.kierunek == "od_organu":
+                        # Dla pisma od organu usługa zawsze wylicza doręczenie (`_doreczenie_pisma_od_organu`).
+                        assert w.doreczenie is not None
                         termin = (
                             f"termin {w.termin_koniec.isoformat()}" if w.termin_koniec else "bez terminu"
                         )
@@ -2997,6 +2999,8 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
             elif args.mdr_polecenie == "lista":
                 for m in podatki_ordynacja.lista_mdr(conn):
                     if m.rodzaj == "schemat":
+                        # CHECK w migracji 0242: schemat zawsze ma datę zdarzenia.
+                        assert m.data_zdarzenia is not None
                         print(
                             f"{m.id}: schemat, rola {m.rola}, zdarzenie {m.data_zdarzenia.isoformat()}, "
                             f"termin {m.termin.isoformat()}, przekazano: "
