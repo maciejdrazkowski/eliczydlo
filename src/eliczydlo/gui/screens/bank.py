@@ -86,6 +86,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -114,6 +115,7 @@ _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
 _POL_REGULY = "bank_reguly"
 _POL_REGULA_DODAJ = "bank_regula_dodaj"
 _POL_REGULA_USUN = "bank_regula_usun"
+_POL_EKSPORT_WYCIAGOW = "bank_eksport_wyciagow"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
@@ -433,11 +435,17 @@ class EkranBank(QWidget):
         self._pole_okres.setPlaceholderText("RRRR-MM")
         self._przycisk_pokaz = QPushButton("Pokaż")
         self._przycisk_pokaz.clicked.connect(self._pokaz)
+        self._przycisk_eksport_wyciagow = QPushButton("Eksportuj wyciągi za rok")
+        self._przycisk_eksport_wyciagow.clicked.connect(self._eksportuj_wyciagi)
+        # Eksport zapisany przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_wyciagow = PanelPlikowSerwera(watek, self, nazwa_rodzaju="wyciągi")
+        self._panel_wyciagow.setObjectName("bank_wyciagi_eksport_serwera")
 
         pasek_okres = QHBoxLayout()
         pasek_okres.addWidget(QLabel("Okres:"))
         pasek_okres.addWidget(self._pole_okres)
         pasek_okres.addWidget(self._przycisk_pokaz)
+        pasek_okres.addWidget(self._przycisk_eksport_wyciagow)
         pasek_okres.addStretch()
 
         # ---: bramka kroku 2 (informacyjna, bez mutacji) ---
@@ -657,6 +665,7 @@ class EkranBank(QWidget):
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_okres)
+        uklad.addWidget(self._panel_wyciagow)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(karta_bramka)
         uklad.addWidget(karta_nierozliczone)
@@ -674,6 +683,7 @@ class EkranBank(QWidget):
         router = self._watek.router_bledow
         for id_polecenia in (
             _POL_STAN,
+            _POL_EKSPORT_WYCIAGOW,
             _POL_NIEROZLICZONE,
             _POL_DOPASUJ,
             _POL_ROZSTRZYGNIJ,
@@ -788,6 +798,17 @@ class EkranBank(QWidget):
         if id_polecenia == _POL_STAN:
             self._ustaw_zajety(False)
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_EKSPORT_WYCIAGOW:
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Nic do eksportu",
+                    "Wyciągi za ten rok nie mają pozycji — nic do wyeksportowania.",
+                )
+            else:
+                self._panel_wyciagow.ustaw_pliki([str(wynik)])
+                plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+                QMessageBox.information(self, "Eksport zapisany", f"Zapisano plik: {plik}")
         elif id_polecenia == _POL_NIEROZLICZONE:
             self._ustaw_zajety(False)
             self._pokaz_nierozliczone(wynik)  # type: ignore[arg-type]
@@ -1198,6 +1219,21 @@ class EkranBank(QWidget):
                 tuple(w for w in self._do_przejrzenia if w.pozycja_id != pozycja_id)
             )
         self._pokaz()
+
+    def _eksportuj_wyciagi(self) -> None:
+        # Rok wyciągów to rok z pola Okres (RRRR-MM). Bez okresu nie ma roku, a program nie zgaduje go.
+        okres = self._pole_okres.text().strip()
+        if len(okres) != 7 or okres[4] != "-" or not (okres[:4].isdigit() and okres[5:].isdigit()):
+            QMessageBox.warning(self, "Brak danych", "Podaj okres (RRRR-MM); jego rok wybiera wyciągi do eksportu.")
+            return
+        rok = int(okres[:4])
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_EKSPORT_WYCIAGOW,
+            polecenia.eksportuj_wyciagi,
+            rok=rok,
+            opis=f"Eksport wyciągów za {rok}",
+        )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie

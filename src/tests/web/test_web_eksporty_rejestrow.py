@@ -9,10 +9,15 @@ Każdy POST woła tę samą funkcję co CLI i okno. Dowód to bajty pliku na dys
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
+from eliczydlo.core import db
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.rejestr_vat import model as rv_model
+from tests.conftest import NIP_TESTOWY
+from tests.test_bank_dopasowanie import _dodaj_pozycje
 from tests.web import dane_testowe
 from tests.web.dane_ekranow import ROK
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -107,3 +112,58 @@ def test_eksport_wyciagow_bez_pozycji_odmawia_bez_pliku(klient, konto, zegar, us
     assert odp.status_code == 400
     assert "nic do wyeksportowania" in odp.text
     assert not list(ustawienia.cfg.sciezka("eksport").glob("wyciagi-*.csv"))
+
+
+def _zasiej_sprzedaz(conn) -> None:
+    # Ta sama faktura i pozycja co w eksporcie rejestru VAT z CLI: zasilanie idzie przez `rejestr_vat.model`.
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef
+        ) VALUES ('FV/2026/1', 2026, 1, '2026-08-10', '2026-08-10', ?, '1112223344',
+                  'Odbiorca Testowy', 'ul. Testowa 1', 'vat', '1000', '230', '1230',
+                  'przyjeta', '1234567890-20260810-ABCDEF123456-A1')
+        """,
+        (NIP_TESTOWY,),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', '1000', '1000', '23', '230', '1230')
+        """,
+        (faktura_id,),
+    )
+    rv_model.zasilanie_sprzedaz(conn, faktura_id)
+    conn.commit()
+
+
+def test_eksport_rejestru_sprzedazy_oddaje_csv_z_dysku(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _zasiej_sprzedaz(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/vat-jpk/rejestr-eksport", data=_dane(csrf, token=TOKEN + "-vat-ok", rodzaj="sprzedaz", rok=str(ROK))
+    )
+
+    assert odp.status_code == 200, odp.text
+    plik = ustawienia.cfg.sciezka("eksport") / f"rejestr-vat-sprzedaz-{ROK}.csv"
+    assert odp.content == plik.read_bytes()
+    assert "FV/2026/1" in plik.read_text(encoding="utf-8")
+
+
+def test_eksport_wyciagow_oddaje_csv_z_dysku(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Ten sam zasiew co pozycja wyciągu w `test_web_bank`: rachunek PL0 i pozycja z 2026-09.
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("500.00"), opis="przelew za fakture eksport")
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/bank/eksport", data=_dane(csrf, token=TOKEN + "-bank-ok", rok=str(ROK)))
+
+    assert odp.status_code == 200, odp.text
+    plik = ustawienia.cfg.sciezka("eksport") / f"wyciagi-{ROK}.csv"
+    assert odp.content == plik.read_bytes()
+    assert "przelew za fakture eksport" in plik.read_text(encoding="utf-8")

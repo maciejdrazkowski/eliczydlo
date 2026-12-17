@@ -273,6 +273,8 @@ class EkranKsiega(QWidget):
         self._przycisk_eksport = QPushButton("Eksportuj do CSV")
         self._przycisk_przychod = QPushButton("Zaksięguj przychód…")
         self._przycisk_przychod.clicked.connect(self._zadaj_przychod)
+        self._przycisk_wydruk = QPushButton("Drukuj KPiR…")
+        self._przycisk_eksport_zamkniec = QPushButton("Eksportuj zamknięcia")
         self._przycisk_natura = QPushButton("Wynagrodzenie w naturze…")
         self._przycisk_natura.setEnabled(False)
         self._przycisk_natura.clicked.connect(self._zadaj_nature)
@@ -335,6 +337,8 @@ class EkranKsiega(QWidget):
         pasek.addWidget(self._przycisk_przychod)
         pasek.addWidget(self._przycisk_natura)
         pasek.addWidget(self._przycisk_korekta_vat)
+        pasek.addWidget(self._przycisk_wydruk)
+        pasek.addWidget(self._przycisk_eksport_zamkniec)
         pasek.addWidget(self._przycisk_eksport)
         self._pasek_akcji = pasek
 
@@ -411,6 +415,16 @@ class EkranKsiega(QWidget):
         polecenia eksportu (wątek roboczy) zostaje poza tym widgetem,
         żeby ekran nie znał `WatekBazy`."""
         return self._przycisk_eksport
+
+    @property
+    def przycisk_wydruk(self) -> QPushButton:
+        """Wydruk PDF księgi za rok; podłączenie do `polecenia.drukuj_ksiege` robi `okno_glowne`."""
+        return self._przycisk_wydruk
+
+    @property
+    def przycisk_eksport_zamkniec(self) -> QPushButton:
+        """Re-eksport zamknięć miesięcy; podłączenie do `polecenia.eksportuj_zamkniecia` robi `okno_glowne`."""
+        return self._przycisk_eksport_zamkniec
 
     def dodaj_do_paska(self, widget: QWidget) -> None:
         """Dokłada widget przed przyciskiem eksportu. Ekran nie zna
