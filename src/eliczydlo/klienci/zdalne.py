@@ -469,6 +469,11 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_odliczenie_nabycia_ue",
     "ustaw_odliczenie_zakupu_zagranicznego",
     "zapisz_wydruk_danina_solidarnosciowa",
+    "zapisz_wydruk_pit36",
+    "zapisz_wydruk_ewidencji_rocznej_cit",
+    "zapisz_zestawienie_obrotow_csv",
+    "zapisz_ksiege_glowna_csv",
+    "zamknij_probe_jpk_odrzucona",
     "zapisz_wydruk_pit36l",
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
@@ -563,6 +568,10 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "zaplac_skladki_platnika": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "zaplac_skladki_platnika_z_bajtow"),),
     ),
+    # Metoda kasowa VAT: zapłata spoza wyciągu za fakturę sprzedaży (art. 21 ust. 1 ustawy o VAT); same parametry, bez plików.
+    "zaplac_fakture_kasowo": OpisZapisu(),
+    # Ta sama metoda kasowa po stronie zakupu (art. 86 ust. 10e): zapłata spoza wyciągu za zakup.
+    "zaplac_zakup_kasowo": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
@@ -606,6 +615,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_rok",
         "zamknij_okres",
         "rozstrzygnij_probe_ksef_recznie",
+        "zamknij_probe_jpk_odrzucona",
         "wyslij_fakture_email",
         "wyslij_podsumowanie_email",
         "usun_odliczenie_straty",

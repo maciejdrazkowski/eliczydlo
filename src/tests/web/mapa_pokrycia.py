@@ -110,6 +110,10 @@ MAPA: dict[str, Wpis] = {
     "ustaw_odliczenie_zakupu_zagranicznego": Wpis("faktury_zakup", "2"),
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
+    # Zapłata spoza wyciągu za fakturę sprzedaży na metodzie kasowej: okno, strona i CLI wołają tę samą funkcję.
+    "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
+    # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
+    "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
@@ -154,6 +158,14 @@ MAPA: dict[str, Wpis] = {
     "usun_wplate": Wpis("podatki", "3"),
     "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
+    "zapisz_wydruk_pit36": Wpis("podatki", "3"),
+    # Obroty i salda: okno i strona wołają tę samą funkcję co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
+    "zapisz_zestawienie_obrotow_csv": Wpis("ksiegi_obroty_salda", "5"),
+    "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
+    # Zamknięcie próby JPK odrzuconej: okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
+    "zamknij_probe_jpk_odrzucona": Wpis("vat_jpk", "4"),
+    # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
+    "zapisz_wydruk_ewidencji_rocznej_cit": Wpis("cit", "4"),
     "zapisz_wydruk_skladki": Wpis("podatki", "3"),
     # --- plik PNG z kodem QR przelewu (standard ZBP 2D), ekran kroku 6 ---
     "zapisz_kod_qr_przelewu": Wpis("platnosci_miesiaca", "3"),

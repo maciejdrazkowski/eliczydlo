@@ -28,7 +28,8 @@ from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
-from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
+from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku, wykonaj_lub_409
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_strony import widok_wyniku
 
@@ -155,6 +156,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "roczne": None,
         "kolumny_rocznych": _KOLUMNY_ROCZNE,
         "wiersze_roczne": [],
+        "tokeny_wydrukow": {"roczne": operacje.nowy_token()},
         "blad": "",
     }
     status = 200
@@ -668,6 +670,24 @@ def odlicz_strate_cit8_strona(
         wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odlicz", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
+
+
+@router.post("/cit/roczne/wydruk")
+def wydruk_roczne(request: Request, okres_id: str = Form(""), token_operacji: str = Form("")) -> Response:
+    """Wydruk zestawienia rocznego (dane do CIT-8) do pobrania. Ta sama funkcja co CLI `cit roczne --wydruk`."""
+    if not okres_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.zapisz_wydruk_ewidencji_rocznej_cit(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wydruk zestawienia rocznego CIT (okres {okres_id})"),
+                okres_id=int(okres_id),
+            )
+        )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/cit/cit8/eksport")

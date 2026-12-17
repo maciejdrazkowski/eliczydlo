@@ -10,10 +10,13 @@ porównujące tekst komórki z `status_opis` nadal stoją.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import date
 from typing import Any
 
 from fastapi import HTTPException
 from markupsafe import Markup, escape
+
+from eliczydlo.bledy import NieprawidloweDaneError
 
 #: Rodzaje plakietek zdefiniowane w `static/styl.css` (`.plakietka-<rodzaj>`).
 RODZAJE = ("ok", "uwaga", "blad", "info", "neutralny")
@@ -80,6 +83,25 @@ def plakietka_ksiegowania(braki: str) -> Markup:
     if braki:
         return plakietka("uwaga", f"BRAK: {braki}")
     return plakietka("ok", "komplet")
+
+
+def dzien_z_formularza(napis: str, pole: str) -> date:
+    """Dzień z pola formularza w postaci RRRR-MM-DD. Pusty albo zły zapis to odmowa z nazwą pola,
+    a nie zgadywanie (reguła 5)."""
+    try:
+        return date.fromisoformat(napis.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"{pole}: podaj dzień w postaci RRRR-MM-DD.", kod="web.formularz_dzien"
+        ) from None
+
+
+def numer_z_formularza(napis: str, pole: str) -> int:
+    """Numer (id wiersza) z pola formularza. Pusty albo nie-liczba to odmowa z nazwą pola."""
+    tekst = napis.strip()
+    if not tekst.isdigit():
+        raise NieprawidloweDaneError(f"{pole}: podaj numer całkowity.", kod="web.formularz_numer")
+    return int(tekst)
 
 
 def miesiac_z_zapytania(napis: str | None) -> str | None:

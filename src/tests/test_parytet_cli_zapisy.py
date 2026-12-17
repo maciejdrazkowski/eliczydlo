@@ -68,17 +68,8 @@ _INFRASTRUKTURA: frozenset[Klucz] = frozenset(
 #: kolejny wpis wymaga zmiany tutaj i jest widoczny w recenzji.
 _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
     {
-        "cit roczne",
-        "jpk zamknij-probe",
         "ksef dosylka",
         "ksef przypadek",
-        "ksiegi ksiega",
-        "ksiegi obroty",
-        "place pit4r zbuduj",
-        "place pit8ar zbuduj",
-        "podatki pit36",
-        "podatki pit36l",
-        "podatki zaliczka",
     }
 )
 
