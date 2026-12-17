@@ -106,6 +106,8 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
+from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
 from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikWeryfikacji
 from eliczydlo.kontrahenci.gus import SRODOWISKA, WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
@@ -139,6 +141,7 @@ _POL_SPRAWDZ_GUS = "kontrahenci_sprawdz_gus"
 _POL_SPRAWDZ_VIES = "kontrahenci_sprawdz_vies"
 _POL_ZAW_NR = "kontrahenci_zaw_nr"
 _POL_ZAPLATA_BEZ_RACHUNKU = "kontrahenci_zaplata_bez_rachunku"
+_POL_IDENTYFIKATOR_ZBIORCZY = "kontrahenci_identyfikator_zbiorczy"
 _POL_KOMUNIKAT_KOSZTU = "kontrahenci_komunikat_kosztu"
 _POL_DODAJ = "kontrahenci_dodaj"
 
@@ -308,8 +311,9 @@ class EkranKontrahenci(QWidget):
         self._tabela_do_zaplaty = QTableWidget(0, len(_KOLUMNY_DO_ZAPLATY))
         self._tabela_do_zaplaty.setHorizontalHeaderLabels(_KOLUMNY_DO_ZAPLATY)
         zastosuj_wyglad_tabeli(self._tabela_do_zaplaty)
+        # Wiele zaznaczeń tylko dla identyfikatora zbiorczego; ZAW-NR i zapłata biorą bieżący wiersz.
         self._tabela_do_zaplaty.setSelectionMode(
-            QAbstractItemView.SelectionMode.SingleSelection
+            QAbstractItemView.SelectionMode.ExtendedSelection
         )
         self._tabela_do_zaplaty.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
@@ -345,6 +349,7 @@ class EkranKontrahenci(QWidget):
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._przycisk_zaplata = QPushButton("Zapisz zapłatę bez rachunku")
         self._przycisk_komunikat_kosztu = QPushButton("Komunikat kosztu")
+        self._przycisk_identyfikator = QPushButton("Identyfikator zbiorczy KSeF…")
         pasek_zaplaty = QHBoxLayout()
         pasek_zaplaty.addWidget(QLabel("Zapłata gotówką:"))
         pasek_zaplaty.addWidget(self._pole_kwota_zaplaty)
@@ -427,6 +432,10 @@ class EkranKontrahenci(QWidget):
         karta_do_zaplaty.dodaj(_owin(pasek_rachunku))
         karta_do_zaplaty.dodaj(_owin(pasek_zaw_nr))
         karta_do_zaplaty.dodaj(_owin(pasek_zaplaty))
+        pasek_identyfikator = QHBoxLayout()
+        pasek_identyfikator.addWidget(self._przycisk_identyfikator)
+        pasek_identyfikator.addStretch()
+        karta_do_zaplaty.dodaj(_owin(pasek_identyfikator))
         karta_do_zaplaty.dodaj(self._werdykt_kosztu)
 
         karta_rachunkow = Karta("Rachunki i biała lista VAT")
@@ -466,6 +475,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_zaw_nr.clicked.connect(self._zapisz_zaw_nr)
         self._przycisk_zaplata.clicked.connect(self._zapisz_zaplate)
         self._przycisk_komunikat_kosztu.clicked.connect(self._komunikat_kosztu)
+        self._przycisk_identyfikator.clicked.connect(self._generuj_identyfikator)
         self._przycisk_historia_rachunku.clicked.connect(self._historia_rachunku)
         self._przycisk_sprawdz_gus.clicked.connect(self._sprawdz_gus)
         self._przycisk_sprawdz_vies.clicked.connect(self._sprawdz_vies)
@@ -478,6 +488,7 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_SPRAWDZ_RACHUNEK, self._blad)
         router.zarejestruj(_POL_ZAW_NR, self._blad)
         router.zarejestruj(_POL_ZAPLATA_BEZ_RACHUNKU, self._blad)
+        router.zarejestruj(_POL_IDENTYFIKATOR_ZBIORCZY, self._blad)
         router.zarejestruj(_POL_KOMUNIKAT_KOSZTU, self._blad)
         router.zarejestruj(_POL_WIERSZE_KONTRAHENTOW, self._blad)
         router.zarejestruj(_POL_HISTORIA_RACHUNKU, self._blad)
@@ -603,6 +614,10 @@ class EkranKontrahenci(QWidget):
                 f"Zapisano zapłatę bez rachunku {formatuj_kwote(wynik)} zł.",  # type: ignore[arg-type]
             )
             self._komunikat_kosztu()
+        elif id_polecenia == _POL_IDENTYFIKATOR_ZBIORCZY:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_identyfikatora(wynik)  # type: ignore[arg-type]
+            self.odswiez()
         elif id_polecenia == _POL_KOMUNIKAT_KOSZTU:
             self._pokaz_komunikat_kosztu(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_SPRAWDZ_GUS:
@@ -633,6 +648,7 @@ class EkranKontrahenci(QWidget):
             _POL_ZAW_NR,
             _POL_ZAPLATA_BEZ_RACHUNKU,
             _POL_HISTORIA_RACHUNKU,
+            _POL_IDENTYFIKATOR_ZBIORCZY,
             _POL_SPRAWDZ_GUS,
             _POL_SPRAWDZ_VIES,
         ):
@@ -646,6 +662,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_zaw_nr.setEnabled(not zajety)
         self._przycisk_zaplata.setEnabled(not zajety)
         self._przycisk_komunikat_kosztu.setEnabled(not zajety)
+        self._przycisk_identyfikator.setEnabled(not zajety)
         self._przycisk_sprawdz_gus.setEnabled(not zajety)
         self._przycisk_sprawdz_vies.setEnabled(not zajety)
         self._przycisk_dodaj.setEnabled(not zajety)
@@ -933,6 +950,53 @@ class EkranKontrahenci(QWidget):
             dzien,
             self._pole_kwota_zaplaty.text().strip(),
             opis=f"Zapis zapłaty gotówką za fakturę {pozycja.numer_faktury}",
+        )
+
+    def _pokaz_wynik_identyfikatora(self, wynik: WygenerowanyIdentyfikator) -> None:
+        QMessageBox.information(
+            self,
+            "Identyfikator zbiorczy KSeF",
+            f"Identyfikator zbiorczy: {wynik.identyfikator}\n"
+            f"Obejmuje {len(wynik.nr_ksef)} faktur. Dowód: wpis ksef_identyfikator_zbiorczy_wygenerowany "
+            "w dzienniku zdarzeń. Tytuł przelewu za te faktury bierze teraz ten identyfikator.",
+        )
+
+    def _generuj_identyfikator(self) -> None:
+        """Identyfikator zbiorczy KSeF dla zaznaczonych faktur jednego dostawcy: ta sama usługa co
+        `ksef identyfikator-zbiorczy`. Zestaw odrzucany przed zleceniem (jeden dostawca, co najmniej
+        dwie faktury); wysyłka jest nieodwracalna, więc najpierw pytanie o potwierdzenie."""
+        wiersze = sorted({indeks.row() for indeks in self._tabela_do_zaplaty.selectionModel().selectedRows()})
+        pozycje = [self._pozycje_do_zaplaty[w] for w in wiersze if w < len(self._pozycje_do_zaplaty)]
+        if len(pozycje) < 2:
+            QMessageBox.warning(
+                self, "Za mało faktur", "Zaznacz co najmniej dwie faktury jednego dostawcy."
+            )
+            return
+        if len({p.faktura.sprzedawca_nip for p in pozycje}) != 1:
+            QMessageBox.warning(
+                self,
+                "Różni dostawcy",
+                "Identyfikator zbiorczy wystawia jeden sprzedawca. Zaznacz faktury jednego dostawcy.",
+            )
+            return
+        srodowisko = self._cfg.ksef_srodowisko_domyslne
+        odpowiedz = QMessageBox.question(
+            self,
+            "Identyfikator zbiorczy KSeF",
+            f"Wygenerować identyfikator zbiorczy dla {len(pozycje)} faktur dostawcy "
+            f"{pozycje[0].faktura.sprzedawca_nazwa} w KSeF ({srodowisko})?\n"
+            "Wysyłka do KSeF jest nieodwracalna.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IDENTYFIKATOR_ZBIORCZY,
+            potwierdzone_w_dialogu(self._watek, polecenia.wykonaj_ksef_identyfikator_zbiorczy),
+            faktury_zakupu_ids=tuple(p.faktura.faktura_zakupu_id for p in pozycje),
+            srodowisko=srodowisko,
+            opis=f"Identyfikator zbiorczy KSeF dla {len(pozycje)} faktur ({srodowisko})",
         )
 
     def _komunikat_kosztu(self) -> None:

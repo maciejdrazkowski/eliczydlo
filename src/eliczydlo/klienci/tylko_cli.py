@@ -57,12 +57,7 @@ TYLKO_CLI: dict[str, str] = {
 
 #: Polecenie zapisu bez adaptera -> czego brakuje w oknie i na stronie.
 ZNANE_LUKI: dict[str, str] = {
-    "bank eksportuj": "brak eksportu wyciągów do pliku (`uslugi.bank.eksportuj_wyciagi`)",
     "cit roczne": "brak eksportu ewidencji rocznej CIT do pliku (`uslugi.cit.eksportuj_ewidencje_roczna`)",
-    "kpir eksportuj srodki-trwale": "brak eksportu środków trwałych KPiR do pliku (`uslugi.kpir.eksportuj_srodki_trwale`)",
-    "kpir eksportuj zamkniecia": "brak eksportu zamknięć KPiR do pliku (`uslugi.kpir.eksportuj_zamkniecia`)",
-    "kpir wydruk": "brak wydruku PDF księgi KPiR (`uslugi.kpir.drukuj_ksiege`)",
-    "kpir zaksieguj przychod": "brak zaksięgowania przychodu KPiR z eksportem (`uslugi.kpir.zaksieguj_przychod_i_eksportuj`)",
     "ksiegi ksiega": "brak eksportu księgi głównej do pliku (`uslugi.ksiegi.eksportuj_ksiege_glowna`)",
     "ksiegi obroty": "brak eksportu zestawienia obrotów i sald do pliku (`uslugi.ksiegi.eksportuj_zestawienie`)",
     "place pit4r zbuduj": "brak zapisu XML PIT-4R do wskazanego pliku; okno zapisuje tylko do katalogu programu (`place pit4r zapisz`)",
@@ -70,8 +65,5 @@ ZNANE_LUKI: dict[str, str] = {
     "podatki pit36": "brak zapisu wydruku PIT-36 (`uslugi.podatki.zapisz_wydruk_pit36`)",
     "podatki pit36l": "brak zapisu wydruku PIT-36L jako pliku; w oknie jest tylko XML (`podatki pit36l-xml`)",
     "podatki zaliczka": "brak zapisu wydruku deklaracji zaliczkowej (`podatki.deklaracja.generuj_wydruk`) w oknie",
-    "rejestr-vat eksportuj-sprzedaz": "brak eksportu rejestru sprzedaży VAT do pliku (`uslugi.rejestr_vat.eksportuj_sprzedaz`)",
-    "rejestr-vat eksportuj-zakup": "brak eksportu rejestru zakupów VAT do pliku (`uslugi.rejestr_vat.eksportuj_zakup`)",
-    "srodki-trwale eksportuj": "brak eksportu środków trwałych do pliku (`uslugi.kpir.eksportuj_srodki_trwale`) pod grupą `srodki-trwale`",
     "jpk zamknij-probe": "brak zamknięcia nierozstrzygniętej próby wysyłki JPK jako odrzuconej (`uslugi.jpk.zamknij_probe_odrzucona`)",
 }

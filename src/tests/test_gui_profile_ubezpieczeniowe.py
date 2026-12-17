@@ -26,8 +26,8 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
-    _PodstawaEtatuDialog,
     _ZDANIE_OKRESY_BEZ_ZAZNACZENIA,
     _ZDANIE_PO_ZMIANIE_PODMIOTU,
     _ZDANIE_ULGI_BEZ_ZAZNACZENIA,
@@ -137,7 +137,7 @@ def test_dialog_okresu_nie_ma_pola_podstawy_z_etatu(qtbot):
 
 
 def test_dialog_podstawy_z_etatu_odczytuje_miesiace_i_kwote(qtbot):
-    dialog = _PodstawaEtatuDialog("Anna Testowa", parent=None)
+    dialog = PodstawaEtatuDialog("Anna Testowa", parent=None)
     qtbot.addWidget(dialog)
     dialog._miesiac_od.setText(" 2027-01 ")
     dialog._kwota.setText(" 4950,00 ")
@@ -720,7 +720,7 @@ def test_przycisk_podstawa_z_etatu_zapisuje_wiersz_i_dziennik(qtbot, watek_gotow
     qtbot.waitUntil(lambda: ekran._przycisk_dodaj_podstawe.isEnabled(), timeout=5000)
 
     _monkeypatch_dialog(
-        monkeypatch, _PodstawaEtatuDialog,
+        monkeypatch, PodstawaEtatuDialog,
         wynik=QDialog.DialogCode.Accepted,
         miesiac_od="2026-07", miesiac_do=None, kwota="4806,00",
     )

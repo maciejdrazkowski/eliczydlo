@@ -36,6 +36,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.formaty import kwota
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.okres_miesiaca import (
     Odsylacze,
     kroki_jako_wiersze,
@@ -219,6 +220,7 @@ def _strona(
             }
             for r in reguly
         ]
+    kontekst["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "bank/bank.html", kontekst, status=status)
 
 
@@ -226,6 +228,29 @@ def _strona(
 def bank(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         return _strona(request, kon, okres_ekranu(request, kon.teraz))
+
+
+@router.post("/bank/eksport")
+def eksport_wyciagow(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Plik `wyciagi-{rok}.csv` (`bank eksportuj`): ta sama usługa co CLI i okno."""
+    if not rok.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj rok eksportu wyciągów.")
+    rok_eksportu = int(rok)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_wyciagi(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: eksport wyciągów za rok {rok_eksportu}"),
+                rok=rok_eksportu,
+            )
+            if sciezka is None:
+                return {"blad": f"Wyciągi za rok {rok_eksportu} nie mają pozycji — nic do wyeksportowania."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "bank_eksport", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport wyciągów", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/bank/dopasuj")
@@ -260,6 +285,7 @@ def rozstrzygnij(
     wybor: str = Form(""),
     faktura_id: str = Form(""),
     kurs: str = Form(""),
+    mpp: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -273,6 +299,8 @@ def rozstrzygnij(
         )
     if wybor != "brak" and not faktura_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Podaj dodatnią liczbę całkowitą — id faktury.")
+    if mpp.strip() not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
@@ -295,6 +323,7 @@ def rozstrzygnij(
                     f"strona: pozycja wyciągu #{pozycja} — dopasowanie do faktury {wybor} id={int(faktura_id)}"
                 ),
                 kurs_platnosci=kurs.strip() or None,
+                zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 
