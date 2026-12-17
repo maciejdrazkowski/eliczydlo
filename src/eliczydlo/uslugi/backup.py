@@ -670,27 +670,34 @@ def _liczba_plikow(katalog: Path) -> int:
     return sum(1 for sciezka in katalog.rglob("*") if sciezka.is_file())
 
 
-def _komunikat_bez_szyfrowania(nazwa_celu: str) -> str:
-    return (
-        f"Cel '{nazwa_celu}' nie wymaga szyfrowania — pliki z "
-        "20_BIEZACE (dane osobowe i finansowe) jadą wyłącznie do "
-        "celu z szyfrowaniem po stronie klienta (remote crypt)."
-    )
+def _odmowa_wysylki_plikow(cfg: Konfiguracja) -> BackupError | None:
+    """Odmowa, którą `wyslij_pliki` wydaje przed każdym połączeniem, czytelna z
+    configu bez uruchamiania rclone: brak aktywnego celu albo aktywny cel bez
+    szyfrowania po stronie klienta. Gotowość remote'u crypt (`rclone listremotes`)
+    sprawdza dopiero wysyłka, więc strona, która nie uruchamia programów
+    zewnętrznych, jej nie podaje."""
+    aktywne = [cel for cel in core_backup.cele_backupu(cfg) if cel.aktywny]
+    if not aktywne:
+        return BackupError(
+            "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać plików.",
+            kod="backup.brak_aktywnego_celu",
+        )
+    for cel in aktywne:
+        if not cel.szyfrowanie_wymagane:
+            return BackupError(
+                f"Cel '{cel.nazwa}' nie wymaga szyfrowania — pliki z "
+                "20_BIEZACE (dane osobowe i finansowe) jadą wyłącznie do "
+                "celu z szyfrowaniem po stronie klienta (remote crypt).",
+                kod="backup.cel_bez_szyfrowania",
+            )
+    return None
 
 
 def powod_wysylki_plikow(cfg: Konfiguracja) -> str:
-    """Powód, dla którego `wyslij_pliki` odmówi jeszcze przed połączeniem,
-    widoczny z configu, bez uruchamiania rclone: brak aktywnego celu albo
-    aktywny cel bez szyfrowania po stronie klienta. "" gdy config na to
-    pozwala. Gotowość remote'u crypt (`rclone listremotes`) sprawdza worker,
-    więc strona, która nie uruchamia programów zewnętrznych, jej nie podaje."""
-    aktywne = [cel for cel in core_backup.cele_backupu(cfg) if cel.aktywny]
-    if not aktywne:
-        return "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać plików."
-    for cel in aktywne:
-        if not cel.szyfrowanie_wymagane:
-            return _komunikat_bez_szyfrowania(cel.nazwa)
-    return ""
+    """Powód z `_odmowa_wysylki_plikow` jako napis dla strony; pusty napis, gdy
+    wysyłka plików może ruszyć."""
+    odmowa = _odmowa_wysylki_plikow(cfg)
+    return "" if odmowa is None else str(odmowa)
 
 
 def wyslij_pliki(
@@ -741,12 +748,13 @@ def wyslij_pliki(
                         f"Katalog {sciezka} nie istnieje — kopia plików wstrzymana, "
                         "bo pusty cel wyglądałby jak udana kopia.", kod="backup.katalog_plikow_nie_istnieje"
                     )
+            odmowa = _odmowa_wysylki_plikow(cfg)
+            if odmowa is not None:
+                raise odmowa
             wyslane: list[str] = []
             for cel in core_backup.cele_backupu(cfg):
                 if not cel.aktywny:
                     continue
-                if not cel.szyfrowanie_wymagane:
-                    raise BackupError(_komunikat_bez_szyfrowania(cel.nazwa), kod="backup.cel_bez_szyfrowania")
                 core_backup._upewnij_remote_crypt_gotowy(cfg)
                 gniazdo = f"{cel.sciezka.rstrip('/')}/{core_backup.segment_podmiotu(cfg)}"
                 for podkatalog, sciezka in katalogi:

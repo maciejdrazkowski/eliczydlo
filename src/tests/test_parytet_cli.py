@@ -72,6 +72,11 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (
+        "odczyt powodu odmowy wysyłki plików dla strony (zamiast formularza); tylko odczyt. "
+        "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
+        "bo ta funkcja woła ten sam predykat."
+    ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
         "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."
