@@ -233,6 +233,8 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0221_podstawa_etatu",
         "0222_cit_dzialalnosc_38ae",
         "0227_podstawa_etatu_z_pozycji",
+        "0228_postepowanie_podatkowe",
+        "0229_status_vat_dostawcy_na_dzien",
         "0231_vat_metoda_kasowa",
         "0239_vat_kasowy_zakup",
     ]

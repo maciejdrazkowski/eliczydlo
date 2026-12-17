@@ -189,7 +189,7 @@ def test_dra_przy_rodzaju_innym_niz_nkup_odmawia(spolka: Path, capsys) -> None:
     wyjscie = capsys.readouterr().out
 
     assert kod == 1
-    assert "--dra dotyczy wyłącznie rodzaju nkup" in wyjscie
+    assert "Okres DRA dotyczy wyłącznie rodzaju nkup" in wyjscie
     assert main(["--config", str(spolka), "cit", "roznica", "lista", "--okres", "1"]) == 0
     assert "dochód podatkowy równa się wynikowi rachunkowemu" in capsys.readouterr().out
 

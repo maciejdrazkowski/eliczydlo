@@ -702,3 +702,41 @@ def test_dialog_ulgi_domyslnie_bez_odpowiedzi_o_pracodawce(qtbot):
 
     dialog._byly_pracodawca.setCurrentIndex(dialog._byly_pracodawca.findData("nie"))
     assert dialog.byly_pracodawca() is False
+
+
+def test_przycisk_podstawa_z_etatu_zapisuje_wiersz_i_dziennik(qtbot, watek_gotowy, monkeypatch):
+    """„+ Podstawa z etatu…” przy zaznaczonej osobie: po zatwierdzeniu dialogu przez WatekBazy
+    powstaje wiersz `podstawa_etatu` i wpis dziennika `podstawa_etatu_zapisana`. Kwota 4806,00 za
+    lipiec 2026 jak w `test_adapter_zapisz_podstawe_etatu_mutuje`, bo to stawka, którą program przyjmuje."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_osobe_wprost(conn)
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_dodaj_podstawe.isEnabled(), timeout=5000)
+
+    _monkeypatch_dialog(
+        monkeypatch, _PodstawaEtatuDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        miesiac_od="2026-07", miesiac_do=None, kwota="4806,00",
+    )
+    ekran._przycisk_dodaj_podstawe.click()
+
+    def wiersze(sql: str) -> list[tuple]:
+        c = db.polacz(sciezka_bazy)
+        try:
+            return [tuple(w) for w in c.execute(sql).fetchall()]
+        finally:
+            c.close()
+
+    qtbot.waitUntil(
+        lambda: wiersze("SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu") == [("2026-07", None, "4806.00")],
+        timeout=5000,
+    )
+    assert wiersze(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'podstawa_etatu_zapisana'"
+    ) == [(1,)]

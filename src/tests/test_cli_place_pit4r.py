@@ -11,12 +11,16 @@ Data systemowa jest podstawiona w module CLI, tak jak w teście strony. Rok 2026
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import date
 from pathlib import Path
+
+import pytest
 
 import eliczydlo.__main__ as cli_modul
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import pit4r
@@ -49,6 +53,18 @@ def _pliki_pit4r(katalog: Path) -> list[Path]:
     return sorted((katalog / "biezace" / "2026" / "pit4r").glob("*-PIT-4R_2026.xml"))
 
 
+def _wpisy_zapisu_pit4r(katalog: Path) -> list[dict]:
+    """Wpisy `pit4r_zapisany` z dziennika, każdy jako słownik z `dane_po`."""
+    conn = db.polacz(katalog / "dane" / "k.db")
+    try:
+        wiersze = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit4r_zapisany' ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [json.loads(w[0]) for w in wiersze]
+
+
 def test_cli_zapisz_pit4r_po_koncu_roku_zapisuje_plik_ktory_przechodzi_xsd(
     tmp_path: Path, capsys, monkeypatch
 ) -> None:
@@ -69,6 +85,14 @@ def test_cli_zapisz_pit4r_po_koncu_roku_zapisuje_plik_ktory_przechodzi_xsd(
     assert wynik.ok, wynik.bledy
     # Pracownik 6000 zł z PIT-2: zaliczka 291 zł w grudniowej liście (wiersz 1 formularza, P_33).
     assert _pola(xml)["P_33"] == "291"
+    # Dowód zapisu: wpis w dzienniku niesie rok, ścieżkę względną do katalogu głównego i SHA-256 bajtów.
+    assert _wpisy_zapisu_pit4r(tmp_path) == [
+        {
+            "rok": 2026,
+            "sciezka": f"biezace/2026/pit4r/{pliki[0].name}",
+            "sha256": hashlib.sha256(xml).hexdigest(),
+        }
+    ]
 
 
 def test_cli_zapisz_pit4r_przed_koncem_roku_odmawia_bez_pliku(
@@ -85,6 +109,26 @@ def test_cli_zapisz_pit4r_przed_koncem_roku_odmawia_bez_pliku(
     assert "ODMOWA" in wyjscie
     assert "się nie skończył" in wyjscie
     assert not (tmp_path / "biezace" / "2026").exists()
+    assert _wpisy_zapisu_pit4r(tmp_path) == []
+
+
+def test_cli_zapisz_pit4r_bez_wpisu_dziennika_nie_zostawia_pliku(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    # Plik powstaje przed wpisem; gdy wpis nie wejdzie, plik tego zapisu ma zniknąć, bo bajt bez śladu
+    # w dzienniku jest sprzeczny z zasadą dowodu.
+    plik = _config_spolka(tmp_path)
+    _zasiej_2026(tmp_path)
+    monkeypatch.setattr(cli_modul, "date", _DzisiajPoKoncuRoku)
+
+    def wpis_pada(*args, **kwargs):
+        raise RuntimeError("dziennik niedostępny")
+
+    monkeypatch.setattr(core_dziennik, "zapisz", wpis_pada)
+    with pytest.raises(RuntimeError, match="dziennik niedostępny"):
+        main(["--config", str(plik), "place", "pit4r", "zapisz", "--rok", "2026"])
+
+    assert _pliki_pit4r(tmp_path) == []
 
 
 def test_cli_odnotuj_pit4r_zapisuje_wiersz_zlozenia_ze_skrotem_pliku(
