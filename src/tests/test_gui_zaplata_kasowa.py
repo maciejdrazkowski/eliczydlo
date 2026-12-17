@@ -6,9 +6,14 @@ w dialogu, bo program nie zgaduje daty zapłaty (reguła 5).
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QMessageBox
+import pytest
 
-from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtWidgets import QDialog, QMessageBox  # noqa: E402
+
+from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog  # noqa: E402
 
 
 def _dialog(qtbot) -> ZaplataKasowaDialog:
