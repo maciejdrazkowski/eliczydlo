@@ -1241,3 +1241,34 @@ def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_g
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zawieszenie.click()
     qtbot.waitUntil(lambda: wywolania == [("2027-02-01", "2027-03-31", "wpis KRS 1/2027")], timeout=5000)
+
+
+def test_okno_pokazuje_tytul_zeznania_z_formy_jak_podaje_usluga(
+    qtbot, monkeypatch, watek_gotowy, pomost_zadan
+):
+    """Okno wypisuje tytuł pozycji tak, jak podaje go usługa: przy formie ryczałtu zeznanie to
+    PIT-28. Napis układa usługa (`terminarz.model.zeznanie_roczne_opis`), okno go nie zmienia."""
+    cfg, watek, _ = watek_gotowy
+    tytul = "Zeznanie PIT-28 za 2026 i wpłata podatku z zeznania"
+    _podmien(
+        monkeypatch,
+        _skrzynka_sztuczna(
+            (
+                _pozycja(
+                    identyfikator="termin:zeznanie:2026",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=tytul,
+                    zrodlo="Terminarz",
+                ),
+            )
+        ),
+    )
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+
+    assert ekran._tabela.rowCount() == 1
+    assert ekran._tabela.item(0, 1).text() == tytul

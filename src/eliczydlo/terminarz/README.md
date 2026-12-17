@@ -9,6 +9,10 @@ stawek ani kwot: rok bez wzoru albo bez stawki to odmowa w module, który liczy 
   VAT-UE, roczne KPiR `roczne_kpir`, informacja TPR JDG `tpr_jdg` i spółki `tpr_spolka`), terminy
   cykliczne (`wystapienia`), najbliższy termin
   (`najblizsze`) i przesuwanie na dzień roboczy (`przesun_na_dzien_roboczy`).
+- Nazwy wg formy opodatkowania: `opis_formy(forma)` daje wzór zeznania (liniowy PIT-36L, skala PIT-36,
+  ryczałt PIT-28) i nazwę wpłaty (ryczałt: „Ryczałt od przychodów ewidencjonowanych”). Forma spoza
+  listy to odmowa. Zeznanie roczne układa `zeznanie_roczne_opis(rok, forma)`. Program nie podstawia
+  PIT-36L za domyślnie: brak profilu wywołujący zgłasza jako brak (`roczne_kpir` dostaje `forma_zeznania=None`).
 - dni terminów (dzień miesiąca albo liczba dni) czyta z rejestru reguł (`podatki/rejestr_regul.py`, zakres
   `ZAKRES_TERMINY`) na pierwszy dzień okresu, za który termin (`dzien_terminu`, `dni_na_wycene_spisu`); moduł nie zna
   żadnej z tych liczb.
@@ -23,7 +27,7 @@ Po dniu `data_zakonczenia` z `[dzialalnosc]` terminy przestają wynikać z dzia�
 - ZWUA do 7 dni od ostatniego dnia tytułu ubezpieczeń (`zus/kedu.py`, `termin_wyrejestrowania`);
 - ZUA do 7 dni od powstania obowiązku umowy z kodem tytułu, bez przesunięcia (`uslugi/zus.py`, `terminy_zgloszen_zus`);
 - wycena spisu z natury do 14 dni od jego zakończenia (`dni_na_wycene_spisu`, § 22 ust. 7 rozporządzenia, DU/2025/1299);
-- PIT-36L i JPK_PKPiR za rok zakończenia do 30 kwietnia następnego roku.
+- zeznanie roczne (PIT-36L, PIT-36 albo PIT-28, wg formy z profilu) i JPK_PKPiR za rok zakończenia do 30 kwietnia następnego roku.
 
 Nie ma już miesięcznych zaliczek ani deklaracji za kolejne miesiące, a spis z natury nie pojawia się
 jako termin po dacie zakończenia. Wyliczenie robi `uslugi.skrzynka.terminy_podmiotu`, a tekst

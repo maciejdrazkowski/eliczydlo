@@ -1042,6 +1042,7 @@ class EkranPodatki(QWidget):
         uzasadnienia korekty PIT-36L też dociąga panel tu, nie w konstruktorze."""
         self._odswiez_wplaty()
         self.panel_xml_pit36l.odswiez()
+        self.panel_xml_pit36.odswiez()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Przełączenie podmiotu czyści ekran NATYCHMIAST, do stanu

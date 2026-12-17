@@ -140,6 +140,12 @@ def test_stawka_cit_bez_potwierdzenia_podaje_stawke_z_rejestru(monkeypatch, conn
     )
 
     with pytest.raises(PodatkiError) as blad:
-        cit.stawka_cit(conn, okres=okres, karta=karta, na_dzien=date(2027, 3, 1))
+        cit.stawka_cit(
+            conn,
+            okres=okres,
+            karta=karta,
+            na_dzien=date(2027, 3, 1),
+            poczatek_dzialalnosci=date(2027, 1, 1),
+        )
 
     assert "nie ma potwierdzenia warunków stawki 7% (art. 19 ust. 1 pkt 2" in str(blad.value)

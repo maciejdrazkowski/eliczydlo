@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -21,9 +23,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -35,10 +40,62 @@ from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
+    from eliczydlo.podatki.pit36_ulgi import UlgiZeznania
     from eliczydlo.uslugi.podatki import ZeznaniePit36Xml
 
 _POL_XML_PIT36 = "podatki_pit36_xml"
 _POL_DANE_PIT36 = "podatki_pit36_dane"
+_POL_ULGI_LISTA = "podatki_pit36_ulgi_lista"
+_POL_ULGA_DODAJ = "podatki_pit36_ulga_dodaj"
+_POL_ULGA_USUN = "podatki_pit36_ulga_usun"
+
+_ZDANIE_ULGI_PUSTE = (
+    "Ulgi za wybrany rok: dzieci do ulgi na dzieci, wpłaty na IKZE, darowizny i internet. "
+    "Brak wpisu oznacza brak ulgi."
+)
+_NAZWY_RODZAJOW_ULGI = {"dziecko": "Dziecko", "ikze": "IKZE", "darowizna": "Darowizna", "internet": "Internet"}
+#: Rodzaje w kolejności listy wyboru; klucz to `rodzaj` z `polecenia.dodaj_ulge_pit36`.
+_RODZAJE_ULGI: tuple[tuple[str, str], ...] = (
+    ("dziecko", "Dziecko do ulgi na dzieci (art. 27f)"),
+    ("ikze", "Wpłata na IKZE (art. 26 ust. 1 pkt 2b)"),
+    ("darowizna", "Darowizna (art. 26 ust. 1 pkt 9)"),
+    ("internet", "Wydatki na internet (art. 26 ust. 1 pkt 6a)"),
+)
+#: Pola dialogu dla każdego rodzaju; nazwy to parametry `polecenia.dodaj_ulge_pit36`.
+_POLA_ULGI: dict[str, tuple[str, ...]] = {
+    "dziecko": ("imie", "nazwisko", "data_urodzenia", "pesel", "miesiace", "odlicza"),
+    "ikze": ("data_wplaty", "kwota"),
+    "darowizna": ("rodzaj_darowizny", "nazwa", "identyfikator", "kraj", "kwota"),
+    "internet": ("wydatki", "rok_pierwszego"),
+}
+_ETYKIETY_POL_ULGI: dict[str, str] = {
+    "imie": "Imię dziecka",
+    "nazwisko": "Nazwisko dziecka",
+    "data_urodzenia": "Data urodzenia dziecka (RRRR-MM-DD)",
+    "pesel": "PESEL dziecka (puste, gdy brak)",
+    "miesiace": "Miesiące ulgi w roku (od 1 do 12)",
+    "odlicza": "Ulgę odlicza",
+    "data_wplaty": "Data wpłaty na IKZE (RRRR-MM-DD)",
+    "kwota": "Kwota (zł, z groszami)",
+    "rodzaj_darowizny": "Rodzaj darowizny",
+    "nazwa": "Nazwa obdarowanego",
+    "identyfikator": "KRS albo NIP obdarowanego",
+    "kraj": "Kraj obdarowanego (dwie wielkie litery, np. PL)",
+    "wydatki": "Wydatki na internet w roku (zł)",
+    "rok_pierwszego": "Rok pierwszego odliczenia",
+}
+#: Pola o zamkniętym zbiorze wartości; pierwsza pozycja to puste „wybierz”, nie wartość domyślna.
+_WYBORY_ULGI: dict[str, tuple[tuple[str, str], ...]] = {
+    "odlicza": (("podatnik", "podatnik"), ("malzonek", "małżonek")),
+    "rodzaj_darowizny": (
+        ("pozytku", "pozytku"),
+        ("kultu", "kultu"),
+        ("krwiodawstwa", "krwiodawstwa"),
+        ("ksztalcenia", "kształcenia"),
+        ("odbudowy", "odbudowy"),
+        ("odrebna", "odrębna ustawa"),
+    ),
+}
 
 _ZDANIE_PUSTE = (
     "Plik powstaje po kliknięciu: program zapisuje zeznanie PIT-36 za wybrany rok "
@@ -103,6 +160,99 @@ class DialogDanePit36(QDialog):
         return {klucz: pole.text().strip() for klucz, pole in self._pola.items()}
 
 
+def _tekst_pola(pole: QWidget) -> str:
+    if isinstance(pole, QComboBox):
+        wartosc = pole.currentData()
+        return wartosc if isinstance(wartosc, str) else ""
+    return pole.text().strip() if isinstance(pole, QLineEdit) else ""
+
+
+def _wiersze_ulg(ulgi: UlgiZeznania) -> list[tuple[str, int | None, str]]:
+    """Wiersze karty ulg: rodzaj, numer wpisu (internet go nie ma) i opis z danych usługi."""
+    wiersze: list[tuple[str, int | None, str]] = [
+        (
+            "dziecko",
+            d.id,
+            f"{d.imie} {d.nazwisko}, ur. {d.data_urodzenia.isoformat()}, miesięcy {d.miesiace}, "
+            f"odlicza: {d.odlicza}",
+        )
+        for d in ulgi.dzieci
+    ]
+    wiersze += [("ikze", w.id, f"{w.data_wplaty.isoformat()}, {w.kwota} zł") for w in ulgi.ikze]
+    wiersze += [("darowizna", d.id, f"{d.rodzaj}, {d.nazwa_obdarowanego}, {d.kwota} zł") for d in ulgi.darowizny]
+    if ulgi.internet is not None:
+        wiersze.append(
+            (
+                "internet",
+                None,
+                f"{ulgi.internet.wydatki} zł, od roku {ulgi.internet.rok_pierwszego_odliczenia}",
+            )
+        )
+    return wiersze
+
+
+class DialogUlgaPit36(QDialog):
+    """Dodanie jednej ulgi do zeznania PIT-36 za rok. Rodzaj pokazuje swoje pola, a żadne
+    pole nie ma wartości domyślnej: pusty albo zły wpis odrzuca usługa, dialog niczego nie dopisuje."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Dodaj ulgę do zeznania PIT-36 za {rok}")
+        self._rodzaj = QComboBox()
+        self._rodzaj.setObjectName("pit36_ulga_rodzaj")
+        self._rodzaj.addItem("(wybierz rodzaj)", None)
+        for klucz, etykieta in _RODZAJE_ULGI:
+            self._rodzaj.addItem(etykieta, klucz)
+        self._pola: dict[str, QWidget] = {}
+
+        self._formularz = QFormLayout()
+        self._formularz.addRow("Rodzaj ulgi", self._rodzaj)
+        for klucz, etykieta in _ETYKIETY_POL_ULGI.items():
+            self._formularz.addRow(etykieta, self._pole(klucz))
+
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(self._formularz)
+        uklad.addWidget(przyciski)
+        self._rodzaj.currentIndexChanged.connect(lambda _indeks: self._pokaz_pola())
+        self._pokaz_pola()
+
+    def _pole(self, klucz: str) -> QWidget:
+        if klucz in _WYBORY_ULGI:
+            wybor = QComboBox()
+            wybor.addItem("(wybierz)", None)
+            for wartosc, opis in _WYBORY_ULGI[klucz]:
+                wybor.addItem(opis, wartosc)
+            wybor.setObjectName(f"pit36_ulga_{klucz}")
+            self._pola[klucz] = wybor
+            return wybor
+        pole = QLineEdit()
+        pole.setObjectName(f"pit36_ulga_{klucz}")
+        self._pola[klucz] = pole
+        return pole
+
+    def rodzaj(self) -> str | None:
+        wartosc = self._rodzaj.currentData()
+        return wartosc if isinstance(wartosc, str) else None
+
+    def _pokaz_pola(self) -> None:
+        widoczne = _POLA_ULGI.get(self.rodzaj() or "", ())
+        for klucz, pole in self._pola.items():
+            pokaz = klucz in widoczne
+            pole.setVisible(pokaz)
+            etykieta = self._formularz.labelForField(pole)
+            if etykieta is not None:
+                etykieta.setVisible(pokaz)
+
+    def wartosci(self) -> dict[str, str]:
+        """Pola wybranego rodzaju pod nazwami parametrów `polecenia.dodaj_ulge_pit36`, bez spacji
+        na brzegach. Pole bez wyboru daje pusty napis, a odmowa zostaje po stronie usługi."""
+        return {klucz: _tekst_pola(self._pola[klucz]) for klucz in _POLA_ULGI.get(self.rodzaj() or "", ())}
+
+
 class PanelXmlPit36(QGroupBox):
     """Grupa „Zeznanie PIT-36 (skala podatkowa)”: rok, przycisk pliku XML,
     przycisk danych zeznania, komunikat (sukces albo odmowa), ścieżka i wydruk."""
@@ -137,6 +287,31 @@ class PanelXmlPit36(QGroupBox):
         self._komunikat.setObjectName("pit36_komunikat")
         self._komunikat.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
+        self._karta_ulg = QGroupBox("Ulgi i odliczenia za rok (załącznik PIT/O)")
+        self._karta_ulg.setObjectName("pit36_ulgi_karta")
+        self._tabela_ulg = QTableWidget(0, 3)
+        self._tabela_ulg.setObjectName("pit36_ulgi_tabela")
+        self._tabela_ulg.setHorizontalHeaderLabels(["Rodzaj", "Nr", "Szczegóły"])
+        self._tabela_ulg.horizontalHeader().setStretchLastSection(True)
+        self._tabela_ulg.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_ulg.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_ulg.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._przycisk_ulga_dodaj = QPushButton("Dodaj ulgę…")
+        self._przycisk_ulga_dodaj.setObjectName("pit36_ulga_dodaj_przycisk")
+        self._przycisk_ulga_usun = QPushButton("Usuń zaznaczoną ulgę")
+        self._przycisk_ulga_usun.setObjectName("pit36_ulga_usun_przycisk")
+        self._komunikat_ulg = QLabel(_ZDANIE_ULGI_PUSTE)
+        self._komunikat_ulg.setWordWrap(True)
+        self._komunikat_ulg.setObjectName("pit36_ulgi_komunikat")
+        uklad_ulg = QVBoxLayout(self._karta_ulg)
+        uklad_ulg.addWidget(self._tabela_ulg)
+        uklad_przyciskow_ulg = QHBoxLayout()
+        uklad_przyciskow_ulg.addWidget(self._przycisk_ulga_dodaj)
+        uklad_przyciskow_ulg.addWidget(self._przycisk_ulga_usun)
+        uklad_przyciskow_ulg.addStretch()
+        uklad_ulg.addLayout(uklad_przyciskow_ulg)
+        uklad_ulg.addWidget(self._komunikat_ulg)
+
         self._wydruk = QPlainTextEdit()
         self._wydruk.setObjectName("pit36_wydruk")
         self._wydruk.setReadOnly(True)
@@ -148,15 +323,21 @@ class PanelXmlPit36(QGroupBox):
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_akcji)
         uklad.addWidget(self._komunikat)
+        uklad.addWidget(self._karta_ulg)
         uklad.addWidget(self._otworz_plik)
         uklad.addWidget(self._wydruk)
         self._pokaz_wynik(False)
 
         self._przycisk.clicked.connect(self._zapisz_plik)
         self._przycisk_dane.clicked.connect(self._zapisz_dane)
+        self._przycisk_ulga_dodaj.clicked.connect(self._dodaj_ulge)
+        self._przycisk_ulga_usun.clicked.connect(self._usun_ulge)
+        self._selektor_rok.valueChanged.connect(lambda _rok: self._odswiez_ulgi())
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_XML_PIT36, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DANE_PIT36, self._blad)
+        for id_polecenia in (_POL_ULGI_LISTA, _POL_ULGA_DODAJ, _POL_ULGA_USUN):
+            self._watek.router_bledow.zarejestruj(id_polecenia, self._blad_ulg)
 
     def wyczysc(self) -> None:
         """Stan jak po zbudowaniu, też po przełączeniu podmiotu: wydruk jednej firmy
@@ -166,6 +347,15 @@ class PanelXmlPit36(QGroupBox):
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(True)
         self._przycisk_dane.setEnabled(True)
+        self._tabela_ulg.setRowCount(0)
+        self._komunikat_ulg.setText(_ZDANIE_ULGI_PUSTE)
+        self._przycisk_ulga_dodaj.setEnabled(True)
+        self._przycisk_ulga_usun.setEnabled(True)
+
+    def odswiez(self) -> None:
+        """Zleca odczyt ulg za rok ze spinera. Wołane z `EkranPodatki.odswiez`, a nie z
+        konstruktora: pierwsze zlecenie ma iść z ekranu wpiętego w okno (`PowlokaEkranu`)."""
+        self._odswiez_ulgi()
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
         self._wydruk.setVisible(widoczny)
@@ -201,6 +391,9 @@ class PanelXmlPit36(QGroupBox):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if id_polecenia in (_POL_ULGI_LISTA, _POL_ULGA_DODAJ, _POL_ULGA_USUN):
+            self._wynik_ulg(id_polecenia, wynik)
+            return
         if id_polecenia == _POL_DANE_PIT36:
             if not self._kontekst.przyjmij(id_polecenia):
                 return
@@ -229,4 +422,103 @@ class PanelXmlPit36(QGroupBox):
         self._otworz_plik.ustaw_plik(None)
         self._wydruk.clear()
         self._pokaz_wynik(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _odswiez_ulgi(self) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ULGI_LISTA,
+            polecenia.pokaz_ulgi_pit36,
+            self._selektor_rok.value(),
+            opis=f"Ulgi PIT-36 za {self._selektor_rok.value()}",
+        )
+
+    def _dodaj_ulge(self) -> None:
+        rok = self._selektor_rok.value()
+        dialog = DialogUlgaPit36(rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        rodzaj = dialog.rodzaj()
+        if rodzaj is None:
+            QMessageBox.warning(self, "Brak rodzaju", "Wybierz rodzaj ulgi.")
+            return
+        self._przycisk_ulga_dodaj.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ULGA_DODAJ,
+            polecenia.dodaj_ulge_pit36,
+            rok,
+            rodzaj,
+            opis=f"Ulga PIT-36 ({rodzaj}) za {rok}",
+            **dialog.wartosci(),
+        )
+
+    def _usun_ulge(self) -> None:
+        wiersz = self._tabela_ulg.currentRow()
+        if wiersz < 0:
+            QMessageBox.warning(self, "Nic nie zaznaczono", "Zaznacz w tabeli ulgę do usunięcia.")
+            return
+        element = self._tabela_ulg.item(wiersz, 0)
+        if element is None:
+            return
+        rodzaj, id_wpisu = element.data(Qt.ItemDataRole.UserRole)
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunąć ulgę?",
+            "Usunięcie wpisu zmieni wyliczenie zeznania PIT-36 i załącznika PIT/O. Usunąć?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._przycisk_ulga_usun.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ULGA_USUN,
+            polecenia.usun_ulge_pit36,
+            self._selektor_rok.value(),
+            rodzaj,
+            id_wpisu,
+            opis=f"Usunięcie ulgi PIT-36 ({rodzaj})",
+        )
+
+    def _wynik_ulg(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        rok = self._selektor_rok.value()
+        if id_polecenia == _POL_ULGI_LISTA:
+            self._pokaz_ulgi(wynik)  # type: ignore[arg-type]
+            return
+        self._przycisk_ulga_dodaj.setEnabled(True)
+        self._przycisk_ulga_usun.setEnabled(True)
+        if id_polecenia == _POL_ULGA_DODAJ:
+            self._komunikat_ulg.setText(f"Zapisano ulgę za {rok}.")
+        else:
+            self._komunikat_ulg.setText(f"Usunięto wpis ulgi za {rok}.")
+        self._odswiez_ulgi()
+
+    def _pokaz_ulgi(self, ulgi: UlgiZeznania) -> None:
+        wiersze = _wiersze_ulg(ulgi)
+        self._tabela_ulg.setRowCount(len(wiersze))
+        for indeks, (rodzaj, id_wpisu, opis) in enumerate(wiersze):
+            nazwa = QTableWidgetItem(_NAZWY_RODZAJOW_ULGI[rodzaj])
+            nazwa.setData(Qt.ItemDataRole.UserRole, (rodzaj, id_wpisu))
+            self._tabela_ulg.setItem(indeks, 0, nazwa)
+            self._tabela_ulg.setItem(indeks, 1, QTableWidgetItem("brak" if id_wpisu is None else str(id_wpisu)))
+            self._tabela_ulg.setItem(indeks, 2, QTableWidgetItem(opis))
+        rok = self._selektor_rok.value()
+        if wiersze:
+            self._komunikat_ulg.setText(f"Wpisanych ulg za {rok}: {len(wiersze)}.")
+        else:
+            self._komunikat_ulg.setText(f"Brak wpisanych ulg za {rok}. Brak wpisu oznacza brak ulgi.")
+
+    def _blad_ulg(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_ulga_dodaj.setEnabled(True)
+        self._przycisk_ulga_usun.setEnabled(True)
+        prefiks = {
+            _POL_ULGI_LISTA: "Nie wczytano ulg.",
+            _POL_ULGA_DODAJ: "Nie zapisano ulgi.",
+            _POL_ULGA_USUN: "Nie usunięto ulgi.",
+        }[str(id_polecenia)]
+        self._komunikat_ulg.setText(f"{prefiks} {wyjatek}")
         pokaz_blad_domenowy(self, wyjatek)
