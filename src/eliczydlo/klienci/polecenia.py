@@ -7116,6 +7116,14 @@ def dodaj_umowe_z_bajtow(
         sciezka.unlink(missing_ok=True)
 
 
+def lista_szablonow_cyklicznych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, tylko_aktywne: bool = False
+) -> tuple[fak_kartoteka.SzablonCykliczny, ...]:
+    """Szablony faktur cyklicznych do listy (okno, strona). Czysty odczyt."""
+    del cfg, kontekst
+    return uslugi_kartoteka.lista_szablonow(conn, tylko_aktywne=tylko_aktywne)
+
+
 def zatrzymaj_szablon_cykliczny(
     cfg: Konfiguracja, conn: sqlite3.Connection, szablon_id: int, *, kontekst: Kontekst
 ) -> fak_kartoteka.SzablonCykliczny:
@@ -7131,6 +7139,14 @@ def wznow_szablon_cykliczny(
     """`faktury cykliczne wznow`: powrot zatrzymanego szablonu do uzycia."""
     del cfg
     return uslugi_kartoteka.wznow_szablon(conn, szablon_id, kontekst=kontekst)
+
+
+def lista_pozycji_kartoteki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, tylko_aktywne: bool = False
+) -> tuple[fak_kartoteka.PozycjaKartoteki, ...]:
+    """Definicje pozycji kartoteki do listy (okno, strona). Czysty odczyt."""
+    del cfg, kontekst
+    return uslugi_kartoteka.lista_pozycji(conn, tylko_aktywne=tylko_aktywne)
 
 
 def dodaj_pozycje_kartoteki(
@@ -7171,6 +7187,12 @@ def zmien_stan_pozycji_kartoteki(
     """`pozycje aktywuj|dezaktywuj`: wycofanie definicji z uzycia albo powrot do uzycia."""
     del cfg
     return uslugi_kartoteka.zmien_stan_pozycji(conn, pozycja_id, aktywna=aktywna, kontekst=kontekst)
+
+
+def lista_wyposazenia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst):
+    """Ewidencja wyposazenia wg liczby porzadkowej. Czysty odczyt dla okna i strony."""
+    del cfg, kontekst
+    return uslugi_wyposazenie.lista(conn)
 
 
 def dodaj_wyposazenie(

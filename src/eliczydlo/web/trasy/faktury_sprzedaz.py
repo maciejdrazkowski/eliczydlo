@@ -95,7 +95,7 @@ from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.trasy.zadania import fragment_zadania
-from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji
+from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -520,6 +520,16 @@ def plany_faktur(request: Request) -> Response:
             for plan in plany
         ]
         zalegle, blad_cykliczne = _zalegle_na_stronie(kon, kon.teraz.date())
+        szablony = [
+            {
+                "id": str(s.id),
+                "nazwa": s.nazwa,
+                "stan": "aktywny" if s.aktywny else "zatrzymany",
+                "token": operacje.nowy_token(),
+            }
+            for s in polecenia.lista_szablonow_cyklicznych(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: szablony"))
+        ]
+        pozycje = polecenia.lista_pozycji_kartoteki(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: kartoteka pozycji"))
     return strona_ekranu(
         request,
         kon,
@@ -528,6 +538,21 @@ def plany_faktur(request: Request) -> Response:
             "plany": widok,
             "zalegle": zalegle,
             "blad_cykliczne": blad_cykliczne,
+            "szablony": szablony,
+            "pozycje": [
+                {
+                    "id": str(p.id),
+                    "nazwa": p.nazwa,
+                    "jm": p.jm,
+                    "cena": str(p.cena_netto),
+                    "stawka": p.stawka_vat,
+                    "stan": "aktywna" if p.aktywna else "nieaktywna",
+                    "aktywna": p.aktywna,
+                    "token": operacje.nowy_token(),
+                }
+                for p in pozycje
+            ],
+            "token_pozycja_dodaj": operacje.nowy_token(),
             "token_podobna": operacje.nowy_token(),
             "token_cykliczne": operacje.nowy_token(),
         },
@@ -1458,3 +1483,134 @@ def wyslij_email(
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
     return fragment_zadania(request, zadanie)
+
+
+
+@router.post("/faktury-sprzedaz/szablony/{szablon_id}/zatrzymaj")
+def zatrzymaj_szablon_cykliczny(
+    request: Request, szablon_id: str, token_operacji: str = Form("")
+) -> Response:
+    """Zatrzymanie szablonu faktury cyklicznej: zapis zostaje, nowe plany z niego przestaja powstawac.
+    Ta sama usluga co `faktury cykliczne zatrzymaj` i okno. Odmowa uslugi zwalnia token."""
+    identyfikator = liczba_calkowita(szablon_id, "szablon")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            szablon = polecenia.zatrzymaj_szablon_cykliczny(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: zatrzymanie szablonu cyklicznego nr {identyfikator}"),
+            )
+            return {"wynik": f"Szablon nr {szablon.id} ({szablon.nazwa}) zatrzymany."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"szablon_zatrzymaj:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Zatrzymanie szablonu", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/szablony/{szablon_id}/wznow")
+def wznow_szablon_cykliczny(
+    request: Request, szablon_id: str, token_operacji: str = Form("")
+) -> Response:
+    """Powrot zatrzymanego szablonu do uzycia. Ta sama usluga co `faktury cykliczne wznow` i okno."""
+    identyfikator = liczba_calkowita(szablon_id, "szablon")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            szablon = polecenia.wznow_szablon_cykliczny(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: wznowienie szablonu cyklicznego nr {identyfikator}"),
+            )
+            return {"wynik": f"Szablon nr {szablon.id} ({szablon.nazwa}) aktywny."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"szablon_wznow:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Wznowienie szablonu", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/pozycje/dodaj")
+def dodaj_pozycje_kartoteki(
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa: str = Form(""),
+    jm: str = Form(""),
+    cena_netto: str = Form(""),
+    stawka_vat: str = Form(""),
+    zalacznik_15: str = Form(""),
+) -> Response:
+    """Definicja pozycji kartoteki: ta sama usluga co `pozycje dodaj` i okno. Pola bez wartosci
+    domyslnych; odmowe z nazwa pola daje usluga, a odmowa zwalnia token."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            numer = polecenia.dodaj_pozycje_kartoteki(
+                kon.cfg,
+                kon.conn,
+                nazwa=nazwa.strip(),
+                jm=jm.strip(),
+                cena_netto=cena_netto.strip(),
+                stawka_vat=stawka_vat.strip(),
+                zalacznik_15=zalacznik_15 == "1",
+                kontekst=kon.kontekst(f"strona: pozycja kartoteki {nazwa.strip()}"),
+            )
+            return {"wynik": f"Zapisano pozycję kartoteki nr {numer}: {nazwa.strip()}."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "pozycje_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/cena")
+def ustaw_cene_pozycji_kartoteki(
+    request: Request, pozycja_id: str, token_operacji: str = Form(""), cena_netto: str = Form("")
+) -> Response:
+    """Zmiana ceny definicji (wpis przed/po robi usluga). Ta sama co `pozycje cena`."""
+    identyfikator = liczba_calkowita(pozycja_id, "pozycja")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            pozycja = polecenia.ustaw_cene_pozycji_kartoteki(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                cena_netto.strip(),
+                kontekst=kon.kontekst(f"strona: cena pozycji kartoteki nr {identyfikator}"),
+            )
+            return {"wynik": f"Cena pozycji nr {pozycja.id} ({pozycja.nazwa}): {pozycja.cena_netto} netto."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"pozycja_cena:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Cena pozycji kartoteki", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/stan")
+def zmien_stan_pozycji_kartoteki(
+    request: Request, pozycja_id: str, token_operacji: str = Form(""), aktywna: str = Form("")
+) -> Response:
+    """Wycofanie definicji z uzycia albo powrot do uzycia. Ta sama co `pozycje aktywuj|dezaktywuj`."""
+    identyfikator = liczba_calkowita(pozycja_id, "pozycja")
+    ma_byc_aktywna = aktywna == "1"
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            pozycja = polecenia.zmien_stan_pozycji_kartoteki(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                aktywna=ma_byc_aktywna,
+                kontekst=kon.kontekst(f"strona: stan pozycji kartoteki nr {identyfikator}"),
+            )
+            stan = "aktywna" if pozycja.aktywna else "nieaktywna"
+            return {"wynik": f"Pozycja nr {pozycja.id} ({pozycja.nazwa}) {stan}."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"pozycja_stan:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Stan pozycji kartoteki", wynik, stan_operacji)

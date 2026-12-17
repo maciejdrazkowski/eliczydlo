@@ -81,6 +81,15 @@ MAPA: dict[str, Wpis] = {
     "wznow_plan_faktury": Wpis("faktury_sprzedaz", "2"),
     "zaplanuj_podobna": Wpis("faktury_sprzedaz", "2"),
     "przygotuj_plany_cykliczne": Wpis("faktury_sprzedaz", "2"),
+    # Zatrzymanie i wznowienie szablonu cyklicznego: strona planów i CLI wołają tę samą usługę.
+    "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
+    "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    "ustaw_cene_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    "zmien_stan_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
+    # Ewidencja wyposażenia na stronie środków trwałych (ta sama usługa co CLI `wyposazenie dodaj`).
+    "dodaj_wyposazenie": Wpis("srodki_trwale", "2"),
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),

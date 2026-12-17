@@ -170,4 +170,35 @@
   </form>
 </section>
 {% endif %}
+
+<section aria-labelledby="naglowek-wyposazenie">
+  <div class="karta-naglowek"><h2 id="naglowek-wyposazenie">Ewidencja wyposażenia</h2></div>
+  <p class="przytlumiony">Wyposażenie nie jest środkiem trwałym: ewidencja wg numeru porządkowego. Każde pole trzeba wpisać, program niczego nie podstawia.</p>
+  {% if wyposazenie %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="wyposazenie">
+      <thead><tr><th scope="col">Nr</th><th scope="col">Nazwa</th><th scope="col">Przyjęcie</th><th scope="col">Cena</th></tr></thead>
+      <tbody>
+      {% for w in wyposazenie %}
+        <tr><td data-label="Nr">{{ w.id }}</td><td data-label="Nazwa">{{ w.nazwa }}</td><td data-label="Przyjęcie">{{ w.data_przyjecia }}</td><td data-label="Cena">{{ w.cena }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan">Ewidencja wyposażenia jest pusta.</p>
+  {% endif %}
+  <form method="post" action="/srodki-trwale/wyposazenie" hx-post="/srodki-trwale/wyposazenie" hx-target="#wynik-wyposazenie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wyposazenie }}">
+    {{ pole("nazwa", "Nazwa") }}
+    {{ pole("data_nabycia", "Data nabycia (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD") }}
+    {{ pole("data_przyjecia", "Data przyjęcia (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD") }}
+    {{ pole("dowod", "Numer dowodu zakupu") }}
+    {{ pole("cena", "Cena nabycia, zł", tryb="decimal") }}
+    {{ pole("uwagi", "Uwagi", wymagane=False) }}
+    <button type="submit">Dodaj wyposażenie</button>
+  </form>
+  <div id="wynik-wyposazenie" aria-live="polite"></div>
+</section>
 {% endblock %}
