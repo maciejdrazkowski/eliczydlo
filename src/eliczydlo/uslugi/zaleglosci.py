@@ -110,6 +110,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -159,6 +160,8 @@ class Zaleglosc:
     #: Powód odmowy odsetek (brak stawki albo progu), `None`, gdy odsetek nie ma
     #: do czego liczyć. Zaległość zostaje: brakuje jest tylko odsetek.
     odsetki_odmowa: str | None = None
+    #: Dzień, po którym zobowiązanie przedawnia się (art. 70 § 1 OP; składki art. 24 ust. 4 SUS).
+    przedawnienie: date | None = None
 
 
 @dataclass(frozen=True)
@@ -378,6 +381,137 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
             f"{zaleglosc.zdanie} Odsetki za zwłokę do {dzisiaj:%d.%m.%Y}: "
             f"{formatuj_kwote(odsetki)} zł."
         ),
+    )
+
+
+def _pasuje_do_decyzji(zobowiazanie: str, zaleglosc: Zaleglosc) -> bool:
+    """Czy pozycja wpłaty jest tym zobowiązaniem, które dokument rozkłada na raty."""
+    if zaleglosc.czego_brak != "wpłata":
+        return False
+    if zobowiazanie == "vat":
+        return zaleglosc.obowiazek in ("VAT", "VAT (kwartał)")
+    if zobowiazanie == "zaliczka-pit":
+        return zaleglosc.obowiazek.startswith("Zaliczka PIT")
+    return zaleglosc.obowiazek == uslugi_decyzje.NAZWY_ZOBOWIAZAN[zobowiazanie]
+
+
+def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Zaleglosc]:
+    """Zaległe raty decyzji, już po przesunięciu zobowiązania na raty. Pozycja to rata,
+    a nie cała kwota dokumentu.
+
+    Podatek i zaległość (art. 49 § 2 OP): niezapłacona rata po swoim terminie wygasa
+    w tej części, a jej termin wraca do terminu z art. 47 § 1 OP (14 dni od doręczenia).
+    Bez daty doręczenia program nie zna tego terminu, więc pokazuje termin raty i nie
+    liczy odsetek. Składki (art. 29 ust. 3 SUS): pierwsza zaległa rata czyni wymagalną
+    resztę umowy, więc pozycja obejmuje wszystkie niezapłacone raty od tej."""
+    nazwa = uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie]
+    niezaplacone = [r for r in decyzja.raty if r.pozostalo > 0]
+    dodatek_naprawy = (
+        f"python -m eliczydlo podatki decyzja zaplac --id {decyzja.id} --rata "
+        "{nr} --data <dzień wpłaty> --kwota <kwota>"
+    )
+    if decyzja.rodzaj == "skladka":
+        pierwsza = next((r for r in niezaplacone if r.termin < dzisiaj), None)
+        if pierwsza is None:
+            return []
+        reszta = [r for r in niezaplacone if r.nr >= pierwsza.nr]
+        brakuje = sum((r.pozostalo for r in reszta), Decimal("0"))
+        pozycja = Zaleglosc(
+            obowiazek=nazwa,
+            czego_brak=f"wpłata rat od {pierwsza.nr} decyzji {decyzja.id}",
+            okres=decyzja.okres,
+            termin=pierwsza.termin,
+            termin_ustawowy=pierwsza.termin_podany,
+            dni_po_terminie=(dzisiaj - pierwsza.termin).days,
+            brakuje=brakuje,
+            zdanie=(
+                f"{nazwa} za {decyzja.okres}: rata {pierwsza.nr} z umowy z "
+                f"{decyzja.data_decyzji:%d.%m.%Y} nie zapłacona do {pierwsza.termin:%d.%m.%Y}, "
+                f"więc reszta ({len(reszta)} rat) jest wymagalna od razu (art. 29 ust. 3 SUS)."
+            ),
+            naprawa=dodatek_naprawy.replace("{nr}", str(pierwsza.nr)),
+        )
+        return [_z_odsetkami(pozycja, dzisiaj)]
+    pozycje: list[Zaleglosc] = []
+    for rata in niezaplacone:
+        if rata.termin >= dzisiaj:
+            continue
+        termin_zaleglosci = uslugi_decyzje.termin_po_doreczeniu(decyzja) or rata.termin
+        if termin_zaleglosci >= dzisiaj:
+            continue
+        dorecz = decyzja.doreczono is not None
+        if dorecz:
+            koncowe = (
+                f"Decyzja w tej części wygasła (art. 49 § 2 OP): termin raty to "
+                f"{termin_zaleglosci:%d.%m.%Y} (art. 47 § 1 OP)."
+            )
+        else:
+            koncowe = (
+                "Decyzja w tej części wygasła (art. 49 § 2 OP). Data doręczenia decyzji "
+                "nie jest w bazie, więc termin z art. 47 § 1 OP nieznany i odsetek nie liczę."
+            )
+        pozycja = Zaleglosc(
+            obowiazek=nazwa,
+            czego_brak=f"wpłata raty {rata.nr} decyzji {decyzja.id}",
+            okres=decyzja.okres,
+            termin=termin_zaleglosci,
+            termin_ustawowy=rata.termin_podany,
+            dni_po_terminie=(dzisiaj - termin_zaleglosci).days,
+            brakuje=rata.pozostalo,
+            zdanie=(
+                f"{nazwa} za {decyzja.okres}: rata {rata.nr} z decyzji z "
+                f"{decyzja.data_decyzji:%d.%m.%Y} ({decyzja.podstawa}) nie zapłacona, termin "
+                f"{rata.termin:%d.%m.%Y} minął. {koncowe}"
+            ),
+            naprawa=dodatek_naprawy.replace("{nr}", str(rata.nr)),
+        )
+        if dorecz:
+            pozycje.append(_z_odsetkami(pozycja, dzisiaj))
+        else:
+            pozycje.append(
+                replace(pozycja, odsetki_odmowa="brak daty doręczenia decyzji (art. 47 § 1 OP)")
+            )
+    return pozycje
+
+
+def _przez_decyzje_organu(
+    conn: sqlite3.Connection, pozycje: list[Zaleglosc], dzisiaj: date
+) -> list[Zaleglosc]:
+    """Decyzja obowiązująca na `dzisiaj` zastępuje pozycje wpłaty tego zobowiązania
+    i okresu pozycjami rat. Złożenie (np. DRA) to osobny obowiązek i zostaje."""
+    aktywne = [d for d in uslugi_decyzje.lista(conn) if d.data_decyzji <= dzisiaj]
+    zostaw = [
+        z
+        for z in pozycje
+        if not any(d.okres == z.okres and _pasuje_do_decyzji(d.zobowiazanie, z) for d in aktywne)
+    ]
+    for decyzja in aktywne:
+        zostaw.extend(_pozycje_rat(decyzja, dzisiaj))
+    return zostaw
+
+
+def _z_przedawnieniem(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
+    """Informacja o przedawnieniu przy każdej pozycji z terminem. Składki przedawniają się
+    po 5 latach od wymagalności (art. 24 ust. 4 SUS), podatki po 5 latach od końca roku
+    terminu (art. 70 § 1 OP). Zawieszenia i przerwania (art. 70 § 2–6 OP, art. 24 ust. 5a
+    SUS) nie są znane programowi, więc data to najwcześniejsza możliwa."""
+    if zaleglosc.obowiazek in _OBOWIAZKI_SKLADKOWE:
+        lata = int(rejestr_regul.wartosc(rejestr_regul.PRZEDAWNIENIE_SKLADEK_LAT, dzisiaj))
+        termin = zaleglosc.termin
+        try:
+            koniec = date(termin.year + lata, termin.month, termin.day)
+        except ValueError:
+            # 29 lutego w roku bez takiego dnia: najbliższy wcześniejszy dzień.
+            koniec = date(termin.year + lata, termin.month, termin.day - 1)
+        podstawa = "art. 24 ust. 4 SUS"
+    else:
+        lata = int(rejestr_regul.wartosc(rejestr_regul.PRZEDAWNIENIE_ZOBOWIAZANIA_LAT, dzisiaj))
+        koniec = date(zaleglosc.termin.year + lata, 12, 31)
+        podstawa = "art. 70 § 1 OP"
+    return replace(
+        zaleglosc,
+        przedawnienie=koniec,
+        zdanie=f"{zaleglosc.zdanie} Przedawnienie: {koniec:%d.%m.%Y} ({podstawa}).",
     )
 
 
@@ -784,6 +918,8 @@ def zaleglosci(
             )
 
     pozycje = [_z_odsetkami(z, dzisiaj) for z in pozycje]
+    pozycje = _przez_decyzje_organu(conn, pozycje, dzisiaj)
+    pozycje = [_z_przedawnieniem(z, dzisiaj) for z in pozycje]
     pozycje.sort(key=lambda z: (z.termin, z.obowiazek, z.okres))
     return Zaleglosci(
         na_dzien=dzisiaj, pozycje=tuple(pozycje), nie_sprawdzono=tuple(nie_sprawdzono)
