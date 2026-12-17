@@ -74,8 +74,6 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "cit roznica dodaj",
         "cit roznica usun",
         "faktury cykliczne dodaj",
-        "faktury cykliczne wznow",
-        "faktury cykliczne zatrzymaj",
         "jpk zamknij-probe",
         "kpir eksportuj srodki-trwale",
         "kpir eksportuj zamkniecia",
@@ -98,14 +96,9 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "podatki pit36",
         "podatki pit36l",
         "podatki zaliczka",
-        "pozycje aktywuj",
-        "pozycje cena",
-        "pozycje dezaktywuj",
-        "pozycje dodaj",
         "rejestr-vat eksportuj-sprzedaz",
         "rejestr-vat eksportuj-zakup",
         "srodki-trwale eksportuj",
-        "wyposazenie dodaj",
     }
 )
 

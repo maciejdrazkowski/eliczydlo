@@ -175,6 +175,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import umowy as uslugi_umowy
+from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
 from eliczydlo.dokumenty.umowy import Umowa
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -7113,6 +7114,90 @@ def dodaj_umowe_z_bajtow(
         )
     finally:
         sciezka.unlink(missing_ok=True)
+
+
+def zatrzymaj_szablon_cykliczny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, szablon_id: int, *, kontekst: Kontekst
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne zatrzymaj`: zapis szablonu zostaje, nowe faktury z niego przestaja
+    powstawac. Okno, strona i CLI wolaja te sama usluge."""
+    del cfg
+    return uslugi_kartoteka.zatrzymaj_szablon(conn, szablon_id, kontekst=kontekst)
+
+
+def wznow_szablon_cykliczny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, szablon_id: int, *, kontekst: Kontekst
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne wznow`: powrot zatrzymanego szablonu do uzycia."""
+    del cfg
+    return uslugi_kartoteka.wznow_szablon(conn, szablon_id, kontekst=kontekst)
+
+
+def dodaj_pozycje_kartoteki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    nazwa: str,
+    jm: str,
+    cena_netto: str,
+    stawka_vat: str,
+    zalacznik_15: bool,
+    kontekst: Kontekst,
+) -> int:
+    """`pozycje dodaj`: definicja pozycji kartoteki (nazwa, jm, cena netto, stawka VAT)."""
+    del cfg
+    return uslugi_kartoteka.dodaj_pozycje(
+        conn,
+        nazwa=nazwa,
+        jm=jm,
+        cena_netto=cena_netto,
+        stawka_vat=stawka_vat,
+        zalacznik_15=zalacznik_15,
+        kontekst=kontekst,
+    )
+
+
+def ustaw_cene_pozycji_kartoteki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, cena_netto: str, *, kontekst: Kontekst
+) -> fak_kartoteka.PozycjaKartoteki:
+    """`pozycje cena`: zmiana ceny definicji; wpis przed/po w dzienniku robi usluga."""
+    del cfg
+    return uslugi_kartoteka.ustaw_cene(conn, pozycja_id, cena_netto, kontekst=kontekst)
+
+
+def zmien_stan_pozycji_kartoteki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, aktywna: bool, kontekst: Kontekst
+) -> fak_kartoteka.PozycjaKartoteki:
+    """`pozycje aktywuj|dezaktywuj`: wycofanie definicji z uzycia albo powrot do uzycia."""
+    del cfg
+    return uslugi_kartoteka.zmien_stan_pozycji(conn, pozycja_id, aktywna=aktywna, kontekst=kontekst)
+
+
+def dodaj_wyposazenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_nabycia: str | None,
+    data_przyjecia: str | None,
+    numer_dowodu_zakupu: str | None,
+    nazwa: str | None,
+    cena_nabycia: str | None,
+    uwagi: str | None = None,
+):
+    """`wyposazenie dodaj`: ewidencja wyposazenia. Zadne pole nie ma wartosci domyslnej; brak pola
+    to odmowa uslugi z nazwa pola (ten sam wymog dla okna, strony i CLI)."""
+    del cfg
+    return uslugi_wyposazenie.dodaj(
+        conn,
+        kontekst=kontekst,
+        data_nabycia=data_nabycia,
+        data_przyjecia=data_przyjecia,
+        numer_dowodu_zakupu=numer_dowodu_zakupu,
+        nazwa=nazwa,
+        cena_nabycia=cena_nabycia,
+        uwagi=uwagi,
+    )
 
 
 def lista_umow(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[Umowa, ...]:

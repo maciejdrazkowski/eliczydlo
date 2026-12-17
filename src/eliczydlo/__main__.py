@@ -5201,11 +5201,12 @@ def _polecenie_wyposazenie_dodaj(args: argparse.Namespace) -> int:
     nabycia, numeru dowodu, nazwy albo ceny to odmowa z nazwą pola (reguła
     5 README). Flagi nie są `required` w parserze właśnie po to, żeby
     odmowę wypowiadała usługa, jedna dla każdego klienta."""
-    from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja = uslugi_wyposazenie.dodaj(
+        pozycja = klienci_polecenia.dodaj_wyposazenie(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"wyposazenie dodaj {args.nazwa or ''}".strip()),
             data_nabycia=args.data_nabycia,
@@ -11109,11 +11110,12 @@ def _polecenie_import_historii_lista(args: argparse.Namespace) -> int:
 
 def _polecenie_pozycje_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        pozycja_id = klienci_polecenia.dodaj_pozycje_kartoteki(
+            cfg,
             conn,
             nazwa=args.nazwa,
             jm=args.jm,
@@ -11154,12 +11156,12 @@ def _polecenie_pozycje_lista(args: argparse.Namespace) -> int:
 
 def _polecenie_pozycje_cena(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja = uslugi_kartoteka.ustaw_cene(
-            conn, args.id, args.cena, kontekst=_kontekst(cfg, "pozycje cena")
+        pozycja = klienci_polecenia.ustaw_cene_pozycji_kartoteki(
+            cfg, conn, args.id, args.cena, kontekst=_kontekst(cfg, "pozycje cena")
         )
     except (FakturyError, NieprawidloweDaneError) as e:
         print(f"ODMOWA: {e}")
@@ -11172,12 +11174,12 @@ def _polecenie_pozycje_cena(args: argparse.Namespace) -> int:
 
 def _polecenie_pozycje_stan(args: argparse.Namespace, *, aktywna: bool) -> int:
     from eliczydlo.bledy import FakturyError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja = uslugi_kartoteka.zmien_stan_pozycji(
-            conn, args.id, aktywna=aktywna, kontekst=_kontekst(cfg, "pozycje stan")
+        pozycja = klienci_polecenia.zmien_stan_pozycji_kartoteki(
+            cfg, conn, args.id, aktywna=aktywna, kontekst=_kontekst(cfg, "pozycje stan")
         )
     except FakturyError as e:
         print(f"ODMOWA: {e}")
@@ -11538,17 +11540,17 @@ def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
 
 def _polecenie_faktury_cykliczne_stan(args: argparse.Namespace, *, zatrzymaj: bool) -> int:
     from eliczydlo.bledy import FakturyError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
         if zatrzymaj:
-            szablon = uslugi_kartoteka.zatrzymaj_szablon(
-                conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne zatrzymaj")
+            szablon = klienci_polecenia.zatrzymaj_szablon_cykliczny(
+                cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne zatrzymaj")
             )
         else:
-            szablon = uslugi_kartoteka.wznow_szablon(
-                conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne wznow")
+            szablon = klienci_polecenia.wznow_szablon_cykliczny(
+                cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne wznow")
             )
     except FakturyError as e:
         print(f"ODMOWA: {e}")

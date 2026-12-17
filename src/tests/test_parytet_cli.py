@@ -598,6 +598,12 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_kontrahenta"),
         (_MODUL_ADAPTERA, "dodaj_umowe"),
         (_MODUL_ADAPTERA, "zamknij_umowe"),
+        (_MODUL_ADAPTERA, "dodaj_pozycje_kartoteki"),
+        (_MODUL_ADAPTERA, "ustaw_cene_pozycji_kartoteki"),
+        (_MODUL_ADAPTERA, "zmien_stan_pozycji_kartoteki"),
+        (_MODUL_ADAPTERA, "zatrzymaj_szablon_cykliczny"),
+        (_MODUL_ADAPTERA, "wznow_szablon_cykliczny"),
+        (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
     }
 )
 
