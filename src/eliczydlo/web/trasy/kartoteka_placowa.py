@@ -76,7 +76,7 @@ def _oswiadczenia(na_dzien: date) -> tuple[tuple[str, str], ...]:
     wiek = rejestr_regul.liczba_tekst(rejestr_regul.ZUS_STUDENT_WIEK_DO_LAT, na_dzien)
     return (
         ("student_do_26", f"Student do {wiek} lat (bez emerytalnego, rentowego i wypadkowego)"),
-        ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu w każdej pozycji)"),
+        ("zbieg_z_etatem", "Zbieg z etatem (podstawa z etatu z kartoteki podstaw osoby)"),
     )
 
 KOLUMNY_UMOW = (

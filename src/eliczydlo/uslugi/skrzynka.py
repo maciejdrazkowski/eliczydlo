@@ -850,6 +850,25 @@ _BRAK_OGLOSZENIA_LIKWIDACJI = _BrakTerminu(
     naprawa="python -m eliczydlo ksiegi likwidacja ogloszenie --data RRRR-MM-DD",
 )
 
+def _brak_tpr_bez_okresu(najwczesniej: date) -> _BrakTerminu:
+    """Sprzedaż z podmiotem powiązanym poza każdym okresem obrotowym: termin TPR
+    liczy się od okresu, a bez niego program nie wie, który rok jest tego rokiem."""
+    return _BrakTerminu(
+        identyfikator="termin:tpr-bez-okresu",
+        tytul="Informacja TPR: sprzedaż z podmiotem powiązanym poza okresem obrotowym",
+        zdanie=(
+            f"Sprzedaż z podmiotem powiązanym z dnia {najwczesniej.strftime('%d.%m.%Y')} nie wpada w żaden "
+            "okres obrotowy, więc program nie policzy terminu informacji o cenach transferowych "
+            "(art. 11t ust. 1 ustawy o CIT)."
+        ),
+        cel_nawigacji="Księgi rachunkowe",
+        naprawa=(
+            "python -m eliczydlo ksiegi okres otworz --nazwa <nazwa> "
+            "--od <RRRR-MM-DD> --do <RRRR-MM-DD>"
+        ),
+    )
+
+
 #: Baza bez ani jednego okresu obrotowego — jedyny powód, dla którego po
 # termin CIT-8 i termin sprawozdania są niepoliczalne.
 #: Okres OTWARTY, ale jeszcze niezakończony, powodem NIE JEST: obowiązek
@@ -1173,6 +1192,13 @@ def _terminy_spolki(
     jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn, okresy)
     przesuwane.extend(jpk_kr_pd)
     braki.extend(brak_jpk_kr_pd)
+
+    tpr_terminy, tpr_bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
+    # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
+    # i naprawę „zlozenia dodaj”, a nie wskazanie ekranu bez TPR.
+    przesuwane.extend((d, f"{opis} {_DOPISEK_BRAK_GENERATORA}") for d, opis in tpr_terminy)
+    if tpr_bez_okresu is not None:
+        braki.append(_brak_tpr_bez_okresu(tpr_bez_okresu))
 
     zakonczony = _ostatni_zakonczony_okres(okresy, dzisiaj)
     if zakonczony is None:
