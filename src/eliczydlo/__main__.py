@@ -5414,6 +5414,44 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksef_identyfikator_zbiorczy(args: argparse.Namespace) -> int:
+    """`ksef identyfikator-zbiorczy` — identyfikator zbiorczy KSeF dla faktur zakupu jednego
+    dostawcy. Usługę `uslugi.ksef.generuj_identyfikator_zbiorczy` wołają też okno i strona;
+    ta funkcja tylko drukuje wynik."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    cfg, conn = _otworz_baze(args)
+
+    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
+    if kod_odmowy is not None:
+        conn.close()
+        return kod_odmowy
+
+    try:
+        wynik = uslugi_ksef.generuj_identyfikator_zbiorczy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksef identyfikator-zbiorczy"),
+            faktury_zakupu_ids=args.faktura,
+            srodowisko=args.srodowisko,
+        )
+    except (KsefError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    _zapisz_slad_srodowiska_cli(
+        cfg, args, opis="ksef identyfikator-zbiorczy — jednorazowe środowisko", conn=conn
+    )
+    conn.close()
+
+    print(f"Identyfikator zbiorczy KSeF: {wynik.identyfikator}")
+    print(f"  obejmuje {len(wynik.nr_ksef)} faktur: {', '.join(wynik.nr_ksef)}")
+    print("  dowód: wpis ksef_identyfikator_zbiorczy_wygenerowany w dzienniku zdarzeń")
+    return 0
+
+
 def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
     """`ksef przypadek` — deklaracja albo zmiana przypadku trybu offline
     wystawionej faktury i data zakończenia przyczyny (art. 106nha
@@ -13499,6 +13537,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    identyfikator_parser = ksef_sub.add_parser(
+        "identyfikator-zbiorczy",
+        help=(
+            "wygeneruj w KSeF identyfikator zbiorczy dla faktur zakupu jednego dostawcy "
+            "(art. 108g ust. 1 ustawy o VAT); wysyłka jest nieodwracalna"
+        ),
+    )
+    identyfikator_parser.add_argument(
+        "--faktura",
+        action="append",
+        type=int,
+        required=True,
+        metavar="ID",
+        help=(
+            "id faktury zakupu z KSeF; powtórz co najmniej dwa razy, wszystkie od jednego "
+            "dostawcy (lista: ekran Faktury zakupu albo eksport CSV)"
+        ),
+    )
+    identyfikator_parser.add_argument(
+        "--srodowisko",
+        choices=["test", "prod"],
+        default=None,
+        help="środowisko KSeF (domyślnie z config.toml [ksef].srodowisko_domyslne)",
+    )
+    identyfikator_parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy jawny --srodowisko odbiega od config.toml "
+            "[ksef].srodowisko_domyslne: jawne potwierdzenie, dokąd pójdzie "
+            "identyfikator (P3, reguła 4)"
+        ),
+    )
+
     przypadek_parser = ksef_sub.add_parser(
         "przypadek",
         help=(
@@ -19300,6 +19373,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "dosylka":
         return _polecenie_ksef_dosylka(args)
+
+    if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "identyfikator-zbiorczy":
+        return _polecenie_ksef_identyfikator_zbiorczy(args)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "przypadek":
         return _polecenie_ksef_przypadek(args)

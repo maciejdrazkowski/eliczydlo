@@ -439,3 +439,42 @@ def test_strona_ma_formularze_zapisu_zaplaty_z_lista_do_zaplaty(klient, csrf_ses
     assert 'action="/kontrahenci/komunikat-kosztu"' in odp.text
     assert 'name="kwota"' in odp.text
     assert 'value="7">FV/ZAKUP/DUZA, ' in odp.text
+
+
+def _fraza_identyfikatora(ustawienia) -> str:
+    cfg = ustawienia.cfg
+    return f"WYSLIJ {cfg.ksef_srodowisko_domyslne.upper()} {cfg.firma_nip}"
+
+
+def test_strona_ma_formularz_identyfikatora_zbiorczego_z_fraza(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    assert 'action="/kontrahenci/identyfikator-zbiorczy"' in odp.text
+    assert 'name="faktury" value="7"' in odp.text
+    assert _fraza_identyfikatora(ustawienia) in odp.text
+
+
+@pokrywa_mutacje("wykonaj_ksef_identyfikator_zbiorczy")
+@DWA_TORY
+def test_identyfikator_zbiorczy_zlecany_workerowi_dopiero_po_frazie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "faktury": ["7", "8"]}
+
+    bez_frazy = klient.post("/kontrahenci/identyfikator-zbiorczy", data={**dane, "potwierdzenie": "tak"})
+    assert bez_frazy.status_code >= 400, bez_frazy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+    dane = {**dane, "potwierdzenie": _fraza_identyfikatora(ustawienia)}
+    odp = klient.post("/kontrahenci/identyfikator-zbiorczy", data=dane)
+    powtorka = klient.post("/kontrahenci/identyfikator-zbiorczy", data=dane)
+
+    assert odp.status_code == powtorka.status_code == 200, odp.text
+    # Jedno zadanie na token: powtórka dostaje pierwsze zadanie, bez drugiego wiersza.
+    zadania = wiersze(ustawienia, "SELECT rodzaj, parametry FROM kolejka_zadan")
+    assert len(zadania) == 1
+    rodzaj, parametry = zadania[0]
+    assert rodzaj == "ksef_identyfikator_zbiorczy"
+    assert json.loads(parametry)["faktury_zakupu_ids"] == [7, 8]
