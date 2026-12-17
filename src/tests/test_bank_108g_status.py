@@ -1,0 +1,300 @@
+"""Art. 108g ust. 1 i 3 ustawy o VAT: numer KSeF w tytule przelewu za fakturę ustrukturyzowaną jest
+obowiązkiem tylko wtedy, gdy NABYWCA (ta firma) i DOSTAWCA są czynnymi podatnikami VAT na dzień
+płatności. Status firmy bierze się z jej kartoteki na tę datę, status dostawcy z odpowiedzi wykazu
+zapisanej na tę datę (`status_vat_dostawcy_na_dzien`, migracja 0229). Ostatnie sprawdzenie dostawcy
+w `kontrahenci_cache` nie jest dowodem na dzień płatności.
+
+Wartości oczekiwane liczone ręcznie: faktura 24 600,00 zł brutto = 20 000,00 zł netto + 4 600,00 zł
+VAT (23 %). Dwie faktury po 12 300,00 zł brutto = po 10 000,00 zł netto + 2 300,00 zł VAT.
+Płatność 4.01.2027 r., czyli po 1.01.2027 r.; 31.12.2026 r. przepisu jeszcze nie ma.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bank import dopasowanie as dop
+from eliczydlo.core import db
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
+
+NIP_A = "1112223344"
+NIP_B = "2223334455"
+DZIEN = date(2027, 1, 4)
+TYTUL_FZ1 = "Za fakturę FZ/1; nr KSeF KSEF-A"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    _rachunek_wlasny(polaczenie, "PL0", "PLN")
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zakup(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str,
+    numer: str,
+    nip: str,
+    brutto: str = "24600.00",
+    vat: str = "4600.00",
+) -> int:
+    netto = str(Decimal(brutto) - Decimal(vat))
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, ?, ?, 'Dostawca Sp. z o.o.', '1122003017', '2026-12-20', '2026-12-20',
+                  '2026-12-20', '2026-12-20', ?, ?, ?, 'PLN', 'x.xml')
+        """,
+        (nr_ksef, numer, nip, netto, vat, brutto),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _wykaz(conn: sqlite3.Connection, nip: str, status: str, dzien: date = DZIEN) -> None:
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip=nip, dzien=dzien, status_vat=status, request_id=f"REQ-{nip}-{dzien}"
+    )
+
+
+def _przelew(conn: sqlite3.Connection, kwota: str, opis: str, dzien: date = DZIEN) -> int:
+    return _dodaj_pozycje(conn, kwota=Decimal(kwota), opis=opis, data_waluty=dzien.isoformat())
+
+
+# --- przypadki z planu: profil nabywcy i status dostawcy na dzień płatności ---
+
+
+def test_nabywca_zwolniony_w_01_2027_bez_ostrzezenia_108g(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    pozycja = _przelew(conn, "-24600.00", "Przelew za FZ/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja)
+
+    assert kandydat is not None
+    assert "art. 108g" not in kandydat.powod
+
+
+def test_nabywca_czynny_dostaje_ostrzezenie_z_gotowym_tytulem(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Przelew za FZ/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja)
+
+    assert kandydat is not None
+    assert "art. 108g" in kandydat.powod
+    assert f"tytuł: {TYTUL_FZ1}" in kandydat.powod
+
+
+def test_dostawca_zwolniony_na_dzien_platnosci_bez_ostrzezenia_mimo_czynnego_w_cache(conn):
+    # Ostatnie sprawdzenie w cache mówi „Czynny”, ale wykaz na 4.01.2027 mówi „Zwolniony”.
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    kontrahenci_cache.zapisz(conn, nip=NIP_A, adres="ul. Testowa 1", status_vat="Czynny")
+    _wykaz(conn, NIP_A, "Zwolniony")
+    pozycja = _przelew(conn, "-24600.00", "Przelew za FZ/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja)
+
+    assert kandydat is not None
+    assert "art. 108g" not in kandydat.powod
+
+
+def test_brak_sprawdzenia_wykazu_na_dzien_platnosci_daje_ostrzezenie_z_poleceniem(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    kontrahenci_cache.zapisz(conn, nip=NIP_A, adres="ul. Testowa 1", status_vat="Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Przelew za FZ/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja)
+
+    assert kandydat is not None
+    assert "art. 108g" in kandydat.powod
+    assert f"kontrahenci sprawdz {NIP_A} --data 2027-01-04" in kandydat.powod
+
+
+def test_dwie_faktury_nabywca_zwolniony_bez_ostrzezenia(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/A", nip=NIP_A, brutto="12300.00", vat="2300.00")
+    _zakup(conn, nr_ksef="KSEF-B", numer="FZ/B", nip=NIP_B, brutto="12300.00", vat="2300.00")
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    _wykaz(conn, NIP_A, "Czynny")
+    _wykaz(conn, NIP_B, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Zapłata KSEF-A i KSEF-B")
+
+    assert dop.dopasuj_pozycje(conn, pozycja) is None
+
+
+def test_dwie_faktury_nabywca_czynny_dostaja_ostrzezenie(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/A", nip=NIP_A, brutto="12300.00", vat="2300.00")
+    _zakup(conn, nr_ksef="KSEF-B", numer="FZ/B", nip=NIP_B, brutto="12300.00", vat="2300.00")
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny")
+    _wykaz(conn, NIP_B, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Zapłata KSEF-A i KSEF-B")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja)
+
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "przelew wymienia 2 faktur zakupu z numerem KSeF" in kandydat.powod
+    assert "art. 108g" in kandydat.powod
+
+
+def test_dwie_faktury_platnosc_31_12_2026_bez_ostrzezenia(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/A", nip=NIP_A, brutto="12300.00", vat="2300.00")
+    _zakup(conn, nr_ksef="KSEF-B", numer="FZ/B", nip=NIP_B, brutto="12300.00", vat="2300.00")
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny", dzien=date(2026, 12, 31))
+    _wykaz(conn, NIP_B, "Czynny", dzien=date(2026, 12, 31))
+
+    assert (
+        dop._wiele_faktur_ksef_w_przelewie(conn, Decimal("24600.00"), "Zapłata KSEF-A i KSEF-B", date(2026, 12, 31))
+        is None
+    )
+
+
+# --- lista „Do zapłaty” i polecenie CLI: zdanie o obowiązku ---
+
+
+def test_do_zaplaty_podaje_zdanie_gdy_nabywca_zwolniony(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+
+    (pozycja,) = uslugi_kontrahenci.do_zaplaty(conn, DZIEN)
+
+    assert pozycja.obowiazek_108g.stan == "nie"
+    assert pozycja.obowiazek_108g.zdanie.startswith("Art. 108g ustawy o VAT nie obowiązuje przy tej płatności")
+    assert "status: zwolniony" in pozycja.obowiazek_108g.zdanie
+
+
+def test_do_zaplaty_nieustalony_gdy_brak_statusu_dostawcy(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+
+    (pozycja,) = uslugi_kontrahenci.do_zaplaty(conn, DZIEN)
+
+    assert pozycja.obowiazek_108g.stan == "nieustalony"
+    assert f"kontrahenci sprawdz {NIP_A} --data 2027-01-04" in pozycja.obowiazek_108g.zdanie
+
+
+def test_rozstrzygniecie_zakupu_dopisuje_uwage_108g(conn):
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Przelew bez numeru")
+
+    uwagi = dop.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja, faktura)
+
+    assert "art. 108g" in uwagi
+    assert f"tytuł: {TYTUL_FZ1}" in uwagi
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _baza_cli(repo: Path):
+    conn = db.polacz(repo / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    _rachunek_wlasny(conn, "PL0", "PLN")
+    return conn
+
+
+def test_cli_do_zaplaty_pisze_zdanie_o_braku_obowiazku(repo, capsys):
+    conn = _baza_cli(repo)
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    conn.close()
+
+    kod = main(["--config", str(repo / "config.toml"), "kontrahenci", "do-zaplaty", "--data", "2027-01-04"])
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "tytuł przelewu: Za fakturę FZ/1; nr KSeF KSEF-A" in wyjscie
+    assert "Art. 108g ustawy o VAT nie obowiązuje przy tej płatności" in wyjscie
+
+
+def test_cli_rozstrzygnij_zakup_wypisuje_uwage_108g(repo, capsys):
+    conn = _baza_cli(repo)
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Przelew bez numeru")
+    conn.close()
+
+    kod = main(
+        ["--config", str(repo / "config.toml"), "bank", "rozstrzygnij", "--pozycja", str(pozycja), "--faktura-zakup", str(faktura)]
+    )
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "art. 108g" in wyjscie
+    assert f"tytuł: {TYTUL_FZ1}" in wyjscie
+
+
+def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
+    # Zapytanie z datą płatności zapisuje status dla tego dnia, a nie tylko w cache.
+    import httpx
+
+    from eliczydlo.core.config import Konfiguracja
+
+    conn = db.polacz(tmp_path / "w.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "requestId": "REQ-WYKAZ-1",
+                    "subject": {
+                        "name": "Dostawca",
+                        "statusVat": "Zwolniony",
+                        "workingAddress": "ul. Testowa 2",
+                        "accountNumbers": [],
+                    },
+                }
+            },
+        )
+
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
+    with httpx.Client(transport=httpx.MockTransport(odpowiedz)) as client:
+        uslugi_kontrahenci.sprawdz_i_zapisz_cache(
+            cfg, conn, NIP_A, DZIEN, kontekst=kontekst_testowy("test 108g"), client=client
+        )
+
+    assert kontrahenci_cache.status_na_dzien(conn, NIP_A, DZIEN) == "Zwolniony"
+    (request_id,) = conn.execute(
+        "SELECT request_id FROM status_vat_dostawcy_na_dzien WHERE nip = ?", (NIP_A,)
+    ).fetchone()
+    assert request_id == "REQ-WYKAZ-1"
+    conn.close()

@@ -4837,12 +4837,10 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
             f"--kwota {faktura.brutto} --rachunek NUMER_RACHUNKU_Z_FAKTURY"
         )
         if pozycja.tytul_przelewu is not None:
-            print(
-                f"    tytuł przelewu: {pozycja.tytul_przelewu} "
-                "(numer KSeF w tytule obowiązkowy od 1.01.2027, art. 108g ustawy o VAT)"
-            )
+            print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
         else:
-            print("    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
+            print("    numer KSeF: brak, faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
+        print("    " + pozycja.obowiazek_108g.zdanie)
         if pozycja.komunikat_mpp is not None:
             print("    " + pozycja.komunikat_mpp)
     return 0
@@ -8046,6 +8044,12 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: dopasowana ręcznie do faktury {typ} id={faktura_id}.")
+    if typ == "zakup":
+        from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+        uwagi = bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, args.pozycja, faktura_id)
+        if uwagi:
+            print(uwagi)
     _wypisz_eksport(pliki)
     conn.close()
     return 0
