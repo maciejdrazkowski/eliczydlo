@@ -144,6 +144,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
@@ -7201,8 +7202,6 @@ def _pozycje_dekretu(pozycje: list[dict[str, str]]) -> list[PozycjaDekretu]:
 
     Strona spoza Wn i Ma oraz pusta kwota to odmowa przed zapisem. Kwota ujemna zostaje,
     bo znaczy storno czerwone. Zbilansowania nie liczy tu nikt: odmawia usługa."""
-    from eliczydlo.ksiegi.dziennik import PozycjaDekretu
-
     wynik: list[PozycjaDekretu] = []
     for numer, pozycja in enumerate(pozycje, start=1):
         strona = _wybor_z_listy(f"strona (pozycja {numer})", pozycja.get("strona", ""), ("Wn", "Ma"))
@@ -7297,14 +7296,12 @@ def wprowadz_bilans_otwarcia(
 
     Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
     Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
-    from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
-
     return uslugi_ksiegi.wprowadz_bilans_otwarcia(
         conn,
         kontekst=kontekst,
         okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
         pozycje=[
-            PozycjaBilansuOtwarcia(konto_numer=p.konto_numer, strona=p.strona, kwota=p.kwota)
+            uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer=p.konto_numer, strona=p.strona, kwota=p.kwota)
             for p in _pozycje_dekretu(pozycje)
         ],
         opis=opis_bilansu.strip() or "Bilans otwarcia",
