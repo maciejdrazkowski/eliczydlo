@@ -75,10 +75,16 @@ def _wymagaj_zakonczenia(cfg: Konfiguracja) -> date:
 def konsekwencje_zakonczenia(koniec: date) -> tuple[str, ...]:
     """Zdania o tym, co z dnia `koniec` wynika. Terminy liczy terminarz, nie ten tekst."""
     zwua, _ = termin_wyrejestrowania(koniec, "ZWUA")
-    wycena = koniec + timedelta(days=terminarz_model.DNI_NA_WYCENE_SPISU)
+    wycena = koniec + timedelta(days=terminarz_model.dni_na_wycene_spisu(koniec))
     rok_zaliczki, miesiac_zaliczki = (koniec.year + 1, 1) if koniec.month == 12 else (koniec.year, koniec.month + 1)
     zaliczka = terminarz_model.przesun_na_dzien_roboczy(
-        date(rok_zaliczki, miesiac_zaliczki, terminarz_model.REGULA_ZALICZKA_PIT[0])
+        date(
+            rok_zaliczki,
+            miesiac_zaliczki,
+            terminarz_model.dzien_terminu(
+                terminarz_model.REGULA_ZALICZKA_PIT, date(koniec.year, koniec.month, 1)
+            ),
+        )
     )
     pit_termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec.year + 1, 4, 30))
     zdania = [

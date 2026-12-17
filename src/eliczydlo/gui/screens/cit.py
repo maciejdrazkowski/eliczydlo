@@ -62,6 +62,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QInputDialog,
     QLineEdit,
@@ -113,6 +114,8 @@ _POL_NKUP_SAMOCHODU = "cit_nkup_samochodu"
 _POL_ZLE_DLUGI_LISTA = "cit_zle_dlugi_lista"
 _POL_ZLE_DLUGI = "cit_zle_dlugi"
 _POL_STAWKA = "cit_stawka"
+_POL_ART38AE = "cit_art38ae"
+_POL_KURS_38AE = "cit_kurs_art38ae"
 
 #: Pytania o warunki stawki 9%, w kolejności z art. 19 ust. 1 pkt 2 i 1a–1c. Klucz
 #: to nazwa argumentu adaptera `polecenia.potwierdz_stawke_cit`.
@@ -279,6 +282,8 @@ class EkranCit(QWidget):
             _POL_ROCZNE,
             _POL_OKRESY,
             _POL_NKUP,
+            _POL_ART38AE,
+            _POL_KURS_38AE,
             _POL_NKUP_SAMOCHODU,
             _POL_ZLE_DLUGI_LISTA,
             _POL_ZLE_DLUGI,
@@ -311,12 +316,17 @@ class EkranCit(QWidget):
 
         self._przycisk_odswiez_profil = QPushButton("Odśwież")
         self._przycisk_odswiez_profil.clicked.connect(self.odswiez_profil)
+        self._profil_id: int | None = None
+        self._przycisk_art38ae = QPushButton("Działalność z art. 38ae…")
+        self._przycisk_art38ae.setEnabled(False)
+        self._przycisk_art38ae.clicked.connect(self._ustaw_art38ae)
 
         naglowek_karty = QHBoxLayout()
         tytul = QLabel("Kartoteka podatkowa (dziś)")
         tytul.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul)
         naglowek_karty.addStretch(1)
+        naglowek_karty.addWidget(self._przycisk_art38ae)
         naglowek_karty.addWidget(self._przycisk_odswiez_profil)
 
         karta_kartoteka = Karta()
@@ -345,17 +355,51 @@ class EkranCit(QWidget):
         self._profil_obecny = dane is not None
         self._ustaw_stan_przyciskow_zaliczki()
         if dane is None:
+            self._profil_id = None
+            self._przycisk_art38ae.setEnabled(False)
             self._stos_profil.setCurrentWidget(self._pusty_profil)
             return
+        self._profil_id = dane.id
+        self._przycisk_art38ae.setEnabled(True)
         self._panel_profil.ustaw(
             [
                 ("Obowiązuje od", dane.obowiazuje_od),
                 ("Status podatnika", dane.status_podatnika),
                 ("Częstotliwość zaliczek", dane.czestotliwosc_zaliczek),
                 ("Podstawa", dane.podstawa),
+                ("Działalność z art. 38ae ust. 4 pkt 1", dane.dzialalnosc_38ae),
             ]
         )
         self._stos_profil.setCurrentWidget(self._panel_profil)
+
+    def _ustaw_art38ae(self) -> None:
+        """Odpowiedź „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 wpisuje człowiek.
+        Ta sama funkcja co CLI `cit art38ae odpowiedz` i strona."""
+        if self._profil_id is None:
+            return
+        odpowiedz, zatwierdzono = QInputDialog.getItem(
+            self,
+            "Działalność z art. 38ae",
+            "Czy spółka prowadzi działalność z art. 38ae ust. 4 pkt 1 (wydobycie gazu lub ropy, "
+            "produkcja paliw ciekłych, obrót gazem, paliwami lub ropą, przesył lub dystrybucja energii)?",
+            ["nie", "tak"],
+            0,
+            False,
+        )
+        if not zatwierdzono:
+            return
+        self._zaslona.pokaz("Zapisywanie odpowiedzi o art. 38ae…")
+        polecenie = functools.partial(
+            polecenia.ustaw_dzialalnosc_art38ae_cit,
+            profil_id=self._profil_id,
+            odpowiedz=odpowiedz,
+        )
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ART38AE,
+            polecenie,
+            opis=f"Działalność z art. 38ae, kartoteka {self._profil_id}",
+        )
 
     def _pokaz_historie(self, wiersze: tuple[WierszHistoriiCit, ...]) -> None:
         _wypelnij_historia(self._tabela_historia, wiersze)
@@ -786,6 +830,18 @@ class EkranCit(QWidget):
         karta.uklad.addLayout(wiersz_pytania)
         karta.uklad.addLayout(wiersz_przycisk)
         karta.dodaj(self._etykieta_stawka)
+
+        self._przycisk_kurs_38ae = QPushButton("Pobierz kurs NBP do progu art. 38ae")
+        self._przycisk_kurs_38ae.setEnabled(False)
+        self._przycisk_kurs_38ae.clicked.connect(self._pobierz_kurs_38ae)
+        self._etykieta_kurs_38ae = QLabel("")
+        self._etykieta_kurs_38ae.setProperty("rola", "podpis")
+        self._etykieta_kurs_38ae.setWordWrap(True)
+        wiersz_kursu = QHBoxLayout()
+        wiersz_kursu.addStretch(1)
+        wiersz_kursu.addWidget(self._przycisk_kurs_38ae)
+        karta.uklad.addLayout(wiersz_kursu)
+        karta.dodaj(self._etykieta_kurs_38ae)
         return karta
 
     def _stawka_zmieniona(self, _indeks: int) -> None:
@@ -838,12 +894,27 @@ class EkranCit(QWidget):
             f"{dane.dzien_kursu}: {dane.kurs} (tabela {dane.tabela})."
         )
 
+    def _pobierz_kurs_38ae(self) -> None:
+        okres_id = self._wybrany_okres_id()
+        if okres_id is None:
+            return
+        self._przycisk_kurs_38ae.setEnabled(False)
+        self._zaslona.pokaz("Pobieranie kursu NBP…")
+        polecenie = functools.partial(polecenia.zapisz_kurs_roku_art38ae_cit, okres_id=okres_id)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS_38AE,
+            polecenie,
+            opis=f"Kurs NBP do progu art. 38ae okresu {okres_id}",
+        )
+
     def _miesiac_zmieniony(self, tekst: str) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
 
     def _okres_zmieniony(self, numer: int) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
         self._ustaw_stan_stawki()
+        self._przycisk_kurs_38ae.setEnabled(self._wybrany_okres_id() is not None)
         self._odczytaj_stawke()
 
     def _wybrany_okres_id(self) -> int | None:
@@ -1022,6 +1093,16 @@ class EkranCit(QWidget):
         elif id_polecenia == _POL_NKUP:
             self._zaslona.ukryj()
             self._pokaz_nkup(wynik)
+        elif id_polecenia == _POL_ART38AE:
+            self._zaslona.ukryj()
+            self.odswiez_profil()
+        elif id_polecenia == _POL_KURS_38AE:
+            self._zaslona.ukryj()
+            self._przycisk_kurs_38ae.setEnabled(True)
+            self._etykieta_kurs_38ae.setText(
+                f"Kurs EUR {wynik.kurs} z dnia {wynik.dzien_kursu} "  # type: ignore[attr-defined]
+                f"(tabela {wynik.tabela}, publikacja {wynik.data_publikacji})."  # type: ignore[attr-defined]
+            )
         elif id_polecenia == _POL_NKUP_SAMOCHODU:
             self._zaslona.ukryj()
             self._etykieta_nkup_stan.setText(f"Ujęto nkup z limitu samochodu (różnica nr {wynik}).")
@@ -1052,6 +1133,8 @@ class EkranCit(QWidget):
         elif id_polecenia == _POL_STAWKA:
             self._zaslona.ukryj()
             self._ustaw_stan_stawki()
+        elif id_polecenia == _POL_KURS_38AE:
+            self._przycisk_kurs_38ae.setEnabled(True)
         elif id_polecenia == _POL_NKUP:
             self._ustaw_stan_nkupu()
         elif id_polecenia in (_POL_ZALICZKA, _POL_ROCZNE, _POL_OKRESY):

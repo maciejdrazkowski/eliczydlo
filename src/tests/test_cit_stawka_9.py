@@ -79,7 +79,7 @@ def test_kurs_dnia_nie_schodzi_wstecz(monkeypatch):
 
 
 def test_limit_roku_15_03_do_31_12_liczy_pelne_miesiace(spolka):
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     okres_krotki = dataclasses.replace(okres, data_od=date(2027, 3, 15), data_do=date(2027, 12, 31))
     # 9 pełnych miesięcy (kwiecień–grudzień): 1 500 000 euro × 4,3 = 6 450 000 zł
@@ -87,7 +87,7 @@ def test_limit_roku_15_03_do_31_12_liczy_pelne_miesiace(spolka):
 
 
 def test_limit_18_miesiecy_idzie_proporcjonalnie(spolka):
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     okres_18 = dataclasses.replace(okres, data_od=date(2027, 7, 1), data_do=date(2028, 12, 31))
     # 18 pełnych miesięcy: 3 000 000 euro × 4,3 = 12 900 000 zł
@@ -95,30 +95,30 @@ def test_limit_18_miesiecy_idzie_proporcjonalnie(spolka):
 
 
 def test_bez_potwierdzenia_program_odmawia_i_nie_zgaduje_stawki(spolka, monkeypatch):
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     monkeypatch.setattr(podatki_cit, "potwierdzenie_stawki", lambda conn, okres: None)
     with pytest.raises(PodatkiError) as blad:
-        uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert blad.value.kod == "podatki.cit_brak_potwierdzenia_stawki"
 
 
 def test_potwierdzony_maly_podatnik_ma_9_procent_w_zaliczce(spolka):
-    conn, okres_id, _ = spolka
-    zaliczka = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
+    cfg, conn, okres_id, _ = spolka
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert zaliczka.stawka == Decimal("0.09")
 
 
 def test_wylaczenie_z_ust_1a_daje_19_procent(spolka):
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, ust_1a=True)
-    zaliczka = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert zaliczka.stawka == Decimal("0.19")
 
 
 def test_zyski_kapitalowe_daja_19_procent(spolka):
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, zyski_kapitalowe=True)
-    zaliczka = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert zaliczka.stawka == Decimal("0.19")
 
 
@@ -126,24 +126,24 @@ def test_zaliczka_po_przekroczeniu_limitu_idzie_19_procent(spolka):
     """Przychód marca (10 000 zł, konto 700) przy limicie 9 000 zł (kurs 0,0045 daje
     2 000 000 × 0,0045 = 9 000 zł) przekracza limit: marzec już 19%, luty jeszcze 9%,
     bo do końca lutego przychód wynosi zero."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, kurs="0.0045")
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-02").stawka == Decimal("0.09")
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.19")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-02").stawka == Decimal("0.09")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.19")
 
 
 def test_ewidencja_roczna_stawka_zalezy_od_przychodu_roku(spolka):
     """Przychód roku 10 300 zł (700: 10 000 zł, 760: 300 zł). Limit 11 000 zł (kurs 0,0055)
     mieści go, limit 9 000 zł (kurs 0,0045) nie."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, kurs="0.0055")
-    assert uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id).stawka == Decimal("0.09")
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).stawka == Decimal("0.09")
     potwierdz_stawke_cit_testowo(conn, okres_id, kurs="0.0045")
-    assert uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id).stawka == Decimal("0.19")
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).stawka == Decimal("0.19")
 
 
 def test_kurs_z_innego_dnia_niz_przepis_odmawia(spolka):
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     podatki_cit.zapisz_potwierdzenie_stawki(
         conn,
@@ -157,12 +157,12 @@ def test_kurs_z_innego_dnia_niz_przepis_odmawia(spolka):
         data_publikacji=date(2027, 1, 5),
     )
     with pytest.raises(PodatkiError) as blad:
-        uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert blad.value.kod == "podatki.cit_kurs_nie_z_dnia_przepisu"
 
 
 def test_brak_kursu_w_nbp_nic_nie_zapisuje(spolka, monkeypatch):
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     przed = uslugi_cit.potwierdzenie_stawki(conn, okres_id=okres_id)
     assert przed is not None
     monkeypatch.setattr(
@@ -210,7 +210,7 @@ def test_zadanie_kolejki_stawki_wola_adapter_z_trzema_odpowiedziami():
 def test_forma_ryczalt_odmawia_zaliczki_i_nie_zgaduje_stawki(spolka):
     """Estoński CIT jest poza programem: kartoteka z formą „ryczalt” daje odmowę
     kodem, a nie 9% ani 19%. Stawka z potwierdzeniem nie ma tu znaczenia."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     conn.execute("DELETE FROM profil_cit")
     conn.commit()
     uslugi_cit.ustal_profil(
@@ -222,7 +222,7 @@ def test_forma_ryczalt_odmawia_zaliczki_i_nie_zgaduje_stawki(spolka):
         podstawa="uchwała ZW nr 4/2027 — wybór ryczałtu od dochodów spółek",
     )
     with pytest.raises(PodatkiError) as blad:
-        uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert blad.value.kod == "podatki.cit_forma_ryczalt"
 
 
@@ -247,7 +247,7 @@ def _dopisz_przychod(conn, data: date, kwota: Decimal) -> None:
 def test_granica_limitu_roku_9_i_19_procent(spolka):
     """Limit roku 2027 przy kursie 4,2763 to 8 553 000 zł (2 000 000 euro × 4,2763, w zaokrągleniu
     do 1000 zł). Przychód dokładnie 8 553 000 zł mieści się w limicie: 9%. Złotówka więcej: 19%."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     przychod_przed = podatki_cit.przychod_narastajaco(
         conn,
         okres=ksiegi_model.okres_po_id(conn, okres_id),
@@ -259,27 +259,27 @@ def test_granica_limitu_roku_9_i_19_procent(spolka):
         okres=ksiegi_model.okres_po_id(conn, okres_id),
         na_dzien=_KONIEC_CZERWCA,
     ) == Decimal("8553000")
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.09")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.09")
 
     _dopisz_przychod(conn, date(2027, 6, 2), Decimal("1.00"))
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
 
 
 def test_zaliczki_przekroczenie_limitu_w_czerwcu_od_czerwca_19_procent(spolka):
     """Limit 8 600 000 zł (kurs 4,3000). Przychód narastająco 8 000 000 zł do maja: maj 9%.
     Po 1 000 000 zł sprzedaży w czerwcu przychód to 9 000 000 zł: czerwiec już 19%."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, kurs="4.3000")
     _dopisz_przychod(conn, date(2027, 5, 15), Decimal("8000000") - Decimal("10300"))
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-05").stawka == Decimal("0.09")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-05").stawka == Decimal("0.09")
 
     _dopisz_przychod(conn, date(2027, 6, 10), Decimal("1000000"))
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
 
 
 def test_rozpoczynajacy_9_procent_bez_wylaczen_a_z_ust_1a_19_procent(spolka):
     """Podatnik rozpoczynający (art. 19 ust. 1e) w limicie: 9%. Z wyłączeniem z ust. 1a: 19%."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     conn.execute("DELETE FROM profil_cit")
     conn.commit()
     uslugi_cit.ustal_profil(
@@ -291,7 +291,7 @@ def test_rozpoczynajacy_9_procent_bez_wylaczen_a_z_ust_1a_19_procent(spolka):
         podstawa="rozpoczęcie działalności w 2027 — art. 19 ust. 1e ustawy o CIT",
     )
     potwierdz_stawke_cit_testowo(conn, okres_id)
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.09")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.09")
 
     potwierdz_stawke_cit_testowo(conn, okres_id, ust_1a=True)
-    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.19")
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.19")

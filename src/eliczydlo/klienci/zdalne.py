@@ -268,6 +268,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_zakup_zagraniczny",
     "odlicz_strate_cit8",
     "odpowiedz_cit8",
+    "ustaw_dzialalnosc_art38ae_cit",
     "zapisz_dokument_wewnetrzny",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -456,6 +457,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Kurs euro małego podatnika z NBP: sieć po stronie serwera, okno przesyła tylko rok.
     "potwierdz_kurs_malego_podatnika": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "potwierdz_stawke_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "zapisz_kurs_roku_art38ae_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_rachunek_dostawcy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_kontrahenta_gus": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_vies_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),

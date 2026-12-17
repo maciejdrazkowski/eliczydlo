@@ -72,6 +72,7 @@ RODZAJE: frozenset[str] = frozenset(
         "maly_podatnik_kurs",
         "srodek_przyjmij",
         "cit_stawka_potwierdz",
+        "cit_kurs_art38ae",
         "backup_wyslij",
         "backup_pliki",
         "edeklaracje_wyslij_test",
@@ -235,6 +236,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "ust_1c": "bool",
         "zyski_kapitalowe": "bool",
     },
+    "cit_kurs_art38ae": {"okres_id": "int"},
     "backup_wyslij": {"zrzut": "sciezka"},
     "backup_pliki": {},
     # Sprawdzenie GitHub Releases nie ma parametrów: wersja programu jest

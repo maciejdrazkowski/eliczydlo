@@ -128,19 +128,26 @@ def watek_offline(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def _zasiej_fakture_offline(watek) -> int:
-    """Faktura wystawiona offline przez usługę, czyli z wpisem KPiR bez numeru KSeF."""
-    with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
-        wynik = uslugi_faktury.wystaw_i_zaksieguj(
-            watek.cfg,
-            watek.conn,
-            _zbuduj_dane,
-            kontekst=kontekst_testowy(),
-            rok=2026,
-            nabywca_nip=_NABYWCA_NIP,
-            tryb="offline",
-            http=klient_bl,
-        )
+def _zasiej_fakture_offline(cfg: Konfiguracja, sciezka_bazy) -> int:
+    """Faktura wystawiona offline przez usługę, czyli z wpisem KPiR bez numeru KSeF.
+
+    Zapis idzie osobnym połączeniem: połączenie wątku roboczego należy do wątku, więc
+    test go nie rusza z wątku głównego."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+            wynik = uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_dane,
+                kontekst=kontekst_testowy(),
+                rok=2026,
+                nabywca_nip=_NABYWCA_NIP,
+                tryb="offline",
+                http=klient_bl,
+            )
+    finally:
+        conn.close()
     return int(wynik.wystawienie.faktura_id)
 
 
@@ -166,7 +173,7 @@ def _odswiez(qtbot, pomost_zadan, ekran) -> None:
 
 def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offline, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_offline
-    _zasiej_fakture_offline(watek)
+    _zasiej_fakture_offline(cfg, sciezka_bazy)
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
@@ -194,7 +201,7 @@ def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offli
 
 def test_zatwierdzona_dosylka_idzie_przez_watek_i_nadaje_numer_ksef(qtbot, watek_offline, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_offline
-    faktura_id = _zasiej_fakture_offline(watek)
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
     _podstaw_ksef(monkeypatch)
     _wycisz_okna(monkeypatch)
     monkeypatch.setattr(dialogi_ksef.PotwierdzenieDosylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
