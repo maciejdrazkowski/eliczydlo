@@ -8,19 +8,31 @@ odmowę przed końcem roku sprawdza sam CLI, a wpis idzie do bazy, nie do pliku.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+import eliczydlo.__main__ as cli_modul
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_pit8ar_xml import _pola
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
+
+
+class _DzisiajPoKoncuRoku2025(date):
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 1, 15)
 
 
 def _config_spolka(katalog: Path) -> Path:
@@ -47,6 +59,18 @@ def _config_spolka(katalog: Path) -> Path:
     oznacz_podmiot(conn)
     conn.close()
     return plik
+
+
+def _wpisy_zapisu_pit8ar(katalog: Path) -> list[dict]:
+    """Wpisy `pit8ar_zapisany` z dziennika, każdy jako słownik z `dane_po`."""
+    conn = db.polacz(katalog / "dane" / "k.db")
+    try:
+        wiersze = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit8ar_zapisany' ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [json.loads(w[0]) for w in wiersze]
 
 
 def test_cli_wpisz_zapisuje_kwote_w_bazie(tmp_path: Path, capsys) -> None:
@@ -128,6 +152,7 @@ def test_cli_zapisz_odmawia_przed_koncem_roku(tmp_path: Path, capsys) -> None:
     assert kod == 1
     assert "nie skończył" in capsys.readouterr().out
     assert not (tmp_path / "biezace" / "2100").exists()
+    assert _wpisy_zapisu_pit8ar(tmp_path) == []
 
 
 class _DzisiajZaRokPodatkowy(date):
@@ -211,3 +236,45 @@ def test_cli_pit8_nie_przyjmuje_pit8ar(tmp_path: Path) -> None:
         main(["--config", str(plik), "place", "pit8", "--rodzaj", "8AR", "--rok", "2025"])
 
     assert blad.value.code == 2
+
+
+def test_cli_zapisz_po_koncu_roku_zapisuje_plik_z_wierszem_17(tmp_path: Path, capsys, monkeypatch) -> None:
+    # Wiersz 17, marzec, 126,32 zł: 19 % to 24,0008 zł, po zaokrągleniu do złotego 24 zł (art. 63 § 1 OP).
+    # Wynagrodzenie płatnika to 0,3 % z 24 zł, czyli 0,072 zł, a to zaokrągla się do 0 zł.
+    # Do przekazania: 24 zł.
+    plik = _config_spolka(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        uslugi_place.wpisz_przychod_pit8ar(
+            conn,
+            kontekst=kontekst_testowy(reason="zasiew CLI PIT-8AR"),
+            rok=2025,
+            wiersz=17,
+            miesiac=3,
+            kwota=Decimal("126.32"),
+        )
+    finally:
+        conn.close()
+    monkeypatch.setattr(cli_modul, "date", _DzisiajPoKoncuRoku2025)
+
+    kod = main(["--config", str(plik), "place", "pit8ar", "zapisz", "--rok", "2025"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "razem: podatek 24 zł, wynagrodzenie płatnika 0 zł, do przekazania 24 zł" in wyjscie
+    pliki = sorted((tmp_path / "biezace" / "2025" / "pit8ar").glob("*-PIT-8AR_2025.xml"))
+    assert len(pliki) == 1
+    xml = pliki[0].read_bytes()
+    assert pliki[0].name == f"{hashlib.sha256(xml).hexdigest()[:12]}-PIT-8AR_2025.xml"
+    wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / "PIT-8AR(14)_v1-0E_schemat.xsd").waliduj(xml)
+    assert wynik.ok, wynik.bledy
+    assert _pola(xml)[204] == "24"  # wiersz 17, marzec
+    assert _pola(xml)[456] == "24"  # do przekazania, marzec
+    # Dowód zapisu: wpis w dzienniku niesie rok, ścieżkę względną do katalogu głównego i SHA-256 bajtów.
+    assert _wpisy_zapisu_pit8ar(tmp_path) == [
+        {
+            "rok": 2025,
+            "sciezka": f"biezace/2025/pit8ar/{pliki[0].name}",
+            "sha256": hashlib.sha256(xml).hexdigest(),
+        }
+    ]

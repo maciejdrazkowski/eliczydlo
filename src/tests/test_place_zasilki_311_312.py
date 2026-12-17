@@ -41,6 +41,9 @@ from tests.test_zus_kedu_platnika import (
 )
 
 D = Decimal
+#: Dzień, na który liczą się wartości z rejestru reguł; limity opieki liczy się w roku `ROK`.
+NA_DZIEN = date(2026, 6, 1)
+ROK = 2026
 
 
 @pytest.fixture
@@ -68,77 +71,77 @@ def conn(tmp_path):
     ],
 )
 def test_stopa_zasilku_wedlug_kodu_i_wariantu(kod, wariant, stopa):
-    assert z.stopa_zasilku(kod, wariant) == D(stopa)
+    assert z.stopa_zasilku(kod, wariant, na_dzien=NA_DZIEN) == D(stopa)
 
 
 @pytest.mark.parametrize("kod", ["311", "319"])
 def test_zasilek_macierzynski_bez_wariantu_odmawia(kod):
     with pytest.raises(NieprawidloweDaneError, match="wymaga wariantu"):
-        z.stopa_zasilku(kod, None)
+        z.stopa_zasilku(kod, None, na_dzien=NA_DZIEN)
 
 
 def test_zasilek_macierzynski_zly_wariant_odmawia():
     with pytest.raises(NieprawidloweDaneError, match="wymaga wariantu"):
-        z.stopa_zasilku("319", "tak")
+        z.stopa_zasilku("319", "tak", na_dzien=NA_DZIEN)
 
 
 @pytest.mark.parametrize("kod", ["313", "312", "314", "327"])
 def test_wariant_tylko_przy_311_i_319(kod):
     przyczyna = "brak" if kod == "313" else None
     with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko zasiłku macierzyńskiego"):
-        z.stopa_zasilku(kod, "standard", przyczyna)
+        z.stopa_zasilku(kod, "standard", przyczyna, na_dzien=NA_DZIEN)
 
 
 def test_kwota_311_standard_pelny_miesiac_100_procent():
     # 4314,50 × 30 × 1,00 / 30 = 4314,50.
-    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("311", "standard")) == D("4314.50")
+    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("311", "standard", na_dzien=NA_DZIEN), na_dzien=NA_DZIEN) == D("4314.50")
 
 
 def test_kwota_319_standard_70_procent():
     # 4314,50 × 30 × 0,70 / 30 = 3020,15.
-    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("319", "standard")) == D("3020.15")
+    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("319", "standard", na_dzien=NA_DZIEN), na_dzien=NA_DZIEN) == D("3020.15")
 
 
 def test_kwota_art_30a_815_procent_zaokraglona_do_grosza():
     # 4314,50 × 30 × 0,815 / 30 = 4314,50 × 0,815 = 3451,60 + 64,7175 = 3516,3175 → 3516,32.
-    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("311", "art_30a")) == D("3516.32")
+    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("311", "art_30a", na_dzien=NA_DZIEN), na_dzien=NA_DZIEN) == D("3516.32")
 
 
 def test_kwota_opiekunczego_80_procent_za_trzy_dni():
     # 4314,50 × 3 × 0,80 / 30 = 345,16.
-    assert z.kwota_zasilku(D("4314.50"), 3, z.stopa_zasilku("312", None)) == D("345.16")
+    assert z.kwota_zasilku(D("4314.50"), 3, z.stopa_zasilku("312", None, na_dzien=NA_DZIEN), na_dzien=NA_DZIEN) == D("345.16")
 
 
 def test_limit_opieki_grupa_a_60_dni_granica():
-    z.sprawdz_limit_opieki({"dziecko_do_8": 60})
+    z.sprawdz_limit_opieki({"dziecko_do_8": 60}, rok=ROK)
     with pytest.raises(NieprawidloweDaneError, match="grupy A"):
-        z.sprawdz_limit_opieki({"dziecko_do_8": 61})
+        z.sprawdz_limit_opieki({"dziecko_do_8": 61}, rok=ROK)
 
 
 def test_limit_opieki_grupa_b_30_dni_granica():
-    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2b": 30})
+    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2b": 30}, rok=ROK)
     with pytest.raises(NieprawidloweDaneError, match="grupy B"):
-        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2b": 31})
+        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2b": 31}, rok=ROK)
 
 
 def test_limit_opieki_grupa_c_14_dni_granica():
-    z.sprawdz_limit_opieki({"inny_czlonek": 14})
+    z.sprawdz_limit_opieki({"inny_czlonek": 14}, rok=ROK)
     with pytest.raises(NieprawidloweDaneError, match="grupy C"):
-        z.sprawdz_limit_opieki({"inny_czlonek": 15})
+        z.sprawdz_limit_opieki({"inny_czlonek": 15}, rok=ROK)
 
 
 def test_limit_opieki_lacznie_60_gdy_jest_grupa_a():
     # 50 dni A + 11 dni C = 61 > 60 (art. 33 ust. 2). 50 + 10 = 60 jeszcze wolno.
-    z.sprawdz_limit_opieki({"dziecko_do_8": 50, "inny_czlonek": 10})
+    z.sprawdz_limit_opieki({"dziecko_do_8": 50, "inny_czlonek": 10}, rok=ROK)
     with pytest.raises(NieprawidloweDaneError, match="łączny limit"):
-        z.sprawdz_limit_opieki({"dziecko_do_8": 50, "inny_czlonek": 11})
+        z.sprawdz_limit_opieki({"dziecko_do_8": 50, "inny_czlonek": 11}, rok=ROK)
 
 
 def test_limit_opieki_bez_grupy_a_30_dni_lacznie():
     # 20 dni B + 10 dni C = 30 wolno; 20 + 11 = 31 nie (art. 33 ust. 2, zdanie drugie).
-    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2a": 20, "inny_czlonek": 10})
+    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2a": 20, "inny_czlonek": 10}, rok=ROK)
     with pytest.raises(NieprawidloweDaneError, match="łączny limit"):
-        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2a": 20, "inny_czlonek": 11})
+        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2a": 20, "inny_czlonek": 11}, rok=ROK)
 
 
 # --- usługa: przyjęcie danych, odmowy bez wiersza, zapis --------------------------------------------
@@ -503,15 +506,15 @@ def test_check_migracji_0098_odrzuca_zly_kod_i_zly_rodzaj(tmp_path, conn, kontek
 def test_podwyzszenie_do_swiadczenia_rodzicielskiego_liczone_recznie():
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych: 1000,00 zł miesięcznie. Miesiąc 800,00 to brak 200,00:
     # pełny miesiąc daje 200,00, a 15 dni 200 × 15 / 30 = 100,00 (art. 31 ust. 3c).
-    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("800.00"), D("1000.00"), 30) == D("200.00")
-    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("800.00"), D("1000.00"), 15) == D("100.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("800.00"), D("1000.00"), 30, na_dzien=NA_DZIEN) == D("200.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("800.00"), D("1000.00"), 15, na_dzien=NA_DZIEN) == D("100.00")
     # Brak 176,55 za 7 dni: 176,55 × 7 / 30 = 41,195, po zaokrągleniu w górę od połówki 41,20.
-    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("823.45"), D("1000.00"), 7) == D("41.20")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("823.45"), D("1000.00"), 7, na_dzien=NA_DZIEN) == D("41.20")
     # Miesięczna kwota równa albo wyższa od świadczenia: podwyższenia nie ma.
-    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("1000.00"), D("1000.00"), 30) == D("0.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("1000.00"), D("1000.00"), 30, na_dzien=NA_DZIEN) == D("0.00")
     # Art. 31 ust. 3a podwyższa zasiłek do wysokości świadczenia, bez zaliczki PIT: przepis jej nie wymienia,
     # więc brak 200,00 wchodzi do kwoty w całości, bez pomniejszenia.
-    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("2902.93"), D("1000.00"), 30) == D("0.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("2902.93"), D("1000.00"), 30, na_dzien=NA_DZIEN) == D("0.00")
 
 
 def test_swiadczenie_rodzicielskie_w_rejestrze_bezterminowe():
@@ -569,8 +572,8 @@ def test_art_17c_ust_6_podwyzszenie_z_roznicy_liczone_recznie():
     # Zasiłek macierzyński 300,00 zł miesięcznie to dana wejściowa testu, nie stawka. Świadczenie 650,00 (jak
     # wyżej): brak 350,00 za pełny miesiąc, za 15 dni 350 × 15 / 30 = 175,00 (art. 31 ust. 3a i 3c).
     swiadczenie = z.swiadczenie_przy_zasilku_bezrobotnym(D("1000.00"), D("350.00"))
-    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("300.00"), swiadczenie, 30) == D("350.00")
-    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("300.00"), swiadczenie, 15) == D("175.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("300.00"), swiadczenie, 30, na_dzien=NA_DZIEN) == D("350.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("300.00"), swiadczenie, 15, na_dzien=NA_DZIEN) == D("175.00")
 
 
 def test_przy_tak_bez_kwoty_zasilku_bezrobotnego_odmawia_bez_wiersza(tmp_path, conn, kontekst):

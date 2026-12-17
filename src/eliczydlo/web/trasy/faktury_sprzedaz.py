@@ -96,6 +96,7 @@ from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji
+from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
 EKRAN = Ekran(
@@ -160,6 +161,7 @@ def faktury_sprzedaz(request: Request) -> Response:
         plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
     return strona_ekranu(
         request,
         kon,
@@ -175,8 +177,38 @@ def faktury_sprzedaz(request: Request) -> Response:
             "liczba_prob": str(len(proby)),
             "liczba_planow": str(len(plany)),
             "token_raport_kasy": operacje.nowy_token(),
+            "token_dosylka": operacje.nowy_token(),
+            "srodowisko": srodowisko.upper(),
+            "fraza_dosylki": fraza_wysylki(srodowisko, kon.cfg.firma_nip),
         },
     )
+
+
+@router.post("/faktury-sprzedaz/dosylka")
+def dosylka_offline(
+    request: Request,
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Dosłanie do KSeF wszystkich faktur offline czekających na dosyłkę. To wysyłka
+    sieciowa, więc idzie ZLECENIEM workerowi (rodzaj `ksef_dosylka`). Środowisko bierze
+    trasa z sesji, a potwierdzenie sprawdza PRZED kolejką: odmowa nic nie zleca."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+        sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, kon.cfg.firma_nip))
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_dosylka",
+                {"srodowisko": srodowisko},
+                kontekst=kon.kontekst(f"strona: dosłanie faktur offline do KSeF ({srodowisko})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.post("/faktury-sprzedaz/raport-kasy")
@@ -730,7 +762,7 @@ def _ctx_kreatora(
         "termin": termin,
         "p": pola,
         # TP i GTU startowo „nie” i puste — jak „usługa budowlana”, jawny wybór w formularzu.
-        "z": znaczniki or {"tp": "nie", "gtu": ()},
+        "z": znaczniki or {"tp": "nie", "gtu": (), "tryb": "online"},
         "kody_gtu": [{"kod": kod, "opis": opis} for kod, opis in OPISY_GTU.items()],
         "wiersze": uzupelnione,
         "stawki": _stawki_widoku(),
@@ -1040,6 +1072,7 @@ def kreator_wystaw(
             "pozycje": f.pozycje,
             "potwierdzono_9a": bool(podsumowanie.ostrzezenie_9a),
             "tp": f.tp,
+            "tryb": f.tryb,
         }
         # Nabywca bez NIP (BrakID): klucza nie ma wcale, bo kolejka odmawia pustego napisu.
         if f.nabywca_nip:
@@ -1062,26 +1095,29 @@ def kreator_wystaw(
     return fragment_zadania(request, zadanie)
 
 
-@router.get("/faktury-sprzedaz/{faktura_id}")
-def szczegoly(request: Request, faktura_id: int) -> Response:
-    with otworz(request, EKRAN) as kon:
-        rok = _rok_z_zapytania(request, kon.rok_biezacy)
-        w = _wiersz_faktury(kon, faktura_id, rok)
-        widok = {
-            "id": str(w.id),
-            "numer": w.numer,
-            "data": tekst(w.data_wystawienia),
-            "kontrahent": tekst(w.nabywca_nazwa),
-            "nip": tekst(w.nabywca_nip),
-            "brutto": kwota(w.brutto),
-            "status": w.status_opis,
-            "nr_ksef": tekst(w.nr_ksef),
-            "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
-            "ma_pdf": bool(w.sciezka_pdf),
-            "braki": bool(w.braki_ksiegowania),
-        }
-        tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
-        rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
+def _strona_szczegolow(
+    request: Request, kon: Any, faktura_id: int, *, wynik: dict[str, str] | None = None, status: int = 200
+) -> Response:
+    """Karta faktury sprzedaży. `wynik` to odpowiedź na POST (przypadek trybu offline), a
+    `status` jej kod HTTP, bo odmowa domeny wraca z 409 jak każda odmowa pełnej strony."""
+    rok = _rok_z_zapytania(request, kon.rok_biezacy)
+    w = _wiersz_faktury(kon, faktura_id, rok)
+    widok = {
+        "id": str(w.id),
+        "numer": w.numer,
+        "data": tekst(w.data_wystawienia),
+        "kontrahent": tekst(w.nabywca_nazwa),
+        "nip": tekst(w.nabywca_nip),
+        "brutto": kwota(w.brutto),
+        "status": w.status_opis,
+        "nr_ksef": tekst(w.nr_ksef),
+        "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
+        "ma_pdf": bool(w.sciezka_pdf),
+        "braki": bool(w.braki_ksiegowania),
+        "offline": w.status == "offline",
+    }
+    tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
+    rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
     return strona_ekranu(
         request,
         kon,
@@ -1090,11 +1126,70 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "f": widok,
             "rok": rok_widoku,
             "tor_ksiegi": tor_ksiegi,
+            "wynik": wynik,
             "token_dokoncz": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
             "token_email": operacje.nowy_token(),
+            "token_przypadek": operacje.nowy_token(),
         },
+        status=status,
     )
+
+
+@router.get("/faktury-sprzedaz/{faktura_id}")
+def szczegoly(request: Request, faktura_id: int) -> Response:
+    with otworz(request, EKRAN) as kon:
+        return _strona_szczegolow(request, kon, faktura_id)
+
+
+def _opis_przypadku(wynik: Any) -> str:
+    przypadek = wynik.offline_przypadek or "offline24 (bez przypadku)"
+    czesci = [f"Faktura {wynik.numer}: przypadek {przypadek}."]
+    if wynik.zakonczono is not None:
+        czesci.append(f"Zakończenie przyczyny z komunikatu MF: {wynik.zakonczono.isoformat()}.")
+    if wynik.offline_przypadek == "komunikat":
+        czesci.append("Dosyłki nie ma (art. 106ng w zw. z art. 106nf ust. 7 ustawy o VAT).")
+    elif wynik.termin_dosylki is not None:
+        czesci.append(f"Termin dosyłki: {wynik.termin_dosylki.isoformat()}.")
+    else:
+        czesci.append("Termin dosyłki ruszy po wpisaniu daty zakończenia przyczyny z komunikatu MF.")
+    czesci.append("Dowód: wpis faktura_offline_przypadek w dzienniku zdarzeń.")
+    return " ".join(czesci)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/przypadek")
+def przypadek_offline(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    offline_przypadek: str = Form(""),
+    zakonczono: str = Form(""),
+) -> Response:
+    """Deklaracja przypadku trybu offline i daty zakończenia przyczyny (art. 106nha ustawy
+    o VAT), ta sama funkcja co `ksef przypadek`. Pola wchodzą bez wartości domyślnych:
+    brak przypadku i daty decyduje usługa, a odmowa wraca pełną stroną z kodem 409 i nic
+    nie zapisuje."""
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        przypadek = offline_przypadek.strip() or None
+        data_zakonczenia = (
+            date.fromisoformat(data_iso(zakonczono, "data zakończenia przyczyny")) if zakonczono.strip() else None
+        )
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zadeklaruj_przypadek_offline(
+                kon.cfg,
+                kon.conn,
+                faktura_id=faktura_id,
+                offline_przypadek=przypadek,
+                zakonczono=data_zakonczenia,
+                kontekst=kon.kontekst(f"strona: przypadek trybu offline faktury {w.numer}"),
+            )
+            return {"tekst": _opis_przypadku(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Przypadek trybu offline, faktura {w.numer}")
+        return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 
 
 @router.get("/faktury-sprzedaz/{faktura_id}/pdf")

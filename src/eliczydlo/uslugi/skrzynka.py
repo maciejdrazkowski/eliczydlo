@@ -50,6 +50,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
+| ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, nieprzesuwalne; znika po odnotowaniu złożonego pliku ZUA tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
@@ -1521,17 +1522,27 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     )
 
 
-def _terminy_zakonczenia(conn: sqlite3.Connection, koniec: date) -> tuple[tuple[date, str], ...]:
+def _terminy_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> tuple[tuple[date, str], ...]:
     """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec` (nieprzesuwalne).
 
-    ZWUA liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`).
-    Wycena spisu z natury biegnie 14 dni od jego zakończenia; znika, gdy spis z tego dnia już
-    zapisano z pozycjami i wartościami."""
-    zwua = termin_wyrejestrowania(
-        koniec,
-        "ZUS ZWUA: wyrejestrowanie z ubezpieczeń po zakończeniu działalności (7 dni od ostatniego dnia tytułu)",
+    ZWUA właściciela liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`) i znika,
+    gdy jego plik jest odnotowany jako złożony. Rejestr nie wiąże złożenia z osobą, więc tylko skrót pliku
+    właściciela zdejmuje ten wiersz; złożony ZWUA pracownika go nie zdejmuje. Wycena spisu z natury biegnie 14 dni
+    od jego zakończenia; znika, gdy spis z tego dnia już zapisano z pozycjami i wartościami."""
+    wynik: list[tuple[date, str]] = []
+    zwua_zlozone = uslugi_zus.zgloszenie_zlozone(
+        cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=koniec + timedelta(days=1)
     )
-    wynik = [zwua]
+    if not zwua_zlozone:
+        wynik.append(
+            termin_wyrejestrowania(
+                koniec,
+                "ZUS ZWUA właściciela: wyrejestrowanie z ubezpieczeń po zakończeniu działalności "
+                "(7 dni od ostatniego dnia tytułu)\n"
+                "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; po złożeniu "
+                "odnotuj plik poleceniem `zlozenia dodaj --kanal inny --rodzaj ZWUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+            )
+        )
     spis_zapisany = conn.execute(
         "SELECT 1 FROM remanent WHERE rok = ? AND typ = 'koncowy'", (koniec.year,)
     ).fetchone()
@@ -1605,7 +1616,15 @@ def terminy_podmiotu(
     brakuje i dlaczego."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return sorted(
-            [*_terminy_spolki(cfg, conn, dzisiaj)[0], *_terminy_zmian_ksef(dzisiaj)],
+            [
+                *_terminy_spolki(cfg, conn, dzisiaj)[0],
+                *_terminy_zmian_ksef(dzisiaj),
+                *najblizsze(
+                    dzisiaj,
+                    reguly_cykliczne=(),
+                    terminy_jednorazowe_nieprzesuwane=uslugi_zus.terminy_zgloszen_zus(cfg, conn),
+                ),
+            ],
             key=lambda t: (t.data, t.opis),
         )
     # Tor KPiR: DRA jako cykliczna pozycja, JPK_V7 tylko gdy dotyczy okresu, zaliczki i ryczałt
@@ -1632,7 +1651,7 @@ def terminy_podmiotu(
         reguly_cykliczne = tuple(
             r for r in reguly_cykliczne if terminarz_model.regula_obowiazuje_do(r, dzisiaj, koniec)
         )
-        nieprzesuwane = [*nieprzesuwane, *_terminy_zakonczenia(conn, koniec)]
+        nieprzesuwane = [*nieprzesuwane, *_terminy_zakonczenia(cfg, conn, koniec)]
     return sorted(
         [
             *najblizsze(
@@ -1656,6 +1675,7 @@ def terminy_podmiotu(
                     *_terminy_ppk(conn),
                     *_terminy_vat_r(conn),
                     *uslugi_zmiana_danych.terminy(conn),
+                    *uslugi_zus.terminy_zgloszen_zus(cfg, conn),
                 ),
             ),
             *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
@@ -2798,6 +2818,37 @@ _KLUCZE_WSPOLNE = frozenset(
         # dotyczy każdego pracodawcy, więc listy płac JDG i spółki czytają go tak samo.
         rejestr_regul.CHOROBOWE_LIMIT_DNI,
         rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50,
+        # Zasiłki z ustawy zasiłkowej i wypadkowej wypłaca płatnik obu form (art. 61 ust. 1 pkt 1 ustawy zasiłkowej),
+        # a ich stopy, progi i limity czyta `place.zasilki` dla obu form tak samo.
+        rejestr_regul.ZASILEK_CHOROBOWY_STOPA,
+        rejestr_regul.ZASILEK_CHOROBOWY_STOPA_100,
+        rejestr_regul.ZASILEK_DNI_MIESIACA_ZASILKOWEGO,
+        rejestr_regul.ZASILEK_MIESIECY_PODSTAWY,
+        rejestr_regul.ZASILEK_ODLICZENIE_OD_PRZYCHODU,
+        rejestr_regul.ZASILEK_PROG_LICZBY_UBEZPIECZONYCH,
+        rejestr_regul.ZASILEK_WYPADKOWY_STOPA,
+        rejestr_regul.ZASILEK_WYNAGRODZENIE_PLATNIKA_STOPA,
+        rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100,
+        rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_RODZICIELSKI,
+        rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A,
+        rejestr_regul.ZASILEK_OPIEKUNCZY_STOPA,
+        rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_A,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_B,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_C,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_LACZNY,
+        rejestr_regul.ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A,
+        # Dzielnik ekwiwalentu za urlop i cykl PPK dotyczą każdego pracodawcy, JDG i spółki.
+        rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
+        rejestr_regul.PPK_CYKL_REZYGNACJI_LAT,
+        rejestr_regul.PPK_ROK_POCZATKU_CYKLU,
+        # Granica wieku studenta (art. 6 ust. 4 ustawy systemowej) i próg wypadkowy płatnika (art. 28 ustawy wypadkowej)
+        # dotyczą płatnika obu form.
+        rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA,
+        rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH,
+        rejestr_regul.ZUS_UDZIAL_WYPADKOWEJ_DO_DZIEWIECIU,
+        # Termin wypłaty wynagrodzenia (art. 85 § 2 KP) dotyczy każdego pracodawcy, JDG i spółki.
+        rejestr_regul.WYNAGRODZENIE_TERMIN_WYPLATY_DNIA,
         # Podwyższenie i zmiana stawki amortyzacji z art. 22i ustawy o PIT oraz art. 16i ustawy o CIT:
         # obie formy liczą odpisy z tych współczynników.
         rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU,

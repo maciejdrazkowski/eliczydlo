@@ -331,6 +331,11 @@ class KreatorFakturyDialog(QDialog):
         # Bez wartości z góry: tryb decyduje o JPK_V7M, więc program nie wybiera go za użytkownika.
         # Pusty wybór odmawia przed rezerwacją numeru (domena: „Pole tryb VAT”).
         self._combo_tryb_vat.addItems(["", "zwolniony_113", "vat"])
+        # Tryb wystawienia: online wysyła od razu, offline24 dosyła do KSeF najpóźniej następnego dnia
+        # roboczego po wystawieniu (art. 106nda ust. 1-2 ustawy o VAT). Domyślnie online.
+        self._combo_tryb_wystawienia = QComboBox()
+        self._combo_tryb_wystawienia.addItem("online (wysyłka od razu)", "online")
+        self._combo_tryb_wystawienia.addItem("offline24 (dosyłka do następnego dnia roboczego)", "offline")
         # Decyduje o miesiącu, w którym faktura trafi do JPK_V7M
         # — dlatego stoi w nagłówku obok dat, a nie przy
         # pozycjach: dotyczy całej faktury, tak jak moment powstania
@@ -384,6 +389,7 @@ class KreatorFakturyDialog(QDialog):
         formularz_naglowek.addRow("Data sprzedaży:", self._data_sprzedazy)
         formularz_naglowek.addRow("Termin płatności:", self._termin_platnosci)
         formularz_naglowek.addRow("Tryb VAT:", self._combo_tryb_vat)
+        formularz_naglowek.addRow("Tryb wystawienia:", self._combo_tryb_wystawienia)
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
         formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
@@ -827,6 +833,7 @@ class KreatorFakturyDialog(QDialog):
             polecenia.wystaw_fakture,
             zbuduj_dane,
             opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+            tryb=self._tryb_wystawienia(),
             rok=self._rok,
             nabywca_nip=nip,
             srodowisko=self._stan.ksef_srodowisko,
@@ -841,6 +848,10 @@ class KreatorFakturyDialog(QDialog):
             termin=termin_platnosci,
             http=self._http,
         )
+
+    def _tryb_wystawienia(self) -> str:
+        """`online` albo `offline` (offline24, bez przypadku awaryjnego): wartość wybrana w kreatorze."""
+        return str(self._combo_tryb_wystawienia.currentData())
 
     def _pola_naglowka(self) -> dict[str, object]:
         """Pola nagłówka jako napisy dla `wystaw_fakture_z_formularza`; NIP
@@ -938,6 +949,7 @@ class KreatorFakturyDialog(QDialog):
             srodowisko=self._stan.ksef_srodowisko,
             pola=self._pola_naglowka(),
             pozycje=[dataclasses.asdict(wiersz) for wiersz in self._zbierz_wiersze()],
+            tryb=self._tryb_wystawienia(),
             potwierdzono_9a=potwierdzono_9a,
             termin=termin_platnosci,
             http=self._http,
