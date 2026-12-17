@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QDialog
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import (
     EkranKartotekaPlacowa,
@@ -526,3 +527,87 @@ def test_status_osoby_z_okna_zapisuje_karte(qtbot, watek_z_umowa, monkeypatch):
 
     qtbot.waitUntil(lambda: karta() == [("2", "3")], timeout=5000)
     assert karta() == [("2", "3")]
+
+
+def _podstawa_w_oknie(monkeypatch, *, miesiac_od: str, kwota: str, miesiac_do: str = "") -> None:
+    """Dialog „Podstawa z etatu” z wpisanymi polami i „Ok”: `exec` zastępuje klik, a `miesiac_od()`,
+    `miesiac_do()` i `kwota()` zostają prawdziwe, więc test idzie przez to, co dialog faktycznie zbiera."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._miesiac_od.setText(miesiac_od)
+        self._kwota.setText(kwota)
+        if miesiac_do:
+            self._trwa.setChecked(False)
+            self._miesiac_do.setText(miesiac_do)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PodstawaEtatuDialog, "exec", wypelnij_i_zatwierdz)
+
+
+def _podstawy_i_dziennik(sciezka_bazy) -> tuple[list[tuple[object, ...]], int]:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        okna = baza.execute(
+            "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
+        ).fetchall()
+        zdarzenia = baza.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'podstawa_etatu_zapisana'"
+        ).fetchone()[0]
+        return okna, zdarzenia
+    finally:
+        baza.close()
+
+
+def test_podstawa_z_etatu_z_okna_zapisuje_okno_i_dziennik_w_spolce(
+    qtbot, watek_z_umowa, pomost_zadan, monkeypatch
+):
+    """Zleceniobiorca spółki w zbiegu z etatem: podstawa z okna „Osoby i umowy” idzie przez tę samą
+    usługę co `podatki podstawa-etatu`, zapisuje okno osoby z jej kartoteki i wpis w dzienniku."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert not ekran._przycisk_podstawa_etatu.isEnabled()
+    ekran._tabela_umow.selectRow(0)
+    assert ekran._przycisk_podstawa_etatu.isEnabled()
+    _podstawa_w_oknie(monkeypatch, miesiac_od="2027-01", kwota="4950,00")
+
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_PODSTAWA_ETATU, timeout=5000):
+        ekran._przycisk_podstawa_etatu.click()
+
+    baza = db.polacz(sciezka_bazy)
+    try:
+        osoba = baza.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    finally:
+        baza.close()
+    assert _podstawy_i_dziennik(sciezka_bazy) == ([(osoba, "2027-01", None, "4950.00")], 1)
+
+
+def test_podstawa_z_etatu_nakladajaca_sie_z_okna_to_odmowa_bez_zapisu(
+    qtbot, watek_z_umowa, monkeypatch
+):
+    """Okno 10.2026 obok zamkniętego okna 07.2026–12.2026 to odmowa usługi: jeden miesiąc ma jedną
+    podstawę. Okno pokazuje komunikat, a kartoteka zostaje bez zmian."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    baza = db.polacz(sciezka_bazy)
+    osoba = baza.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    polecenia.zapisz_podstawe_etatu(
+        cfg, baza, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
+        miesiac_od="2026-07", miesiac_do="2026-12", kwota_tekst="4806,00",
+    )
+    baza.close()
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+    _podstawa_w_oknie(monkeypatch, miesiac_od="2026-10", kwota="5000,00")
+
+    ekran._przycisk_podstawa_etatu.click()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+    assert "nachodzi" in str(odmowy[0])
+    assert _podstawy_i_dziennik(sciezka_bazy) == ([(osoba, "2026-07", "2026-12", "4806.00")], 1)

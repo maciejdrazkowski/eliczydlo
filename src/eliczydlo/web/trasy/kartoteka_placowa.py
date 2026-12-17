@@ -24,11 +24,11 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, inne_zrodla_umowy, opcje_kup, opis_wymiaru
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import uruchom, uzupelnij
+from eliczydlo.web.akcje import koniec_miesiaca_okna, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
-EKRAN = Ekran(klucz="kartoteka_placowa", sciezka="/kartoteka-placowa")
+EKRAN = Ekran(klucz="kartoteka_placowa", sciezka="/kartoteka-placowa", pokrywa=("dialogi_ubezpieczenie",))
 
 _RODZAJE = (
     ("umowa_o_prace", "Umowa o pracę"),
@@ -162,6 +162,13 @@ def kartoteka_placowa(request: Request) -> Response:
             }
             for s in stopy
         ]
+        # Podstawa z etatu należy do osoby, nie do umowy: jedna pozycja na osobę, nawet przy kilku umowach.
+        osoby_podstawy = list(
+            {
+                str(u.ubezpieczony_id): f"{u.imie} {u.nazwisko}, PESEL {u.pesel_zamaskowany}"
+                for u in umowy
+            }.items()
+        )
         otwarte = [
             (str(u.id), f"{u.imie} {u.nazwisko} — {u.pesel_zamaskowany} — od {u.obowiazuje_od.isoformat()}")
             for u in umowy
@@ -197,6 +204,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "kafelki": kafelki,
             "do_zakonczenia": otwarte,
             "do_skorygowania": wszystkie_umowy,
+            "osoby_podstawy": osoby_podstawy,
             "stopy_do_zakonczenia": stopy_otwarte,
             "stopy_do_skorygowania": stopy_wszystkie,
             "opcje_rodzaju": _RODZAJE,
@@ -229,6 +237,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "token_iwa": operacje.nowy_token(),
             "token_stopa_zakoncz": operacje.nowy_token(),
             "token_stopa_skoryguj": operacje.nowy_token(),
+            "token_podstawa_etatu": operacje.nowy_token(),
         },
     )
 
@@ -518,6 +527,40 @@ def zwolnienie_art21_strona(
         EKRAN,
         operacja="umowa_placowa_zwolnienie_art21",
         tytul="Zwolnienie z art. 21 ust. 1 pkt 152–154",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu")
+def podstawa_etatu_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    miesiac_od: str = Form(""),
+    miesiac_do: str = Form(""),
+    bez_konca: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
+        okno_id = polecenia.zapisz_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_od=miesiac_od.strip(),
+            miesiac_do=koniec_miesiaca_okna(miesiac_do, bez_konca),
+            kwota_tekst=kwota.strip(),
+        )
+        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} (okno nr {okno_id})."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_dodaj",
+        tytul="Dodanie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

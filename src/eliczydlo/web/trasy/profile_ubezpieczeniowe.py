@@ -19,7 +19,7 @@ from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
+from eliczydlo.web.akcje import data_z_napisu, fragment_historii, koniec_miesiaca_okna, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
@@ -84,16 +84,6 @@ def _koniec(obowiazuje_do: str, bez_konca: str) -> str | None:
     if not obowiazuje_do.strip():
         raise ValueError("Podaj datę końca albo zaznacz „Bez daty końca (okres otwarty)”.")
     return obowiazuje_do.strip()
-
-
-def _koniec_miesiaca(miesiac_do: str, trwa: str) -> str | None:
-    """Ostatni miesiąc okna podstawy z etatu; zaznaczone „okno trwa” to `None`.
-    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca."""
-    if trwa:
-        return None
-    if not miesiac_do.strip():
-        raise ValueError("Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”.")
-    return miesiac_do.strip()
 
 
 @router.get(EKRAN.sciezka)
@@ -290,7 +280,7 @@ def dodaj_podstawe_etatu(
             kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
             ubezpieczony_id=ubezpieczony_id,
             miesiac_od=miesiac_od.strip(),
-            miesiac_do=_koniec_miesiaca(miesiac_do, bez_konca),
+            miesiac_do=koniec_miesiaca_okna(miesiac_do, bez_konca),
             kwota_tekst=kwota.strip(),
         )
         return f"Zapisano podstawę z etatu od {miesiac_od.strip()} (okno nr {okno_id})."

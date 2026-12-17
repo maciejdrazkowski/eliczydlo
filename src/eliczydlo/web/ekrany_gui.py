@@ -226,6 +226,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "w3",
     ),
     ElementGui(
+        "dialogi_ubezpieczenie",
+        "dialogi",
+        "gui/dialogi_ubezpieczenie.py",
+        "Podstawa z etatu osoby: dialog wspólny dla ekranów Profile ubezpieczeniowe i Osoby i umowy",
+        "5",
+    ),
+    ElementGui(
         "dialogi_dra_rca",
         "dialogi",
         "gui/dialogi_dra_rca.py",
