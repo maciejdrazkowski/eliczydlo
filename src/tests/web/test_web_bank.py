@@ -780,6 +780,48 @@ def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_formularza(klient, c
     assert baza_ksiegowa.execute("SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == "10.80"
 
 
+def test_rozstrzygniecie_zakupu_z_mpp_bierze_odpowiedz_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path):
+    """Pole `mpp` formularza: faktura podlegająca MPP bez odpowiedzi to odmowa, „nie” zapisuje znacznik 0,
+    a odpowiedź spoza tak/nie to 400 przed zużyciem tokenu."""
+    from eliczydlo.bank import model as bank_model
+    from tests.test_bank_zaplata_mpp import _zakup
+
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL9', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    faktura_id = _zakup(baza_ksiegowa, tmp_path, numer="FZ-WEB", data="2027-01-04")
+    pozycja_id = bank_model.importuj(
+        baza_ksiegowa,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL9",
+                data_waluty="2027-01-05",
+                kwota=Decimal("-24600.00"),
+                opis="przelew za FZ-WEB",
+                zrodlo_pliku="test.sta",
+                typ_zrodla="mt940",
+            )
+        ],
+    ).zaimportowane[0]
+    dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "wybor": "zakup", "faktura_id": str(faktura_id), "kurs": ""}
+
+    bez_odpowiedzi = klient.post("/bank/rozstrzygnij", data={**dane, "token_operacji": TOKEN + "m1"})
+
+    assert "podlega MPP" in bez_odpowiedzi.text
+    assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    z_odpowiedzia = klient.post("/bank/rozstrzygnij", data={**dane, "mpp": "nie", "token_operacji": TOKEN + "m2"})
+
+    assert z_odpowiedzia.status_code == 200 and "dopasowana" in z_odpowiedzia.text
+    assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == 0
+
+    zla = klient.post("/bank/rozstrzygnij", data={**dane, "mpp": "moze", "token_operacji": TOKEN + "m3"})
+
+    assert zla.status_code == 400
+
+
 def test_dopasowanie_wyciagu_pokazuje_uwage_108g_zakupu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Art. 108g na stronie Bank: propozycja zakupu od 1.01.2027 niesie ten sam dopisek co CLI i okno.
     Firma czynna, dostawca czynny na 4.01.2027 w wykazie, a opis bez numeru KSeF: gotowy tytuł w odpowiedzi."""

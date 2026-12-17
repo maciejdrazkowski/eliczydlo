@@ -52,6 +52,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
 | ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, nieprzesuwalne; znika po odnotowaniu złożonego pliku ZUA tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
+| Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko 30 % podatku od 1.01.2027 i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
@@ -91,6 +92,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
+from eliczydlo.bank.przelew_mpp import obowiazek_mpp
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -2698,6 +2700,89 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
     return tuple(pozycje)
 
 
+# --- źródło 8: zapłata za fakturę zakupu poza MPP -------------------------
+
+
+def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
+    `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
+    Od płatności z 1.01.2027 r. dodatkowe zobowiązanie to 30 % kwoty podatku z faktury (art. 108a
+    ust. 7 ustawy o VAT). Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
+    1.01.2027 r. dawny art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT. Program nie księguje
+    korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
+    pozycje: list[PozycjaSkrzynki] = []
+    wiersze = conn.execute(
+        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
+        "f.brutto, f.sciezka_xml FROM wyciag_pozycja AS p "
+        "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
+        "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
+    ).fetchall()
+    for wiersz in wiersze:
+        platnosc = date.fromisoformat(wiersz["data_waluty"])
+        if obowiazek_mpp(Decimal(wiersz["brutto"]), wiersz["sciezka_xml"], platnosc) is not True:
+            continue
+        numer = wiersz["numer_faktury"] or f"id {wiersz['id']}"
+        vat = Decimal(wiersz["vat"])
+        zaplata = abs(Decimal(wiersz["kwota"]))
+        if rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc):
+            sankcja = (vat * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
+                Decimal("0.01")
+            )
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"zaplata-poza-mpp-sankcja:{wiersz['id']}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji {formatuj_kwote(sankcja)} zł",
+                    zdanie=(
+                        f"Zapłata {formatuj_kwote(zaplata)} zł z dnia {platnosc.isoformat()} za fakturę {numer} "
+                        "poszła zwykłym przelewem, a faktura podlega MPP (art. 108a ust. 1a ustawy o VAT). "
+                        f"Dodatkowe zobowiązanie to 30 % podatku z faktury: {formatuj_kwote(sankcja)} zł "
+                        "(art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: gdy dostawca rozliczył "
+                        "cały podatek z tej faktury, sankcji nie ma. Przy fakturze z pozycjami spoza załącznika "
+                        "nr 15 podstawą jest tylko podatek od pozycji z załącznika."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Bank",
+                    cel_nawigacji="Bank",
+                    naprawa=(
+                        "Sprawdź u dostawcy, czy rozliczył podatek z tej faktury, i zapisz to w dokumentacji. "
+                        "Program tego nie wie."
+                    ),
+                )
+            )
+        data_wystawienia = date.fromisoformat(wiersz["data_wystawienia"])
+        if (
+            rejestr_regul.obowiazuje_klucz(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia)
+            and rejestr_regul.wartosc(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia) == 1
+        ):
+            koszt = min(vat, zaplata)
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"zaplata-poza-mpp-koszt:{wiersz['id']}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia",
+                    zdanie=(
+                        f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów "
+                        f"{formatuj_kwote(koszt)} zł, czyli część z kwoty podatku (art. 22p ust. 1 pkt 3 ustawy "
+                        "o PIT albo art. 15d ust. 1 pkt 3 ustawy o CIT). Korekta idzie w miesiącu zapłaty "
+                        f"{platnosc.month:02d}.{platnosc.year}."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Bank",
+                    cel_nawigacji="Bank",
+                    naprawa=(
+                        f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(koszt)} zł w miesiącu "
+                        f"{platnosc.month:02d}.{platnosc.year}. Program tej korekty nie księguje sam."
+                    ),
+                )
+            )
+    return tuple(pozycje)
+
+
 # --- źródło 6: automat pobierania KSeF -------------------------------------
 
 
@@ -2896,6 +2981,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
         rejestr_regul.PCC_POZYCZKA_STAWKA,
         rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA,
+        # Termin deklaracji PCC (art. 10 ust. 1 ustawy o PCC) dotyczy czynności JDG; spółka nie ma toru PCC czynności.
+        rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI,
         rejestr_regul.PIT_LINIOWY_STAWKA,
         # Dni terminów, które liczy tylko osoba fizyczna: DRA z dniem 20, zaliczka PIT-36L, KPiR (zapis
         # przychodu i wycena spisu).
@@ -3035,6 +3122,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 _KLUCZE_SPOLKI = frozenset(
     {
         rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
+        # Najdłuższe zawieszenie wpisane do KRS (art. 23 ust. 2 Prawa przedsiębiorców); spółka zawiesza przez KRS.
+        rejestr_regul.ZAWIESZENIE_KRS_MAKS_MIESIECY,
         # Dni terminów spółki: DRA i RCA z dniem 15 (osoba prawna) oraz zaliczka CIT.
         rejestr_regul.DRA_DZIEN_OSOBY_PRAWNEJ,
         rejestr_regul.ZALICZKA_CIT_DZIEN,
@@ -3125,6 +3214,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZFSS_PROCENT_PIERWSZEJ_RATY,
         rejestr_regul.ZFSS_PRZECIETNE_ROK,
         rejestr_regul.ZFSS_PRZECIETNE_II_POLROCZE,
+        # Wiek ucznia albo studenta z art. 6 ust. 4 ustawy systemowej dotyczy płatnika obu form (kartoteka płacowa).
+        rejestr_regul.ZUS_STUDENT_WIEK_DO_LAT,
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
         rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
         rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,
@@ -3136,6 +3227,10 @@ _KLUCZE_WSPOLNE = frozenset(
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
         rejestr_regul.VAT_STAWKA_PODSTAWOWA,
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+        rejestr_regul.VAT_STAWKA_OBNIZONA_5,
+        # Zryczałtowany zwrot przy nabyciu od rolnika (art. 115 ust. 2 i art. 146ef ust. 1 pkt 3 ustawy o VAT)
+        # liczy każdy nabywca, JDG i spółka tak samo, więc jest w liście wspólnej.
+        rejestr_regul.VAT_ZWROT_ROLNIK_STAWKA,
         # Okresy korekty z art. 91 ust. 2 ustawy o VAT liczą JDG i spółkę tak samo.
         rejestr_regul.VAT_LATA_KOREKTY_SRODKA,
         rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI,
@@ -3197,11 +3292,16 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI,
         rejestr_regul.VAT_DZIEN_DEKLARACJI,
         rejestr_regul.VAT_DNI_FAKTURY_BUDOWLANEJ,
+        rejestr_regul.VAT_DNI_KASOWA_NABYWCA_NIECZYNNY,
         rejestr_regul.VAT_PROG_MPP_BRUTTO,
         rejestr_regul.VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE,
         rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI,
         rejestr_regul.BIALA_LISTA_DNI_ZAW_NR,
         rejestr_regul.BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT,
+        # Zapłata poza MPP (art. 108a ust. 7 ustawy o VAT i art. 22p ust. 1 pkt 3 PIT, art. 15d ust. 1 pkt 3 CIT)
+        # dotyczy JDG i spółki tak samo, więc pozycje z tym przepisem widać w obu formach.
+        rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA,
+        rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT,
         rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
         rejestr_regul.AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
         rejestr_regul.MALY_PODATNIK_VAT_EURO,
@@ -4784,6 +4884,7 @@ def skrzynka_pracy(
         ("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
+        ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),

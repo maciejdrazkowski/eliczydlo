@@ -74,8 +74,10 @@ from eliczydlo.web.ekrany import (
 from eliczydlo.web.ekrany_gui import TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.komponenty import (
 
+    dzien_z_formularza,
     miesiac_z_zapytania,
     nr_ksef_html,
+    numer_z_formularza,
     plakietka_ksiegowania,
     plakietka_statusu_sprzedazy,
     w_miesiacu,
@@ -84,7 +86,8 @@ from eliczydlo.web.komponenty import (
 from eliczydlo.web.formularz_faktury import (
     ETYKIETY_RODZAJOW_ID,
 
-    ETYKIETY_STAWEK,
+    etykieta_stawki,
+    stawki_vat_do_wyboru,
     ETYKIETY_TRYBOW,
     TRYBY_VAT,
     FormularzFaktury,
@@ -102,7 +105,15 @@ router = APIRouter()
 EKRAN = Ekran(
     klucz="faktury_sprzedaz",
     sciezka="/faktury-sprzedaz",
-    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_plany_faktur", "dialogi_ksef", "dialogi_proby_ksef", "dialogi_wezwanie"),
+    pokrywa=(
+        "kreator_faktury",
+        "dialogi_faktury",
+        "dialogi_plany_faktur",
+        "dialogi_ksef",
+        "dialogi_proby_ksef",
+        "dialogi_wezwanie",
+        "dialogi_vat_kasowy",
+    ),
 )
 
 KOLUMNY = (
@@ -176,7 +187,9 @@ def faktury_sprzedaz(request: Request) -> Response:
             "liczba": str(len(wiersze)),
             "liczba_prob": str(len(proby)),
             "liczba_planow": str(len(plany)),
+            "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "token_raport_kasy": operacje.nowy_token(),
+            "token_zaplata_kasowa": operacje.nowy_token(),
             "token_dosylka": operacje.nowy_token(),
             "srodowisko": srodowisko.upper(),
             "fraza_dosylki": fraza_wysylki(srodowisko, kon.cfg.firma_nip),
@@ -236,6 +249,33 @@ def dodaj_raport_kasy(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/zaplata-kasowa")
+def zaplata_kasowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    data_zaplaty: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Zapłata spoza wyciągu za fakurę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT): ta sama funkcja co
+    `podatki vat-kasowy zaplata` i okno (reguła 4). Pola idą jako napisy; pusty albo zły wybór to odmowa usługi."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.zaplac_fakture_kasowo(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: zapłata na metodzie kasowej"),
+                faktura_id=numer_z_formularza(faktura_id, "Faktura"),
+                data_zaplaty=dzien_z_formularza(data_zaplaty, "Dzień zapłaty"),
+                kwota=kwota,
+            )
+            return {"wynik": "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
 @router.get("/faktury-sprzedaz/proby")
@@ -765,7 +805,7 @@ def _ctx_kreatora(
         "z": znaczniki or {"tp": "nie", "gtu": (), "tryb": "online"},
         "kody_gtu": [{"kod": kod, "opis": opis} for kod, opis in OPISY_GTU.items()],
         "wiersze": uzupelnione,
-        "stawki": _stawki_widoku(),
+        "stawki": _stawki_widoku(kon.teraz.date()),
         "tryby_vat": [{"wartosc": t, "etykieta": ETYKIETY_TRYBOW.get(t, t)} for t in TRYBY_VAT],
         "rodzaje_id": [{"wartosc": r, "etykieta": e} for r, e in ETYKIETY_RODZAJOW_ID.items()],
         "kontrahenci": [{"nip": k.nip, "nazwa": k.nazwa or ""} for k in kontrahenci],
@@ -777,8 +817,8 @@ def _ctx_kreatora(
     }
 
 
-def _stawki_widoku() -> list[dict[str, str]]:
-    return [{"wartosc": s, "etykieta": ETYKIETY_STAWEK.get(s, s)} for s in STAWKI_DOPUSZCZONE]
+def _stawki_widoku(dzien: date) -> list[dict[str, str]]:
+    return [{"wartosc": s, "etykieta": etykieta_stawki(s, dzien)} for s in STAWKI_DOPUSZCZONE]
 
 
 def _kontrahenci_do_podpowiedzi(kon: Any) -> Any:
@@ -877,11 +917,11 @@ def kreator_nowa_pozycja(request: Request, poz_id: list[str] = Query([])) -> Res
     """Fragment HTMX: jeden pusty wiersz pozycji („Dodaj pozycję”). Identyfikator
     wiersza jest losowy (wiersze można usuwać, więc numer by się powtarzał);
     numer do podpisów to największy numer w formularzu + 1."""
-    with otworz(request, EKRAN):
-        pass
+    with otworz(request, EKRAN) as kon:
+        dzien = kon.teraz.date()
     numer = _numer_nowej_pozycji(poz_id)
     wiersz = {**_wiersz_startowy(), "id": f"n{numer}x{uuid4().hex[:8]}", "numer": str(numer)}
-    return SZABLONY.TemplateResponse(request, "faktury/_pozycja.html", {"w": wiersz, "stawki": _stawki_widoku()})
+    return SZABLONY.TemplateResponse(request, "faktury/_pozycja.html", {"w": wiersz, "stawki": _stawki_widoku(dzien)})
 
 
 @router.get("/faktury-sprzedaz/nowa/pozycja/usun")

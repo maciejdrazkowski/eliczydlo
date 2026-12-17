@@ -297,3 +297,5 @@ python -m eliczydlo jpk podglad-upo --okres RRRR-MM | --plik ŚCIEŻKA
     `--srodowisko test` i wtedy ma pierwszy wiersz "Środowisko TEST, bez mocy
     złożenia". `--plik` nie zna środowiska i nie dostaje tego napisu.
 ```
+
+Zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji zakupu częściami z zapłat w miesiącu zapłaty, z `DokumentZakupu` = MK. Wiersz z `rejestr_vat_zakup.kasowa = 1` pomija zwykłe zbieranie wierszy zakupu.

@@ -75,6 +75,7 @@ _POL_ZBADZ = "srodki_trwale_zbadz"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
 _POL_ZMIEN_STAWKE = "srodki_trwale_zmien_stawke"
 _POL_SAMOCHOD = "srodki_trwale_samochod"
+_POL_EKSPORT = "srodki_trwale_eksport"
 
 
 def _slad_odpisu(wynik) -> str:
@@ -180,6 +181,8 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_przyjmij.setProperty("rola", "glowny")
         self._przycisk_plan = QPushButton("Plan odpisów")
         self._przycisk_plan.setEnabled(False)
+        self._przycisk_eksport = QPushButton("Eksportuj ewidencję")
+        self._przycisk_eksport.clicked.connect(self._eksportuj_ewidencje)
         self._przycisk_zaksieguj = QPushButton("Zaksięguj odpis")
         self._przycisk_zaksieguj.setEnabled(False)
         self._przycisk_stawka = QPushButton("Stawka na rok…")
@@ -206,6 +209,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_samochod)
         pasek.addWidget(self._przycisk_jpk_st)
         pasek.addWidget(self._przycisk_nie_srodek)
+        pasek.addWidget(self._przycisk_eksport)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -266,6 +270,7 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
+        router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_ZMIEN_STAWKE, self._blad)
         router.zarejestruj(_POL_SAMOCHOD, self._blad)
 
@@ -317,6 +322,15 @@ class EkranSrodkiTrwale(QWidget):
         # niżej, nic już ich nie odblokuje).
         self._ustaw_zajety(False)
 
+    def _eksportuj_ewidencje(self) -> None:
+        # Re-eksport na żądanie: ta sama funkcja co `kpir eksportuj srodki-trwale`, bez wpisu w dzienniku.
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_EKSPORT,
+            polecenia.eksportuj_srodki_trwale,
+            opis="Eksport ewidencji środków trwałych.",
+        )
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
         # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
@@ -334,6 +348,17 @@ class EkranSrodkiTrwale(QWidget):
                     "środek trwały”, żeby dodać pierwszy.",
                 )
                 self._stos.setCurrentWidget(self._pusty_stan)
+        elif id_polecenia == _POL_EKSPORT:
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Nic do eksportu",
+                    "Brak środków trwałych w bazie — nic do wyeksportowania.",
+                )
+            else:
+                self._panel_eksportu.ustaw_pliki([str(wynik)])
+                plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+                QMessageBox.information(self, "Eksport zapisany", f"Zapisano plik: {plik}")
         elif id_polecenia == _POL_PLAN:
             self._ustaw_zajety(False)
             wiersz = self._zaznaczony_wiersz()

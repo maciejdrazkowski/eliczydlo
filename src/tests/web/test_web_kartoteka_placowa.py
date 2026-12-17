@@ -617,3 +617,52 @@ def test_zestawienie_pfron_ze_strony_bez_obowiazku_pisze_powod(klient, konto, cs
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zestaw-pfron", "okres": "2026-12"},
     )
     assert "Brak obowiązku wpłaty" in odp.text, odp.text
+def _id_osoby(ustawienia) -> int:
+    return int(wiersze(ustawienia, "SELECT ubezpieczony_id FROM umowa_placowa")[0][0])
+
+
+def _podstawa(klient, csrf, osoba_id, token=TOKEN + "pe", **zmiany):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "ubezpieczony_id": str(osoba_id),
+        "miesiac_od": "2027-01",
+        "miesiac_do": "",
+        "bez_konca": "1",
+        "kwota": "4950,00",
+    }
+    return klient.post(f"{URL}/podstawa-etatu", data={**dane, **zmiany})
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_podstawa_z_etatu_ze_strony_zapisuje_okno_i_dziennik(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    """Osoba z kartoteki płacowej dostaje podstawę z etatu na stronie: wiersz okna, wpis w dzienniku
+    i ta sama usługa co CLI, na obu formach prawnych."""
+    _umowa(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odp = _podstawa(klient, csrf_sesji, osoba)
+    assert "Zapisano podstawę z etatu" in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
+    ) == [(osoba, "2027-01", None, "4950.00")]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 1
+    assert "Zapisz podstawę z etatu" in klient.get(URL).text
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    odp = _podstawa(klient, csrf_sesji, _id_osoby(ustawienia), token=TOKEN + "pe2", bez_konca="", miesiac_do="")
+    assert "komunikat-blad" in odp.text and "Podaj miesiąc końca" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+def test_podstawa_z_etatu_nakladajaca_sie_to_odmowa_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "pe3", miesiac_od="2026-07", miesiac_do="2026-12", bez_konca="", kwota="4806,00")
+    odp = _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "pe4", miesiac_od="2026-10")
+    assert "komunikat-blad" in odp.text and "nachodzi" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_od, miesiac_do FROM podstawa_etatu") == [("2026-07", "2026-12")]

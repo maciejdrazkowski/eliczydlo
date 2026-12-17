@@ -498,6 +498,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
+        "zamknij_probe_jpk_odrzucona",
         "rozstrzygnij_probe_ksef_recznie",
         "usun_odliczenie_straty",
         "usun_strate",

@@ -492,3 +492,75 @@ def test_utworz_kopie_pokazuje_co_skasowala_retencja(
             "przycisk usuwa pliki po cichu"
         )
     assert len(zapadka_okien_bledu) == 0
+
+
+def test_wyslij_pliki_bez_celow_backupu_wylaczony_z_powodem(qtbot, watek_gotowy, pomost_zadan):
+    """Bez `[[backup.cele]]` w config.toml wysyłka plików jest zablokowana z powodem, tak jak
+    wysyłka zrzutu bazy: ten sam stan `crypt_gotowy`/`cele` z `uslugi.backup.stan_kopii`."""
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumBackup(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STAN, timeout=5000):
+        ekran.odswiez()
+    qtbot.waitUntil(lambda: ekran._stan_biezacy is not None, timeout=5000)
+
+    assert not ekran._przycisk_pliki.isEnabled()
+    assert "brak aktywnych celów" in ekran._przycisk_pliki.toolTip().lower()
+
+
+def test_wyslij_pliki_bez_potwierdzenia_nie_zleca_wysylki(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Wysyłka plików wychodzi poza maszynę, więc potwierdzenie (`Wyślij pliki`) ma prawo ją zatrzymać
+    przed zleceniem do wątku bazy."""
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumBackup(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    wywolania_potwierdzenia = []
+
+    def _potwierdz_anuluj(*args, **kwargs):
+        wywolania_potwierdzenia.append(kwargs)
+        return False
+
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", _potwierdz_anuluj)
+
+    ekran._wyslij_pliki()
+    qtbot.wait(50)
+
+    assert len(wywolania_potwierdzenia) == 1
+    assert wywolania_potwierdzenia[0]["napis_potwierdzenia"] == "Wyślij pliki"
+    assert "20_BIEZACE" in wywolania_potwierdzenia[0]["skutki"]
+    assert not any(
+        id_zadania == ekran_modul._POL_PLIKI for id_zadania, _ in pomost_zadan.wyniki
+    )
+
+
+def test_wyslij_pliki_woła_te_sama_usluge_co_cli_i_pokazuje_cele(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Po potwierdzeniu okno woła `polecenia.wyslij_pliki_do_celow` (ta sama usługa co
+    `eliczydlo backup pliki`) i pokazuje cele, do których pliki poszły."""
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumBackup(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    wolania: list[object] = []
+
+    def _atrapa_wysylki(cfg_, conn, *, kontekst):
+        wolania.append(kontekst)
+        return ("cel-testowy",)
+
+    informacje: list[tuple[object, ...]] = []
+    monkeypatch.setattr(ekran_modul.polecenia, "wyslij_pliki_do_celow", _atrapa_wysylki)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda *a, **k: informacje.append(a)
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PLIKI, timeout=5000):
+        ekran._wyslij_pliki()
+    qtbot.waitUntil(lambda: bool(informacje), timeout=5000)
+
+    assert len(wolania) == 1
+    assert informacje[0][1] == "Wysłano pliki do chmury"
+    assert "cel-testowy" in informacje[0][2]

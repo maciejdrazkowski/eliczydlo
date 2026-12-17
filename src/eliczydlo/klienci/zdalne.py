@@ -90,8 +90,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_pit11",
         "stan_ryczaltu_dywidendy",
         "zestawienie_ift1r",
-        "zestawienie_pfron",
-        "zestawienie_zfss",
         "lista_podstaw_etatu",
         "pozycje_listy_plac",
         "wydruk_kontrolny_cit8",
@@ -275,6 +273,12 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_nieobecnosc_listy_plac",
     "dodaj_nieobecnosc_zus_rsa",
     "dodaj_przychod_ryczalt",
+    "zaksieguj_przychod",
+    "drukuj_ksiege",
+    "eksportuj_srodki_trwale",
+    "eksportuj_zamkniecia",
+    "eksportuj_rejestr_vat",
+    "eksportuj_wyciagi",
     "dodaj_rachunek",
     "dodaj_regule_bankowa",
     "dodaj_regule_zakupu",
@@ -285,6 +289,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_decyzje_organu",
     "zaplac_rate_decyzji",
     "dodaj_zakup_zagraniczny",
+    "dodaj_rolnika_rr",
+    "wystaw_fakture_rr",
+    "zaplac_fakture_rr",
     "odlicz_strate_cit8",
     "odpowiedz_cit8",
     "ustaw_dzialalnosc_art38ae_cit",
@@ -455,6 +462,11 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_odliczenie_nabycia_ue",
     "ustaw_odliczenie_zakupu_zagranicznego",
     "zapisz_wydruk_danina_solidarnosciowa",
+    "zapisz_wydruk_pit36",
+    "zapisz_wydruk_ewidencji_rocznej_cit",
+    "zapisz_zestawienie_obrotow_csv",
+    "zapisz_ksiege_glowna_csv",
+    "zamknij_probe_jpk_odrzucona",
     "zapisz_wydruk_pit36l",
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
@@ -495,6 +507,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # Identyfikator zbiorczy KSeF: wysyłka do KSeF, więc klienta HTTP dokłada serwer (jak przy dosyłce).
+    "wykonaj_ksef_identyfikator_zbiorczy": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Wniosek o certyfikat KSeF: siec jak pull i wysylka wychodzi z serwera,
     # certyfikat z kluczem trafia do sekretow podmiotu na serwerze.
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
@@ -547,6 +561,10 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "zaplac_skladki_platnika": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "zaplac_skladki_platnika_z_bajtow"),),
     ),
+    # Metoda kasowa VAT: zapłata spoza wyciągu za fakturę sprzedaży (art. 21 ust. 1 ustawy o VAT); same parametry, bez plików.
+    "zaplac_fakture_kasowo": OpisZapisu(),
+    # Ta sama metoda kasowa po stronie zakupu (art. 86 ust. 10e): zapłata spoza wyciągu za zakup.
+    "zaplac_zakup_kasowo": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
@@ -574,6 +592,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
         "wykonaj_ksef_dosylke",
+        "wykonaj_ksef_identyfikator_zbiorczy",
         "wyslij_jpk_v7k",
         "wystaw_zaliczke_z_formularza",
         "koryguj_fakture_z_formularza",
@@ -582,6 +601,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_rok",
         "zamknij_okres",
         "rozstrzygnij_probe_ksef_recznie",
+        "zamknij_probe_jpk_odrzucona",
         "wyslij_fakture_email",
         "wyslij_podsumowanie_email",
         "usun_odliczenie_straty",

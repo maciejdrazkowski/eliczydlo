@@ -56,8 +56,9 @@ ROZBIEŻNOŚCI SCHEMY Z MODELEM KSIĘGI (ustalone czytaniem wprost
    i K_5B ("Kontrahent - adres") są WYMAGANE przez schemę (brak
    `minOccurs="0"`, a typ `TZnakowyJPK` ma `minLength="1"` — pusty
    element też nie przejdzie), ale `kpir.model`/`kpir.srodki_trwale`
-   zostawiają `kol4_nr_dowodu` puste dla wpisów innych niż zaksięgowana
-   faktura zakupu, a `kol6_nazwa`/`kol7_adres` puste ZAWSZE, gdy
+   zostawiają `kol4_nr_dowodu` puste, gdy wpis nie niesie dowodu (ten
+   sam model podaje dowód przy ręcznym przychodzie, a zaksięgowana
+   faktura zakupu ma swój), a `kol6_nazwa`/`kol7_adres` puste ZAWSZE, gdy
    kontrahent jest identyfikowany przez NIP w kol.5 (reguła 5-7,
    `kpir.kolumny.waliduj_regule_5_do_7` — potwierdzone
    wprost w załączniku do Dz.U. 2025 poz. 1299: "jeśli wpiszesz

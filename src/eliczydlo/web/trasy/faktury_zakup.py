@@ -37,6 +37,7 @@ from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
@@ -50,8 +51,10 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
+from eliczydlo.web.formularz_faktury import limity_samochodu_wybor, stawki_vat_do_wyboru
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.komponenty import (
+    dzien_z_formularza,
 
     miesiac_z_zapytania,
     nr_ksef_html,
@@ -66,7 +69,7 @@ from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji, okres_z_napisu
 
 router = APIRouter()
-EKRAN = Ekran(klucz="faktury_zakup", sciezka="/faktury-zakup", pokrywa=("dialogi_ksef",))
+EKRAN = Ekran(klucz="faktury_zakup", sciezka="/faktury-zakup", pokrywa=("dialogi_ksef", "dialogi_vat_kasowy", "dialogi_vat_rr"))
 
 KOLUMNY = (
     Kolumna("nr_ksef", "Nr KSeF"),
@@ -210,6 +213,8 @@ def faktury_zakup(request: Request) -> Response:
             "token_odliczenie_importu": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
+            "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
+            "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
@@ -575,6 +580,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "rok": str(rok or w.data_wystawienia[:4]),
             "tor_kpir": kpir,
             "tor_ksiegi": ksiegi_handlowe,
+            "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), ksiegi_handlowe),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "odliczenia": ODLICZENIA,
             "regula": None
@@ -597,6 +603,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_pomin": operacje.nowy_token(),
             "token_reprezentacja": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
+            "token_zaplata_kasowa": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
         },
@@ -659,6 +666,15 @@ def _leasing_samochodu(wartosc: str, kategoria: str, czesc: str) -> tuple[Any, s
         raise HTTPException(status_code=400, detail=f"Limit leasingu samochodu: {blad}") from blad
 
 
+def _data_formularza(napis: str, pole: str) -> date:
+    """Data wymagana z formularza RRRR-MM-DD. Brak albo zły zapis to 400, bez domyślnej daty:
+    program nie zgaduje dnia nabycia ani zapłaty."""
+    try:
+        return date.fromisoformat(napis.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail=f"{pole}: podaj datę w zapisie RRRR-MM-DD.") from blad
+
+
 def _opis_zaksiegowania(wynik: Any) -> str:
     if wynik.wpis_id is None:
         return "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana."
@@ -718,6 +734,120 @@ def zaksieguj(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaksieguj", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/rolnik")
+def rr_dodaj_rolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa: str = Form(""),
+    adres: str = Form(""),
+    pesel: str = Form(""),
+    nip: str = Form(""),
+    rachunek: str = Form(""),
+    data_oswiadczenia: str = Form(""),
+    wskazany_w_ksef: str = Form(""),
+) -> Response:
+    """Rolnik ryczałtowy do faktur VAT RR (art. 116 ustawy o VAT). Ta sama usługa co CLI `rr rolnik dodaj`."""
+    data = _data_formularza(data_oswiadczenia, "Data oświadczenia rolnika")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            rolnik_id = polecenia.dodaj_rolnika_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: rolnik ryczałtowy do faktur VAT RR"),
+                nazwa=nazwa,
+                adres=adres,
+                pesel=pesel or None,
+                nip=nip or None,
+                rachunek=rachunek or None,
+                data_oswiadczenia=data,
+                wskazany_w_ksef=_tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF"),
+            )
+            return {"wynik": f"Zapisano rolnika {rolnik_id}: {nazwa}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "rr_rolnik", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Rolnik VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/wystaw")
+def rr_wystaw(
+    request: Request,
+    token_operacji: str = Form(""),
+    rolnik_id: str = Form(""),
+    data_nabycia: str = Form(""),
+    data_wystawienia: str = Form(""),
+    produkt: str = Form(""),
+    jednostka: str = Form(""),
+    ilosc: str = Form(""),
+    cena: str = Form(""),
+    zwiazane_z_dostawa: str = Form(""),
+) -> Response:
+    """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
+    nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
+    wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
+    try:
+        rolnik = int(rolnik_id)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Podaj numer rolnika z listy.") from blad
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.wystaw_fakture_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wystawienie faktury VAT RR, rolnik {rolnik}"),
+                rolnik_id=rolnik,
+                data_nabycia=nabycie,
+                data_wystawienia=wystawienie,
+                produkt=produkt,
+                jednostka=jednostka,
+                ilosc=ilosc,
+                cena=cena,
+                zwiazane_z_dostawa=_tak_nie(zwiazane_z_dostawa, "nabycie związane z dostawą"),
+            )
+            return {"wynik": f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "rr_wystaw", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Wystawienie faktury VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/zaplac")
+def rr_zaplac(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_rr_id: str = Form(""),
+    data_zaplaty: str = Form(""),
+    forma: str = Form(""),
+    rachunek: str = Form(""),
+) -> Response:
+    """Zapłata faktury VAT RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji.
+    Ta sama usługa co CLI `rr zaplac`."""
+    dzien = _data_formularza(data_zaplaty, "Dzień zapłaty")
+    try:
+        numer_rr = int(faktura_rr_id)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Podaj numer faktury VAT RR.") from blad
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Zapłata faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zaplac_fakture_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zapłata faktury VAT RR id {numer_rr}"),
+                faktura_rr_id=numer_rr,
+                data_zaplaty=dzien,
+                forma=forma,
+                rachunek=rachunek or None,
+            )
+            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. Koszt w KPiR {wynik.koszt_kpir} zł."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "rr_zaplac", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zapłata faktury VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/{faktura_id}/zadekretuj")
@@ -826,6 +956,33 @@ def reprezentacja(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_reprezentacja", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Oznaczenie reprezentacji", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/zaplata-kasowa")
+def zaplata_kasowa(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    data_zaplaty: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT): ta sama
+    funkcja co `podatki vat-kasowy zaplata-zakup` i okno (reguła 4). Pusty albo zły dzień to odmowa usługi."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.zaplac_zakup_kasowo(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zapłata za zakup na metodzie kasowej, id {faktura_id}"),
+                faktura_zakupu_id=faktura_id,
+                data_zaplaty=dzien_z_formularza(data_zaplaty, "Dzień zapłaty"),
+                kwota=kwota,
+            )
+            return {"wynik": f"Zapisano zapłatę spoza wyciągu za zakup id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
 # --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---

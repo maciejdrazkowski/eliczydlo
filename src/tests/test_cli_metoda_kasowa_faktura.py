@@ -78,7 +78,7 @@ def _wystaw_fakture_offline(repo: Path) -> int:
     )
 
 
-def test_cli_metoda_kasowa_tak_odmawia_fakture_bez_numeru(repo, capsys):
+def test_cli_metoda_kasowa_tak_odmawia_fakture_bez_wpisu_nabywcy_w_wykazie(repo, capsys):
     assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny") == 0
     assert _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak") == 0
     assert "metodę kasową w profilu nr 1: tak" in capsys.readouterr().out
@@ -86,7 +86,8 @@ def test_cli_metoda_kasowa_tak_odmawia_fakture_bez_numeru(repo, capsys):
     assert _wystaw_fakture_offline(repo) == 1
     wydruk = capsys.readouterr().out
     assert "BŁĄD: Faktury nie wystawiono." in wydruk
-    assert "art. 21 ust. 1" in wydruk and "art. 99 ust. 2" in wydruk
+    # Profil kwartalny przechodzi; brak nabywcy w wykazie to odmowa przed numerem (art. 21 ust. 1 pkt 2).
+    assert "nie wiadomo, czy nabywca jest czynnym podatnikiem VAT" in wydruk
     assert "Wystawiono fakturę" not in wydruk
 
     conn = db.polacz(repo / "dane" / "k.db")
@@ -96,3 +97,9 @@ def test_cli_metoda_kasowa_tak_odmawia_fakture_bez_numeru(repo, capsys):
         assert conn.execute("SELECT metoda_kasowa FROM profil_podatkowy").fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_cli_vat_kasowy_zaplata_odmawia_za_fakture_spoza_metody_kasowej(repo, capsys):
+    # Brak faktury nr 1 na metodzie kasowej: zapłaty nie ma gdzie przypisać, więc zapis odmawia.
+    assert _uruchom(repo, "podatki", "vat-kasowy", "zaplata", "--faktura", "1", "--data", "2027-05-10", "--kwota", "4000,00") == 1
+    assert "nie jest na metodzie kasowej" in capsys.readouterr().out

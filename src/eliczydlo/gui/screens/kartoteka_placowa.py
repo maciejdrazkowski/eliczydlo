@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
 from eliczydlo.gui.powloka import (
     Karta,
     KafelekLiczby,
@@ -77,6 +78,7 @@ _POL_ZESTAWIENIE_ZFSS = "kartoteka_placowa_zestawienie_zfss"
 _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
 _POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
+_POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
 
 _KOLUMNY_UMOW = (
     "Osoba",
@@ -802,6 +804,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zwolnienie = QPushButton("Zwolnienie art. 21…")
         self._przycisk_zwolnienie.setEnabled(False)
         self._przycisk_zwolnienie.clicked.connect(self._zwolnienie)
+        self._przycisk_podstawa_etatu = QPushButton("Podstawa z etatu…")
+        self._przycisk_podstawa_etatu.setEnabled(False)
+        self._przycisk_podstawa_etatu.clicked.connect(self._podstawa_etatu)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_znacznik = QPushButton("Znacznik niepełnosprawności…")
@@ -830,6 +835,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_zakoncz)
         pasek_umow.addWidget(self._przycisk_fep)
         pasek_umow.addWidget(self._przycisk_zwolnienie)
+        pasek_umow.addWidget(self._przycisk_podstawa_etatu)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_znacznik)
         pasek_umow.addWidget(self._przycisk_zfss)
@@ -896,6 +902,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZFSS_DOBROWOLNY,
             _POL_ZESTAWIENIE_PFRON,
             _POL_ZESTAWIENIE_ZFSS,
+            _POL_PODSTAWA_ETATU,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -957,6 +964,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_STATUS_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
+            _POL_PODSTAWA_ETATU,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
@@ -1050,6 +1058,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz.setEnabled(mozna_zakonczyc)
         self._przycisk_skoryguj_umowe.setEnabled(u is not None)
         self._przycisk_zwolnienie.setEnabled(u is not None)
+        self._przycisk_podstawa_etatu.setEnabled(u is not None)
         self._przycisk_fep.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
             self._przycisk_zakoncz.setToolTip("")
@@ -1069,6 +1078,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_zakoncz.setEnabled(False)
             self._przycisk_skoryguj_umowe.setEnabled(False)
             self._przycisk_zwolnienie.setEnabled(False)
+            self._przycisk_podstawa_etatu.setEnabled(False)
             self._przycisk_fep.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
             self._przycisk_skoryguj_stope.setEnabled(False)
@@ -1163,6 +1173,27 @@ class EkranKartotekaPlacowa(QWidget):
             opis=f"Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {u.id}.",
             umowa_id=u.id,
             **dialog.dane(),
+        )
+
+    def _podstawa_etatu(self) -> None:
+        # Podstawa z etatu należy do osoby, nie do umowy: identyfikator osoby bierze się
+        # z zaznaczonej umowy, bo to ona wskazuje osobę w kartotece.
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = PodstawaEtatuDialog(f"{u.imie} {u.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODSTAWA_ETATU,
+            polecenia.zapisz_podstawe_etatu,
+            opis=f"Podstawa z etatu dla {u.imie} {u.nazwisko} od {dialog.miesiac_od()}.",
+            ubezpieczony_id=u.ubezpieczony_id,
+            miesiac_od=dialog.miesiac_od(),
+            miesiac_do=dialog.miesiac_do(),
+            kwota_tekst=dialog.kwota(),
         )
 
     def _status_osoby(self) -> None:

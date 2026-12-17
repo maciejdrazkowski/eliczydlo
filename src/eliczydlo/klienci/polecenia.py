@@ -185,6 +185,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import mail as uslugi_mail
+from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import teka as uslugi_teka
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
@@ -227,6 +228,7 @@ from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
@@ -272,6 +274,7 @@ from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -321,6 +324,81 @@ def eksportuj_ksiege(
 ) -> Path:
     sciezka = cfg.sciezka("eksport") / f"kpir-{rok}.csv"
     return eksportuj_kpir(conn, rok, sciezka)
+
+
+def zaksieguj_przychod(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_zdarzenia: date,
+    nip_kontrahenta: str,
+    nazwa_kontrahenta: str,
+    opis_wpisu: str,
+    kwota: str,
+    nr_dowodu: str,
+    potwierdzono_9a: bool = False,
+) -> uslugi_kpir.WynikZaksiegowaniaPrzychodu:
+    """Ręczny przychód KPiR bez faktury (`kpir zaksieguj przychod`). Okno i strona
+    wołają tę samą usługę co CLI. Miesiąc wpisu to miesiąc daty zdarzenia, a kwota
+    przychodzi napisem z formularza. Dowód jest wymagany: pusty numer to odmowa,
+    nie wartość domyślna. Opis wpisu nazywa się `opis_wpisu`, bo okno przekazuje
+    `opis` do `KontekstPowloki.wyslij` jako opis zlecenia w kopercie."""
+    if not nr_dowodu.strip():
+        raise NieprawidloweDaneError("Podaj numer dowodu sprzedaży.", kod="kpir.brak_dowodu")
+    return uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=data_zdarzenia.year,
+        miesiac=f"{data_zdarzenia.year:04d}-{data_zdarzenia.month:02d}",
+        data_zdarzenia=data_zdarzenia,
+        nip_kontrahenta=nip_kontrahenta,
+        nazwa_kontrahenta=nazwa_kontrahenta,
+        opis=opis_wpisu,
+        kwota_netto=parsuj_kwote(kwota),
+        nip_pracodawcow=cfg.nip_pracodawcow,
+        potwierdzono_9a=potwierdzono_9a,
+        nr_dowodu=nr_dowodu.strip(),
+    )
+
+
+def drukuj_ksiege(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int) -> Path | None:
+    """Wydruk PDF księgi KPiR za rok (`kpir wydruk`). `None`, gdy księga roku nie ma wpisów."""
+    return uslugi_kpir.drukuj_ksiege(cfg, conn, rok)
+
+
+def eksportuj_srodki_trwale(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> Path | None:
+    """Re-eksport ewidencji środków trwałych (`kpir eksportuj srodki-trwale`, `srodki-trwale eksportuj`)."""
+    return uslugi_kpir.eksportuj_srodki_trwale(cfg, conn)
+
+
+def eksportuj_zamkniecia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> Path | None:
+    """Re-eksport zamknięć miesięcy KPiR (`kpir eksportuj zamkniecia`)."""
+    return uslugi_kpir.eksportuj_zamkniecia(cfg, conn)
+
+
+def eksportuj_rejestr_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rodzaj: str, rok: int
+) -> Path | None:
+    """Plik rejestru VAT sprzedaży albo zakupu za `rok` (`rejestr-vat eksportuj-sprzedaz|zakup`).
+    Usługa regeneruje pliki wszystkich lat, więc tu wybieramy plik roku; `None`, gdy rejestr roku jest pusty.
+    Inny `rodzaj` to odmowa: rejestr nie ma trzeciego rodzaju."""
+    if rodzaj == "sprzedaz":
+        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+    elif rodzaj == "zakup":
+        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn)
+    else:
+        raise NieprawidloweDaneError(f"Rejestr VAT {rodzaj!r}: wybierz sprzedaż albo zakup.", kod="rejestr_vat.rodzaj")
+    nazwa = f"rejestr-vat-{rodzaj}-{rok}.csv"
+    return next((p for p in pliki if p.name == nazwa), None)
+
+
+def eksportuj_wyciagi(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int) -> Path | None:
+    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa regeneruje wszystkie lata,
+    więc plik roku wybiera adapter; `None`, gdy wyciągi roku nie mają pozycji."""
+    nazwa = f"wyciagi-{rok}.csv"
+    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn) if p.name == nazwa), None)
 
 
 # --- Faktury sprzedaży ---
@@ -1846,6 +1924,27 @@ def wykonaj_ksef_pull(
     )
 
 
+def wykonaj_ksef_identyfikator_zbiorczy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktury_zakupu_ids: tuple[int, ...],
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> WygenerowanyIdentyfikator:
+    """Identyfikator zbiorczy KSeF dla faktur zakupu jednego dostawcy: ta sama usługa co
+    `ksef identyfikator-zbiorczy`, okno i strona. `None` znaczy środowisko domyślne z configu."""
+    return uslugi_ksef.generuj_identyfikator_zbiorczy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktury_zakupu_ids=faktury_zakupu_ids,
+        srodowisko=srodowisko,
+        http=http,
+    )
+
+
 def wykonaj_ksef_dosylke(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2959,6 +3058,48 @@ def podstawa_zaliczek_uproszczonych(
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
 
 
+def zaplac_fakture_kasowo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    data_zaplaty: date,
+    kwota: str,
+) -> None:
+    """Zapłata spoza wyciągu za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Okno,
+    strona i CLI `podatki vat-kasowy zaplata` wołają tę samą funkcję; walidacja w uslugi.vat_kasowy."""
+    return uslugi_vat_kasowy.zaplac_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura_id,
+        data_zaplaty=data_zaplaty,
+        kwota=kwota,
+    )
+
+
+def zaplac_zakup_kasowo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    data_zaplaty: date,
+    kwota: str,
+) -> None:
+    """Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT). Okno,
+    strona i CLI `podatki vat-kasowy zaplata-zakup` wołają tę samą funkcję; walidacja w uslugi.vat_kasowy."""
+    return uslugi_vat_kasowy.zaplac_zakup(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data_zaplaty=data_zaplaty,
+        kwota=kwota,
+    )
+
+
 def ustaw_metode_kasowa_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3381,6 +3522,14 @@ def zapisz_wydruk_pit36l(
     return sciezka_pliku
 
 
+def zapisz_wydruk_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> Path:
+    """Wydruk PIT-36 (skala) za `rok` w katalogu deklaracji roku: ta sama funkcja co CLI
+    `podatki pit36 --rok`, okno i strona."""
+    return uslugi_podatki.zapisz_wydruk_pit36(cfg, conn, rok)
+
+
 # --- Podatki > Oś progów roku -----------------------
 
 
@@ -3744,6 +3893,21 @@ def stan_metody_jpk(
     if metoda is None:
         return "nieznana"
     return "kwartalna" if metoda else "miesieczna"
+
+
+def zamknij_probe_jpk_odrzucona(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    srodowisko: str,
+) -> int:
+    """Zamknięcie nierozstrzygniętej próby wysyłki JPK za `okres` jako odrzuconej: ta sama
+    funkcja co CLI `jpk zamknij-probe`, okno i strona. Wolno po sprawdzeniu w e-Urzędzie
+    Skarbowym, że deklaracja nie jest zarejestrowana; okno i strona pytają o to przed wywołaniem.
+    Zwraca id zamkniętej próby."""
+    return uslugi_jpk.zamknij_probe_odrzucona(conn, okres, srodowisko, kontekst=kontekst)
 
 
 def ostrzezenie_jpk_v7k(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
@@ -4634,6 +4798,7 @@ def zatwierdz_dopasowanie(
     typ: str,
     kontekst: Kontekst,
     kurs_platnosci: str | None = None,
+    zaplata_mpp: bool | None = None,
 ) -> list[Path]:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -4656,6 +4821,7 @@ def zatwierdz_dopasowanie(
         typ=typ,
         kontekst=kontekst,
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
+        zaplata_mpp=zaplata_mpp,
     )
 
 
@@ -5561,12 +5727,6 @@ def przychody_pit8ar(
 ) -> dict[tuple[int, int], Decimal]:
     """Czysty odczyt wpisanych kwot PIT-8AR za rok: (wiersz, miesiąc) -> kwota."""
     return uslugi_place.przychody_pit8ar(conn, rok)
-
-
-def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[bytes, str]:
-    """„Zbuduj PIT-8AR”: XML za rok (XSD sprawdzony) i wydruk kontrolny, bez zapisu na dysk. Ta sama
-    usługa co CLI `place pit8ar zbuduj`."""
-    return uslugi_place.zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
 
 
 def zapisz_pit8ar(
@@ -7613,6 +7773,59 @@ class ObrotyISalda:
     zgadza_sie: bool
 
 
+def zapisz_zestawienie_obrotow_csv(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int | None = None,
+    na_dzien: date | None = None,
+    syntetycznie: bool = False,
+) -> Path:
+    """Zrzut zestawienia obrotów i sald do `dane/eksport/`: ta sama funkcja co CLI
+    `ksiegi obroty --okres --csv` i co przycisk na ekranie obrotów. Bez `okres_id` bierze
+    ostatni okres obrotowy, tak jak `pobierz_obroty_i_salda`."""
+    if okres_id is None:
+        okres = _okres_ostatni(conn)
+        if okres is None:
+            raise RuntimeError(
+                "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "
+                "polecenie `ksiegi okres otworz`."
+            )
+        okres_id = okres.id
+    zestawienie = uslugi_ksiegi.obroty_i_salda(
+        conn, okres_id=okres_id, na_dzien=na_dzien, syntetycznie=syntetycznie
+    )
+    return uslugi_ksiegi.eksportuj_zestawienie(cfg, conn, zestawienie)
+
+
+def zapisz_ksiege_glowna_csv(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int | None = None,
+    konto_numer: str,
+    na_dzien: date | None = None,
+    z_analityka: bool = False,
+) -> Path:
+    """Zrzut księgi głównej jednego konta do `dane/eksport/`: ta sama funkcja co CLI
+    `ksiegi ksiega --okres --konto --csv` i co pole na ekranie obrotów. Bez `okres_id`
+    bierze ostatni okres obrotowy."""
+    if okres_id is None:
+        okres = _okres_ostatni(conn)
+        if okres is None:
+            raise RuntimeError(
+                "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "
+                "polecenie `ksiegi okres otworz`."
+            )
+        okres_id = okres.id
+    ksiega = uslugi_ksiegi.ksiega_glowna(
+        conn, okres_id=okres_id, konto_numer=konto_numer, na_dzien=na_dzien, z_analityka=z_analityka
+    )
+    return uslugi_ksiegi.eksportuj_ksiege_glowna(cfg, conn, ksiega)
+
+
 def pobierz_obroty_i_salda(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> ObrotyISalda:
@@ -8595,13 +8808,21 @@ def ustal_polityke_rachunkowosci(
     )
 
 
+def zapisz_wydruk_ewidencji_rocznej_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> Path:
+    """Wydruk zestawienia danych do CIT-8 za WSKAZANY okres obrotowy w `20_BIEZACE/{rok}/cit/`:
+    ta sama funkcja co CLI `cit roczne --okres --wydruk`, okno i strona. Zestawienie nie jest
+    deklaracją; wydruk to dane, z których właściciel wypełnia CIT-8."""
+    return uslugi_cit.eksportuj_ewidencje_roczna(cfg, uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id))
+
+
 def pobierz_ewidencje_roczna_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
 ) -> DaneEwidencjiRocznejCit:
     """Zestawienie danych do CIT-8 za WSKAZANY okres obrotowy — ten sam
-    wynik, co CLI `cit roczne --okres`, bez zapisu pliku (wydruk zostaje
-    CLI, `uslugi.cit.eksportuj_ewidencje_roczna` — poza zakresem tej
-    zmiany, patrz `screens/cit.py`).
+    wynik, co CLI `cit roczne --okres`, bez zapisu pliku (wydruk:
+    `zapisz_wydruk_ewidencji_rocznej_cit`).
 
     `okres_id` przychodzi Z EKRANU, z listy bez wartości początkowej
     Przedtem adapter brał `_okres_ostatni`, czyli
@@ -9944,3 +10165,94 @@ def eksportuj_sprawozdanie_xml(
         sciezka=wynik.sciezka,
         wskazowka_zlozenia=uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs),
     )
+
+
+def wystaw_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rolnik_id: int,
+    data_nabycia: date,
+    data_wystawienia: date,
+    produkt: str,
+    jednostka: str,
+    ilosc: str,
+    cena: str,
+    zwiazane_z_dostawa: bool,
+    kontekst: Kontekst,
+) -> uslugi_vat_rr.WynikRR:
+    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF, bez księgowania.
+    `ilosc` i `cena` to tekst z formularza, usługa go parsuje."""
+    return uslugi_vat_rr.wystaw_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rolnik_id=rolnik_id,
+        data_nabycia=data_nabycia,
+        data_wystawienia=data_wystawienia,
+        produkt=produkt,
+        jednostka=jednostka,
+        ilosc=ilosc,
+        cena=cena,
+        zwiazane_z_dostawa=zwiazane_z_dostawa,
+    )
+
+
+def zaplac_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_rr_id: int,
+    data_zaplaty: date,
+    forma: str,
+    rachunek: str | None,
+    kontekst: Kontekst,
+) -> uslugi_vat_rr.WynikZaplatyRR:
+    """Zapłata faktury RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji."""
+    return uslugi_vat_rr.zaplac_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_rr_id=faktura_rr_id,
+        data_zaplaty=data_zaplaty,
+        forma=forma,
+        rachunek=rachunek,
+    )
+
+
+def dodaj_rolnika_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    adres: str,
+    pesel: str | None,
+    nip: str | None,
+    rachunek: str | None,
+    data_oswiadczenia: date,
+    wskazany_w_ksef: bool,
+) -> int:
+    """Rolnik ryczałtowy do faktur VAT RR. Wymaga PESEL albo NIP. `cfg` jest tu dla spójności
+    sygnatury z pozostałymi adapterami RR; zapis go nie czyta."""
+    del cfg
+    return uslugi_vat_rr.dodaj_rolnika(
+        conn,
+        kontekst=kontekst,
+        nazwa=nazwa,
+        adres=adres,
+        pesel=pesel,
+        nip=nip,
+        rachunek=rachunek,
+        data_oswiadczenia=data_oswiadczenia,
+        wskazany_w_ksef=wskazany_w_ksef,
+    )
+
+
+def lista_faktur_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int | None = None) -> list[uslugi_vat_rr.WierszRR]:
+    del cfg
+    return uslugi_vat_rr.lista(conn, rok)
+
+
+def pdf_faktury_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> Path:
+    return uslugi_vat_rr.pdf(cfg, conn, faktura_rr_id=faktura_rr_id)
