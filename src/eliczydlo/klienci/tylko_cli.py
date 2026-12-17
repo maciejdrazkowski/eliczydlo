@@ -57,7 +57,6 @@ TYLKO_CLI: dict[str, str] = {
 
 #: Polecenie zapisu bez adaptera -> czego brakuje w oknie i na stronie.
 ZNANE_LUKI: dict[str, str] = {
-    "bank eksportuj": "brak eksportu wyciągów do pliku (`uslugi.bank.eksportuj_wyciagi`)",
     "bank import-csv": "brak importu wyciągu CSV (`uslugi.bank.importuj_csv_i_eksportuj`); okno importuje tylko MT940",
     "bank rachunek ustaw-walute": "brak zmiany waluty rachunku (`uslugi.bank.ustaw_walute_rachunku`)",
     "cit profil ustal": "brak ustalenia profilu CIT (`uslugi.cit.ustal_profil`)",
@@ -68,9 +67,6 @@ ZNANE_LUKI: dict[str, str] = {
     "faktury cykliczne wznow": "brak wznowienia szablonu faktury cyklicznej (`uslugi.kartoteka.wznow_szablon`)",
     "faktury cykliczne zatrzymaj": "brak zatrzymania szablonu faktury cyklicznej (`uslugi.kartoteka.zatrzymaj_szablon`)",
     "kontrahenci dodaj": "brak dodania kontrahenta (`uslugi.kontrahenci.zapisz_kontrahenta`)",
-    "kpir eksportuj srodki-trwale": "brak eksportu środków trwałych KPiR do pliku (`uslugi.kpir.eksportuj_srodki_trwale`)",
-    "kpir eksportuj zamkniecia": "brak eksportu zamknięć KPiR do pliku (`uslugi.kpir.eksportuj_zamkniecia`)",
-    "kpir wydruk": "brak wydruku PDF księgi KPiR (`uslugi.kpir.drukuj_ksiege`)",
     "ksiegi amortyzacja stawka": "brak ustalenia stawki amortyzacji bilansowej (`uslugi.ksiegi.ustal_stawke_amortyzacji_bilansowej`)",
     "ksiegi bilans-otwarcia": "brak wprowadzenia bilansu otwarcia (`uslugi.ksiegi.wprowadz_bilans_otwarcia`)",
     "ksiegi dekret ksieguj": "brak zaksięgowania dekretu (`uslugi.ksiegi.zaksieguj_dekret`)",
@@ -93,9 +89,6 @@ ZNANE_LUKI: dict[str, str] = {
     "pozycje cena": "brak ustawienia ceny pozycji kartoteki (`uslugi.kartoteka.ustaw_cene`)",
     "pozycje dezaktywuj": "brak dezaktywacji pozycji kartoteki (`uslugi.kartoteka.zmien_stan_pozycji`)",
     "pozycje dodaj": "brak dodania pozycji do kartoteki (`uslugi.kartoteka.dodaj_pozycje`)",
-    "rejestr-vat eksportuj-sprzedaz": "brak eksportu rejestru sprzedaży VAT do pliku (`uslugi.rejestr_vat.eksportuj_sprzedaz`)",
-    "rejestr-vat eksportuj-zakup": "brak eksportu rejestru zakupów VAT do pliku (`uslugi.rejestr_vat.eksportuj_zakup`)",
-    "srodki-trwale eksportuj": "brak eksportu środków trwałych do pliku (`uslugi.kpir.eksportuj_srodki_trwale`) pod grupą `srodki-trwale`",
     "umowy dodaj": "brak dodania umowy (`uslugi.umowy.dodaj_umowe`)",
     "umowy zamknij": "brak zamknięcia umowy (`uslugi.umowy.zamknij_umowe`)",
     "wyposazenie dodaj": "brak dodania wyposażenia (`uslugi.wyposazenie.dodaj`)",

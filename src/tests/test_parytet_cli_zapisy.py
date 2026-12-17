@@ -68,7 +68,6 @@ _INFRASTRUKTURA: frozenset[Klucz] = frozenset(
 #: kolejny wpis wymaga zmiany tutaj i jest widoczny w recenzji.
 _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
     {
-        "bank eksportuj",
         "bank import-csv",
         "bank rachunek ustaw-walute",
         "cit profil ustal",
@@ -80,9 +79,6 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "faktury cykliczne zatrzymaj",
         "jpk zamknij-probe",
         "kontrahenci dodaj",
-        "kpir eksportuj srodki-trwale",
-        "kpir eksportuj zamkniecia",
-        "kpir wydruk",
         "ksef dosylka",
         "ksef przypadek",
         "ksiegi amortyzacja stawka",
@@ -107,9 +103,6 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "pozycje cena",
         "pozycje dezaktywuj",
         "pozycje dodaj",
-        "rejestr-vat eksportuj-sprzedaz",
-        "rejestr-vat eksportuj-zakup",
-        "srodki-trwale eksportuj",
         "umowy dodaj",
         "umowy zamknij",
         "wyposazenie dodaj",

@@ -33,7 +33,7 @@ from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.okres_miesiaca import etykieta_miesiaca, nazwa_miesiaca
-from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem, odpowiedz_wyniku_pliku
 from eliczydlo.web.strony import SZABLONY
 
 log = logging.getLogger(__name__)
@@ -168,6 +168,8 @@ def ksiega(request: Request) -> Response:
             "token_eksportu": operacje.nowy_token(),
             "token_korekta_vat": operacje.nowy_token(),
             "token_przychod": operacje.nowy_token(),
+            "token_wydruku": operacje.nowy_token(),
+            "token_zamknieci": operacje.nowy_token(),
         },
     )
 
@@ -248,6 +250,39 @@ def zaksieguj_przychod(
             "_wynik.html",
             {"tytul": "Przychód KPiR", "tekst": tekst(wynik["tekst"]), "blad": False, "powtorka": False},
         )
+
+
+@router.post("/ksiega/wydruk")
+def wydruk(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_wydruku = rok_z_napisu(rok, kon.rok_biezacy)
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.drukuj_ksiege(
+                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: wydruk księgi za rok {rok_wydruku}"), rok=rok_wydruku
+            )
+            if sciezka is None:
+                return {"blad": f"Księga za rok {rok_wydruku} nie ma wpisów — nie ma czego drukować."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_wydruk", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Wydruk KPiR", dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/ksiega/zamkniecia")
+def eksport_zamknieci(request: Request, token_operacji: str = Form("")) -> Response:
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_zamkniecia(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: eksport zamknięć KPiR")
+            )
+            if sciezka is None:
+                return {"blad": "Brak zamknięć miesięcy w bazie — nic do wyeksportowania."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_zamkniecia", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport zamknięć", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/ksiega/natura")
