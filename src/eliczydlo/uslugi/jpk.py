@@ -23,7 +23,7 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import VatJpkError, nazwa_bledu
+from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -41,6 +41,7 @@ from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Napis przy każdym wyniku z bramki testowej MF: podgląd UPO, wynik wysyłki,
@@ -223,9 +224,18 @@ def _wymagaj_metody_kasowej_jpk(
     """Odmowa JPK za okres, w którym podatnik rozlicza się metodą kasową (art. 21 ust. 1
     ustawy o VAT) albo program nie zna tej odpowiedzi (art. 99 ust. 2). Wspólna dla V7M
     i V7K, bo oba pliki idą w tym samym przypadku."""
-    metoda = podatki_profil.metoda_kasowa_w_dniach(
-        conn, podatki_profil.dni_okresu(okres, cfg.data_rozpoczecia)
-    )
+    dni = podatki_profil.dni_okresu(okres, cfg.data_rozpoczecia)
+    metoda = podatki_profil.metoda_kasowa_w_dniach(conn, dni)
+    if metoda is True:
+        # Metoda kasowa: JPK wychodzi z zapłat, o ile profil jest kwartalny i podatnik mały.
+        try:
+            podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dni[0], jpk=nazwa)
+        except PodatkiError as blad:
+            raise VatJpkError(
+                f"JPK_{nazwa} za {okres} nie powstaje. {blad}",
+                kod=f"jpk.{nazwa.lower()}_metoda_kasowa",
+            ) from blad
+        return
     zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
     if zdanie is not None:
         raise VatJpkError(

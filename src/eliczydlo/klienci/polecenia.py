@@ -215,6 +215,7 @@ from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
@@ -2906,6 +2907,27 @@ def podstawa_zaliczek_uproszczonych(
 ) -> PodstawaUproszczona | None:
     """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
+
+
+def zaplac_fakture_kasowo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    data_zaplaty: date,
+    kwota: str,
+) -> None:
+    """Zapłata spoza wyciągu za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Okno,
+    strona i CLI `podatki vat-kasowy zaplata` wołają tę samą funkcję; walidacja w uslugi.vat_kasowy."""
+    return uslugi_vat_kasowy.zaplac_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura_id,
+        data_zaplaty=data_zaplaty,
+        kwota=kwota,
+    )
 
 
 def ustaw_metode_kasowa_profilu(

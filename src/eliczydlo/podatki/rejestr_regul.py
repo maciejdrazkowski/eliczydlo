@@ -412,6 +412,9 @@ VAT_PROG_KORYGOWANIA_SRODKA = "vat_prog_korygowania_srodka"
 VAT_DNI_ULGI_ZLE_DLUGI = "vat_dni_ulgi_zle_dlugi"
 VAT_DZIEN_DEKLARACJI = "vat_dzien_deklaracji"
 VAT_DNI_FAKTURY_BUDOWLANEJ = "vat_dni_faktury_budowlanej"
+#: Dni od wykonania usługi albo wydania towaru, do których obowiązek przy metodzie kasowej musi
+#: powstać, gdy nabywca nie jest czynnym podatnikiem VAT (art. 21 ust. 1 pkt 2 ustawy o VAT).
+VAT_DNI_KASOWA_NABYWCA_NIECZYNNY = "vat_dni_kasowa_nabywca_nieczynny"
 VAT_PROG_MPP_BRUTTO = "vat_prog_mpp_brutto"
 VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE = "vat_mpp_numer_ksef_w_komunikacie"
 PRAWO_PRZEDS_PROG_TRANSAKCJI = "prawo_przedsiebiorcow_prog_transakcji"
@@ -3018,6 +3021,23 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=VAT_DNI_KASOWA_NABYWCA_NIECZYNNY,
+        wartosc=Decimal("180"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): przy metodzie "
+            "kasowej obowiązek podatkowy powstaje z dniem otrzymania całości lub części zapłaty, nie "
+            "później niż 180. dnia, licząc od dnia wydania towaru lub wykonania usługi, gdy nabywca nie "
+            "jest podatnikiem VAT czynnym (pkt 1 dotyczy czynnego nabywcy, bez limitu). Sprawdzone "
+            "17.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 21 ust. 1 pkt 2"),
+        ),
+    ),
+    Regula(
         klucz=VAT_DNI_FAKTURY_BUDOWLANEJ,
         wartosc=Decimal("30"),
         obowiazuje_od=date(2004, 5, 1),
@@ -4752,6 +4772,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     VAT_DNI_ULGI_ZLE_DLUGI: "art. 89a ust. 1a ustawy o VAT (90 dni od terminu płatności)",
     VAT_DZIEN_DEKLARACJI: "art. 103 ust. 1 i 2 ustawy o VAT (25. dzień miesiąca następującego po okresie)",
     VAT_DNI_FAKTURY_BUDOWLANEJ: "art. 106i ust. 3 pkt 1 ustawy o VAT (30 dni od wykonania usługi budowlanej)",
+    VAT_DNI_KASOWA_NABYWCA_NIECZYNNY: "art. 21 ust. 1 pkt 2 ustawy o VAT (180 dni dla nabywcy niebędącego czynnym podatnikiem)",
     VAT_PROG_MPP_BRUTTO: "art. 108a ust. 1a ustawy o VAT i załącznik nr 15 (kwota należności ogółem powyżej 15 000 zł)",
     VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE: "art. 108a ust. 3 pkt 3 ustawy o VAT (numer KSeF w komunikacie MPP od 1.01.2027)",
     PRAWO_PRZEDS_PROG_TRANSAKCJI: "art. 19 pkt 2 ustawy Prawo przedsiębiorców (jednorazowa wartość transakcji powyżej 15 000 zł)",
