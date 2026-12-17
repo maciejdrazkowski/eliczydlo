@@ -312,6 +312,10 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         "wariant_wniosku": None,
         "przyczyna_100": "brak",
         "czas_pracy_podstawy": None,
+        "dni_czesci_drugiego_rodzica": None,
+        "wymiar_pracy": None,
+        "nie_wykorzystano_urlopu_rodzicielskiego": None,
+        "wyrownanie_do_100": None,
         "dziecko_do_2_lat": None,
         "wniosek_30a_data": None,
         "data_porodu": None,
@@ -410,11 +414,95 @@ def test_zasilek_zus_312_pole_wieku_i_przypadek_art_31_z_formularza(klient, csrf
     odp = _post(
         klient, csrf_sesji, "/dra-rca-platnika/zasilek", token="c" * 32, okres=OKRES, umowa_id=str(jan),
         miesiac_naleznosci="2026-11", okres_od="2026-11-10", okres_do="2026-11-11",
-        kod_swiadczenia="311", wariant_wniosku="standard", przypadek_art_31="3f",
+        kod_swiadczenia="311", wariant_wniosku="standard", przypadek_art_31="3h",
     )
     assert odp.status_code == 200, odp.text
-    assert "Program nie liczy tego przypadku: art. 31 ust. 3f:" in tekst_strony(odp)
+    assert "Program nie liczy tego przypadku: art. 31 ust. 3h:" in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+
+
+def test_zasilek_319_pola_art_31_z_formularza_bez_domyslnych(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pola art. 31 ust. 3f-4a (dni w części drugiego rodzica, wymiar pracy, brak wykorzystania urlopu) idą z formularza
+    do tej samej usługi co CLI i okno. Bez nich zasiłek 319 jest odmową, bez wiersza; z nimi wiersz z tymi wartościami."""
+    kontekst = kontekst_testowy("formularz zasiłku 319 pola art. 31")
+    jan = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, imie="Jan", nazwisko="Opiekun", pesel=_pesel_nr(2))
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-01", okres_do="2026-11-30",
+        kod_swiadczenia="319", wariant_wniosku="standard",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "liczby dni przypadających na część drugiego rodzica" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token="d" * 32, okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-01", okres_do="2026-11-30",
+        kod_swiadczenia="319", wariant_wniosku="standard",
+        dni_czesci_drugiego_rodzica="30", wymiar_pracy="0",
+        nie_wykorzystano_urlopu_rodzicielskiego="nie",
+    )
+    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT kod_swiadczenia, dni_czesci_drugiego_rodzica, wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego "
+        "FROM nieobecnosc_zus_rsa",
+    ) == [("319", 30, "0", 0)]
+
+
+@pokrywa_mutacje("ustaw_znacznik_fep")
+def test_znacznik_fep_z_cli_zapisuje_wiersz_i_odmawia_bez_podstawy(podmiot_web, baza_ksiegowa, ustawienia, capsys):
+    """CLI `place fep ustaw` zapisuje znacznik w kartotece osoby z umowy i odmawia bez podstawy (kod wyjścia 1).
+    Okno i strona wołają tę samą usługę; ich test jest w `test_web_kartoteka_placowa.py`."""
+    kontekst = kontekst_testowy("znacznik FEP z CLI")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    baza_ksiegowa.commit()
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "fep", "ustaw", "--umowa", str(anna), "--od-dnia", "2026-11-15",
+        "--podstawa", "praca pod ziemią, wpis kadrowy",
+    )
+    assert kod == 0, wyjscie
+    assert wiersze(baza_ksiegowa, "SELECT od_dnia, podstawa FROM ubezpieczony_fep") == [
+        ("2026-11-15", "praca pod ziemią, wpis kadrowy")
+    ]
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "fep", "ustaw", "--umowa", str(anna), "--od-dnia", "2026-12-01",
+        "--podstawa", "   ",
+    )
+    assert kod == 1 and "ODMOWA" in wyjscie
+    assert wiersze(baza_ksiegowa, "SELECT od_dnia FROM ubezpieczony_fep") == [("2026-11-15",)]
+
+
+@pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
+def test_zasilek_319_cli_bez_pol_art_31_odmawia_a_z_nimi_zapisuje(podmiot_web, baza_ksiegowa, ustawienia, capsys):
+    """Pola art. 31 ust. 3f-4a idą z wiersza poleceń. Bez nich zasiłek 319 to odmowa bez wiersza, z nimi wiersz z tymi
+    wartościami i wpis dziennika z kwotą zasiłku."""
+    kontekst = kontekst_testowy("CLI zasiłku 319 pola art. 31")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    baza_ksiegowa.commit()
+    bazowe = (
+        "place", "zasilek-zus", "dodaj", "--umowa", str(anna), "--miesiac", "2026-11", "--kod", "319",
+        "--od", "2026-11-01", "--do", "2026-11-30", "--wariant", "standard",
+    )
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, *bazowe)
+    assert kod == 1 and "liczby dni przypadających na część drugiego rodzica" in wyjscie
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM nieobecnosc_zus_rsa") == [(0,)]
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, *bazowe, "--dni-czesci-drugiego-rodzica", "30", "--wymiar-pracy", "0",
+        "--nie-wykorzystano-urlopu-rodzicielskiego", "nie",
+    )
+    assert kod == 0, wyjscie
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT dni_czesci_drugiego_rodzica, wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego "
+        "FROM nieobecnosc_zus_rsa",
+    ) == [(30, "0", 0)]
 
 
 def test_zasilek_zus_pytanie_o_zasilek_dla_bezrobotnych_idzie_do_uslugi(klient, csrf_sesji, ustawienia, baza_ksiegowa):

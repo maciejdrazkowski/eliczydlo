@@ -68,20 +68,18 @@ STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
 KLUCZE_STAWEK_VAT: dict[str, str] = {
     "23": rejestr_regul.VAT_STAWKA_PODSTAWOWA,
     "8": rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+    "5": rejestr_regul.VAT_STAWKA_OBNIZONA_5,
 }
 
 
 def procent_stawki(stawka: str, na_dzien: date) -> Decimal:
     """Ułamek podatku dla kodu stawki na dzień (P_6 faktury, dzień otrzymania zaliczki).
 
-    23 i 8 czyta z rejestru: brak reguły na ten dzień to `PodatkiError` (odmowa przed
-    rezerwacją numeru), nigdy stała wartość. 5 zostaje stałą, bo rejestr nie ma jej
-    klucza. 0, zw i stawki zagraniczne nie mają podatku."""
+    23, 8 i 5 czyta z rejestru: brak reguły na ten dzień to `PodatkiError` (odmowa przed
+    rezerwacją numeru), nigdy stała wartość. 0, zw i stawki zagraniczne nie mają podatku."""
     klucz = KLUCZE_STAWEK_VAT.get(stawka)
     if klucz is not None:
         return rejestr_regul.wartosc(klucz, na_dzien)
-    if stawka == "5":
-        return Decimal("5") / Decimal("100")
     return Decimal("0")
 
 #: Podstawy zwolnienia w `P_19A` (art. 106e ust. 1 pkt 19 lit. a). Ust. 9 dotyczy roku rozpoczęcia.
@@ -603,6 +601,9 @@ class DaneFaktury:
     #: to, co nie jest usługą budowlaną w rozumieniu art. 19a.
     #: Domyślnie `False`, czyli zasada ogólna — bezpiecznie wstecz.
     usluga_budowlana: bool = False
+    #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT): `P_16` = 1 w FA(3). Ustala ją
+    #: `faktury.wystaw` z profilu, a nie wpisuje wołający.
+    metoda_kasowa: bool = False
     # Rachunek bankowy do zapłaty — SNAPSHOT z kartoteki
     #: `rachunek_bankowy` (migracja 0026) wzięty w chwili wystawienia
     #: przez `faktury.wystaw.wystaw`, nie żywe wskazanie na kartotekę

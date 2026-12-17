@@ -36,6 +36,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.formaty import kwota
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.okres_miesiaca import (
     Odsylacze,
     kroki_jako_wiersze,
@@ -53,10 +54,11 @@ EKRAN = Ekran(
     klucz="bank",
     sciezka="/bank",
     pokrywa=("dialogi",),
-    limity_wgrywania={"/bank/mt940": LIMIT_MT940},
+    limity_wgrywania={"/bank/mt940": LIMIT_MT940, "/bank/csv": LIMIT_MT940},
 )
 
 ROZSZERZENIA_MT940 = frozenset({".mt940", ".sta"})
+ROZSZERZENIA_CSV = frozenset({".csv"})
 _TYPY_FAKTUR = {"sprzedaz", "zakup"}
 _KROK = 2
 _RODZAJE_WPLAT_FORMULARZ = (
@@ -167,6 +169,7 @@ def _strona(
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
+        "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
         "limit_mt940": "1 MiB",
         "wynik_importu": wynik_importu,
@@ -217,6 +220,7 @@ def _strona(
             }
             for r in reguly
         ]
+    kontekst["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "bank/bank.html", kontekst, status=status)
 
 
@@ -224,6 +228,29 @@ def _strona(
 def bank(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         return _strona(request, kon, okres_ekranu(request, kon.teraz))
+
+
+@router.post("/bank/eksport")
+def eksport_wyciagow(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Plik `wyciagi-{rok}.csv` (`bank eksportuj`): ta sama usługa co CLI i okno."""
+    if not rok.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj rok eksportu wyciągów.")
+    rok_eksportu = int(rok)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_wyciagi(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: eksport wyciągów za rok {rok_eksportu}"),
+                rok=rok_eksportu,
+            )
+            if sciezka is None:
+                return {"blad": f"Wyciągi za rok {rok_eksportu} nie mają pozycji — nic do wyeksportowania."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "bank_eksport", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport wyciągów", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/bank/dopasuj")
@@ -258,6 +285,7 @@ def rozstrzygnij(
     wybor: str = Form(""),
     faktura_id: str = Form(""),
     kurs: str = Form(""),
+    mpp: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -271,6 +299,8 @@ def rozstrzygnij(
         )
     if wybor != "brak" and not faktura_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Podaj dodatnią liczbę całkowitą — id faktury.")
+    if mpp.strip() not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
@@ -293,6 +323,7 @@ def rozstrzygnij(
                     f"strona: pozycja wyciągu #{pozycja} — dopasowanie do faktury {wybor} id={int(faktura_id)}"
                 ),
                 kurs_platnosci=kurs.strip() or None,
+                zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 
@@ -356,6 +387,49 @@ async def wgraj_mt940(
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
             "powtorka": stan == "powtorka",
+            "zrodlo": "mt940",
+        }
+        return _strona(request, kon, okres_widoku, wynik_importu, status=409 if stan == "w_toku" else 200)
+
+
+@router.post("/bank/csv")
+async def wgraj_csv(
+    request: Request,
+    plik: UploadFile,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    rachunek: str = Form(""),
+) -> Response:
+    """Import wyciągu CSV z uploadu (limit `LIMIT_MT940`, rozszerzenie `.csv`). Ta sama usługa
+    co CLI `bank import-csv`: bajty idzą do `importuj_csv_wyciagu_z_bajtow`, który zapisuje kopię
+    oryginału. Numer rachunku podaje formularz, gdy eksport z banku nie ma kolumny z numerem."""
+    operacje.sprawdz_token(token_operacji)
+    nazwa, tresc = await wczytaj_plik(plik, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_CSV)
+    with otworz(request, EKRAN) as kon:
+        okres_widoku = okres_z_napisu(okres or None, okres_ekranu(request, kon.teraz))
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.importuj_csv_wyciagu_z_bajtow(
+                kon.cfg,
+                kon.conn,
+                nazwa,
+                tresc,
+                kontekst=kon.kontekst(f"strona: import wyciągu CSV {nazwa}"),
+                rachunek_wlasny=rachunek.strip() or None,
+            )
+            return {
+                "tekst": (
+                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "bank_csv", token_operacji, wykonaj)
+        wynik_importu = {
+            "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
+            "blad": "blad" in wynik,
+            "powtorka": stan == "powtorka",
+            "zrodlo": "csv",
         }
         return _strona(request, kon, okres_widoku, wynik_importu, status=409 if stan == "w_toku" else 200)
 

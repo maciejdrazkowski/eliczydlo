@@ -39,6 +39,8 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.formaty import kwota
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
+from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.wynik_strony import widok_wyniku
 
@@ -134,10 +136,17 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_zbycia": operacje.nowy_token(),
         "token_stawki": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
+        "token_wyposazenie": operacje.nowy_token(),
+        "wyposazenie": [
+            {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}
+            for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
+        ],
         "przyczyny": [{"kod": k, "opis": o} for k, o in PRZYCZYNY_ZBYCIA.items()],
         "rodzaje": [{"kod": k, "opis": o} for k, o in RODZAJE_SKLADNIKA.items()],
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
         "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
+        # Ewidencja środków trwałych to KPiR, czyli tor PIT (JDG), więc limity PIT.
+        "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), False),
     }
     cel = next((s for s in srodki if s.id == wybrany), None)
     if wybrany is not None and cel is None:
@@ -171,13 +180,32 @@ def _strona(
     wynik: dict[str, str] | None = None,
     status: int = 200,
 ) -> Response:
-    return strona_ekranu(request, kon, "srodki_trwale/strona.html", _widok(kon, wybrany, wynik=wynik), status=status)
+    widok = _widok(kon, wybrany, wynik=wynik)
+    widok["token_eksportu"] = operacje.nowy_token()
+    return strona_ekranu(request, kon, "srodki_trwale/strona.html", widok, status=status)
 
 
 @router.get(EKRAN.sciezka)
 def srodki_trwale(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         return _strona(request, kon, _id(request.query_params.get("id")))
+
+
+@router.post("/srodki-trwale/eksport")
+def eksport(request: Request, token_operacji: str = Form("")) -> Response:
+    """Ewidencja środków trwałych do `srodki-trwale.csv`: ta sama usługa co `srodki-trwale eksportuj` i okno."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_srodki_trwale(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: eksport środków trwałych")
+            )
+            if sciezka is None:
+                return {"blad": "Brak środków trwałych w bazie — nic do wyeksportowania."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_eksport", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport środków trwałych", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/srodki-trwale/przyjmij")
@@ -489,3 +517,44 @@ def uzupelnij_dane_jpk_st(
         wynik, stan = operacje.jednorazowo(kon.ust, "srodek_jpk_st", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Metadane JPK_ST")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/wyposazenie")
+def dodaj_wyposazenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa: str = Form(""),
+    data_nabycia: str = Form(""),
+    data_przyjecia: str = Form(""),
+    dowod: str = Form(""),
+    cena: str = Form(""),
+    uwagi: str = Form(""),
+) -> Response:
+    """Pozycja ewidencji wyposazenia: ta sama usluga co `wyposazenie dodaj` i okno. Zadne pole nie
+    ma wartosci domyslnej; odmowe z nazwa pola daje usluga, a odmowa zwalnia token."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            pozycja = polecenia.dodaj_wyposazenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wyposażenie {nazwa.strip()}"),
+                data_nabycia=data_nabycia.strip() or None,
+                data_przyjecia=data_przyjecia.strip() or None,
+                numer_dowodu_zakupu=dowod.strip() or None,
+                nazwa=nazwa.strip() or None,
+                cena_nabycia=cena.strip() or None,
+                uwagi=uwagi.strip() or None,
+            )
+            return {"wynik": f"Zapisano wyposażenie nr {pozycja.id}: {pozycja.nazwa}."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "wyposazenie_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+        opis = {
+            "rodzaj": "ok" if "wynik" in wynik else "blad",
+            "tytul": "Wyposażenie",
+            "tekst": str(wynik.get("wynik", wynik.get("blad", ""))),
+            "powtorka": "",
+        }
+        return _strona(request, kon, None, wynik=opis, status=200 if "wynik" in wynik else 400)

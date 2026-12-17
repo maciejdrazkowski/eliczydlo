@@ -100,6 +100,7 @@ def tytul_za_faktury(conn: sqlite3.Connection, nr_ksef: Sequence[str]) -> TytulZ
     else:
         zdanie = (
             "Identyfikatora zbiorczego dla tych faktur nie ma w bazie, więc tytuł niesie numery KSeF. "
-            f"Jeśli dostawca identyfikator już wygenerował, pobierze go polecenie `{_POLECENIE_POBRANIA}`."
+            f"Jeśli dostawca identyfikator już wygenerował, pobierze go polecenie `{_POLECENIE_POBRANIA}`; "
+            "inaczej wygeneruj go poleceniem `ksef identyfikator-zbiorczy`."
         )
     return TytulZbiorczy(tytul=tytul, identyfikator=None, zdanie=zdanie)

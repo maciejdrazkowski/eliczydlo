@@ -18,8 +18,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
-from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom, uzupelnij
@@ -134,6 +134,10 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
         {
             "rok": rok.strip(),
             "rok_ok": rok_ok,
+            "stawka_dywidendy": rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, kon.teraz.date()),
+            "dzien_zaliczki_pit4": rejestr_regul.liczba_tekst(rejestr_regul.PIT4_DZIEN_ZALICZKI, kon.teraz.date()),
+            "stawka_odsetek": rejestr_regul.procent_tekst(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, kon.teraz.date()),
+            "stawka_pcc_pozyczki": rejestr_regul.procent_tekst(rejestr_regul.PCC_POZYCZKA_STAWKA, kon.teraz.date()),
             "kolumny_pit8ar": KOLUMNY_PIT8AR,
             "wiersze_pit8ar": wiersze_pit8ar,
             "kolumny_pit11": KOLUMNY_PIT11,
@@ -491,8 +495,10 @@ def zapisz_dywidende(
             podzial_id=_liczba_albo_brak(podzial, "podział zysku z ryczałtu"),
             udzial=None if not udzial.strip() else parsuj_udzial_procent(udzial),
         )
+        # Stawka na dzień wypłaty; bez daty wypłaty to dzisiaj.
+        stawka = rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
         return (
-            f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek 19 % {wynik.pit} zł, "
+            f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek {stawka} % {wynik.pit} zł, "
             f"wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
             + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
@@ -563,8 +569,9 @@ def zapisz_odsetki_wspolnika(
             kwota=parsuj_kwote(kwota),
             data_wyplaty=_data_albo_brak(wyplata, "wypłata"),
         )
+        stawka = rejestr_regul.procent_tekst(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
         return (
-            f"Zapisano odsetki od pożyczki wspólnika: podatek 19 % {wynik.pit} zł, wpłata do "
+            f"Zapisano odsetki od pożyczki wspólnika: podatek {stawka} % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
         )
 

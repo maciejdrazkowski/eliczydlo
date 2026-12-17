@@ -140,6 +140,8 @@ class Stawki:
     #: (zlecenie tylko zdrowotne) tych stawek nie potrzebuje, więc nie odmawia z ich powodu.
     stawka_fp_fs: Decimal | None
     stawka_fgsp: Decimal | None
+    #: Składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych): 1,5 % podstawy E/R po limicie.
+    stawka_fep: Decimal
     kup_podstawowe: Decimal
     kup_podwyzszone: Decimal
     kup_procent_zlecenia: Decimal
@@ -204,6 +206,7 @@ class Stawki:
             stawka_zdrowotnej=r.wartosc(r.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, na_dzien),
             stawka_fp_fs=fp_fs,
             stawka_fgsp=_z_ustawy_budzetowej((r.FGSP_STAWKA,), na_dzien),
+            stawka_fep=r.wartosc(r.FEP_STAWKA, na_dzien),
             kup_podstawowe=r.wartosc(r.KUP_PODSTAWOWE, na_dzien),
             kup_podwyzszone=r.wartosc(r.KUP_PODWYZSZONE, na_dzien),
             kup_procent_zlecenia=r.wartosc(r.KUP_PROCENT_ZLECENIA, na_dzien),
@@ -261,6 +264,8 @@ class WynikPozycji:
     wypadkowe_platnika: Decimal
     fp_fs: Decimal
     fgsp: Decimal
+    #: Składka na Fundusz Emerytur Pomostowych (art. 36 ust. 1): koszt płatnika, zero bez znacznika FEP.
+    fep: Decimal
     koszt_pracodawcy: Decimal
     #: Zasiłek wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT): przychód z innych źródeł,
     #: bez składek społecznych i zdrowotnej, bez KUP. Wchodzi do podstawy zaliczki i do netto.
@@ -347,6 +352,7 @@ def wylicz(
     minimum_za_okres: Decimal | None = None,
     ppk_uczestniczy: bool,
     ppk_przychod: Decimal,
+    fep_aktywny: bool = False,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -595,7 +601,11 @@ def wylicz(
     else:
         fgsp = ZERO
 
-    koszt_pracodawcy = brutto + e_p + r_p + w_p + fp_fs + fgsp + ppk_pracodawcy
+    # Składka na FEP: 1,5 % podstawy emerytalnej i rentowej po limicie (art. 36 ust. 2-3), w całości koszt
+    # płatnika (art. 36 ust. 4). Liczy się co miesiąc tylko przy znaczniku pracownika (art. 37 ust. 1); bez
+    # znacznika zero, a nie domyślna stawka.
+    fep = _grosz(podstawa_er * stawki.stawka_fep) if fep_aktywny else ZERO
+    koszt_pracodawcy = brutto + e_p + r_p + w_p + fp_fs + fgsp + fep + ppk_pracodawcy
     return WynikPozycji(
         brutto=brutto,
         podstawa_spoeczna=podstawa,
@@ -614,6 +624,7 @@ def wylicz(
         wypadkowe_platnika=w_p,
         fp_fs=fp_fs,
         fgsp=fgsp,
+        fep=fep,
         koszt_pracodawcy=koszt_pracodawcy,
         zasilek_platnika=zasilek_platnika,
         zwolniony_art21=zwolniony,

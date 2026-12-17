@@ -22,7 +22,7 @@
     <input type="text" id="dowod-przychodu" name="dowod" required autocomplete="off">
     <label for="data-wpisu-przychodu">Data wpisu (puste znaczy dziś)</label>
     <input type="date" id="data-wpisu-przychodu" name="data_wpisu">
-    <label><input type="checkbox" id="przychod-podmiot" name="podmiot_powiazany" value="on"> Przychód od podmiotu powiązanego (wymagane dla punktu 1b; dla punktu 4 od 1.01.2027 r. stawka 15 % od nadwyżki progu)</label>
+    <label><input type="checkbox" id="przychod-podmiot" name="podmiot_powiazany" value="on"> Przychód od podmiotu powiązanego (wymagane dla punktu 1b; dla punktu 4 od {{ pkt_4_powiazany_od }} stawka {{ pkt_4_powiazany_stawka }} % od nadwyżki progu)</label>
     <button type="submit" id="przycisk-przychod">Dopisz przychód</button>
   </form>
 </section>

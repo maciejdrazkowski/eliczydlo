@@ -13,6 +13,7 @@ go importować bez cyklu."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -22,6 +23,7 @@ from lxml import etree
 from eliczydlo.bledy import BankError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import rejestr_regul
+
 
 def numer_ksef_w_komunikacie(dzien: date) -> bool:
     """Czy od tego dnia numer KSeF zastępuje numer faktury w komunikacie MPP dla faktury
@@ -46,6 +48,30 @@ def czy_mpp_z_dokumentu(sciezka_xml: str | None) -> bool | None:
     if len(wartosci) != 1:
         return None
     return {"1": True, "2": False}.get((wartosci[0].text or "").strip())
+
+
+def obowiazek_mpp(brutto: Decimal, sciezka_xml: str | None, data_platnosci: date) -> bool | None:
+    """Czy zapłata za fakturę zakupu musi iść w MPP (art. 108a ust. 1a ustawy o VAT): faktura z P_18A = 1
+    i kwota należności ogółem powyżej progu z rejestru. `None`, gdy P_18A nie da się odczytać: brak
+    pewnej odpowiedzi to brak obowiązku w ogóle, nie `False`."""
+    mpp = czy_mpp_z_dokumentu(sciezka_xml)
+    if mpp is None:
+        return None
+    if not mpp:
+        return False
+    return brutto > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
+
+
+_ZNACZNIK_VAT_W_OPISIE = re.compile(r"/VAT/(\d+(?:[.,]\d{1,2})?)")
+
+
+def kwota_vat_w_opisie(opis: str) -> Decimal | None:
+    """Kwota z podpola `/VAT/` w opisie operacji wyciągu. Banki wpisują ją przy zapłacie w MPP
+    (MT940 i CSV). Brak podpola to brak informacji, a nie dowód, że MPP nie było."""
+    dopasowanie = _ZNACZNIK_VAT_W_OPISIE.search(opis)
+    if dopasowanie is None:
+        return None
+    return Decimal(dopasowanie.group(1).replace(",", "."))
 
 
 def komunikat_mpp_dla_faktury(

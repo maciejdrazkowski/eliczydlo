@@ -18,6 +18,7 @@ from fastapi import APIRouter, Form, Request, Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.web import ekrany, formaty, operacje
 from eliczydlo.web.ekrany import otworz
@@ -123,6 +124,10 @@ def _strona(
         "token_kwartalna": operacje.nowy_token(),
         "token_pit28": operacje.nowy_token(),
         "token_pit28_xml": operacje.nowy_token(),
+        "pkt_4_powiazany_stawka": rejestr_regul.procent_tekst(
+            rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY, rejestr_regul.poczatek(rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY)
+        ),
+        "pkt_4_powiazany_od": f"{rejestr_regul.poczatek(rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY):%d.%m.%Y}",
     }
     if wynik_przychodu is not None:
         kontekst["wynik_przychodu"] = wynik_przychodu

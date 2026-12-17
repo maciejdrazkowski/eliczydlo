@@ -37,6 +37,7 @@ from eliczydlo.gui.dialogi_ksef import (
 )
 from eliczydlo.gui.dialogi_plany_faktur import PlanyFakturDialog
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
+from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
 from eliczydlo.gui.dialogi_wezwanie import WezwanieDoZaplatyDialog
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
@@ -64,6 +65,7 @@ _POL_WEZWANIE_WYSTAW = "faktury_sprzedazy_wezwanie_wystaw"
 _POL_RAPORT_KASY = "faktury_sprzedazy_raport_kasy"
 _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
+_POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 
 
 class EkranFakturySprzedazy(QWidget):
@@ -154,6 +156,12 @@ class EkranFakturySprzedazy(QWidget):
             "Dla zaznaczonej faktury offline: awaria, niedostępność albo komunikat i data zakończenia "
             "przyczyny z komunikatu MF. Od tych danych zależy termin dosyłki (art. 106nha ustawy o VAT)."
         )
+        self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
+        self._przycisk_zaplata_kasowa.setEnabled(False)
+        self._przycisk_zaplata_kasowa.setToolTip(
+            "Zapisuje zapłatę spoza wyciągu za zaznaczoną fakturę na metodzie kasowej: dzień i kwotę brutto. "
+            "Od zapłaty zależy odliczenie w JPK (art. 21 ust. 1 ustawy o VAT). Zapłata z wyciągu idzie sama."
+        )
         self._przycisk_wezwanie = QPushButton("Wezwanie do zapłaty…")
         self._przycisk_wezwanie.setEnabled(False)
         self._przycisk_wezwanie.setToolTip(
@@ -214,6 +222,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_raport_kasy)
         pasek.addWidget(self._przycisk_dosylka)
         pasek.addWidget(self._przycisk_przypadek)
+        pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -266,6 +275,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_raport_kasy.clicked.connect(self._dodaj_raport_kasy)
         self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
+        self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -365,6 +375,13 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_PRZYPADEK:
             self._pokaz_wynik_przypadku(wynik)
             self.odswiez()
+        if id_polecenia == _POL_ZAPLATA_KASOWA:
+            QMessageBox.information(
+                self,
+                "Zapłata na metodzie kasowej",
+                "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń.",
+            )
+            self.odswiez()
 
     def _doslij_do_ksef(self) -> None:
         """Dosyłka wszystkich faktur offline: ta sama funkcja co `ksef dosylka`
@@ -441,6 +458,35 @@ class EkranFakturySprzedazy(QWidget):
             zdania.append(f"Termin dosyłki: {wynik.termin_dosylki.isoformat()}.")
         zdania.append("Dowód: wpis faktura_offline_przypadek w dzienniku zdarzeń.")
         QMessageBox.information(self, "Przypadek trybu offline", "\n".join(zdania))
+
+    def _zaplata_kasowa(self) -> None:
+        """Zapłata spoza wyciągu za zaznaczoną fakturę na metodzie kasowej: ta sama funkcja co
+        `podatki vat-kasowy zaplata` (`polecenia.zaplac_fakture_kasowo`). Dialog nie ma wartości
+        domyślnych, a anulowanie nie zapisuje niczego."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = ZaplataKasowaDialog(
+            "Zapłata na metodzie kasowej",
+            wiersz.numer,
+            "Wpisz dzień otrzymania zapłaty i kwotę brutto. Usługa sprawdzi, czy faktura jest na metodzie "
+            "kasowej i czy zapłaty nie przekraczają brutto.",
+            parent=self,
+        )
+        if dialog.exec() != ZaplataKasowaDialog.DialogCode.Accepted:
+            return
+        dzien, kwota = dialog.zaplata()
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPLATA_KASOWA,
+            polecenia.zaplac_fakture_kasowo,
+            faktura_id=wiersz.id,
+            data_zaplaty=dzien,
+            kwota=kwota,
+            opis=f"Zapłata na metodzie kasowej faktury {wiersz.numer}",
+        )
 
     def _dodaj_raport_kasy(self) -> None:
         dialog = RaportKasyDialog(parent=self)
@@ -550,6 +596,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_przypadek.setEnabled(
             not self._zajety and wiersz is not None and wiersz.status == "offline"
         )
+        self._przycisk_zaplata_kasowa.setEnabled(not self._zajety and wiersz is not None)
 
     def _zaznaczony_wiersz(self):
         indeksy = self._tabela.selectionModel().selectedRows()

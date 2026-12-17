@@ -24,10 +24,15 @@ kreatora, które przenoszą pola ukryte) niesie listy wprost, jak dawniej.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from fastapi import Form, HTTPException, Request
 
+from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
+from eliczydlo.kpir.srodki_trwale import KATEGORIE_SAMOCHODU
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki.cit import KLUCZE_LIMITU_CIT
 from eliczydlo.rejestr_vat.model import kody_gtu
 
 #: Pola nagłówka wysyłane jako napisy; kolejność jak w oknie (kontrahent,
@@ -52,10 +57,10 @@ ETYKIETY_TRYBOW = {
     "zwolniony_113": "Zwolnienie podmiotowe (art. 113)",
     "vat": "Czynny podatnik VAT",
 }
-ETYKIETY_STAWEK = {
-    "23": "23%",
-    "8": "8%",
-    "5": "5%",
+#: Stawki, których procent idzie z rejestru reguł na dzień (`faktury.model.procent_stawki`).
+STAWKI_Z_REJESTRU = ("23", "8", "5")
+#: Etykiety stawek bez procentu przepisu: zerowa i zwolnienia to nazwy stawek, nie liczby z ustawy.
+ETYKIETY_STAWEK_BEZ_REJESTRU = {
     "0": "0%",
     "zw": "zw.",
     "0 WDT": "0% WDT",
@@ -63,6 +68,40 @@ ETYKIETY_STAWEK = {
     "np I": "np I",
     "np II": "np II",
 }
+
+
+#: Opisy kategorii samochodu osobowego do listy wyboru (art. 16 ust. 1 pkt 4 CIT, art. 23 ust. 1 pkt 4 PIT).
+OPISY_KATEGORII_SAMOCHODU = {
+    "a": "także pojazd elektryczny i wodorowy",
+    "b": "emisja CO2 poniżej 50 g/km",
+    "c": "emisja CO2 od 50 g/km",
+}
+
+
+def limity_samochodu_wybor(na_dzien: date, ksiegi_handlowe: bool) -> list[tuple[str, str]]:
+    """Kategorie samochodu z limitem z rejestru na dzień, jako pary (kategoria, etykieta).
+    Spółka liczy według limitu CIT, JDG według PIT: te same mapy kategorii co w domenie."""
+    klucze = KLUCZE_LIMITU_CIT if ksiegi_handlowe else KATEGORIE_SAMOCHODU
+    return [
+        (
+            kategoria,
+            f"{kategoria}: {rejestr_regul.liczba_tekst(klucz, na_dzien)} zł ({OPISY_KATEGORII_SAMOCHODU[kategoria]})",
+        )
+        for kategoria, klucz in klucze.items()
+    ]
+
+
+def stawki_vat_do_wyboru(na_dzien: date) -> list[dict[str, str]]:
+    """Stawki 23, 8 i 5 do list wyboru na szablonach: `procent` to napis z rejestru na dzień (`23`),
+    bez znaku `%`, bo szablon go dopisuje."""
+    return [{"wartosc": s, "procent": rejestr_regul.procent_tekst(KLUCZE_STAWEK_VAT[s], na_dzien)} for s in STAWKI_Z_REJESTRU]
+
+
+def etykieta_stawki(stawka: str, na_dzien: date) -> str:
+    """Napis stawki do przełącznika: 23, 8 i 5 z rejestru na dzień (`23%`), reszta bez zmian."""
+    if stawka in STAWKI_Z_REJESTRU:
+        return f"{rejestr_regul.procent_tekst(KLUCZE_STAWEK_VAT[stawka], na_dzien)}%"
+    return ETYKIETY_STAWEK_BEZ_REJESTRU.get(stawka, stawka)
 #: Rodzaj identyfikatora nabywcy (`Podmiot.rodzaj_id` w domenie). Etykiety dla przełącznika.
 ETYKIETY_RODZAJOW_ID = {
     "nip": "NIP krajowy",

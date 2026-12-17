@@ -1,0 +1,151 @@
+"""Zapłata na metodzie kasowej ze strony: faktura sprzedaży i zakupu (art. 21 ust. 1 i art. 86 ust. 10e
+ustawy o VAT).
+
+Strona woła te same funkcje co okno i CLI (`klienci.polecenia`), więc każdy test sprawdza skutek w bazie:
+wiersz zapłaty albo jej brak przy odmowie. Pola formularza nie mają wartości domyślnych.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import model as rv
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tekst_widoczny
+from tests.web.pomocnicze_miesiaca import wiersze
+
+TOKEN_SPRZEDAZ = "token-zaplata-kasowa-sprzedaz-0123456789"
+TOKEN_SPRZEDAZ_ODMOWA = "token-zaplata-kasowa-odmowa-0123456789"
+TOKEN_ZAKUP = "token-zaplata-kasowa-zakup-0123456789"
+
+
+def _profil_kasowy(conn) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=True,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _faktura_sprzedazy_kasowa(conn) -> int:
+    """Faktura 10 000 zł netto + 2 300 zł VAT z 15.03.2027 z wierszem kasowym w rejestrze sprzedaży."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2027/1", data="2027-03-15", pozycje=(("23", "10000.00", "2300.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET netto = '10000.00', vat = '2300.00', brutto = '12300.00' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, "
+        "nazwa_kontrahenta, dowod_sprzedazy, data_wystawienia, data_sprzedazy, k_19, k_20, "
+        "kasowa, nabywca_czynny) VALUES ('2027-03', ?, 'BRAK', 'Osoba prywatna', 'FV/2027/1', "
+        "'2027-03-15', '2027-03-15', '10000.00', '2300.00', 1, 0)",
+        (faktura_id,),
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.commit()
+    return faktura_id
+
+
+@pokrywa_mutacje("zaplac_fakture_kasowo")
+def test_zaplata_sprzedazy_kasowej_zapisuje_wiersz_i_dziennik(klient, csrf_sesji, baza_ksiegowa):
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-sprzedaz/zaplata-kasowa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_SPRZEDAZ,
+            "faktura_id": str(faktura_id),
+            "data_zaplaty": "2027-05-10",
+            "kwota": "4000,00",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano zapłatę" in tekst_widoczny(odp.text)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT faktura_sprzedazy_id, data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata",
+    ) == [(faktura_id, "2027-05-10", "4000.00")]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata'",
+    ) == [(1,)]
+
+
+@pokrywa_mutacje("zaplac_fakture_kasowo")
+def test_zaplata_faktury_spoza_metody_kasowej_wraca_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _dodaj_fakture_sprzedazy(conn=baza_ksiegowa, numer="FV/2027/2", data="2027-03-16")
+
+    odp = klient.post(
+        "/faktury-sprzedaz/zaplata-kasowa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_SPRZEDAZ_ODMOWA,
+            "faktura_id": str(faktura_id),
+            "data_zaplaty": "2027-05-10",
+            "kwota": "4000,00",
+        },
+    )
+    assert odp.status_code == 400
+    assert "nie jest na metodzie kasowej" in tekst_widoczny(odp.text)
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM vat_kasowy_zaplata") == [(0,)]
+
+
+@pokrywa_mutacje("zaplac_zakup_kasowo")
+def test_zaplata_zakupu_kasowego_zapisuje_wiersz_i_odlicza_w_miesiacu_zaplaty(klient, csrf_sesji, baza_ksiegowa):
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="10000.00", vat="2300.00", data="2027-03-15", przyjecie_ksef="2027-03-15"
+    )
+    rv.zasilanie_zakup(baza_ksiegowa, faktura_id)
+
+    odp = klient.post(
+        f"/faktury-zakup/{faktura_id}/zaplata-kasowa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_ZAKUP,
+            "data_zaplaty": "2027-05-10",
+            "kwota": "6150,00",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano zapłatę" in tekst_widoczny(odp.text)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT faktura_zakupu_id, data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata_zakup",
+    ) == [(faktura_id, "2027-05-10", "6150.00")]
+
+
+@pokrywa_mutacje("zaplac_zakup_kasowo")
+def test_zaplata_zakupu_bez_dnia_wraca_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="10000.00", vat="2300.00", data="2027-03-15", przyjecie_ksef="2027-03-15"
+    )
+    rv.zasilanie_zakup(baza_ksiegowa, faktura_id)
+
+    odp = klient.post(
+        f"/faktury-zakup/{faktura_id}/zaplata-kasowa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-zaplata-kasowa-bez-dnia-0123456789",
+            "data_zaplaty": "",
+            "kwota": "6150,00",
+        },
+    )
+    assert odp.status_code == 400
+    assert "Dzień zapłaty" in tekst_widoczny(odp.text)
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(0,)]

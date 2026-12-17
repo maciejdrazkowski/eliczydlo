@@ -22,12 +22,14 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
-from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
+from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku, wykonaj_lub_409
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_strony import widok_wyniku
 
@@ -51,10 +53,14 @@ _KOLUMNY_ROZNIC = (
 )
 _KOLUMNY_ROCZNE = (Kolumna("pozycja", "Pozycja"), Kolumna("tytul", "Tytuł"), Kolumna("kwota", "Kwota", liczba=True))
 
-BRAK_PROFILU = (
-    "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej program nie wie, czy dochód liczyć stawką 9% "
-    "czy 19% — zakłada ją polecenie `cit profil ustal`."
-)
+def _brak_profilu(dzien: date) -> str:
+    """Komunikat o braku kartoteki z obiema stawkami CIT z rejestru reguł na dzień."""
+    obnizona = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, dzien)
+    podstawowa = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_PODSTAWOWA, dzien)
+    return (
+        "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej program nie wie, czy dochód liczyć stawką "
+        f"{obnizona}% czy {podstawowa}% — zakłada ją polecenie `cit profil ustal`."
+    )
 _BRAK_OKRESU_ROZNICE = (
     "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do pokazania. "
     "Okres zakłada polecenie `ksiegi okres otworz`."
@@ -72,7 +78,10 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     roznice = polecenia.pobierz_roznice_cit(kon.cfg, kon.conn, kontekst=kontekst)
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
     widok: dict[str, Any] = {
-        "brak_profilu": BRAK_PROFILU,
+        "brak_profilu": _brak_profilu(kon.teraz.date()),
+        "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
+        "udzial_samochod_wylaczony": rejestr_regul.procent_tekst(rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51, kon.teraz.date()),
+        "zle_dlugi_dni": rejestr_regul.liczba_tekst(rejestr_regul.CIT_ZLE_DLUGI_DNI, kon.teraz.date()),
         "profil": None
         if profil is None
         else [
@@ -147,11 +156,12 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "roczne": None,
         "kolumny_rocznych": _KOLUMNY_ROCZNE,
         "wiersze_roczne": [],
+        "tokeny_wydrukow": {"roczne": operacje.nowy_token()},
         "blad": "",
     }
     status = 200
     if profil is None and (miesiac or okres_id is not None):
-        widok["blad"] = BRAK_PROFILU
+        widok["blad"] = _brak_profilu(kon.teraz.date())
         return widok, 409
     try:
         if okres_id is not None:
@@ -445,7 +455,7 @@ def potwierdz_stawke(
                     "ust_1c": wylaczenie_1c == "tak",
                     "zyski_kapitalowe": zyski_kapitalowe == "tak",
                 },
-                kontekst=kon.kontekst(f"strona: warunki stawki 9% okresu {okres_id}"),
+                kontekst=kon.kontekst(f"strona: warunki stawki CIT okresu {okres_id}"),
             )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
@@ -561,6 +571,8 @@ def _strona_cit8(
         "wydruk": plik.get("wydruk", ""),
         "sciezka": plik.get("sciezka", ""),
         "sha256": plik.get("sha256", ""),
+        "limit_jednorazowy_straty": rejestr_regul.liczba_tekst(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, kon.teraz.date()),
+        "udzial_straty_rocznie": rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, kon.teraz.date()),
         "token_operacji": operacje.nowy_token(),
     }
     return strona_ekranu(request, kon, _STRONA_CIT8, kontekst, status=status)
@@ -658,6 +670,24 @@ def odlicz_strate_cit8_strona(
         wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odlicz", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
+
+
+@router.post("/cit/roczne/wydruk")
+def wydruk_roczne(request: Request, okres_id: str = Form(""), token_operacji: str = Form("")) -> Response:
+    """Wydruk zestawienia rocznego (dane do CIT-8) do pobrania. Ta sama funkcja co CLI `cit roczne --wydruk`."""
+    if not okres_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.zapisz_wydruk_ewidencji_rocznej_cit(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wydruk zestawienia rocznego CIT (okres {okres_id})"),
+                okres_id=int(okres_id),
+            )
+        )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/cit/cit8/eksport")
