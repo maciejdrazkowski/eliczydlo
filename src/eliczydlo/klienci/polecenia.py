@@ -4730,6 +4730,7 @@ def zatwierdz_dopasowanie(
     typ: str,
     kontekst: Kontekst,
     kurs_platnosci: str | None = None,
+    zaplata_mpp: bool | None = None,
 ) -> list[Path]:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -4752,6 +4753,7 @@ def zatwierdz_dopasowanie(
         typ=typ,
         kontekst=kontekst,
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
+        zaplata_mpp=zaplata_mpp,
     )
 
 

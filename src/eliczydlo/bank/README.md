@@ -125,7 +125,7 @@ czym go zamknąć.
 
 Rozstrzygnięcie to co najmniej dwie różne czynności:
 
-- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None)`
+- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None, zaplata_mpp=None)`
   — łączy pozycję z KONKRETNYM kandydatem (`typ` = `'sprzedaz'` albo
   `'zakup'`), ustawia FK i `pewnosc_dopasowania = 'pewne'` (ta sama
   wartość co dopasowanie automatyczne — potwierdzenie właściciela jest
@@ -281,7 +281,7 @@ python -m eliczydlo bank dopasuj
     listę do ręcznego przejrzenia z uzasadnieniem każdego wiersza
     (`Kandydat.powod` albo "brak propozycji").
 
-python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS]
+python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--mpp tak|nie]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
@@ -290,6 +290,11 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--brak-dopasowania` zapisuje, że żaden
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
+    `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
+    podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232).
+    Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` w opisie
+    wyciągu odpowiedź jest wymagana, bez wartości domyślnej. Zapłata poza MPP
+    trafia do skrzynki z ryzykiem 30 % podatku (art. 108a ust. 7 ustawy o VAT).
 
 python -m eliczydlo bank eksportuj
     Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku obecnego
