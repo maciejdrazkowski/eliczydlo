@@ -4481,7 +4481,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2009, 1, 1),
         obowiazuje_do=None,
         zakres=ZAKRES_PLACE,
-        zrodlo="art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696): 1,5 % podstawy wymiaru składki na FEP.",
+        zrodlo="art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696, sprawdzono 2026): 1,5 % podstawy wymiaru składki na FEP.",
         podstawy=(Podstawa("DU/2008/1656", "art. 36 ust. 1"),),
     ),
     # Art. 35 ust. 1 ustawy zasiłkowej: miesięczny zasiłek opiekuńczy wynosi 80 % podstawy wymiaru.

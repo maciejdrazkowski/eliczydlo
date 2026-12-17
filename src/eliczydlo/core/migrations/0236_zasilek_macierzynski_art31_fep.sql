@@ -26,7 +26,18 @@ CREATE TABLE ubezpieczony_fep (
     -- Składka liczy się za cały miesiąc, w którym znacznik się zaczyna (art. 37 ust. 1: co miesiąc).
     od_dnia TEXT NOT NULL CHECK (od_dnia GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     -- Tekst z podstawą wpisu (kto i na jakiej podstawie uznał pracę za szczególną); program go nie czyta.
-    podstawa TEXT NOT NULL CHECK (trim(podstawa) <> '')
+    podstawa TEXT NOT NULL CHECK (trim(podstawa) <> ''),
+    -- Znacznik podmiotu jak w migracji 0016.
+    entity_id TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TRIGGER IF NOT EXISTS trg_ubezpieczony_fep_entity_id
+AFTER INSERT ON ubezpieczony_fep
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE ubezpieczony_fep
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
 
 COMMIT;
