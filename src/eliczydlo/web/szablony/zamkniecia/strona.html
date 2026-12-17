@@ -12,6 +12,56 @@
   <div class="karta-naglowek"><h2 id="naglowek-handlowe"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klodka"/></svg>Księgi handlowe</h2></div>
   {{ komunikat("uwaga", "Podmiot prowadzi księgi handlowe: pieczęć miesiąca i roku dotyczy toru KPiR. Miękkie domknięcie miesiąca spółki jest w kroku „Zamknięcie” rozliczenia miesiąca.") }}
 </section>
+{% if ksiegi %}
+<section aria-labelledby="naglowek-okres">
+  <div class="karta-naglowek"><h2 id="naglowek-okres"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klodka"/></svg>Okres obrotowy</h2></div>
+  {{ tabela(kolumny_okresow, okresy, "Brak okresów obrotowych. Pierwszy okres załóż w formularzu poniżej.", "okresy") }}
+
+  <form method="post" action="/zamkniecia/okres-otworz" class="formularz">
+    <h3>Otwórz okres obrotowy</h3>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_otworz }}">
+    <label for="okres-nazwa">Nazwa okresu</label>
+    <input type="text" id="okres-nazwa" name="nazwa" required maxlength="40" autocomplete="off">
+    <label for="okres-od">Początek okresu</label>
+    <input type="date" id="okres-od" name="od" required>
+    <label for="okres-do">Koniec okresu</label>
+    <input type="date" id="okres-do" name="do" required>
+    <button type="submit">Otwórz okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/okres-zamknij" class="nieodwracalne">
+    <h3>Zamknij okres obrotowy</h3>
+    <p>Przeksięgowuje wynik na konto 860, pieczętuje okres i blokuje dalsze dekrety. Program nie ma funkcji cofającej zamknięcie okresu.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zamknij_okres }}">
+    <label for="okres-zamkniecie">Okres do zamknięcia</label>
+    <select id="okres-zamkniecie" name="okres_id" required>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="okres-potwierdz">Aby potwierdzić, wpisz: <code>ZAMKNIJ OKRES</code> i numer wybranego okresu (np. <code>ZAMKNIJ OKRES 1</code>)</label>
+    <input type="text" id="okres-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Zamknij okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/wynik-rozlicz" class="formularz">
+    <h3>Rozlicz wynik finansowy</h3>
+    <p>Przenosi saldo konta 860 na wskazane konto pod datą uchwały o podziale wyniku. Konto wybiera właściciel: program nie ustala podziału sam.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rozlicz }}">
+    <label for="wynik-data">Data uchwały</label>
+    <input type="date" id="wynik-data" name="data" required>
+    <label for="wynik-konto">Konto docelowe</label>
+    <select id="wynik-konto" name="konto" required>
+      <option value="">— wybierz konto —</option>
+      {% for k in konta_podzialu %}<option value="{{ k.konto }}">{{ k.nazwa }}</option>{% endfor %}
+    </select>
+    <label for="wynik-opis">Opis dekretu</label>
+    <input type="text" id="wynik-opis" name="opis" required maxlength="200" autocomplete="off">
+    <button type="submit">Rozlicz wynik</button>
+  </form>
+</section>
+{% endif %}
 {% else %}
 
 <section aria-labelledby="naglowek-miesiac">

@@ -158,6 +158,10 @@ MAPA: dict[str, Wpis] = {
     # --- etap: zamknięcia, rok, środki trwałe, VAT/JPK ---
     "zamknij_miesiac": Wpis("zamkniecia", "4"),
     "zamknij_rok": Wpis("zamkniecia", "4"),
+    # Okres obrotowy spółki (księgi handlowe): ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij`, `ksiegi wynik-rozlicz`.
+    "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
+    "zamknij_okres": Wpis("zamkniecia", "4"),
+    "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
     "zapisz_zakonczenie_dzialalnosci": Wpis("remanenty", "4"),
@@ -221,6 +225,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
+    "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
+    "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
+    "zapisz_doreczenie_postepowania": Wpis("profile_podatkowe", "5"),
     "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
@@ -278,7 +285,9 @@ MAPA: dict[str, Wpis] = {
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
-    "dodaj_nkup_reczny": Wpis("cit", "5c"),
+    "dodaj_roznice_cit": Wpis("cit", "5c"),
+    "ustal_profil_cit": Wpis("cit", "5c"),
+    "usun_roznice_cit": Wpis("cit", "5c"),
     "ujmij_koszt_samochodu": Wpis("cit", "5c"),
     "ujmij_zly_dlug": Wpis("cit", "5c"),
     "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),

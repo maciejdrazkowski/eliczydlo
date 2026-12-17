@@ -113,6 +113,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "skladka_zdrowotna_ryczalt_miesiaca",
         "rozliczenie_zdrowotnej_ryczalt_roku",
         "pobierz_dane_profili_podatkowych",
+        "lista_postepowan_podatkowych",
         "kurs_malego_podatnika",
         "podstawa_zaliczek_uproszczonych",
         "pobierz_dane_profili_ubezpieczeniowych",
@@ -326,7 +327,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "sprawdz_aktualizacje_programu",
     "sprawdz_integralnosc_bazy",
     "ujmij_nkup_skladek_spolki",
-    "dodaj_nkup_reczny",
+    "dodaj_roznice_cit",
+    "ustal_profil_cit",
+    "usun_roznice_cit",
     "ujmij_koszt_samochodu",
     "ustaw_dane_samochodu",
     "ujmij_zly_dlug",
@@ -390,6 +393,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_profil_podatkowy",
     "zapisz_zawieszenie",
     "usun_zawieszenie",
+    "zapisz_postepowanie_podatkowe",
+    "zakoncz_postepowanie_podatkowe",
+    "zapisz_doreczenie_postepowania",
     "zapisz_podstawe_zaliczek_uproszczonych",
     "ustaw_przychody_kasowe_zawieszenia",
     "ustaw_podmiot_powiazany_kontrahenta",
@@ -399,6 +405,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zastosuj_ulge_zle_dlugi_vat",
     "ustal_osobe_odpowiedzialna",
     "ustal_polityke_rachunkowosci",
+    "otworz_okres_obrotowy",
+    "rozlicz_wynik_finansowy",
+    "zamknij_okres",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
     "zapisz_decyzje_podatku_lokalnego",
@@ -535,7 +544,7 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 #: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
 #: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wznowienie planu
 #: (księgi dokanczane po wysyłce), wysyłka JPK do
-#: bramki, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF,
+#: bramki, zamknięcie miesiąca, roku i okresu obrotowego spółki, ręczne rozstrzygnięcie próby KSeF,
 #: wysyłka faktury e-mailem do kontrahenta i podsumowania miesiąca mailem.
 #: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
 #: tylko z jawnym potwierdzeniem w żądaniu.
@@ -551,6 +560,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wyslij_jpk_v7m",
         "zamknij_miesiac",
         "zamknij_rok",
+        "zamknij_okres",
         "rozstrzygnij_probe_ksef_recznie",
         "wyslij_fakture_email",
         "wyslij_podsumowanie_email",
