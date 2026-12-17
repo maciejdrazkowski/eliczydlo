@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
+- Rejestr umów i polis (`umowy dodaj`, `umowy zamknij`) na stronie Dokumenty: umowa ze skanem (PDF albo obraz, do 1 MiB) trafia do rejestru dokumentów, zamknięcie po numerze przestaje przypominać o umowie w Skrzynce. Ta sama usługa co CLI.
+- Kartoteka pozycji na stronie Faktury sprzedaży: dodanie definicji, zmiana ceny, aktywacja i dezaktywacja (`pozycje dodaj|cena|aktywuj|dezaktywuj`). Wycofana pozycja nie zmienia wystawionych faktur.
+- Szablony faktur cyklicznych na stronie planu: dodanie szablonu (`faktury cykliczne dodaj`), zatrzymanie i wznowienie (`faktury cykliczne zatrzymaj|wznow`).
+- Ewidencja wyposażenia (`wyposazenie dodaj`) na stronie Środki trwałe. Każde pole trzeba wpisać, program niczego nie podstawia.
 - Import wyciągu CSV w oknie Bank (przycisk „Importuj wyciąg CSV…”), na stronie Bank („Wgraj wyciąg CSV” z polem numeru rachunku) i w `bank import-csv`: wszystkie trzy idą tą samą usługą. Numer rachunku własnego wpisuje człowiek i nie ma tu wartości domyślnej; gdy eksport nie ma kolumny z rachunkiem i pola brak, program odmawia. Strona i okno zdalne zapisują oryginał w `20_BIEZACE/bank/wyciagi/`, a wiersz poleceń i okno lokalne czytają plik w miejscu.
 - Waluta rachunku, który jej nie ma (wyciąg CSV jej nie podaje), ustawiana w oknie Rachunki bankowe („Ustaw walutę…”), na stronie i poleceniem `bank rachunek ustaw-walute`, tą samą usługą. Znanej waluty program nie zmienia i odmawia.
 - Skrzynka pokazuje termin 7 dni na ZUA z umowy płacowej z kodem tytułu (art. 36 ust. 4 ustawy o systemie ubezpieczeń społecznych, bez przesunięcia na dzień roboczy): umowa od 4.01.2027 daje 11.01.2027, od 2.01.2027 daje 9.01.2027 (sobota). Pozycja znika, gdy plik ZUA tej umowy jest odnotowany w rejestrze złożeń jako złożony. Przy zakończeniu JDG skrzynka pokazuje ZWUA właściciela z terminem 7 dni od `data_zakonczenia` z configu, a `zus wyrejestrowanie` bez daty w kartotece bierze tę samą datę zamiast odmawiać.
