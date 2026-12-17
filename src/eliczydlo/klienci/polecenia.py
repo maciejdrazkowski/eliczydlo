@@ -2967,6 +2967,27 @@ def zaplac_fakture_kasowo(
     )
 
 
+def zaplac_zakup_kasowo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    data_zaplaty: date,
+    kwota: str,
+) -> None:
+    """Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT). Okno,
+    strona i CLI `podatki vat-kasowy zaplata-zakup` wołają tę samą funkcję; walidacja w uslugi.vat_kasowy."""
+    return uslugi_vat_kasowy.zaplac_zakup(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data_zaplaty=data_zaplaty,
+        kwota=kwota,
+    )
+
+
 def ustaw_metode_kasowa_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

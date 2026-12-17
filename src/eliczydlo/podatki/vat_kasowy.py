@@ -215,3 +215,88 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dic
             kwoty = {k: v for k, v in zdarzenie.kwoty.items() if v != 0}
             wynik.append((dict(faktura), kwoty))
     return wynik
+
+
+def rozloz_zakup(
+    kwoty: Mapping[str, Decimal],
+    brutto: Decimal,
+    zaplaty: Sequence[tuple[date, Decimal]],
+) -> tuple[Zdarzenie, ...]:
+    """Część zakupu na metodzie kasowej przypadająca na każdą zapłatę (art. 86 ust. 10e ustawy o VAT).
+
+    `kwoty`: netto i VAT do odliczenia faktury (PLN) kluczem nazwy kolumny rejestru zakupu.
+    `brutto`: brutto faktury, do którego zapłaty są stosunkiem. Netto i VAT dzielą się tym samym
+    stosunkiem, a zaokrąglenie idzie od sumy skumulowanej, więc części sumują się do faktury.
+    Zapłaty o kwocie zero i mniejszej nie dają części."""
+    if brutto <= 0:
+        return ()
+    zdarzenia: list[Zdarzenie] = []
+    skumulowane = Decimal("0")
+    for dzien, kwota in sorted(zaplaty):
+        if kwota <= 0:
+            continue
+        nowe = skumulowane + kwota
+        czesc = {
+            kolumna: _czesc(wartosc, nowe, brutto) - _czesc(wartosc, skumulowane, brutto)
+            for kolumna, wartosc in kwoty.items()
+        }
+        skumulowane = nowe
+        zdarzenia.append(Zdarzenie(data=dzien, kwoty={k: v for k, v in czesc.items() if v != 0}))
+    return tuple(zdarzenia)
+
+
+def zaplaty_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[tuple[date, Decimal]]:
+    """Zapłaty brutto za zakup: wiersze dopasowanego wyciągu z ujemną kwotą (wydatek), gotówka
+    z `zaplata_bez_rachunku` i ręczne zapłaty spoza wyciągu z `vat_kasowy_zaplata_zakup`."""
+    zaplaty: list[tuple[date, Decimal]] = []
+    for data_waluty, kwota in conn.execute(
+        "SELECT data_waluty, kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ):
+        if Decimal(kwota) < 0:
+            zaplaty.append((date.fromisoformat(data_waluty), -Decimal(kwota)))
+    for data, kwota in conn.execute(
+        "SELECT data, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ):
+        zaplaty.append((date.fromisoformat(data), Decimal(kwota)))
+    for data_zaplaty, kwota in conn.execute(
+        "SELECT data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ):
+        zaplaty.append((date.fromisoformat(data_zaplaty), Decimal(kwota)))
+    return zaplaty
+
+
+def _wiersze(conn: sqlite3.Connection, sql: str) -> list[dict]:
+    """Wiersze zapytania jako słowniki po nazwach kolumn, bez zmiany `row_factory` połączenia."""
+    kursor = conn.execute(sql)
+    kolumny = [opis[0] for opis in kursor.description]
+    return [dict(zip(kolumny, wiersz)) for wiersz in kursor.fetchall()]
+
+
+def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict]]:
+    """Wiersze JPK z zakupu na metodzie kasowej za `okres`: pary (dane wiersza rejestru zakupu,
+    kwoty K części). Odliczenie powstaje w okresie zapłaty, więc okres części to miesiąc zapłaty.
+
+    Zapłaty przekraczające brutto faktury to błąd danych: nadpłaty nie ma w tej metodzie."""
+    wynik: list[tuple[dict, dict]] = []
+    wiersze = _wiersze(
+        conn,
+        "SELECT z.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup z "
+        "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id "
+        "WHERE z.kasowa = 1 AND z.prawo_do_odliczenia != 'brak' ORDER BY z.faktura_zakupu_id",
+    )
+    for wiersz in wiersze:
+        brutto = Decimal(wiersz["brutto_faktury"])
+        kolumna_netto, kolumna_vat = ("k_40", "k_41") if wiersz["srodek_trwaly"] else ("k_42", "k_43")
+        kwoty = {kolumna_netto: Decimal(wiersz[kolumna_netto]), kolumna_vat: Decimal(wiersz[kolumna_vat])}
+        zaplaty = zaplaty_zakupu(conn, wiersz["faktura_zakupu_id"])
+        if sum((kwota for _, kwota in zaplaty), Decimal("0")) > brutto:
+            raise NieprawidloweDaneError(
+                f"Zakup {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}): zapłaty "
+                f"przekraczają brutto {brutto} zł. Metoda kasowa nie wylicza nadpłaty: sprawdź wpisane zapłaty.",
+                kod="podatki.vat_kasowy_zakup_nadplata",
+            )
+        for zdarzenie in rozloz_zakup(kwoty, brutto, zaplaty):
+            if zdarzenie.okres == okres:
+                wynik.append((wiersz, dict(zdarzenie.kwoty)))
+    return wynik

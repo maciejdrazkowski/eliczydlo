@@ -3065,6 +3065,39 @@ def _polecenie_podatki_vat_kasowy_zaplata(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_vat_kasowy_zaplata_zakup(args: argparse.Namespace) -> int:
+    """`podatki vat-kasowy zaplata-zakup --faktura N --data D --kwota K`: zapłata spoza wyciągu za zakup,
+    który nabywca rozlicza na metodzie kasowej. Ta sama funkcja co okno i strona (`klienci.polecenia`)."""
+    from datetime import date as _data
+
+    from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            dzien = _data.fromisoformat(args.data)
+        except ValueError:
+            raise NieprawidloweDaneError(
+                f"Nie czytam daty {args.data!r}: podaj dzień w formie RRRR-MM-DD.",
+                kod="podatki.vat_kasowy_dane",
+            ) from None
+        uslugi_vat_kasowy.zaplac_zakup(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki vat-kasowy zaplata-zakup faktura zakupu id {args.faktura}"),
+            faktura_zakupu_id=args.faktura,
+            data_zaplaty=dzien,
+            kwota=args.kwota,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zapisano zapłatę {args.kwota} zł za zakup id {args.faktura} z dnia {dzien.isoformat()}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     """`podatki profil pokaz` — czysty odczyt, ta sama funkcja
     (`uslugi.podatki.dane_profili_podatkowych`) co kartoteka ekranu 21,
@@ -15253,6 +15286,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_kasowy_zaplata.add_argument(
         "--kwota", required=True, help="kwota brutto zapłaty, np. 4000,00 (część albo całość faktury)"
     )
+    vat_kasowy_zaplata_zakup = vat_kasowy_sub.add_parser(
+        "zaplata-zakup",
+        help="wpisz zapłatę brutto za zakup na metodzie kasowej nabywcy spoza wyciągu (art. 86 ust. 10e)",
+    )
+    vat_kasowy_zaplata_zakup.add_argument("--faktura", type=int, required=True, help="id faktury zakupu")
+    vat_kasowy_zaplata_zakup.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="dzień zapłaty"
+    )
+    vat_kasowy_zaplata_zakup.add_argument(
+        "--kwota", required=True, help="kwota brutto zapłaty, np. 1150,00 (część albo całość faktury)"
+    )
 
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
     profil_historia.add_argument("--id", type=int, required=True)
@@ -19198,6 +19242,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.podatki_polecenie == "vat-kasowy":
             if args.vat_kasowy_polecenie == "zaplata":
                 return _polecenie_podatki_vat_kasowy_zaplata(args)
+            if args.vat_kasowy_polecenie == "zaplata-zakup":
+                return _polecenie_podatki_vat_kasowy_zaplata_zakup(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
                 return _polecenie_podatki_profil_zapisz(args)

@@ -512,14 +512,25 @@ def zasilanie_zakup(
             dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
             okres = okres_miesieczny(dzien_wplywu)
 
+        # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
+        # Wiersz niesie kwoty faktury, a JPK bierze z niego części z zapłat (`podatki.vat_kasowy`).
+        # Przeliczenie zapłat na złote wymagałoby kursu z dnia zapłaty, którego program nie zna.
+        kasowy = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
+        if kasowy and faktura["waluta"] != "PLN":
+            raise VatJpkError(
+                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a dostawca "
+                "rozlicza się w metodzie kasowej. Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
+                "nie jest znany, więc wpis zakupu nie powstaje.",
+                kod="rejestr_vat.kasowy_zakup_waluta",
+            )
         cur = conn.execute(
             f"""
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, nazwa_dostawcy, dowod_zakupu,
                 data_zakupu, data_wplywu, nr_ksef, off, dokument_zakupu, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly,
+                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kasowa,
                 {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -536,6 +547,7 @@ def zasilanie_zakup(
                 prawo_do_odliczenia,
                 str(proporcja) if proporcja is not None else None,
                 1 if srodek_trwaly else 0,
+                1 if kasowy else 0,
                 str(k_netto) if k_netto is not None else None,
                 str(k_vat) if k_vat is not None else None,
             ),

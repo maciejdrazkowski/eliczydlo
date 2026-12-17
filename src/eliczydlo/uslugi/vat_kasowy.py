@@ -1,7 +1,7 @@
 """Zapłaty za faktury sprzedaży na metodzie kasowej (art. 21 ust. 1 ustawy o VAT).
 
-Tu wpisuje się zapłatę spoza wyciągu bankowego. Zapłaty z dopasowanego wyciągu czyta
-`podatki.vat_kasowy` z `wyciag_pozycja`. Okno, strona i CLI wołają tę funkcję przez
+Tu wpisuje się zapłatę spoza wyciągu bankowego: za fakturę sprzedaży (`zaplac_fakture`) i za zakup na metodzie
+kasowej nabywcy (`zaplac_zakup`). Zapłaty z dopasowanego wyciągu czyta `podatki.vat_kasowy` z `wyciag_pozycja`. Okno, strona i CLI wołają tę funkcję przez
 `klienci.polecenia`, więc każdy klient zapisuje to samo i z tą samą walidacją."""
 
 from __future__ import annotations
@@ -104,5 +104,54 @@ def zaplac_fakture(
             operacja="vat_kasowy_zaplata",
             encja="faktura_sprzedazy",
             encja_id=faktura_id,
+            dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
+        )
+
+
+def zaplac_zakup(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    data_zaplaty: date,
+    kwota: str,
+) -> None:
+    """Zapisuje zapłatę brutto `kwota` (tekst z formularza) za zakup `faktura_zakupu_id` z dnia `data_zaplaty`,
+    gdy nabywca rozlicza zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT). Odmowa, gdy zakup nie ma
+    wiersza kasowego w rejestrze zakupu albo gdy zapłaty przekroczą brutto faktury."""
+    kwota_zl = _kwota(kwota)
+    if kwota_zl <= 0:
+        raise NieprawidloweDaneError("Zapłata musi być dodatnia.", kod="podatki.vat_kasowy_kwota")
+    wiersz = conn.execute(
+        "SELECT z.kasowa, f.brutto, f.numer_faktury FROM rejestr_vat_zakup z "
+        "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id WHERE z.faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] != 1:
+        raise NieprawidloweDaneError(
+            f"Zakup id={faktura_zakupu_id} nie jest na metodzie kasowej nabywcy: zapłatę wpisuje się tylko za "
+            "zakup z wierszem kasowym w rejestrze zakupu.",
+            kod="podatki.vat_kasowy_zakup_nie_kasowy",
+        )
+    brutto = Decimal(wiersz[1])
+    zaplacone = sum((kwota for _, kwota in podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0"))
+    if zaplacone + kwota_zl > brutto:
+        raise NieprawidloweDaneError(
+            f"Zakup {wiersz[2]}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Zapłata {kwota} zł "
+            "przekroczy wartość faktury, a nadpłata nie daje odliczenia.",
+            kod="podatki.vat_kasowy_zakup_nadplata",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+            "VALUES (?, ?, ?)",
+            (faktura_zakupu_id, data_zaplaty.isoformat(), str(kwota_zl)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="vat_kasowy_zaplata_zakup",
+            encja="faktura_zakupu",
+            encja_id=faktura_zakupu_id,
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )

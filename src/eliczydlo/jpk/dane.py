@@ -612,7 +612,7 @@ def zbierz(
     # (rejestr_vat/README.md — brak podstawy do wykazania K_40-K_43).
     wiersze_zakup = conn.execute(
         "SELECT * FROM rejestr_vat_zakup WHERE (okres = ? OR faktura_zakupu_id IN "
-        "(SELECT value FROM json_each(?))) AND prawo_do_odliczenia != 'brak' "
+        "(SELECT value FROM json_each(?))) AND prawo_do_odliczenia != 'brak' AND kasowa = 0 "
         "ORDER BY faktura_zakupu_id",
         (okres, json.dumps(sorted(korekty.dopisane))),
     ).fetchall()
@@ -652,6 +652,27 @@ def zbierz(
                 imp=bool(w["imp"]),
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty,
+                kod_kraju_tin=w["kod_kraju_tin"],
+                bfk=bool(w["bfk"]),
+            )
+        )
+
+    # Zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat
+    # w tym okresie. Oznaczenie MK to dowód nabycia dla takiego zakupu (TDowoduZakupu w XSD).
+    for w, kwoty_czesci in vat_kasowy.zakupy_okresu(conn, okres):
+        zakup.append(
+            WierszZakupu(
+                lp=len(zakup) + 1,
+                nr_dostawcy=w["nr_dostawcy"],
+                nazwa_dostawcy=w["nazwa_dostawcy"],
+                dowod_zakupu=w["dowod_zakupu"],
+                data_zakupu=w["data_zakupu"],
+                data_wplywu=w["data_wplywu"],
+                nr_ksef=w["nr_ksef"],
+                dokument_zakupu="MK",
+                imp=False,
+                srodek_trwaly=bool(w["srodek_trwaly"]),
+                kwoty=kwoty_czesci,
                 kod_kraju_tin=w["kod_kraju_tin"],
                 bfk=bool(w["bfk"]),
             )

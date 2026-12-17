@@ -87,8 +87,10 @@ MAPA: dict[str, Wpis] = {
     "ustaw_odliczenie_zakupu_zagranicznego": Wpis("faktury_zakup", "2"),
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
-    # Zapłata spoza wyciągu za fakturę na metodzie kasowej: CLI i adapter są, okno i strona jeszcze nie.
-    "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "w3"),
+    # Zapłata spoza wyciągu za fakturę sprzedaży na metodzie kasowej: okno, strona i CLI wołają tę samą funkcję.
+    "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
+    # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
+    "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
