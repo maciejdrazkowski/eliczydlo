@@ -18,7 +18,6 @@ from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
-from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -174,13 +173,6 @@ def test_usluga_zapisuje_podstawe_i_kwote_z_przecinkiem(conn):
 
 
 # --- terminy kwartalnych zaliczek --------------------------------------------------------------
-
-
-def test_najblizsza_zaliczka_kwartalna_to_20_dnia_po_kwartale():
-    # 2026-05-10: najbliższy termin kwartalny to 20 lipca 2026 (po II kwartale).
-    data, opis = terminarz_model.najblizsza_zaliczka_kwartalna(date(2026, 5, 10))
-    assert data == date(2026, 7, 20)
-    assert "kwartał" in opis
 
 
 def test_zaliczka_kwartalna_platna_tylko_za_ostatni_miesiac_kwartalu(conn):

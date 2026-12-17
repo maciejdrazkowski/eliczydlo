@@ -19,6 +19,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
@@ -82,6 +83,25 @@ def test_dywidenda_zapisuje_pit_termin_i_wiersz_pit8ar(spolka):
     assert wiersze[0]["kwota_grosze"] == 1000000
     assert wiersze[0]["termin_wplaty"] == "2027-08-20"
     assert wiersze[0]["data_wyplaty"] == "2027-07-15"
+
+
+def test_termin_pit8ar_z_wyplaty_w_czerwcu_2026_przesuwa_sie_z_niedzieli(spolka):
+    """Wypłata 15.06.2026: PIT-8AR za 2026 r. ma datę ustawową 31.01.2027. Dzień 1.01.2027 to piątek,
+    więc 31.01.2027 wypada w niedzielę i termin przechodzi na poniedziałek 1.02.2027 (art. 12 § 5 Ordynacji
+    podatkowej). Data ustawowa zostaje w `pit8ar_roczny`, więc przesunięcie robi usługa."""
+    cfg, conn = spolka
+
+    wynik = _dywidenda(
+        cfg,
+        conn,
+        rok_obrotowy=2026,
+        uchwala=date(2026, 6, 1),
+        dzien_dywidendy=date(2026, 6, 2),
+        data_wyplaty=date(2026, 6, 15),
+    )
+
+    assert terminarz_model.pit8ar_roczny([2026])[0][0] == date(2027, 1, 31)
+    assert wynik.termin_pit8ar == date(2027, 2, 1)
 
 
 def test_jdg_odmawia_dywidendy_i_nie_zapisuje_wiersza(jdg):

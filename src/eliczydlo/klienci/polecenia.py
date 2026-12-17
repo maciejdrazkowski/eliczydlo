@@ -1757,6 +1757,28 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
+def zadeklaruj_przypadek_offline(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    offline_przypadek: str | None = None,
+    zakonczono: date | None = None,
+) -> uslugi_ksef.ZadeklarowanyPrzypadek:
+    """Przypadek trybu offline i data zakończenia przyczyny wystawionej faktury
+    (art. 106nha ustawy o VAT): ta sama funkcja co `ksef przypadek` w wierszu
+    poleceń. Brak przypadku i brak daty to odmowa usługi, a nie wartość domyślna."""
+    return uslugi_ksef.zadeklaruj_przypadek_offline(
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura_id,
+        offline_przypadek=offline_przypadek,
+        zakonczono=zakonczono,
+        dzisiaj=date.today(),
+    )
+
+
 # --- KSeF: wniosek o certyfikat (wejście bez pliku .p12 z aplikacji web) ---
 
 
@@ -1814,6 +1836,21 @@ def wykonaj_ksef_pull(
     return uslugi_ksef.pull_i_zapisz(
         cfg, conn, kontekst=kontekst, srodowisko=srodowisko, od_daty=od_daty, http=client
     )
+
+
+def wykonaj_ksef_dosylke(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> list[uslugi_ksef.WynikDosylkiPozycji]:
+    """Dosłanie do KSeF wszystkich faktur offline czekających na dosyłkę:
+    ta sama funkcja co `ksef dosylka` w wierszu poleceń. Środowisko podaje
+    wołający; okno i strona biorą je z ustawień, tak jak pobranie i wystawienie.
+    `None` znaczy środowisko domyślne z configu."""
+    return uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst, srodowisko=srodowisko, http=http)
 
 
 def zaksieguj_fakture_zakupu(
@@ -5395,6 +5432,12 @@ def przychody_pit8ar(
     return uslugi_place.przychody_pit8ar(conn, rok)
 
 
+def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[bytes, str]:
+    """„Zbuduj PIT-8AR”: XML za rok (XSD sprawdzony) i wydruk kontrolny, bez zapisu na dysk. Ta sama
+    usługa co CLI `place pit8ar zbuduj`."""
+    return uslugi_place.zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
+
+
 def zapisz_pit8ar(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
 ) -> uslugi_place.PlikPit8ar:
@@ -8279,7 +8322,9 @@ def usun_strate(
 # --- XML PIT-36L ---
 
 
-def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
+def pokaz_ulgi_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> pit36_ulgi.UlgiZeznania:
     """Ulgi wpisane do zeznania PIT-36 za `rok` (okno i strona): czysty odczyt tabel z migracji 0218."""
     return uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, rok)
 
@@ -8308,6 +8353,7 @@ def dodaj_ulge_pit36(
     rok: int,
     rodzaj: str,
     *,
+    kontekst: Kontekst,
     imie: str = "",
     nazwisko: str = "",
     data_urodzenia: str = "",
@@ -8349,14 +8395,20 @@ def dodaj_ulge_pit36(
             "wydatki": parsuj_kwote(wydatki),
             "rok_pierwszego_odliczenia": _liczba_calkowita(rok_pierwszego, "rok pierwszego odliczenia"),
         }
-    uslugi_podatki.dodaj_ulge_pit36(cfg, conn, rok, rodzaj, **dane)
+    uslugi_podatki.dodaj_ulge_pit36(cfg, conn, rok, rodzaj, kontekst=kontekst, **dane)
 
 
 def usun_ulge_pit36(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, id_wpisu: int | None = None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    rodzaj: str,
+    id_wpisu: int | None = None,
+    *,
+    kontekst: Kontekst,
 ) -> None:
     """Usuwa wpis ulgi za `rok` (numer z `pokaz`; internet bez numeru)."""
-    uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu)
+    uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu, kontekst=kontekst)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:

@@ -229,6 +229,14 @@ def stan_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date
     return StanRyczaltu(ryczalt=True, podzialy=podzialy_zysku_ryczaltu(cfg, conn, rok=rok))
 
 
+def _termin_pit8ar(rok_wyplaty: int) -> date:
+    """Termin PIT-8AR za rok wypłaty po przesunięciu na dzień roboczy: 31 stycznia przypadający w sobotę
+    albo niedzielę przechodzi na najbliższy dzień roboczy (art. 12 § 5 Ordynacji podatkowej), tak jak w
+    terminarzu. Datę ustawową podaje `terminarz_model.pit8ar_roczny`."""
+    ustawowa, _opis = terminarz_model.pit8ar_roczny([rok_wyplaty])[0]
+    return terminarz_model.przesun_na_dzien_roboczy(ustawowa)
+
+
 def zapisz_dywidende(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -281,7 +289,7 @@ def zapisz_dywidende(
         podatek=wiersz_przed.podatek - Decimal(pomniejszenie_g) / 100,
     )
     termin = terminarz_model.termin_zryczaltowanego_podatku(dzien_wyplaty).data
-    termin_8ar = terminarz_model.pit8ar_roczny([dzien_wyplaty.year])[0][0]
+    termin_8ar = _termin_pit8ar(dzien_wyplaty.year)
     ostrzezenia = _ostrzezenia_art233(conn, rok_obrotowy)
 
     with operacja(conn, kontekst), transakcja(conn):
@@ -366,7 +374,7 @@ def zapisz_odsetki_wspolnika(
     stawka = rejestr_regul.wartosc(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, data_wyplaty)
     wiersz = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
     termin = terminarz_model.termin_zryczaltowanego_podatku(data_wyplaty).data
-    termin_8ar = terminarz_model.pit8ar_roczny([data_wyplaty.year])[0][0]
+    termin_8ar = _termin_pit8ar(data_wyplaty.year)
 
     with operacja(conn, kontekst), transakcja(conn):
         cur = conn.execute(

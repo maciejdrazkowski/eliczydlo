@@ -8,6 +8,7 @@ złożeń) i na dysku (plik PIT-4R w katalogu programu).
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -17,16 +18,22 @@ pytestmark = pytest.mark.gui
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from eliczydlo.core import db
-from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
+from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.gui.screens import deklaracje_place as modul_ekranu
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace, _AdresDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.podatki import pcc
+from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import pcc, pit4r
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
+from tests.test_place_pit4r import _pola as _pola_pit4r
+from tests.test_place_pit4r import _rok_2026
+from tests.test_pit8ar_xml import _pola as _pola_pit8ar
 
 
 def _cfg(tmp_path, forma_prawna: str) -> Konfiguracja:
@@ -40,7 +47,7 @@ def _cfg(tmp_path, forma_prawna: str) -> Konfiguracja:
             "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
-            "jpk": {},
+            "jpk": {"kod_urzedu_skarbowego": "1472"},
         },
     )
 
@@ -501,4 +508,87 @@ def test_wpis_pit8ar_w_oknie_zapisuje_kwote_w_bazie(qtbot, watek, monkeypatch):
     finally:
         conn.close()
     assert [tuple(w) for w in wpisy] == [(17, 3, "126.32")]
+
+
+class _DzisiajPoKoncuRoku(date):
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 1, 15)
+
+
+def test_zapis_pit4r_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monkeypatch, tmp_path):
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _rok_2026(tmp_path, conn, kontekst_testowy(reason="zasiew okna PIT-4R"), z_zleceniem=False)
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    # Zapis idzie z dzisiejszej daty w adapterze; rok 2026 jest wtedy zakończony.
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
+
+    ekran._zapisz_pit4r()
+    _czekaj(qtbot, ekran)
+
+    assert "Zapisano PIT-4R za 2026 r." in ekran._werdykt_wyniku.text()
+    pliki = sorted((cfg.sciezka("biezace") / "2026" / "pit4r").glob("*-PIT-4R_2026.xml"))
+    assert len(pliki) == 1
+    xml = pliki[0].read_bytes()
+    wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / pit4r.PLIK_XSD).waliduj(xml)
+    assert wynik.ok, wynik.bledy
+    assert _pola_pit4r(xml)["P_33"] == "291"
+
+
+def test_zapis_pit8ar_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.wpisz_przychod_pit8ar(
+            conn,
+            kontekst=kontekst_testowy(reason="zasiew okna PIT-8AR"),
+            rok=2026,
+            wiersz=17,
+            miesiac=3,
+            kwota=Decimal("126.32"),
+        )
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
+
+    ekran._zapisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    assert "Zapisano PIT-8AR za 2026 r." in ekran._werdykt_pit8ar.text()
+    pliki = sorted((cfg.sciezka("biezace") / "2026" / "pit8ar").glob("*-PIT-8AR_2026.xml"))
+    assert len(pliki) == 1
+    xml = pliki[0].read_bytes()
+    wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / "PIT-8AR(14)_v1-0E_schemat.xsd").waliduj(xml)
+    assert wynik.ok, wynik.bledy
+    # Wiersz 17, marzec: 19 % z 126,32 zł to 24 zł (art. 63 § 1 OP).
+    assert _pola_pit8ar(xml)[204] == "24"
+
+
+def test_wpis_pit8ar_wiersz_6_w_oknie_zapisuje_kwote_bez_listy(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    odpowiedzi = iter([("6", True), ("3", True), ("100", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    assert "Przychód PIT-8AR zapisany" in ekran._werdykt_pit8ar.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy = conn.execute("SELECT wiersz, miesiac, kwota FROM pit8ar_przychod").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wpisy] == [(6, 3, "100.00")]
 

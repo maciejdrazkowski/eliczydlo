@@ -5283,6 +5283,7 @@ def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
     try:
         wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=_kontekst(cfg, "ksef przypadek"),
             faktura_id=args.faktura,
             offline_przypadek=args.awaria,
             zakonczono=zakonczono,
@@ -7012,7 +7013,14 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
             print("BŁĄD: wymagany --rodzaj (dziecko, ikze, darowizna, internet).")
             return 1
         if args.akcja == "usun":
-            uslugi_podatki.usun_ulge_pit36(cfg, conn, args.rok, args.rodzaj, args.id)
+            uslugi_podatki.usun_ulge_pit36(
+                cfg,
+                conn,
+                args.rok,
+                args.rodzaj,
+                args.id,
+                kontekst=_kontekst(cfg, f"podatki pit36-ulgi usun {args.rodzaj} za {args.rok}"),
+            )
             print(f"Usunięto wpis ({args.rodzaj}) za {args.rok}.")
             return 0
         if args.rodzaj == "dziecko":
@@ -7039,7 +7047,14 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
                 "wydatki": parsuj_kwote(args.wydatki),
                 "rok_pierwszego_odliczenia": args.rok_pierwszego,
             }
-        uslugi_podatki.dodaj_ulge_pit36(cfg, conn, args.rok, args.rodzaj, **dane)
+        uslugi_podatki.dodaj_ulge_pit36(
+            cfg,
+            conn,
+            args.rok,
+            args.rodzaj,
+            kontekst=_kontekst(cfg, f"podatki pit36-ulgi dodaj {args.rodzaj} za {args.rok}"),
+            **dane,
+        )
         print(f"Zapisano ulgę ({args.rodzaj}) za {args.rok}.")
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
@@ -12177,11 +12192,11 @@ def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
 
 def _polecenie_place_pit8ar_pokaz(args: argparse.Namespace) -> int:
     """`place pit8ar pokaz --rok RRRR` — wpisane kwoty PIT-8AR za rok, tak jak tabela w oknie i na stronie."""
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
-    _, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
-        wpisy = uslugi_place.przychody_pit8ar(conn, args.rok)
+        wpisy = polecenia.przychody_pit8ar(cfg, conn, kontekst=_kontekst(cfg, "place pit8ar pokaz"), rok=args.rok)
     finally:
         conn.close()
     if not wpisy:
@@ -12198,11 +12213,12 @@ def _polecenie_place_pit8ar_wpisz(args: argparse.Namespace) -> int:
     wiersz PIT-8AR i miesiąc wypłaty; ten sam wpis co przycisk w oknie i na stronie."""
     from eliczydlo.bledy import NieprawidloweDaneError
     from eliczydlo.core.kwoty import parsuj_kwote
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.wpisz_przychod_pit8ar(
+        polecenia.wpisz_przychod_pit8ar(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "place pit8ar wpisz"),
             rok=args.rok,
@@ -12225,11 +12241,11 @@ def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=args.rok, dzisiaj=date.today())
+        xml, wydruk = polecenia.zbuduj_pit8ar(cfg, conn, rok=args.rok)
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -12245,11 +12261,11 @@ def _polecenie_place_pit8ar_zapisz(args: argparse.Namespace) -> int:
     """`place pit8ar zapisz --rok RRRR` — XML PIT-8AR w katalogu programu (`biezace/<rok>/pit8ar/`),
     tak jak przycisk „Zapisz PIT-8AR” w oknie i na stronie."""
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        plik = uslugi_place.zapisz_pit8ar(cfg, conn, rok=args.rok, dzisiaj=date.today())
+        plik = polecenia.zapisz_pit8ar(cfg, conn, kontekst=_kontekst(cfg, "place pit8ar zapisz"), rok=args.rok)
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -18050,14 +18066,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit8ar_parser = place_sub.add_parser(
         "pit8ar",
-        help="płatnik: roczna deklaracja PIT-8AR z wpisanych przychodów wierszy 14-17 (art. 30a ust. 1 pkt 1-4 u.p.d.o.f.)",
+        help="płatnik: roczna deklaracja PIT-8AR z przychodu zleceń z list płac (wiersz 6) i wpisanych wierszy 14-17 (art. 30 ust. 1 pkt 5a i art. 30a ust. 1 pkt 1-4 u.p.d.o.f.)",
     )
     place_pit8ar_sub = place_pit8ar_parser.add_subparsers(dest="place_pit8ar_polecenie", required=True)
     place_pit8ar_wpisz = place_pit8ar_sub.add_parser(
         "wpisz", help="wpisuje kwotę przychodu za wiersz i miesiąc wypłaty"
     )
     place_pit8ar_wpisz.add_argument("--rok", type=int, required=True)
-    place_pit8ar_wpisz.add_argument("--wiersz", type=int, required=True, help="wiersz wzoru: 14, 15, 16 albo 17")
+    place_pit8ar_wpisz.add_argument("--wiersz", type=int, required=True, help="wiersz wzoru: 6, 14, 15, 16 albo 17 (6 tylko bez zatwierdzonej listy z ryczałtem)")
     place_pit8ar_wpisz.add_argument("--miesiac", type=int, required=True, help="miesiąc wypłaty, 1-12")
     place_pit8ar_wpisz.add_argument("--kwota", required=True, metavar="ZŁ", help="kwota przychodu, np. 126,32")
     place_pit8ar_zbuduj = place_pit8ar_sub.add_parser(

@@ -1023,7 +1023,8 @@ def test_forma_opodatkowania_pierwszy_przychod_w_listopadzie(
     assert "20.12.2026" in pozycja.zdanie
     assert "przesunięty na 21.12.2026" in pozycja.zdanie
     assert "9a ust. 2 ustawy o PIT" in pozycja.zdanie
-    assert "ryczałtu nie liczy" in pozycja.zdanie
+    # Ryczałt ma własną pozycję (art. 9 ust. 1 ustawy o ryczałcie), więc forma liniowa o nim nie mówi.
+    assert "ryczałtu nie liczy" not in pozycja.zdanie
 
 
 def test_forma_opodatkowania_w_dzien_przesunietego_terminu(
