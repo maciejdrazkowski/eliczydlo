@@ -24,7 +24,7 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
@@ -283,6 +283,23 @@ class ZadeklarowanyPrzypadek:
     #: niedostępność bez podanej daty zakończenia nie mają jeszcze
     #: punktu startu biegu).
     termin_dosylki: date | None
+
+
+def termin_dosylki_faktury(conn: sqlite3.Connection, faktura_id: int) -> date | None:
+    """Dzień graniczny dosyłki faktury sprzedaży wystawionej w trybie offline24 (art. 106nda
+    ust. 2 ustawy o VAT): następny dzień roboczy po wystawieniu. `None` dla faktury online
+    i dla faktury offline z zadeklarowanym przypadkiem, bo tamte terminy liczy `ksef przypadek`."""
+    wiersz = conn.execute(
+        "SELECT data_wystawienia, tryb_wystawienia, offline_przypadek FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Brak faktury sprzedaży o id {faktura_id}.", kod="ksef.faktura_brak"
+        )
+    if wiersz[1] != "offline" or wiersz[2] is not None:
+        return None
+    return ksef_dosylka.termin_dosylki_offline24(date.fromisoformat(str(wiersz[0])))
 
 
 def zadeklaruj_przypadek_offline(

@@ -85,10 +85,12 @@ class FormularzFaktury:
     #: księgowe dla rejestru VAT, nie pola faktury, więc poza `pola`.
     tp: bool = False
     gtu: tuple[str, ...] = ()
+    #: `online` albo `offline` (offline24 bez przypadku, art. 106nda ust. 1 ustawy o VAT).
+    tryb: str = "online"
 
     @property
     def znaczniki_widoku(self) -> dict[str, Any]:
-        return {"tp": "tak" if self.tp else "nie", "gtu": self.gtu}
+        return {"tp": "tak" if self.tp else "nie", "gtu": self.gtu, "tryb": self.tryb}
 
     @property
     def wiersze_widoku(self) -> list[dict[str, str]]:
@@ -111,6 +113,15 @@ class FormularzFaktury:
         widok["usluga_budowlana"] = "tak" if self.pola.get("usluga_budowlana") else "nie"
         widok["faktura_do_paragonu"] = "tak" if self.pola.get("faktura_do_paragonu") else "nie"
         return widok
+
+
+TRYBY_WYSTAWIENIA = ("online", "offline")
+
+
+def _tryb_wystawienia(napis: str) -> str:
+    if napis not in TRYBY_WYSTAWIENIA:
+        raise HTTPException(status_code=400, detail="Tryb wystawienia: wybierz online albo offline24.")
+    return napis
 
 
 def _tak_nie(napis: str, pole: str) -> bool:
@@ -141,6 +152,7 @@ async def formularz_faktury(
     usluga_budowlana: str = Form("nie"),
     tp: str = Form("nie"),
     gtu: list[str] = Form([]),
+    tryb: str = Form("online"),
     sprzedawca_adres_l1: str = Form(""),
     sprzedawca_adres_l2: str = Form(""),
     waluta: str = Form(""),
@@ -227,4 +239,5 @@ async def formularz_faktury(
         pozycje=pozycje,
         tp=_tak_nie(tp, "podmiot powiązany (TP)"),
         gtu=_kody_gtu(gtu),
+        tryb=_tryb_wystawienia(tryb),
     )
