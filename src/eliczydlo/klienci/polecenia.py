@@ -283,7 +283,10 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
@@ -744,7 +747,19 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
 #: Pola opcjonalne: brak wpisu albo pusty napis znaczy zwykłą fakturę (bez oznaczenia FP, bez zwolnienia SME).
 #: Zwolnienie SME nie ma wartości domyślnej: państwo wpisuje człowiek, a program go nie zgaduje.
 _POLA_OPCJONALNE_FAKTURY = frozenset({"faktura_do_paragonu", "zwolnienie_sme_kraj"})
-_POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
+_POLA_POZYCJI_FAKTURY = frozenset(
+    {
+        "nazwa",
+        "ilosc",
+        "jm",
+        "cena_netto",
+        "stawka_vat",
+        "zalacznik_15",
+        "oss_rodzaj",
+        "oss_stawka_panstwa",
+        "oss_zrodlo_stawki",
+    }
+)
 
 
 def _wiersze_pozycji_z_formularza(
@@ -765,6 +780,9 @@ def _wiersze_pozycji_z_formularza(
                 cena_netto=str(wiersz.get("cena_netto", "")),
                 stawka_vat=str(wiersz.get("stawka_vat", "")),
                 zalacznik_15=wiersz.get("zalacznik_15"),
+                oss_rodzaj=_napis_opcjonalny(wiersz.get("oss_rodzaj")),
+                oss_stawka_panstwa=_napis_opcjonalny(wiersz.get("oss_stawka_panstwa")),
+                oss_zrodlo_stawki=_napis_opcjonalny(wiersz.get("oss_zrodlo_stawki")),
             )
         )
     return wiersze
@@ -9982,6 +10000,87 @@ def ustaw_posrednika_vat_ue(
     )
 
 
+def _data_oss(napis: str, pole: str) -> date:
+    """Data z napisu formularza (RRRR-MM-DD); zły format to odmowa, nie data domyślna."""
+    try:
+        return date.fromisoformat(napis.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(f"{pole}: data ma postać RRRR-MM-DD.") from blad
+
+
+def zarejestruj_oss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, data_rejestracji: str, kontekst: Kontekst
+) -> None:
+    """Rejestracja w procedurze OSS od dnia `data_rejestracji`. Ta sama funkcja co `oss zarejestruj`."""
+    uslugi_oss.zarejestruj(
+        conn, kontekst=kontekst, data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji")
+    )
+
+
+def ustaw_kurs_ebc_oss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    dzien: str,
+    kurs: str,
+    zrodlo: str,
+    kontekst: Kontekst,
+) -> None:
+    """Kurs EBC z ostatniego dnia kwartału (art. 130c ust. 7). Ta sama funkcja co `oss kurs-ebc`."""
+    uslugi_oss.ustaw_kurs_ebc(
+        conn,
+        kontekst=kontekst,
+        dzien=_data_oss(dzien, "dzien"),
+        kurs_pln=kurs,
+        zrodlo=zrodlo,
+    )
+
+
+def zloz_viu_do(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+    zlozono: str,
+    identyfikator: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Odnotowanie złożenia VIU-DO za kwartał. Ta sama funkcja co `oss zloz`. Nic nie wysyła."""
+    return uslugi_oss.zloz_deklaracje(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        kwartal=kwartal,
+        zlozono=_data_oss(zlozono, "zlozono"),
+        identyfikator=identyfikator,
+    )
+
+
+def wydruk_viu_do(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int, kontekst: Kontekst
+) -> str:
+    """Kwoty VIU-DO za kwartał do przepisania do e-formularza, tekstem. Ten sam tekst idzie do CLI,
+    okna i strony. Tylko odczyt."""
+    dekl = uslugi_oss.deklaracja(conn, rok, kwartal)
+    termin = terminarz_model.termin_viu_do(rok, kwartal).data
+    return uslugi_oss.wydruk_deklaracji(dekl, cfg.firma_nip, termin)
+
+
+def stan_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kontekst: Kontekst) -> str:
+    """Rejestracja, próg i sumy WSTO/TBE na dzień, tekstem. Tylko odczyt."""
+    dzien = _data_oss(na_dzien, "na_dzien")
+    stan = uslugi_oss.stan(conn, dzien)
+    linie = [
+        f"Rejestracja OSS: {stan.rejestracja.isoformat() if stan.rejestracja else 'brak'}",
+        f"Próg: {stan.prog_pln} zł (równowartość {rejestr_regul.liczba_tekst(rejestr_regul.OSS_PROG_SPRZEDAZY_EUR, dzien)} euro)",
+        f"Suma WSTO i TBE w roku poprzednim: {stan.suma_poprzedni_rok} zł",
+        f"Suma WSTO i TBE w roku bieżącym do {na_dzien}: {stan.suma_biezacy_rok} zł",
+        "Próg przekroczony: " + ("tak" if stan.przekroczony else "nie"),
+    ]
+    return "\n".join(linie)
+
+
 def zapisz_wnt_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -10519,7 +10618,7 @@ def wystaw_fakture_rr(
     zwiazane_z_dostawa: bool,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikRR:
-    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF, bez księgowania.
+    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF i koszt netto w KPiR z dnia wystawienia.
     `ilosc` i `cena` to tekst z formularza, usługa go parsuje."""
     return uslugi_vat_rr.wystaw_fakture(
         cfg,
@@ -10544,9 +10643,11 @@ def zaplac_fakture_rr(
     data_zaplaty: date,
     forma: str,
     rachunek: str | None,
+    tytul_przelewu: str | None,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikZaplatyRR:
-    """Zapłata faktury RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji."""
+    """Zapłata faktury RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
+    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia."""
     return uslugi_vat_rr.zaplac_fakture(
         cfg,
         conn,
@@ -10555,6 +10656,7 @@ def zaplac_fakture_rr(
         data_zaplaty=data_zaplaty,
         forma=forma,
         rachunek=rachunek,
+        tytul_przelewu=tytul_przelewu,
     )
 
 

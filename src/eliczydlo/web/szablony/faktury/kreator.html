@@ -180,6 +180,7 @@
   <section aria-labelledby="h-pozycje">
     <div class="karta-naglowek"><h2 id="h-pozycje">Pozycje faktury</h2></div>
     <details class="dlaczego"><summary>Dlaczego znacznik „Załącznik 15” jest przy każdej pozycji?</summary><p>Znacznik „Zał. 15” (podzielona płatność) jest Twoją decyzją przy każdej pozycji; program nigdy nie zaznacza go sam. Pozycja bez nazwy i ceny jest pomijana.</p></details>
+    <details class="dlaczego"><summary>Co wpisać przy procedurze OSS?</summary><p>Rodzaj, stawka i źródło stawki są Twoją decyzją przy każdej pozycji; program nie wpisuje wartości domyślnych. Państwo konsumenta to kraj nabywcy z nagłówka ({{ p.nabywca_kod_kraju }}), bez osobnego pola, żeby nie rozjechał się z nabywcą. Sprzedaż konsumentowi z UE, która idzie w jego kraju, wymaga rodzaju i stawki państwa ze źródłem; bez nich program odmawia przed wysyłką do KSeF.</p></details>
     <div class="kreator-wiersze" id="pozycje-lista">
       {% for w in wiersze %}{% include "faktury/_pozycja.html" %}{% endfor %}
     </div>

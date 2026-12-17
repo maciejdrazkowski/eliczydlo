@@ -50,6 +50,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "ile_odlozyc": "portfel",
     "vat_ue": "plik",
     "sme": "plik",
+    "oss": "plik",
     "rozliczenie_roczne": "kalendarz-ok",
     "pit11_danina": "podatek",
     "podatki_lokalne": "podatek",

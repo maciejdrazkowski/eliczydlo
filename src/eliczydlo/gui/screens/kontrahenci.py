@@ -111,6 +111,7 @@ from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
 from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikWeryfikacji
 from eliczydlo.kontrahenci.gus import SRODOWISKA, WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
 
 #: Etykieta, nazwa ikony i token koloru dla każdego z czterech kafelków
@@ -500,12 +501,13 @@ class EkranKontrahenci(QWidget):
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_kontrahentow)
+        prog = rejestr_regul.liczba_tekst(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
         self._kontekst.wyslij(
             self._watek,
             _POL_DO_ZAPLATY,
             polecenia.pobierz_do_zaplaty,
             data_platnosci=date.today(),
-            opis="Faktury powyżej 15 000 zł czekające na sprawdzenie rachunku",
+            opis=f"Faktury powyżej {prog} zł czekające na sprawdzenie rachunku",
         )
         self._kontekst.wyslij(
             self._watek, _POL_WIERSZE_KONTRAHENTOW, polecenia.pobierz_wiersze_kontrahentow

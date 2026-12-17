@@ -30,10 +30,11 @@ import pytest
 
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.klienci import formularze_faktury, polecenia
+from eliczydlo.oss.model import OssPozycja
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.web.formaty import kwota
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.web import dane_testowe
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
@@ -389,6 +390,9 @@ def test_wystawienie_zleca_zadanie_z_napisami_formularza_jeden_raz_na_token(
         "cena_netto": "500,00",
         "stawka_vat": "zw",
         "zalacznik_15": False,
+        "oss_rodzaj": "",
+        "oss_stawka_panstwa": "",
+        "oss_zrodlo_stawki": "",
     }
     # strona niczego nie wystawiła: numer rezerwuje dopiero worker
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
@@ -666,3 +670,87 @@ def test_nabywca_bez_nip_wystawia_sie_z_brakid(klient, csrf_sesji, ustawienia, f
     parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
     assert "nabywca_nip" not in parametry
     assert parametry["pola"]["nabywca_rodzaj_id"] == "brak_id"
+
+
+def _formularz_oss(csrf: str, **zmiany) -> dict:
+    """Kreator z pozycją WSTO do konsumenta z UE bez numeru VAT UE (brak_id); druga pozycja pusta."""
+    dane = {
+        "tryb_vat": "vat",
+        "nabywca_kod_kraju": "DE",
+        "nabywca_rodzaj_id": "brak_id",
+        "nabywca_nip": "",
+        "nabywca_rozlicza_podatek": "nie",
+        "poz_stawka_vat": ["np I", "zw"],
+        "poz_oss_rodzaj": ["wsto", ""],
+        "poz_oss_stawka_panstwa": ["19", ""],
+        "poz_oss_zrodlo_stawki": ["DE: 19 %", ""],
+    }
+    dane.update(zmiany)
+    return _formularz(csrf, **dane)
+
+
+def _dane_z_ukrytych(html: str, potwierdzenie: str) -> dict[str, list[str]]:
+    dane: dict[str, list[str]] = {}
+    for nazwa, wartosc in _ukryte_pola(html):
+        dane.setdefault(nazwa, []).append(wartosc)
+    dane["potwierdzenie"] = [potwierdzenie]
+    return dane
+
+
+@JDG
+def test_pozycje_oss_ida_przez_podsumowanie_i_kolejke_do_wystawienia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Rodzaj, stawka państwa i źródło z pozycji kreatora wracają jako pola ukryte podsumowania,
+    idą w zleceniu i w workerze trafiają do `wystaw_fakture` jako `OssPozycja`. Sprzedaż WSTO po
+    zgłoszeniu do OSS (od 1.01.2026) idzie w kraju konsumenta, więc stawka jest wymagana i podana."""
+    polecenia.zarejestruj_oss(
+        ustawienia.cfg, baza_ksiegowa, data_rejestracji="2026-01-01", kontekst=kontekst_testowy(reason="test OSS")
+    )
+    wywolania: list[dict] = []
+
+    def wystaw(cfg, conn, zbuduj_dane, **kwargs):
+        wywolania.append({"dane": zbuduj_dane("FV/TEST/1"), **kwargs})
+        return _WynikWystawienia(_Wystawienie())
+
+    monkeypatch.setattr(polecenia, "wystaw_fakture", wystaw)
+    html = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz_oss(csrf_sesji)).text
+    ukryte = _ukryte_pola(html)
+    assert ("poz_oss_rodzaj", "wsto") in ukryte
+    assert ("poz_oss_stawka_panstwa", "19") in ukryte
+    assert ("poz_oss_zrodlo_stawki", "DE: 19 %") in ukryte
+
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_z_ukrytych(html, "WYSLIJ TEST"))
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["pozycje"][0]["oss_rodzaj"] == "wsto"
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    (wywolanie,) = wywolania
+    (pozycja,) = wywolanie["dane"].pozycje
+    assert pozycja.oss == OssPozycja("wsto", Decimal("19"), "DE: 19 %")
+
+
+@JDG
+def test_wsto_bez_stawki_panstwa_odmawia_w_wystawieniu_przed_numerem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Sprzedaż WSTO po zgłoszeniu bez stawki państwa to odmowa, zanim cokolwiek zostanie wysłane
+    albo zarezerwowane: zadanie kończy się błędem z kodem OSS, a faktury w bazie nie ma."""
+    polecenia.zarejestruj_oss(
+        ustawienia.cfg, baza_ksiegowa, data_rejestracji="2026-01-01", kontekst=kontekst_testowy(reason="test OSS")
+    )
+    wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    html = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz_oss(csrf_sesji, poz_oss_stawka_panstwa=["", ""], poz_oss_zrodlo_stawki=["", ""]),
+    ).text
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_z_ukrytych(html, "WYSLIJ TEST"))
+    assert odp.status_code == 200, odp.text
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "brak stawki VAT państwa konsumenta (DE)" in zadanie.wynik["blad"]
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+

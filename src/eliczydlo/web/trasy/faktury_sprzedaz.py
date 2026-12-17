@@ -85,7 +85,7 @@ from eliczydlo.web.komponenty import (
 )
 from eliczydlo.web.formularz_faktury import (
     ETYKIETY_RODZAJOW_ID,
-
+    ETYKIETY_RODZAJOW_OSS,
     etykieta_stawki,
     stawki_vat_do_wyboru,
     ETYKIETY_TRYBOW,
@@ -801,7 +801,17 @@ def uruchom_cykliczne(
 def _wiersz_startowy() -> dict[str, str]:
     """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”, stawka „zw”;
     nazwa i cena puste (wiersz z tych wartości jest „nietknięty”)."""
-    return {"nazwa": "", "ilosc": "1", "jm": "szt", "cena_netto": "", "stawka_vat": "zw", "zalacznik_15": "nie"}
+    return {
+        "nazwa": "",
+        "ilosc": "1",
+        "jm": "szt",
+        "cena_netto": "",
+        "stawka_vat": "zw",
+        "zalacznik_15": "nie",
+        "oss_rodzaj": "",
+        "oss_stawka_panstwa": "",
+        "oss_zrodlo_stawki": "",
+    }
 
 
 def _ctx_kreatora(
@@ -832,6 +842,7 @@ def _ctx_kreatora(
         "kody_gtu": [{"kod": kod, "opis": opis} for kod, opis in OPISY_GTU.items()],
         "wiersze": uzupelnione,
         "stawki": _stawki_widoku(kon.teraz.date()),
+        "rodzaje_oss": _rodzaje_oss_widoku(),
         "tryby_vat": [{"wartosc": t, "etykieta": ETYKIETY_TRYBOW.get(t, t)} for t in TRYBY_VAT],
         "rodzaje_id": [{"wartosc": r, "etykieta": e} for r, e in ETYKIETY_RODZAJOW_ID.items()],
         "kontrahenci": [{"nip": k.nip, "nazwa": k.nazwa or ""} for k in kontrahenci],
@@ -845,6 +856,10 @@ def _ctx_kreatora(
 
 def _stawki_widoku(dzien: date) -> list[dict[str, str]]:
     return [{"wartosc": s, "etykieta": etykieta_stawki(s, dzien)} for s in STAWKI_DOPUSZCZONE]
+
+
+def _rodzaje_oss_widoku() -> list[dict[str, str]]:
+    return [{"wartosc": r, "etykieta": e} for r, e in ETYKIETY_RODZAJOW_OSS.items()]
 
 
 def _kontrahenci_do_podpowiedzi(kon: Any) -> Any:
@@ -907,6 +922,11 @@ def kreator_formularz(request: Request) -> Response:
                     "cena_netto": str(p.cena_netto).replace(".", ","),
                     "stawka_vat": p.stawka_vat,
                     "zalacznik_15": "tak" if p.zalacznik_15 else "nie",
+                    "oss_rodzaj": "" if p.oss is None else p.oss.rodzaj,
+                    "oss_stawka_panstwa": ""
+                    if p.oss is None or p.oss.stawka_panstwa is None
+                    else str(p.oss.stawka_panstwa).replace(".", ","),
+                    "oss_zrodlo_stawki": "" if p.oss is None or p.oss.zrodlo is None else p.oss.zrodlo,
                 }
                 for p in szkic.pozycje
             ]
@@ -949,7 +969,11 @@ def kreator_nowa_pozycja(request: Request, poz_id: list[str] = Query([])) -> Res
         dzien = kon.teraz.date()
     numer = _numer_nowej_pozycji(poz_id)
     wiersz = {**_wiersz_startowy(), "id": f"n{numer}x{uuid4().hex[:8]}", "numer": str(numer)}
-    return SZABLONY.TemplateResponse(request, "faktury/_pozycja.html", {"w": wiersz, "stawki": _stawki_widoku(dzien)})
+    return SZABLONY.TemplateResponse(
+        request,
+        "faktury/_pozycja.html",
+        {"w": wiersz, "stawki": _stawki_widoku(dzien), "rodzaje_oss": _rodzaje_oss_widoku()},
+    )
 
 
 @router.get("/faktury-sprzedaz/nowa/pozycja/usun")
@@ -1094,6 +1118,9 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 ("poz_cena_netto", w["cena_netto"]),
                 ("poz_stawka_vat", w["stawka_vat"]),
                 ("poz_zalacznik_15", w["zalacznik_15"]),
+                ("poz_oss_rodzaj", w["oss_rodzaj"]),
+                ("poz_oss_stawka_panstwa", w["oss_stawka_panstwa"]),
+                ("poz_oss_zrodlo_stawki", w["oss_zrodlo_stawki"]),
             ]
         kontekst = {
             "s": widok,

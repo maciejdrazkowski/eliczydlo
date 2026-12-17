@@ -14,6 +14,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 import hashlib
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -25,6 +26,7 @@ from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
@@ -464,3 +466,21 @@ def test_jdg_mzp_styczen_2027_okno_pokazuje_wiersz_rca_cz2(qtbot, tmp_path, pomo
     wydruk = panel._wydruk.toPlainText()
     assert WIERSZ_CZ2 in wydruk
     assert PESEL_WLASCICIEL not in wydruk
+
+
+def _podmien_regule(monkeypatch, klucz: str, wartosc: Decimal) -> None:
+    nowe = tuple(replace(r, wartosc=wartosc) if r.klucz == klucz else r for r in rejestr_regul.REGULY)
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+
+def test_zasilek_30a_i_miesiace_podstawy_w_panelu_z_rejestru(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    _podmien_regule(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, Decimal("0.8"))
+    _podmien_regule(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, Decimal("6"))
+    _cfg_okna, watek, ekran, _sciezka = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    indeks_30a = panel._zasilek_wariant.findData("art_30a")
+    assert panel._zasilek_wariant.itemText(indeks_30a) == "wniosek art. 30a: 80 %"
+    assert panel._zasilek_czas_pracy.placeholderText().startswith("6 miesięcy:")

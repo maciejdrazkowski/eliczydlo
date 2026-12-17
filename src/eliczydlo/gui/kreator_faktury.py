@@ -113,6 +113,7 @@ from eliczydlo.klienci.formularze_faktury import (
     przygotuj_dane_faktury,
     sprzedawca_z_konfiguracji,
 )
+from eliczydlo.oss.model import OssPozycja
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
@@ -134,8 +135,30 @@ _ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
     "sprawdź ją na liście faktur sprzedaży (lista odświeży się z kopii serwera)."
 )
 
-_KOLUMNY_POZYCJI = ("Nazwa", "Ilość", "J.m.", "Cena netto", "Stawka VAT", "Zał. 15")
-_INDEKS_NAZWA, _INDEKS_ILOSC, _INDEKS_JM, _INDEKS_CENA, _INDEKS_STAWKA, _INDEKS_ZAL15 = range(6)
+_KOLUMNY_POZYCJI = (
+    "Nazwa",
+    "Ilość",
+    "J.m.",
+    "Cena netto",
+    "Stawka VAT",
+    "Zał. 15",
+    "OSS: rodzaj",
+    "OSS: stawka państwa (%)",
+    "OSS: źródło stawki",
+)
+(
+    _INDEKS_NAZWA,
+    _INDEKS_ILOSC,
+    _INDEKS_JM,
+    _INDEKS_CENA,
+    _INDEKS_STAWKA,
+    _INDEKS_ZAL15,
+    _INDEKS_OSS_RODZAJ,
+    _INDEKS_OSS_STAWKA,
+    _INDEKS_OSS_ZRODLO,
+) = range(9)
+#: Rodzaje sprzedaży OSS w kolejności listy rozwijanej; pierwszy wpis to brak oznaczenia (pusty napis).
+_RODZAJE_OSS_OKNA = ("", "wsto", "tbe", "poza_oss")
 
 
 class _OpakowanieZaznaczenia(QWidget):
@@ -419,6 +442,11 @@ class KreatorFakturyDialog(QDialog):
         self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
             _INDEKS_NAZWA, QHeaderView.ResizeMode.Stretch
         )
+        # Państwo konsumenta dla OSS to kraj nabywcy z nagłówka: osobnego pola nie ma, więc etykieta
+        # nad tabelą pokazuje ten sam kod, który pójdzie do VIU-DO.
+        self._etykieta_panstwa_oss = QLabel()
+        self._pole_kraj_nabywcy.textChanged.connect(self._odswiez_panstwo_oss)
+        self._odswiez_panstwo_oss()
         self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
         self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
 
@@ -430,6 +458,7 @@ class KreatorFakturyDialog(QDialog):
         grupa_pozycje = QGroupBox("Pozycje faktury")
         uklad_pozycji = QVBoxLayout()
         uklad_pozycji.addLayout(pasek_pozycji)
+        uklad_pozycji.addWidget(self._etykieta_panstwa_oss)
         uklad_pozycji.addWidget(self._tabela_pozycji)
         grupa_pozycje.setLayout(uklad_pozycji)
 
@@ -566,6 +595,20 @@ class KreatorFakturyDialog(QDialog):
         uklad_checkbox.setContentsMargins(0, 0, 0, 0)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_ZAL15, opakowanie)
 
+        # Oznaczenie OSS startuje puste: rodzaj i stawka państwa to wybór człowieka, nie wartość domyślna.
+        combo_oss = QComboBox()
+        for rodzaj in _RODZAJE_OSS_OKNA:
+            combo_oss.addItem(rodzaj or "wybierz", rodzaj)
+        self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_OSS_RODZAJ, combo_oss)
+        self._tabela_pozycji.setItem(wiersz, _INDEKS_OSS_STAWKA, QTableWidgetItem(""))
+        self._tabela_pozycji.setItem(wiersz, _INDEKS_OSS_ZRODLO, QTableWidgetItem(""))
+
+    def _odswiez_panstwo_oss(self) -> None:
+        kod = self._pole_kraj_nabywcy.text().strip() or "nie podano"
+        self._etykieta_panstwa_oss.setText(
+            f"Państwo konsumenta w pozycjach OSS: {kod} (kraj nabywcy z nagłówka)."
+        )
+
     def _poszerz_kolumne_stawki(self, combo: QComboBox) -> None:
         """Kolumna stawki VAT mieści całą listę rozwijaną ze strzałką.
 
@@ -584,7 +627,14 @@ class KreatorFakturyDialog(QDialog):
             self._tabela_pozycji.removeRow(wiersz)
 
     def _wstaw_wiersz_pozycji(
-        self, nazwa: str, ilosc: str, jm: str, cena_netto: str, stawka_vat: str, zalacznik_15: bool
+        self,
+        nazwa: str,
+        ilosc: str,
+        jm: str,
+        cena_netto: str,
+        stawka_vat: str,
+        zalacznik_15: bool,
+        oss: OssPozycja | None,
     ) -> None:
         self._dodaj_pozycje()
         wiersz = self._tabela_pozycji.rowCount() - 1
@@ -614,6 +664,20 @@ class KreatorFakturyDialog(QDialog):
             _OpakowanieZaznaczenia, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_ZAL15)
         )
         opakowanie.checkbox.setChecked(zalacznik_15)
+        # Wznowienie szkicu przywraca oznaczenie OSS, bo bez niego wiersz wyszedłby jako poza OSS.
+        item_oss_stawka = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_STAWKA)
+        item_oss_zrodlo = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_ZRODLO)
+        assert item_oss_stawka is not None
+        assert item_oss_zrodlo is not None
+        combo_oss = cast(QComboBox, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_OSS_RODZAJ))
+        if oss is None:
+            combo_oss.setCurrentIndex(0)
+            return
+        combo_oss.setCurrentIndex(_RODZAJE_OSS_OKNA.index(oss.rodzaj))
+        if oss.stawka_panstwa is not None:
+            item_oss_stawka.setText(str(oss.stawka_panstwa).replace(".", ","))
+        if oss.zrodlo is not None:
+            item_oss_zrodlo.setText(oss.zrodlo)
 
     def _zbierz_pozycje(self) -> tuple[PozycjaFaktury, ...]:
         """Wiersze tabeli jako napisy -> pozycje, przez funkcję wspólną
@@ -647,6 +711,11 @@ class KreatorFakturyDialog(QDialog):
             opakowanie = cast(
                 _OpakowanieZaznaczenia, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_ZAL15)
             )
+            combo_oss = cast(QComboBox, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_OSS_RODZAJ))
+            item_oss_stawka = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_STAWKA)
+            item_oss_zrodlo = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_ZRODLO)
+            assert item_oss_stawka is not None
+            assert item_oss_zrodlo is not None
             wiersze.append(
                 WierszPozycji(
                     nazwa=item_nazwa.text(),
@@ -655,6 +724,9 @@ class KreatorFakturyDialog(QDialog):
                     cena_netto=item_cena.text(),
                     stawka_vat=combo.currentText(),
                     zalacznik_15=opakowanie.checkbox.isChecked(),
+                    oss_rodzaj=combo_oss.currentData() or "",
+                    oss_stawka_panstwa=item_oss_stawka.text(),
+                    oss_zrodlo_stawki=item_oss_zrodlo.text(),
                 )
             )
         return wiersze
@@ -733,6 +805,7 @@ class KreatorFakturyDialog(QDialog):
                     str(pozycja.cena_netto).replace(".", ","),
                     pozycja.stawka_vat,
                     pozycja.zalacznik_15,
+                    pozycja.oss,
                 )
 
     # --- sprawdzenie NIP ---

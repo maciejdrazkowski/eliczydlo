@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 from eliczydlo.bledy import BladFormularzaFakturyError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.oss.model import OssPozycja
 from eliczydlo.faktury.model import (
     DaneFaktury,
     KursNbp,
@@ -91,6 +92,11 @@ class WierszPozycji:
     cena_netto: str
     stawka_vat: str
     zalacznik_15: bool | str | None = None
+    #: Oznaczenie OSS (`wsto`, `tbe`, `poza_oss`) i stawka państwa konsumenta ze źródłem, jak
+    #: wpisane. Puste trzy pola to pozycja poza OSS; stawka bez rodzaju to odmowa.
+    oss_rodzaj: str | None = None
+    oss_stawka_panstwa: str | None = None
+    oss_zrodlo_stawki: str | None = None
 
 
 @dataclass(frozen=True)
@@ -243,8 +249,12 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
 def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
     """Wiersz formularza, którego nikt nie ruszył: bez nazwy i bez ceny
     (puste albo zero). Ilość, jednostka i stawka mają wartości startowe,
-    więc o pustości nie rozstrzygają."""
+    więc o pustości nie rozstrzygają. Oznaczenie OSS też nie: wiersz z rodzajem
+    sprzedaży bez nazwy i ceny to odmowa, a nie pominięcie."""
     if wiersz.nazwa.strip():
+        return False
+    pola_oss = (wiersz.oss_rodzaj, wiersz.oss_stawka_panstwa, wiersz.oss_zrodlo_stawki)
+    if any(_napis_lub_brak(pole) is not None for pole in pola_oss):
         return False
     cena = wiersz.cena_netto.strip()
     if not cena:
@@ -253,6 +263,28 @@ def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
         return parsuj_kwote(cena) == 0
     except NieprawidloweDaneError:
         return False
+
+
+def _oss_pozycji(wiersz: WierszPozycji, *, pozycja: int) -> OssPozycja | None:
+    """Oznaczenie OSS z trzech pól wiersza. Brak wszystkich to pozycja poza OSS (`None`).
+    Stawka albo źródło bez rodzaju to odmowa, nie zgadywanie rodzaju."""
+    rodzaj = _napis_lub_brak(wiersz.oss_rodzaj)
+    stawka = _napis_lub_brak(wiersz.oss_stawka_panstwa)
+    zrodlo = _napis_lub_brak(wiersz.oss_zrodlo_stawki)
+    if rodzaj is None:
+        if stawka is not None or zrodlo is not None:
+            raise BladFormularzaFakturyError(
+                "oss", "stawka państwa albo źródło bez rodzaju sprzedaży (wsto, tbe, poza_oss).", pozycja=pozycja
+            )
+        return None
+    try:
+        return OssPozycja(
+            rodzaj=rodzaj,
+            stawka_panstwa=None if stawka is None else _liczba("stawka państwa", stawka, pozycja=pozycja),
+            zrodlo=None if zrodlo is None else _tekst("źródło stawki", zrodlo, maks=_MAKS_512, pozycja=pozycja),
+        )
+    except ValueError as e:
+        raise BladFormularzaFakturyError("oss", str(e), pozycja=pozycja) from e
 
 
 def pozycje_z_wierszy(
@@ -276,6 +308,7 @@ def pozycje_z_wierszy(
         ilosc = _liczba("ilość", wiersz.ilosc, pozycja=numer)
         cena = _liczba("cena netto", wiersz.cena_netto, pozycja=numer)
         zalacznik = _zalacznik_15(wiersz.zalacznik_15, pozycja=numer)
+        oss = _oss_pozycji(wiersz, pozycja=numer)
         try:
             pozycje.append(
                 PozycjaFaktury(
@@ -285,6 +318,7 @@ def pozycje_z_wierszy(
                     cena_netto=cena,
                     stawka_vat=wiersz.stawka_vat,
                     zalacznik_15=zalacznik,
+                    oss=oss,
                 )
             )
         except ValueError as e:
