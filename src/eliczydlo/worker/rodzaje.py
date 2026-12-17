@@ -18,6 +18,7 @@ from eliczydlo.klienci import polecenia
 ADAPTERY: dict[str, str] = {
     "ksef_pull": "wykonaj_ksef_pull",
     "ksef_dosylka": "wykonaj_ksef_dosylke",
+    "ksef_identyfikator_zbiorczy": "wykonaj_ksef_identyfikator_zbiorczy",
     "faktura_wystaw": "wystaw_fakture_z_formularza",
     "faktura_wystaw_z_planu": "wystaw_fakture_z_planu",
     "faktura_wznow_planu": "wznow_plan_faktury",

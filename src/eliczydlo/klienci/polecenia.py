@@ -184,6 +184,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import mail as uslugi_mail
+from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import teka as uslugi_teka
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
@@ -1838,6 +1839,27 @@ def wykonaj_ksef_pull(
     przez `klienci.sesja.otworz_baze`)."""
     return uslugi_ksef.pull_i_zapisz(
         cfg, conn, kontekst=kontekst, srodowisko=srodowisko, od_daty=od_daty, http=client
+    )
+
+
+def wykonaj_ksef_identyfikator_zbiorczy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktury_zakupu_ids: tuple[int, ...],
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> WygenerowanyIdentyfikator:
+    """Identyfikator zbiorczy KSeF dla faktur zakupu jednego dostawcy: ta sama usługa co
+    `ksef identyfikator-zbiorczy`, okno i strona. `None` znaczy środowisko domyślne z configu."""
+    return uslugi_ksef.generuj_identyfikator_zbiorczy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktury_zakupu_ids=faktury_zakupu_ids,
+        srodowisko=srodowisko,
+        http=http,
     )
 
 

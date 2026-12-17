@@ -29,7 +29,9 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kontrahenci.gus import SRODOWISKA
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from eliczydlo.web.trasy.faktury_sprzedaz import fraza_wysylki
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.operacje import sprawdz_token
 from eliczydlo.web.trasy.zadania import fragment_zadania
@@ -155,6 +157,8 @@ def kontrahenci(request: Request) -> Response:
             "token_vies": operacje.nowy_token(),
             "token_zaw_nr": operacje.nowy_token(),
             "token_zaplata": operacje.nowy_token(),
+            "token_identyfikator": operacje.nowy_token(),
+            "fraza_identyfikator": fraza_wysylki(srodowisko_ksef(kon.sesja, kon.cfg), kon.cfg.firma_nip),
         },
     )
 
@@ -350,6 +354,36 @@ def zapisz_zaplate_bez_rachunku(
             kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan)
+
+
+@router.post("/kontrahenci/identyfikator-zbiorczy")
+def identyfikator_zbiorczy(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktury: list[str] = Form([]),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Identyfikator zbiorczy KSeF dla zaznaczonych faktur zakupu jednego dostawcy. To wysyłka
+    do KSeF, więc idzie ZLECENIEM workerowi (rodzaj `ksef_identyfikator_zbiorczy`). Środowisko
+    bierze trasa z sesji, a potwierdzenie sprawdza PRZED kolejką. Faktury od różnych dostawców
+    worker odrzuca przed wywołaniem API."""
+    token = sprawdz_token(token_operacji)
+    ids = [liczba_calkowita(f, "faktura") for f in faktury]
+    with otworz(request, EKRAN) as kon:
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+        sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, kon.cfg.firma_nip))
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_identyfikator_zbiorczy",
+                {"faktury_zakupu_ids": ids, "srodowisko": srodowisko},
+                kontekst=kon.kontekst(f"strona: identyfikator zbiorczy KSeF dla {len(ids)} faktur ({srodowisko})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.get("/kontrahenci/komunikat-kosztu")
