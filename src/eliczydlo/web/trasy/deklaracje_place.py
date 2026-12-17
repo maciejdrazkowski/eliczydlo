@@ -135,6 +135,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "rok": rok.strip(),
             "rok_ok": rok_ok,
             "stawka_dywidendy": rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, kon.teraz.date()),
+            "dzien_zaliczki_pit4": rejestr_regul.liczba_tekst(rejestr_regul.PIT4_DZIEN_ZALICZKI, kon.teraz.date()),
             "stawka_odsetek": rejestr_regul.procent_tekst(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, kon.teraz.date()),
             "stawka_pcc_pozyczki": rejestr_regul.procent_tekst(rejestr_regul.PCC_POZYCZKA_STAWKA, kon.teraz.date()),
             "kolumny_pit8ar": KOLUMNY_PIT8AR,

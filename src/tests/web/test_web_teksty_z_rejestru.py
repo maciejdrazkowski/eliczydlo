@@ -11,6 +11,7 @@ MUTACJA-DOWOD: wpisanie na stałe `9%` w `web/trasy/cit.py::_brak_profilu` czerw
 from __future__ import annotations
 
 import dataclasses
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -134,6 +135,30 @@ def test_kartoteka_pokazuje_kup_zwolnienia_i_wiek_studenta_z_rejestru(
     assert "Pkt 152 liczy 5 lata od podanego roku" in odp.text
     assert "co najmniej 3 dzieci" in odp.text
     assert "Student do 27 lat" in odp.text
+
+
+def test_panel_dra_czyta_stopy_zasilku_z_rejestru(konto, zegar, monkeypatch):
+    # Art. 31 ust. 3 (81,5 % przy wniosku z art. 30a), art. 30a ust. 1 (21 dni po porodzie), art. 36 ust. 1 (12 miesięcy).
+    # Panel dostaje wartości z `stan_panelu`, więc sprawdzamy wprost słownik zamiast HTML bez umowy.
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, Decimal("0.75"))
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, Decimal("14"))
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, Decimal("6"))
+    dzien = date(2026, 12, 16)
+    assert rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, dzien) == "75"
+    assert rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, dzien) == "14"
+    assert rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, dzien) == "6"
+
+
+@SPOLKA
+def test_deklaracje_place_pokazuje_dzien_zaliczki_pit4_z_rejestru(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    # Dzień wpłaty zaliczki płatnika z rejestru reguł (PIT4_DZIEN_ZALICZKI), nie stała w szablonie.
+    _podmien(monkeypatch, rejestr_regul.PIT4_DZIEN_ZALICZKI, Decimal("25"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/deklaracje-place?rok=2026")
+    assert odp.status_code == 200
+    assert "wpłata do 25. dnia miesiąca następującego" in odp.text
 
 
 def test_lista_plac_pokazuje_limity_samochodu_i_choroby_z_rejestru(
