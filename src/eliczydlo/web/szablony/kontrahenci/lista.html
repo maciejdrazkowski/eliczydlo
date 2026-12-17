@@ -82,6 +82,9 @@
 <section aria-labelledby="naglowek-do-zaplaty">
   <div class="karta-naglowek"><h2 id="naglowek-do-zaplaty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#karta"/></svg>Do zapłaty — rachunki do sprawdzenia</h2></div>
   <p class="przytlumiony">Faktury powyżej {{ prog_mpp }} zł, dla których nie ma jeszcze potwierdzenia rachunku w wykazie MF. Zapłata na rachunek spoza wykazu wyklucza wydatek z kosztów uzyskania przychodu.</p>
+  {% for z in zbiorcze_do_zaplaty %}
+  <p class="przelew-zbiorczy">Przelew za wszystkie faktury z listy od dostawcy NIP {{ z.nip }}: tytuł „{{ z.tytul }}”. {{ z.zdanie }}</p>
+  {% endfor %}
   {% if do_zaplaty %}
   <div class="tabela-przewijana">
     <table class="tabela" id="do-zaplaty">
