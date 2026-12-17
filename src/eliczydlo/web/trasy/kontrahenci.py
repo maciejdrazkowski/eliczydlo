@@ -109,6 +109,7 @@ def kontrahenci(request: Request) -> Response:
                 "wystawiona": p.faktura.data_wystawienia,
                 "tytul": p.tytul_przelewu or "brak numeru KSeF: tytuł bez numeru KSeF",
                 "mpp": p.komunikat_mpp or "",
+                "art108g": p.obowiazek_108g.zdanie,
                 "token": operacje.nowy_token(),
             }
             for p in do_zaplaty

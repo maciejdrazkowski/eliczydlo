@@ -430,6 +430,85 @@ def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM kontrahent_powiazany") == [(0,)]
 
 
+_POSTEPOWANIE = {
+    "rodzaj": "kontrola",
+    "organ": "Urząd Skarbowy testowy",
+    "podatek": "VAT",
+    "okres_od": "2026-09",
+    "okres_do": "2026-09",
+    "data_wszczecia": "2027-03-01",
+}
+
+
+@pokrywa_mutacje("zapisz_postepowanie_podatkowe")
+def test_kontrola_ze_strony_zapisuje_wiersz_slad_i_pokazuje_ja_na_stronie(klient, konto, csrf_sesji, ustawienia):
+    """Art. 81b § 1 pkt 1 Ordynacji: wpis kontroli zostaje w tabeli i w dzienniku, a strona go pokazuje."""
+    odp = klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+    )
+    assert odp.status_code == 200 and "Zapisano kontrolę albo postępowanie nr 1." in odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT rodzaj, podatek, okres_od, okres_do, data_wszczecia FROM postepowanie_podatkowe",
+    ) == [("kontrola", "VAT", "2026-09", "2026-09", "2027-03-01")]
+    assert liczba_dziennika(ustawienia, "postepowanie_dodane") == 1
+    assert "Urząd Skarbowy testowy" in klient.get("/profile-podatkowe").text
+
+
+@pokrywa_mutacje("zapisz_postepowanie_podatkowe")
+def test_postepowanie_z_zlym_formatem_daty_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    dane = {**_POSTEPOWANIE, "data_wszczecia": "1.03.2027"}
+    odp = klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **dane},
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM postepowanie_podatkowe") == [(0,)]
+
+
+@pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
+def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+    )
+    odp = klient.post(
+        "/profile-podatkowe/postepowanie/zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "data_zakonczenia": "2027-04-30",
+            "decyzja": "nie",
+        },
+    )
+    assert odp.status_code == 200 and "Zakończono wpis nr 1 z dnia 2027-04-30." in odp.text
+    assert wiersze(ustawienia, "SELECT data_zakonczenia, decyzja FROM postepowanie_podatkowe") == [("2027-04-30", 0)]
+    assert liczba_dziennika(ustawienia, "postepowanie_zakonczone") == 1
+
+
+@pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
+def test_zakonczenie_bez_odpowiedzi_o_decyzji_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+    )
+    odp = klient.post(
+        "/profile-podatkowe/postepowanie/zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "data_zakonczenia": "2027-04-30",
+            "decyzja": "",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert "Uzupełnij: decyzja." in odp.text
+    assert wiersze(ustawienia, "SELECT data_zakonczenia FROM postepowanie_podatkowe") == [(None,)]
+
+
 def test_zawieszenie_najkrotsze_dni_na_stronie_z_rejestru(klient, konto, csrf_sesji, monkeypatch):
     from dataclasses import replace
     from decimal import Decimal
@@ -445,3 +524,54 @@ def test_zawieszenie_najkrotsze_dni_na_stronie_z_rejestru(klient, konto, csrf_se
     strona = klient.get("/profile-podatkowe")
 
     assert "najkrótsze 45 dni (albo cały luty" in strona.text
+
+
+@pokrywa_mutacje("zapisz_doreczenie_postepowania")
+def test_doreczenie_119g_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, ustawienia):
+    """Art. 81b § 1a: data doręczenia zawiadomienia z art. 200 § 3 zapisuje się na stronie i w dzienniku."""
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
+    )
+    odp = klient.post(
+        "/profile-podatkowe/postepowanie/doreczenie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "data_doreczenia": "2027-03-10",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano doręczenie zawiadomienia dla wpisu nr 1 z dnia 2027-03-10." in odp.text
+    assert wiersze(ustawienia, "SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe") == [("2027-03-10",)]
+    assert liczba_dziennika(ustawienia, "postepowanie_doreczenie") == 1
+
+
+def test_formularz_doreczenia_pokazuje_sie_tylko_dla_119g_bez_daty(klient, konto, csrf_sesji, ustawienia):
+    etykieta = "Wpis z art. 119g bez daty doręczenia"
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+    )
+    assert etykieta not in klient.get("/profile-podatkowe").text
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
+    )
+    strona = klient.get("/profile-podatkowe").text
+    assert etykieta in strona
+
+
+@pokrywa_mutacje("zapisz_doreczenie_postepowania")
+def test_doreczenie_z_zlym_formatem_daty_odmawia_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
+    )
+    odp = klient.post(
+        "/profile-podatkowe/postepowanie/doreczenie",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1", "data_doreczenia": "10.03.2027"},
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe") == [(None,)]

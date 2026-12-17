@@ -16,6 +16,7 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QLabel, QTableWidget
 
+from eliczydlo.bank.dopasowanie import Obowiazek108g
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
 from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia, PlatnoscDoZaplaty
@@ -35,6 +36,7 @@ def _platnosc(numer: str, nr_ksef: str, zbiorczy: TytulZbiorczy | None) -> Platn
         faktura=faktura,
         tytul_przelewu=f"Za fakturę {numer}; nr KSeF {nr_ksef}",
         komunikat_mpp=None,
+        obowiazek_108g=Obowiazek108g(stan="tak", powod="nabywca i dostawca są czynnymi podatnikami VAT"),
         przelew_zbiorczy=zbiorczy,
     )
 

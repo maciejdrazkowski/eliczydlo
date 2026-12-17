@@ -20,11 +20,10 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 GROSZ = Decimal("0.01")
-#: § 19 ust. 2: wynik dzieli się przez 12 (miesięcy w roku).
-MIESIECY_WSPOLCZYNNIKA = 12
 
 
 def dni_robocze_roku(rok: int) -> int:
@@ -49,7 +48,8 @@ def wspolczynnik_ekwiwalentu(rok: int, wymiar_etatu: Decimal) -> Decimal:
             f"Wymiar etatu {wymiar_etatu} nie mieści się w przedziale (0, 1]: współczynnik nie do policzenia.",
             kod="place.wymiar",
         )
-    return Decimal(dni_robocze_roku(rok)) / Decimal(MIESIECY_WSPOLCZYNNIKA) * wymiar_etatu
+    dzielnik = rejestr_regul.wartosc(rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA, date(rok, 1, 1))
+    return Decimal(dni_robocze_roku(rok)) / dzielnik * wymiar_etatu
 
 
 def ekwiwalent_za_dni(suma_wynagrodzen: Decimal, wspolczynnik: Decimal, dni: int) -> Decimal:

@@ -12,7 +12,7 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
   sprawozdania ani uproszczeń za jednostkę. Zmiana wchodzi od pierwszego dnia roku obrotowego
   (UoR art. 8 ust. 2). Amortyzacja bilansowa spółki kapitałowej może być tylko własna (UoR art. 32
   ust. 8 pkt 2).
-- `zamkniecie.py`: zamknięcie okresu z pieczęcią, która zapisuje politykę, na którą liczono wynik.
+- `zamkniecie.py`: zamknięcie okresu z pieczęcią, która zapisuje politykę, na którą liczono wynik. Rozliczenie wyniku (`rozlicz_wynik`) przyjmuje tylko konto 820 albo 801 (`KONTA_PODZIALU_WYNIKU`); inne konto to odmowa `ksiegi.konto_podzialu_wyniku` przed dekretem.
 - `sprawozdanie.py`: bilans i RZiS; wariant RZiS i załącznik biorą się z polityki, nie z argumentu.
 
 ## Kto wywołuje politykę
@@ -22,6 +22,13 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
   przechodzą przez `uslugi/ksiegi.py`.
 - Wiersz poleceń `ksiegi polityka ustal` i `ksiegi polityka pokaz` wywołuje `uslugi/ksiegi.py`
   wprost. Wszystkie trzy drogi zapisują ten sam wiersz i pokazują tę samą odmowę.
+
+## Kto wywołuje okres obrotowy
+
+- Okno (ekran Zamknięcia, sekcja tylko dla ksiąg handlowych) i strona wołają `klienci/polecenia.py`
+  (`otworz_okres_obrotowy`, `zamknij_okres`, `rozlicz_wynik_finansowy`), a te `uslugi/ksiegi.py`.
+  Wiersz poleceń `ksiegi okres otworz`, `ksiegi zamknij` i `ksiegi wynik-rozlicz` woła te same funkcje.
+- Zamknięcie okresu jest na liście potwierdzeń `klienci/zdalne.py`, bo pieczęć i blokada są nieodwracalne.
 
 ## Różnica kursowa przy zapłacie zobowiązania (art. 15a CIT)
 

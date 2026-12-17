@@ -60,6 +60,9 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
+            # Wczytany config dostaje ścieżki z domyślnymi wartościami; ta konfiguracja składana wprost musi je mieć sama,
+            # bo zgłoszenia ZWUA sprawdzają katalog eksportu (`[sciezki] eksport`).
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {
                 "imie": "Jan",
