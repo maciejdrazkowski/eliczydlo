@@ -58,9 +58,7 @@
     <label for="leasing_kategoria">Kategoria samochodu</label>
     <select id="leasing_kategoria" name="leasing_kategoria">
       <option value="" selected>— brak —</option>
-      <option value="a">a: 225 000 zł (także pojazd elektryczny i wodorowy)</option>
-      <option value="b">b: 150 000 zł (emisja CO2 poniżej 50 g/km)</option>
-      <option value="c">c: 100 000 zł (emisja CO2 od 50 g/km)</option>
+      {% for kategoria, etykieta in limity_samochodu %}<option value="{{ kategoria }}">{{ etykieta }}</option>{% endfor %}
     </select>
     <label for="leasing_czesc">Część opłaty objęta limitem (zł)</label>
     <input type="text" id="leasing_czesc" name="leasing_czesc_objeta_limitem" inputmode="decimal" placeholder="np. 3000">
@@ -127,6 +125,21 @@
   <div id="wynik-reprezentacja" aria-live="polite"></div>
 </section>
 {% endif %}
+
+<section>
+  <h3>Zapłata na metodzie kasowej</h3>
+  <p class="przytlumiony">Zapłata spoza wyciągu za zakup, gdy nabywca rozlicza go na metodzie kasowej (art. 86 ust. 10e ustawy o VAT). Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama. Żadne pole nie ma wartości domyślnej.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/zaplata-kasowa" hx-post="/faktury-zakup/{{ f.id }}/zaplata-kasowa" hx-target="#wynik-zaplata-kasowa">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zaplata_kasowa }}">
+    <label for="zz_data">Dzień zapłaty</label>
+    <input type="date" id="zz_data" name="data_zaplaty" required>
+    <label for="zz_kwota">Kwota brutto w zł</label>
+    <input type="text" id="zz_kwota" name="kwota" inputmode="decimal" required>
+    <button type="submit">Zapisz zapłatę</button>
+  </form>
+  <div id="wynik-zaplata-kasowa" aria-live="polite"></div>
+</section>
 
 {% if f.pominieta %}
 <section>

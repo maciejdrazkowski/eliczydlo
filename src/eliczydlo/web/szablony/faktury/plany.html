@@ -119,4 +119,138 @@
   przygotowuje formularz powyżej albo wiersz poleceń.</p>
   {% endif %}
 </section>
+
+<section aria-labelledby="naglowek-pozycje">
+  <div class="karta-naglowek"><h2 id="naglowek-pozycje">Kartoteka pozycji</h2></div>
+  <p class="przytlumiony">Definicje pozycji, z których kładzie się faktury. Cena zmienia tylko definicję, a wycofana pozycja przestaje być proponowana. Faktury już wystawione nie zmieniają się.</p>
+  {% if pozycje %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="pozycje">
+      <thead><tr><th scope="col">Nr</th><th scope="col">Nazwa</th><th scope="col">JM</th><th scope="col">Cena netto</th><th scope="col">VAT</th><th scope="col">Stan</th></tr></thead>
+      <tbody>
+      {% for p in pozycje %}
+        <tr>
+          <td data-label="Nr">{{ p.id }}</td>
+          <td data-label="Nazwa">{{ p.nazwa }}</td>
+          <td data-label="JM">{{ p.jm }}</td>
+          <td data-label="Cena netto">
+            <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/cena" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/cena" hx-target="#pozycja-wynik-{{ p.id }}" class="w-wierszu">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ p.token }}">
+              <input type="text" name="cena_netto" value="{{ p.cena }}" inputmode="decimal" autocomplete="off">
+              <button type="submit" class="drugorzedny">Zmień cenę</button>
+            </form>
+          </td>
+          <td data-label="VAT">{{ p.stawka }}</td>
+          <td data-label="Stan">
+            <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/stan" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/stan" hx-target="#pozycja-wynik-{{ p.id }}">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ p.token }}">
+              {% if p.aktywna %}<input type="hidden" name="aktywna" value="0"><button type="submit" class="drugorzedny">Dezaktywuj</button>{% else %}<input type="hidden" name="aktywna" value="1"><button type="submit">Aktywuj</button>{% endif %}
+            </form>
+            <div id="pozycja-wynik-{{ p.id }}" aria-live="polite"></div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan">Kartoteka pozycji jest pusta.</p>
+  {% endif %}
+  <form method="post" action="/faktury-sprzedaz/pozycje/dodaj" hx-post="/faktury-sprzedaz/pozycje/dodaj" hx-target="#pozycja-dodana">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pozycja_dodaj }}">
+    <label for="poz-nazwa">Nazwa</label>
+    <input type="text" id="poz-nazwa" name="nazwa" autocomplete="off" required>
+    <label for="poz-jm">Jednostka miary</label>
+    <input type="text" id="poz-jm" name="jm" autocomplete="off" required>
+    <label for="poz-cena">Cena netto</label>
+    <input type="text" id="poz-cena" name="cena_netto" inputmode="decimal" autocomplete="off" required>
+    <label for="poz-vat">Stawka VAT</label>
+    <input type="text" id="poz-vat" name="stawka_vat" autocomplete="off" required>
+    <label><input type="checkbox" name="zalacznik_15" value="1"> Pozycja z załącznika nr 15</label>
+    <button type="submit">Dodaj pozycję</button>
+  </form>
+  <div id="pozycja-dodana" aria-live="polite"></div>
+</section>
+
+<section aria-labelledby="naglowek-szablony">
+  <div class="karta-naglowek"><h2 id="naglowek-szablony">Szablony faktur cyklicznych</h2></div>
+  <p class="przytlumiony">Zatrzymany szablon zostaje w programie, ale nie tworzy nowych planów. Wznowienie przywraca go do użycia. Ta sama usługa co `faktury cykliczne zatrzymaj|wznow`.</p>
+  <form method="post" action="/faktury-sprzedaz/szablony" hx-post="/faktury-sprzedaz/szablony" hx-target="#szablon-dodany">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_szablon_dodaj }}">
+    <label for="sz-nazwa">Nazwa szablonu</label>
+    <input type="text" id="sz-nazwa" name="nazwa" autocomplete="off" required>
+    <label for="sz-nip">NIP nabywcy</label>
+    <input type="text" id="sz-nip" name="nabywca_nip" inputmode="numeric" autocomplete="off" required>
+    <label for="sz-nab">Nazwa nabywcy</label>
+    <input type="text" id="sz-nab" name="nabywca_nazwa" autocomplete="off" required>
+    <label for="sz-nab1">Adres nabywcy, wiersz 1</label>
+    <input type="text" id="sz-nab1" name="nabywca_adres_l1" autocomplete="off" required>
+    <label for="sz-nab2">Adres nabywcy, wiersz 2</label>
+    <input type="text" id="sz-nab2" name="nabywca_adres_l2" autocomplete="off" required>
+    <label for="sz-vat">Tryb VAT</label>
+    <input type="text" id="sz-vat" name="tryb_vat" autocomplete="off" required>
+    <label for="sz-miej">Miejsce wystawienia</label>
+    <input type="text" id="sz-miej" name="miejsce_wystawienia" autocomplete="off" required>
+    <label for="sz-spr1">Adres sprzedawcy, wiersz 1</label>
+    <input type="text" id="sz-spr1" name="sprzedawca_adres_l1" autocomplete="off" required>
+    <label for="sz-spr2">Adres sprzedawcy, wiersz 2</label>
+    <input type="text" id="sz-spr2" name="sprzedawca_adres_l2" autocomplete="off" required>
+    <label for="sz-termin">Termin płatności (dni)</label>
+    <input type="text" id="sz-termin" name="termin_platnosci_dni" inputmode="numeric" autocomplete="off">
+    <label for="sz-co">Co ile miesięcy</label>
+    <input type="text" id="sz-co" name="co_ile_miesiecy" inputmode="numeric" autocomplete="off" required>
+    <label for="sz-dzien">Dzień wystawienia</label>
+    <input type="text" id="sz-dzien" name="dzien_wystawienia" inputmode="numeric" autocomplete="off" required>
+    <label for="sz-od">Pierwszy plan od (RRRR-MM-DD)</label>
+    <input type="text" id="sz-od" name="od" autocomplete="off" placeholder="RRRR-MM-DD" required>
+    <label for="sz-pnazwa">Pozycja: nazwa</label>
+    <input type="text" id="sz-pnazwa" name="pozycja_nazwa" autocomplete="off" required>
+    <label for="sz-pjm">Pozycja: jednostka miary</label>
+    <input type="text" id="sz-pjm" name="pozycja_jm" autocomplete="off" required>
+    <label for="sz-pcena">Pozycja: cena netto</label>
+    <input type="text" id="sz-pcena" name="pozycja_cena_netto" inputmode="decimal" autocomplete="off" required>
+    <label for="sz-pvat">Pozycja: stawka VAT</label>
+    <input type="text" id="sz-pvat" name="pozycja_stawka_vat" autocomplete="off" required>
+    <button type="submit">Dodaj szablon</button>
+  </form>
+  <div id="szablon-dodany" aria-live="polite"></div>
+  {% if szablony %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="szablony">
+      <thead><tr><th scope="col">Nr</th><th scope="col">Nazwa</th><th scope="col">Stan</th><th scope="col">Akcja</th></tr></thead>
+      <tbody>
+      {% for s in szablony %}
+        <tr>
+          <td data-label="Nr">{{ s.id }}</td>
+          <td data-label="Nazwa">{{ s.nazwa }}</td>
+          <td data-label="Stan">{{ s.stan }}</td>
+          <td data-label="Akcja">
+            {% if s.stan == "aktywny" %}
+            <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/zatrzymaj" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/zatrzymaj" hx-target="#szablon-wynik-{{ s.id }}">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ s.token }}">
+              <button type="submit" class="drugorzedny">Zatrzymaj</button>
+            </form>
+            {% else %}
+            <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/wznow" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/wznow" hx-target="#szablon-wynik-{{ s.id }}">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ s.token }}">
+              <button type="submit">Wznów</button>
+            </form>
+            {% endif %}
+            <div id="szablon-wynik-{{ s.id }}" aria-live="polite"></div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan">Brak szablonów cyklicznych.</p>
+  {% endif %}
+</section>
 {% endblock %}

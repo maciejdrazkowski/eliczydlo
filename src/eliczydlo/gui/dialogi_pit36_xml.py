@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
 _POL_XML_PIT36 = "podatki_pit36_xml"
 _POL_DANE_PIT36 = "podatki_pit36_dane"
+_POL_WYDRUK_PIT36 = "podatki_pit36_wydruk"
 _POL_ULGI_LISTA = "podatki_pit36_ulgi_lista"
 _POL_ULGA_DODAJ = "podatki_pit36_ulga_dodaj"
 _POL_ULGA_USUN = "podatki_pit36_ulga_usun"
@@ -274,12 +275,15 @@ class PanelXmlPit36(QGroupBox):
         self._przycisk.setObjectName("pit36_xml_przycisk")
         self._przycisk_dane = QPushButton("Dane zeznania PIT-36…")
         self._przycisk_dane.setObjectName("pit36_dane_przycisk")
+        self._przycisk_wydruk = QPushButton("Wydruk PIT-36 (.md)")
+        self._przycisk_wydruk.setObjectName("pit36_wydruk_przycisk")
 
         uklad_akcji = QHBoxLayout()
         uklad_akcji.addWidget(QLabel("Rok:"))
         uklad_akcji.addWidget(self._selektor_rok)
         uklad_akcji.addWidget(self._przycisk_dane)
         uklad_akcji.addWidget(self._przycisk)
+        uklad_akcji.addWidget(self._przycisk_wydruk)
         uklad_akcji.addStretch()
 
         self._komunikat = QLabel(_ZDANIE_PUSTE)
@@ -329,6 +333,7 @@ class PanelXmlPit36(QGroupBox):
         self._pokaz_wynik(False)
 
         self._przycisk.clicked.connect(self._zapisz_plik)
+        self._przycisk_wydruk.clicked.connect(self._zapisz_wydruk)
         self._przycisk_dane.clicked.connect(self._zapisz_dane)
         self._przycisk_ulga_dodaj.clicked.connect(self._dodaj_ulge)
         self._przycisk_ulga_usun.clicked.connect(self._usun_ulge)
@@ -336,6 +341,7 @@ class PanelXmlPit36(QGroupBox):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_XML_PIT36, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DANE_PIT36, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WYDRUK_PIT36, self._blad_wydruku)
         for id_polecenia in (_POL_ULGI_LISTA, _POL_ULGA_DODAJ, _POL_ULGA_USUN):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad_ulg)
 
@@ -346,6 +352,7 @@ class PanelXmlPit36(QGroupBox):
         self._wydruk.clear()
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(True)
+        self._przycisk_wydruk.setEnabled(True)
         self._przycisk_dane.setEnabled(True)
         self._tabela_ulg.setRowCount(0)
         self._komunikat_ulg.setText(_ZDANIE_ULGI_PUSTE)
@@ -375,6 +382,17 @@ class PanelXmlPit36(QGroupBox):
             opis=f"Plik XML zeznania PIT-36 za {rok}",
         )
 
+    def _zapisz_wydruk(self) -> None:
+        rok = self._selektor_rok.value()
+        self._przycisk_wydruk.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYDRUK_PIT36,
+            polecenia.zapisz_wydruk_pit36,
+            rok,
+            opis=f"Wydruk PIT-36 za {rok}",
+        )
+
     def _zapisz_dane(self) -> None:
         rok = self._selektor_rok.value()
         dialog = DialogDanePit36(rok, parent=self)
@@ -400,6 +418,15 @@ class PanelXmlPit36(QGroupBox):
             self._przycisk_dane.setEnabled(True)
             self._komunikat.setText("Dane zeznania PIT-36 zapisane. Teraz można zapisać plik XML za rok.")
             return
+        if id_polecenia == _POL_WYDRUK_PIT36:
+            if not self._kontekst.przyjmij(id_polecenia):
+                return
+            self._przycisk_wydruk.setEnabled(True)
+            self._otworz_plik.ustaw_plik(None)
+            self._wydruk.clear()
+            self._komunikat.setText(f"Wydruk PIT-36 zapisany: {wynik}")
+            self._pokaz_wynik(False)
+            return
         if id_polecenia != _POL_XML_PIT36:
             return
         if not self._kontekst.przyjmij(id_polecenia):
@@ -410,6 +437,13 @@ class PanelXmlPit36(QGroupBox):
         self._otworz_plik.ustaw_plik(zeznanie.sciezka)
         self._wydruk.setPlainText(polecenia.wydruk_kontrolny_xml_pit36(zeznanie))
         self._pokaz_wynik(True)
+
+    def _blad_wydruku(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_wydruk.setEnabled(True)
+        self._komunikat.setText(f"Nie zapisano wydruku. {wyjatek}")
+        pokaz_blad_domenowy(self, wyjatek)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

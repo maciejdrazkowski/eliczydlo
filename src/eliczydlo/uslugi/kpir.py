@@ -832,6 +832,7 @@ def zaksieguj_przychod_i_eksportuj(
     nr_ksef: str | None = None,
     potwierdzono_9a: bool = False,
     zrodlo_id: int | None = None,
+    nr_dowodu: str | None = None,
 ) -> WynikZaksiegowaniaPrzychodu:
     """Kompozycja polecenia `kpir zaksieguj przychod` — NIE ta sama
     ścieżka co `uslugi.faktury.wystaw_i_zaksieguj` (tam eksport następuje
@@ -868,6 +869,7 @@ def zaksieguj_przychod_i_eksportuj(
             nr_ksef=nr_ksef,
             potwierdzono_9a=potwierdzono_9a,
             zrodlo_id=zrodlo_id,
+            nr_dowodu=nr_dowodu,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, rok)
     return WynikZaksiegowaniaPrzychodu(

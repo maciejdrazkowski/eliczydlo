@@ -23,6 +23,14 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
 - Wiersz poleceń `ksiegi polityka ustal` i `ksiegi polityka pokaz` wywołuje `uslugi/ksiegi.py`
   wprost. Wszystkie trzy drogi zapisują ten sam wiersz i pokazują tę samą odmowę.
 
+## Kto zmienia plan kont
+
+- Zasianie wzorca, dodanie konta, zamknięcie datą i znacznik JPK_KR: okno (`gui/screens/ksiegi_plan_kont.py`),
+  strona (`web/trasy/ksiegi_plan_kont.py`) i wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik`)
+  wołają `klienci/polecenia.py` (`zasiej_plan_kont`, `dodaj_konto`, `zamknij_konto`,
+  `ustaw_znacznik_jpk_kr`), a te przechodzą przez `uslugi/ksiegi.py`.
+- Zasianie działa tylko na pustym planie. Konto z zapisami nie znika: zamknięcie ustawia datę
+  ostatniego dnia użycia, a późniejszy dekret na nim odmawia.
 ## Kto wywołuje okres obrotowy
 
 - Okno (ekran Zamknięcia, sekcja tylko dla ksiąg handlowych) i strona wołają `klienci/polecenia.py`
@@ -72,3 +80,13 @@ Rozrachunek niesie termin płatności (`rozrachunek.termin`). Program liczy z ni
 90 dni dla ulgi na złe długi (art. 18f CIT, opisana w `podatki/README.md`) i
 pokazuje rozrachunki po terminie w Skrzynce pracy. Zapłata rozlicza rozrachunek
 przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo dekret).
+
+## Kto księguje dekret i bilans
+
+- Dekret, storno, bilans otwarcia i stawka amortyzacji bilansowej: okno (`gui/screens/ksiegi_dziennik.py`),
+  strona (`web/trasy/ksiegi_dziennik.py`) i wiersz poleceń (`ksiegi dekret ksieguj|storno`, `ksiegi bilans-otwarcia`,
+  `ksiegi amortyzacja stawka`) wołają `klienci/polecenia.py`, a te przechodzą przez `uslugi/ksiegi.py`.
+- Storno nie edytuje dekretu: zapisuje nowy dekret z kwotami ujemnymi po tych samych stronach. Dekret
+  niezbilansowany dostaje odmowę przed zapisem. Bilans otwarcia przyjmuje tylko pierwszy okres spółki.
+- Stawka amortyzacji bilansowej nie jest stawką podatkową. Program nie podstawia jednej za drugą.
+

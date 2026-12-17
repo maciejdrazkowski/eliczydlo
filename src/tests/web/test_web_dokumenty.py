@@ -268,3 +268,59 @@ def test_teka_zly_okres_to_400_bez_pliku_i_bez_dziennika(klient, csrf_sesji, ust
         assert odp.status_code == 400, (zly, odp.text)
     assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'") == 0
     assert not list(ustawienia.cfg.sciezka("eksport").glob("teka-ksiegowa-*.zip"))
+
+
+def _umowa_dane(csrf: str, token: str, **zmiany) -> dict:
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "rodzaj": "umowa",
+        "nazwa": "Ubezpieczenie OC firmy",
+        "wygasa": "2027-06-30",
+        "bezterminowa": "",
+        "kontrahent": "Towarzystwo Testowe",
+        "numer": "OC/2026/77",
+        "uwagi": "",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("dodaj_umowe", "dodaj_umowe_z_bajtow")
+def test_umowa_ze_skanem_zapisuje_wiersz_i_dokument_w_rejestrze(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Umowa z PDF-em ze strony: wiersz `umowa` z numerem i datą, skan w rejestrze dokumentów
+    powiązany z tą umową. Ta sama usługa co `umowy dodaj --plik`."""
+    skan = b"%PDF-1.4\nsyntetyczny skan umowy OC\n%%EOF\n"
+    odp = klient.post(
+        "/dokumenty/umowa",
+        data=_umowa_dane(csrf_sesji, TOKEN),
+        files={"plik": ("oc-2026.pdf", skan, "application/pdf")},
+    )
+    assert odp.status_code == 200, odp.text
+    assert _wiersz(ustawienia, "SELECT rodzaj, nazwa, numer, data_wygasniecia FROM umowa") == (
+        "umowa",
+        "Ubezpieczenie OC firmy",
+        "OC/2026/77",
+        "2027-06-30",
+    )
+    assert _liczba(ustawienia, "SELECT count(*) FROM dokument WHERE encja_typ = 'umowa'") == 1
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_zapisana'") == 1
+
+
+def test_umowa_bez_nazwy_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post("/dokumenty/umowa", data=_umowa_dane(csrf_sesji, TOKEN + "n", nazwa=" "), files={"plik": ("x.pdf", b"%PDF", "application/pdf")})
+    assert "Podaj nazwę umowy albo polisy." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM umowa") == 0
+
+
+@pokrywa_mutacje("zamknij_umowe")
+def test_zamkniecie_umowy_po_numerze_zapisuje_dzien(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    klient.post("/dokumenty/umowa", data=_umowa_dane(csrf_sesji, TOKEN + "u"), files={"plik": ("x.pdf", b"%PDF-1", "application/pdf")})
+    numer = _wiersz(ustawienia, "SELECT id FROM umowa")[0]
+    odp = klient.post(
+        "/dokumenty/umowa/zamknij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "umowa_id": str(numer)},
+    )
+    assert odp.status_code == 200, odp.text
+    assert _wiersz(ustawienia, "SELECT zamknieta_dnia FROM umowa WHERE id = ?", (numer,))[0] is not None
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_zamknieta'") == 1

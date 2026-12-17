@@ -6,6 +6,7 @@ Prawdziwy `WatekBazy` i prawdziwe usługi. Przycisk pojazdu zakłada ten sam wie
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +22,7 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -323,3 +325,26 @@ def test_ulga_na_zle_dlugi_z_panelu_zapisuje_korekte_w_okresie_ulgi(
     assert Decimal(netto) == Decimal("1000")
     assert Decimal(vat) == Decimal("230")
     assert panel._przycisk_ulga.isEnabled()
+
+
+def test_udzial_pojazdu_i_prog_korekty_w_panelu_z_rejestru(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    from PySide6.QtWidgets import QLabel
+
+    for klucz, wartosc in (
+        (rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, Decimal("0.3")),
+        (rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, Decimal("16000")),
+    ):
+        nowe = tuple(replace(r, wartosc=wartosc) if r.klucz == klucz else r for r in rejestr_regul.REGULY)
+        monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    assert panel._pojazd_udzial.itemText(0) == "30 % VAT"
+    assert panel._pojazd_udzial.itemText(1) == "100 % VAT"
+    assert panel._zmiana_miesiac.placeholderText() == "MM, tylko do 16 000 zł bez ewidencji"
+    etykiety = [etykieta.text() for etykieta in panel.findChildren(QLabel)]
+    assert "Miesiąc oddania (do 16 000 zł, bez ewidencji):" in etykiety

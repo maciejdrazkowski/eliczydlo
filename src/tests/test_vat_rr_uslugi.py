@@ -1,0 +1,429 @@
+"""Faktura VAT RR w usłudze: wystawienie (koszt netto w KPiR), zapłata (rejestr VAT, zwrot w KPiR) i JPK_V7M.
+
+Kwoty policzone ręcznie z przepisu: zakup 10 t zboża po 1000 zł netto (10 000 zł), zwrot 7 % = 700 zł
+(art. 146ef ust. 1 pkt 3 ustawy o VAT, stawka w rejestrze), wartość z zwrotem 10 700 zł.
+
+Koszt netto idzie do KPiR w dniu wystawienia (art. 22 ust. 6b PIT). Zwrot idzie do rejestru VAT
+w miesiącu zapłaty, gdy są warunki art. 116 ust. 6 (także w następnym roku). Gdy warunków nie ma,
+zwrot idzie w koszt KPiR w miesiącu wystawienia (art. 23 ust. 1 pkt 43 lit. a PIT)."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.jpk import v7m
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import vat_rr as dom
+from eliczydlo.uslugi import vat_rr
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_jpk_v7m import _zapisz_config
+
+RACHUNEK_ROLNIKA = "10203040506070809010111213"
+INNY_RACHUNEK = "99203040506070809010111213"
+PESEL_ROLNIKA = "44051401458"
+NIP_ROLNIKA = "1234563218"
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    plik = _zapisz_config(tmp_path)
+    # Adres siedziby jest wymagany na wydruku faktury RR; program bez niego odmawia, nie zgaduje.
+    tekst = plik.read_text(encoding="utf-8")
+    plik.write_text(tekst.replace("[firma]\n", '[firma]\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1), encoding="utf-8")
+    return core_config.wczytaj(sciezka_config=plik)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    oznacz_podmiot(polaczenie)
+    for rok in (2023, 2024, 2026, 2027):
+        kpir_model.zapisz_remanent_poczatkowy(
+            polaczenie, rok=rok, data_spisu=date(rok, 1, 4), wartosc=Decimal("0")
+        )
+    yield polaczenie
+    polaczenie.close()
+
+
+def _kontekst() -> Kontekst:
+    return Kontekst.nowy(entity_id=NIP_TESTOWY, source="cli", reason="test: faktura VAT RR")
+
+
+def _rolnik(
+    conn: sqlite3.Connection,
+    *,
+    rachunek: str | None = RACHUNEK_ROLNIKA,
+    wskazany: bool = False,
+    nip: str | None = None,
+) -> int:
+    return vat_rr.dodaj_rolnika(
+        conn,
+        kontekst=_kontekst(),
+        nazwa="Jan Kowalski",
+        adres="Wieś 1, 00-001 Wieś",
+        pesel=PESEL_ROLNIKA,
+        nip=nip,
+        rachunek=rachunek,
+        data_oswiadczenia=date(2027, 1, 2),
+        wskazany_w_ksef=wskazany,
+    )
+
+
+def _wystaw(cfg, conn, rolnik_id: int, **zmiany):
+    dane = dict(
+        rolnik_id=rolnik_id,
+        data_nabycia=date(2027, 4, 15),
+        data_wystawienia=date(2027, 4, 15),
+        produkt="Pszenica konsumpcyjna",
+        jednostka="t",
+        ilosc="10",
+        cena="1000",
+        zwiazane_z_dostawa=True,
+    )
+    dane.update(zmiany)
+    return vat_rr.wystaw_fakture(cfg, conn, kontekst=_kontekst(), **dane)
+
+
+def _zaplac(cfg, conn, faktura_rr_id: int, **zmiany):
+    dane = dict(
+        faktura_rr_id=faktura_rr_id,
+        data_zaplaty=date(2027, 4, 20),
+        forma="przelew",
+        rachunek=RACHUNEK_ROLNIKA,
+        tytul_przelewu=dom.tytul_podpowiedz("RR/2027/0001", date(2027, 4, 15)),
+    )
+    dane.update(zmiany)
+    return vat_rr.zaplac_fakture(cfg, conn, kontekst=_kontekst(), **dane)
+
+
+def _zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES (?)", (okres,))
+
+
+def _rejestr(conn: sqlite3.Connection, numer: str) -> list[tuple]:
+    return [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT r.okres, r.dokument_zakupu, r.prawo_do_odliczenia, r.k_42, r.k_43, r.bfk, r.dowod_zakupu "
+            "FROM rejestr_vat_zakup r JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id WHERE f.numer_faktury = ?",
+            (numer,),
+        ).fetchall()
+    ]
+
+
+def _kpir_koszt(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    return sum((Decimal(w[0]) for w in conn.execute(
+        "SELECT kol12_zakup_towarow FROM kpir_wpis WHERE miesiac = ?", (miesiac,)
+    ).fetchall()), Decimal("0"))
+
+
+def _zakup_wiersze(xml: bytes) -> list[dict[str, str | None]]:
+    korzen = etree.fromstring(xml)
+    wynik = []
+    for wiersz in korzen.iter():
+        if etree.QName(wiersz).localname == "ZakupWiersz":
+            wynik.append({etree.QName(c).localname: c.text for c in wiersz})
+    return wynik
+
+
+def _jpk(conn, cfg, okres: str) -> bytes:
+    return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2027, 5, 25, 8, 0, 0)).xml_bytes
+
+
+def _wiersze_rr(xml: bytes) -> list[dict[str, str | None]]:
+    return [w for w in _zakup_wiersze(xml) if w.get("DokumentZakupu") == "VAT_RR"]
+
+
+def test_przypadek_1_zaplata_w_miesiacu_wystawienia_z_tytulem_daje_odliczenie_700_zl(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    assert wynik.numer == "RR/2027/0001"
+    assert wynik.kwota_zwrotu == Decimal("700.00")
+    assert wynik.wartosc_brutto == Decimal("10700.00")
+    # Koszt netto idzie do KPiR w dniu wystawienia, zanim jest zapłata.
+    assert wynik.koszt_kpir == Decimal("10000.00")
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+
+    zaplata = _zaplac(cfg, conn, wynik.id)
+
+    assert zaplata.ma_prawo_odliczenia
+    assert zaplata.okres_vat == "2027-04"
+    assert zaplata.zwrot_kpir_wpis_id is None
+    assert zaplata.zwrot_w_kpir is None
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "10000.00", "700.00", 1, "RR/2027/0001")]
+    # Odliczenie zwrotu zastępuje wpis w koszcie: KPiR zostaje z samym netto.
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+
+    wiersze = _wiersze_rr(_jpk(conn, cfg, "2027-04"))
+    assert len(wiersze) == 1
+    assert wiersze[0]["K_42"] == "10000.00"
+    assert wiersze[0]["K_43"] == "700.00"
+    assert wiersze[0]["BFK"] == "1"
+    assert wiersze[0]["DowodZakupu"] == "RR/2027/0001"
+
+
+def test_przypadek_2_zaplata_gotowka_zwrot_idzie_w_koszt_kpir_w_miesiacu_wystawienia(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+
+    zaplata = _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+
+    assert not zaplata.ma_prawo_odliczenia
+    assert "art. 116 ust. 6 pkt 2" in zaplata.powod
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "brak", None, None, 1, "RR/2027/0001")]
+    # Bez odliczenia zwrot jest kosztem: netto 10 000 zł z wystawienia plus zwrot 700 zł w tym samym miesiącu.
+    assert zaplata.zwrot_w_kpir == Decimal("700.00")
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10700.00")
+    kwota = conn.execute(
+        "SELECT kwota FROM zaplata_bez_rachunku z JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id "
+        "WHERE f.numer_faktury = ?",
+        ("RR/2027/0001",),
+    ).fetchone()
+    assert Decimal(kwota[0]) == Decimal("10700.00")
+    wiersze = _wiersze_rr(_jpk(conn, cfg, "2027-04"))
+    assert all("K_42" not in w and "K_43" not in w for w in wiersze)
+
+
+def test_przypadek_3_zaplata_po_dluzszym_czasie_z_tytulem_nadal_daje_odliczenie(cfg, conn):
+    """Ustawa nie wprowadza terminu zapłaty w art. 116 ust. 6, więc 20 dni po wystawieniu nie odbiera
+    prawa. Zwrot wchodzi w okresie zapłaty, czyli w maju. Koszt KPiR zostaje w kwietniu."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+
+    zaplata = _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 5, 5))
+
+    assert zaplata.ma_prawo_odliczenia
+    assert zaplata.okres_vat == "2027-05"
+    assert _rejestr(conn, "RR/2027/0001")[0][:3] == ("2027-05", "VAT_RR", "pelne")
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+    assert _kpir_koszt(conn, "2027-05") == Decimal("0")
+
+
+def test_zaplata_w_nastepnym_roku_z_tytulem_daje_zwrot_w_rejestrze_stycznia(cfg, conn):
+    """Wystawienie 20.12.2026, przelew 8.01.2027 z numerem i datą faktury w tytule (art. 116 ust. 6 pkt 3).
+    Koszt KPiR w grudniu 2026, K_42 10 000 i K_43 700 w JPK za 01.2027."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2026, 12, 20), data_wystawienia=date(2026, 12, 20))
+    assert wynik.numer == "RR/2026/0001"
+    assert _kpir_koszt(conn, "2026-12") == Decimal("10000.00")
+
+    zaplata = _zaplac(
+        cfg,
+        conn,
+        wynik.id,
+        data_zaplaty=date(2027, 1, 8),
+        tytul_przelewu="Zapłata faktury VAT RR/2026/0001 z 20.12.2026",
+    )
+
+    assert zaplata.ma_prawo_odliczenia
+    assert zaplata.okres_vat == "2027-01"
+    assert zaplata.zwrot_kpir_wpis_id is None
+    assert _rejestr(conn, "RR/2026/0001") == [("2027-01", "VAT_RR", "pelne", "10000.00", "700.00", 1, "RR/2026/0001")]
+    assert _kpir_koszt(conn, "2026-12") == Decimal("10000.00")
+    assert _kpir_koszt(conn, "2027-01") == Decimal("0")
+    wiersze = _wiersze_rr(_jpk(conn, cfg, "2027-01"))
+    assert len(wiersze) == 1
+    assert wiersze[0]["K_42"] == "10000.00"
+    assert wiersze[0]["K_43"] == "700.00"
+    assert wiersze[0]["DowodZakupu"] == "RR/2026/0001"
+
+
+def test_zaplata_w_nastepnym_roku_bez_tytulu_zwrot_w_koszcie_grudnia(cfg, conn):
+    """Ta sama zapłata bez numeru w tytule: bez odliczenia, więc zwrot 700 zł wchodzi w koszt KPiR
+    w miesiącu wystawienia (grudzień 2026), a nie w styczeń."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2026, 12, 20), data_wystawienia=date(2026, 12, 20))
+
+    zaplata = _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 1, 8), tytul_przelewu="Zaliczka na zboże")
+
+    assert not zaplata.ma_prawo_odliczenia
+    assert "pkt 3" in zaplata.powod
+    assert zaplata.okres_vat == "2027-01"
+    assert _rejestr(conn, "RR/2026/0001") == [("2027-01", "VAT_RR", "brak", None, None, 1, "RR/2026/0001")]
+    assert zaplata.zwrot_w_kpir == Decimal("700.00")
+    assert _kpir_koszt(conn, "2026-12") == Decimal("10700.00")
+    assert _kpir_koszt(conn, "2027-01") == Decimal("0")
+    wpis = conn.execute(
+        "SELECT rok, miesiac, kol12_zakup_towarow, kol16_razem_wydatki, zrodlo_typ FROM kpir_wpis WHERE id = ?",
+        (zaplata.zwrot_kpir_wpis_id,),
+    ).fetchone()
+    assert tuple(wpis) == (2026, "2026-12", "700.00", "0", "faktura_zakupu")
+    assert all("K_42" not in w and "K_43" not in w for w in _wiersze_rr(_jpk(conn, cfg, "2027-01")))
+
+
+def test_zaplata_z_tytulem_o_innej_dacie_nie_daje_odliczenia(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    zaplata = _zaplac(cfg, conn, wynik.id, tytul_przelewu="Zapłata faktury VAT RR/2027/0001 z 16.04.2027")
+    assert not zaplata.ma_prawo_odliczenia
+    assert _rejestr(conn, "RR/2027/0001")[0][2] == "brak"
+
+
+def test_zaplata_gotowka_z_tytulem_jest_odmowa(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None)
+    assert blad.value.kod == "rr.tytul_przy_gotowce"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_rolnik_wskazany_w_ksef_blokuje_wystawienie_poza_ksef(cfg, conn):
+    rolnik_id = _rolnik(conn, wskazany=True)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wystaw(cfg, conn, rolnik_id)
+    assert blad.value.kod == "rr.rolnik_wskazany_w_ksef"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_wystawienie_po_7_dniu_od_nabycia_jest_odmowa(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wystaw(cfg, conn, rolnik_id, data_wystawienia=date(2027, 4, 23))
+    assert blad.value.kod == "rr.termin_wystawienia"
+    # Siódmy dzień (22.04.2027) jeszcze się mieści.
+    assert _wystaw(cfg, conn, rolnik_id, data_wystawienia=date(2027, 4, 22)).numer == "RR/2027/0001"
+
+
+def test_brak_stawki_na_dzien_nabycia_jest_odmowa(cfg, conn):
+    """Przed 1.01.2024 w rejestrze nie ma stawki zwrotu, więc program nie zgaduje."""
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2023, 5, 10), data_wystawienia=date(2023, 5, 10))
+    assert blad.value.kod == "rr.brak_stawki"
+
+
+def test_wystawienie_w_zamknietym_miesiacu_kpir_jest_odmowa_bez_zapisu(cfg, conn):
+    """Koszt netto nie ma gdzie wejść, bo miesiąc KPiR jest zamknięty. Program odmawia przed zapisem."""
+    rolnik_id = _rolnik(conn)
+    _zamknij_miesiac(conn, "2026-12")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2026, 12, 20), data_wystawienia=date(2026, 12, 20))
+    assert blad.value.kod == "rr.miesiac_zamkniety"
+    assert "CO ZROBIĆ" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+
+def test_zwrot_bez_tytulu_przy_zamknietym_miesiacu_wystawienia_jest_odmowa_bez_zapisu(cfg, conn):
+    """Faktura wystawiona w grudniu, grudzień zamknięty, zapłata w styczniu bez tytułu: zwrot musi wejść
+    w KPiR grudnia, więc zapłata odmawia i nic nie zapisuje."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2026, 12, 20), data_wystawienia=date(2026, 12, 20))
+    _zamknij_miesiac(conn, "2026-12")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 1, 8), tytul_przelewu=None)
+    assert blad.value.kod == "rr.miesiac_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT data_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] is None
+
+
+def test_zamkniety_miesiac_nie_blokuje_zaplaty_z_tytulem(cfg, conn):
+    """Z tytułem zwrot jest podatkiem naliczonym w miesiącu zapłaty, więc KPiR grudnia nie jest potrzebny."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2026, 12, 20), data_wystawienia=date(2026, 12, 20))
+    _zamknij_miesiac(conn, "2026-12")
+
+    zaplata = _zaplac(
+        cfg, conn, wynik.id, data_zaplaty=date(2027, 1, 8), tytul_przelewu="Zapłata faktury VAT RR/2026/0001 z 20.12.2026"
+    )
+
+    assert zaplata.ma_prawo_odliczenia
+    assert _rejestr(conn, "RR/2026/0001")[0][:3] == ("2027-01", "VAT_RR", "pelne")
+
+
+def test_zaplata_przed_wystawieniem_jest_odmowa(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 4, 10))
+    assert blad.value.kod == "rr.zaplata_przed_wystawieniem"
+
+
+def test_zaplata_na_obcy_rachunek_nie_daje_odliczenia(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    zaplata = _zaplac(cfg, conn, wynik.id, rachunek=INNY_RACHUNEK)
+    assert not zaplata.ma_prawo_odliczenia
+    assert "nie na rachunek bankowy rolnika" in zaplata.powod
+    assert _rejestr(conn, "RR/2027/0001")[0][2] == "brak"
+
+
+def test_rolnik_bez_rachunku_nie_blokuje_wystawienia_ale_odbiera_odliczenie(cfg, conn):
+    rolnik_id = _rolnik(conn, rachunek=None)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    zaplata = _zaplac(cfg, conn, wynik.id)
+    assert not zaplata.ma_prawo_odliczenia
+
+
+def test_druga_zaplata_tej_samej_faktury_jest_odmowa(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac(cfg, conn, wynik.id)
+    assert blad.value.kod == "rr.juz_zaplacona"
+
+
+def test_faktura_wystawiona_przed_wpisem_kosztu_dostaje_netto_przy_zaplacie(cfg, conn):
+    """Faktura sprzed zmiany nie ma wiersza zakupu z wystawienia. Zapłata dopisuje koszt netto
+    w miesiącu wystawienia i dalej działa jak zwykła zapłata."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    conn.execute("DELETE FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'")
+    conn.execute("UPDATE faktura_rr SET faktura_zakupu_wystawienia_id = NULL WHERE id = ?", (wynik.id,))
+    conn.execute("DELETE FROM faktura_zakupu")
+    assert _kpir_koszt(conn, "2027-04") == Decimal("0")
+
+    _zaplac(cfg, conn, wynik.id)
+
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "10000.00", "700.00", 1, "RR/2027/0001")]
+
+
+def test_nr_dostawcy_w_jpk_dla_rolnika_bez_nip_to_pesel(cfg, conn):
+    """Broszura JPK_VAT z deklaracją (od 1.02.2026), pole NrDostawcy: „W przypadku faktur VAT-RR wykazuje się
+    NIP lub PESEL dostawcy”, a „BRAK” tylko gdy nie ma żadnego z nich. Rolnik bez NIP ma PESEL, więc PESEL."""
+    rolnik_id = _rolnik(conn, nip=None)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id)
+    wiersze = _wiersze_rr(_jpk(conn, cfg, "2027-04"))
+    assert [w["NrDostawcy"] for w in wiersze] == [PESEL_ROLNIKA]
+
+
+def test_nr_dostawcy_w_jpk_dla_rolnika_z_nip_to_nip(cfg, conn):
+    """Ten sam przepis: gdy rolnik ma NIP, JPK niesie NIP (bez PESEL)."""
+    rolnik_id = _rolnik(conn, nip=NIP_ROLNIKA)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id)
+    wiersze = _wiersze_rr(_jpk(conn, cfg, "2027-04"))
+    assert [w["NrDostawcy"] for w in wiersze] == [NIP_ROLNIKA]
+
+
+def test_pdf_i_lista_pokazuja_fakture_zaplate_i_podpowiedz_tytulu(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    przed = vat_rr.lista(conn, 2027)
+    assert przed[0].ma_prawo_odliczenia is None
+    assert przed[0].tytul_przelewu_podpowiedz == "Zapłata faktury VAT RR/2027/0001 z 15.04.2027"
+    _zaplac(cfg, conn, wynik.id)
+    po = vat_rr.lista(conn, 2027)
+    assert po[0].ma_prawo_odliczenia is True
+    assert po[0].wartosc_brutto == "10700.00"
+    assert po[0].tytul_przelewu_podpowiedz is None
+
+    sciezka = vat_rr.pdf(cfg, conn, faktura_rr_id=wynik.id)
+
+    assert sciezka.name == "RR_2027_0001.pdf"
+    assert sciezka.read_bytes().startswith(b"%PDF")

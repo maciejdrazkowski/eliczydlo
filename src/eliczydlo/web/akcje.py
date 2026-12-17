@@ -49,6 +49,16 @@ def uzupelnij(pola: dict[str, str]) -> None:
         raise ValueError("Uzupełnij: " + ", ".join(brakujace) + ".")
 
 
+def koniec_miesiaca_okna(miesiac_do: str, trwa: str) -> str | None:
+    """Ostatni miesiąc okna podstawy z etatu; zaznaczone „okno trwa” to `None`.
+    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca."""
+    if trwa:
+        return None
+    if not miesiac_do.strip():
+        raise ValueError("Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”.")
+    return miesiac_do.strip()
+
+
 def potwierdz(wpisane: str, fraza: str) -> None:
     """Pisemne potwierdzenie wewnątrz operacji (`ekrany.sprawdz_potwierdzenie`),
     z odmową jako `ValueError`: wynik operacji trafia do fragmentu strony

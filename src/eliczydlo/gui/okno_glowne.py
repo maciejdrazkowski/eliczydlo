@@ -11,7 +11,7 @@ wątku roboczego), wynik wraca sygnałem `wynik_gotowy`/`blad`.
 
 from __future__ import annotations
 
-from typing import NamedTuple, Sequence, cast
+from typing import Any, NamedTuple, Sequence, cast
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -579,6 +579,9 @@ _MENU_UZYTKOWNIKA: tuple[tuple[str, str] | None, ...] = (
 _POL_PULPIT = "pulpit"
 _POL_KSIEGA = "ksiega"
 _POL_EKSPORT = "eksport_ksiega"
+_POL_PRZYCHOD = "przychod_ksiega"
+_POL_WYDRUK = "ksiega_wydruk"
+_POL_EKSPORT_ZAMKNIEC = "ksiega_eksport_zamkniec"
 _POL_NATURA = "ksiega_natura"
 _POL_KOREKTA_VAT = "ksiega_korekta_vat"
 _POL_AKTUALIZACJA = "aktualizacja_sprawdz"
@@ -1007,6 +1010,9 @@ class OknoGlowne(QMainWindow):
         if self._ekran_ksiega is not None:
             self._ekran_ksiega.przycisk_eksport.clicked.connect(self._eksportuj_ksiege)
             self._ekran_ksiega.natura_zadana.connect(self._ustaw_natura_ksiegi)
+            self._ekran_ksiega.przychod_zadany.connect(self._zaksieguj_przychod)
+            self._ekran_ksiega.przycisk_wydruk.clicked.connect(self._drukuj_ksiege)
+            self._ekran_ksiega.przycisk_eksport_zamkniec.clicked.connect(self._eksportuj_zamkniecia)
             self._ekran_ksiega.korekta_vat_zadana.connect(self._korekta_vat_ksiegi)
             # Lustro linii dla `_ekran_pulpit` wyżej — ten sam sygnał, ten
             # sam odbiorca. CTA pustej księgi („Przejdź do pierwszego
@@ -1027,6 +1033,9 @@ class OknoGlowne(QMainWindow):
         router.zarejestruj(_POL_PULPIT, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
+        router.zarejestruj(_POL_PRZYCHOD, self._blad)
+        router.zarejestruj(_POL_WYDRUK, self._blad)
+        router.zarejestruj(_POL_EKSPORT_ZAMKNIEC, self._blad)
         router.zarejestruj(_POL_NATURA, self._blad)
         router.zarejestruj(_POL_KOREKTA_VAT, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA, self._blad)
@@ -1165,6 +1174,42 @@ class OknoGlowne(QMainWindow):
             _POL_KOREKTA_VAT,
             polecenia.korekta_vat_po_utracie,
             rok=rok,
+        )
+
+    def _zaksieguj_przychod(self, dane: dict[str, Any]) -> None:
+        # Przychód bez faktury wysyła tylko ekran KPiR z własnego dialogu. Warunek zostaje,
+        # bo metoda jest publiczną powierzchnią okna dla testów.
+        if self._ekran_ksiega is None:
+            return
+        self._naglowek.status.pracuje("Księgowanie przychodu…")
+        # `opis` z dialogu idzie do koperty jako opis zlecenia (`wyslij`), a do polecenia jako `opis_wpisu`.
+        przychod = dict(dane)
+        opis = przychod.pop("opis")
+        self.kontekst_powloki.wyslij(
+            self._watek, _POL_PRZYCHOD, polecenia.zaksieguj_przychod, opis=opis, opis_wpisu=opis, **przychod
+        )
+
+    def _drukuj_ksiege(self) -> None:
+        # Warunek jak przy eksporcie: metoda jest publiczną powierzchnią okna dla testów.
+        if self._ekran_ksiega is None:
+            return
+        rok = self._stan.rok_podatkowy
+        self._naglowek.status.pracuje(f"Drukowanie księgi za rok {rok}…")
+        self.kontekst_powloki.wyslij(
+            self._watek, _POL_WYDRUK, polecenia.drukuj_ksiege, rok=rok, opis=f"Wydruk KPiR za rok {rok}"
+        )
+
+    def _pokaz_plik_ksiegi(self, sciezka: object) -> None:
+        # Plik z serwera (tryb zdalny) pobiera panel eksportu księgi; lokalnie panel tylko wskazuje plik.
+        if self._panel_eksportu_ksiegi is not None:
+            self._panel_eksportu_ksiegi.ustaw_pliki([str(sciezka)])
+
+    def _eksportuj_zamkniecia(self) -> None:
+        if self._ekran_ksiega is None:
+            return
+        self._naglowek.status.pracuje("Eksportowanie zamknięć miesięcy…")
+        self.kontekst_powloki.wyslij(
+            self._watek, _POL_EKSPORT_ZAMKNIEC, polecenia.eksportuj_zamkniecia, opis="Eksport zamknięć KPiR"
         )
 
     def _eksportuj_ksiege(self) -> None:
@@ -1377,6 +1422,48 @@ class OknoGlowne(QMainWindow):
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
             self._ekran_ksiega.ustaw_wiersze(self._stan.rok_podatkowy, wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
+        elif id_polecenia == _POL_PRZYCHOD:
+            if isinstance(wynik, uslugi_kpir.WynikZaksiegowaniaPrzychodu):
+                zdanie = f"Zaksięgowano przychód jako wpis KPiR id={wynik.wpis_id}."
+                if wynik.ostrzezenie is not None:
+                    zdanie = f"{zdanie}\n{wynik.ostrzezenie}"
+                QMessageBox.information(self, "Przychód zaksięgowany", zdanie)
+            self._naglowek.status.gotowe("Przychód zaksięgowany w KPiR.")
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+            )
+        elif id_polecenia == _POL_WYDRUK:
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Nic do wydruku",
+                    f"Księga za rok {self._stan.rok_podatkowy} nie ma wpisów, więc nie ma czego drukować.",
+                )
+                self._naglowek.status.gotowe("Brak wpisów do wydruku.")
+            else:
+                self._pokaz_plik_ksiegi(wynik)
+                QMessageBox.information(
+                    self,
+                    "Wydruk zapisany",
+                    f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
+                )
+                self._naglowek.status.gotowe("Wydruk KPiR zapisany.")
+        elif id_polecenia == _POL_EKSPORT_ZAMKNIEC:
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Nic do eksportu",
+                    "Brak zamknięć miesięcy w bazie — nic do wyeksportowania.",
+                )
+                self._naglowek.status.gotowe("Brak zamknięć do eksportu.")
+            else:
+                self._pokaz_plik_ksiegi(wynik)
+                QMessageBox.information(
+                    self,
+                    "Eksport zamknięć zapisany",
+                    f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
+                )
+                self._naglowek.status.gotowe("Eksport zamknięć zakończony.")
         elif id_polecenia == _POL_NATURA:
             self._naglowek.status.gotowe("Wynagrodzenie w naturze zapisane.")
             self.kontekst_powloki.wyslij(

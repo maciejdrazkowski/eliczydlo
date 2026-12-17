@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% from "wspolne/makra.html" import tabela, komunikat, plakietka, przycisk_pobrania with context %}
 {% block tytul %}Obroty i salda{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}{% if okres %}<p class="podtytul">Okres obrotowy: {{ okres }}{% if liczba_kont %} · kont w zestawieniu: {{ liczba_kont }}{% endif %}</p>{% endif %}{% endblock %}
@@ -19,6 +19,13 @@
   {% else %}
   {{ komunikat("blad", "Zestawienie SIĘ NIE DOMYKA. To nie jest stan do poprawienia wpisem: każdy zatwierdzony dekret ma sumę Wn równą sumie Ma, więc różnica znaczy, że kwota trafiła do bazy z pominięciem zatwierdzenia dekretu albo że odczyt liczy źle. Więcej szczegółów pokaże wiersz poleceń programu.") }}
   {% endif %}
+  {{ przycisk_pobrania("/ksiegi/obroty-salda/csv", tokeny_wydrukow.csv, "Zapisz i pobierz zestawienie obrotów i sald (CSV)", []) }}
+  <form method="post" action="/ksiegi/obroty-salda/ksiega-csv" class="ksiega-konta-csv">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ tokeny_wydrukow.ksiega }}">
+    <label>Numer konta <input name="konto" required autocomplete="off"></label>
+    <button type="submit" id="przycisk-ksiega-csv">Zapisz i pobierz księgę konta (CSV)</button>
+  </form>
   {% else %}
   {{ komunikat("uwaga", "W tym okresie nie ma jeszcze żadnego konta z zapisami ani bilansem otwarcia.") }}
   {% endif %}

@@ -454,6 +454,44 @@ def test_ciaglosc_iwa_ze_strony_zapisuje_rok(klient, konto, csrf_sesji, ustawien
     assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2027,)]
 
 
+@pokrywa_mutacje("ustaw_znacznik_fep")
+def test_znacznik_fep_ze_strony_zapisuje_wiersz_i_odmawia_bez_podstawy(klient, konto, csrf_sesji, ustawienia):
+    """Znacznik FEP z formularza zapisuje dzień i podstawę w kartotece osoby; bez podstawy to odmowa bez wiersza.
+    Ta sama usługa co CLI `place fep ustaw`."""
+    _umowa(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    odp = klient.post(
+        f"{URL}/fep",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "fep-1",
+            "umowa_id": str(umowa_id),
+            "od_dnia": "2026-11-15",
+            "podstawa": "",
+        },
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM ubezpieczony_fep") == [(0,)]
+
+    odp = klient.post(
+        f"{URL}/fep",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "fep-2",
+            "umowa_id": str(umowa_id),
+            "od_dnia": "2026-11-15",
+            "podstawa": "praca pod ziemią, wpis kadrowy",
+        },
+    )
+    assert "Zapisano znacznik FEP" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT od_dnia, podstawa FROM ubezpieczony_fep") == [
+        ("2026-11-15", "praca pod ziemią, wpis kadrowy")
+    ]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_fep_ustawiony'"
+    ) == [(1,)]
+
+
 @pokrywa_mutacje("ustaw_zwolnienie_art21_umowy")
 def test_zwolnienie_art21_ze_strony_zapisuje_odmawia_i_kasuje(klient, konto, csrf_sesji, ustawienia):
     """Pkt 152 z rokiem z oświadczenia zapisuje się w tabeli zwolnień; pkt 153 bez czworga dzieci to
@@ -504,3 +542,54 @@ def test_zwolnienie_art21_ze_strony_zapisuje_odmawia_i_kasuje(klient, konto, csr
     )
     assert "Skasowano zwolnienie" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_zwolnienie_art21") == [(0,)]
+
+
+def _id_osoby(ustawienia) -> int:
+    return int(wiersze(ustawienia, "SELECT ubezpieczony_id FROM umowa_placowa")[0][0])
+
+
+def _podstawa(klient, csrf, osoba_id, token=TOKEN + "pe", **zmiany):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "ubezpieczony_id": str(osoba_id),
+        "miesiac_od": "2027-01",
+        "miesiac_do": "",
+        "bez_konca": "1",
+        "kwota": "4950,00",
+    }
+    return klient.post(f"{URL}/podstawa-etatu", data={**dane, **zmiany})
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_podstawa_z_etatu_ze_strony_zapisuje_okno_i_dziennik(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    """Osoba z kartoteki płacowej dostaje podstawę z etatu na stronie: wiersz okna, wpis w dzienniku
+    i ta sama usługa co CLI, na obu formach prawnych."""
+    _umowa(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odp = _podstawa(klient, csrf_sesji, osoba)
+    assert "Zapisano podstawę z etatu" in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
+    ) == [(osoba, "2027-01", None, "4950.00")]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 1
+    assert "Zapisz podstawę z etatu" in klient.get(URL).text
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    odp = _podstawa(klient, csrf_sesji, _id_osoby(ustawienia), token=TOKEN + "pe2", bez_konca="", miesiac_do="")
+    assert "komunikat-blad" in odp.text and "Podaj miesiąc końca" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+def test_podstawa_z_etatu_nakladajaca_sie_to_odmowa_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "pe3", miesiac_od="2026-07", miesiac_do="2026-12", bez_konca="", kwota="4806,00")
+    odp = _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "pe4", miesiac_od="2026-10")
+    assert "komunikat-blad" in odp.text and "nachodzi" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_od, miesiac_do FROM podstawa_etatu") == [("2026-07", "2026-12")]

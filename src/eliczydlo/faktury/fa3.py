@@ -212,7 +212,8 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     _el(fa, "P_15", str(dane.brutto))
 
     adnotacje = etree.SubElement(fa, "Adnotacje")
-    _el(adnotacje, "P_16", "2")  # metoda kasowa: nie
+    # Metoda kasowa (art. 106e ust. 1 pkt 16): "1" tylko dla faktury, w której obowiązek powstaje z zapłat.
+    _el(adnotacje, "P_16", "1" if dane.metoda_kasowa else "2")
     _el(adnotacje, "P_17", "2")  # samofakturowanie: nie
     # Odwrotne obciążenie (XSD: "1" gdy nabywca rozlicza podatek): np II zawsze (art. 100 ust. 1 pkt 4),
     # np I według wskazania nabywcy.
