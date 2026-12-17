@@ -29,6 +29,8 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import WyslijFaktureMailaDialog
 from eliczydlo.gui.dialogi_ksef import (
+    PotwierdzenieDosylkiDialog,
+    PrzypadekOfflineDialog,
     RaportKasyDialog,
     TerminDokonczeniaDekretacjiDialog,
     ZadekretujFaktureSprzedazyDialog,
@@ -60,6 +62,8 @@ _POL_EMAIL = "faktury_sprzedazy_email"
 _POL_WEZWANIE_PRZYGOTUJ = "faktury_sprzedazy_wezwanie_przygotuj"
 _POL_WEZWANIE_WYSTAW = "faktury_sprzedazy_wezwanie_wystaw"
 _POL_RAPORT_KASY = "faktury_sprzedazy_raport_kasy"
+_POL_DOSYLKA = "faktury_sprzedazy_dosylka"
+_POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 
 
 class EkranFakturySprzedazy(QWidget):
@@ -139,6 +143,17 @@ class EkranFakturySprzedazy(QWidget):
             "faktura już tam jest."
         )
         self._przycisk_odswiez = QPushButton("Odśwież")
+        self._przycisk_dosylka = QPushButton("Doślij do KSeF…")
+        self._przycisk_dosylka.setToolTip(
+            "Dosyła do KSeF wszystkie faktury wystawione offline, które czekają na dosyłkę, "
+            "w środowisku z ustawień okna. Potwierdzenie pokazuje środowisko przed wysyłką."
+        )
+        self._przycisk_przypadek = QPushButton("Przypadek offline…")
+        self._przycisk_przypadek.setEnabled(False)
+        self._przycisk_przypadek.setToolTip(
+            "Dla zaznaczonej faktury offline: awaria, niedostępność albo komunikat i data zakończenia "
+            "przyczyny z komunikatu MF. Od tych danych zależy termin dosyłki (art. 106nha ustawy o VAT)."
+        )
         self._przycisk_wezwanie = QPushButton("Wezwanie do zapłaty…")
         self._przycisk_wezwanie.setEnabled(False)
         self._przycisk_wezwanie.setToolTip(
@@ -197,6 +212,8 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_przerwane_wysylki)
         pasek.addWidget(self._przycisk_plany)
         pasek.addWidget(self._przycisk_raport_kasy)
+        pasek.addWidget(self._przycisk_dosylka)
+        pasek.addWidget(self._przycisk_przypadek)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -247,6 +264,8 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_przerwane_wysylki.clicked.connect(self._otworz_przerwane_wysylki)
         self._przycisk_plany.clicked.connect(self._otworz_plany)
         self._przycisk_raport_kasy.clicked.connect(self._dodaj_raport_kasy)
+        self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
+        self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -262,6 +281,8 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_ZADEKRETUJ, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_PRZYGOTUJ, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:
@@ -338,6 +359,88 @@ class EkranFakturySprzedazy(QWidget):
             self._ustaw_przycisk_przerwane_wysylki(wynik)  # type: ignore[arg-type]
         if id_polecenia == _POL_RAPORT_KASY:
             self._pokaz_wynik_raportu_kasy(wynik)
+        if id_polecenia == _POL_DOSYLKA:
+            self._pokaz_wynik_dosylki(wynik)
+            self.odswiez()
+        if id_polecenia == _POL_PRZYPADEK:
+            self._pokaz_wynik_przypadku(wynik)
+            self.odswiez()
+
+    def _doslij_do_ksef(self) -> None:
+        """Dosyłka wszystkich faktur offline: ta sama funkcja co `ksef dosylka`
+        (`polecenia.wykonaj_ksef_dosylke`). Środowisko bierze okno ze swoich ustawień,
+        tak jak pobranie i wystawienie, a dialog pokazuje je przed wysyłką. Wysyłka idzie
+        na wątku roboczym; w trybie zdalnym dostaje potwierdzenie z dialogu."""
+        srodowisko = self._stan.ksef_srodowisko
+        dialog = PotwierdzenieDosylkiDialog(srodowisko, parent=self)
+        if dialog.exec() != PotwierdzenieDosylkiDialog.DialogCode.Accepted:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOSYLKA,
+            potwierdzone_w_dialogu(self._watek, polecenia.wykonaj_ksef_dosylke),
+            opis=f"Dosłanie faktur offline do KSeF ({srodowisko})",
+            srodowisko=srodowisko,
+        )
+
+    def _pokaz_wynik_dosylki(self, pozycje) -> None:
+        if not pozycje:
+            QMessageBox.information(
+                self, "Doślij do KSeF", "Brak faktur w trybie offline czekających na dosłanie."
+            )
+            return
+        wiersze = []
+        for pozycja in pozycje:
+            wynik = pozycja.dosylka
+            zdanie = f"{wynik.numer}: {wynik.status}"
+            if wynik.nr_ksef:
+                zdanie += f", numer KSeF {wynik.nr_ksef}"
+            if wynik.powod_odrzucenia:
+                zdanie += f" ({wynik.powod_odrzucenia})"
+            wiersze.append(zdanie)
+        QMessageBox.information(
+            self,
+            "Doślij do KSeF",
+            "\n".join(wiersze) + "\nDowód: wpisy w dzienniku zdarzeń i numery KSeF w kolumnie 3 KPiR.",
+        )
+
+    def _przypadek_offline(self) -> None:
+        """Przypadek i data zakończenia przyczyny dla zaznaczonej faktury offline:
+        ta sama funkcja co `ksef przypadek`. Dialog nie ma wartości domyślnych,
+        a anulowanie nie zleca niczego."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.status != "offline":
+            return
+        dialog = PrzypadekOfflineDialog(wiersz.numer, parent=self)
+        if dialog.exec() != PrzypadekOfflineDialog.DialogCode.Accepted:
+            return
+        przypadek = dialog.przypadek()
+        zakonczono = dialog.zakonczono()
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZYPADEK,
+            polecenia.zadeklaruj_przypadek_offline,
+            faktura_id=wiersz.id,
+            opis=f"Przypadek trybu offline faktury {wiersz.numer}",
+            offline_przypadek=przypadek,
+            zakonczono=zakonczono,
+        )
+
+    def _pokaz_wynik_przypadku(self, wynik) -> None:
+        zdania = [
+            f"Faktura {wynik.numer}: przypadek "
+            f"{wynik.offline_przypadek or 'offline24 (bez przypadku)'}."
+        ]
+        if wynik.zakonczono is not None:
+            zdania.append(f"Zakończenie przyczyny z komunikatu MF: {wynik.zakonczono.isoformat()}.")
+        if wynik.termin_dosylki is not None:
+            zdania.append(f"Termin dosyłki: {wynik.termin_dosylki.isoformat()}.")
+        zdania.append("Dowód: wpis faktura_offline_przypadek w dzienniku zdarzeń.")
+        QMessageBox.information(self, "Przypadek trybu offline", "\n".join(zdania))
 
     def _dodaj_raport_kasy(self) -> None:
         dialog = RaportKasyDialog(parent=self)
@@ -423,6 +526,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_nowa.setEnabled(not zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
         self._przycisk_raport_kasy.setEnabled(not zajety)
+        self._przycisk_dosylka.setEnabled(not zajety)
         self._selekcja_zmieniona()
         self._ustaw_przycisk_przerwane_wysylki(self._otwarte_proby)
         if zajety:
@@ -443,6 +547,9 @@ class EkranFakturySprzedazy(QWidget):
         # i szkic odmawiają z usługi, która to wie (`uslugi.mail`).
         self._przycisk_email.setEnabled(not self._zajety and wiersz is not None)
         self._przycisk_wezwanie.setEnabled(not self._zajety and wiersz is not None)
+        self._przycisk_przypadek.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.status == "offline"
+        )
 
     def _zaznaczony_wiersz(self):
         indeksy = self._tabela.selectionModel().selectedRows()
