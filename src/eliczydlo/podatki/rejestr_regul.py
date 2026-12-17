@@ -241,6 +241,23 @@ ZMIANA_DANYCH_CEIDG_TERMIN_DNI = "zmiana_danych_ceidg_termin_dni"
 #: praniu pieniędzy), liczone w dniach roboczych. Liczba dni zmieniła się raz: 7 do 9.11.2022,
 #: 14 od 10.11.2022, więc reguła ma dwa okna dat.
 CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
+
+#: Dni terminów podatkowych i składkowych (ZAKRES_TERMINY): dzień miesiąca albo liczba dni,
+#: od której zależy termin. Terminarz czyta wartość na pierwszy dzień okresu, za który termin
+#: (`terminarz.model.dzien_terminu`), więc zmiana przepisu zmienia termin bez zmiany kodu.
+DRA_DZIEN_POZOSTALI = "dra_dzien_pozostali"
+DRA_DZIEN_OSOBY_PRAWNEJ = "dra_dzien_osoby_prawnej"
+ZALICZKA_PIT_DZIEN = "zaliczka_pit_dzien"
+PIT4_DZIEN_ZALICZKI = "pit4_dzien_zaliczki"
+ZALICZKA_CIT_DZIEN = "zaliczka_cit_dzien"
+JPK_VAT_DZIEN = "jpk_vat_dzien"
+JPK_V7K_EWIDENCJA_DZIEN = "jpk_v7k_ewidencja_dzien"
+JPK_V7K_KWARTAL_DZIEN = "jpk_v7k_kwartal_dzien"
+VAT_UE_DZIEN = "vat_ue_dzien"
+ZAWIADOMIENIE_KWARTALNE_VAT_DZIEN = "zawiadomienie_kwartalne_vat_dzien"
+ZAPIS_PRZYCHODU_KPIR_DZIEN = "zapis_przychodu_kpir_dzien"
+WYCENA_SPISU_DNI = "wycena_spisu_dni"
+PPK_WPLATY_DZIEN = "ppk_wplaty_dzien"
 #: Najkrótsze zawieszenie działalności wpisane do CEIDG (art. 23 ust. 1 ustawy Prawo
 #: przedsiębiorców). Wyjątek z art. 23 ust. 3 (zawieszenie obejmujące wyłącznie pełny luty)
 #: nie jest osobną wartością: usługa zawieszenia liczy go z kalendarza, nie z rejestru.
@@ -345,6 +362,10 @@ PIT_DAROWIZNA_PROCENT = "pit_darowizna_procent"
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
+#: Progi przychodów roku poprzedniego z art. 38ae ust. 4 pkt 3 i ust. 5 (podwyższona stawka
+#: CIT dla sektora paliwowo-energetycznego). Zakres CIT: liczy je tor podatku spółki, nie stempel miesiąca.
+CIT_ART38AE_PROG_PRZYCHODOW_EURO = "cit_art38ae_prog_przychodow_euro"
+CIT_ART38AE_PROG_GRUPY_EURO = "cit_art38ae_prog_grupy_euro"
 UOR_MIKRO_AKTYWA_ZL = "uor_mikro_aktywa_zl"
 UOR_MIKRO_PRZYCHODY_ZL = "uor_mikro_przychody_zl"
 UOR_MIKRO_ZATRUDNIENIE = "uor_mikro_zatrudnienie"
@@ -2449,6 +2470,37 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        wartosc=Decimal("50000000"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 38ae ust. 4 pkt 3 ustawy o podatku dochodowym od osób prawnych, wprowadzony "
+            "art. 24 ustawy z 5.11.2026 (Dz.U. 2026 poz. 1584): przychody roku podatkowego "
+            "poprzedzającego ponad równowartość 50 000 000 euro przeliczone na złote według "
+            "średniego kursu NBP z ostatniego dnia roboczego tego roku. Ust. 6: rok poprzedni "
+            "krótszy albo dłuższy niż 12 miesięcy ma próg iloczynem 1/12 kwoty i pełnych miesięcy. "
+            "Stosowanie od roku rozpoczynającego się po 31.12.2026 (art. 26 tej ustawy)."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/2026/1584", "art. 24"),),
+    ),
+    Regula(
+        klucz=CIT_ART38AE_PROG_GRUPY_EURO,
+        wartosc=Decimal("750000000"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 38ae ust. 5 ustawy o podatku dochodowym od osób prawnych, wprowadzony "
+            "art. 24 ustawy z 5.11.2026 (Dz.U. 2026 poz. 1584): przy przychodach roku poprzedniego "
+            "ponad 750 000 000 euro (kurs NBP jak w ust. 4 pkt 3) warunek z pkt 2, czyli bycie "
+            "jednostką składową grupy z ustawy o opodatkowaniu wyrównawczym, nie dotyczy. "
+            "Ust. 6 stosuje się także do tego progu."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/2026/1584", "art. 24"),),
+    ),
+    Regula(
         klucz=UOR_MIKRO_AKTYWA_ZL,
         wartosc=Decimal("2000000"),
         obowiazuje_od=date(2016, 1, 1),
@@ -4302,6 +4354,204 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 4"),),
     ),
+    # Dni terminów z przepisów (ZAKRES_TERMINY): zmiana dnia to nowe okno, a nie edycja kodu.
+    Regula(
+        klucz=DRA_DZIEN_POZOSTALI,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 47 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (DU/1998/887, tekst jednolity "
+            "Dz.U. 2026 poz. 1474, sprawdzone w ELI): deklarację, raporty i składki za dany miesiąc płatnik "
+            "przesyła i opłaca do 20 dnia następnego miesiąca dla pozostałych płatników składek. W tym brzmieniu "
+            "od 1.01.2022: art. 8 ustawy z 29.10.2021 (Dz.U. 2021 poz. 2105), który nie należy do wyjątków z art. 89."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1998/887", "art. 47 ust. 1 pkt 4"),),
+    ),
+    Regula(
+        klucz=DRA_DZIEN_POZOSTALI,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=date(2021, 12, 31),
+        zrodlo=(
+            "zachowanie sprzed 1.01.2022: program liczy ten termin na 20. dniu także dla okresów sprzed tej daty, "
+            "jak liczył przed przeniesieniem do rejestru. Tekst jednolity Dz.U. 2021 poz. 423 (sprawdzone w ELI 16.12.2026), "
+            "art. 47 ust. 1 pkt 1-3, daje dla pozostałych płatników składek 15. dzień (pkt 3), a 10. dla osób "
+            "fizycznych opłacających składkę wyłącznie za siebie (pkt 1) i 5. dla jednostek budżetowych (pkt 2). "
+            "Rozbieżność z dawnym tekstem jest do decyzji właściciela: zmiana wyniku dla dawnych okresów nie była zamówiona."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1998/887", "art. 47 ust. 1"),),
+    ),
+    Regula(
+        klucz=DRA_DZIEN_OSOBY_PRAWNEJ,
+        wartosc=Decimal("15"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 47 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych (DU/1998/887, tekst jednolity Dz.U. 2026 "
+            "poz. 1474, sprawdzone w ELI): do 15 dnia następnego miesiąca dla płatników składek posiadających "
+            "osobowość prawną. W tekście jednolitym Dz.U. 2021 poz. 423 (pkt 3) 15. dzień dotyczył wszystkich "
+            "pozostałych płatników, więc obowiązywał również dla osób prawnych przed 2022. "
+            "Wcześniejszych brzmień poza tym nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1998/887", "art. 47 ust. 1 pkt 3"),),
+    ),
+    Regula(
+        klucz=ZALICZKA_PIT_DZIEN,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 44 ust. 6 ustawy o PIT (DU/1991/350, tekst jednolity Dz.U. 2026 poz. 592, sprawdzone w ELI): "
+            "zaliczki miesięczne wpłaca się do 20 dnia każdego miesiąca za miesiąc poprzedni. Wcześniejszych "
+            "brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1991/350", "art. 44 ust. 6"),),
+    ),
+    Regula(
+        klucz=PIT4_DZIEN_ZALICZKI,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 38 ust. 1 ustawy o PIT (DU/1991/350, tekst jednolity Dz.U. 2026 poz. 592, sprawdzone w ELI): "
+            "płatnik przekazuje pobrane zaliczki do 20 dnia miesiąca następującego po miesiącu pobrania. "
+            "Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1991/350", "art. 38 ust. 1"),),
+    ),
+    Regula(
+        klucz=ZALICZKA_CIT_DZIEN,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 25 ust. 1a ustawy o CIT (DU/1992/86, tekst jednolity Dz.U. 2026 poz. 554, sprawdzone w ELI): "
+            "zaliczki miesięczne do 20 dnia każdego miesiąca za miesiąc poprzedni. Wcześniejszych brzmień nie "
+            "sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1992/86", "art. 25 ust. 1a"),),
+    ),
+    Regula(
+        klucz=JPK_VAT_DZIEN,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 99 ust. 1 ustawy o VAT (DU/2004/535, tekst jednolity Dz.U. 2026 poz. 1263, sprawdzone w ELI): "
+            "deklaracje za okresy miesięczne do 25 dnia miesiąca następującego po każdym kolejnym miesiącu. "
+            "Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/2004/535", "art. 99 ust. 1"),),
+    ),
+    Regula(
+        klucz=JPK_V7K_EWIDENCJA_DZIEN,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 109 ust. 3c pkt 1 ustawy o VAT (DU/2004/535, tekst jednolity Dz.U. 2026 poz. 1263, sprawdzone "
+            "w ELI): ewidencja za pierwszy i drugi miesiąc kwartału do 25 dnia miesiąca następującego po każdym "
+            "z nich. Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/2004/535", "art. 109 ust. 3c pkt 1"),),
+    ),
+    Regula(
+        klucz=JPK_V7K_KWARTAL_DZIEN,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 99 ust. 2 ustawy o VAT (DU/2004/535, tekst jednolity Dz.U. 2026 poz. 1263, sprawdzone w ELI): "
+            "deklaracja kwartalna do 25 dnia miesiąca następującego po kwartale; art. 109 ust. 3c pkt 2 składa "
+            "ewidencję ostatniego miesiąca łącznie z deklaracją. Wcześniejszych brzmień nie sprawdzono: okno od "
+            "najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 99 ust. 2"),
+            Podstawa("DU/2004/535", "art. 109 ust. 3c pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_UE_DZIEN,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 100 ust. 3 ustawy o VAT (DU/2004/535, tekst jednolity Dz.U. 2026 poz. 1263, sprawdzone w ELI): "
+            "informacje podsumowujące za okresy miesięczne do 25 dnia miesiąca następującego po miesiącu powstania "
+            "obowiązku podatkowego. Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką "
+            "program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/2004/535", "art. 100 ust. 3"),),
+    ),
+    Regula(
+        klucz=ZAWIADOMIENIE_KWARTALNE_VAT_DZIEN,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 99 ust. 3 ustawy o VAT (DU/2004/535, tekst jednolity Dz.U. 2026 poz. 1263, sprawdzone w ELI): "
+            "zawiadomienie o kwartalnych deklaracjach najpóźniej do 25. dnia drugiego miesiąca kwartału, za który "
+            "złożona zostanie pierwsza kwartalna deklaracja. Wcześniejszych brzmień nie sprawdzono: okno od "
+            "najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/2004/535", "art. 99 ust. 3"),),
+    ),
+    Regula(
+        klucz=ZAPIS_PRZYCHODU_KPIR_DZIEN,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "§ 11 ust. 2 i § 14 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299, "
+            "sprawdzone w ELI): zapis przychodu na podstawie dowodów do 20. dnia każdego miesiąca następującego po "
+            "miesiącu uzyskania przychodu. Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, "
+            "jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2025/1299", "§ 11 ust. 2"),
+            Podstawa("DU/2025/1299", "§ 14"),
+        ),
+    ),
+    Regula(
+        klucz=WYCENA_SPISU_DNI,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "§ 22 ust. 7 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299, "
+            "sprawdzone w ELI): wycena spisu z natury najpóźniej w terminie 14 dni od dnia zakończenia spisu. "
+            "Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/2025/1299", "§ 22 ust. 7"),),
+    ),
+    Regula(
+        klucz=PPK_WPLATY_DZIEN,
+        wartosc=Decimal("15"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych (DU/2018/2215, tekst jednolity Dz.U. 2026 "
+            "poz. 192, sprawdzone w ELI): wpłaty do 15 dnia miesiąca następującego po miesiącu obliczenia i pobrania. "
+            "Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/2018/2215", "art. 28 ust. 4"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -4554,6 +4804,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    CIT_ART38AE_PROG_PRZYCHODOW_EURO: "art. 38ae ust. 4 pkt 3 ustawy o CIT (DU/2026/1584 art. 24)",
+    CIT_ART38AE_PROG_GRUPY_EURO: "art. 38ae ust. 5 ustawy o CIT (DU/2026/1584 art. 24)",
     UOR_MIKRO_AKTYWA_ZL: "art. 3 ust. 1 pkt 1a lit. a ustawy o rachunkowości (suma aktywów mikro)",
     UOR_MIKRO_PRZYCHODY_ZL: "art. 3 ust. 1 pkt 1a lit. b ustawy o rachunkowości (przychody mikro)",
     UOR_MIKRO_ZATRUDNIENIE: "art. 3 ust. 1 pkt 1a lit. c ustawy o rachunkowości (zatrudnienie mikro)",
@@ -4698,6 +4950,45 @@ GDZIE_SZUKAC: dict[str, str] = {
         "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "
         "poz. 3: opłata za traktowanie przesyłki listowej jako poleconej"
     ),
+    DRA_DZIEN_POZOSTALI: (
+        "art. 47 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych (DU/1998/887)"
+    ),
+    DRA_DZIEN_OSOBY_PRAWNEJ: (
+        "art. 47 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych (DU/1998/887)"
+    ),
+    ZALICZKA_PIT_DZIEN: (
+        "art. 44 ust. 6 ustawy o PIT (DU/1991/350)"
+    ),
+    PIT4_DZIEN_ZALICZKI: (
+        "art. 38 ust. 1 ustawy o PIT (DU/1991/350), wpłata zaliczek płatnika"
+    ),
+    ZALICZKA_CIT_DZIEN: (
+        "art. 25 ust. 1a ustawy o CIT (DU/1992/86)"
+    ),
+    JPK_VAT_DZIEN: (
+        "art. 99 ust. 1 ustawy o VAT (DU/2004/535)"
+    ),
+    JPK_V7K_EWIDENCJA_DZIEN: (
+        "art. 109 ust. 3c pkt 1 ustawy o VAT (DU/2004/535)"
+    ),
+    JPK_V7K_KWARTAL_DZIEN: (
+        "art. 99 ust. 2 i art. 109 ust. 3c pkt 2 ustawy o VAT (DU/2004/535)"
+    ),
+    VAT_UE_DZIEN: (
+        "art. 100 ust. 3 ustawy o VAT (DU/2004/535)"
+    ),
+    ZAWIADOMIENIE_KWARTALNE_VAT_DZIEN: (
+        "art. 99 ust. 3 ustawy o VAT (DU/2004/535)"
+    ),
+    ZAPIS_PRZYCHODU_KPIR_DZIEN: (
+        "§ 11 ust. 2 i § 14 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
+    ),
+    WYCENA_SPISU_DNI: (
+        "§ 22 ust. 7 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
+    ),
+    PPK_WPLATY_DZIEN: (
+        "art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych (DU/2018/2215)"
+    ),
 }
 
 
@@ -4742,6 +5033,12 @@ def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
 
 def wartosc(klucz: str, na_dzien: date) -> Decimal:
     return obowiazujaca(klucz, na_dzien).wartosc
+
+
+def obowiazuje_klucz(klucz: str, na_dzien: date) -> bool:
+    """Czy reguła o tym kluczu ma wartość na dzień. Bez wyjątku: wołający, dla którego
+    brak reguły jest zwykłym wynikiem (np. przepis wchodzi od roku późniejszego), pyta tu."""
+    return any(r.klucz == klucz and r.obowiazuje(na_dzien) for r in REGULY)
 
 
 def liczba_tekst(klucz: str, na_dzien: date) -> str:

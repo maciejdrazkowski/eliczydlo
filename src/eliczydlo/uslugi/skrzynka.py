@@ -988,14 +988,17 @@ def _termin_zaliczki_cit(
     # Zaliczka kwartalna obejmuje trzy miesiące kończące się miesiącem rozliczeniowym, więc odpada
     # dopiero wtedy, gdy jej PIERWSZY miesiąc jest po wykreśleniu, a nie gdy po nim jest miesiąc rozliczeniowy.
     wstecz = 2 if podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek == "kwartalna" else 0
-    dzien_terminu, opis = terminarz_model.REGULA_ZALICZKA_CIT
+    opis = terminarz_model.REGULA_ZALICZKA_CIT[1]
     for miesiac in miesiace:
         # Zaliczka, której okres zaczyna się po wykreśleniu, nie powstaje, więc nie ma ani terminu, ani braku.
         if _okres_po_koncu(_miesiac_wstecz(miesiac, wstecz), koniec):
             return None, None
         rok_m, numer_m = int(miesiac[:4]), int(miesiac[5:7])
         rok_t, numer_t = (rok_m + 1, 1) if numer_m == 12 else (rok_m, numer_m + 1)
-        ustawowa = date(rok_t, numer_t, dzien_terminu)
+        dzien = terminarz_model.dzien_terminu(
+            terminarz_model.REGULA_ZALICZKA_CIT, date(rok_m, numer_m, 1)
+        )
+        ustawowa = date(rok_t, numer_t, dzien)
         if terminarz_model.przesun_na_dzien_roboczy(ustawowa) >= dzisiaj:
             return (ustawowa, f"{opis} za {miesiac} (narastająco)"), None
     return None, _brak_dalszych_zaliczek(okres.nazwa)
@@ -1433,7 +1436,7 @@ def _termin_jpk_kpir(
 
 def _reguly_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
-) -> tuple[tuple[int, str], ...]:
+) -> tuple[tuple[str, str], ...]:
     """Reguła JPK (V7M albo V7K) albo nic — wg profilu podatkowego
     (`podatki.profil`) dla okresu, którego dotyczy NAJBLIŻSZY termin.
     Firma niezarejestrowana albo zwolniona w tym okresie nie ma terminu
@@ -1466,7 +1469,7 @@ def _reguly_jpk(
 
 def _reguly_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
-) -> tuple[tuple[int, str], ...]:
+) -> tuple[tuple[str, str], ...]:
     """Reguła DRA i RCA toru ksiąg albo nic — dzień wg FORMY PRAWNEJ
     (`uslugi.zus.regula_dra_terminu`: 15. osoba prawna, 20. pozostałe),
     a pozycja tylko wtedy, gdy kartoteka płacowa ma w miesiącu, którego ten
@@ -1534,9 +1537,9 @@ def _terminy_zakonczenia(conn: sqlite3.Connection, koniec: date) -> tuple[tuple[
     if spis_zapisany is None:
         wynik.append(
             (
-                koniec + timedelta(days=terminarz_model.DNI_NA_WYCENE_SPISU),
+                koniec + timedelta(days=terminarz_model.dni_na_wycene_spisu(koniec)),
                 f"Wycena spisu z natury na dzień zakończenia {koniec.isoformat()}: najpóźniej "
-                f"{terminarz_model.DNI_NA_WYCENE_SPISU} dni od zakończenia spisu",
+                f"{terminarz_model.dni_na_wycene_spisu(koniec)} dni od zakończenia spisu",
             )
         )
     # Termin PIT-4R przy zaprzestaniu to dzień zaprzestania, nieprzesuwalny (art. 38 ust. 1b ustawy o PIT).
@@ -1619,7 +1622,7 @@ def terminy_podmiotu(
         po_zakonczeniu=koniec,
     )
     kwartalne = zaliczki_sposob.sposob_na_dzien(conn, dzisiaj) == zaliczki_sposob.SPOSOB_KWARTALNE
-    reguly_cykliczne: tuple[tuple[int, str], ...] = (
+    reguly_cykliczne: tuple[tuple[str, str], ...] = (
         terminarz_model.REGULA_DRA,
         *(() if kwartalne else (terminarz_model.REGULA_ZALICZKA_PIT,)),
         *_reguly_jpk(cfg, conn, dzisiaj),
@@ -2467,6 +2470,12 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PCC_POZYCZKA_STAWKA,
         rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA,
         rejestr_regul.PIT_LINIOWY_STAWKA,
+        # Dni terminów, które liczy tylko osoba fizyczna: DRA z dniem 20, zaliczka PIT-36L, KPiR (zapis
+        # przychodu i wycena spisu).
+        rejestr_regul.DRA_DZIEN_POZOSTALI,
+        rejestr_regul.ZALICZKA_PIT_DZIEN,
+        rejestr_regul.ZAPIS_PRZYCHODU_KPIR_DZIEN,
+        rejestr_regul.WYCENA_SPISU_DNI,
         # Zwolnienie z JPK_ST (ewidencji środków trwałych) za lata 2026–2028 dotyczy JDG, nie spółki.
         rejestr_regul.JPK_ST_PIT_ZWOLNIENIE,
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
@@ -2595,11 +2604,16 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 _KLUCZE_SPOLKI = frozenset(
     {
         rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
+        # Dni terminów spółki: DRA i RCA z dniem 15 (osoba prawna) oraz zaliczka CIT.
+        rejestr_regul.DRA_DZIEN_OSOBY_PRAWNEJ,
+        rejestr_regul.ZALICZKA_CIT_DZIEN,
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
         # Zwolnienie z części ksiąg w zakresie ewidencji środków trwałych (JPK_KR_PD) za lata 2026–2028.
         rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_ART38AE_PROG_GRUPY_EURO,
         rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,
         rejestr_regul.CIT_PROG_NIE_WPLACANIA_ZALICZKI,
         rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
@@ -2644,6 +2658,15 @@ _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
+        # Dni terminów wspólne obu formom: płatnik zaliczek PIT-4, PPK, deklaracje i JPK VAT, VAT-UE oraz
+        # zawiadomienie o kwartalnych deklaracjach.
+        rejestr_regul.PIT4_DZIEN_ZALICZKI,
+        rejestr_regul.PPK_WPLATY_DZIEN,
+        rejestr_regul.JPK_VAT_DZIEN,
+        rejestr_regul.JPK_V7K_EWIDENCJA_DZIEN,
+        rejestr_regul.JPK_V7K_KWARTAL_DZIEN,
+        rejestr_regul.VAT_UE_DZIEN,
+        rejestr_regul.ZAWIADOMIENIE_KWARTALNE_VAT_DZIEN,
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         # Przedawnienie z art. 70 § 1 Ordynacji podatkowej dotyczy JDG i spółki tak samo, a jego termin
         # decyduje o przechowywaniu dokumentów obu form.

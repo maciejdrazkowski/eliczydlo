@@ -135,6 +135,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
     "DU/1995/702": AktBazowy("ustawa o zasadach ewidencji i identyfikacji podatników i płatników"),
     "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców"),
+    "DU/2018/2215": AktBazowy("ustawa o pracowniczych planach kapitałowych"),
+    "DU/2025/1299": AktBazowy("rozporządzenie o prowadzeniu podatkowej księgi przychodów i rozchodów"),
     # Ustawa ramowa: wartości przychodzą z rozporządzeń pod jej podstawą.
     "DU/2002/1679": AktBazowy("ustawa o minimalnym wynagrodzeniu za pracę"),
     "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia"),
@@ -156,6 +158,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2021/2105": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT oraz niektórych innych ustaw"),
     # Zmiana stawki amortyzacji na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) z reguły `amort_zmiana_stawki_od_roku`.
     "DU/2026/1585": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT i ustawy o zryczałtowanym podatku dochodowym"),
+    # Art. 38ae ustawy o CIT (próg przychodów roku poprzedniego, klucz CIT_ART38AE_PROG_PRZYCHODOW_EURO) wprowadza art. 24.
+    "DU/2026/1584": AktBazowy("ustawa o wsparciu przedsiębiorców sektorów energochłonnych (art. 24: art. 38ae ustawy o CIT)"),
     # Kwota zwolnienia z PCC w art. 9 pkt 6 (art. 3 tej ustawy) z reguły `pcc_ruchomosci_prog_zwolnienia`.
     "DU/2026/1354": AktBazowy("ustawa o zmianie ustawy o podatkach i opłatach lokalnych, ustawy o PIT oraz ustawy o PCC"),
     # Termin CRBR (14 dni, art. 40) i brzmienie art. 60 ust. 1 pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy z reguły `CRBR_TERMIN_DNI_ROBOCZYCH`.
