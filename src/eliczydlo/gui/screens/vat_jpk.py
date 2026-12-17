@@ -106,6 +106,7 @@ _POL_UZGODNIJ = "vat_jpk_uzgodnij"
 _POL_ZAKUPY = "vat_jpk_zakupy_przed_utrata"
 _POL_ZWIAZEK = "vat_jpk_zwiazek_zakupu"
 _POL_WYSLIJ = "vat_jpk_wyslij"
+_POL_ZAMKNIJ_PROBE = "vat_jpk_zamknij_probe"
 _POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
 _POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
 _POL_PODGLAD_UPO = "vat_jpk_podglad_upo"
@@ -376,6 +377,13 @@ class EkranVatJpk(QWidget):
         self._etykieta_stan_wysylki.setWordWrap(True)
         self._etykieta_stan_wysylki.setObjectName("vat_jpk_stan_wysylki")
         self._etykieta_stan_wysylki.setVisible(False)
+        # Zamknięcie próby jako odrzuconej: dostępne tylko przy nierozstrzygniętej wysyłce, po
+        # sprawdzeniu w e-Urzędzie (patrz `_zamknij_probe`).
+        self._przycisk_zamknij_probe = QPushButton("Zamknij próbę jako odrzuconą…")
+        self._przycisk_zamknij_probe.setObjectName("vat_jpk_zamknij_probe_przycisk")
+        self._przycisk_zamknij_probe.setVisible(False)
+        self._przycisk_zamknij_probe.clicked.connect(self._zamknij_probe)
+        self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ_PROBE, self._blad_zamkniecia_probe)
 
         self._etykieta_sumy = QLabel()
         self._etykieta_sumy.setWordWrap(True)
@@ -403,6 +411,7 @@ class EkranVatJpk(QWidget):
         pasek_uzasadnienia.addWidget(self._pole_uzasadnienia, 1)
         uklad_grupy_okres.addLayout(pasek_uzasadnienia)
         uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
+        uklad_grupy_okres.addWidget(self._przycisk_zamknij_probe)
         uklad_grupy_okres.addWidget(self._etykieta_sumy)
         # Pliki zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
         self._panel_v7m = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_V7M")
@@ -1197,6 +1206,10 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, PodgladUPO):
                 return
             PodgladJPKDialog("Podgląd UPO", wynik.tekst(), parent=self).exec()
+        elif id_polecenia == _POL_ZAMKNIJ_PROBE:
+            self._przycisk_zamknij_probe.setEnabled(True)
+            self._przycisk_zamknij_probe.setVisible(False)
+            QMessageBox.information(self, "Zamknięto", f"Próba wysyłki zamknięta jako odrzucona (id {wynik}).")
         elif id_polecenia == _POL_WYSLIJ:
             self._przycisk_wyslij.setEnabled(True)
             self._wyczysc_stan_wysylki()
@@ -1321,6 +1334,8 @@ class EkranVatJpk(QWidget):
             "lokalne, niezależne od tego, czy bramka odpowiada."
         )
         self._etykieta_stan_wysylki.setVisible(True)
+        self._przycisk_zamknij_probe.setVisible(True)
+        self._przycisk_zamknij_probe.setEnabled(True)
         self._przycisk_wyslij.setEnabled(False)
         self._przycisk_wyslij.setToolTip(
             "Zablokowane: poprzednia wysyłka za ten okres nie ma rozstrzygnięcia "
@@ -1328,9 +1343,48 @@ class EkranVatJpk(QWidget):
             "deklaracja jest zarejestrowana, zanim spróbujesz ponownie."
         )
 
+    def _zamknij_probe(self) -> None:
+        """Zamknięcie próby odrzuconej za okres ostatniej wysyłki. Dialog pyta o to, co
+        właściciel sprawdził w e-Urzędzie; dopiero potwierdzenie zleca wywołanie."""
+        okres = self._ostatni_okres_wysylki()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zamknąć próbę jako odrzuconą?",
+            f"Zamykasz próbę wysyłki za {okres} jako odrzuconą. Zrób to tylko wtedy, gdy w e-Urzędzie "
+            "Skarbowym sprawdziłeś, że deklaracja za ten okres NIE jest zarejestrowana. Od tej chwili "
+            "kolejna wysyłka za ten okres jest możliwa i może dać drugą deklarację w urzędzie.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._przycisk_zamknij_probe.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_PROBE,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_probe_jpk_odrzucona),
+            okres=okres,
+            srodowisko=srodowisko_wysylki_jpk(self._cfg),
+            opis=f"Zamknięcie próby wysyłki JPK za {okres} jako odrzuconej",
+        )
+
+    def _blad_zamkniecia_probe(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_zamknij_probe.setEnabled(True)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _ostatni_okres_wysylki(self) -> str:
+        if self._ostatni_wynik_v7k is not None:
+            return self._ostatni_wynik_v7k.okres
+        if self._ostatni_wynik_v7m is not None:
+            return self._ostatni_wynik_v7m.okres
+        return ""
+
     def _wyczysc_stan_wysylki(self) -> None:
         self._etykieta_stan_wysylki.setVisible(False)
         self._etykieta_stan_wysylki.setText("")
+        self._przycisk_zamknij_probe.setVisible(False)
         rodzaj = "JPK" if self._kwartalna is None else ("JPK_V7K" if self._kwartalna else "JPK_V7M")
         self._przycisk_wyslij.setToolTip(
             f"Wymaga najpierw wygenerowania {rodzaj} dla tego samego okresu."

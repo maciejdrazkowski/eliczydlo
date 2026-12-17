@@ -45,13 +45,12 @@ akcje i pisze to samo zdanie z dosłownym poleceniem naprawczym, co
 zakładka „Profil". Okno nie ma dialogu „Ustal kartotekę": mutacja
 kartoteki z GUI byłaby osobną funkcją.
 
-## CIT-8 jako plik jest poza zakresem
+## Zestawienie roczne jako plik
 
-Zakładka „Zaliczka" pokazuje zestawienie roczne (dane do CIT-8) na
-ekranie, ale NIE MA przycisku eksportu do pliku — wydruk
-
-jest wyłącznie w CLI (`cit roczne --wydruk`). Ekran
-mówi to wprost pod tytułem zakładki, zamiast przemilczeć."""
+Zakładka „Zaliczka" pokazuje zestawienie roczne (dane do CIT-8) i zapisuje
+jego wydruk przyciskiem obok wyboru okresu. Wydruk idzie przez tę samą
+funkcję co CLI `cit roczne --wydruk`. Plik nie jest zeznaniem CIT-8: program
+nie wytwarza deklaracji, tylko dane, z których właściciel ją wypełnia."""
 
 from __future__ import annotations
 
@@ -66,6 +65,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QInputDialog,
     QLineEdit,
+    QMessageBox,
     QCheckBox,
     QPushButton,
     QStackedWidget,
@@ -108,6 +108,7 @@ _POL_HISTORIA = "cit_historia"
 _POL_ROZNICE = "cit_roznice"
 _POL_ZALICZKA = "cit_zaliczka"
 _POL_ROCZNE = "cit_roczne"
+_POL_WYDRUK_ROCZNE = "cit_wydruk_roczne"
 _POL_OKRESY = "cit_okresy"
 _POL_NKUP = "cit_nkup"
 _POL_NKUP_SAMOCHODU = "cit_nkup_samochodu"
@@ -280,6 +281,7 @@ class EkranCit(QWidget):
             _POL_ROZNICE,
             _POL_ZALICZKA,
             _POL_ROCZNE,
+            _POL_WYDRUK_ROCZNE,
             _POL_OKRESY,
             _POL_NKUP,
             _POL_ART38AE,
@@ -757,6 +759,10 @@ class EkranCit(QWidget):
         self._przycisk_roczne = QPushButton("Pobierz zestawienie roczne")
         self._przycisk_roczne.setEnabled(False)
         self._przycisk_roczne.clicked.connect(self._pobierz_roczne)
+        self._przycisk_wydruk_roczne = QPushButton("Zapisz wydruk zestawienia (.md)")
+        self._przycisk_wydruk_roczne.setObjectName("cit_wydruk_roczne_przycisk")
+        self._przycisk_wydruk_roczne.setEnabled(False)
+        self._przycisk_wydruk_roczne.clicked.connect(self._zapisz_wydruk_roczne)
         self._panel_roczne = PanelSzczegolow()
         self._tabela_roczne = _nowa_tabela(_NAGLOWKI_ROCZNE, kolumna_rozciagliwa=1)
 
@@ -768,6 +774,7 @@ class EkranCit(QWidget):
         naglowek_roczne.addWidget(QLabel("Okres obrotowy:"))
         naglowek_roczne.addWidget(self._lista_okresow, 1)
         naglowek_roczne.addWidget(self._przycisk_roczne)
+        naglowek_roczne.addWidget(self._przycisk_wydruk_roczne)
 
         etykieta_roczne_zakres = QLabel(
             "To NIE jest deklaracja CIT-8 — program nie wytwarza pliku "
@@ -943,6 +950,8 @@ class EkranCit(QWidget):
         )
         self._przycisk_roczne.setEnabled(wolno_roczne)
         self._przycisk_roczne.setToolTip(powod)
+        self._przycisk_wydruk_roczne.setEnabled(wolno_roczne)
+        self._przycisk_wydruk_roczne.setToolTip(powod)
 
         self._etykieta_brak_profilu.setVisible(brak_profilu)
 
@@ -988,6 +997,19 @@ class EkranCit(QWidget):
                 ("DO ZAPŁATY", dane.do_zaplaty),
                 ("Wersja reguł CIT", dane.wersja_regul),
             ]
+        )
+
+    def _zapisz_wydruk_roczne(self) -> None:
+        okres_id = self._wybrany_okres_id()
+        if okres_id is None:
+            return
+        self._przycisk_wydruk_roczne.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYDRUK_ROCZNE,
+            polecenia.zapisz_wydruk_ewidencji_rocznej_cit,
+            okres_id=okres_id,
+            opis="Wydruk zestawienia rocznego CIT",
         )
 
     def _pobierz_roczne(self) -> None:
@@ -1084,6 +1106,9 @@ class EkranCit(QWidget):
             self._ustaw_stan_przyciskow_zaliczki()
             self._zaslona.ukryj()
             self._pokaz_roczne(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_WYDRUK_ROCZNE:
+            self._ustaw_stan_przyciskow_zaliczki()
+            QMessageBox.information(self, "Zapisano", f"Wydruk zestawienia rocznego zapisany: {wynik}")
         elif id_polecenia == _POL_OKRESY:
             self._pokaz_okresy(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_STAWKA:
@@ -1137,6 +1162,6 @@ class EkranCit(QWidget):
             self._przycisk_kurs_38ae.setEnabled(True)
         elif id_polecenia == _POL_NKUP:
             self._ustaw_stan_nkupu()
-        elif id_polecenia in (_POL_ZALICZKA, _POL_ROCZNE, _POL_OKRESY):
+        elif id_polecenia in (_POL_ZALICZKA, _POL_ROCZNE, _POL_WYDRUK_ROCZNE, _POL_OKRESY):
             self._ustaw_stan_przyciskow_zaliczki()
         pokaz_blad_domenowy(self, wyjatek)

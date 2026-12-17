@@ -72,6 +72,10 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.place", "zbuduj_pit8ar"): (
+        "odczyt XML PIT-8AR bez zapisu na dysk (okno i strona: podgląd i pobranie); CLI zapisuje "
+        "ten sam XML przez `zapisz_pit8ar`, bo `place pit8ar zbuduj --plik` kopiuje plik z katalogu programu."
+    ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
         "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."
@@ -572,8 +576,15 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
         (_MODUL_ADAPTERA, "wpisz_przychod_pit8ar"),
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
-        (_MODUL_ADAPTERA, "zbuduj_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
+        (_MODUL_ADAPTERA, "zapisz_pit4r"),
+        (_MODUL_ADAPTERA, "zapisz_wydruk_zaliczki"),
+        (_MODUL_ADAPTERA, "zapisz_wydruk_pit36l"),
+        (_MODUL_ADAPTERA, "zapisz_wydruk_pit36"),
+        (_MODUL_ADAPTERA, "zapisz_wydruk_ewidencji_rocznej_cit"),
+        (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
+        (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
+        (_MODUL_ADAPTERA, "zamknij_probe_jpk_odrzucona"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
         (_MODUL_ADAPTERA, "odpowiedz_cit8"),
         (_MODUL_ADAPTERA, "odpowiedzi_cit8"),

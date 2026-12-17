@@ -33,6 +33,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -59,6 +61,8 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_OBROTY = "ksiegi_obroty_salda"
+_POL_ZAPISZ_CSV = "ksiegi_obroty_zapisz_csv"
+_POL_ZAPISZ_KSIEGE = "ksiegi_obroty_zapisz_ksiege_csv"
 
 _NAGLOWKI = (
     "Konto",
@@ -186,6 +190,22 @@ class EkranObrotySalda(QWidget):
         karta_tabeli.dodaj(self._etykieta_stan)
         karta_tabeli.dodaj(self._etykieta_werdykt)
 
+        # Eksport do CSV: zestawienie za ostatni okres (ten sam okres co tabela) i księga jednego konta.
+        self._przycisk_csv = QPushButton("Zapisz zestawienie (CSV)")
+        self._przycisk_csv.setObjectName("obroty_csv_przycisk")
+        self._przycisk_csv.clicked.connect(self._zapisz_csv)
+        self._konto = QLineEdit()
+        self._konto.setObjectName("obroty_konto_pole")
+        self._konto.setPlaceholderText("numer konta")
+        self._przycisk_ksiega = QPushButton("Zapisz księgę konta (CSV)")
+        self._przycisk_ksiega.setObjectName("obroty_ksiega_przycisk")
+        self._przycisk_ksiega.clicked.connect(self._zapisz_ksiege)
+        pasek_eksportu = QHBoxLayout()
+        pasek_eksportu.addWidget(self._przycisk_csv)
+        pasek_eksportu.addWidget(self._konto, 1)
+        pasek_eksportu.addWidget(self._przycisk_ksiega)
+        karta_tabeli.uklad.addLayout(pasek_eksportu)
+
         self._szczegoly = PanelSzczegolow()
         self._szczegoly_pusto = QLabel(_SZCZEGOLY_PUSTO)
         self._szczegoly_pusto.setProperty("rola", "podpis")
@@ -234,6 +254,31 @@ class EkranObrotySalda(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_OBROTY, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZAPISZ_CSV, self._blad_eksportu)
+        self._watek.router_bledow.zarejestruj(_POL_ZAPISZ_KSIEGE, self._blad_eksportu)
+
+    def _zapisz_csv(self) -> None:
+        self._przycisk_csv.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPISZ_CSV,
+            polecenia.zapisz_zestawienie_obrotow_csv,
+            opis="Zestawienie obrotów i sald (CSV)",
+        )
+
+    def _zapisz_ksiege(self) -> None:
+        konto = self._konto.text().strip()
+        if not konto:
+            QMessageBox.warning(self, "Brak konta", "Wpisz numer konta, którego księgę zapisać.")
+            return
+        self._przycisk_ksiega.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPISZ_KSIEGE,
+            polecenia.zapisz_ksiege_glowna_csv,
+            konto_numer=konto,
+            opis=f"Księga konta {konto} (CSV)",
+        )
 
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
@@ -261,6 +306,12 @@ class EkranObrotySalda(QWidget):
             self._przycisk_odswiez.setEnabled(True)
             self._zaslona.ukryj()
             self._pokaz(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAPISZ_CSV:
+            self._przycisk_csv.setEnabled(True)
+            QMessageBox.information(self, "Zapisano", f"Zestawienie obrotów i sald zapisane: {wynik}")
+        elif id_polecenia == _POL_ZAPISZ_KSIEGE:
+            self._przycisk_ksiega.setEnabled(True)
+            QMessageBox.information(self, "Zapisano", f"Księga konta zapisana: {wynik}")
 
     def _wstaw(self, numer: int, wiersz: WierszObrotow) -> None:
         wartosci = (
@@ -355,6 +406,13 @@ class EkranObrotySalda(QWidget):
                 ("Saldo Ma", wiersz.saldo_ma),
             ]
         )
+
+    def _blad_eksportu(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_csv.setEnabled(True)
+        self._przycisk_ksiega.setEnabled(True)
+        pokaz_blad_domenowy(self, wyjatek)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

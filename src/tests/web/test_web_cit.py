@@ -312,3 +312,20 @@ def test_kurs_art38ae_na_stronie_zleca_zadanie_do_kolejki(
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_roku_art38ae'",
     ) == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("zapisz_wydruk_ewidencji_rocznej_cit")
+def test_wydruk_zestawienia_rocznego_zapisuje_plik_i_oddaje_go_do_pobrania(
+    klient, csrf_sesji, konto, ustawienia, baza_ksiegowa, forma_prawna
+):
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roczne/wydruk",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id)},
+    )
+    assert odp.status_code == 200, odp.text
+    katalog = ustawienia.cfg.sciezka("biezace") / str(ROK) / "cit"
+    (plik,) = katalog.iterdir()
+    assert plik.name in odp.headers["content-disposition"]
+    assert odp.content == plik.read_bytes()
