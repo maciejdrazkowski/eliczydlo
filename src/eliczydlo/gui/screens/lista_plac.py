@@ -175,8 +175,8 @@ class _NowaListaDialog(QDialog):
 
 class _DodajPozycjeDialog(QDialog):
     """„+ Dodaj pozycję…”: umowa z kartoteki i brutto. Data rachunku jest tylko dla
-    zlecenia i zarządu (usługa odrzuca ją przy wynagrodzeniu pracownika). Podstawa z etatu
-    jest tylko dla zbiegu z etatem, a godziny tylko dla zlecenia; usługa odrzuca pole nie na miejscu."""
+    zlecenia i zarządu (usługa odrzuca ją przy wynagrodzeniu pracownika). Godziny są tylko
+    dla zlecenia; usługa odrzuca pole nie na miejscu. Podstawa z etatu nie jest polem pozycji."""
 
     def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -193,8 +193,6 @@ class _DodajPozycjeDialog(QDialog):
         self._brutto.setPlaceholderText("np. 6000,00")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("RRRR-MM-DD, tylko zlecenie i zarząd (nieobowiązkowa)")
-        self._etat = QLineEdit()
-        self._etat.setPlaceholderText("tylko zbieg z etatem: np. 4950,00 (podstawa z etatu za miesiąc)")
         self._godziny = QLineEdit()
         self._godziny.setPlaceholderText("tylko zlecenie: np. 100 (godziny za miesiąc)")
         self._dni = QLineEdit()
@@ -217,7 +215,6 @@ class _DodajPozycjeDialog(QDialog):
         uklad_formularza.addRow("Umowa:", self._umowa)
         uklad_formularza.addRow("Brutto (zł):", self._brutto)
         uklad_formularza.addRow("Data rachunku:", self._rachunek)
-        uklad_formularza.addRow("Podstawa z etatu (zł):", self._etat)
         uklad_formularza.addRow("Godziny zlecenia:", self._godziny)
         uklad_formularza.addRow("Dni przepracowane:", self._dni)
         uklad_formularza.addRow("Świadczenie w naturze (zł):", self._natura)
@@ -251,7 +248,6 @@ class _DodajPozycjeDialog(QDialog):
             "umowa_id": self._umowa.currentData(),
             "brutto_tekst": self._brutto.text().strip(),
             "data_rachunku_tekst": self._rachunek.text().strip() or None,
-            "podstawa_etatu_tekst": self._etat.text().strip() or None,
             "godziny_tekst": self._godziny.text().strip() or None,
             "dni_przepracowane_tekst": self._dni.text().strip() or None,
             "natura_tekst": self._natura.text().strip(),

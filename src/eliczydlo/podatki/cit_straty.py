@@ -140,8 +140,12 @@ def sprawdz_odliczenie(
         )
     dopuszczalna = maks_odliczenie(strata, istniejace, rok, jednorazowe=jednorazowe)
     if kwota > dopuszczalna:
+        udzial, limit, _lata = reguly(rok)
+        limit_tekst = f"{int(limit):,}".replace(",", " ")
+        udzial_tekst = format((udzial * 100).normalize(), "f")
         podstawa = (
-            "art. 7 ust. 5 pkt 2: jednorazowo do 5 000 000 zł" if jednorazowe else "art. 7 ust. 5: w roku do 50% straty"
+            f"art. 7 ust. 5 pkt 2: jednorazowo do {limit_tekst} zł" if jednorazowe
+            else f"art. 7 ust. 5: w roku do {udzial_tekst}% straty"
         )
         raise PodatkiError(
             f"Odliczenie {kwota} zł straty z {strata.rok_powstania} za {rok} przekracza dopuszczalne "

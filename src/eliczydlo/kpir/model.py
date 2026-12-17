@@ -536,6 +536,11 @@ def zaksieguj_fakture_zakupu(
     z daty przyjęcia w KSeF. Zmniejszenie kosztu ponad koszty tego miesiąca nie daje
     ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
 
+    Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
+    wcześniej niż w miesiącu wystawienia: koszt uproszczony potrąca się w roku poniesienia
+    (art. 22 ust. 4 ustawy o PIT). Program nie zna metody memoriałowej, więc przyjmuje
+    uproszczoną dla każdego podatnika.
+
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
     obecna na api-test, która nie może trafić do księgi.
@@ -597,6 +602,24 @@ def zaksieguj_fakture_zakupu(
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
+        # Zwykła faktura to koszt uproszczony (art. 22 ust. 4 ustawy o PIT): potrąca się w roku,
+        # w którym go poniesiono, a nie przed wystawieniem faktury. Korekta ma swój miesiąc (ust. 7c).
+        if not korekta:
+            wystawiona = row["data_wystawienia"]
+            if miesiac[:4] != wystawiona[:4]:
+                raise KpirError(
+                    f"Faktura {row['numer_faktury']} z {wystawiona} jest kosztem roku {wystawiona[:4]}, "
+                    f"a podano miesiąc {miesiac}. Koszt uproszczony potrąca się w roku poniesienia "
+                    f"(art. 22 ust. 4 ustawy o PIT): wpis idzie w roku {wystawiona[:4]}, "
+                    f"od miesiąca {wystawiona[:7]} do grudnia.",
+                    kod="kpir.rok_inny_niz_wystawienia",
+                )
+            if int(miesiac[5:7]) < int(wystawiona[5:7]):
+                raise KpirError(
+                    f"Faktura {row['numer_faktury']} z {wystawiona} nie może wejść do KPiR przed "
+                    f"wystawieniem: podano miesiąc {miesiac}, a najwcześniej jest {wystawiona[:7]}.",
+                    kod="kpir.miesiac_przed_wystawieniem",
+                )
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
         if poza_ksef and vat_nieodliczony != 0:
@@ -607,16 +630,9 @@ def zaksieguj_fakture_zakupu(
             )
         if poza_ksef:
             # Faktura spoza KSeF (import usług, migracja 0050): koszt liczy się
-            # w złotych po kursie NBP, a dzień poniesienia kosztu to data
-            # wystawienia faktury (art. 22 ust. 6b ustawy o PIT) — miesiąc księgi
-            # nie jest tu wyborem użytkownika. Polski VAT sprzedawcy wchodzi do
-            # kosztu tylko, gdy użytkownik wprost tak wybrał przy dodawaniu faktury.
-            if miesiac != row["data_wystawienia"][:7]:
-                raise ValueError(
-                    f"Faktura spoza KSeF {row['numer_faktury']} jest kosztem miesiąca "
-                    f"{row['data_wystawienia'][:7]} (data wystawienia, art. 22 ust. 6b ustawy "
-                    f"o PIT), a podano miesiąc {miesiac}."
-                )
+            # w złotych po kursie NBP z dnia przed wystawieniem, zapisanym przy
+            # dodawaniu faktury. Polski VAT sprzedawcy wchodzi do kosztu tylko, gdy
+            # użytkownik wprost tak wybrał przy dodawaniu faktury.
             kwota_netto = _dec(row["netto_pln"])
             if row["vat_obcy_do_kosztow"]:
                 kwota_netto += _dec(row["vat_obcy_pln"])
@@ -627,8 +643,10 @@ def zaksieguj_fakture_zakupu(
                 if row["netto_pln"] is None or row["kurs_nbp"] is None:
                     raise KpirError(
                         f"Faktura KSeF {row['numer_faktury']} w walucie {row['waluta']} nie ma kursu NBP "
-                        "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT). Kurs nie został zapisany "
-                        "przy odbiorze, więc koszt w złotych nie jest znany; program nie zgaduje kursu.",
+                        "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT), więc koszt w złotych "
+                        "nie jest znany, a program nie zgaduje kursu. Uzupełnij kurs poleceniem "
+                        f"`kurs uzupelnij --faktura {row['id']} --z-nbp` albo `kurs uzupelnij --faktura {row['id']} "
+                        "--kurs KURS --tabela TABELA`.",
                         kod="kpir.brak_kursu_nbp",
                     )
                 kwota_netto = _dec(row["netto_pln"])

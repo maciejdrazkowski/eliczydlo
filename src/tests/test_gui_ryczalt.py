@@ -24,7 +24,7 @@ from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
+from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
 from tests.test_uslugi_ryczalt_pit28_xml import _ADRES
 
@@ -246,6 +246,7 @@ def test_zeznanie_pit28_xml_z_okna_zapisuje_plik(qtbot, tmp_path, pomost_zadan, 
     cfg, conn = _zbuduj_baze(tmp_path)
     try:
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        zasiej_zus_wlasciciela(conn, rok=2026)
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, 2026, adres=_ADRES, malzonek=None)
     finally:
         conn.close()

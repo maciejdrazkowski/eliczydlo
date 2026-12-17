@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.terminarz import model as terminarz_model
@@ -262,6 +264,70 @@ def test_oswiadczenie_ryczaltu_jest_w_skrzynce_z_terminem_20_dnia_po_pierwszym_p
     assert pozycje[0].termin == date(2026, 10, 20)
     assert "Art. 9 ust. 1 ustawy o ryczałcie" in pozycje[0].zdanie
     assert "PIT-36L" not in pozycje[0].zdanie
+
+
+def test_ryczalt_od_1_stycznia_2027_ma_oswiadczenie_w_2027_z_terminem_po_sobocie(tmp_path, conn):
+    """Ryczałt zaczyna się 1.01.2027 (rok 2026 liniowy), pierwszy przychód 15.01.2027: wybór w
+    ciągu 20. dnia lutego, czyli 20.02.2027 (sobota), przesuwa się na poniedziałek 22.02.2027."""
+    cfg = _cfg(tmp_path)
+    _profil(conn, od=date(2026, 7, 14), do=date(2026, 12, 31), forma="liniowy")
+    _profil(conn, od=date(2027, 1, 1), forma="ryczalt")
+    _wpis_ryczaltu(conn, "2027-01-15", "1000.00")
+
+    pozycje = uslugi_skrzynka._pozycje_formy_opodatkowania(cfg, conn, date(2027, 1, 20))
+
+    assert len(pozycje) == 1
+    assert pozycje[0].identyfikator == "kontrola:forma-opodatkowania:2027"
+    assert pozycje[0].termin == date(2027, 2, 22)
+    assert "Art. 9 ust. 1 ustawy o ryczałcie" in pozycje[0].zdanie
+
+
+def test_oswiadczenie_ryczaltu_tylko_w_roku_jego_startu(tmp_path, conn):
+    """Ryczałt od 1.01.2027 i dalej w 2028: w 2027 jest pozycja, w 2028 nie ma jej, mimo przychodu
+    w styczniu 2028 (wybór z art. 9 ust. 1 obowiązuje w kolejnych latach, art. 9 ust. 1b)."""
+    cfg = _cfg(tmp_path)
+    _profil(conn, od=date(2026, 7, 14), do=date(2026, 12, 31), forma="liniowy")
+    _profil(conn, od=date(2027, 1, 1), forma="ryczalt")
+    _wpis_ryczaltu(conn, "2027-03-10", "1000.00")
+    _wpis_ryczaltu(conn, "2028-01-12", "1000.00")
+
+    pozycje_2027 = uslugi_skrzynka._pozycje_formy_opodatkowania(cfg, conn, date(2027, 3, 1))
+    assert [p.termin for p in pozycje_2027] == [date(2027, 4, 20)]
+
+    assert uslugi_skrzynka._pozycje_formy_opodatkowania(cfg, conn, date(2028, 1, 20)) == ()
+
+
+def test_zmiana_z_ryczaltu_na_liniowy_ma_rezygnacje_w_terminie_art_9_ust_1b(tmp_path, conn):
+    """Ryczałt w 2027, liniowy od 1.01.2028, pierwszy przychód w lutym 2028: rezygnacja z ryczałtu
+    albo wybór liniowego do 20.03.2028 (poniedziałek). Termin jak przy art. 9a ust. 2 PIT."""
+    cfg = _cfg(tmp_path)
+    _profil(conn, od=date(2026, 7, 14), do=date(2026, 12, 31), forma="liniowy")
+    _profil(conn, od=date(2027, 1, 1), do=date(2027, 12, 31), forma="ryczalt")
+    _profil(conn, od=date(2028, 1, 1), forma="liniowy")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2028, data_spisu=date(2028, 1, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2028,
+        miesiac="2028-02",
+        data_zdarzenia=date(2028, 2, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa",
+        kwota_netto=Decimal("5000.00"),
+        nip_pracodawcow=["9999999999"],
+    )
+    conn.commit()
+
+    pozycje = uslugi_skrzynka._pozycje_formy_opodatkowania(cfg, conn, date(2028, 1, 10))
+
+    assert len(pozycje) == 1
+    assert pozycje[0].identyfikator == "kontrola:forma-opodatkowania:2028"
+    assert pozycje[0].termin == date(2028, 3, 20)
+    assert "rezygnacji z ryczałtu" in pozycje[0].tytul
+    assert "Art. 9 ust. 1b ustawy o ryczałcie" in pozycje[0].zdanie
 
 
 # --- zaległości zeznania rocznego wg formy --------------------------------------
