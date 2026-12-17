@@ -454,6 +454,44 @@ def test_ciaglosc_iwa_ze_strony_zapisuje_rok(klient, konto, csrf_sesji, ustawien
     assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2027,)]
 
 
+@pokrywa_mutacje("ustaw_znacznik_fep")
+def test_znacznik_fep_ze_strony_zapisuje_wiersz_i_odmawia_bez_podstawy(klient, konto, csrf_sesji, ustawienia):
+    """Znacznik FEP z formularza zapisuje dzień i podstawę w kartotece osoby; bez podstawy to odmowa bez wiersza.
+    Ta sama usługa co CLI `place fep ustaw`."""
+    _umowa(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    odp = klient.post(
+        f"{URL}/fep",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "fep-1",
+            "umowa_id": str(umowa_id),
+            "od_dnia": "2026-11-15",
+            "podstawa": "",
+        },
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM ubezpieczony_fep") == [(0,)]
+
+    odp = klient.post(
+        f"{URL}/fep",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "fep-2",
+            "umowa_id": str(umowa_id),
+            "od_dnia": "2026-11-15",
+            "podstawa": "praca pod ziemią, wpis kadrowy",
+        },
+    )
+    assert "Zapisano znacznik FEP" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT od_dnia, podstawa FROM ubezpieczony_fep") == [
+        ("2026-11-15", "praca pod ziemią, wpis kadrowy")
+    ]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_fep_ustawiony'"
+    ) == [(1,)]
+
+
 @pokrywa_mutacje("ustaw_zwolnienie_art21_umowy")
 def test_zwolnienie_art21_ze_strony_zapisuje_odmawia_i_kasuje(klient, konto, csrf_sesji, ustawienia):
     """Pkt 152 z rokiem z oświadczenia zapisuje się w tabeli zwolnień; pkt 153 bez czworga dzieci to

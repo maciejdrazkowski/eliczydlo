@@ -70,6 +70,7 @@ _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
+_POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 
 _KOLUMNY_UMOW = (
@@ -540,6 +541,33 @@ _RODZAJE_ZWOLNIENIA_ART21: tuple[tuple[str, str | None], ...] = (
 )
 
 
+class _ZnacznikFepDialog(QDialog):
+    """Znacznik FEP w kartotece osoby: od którego dnia składka się liczy i podstawa (tekst z uzasadnieniem).
+    Program nie ocenia pracy; pusta data albo podstawa to odmowa usługi, nie wartość domyślna."""
+
+    def __init__(self, u: UmowaPlacowa, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Znacznik FEP: {u.imie} {u.nazwisko}")
+        self._od_dnia = QLineEdit()
+        self._od_dnia.setObjectName("fep_od_dnia")
+        self._od_dnia.setPlaceholderText("RRRR-MM-DD")
+        self._podstawa = QLineEdit()
+        self._podstawa.setObjectName("fep_podstawa")
+        self._podstawa.setPlaceholderText("na jakiej podstawie praca jest szczególna")
+        formularz = QFormLayout(self)
+        formularz.addRow("Od dnia (składka za cały miesiąc, w którym dzień przypada)", self._od_dnia)
+        formularz.addRow("Podstawa", self._podstawa)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        formularz.addRow(przyciski)
+
+    def dane(self) -> dict[str, str]:
+        return {"od_dnia_tekst": self._od_dnia.text().strip(), "podstawa": self._podstawa.text()}
+
+
 class _ZwolnienieArt21Dialog(QDialog):
     """„Zwolnienie z art. 21 ust. 1 pkt 152–154”: rodzaj i data oświadczenia pracownika. Program nie
     zgaduje warunków: rok z pkt 152 i liczbę dzieci z pkt 153 podaje oświadczenie, a odmowę wraca usługa."""
@@ -636,6 +664,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz = QPushButton("Zakończ umowę…")
         self._przycisk_zakoncz.setEnabled(False)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz_umowe)
+        self._przycisk_fep = QPushButton("Znacznik FEP…")
+        self._przycisk_fep.setEnabled(False)
+        self._przycisk_fep.clicked.connect(self._znacznik_fep)
         self._przycisk_zwolnienie = QPushButton("Zwolnienie art. 21…")
         self._przycisk_zwolnienie.setEnabled(False)
         self._przycisk_zwolnienie.clicked.connect(self._zwolnienie)
@@ -657,6 +688,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_dodaj_umowe)
         pasek_umow.addWidget(self._przycisk_skoryguj_umowe)
         pasek_umow.addWidget(self._przycisk_zakoncz)
+        pasek_umow.addWidget(self._przycisk_fep)
         pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_iwa)
@@ -860,6 +892,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz.setEnabled(mozna_zakonczyc)
         self._przycisk_skoryguj_umowe.setEnabled(u is not None)
         self._przycisk_zwolnienie.setEnabled(u is not None)
+        self._przycisk_fep.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
             self._przycisk_zakoncz.setToolTip("")
         else:
@@ -874,6 +907,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_zakoncz.setEnabled(False)
             self._przycisk_skoryguj_umowe.setEnabled(False)
             self._przycisk_zwolnienie.setEnabled(False)
+            self._przycisk_fep.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
             self._przycisk_skoryguj_stope.setEnabled(False)
             self._zaslona.pokaz("Wczytywanie danych…")
@@ -933,6 +967,23 @@ class EkranKartotekaPlacowa(QWidget):
             polecenia.potwierdz_ciaglosc_zgloszenia_iwa,
             opis=f"Potwierdzenie ciągłości zgłoszenia ZUS za {rok.strip()}.",
             rok_tekst=rok,
+        )
+
+    def _znacznik_fep(self) -> None:
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = _ZnacznikFepDialog(u, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_FEP,
+            polecenia.ustaw_znacznik_fep,
+            opis=f"Znacznik FEP w umowie nr {u.id}.",
+            umowa_id=u.id,
+            **dialog.dane(),
         )
 
     def _zwolnienie(self) -> None:

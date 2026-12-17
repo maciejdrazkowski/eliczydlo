@@ -452,6 +452,10 @@ VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
 #: Stawka 5 % dla towarów z załącznika nr 10 (art. 41 ust. 2a): stała, bez okresu przejściowego.
 VAT_STAWKA_OBNIZONA_5 = "vat_stawka_obnizona_5"
+#: Stawka zryczałtowanego zwrotu podatku przy nabyciu produktów rolnych od rolnika ryczałtowego
+#: (art. 115 ust. 2, art. 116 ust. 2 pkt 9 i 10 ustawy o VAT). Zakres VAT: ta sama podstawa co
+#: stawki z art. 146ef, a przy wystawieniu faktury VAT RR czytana na dzień nabycia.
+VAT_ZWROT_ROLNIK_STAWKA = "vat_zwrot_rolnik_stawka"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
 VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
@@ -575,6 +579,9 @@ FS_STAWKA = "fs_stawka"
 #: etatu; zwolnienie wiekowe 55/60 patrz art. 9b ust. 2. Na rok bez ustawy
 #: budżetowej program odmawia, jak przy FP_STAWKA i FS_STAWKA.
 FGSP_STAWKA = "fgsp_stawka"
+#: Składka na Fundusz Emerytur Pomostowych (art. 36 ust. 1 ustawy o emeryturach pomostowych): 1,5 %
+#: podstawy wymiaru składek emerytalnej i rentowej po limicie (art. 36 ust. 2-3). Płatnik finansuje ją w całości (art. 36 ust. 4).
+FEP_STAWKA = "fep_stawka"
 #: Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 i ust. 7 u.s.u.s.),
 #: proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
@@ -2958,6 +2965,27 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 2"),
         ),
     ),
+    # Art. 146ef ust. 1 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): w okresie warunku
+    # obronnego stawka zryczałtowanego zwrotu podatku z art. 115 ust. 2 wynosi 7 %. Po ustaniu tego okresu
+    # obowiązuje art. 115 ust. 2 (6,5 %), ale jego początek ustala obwieszczenie z art. 146ef ust. 2.
+    # W M.P. 2026 takiego obwieszczenia nie ma (przeszukanie listy ELI na 17.12.2026), więc reguła nie ma
+    # daty końca i liczy się do odwołania, tak jak stawki z art. 146ef ust. 1 pkt 1 i 2.
+    Regula(
+        klucz=VAT_ZWROT_ROLNIK_STAWKA,
+        wartosc=Decimal("0.07"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 146ef ust. 1 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): stawka "
+            "zryczałtowanego zwrotu podatku z art. 115 ust. 2 wynosi 7 % w okresie warunku obronnego. "
+            "Koniec okresu ustala obwieszczenie MF z art. 146ef ust. 2, którego w M.P. 2026 nie ma "
+            "(przeszukanie ELI 17.12.2026). Sprawdzone 17.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 3"),
+        ),
+    ),
     Regula(
         klucz=VAT_STAWKA_OBNIZONA_5,
         wartosc=Decimal("0.05"),
@@ -4601,6 +4629,17 @@ REGULY: tuple[Regula, ...] = (
         zrodlo="art. 31 ust. 3 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 81,5 % podstawy wymiaru przy wniosku z art. 30a.",
         podstawy=(Podstawa("DU/1999/636", "art. 31 ust. 3"),),
     ),
+    # Art. 36 ust. 1 ustawy o emeryturach pomostowych: stopa składki na FEP 1,5 % podstawy wymiaru. Jednostka nie
+    # zmieniła się w nagłówku t.j. do 2027 r. (jedyna zmiana DU/2024/1243 wchodzi w życie 1.01.2025 i jest już w tekście).
+    Regula(
+        klucz=FEP_STAWKA,
+        wartosc=Decimal("0.015"),
+        obowiazuje_od=date(2009, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696, sprawdzono 2026): 1,5 % podstawy wymiaru składki na FEP.",
+        podstawy=(Podstawa("DU/2008/1656", "art. 36 ust. 1"),),
+    ),
     # Art. 35 ust. 1 ustawy zasiłkowej: miesięczny zasiłek opiekuńczy wynosi 80 % podstawy wymiaru.
     Regula(
         klucz=ZASILEK_OPIEKUNCZY_STOPA,
@@ -5197,6 +5236,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). Na 2027 r. — "
         "jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
     ),
+    FEP_STAWKA: (
+        "art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696): 1,5 % podstawy wymiaru "
+        "składki na FEP; podstawa z art. 36 ust. 2-3 to podstawa emerytalna i rentowa po limicie z art. 19 ust. 1 "
+        "ustawy o systemie ubezpieczeń społecznych. Płatnik finansuje składkę w całości (art. 36 ust. 4)."
+    ),
     FGSP_STAWKA: (
         "art. 27 ustawy budżetowej na dany rok na podstawie art. 29 ust. 2 "
         "ustawy o ochronie roszczeń pracowniczych w razie niewypłacalności "
@@ -5263,6 +5307,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
     ),
     VAT_STAWKA_OBNIZONA_5: "art. 41 ust. 2a ustawy o VAT (stawka 5 % dla załącznika nr 10, stała)",
+    VAT_ZWROT_ROLNIK_STAWKA: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (zwrot 7 %, art. 146ef ust. 1 pkt 3; "
+        "po okresie 6,5 % z art. 115 ust. 2)"
+    ),
     VAT_LATA_KOREKTY_SRODKA: "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)",
     VAT_LATA_KOREKTY_NIERUCHOMOSCI: (
         "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości "

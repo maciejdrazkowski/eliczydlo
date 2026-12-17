@@ -265,6 +265,23 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_czas_pracy.setPlaceholderText(
             f"{miesiecy} miesięcy: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], przy zasiłku płatnika"
         )
+        # Pola art. 31 ust. 3f-4a: bez wartości domyślnej. Puste albo brak odpowiedzi przy 319 to odmowa; wyrównanie bez wniosku to brak wyrównania.
+        self._zasilek_dni_czesci = QLineEdit()
+        self._zasilek_dni_czesci.setObjectName("dra_rca_zasilek_dni_czesci")
+        self._zasilek_dni_czesci.setPlaceholderText("319: dni w części drugiego rodzica (art. 31 ust. 3f), 0 gdy żaden")
+        self._zasilek_wymiar = QLineEdit()
+        self._zasilek_wymiar.setObjectName("dra_rca_zasilek_wymiar")
+        self._zasilek_wymiar.setPlaceholderText("319: wymiar czasu pracy, ułamek etatu, np. 0,5 (art. 31 ust. 4a)")
+        self._zasilek_nie_wykorzystano = QComboBox()
+        self._zasilek_nie_wykorzystano.setObjectName("dra_rca_zasilek_nie_wykorzystano")
+        self._zasilek_nie_wykorzystano.addItem("brak odpowiedzi: wybierz (319)", None)
+        self._zasilek_nie_wykorzystano.addItem("nie wykorzystano ani dnia urlopu rodzicielskiego w 1. roku: tak", True)
+        self._zasilek_nie_wykorzystano.addItem("wykorzystano co najmniej jeden dzień: nie", False)
+        self._zasilek_wyrownanie = QComboBox()
+        self._zasilek_wyrownanie.setObjectName("dra_rca_zasilek_wyrownanie")
+        self._zasilek_wyrownanie.addItem("bez wniosku o wyrównanie do 100 % (311 z art. 30a)", None)
+        self._zasilek_wyrownanie.addItem("wniosek o wyrównanie: tak", True)
+        self._zasilek_wyrownanie.addItem("bez wyrównania: nie", False)
         self._przycisk_zasilku = QPushButton("Dopisz zasiłek ZUS")
         self._przycisk_zasilku.setObjectName("dra_rca_zasilek")
         self._wynik_zasilku = QLabel()
@@ -308,6 +325,10 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku.addWidget(self._zasilek_kwota_bezrobotny)
         uklad_zasilku.addWidget(self._zasilek_przyczyna)
         uklad_zasilku.addWidget(self._zasilek_czas_pracy)
+        uklad_zasilku.addWidget(self._zasilek_dni_czesci)
+        uklad_zasilku.addWidget(self._zasilek_wymiar)
+        uklad_zasilku.addWidget(self._zasilek_nie_wykorzystano)
+        uklad_zasilku.addWidget(self._zasilek_wyrownanie)
         uklad_zasilku.addWidget(self._przycisk_zasilku)
         uklad_zasilku.addStretch()
 
@@ -577,6 +598,10 @@ class PanelDraRcaPlatnika(QGroupBox):
             kwota_zasilku_bezrobotnego_tekst=self._zasilek_kwota_bezrobotny.text().strip(),
             przyczyna_100=self._zasilek_przyczyna.currentData(),
             czas_pracy_tekst=self._zasilek_czas_pracy.text().strip() or None,
+            dni_czesci_drugiego_rodzica_tekst=self._zasilek_dni_czesci.text().strip() or None,
+            wymiar_pracy_tekst=self._zasilek_wymiar.text().strip() or None,
+            nie_wykorzystano_urlopu_rodzicielskiego=self._zasilek_nie_wykorzystano.currentData(),
+            wyrownanie_do_100=self._zasilek_wyrownanie.currentData(),
         )
 
     def _ujmij_nkup(self) -> None:

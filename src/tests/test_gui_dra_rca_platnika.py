@@ -345,6 +345,44 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     assert liczba == 0
 
 
+def test_zasilek_319_pola_art_31_w_oknie_przez_usluge(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Okno dla 319 bez pól art. 31 ust. 3f-4a odmawia bez wiersza; z dniami w części drugiego rodzica, wymiarem pracy
+    # i odpowiedzią o brak wykorzystania urlopu zapisuje wiersz. Wszystko przez `dodaj_nieobecnosc_zus_rsa`.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-01")
+    panel._zasilek_do.setText("2026-11-30")
+    panel._zasilek_kod.setCurrentIndex(panel._zasilek_kod.findData("319"))
+    panel._zasilek_wariant.setCurrentIndex(panel._zasilek_wariant.findData("standard"))
+
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert "liczby dni przypadających na część drugiego rodzica" in panel._wynik_zasilku.text()
+
+    panel._zasilek_dni_czesci.setText("30")
+    panel._zasilek_wymiar.setText("0")
+    panel._zasilek_nie_wykorzystano.setCurrentIndex(panel._zasilek_nie_wykorzystano.findData(False))
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 1."
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT kod_swiadczenia, dni_czesci_drugiego_rodzica, wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego "
+            "FROM nieobecnosc_zus_rsa ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert wiersze == [("319", 30, "0", 0)]
+
+
 def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Dopisany zasiłek pojawia się na liście nieobecności DRA sam, bez „Sprawdź wymóg DRA i RCA”.
     _cfg_, watek, ekran, _sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
