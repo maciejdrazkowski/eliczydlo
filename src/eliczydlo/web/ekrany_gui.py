@@ -204,6 +204,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "w3",
     ),
     ElementGui(
+        "dialogi_decyzje_organu",
+        "dialogi",
+        "gui/dialogi_decyzje_organu.py",
+        "Decyzje organu o ratach: lista rat, dodanie decyzji, wpłata raty, usunięcie",
+        "w3",
+    ),
+    ElementGui(
         "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
     ),
     ElementGui(

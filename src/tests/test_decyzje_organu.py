@@ -1,0 +1,310 @@
+"""Decyzje organu o ratach, przedawnienie i nadpłaty z korekt (art. 47, 49, 67a, 70, 77 OP).
+
+Wartości policzone ręcznie z przepisów:
+- 20.03.2027 to sobota, więc termin raty przesuwa się na poniedziałek 22.03.2027 (art. 12 § 5 OP).
+- Art. 49 § 2 OP: niezapłacona rata wraca do terminu z art. 47 § 1 OP (14 dni od doręczenia).
+- Art. 70 § 1 OP: podatek przedawnia się z końcem 5. roku po roku terminu płatności.
+  PIT-36L za 2026 ma termin 30.04.2027 (piątek), więc przedawnienie to 31.12.2032.
+- Art. 24 ust. 4 SUS: składka przedawnia się po 5 latach od dnia wymagalności.
+- Art. 77 § 1 pkt 6 lit. a OP: korekta po terminie na deklarację, 2 miesiące od złożenia korekty,
+  nie wcześniej niż 3 miesiące od złożenia deklaracji. Termin 25.04.2027 to niedziela, więc
+  zwrot przypada na 26.04.2027 (art. 12 § 5 OP).
+- Art. 77 § 2 pkt 3 OP: korekta przed upływem terminu na deklarację: 3 miesiące od korekty.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import cast
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import decyzje_organu, nadplaty
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi.zaleglosci import Zaleglosc
+from tests.conftest import oznacz_podmiot
+
+#: Dodawanie i zapis nie czytają konfiguracji (tylko kontekst), więc przekazujemy pusty
+#: obiekt zgodny z sygnaturą.
+_CFG = cast(Konfiguracja, None)
+
+_RATY_12000 = [
+    ("2027-03-20", "2000"),
+    ("2027-04-20", "2000"),
+    ("2027-05-20", "2000"),
+    ("2027-06-20", "2000"),
+    ("2027-07-20", "2000"),
+    ("2027-08-20", "2000"),
+]
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "decyzje.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _dodaj_pit(conn, kontekst: Kontekst, *, doreczono: str | None = None) -> int:
+    return decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="doplata-zeznania",
+        okres="2026",
+        rodzaj="podatek",
+        data_decyzji="2027-03-01",
+        doreczono=doreczono,
+        kwota="12000",
+        raty=_RATY_12000,
+    )
+
+
+def test_raty_z_dokumentu_musza_dac_kwote_decyzji(conn, kontekst):
+    with pytest.raises(NieprawidloweDaneError, match="Raty dają"):
+        decyzje_organu.dodaj(
+            _CFG,
+            conn,
+            kontekst=kontekst,
+            zobowiazanie="doplata-zeznania",
+            okres="2026",
+            rodzaj="podatek",
+            data_decyzji="2027-03-01",
+            doreczono=None,
+            kwota="12000",
+            raty=_RATY_12000[:5] + [("2027-08-20", "1999")],
+        )
+    assert decyzje_organu.lista(conn) == ()
+
+
+def test_zaleglosc_pokazuje_rate_a_nie_cala_kwote(conn, kontekst):
+    _dodaj_pit(conn, kontekst)
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))
+    assert len(pozycje) == 1
+    rata = pozycje[0]
+    assert rata.brakuje == Decimal("2000")
+    assert rata.termin == date(2027, 3, 22)
+    assert rata.termin_ustawowy == date(2027, 3, 20)
+    assert "12 000" not in rata.zdanie
+
+
+def test_rata_w_dniu_terminu_nie_jest_jeszcze_zaleglosc(conn, kontekst):
+    _dodaj_pit(conn, kontekst)
+    assert uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 22)) == []
+
+
+def test_zaplacona_rata_schodzi_z_zaleglosci(conn, kontekst):
+    decyzja_id = _dodaj_pit(conn, kontekst)
+    decyzje_organu.zaplac(
+        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2000"
+    )
+    assert uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23)) == []
+
+
+def test_wplata_ponad_rate_jest_odmowa(conn, kontekst):
+    decyzja_id = _dodaj_pit(conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="przekracza"):
+        decyzje_organu.zaplac(
+            _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2001"
+        )
+
+
+def test_zastepuje_pozycje_wplaty_tego_zobowiazania(conn, kontekst):
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="vat",
+        okres="2026-12",
+        rodzaj="podatek",
+        data_decyzji="2027-02-01",
+        doreczono=None,
+        kwota="1000",
+        raty=[("2027-03-01", "1000")],
+    )
+    z_vat = Zaleglosc(
+        obowiazek="VAT",
+        czego_brak="wpłata",
+        okres="2026-12",
+        termin=date(2027, 1, 25),
+        termin_ustawowy=date(2027, 1, 25),
+        dni_po_terminie=0,
+        brakuje=Decimal("1000"),
+        zdanie="VAT za 2026-12.",
+        naprawa="",
+    )
+    zlozenie = Zaleglosc(
+        obowiazek="VAT",
+        czego_brak="złożenie",
+        okres="2026-12",
+        termin=date(2027, 1, 25),
+        termin_ustawowy=date(2027, 1, 25),
+        dni_po_terminie=0,
+        brakuje=None,
+        zdanie="JPK za 2026-12.",
+        naprawa="",
+    )
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [z_vat, zlozenie], date(2027, 3, 5))
+    # Rata 1 wpłaty VAT jest zaległością (termin 1.03), a złożenie JPK zostaje, bo decyzja go nie obejmuje.
+    assert [p.czego_brak for p in pozycje] == ["złożenie", "wpłata raty 1 decyzji 1"]
+
+
+def test_niezaplacona_rata_wraca_do_terminu_z_art_47(conn, kontekst):
+    _dodaj_pit(conn, kontekst, doreczono="2027-03-01")
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))
+    # Doręczenie 1.03.2027 + 14 dni (art. 47 § 1 OP) = 15.03.2027, poniedziałek.
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2027, 3, 15)
+    assert "wygasła" in pozycje[0].zdanie
+
+
+def test_bez_daty_doreczenia_termin_z_art_47_nieznany_i_brak_odsetek(conn, kontekst):
+    _dodaj_pit(conn, kontekst)
+    pozycja = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))[0]
+    assert pozycja.odsetki is None
+    assert pozycja.odsetki_odmowa is not None
+    assert "art. 47 § 1" in pozycja.zdanie
+
+
+def test_skladka_niezaplacona_rata_czyni_reszte_wymagalna(conn, kontekst):
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zus-dra",
+        okres="2027-01",
+        rodzaj="skladka",
+        data_decyzji="2027-02-01",
+        doreczono=None,
+        kwota="900",
+        raty=[("2027-02-20", "300"), ("2027-03-22", "300"), ("2027-04-20", "300")],
+    )
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))
+    # Pierwsza rata (20.02) nie zapłacona: wymagalne 300 + 300 + 300 (art. 29 ust. 3 SUS).
+    assert len(pozycje) == 1
+    assert pozycje[0].brakuje == Decimal("900")
+    assert pozycje[0].termin == date(2027, 2, 22)
+
+
+def test_przedawnienie_pit36l_za_2026_to_31_12_2032():
+    zeznanie = Zaleglosc(
+        obowiazek="Zeznanie PIT-36L",
+        czego_brak="złożenie",
+        okres="2026",
+        termin=date(2027, 4, 30),
+        termin_ustawowy=date(2027, 4, 30),
+        dni_po_terminie=0,
+        brakuje=None,
+        zdanie="Zeznanie za 2026.",
+        naprawa="",
+    )
+    wynik = uslugi_zaleglosci._z_przedawnieniem(zeznanie, date(2027, 5, 5))
+    assert wynik.przedawnienie == date(2032, 12, 31)
+    assert "31.12.2032" in wynik.zdanie
+
+
+def test_przedawnienie_skladki_liczy_sie_od_wymagalnosci():
+    skladka = Zaleglosc(
+        obowiazek="Składka zdrowotna",
+        czego_brak="wpłata",
+        okres="2027-01",
+        termin=date(2027, 2, 22),
+        termin_ustawowy=date(2027, 2, 22),
+        dni_po_terminie=0,
+        brakuje=Decimal("100"),
+        zdanie="Składka.",
+        naprawa="",
+    )
+    wynik = uslugi_zaleglosci._z_przedawnieniem(skladka, date(2027, 3, 1))
+    assert wynik.przedawnienie == date(2032, 2, 22)
+
+
+def _zloz_jpk(conn, okres: str, dzien: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie')",
+        (okres, dzien),
+    )
+
+
+def _nadplata_vat(conn, *, korekta: str, pierwotna: str, wplacono: str, nalezne: str) -> None:
+    _zloz_jpk(conn, "2026-12", pierwotna)
+    _zloz_jpk(conn, "2026-12", korekta)
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', ?, '0', '0')",
+        (nalezne,),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal(wplacono),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+
+def test_nadplata_z_korekty_po_terminie_ma_zwrot_z_art_77(conn):
+    # Wpłacono 2000 zł, deklaracja po korekcie 800 zł: nadpłata 1200 zł. Korekta 10.02.2027 jest
+    # po terminie 25.01.2027. Dolna granica 3 mies. od deklaracji 25.01.2027 = 25.04.2027 (niedziela).
+    _nadplata_vat(conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="2000", nalezne="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 4, 26)
+
+
+def test_nadplata_z_korekty_przed_terminem_ma_3_miesiace_od_korekty(conn):
+    # Korekta 20.01.2027 jest przed terminem 25.01.2027, więc art. 77 § 2 pkt 3: 3 miesiące od korekty.
+    _nadplata_vat(conn, pierwotna="2027-01-15", korekta="2027-01-20", wplacono="2000", nalezne="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.termin == date(2027, 4, 20)
+
+
+def test_brak_deklaracji_po_korekcie_to_pozycja_bez_kwoty(conn):
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _zloz_jpk(conn, "2026-12", "2027-02-10")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+    assert "nie wiadomo" in pozycja.opis
+
+
+def test_opis_po_terminie_cytuje_art_77_pkt_6_lit_a(conn):
+    _nadplata_vat(conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="2000", nalezne="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert "art. 77 § 1 pkt 6 lit. a OP" in pozycja.opis
+    assert "art. 77 § 2 pkt 3" not in pozycja.opis
+
+
+def test_opis_przed_terminem_cytuje_art_77_paragraf_2_pkt_3(conn):
+    _nadplata_vat(conn, pierwotna="2027-01-15", korekta="2027-01-20", wplacono="2000", nalezne="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert "art. 77 § 2 pkt 3 OP" in pozycja.opis
+    assert "pkt 6 lit. a" not in pozycja.opis
+
+
+def test_rozbij_rate_czyta_termin_i_kwote_z_wpisu():
+    assert decyzje_organu.rozbij_rate(["2027-03-20:2000", " 2027-04-20 : 2000,50 "]) == [
+        ("2027-03-20", "2000"),
+        ("2027-04-20", "2000,50"),
+    ]
+
+
+@pytest.mark.parametrize("wpis", ["2027-03-20", "2027-03-20:", ":2000"])
+def test_rozbij_rate_odmawia_wpisu_bez_czesci(wpis):
+    """Brak dwukropka albo pustej części to odmowa: program nie zgaduje, którą część wpisano."""
+    with pytest.raises(NieprawidloweDaneError, match="TERMIN:KWOTA"):
+        decyzje_organu.rozbij_rate([wpis])

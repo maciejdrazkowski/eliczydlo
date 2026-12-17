@@ -225,6 +225,8 @@ from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
+from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
 from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania, WynikZatwierdzeniaPropozycji
@@ -8585,6 +8587,73 @@ def usun_ulge_pit36(
 ) -> None:
     """Usuwa wpis ulgi za `rok` (numer z `pokaz`; internet bez numeru)."""
     uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu, kontekst=kontekst)
+
+
+def lista_decyzji_organu(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[DecyzjaOrganu, ...]:
+    """Decyzje organu o ratach ze stanem rat (okno, strona i CLI `podatki decyzja lista`):
+    czysty odczyt tabel z migracji 0230."""
+    return uslugi_decyzje_organu.lista(conn)
+
+
+def dodaj_decyzje_organu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zobowiazanie: str,
+    okres: str,
+    rodzaj: str,
+    data_decyzji: str,
+    doreczono: str | None,
+    kwota: str,
+    raty: list[str],
+    oplata_prolongacyjna: str | None = None,
+    uwagi: str | None = None,
+) -> int:
+    """Zapisuje decyzję albo umowę z ratami, każda rata jako `RRRR-MM-DD:kwota`. Napisy idą
+    wprost do usługi, która je parsuje i odmawia, zanim cokolwiek zapisze: odmowa wygląda
+    tak samo w oknie, na stronie i w CLI."""
+    return uslugi_decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie=zobowiazanie,
+        okres=okres,
+        rodzaj=rodzaj,
+        data_decyzji=data_decyzji,
+        doreczono=doreczono,
+        kwota=kwota,
+        raty=uslugi_decyzje_organu.rozbij_rate(raty),
+        oplata_prolongacyjna=oplata_prolongacyjna,
+        uwagi=uwagi,
+    )
+
+
+def usun_decyzje_organu(cfg: Konfiguracja, conn: sqlite3.Connection, decyzja_id: int, *, kontekst: Kontekst) -> None:
+    """Usuwa decyzję wpisaną błędnie; stan z ratami i wpłatami idzie do dziennika."""
+    uslugi_decyzje_organu.usun(cfg, conn, kontekst=kontekst, decyzja_id=decyzja_id)
+
+
+def zaplac_rate_decyzji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    decyzja_id: int,
+    rata_nr: int,
+    *,
+    data_wplaty: str,
+    kwota: str,
+    kontekst: Kontekst,
+) -> None:
+    """Rejestruje wpłatę jednej raty decyzji (okno, strona i `podatki decyzja zaplac`)."""
+    uslugi_decyzje_organu.zaplac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        decyzja_id=decyzja_id,
+        rata_nr=rata_nr,
+        data_wplaty=data_wplaty,
+        kwota=kwota,
+    )
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:
