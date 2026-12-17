@@ -4544,6 +4544,12 @@ def wyslij_pliki_do_celow(
     return uslugi_backup.wyslij_pliki(cfg, conn, kontekst=kontekst)
 
 
+def powod_wysylki_plikow(cfg: Konfiguracja) -> str:
+    """Powód odmowy wysyłki plików widoczny z configu (strona go pokazuje zamiast
+    formularza); pusty napis, gdy wysyłka może ruszyć."""
+    return uslugi_backup.powod_wysylki_plikow(cfg)
+
+
 def sprawdz_aktualizacje_programu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> WynikSprawdzenia:
