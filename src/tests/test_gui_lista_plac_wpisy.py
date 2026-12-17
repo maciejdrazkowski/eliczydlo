@@ -75,6 +75,23 @@ def test_dialog_ekwiwalentu_zbiera_pola_uslugi(qtbot):
     }
 
 
+def test_dialog_ekwiwalentu_czyta_okres_sumy_z_rejestru(qtbot, monkeypatch):
+    """Liczba miesięcy w etykiecie i podpowiedzi idzie z rejestru, nie z tekstu okna."""
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.podatki import rejestr_regul
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("6")) if r.klucz == rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    dialog = ekran_lista._DodajEkwiwalentDialog(())
+    qtbot.addWidget(dialog)
+    assert "suma 6 miesięcy" in dialog._suma.placeholderText()
+
+
 def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     wywolania = _ostrzezenia(monkeypatch)
     dialog = ekran_lista._DodajEkwiwalentDialog(())

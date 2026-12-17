@@ -2832,6 +2832,7 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_STAWKA_PKT_4_WYSOKA,
         rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY,
         rejestr_regul.RYCZALT_PROG_PKT_4,
+        rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROG_NISKI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROG_WYSOKI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_NISKI,
@@ -2941,6 +2942,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.JPK_VAT_DZIEN,
         rejestr_regul.JPK_V7K_EWIDENCJA_DZIEN,
         rejestr_regul.JPK_V7K_KWARTAL_DZIEN,
+        # Termin korekty po zawiadomieniu z art. 200 § 3 Ordynacji dotyczy każdego podatnika, JDG i spółki.
+        rejestr_regul.KOREKTA_119G_TERMIN_DNI,
         rejestr_regul.VAT_UE_DZIEN,
         rejestr_regul.ZAWIADOMIENIE_KWARTALNE_VAT_DZIEN,
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
@@ -3006,10 +3009,12 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_C,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_LACZNY,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A,
+        rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT,
         # Składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych) dotyczy każdego płatnika z pracownikiem w szczególnych warunkach.
         rejestr_regul.FEP_STAWKA,
         # Dzielnik ekwiwalentu za urlop i cykl PPK dotyczą każdego pracodawcy, JDG i spółki.
         rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
+        rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY,
         rejestr_regul.PPK_CYKL_REZYGNACJI_LAT,
         rejestr_regul.PPK_ROK_POCZATKU_CYKLU,
         # Granica wieku studenta (art. 6 ust. 4 ustawy systemowej) i próg wypadkowy płatnika (art. 28 ustawy wypadkowej)

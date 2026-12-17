@@ -380,12 +380,13 @@ class _DodajEkwiwalentDialog(QDialog):
         self._dni = QLineEdit()
         self._dni.setPlaceholderText("liczba niewykorzystanych dni urlopu")
         self._suma = QLineEdit()
-        self._suma.setPlaceholderText("np. 72000,00, suma 12 miesięcy wynagrodzeń (§ 15-17)")
+        okres = rejestr_regul.liczba_tekst(rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY, date.today())
+        self._suma.setPlaceholderText(f"np. 72000,00, suma {okres} miesięcy wynagrodzeń (§ 15-17)")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
         uklad_formularza.addRow("Dni urlopu:", self._dni)
-        uklad_formularza.addRow("Suma wynagrodzeń z 12 miesięcy (zł):", self._suma)
+        uklad_formularza.addRow(f"Suma wynagrodzeń z {okres} miesięcy (zł):", self._suma)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )

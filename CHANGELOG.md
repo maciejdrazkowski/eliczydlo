@@ -202,6 +202,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Cytaty przepisów w komunikatach i opisach zgodne z tekstem ustaw: próg skali zaliczek płatnika (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT), opis grupy składek 05 11 wg załącznika nr 24 pkt I.1 rozporządzenia DU/2026/518, a stanowisko o Funduszu Pracy bez zgadywanego terminu ustawy budżetowej (art. 219 ust. 4 Konstytucji RP).
 
 - Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
+- Liczby z przepisów, które stoją w tekście okna, strony i CLI, idą z rejestru reguł: 50 % składki zdrowotnej w odliczeniu ryczałtu (art. 11 ust. 1a ustawy o ryczałcie), 14 dni na korektę po zawiadomieniu (art. 81b § 1a Ordynacji, ta sama liczba liczy termin w postępowaniu z art. 119g), wiek 2 lata w wyjątku dla chorego dziecka (art. 34 zdanie drugie ustawy zasiłkowej) i 12 miesięcy sumy do ekwiwalentu za urlop (§ 17 ust. 1 rozporządzenia o urlopach). Wartości są te same co dotąd, zmienia się źródło. Nowe klucze leżą poza zakresem miesięcznym, więc skrót zamkniętego miesiąca się nie zmienia.
 
 ### Zmieniono
 

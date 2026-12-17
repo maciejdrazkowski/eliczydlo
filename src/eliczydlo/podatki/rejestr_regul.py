@@ -237,6 +237,8 @@ RYCZALT_ZDROWOTNA_PROCENT_SREDNI = "ryczalt_zdrowotna_procent_sredni"
 #: jedynego w spółce z o.o. (art. 81 ust. 2za): 100 %.
 ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO = "zdrowotna_wspolnika_procent_przecietnego"
 RYCZALT_ZDROWOTNA_PROCENT_WYSOKI = "ryczalt_zdrowotna_procent_wysoki"
+#: Udział składek zdrowotnych zapłaconych w roku, o który przychód ryczałtu może być pomniejszony (art. 11 ust. 1a).
+RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL = "ryczalt_zdrowotna_odliczenie_udzial"
 #: Przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw z IV kwartału roku poprzedniego
 #: (art. 5 pkt 31 ustawy o świadczeniach), z którego liczy się podstawa tej składki za dany rok.
 #: Ogłasza je GUS w Monitorze Polskim na początku roku, więc okno jest roczne.
@@ -261,6 +263,8 @@ ZALICZKA_CIT_DZIEN = "zaliczka_cit_dzien"
 JPK_VAT_DZIEN = "jpk_vat_dzien"
 JPK_V7K_EWIDENCJA_DZIEN = "jpk_v7k_ewidencja_dzien"
 JPK_V7K_KWARTAL_DZIEN = "jpk_v7k_kwartal_dzien"
+#: Termin na korektę po doręczeniu zawiadomienia z art. 200 § 3 Ordynacji (art. 81b § 1a): liczba dni od doręczenia.
+KOREKTA_119G_TERMIN_DNI = "korekta_119g_termin_dni"
 VAT_UE_DZIEN = "vat_ue_dzien"
 ZAWIADOMIENIE_KWARTALNE_VAT_DZIEN = "zawiadomienie_kwartalne_vat_dzien"
 ZAPIS_PRZYCHODU_KPIR_DZIEN = "zapis_przychodu_kpir_dzien"
@@ -366,8 +370,12 @@ ZASILEK_OPIEKA_LIMIT_GRUPA_B = "zasilek_opieka_limit_grupa_b"
 ZASILEK_OPIEKA_LIMIT_GRUPA_C = "zasilek_opieka_limit_grupa_c"
 ZASILEK_OPIEKA_LIMIT_LACZNY = "zasilek_opieka_limit_laczny"
 ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A = "zasilek_opieka_limit_bez_grupy_a"
+#: Wiek chorego dziecka, przy którym wyjątek z art. 34 zdanie drugie (opieka mimo innych członków gospodarstwa) obowiązuje.
+ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT = "zasilek_opieka_chore_dziecko_wiek_lat"
 #: Wspólny dzielnik ekwiwalentu za urlop: § 19 ust. 2 rozporządzenia o urlopach (DU/1997/14), w każdym roku.
 EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA = "ekwiwalent_dzielnik_wspolczynnika"
+#: Okres w miesiącach, z którego składniki wynagrodzenia sumuje się do ekwiwalentu za urlop (§ 17 ust. 1).
+EKWIWALENT_OKRES_SUMY_MIESIECY = "ekwiwalent_okres_sumy_miesiecy"
 #: Ustawa o PPK: wpłaty co 4 lata (art. 23 ust. 5 i 6), a pierwszy cykl od 1 stycznia 2023 r. (art. 144 pkt 4).
 PPK_CYKL_REZYGNACJI_LAT = "ppk_cykl_rezygnacji_lat"
 PPK_ROK_POCZATKU_CYKLU = "ppk_rok_poczatku_cyklu"
@@ -1699,6 +1707,23 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1998/887", "art. 18c ust. 1"),
             Podstawa("DU/1998/887", "art. 18c ust. 7"),
         ),
+    ),
+    # Art. 11 ust. 1a ustawy o ryczałcie: przychody pomniejsza się o 50 % składek zdrowotnych zapłaconych w roku.
+    # Zakres roczny jak pozostałe wartości składki zdrowotnej ryczałtu: dopisanie klucza do zakresu miesięcznego
+    # zmieniłoby skrót każdego zamkniętego miesiąca.
+    Regula(
+        klucz=RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL,
+        wartosc=Decimal("0.5"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zakres=ZAKRES_ROCZNY,
+        zrodlo=(
+            "art. 11 ust. 1a ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez "
+            "osoby fizyczne (t.j. Dz.U. 2025 poz. 843): przychody mogą być pomniejszone o 50 % składek na "
+            "ubezpieczenie zdrowotne zapłaconych w roku podatkowym. Sprawdzone 17.12.2026. Wcześniejszych brzmień "
+            "nie sprawdzono: okno od najwcześniejszej daty, jaką program obsługuje."
+        ),
+        podstawy=(Podstawa("DU/1998/930", "art. 11 ust. 1a"),),
     ),
     Regula(
         klucz=RYCZALT_ZDROWOTNA_PROG_NISKI,
@@ -4789,6 +4814,21 @@ REGULY: tuple[Regula, ...] = (
         zrodlo="art. 33 ust. 2 zdanie drugie ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 30 dni w roku kalendarzowym, gdy opieka dotyczy wyłącznie osób z art. 32 ust. 1 pkt 2a, 2b i 3.",
         podstawy=(Podstawa("DU/1999/636", "art. 33 ust. 2"),),
     ),
+    # Art. 34 zdanie drugie ustawy zasiłkowej: odmowa zasiłku opiekuńczego z powodu innych członków gospodarstwa
+    # nie dotyczy opieki nad chorym dzieckiem w wieku do 2 lat.
+    Regula(
+        klucz=ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT,
+        wartosc=Decimal("2"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo=(
+            "art. 34 zdanie drugie ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): zasiłek opiekuńczy nie przysługuje, "
+            "gdy poza ubezpieczonym są inni członkowie rodziny mogący zapewnić opiekę, z wyjątkiem opieki nad "
+            "chorym dzieckiem w wieku do 2 lat. Sprawdzone 17.12.2026."
+        ),
+        podstawy=(Podstawa("DU/1999/636", "art. 34"),),
+    ),
     # § 19 ust. 2 rozporządzenia o urlopach (DU/1997/14, tekst pierwotny i zmiany z 2002 i 2003 r.): wynik dzieli się przez 12.
     Regula(
         klucz=EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
@@ -4798,6 +4838,23 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_PLACE,
         zrodlo="§ 19 ust. 2 rozporządzenia Ministra Pracy i Polityki Socjalnej z 8.01.1997 r. w sprawie szczegółowych zasad udzielania urlopu wypoczynkowego, ustalania i wypłacania wynagrodzenia za czas urlopu oraz ekwiwalentu pieniężnego za urlop (DU/1997/14, status w ELI: obowiązujący, sprawdzono 2026): współczynnik odejmuje dni wolne od liczby dni roku i wynik dzieli się przez 12.",
         podstawy=(Podstawa("DU/1997/14", "§ 19 ust. 2"),),
+    ),
+    # § 17 ust. 1 rozporządzenia o urlopach (DU/1997/14): składniki wynagrodzenia z okresu 12 miesięcy przed
+    # miesiącem nabycia prawa do ekwiwalentu.
+    Regula(
+        klucz=EKWIWALENT_OKRES_SUMY_MIESIECY,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo=(
+            "§ 17 ust. 1 rozporządzenia Ministra Pracy i Polityki Socjalnej z 8.01.1997 r. w sprawie szczegółowych "
+            "zasad udzielania urlopu wypoczynkowego, ustalania i wypłacania wynagrodzenia za czas urlopu oraz "
+            "ekwiwalentu pieniężnego za urlop (DU/1997/14, tekst pierwotny, sprawdzono 17.12.2026): składniki "
+            "wynagrodzenia za okresy dłuższe niż miesiąc uwzględnia się w średniej z 12 miesięcy poprzedzających "
+            "miesiąc nabycia prawa do ekwiwalentu. Sumę miesięcznych wynagrodzeń ustala § 18 ust. 1 z § 15-17."
+        ),
+        podstawy=(Podstawa("DU/1997/14", "§ 17 ust. 1"),),
     ),
     # Art. 23 ust. 5 ustawy o PPK: co 4 lata podmiot informuje o ponownych wpłatach.
     Regula(
@@ -5045,6 +5102,21 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_TERMINY,
         podstawy=(Podstawa("DU/2025/1299", "§ 22 ust. 7"),),
     ),
+    # Art. 81b § 1a Ordynacji: korektę deklaracji składa się w 14 dni od doręczenia zawiadomienia z art. 200 § 3.
+    Regula(
+        klucz=KOREKTA_119G_TERMIN_DNI,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date.min,
+        obowiazuje_do=None,
+        zakres=ZAKRES_TERMINY,
+        zrodlo=(
+            "art. 81b § 1a ustawy Ordynacja podatkowa (t.j. Dz.U. 2026 poz. 622): prawo do skorygowania deklaracji "
+            "w terminie 14 dni od doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3. "
+            "Sprawdzone 17.12.2026. Wcześniejszych brzmień nie sprawdzono: okno od najwcześniejszej daty, jaką "
+            "program obsługuje."
+        ),
+        podstawy=(Podstawa("DU/1997/926", "art. 81b § 1a"),),
+    ),
     Regula(
         klucz=PPK_WPLATY_DZIEN,
         wartosc=Decimal("15"),
@@ -5119,6 +5191,9 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie Ministra Finansów o kwocie składki zdrowotnej "
         "odliczanej od dochodu na dany rok (Monitor Polski); art. 30c "
         "ust. 2c ustawy o PIT"
+    ),
+    RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL: (
+        "art. 11 ust. 1a ustawy o zryczałtowanym podatku dochodowym (50 % składek zdrowotnych zapłaconych w roku)"
     ),
     RYCZALT_ZDROWOTNA_PROG_NISKI: (
         "art. 81 ust. 2e pkt 1 i 2 ustawy o świadczeniach opieki zdrowotnej: "
@@ -5280,7 +5355,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZASILEK_OPIEKA_LIMIT_GRUPA_C: "art. 33 ust. 1 pkt 2 ustawy zasiłkowej (14 dni w roku, inni członkowie rodziny)",
     ZASILEK_OPIEKA_LIMIT_LACZNY: "art. 33 ust. 2 ustawy zasiłkowej (łącznie 60 dni w roku)",
     ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A: "art. 33 ust. 2 ustawy zasiłkowej (30 dni w roku, bez grupy A)",
+    ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT: "art. 34 zdanie drugie ustawy zasiłkowej (chore dziecko do 2 lat)",
     EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA: "§ 19 ust. 2 rozporządzenia o urlopach wypoczynkowych i ekwiwalencie (DU/1997/14, dzielnik 12)",
+    EKWIWALENT_OKRES_SUMY_MIESIECY: "§ 17 ust. 1 rozporządzenia o urlopach wypoczynkowych i ekwiwalencie (DU/1997/14, 12 miesięcy)",
     PPK_CYKL_REZYGNACJI_LAT: "art. 23 ust. 5 ustawy o pracowniczych planach kapitałowych (co 4 lata)",
     PPK_ROK_POCZATKU_CYKLU: "art. 144 pkt 4 ustawy o pracowniczych planach kapitałowych (1 stycznia 2023 r.)",
     STUDENT_WIEK_DO_UKONCZENIA: "art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (student do 26 lat)",
@@ -5544,6 +5621,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     WYCENA_SPISU_DNI: (
         "§ 22 ust. 7 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
+    ),
+    KOREKTA_119G_TERMIN_DNI: (
+        "art. 81b § 1a Ordynacji podatkowej (14 dni od doręczenia zawiadomienia z art. 200 § 3)"
     ),
     PPK_WPLATY_DZIEN: (
         "art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych (DU/2018/2215)"

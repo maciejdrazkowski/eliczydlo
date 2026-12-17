@@ -286,6 +286,36 @@ def test_312_pole_wieku_dziecka_odmawia_bez_wiersza_poza_wyjatkiem(
     assert _liczba_zasilkow(conn) == 0
 
 
+def test_312_komunikat_o_wieku_dziecka_czyta_wiek_z_rejestru(tmp_path, conn, kontekst, monkeypatch):
+    """Wiek z art. 34 zdanie drugie idzie z rejestru: po zmianie wpisu komunikat podaje nowy wiek."""
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.podatki import rejestr_regul
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("3")) if r.klucz == rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="w wieku do 3 lat"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                jan,
+                kod_swiadczenia="312",
+                rodzaj_opieki="chore_dziecko_do_14",
+                inni_czlonkowie_moga_opiekowac=True,
+                dziecko_do_2_lat=False,
+            ),
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
 def test_311_art_30a_bez_daty_wniosku_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     # Art. 30a ust. 1: wniosek składa się niepóźniej niż 21 dni po porodzie; bez daty porodu termin się nie liczy,
     # więc wariant 81,5 % (art. 31 ust. 3) bez daty porodu nie wchodzi.

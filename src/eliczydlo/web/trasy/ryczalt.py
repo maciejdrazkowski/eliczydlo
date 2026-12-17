@@ -292,9 +292,12 @@ def post_zaliczka(
                 miesiac=miesiac.strip(),
                 kontekst=kon.kontekst("strona: zaliczka ryczałtu"),
             )
+            udzial = rejestr_regul.procent_tekst(
+                rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, date.fromisoformat(f"{wynik.miesiac}-01")
+            )
             return {
                 "tekst": f"Za {wynik.miesiac}: przychód ewidencji {formaty.kwota(wynik.przychod)}, "
-                f"odliczenie 50 % składki zdrowotnej {formaty.kwota(wynik.odliczenie_zdrowotnej)}, "
+                f"odliczenie {udzial} % składki zdrowotnej {formaty.kwota(wynik.odliczenie_zdrowotnej)}, "
                 f"zaliczka {formaty.kwota(wynik.zaliczka)}."
             }
 

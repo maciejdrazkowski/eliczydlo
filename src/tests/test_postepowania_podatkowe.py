@@ -282,6 +282,21 @@ def test_koniec_terminu_119g_liczy_dni_i_przesuniecia(podmiot):
     assert podatki_postepowania.koniec_terminu_119g(date(2027, 3, 13)) == date(2027, 3, 30)
 
 
+def test_termin_119g_czyta_liczbe_dni_z_rejestru(monkeypatch: pytest.MonkeyPatch):
+    """Liczba dni z art. 81b § 1a idzie z rejestru: po zmianie wpisu na 7 dni doręczenie 10.03.2027 (środa)
+    daje 17.03.2027 (środa), a nie 24.03.2027."""
+    from dataclasses import replace
+
+    from eliczydlo.podatki import rejestr_regul
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("7")) if r.klucz == rejestr_regul.KOREKTA_119G_TERMIN_DNI else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    assert podatki_postepowania.koniec_terminu_119g(date(2027, 3, 10)) == date(2027, 3, 17)
+
+
 def test_119g_korekta_w_14_dniach_przechodzi_a_25_marca_odmawia(podmiot):
     """Zawiadomienie doręczone 10.03.2027: korekta 24.03.2027 przechodzi, 25.03.2027 odmawia."""
     _cfg, conn = podmiot

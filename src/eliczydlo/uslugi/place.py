@@ -49,6 +49,7 @@ from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
@@ -2716,6 +2717,7 @@ def _sprawdz_pola_kodu(
     Program nie zgaduje, czyja to opieka, więc rodzaj i oświadczenie o innych członkach muszą być podane.
     Przy innym kodzie te pola są puste.
     """
+    wiek = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, date.today())
     if kod_swiadczenia == "312":
         if rodzaj_opieki not in place_zasilki.RODZAJE_OPIEKI:
             raise NieprawidloweDaneError(
@@ -2733,7 +2735,7 @@ def _sprawdz_pola_kodu(
         if inni_czlonkowie_moga_opiekowac is False:
             if dziecko_do_2_lat is not None:
                 raise NieprawidloweDaneError(
-                    "Pole „dziecko do 2 lat” dotyczy tylko opieki nad chorym dzieckiem, gdy poza ubezpieczonym "
+                    f"Pole „dziecko do {wiek} lat” dotyczy tylko opieki nad chorym dzieckiem, gdy poza ubezpieczonym "
                     "są inni członkowie rodziny (art. 34).",
                     kod="place.nieobecnosci",
                 )
@@ -2742,19 +2744,19 @@ def _sprawdz_pola_kodu(
             raise NieprawidloweDaneError(
                 "Art. 34 ustawy zasiłkowej: zasiłek opiekuńczy nie przysługuje, gdy inny członek rodziny "
                 "we wspólnym gospodarstwie może zapewnić opiekę. Wyjątek dotyczy tylko chorego dziecka w wieku "
-                "do 2 lat, a przy tym rodzaju opieki program go nie rozpoznaje.",
+                f"do {wiek} lat, a przy tym rodzaju opieki program go nie rozpoznaje.",
                 kod="place.nieobecnosci",
             )
         if dziecko_do_2_lat is None:
             raise NieprawidloweDaneError(
                 "Opieka nad chorym dzieckiem, gdy inni członkowie gospodarstwa mogą się nim zajać, wymaga pola "
-                "„dziecko do 2 lat” (art. 34 zdanie drugie): tak albo nie.",
+                f"„dziecko do {wiek} lat” (art. 34 zdanie drugie): tak albo nie.",
                 kod="place.nieobecnosci",
             )
         if not dziecko_do_2_lat:
             raise NieprawidloweDaneError(
-                "Art. 34 ustawy zasiłkowej: wyjątek dla chorego dziecka dotyczy tylko dziecka w wieku do 2 lat, "
-                "a to dziecko ma ukończone 2 lata. Zasiłek opiekuńczy nie przysługuje, bo inny członek rodziny "
+                f"Art. 34 ustawy zasiłkowej: wyjątek dla chorego dziecka dotyczy tylko dziecka w wieku do {wiek} lat, "
+                "a to dziecko jest starsze. Zasiłek opiekuńczy nie przysługuje, bo inny członek rodziny "
                 "może zapewnić opiekę.",
                 kod="place.nieobecnosci",
             )

@@ -18751,7 +18751,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument(
         "--dziecko-do-2-lat",
         choices=("tak", "nie"),
-        help="tylko 312 przy innych członkach (art. 34 zdanie drugie) i rodzaju chore_dziecko_do_14 albo dziecko_niepelnosprawne_2a: czy dziecko ma do 2 lat",
+        help=(
+            "tylko 312 przy innych członkach (art. 34 zdanie drugie) i rodzaju chore_dziecko_do_14 albo "
+            "dziecko_niepelnosprawne_2a: czy dziecko ma do "
+            f"{rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, date.today())} lat"
+        ),
     )
     place_zasilek_dodaj.add_argument(
         "--data-porodu",

@@ -257,24 +257,26 @@ def skladka_roczna_zdrowotna_ryczalt(rok: int, miesiace: int, przychody_roku: De
 
 
 def odliczenie_zdrowotnej(
-    zaplacona_narastajaco: Decimal, odliczona_wczesniej: Decimal, przychod_miesiaca: Decimal
+    zaplacona_narastajaco: Decimal, odliczona_wczesniej: Decimal, przychod_miesiaca: Decimal, rok: int
 ) -> Decimal:
-    """Odliczenie za miesiąc z art. 11 ust. 1a: 50 % składek zdrowotnych zapłaconych
+    """Odliczenie za miesiąc z art. 11 ust. 1a: udział z rejestru (50 %) składek zdrowotnych zapłaconych
     narastająco w roku, minus to, co odliczono w poprzednich miesiącach. Nie więcej niż
     przychód miesiąca i nie poniżej zera; nadwyżka przechodzi na kolejne miesiące, bo
     odliczenie dotyczy składek zapłaconych w roku, a nie w miesiącu."""
-    limit_roku = (zaplacona_narastajaco * Decimal("0.5")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    udzial = rr.wartosc(rr.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, date(rok, 1, 1))
+    limit_roku = (zaplacona_narastajaco * udzial).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     return max(min(limit_roku - odliczona_wczesniej, przychod_miesiaca), Decimal("0")).quantize(
         _GROSZ, rounding=ROUND_HALF_UP
     )
 
 
-def odliczenie_zdrowotnej_roku(zaplacona_w_roku: Decimal, przychod_roku: Decimal) -> Decimal:
-    """Odliczenie w zeznaniu rocznym (poz. 105 PIT-28) z art. 11 ust. 1a: 50 % składek zdrowotnych
+def odliczenie_zdrowotnej_roku(zaplacona_w_roku: Decimal, przychod_roku: Decimal, rok: int) -> Decimal:
+    """Odliczenie w zeznaniu rocznym (poz. 105 PIT-28) z art. 11 ust. 1a: udział z rejestru (50 %) składek zdrowotnych
     zapłaconych w roku, nie więcej niż przychód roku z art. 6 ust. 1. Nadwyżka ponad przychód przepada.
     Zaliczki miesięczne mogą odliczyć mniej, bo miesiąc nie odlicza więcej niż swój przychód; różnicę
     rozlicza zeznanie jako nadpłatę albo dopłatę."""
-    limit = (zaplacona_w_roku * Decimal("0.5")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    udzial = rr.wartosc(rr.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, date(rok, 1, 1))
+    limit = (zaplacona_w_roku * udzial).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     return max(min(limit, przychod_roku), Decimal("0")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
