@@ -47,8 +47,9 @@ def _tekst(wartosc: str, nazwa_pola: str) -> str:
     return wartosc.strip()
 
 
-def _wiersz(conn: sqlite3.Connection, tabela: str, wpis_id: int, kolumny: str, nazwa: str) -> tuple[object, ...]:
-    wiersz: tuple[object, ...] | None = conn.execute(
+def _wiersz(conn: sqlite3.Connection, tabela: str, wpis_id: int, kolumny: str, nazwa: str) -> tuple[str | None, ...]:
+    """Kolumny dat i tekstów (SELECT bez liczb): każda wartość to tekst albo NULL."""
+    wiersz: tuple[str | None, ...] | None = conn.execute(
         f"SELECT {kolumny} FROM {tabela} WHERE id = ?", (wpis_id,)
     ).fetchone()
     if wiersz is None:
@@ -487,9 +488,13 @@ def zapisz_przekazanie_mdr(
 ) -> None:
     """Wpisuje datę przekazania informacji do Szefa KAS. Termin spełniony, gdy data nie jest po terminie."""
     with operacja(conn, kontekst), transakcja(conn):
-        rodzaj_s, zdarzenie_s, rok, przekazano_s = _wiersz(
-            conn, "mdr_informacja", wpis_id, "rodzaj, data_zdarzenia, rok, przekazano", "informacji MDR"
+        rodzaj_s, zdarzenie_s, przekazano_s = _wiersz(
+            conn, "mdr_informacja", wpis_id, "rodzaj, data_zdarzenia, przekazano", "informacji MDR"
         )
+        rok_wiersz: tuple[int | None] | None = conn.execute(
+            "SELECT rok FROM mdr_informacja WHERE id = ?", (wpis_id,)
+        ).fetchone()
+        rok = None if rok_wiersz is None else rok_wiersz[0]
         if przekazano_s is not None:
             raise NieprawidloweDaneError(
                 f"Informacja nr {wpis_id} ma już datę przekazania {przekazano_s}.", kod="ordynacja.mdr_juz_przekazana"

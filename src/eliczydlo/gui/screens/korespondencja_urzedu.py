@@ -7,9 +7,8 @@ i doręczenia liczy `podatki.ordynacja_terminy` w odczycie, więc ekran pokazuje
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import date
-from typing import Protocol, TypeVar
 
 from PySide6.QtWidgets import (
     QComboBox,
@@ -67,13 +66,6 @@ _ROZLICZENIA = (("roczne", "Roczne"), ("kwartalne", "Kwartalne"), ("miesieczne",
 _TERMINY = (("dni", "Dni"), ("miesiace", "Miesiące"))
 
 
-class _Identyfikowalny(Protocol):
-    id: int
-
-
-_Z = TypeVar("_Z", bound=_Identyfikowalny)
-
-
 class _FormularzDialog(QDialog):
     """Pola jednego zapisu. Pole z listą opcji to wybór, bez listy to tekst; walidację robi usługa."""
 
@@ -129,8 +121,8 @@ def _wypelnij(tabela: QTableWidget, wiersze: Sequence[Sequence[str]]) -> None:
             tabela.setItem(r, c, QTableWidgetItem(tekst))
 
 
-def _opcje(wiersze: Sequence[_Z], etykieta: Callable[[_Z], str]) -> tuple[tuple[str, str], ...]:
-    return tuple((str(w.id), etykieta(w)) for w in wiersze)
+def _opcje(pary: Sequence[tuple[int, str]]) -> tuple[tuple[str, str], ...]:
+    return tuple((str(id_), etykieta) for id_, etykieta in pary)
 
 
 class EkranKorespondencjiUrzedu(QWidget):
@@ -322,7 +314,7 @@ class EkranKorespondencjiUrzedu(QWidget):
         )
 
     def _odwolaj_pelnomocnictwo(self) -> None:
-        opcje = _opcje(self._pelnomocnictwa, lambda p: f"{p.id}: {p.pelnomocnik}")
+        opcje = _opcje([(p.id, f"{p.id}: {p.pelnomocnik}") for p in self._pelnomocnictwa])
         if not opcje:
             self._brak("Nie ma pełnomocnictw do odwołania.")
             return
@@ -353,7 +345,7 @@ class EkranKorespondencjiUrzedu(QWidget):
         )
 
     def _doreczenie_interpretacji(self) -> None:
-        opcje = _opcje(self._interpretacje, lambda i: f"{i.id}: {i.znak}")
+        opcje = _opcje([(i.id, f"{i.id}: {i.znak}") for i in self._interpretacje])
         if not opcje:
             self._brak("Nie ma wniosków o interpretację.")
             return
@@ -369,7 +361,7 @@ class EkranKorespondencjiUrzedu(QWidget):
         )
 
     def _zmiana_interpretacji(self) -> None:
-        opcje = _opcje(self._interpretacje, lambda i: f"{i.id}: {i.znak}")
+        opcje = _opcje([(i.id, f"{i.id}: {i.znak}") for i in self._interpretacje])
         if not opcje:
             self._brak("Nie ma wniosków o interpretację.")
             return
@@ -408,7 +400,7 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     def _odpowiedz_na_pismo(self) -> None:
         wezwania = [p for p in self._pisma if p.kierunek == "od_organu" and p.termin_koniec is not None]
-        opcje = _opcje(wezwania, lambda p: f"{p.id}: {p.znak}, termin {p.termin_koniec.isoformat()}")
+        opcje = _opcje([(p.id, f"{p.id}: {p.znak}, termin {p.termin_koniec.isoformat()}") for p in wezwania if p.termin_koniec is not None])
         if not opcje:
             self._brak("Nie ma wezwań z terminem.")
             return
@@ -434,7 +426,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             p for p in self._pisma
             if p.kierunek == "od_organu" and p.sposob in ("awizo", "e_doreczenie", "e_us") and p.data_odebrania is None
         ]
-        opcje = _opcje(do_odbioru, lambda p: f"{p.id}: {p.znak}, {p.sposob}")
+        opcje = _opcje([(p.id, f"{p.id}: {p.znak}, {p.sposob}") for p in do_odbioru])
         if not opcje:
             self._brak("Nie ma pism do odebrania z awizo, e-doręczeń albo e-US.")
             return
@@ -476,7 +468,7 @@ class EkranKorespondencjiUrzedu(QWidget):
         )
 
     def _przekaz_mdr(self) -> None:
-        opcje = _opcje(self._mdr, lambda m: f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}")
+        opcje = _opcje([(m.id, f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}") for m in self._mdr])
         if not opcje:
             self._brak("Nie ma informacji MDR do przekazania.")
             return

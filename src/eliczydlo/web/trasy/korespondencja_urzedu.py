@@ -6,6 +6,9 @@ z `klienci/polecenia.py`, którą woła też CLI i okno. Walidację i daty robi 
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import date
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
@@ -72,11 +75,11 @@ ROZLICZENIA = (
 RODZAJE_TERMINU = (("dni", "Dni"), ("miesiace", "Miesiące"))
 
 
-def _opcje(wiersze, etykieta) -> list[tuple[str, str]]:
-    return [(str(w.id), etykieta(w)) for w in wiersze]
+def _opcje(pary: list[tuple[int, str]]) -> list[tuple[str, str]]:
+    return [(str(id_), etykieta) for id_, etykieta in pary]
 
 
-def _aktywne(p: podatki_ordynacja.Pelnomocnictwo, dzisiaj) -> bool:
+def _aktywne(p: podatki_ordynacja.Pelnomocnictwo, dzisiaj: date) -> bool:
     return ordynacja_terminy.pelnomocnictwo_aktywne(p.data_od, p.data_do, p.data_odwolania, dzisiaj)
 
 
@@ -88,6 +91,13 @@ def korespondencja_urzedu(request: Request) -> Response:
         interpretacje = polecenia.lista_interpretacji(kon.cfg, kon.conn, kontekst=kon.kontekst("korespondencja: interpretacje"))
         pisma = polecenia.lista_pism(kon.cfg, kon.conn, kontekst=kon.kontekst("korespondencja: pisma"))
         mdr = polecenia.lista_mdr(kon.cfg, kon.conn, kontekst=kon.kontekst("korespondencja: MDR"))
+        wezwania_z_terminem = [
+            w for w in pisma if w.kierunek == "od_organu" and w.termin_koniec is not None
+        ]
+        do_odbioru = [
+            w for w in pisma
+            if w.kierunek == "od_organu" and w.sposob in ("awizo", "e_doreczenie", "e_us") and w.data_odebrania is None
+        ]
         wiersze_pelnomocnictw = [
             {
                 "id": str(p.id),
@@ -155,18 +165,18 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "kolumny_mdr": KOLUMNY_MDR,
                 "mdr": wiersze_mdr,
                 "rodzaje_pelnomocnictw": RODZAJE_PELNOMOCNICTW,
-                "opcje_pelnomocnictw": _opcje(pelnomocnictwa, lambda p: f"{p.id}: {p.pelnomocnik}"),
-                "opcje_interpretacji": _opcje(interpretacje, lambda i: f"{i.id}: {i.znak}"),
+                "opcje_pelnomocnictw": _opcje([(p.id, f"{p.id}: {p.pelnomocnik}") for p in pelnomocnictwa]),
+                "opcje_interpretacji": _opcje([(i.id, f"{i.id}: {i.znak}") for i in interpretacje]),
                 "opcje_wezwan": _opcje(
-                    [w for w in pisma if w.kierunek == "od_organu" and w.termin_koniec is not None],
-                    lambda w: f"{w.id}: {w.znak}, termin {w.termin_koniec.isoformat()}",
+                    [
+                        (w.id, f"{w.id}: {w.znak}, termin {w.termin_koniec.isoformat()}")
+                        for w in wezwania_z_terminem if w.termin_koniec is not None
+                    ],
                 ),
                 "opcje_do_odbioru": _opcje(
-                    [w for w in pisma if w.kierunek == "od_organu" and w.sposob in ("awizo", "e_doreczenie", "e_us")
-                     and w.data_odebrania is None],
-                    lambda w: f"{w.id}: {w.znak}, {w.sposob}",
+                    [(w.id, f"{w.id}: {w.znak}, {w.sposob}") for w in do_odbioru],
                 ),
-                "opcje_mdr": _opcje(mdr, lambda m: f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}"),
+                "opcje_mdr": _opcje([(m.id, f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}") for m in mdr]),
                 "sposoby_od_organu": SPOSOBY_OD_ORGANU,
                 "sposoby_do_organu": SPOSOBY_DO_ORGANU,
                 "rodzaje_terminu": RODZAJE_TERMINU,
@@ -189,7 +199,9 @@ def korespondencja_urzedu(request: Request) -> Response:
         )
 
 
-def _uruchom_zapis(request: Request, token: str, operacja: str, tytul: str, wykonaj) -> Response:
+def _uruchom_zapis(
+    request: Request, token: str, operacja: str, tytul: str, wykonaj: Callable[[KontekstEkranu], str]
+) -> Response:
     return uruchom(request, EKRAN, operacja=operacja, tytul=tytul, token=token, wykonaj=wykonaj, odswiez=EKRAN.sciezka)
 
 
