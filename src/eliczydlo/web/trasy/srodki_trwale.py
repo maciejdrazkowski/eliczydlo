@@ -39,6 +39,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.formaty import kwota
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.wynik_strony import widok_wyniku
@@ -174,13 +175,32 @@ def _strona(
     wynik: dict[str, str] | None = None,
     status: int = 200,
 ) -> Response:
-    return strona_ekranu(request, kon, "srodki_trwale/strona.html", _widok(kon, wybrany, wynik=wynik), status=status)
+    widok = _widok(kon, wybrany, wynik=wynik)
+    widok["token_eksportu"] = operacje.nowy_token()
+    return strona_ekranu(request, kon, "srodki_trwale/strona.html", widok, status=status)
 
 
 @router.get(EKRAN.sciezka)
 def srodki_trwale(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         return _strona(request, kon, _id(request.query_params.get("id")))
+
+
+@router.post("/srodki-trwale/eksport")
+def eksport(request: Request, token_operacji: str = Form("")) -> Response:
+    """Ewidencja środków trwałych do `srodki-trwale.csv`: ta sama usługa co `srodki-trwale eksportuj` i okno."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_srodki_trwale(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: eksport środków trwałych")
+            )
+            if sciezka is None:
+                return {"blad": "Brak środków trwałych w bazie — nic do wyeksportowania."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_eksport", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport środków trwałych", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/srodki-trwale/przyjmij")

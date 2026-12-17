@@ -45,6 +45,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.formaty import kwota, opis_odmowy
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, poprzedni_miesiac
@@ -341,6 +342,8 @@ def _strona(
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()
+    widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
+    widok["token_rejestru_zakup"] = operacje.nowy_token()
     widok["zwroty"] = _ZWROTY_WIDOK
     # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
     if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
@@ -403,6 +406,35 @@ def _plik_albo_blad(request: Request, kon: KontekstEkranu, okres: str | None, ro
     except Exception as blad:  # noqa: BLE001 — odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
     return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/vat-jpk/rejestr-eksport")
+def eksport_rejestru_vat(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    rok: str = Form(""),
+) -> Response:
+    """Plik rejestru VAT sprzedaży albo zakupu za rok: ta sama usługa co `rejestr-vat eksportuj-*` i okno."""
+    if not rok.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj rok rejestru VAT.")
+    rok_rejestru = int(rok)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_rejestr_vat(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: eksport rejestru VAT {rodzaj} za {rok_rejestru}"),
+                rodzaj=rodzaj,
+                rok=rok_rejestru,
+            )
+            if sciezka is None:
+                return {"blad": f"Rejestr VAT {rodzaj} za {rok_rejestru} nie ma pozycji — nic do wyeksportowania."}
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "vat_rejestr_eksport", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport rejestru VAT", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/vat-jpk/generuj-v7m")
