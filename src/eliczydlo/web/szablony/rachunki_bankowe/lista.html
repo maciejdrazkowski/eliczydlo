@@ -39,6 +39,16 @@
       {{ wybor("rachunek_id", "Rachunek", do_domyslnego, prefiks="domyslny-") }}
     {% endcall %}
   </details>
+  {% if do_waluty %}
+  <details class="sekcja">
+    <summary>Ustaw walutę rachunku</summary>
+    <p class="przytlumiony">Dotyczy rachunku bez waluty (wyciąg CSV jej nie podaje). Znanej waluty program nie zmienia; kod ISO 4217 wielkimi literami, np. EUR.</p>
+    {% call formularz("/rachunki-bankowe/waluta", "wynik-waluta", token_waluta, "Ustaw walutę") %}
+      {{ wybor("rachunek_id", "Rachunek", do_waluty, prefiks="waluta-") }}
+      {{ pole("waluta", "Waluta (ISO 4217)", podpowiedz="np. EUR") }}
+    {% endcall %}
+  </details>
+  {% endif %}
   <details class="sekcja">
     <summary>Dezaktywuj rachunek</summary>
     <p class="przytlumiony">Rachunek zostaje WYCOFANY Z UŻYCIA, nie usunięty. Rachunku domyślnego nie można dezaktywować — najpierw ustaw inny jako domyślny.</p>

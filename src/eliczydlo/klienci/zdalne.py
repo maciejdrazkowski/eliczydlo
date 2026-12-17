@@ -296,11 +296,13 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odpowiedz_cit8",
     "ustaw_dzialalnosc_art38ae_cit",
     "zapisz_dokument_wewnetrzny",
+    "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
     "domknij_miesiac",
     "domknij_rozrachunki_z_wyciagu",
     "dopasuj_wyciag_i_eksportuj",
+    "importuj_csv_wyciagu_z_bajtow",
     "eksportuj_ksiege",
     "eksportuj_remanenty",
     "eksportuj_sprawozdanie",
@@ -363,6 +365,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_metode_kasowa_profilu",
     "ustaw_posrednika_vat_ue",
     "ustaw_rachunek_domyslny",
+    "ustaw_walute_rachunku",
     "ustaw_zwiazek_zakupu",
     "usun_informacje_pit11",
     "usun_regule_bankowa",
@@ -392,6 +395,16 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_miesiac",
     "zakoncz_stope_wypadkowa",
     "zakoncz_umowe_placowa",
+    "dodaj_pozycje_kartoteki",
+    "ustaw_cene_pozycji_kartoteki",
+    "zmien_stan_pozycji_kartoteki",
+    "dodaj_szablon_cykliczny",
+    "zatrzymaj_szablon_cykliczny",
+    "wznow_szablon_cykliczny",
+    "dodaj_wyposazenie",
+    "dodaj_umowe",
+    "dodaj_umowe_z_bajtow",
+    "zamknij_umowe",
     "ustaw_zwolnienie_art21_umowy",
     "potwierdz_ciaglosc_zgloszenia_iwa",
     "zamknij_rok",
@@ -568,6 +581,13 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
+    ),
+    # Wyciąg CSV z dysku laptopa: plik idzie bajtami, zdalnie woła się zastępca z nazwą i zawartością.
+    "importuj_csv_wyciagu": OpisZapisu(
+        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "importuj_csv_wyciagu_z_bajtow"),),
+    ),
+    "dodaj_umowe": OpisZapisu(
+        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "dodaj_umowe_z_bajtow"),),
     ),
     # Kopie zapasowe: katalog próby wybiera serwer, zrzut pochodzi z odczytu serwera.
     "testuj_odtworzenie_kopii": OpisZapisu(pliki=(ArgumentPlikowy("katalog_probny", WYBIERA_SERWER),)),

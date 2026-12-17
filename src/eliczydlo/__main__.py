@@ -5381,11 +5381,12 @@ def _polecenie_wyposazenie_dodaj(args: argparse.Namespace) -> int:
     nabycia, numeru dowodu, nazwy albo ceny to odmowa z nazwą pola (reguła
     5 README). Flagi nie są `required` w parserze właśnie po to, żeby
     odmowę wypowiadała usługa, jedna dla każdego klienta."""
-    from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja = uslugi_wyposazenie.dodaj(
+        pozycja = klienci_polecenia.dodaj_wyposazenie(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"wyposazenie dodaj {args.nazwa or ''}".strip()),
             data_nabycia=args.data_nabycia,
@@ -8150,6 +8151,7 @@ def _polecenie_rozliczenie_kalendarz(args: argparse.Namespace) -> int:
 def _polecenie_bank_import(args: argparse.Namespace) -> int:
     from pathlib import Path
 
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import bank as uslugi_bank
 
     sciezka_pliku = Path(args.plik)
@@ -8171,7 +8173,7 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
                 cfg, conn, sciezka_pliku, kontekst=kontekst
             )
         else:
-            wynik = uslugi_bank.importuj_csv_i_eksportuj(
+            wynik = klienci_polecenia.importuj_csv_wyciagu(
                 cfg,
                 conn,
                 sciezka_pliku,
@@ -8834,11 +8836,12 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_bank_rachunek_ustaw_walute(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import bank as uslugi_bank
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.ustaw_walute_rachunku(
+        klienci_polecenia.ustaw_walute_rachunku(
+            cfg,
             conn,
             args.id,
             args.waluta,
@@ -10983,7 +10986,8 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 print(
                     f"Wystawiono fakturę VAT RR {wystawiona.numer} (id {wystawiona.id}): netto {wystawiona.wartosc_netto} zł, "
                     f"zwrot {wystawiona.kwota_zwrotu} zł ({wystawiona.stawka * 100:f}%), razem {wystawiona.wartosc_brutto} zł. "
-                    "Zapłata księguje zakup: `rr zaplac`."
+                    f"Koszt netto {wystawiona.koszt_kpir} zł wpisany do KPiR (dzień wystawienia). "
+                    "Zapłata rozstrzyga zwrot i rejestr VAT: `rr zaplac`."
                 )
                 return 0
             if args.rr_polecenie == "zaplac":
@@ -10999,17 +11003,17 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     data_zaplaty=data_zaplaty,
                     forma=args.forma,
                     rachunek=args.rachunek,
+                    tytul_przelewu=args.tytul,
                     kontekst=_kontekst(cfg, f"rr: zapłata faktury {args.id}"),
                 )
                 prawo = (
                     f"odliczenie zwrotu w okresie {zaplata.okres_vat}"
                     if zaplata.ma_prawo_odliczenia
-                    else "bez odliczenia zwrotu"
+                    else "bez odliczenia zwrotu, zwrot w KPiR"
                 )
-                print(
-                    f"Zapłacono fakturę VAT RR {zaplata.numer}: koszt w KPiR {zaplata.koszt_kpir} zł, {prawo}. "
-                    f"Powód: {zaplata.powod}."
-                )
+                print(f"Zapłacono fakturę VAT RR {zaplata.numer}: {prawo}. Powód: {zaplata.powod}.")
+                if zaplata.zwrot_w_kpir is not None:
+                    print(f"Zwrot {zaplata.zwrot_w_kpir} zł wpisany do KPiR w miesiącu wystawienia (wpis {zaplata.zwrot_kpir_wpis_id}).")
                 return 0
             if args.rr_polecenie == "lista":
                 wiersze = uslugi_vat_rr.lista(conn, args.rok)
@@ -11021,9 +11025,13 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                         "niezapłacona" if w.ma_prawo_odliczenia is None
                         else ("odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia")
                     )
+                    podpowiedz = (
+                        "" if w.tytul_przelewu_podpowiedz is None
+                        else f"\ttytuł przelewu: {w.tytul_przelewu_podpowiedz}"
+                    )
                     print(
                         f"{w.id}\t{w.numer}\t{w.data_wystawienia}\t{w.rolnik_nazwa}\t{w.wartosc_netto}\t"
-                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}"
+                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}{podpowiedz}"
                     )
                 return 0
             if args.rr_polecenie == "pdf":
@@ -11443,11 +11451,12 @@ def _polecenie_import_historii_lista(args: argparse.Namespace) -> int:
 
 def _polecenie_pozycje_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        pozycja_id = klienci_polecenia.dodaj_pozycje_kartoteki(
+            cfg,
             conn,
             nazwa=args.nazwa,
             jm=args.jm,
@@ -11488,12 +11497,12 @@ def _polecenie_pozycje_lista(args: argparse.Namespace) -> int:
 
 def _polecenie_pozycje_cena(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja = uslugi_kartoteka.ustaw_cene(
-            conn, args.id, args.cena, kontekst=_kontekst(cfg, "pozycje cena")
+        pozycja = klienci_polecenia.ustaw_cene_pozycji_kartoteki(
+            cfg, conn, args.id, args.cena, kontekst=_kontekst(cfg, "pozycje cena")
         )
     except (FakturyError, NieprawidloweDaneError) as e:
         print(f"ODMOWA: {e}")
@@ -11506,12 +11515,12 @@ def _polecenie_pozycje_cena(args: argparse.Namespace) -> int:
 
 def _polecenie_pozycje_stan(args: argparse.Namespace, *, aktywna: bool) -> int:
     from eliczydlo.bledy import FakturyError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        pozycja = uslugi_kartoteka.zmien_stan_pozycji(
-            conn, args.id, aktywna=aktywna, kontekst=_kontekst(cfg, "pozycje stan")
+        pozycja = klienci_polecenia.zmien_stan_pozycji_kartoteki(
+            cfg, conn, args.id, aktywna=aktywna, kontekst=_kontekst(cfg, "pozycje stan")
         )
     except FakturyError as e:
         print(f"ODMOWA: {e}")
@@ -11527,11 +11536,12 @@ def _polecenie_pozycje_stan(args: argparse.Namespace, *, aktywna: bool) -> int:
 
 def _polecenie_kontrahenci_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        kontrahent = uslugi_kontrahenci.zapisz_kontrahenta(
+        kontrahent = klienci_polecenia.zapisz_kontrahenta(
+            cfg,
             conn,
             nip=args.nip,
             nazwa=args.nazwa,
@@ -11796,7 +11806,7 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
 
 def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     try:
         od = date.fromisoformat(args.od)
@@ -11812,7 +11822,8 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
             print(f"BŁĄD: {e}")
             return 1
         try:
-            szablon_id = uslugi_kartoteka.dodaj_szablon(
+            szablon_id = klienci_polecenia.dodaj_szablon_cykliczny(
+                cfg,
                 conn,
                 nazwa=args.nazwa,
                 nabywca_nip=args.nip,
@@ -11872,17 +11883,17 @@ def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
 
 def _polecenie_faktury_cykliczne_stan(args: argparse.Namespace, *, zatrzymaj: bool) -> int:
     from eliczydlo.bledy import FakturyError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
         if zatrzymaj:
-            szablon = uslugi_kartoteka.zatrzymaj_szablon(
-                conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne zatrzymaj")
+            szablon = klienci_polecenia.zatrzymaj_szablon_cykliczny(
+                cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne zatrzymaj")
             )
         else:
-            szablon = uslugi_kartoteka.wznow_szablon(
-                conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne wznow")
+            szablon = klienci_polecenia.wznow_szablon_cykliczny(
+                cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne wznow")
             )
     except FakturyError as e:
         print(f"ODMOWA: {e}")
@@ -12073,12 +12084,12 @@ def _polecenie_umowy_dodaj(args: argparse.Namespace) -> int:
     przez rejestr dokumentów (`uslugi.umowy.dodaj_umowe`)."""
     from pathlib import Path
 
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-    from eliczydlo.uslugi import umowy as uslugi_umowy
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_umowy.dodaj_umowe(
+        wynik = klienci_polecenia.dodaj_umowe(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "umowy dodaj"),
@@ -12146,11 +12157,12 @@ def _polecenie_umowy_zamknij(args: argparse.Namespace) -> int:
     (`uslugi.umowy.zamknij_umowe`)."""
     from datetime import date
 
-    from eliczydlo.uslugi import umowy as uslugi_umowy
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        umowa = uslugi_umowy.zamknij_umowe(
+        umowa = klienci_polecenia.zamknij_umowe(
+            cfg,
             conn,
             args.id,
             dzisiaj=date.today(),
@@ -19503,7 +19515,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="nabycie niezwiązane z dostawą opodatkowaną: zwrot nie wchodzi do odliczenia (art. 116 ust. 6 pkt 1)",
     )
     rr_zaplac = rr_sub.add_parser(
-        "zaplac", help="zapłata faktury VAT RR: księguje zakup, KPiR i rejestr VAT, ocenia prawo do zwrotu"
+        "zaplac", help="zapłata faktury VAT RR: rejestr VAT zakupu i ocena prawa do zwrotu (zwrot bez prawa idzie w KPiR)"
     )
     rr_zaplac.add_argument("--id", required=True, type=int, help="numer faktury RR (`rr lista`)")
     rr_zaplac.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zapłaty")
@@ -19511,6 +19523,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--forma", required=True, choices=("przelew", "gotowka"), help="przelew na rachunek rolnika albo gotówka"
     )
     rr_zaplac.add_argument("--rachunek", default=None, help="numer NRB, na który poszła zapłata (przy przelewie)")
+    rr_zaplac.add_argument(
+        "--tytul",
+        default=None,
+        help="tytuł przelewu z numerem i datą faktury RR (art. 116 ust. 6 pkt 3); bez niego zwrot nie wchodzi do odliczenia",
+    )
     rr_lista = rr_sub.add_parser("lista", help="faktury VAT RR i ich zapłata")
     rr_lista.add_argument("--rok", default=None, type=int, help="rok wystawienia (domyślnie wszystkie)")
     rr_pdf = rr_sub.add_parser("pdf", help="wydruk faktury VAT RR do PDF")

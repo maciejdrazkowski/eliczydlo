@@ -30,7 +30,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_ekranow import ROK, liczba
-from tests.web.dane_faktur import wiersz, wstaw_fakture_zakupu
+from tests.web.dane_faktur import wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web import dane_testowe
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -389,3 +389,38 @@ def test_przyjecie_jednorazowe_pobiera_kurs_i_pilnuje_limitu_50_000_euro(
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone"
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE metoda_amortyzacji = 'jednorazowa'") == 1
+
+
+@pokrywa_mutacje("dodaj_wyposazenie")
+def test_wyposazenie_zapisuje_pozycje_ewidencji(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wyposażenie ze strony: pozycja w ewidencji z datą przyjęcia i ceną. Ta sama usługa co CLI
+    `wyposazenie dodaj`; odmowa bez daty przyjęcia nie zostawia pozycji."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "w",
+        "nazwa": "Monitor 27 cali",
+        "data_nabycia": "2027-03-02",
+        "data_przyjecia": "2027-03-03",
+        "dowod": "FV/2027/11",
+        "cena": "899.00",
+        "uwagi": "",
+    }
+    odp = klient.post("/srodki-trwale/wyposazenie", data=dane)
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT nazwa, data_przyjecia FROM wyposazenie") == [("Monitor 27 cali", "2027-03-03")]
+
+
+def test_wyposazenie_bez_daty_przyjecia_to_odmowa_bez_pozycji(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "z",
+        "nazwa": "Krzesło",
+        "data_nabycia": "2027-03-02",
+        "data_przyjecia": "",
+        "dowod": "FV/2027/12",
+        "cena": "300.00",
+        "uwagi": "",
+    }
+    odp = klient.post("/srodki-trwale/wyposazenie", data=dane)
+    assert odp.status_code == 400, odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(0,)]

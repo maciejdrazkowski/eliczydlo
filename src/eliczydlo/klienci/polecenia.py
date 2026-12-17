@@ -52,9 +52,13 @@ zmianie w warstwie usług i rozjeżdża się po cichu."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import hashlib
+import os
 import re
 import sqlite3
+import tempfile
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
 from pathlib import Path
@@ -179,6 +183,9 @@ from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import umowy as uslugi_umowy
+from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
+from eliczydlo.dokumenty.umowy import Umowa
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -289,6 +296,7 @@ from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.podatki.wspolnicy import ZaliczkaWspolnika
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
+from eliczydlo.wyposazenie.model import Wyposazenie
 
 
 def pobierz_dane_pulpitu(
@@ -577,6 +585,21 @@ def sprawdz_kontrahenta(
     return uslugi_kontrahenci.sprawdz_i_zapisz_cache(
         cfg, conn, nip, na_dzien, kontekst=kontekst, client=client
     )
+
+
+def zapisz_kontrahenta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    nazwa: str,
+    adres: str,
+    kontekst: Kontekst,
+) -> KontrahentCache:
+    """Ręczna karta kontrahenta (`kontrahenci dodaj`): ten sam zapis dla okna, strony i wiersza
+    poleceń. Pusty albo niepełny NIP, brak nazwy lub adresu to odmowa usługi przed zapisem."""
+    del cfg
+    return uslugi_kontrahenci.zapisz_kontrahenta(conn, nip=nip, nazwa=nazwa, adres=adres, kontekst=kontekst)
 
 
 def pobierz_kurs_nbp(
@@ -4882,6 +4905,19 @@ def importuj_mt940_i_eksportuj(
     `zrodlo_pliku` w bazie to ta sama, końcowa nazwa. Gdy import się nie
     uda (parser odmawia, błąd bazy), kopia jest usuwana: na dysku nie
     zostaje wyciąg, którego nie ma w bazie."""
+    sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
+    try:
+        wynik = uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst)
+    except BaseException:
+        sciezka.unlink(missing_ok=True)
+        raise
+    return wynik, sciezka
+
+
+def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
+    """Oryginał wyciągu z uploadu w `20_BIEZACE/bank/wyciagi/` (MT940 i CSV ze strony).
+    Nazwa jest oczyszczona, zajęta nazwa dostaje sufiks `_2`, `_3`, … i istniejący
+    plik nigdy nie jest nadpisany (`open("xb")`)."""
     import re
 
     szczatek = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(nazwa_pliku.replace("\\", "/")).name).strip("._")
@@ -4897,15 +4933,60 @@ def importuj_mt940_i_eksportuj(
         try:
             with sciezka.open("xb") as plik:
                 plik.write(tresc)
-            break
+            return sciezka
         except FileExistsError:
             numer += 1
+
+
+def importuj_csv_wyciagu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plik: Path,
+    *,
+    kontekst: Kontekst,
+    rachunek_wlasny: str | None = None,
+) -> uslugi_bank.WynikImportu:
+    """Import wyciągu CSV z pliku na tym komputerze: wiersz poleceń `bank import-csv`
+    i okno pracujące lokalnie. Plik zostaje w miejscu, jak przy MT940 z wiersza poleceń.
+    Strona i zdalne okno idą przez `importuj_csv_wyciagu_z_bajtow`, która kopiuje bajty."""
+    return uslugi_bank.importuj_csv_i_eksportuj(
+        cfg, conn, plik, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny
+    )
+
+
+def importuj_csv_wyciagu_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nazwa: str,
+    zawartosc: bytes,
+    *,
+    kontekst: Kontekst,
+    rachunek_wlasny: str | None = None,
+) -> uslugi_bank.WynikImportu:
+    """Wyciąg CSV przysłany przez stronę albo okno zdalne: bajty, nie ścieżka na dysku
+    użytkownika. Oryginał zostaje w `20_BIEZACE/bank/wyciagi/` (jak MT940); gdy import
+    odmówi, kopia jest usuwana, żeby na dysku nie został wyciąg, którego nie ma w bazie.
+    Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
+    sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
     try:
-        wynik = uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst)
+        return importuj_csv_wyciagu(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
     except BaseException:
         sciezka.unlink(missing_ok=True)
         raise
-    return wynik, sciezka
+
+
+def ustaw_walute_rachunku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rachunek_id: int,
+    waluta: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Waluta rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje). Okno, strona
+    i `bank rachunek ustaw-walute` wołają tę samą usługę; znanej waluty usługa nie zmienia."""
+    del cfg
+    uslugi_bank.ustaw_walute_rachunku(conn, rachunek_id, waluta, kontekst=kontekst)
 
 
 # --- Kartoteka płacowa: osoby zgłaszane przez płatnika ---
@@ -7253,6 +7334,257 @@ _SYGNATURY_ZALACZNIKOW_ROCZNYCH: dict[str, tuple[bytes, ...] | None] = {
 #: Rozszerzenia przyjmowane przez `zarejestruj_zalacznik_roczny_z_bajtow`
 #: (formularz strony pokazuje ten sam zbiór).
 ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH: tuple[str, ...] = tuple(_SYGNATURY_ZALACZNIKOW_ROCZNYCH)
+
+
+def dodaj_umowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    nazwa: str,
+    data_wygasniecia_tekst: str | None,
+    bezterminowa: bool,
+    kontrahent: str | None = None,
+    numer: str | None = None,
+    plik: Path | None = None,
+    uwagi: str | None = None,
+) -> uslugi_umowy.WynikDodania:
+    """`umowy dodaj` dla CLI: skan z dysku (`plik`) i ta sama usluga co strona i okno."""
+    return uslugi_umowy.dodaj_umowe(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        nazwa=nazwa,
+        data_wygasniecia_tekst=data_wygasniecia_tekst,
+        bezterminowa=bezterminowa,
+        kontrahent=kontrahent,
+        numer=numer,
+        plik=plik,
+        uwagi=uwagi,
+    )
+
+
+def dodaj_umowe_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    nazwa: str,
+    data_wygasniecia_tekst: str | None,
+    bezterminowa: bool,
+    nazwa_pliku: str,
+    zawartosc: bytes,
+    kontrahent: str | None = None,
+    numer: str | None = None,
+    uwagi: str | None = None,
+) -> uslugi_umowy.WynikDodania:
+    """Strona i okno nie maja sciezki na dysku: skan przychodzi bajtami. Bajty ida do pliku
+    tymczasowego, ktory usluga kopiuje do `dane/zalaczniki/` (`zarejestruj_kopie`); tymczasowy
+    plik znika zawsze, takze przy odmowie, wiec na dysku nie zostaje cos, czego nie ma w rejestrze.
+    Umowa bez skanu idzie przez `dodaj_umowe` bez pliku."""
+    if not zawartosc:
+        raise NieprawidloweDaneError("Plik umowy jest pusty.", kod="umowy.nieprawidlowa")
+    rozszerzenie = Path(nazwa_pliku).suffix
+    fd, tymczasowy = tempfile.mkstemp(suffix=rozszerzenie)
+    sciezka = Path(tymczasowy)
+    try:
+        with os.fdopen(fd, "wb") as plik:
+            plik.write(zawartosc)
+        return dodaj_umowe(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rodzaj=rodzaj,
+            nazwa=nazwa,
+            data_wygasniecia_tekst=data_wygasniecia_tekst,
+            bezterminowa=bezterminowa,
+            kontrahent=kontrahent,
+            numer=numer,
+            plik=sciezka,
+            uwagi=uwagi,
+        )
+    finally:
+        sciezka.unlink(missing_ok=True)
+
+
+def dodaj_szablon_cykliczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    nabywca_nip: str,
+    nabywca_nazwa: str,
+    nabywca_adres_l1: str,
+    nabywca_adres_l2: str,
+    tryb_vat: str,
+    miejsce_wystawienia: str,
+    sprzedawca_adres_l1: str,
+    sprzedawca_adres_l2: str,
+    termin_platnosci_dni: int | None,
+    pozycje: list[dict[str, Any]],
+    co_ile_miesiecy: int,
+    dzien_wystawienia: int,
+    od: date,
+    gtu: str = "",
+    tp: bool = False,
+    usluga_budowlana: bool = False,
+) -> int:
+    """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
+    wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU)."""
+    del cfg
+    return uslugi_kartoteka.dodaj_szablon(
+        conn,
+        nazwa=nazwa,
+        nabywca_nip=nabywca_nip,
+        nabywca_nazwa=nabywca_nazwa,
+        nabywca_adres_l1=nabywca_adres_l1,
+        nabywca_adres_l2=nabywca_adres_l2,
+        tryb_vat=tryb_vat,
+        miejsce_wystawienia=miejsce_wystawienia,
+        sprzedawca_adres_l1=sprzedawca_adres_l1,
+        sprzedawca_adres_l2=sprzedawca_adres_l2,
+        termin_platnosci_dni=termin_platnosci_dni,
+        pozycje=pozycje,
+        gtu=gtu,
+        tp=tp,
+        usluga_budowlana=usluga_budowlana,
+        co_ile_miesiecy=co_ile_miesiecy,
+        dzien_wystawienia=dzien_wystawienia,
+        od=od,
+        kontekst=kontekst,
+    )
+
+
+def lista_szablonow_cyklicznych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, tylko_aktywne: bool = False
+) -> tuple[fak_kartoteka.SzablonCykliczny, ...]:
+    """Szablony faktur cyklicznych do listy (okno, strona). Czysty odczyt."""
+    del cfg, kontekst
+    return uslugi_kartoteka.lista_szablonow(conn, tylko_aktywne=tylko_aktywne)
+
+
+def zatrzymaj_szablon_cykliczny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, szablon_id: int, *, kontekst: Kontekst
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne zatrzymaj`: zapis szablonu zostaje, nowe faktury z niego przestaja
+    powstawac. Okno, strona i CLI wolaja te sama usluge."""
+    del cfg
+    return uslugi_kartoteka.zatrzymaj_szablon(conn, szablon_id, kontekst=kontekst)
+
+
+def wznow_szablon_cykliczny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, szablon_id: int, *, kontekst: Kontekst
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne wznow`: powrot zatrzymanego szablonu do uzycia."""
+    del cfg
+    return uslugi_kartoteka.wznow_szablon(conn, szablon_id, kontekst=kontekst)
+
+
+def lista_pozycji_kartoteki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, tylko_aktywne: bool = False
+) -> tuple[fak_kartoteka.PozycjaKartoteki, ...]:
+    """Definicje pozycji kartoteki do listy (okno, strona). Czysty odczyt."""
+    del cfg, kontekst
+    return uslugi_kartoteka.lista_pozycji(conn, tylko_aktywne=tylko_aktywne)
+
+
+def dodaj_pozycje_kartoteki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    nazwa: str,
+    jm: str,
+    cena_netto: str,
+    stawka_vat: str,
+    zalacznik_15: bool,
+    kontekst: Kontekst,
+) -> int:
+    """`pozycje dodaj`: definicja pozycji kartoteki (nazwa, jm, cena netto, stawka VAT)."""
+    del cfg
+    return uslugi_kartoteka.dodaj_pozycje(
+        conn,
+        nazwa=nazwa,
+        jm=jm,
+        cena_netto=cena_netto,
+        stawka_vat=stawka_vat,
+        zalacznik_15=zalacznik_15,
+        kontekst=kontekst,
+    )
+
+
+def ustaw_cene_pozycji_kartoteki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, cena_netto: str, *, kontekst: Kontekst
+) -> fak_kartoteka.PozycjaKartoteki:
+    """`pozycje cena`: zmiana ceny definicji; wpis przed/po w dzienniku robi usluga."""
+    del cfg
+    return uslugi_kartoteka.ustaw_cene(conn, pozycja_id, cena_netto, kontekst=kontekst)
+
+
+def zmien_stan_pozycji_kartoteki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, aktywna: bool, kontekst: Kontekst
+) -> fak_kartoteka.PozycjaKartoteki:
+    """`pozycje aktywuj|dezaktywuj`: wycofanie definicji z uzycia albo powrot do uzycia."""
+    del cfg
+    return uslugi_kartoteka.zmien_stan_pozycji(conn, pozycja_id, aktywna=aktywna, kontekst=kontekst)
+
+
+def lista_wyposazenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[Wyposazenie, ...]:
+    """Ewidencja wyposazenia wg liczby porzadkowej. Czysty odczyt dla okna i strony."""
+    del cfg, kontekst
+    return uslugi_wyposazenie.lista(conn)
+
+
+def dodaj_wyposazenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_nabycia: str | None,
+    data_przyjecia: str | None,
+    numer_dowodu_zakupu: str | None,
+    nazwa: str | None,
+    cena_nabycia: str | None,
+    uwagi: str | None = None,
+) -> Wyposazenie:
+    """`wyposazenie dodaj`: ewidencja wyposazenia. Zadne pole nie ma wartosci domyslnej; brak pola
+    to odmowa uslugi z nazwa pola (ten sam wymog dla okna, strony i CLI)."""
+    del cfg
+    return uslugi_wyposazenie.dodaj(
+        conn,
+        kontekst=kontekst,
+        data_nabycia=data_nabycia,
+        data_przyjecia=data_przyjecia,
+        numer_dowodu_zakupu=numer_dowodu_zakupu,
+        nazwa=nazwa,
+        cena_nabycia=cena_nabycia,
+        uwagi=uwagi,
+    )
+
+
+def lista_umow(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[Umowa, ...]:
+    """Rejestr umów i polis (otwarte i zamknięte): odczyt dla okna i strony Dokumenty."""
+    del cfg, kontekst
+    return uslugi_umowy.lista_umow(conn)
+
+
+def zamknij_umowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    umowa_id: int,
+    *,
+    dzisiaj: date,
+    kontekst: Kontekst,
+) -> Umowa:
+    """`umowy zamknij`: umowa odnowiona, wypowiedziana albo wygasla. Ta sama usluga co CLI,
+    strona i okno; brak umowy albo juz zamknieta to odmowa uslugi."""
+    del cfg
+    return uslugi_umowy.zamknij_umowe(conn, umowa_id, dzisiaj=dzisiaj, kontekst=kontekst)
 
 
 def zarejestruj_zalacznik_roczny_z_bajtow(
@@ -10181,7 +10513,7 @@ def wystaw_fakture_rr(
     zwiazane_z_dostawa: bool,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikRR:
-    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF, bez księgowania.
+    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF i koszt netto w KPiR z dnia wystawienia.
     `ilosc` i `cena` to tekst z formularza, usługa go parsuje."""
     return uslugi_vat_rr.wystaw_fakture(
         cfg,
@@ -10206,9 +10538,11 @@ def zaplac_fakture_rr(
     data_zaplaty: date,
     forma: str,
     rachunek: str | None,
+    tytul_przelewu: str | None,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikZaplatyRR:
-    """Zapłata faktury RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji."""
+    """Zapłata faktury RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
+    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia."""
     return uslugi_vat_rr.zaplac_fakture(
         cfg,
         conn,
@@ -10217,6 +10551,7 @@ def zaplac_fakture_rr(
         data_zaplaty=data_zaplaty,
         forma=forma,
         rachunek=rachunek,
+        tytul_przelewu=tytul_przelewu,
     )
 
 

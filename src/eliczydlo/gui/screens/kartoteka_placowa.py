@@ -50,6 +50,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
     PODPOWIEDZ_ZRODLA_STOPY,
     StanStopWypadkowych,
@@ -113,13 +114,17 @@ _KODY: tuple[tuple[str, str], ...] = (
     ("225000", "225000 — powołanie z wynagrodzeniem"),
     ("", "brak — bez kodu (powołanie nieodpłatne, umowa o dzieło)"),
 )
-_KUP: tuple[tuple[str, str], ...] = (
-    ("podstawowe", "Podstawowe"),
-    ("podwyzszone", "Podwyższone"),
-    ("procent20", "20% (zlecenie, dzieło)"),
-    ("tworca", "50% z praw autorskich (twórca)"),
-    ("brak", "Brak"),
-)
+def _kup_wybory(na_dzien: date) -> tuple[tuple[str, str], ...]:
+    """Rodzaje KUP z udziałami z rejestru na dzień: 20 % dla zlecenia i dzieła, 50 % z praw autorskich."""
+    procent_zlecenia = rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_ZLECENIA, na_dzien)
+    procent_tworcy = rejestr_regul.procent_tekst(rejestr_regul.KUP_PROCENT_TWORCA, na_dzien)
+    return (
+        ("podstawowe", "Podstawowe"),
+        ("podwyzszone", "Podwyższone"),
+        ("procent20", f"{procent_zlecenia}% (zlecenie, dzieło)"),
+        ("tworca", f"{procent_tworcy}% z praw autorskich (twórca)"),
+        ("brak", "Brak"),
+    )
 _PIT2: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 _PIT2_PLATNIKOW: tuple[tuple[str, str], ...] = (
     ("1", "Jeden płatnik (1/12)"),
@@ -268,7 +273,7 @@ class _DodajUmoweDialog(QDialog):
         self._kup.addItem("— wybierz —", userData=_WYBIERZ)
         if rodzaj is None or odplatnosc is None:
             return
-        etykiety = dict(_KUP)
+        etykiety = dict(_kup_wybory(date.today()))
         for kup in opcje_kup(rodzaj, wynagradzany=odplatnosc == "tak"):
             self._kup.addItem(etykiety[kup], userData=kup)
 
@@ -985,7 +990,7 @@ class EkranKartotekaPlacowa(QWidget):
                 u.obowiazuje_do.isoformat() if u.obowiazuje_do else "trwa",
                 u.kod_tytulu or "—",
                 ", ".join(u.zakres) or "—",
-                _etykieta(_KUP, u.kup),
+                _etykieta(_kup_wybory(date.today()), u.kup),
                 "tak" if u.pit2 else "nie",
                 _etykieta(_PPK, u.ppk),
                 inne_zrodla_umowy(u),

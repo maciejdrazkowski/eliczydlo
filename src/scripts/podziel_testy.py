@@ -30,6 +30,12 @@ Użycie w `tests.yml` (z katalogu `src/`):
     python scripts/podziel_testy.py --z 7 --czesc 2 --odrzuc --lista ../artefakty/czesc-2-testy.txt
     # kontrola po wszystkich częściach:
     python scripts/podziel_testy.py --sprawdz ../artefakty
+
+Testy okna (job `okno`, 3 części) to ten sam podział z tym samym wyrażeniem `-m` w
+`--marker`, z własnym katalogiem list (`artefakty-okno`):
+
+    python scripts/podziel_testy.py --z 3 --czesc 2 --odrzuc --marker "gui and not ksef_test and not rclone_test and not siec_test" --lista ../artefakty-okno/czesc-2-testy.txt
+    python scripts/podziel_testy.py --sprawdz ../artefakty-okno --marker "gui and not ksef_test and not rclone_test and not siec_test"
 """
 
 from __future__ import annotations
@@ -61,14 +67,19 @@ def _identyfikatory_z_wyjscia(wyjscie: str) -> list[str]:
     })
 
 
-def _zbierz_testy(katalog_biezacy: Path) -> list[str]:
+def _zbierz_testy(katalog_biezacy: Path, marker: str | None = None) -> list[str]:
     """Pełna lista zebranych testów bez podziału, z katalogu `src/`.
 
-    Bez `-m`: jakiekolwiek `-m` nadpisuje `addopts` i włączyłoby testy
-    `ksef_test`/`rclone_test`/`siec_test`, których zwykły bieg nie rusza.
+    Bez `marker` nie ma `-m`: jakiekolwiek `-m` nadpisuje `addopts` i włączyłoby
+    testy `ksef_test`/`rclone_test`/`siec_test`, których zwykły bieg nie rusza.
+    Z `marker` zbiór zawęża się do testów o tym wyrażeniu, tak jak polecenie
+    pytest w jobie, które podaje je razem z tymi trzema wykluczeniami.
     """
+    polecenie = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    if marker is not None:
+        polecenie += ["-m", marker]
     wynik = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+        polecenie,
         cwd=katalog_biezacy,
         capture_output=True,
         text=True,
@@ -166,13 +177,13 @@ def _czesc(
     )
 
 
-def _sprawdz(katalog_list: Path, katalog_biezacy: Path) -> int:
+def _sprawdz(katalog_list: Path, katalog_biezacy: Path, marker: str | None) -> int:
     """Suma list części musi równać się pełnemu zbiorowi zebranych testów.
 
     To dowód zupełności i rozłączności podziału: brakujący plik testów w którejkolwiek
     części daje testy „poza częściami”, a nadmiarowy podział daje powtórki.
     """
-    pelne = _zbierz_testy(katalog_biezacy)
+    pelne = _zbierz_testy(katalog_biezacy, marker)
     listy = sorted(katalog_list.glob("czesc-*-testy.txt"))
     if not listy:
         raise SystemExit(f"podziel_testy: w {katalog_list} nie ma żadnej listy części")
@@ -226,6 +237,11 @@ def main(argv: list[str] | None = None) -> int:
         help="zapisz identyfikatory testów części K do PLIKU (dowód dla --sprawdz)",
     )
     parser.add_argument(
+        "--marker",
+        metavar="WYRAZENIE",
+        help="wyrażenie `-m` dla zbierania testów (np. gui), bez niego zbiór bez markera",
+    )
+    parser.add_argument(
         "--sprawdz",
         type=Path,
         metavar="KATALOG",
@@ -234,12 +250,18 @@ def main(argv: list[str] | None = None) -> int:
     argumenty = parser.parse_args(argv)
     katalog = Path.cwd()
     if argumenty.sprawdz is not None:
-        return _sprawdz(argumenty.sprawdz, katalog)
+        return _sprawdz(argumenty.sprawdz, katalog, argumenty.marker)
     if argumenty.czesc is None:
         parser.error("podaj --czesc K albo --sprawdz KATALOG")
     if argumenty.z is None:
         parser.error("z trybem --czesc podaj też --z N")
-    _czesc(_zbierz_testy(katalog), argumenty.z, argumenty.czesc, argumenty.lista, argumenty.odrzuc)
+    _czesc(
+        _zbierz_testy(katalog, argumenty.marker),
+        argumenty.z,
+        argumenty.czesc,
+        argumenty.lista,
+        argumenty.odrzuc,
+    )
     return 0
 
 

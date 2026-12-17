@@ -105,6 +105,44 @@ def test_domyslnego_nie_da_sie_dezaktywowac(klient, konto, csrf_sesji, ustawieni
     assert wiersze(ustawienia, "SELECT aktywny, domyslny FROM rachunek_bankowy") == [(1, 1)]
 
 
+@pokrywa_mutacje("ustaw_walute_rachunku")
+def test_ustaw_walute_bez_waluty_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Rachunek bez waluty dostaje walutę z formularza: wiersz i wpis dziennika. Znanej waluty
+    usługa nie zmienia, więc drugie POST to odmowa bez zmiany wiersza."""
+    _dodaj(klient, csrf_sesji)
+    baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    baza_ksiegowa.commit()
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    odp = klient.post(
+        f"{URL}/waluta",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "w", "rachunek_id": str(rachunek_id), "waluta": "EUR"},
+    )
+    assert odp.status_code == 200 and "waluta EUR" in odp.text
+    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("EUR",)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 1
+
+    znana = klient.post(
+        f"{URL}/waluta",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "v", "rachunek_id": str(rachunek_id), "waluta": "PLN"},
+    )
+    assert "komunikat-blad" in znana.text
+    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("EUR",)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 1
+
+
+def test_pusta_waluta_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _dodaj(klient, csrf_sesji)
+    baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    baza_ksiegowa.commit()
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    odp = klient.post(
+        f"{URL}/waluta",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rachunek_id": str(rachunek_id), "waluta": " "},
+    )
+    assert "Uzupełnij" in odp.text
+    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(None,)]
+
+
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_widok_zgodny_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     _dodaj(klient, csrf_sesji, domyslny="1")

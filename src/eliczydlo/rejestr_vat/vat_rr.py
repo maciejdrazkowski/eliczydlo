@@ -1,7 +1,7 @@
 """Faktura VAT RR (art. 116 ustawy o VAT): nabycie produktów rolnych od rolnika ryczałtowego.
 
-Moduł bez bazy: zwrot podatku, termin wystawienia i decyzja o prawie do odliczenia z art. 116 ust. 6.
-Numeracja, zapis i księgowanie należą do `uslugi.vat_rr`.
+Moduł bez bazy: zwrot podatku, termin wystawienia, tytuł przelewu i decyzja o prawie do odliczenia
+z art. 116 ust. 6. Numeracja, zapis i księgowanie należą do `uslugi.vat_rr`.
 
 Zwrot liczy się od wartości netto produktów (bez zwrotu): stawka z art. 115 ust. 2 i art. 116 ust. 2
 pkt 9–10 jest procentem tej wartości, a nabywca płaci rolnikowi netto plus zwrot. Zaokrąglenie do grosza
@@ -9,6 +9,7 @@ idzie w górę od połowy grosza (art. 116 ust. 2c)."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -44,6 +45,21 @@ def numer(rok: int, numer_kolejny: int) -> str:
     return f"RR/{rok}/{numer_kolejny:04d}"
 
 
+def tytul_podpowiedz(numer: str, data_wystawienia: date) -> str:
+    """Tytuł przelewu z numerem i datą faktury, który spełnia art. 116 ust. 6 pkt 3. Ta sama treść
+    idzie na listę faktur do zapłaty, żeby człowiek nie układał jej sam."""
+    return f"Zapłata faktury VAT {numer} z {data_wystawienia.strftime('%d.%m.%Y')}"
+
+
+def tytul_wskazuje_numer_i_date(tytul: str, numer: str, data_wystawienia: date) -> bool:
+    """Czy tytuł przelewu niesie numer i datę faktury RR (art. 116 ust. 6 pkt 3). Numer nie może być
+    fragmentem dłuższego numeru, a data (DD.MM.RRRR albo RRRR-MM-DD) fragmentem dłuższej liczby."""
+    ma_numer = re.search(rf"(?<![0-9A-Za-z/]){re.escape(numer)}(?![0-9])", tytul) is not None
+    daty = (data_wystawienia.strftime("%d.%m.%Y"), data_wystawienia.isoformat())
+    ma_date = any(re.search(rf"(?<![0-9]){re.escape(data)}(?![0-9])", tytul) for data in daty)
+    return ma_numer and ma_date
+
+
 def znormalizuj_rachunek(tekst: str) -> str:
     """Numer NRB z 26 cyframi, bez spacji i myślników. Zły zapis to odmowa, nie zgadywanie."""
     czysty = tekst.replace(" ", "").replace("-", "")
@@ -67,13 +83,14 @@ def decyzja_odliczenia(
     forma: str,
     rachunek_zaplaty: str | None,
     rachunek_rolnika: str | None,
+    tytul_wskazuje_fakture: bool,
 ) -> DecyzjaOdliczenia:
     """Czy zwrot zwiększa podatek naliczony nabywcy (art. 116 ust. 6).
 
     Warunek 1 to nabycie związane z dostawą opodatkowaną, a warunek 2 to zapłata
-    na rachunek bankowy rolnika, z zwrotem włącznie. Warunek 3 (numer i data faktury
-    w dokumencie zapłaty) spełnia przelew z tytułem zawierającym numer RR; program
-    tego nie weryfikuje, bo nie widzi treści przelewu.
+    na rachunek bankowy rolnika, z zwrotem włącznie. Warunek 3 (dokument zapłaty niesie
+    numer i datę faktury) wołający podaje jako `tytul_wskazuje_fakture`, z tytułu przelewu
+    przez `tytul_wskazuje_numer_i_date`. Brak warunku to zapłata bez odliczenia, nie odmowa.
 
     Termin zapłaty nie jest warunkiem: ustawa go nie wprowadza, więc zapłata po dłuższym
     czasie nie odbiera prawa, o ile spełnione są warunki z ust. 6."""
@@ -97,7 +114,15 @@ def decyzja_odliczenia(
             ma_prawo=False,
             powod="zapłata nie na rachunek bankowy rolnika (art. 116 ust. 6 pkt 2 ustawy o VAT)",
         )
+    if not tytul_wskazuje_fakture:
+        return DecyzjaOdliczenia(
+            ma_prawo=False,
+            powod="tytuł przelewu bez numeru i daty faktury RR (art. 116 ust. 6 pkt 3 ustawy o VAT)",
+        )
     return DecyzjaOdliczenia(
         ma_prawo=True,
-        powod="zapłata na rachunek bankowy rolnika (art. 116 ust. 6 pkt 2 ustawy o VAT), zwrot w okresie zapłaty",
+        powod=(
+            "zapłata na rachunek bankowy rolnika (art. 116 ust. 6 pkt 2 ustawy o VAT), tytuł przelewu z numerem "
+            "i datą faktury (pkt 3), zwrot w okresie zapłaty"
+        ),
     )

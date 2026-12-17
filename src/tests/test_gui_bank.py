@@ -27,7 +27,7 @@ import sqlite3
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from decimal import Decimal
 
@@ -36,7 +36,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia
+from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
@@ -45,6 +45,14 @@ ROK = 2026
 OKRES = f"{ROK}-01"
 #: Rachunek składkowy ZUS z `_cfg` (cyfry) — przelew na niego to propozycja `zus`.
 NRS_CYFRY = "61109010140000071219812874"
+#: Rachunek własny, na który idzie wyciąg CSV bez kolumny z numerem rachunku.
+RACHUNEK_WLASNY_CSV = "PL27114020040000300201355387"
+CSV_WYCIAG = (
+    "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+    "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+    "2026-09-01;2026-09-01;Zaplata FV/2026/1;1230,00;11230,00;"
+    "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF001\n"
+).encode("utf-8")
 
 
 def _cfg(tmp_path, forma_prawna: str = "jdg") -> Konfiguracja:
@@ -185,6 +193,28 @@ def _pokaz_i_czekaj(qtbot, ekran) -> None:
     ekran._pole_okres.setText(OKRES)
     ekran._pokaz()
     qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
+
+
+def test_import_csv_z_ekranu_mutuje_i_pokazuje_wynik(qtbot, watek_gotowy, pomost_zadan, monkeypatch, tmp_path):
+    """Import wyciągu CSV z ekranu Bank: wybór pliku i numer rachunku z dialogów, zapis przez
+    `WatekBazy` (ta sama usługa co `bank import-csv`), pozycja w bazie i wynik w oknie."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    plik = tmp_path / "wyciag.csv"
+    plik.write_bytes(CSV_WYCIAG)
+    pokazane: list[str] = []
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(plik), "Wyciąg CSV (*.csv)"))
+    monkeypatch.setattr(_ImportCsvDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_ImportCsvDialog, "rachunek", lambda self: RACHUNEK_WLASNY_CSV)
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: pokazane.append(tekst))
+
+    ekran = EkranBank(cfg, watek)
+    ekran._importuj_csv()
+    qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
+    assert "Zaimportowane: 1" in pokazane[0]
+
+    conn = db.polacz(sciezka_bazy)
+    assert conn.execute("SELECT count(*) FROM wyciag_pozycja WHERE typ_zrodla = 'csv'").fetchone()[0] == 1
+    conn.close()
 
 
 def test_bramka_krok2_pusta_gdy_brak_nierozliczonych(qtbot, watek_gotowy, pomost_zadan):
