@@ -320,7 +320,9 @@ cd src
 python -m eliczydlo.gui
 ```
 
-Okno ma ekrany: Pulpit, Faktury sprzedaży i zakupu, Bank, Prognoza gotówki, Kontrahenci, Dokumenty, Księga (KPiR), Środki trwałe, Remanenty, Podatki, VAT i JPK, Rozliczenie miesiąca i roku, Zamknięcia, Centrum (podmioty, ustawienia firmy, kopie zapasowe, diagnostyka), a dla spółki także dziennik, obroty i salda, plan kont, sprawozdanie i CIT.
+Okno ma ekrany: Pulpit, Faktury sprzedży i zakupu, Bank, Prognoza gotówki, Kontrahenci, Dokumenty, Księga (KPiR), Środki trwałe, Remanenty, Podatki, VAT i JPK, Rozliczenie miesiąca i roku, Zamknięcia, Centrum (podmioty, ustawienia firmy, kopie zapasowe, diagnostyka), a dla spółki także dziennik, obroty i salda, plan kont, sprawozdanie i CIT.
+
+Spółka z o.o. otwiera i zamyka okres obrotowy na ekranie Zamknięcia (ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij` i `ksiegi wynik-rozlicz`). Zamknięcie przeksięgowuje wynik na konto 860, pokazuje pieczęć okresu i jest nieodwracalne. Rozliczenie wyniku przenosi saldo 860 na konto 820 albo 801 pod datą uchwały; konto wybiera właściciel, program nie ma wartości domyślnej.
 
 **Strona**
 

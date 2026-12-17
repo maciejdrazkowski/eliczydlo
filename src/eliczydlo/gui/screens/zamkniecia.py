@@ -4,6 +4,11 @@ roku — dwie NIEODWRACALNE operacje księgowe w `uslugi.kpir`
 też z `__main__.py`. Bez tego ekranu funkcja znana tylko z CLI nie
 istniałaby dla użytkownika jednoosobowej działalności bez terminala.
 
+Dla spółki z o.o. ekran ma dodatkowo sekcję okresu obrotowego: otwarcie okresu, zamknięcie
+z pieczęcią i rozliczenie wyniku na konto 820 albo 801. Sekcja jest widoczna tylko dla ksiąg
+handlowych, a przyciski wołają te same funkcje co CLI (`ksiegi okres otworz`, `ksiegi zamknij`,
+`ksiegi wynik-rozlicz`).
+
 ## Czego ten ekran NIE jest
 
 Nie jest rejestrem zamknięć z manifestem,
@@ -69,7 +74,8 @@ from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
-from eliczydlo.gui.polecenia import GotowoscRoku
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.gui.polecenia import GotowoscRoku, WierszOkresuObrotowego
 from eliczydlo.gui.powloka import (
 
     STAN_INFORMACJA,
@@ -85,12 +91,14 @@ from eliczydlo.klienci.formularze_remanentu import (
     zbierz_spis,
 )
 from eliczydlo.kpir.model import PozycjaRemanentu
+from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.uslugi.kpir import (
 
     WynikRemanentu,
     WynikRemanentuKoncowego,
     WynikZamknieciaRokuIEksportu,
 )
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
 _POL_MIESIACE_ROKU = "zamkniecia_miesiace_roku"
@@ -100,6 +108,13 @@ _POL_GOTOWOSC_ROKU = "zamkniecia_gotowosc_roku"
 _POL_ZAMKNIJ_ROK = "zamkniecia_zamknij_rok"
 _POL_REMANENT_POCZATKOWY = "zamkniecia_remanent_poczatkowy"
 _POL_REMANENT_KONCOWY = "zamkniecia_remanent_koncowy"
+_POL_OKRESY = "zamkniecia_okresy"
+_POL_OTWORZ_OKRES = "zamkniecia_otworz_okres"
+_POL_ZAMKNIJ_OKRES = "zamkniecia_zamknij_okres"
+_POL_ROZLICZ_WYNIK = "zamkniecia_rozlicz_wynik"
+
+_NAPIS_BRAK_OKRESU = "— wybierz okres —"
+_KONTA_PODZIALU_WYNIKU = (("820 Rozliczenie wyniku finansowego", "820"), ("801 Kapitał zapasowy", "801"))
 
 _KOLUMNY_MIESIAC = ("Krok", "Stan", "Powód blokady")
 _KOLUMNY_ROK = ("Warunek", "Stan")
@@ -149,6 +164,24 @@ class _PotwierdzZamkniecieRokuDialog(OknoPotwierdzenia):
                 "powrotem żaden z jego miesięcy."
             ),
             "Zamknij rok",
+        )
+
+
+class _PotwierdzZamkniecieOkresuDialog(OknoPotwierdzenia):
+    """Potwierdzenie zamknięcia okresu obrotowego spółki: wynik idzie na konto 860, okres dostaje
+    pieczęć i przestaje przyjmować dekrety. Pieczęć pokazuje komunikat po odpowiedzi usługi,
+    bo powstaje dopiero w wyniku zamknięcia."""
+
+    def __init__(self, etykieta_okresu: str, parent: QWidget | None = None) -> None:
+        super().__init__(
+            parent,
+            "Zamknij okres obrotowy",
+            f"Zamknięcie okresu {etykieta_okresu} jest NIEODWRACALNE.",
+            (
+                "Przeksięgowuje wynik na konto 860, pieczętuje okres i blokuje dalsze "
+                "dekrety w tym okresie. Program nie ma funkcji cofającej zamknięcie okresu."
+            ),
+            "Zamknij okres",
         )
 
 
@@ -788,6 +821,7 @@ class EkranZamkniecia(QWidget):
         uklad.addWidget(self._tabela_rok)
         uklad.addWidget(self._werdykt_rok)
         uklad.addLayout(pasek_rok)
+        uklad.addWidget(self._zbuduj_sekcje_ksiegi())
         # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
         self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
         self._panel_eksportu.setObjectName("zamkniecia_eksport_serwera")
@@ -809,6 +843,10 @@ class EkranZamkniecia(QWidget):
         router.zarejestruj(_POL_ZAMKNIJ_ROK, self._blad)
         router.zarejestruj(_POL_REMANENT_POCZATKOWY, self._blad)
         router.zarejestruj(_POL_REMANENT_KONCOWY, self._blad)
+        router.zarejestruj(_POL_OKRESY, self._blad)
+        router.zarejestruj(_POL_OTWORZ_OKRES, self._blad)
+        router.zarejestruj(_POL_ZAMKNIJ_OKRES, self._blad)
+        router.zarejestruj(_POL_ROZLICZ_WYNIK, self._blad)
 
     # --- pobieranie danych ---
 
@@ -821,6 +859,7 @@ class EkranZamkniecia(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_GOTOWOSC_ROKU, polecenia.pobierz_gotowosc_roku, rok
         )
+        self._kontekst.wyslij(self._watek, _POL_OKRESY, polecenia.pobierz_okresy_obrotowe)
 
     def _zaladuj_stan_miesiaca(self, okres: str) -> None:
         self._ustaw_zajety(True)
@@ -858,6 +897,8 @@ class EkranZamkniecia(QWidget):
         self._selektor_miesiaca.blockSignals(True)
         self._selektor_miesiaca.clear()
         self._selektor_miesiaca.blockSignals(False)
+        self._combo_okres.clear()
+        self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
         self._ustaw_stan_przyciskow()
 
     # --- routing wyników ---
@@ -888,6 +929,20 @@ class EkranZamkniecia(QWidget):
         elif id_polecenia == _POL_REMANENT_KONCOWY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_remanentu_koncowego(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_OKRESY:
+            self._pokaz_okresy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_OTWORZ_OKRES:
+            self._ustaw_zajety(False)
+            self._pokaz_otwarcie_okresu(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_ZAMKNIJ_OKRES:
+            self._ustaw_zajety(False)
+            self._pokaz_pieczec_okresu(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_ROZLICZ_WYNIK:
+            self._ustaw_zajety(False)
+            self._pokaz_rozliczenie_wyniku(wynik)  # type: ignore[arg-type]
             self.odswiez()
 
     def _pokaz_wynik_zamkniecia_miesiaca(self, sciezki: list[Path]) -> None:
@@ -1187,6 +1242,155 @@ class EkranZamkniecia(QWidget):
             mimo_ostrzezen=True,
             uzasadnienie=uzasadnienie,
             opis=f"Zamknięcie miesiąca {stan.okres} mimo ostrzeżeń.",
+        )
+
+    def _zbuduj_sekcje_ksiegi(self) -> QWidget:
+        """Okres obrotowy spółki: zamknięcie z pieczęcią, otwarcie i rozliczenie wyniku.
+
+        Sekcja jest widoczna WYŁĄCZNIE dla ksiąg handlowych, ten sam predykat, którym
+        ekran Polityka rachunkowości pyta o tor. Dla KPiR zostaje schowana, nie zastępowana inną treścią."""
+        sekcja = QWidget()
+        self._sekcja_ksiegi = sekcja
+        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(self._cfg)
+        sekcja.setVisible(self._ksiegi_handlowe)
+
+        self._combo_okres = QComboBox()
+        self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        self._przycisk_zamknij_okres = QPushButton("Zamknij okres…")
+        self._przycisk_zamknij_okres.clicked.connect(self._zamknij_okres)
+        pasek_zamkniecia = QHBoxLayout()
+        pasek_zamkniecia.addWidget(QLabel("Okres:"))
+        pasek_zamkniecia.addWidget(self._combo_okres)
+        pasek_zamkniecia.addStretch()
+        pasek_zamkniecia.addWidget(self._przycisk_zamknij_okres)
+
+        self._pole_nazwa_okresu = QLineEdit()
+        self._pole_nazwa_okresu.setMaxLength(40)
+        self._pole_od = PoleDatyBezWartosciPoczatkowej()
+        self._pole_do = PoleDatyBezWartosciPoczatkowej()
+        self._przycisk_otworz_okres = QPushButton("Otwórz okres")
+        self._przycisk_otworz_okres.clicked.connect(self._otworz_okres)
+        pasek_otwarcia = QHBoxLayout()
+        pasek_otwarcia.addWidget(QLabel("Nazwa:"))
+        pasek_otwarcia.addWidget(self._pole_nazwa_okresu)
+        pasek_otwarcia.addWidget(QLabel("Od:"))
+        pasek_otwarcia.addWidget(self._pole_od)
+        pasek_otwarcia.addWidget(QLabel("Do:"))
+        pasek_otwarcia.addWidget(self._pole_do)
+        pasek_otwarcia.addStretch()
+        pasek_otwarcia.addWidget(self._przycisk_otworz_okres)
+
+        self._pole_data_uchwaly = PoleDatyBezWartosciPoczatkowej()
+        self._combo_konto = QComboBox()
+        self._combo_konto.addItem("— wybierz konto —", None)
+        for etykieta, konto in _KONTA_PODZIALU_WYNIKU:
+            self._combo_konto.addItem(etykieta, konto)
+        self._pole_opis_wyniku = QLineEdit()
+        self._przycisk_rozlicz_wynik = QPushButton("Rozlicz wynik")
+        self._przycisk_rozlicz_wynik.clicked.connect(self._rozlicz_wynik)
+        pasek_wyniku = QHBoxLayout()
+        pasek_wyniku.addWidget(QLabel("Data uchwały:"))
+        pasek_wyniku.addWidget(self._pole_data_uchwaly)
+        pasek_wyniku.addWidget(QLabel("Konto:"))
+        pasek_wyniku.addWidget(self._combo_konto)
+        pasek_wyniku.addWidget(QLabel("Opis:"))
+        pasek_wyniku.addWidget(self._pole_opis_wyniku)
+        pasek_wyniku.addStretch()
+        pasek_wyniku.addWidget(self._przycisk_rozlicz_wynik)
+
+        naglowek = QLabel("Okres obrotowy (księgi handlowe)")
+        naglowek.setProperty("rola", "naglowek-karty")
+        uklad = QVBoxLayout(sekcja)
+        uklad.addWidget(naglowek)
+        uklad.addLayout(pasek_zamkniecia)
+        uklad.addLayout(pasek_otwarcia)
+        uklad.addLayout(pasek_wyniku)
+        return sekcja
+
+    def _pokaz_okresy(self, okresy: tuple[WierszOkresuObrotowego, ...]) -> None:
+        self._combo_okres.blockSignals(True)
+        self._combo_okres.clear()
+        self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        for okres in okresy:
+            self._combo_okres.addItem(okres.etykieta, okres.okres_id)
+        self._combo_okres.blockSignals(False)
+
+    def _pokaz_otwarcie_okresu(self, okres_id: int) -> None:
+        QMessageBox.information(
+            self, "Okres otwarty", f"Okres obrotowy otwarty (identyfikator {okres_id})."
+        )
+
+    def _pokaz_pieczec_okresu(self, wynik: WynikZamknieciaOkresu) -> None:
+        """Pieczęć jest w komunikacie w całości: właściciel ma ją zapisać, zanim ruszy kontrola."""
+        QMessageBox.information(
+            self,
+            "Okres zamknięty",
+            f"Okres „{wynik.okres.nazwa}” zamknięty.\n"
+            f"Wynik finansowy: {formatuj_kwote(wynik.wynik_finansowy)}, "
+            "przeksięgowany na konto 860.\n"
+            f"Pieczęć: {wynik.suma_kontrolna}",
+        )
+
+    def _pokaz_rozliczenie_wyniku(self, dekret_id: int) -> None:
+        QMessageBox.information(
+            self, "Wynik rozliczony", f"Wynik przeniesiony z konta 860 dekretem {dekret_id}."
+        )
+
+    def _otworz_okres(self) -> None:
+        nazwa = self._pole_nazwa_okresu.text().strip()
+        data_od = self._pole_od.wartosc()
+        data_do = self._pole_do.wartosc()
+        if not nazwa or data_od is None or data_do is None:
+            QMessageBox.warning(self, "Otwórz okres", "Podaj nazwę okresu i obie jego daty.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OTWORZ_OKRES,
+            polecenia.otworz_okres_obrotowy,
+            nazwa,
+            data_od,
+            data_do,
+            opis=f"Otwarcie okresu {nazwa}.",
+        )
+
+    def _zamknij_okres(self) -> None:
+        okres_id = self._combo_okres.currentData()
+        if okres_id is None:
+            QMessageBox.warning(self, "Zamknij okres", "Wybierz okres obrotowy z listy.")
+            return
+        dialog = _PotwierdzZamkniecieOkresuDialog(self._combo_okres.currentText(), parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_OKRES,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_okres),
+            okres_id,
+            opis=f"Zamknięcie okresu {okres_id}.",
+        )
+
+    def _rozlicz_wynik(self) -> None:
+        data = self._pole_data_uchwaly.wartosc()
+        konto = self._combo_konto.currentData()
+        opis = self._pole_opis_wyniku.text().strip()
+        if data is None or konto is None or not opis:
+            QMessageBox.warning(
+                self,
+                "Rozlicz wynik",
+                "Podaj datę uchwały, konto podziału (820 albo 801) i opis dekretu.",
+            )
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZLICZ_WYNIK,
+            polecenia.rozlicz_wynik_finansowy,
+            data,
+            konto,
+            opis,
+            opis=f"Rozliczenie wyniku na konto {konto}.",
         )
 
     def _zamknij_rok(self) -> None:
