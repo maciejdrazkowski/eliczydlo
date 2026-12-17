@@ -71,6 +71,9 @@ _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
+_POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
+_POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
+_POL_RR_ZAPLAC = "faktury_zakupu_rr_zaplac"
 _POL_REGULY = "faktury_zakupu_reguly"
 _POL_PROPOZYCJE_REGUL = "faktury_zakupu_propozycje_regul"
 _POL_REGULA_DODAJ = "faktury_zakupu_regula_dodaj"
@@ -192,6 +195,9 @@ class EkranFakturyZakupu(QWidget):
             "Zapisuje zapłatę spoza wyciągu za zaznaczony zakup, gdy nabywca rozlicza go na metodzie kasowej. "
             "Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama."
         )
+        self._przycisk_rr_rolnik = QPushButton("Rolnik VAT RR")
+        self._przycisk_rr_wystaw = QPushButton("Wystaw fakturę VAT RR")
+        self._przycisk_rr_zaplac = QPushButton("Zapłać fakturę VAT RR")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
         # tor ksiąg handlowych nie ma jeszcze dekretu importu usług.
         self._przycisk_zagraniczny.setVisible(not self._ksiegi_handlowe)
@@ -218,6 +224,9 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
+        pasek.addWidget(self._przycisk_rr_rolnik)
+        pasek.addWidget(self._przycisk_rr_wystaw)
+        pasek.addWidget(self._przycisk_rr_zaplac)
         pasek.addWidget(self._przycisk_pomin)
         pasek.addWidget(self._przycisk_reprezentacja)
         pasek.addWidget(self._przycisk_cofnij_reprezentacje)
@@ -286,6 +295,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
+        self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
+        self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
+        self._przycisk_rr_zaplac.clicked.connect(self._zaplac_rr)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
         self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
         self._przycisk_cofnij_reprezentacje.clicked.connect(lambda: self._zmien_reprezentacje(False))
@@ -960,6 +972,57 @@ class EkranFakturyZakupu(QWidget):
                 odliczenie=dialog.odliczenie(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
+        )
+
+    def _dodaj_rolnika_rr(self) -> None:
+        """Rolnik ryczałtowy do faktur VAT RR przez `polecenia.dodaj_rolnika_rr`. Okno nie zna
+        `cfg`, `conn` ani kontekstu: dostarcza je wątek i powłoka."""
+        from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog
+
+        dialog = RolnikRRDialog(parent=self)
+        if dialog.exec() != RolnikRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_ROLNIK,
+            polecenia.dodaj_rolnika_rr,
+            opis="Dodanie rolnika ryczałtowego do faktur VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _wystaw_rr(self) -> None:
+        """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF przez
+        `polecenia.wystaw_fakture_rr`. Bez zapłaty nie ma księgowania; ono idzie z `_zaplac_rr`."""
+        from eliczydlo.gui.dialogi_vat_rr import WystawRRDialog
+
+        dialog = WystawRRDialog(parent=self)
+        if dialog.exec() != WystawRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_WYSTAW,
+            polecenia.wystaw_fakture_rr,
+            opis="Wystawienie faktury VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _zaplac_rr(self) -> None:
+        """Zapłata faktury VAT RR: dialog zbiera dzień, formę i rachunek, potem
+        `polecenia.zaplac_fakture_rr` księguje zakup, KPiR i rejestr VAT w jednej operacji."""
+        from eliczydlo.gui.dialogi_vat_rr import ZaplataRRDialog
+
+        dialog = ZaplataRRDialog(parent=self)
+        if dialog.exec() != ZaplataRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_ZAPLAC,
+            polecenia.zaplac_fakture_rr,
+            opis="Zapłata faktury VAT RR",
+            **dialog.parametry(),
         )
 
     def _dodaj_zagraniczny(self) -> None:

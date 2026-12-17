@@ -68,7 +68,7 @@
       <input type="hidden" name="rok" value="{{ rok }}">
       <label>Rok powstania straty <input name="rok_powstania" inputmode="numeric" required></label>
       <label>Kwota odliczenia (zł) <input name="kwota" inputmode="decimal" required></label>
-      <label><input type="checkbox" name="jednorazowe" value="tak"> jednorazowo (do 5 000 000 zł), a nie do 50% straty</label>
+      <label><input type="checkbox" name="jednorazowe" value="tak"> jednorazowo (do {{ limit_jednorazowy_straty }} zł), a nie do {{ udzial_straty_rocznie }}% straty</label>
       <button type="submit">Odlicz za {{ rok }}</button>
     </form>
 

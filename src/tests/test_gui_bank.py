@@ -1046,3 +1046,45 @@ def test_rozstrzygniecie_z_kursem_z_ekranu_przekazuje_kurs_do_uslugi(qtbot, tmp_
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Odpowiedź „tak/nie” o MPP z okna idzie do `polecenia.zatwierdz_dopasowanie` jako `zaplata_mpp`.
+    Bez wybranej odpowiedzi okno przekazuje `None`, a nie wartość domyślną: to usługa decyduje, czy brak
+    odpowiedzi wystarcza."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("-500.00"), opis="przelew za fakture zakupu"
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+        return []
+
+    monkeypatch.setattr(gui_polecenia, "zatwierdz_dopasowanie", _zapamietaj)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(_DialogRozstrzygniecia, "mpp", lambda self: False)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        _monkeypatch_dialog_wybor(monkeypatch, ("zakup", 1))
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozstrzygnij()
+
+        qtbot.waitUntil(lambda: przekazane.get("zaplata_mpp") is False, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

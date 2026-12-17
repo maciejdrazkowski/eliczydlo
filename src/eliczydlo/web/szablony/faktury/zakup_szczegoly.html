@@ -58,9 +58,7 @@
     <label for="leasing_kategoria">Kategoria samochodu</label>
     <select id="leasing_kategoria" name="leasing_kategoria">
       <option value="" selected>— brak —</option>
-      <option value="a">a: 225 000 zł (także pojazd elektryczny i wodorowy)</option>
-      <option value="b">b: 150 000 zł (emisja CO2 poniżej 50 g/km)</option>
-      <option value="c">c: 100 000 zł (emisja CO2 od 50 g/km)</option>
+      {% for kategoria, etykieta in limity_samochodu %}<option value="{{ kategoria }}">{{ etykieta }}</option>{% endfor %}
     </select>
     <label for="leasing_czesc">Część opłaty objęta limitem (zł)</label>
     <input type="text" id="leasing_czesc" name="leasing_czesc_objeta_limitem" inputmode="decimal" placeholder="np. 3000">

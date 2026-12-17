@@ -102,6 +102,7 @@ _POL_METODA = "vat_jpk_metoda"
 _POL_GENERUJ_V7M = "vat_jpk_generuj_v7m"
 _POL_GENERUJ_PKPIR = "vat_jpk_generuj_pkpir"
 _POL_GENERUJ_ST = "vat_jpk_generuj_st"
+_POL_EKSPORT_REJESTRU = "vat_jpk_eksport_rejestru"
 _POL_UZGODNIJ = "vat_jpk_uzgodnij"
 _POL_ZAKUPY = "vat_jpk_zakupy_przed_utrata"
 _POL_ZWIAZEK = "vat_jpk_zwiazek_zakupu"
@@ -427,6 +428,24 @@ class EkranVatJpk(QWidget):
         pasek_upo.addWidget(self._przycisk_podglad_upo_plik)
         pasek_upo.addStretch()
         uklad_grupy_okres.addLayout(pasek_upo)
+        # Eksport rejestru za rok (plik roczny), nie za okres: ta sama funkcja co `rejestr-vat eksportuj-*`.
+        self._selektor_rok_rejestrow = QSpinBox()
+        self._selektor_rok_rejestrow.setRange(2020, 2100)
+        self._selektor_rok_rejestrow.setValue(stan.rok_podatkowy)
+        self._przycisk_eksport_sprzedaz = QPushButton("Eksportuj rejestr sprzedaży")
+        self._przycisk_eksport_sprzedaz.clicked.connect(lambda: self._eksportuj_rejestr("sprzedaz"))
+        self._przycisk_eksport_zakup = QPushButton("Eksportuj rejestr zakupu")
+        self._przycisk_eksport_zakup.clicked.connect(lambda: self._eksportuj_rejestr("zakup"))
+        pasek_eksportu_rejestrow = QHBoxLayout()
+        pasek_eksportu_rejestrow.addWidget(QLabel("Rok rejestru:"))
+        pasek_eksportu_rejestrow.addWidget(self._selektor_rok_rejestrow)
+        pasek_eksportu_rejestrow.addWidget(self._przycisk_eksport_sprzedaz)
+        pasek_eksportu_rejestrow.addWidget(self._przycisk_eksport_zakup)
+        pasek_eksportu_rejestrow.addStretch()
+        uklad_grupy_okres.addLayout(pasek_eksportu_rejestrow)
+        self._panel_rejestrow = PanelPlikowSerwera(watek, self, nazwa_rodzaju="rejestr VAT")
+        self._panel_rejestrow.setObjectName("vat_jpk_rejestry_eksport_serwera")
+        uklad_grupy_okres.addWidget(self._panel_rejestrow)
         uklad_grupy_okres.addWidget(QLabel("Rejestr sprzedaży:"))
         uklad_grupy_okres.addWidget(self._tabela_sprzedaz)
         uklad_grupy_okres.addWidget(QLabel("Rejestr zakupu:"))
@@ -548,6 +567,7 @@ class EkranVatJpk(QWidget):
         router.zarejestruj(_POL_WYSLIJ, self._blad)
         router.zarejestruj(_POL_GENERUJ_PKPIR, self._blad)
         router.zarejestruj(_POL_GENERUJ_ST, self._blad)
+        router.zarejestruj(_POL_EKSPORT_REJESTRU, self._blad)
 
         # Dopiero TERAZ, po podłączeniu `wynik_gotowy`/routera błędów —
         # zlecenie wysłane wcześniej (jak przy pierwszym podejściu do
@@ -992,6 +1012,17 @@ class EkranVatJpk(QWidget):
             client=self._http_klient_testowy,
         )
 
+    def _eksportuj_rejestr(self, rodzaj: str) -> None:
+        rok = self._selektor_rok_rejestrow.value()
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_EKSPORT_REJESTRU,
+            polecenia.eksportuj_rejestr_vat,
+            rodzaj=rodzaj,
+            rok=rok,
+            opis=f"Eksport rejestru VAT {rodzaj} za {rok}",
+        )
+
     def _generuj_pkpir(self) -> None:
         rok = self._selektor_rok_pkpir.value()
         self._przycisk_generuj_pkpir.setEnabled(False)
@@ -1212,6 +1243,16 @@ class EkranVatJpk(QWidget):
             if wynik.srodowisko == "test":
                 tekst += f"\n{UWAGA_SRODOWISKO_TEST}"
             QMessageBox.information(self, "Wysłano do e-bramki", tekst)
+        elif id_polecenia == _POL_EKSPORT_REJESTRU:
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Nic do eksportu",
+                    "Rejestr VAT za ten rok jest pusty — nic do wyeksportowania.",
+                )
+            else:
+                self._panel_rejestrow.ustaw_pliki([str(wynik)])
+                QMessageBox.information(self, "Rejestr VAT zapisany", f"Zapisano: {self._opis_pliku(str(wynik))}")
         elif id_polecenia == _POL_GENERUJ_PKPIR:
             self._przycisk_generuj_pkpir.setEnabled(True)
             if not isinstance(wynik, WynikGeneracjiPKPIR):
@@ -1259,6 +1300,8 @@ class EkranVatJpk(QWidget):
                 "Nie udało się ustalić statusu VAT — patrz okno komunikatu."
             )
         elif id_polecenia == _POL_REJESTRY:
+            pass
+        elif id_polecenia == _POL_EKSPORT_REJESTRU:
             pass
         elif id_polecenia == _POL_GENERUJ_V7M:
             self._przycisk_generuj_v7m.setEnabled(True)
