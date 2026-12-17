@@ -279,6 +279,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.podatki.pit8ar:WierszPit8ar",
     "eliczydlo.podatki.wspolnicy:Wspolnik",
     "eliczydlo.podatki.wspolnicy:ZaliczkaWspolnika",
+    "eliczydlo.uslugi.decyzje_organu:DecyzjaOrganu",
+    "eliczydlo.uslugi.decyzje_organu:Rata",
     "eliczydlo.uslugi.dywidenda:WynikDywidendy",
     "eliczydlo.uslugi.dywidenda:WynikOdsetek",
     "eliczydlo.uslugi.estonski:Podstawa",

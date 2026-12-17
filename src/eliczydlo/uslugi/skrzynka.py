@@ -139,6 +139,8 @@ from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
@@ -2251,7 +2253,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
     try:
         zestawienie = uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
     except (PodatkiError, NieprawidloweDaneError) as blad:
-        termin = najblizsze(
+        raty = najblizsze(
             dzisiaj,
             reguly_cykliczne=(),
             terminy_jednorazowe=(
@@ -2272,7 +2274,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
                 cel_nawigacji="Kartoteka płacowa",
                 naprawa=f"python -m eliczydlo place zfss zestawienie --rok {rok}",
             )
-            for rata in termin
+            for rata in raty
         )
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
@@ -2546,6 +2548,77 @@ def _pozycje_zaleglosci(
         for n in wynik.nie_sprawdzono
         if not _okres_po_koncu(n.okres, koniec)
     )
+    return tuple(pozycje)
+
+
+def _pozycje_rat_decyzji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Raty z decyzji organu, których termin jeszcze nie minął (także dziś). Zaległe raty
+    są w `Zaległościach`, więc tu tylko to, co dopiero nadejdzie."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for decyzja in uslugi_decyzje.lista(conn):
+        if decyzja.data_decyzji > dzisiaj:
+            continue
+        nazwa = uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie]
+        for rata in decyzja.raty:
+            if rata.pozostalo <= 0 or rata.termin < dzisiaj:
+                continue
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"rata-decyzji:{decyzja.id}:{rata.nr}",
+                    kategoria="Terminy",
+                    waga="Wysoki" if (rata.termin - dzisiaj).days <= 7 else "Średni",
+                    tytul=f"Rata {rata.nr} z {len(decyzja.raty)}: {nazwa} za {decyzja.okres}",
+                    zdanie=(
+                        f"Rata {rata.nr} z decyzji z {decyzja.data_decyzji:%d.%m.%Y} "
+                        f"({decyzja.podstawa}) wynosi {formatuj_kwote(rata.pozostalo)} zł."
+                    ),
+                    termin=rata.termin,
+                    termin_tekst=_termin_tekst(rata.termin, dzisiaj),
+                    zrodlo="Terminarz",
+                    cel_nawigacji="Podatki i deklaracje",
+                    naprawa=(
+                        f"Po wpłacie odnotuj ją: python -m eliczydlo podatki decyzja zaplac "
+                        f"--id {decyzja.id} --rata {rata.nr} --data <dzień wpłaty> --kwota <kwota>."
+                    ),
+                )
+            )
+    return tuple(pozycje)
+
+
+def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Zwrot nadpłaty z korekty JPK_V7M (art. 77 § 1 OP) z terminem, po kwocie z deklaracji."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for nadplata in uslugi_nadplaty.pozycje(conn):
+        if nadplata.termin is None:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"nadplata-nieustalona:{nadplata.okres}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"Nadpłata VAT za {nadplata.okres}: kwota nieustalona",
+                    zdanie=nadplata.opis,
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Terminarz",
+                    cel_nawigacji="Podatki i deklaracje",
+                    naprawa="Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę.",
+                )
+            )
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"nadplata:{nadplata.okres}:{nadplata.korekta_zlozona.isoformat()}",
+                kategoria="Terminy",
+                waga="Wysoki" if nadplata.termin <= dzisiaj else "Średni",
+                tytul=f"Zwrot nadpłaty VAT za {nadplata.okres}: {formatuj_kwote(nadplata.kwota or Decimal('0'))} zł",
+                zdanie=nadplata.opis,
+                termin=nadplata.termin,
+                termin_tekst=_termin_tekst(nadplata.termin, dzisiaj),
+                zrodlo="Terminarz",
+                cel_nawigacji="Podatki i deklaracje",
+                naprawa="Sprawdź rachunek; zwrot wykonuje urząd (art. 77 § 1 OP), program go nie zapisuje.",
+            )
+        )
     return tuple(pozycje)
 
 
@@ -3025,6 +3098,10 @@ _KLUCZE_WSPOLNE = frozenset(
         # Przedawnienie z art. 70 § 1 Ordynacji podatkowej dotyczy JDG i spółki tak samo, a jego termin
         # decyduje o przechowywaniu dokumentów obu form.
         rejestr_regul.PRZEDAWNIENIE_ZOBOWIAZANIA_LAT,
+        rejestr_regul.PRZEDAWNIENIE_SKLADEK_LAT,
+        rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA,
+        rejestr_regul.ZWROT_NADPLATY_MIESIECY_ZLOZENIA,
+        rejestr_regul.ZAPLATA_DNI_OD_DORECZENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
         # Zryczałtowany podatek 19% od odsetek i dywidend (art. 30a ust. 1 pkt 1–4 u.p.d.o.f.): płatnik
@@ -3086,6 +3163,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_C,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_LACZNY,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A,
+        # Składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych) dotyczy każdego płatnika z pracownikiem w szczególnych warunkach.
+        rejestr_regul.FEP_STAWKA,
         # Dzielnik ekwiwalentu za urlop i cykl PPK dotyczą każdego pracodawcy, JDG i spółki.
         rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
         rejestr_regul.PPK_CYKL_REZYGNACJI_LAT,
@@ -4695,6 +4774,8 @@ def skrzynka_pracy(
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
         ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
+        ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
+        ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
         ("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),

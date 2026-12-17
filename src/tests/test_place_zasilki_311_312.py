@@ -384,11 +384,7 @@ def test_data_wniosku_30a_odmawia_przy_standardzie_i_przy_312(tmp_path, conn, ko
 @pytest.mark.parametrize(
     "przypadek, fragment",
     [
-        ("3f", "ust. 3f:"),
-        ("3g", "ust. 3g:"),
         ("3h", "ust. 3h:"),
-        ("4", "ust. 4:"),
-        ("4a", "ust. 4a:"),
     ],
 )
 def test_przypadek_art_31_odmawia_z_nazwanym_przepisem_bez_wiersza(
@@ -421,7 +417,7 @@ def test_przypadek_art_31_nie_przechodzi_przy_chorobowym(tmp_path, conn, konteks
     jan = _opiekun(cfg, conn, kontekst)
     with pytest.raises(NieprawidloweDaneError, match="dotyczą tylko zasiłku macierzyńskiego"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
-            cfg, conn, kontekst=kontekst, **_zasilek(jan, przypadek_art_31="3f")
+            cfg, conn, kontekst=kontekst, **_zasilek(jan, przypadek_art_31="3h")
         )
     assert _liczba_zasilkow(conn) == 0
 

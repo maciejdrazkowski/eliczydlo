@@ -77,6 +77,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "dzien_obowiazku_importu",
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "zestawienie_pfron",
+        "zestawienie_zfss",
         "stan_stop_wypadkowych",
         "pobierz_wykaz_zakonczenia",
         "odpowiedzi_cit8",
@@ -106,6 +108,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_vat_ue",
         "pobierz_dane_pit36l_roczny",
         "pokaz_ulgi_pit36",
+        "lista_decyzji_organu",
         "podglad_jpk_kr_pd",
         "stan_zer_jpk_kr_pd",
         "pobierz_dane_platnosci",
@@ -245,6 +248,14 @@ _KLIENT_HTTP = ("client",)
 #: Zapisy bez argumentów dokładanych na serwerze i bez argumentów plikowych
 #: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
 _ZAPISY_PROSTE: tuple[str, ...] = (
+    "zaksieguj_dekret",
+    "stornuj_dekret",
+    "wprowadz_bilans_otwarcia",
+    "ustal_stawke_amortyzacji_bilansowej",
+    "zasiej_plan_kont",
+    "dodaj_konto",
+    "ustaw_znacznik_jpk_kr",
+    "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
     "cofnij_pominiecie_faktury_zakupu",
     "cofnij_zwiazek_zakupu",
@@ -270,6 +281,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_strate",
     "dodaj_ulge_pit36",
     "usun_ulge_pit36",
+    "dodaj_decyzje_organu",
+    "usun_decyzje_organu",
+    "zaplac_rate_decyzji",
     "dodaj_zakup_zagraniczny",
     "odlicz_strate_cit8",
     "odpowiedz_cit8",
@@ -421,6 +435,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
     "skoryguj_umowe_placowa",
+    "ustaw_znacznik_fep",
     "zapisz_spis_zakonczenia",
     "zapisz_stope_wypadkowa",
     "zapisz_ulge_skladkowa",
@@ -571,6 +586,10 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wyslij_podsumowanie_email",
         "usun_odliczenie_straty",
         "usun_strate",
+        # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
+        "zasiej_plan_kont",
+        # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
+        "stornuj_dekret",
     }
 )
 

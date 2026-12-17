@@ -348,5 +348,26 @@
     "displayAddress": "Dz.U. 2004 nr 116 poz. 1205",
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
+  },
+  "DU/1994/163": {
+    "opis_programowy": "ustawa o zfss",
+    "tytul": "Ustawa z dnia 4 marca 1994 r. o zakładowym funduszu świadczeń socjalnych.",
+    "displayAddress": "Dz.U. 1994 nr 43 poz. 163",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1997/776": {
+    "opis_programowy": "ustawa o rehabilitacji",
+    "tytul": "Ustawa z dnia 27 sierpnia 1997 r. o rehabilitacji zawodowej i społecznej oraz zatrudnianiu osób niepełnosprawnych.",
+    "displayAddress": "Dz.U. 1997 nr 123 poz. 776",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2008/1656": {
+    "opis_programowy": "składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych) z reguły fep_stawka",
+    "tytul": "Ustawa z dnia 19 grudnia 2008 r. o emeryturach pomostowych",
+    "displayAddress": "Dz.U. 2008 nr 237 poz. 1656",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
   }
 }

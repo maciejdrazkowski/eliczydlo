@@ -17,7 +17,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
 from typing import Callable
@@ -34,6 +34,7 @@ from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import Strona
+from eliczydlo.place import fep as place_fep
 from eliczydlo.place import kartoteka
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import ekwiwalent as place_ekwiwalent
@@ -1936,6 +1937,9 @@ def _licz_pozycje(
         )
         limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
 
+    # Znacznik FEP z kartoteki osoby (art. 36 ust. 1 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
+    fep_aktywny = place_fep.aktywny_w_miesiacu(place_fep.odczytaj(conn, umowa.ubezpieczony_id), ostatni)
+
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
         return obliczenia.wylicz(
             brutto=przychod,
@@ -1962,6 +1966,7 @@ def _licz_pozycje(
             limit_er=max(Decimal(0), stawki.ograniczenie_roczne - podstawa_zatw),
             dochod_narastajaco_przed=dochod_zatw,
             minimum_za_okres=minimum,
+            fep_aktywny=fep_aktywny,
         )
 
     wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
@@ -2433,6 +2438,16 @@ def _pobiera_wynagrodzenie(cfg: Konfiguracja, jawnie: bool | None) -> bool:
     return cfg.zus_platnik_pobiera_wynagrodzenie
 
 
+def _ulamek_etatu(tekst: str | None, pole: str) -> Decimal | None:
+    """Liczba dziesiętna z przecinkiem albo kropką (np. `0,5`); pusty tekst to brak pola."""
+    if tekst is None or not tekst.strip():
+        return None
+    try:
+        return Decimal(tekst.strip().replace(",", "."))
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest liczbą.", kod="place.nieobecnosci") from blad
+
+
 def dodaj_nieobecnosc_zus_rsa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2455,6 +2470,10 @@ def dodaj_nieobecnosc_zus_rsa(
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
     przyczyna_100: str | None = None,
     czas_pracy_tekst: str | None = None,
+    dni_czesci_drugiego_rodzica_tekst: str | None = None,
+    wymiar_pracy_tekst: str | None = None,
+    nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
+    wyrownanie_do_100: bool | None = None,
 ) -> int:
     """Zgłasza w ZUSRSA zasiłek ZUS: chorobowy 313, wypadkowy 314, macierzyński 311, 319, 327, opiekuńczy 312.
 
@@ -2535,7 +2554,20 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
     stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100, na_dzien=okres_od)
+    # Pola art. 31 ust. 3f-4a: bez wartości domyślnych. Odmowa, gdy brakuje albo nie pasują do kodu.
+    pola_macierzynskiego = place_zasilki.PolaMacierzynskiego(
+        dni_czesci_drugiego_rodzica=_liczba_calkowita(
+            dni_czesci_drugiego_rodzica_tekst, "Dni części drugiego rodzica"
+        ),
+        wymiar_pracy=_ulamek_etatu(wymiar_pracy_tekst, "Wymiar czasu pracy"),
+        nie_wykorzystano_urlopu_rodzicielskiego=nie_wykorzystano_urlopu_rodzicielskiego,
+        wyrownanie_do_100=wyrownanie_do_100,
+    )
+    dni_zasilku = place_zasilki.liczba_dni_zasilkowych(
+        okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
+    )
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
+    place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
@@ -2548,7 +2580,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
         )
         podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od, czas_pracy_tekst)
-        kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa, na_dzien=okres_od)
+        if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
+            kwota = place_zasilki.kwota_macierzynskiego(
+                podstawa, liczba_dni, kod_swiadczenia, wariant_wniosku, pola_macierzynskiego, na_dzien=okres_od
+            )
+        else:
+            kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa, na_dzien=okres_od)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             # Art. 31 ust. 3a i 3c: miesięczna kwota zasiłku poniżej świadczenia rodzicielskiego podwyższana do tej kwoty,
             # za część miesiąca proporcjonalnie. Kwota zasiłku, która idzie do DRA, zawiera podwyższenie (RSA: kod 311).
@@ -2557,7 +2594,11 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 # Art. 17c ust. 6: przy zasiłku dla bezrobotnych świadczenie to różnica z tym zasiłkiem, a nie 1000,00 zł.
                 swiadczenie = place_zasilki.swiadczenie_przy_zasilku_bezrobotnym(swiadczenie, kwota_bezrobotnego)
             dni_miesiaca = int(rejestr_regul.wartosc(rejestr_regul.ZASILEK_DNI_MIESIACA_ZASILKOWEGO, okres_od))
-            miesieczna = place_zasilki.kwota_zasilku(podstawa, dni_miesiaca, stopa, na_dzien=okres_od)
+            # Miesięczna kwota z ust. 1-3 to stopa ważona dniami, bez wyrównania i bez zmniejszenia z ust. 4a.
+            stopa_miesieczna = place_zasilki.stopa_srednia_macierzynskiego(
+                kod_swiadczenia, wariant_wniosku, liczba_dni, pola_macierzynskiego, na_dzien=okres_od
+            )
+            miesieczna = place_zasilki.kwota_zasilku(podstawa, dni_miesiaca, stopa_miesieczna, na_dzien=okres_od)
             podwyzszenie_art_31 = place_zasilki.podwyzszenie_do_swiadczenia_rodzicielskiego(
                 miesieczna, swiadczenie, liczba_dni, na_dzien=okres_od
             )
@@ -2617,6 +2658,10 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
             kwota_zasilku_bezrobotnego=kwota_bezrobotnego,
             przyczyna_100=przyczyna_100,
+            dni_czesci_drugiego_rodzica=pola_macierzynskiego.dni_czesci_drugiego_rodzica,
+            wymiar_pracy=pola_macierzynskiego.wymiar_pracy,
+            nie_wykorzystano_urlopu_rodzicielskiego=pola_macierzynskiego.nie_wykorzystano_urlopu_rodzicielskiego,
+            wyrownanie_do_100=pola_macierzynskiego.wyrownanie_do_100,
         )
         dziennik.zapisz(
             conn,
@@ -2644,6 +2689,10 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "kwota_zasilku_bezrobotnego": None if kwota_bezrobotnego is None else str(kwota_bezrobotnego),
                 "podwyzszenie_art_31_3a": None if podwyzszenie_art_31 is None else str(podwyzszenie_art_31),
                 "przyczyna_100": przyczyna_100,
+                "dni_czesci_drugiego_rodzica": pola_macierzynskiego.dni_czesci_drugiego_rodzica,
+                "wymiar_pracy": None if pola_macierzynskiego.wymiar_pracy is None else str(pola_macierzynskiego.wymiar_pracy),
+                "nie_wykorzystano_urlopu_rodzicielskiego": pola_macierzynskiego.nie_wykorzystano_urlopu_rodzicielskiego,
+                "wyrownanie_do_100": pola_macierzynskiego.wyrownanie_do_100,
                 "czas_pracy_podstawy": czas_pracy_tekst if platnik_wyplaca else None,
             },
         )
@@ -2720,8 +2769,58 @@ def _sprawdz_pola_kodu(
         )
 
 
+def ustaw_znacznik_fep(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    od_dnia_tekst: str,
+    podstawa: str,
+) -> None:
+    """Znacznik pracownika w szczególnych warunkach albo o szczególnym charakterze w kartotece osoby z umowy `umowa_id`
+    (art. 36 ust. 1 ustawy o emeryturach pomostowych). Od `od_dnia_tekst` składka na FEP liczy się w pozycjach listy
+    za cały miesiąc, w którym dzień przypada. Bez podstawy (tekstu z uzasadnieniem) i bez umowy o pracy to odmowa:
+    program nie przyjmuje znacznika, którego nie umie uzasadnić."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Znacznik FEP dotyczy pracownika z umową o pracę. Zleceniobiorca i członek zarządu nie mają tej składki.",
+            kod="place.fep",
+        )
+    if "emerytalne" not in umowa.zakres and "rentowe" not in umowa.zakres:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} nie ma składki emerytalnej ani rentowej. FEP liczy się od podstawy E/R (art. 36 ust. 2), "
+            "więc bez niej nie ma czego liczyć.",
+            kod="place.fep",
+        )
+    od_dnia = _data(od_dnia_tekst, "Od dnia (znacznik FEP)")
+    if not podstawa.strip():
+        raise NieprawidloweDaneError(
+            "Znacznik FEP wymaga podstawy: tekstu, na jakiej podstawie praca jest szczególna. Bez podstawy program nie zapisuje.",
+            kod="place.fep",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_fep.ustaw(
+            conn, ubezpieczony_id=umowa.ubezpieczony_id, od_dnia=od_dnia, podstawa=podstawa.strip()
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_fep_ustawiony",
+            encja="ubezpieczony_fep",
+            encja_id=umowa.ubezpieczony_id,
+            dane_po={
+                "umowa_placowa_id": umowa_id,
+                "od_dnia": od_dnia.isoformat(),
+                "podstawa": podstawa.strip(),
+            },
+        )
+
+
 def _sprawdz_przypadek_art_31(kod_swiadczenia: str, przypadek: str | None) -> None:
-    """Art. 31 ust. 3f-3h, 4 i 4a: przypadek, którego program nie liczy. Zgłoszenie to zawsze odmowa
+    """Art. 31 ust. 3h: przypadek, którego program nie liczy. Zgłoszenie to zawsze odmowa
     z nazwanym przepisem, zanim powstanie kwota, więc bez wiersza: zasiłek liczony bez tego przepisu byłby błędny."""
     if przypadek is None:
         return
