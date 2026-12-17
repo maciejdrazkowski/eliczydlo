@@ -599,6 +599,9 @@ class DaneFaktury:
     #: to, co nie jest usługą budowlaną w rozumieniu art. 19a.
     #: Domyślnie `False`, czyli zasada ogólna — bezpiecznie wstecz.
     usluga_budowlana: bool = False
+    #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT): `P_16` = 1 w FA(3). Ustala ją
+    #: `faktury.wystaw` z profilu, a nie wpisuje wołający.
+    metoda_kasowa: bool = False
     # Rachunek bankowy do zapłaty — SNAPSHOT z kartoteki
     #: `rachunek_bankowy` (migracja 0026) wzięty w chwili wystawienia
     #: przez `faktury.wystaw.wystaw`, nie żywe wskazanie na kartotekę

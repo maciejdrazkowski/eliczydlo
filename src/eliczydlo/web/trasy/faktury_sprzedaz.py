@@ -74,8 +74,10 @@ from eliczydlo.web.ekrany import (
 from eliczydlo.web.ekrany_gui import TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.komponenty import (
 
+    dzien_z_formularza,
     miesiac_z_zapytania,
     nr_ksef_html,
+    numer_z_formularza,
     plakietka_ksiegowania,
     plakietka_statusu_sprzedazy,
     w_miesiacu,
@@ -103,7 +105,15 @@ router = APIRouter()
 EKRAN = Ekran(
     klucz="faktury_sprzedaz",
     sciezka="/faktury-sprzedaz",
-    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_plany_faktur", "dialogi_ksef", "dialogi_proby_ksef", "dialogi_wezwanie"),
+    pokrywa=(
+        "kreator_faktury",
+        "dialogi_faktury",
+        "dialogi_plany_faktur",
+        "dialogi_ksef",
+        "dialogi_proby_ksef",
+        "dialogi_wezwanie",
+        "dialogi_vat_kasowy",
+    ),
 )
 
 KOLUMNY = (
@@ -179,6 +189,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "liczba_planow": str(len(plany)),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "token_raport_kasy": operacje.nowy_token(),
+            "token_zaplata_kasowa": operacje.nowy_token(),
             "token_dosylka": operacje.nowy_token(),
             "srodowisko": srodowisko.upper(),
             "fraza_dosylki": fraza_wysylki(srodowisko, kon.cfg.firma_nip),
@@ -238,6 +249,33 @@ def dodaj_raport_kasy(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/zaplata-kasowa")
+def zaplata_kasowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    data_zaplaty: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Zapłata spoza wyciągu za fakurę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT): ta sama funkcja co
+    `podatki vat-kasowy zaplata` i okno (reguła 4). Pola idą jako napisy; pusty albo zły wybór to odmowa usługi."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.zaplac_fakture_kasowo(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: zapłata na metodzie kasowej"),
+                faktura_id=numer_z_formularza(faktura_id, "Faktura"),
+                data_zaplaty=dzien_z_formularza(data_zaplaty, "Dzień zapłaty"),
+                kwota=kwota,
+            )
+            return {"wynik": "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
 @router.get("/faktury-sprzedaz/proby")

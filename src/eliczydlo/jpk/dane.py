@@ -25,6 +25,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import vat_kasowy
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
@@ -470,7 +471,7 @@ def zbierz(
             "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
             "FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-            "WHERE w.okres = ? AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
             "ORDER BY w.faktura_sprzedazy_id",
             (okres,),
         ).fetchall()
@@ -478,6 +479,8 @@ def zbierz(
     kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
     wiersze_sprzedaz.extend(wywoz)
+    # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
+    wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
     sprzedaz = []
     for lp, (w, kwoty) in enumerate(wiersze_sprzedaz, start=1):
         gtu = tuple(kod[-2:] for kod in _GTU_POLA if w[kod] == 1)
@@ -609,7 +612,7 @@ def zbierz(
     # (rejestr_vat/README.md — brak podstawy do wykazania K_40-K_43).
     wiersze_zakup = conn.execute(
         "SELECT * FROM rejestr_vat_zakup WHERE (okres = ? OR faktura_zakupu_id IN "
-        "(SELECT value FROM json_each(?))) AND prawo_do_odliczenia != 'brak' "
+        "(SELECT value FROM json_each(?))) AND prawo_do_odliczenia != 'brak' AND kasowa = 0 "
         "ORDER BY faktura_zakupu_id",
         (okres, json.dumps(sorted(korekty.dopisane))),
     ).fetchall()
@@ -649,6 +652,27 @@ def zbierz(
                 imp=bool(w["imp"]),
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty,
+                kod_kraju_tin=w["kod_kraju_tin"],
+                bfk=bool(w["bfk"]),
+            )
+        )
+
+    # Zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat
+    # w tym okresie. Oznaczenie MK to dowód nabycia dla takiego zakupu (TDowoduZakupu w XSD).
+    for w, kwoty_czesci in vat_kasowy.zakupy_okresu(conn, okres):
+        zakup.append(
+            WierszZakupu(
+                lp=len(zakup) + 1,
+                nr_dostawcy=w["nr_dostawcy"],
+                nazwa_dostawcy=w["nazwa_dostawcy"],
+                dowod_zakupu=w["dowod_zakupu"],
+                data_zakupu=w["data_zakupu"],
+                data_wplywu=w["data_wplywu"],
+                nr_ksef=w["nr_ksef"],
+                dokument_zakupu="MK",
+                imp=False,
+                srodek_trwaly=bool(w["srodek_trwaly"]),
+                kwoty=kwoty_czesci,
                 kod_kraju_tin=w["kod_kraju_tin"],
                 bfk=bool(w["bfk"]),
             )

@@ -1,0 +1,199 @@
+"""Metoda kasowa po stronie zakupu (art. 86 ust. 10e ustawy o VAT).
+
+Mały podatnik na metodzie kasowej odlicza VAT naliczony z zakupu dopiero w okresie zapłaty. Liczby
+policzone ręcznie: faktura zakupu netto 10 000,00 zł, VAT 2 300,00 zł, brutto 12 300,00 zł. Zapłata
+6 150,00 zł, czyli 50 %, daje:
+- VAT do odliczenia 2 300 × 6 150 / 12 300 = 1 150,00 zł (K_43; dla środka trwałego K_41),
+- netto w ewidencji 10 000 × 6 150 / 12 300 = 5 000,00 zł (K_42; dla środka trwałego K_40).
+Bez zapłaty nie ma odliczenia, a zakup z części zapłat idzie z oznaczeniem MK w DokumentZakupu.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.jpk import v7k
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import vat_kasowy
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7k import _WYTWORZENIE, _zapisz_config
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+_NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
+NETTO = Decimal("10000.00")
+VAT = Decimal("2300.00")
+BRUTTO = Decimal("12300.00")
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path):
+    return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+
+
+def _profil(conn, *, metoda_kasowa: bool) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=metoda_kasowa,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _krotki(conn, sql: str) -> list[tuple]:
+    """Wiersze jako krotki: `zasilanie_zakup` przełącza połączenie na `sqlite3.Row`."""
+    return [tuple(wiersz) for wiersz in conn.execute(sql).fetchall()]
+
+
+def _zakup_kasowy(conn) -> int:
+    """Zakup z 15.03.2027 na metodzie kasowej nabywcy, zapisany w rejestrze zakupu."""
+    _profil(conn, metoda_kasowa=True)
+    faktura_id = _dodaj_fakture_zakupu(
+        conn, netto="10000.00", vat="2300.00", data="2027-03-15", przyjecie_ksef="2027-03-15"
+    )
+    rv.zasilanie_zakup(conn, faktura_id)
+    return faktura_id
+
+
+def test_rozloz_zakup_polowa_zaplaty_daje_1150_zl_vat_i_5000_zl_netto():
+    zdarzenia = vat_kasowy.rozloz_zakup(
+        {"k_42": NETTO, "k_43": VAT}, BRUTTO, [(date(2027, 5, 10), Decimal("6150.00"))]
+    )
+    assert [z.okres for z in zdarzenia] == ["2027-05"]
+    assert zdarzenia[0].kwoty == {"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}
+
+
+def test_rozloz_zakup_dwie_zaplaty_sumuja_sie_do_faktury_co_do_grosza():
+    # 2 300 × 4 000 / 12 300 = 747,97; reszta 1 552,03. Netto: 10 000 × 4 000 / 12 300 = 3 252,03.
+    zdarzenia = vat_kasowy.rozloz_zakup(
+        {"k_42": NETTO, "k_43": VAT},
+        BRUTTO,
+        [(date(2027, 5, 10), Decimal("4000.00")), (date(2027, 6, 2), Decimal("8300.00"))],
+    )
+    assert [z.kwoty["k_43"] for z in zdarzenia] == [Decimal("747.97"), Decimal("1552.03")]
+    assert sum((z.kwoty["k_42"] for z in zdarzenia), Decimal("0")) == NETTO
+    assert sum((z.kwoty["k_43"] for z in zdarzenia), Decimal("0")) == VAT
+
+
+def test_zakup_bez_zaplaty_nie_ma_odliczenia(conn):
+    _zakup_kasowy(conn)
+    assert _krotki(conn, "SELECT kasowa FROM rejestr_vat_zakup") == [(1,)]
+    assert vat_kasowy.zakupy_okresu(conn, "2027-03") == []
+    assert vat_kasowy.zakupy_okresu(conn, "2027-05") == []
+
+
+def test_zaplata_z_gotowki_liczy_sie_jako_zaplata_zakupu(conn):
+    faktura_id = _zakup_kasowy(conn)
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, '2027-05-10', '6150.00')",
+        (faktura_id,),
+    )
+    wiersze = vat_kasowy.zakupy_okresu(conn, "2027-05")
+    assert [kwoty for _, kwoty in wiersze] == [{"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}]
+
+
+def test_zaplac_zakup_zapisuje_zaplate_i_odlicza_w_jej_miesiacu(conn, cfg):
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10),
+        kwota="6150,00",
+    )
+    wiersze = vat_kasowy.zakupy_okresu(conn, "2027-05")
+    assert len(wiersze) == 1
+    wiersz, kwoty = wiersze[0]
+    assert wiersz["dowod_zakupu"] == "F/1"
+    assert kwoty == {"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}
+    assert vat_kasowy.zakupy_okresu(conn, "2027-03") == []
+    assert _krotki(
+        conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_zakup'"
+    ) == [(1,)]
+
+
+def test_zaplac_zakup_odmawia_nadplaty(conn, cfg):
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_zakup(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+            data_zaplaty=date(2027, 5, 11), kwota="6150,01",
+        )
+    assert blad.value.kod == "podatki.vat_kasowy_zakup_nadplata"
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(1,)]
+
+
+def test_zaplac_zakup_spoza_metody_kasowej_odmawia(conn, cfg):
+    _profil(conn, metoda_kasowa=True)
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-15", przyjecie_ksef="2027-03-15")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_zakup(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+            data_zaplaty=date(2027, 5, 10), kwota="100,00",
+        )
+    assert blad.value.kod == "podatki.vat_kasowy_zakup_nie_kasowy"
+
+
+def test_zakup_bez_profilu_kasowego_nie_dostaje_wiersza_kasowego(conn):
+    _profil(conn, metoda_kasowa=False)
+    _dodaj_fakture_zakupu(conn, data="2027-03-15", przyjecie_ksef="2027-03-15")
+    faktura_id = conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0]
+    rv.zasilanie_zakup(conn, faktura_id)
+    assert _krotki(conn, "SELECT kasowa FROM rejestr_vat_zakup") == [(0,)]
+
+
+def test_zakup_w_walucie_na_metodzie_kasowej_odmawia_wpisu(conn):
+    _profil(conn, metoda_kasowa=True)
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-15", przyjecie_ksef="2027-03-15")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id)
+    assert blad.value.kod == "rejestr_vat.kasowy_zakup_waluta"
+    assert _krotki(conn, "SELECT count(*) FROM rejestr_vat_zakup") == [(0,)]
+
+
+def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+    # Ewidencja pliku to miesiąc pliku: w marcu zakup bez zapłaty nie ma żadnego wiersza z DokumentZakupu.
+    marzec = etree.fromstring(v7k.generuj(conn, cfg, "2027-03", data_wytworzenia=_WYTWORZENIE).xml_bytes)
+    assert marzec.find(f".//{_NS}DokumentZakupu") is None
+
+    # Maj: część z zapłaty 10.05, oznaczona MK, z K_42 i K_43 do odliczenia.
+    maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
+    wiersze = [w for w in maj.iter(f"{_NS}ZakupWiersz") if w.find(f"{_NS}DokumentZakupu") is not None]
+    assert len(wiersze) == 1
+    assert wiersze[0].find(f"{_NS}DokumentZakupu").text == "MK"
+    assert wiersze[0].find(f"{_NS}K_43").text == "1150.00"
+    assert wiersze[0].find(f"{_NS}K_42").text == "5000.00"

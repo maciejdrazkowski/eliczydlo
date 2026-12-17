@@ -3036,6 +3036,7 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI,
         rejestr_regul.VAT_DZIEN_DEKLARACJI,
         rejestr_regul.VAT_DNI_FAKTURY_BUDOWLANEJ,
+        rejestr_regul.VAT_DNI_KASOWA_NABYWCA_NIECZYNNY,
         rejestr_regul.VAT_PROG_MPP_BRUTTO,
         rejestr_regul.VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE,
         rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI,

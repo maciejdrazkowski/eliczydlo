@@ -24,6 +24,8 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import vat_kasowy
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
 
 DokumentZakupu = Literal["MK", "VAT_RR", "WEW"]
@@ -228,14 +230,38 @@ def zasilanie_sprzedaz(
         # WDT (stawka 0 WDT) ma obowiązek z art. 20 ust. 1: okres to miesiąc wystawienia
         # albo 15. dzień następnego miesiąca, a nie miesiąc dostawy.
         wdt = any(p["stawka_vat"] == "0 WDT" for p in pozycje)
-        okres = okres_miesieczny(
-            data_obowiazku_vat(
-                data_wykonania,
-                data_wystawienia,
-                usluga_budowlana=bool(faktura["usluga_budowlana"]),
-                wewnatrzwspolnotowa_dostawa=wdt,
+        kasowa = podatki_profil.metoda_kasowa_w_dniach(conn, [data_wykonania]) is True
+        nabywca_czynny: int | None = None
+        if kasowa:
+            # Metoda kasowa: obowiązek idzie z zapłat (`podatki.vat_kasowy`), a wiersz niesie kwoty
+            # całej faktury i okres wykonania, do którego liczy się limit małego podatnika.
+            if rodzaj in ("FK", "ZAL", "ROZ") or faktura["seria"] in ("FK", "ZAL", "ROZ"):
+                raise VatJpkError(
+                    f"Faktura {faktura['numer']} jest na metodzie kasowej, a jej seria {faktura['seria']} "
+                    "nie ma jeszcze rozliczenia kasowego. Rejestr VAT jej nie przyjmuje.",
+                    kod="rejestr_vat.kasowa_seria",
+                )
+            if faktura["nabywca_rodzaj_id"] == "brak_id":
+                nabywca_czynny = 0
+            else:
+                czynny = vat_kasowy.czynny_nabywca_z_wykazu(conn, faktura["nabywca_nip"])
+                if czynny is None:
+                    raise VatJpkError(
+                        f"Faktura {faktura['numer']} na metodzie kasowej: nie wiadomo, czy nabywca "
+                        "jest czynnym podatnikiem VAT (brak w wykazie). Od tego zależy termin 180 dni.",
+                        kod="rejestr_vat.kasowa_nabywca_nieznany",
+                    )
+                nabywca_czynny = 1 if czynny else 0
+            okres = okres_miesieczny(data_wykonania)
+        else:
+            okres = okres_miesieczny(
+                data_obowiazku_vat(
+                    data_wykonania,
+                    data_wystawienia,
+                    usluga_budowlana=bool(faktura["usluga_budowlana"]),
+                    wewnatrzwspolnotowa_dostawa=wdt,
+                )
             )
-        )
         if faktura["seria"] == "FK":
             okres, gtu, tp = _okres_i_oznaczenia_korekty(conn, faktura, gtu=gtu, tp=tp)
         gtu_wybrane = {f"gtu_{kod}" for kod in kody_gtu(gtu)}
@@ -244,7 +270,7 @@ def zasilanie_sprzedaz(
         kolumny = [
             "okres", "faktura_sprzedazy_id", "nr_kontrahenta", "nazwa_kontrahenta",
             "dowod_sprzedazy", "data_wystawienia", "data_sprzedazy", "nr_ksef", "off",
-            "typ_dokumentu", "tp",
+            "typ_dokumentu", "tp", "kasowa", "nabywca_czynny",
             *_GTU_POLA,
             *wartosci_kolumn.keys(),
         ]
@@ -260,6 +286,8 @@ def zasilanie_sprzedaz(
             1 if faktura["status"] == "offline" else 0,
             "FP" if faktura["faktura_do_paragonu"] else None,
             1 if tp else 0,
+            1 if kasowa else 0,
+            nabywca_czynny,
             *[gtu_wartosci[pole] for pole in _GTU_POLA],
             *wartosci_kolumn.values(),
         ]
@@ -484,14 +512,25 @@ def zasilanie_zakup(
             dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
             okres = okres_miesieczny(dzien_wplywu)
 
+        # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
+        # Wiersz niesie kwoty faktury, a JPK bierze z niego części z zapłat (`podatki.vat_kasowy`).
+        # Przeliczenie zapłat na złote wymagałoby kursu z dnia zapłaty, którego program nie zna.
+        kasowy = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
+        if kasowy and faktura["waluta"] != "PLN":
+            raise VatJpkError(
+                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a dostawca "
+                "rozlicza się w metodzie kasowej. Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
+                "nie jest znany, więc wpis zakupu nie powstaje.",
+                kod="rejestr_vat.kasowy_zakup_waluta",
+            )
         cur = conn.execute(
             f"""
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, nazwa_dostawcy, dowod_zakupu,
                 data_zakupu, data_wplywu, nr_ksef, off, dokument_zakupu, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly,
+                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kasowa,
                 {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -508,6 +547,7 @@ def zasilanie_zakup(
                 prawo_do_odliczenia,
                 str(proporcja) if proporcja is not None else None,
                 1 if srodek_trwaly else 0,
+                1 if kasowy else 0,
                 str(k_netto) if k_netto is not None else None,
                 str(k_vat) if k_vat is not None else None,
             ),

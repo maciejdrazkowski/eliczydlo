@@ -126,6 +126,21 @@
 </section>
 {% endif %}
 
+<section>
+  <h3>Zapłata na metodzie kasowej</h3>
+  <p class="przytlumiony">Zapłata spoza wyciągu za zakup, gdy nabywca rozlicza go na metodzie kasowej (art. 86 ust. 10e ustawy o VAT). Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama. Żadne pole nie ma wartości domyślnej.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/zaplata-kasowa" hx-post="/faktury-zakup/{{ f.id }}/zaplata-kasowa" hx-target="#wynik-zaplata-kasowa">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zaplata_kasowa }}">
+    <label for="zz_data">Dzień zapłaty</label>
+    <input type="date" id="zz_data" name="data_zaplaty" required>
+    <label for="zz_kwota">Kwota brutto w zł</label>
+    <input type="text" id="zz_kwota" name="kwota" inputmode="decimal" required>
+    <button type="submit">Zapisz zapłatę</button>
+  </form>
+  <div id="wynik-zaplata-kasowa" aria-live="polite"></div>
+</section>
+
 {% if f.pominieta %}
 <section>
   <h3>Jednak księguję</h3>
