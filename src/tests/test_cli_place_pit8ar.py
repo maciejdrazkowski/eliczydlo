@@ -9,6 +9,7 @@ odmowę przed końcem roku sprawdza sam CLI, a wpis idzie do bazy, nie do pliku.
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -58,6 +59,18 @@ def _config_spolka(katalog: Path) -> Path:
     oznacz_podmiot(conn)
     conn.close()
     return plik
+
+
+def _wpisy_zapisu_pit8ar(katalog: Path) -> list[dict]:
+    """Wpisy `pit8ar_zapisany` z dziennika, każdy jako słownik z `dane_po`."""
+    conn = db.polacz(katalog / "dane" / "k.db")
+    try:
+        wiersze = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit8ar_zapisany' ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [json.loads(w[0]) for w in wiersze]
 
 
 def test_cli_wpisz_zapisuje_kwote_w_bazie(tmp_path: Path, capsys) -> None:
@@ -139,6 +152,7 @@ def test_cli_zapisz_odmawia_przed_koncem_roku(tmp_path: Path, capsys) -> None:
     assert kod == 1
     assert "nie skończył" in capsys.readouterr().out
     assert not (tmp_path / "biezace" / "2100").exists()
+    assert _wpisy_zapisu_pit8ar(tmp_path) == []
 
 
 class _DzisiajZaRokPodatkowy(date):
@@ -256,3 +270,11 @@ def test_cli_zapisz_po_koncu_roku_zapisuje_plik_z_wierszem_17(tmp_path: Path, ca
     assert wynik.ok, wynik.bledy
     assert _pola(xml)[204] == "24"  # wiersz 17, marzec
     assert _pola(xml)[456] == "24"  # do przekazania, marzec
+    # Dowód zapisu: wpis w dzienniku niesie rok, ścieżkę względną do katalogu głównego i SHA-256 bajtów.
+    assert _wpisy_zapisu_pit8ar(tmp_path) == [
+        {
+            "rok": 2025,
+            "sciezka": f"biezace/2025/pit8ar/{pliki[0].name}",
+            "sha256": hashlib.sha256(xml).hexdigest(),
+        }
+    ]
