@@ -1,0 +1,182 @@
+"""Skrzynka pracy pokazuje terminy zgłoszeń ZUS: ZUA z umowy płacowej i ZWUA właściciela przy zakończeniu JDG.
+
+Terminy liczone ręcznie z art. 36 ust. 4 i 11 ustawy o systemie ubezpieczeń społecznych (7 dni, bez przesunięcia
+na dzień roboczy):
+
+* umowa od 4.01.2027 (poniedziałek): 4.01 + 7 dni = 11.01.2027;
+* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, bez przesunięcia;
+* działalność zakończona 30.09.2027 (czwartek): wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027.
+
+Pozycja znika, gdy plik zgłoszenia, który program wytworzył, jest odnotowany w rejestrze złożeń jako złożony.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import zus as uslugi_zus
+from tests.conftest import oznacz_podmiot
+from tests.test_zus_kedu_platnika import _cfg
+from tests.test_zus_zgloszenie_umowa import _umowa
+
+PESEL_WLASCICIEL = "75031500005"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zua_umowy(terminy, umowa_id: int) -> list:
+    return [t for t in terminy if t.opis.startswith(f"ZUS ZUA, umowa nr {umowa_id} ")]
+
+
+def _zwua(terminy) -> list:
+    return [t for t in terminy if t.opis.startswith("ZUS ZWUA")]
+
+
+def _jdg_z_okresem(tmp_path, conn, *, koniec: date | None, okres_do: date | None = None):
+    """JDG z właścicielem w kartotece (okres 05 10 od 14.07.2026) i końcem działalności w configu."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    if koniec is not None:
+        cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = koniec
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=okres_do,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("zdrowotne",),
+    )
+    conn.commit()
+    return cfg
+
+
+@pytest.mark.parametrize("forma", ["sp_zoo", "jdg"])
+def test_umowa_od_4_stycznia_pokazuje_zua_do_11_stycznia(tmp_path, conn, kontekst, forma):
+    """Ta sama pozycja w obu torach: spółka (księgi handlowe) i JDG (KPiR)."""
+    cfg = _cfg(tmp_path, forma=forma)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+
+    przed_terminem = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 20))
+    assert [t.data for t in _zua_umowy(przed_terminem, umowa_id)] == [date(2027, 1, 11)]
+
+    terminy = _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 4)), umowa_id)
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 1, 11), date(2027, 1, 11))]
+    assert f"python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa_id}" in terminy[0].opis
+
+
+def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_bez_przesuniecia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-02")
+
+    terminy = _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 2)), umowa_id)
+
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 1, 9), date(2027, 1, 9))]
+
+
+def test_termin_zua_minely_nie_wraca_na_liste(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 12))
+
+    assert _zua_umowy(terminy, umowa_id) == []
+
+
+def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 1, 4),
+    )
+    assert _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 4)), umowa_id)
+
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-05", sha256_pliku=wynik.sha256
+    )
+
+    assert _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 5)), umowa_id) == []
+
+
+def test_zlozenie_innego_pliku_nie_zdejmuje_pozycji(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 1, 4),
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-05",
+        sha256_pliku=hashlib.sha256(b"inny plik").hexdigest(),
+    )
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 5))
+
+    assert [t.data for t in _zua_umowy(terminy, umowa_id)] == [date(2027, 1, 11)]
+
+
+def test_likwidacja_jdg_pokazuje_zwua_wlasciciela_do_7_pazdziernika(tmp_path, conn):
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 30))
+
+    zwua = _zwua(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 9, 30)))
+
+    assert [(t.data, t.data_ustawowa) for t in zwua] == [(date(2027, 10, 7), date(2027, 10, 7))]
+    assert "zus wyrejestrowanie --przyczyna" in zwua[0].opis
+
+
+def test_zwua_bez_daty_w_kartotece_bierze_koniec_z_configu(tmp_path, conn):
+    """Okres właściciela nie ma daty końca, a `data_zakonczenia` z configu mówi, kiedy działalność się skończyła:
+    wyrejestrowanie idzie z dnia następnego po tym dniu (1.10.2027), termin z art. 36 ust. 11 to 7.10.2027."""
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 30))
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 9, 30)
+    )
+
+    assert wynik.data == date(2027, 10, 1)
+    assert wynik.termin == date(2027, 10, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-10-01.xml"
+
+
+def test_koniec_w_kartotece_rozny_od_configu_odmawia_bez_pliku(tmp_path, conn):
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 30), okres_do=date(2027, 9, 29))
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 9, 30))
+
+    assert odmowa.value.kod == "zus.zgloszenie_dane"
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zlozony_zwua_zdejmuje_pozycje_likwidacji(tmp_path, conn, kontekst):
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 30))
+    wynik = uslugi_zus.wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 9, 30)
+    )
+    assert _zwua(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 9, 30)))
+
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-10-02", sha256_pliku=wynik.sha256
+    )
+
+    assert _zwua(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 10, 2))) == []

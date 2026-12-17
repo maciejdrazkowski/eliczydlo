@@ -17,6 +17,19 @@
 </section>
 
 <section>
+  <h2>Doślij do KSeF</h2>
+  <p>Dosyła do KSeF wszystkie faktury wystawione offline, które czekają na dosyłkę, w środowisku {{ srodowisko }}. Wysyłka jest nieodwracalna. Potwierdź, wpisując dokładnie: <strong>{{ fraza_dosylki }}</strong>.</p>
+  <form method="post" action="/faktury-sprzedaz/dosylka" hx-post="/faktury-sprzedaz/dosylka" hx-target="#wynik-dosylki">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_dosylka }}">
+    <label for="potwierdzenie-dosylki">Potwierdzenie</label>
+    <input type="text" id="potwierdzenie-dosylki" name="potwierdzenie" autocomplete="off" required>
+    <button type="submit">Doślij do KSeF</button>
+  </form>
+  <div id="wynik-dosylki" aria-live="polite"></div>
+</section>
+
+<section>
   <h2>Raport kasy (RO)</h2>
   <p>Suma brutto z raportu dobowego kasy rejestrującej dla jednej stawki VAT. Program liczy netto i VAT i wpisuje raport do rejestru VAT jako RO. Żadne pole nie ma wartości domyślnej: brak daty, kwoty albo stawki to odmowa.</p>
   <form method="post" action="/faktury-sprzedaz/raport-kasy" hx-post="/faktury-sprzedaz/raport-kasy" hx-target="#wynik-raportu-kasy">

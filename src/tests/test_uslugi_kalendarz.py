@@ -42,6 +42,7 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
@@ -94,6 +95,19 @@ def _przygotuj(katalog: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
     polaczenie = db.polacz(katalog / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Zaliczka nosi nazwę wg formy z profilu; bez profilu skrzynka zgłasza brak, a nie termin.
+    # Fikstury `cfg` i `conn` budują tę samą bazę, więc profil zakłada się tylko raz.
+    if podatki_profil.na_dzien_albo_brak(polaczenie, date(2026, 1, 1)) is None:
+        podatki_profil.zapisz(
+            polaczenie,
+            obowiazuje_od=date(2026, 1, 1),
+            status_vat="niezarejestrowany",
+            forma_opodatkowania="liniowy",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="2213",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
     cfg = Konfiguracja(
         katalog_glowny=katalog,
         dane_surowe={
@@ -149,7 +163,7 @@ def test_jdg_cztery_miesiace_terminow_dokladnie_bez_powtorek(
     # więc VAT nie dotyczy.
     assert opisy[:2] == [
         terminarz_model.REGULA_DRA[1],
-        terminarz_model.REGULA_ZALICZKA_PIT[1],
+        "Zaliczka PIT-36L za poprzedni miesiąc",
     ]
     assert opisy[2:8] == opisy[:2] * 3
     assert opisy[8].startswith("Koniec wyjątku faktur poza KSeF")

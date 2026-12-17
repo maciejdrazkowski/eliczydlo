@@ -75,7 +75,7 @@ def _wiersz(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
     ).fetchone()
 
 
-def test_zmiana_przypadku_i_data_wchodza_do_bazy_dziennika_i_terminu(conn):
+def test_zmiana_przypadku_i_data_wchodza_do_bazy_dziennika_i_terminu(conn, kontekst):
     """Deklaracja 'niedostepnosc' z datą zakończenia zapisuje PRZYPADEK
     i datę w kolumnach (migracja 0052 i 0053), zostawia ślad w dzienniku
     (reguła twarda 3) i wylicza termin dosyłki: 27.08.2026 to czwartek,
@@ -87,6 +87,7 @@ def test_zmiana_przypadku_i_data_wchodza_do_bazy_dziennika_i_terminu(conn):
 
     wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
         conn,
+        kontekst=kontekst,
         faktura_id=faktura,
         offline_przypadek="niedostepnosc",
         zakonczono=date(2026, 8, 27),
@@ -112,7 +113,7 @@ def test_zmiana_przypadku_i_data_wchodza_do_bazy_dziennika_i_terminu(conn):
     assert po["offline_przypadek_zakonczono"] == "2026-08-27"
 
 
-def test_druga_deklaracja_przesuwa_bieg_a_komunikat_czysci_date(conn):
+def test_druga_deklaracja_przesuwa_bieg_a_komunikat_czysci_date(conn, kontekst):
     """Kolejny komunikat w trakcie terminu przesuwa bieg (art. 106nf
     ust. 5; art. 106nh ust. 3 pkt 1 ustawy o VAT) — druga deklaracja
     nadpisuje datę zakończenia; komunikat w środkach przekazu znosi
@@ -123,6 +124,7 @@ def test_druga_deklaracja_przesuwa_bieg_a_komunikat_czysci_date(conn):
     )
     uslugi_ksef.zadeklaruj_przypadek_offline(
         conn,
+        kontekst=kontekst,
         faktura_id=faktura,
         offline_przypadek="awaria",
         zakonczono=date(2026, 8, 20),
@@ -132,6 +134,8 @@ def test_druga_deklaracja_przesuwa_bieg_a_komunikat_czysci_date(conn):
 
     uslugi_ksef.zadeklaruj_przypadek_offline(
         conn,
+
+        kontekst=kontekst,
         faktura_id=faktura,
         zakonczono=date(2026, 8, 25),
         dzisiaj=DZISIAJ,
@@ -140,6 +144,7 @@ def test_druga_deklaracja_przesuwa_bieg_a_komunikat_czysci_date(conn):
 
     wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
         conn,
+        kontekst=kontekst,
         faktura_id=faktura,
         offline_przypadek="komunikat",
         dzisiaj=DZISIAJ,
@@ -150,7 +155,7 @@ def test_druga_deklaracja_przesuwa_bieg_a_komunikat_czysci_date(conn):
     assert wynik.termin_dosylki is None
 
 
-def test_odmowa_daty_z_przyszlosci_niczego_nie_zapisuje(conn):
+def test_odmowa_daty_z_przyszlosci_niczego_nie_zapisuje(conn, kontekst):
     """Komunikat MF o zakończeniu awarii albo niedostępności podaje dzień
     MINIONY (art. 106ne ust. 1 i 4 ustawy o VAT), więc data z przyszłości
     to literówka — odmowa, bez żadnego zapisu."""
@@ -163,6 +168,7 @@ def test_odmowa_daty_z_przyszlosci_niczego_nie_zapisuje(conn):
     with pytest.raises(KsefError, match="przyszłości") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=kontekst,
             faktura_id=faktura,
             zakonczono=date(2026, 8, 30),
             dzisiaj=DZISIAJ,
@@ -171,7 +177,7 @@ def test_odmowa_daty_z_przyszlosci_niczego_nie_zapisuje(conn):
     assert _wiersz(conn, faktura)["offline_przypadek_zakonczono"] is None
 
 
-def test_odmowa_daty_przed_wystawieniem(conn):
+def test_odmowa_daty_przed_wystawieniem(conn, kontekst):
     """Faktura nie mogła powstać przed zakończeniem przyczyny, która ją
     usprawiedliwia — data wcześniejsza niż wystawienie to literówka
     (a literówka w dacie to inny termin dosyłki)."""
@@ -184,6 +190,7 @@ def test_odmowa_daty_przed_wystawieniem(conn):
     with pytest.raises(KsefError, match="wcześniejsza") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=kontekst,
             faktura_id=faktura,
             zakonczono=date(2026, 8, 10),
             dzisiaj=DZISIAJ,
@@ -192,7 +199,7 @@ def test_odmowa_daty_przed_wystawieniem(conn):
     assert _wiersz(conn, faktura)["offline_przypadek_zakonczono"] is None
 
 
-def test_odmowa_daty_przy_przypadku_bez_dosylki(conn):
+def test_odmowa_daty_przy_przypadku_bez_dosylki(conn, kontekst):
     """Data zakończenia ma sens wyłącznie dla 'awaria' i 'niedostepnosc':
     offline24 liczy termin od daty wystawienia (art. 106nda ust. 2
     ustawy o VAT), a 'komunikat' dosyłki nie ma wcale (art. 106ng w zw.
@@ -207,6 +214,7 @@ def test_odmowa_daty_przy_przypadku_bez_dosylki(conn):
     with pytest.raises(KsefError, match="wyłącznie") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=kontekst,
             faktura_id=komunikat,
             zakonczono=date(2026, 8, 25),
             dzisiaj=DZISIAJ,
@@ -218,6 +226,7 @@ def test_odmowa_daty_przy_przypadku_bez_dosylki(conn):
     with pytest.raises(KsefError, match="wyłącznie") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=kontekst,
             faktura_id=offline24,
             zakonczono=date(2026, 8, 25),
             dzisiaj=DZISIAJ,
@@ -225,7 +234,7 @@ def test_odmowa_daty_przy_przypadku_bez_dosylki(conn):
     assert odmowa.value.kod == "ksef.przypadek_offline"
 
 
-def test_odmowa_nieznanego_przypadku(conn):
+def test_odmowa_nieznanego_przypadku(conn, kontekst):
     """Wartości spoza 'awaria'/'niedostepnosc'/'komunikat' są odmawiane,
     nie interpretowane (reguła twarda 5)."""
     faktura = _dodaj_fakture_offline(
@@ -234,6 +243,7 @@ def test_odmowa_nieznanego_przypadku(conn):
     with pytest.raises(KsefError, match="musi być jednym z") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=kontekst,
             faktura_id=faktura,
             offline_przypadek="katastrofa",
             dzisiaj=DZISIAJ,
@@ -242,7 +252,7 @@ def test_odmowa_nieznanego_przypadku(conn):
     assert _wiersz(conn, faktura)["offline_przypadek"] is None
 
 
-def test_odmowa_dla_faktury_nie_offline(conn):
+def test_odmowa_dla_faktury_nie_offline(conn, kontekst):
     """Deklaracja dotyczy wyłącznie faktur czekających na dosyłkę; na
     fakturze wysłanej i przyjętej niczego nie zmienia."""
     faktura = _dodaj_fakture_offline(
@@ -254,6 +264,7 @@ def test_odmowa_dla_faktury_nie_offline(conn):
     with pytest.raises(KsefError, match="offline") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
+            kontekst=kontekst,
             faktura_id=faktura,
             offline_przypadek="awaria",
             dzisiaj=DZISIAJ,
@@ -261,7 +272,7 @@ def test_odmowa_dla_faktury_nie_offline(conn):
     assert odmowa.value.kod == "ksef.przypadek_offline"
 
 
-def test_odmowa_gdy_polecenie_niczego_nie_zmienia(conn):
+def test_odmowa_gdy_polecenie_niczego_nie_zmienia(conn, kontekst):
     """Wołanie bez przypadków i bez daty jest odrzucane wprost, żeby
     „nic się nie stało" nie wyglądało jak skuteczna deklaracja."""
     faktura = _dodaj_fakture_offline(
@@ -272,6 +283,7 @@ def test_odmowa_gdy_polecenie_niczego_nie_zmienia(conn):
     )
     with pytest.raises(KsefError, match="niczego nie zmienia") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
-            conn, faktura_id=faktura, dzisiaj=DZISIAJ
+            conn,
+            kontekst=kontekst, faktura_id=faktura, dzisiaj=DZISIAJ
         )
     assert odmowa.value.kod == "ksef.przypadek_offline"
