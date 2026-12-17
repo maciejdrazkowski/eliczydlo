@@ -782,6 +782,9 @@ class PlikDraRcaKedu:
     zdrowotna: Decimal
     #: VII.03: FP i FS łącznie z FGŚP.
     fp_fs_fgsp: Decimal
+    #: Składka na FEP z zatwierdzonych list za wypłaty w okresie. Schemat DRA nie ma pola na FEP, więc kwota nie
+    #: wchodzi do IX.02 i trzeba ją przepisać do deklaracji ręcznie (art. 36 ust. 4 ustawy o emeryturach pomostowych).
+    fep_do_przepisania: Decimal
     #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
     zasilki_do_potracenia: Decimal
     #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
@@ -1339,6 +1342,7 @@ def dra_rca_kedu_platnika(
         okres=okres,
         sciezka=sciezka,
         sha256=skrot,
+        fep_do_przepisania=_fep_zatwierdzonych(conn, okres),
         xml=xml,
         liczba_osob=len({o.pesel for o in dane.osoby}),
         skladki_spoleczne=skladki,
@@ -1368,6 +1372,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"Nadpłata z rocznego rozliczenia (III.F p20): {wynik.zwrot_roczny:.2f} zł, nie pomniejsza VI.07 ani IX.02 "
             "(ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
+            f"FEP do przepisania do DRA (schemat nie ma pola, poza IX.02): {wynik.fep_do_przepisania:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
@@ -1375,6 +1380,19 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
         )
+    )
+
+
+def _fep_zatwierdzonych(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Suma FEP z pozycji zatwierdzonych list z wypłatą w `okres`. Liczy się po zatwierdzeniu, tak jak sumy DRA."""
+    return sum(
+        (
+            pozycja.fep
+            for lista in place_lista.lista_list(conn)
+            if lista.data_wyplaty.strftime("%Y-%m") == okres and lista.status == place_lista.STATUS_ZATWIERDZONA
+            for pozycja in place_lista.pozycje_listy(conn, lista.id)
+        ),
+        Decimal("0"),
     )
 
 

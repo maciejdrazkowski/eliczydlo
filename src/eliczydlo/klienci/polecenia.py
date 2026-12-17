@@ -8659,6 +8659,10 @@ def dodaj_nieobecnosc_zus_rsa(
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
     przyczyna_100: str | None = None,
     czas_pracy_tekst: str | None = None,
+    dni_czesci_drugiego_rodzica_tekst: str | None = None,
+    wymiar_pracy_tekst: str | None = None,
+    nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
+    wyrownanie_do_100: bool | None = None,
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
@@ -8688,6 +8692,31 @@ def dodaj_nieobecnosc_zus_rsa(
         kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego_tekst,
         przyczyna_100=przyczyna_100,
         czas_pracy_tekst=czas_pracy_tekst,
+        dni_czesci_drugiego_rodzica_tekst=dni_czesci_drugiego_rodzica_tekst,
+        wymiar_pracy_tekst=wymiar_pracy_tekst,
+        nie_wykorzystano_urlopu_rodzicielskiego=nie_wykorzystano_urlopu_rodzicielskiego,
+        wyrownanie_do_100=wyrownanie_do_100,
+    )
+
+
+def ustaw_znacznik_fep(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    od_dnia_tekst: str,
+    podstawa: str,
+) -> None:
+    """Znacznik FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep ustaw`. Okno i strona
+    przekazują napisy z formularza. Bez podstawy albo bez umowy o pracę odmowa bez zapisu."""
+    uslugi_place.ustaw_znacznik_fep(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        od_dnia_tekst=od_dnia_tekst,
+        podstawa=podstawa,
     )
 
 
