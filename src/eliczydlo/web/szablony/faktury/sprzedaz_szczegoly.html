@@ -3,6 +3,7 @@
 {% block tytul %}Faktura sprzedaży {{ f.numer }}{% endblock %}
 {% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
 {% block tresc %}
+{% include "operacje/_wynik_strony.html" %}
 <section>
   {{ dane([("Data wystawienia", f.data), ("Kontrahent", f.kontrahent), ("NIP", f.nip), ("Brutto", f.brutto), ("Status", f.status), ("Nr KSeF", f.nr_ksef), ("Księgi", f.ksiegi)]) }}
   {% if f.ma_pdf %}
@@ -29,6 +30,26 @@
   </form>
   <div id="wynik-email" aria-live="polite"></div>
 </section>
+{% if f.offline %}
+<section>
+  <h3>Przypadek trybu offline</h3>
+  <p class="przytlumiony">Faktura czeka na dosyłkę. Przypadek i data zakończenia przyczyny z komunikatu MF ustalają termin dosyłki (art. 106nha ustawy o VAT). Pola nie mają wartości domyślnych: program nie zgaduje przypadku ani daty.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/przypadek">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_przypadek }}">
+    <label for="offline_przypadek">Przypadek</label>
+    <select id="offline_przypadek" name="offline_przypadek">
+      <option value="" selected>wybierz</option>
+      <option value="awaria">awaria ogłoszona w Biuletynie Informacji Publicznej (art. 106ne ust. 1)</option>
+      <option value="niedostepnosc">niedostępność KSeF (art. 106nh)</option>
+      <option value="komunikat">komunikat w środkach przekazu, bez dosyłki (art. 106ng)</option>
+    </select>
+    <label for="zakonczono">Data zakończenia przyczyny z komunikatu MF</label>
+    <input type="date" id="zakonczono" name="zakonczono">
+    <button type="submit">Zapisz przypadek</button>
+  </form>
+</section>
+{% endif %}
 {% if f.braki %}
 <section>
   <h3>Dokończ księgowanie</h3>

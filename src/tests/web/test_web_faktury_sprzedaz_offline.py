@@ -1,0 +1,212 @@
+"""Dosyłka i przypadek trybu offline ze strony Faktur sprzedaży.
+
+Faktura offline powstaje przez usługę `uslugi.faktury.wystaw_i_zaksieguj` z
+trybem `offline`, tak jak w oknie i w CLI, więc KPiR ma kolumnę 3 pustą, a
+dosyłka ją uzupełnia. KSeF jest podstawiony: uwierzytelnienie i wysyłka to
+atrapy, a sieci w testach nie ma (blokada gniazd z `conftest.py`).
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import httpx
+
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import dosylka as ksef_dosylka
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.worker import petla
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tekst_widoczny
+from tests.web.pomocnicze_miesiaca import wiersze
+
+TOKEN_DOSYLKA = "token-dosylka-0123456789abcdef"
+TOKEN_PRZYPADEK = "token-przypadek-0123456789abcdef"
+TOKEN_PRZYPADEK_ODMOWA = "token-przypadek-odmowa-0123456789abcdef"
+_NABYWCA_NIP = "1111111111"
+_NR_KSEF = "WEB-OFFLINE-KSEF-0001"
+
+
+class _WynikPrzyjety:
+    """Atrapa wyniku wysyłki z KSeF (`ksef.wyslij.WynikWysylki`), przyjęta bez UPO."""
+
+    session_ref = "WEB-OFFLINE-SESJA"
+    nr_ksef = _NR_KSEF
+    upo_ref = None
+    upo_xml = None
+    status_kod = 200
+    status_opis = "ok"
+    przyjeta = True
+    odrzucona = False
+    powod_odrzucenia = None
+
+
+def _biala_lista(request: httpx.Request) -> httpx.Response:
+    if "/api/search/nip/" not in request.url.path:
+        raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {request.url.path}")
+    return httpx.Response(
+        200,
+        json={
+            "result": {
+                "requestId": "WEB-OFFLINE-BL-1",
+                "requestDateTime": "2026-08-25T09:00:00",
+                "subject": {
+                    "name": "Gmina Testowa",
+                    "statusVat": "Czynny",
+                    "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                    "accountNumbers": [],
+                },
+            }
+        },
+    )
+
+
+def _zbuduj_dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip=_NABYWCA_NIP, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(nazwa="Usługa offline", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),
+        ),
+    )
+
+
+def _faktura_offline(conn, cfg) -> int:
+    """Faktura wystawiona offline przez usługę (z wpisem KPiR bez numeru KSeF)."""
+    wstaw_rachunek_wlasny_domyslny(conn)
+    if not kpir_model.czy_remanent_istnieje(conn, 2026, "poczatkowy"):
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy(),
+            rok=2026,
+            nabywca_nip=_NABYWCA_NIP,
+            tryb="offline",
+            http=klient_bl,
+        )
+    return int(wynik.wystawienie.faktura_id)
+
+
+def _podstaw_ksef(monkeypatch) -> None:
+    """Prawdziwa `SesjaKSeF` z tokenem ważnym w przyszłości, bo dosyłka czyta z niej
+    ostrzeżenia; wysyłka i uwierzytelnienie są atrapami, więc sieci nie ma."""
+    wazny = datetime.now(timezone.utc) + timedelta(hours=1)
+    sesja = ksef_auth.SesjaKSeF(
+        access_token=ksef_auth.TokenSesyjny("ACCESS", wazny),
+        refresh_token=ksef_auth.TokenSesyjny("REFRESH", wazny),
+    )
+    monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", lambda *a, **k: sesja)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjety())
+
+
+def _fraza(ustawienia) -> str:
+    cfg = ustawienia.cfg
+    return f"WYSLIJ {cfg.ksef_srodowisko_domyslne.upper()} {cfg.firma_nip}"
+
+
+def test_lista_pokazuje_dosylke_z_frazą_środowiska(klient, csrf_sesji, ustawienia):
+    odp = klient.get("/faktury-sprzedaz")
+    assert odp.status_code == 200
+    tekst = tekst_widoczny(odp.text)
+    assert "Doślij do KSeF" in tekst
+    assert _fraza(ustawienia) in tekst
+
+
+def test_dosylka_bez_frazy_potwierdzenia_nic_nie_zleca(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    odp = klient.post(
+        "/faktury-sprzedaz/dosylka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_DOSYLKA, "potwierdzenie": "tak"},
+    )
+    assert odp.status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan") == [(0,)]
+
+
+@pokrywa_mutacje("wykonaj_ksef_dosylke")
+def test_dosylka_przez_kolejke_nadaje_numer_ksef_i_uzupelnia_kolumne_3(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+
+    odp = klient.post(
+        "/faktury-sprzedaz/dosylka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_DOSYLKA, "potwierdzenie": _fraza(ustawienia)},
+    )
+    assert odp.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT rodzaj, parametry, stan FROM kolejka_zadan") == [
+        ("ksef_dosylka", '{"srodowisko": "test"}', "oczekuje")
+    ]
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    assert wiersze(baza_ksiegowa, "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [(_NR_KSEF,)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        faktura_id,
+    ) == [(_NR_KSEF,)]
+
+
+@pokrywa_mutacje("zadeklaruj_przypadek_offline")
+def test_przypadek_ze_strony_zapisuje_kolumny_faktury_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/przypadek",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_PRZYPADEK,
+            "offline_przypadek": "awaria",
+            "zakonczono": "2026-08-25",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Termin dosyłki" in tekst_widoczny(odp.text)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
+        faktura_id,
+    ) == [("awaria", "2026-08-25")]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_offline_przypadek' AND encja = 'faktura_sprzedazy'",
+    ) == [(1,)]
+
+
+@pokrywa_mutacje("zadeklaruj_przypadek_offline")
+def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/przypadek",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_PRZYPADEK_ODMOWA,
+            "offline_przypadek": "",
+            "zakonczono": "",
+        },
+    )
+    assert odp.status_code == 409
+    assert "niczego nie zmienia" in tekst_widoczny(odp.text)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
+        faktura_id,
+    ) == [(None, None)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_offline_przypadek'",
+    ) == [(0,)]

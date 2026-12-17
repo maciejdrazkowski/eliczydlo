@@ -53,6 +53,7 @@ __all__ = [
 RODZAJE: frozenset[str] = frozenset(
     {
         "ksef_pull",
+        "ksef_dosylka",
         "faktura_wystaw",
         "faktura_wystaw_z_planu",
         "faktura_wznow_planu",
@@ -122,6 +123,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 #: testach (`client`, `http`, `klient`) kolejka nie przyjmuje.
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
+    "ksef_dosylka": {"srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",
         # Brak NIP (rodzaj `brak_id`, BrakID): klucz nie idzie wcale, bo pusty napis odmawia.
