@@ -73,7 +73,6 @@ _LUKI_Z_PRZEGLADU: frozenset[str] = frozenset(
         "cit roczne",
         "cit roznica dodaj",
         "cit roznica usun",
-        "faktury cykliczne dodaj",
         "jpk zamknij-probe",
         "kpir eksportuj srodki-trwale",
         "kpir eksportuj zamkniecia",

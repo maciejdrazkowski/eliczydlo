@@ -553,6 +553,7 @@ def plany_faktur(request: Request) -> Response:
                 for p in pozycje
             ],
             "token_pozycja_dodaj": operacje.nowy_token(),
+            "token_szablon_dodaj": operacje.nowy_token(),
             "token_podobna": operacje.nowy_token(),
             "token_cykliczne": operacje.nowy_token(),
         },
@@ -1614,3 +1615,72 @@ def zmien_stan_pozycji_kartoteki(
             kon.ust, f"pozycja_stan:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Stan pozycji kartoteki", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/szablony")
+def dodaj_szablon_cykliczny(
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa: str = Form(""),
+    nabywca_nip: str = Form(""),
+    nabywca_nazwa: str = Form(""),
+    nabywca_adres_l1: str = Form(""),
+    nabywca_adres_l2: str = Form(""),
+    tryb_vat: str = Form(""),
+    miejsce_wystawienia: str = Form(""),
+    sprzedawca_adres_l1: str = Form(""),
+    sprzedawca_adres_l2: str = Form(""),
+    termin_platnosci_dni: str = Form(""),
+    co_ile_miesiecy: str = Form(""),
+    dzien_wystawienia: str = Form(""),
+    od: str = Form(""),
+    pozycja_nazwa: str = Form(""),
+    pozycja_jm: str = Form(""),
+    pozycja_cena_netto: str = Form(""),
+    pozycja_stawka_vat: str = Form(""),
+) -> Response:
+    """Nowy szablon faktury cyklicznej: ta sama usluga co `faktury cykliczne dodaj` i okno. Trasa
+    zamienia tylko liczby i date z formularza; kazde pole bez wartosci domyslnej waliduje usluga.
+    Odmowa zwalnia token, bo nic nie zostalo zapisane."""
+    liczba_terminu = None if not termin_platnosci_dni.strip() else liczba_calkowita(termin_platnosci_dni, "termin")
+    miesiace = liczba_calkowita(co_ile_miesiecy, "co ile miesięcy")
+    dzien = liczba_calkowita(dzien_wystawienia, "dzień wystawienia")
+    data_od = data_iso(od, "początek")
+    pozycje = [
+        {
+            "nazwa": pozycja_nazwa.strip(),
+            "ilosc": "1",
+            "jm": pozycja_jm.strip(),
+            "cena_netto": pozycja_cena_netto.strip(),
+            "stawka_vat": pozycja_stawka_vat.strip(),
+            "zalacznik_15": False,
+        }
+    ]
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            szablon_id = polecenia.dodaj_szablon_cykliczny(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: szablon cykliczny {nazwa.strip()}"),
+                nazwa=nazwa.strip(),
+                nabywca_nip=nabywca_nip.strip(),
+                nabywca_nazwa=nabywca_nazwa.strip(),
+                nabywca_adres_l1=nabywca_adres_l1.strip(),
+                nabywca_adres_l2=nabywca_adres_l2.strip(),
+                tryb_vat=tryb_vat.strip(),
+                miejsce_wystawienia=miejsce_wystawienia.strip(),
+                sprzedawca_adres_l1=sprzedawca_adres_l1.strip(),
+                sprzedawca_adres_l2=sprzedawca_adres_l2.strip(),
+                termin_platnosci_dni=liczba_terminu,
+                pozycje=pozycje,
+                co_ile_miesiecy=miesiace,
+                dzien_wystawienia=dzien,
+                od=date.fromisoformat(data_od),
+            )
+            return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "szablon_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji)

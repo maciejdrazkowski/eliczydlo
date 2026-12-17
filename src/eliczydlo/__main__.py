@@ -11464,7 +11464,7 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
 
 def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     try:
         od = date.fromisoformat(args.od)
@@ -11480,7 +11480,8 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
             print(f"BŁĄD: {e}")
             return 1
         try:
-            szablon_id = uslugi_kartoteka.dodaj_szablon(
+            szablon_id = klienci_polecenia.dodaj_szablon_cykliczny(
+                cfg,
                 conn,
                 nazwa=args.nazwa,
                 nabywca_nip=args.nip,

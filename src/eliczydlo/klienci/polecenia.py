@@ -52,6 +52,8 @@ zmianie w warstwie usług i rozjeżdża się po cichu."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import hashlib
 import os
 import re
@@ -7114,6 +7116,55 @@ def dodaj_umowe_z_bajtow(
         )
     finally:
         sciezka.unlink(missing_ok=True)
+
+
+def dodaj_szablon_cykliczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    nabywca_nip: str,
+    nabywca_nazwa: str,
+    nabywca_adres_l1: str,
+    nabywca_adres_l2: str,
+    tryb_vat: str,
+    miejsce_wystawienia: str,
+    sprzedawca_adres_l1: str,
+    sprzedawca_adres_l2: str,
+    termin_platnosci_dni: int | None,
+    pozycje: list[dict[str, Any]],
+    co_ile_miesiecy: int,
+    dzien_wystawienia: int,
+    od: date,
+    gtu: str = "",
+    tp: bool = False,
+    usluga_budowlana: bool = False,
+) -> int:
+    """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
+    wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU)."""
+    del cfg
+    return uslugi_kartoteka.dodaj_szablon(
+        conn,
+        nazwa=nazwa,
+        nabywca_nip=nabywca_nip,
+        nabywca_nazwa=nabywca_nazwa,
+        nabywca_adres_l1=nabywca_adres_l1,
+        nabywca_adres_l2=nabywca_adres_l2,
+        tryb_vat=tryb_vat,
+        miejsce_wystawienia=miejsce_wystawienia,
+        sprzedawca_adres_l1=sprzedawca_adres_l1,
+        sprzedawca_adres_l2=sprzedawca_adres_l2,
+        termin_platnosci_dni=termin_platnosci_dni,
+        pozycje=pozycje,
+        gtu=gtu,
+        tp=tp,
+        usluga_budowlana=usluga_budowlana,
+        co_ile_miesiecy=co_ile_miesiecy,
+        dzien_wystawienia=dzien_wystawienia,
+        od=od,
+        kontekst=kontekst,
+    )
 
 
 def lista_szablonow_cyklicznych(

@@ -371,6 +371,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_pozycje_kartoteki",
     "ustaw_cene_pozycji_kartoteki",
     "zmien_stan_pozycji_kartoteki",
+    "dodaj_szablon_cykliczny",
     "zatrzymaj_szablon_cykliczny",
     "wznow_szablon_cykliczny",
     "dodaj_wyposazenie",

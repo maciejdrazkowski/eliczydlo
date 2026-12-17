@@ -603,6 +603,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zmien_stan_pozycji_kartoteki"),
         (_MODUL_ADAPTERA, "zatrzymaj_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "wznow_szablon_cykliczny"),
+        (_MODUL_ADAPTERA, "dodaj_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
     }
 )

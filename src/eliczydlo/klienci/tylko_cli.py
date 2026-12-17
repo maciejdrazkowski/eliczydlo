@@ -62,7 +62,6 @@ ZNANE_LUKI: dict[str, str] = {
     "cit roczne": "brak eksportu ewidencji rocznej CIT do pliku (`uslugi.cit.eksportuj_ewidencje_roczna`)",
     "cit roznica dodaj": "brak zapisu różnicy CIT (`uslugi.cit.zapisz_roznice`)",
     "cit roznica usun": "brak usunięcia różnicy CIT (`uslugi.cit.usun_roznice`)",
-    "faktury cykliczne dodaj": "brak dodania szablonu faktury cyklicznej (`uslugi.kartoteka.dodaj_szablon`)",
     "kpir eksportuj srodki-trwale": "brak eksportu środków trwałych KPiR do pliku (`uslugi.kpir.eksportuj_srodki_trwale`)",
     "kpir eksportuj zamkniecia": "brak eksportu zamknięć KPiR do pliku (`uslugi.kpir.eksportuj_zamkniecia`)",
     "kpir wydruk": "brak wydruku PDF księgi KPiR (`uslugi.kpir.drukuj_ksiege`)",

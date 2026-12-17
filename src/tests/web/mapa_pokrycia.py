@@ -84,6 +84,7 @@ MAPA: dict[str, Wpis] = {
     # Zatrzymanie i wznowienie szablonu cyklicznego: strona planów i CLI wołają tę samą usługę.
     "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
     "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
     "ustaw_cene_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
