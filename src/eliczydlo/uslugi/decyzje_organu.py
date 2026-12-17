@@ -38,6 +38,7 @@ __all__ = [
     "DecyzjaOrganu",
     "Rata",
     "dodaj",
+    "rozbij_rate",
     "lista",
     "usun",
     "zaplac",
@@ -77,6 +78,10 @@ class Rata:
     @property
     def pozostalo(self) -> Decimal:
         return self.kwota - self.zaplacono
+
+    @property
+    def oplacona(self) -> bool:
+        return self.pozostalo <= 0
 
 
 @dataclass(frozen=True)
@@ -125,6 +130,20 @@ def _sprawdz_okres(zobowiazanie: str, okres: str) -> None:
             )
         return
     wplaty.sprawdz_okres(okres)
+
+
+def rozbij_rate(wpisy: Sequence[str]) -> list[tuple[str, str]]:
+    """Raty z dokumentu, każda jako `RRRR-MM-DD:kwota` (CLI `--rata`, okno i strona). Wpis bez
+    dwukropka albo z pustą częścią to odmowa: program nie zgaduje, którą część wpisano."""
+    wynik: list[tuple[str, str]] = []
+    for wpis in wpisy:
+        termin, _, kwota = wpis.partition(":")
+        if not termin.strip() or not kwota.strip():
+            raise NieprawidloweDaneError(
+                f"rata „{wpis}” ma postać TERMIN:KWOTA, np. 2027-03-20:2000.", kod="decyzja.rata_postac"
+            )
+        wynik.append((termin.strip(), kwota.strip()))
+    return wynik
 
 
 def dodaj(

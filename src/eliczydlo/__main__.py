@@ -2769,13 +2769,7 @@ def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
                     )
             return 0
         if args.decyzja_polecenie == "dodaj":
-            raty: list[tuple[str, str]] = []
-            for wpis in args.rata:
-                termin, _, kwota = wpis.partition(":")
-                if not termin or not kwota:
-                    print(f"BŁĄD: rata „{wpis}” ma postać TERMIN:KWOTA, np. 2027-03-20:2000.")
-                    return 1
-                raty.append((termin, kwota))
+            raty = uslugi_decyzje_organu.rozbij_rate(args.rata)
             nowa = uslugi_decyzje_organu.dodaj(
                 cfg,
                 conn,

@@ -280,3 +280,31 @@ def test_brak_deklaracji_po_korekcie_to_pozycja_bez_kwoty(conn):
     assert pozycja.kwota is None
     assert pozycja.termin is None
     assert "nie wiadomo" in pozycja.opis
+
+
+def test_opis_po_terminie_cytuje_art_77_pkt_6_lit_a(conn):
+    _nadplata_vat(conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="2000", nalezne="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert "art. 77 § 1 pkt 6 lit. a OP" in pozycja.opis
+    assert "art. 77 § 2 pkt 3" not in pozycja.opis
+
+
+def test_opis_przed_terminem_cytuje_art_77_paragraf_2_pkt_3(conn):
+    _nadplata_vat(conn, pierwotna="2027-01-15", korekta="2027-01-20", wplacono="2000", nalezne="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert "art. 77 § 2 pkt 3 OP" in pozycja.opis
+    assert "pkt 6 lit. a" not in pozycja.opis
+
+
+def test_rozbij_rate_czyta_termin_i_kwote_z_wpisu():
+    assert decyzje_organu.rozbij_rate(["2027-03-20:2000", " 2027-04-20 : 2000,50 "]) == [
+        ("2027-03-20", "2000"),
+        ("2027-04-20", "2000,50"),
+    ]
+
+
+@pytest.mark.parametrize("wpis", ["2027-03-20", "2027-03-20:", ":2000"])
+def test_rozbij_rate_odmawia_wpisu_bez_czesci(wpis):
+    """Brak dwukropka albo pustej części to odmowa: program nie zgaduje, którą część wpisano."""
+    with pytest.raises(NieprawidloweDaneError, match="TERMIN:KWOTA"):
+        decyzje_organu.rozbij_rate([wpis])

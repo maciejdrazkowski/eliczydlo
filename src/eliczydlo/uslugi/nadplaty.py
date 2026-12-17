@@ -61,6 +61,18 @@ def _termin_deklaracji(okres: str) -> date:
     return przesun_na_dzien_roboczy(date(rok, miesiac, _DZIEN_DEKLARACJI_VAT))
 
 
+def _podstawa_zwrotu(korekta: date, okres: str) -> str:
+    """Punkt art. 77 OP, z którego wynika termin zwrotu: § 2 pkt 3 dla korekty złożonej przed
+    upływem terminu na deklarację, a § 1 pkt 6 lit. a po nim. Pkt 1 dotyczy zmiany decyzji,
+    a tu nadpłata wynika z deklaracji."""
+    if korekta <= _termin_deklaracji(okres):
+        return "art. 77 § 2 pkt 3 OP: 3 miesiące od korekty"
+    return (
+        "art. 77 § 1 pkt 6 lit. a OP: 2 miesiące od korekty, nie wcześniej niż 3 miesiące "
+        "od deklaracji pierwotnej"
+    )
+
+
 def _termin_zwrotu(korekta: date, pierwotna: date, okres: str) -> date:
     mies_korekta = int(rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA, korekta))
     mies_zlozenia = int(rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_MIESIECY_ZLOZENIA, korekta))
@@ -131,7 +143,7 @@ def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
                 opis=(
                     f"Nadpłata VAT za {okres} z korekty złożonej {korekta:%d.%m.%Y}: wpłacono "
                     f"{wplacono} zł, deklaracja po korekcie {nalezne} zł. Zwrot do {termin:%d.%m.%Y} "
-                    "(art. 77 § 1 pkt 6 lit. a OP, nie wcześniej niż 3 miesiące od deklaracji pierwotnej). "
+                    f"({_podstawa_zwrotu(korekta, okres)}). "
                     "Nadpłata podlega oprocentowaniu w wysokości odsetek za zwłokę (art. 78 § 1 OP), "
                     "chyba że nie przekracza dwukrotności kosztów upomnienia (art. 78 § 2 OP)."
                 ),
