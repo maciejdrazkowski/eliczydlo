@@ -504,12 +504,13 @@ def zapisz_przekazanie_mdr(
             )
         przekazanie = _data(data_przekazania, "Data przekazania")
         if rodzaj_s == "schemat":
-            assert zdarzenie_s is not None  # CHECK w migracji 0242: schemat ma datę zdarzenia
-        if rodzaj_s == "schemat" and przekazanie < date.fromisoformat(zdarzenie_s):
-            raise NieprawidloweDaneError(
-                f"Przekazanie {przekazanie.isoformat()} jest przed zdarzeniem {zdarzenie_s}.",
-                kod="ordynacja.przekazanie_przed_zdarzeniem",
-            )
+            # CHECK w migracji 0242: schemat ma zawsze datę zdarzenia.
+            assert zdarzenie_s is not None
+            if przekazanie < date.fromisoformat(zdarzenie_s):
+                raise NieprawidloweDaneError(
+                    f"Przekazanie {przekazanie.isoformat()} jest przed zdarzeniem {zdarzenie_s}.",
+                    kod="ordynacja.przekazanie_przed_zdarzeniem",
+                )
         conn.execute("UPDATE mdr_informacja SET przekazano = ? WHERE id = ?", (przekazanie.isoformat(), wpis_id))
         dziennik.zapisz(
             conn,

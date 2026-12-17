@@ -7,7 +7,7 @@ i doręczenia liczy `podatki.ordynacja_terminy` w odczycie, więc ekran pokazuje
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 
 from PySide6.QtWidgets import (
@@ -283,7 +283,7 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     # --- zapisy: każdy dialog zbiera pola, a potem woła funkcję z `klienci.polecenia` ---
 
-    def _wyslij(self, id_polecenia: str, funkcja, opis: str, **argumenty: object) -> None:
+    def _wyslij(self, id_polecenia: str, funkcja: Callable[..., object], opis: str, **argumenty: object) -> None:
         self._kontekst.wyslij(self._watek, id_polecenia, funkcja, opis=opis, **argumenty)
         self._pokaz()
 
