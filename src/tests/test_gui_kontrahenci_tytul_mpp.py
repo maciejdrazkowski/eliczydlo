@@ -7,12 +7,15 @@ Faktura 18 450 zł brutto, więc jest na liście progu 15 000 zł.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.test_gui_kontrahenci import (  # noqa: F401
     _odswiez_i_poczekaj,
     _zasiej_fakture_zakupu,
@@ -36,7 +39,9 @@ def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(qtbot, 
     assert tabela.rowCount() == 1
     tytul = tabela.item(0, _kolumna(tabela, "Tytuł przelewu")).text()
     assert tytul == "Za fakturę FZ/1; nr KSeF KSEF-FZ/1"
+    # Ekran liczy listę na dzisiaj, więc zdanie porównuję z usługą na tę samą datę, a nie z
+    # napisem na sztywno: wynik zależy od zegara (przed 1.01.2027 przepis „nie obowiązuje”).
     zdanie = tabela.item(0, _kolumna(tabela, "Art. 108g")).text()
-    assert "art. 108g ustawy o VAT" in zdanie
+    assert zdanie == uslugi_kontrahenci.do_zaplaty(watek.conn, date.today())[0].obowiazek_108g.zdanie
     # Treść komunikatu MPP zależy od P_18A faktury; tu sprawdzamy, że kolumna jest w tabeli.
     assert tabela.item(0, _kolumna(tabela, "Komunikat MPP")) is not None
