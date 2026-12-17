@@ -205,11 +205,11 @@ def dodaj(
             ),
         )
         id_nowy = wymagany_lastrowid(cur)
-        for nr, (podany, efektywny, kwota_raty) in enumerate(wiersze, start=1):
+        for nr, (podany, efektywny, kwota_wiersza) in enumerate(wiersze, start=1):
             conn.execute(
                 "INSERT INTO decyzja_organu_rata (decyzja_id, nr, termin_podany, termin, kwota) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (id_nowy, nr, podany.isoformat(), efektywny.isoformat(), str(kwota_raty)),
+                (id_nowy, nr, podany.isoformat(), efektywny.isoformat(), str(kwota_wiersza)),
             )
         dziennik.zapisz(
             conn,
