@@ -330,3 +330,197 @@ def test_cykliczne_z_zaleglymi_terminami_wymaga_potwierdzenia_przed_zapisem(
     odp = klient.post("/faktury-sprzedaz/plany/cykliczne", data={**dane, "potwierdzam_zalegle": "on"})
     assert odp.status_code == 200, odp.text
     assert "Przygotowano 0" in odp.text
+
+
+def _szablon_w_bazie(baza_ksiegowa: Any) -> int:
+    """Szablon cykliczny zapisany przez usługę (ta sama, co `faktury cykliczne dodaj`)."""
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from tests.conftest import kontekst_testowy
+
+    return uslugi_kartoteka.dodaj_szablon(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("szablon"),
+        nazwa="Najem biura",
+        nabywca_nip=NIP_NABYWCY,
+        nabywca_nazwa="Najemca Sp. z o.o.",
+        nabywca_adres_l1="ul. Najemcy 2",
+        nabywca_adres_l2="00-002 Warszawa",
+        tryb_vat="zwolniony_113",
+        miejsce_wystawienia="Warszawa",
+        sprzedawca_adres_l1="ul. Własna 1",
+        sprzedawca_adres_l2="00-001 Warszawa",
+        termin_platnosci_dni=7,
+        pozycje=(
+            {
+                "nazwa": "Najem biura",
+                "ilosc": "1",
+                "jm": "mies",
+                "cena_netto": "3000.00",
+                "stawka_vat": "zw",
+                "zalacznik_15": False,
+            },
+        ),
+        co_ile_miesiecy=1,
+        dzien_wystawienia=5,
+        od=date(2026, 1, 5),
+    )
+
+
+@pokrywa_mutacje("zatrzymaj_szablon_cykliczny")
+def test_zatrzymanie_szablonu_na_stronie_zapisuje_stan_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/zatrzymaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM szablon_cykliczny WHERE id = ?", (szablon_id,)) == [(0,)]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_zatrzymany'") == 1
+
+
+@pokrywa_mutacje("wznow_szablon_cykliczny")
+def test_wznowienie_zatrzymanego_szablonu_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/zatrzymaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z"},
+    )
+    odp = klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "w"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM szablon_cykliczny WHERE id = ?", (szablon_id,)) == [(1,)]
+
+
+def test_wznowienie_aktywnego_szablonu_to_odmowa_bez_zmiany(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x"},
+    )
+    assert "komunikat-blad" in odp.text or "już aktywny" in odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM szablon_cykliczny WHERE id = ?", (szablon_id,)) == [(1,)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_kartoteki")
+def test_dodanie_pozycji_kartoteki_na_stronie_zapisuje_definicje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Definicja pozycji ze strony: wiersz kartoteki z ceną i stawką, ta sama usługa co `pozycje dodaj`."""
+    odp = klient.post(
+        "/faktury-sprzedaz/pozycje/dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "nazwa": "Hosting",
+            "jm": "mies",
+            "cena_netto": "50.00",
+            "stawka_vat": "23",
+            "zalacznik_15": "",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT nazwa, jm, cena_netto, stawka_vat FROM pozycja_kartoteki") == [
+        ("Hosting", "mies", "50.00", "23")
+    ]
+
+
+def test_dodanie_pozycji_bez_ceny_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post(
+        "/faktury-sprzedaz/pozycje/dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "b",
+            "nazwa": "Hosting",
+            "jm": "mies",
+            "cena_netto": "",
+            "stawka_vat": "23",
+            "zalacznik_15": "",
+        },
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pozycja_kartoteki") == 0
+
+
+def _pozycja_na_stronie(klient, csrf_sesji, token: str) -> int:
+    klient.post(
+        "/faktury-sprzedaz/pozycje/dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": token,
+            "nazwa": "Hosting",
+            "jm": "mies",
+            "cena_netto": "50.00",
+            "stawka_vat": "23",
+            "zalacznik_15": "",
+        },
+    )
+    return 1
+
+
+@pokrywa_mutacje("ustaw_cene_pozycji_kartoteki")
+def test_zmiana_ceny_pozycji_na_stronie_zapisuje_definicje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "c1")
+    odp = klient.post(
+        f"/faktury-sprzedaz/pozycje/{identyfikator}/cena",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "cena_netto": "60.00"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT cena_netto FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [("60.00",)]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'pozycja_kartoteki_cena'") == 1
+
+
+@pokrywa_mutacje("zmien_stan_pozycji_kartoteki")
+def test_dezaktywacja_pozycji_kartoteki_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "s1")
+    odp = klient.post(
+        f"/faktury-sprzedaz/pozycje/{identyfikator}/stan",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "s2", "aktywna": "0"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT aktywna FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [(0,)]
+
+
+def _dane_szablonu(csrf: str, token: str, **zmiany) -> dict:
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "nazwa": "Najem biura",
+        "nabywca_nip": NIP_NABYWCY,
+        "nabywca_nazwa": "Najemca Sp. z o.o.",
+        "nabywca_adres_l1": "ul. Najemcy 2",
+        "nabywca_adres_l2": "00-002 Warszawa",
+        "tryb_vat": "zwolniony_113",
+        "miejsce_wystawienia": "Warszawa",
+        "sprzedawca_adres_l1": "ul. Własna 1",
+        "sprzedawca_adres_l2": "00-001 Warszawa",
+        "termin_platnosci_dni": "7",
+        "co_ile_miesiecy": "1",
+        "dzien_wystawienia": "5",
+        "od": "2026-01-05",
+        "pozycja_nazwa": "Najem biura",
+        "pozycja_jm": "mies",
+        "pozycja_cena_netto": "3000.00",
+        "pozycja_stawka_vat": "zw",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_dodanie_szablonu_cyklicznego_na_stronie_zapisuje_szablon(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Szablon faktury cyklicznej ze strony: wiersz szablonu i wpis `szablon_cykliczny_dodany`."""
+    odp = klient.post("/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sd"))
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT nazwa, co_ile_miesiecy, dzien_wystawienia FROM szablon_cykliczny") == [
+        ("Najem biura", 1, 5)
+    ]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_dodany'") == 1
+
+
+def test_szablon_bez_nazwy_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "sn", nazwa=" "),
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0

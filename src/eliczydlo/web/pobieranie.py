@@ -16,13 +16,16 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
-from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from fastapi import HTTPException, Request
+from fastapi.responses import FileResponse, Response
 
 from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
+from eliczydlo.web.formaty import tekst
+from eliczydlo.web.strony import SZABLONY
 
-__all__ = ["TYPY_PLIKOW", "dozwolone_korzenie", "odpowiedz_plikiem"]
+__all__ = ["TYPY_PLIKOW", "dozwolone_korzenie", "odpowiedz_plikiem", "odpowiedz_wyniku_pliku"]
 
 #: Rozszerzenia, które strona w ogóle oddaje, i ich typy. Nieznane
 #: rozszerzenie to 415 (nie zgadujemy typu).
@@ -39,6 +42,21 @@ TYPY_PLIKOW: dict[str, str] = {
 }
 
 _NAZWA_NIEDOZWOLONA = re.compile(r"[\x00-\x1f\x7f/\\]")
+
+
+def odpowiedz_wyniku_pliku(
+    request: Request, wynik: dict[str, Any], stan: str, tytul: str, korzenie: Iterable[Path]
+) -> Response:
+    """Wynik operacji jednorazowej jako pobranie: `wynik["plik"]` idzie jako załącznik,
+    a `wynik["blad"]` (np. brak danych do wydruku) wraca jako komunikat, nie plik."""
+    if "blad" in wynik:
+        return SZABLONY.TemplateResponse(
+            request,
+            "_wynik.html",
+            {"tytul": tytul, "tekst": tekst(wynik["blad"]), "blad": True, "powtorka": stan == "powtorka"},
+            status_code=409 if stan == "w_toku" else 400,
+        )
+    return odpowiedz_plikiem(Path(wynik["plik"]), korzenie=korzenie)
 
 
 def odpowiedz_plikiem(

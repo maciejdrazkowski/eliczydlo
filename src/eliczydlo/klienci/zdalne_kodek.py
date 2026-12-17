@@ -105,6 +105,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.core.podmiot:Podmiot",
     "eliczydlo.dokumenty.model:Dokument",
     "eliczydlo.faktury.kartoteka:PlanFaktury",
+    "eliczydlo.faktury.kartoteka:PozycjaKartoteki",
+    "eliczydlo.faktury.kartoteka:SzablonCykliczny",
     "eliczydlo.faktury.model:DaneFaktury",
     "eliczydlo.faktury.model:DaneKorekty",
     "eliczydlo.faktury.model:DaneZaliczki",
@@ -145,6 +147,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.klienci.polecenia:WynikDomknieciaMiesiaca",
     "eliczydlo.kontrahenci.bialalista:WynikRachunku",
     "eliczydlo.kontrahenci.bialalista:WynikWeryfikacji",
+    "eliczydlo.kontrahenci.cache:KontrahentCache",
     "eliczydlo.kontrahenci.gus:WynikGus",
     "eliczydlo.kontrahenci.vies:WynikVies",
     "eliczydlo.kpir.model:CiaglaoscRemanentow",
@@ -208,6 +211,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.klienci.polecenia:WynikXmlSprawozdania",
     "eliczydlo.uslugi.kpir:WynikKorektyVatPoUtracie",
     "eliczydlo.uslugi.kpir:WynikOdpisu",
+    "eliczydlo.uslugi.kpir:WynikZaksiegowaniaPrzychodu",
     "eliczydlo.uslugi.kpir:WynikRemanentu",
     "eliczydlo.uslugi.kpir:WynikRemanentuKoncowego",
     "eliczydlo.uslugi.kpir:WynikZaksiegowaniaZakupu",
@@ -266,6 +270,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.wynagrodzenie_platnika:WynikZlozeniaDra",
     "eliczydlo.uslugi.zakonczenie:StanZakonczenia",
     "eliczydlo.uslugi.zakonczenie:WynikSpisu",
+    "eliczydlo.dokumenty.umowy:Umowa",
+    "eliczydlo.uslugi.umowy:WynikDodania",
     "eliczydlo.uslugi.zakonczenie:WynikZakonczenia",
     "eliczydlo.uslugi.zdarzenia_podmiotu:PotwierdzeniePkd",
     "eliczydlo.uslugi.zdarzenia_podmiotu:Zdarzenie",
@@ -289,6 +295,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
     "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
     "eliczydlo.uslugi.zus:PlikZgloszeniaKedu",
+    "eliczydlo.wyposazenie.model:Wyposazenie",
 )
 
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.

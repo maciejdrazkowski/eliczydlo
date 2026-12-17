@@ -19,13 +19,14 @@ from datetime import date, timedelta
 import httpx
 import pytest
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.model_kontrahenci import ModelKontrahenci
 from eliczydlo.gui.screens import kontrahenci as ekran_modul
-from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
+from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci, _DodajKontrahentaDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -1121,6 +1122,30 @@ def _sprawdz_gus_z_mockiem(
             check_params_cb=lambda id_p, _w: id_p == czekaj_na,
         ):
             ekran._przycisk_sprawdz_gus.click()
+
+
+def test_dodaj_kontrahenta_z_ekranu_zapisuje_do_cache_i_dziennika(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Okno woła `polecenia.zapisz_kontrahenta` przez prawdziwy `WatekBazy`: wiersz w cache
+    i wpis `kontrahent_zapisany_recznie`. Dialog podmieniony tylko w getterach pól."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: ekran._model.rowCount() == 0 and not ekran._zaslona.isVisible(), timeout=5000)
+
+    monkeypatch.setattr(_DodajKontrahentaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_DodajKontrahentaDialog, "nip", lambda self: "1112223344")
+    monkeypatch.setattr(_DodajKontrahentaDialog, "nazwa", lambda self: "Ręczny Kontrahent")
+    monkeypatch.setattr(_DodajKontrahentaDialog, "adres", lambda self: "ul. Ręczna 2")
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **kw: None)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ, timeout=5000):
+        ekran._dodaj_kontrahenta()
+
+    wpisy = _z_dysku(
+        cfg.katalog_glowny / "test.db",
+        lambda c: c.execute("SELECT nip, nazwa FROM kontrahenci_cache WHERE nip = '1112223344'").fetchall(),
+    )
+    assert wpisy == [("1112223344", "Ręczny Kontrahent")]
 
 
 def test_sprawdz_gus_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):

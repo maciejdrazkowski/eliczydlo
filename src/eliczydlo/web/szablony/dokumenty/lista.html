@@ -135,6 +135,52 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-umowy">
+  <div class="karta-naglowek"><h2 id="naglowek-umowy">Rejestr umów i polis</h2></div>
+  <p class="przytlumiony">Umowa albo polisa z datą wygaśnięcia albo jawnie bezterminowa. Skan (PDF albo obraz, do 1 MiB) trafia do rejestru dokumentów. Zamknięta umowa przestaje być przypominana w Skrzynce.</p>
+  {% if umowy %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="umowy">
+      <thead><tr><th scope="col">Nr</th><th scope="col">Rodzaj</th><th scope="col">Nazwa</th><th scope="col">Wygasa</th><th scope="col">Zamknięta</th></tr></thead>
+      <tbody>
+      {% for u in umowy %}
+        <tr><td data-label="Nr">{{ u.id }}</td><td data-label="Rodzaj">{{ u.rodzaj }}</td><td data-label="Nazwa">{{ u.nazwa }}</td><td data-label="Wygasa">{{ u.wygasa }}</td><td data-label="Zamknięta">{{ u.zamknieta }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan">Rejestr umów jest pusty.</p>
+  {% endif %}
+  <form method="post" action="/dokumenty/umowa" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_umowa }}">
+    <label for="umowa-rodzaj">Rodzaj (np. umowa, polisa)</label>
+    <input type="text" id="umowa-rodzaj" name="rodzaj" autocomplete="off" required>
+    <label for="umowa-nazwa">Nazwa</label>
+    <input type="text" id="umowa-nazwa" name="nazwa" autocomplete="off" required>
+    <label for="umowa-wygasa">Wygasa (RRRR-MM-DD), puste przy bezterminowej</label>
+    <input type="text" id="umowa-wygasa" name="wygasa" autocomplete="off" placeholder="RRRR-MM-DD">
+    <label><input type="checkbox" name="bezterminowa" value="1"> Bezterminowa</label>
+    <label for="umowa-kontrahent">Kontrahent</label>
+    <input type="text" id="umowa-kontrahent" name="kontrahent" autocomplete="off">
+    <label for="umowa-numer">Numer</label>
+    <input type="text" id="umowa-numer" name="numer" autocomplete="off">
+    <label for="umowa-uwagi">Uwagi</label>
+    <input type="text" id="umowa-uwagi" name="uwagi" autocomplete="off">
+    <label for="umowa-plik">Skan (.pdf, .jpg, .png, .tif, do 1 MiB, nieobowiązkowy)</label>
+    <input type="file" id="umowa-plik" name="plik" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff">
+    <button type="submit">Dodaj umowę</button>
+  </form>
+  <form method="post" action="/dokumenty/umowa/zamknij">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_umowa }}">
+    <label for="umowa-zamknij-id">Nr umowy do zamknięcia</label>
+    <input type="text" id="umowa-zamknij-id" name="umowa_id" inputmode="numeric" autocomplete="off">
+    <button type="submit" class="drugorzedny">Zamknij umowę</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-teka">
   <div class="karta-naglowek"><h2 id="naglowek-teka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg>Teka dla księgowej ({{ okres }})</h2></div>
   <p class="pusty-stan">ZIP miesiąca: faktury sprzedaży i zakupu (PDF+XML), rejestry VAT za okres i wygenerowany JPK_V7M. Zbiera to, co już jest w programie, niczego nie generuje i niczego nie wysyła.</p>

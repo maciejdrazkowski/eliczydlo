@@ -232,3 +232,21 @@ def test_usuniecie_wybranej_ulgi_kasuje_wiersz_i_zostawia_wpis(
 
     assert _zapytaj(cfg, "SELECT COUNT(*) FROM zeznanie_pit36_dziecko")[0][0] == 0
     assert _wpisy_dziennika(cfg, "ulga_pit36_usunieta") == 1
+
+
+def test_wydruk_pit36_bez_danych_odmawia_bez_pliku_i_odblokowuje_przycisk(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Bez skali i danych zeznania wydruk odmawia (usługa, przez prawdziwy `WatekBazy`):
+    na dysku nie ma pliku, a przycisk wraca do stanu gotowego z powodem na ekranie."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
+        panel._przycisk_wydruk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_wydruk.isEnabled(), timeout=10000)
+
+    assert "Nie zapisano wydruku" in panel._komunikat.text()
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.md").exists()

@@ -174,5 +174,16 @@
       {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-") }}
     {% endcall %}
   </details>
+  <details class="sekcja">
+    <summary>Podstawa z etatu (zbieg tytułów)</summary>
+    <p class="przytlumiony">Podstawa emerytalna i rentowa z etatu za miesiące, gdy osoba z kartoteki ma też etat u innego płatnika. Zmiana od miesiąca zamyka poprzednie otwarte okno miesiąc wcześniej. Okna jednej osoby nie mogą się nakładać.</p>
+    {% call formularz("/kartoteka-placowa/podstawa-etatu", "wynik-podstawa-etatu", token_podstawa_etatu, "Zapisz podstawę z etatu") %}
+      {{ wybierz("ubezpieczony_id", "Osoba", osoby_podstawy, prefiks="podstawa-") }}
+      {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM, np. 2027-01", prefiks="podstawa-") }}
+      {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie", prefiks="podstawa-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1" checked> Okno trwa (bez końca)</label></p>
+      {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie", prefiks="podstawa-") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}
