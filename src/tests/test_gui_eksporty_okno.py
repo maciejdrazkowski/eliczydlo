@@ -40,7 +40,7 @@ def _cfg(tmp_path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},

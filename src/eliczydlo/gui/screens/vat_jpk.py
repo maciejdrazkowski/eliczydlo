@@ -1252,7 +1252,7 @@ class EkranVatJpk(QWidget):
                 )
             else:
                 self._panel_rejestrow.ustaw_pliki([str(wynik)])
-                QMessageBox.information(self, "Rejestr VAT zapisany", f"Zapisano: {self._opis_pliku(wynik)}")
+                QMessageBox.information(self, "Rejestr VAT zapisany", f"Zapisano: {self._opis_pliku(str(wynik))}")
         elif id_polecenia == _POL_GENERUJ_PKPIR:
             self._przycisk_generuj_pkpir.setEnabled(True)
             if not isinstance(wynik, WynikGeneracjiPKPIR):

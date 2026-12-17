@@ -11,7 +11,7 @@ wątku roboczego), wynik wraca sygnałem `wynik_gotowy`/`blad`.
 
 from __future__ import annotations
 
-from typing import NamedTuple, Sequence, cast
+from typing import Any, NamedTuple, Sequence, cast
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -1172,7 +1172,7 @@ class OknoGlowne(QMainWindow):
             rok=rok,
         )
 
-    def _zaksieguj_przychod(self, dane: dict[str, object]) -> None:
+    def _zaksieguj_przychod(self, dane: dict[str, Any]) -> None:
         # Przychód bez faktury wysyła tylko ekran KPiR z własnego dialogu. Warunek zostaje,
         # bo metoda jest publiczną powierzchnią okna dla testów.
         if self._ekran_ksiega is None:
