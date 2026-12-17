@@ -800,7 +800,7 @@ def _ctx_kreatora(
         "termin": termin,
         "p": pola,
         # TP i GTU startowo „nie” i puste — jak „usługa budowlana”, jawny wybór w formularzu.
-        "z": znaczniki or {"tp": "nie", "gtu": ()},
+        "z": znaczniki or {"tp": "nie", "gtu": (), "tryb": "online"},
         "kody_gtu": [{"kod": kod, "opis": opis} for kod, opis in OPISY_GTU.items()],
         "wiersze": uzupelnione,
         "stawki": _stawki_widoku(),
@@ -1110,6 +1110,7 @@ def kreator_wystaw(
             "pozycje": f.pozycje,
             "potwierdzono_9a": bool(podsumowanie.ostrzezenie_9a),
             "tp": f.tp,
+            "tryb": f.tryb,
         }
         # Nabywca bez NIP (BrakID): klucza nie ma wcale, bo kolejka odmawia pustego napisu.
         if f.nabywca_nip:

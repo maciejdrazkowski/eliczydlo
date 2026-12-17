@@ -570,6 +570,9 @@ FS_STAWKA = "fs_stawka"
 #: etatu; zwolnienie wiekowe 55/60 patrz art. 9b ust. 2. Na rok bez ustawy
 #: budżetowej program odmawia, jak przy FP_STAWKA i FS_STAWKA.
 FGSP_STAWKA = "fgsp_stawka"
+#: Składka na Fundusz Emerytur Pomostowych (art. 36 ust. 1 ustawy o emeryturach pomostowych): 1,5 %
+#: podstawy wymiaru składek emerytalnej i rentowej po limicie (art. 36 ust. 2-3). Płatnik finansuje ją w całości (art. 36 ust. 4).
+FEP_STAWKA = "fep_stawka"
 #: Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 i ust. 7 u.s.u.s.),
 #: proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
@@ -790,6 +793,18 @@ KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
 #: płatności (art. 70 § 1 OP). Czyta go wyłącznie `podatki/przechowywanie.py`. Zakres
 #: INFORMACYJNY: liczba nie wchodzi do żadnego podatku, więc nie zmienia stempla miesiąca.
 PRZEDAWNIENIE_ZOBOWIAZANIA_LAT = "przedawnienie_zobowiazania_lat"
+#: Przedawnienie należności z tytułu składek: 5 lat od dnia, w którym stały się wymagalne
+#: (art. 24 ust. 4 ustawy o SUS). Liczy się od terminu, nie od końca roku jak podatek.
+PRZEDAWNIENIE_SKLADEK_LAT = "przedawnienie_skladek_lat"
+#: Termin zwrotu nadpłaty po skorygowaniu deklaracji po terminie: 2 miesiące od złożenia korekty
+#: (art. 77 § 1 pkt 6 lit. a OP), nie wcześniej niż 3 miesiące od złożenia oryginału.
+ZWROT_NADPLATY_MIESIECY_KOREKTA = "zwrot_nadplaty_miesiecy_korekta"
+#: 3 miesiące: dolna granica zwrotu po korekcie (art. 77 § 1 pkt 6 lit. a OP) i termin po korekcie
+#: złożonej przed upływem terminu na deklarację (art. 77 § 2 pkt 3 OP).
+ZWROT_NADPLATY_MIESIECY_ZLOZENIA = "zwrot_nadplaty_miesiecy_zlozenia"
+#: Termin zapłaty po doręczeniu decyzji, do którego wraca termin raty po jej niezapłaceniu
+#: (art. 47 § 1 OP, art. 49 § 2 OP).
+ZAPLATA_DNI_OD_DORECZENIA = "zaplata_dni_od_doreczenia"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
 VAT_PREZENT_LIMIT_JEDNOSTKOWY = "vat_prezent_limit_jednostkowy"
@@ -3935,6 +3950,55 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1997/926", "art. 70 § 1"),),
     ),
     Regula(
+        klucz=PRZEDAWNIENIE_SKLADEK_LAT,
+        wartosc=Decimal("5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_INFORMACYJNY,
+        zrodlo=(
+            "ustawa o systemie ubezpieczeń społecznych, tekst jednolity Dz.U. 2026 poz. 1474 (ELI DU/1998/887), "
+            "art. 24 ust. 4: należności z tytułu składek przedawniają się po 5 latach od dnia, w którym stały się wymagalne."
+        ),
+        podstawy=(Podstawa("DU/1998/887", "art. 24 ust. 4"),),
+    ),
+    Regula(
+        klucz=ZWROT_NADPLATY_MIESIECY_KOREKTA,
+        wartosc=Decimal("2"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_INFORMACYJNY,
+        zrodlo=(
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 77 § 1 pkt 6 lit. a: "
+            "nadpłata z skorygowanej deklaracji po terminie podlega zwrotowi w 2 miesiące od jej złożenia, "
+            "lecz nie wcześniej niż w 3 miesiące od złożenia deklaracji."
+        ),
+        podstawy=(Podstawa("DU/1997/926", "art. 77 § 1"),),
+    ),
+    Regula(
+        klucz=ZWROT_NADPLATY_MIESIECY_ZLOZENIA,
+        wartosc=Decimal("3"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_INFORMACYJNY,
+        zrodlo=(
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 77 § 1 pkt 6 lit. a "
+            "(dolna granica) i § 2 pkt 3 (korekta złożona przed upływem terminu na deklarację): 3 miesiące."
+        ),
+        podstawy=(Podstawa("DU/1997/926", "art. 77 § 2"),),
+    ),
+    Regula(
+        klucz=ZAPLATA_DNI_OD_DORECZENIA,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_INFORMACYJNY,
+        zrodlo=(
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 47 § 1: "
+            "termin płatności wynosi 14 dni od dnia doręczenia decyzji ustalającej wysokość zobowiązania."
+        ),
+        podstawy=(Podstawa("DU/1997/926", "art. 47 § 1"),),
+    ),
+    Regula(
         klucz=PCC_UMOWA_SPOLKI_STAWKA,
         wartosc=Decimal("0.005"),
         obowiazuje_od=date(2001, 1, 1),
@@ -4489,6 +4553,17 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_PLACE,
         zrodlo="art. 31 ust. 3 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 81,5 % podstawy wymiaru przy wniosku z art. 30a.",
         podstawy=(Podstawa("DU/1999/636", "art. 31 ust. 3"),),
+    ),
+    # Art. 36 ust. 1 ustawy o emeryturach pomostowych: stopa składki na FEP 1,5 % podstawy wymiaru. Jednostka nie
+    # zmieniła się w nagłówku t.j. do 2027 r. (jedyna zmiana DU/2024/1243 wchodzi w życie 1.01.2025 i jest już w tekście).
+    Regula(
+        klucz=FEP_STAWKA,
+        wartosc=Decimal("0.015"),
+        obowiazuje_od=date(2009, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696, sprawdzono 2026): 1,5 % podstawy wymiaru składki na FEP.",
+        podstawy=(Podstawa("DU/2008/1656", "art. 36 ust. 1"),),
     ),
     # Art. 35 ust. 1 ustawy zasiłkowej: miesięczny zasiłek opiekuńczy wynosi 80 % podstawy wymiaru.
     Regula(
@@ -5077,6 +5152,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). Na 2027 r. — "
         "jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
     ),
+    FEP_STAWKA: (
+        "art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696): 1,5 % podstawy wymiaru "
+        "składki na FEP; podstawa z art. 36 ust. 2-3 to podstawa emerytalna i rentowa po limicie z art. 19 ust. 1 "
+        "ustawy o systemie ubezpieczeń społecznych. Płatnik finansuje składkę w całości (art. 36 ust. 4)."
+    ),
     FGSP_STAWKA: (
         "art. 27 ustawy budżetowej na dany rok na podstawie art. 29 ust. 2 "
         "ustawy o ochronie roszczeń pracowniczych w razie niewypłacalności "
@@ -5231,6 +5311,23 @@ GDZIE_SZUKAC: dict[str, str] = {
     PRZEDAWNIENIE_ZOBOWIAZANIA_LAT: (
         "art. 70 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
         "zobowiązanie przedawnia się po 5 latach od końca roku, w którym upłynął termin płatności"
+    ),
+    PRZEDAWNIENIE_SKLADEK_LAT: (
+        "art. 24 ust. 4 ustawy o systemie ubezpieczeń społecznych (tekst jednolity Dz.U. 2026 poz. 1474): "
+        "należności z tytułu składek przedawniają się po 5 latach od dnia, w którym stały się wymagalne"
+    ),
+    ZWROT_NADPLATY_MIESIECY_KOREKTA: (
+        "art. 77 § 1 pkt 6 lit. a ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "nadpłata z korekty po terminie na deklarację podlega zwrotowi w 2 miesiące od złożenia korekty, "
+        "nie wcześniej niż 3 miesiące od złożenia deklaracji"
+    ),
+    ZWROT_NADPLATY_MIESIECY_ZLOZENIA: (
+        "art. 77 § 1 pkt 6 lit. a i § 2 pkt 3 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "3 miesiące od złożenia deklaracji (dolna granica) albo od skorygowania przed terminem na deklarację"
+    ),
+    ZAPLATA_DNI_OD_DORECZENIA: (
+        "art. 47 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "termin płatności wynosi 14 dni od dnia doręczenia decyzji"
     ),
     ODSETKI_ZA_ZWLOKE_STAWKA: (
         "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
