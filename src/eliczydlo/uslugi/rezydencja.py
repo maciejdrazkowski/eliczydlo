@@ -45,6 +45,8 @@ class Rezydencja:
     kraj: str
     cert_data: date | None
     cert_wazny_do: date | None
+    #: Osoba z kartoteki płacowej, której wypłaty idą z umowy zlecenia albo dzieła (`None` bez takiej wypłaty).
+    ubezpieczony_id: int | None = None
 
     @property
     def nierezydent(self) -> bool:
@@ -132,13 +134,19 @@ def ustaw(
     kraj: str,
     cert_data: date | None = None,
     cert_wazny_do: date | None = None,
+    ubezpieczony_id: int | None = None,
 ) -> Rezydencja:
     """Zapisuje albo zmienia rezydencję odbiorcy. Odmowa przed zapisem: zła osoba, kraj spoza listy,
-    certyfikat bez pary dat, certyfikat dla Polski albo ważność przed wystawieniem."""
+    certyfikat bez pary dat, certyfikat dla Polski, ważność przed wystawieniem albo powiązanie z osobą
+    z kartoteki, która nie istnieje, nie jest fizyczna albo ma już wpis pod inną nazwą.
+    Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania: wpis zmienia kraj i certyfikat, nie kartotekę."""
     wymagaj_spolki_wspolnika(cfg)
     odbiorca_n = _odbiorca(odbiorca)
     osoba_n = _osoba(osoba)
     kraj_n = _kraj(kraj)
+    powiazany = ubezpieczony_id if ubezpieczony_id is not None else _powiazanie_odbiorcy(conn, odbiorca_n)
+    if powiazany is not None:
+        _sprawdz_powiazanie_z_kartoteka(conn, odbiorca_n, osoba_n, powiazany)
     if (cert_data is None) != (cert_wazny_do is None):
         raise NieprawidloweDaneError(
             "Certyfikat rezydencji ma dwie daty: wystawienia i ważności do. Podaj obie albo żadnej.",
@@ -156,24 +164,20 @@ def ustaw(
                 f"{cert_data.isoformat()}.",
                 kod="rezydencja.certyfikat_daty",
             )
-    rezydencja = Rezydencja(
-        odbiorca=odbiorca_n,
-        osoba=osoba_n,
-        kraj=kraj_n,
-        cert_data=cert_data,
-        cert_wazny_do=cert_wazny_do,
-    )
-
     with operacja(conn, kontekst), transakcja(conn):
+        # Powiązanie z kartoteką zostaje, gdy kolejny wpis go nie podaje: zmiana kraju nie może po cichu
+        # odciąć wypłat z umowy od rezydencji.
         conn.execute(
             """
-            INSERT INTO rezydencja_odbiorcy (odbiorca, osoba, kraj, cert_data, cert_wazny_do)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO rezydencja_odbiorcy
+                (odbiorca, osoba, kraj, cert_data, cert_wazny_do, ubezpieczony_id)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (odbiorca) DO UPDATE SET
                 osoba = excluded.osoba,
                 kraj = excluded.kraj,
                 cert_data = excluded.cert_data,
-                cert_wazny_do = excluded.cert_wazny_do
+                cert_wazny_do = excluded.cert_wazny_do,
+                ubezpieczony_id = COALESCE(excluded.ubezpieczony_id, rezydencja_odbiorcy.ubezpieczony_id)
             """,
             (
                 odbiorca_n,
@@ -181,7 +185,15 @@ def ustaw(
                 kraj_n,
                 None if cert_data is None else cert_data.isoformat(),
                 None if cert_wazny_do is None else cert_wazny_do.isoformat(),
+                ubezpieczony_id,
             ),
+        )
+        zapisana = _z_wiersza(
+            tuple(
+                conn.execute(
+                    f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy WHERE odbiorca = ?", (odbiorca_n,)
+                ).fetchone()
+            )
         )
         dziennik.zapisz(
             conn,
@@ -194,28 +206,69 @@ def ustaw(
                 "kraj": kraj_n,
                 "cert_data": None if cert_data is None else cert_data.isoformat(),
                 "cert_wazny_do": None if cert_wazny_do is None else cert_wazny_do.isoformat(),
+                "ubezpieczony_id": zapisana.ubezpieczony_id,
             },
         )
-    return rezydencja
+    return zapisana
+
+
+def _powiazanie_odbiorcy(conn: sqlite3.Connection, odbiorca: str) -> int | None:
+    wiersz = conn.execute("SELECT ubezpieczony_id FROM rezydencja_odbiorcy WHERE odbiorca = ?", (odbiorca,)).fetchone()
+    return None if wiersz is None or wiersz[0] is None else int(wiersz[0])
+
+
+def _sprawdz_powiazanie_z_kartoteka(conn: sqlite3.Connection, odbiorca: str, osoba: str, ubezpieczony_id: int) -> None:
+    """Kartoteka płacowa ma osoby fizyczne, a jedna osoba ma jeden wpis rezydencji: wpis z inną nazwą
+    dla tej samej osoby to odmowa, a nie drugi wiersz."""
+    if osoba != "fizyczna":
+        raise NieprawidloweDaneError(
+            "Osoba z kartoteki płacowej jest osobą fizyczną: wpisz ją jako fizyczną (IFT-1R), a nie prawną.",
+            kod="rezydencja.ubezpieczony_osoba",
+        )
+    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma osoby z kartoteki płacowej o numerze {ubezpieczony_id}.",
+            kod="rezydencja.ubezpieczony_brak",
+        )
+    inny = conn.execute(
+        "SELECT odbiorca FROM rezydencja_odbiorcy WHERE ubezpieczony_id = ? AND odbiorca <> ?",
+        (ubezpieczony_id, odbiorca),
+    ).fetchone()
+    if inny is not None:
+        raise NieprawidloweDaneError(
+            f"Ta osoba z kartoteki ma już rezydencję pod nazwą {inny[0]!r}. Jedna osoba ma jeden wpis: "
+            "zmień tamten wpis albo wpisz tę rezydencję pod tą samą nazwą.",
+            kod="rezydencja.ubezpieczony_zajety",
+        )
 
 
 def _z_wiersza(wiersz: tuple[object, ...]) -> Rezydencja:
-    cert_data, cert_wazny_do = wiersz[3], wiersz[4]
+    cert_data, cert_wazny_do, ubezpieczony_id = wiersz[3], wiersz[4], wiersz[5]
     return Rezydencja(
         odbiorca=str(wiersz[0]),
         osoba=str(wiersz[1]),
         kraj=str(wiersz[2]),
         cert_data=None if cert_data is None else date.fromisoformat(str(cert_data)),
         cert_wazny_do=None if cert_wazny_do is None else date.fromisoformat(str(cert_wazny_do)),
+        ubezpieczony_id=None if ubezpieczony_id is None else int(str(ubezpieczony_id)),
     )
 
 
-_KOLUMNY = "odbiorca, osoba, kraj, cert_data, cert_wazny_do"
+_KOLUMNY = "odbiorca, osoba, kraj, cert_data, cert_wazny_do, ubezpieczony_id"
 
 
 def dla_odbiorcy(conn: sqlite3.Connection, odbiorca: str) -> Rezydencja | None:
     wiersz = conn.execute(
         f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy WHERE odbiorca = ?", (odbiorca.strip(),)
+    ).fetchone()
+    return None if wiersz is None else _z_wiersza(tuple(wiersz))
+
+
+def dla_ubezpieczonego(conn: sqlite3.Connection, ubezpieczony_id: int) -> Rezydencja | None:
+    """Rezydencja osoby z kartoteki płacowej. Wypłaty z umów czytają ją po numerze osoby, bo nazwa nie jest
+    jednoznaczna."""
+    wiersz = conn.execute(
+        f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy WHERE ubezpieczony_id = ?", (ubezpieczony_id,)
     ).fetchone()
     return None if wiersz is None else _z_wiersza(tuple(wiersz))
 

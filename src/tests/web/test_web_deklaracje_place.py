@@ -582,6 +582,24 @@ def test_rezydencja_nierezydenta_zapisuje_wiersz_i_pokazuje_ift_w_zestawieniu(kl
     assert "kwota 10000 zł" in widoczny and "podatek 1900 zł" in widoczny
 
 
+@pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_rezydencja_odrzuca_numer_kartoteki_bez_liczby(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/rezydencja/zapisz",
+        odbiorca="Wspólnik Drugi",
+        osoba="fizyczna",
+        kraj="DE",
+        ubezpieczony="trzy",
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert "numer osoby z kartoteki" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM rezydencja_odbiorcy") == [(0,)]
+
+
 @pytest.mark.parametrize("sciezka, pola, tabela", _WSPOLNIK_U_JDG)
 def test_wspolnik_u_jdg_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia, sciezka, pola, tabela):
     odp = _post(klient, csrf_sesji, sciezka, **pola)

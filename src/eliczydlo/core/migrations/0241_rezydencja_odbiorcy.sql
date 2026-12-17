@@ -3,6 +3,11 @@
 -- `odsetki_wspolnika.wspolnik`. Odbiorca bez wiersza nie ma rezydencji i nie jest zgadywany:
 -- wypłata zapisuje się normalnie i trafia do skrzynki jako pytanie.
 --
+-- `ubezpieczony_id` wiąże wiersz z osobą z kartoteki płacowej, której wypłaty idą z umowy
+-- zlecenia albo dzieła. Nazwa nie wystarcza: dwie osoby mogą mieć to samo imię i nazwisko.
+-- Jedna osoba ma co najwyżej jeden wiersz (indeks unikalny niżej). Osoba z kartoteki to osoba
+-- fizyczna, więc przy innej osobie CHECK odmawia.
+--
 -- `osoba` rozstrzyga formularz przy nierezydencie: fizyczna to IFT-1R (art. 42 ust. 2 pkt 2 PIT),
 -- prawna to IFT-2R (CIT). `kraj` to kod ISO 3166-1 alfa-2 wpisany przez człowieka, bez wartości
 -- domyślnej. Certyfikat rezydencji to data wystawienia i ważność do; dotyczy tylko kraju innego
@@ -18,13 +23,18 @@ CREATE TABLE IF NOT EXISTS rezydencja_odbiorcy (
     cert_wazny_do TEXT
         CHECK (cert_wazny_do IS NULL OR cert_wazny_do GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')
         CHECK (cert_wazny_do IS NULL OR date(cert_wazny_do) IS cert_wazny_do),
+    ubezpieczony_id INTEGER REFERENCES ubezpieczony (id),
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     entity_id TEXT NOT NULL DEFAULT '',
     -- Certyfikat występuje razem albo wcale, nie wcześniej niż wystawiony.
     CHECK ((cert_data IS NULL) = (cert_wazny_do IS NULL)),
     CHECK (cert_data IS NULL OR cert_wazny_do >= cert_data),
-    CHECK (kraj <> 'PL' OR cert_data IS NULL)
+    CHECK (kraj <> 'PL' OR cert_data IS NULL),
+    CHECK (ubezpieczony_id IS NULL OR osoba = 'fizyczna')
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rezydencja_odbiorcy_ubezpieczony
+    ON rezydencja_odbiorcy (ubezpieczony_id) WHERE ubezpieczony_id IS NOT NULL;
 
 CREATE TRIGGER IF NOT EXISTS trg_rezydencja_odbiorcy_entity_id
 AFTER INSERT ON rezydencja_odbiorcy

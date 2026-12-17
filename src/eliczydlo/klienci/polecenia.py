@@ -5788,9 +5788,11 @@ def zapisz_rezydencje_odbiorcy(
     kraj: str,
     cert_data: date | None = None,
     cert_wazny_do: date | None = None,
+    ubezpieczony_id: int | None = None,
 ) -> uslugi_rezydencja.Rezydencja:
     """Rezydencja podatkowa odbiorcy wypłat (wspólnik, kontrahent): kraj ISO i certyfikat. Program nie
-    zgaduje kraju, więc wpisuje go człowiek. `cfg` jak przy dywidendzie."""
+    zgaduje kraju, więc wpisuje go człowiek. `ubezpieczony_id` łączy wpis z osobą z kartoteki płacowej, której
+    wypłaty idą z umowy zlecenia albo dzieła. `cfg` jak przy dywidendzie."""
     return uslugi_rezydencja.ustaw(
         cfg,
         conn,
@@ -5800,6 +5802,7 @@ def zapisz_rezydencje_odbiorcy(
         kraj=kraj,
         cert_data=cert_data,
         cert_wazny_do=cert_wazny_do,
+        ubezpieczony_id=ubezpieczony_id,
     )
 
 

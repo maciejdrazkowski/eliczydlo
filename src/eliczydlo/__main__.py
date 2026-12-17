@@ -12255,6 +12255,8 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
         f"podatek 19 % {wynik.pit} zł, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
         f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
     )
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     return 0
 
 
@@ -12977,15 +12979,17 @@ def _polecenie_place_rezydencja_ustaw(args: argparse.Namespace) -> int:
             kraj=args.kraj,
             cert_data=args.certyfikat_data,
             cert_wazny_do=args.certyfikat_wazny_do,
+            ubezpieczony_id=args.ubezpieczony,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
+    powiazanie = "" if rezydencja.ubezpieczony_id is None else f", osoba z kartoteki nr {rezydencja.ubezpieczony_id}"
     print(
         f"Rezydencja odbiorcy {rezydencja.odbiorca} zapisana: osoba {rezydencja.osoba}, kraj {rezydencja.kraj}, "
-        f"{uslugi_rezydencja.opis_certyfikatu(rezydencja)}."
+        f"{uslugi_rezydencja.opis_certyfikatu(rezydencja)}{powiazanie}."
     )
     return 0
 
@@ -13005,7 +13009,8 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
         print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
         return 0
     for r in wiersze:
-        print(f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {uslugi_rezydencja.opis_certyfikatu(r)}")
+        powiazanie = "" if r.ubezpieczony_id is None else f"  kartoteka nr {r.ubezpieczony_id}"
+        print(f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {uslugi_rezydencja.opis_certyfikatu(r)}{powiazanie}")
     return 0
 
 
@@ -18515,6 +18520,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_rezydencja_ustaw.add_argument("--kraj", required=True, metavar="ISO", help="kod ISO, np. PL albo DE")
     place_rezydencja_ustaw.add_argument("--certyfikat-data", type=date.fromisoformat, metavar="RRRR-MM-DD")
     place_rezydencja_ustaw.add_argument("--certyfikat-wazny-do", type=date.fromisoformat, metavar="RRRR-MM-DD")
+    place_rezydencja_ustaw.add_argument(
+        "--ubezpieczony",
+        type=int,
+        metavar="ID",
+        help="numer osoby z kartoteki płacowej, której wypłaty idą z umowy zlecenia albo dzieła",
+    )
     place_rezydencja_sub.add_parser("lista", help="rezydencje wpisane dla odbiorców wypłat")
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",

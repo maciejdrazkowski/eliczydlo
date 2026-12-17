@@ -2081,28 +2081,32 @@ def _pozycje_terminow(
 
 
 def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """IFT za poprzedni rok, z wypłat dochodów wspólników. Nierezydent osoba fizyczna: IFT-1R do końca lutego
-    (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R, termin i wzór potwierdza człowiek. Wypłaty bez
-    wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji."""
+    """IFT za poprzedni rok, z wypłat wspólników i umów zlecenia albo dzieła. Nierezydent osoba fizyczna: IFT-1R
+    do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R do końca marca roku następnego
+    (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny, więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
+    Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     rok = dzisiaj.year - 1
     koniec_lutego = date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
-    termin = najblizsze(
+    termin_1r = najblizsze(
         dzisiaj,
         reguly_cykliczne=(),
         terminy_jednorazowe=((koniec_lutego, "IFT-1R za poprzedni rok"),),
     )
-    if not termin:
-        return ()
+    termin_2r = najblizsze(
+        dzisiaj,
+        reguly_cykliczne=(),
+        terminy_jednorazowe=((date(dzisiaj.year, 3, 31), "IFT-2R za poprzedni rok"),),
+    )
     zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
     pozycje: list[PozycjaSkrzynki] = []
-    if zestawienie.ift1r:
-        pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin[0].data, dzisiaj))
-    if zestawienie.ift2r:
-        pozycje.append(_pozycja_ift2r_nierezydent(zestawienie.ift2r, rok, dzisiaj))
-    if zestawienie.bez_rezydencji:
-        pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin[0].data, dzisiaj))
+    if zestawienie.ift1r and termin_1r:
+        pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin_1r[0].data, dzisiaj))
+    if zestawienie.ift2r and termin_2r:
+        pozycje.append(_pozycja_ift2r_nierezydent(zestawienie.ift2r, rok, termin_2r[0].data, dzisiaj))
+    if zestawienie.bez_rezydencji and termin_1r:
+        pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r[0].data, dzisiaj))
     return tuple(pozycje)
 
 
@@ -2141,29 +2145,29 @@ def _pozycja_ift1r_nierezydent(
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),
         zrodlo="Podatki",
-        cel_nawigacji="Dywidendy i odsetki wspólników",
+        cel_nawigacji="Wypłaty wspólników i z umów",
         naprawa=f"python -m eliczydlo place ift1r zestawienie --rok {rok}",
     )
 
 
 def _pozycja_ift2r_nierezydent(
-    wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, dzisiaj: date
+    wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
 ) -> PozycjaSkrzynki:
     kwota, pit = _kwoty_wyplat(wyplaty)
     return PozycjaSkrzynki(
         identyfikator=f"placowe:ift2r:{rok}:nierezydent",
-        kategoria="Do decyzji",
+        kategoria="Terminy",
         waga="Wysoki",
         tytul=f"IFT-2R za {rok}: wypłaty dla nierezydenta osoby prawnej",
         zdanie=(
             f"W {rok} r. było {len(wyplaty)} wypłat dla nierezydentów (osoby prawne) na kwotę {kwota} zł, "
-            f"podatek {pit} zł. Program nie wypełnia IFT-2R i nie ustala jego terminu: termin i wzór potwierdź "
-            "ze wzoru na crd.gov.pl przed złożeniem." + _zdanie_certyfikatow(wyplaty, dzisiaj)
+            f"podatek {pit} zł. Złóż IFT-2R (art. 26 ust. 3 pkt 2 i ust. 3a CIT) i przepisz kwoty z zestawienia; "
+            "program nie wypełnia wzoru tej deklaracji." + _zdanie_certyfikatow(wyplaty, dzisiaj)
         ),
-        termin=None,
-        termin_tekst="",
+        termin=termin,
+        termin_tekst=_termin_tekst(termin, dzisiaj),
         zrodlo="Podatki",
-        cel_nawigacji="Dywidendy i odsetki wspólników",
+        cel_nawigacji="Wypłaty wspólników i z umów",
         naprawa=f"python -m eliczydlo place ift1r zestawienie --rok {rok}",
     )
 
@@ -2185,7 +2189,7 @@ def _pozycja_ift_bez_rezydencji(
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),
         zrodlo="Podatki",
-        cel_nawigacji="Dywidendy i odsetki wspólników",
+        cel_nawigacji="Wypłaty wspólników i z umów",
         naprawa=f"python -m eliczydlo place ift1r zestawienie --rok {rok}",
     )
 

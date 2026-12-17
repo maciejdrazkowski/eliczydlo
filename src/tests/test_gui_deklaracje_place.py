@@ -503,7 +503,7 @@ def test_rezydencja_odbiorcy_w_oknie_zapisuje_wiersz_i_zestawienie_ift(qtbot, wa
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
     ekran._pole_rok.setText("2026")
-    odpowiedzi = iter(["Wspólnik Pierwszy", "de", "", ""])
+    odpowiedzi = iter(["Wspólnik Pierwszy", "de", "", "", ""])
     monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("fizyczna", True))
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
 
@@ -522,6 +522,28 @@ def test_rezydencja_odbiorcy_w_oknie_zapisuje_wiersz_i_zestawienie_ift(qtbot, wa
     _czekaj(qtbot, ekran)
 
     assert "nie ma wypłat" in ekran._werdykt_wyniku.text()
+
+
+def test_rezydencja_odbiorcy_w_oknie_odrzuca_numer_kartoteki_bez_liczby(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(["Wspólnik Pierwszy", "de", "", "", "trzy"])
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("fizyczna", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst)
+    )
+
+    ekran._rezydencja_odbiorcy()
+
+    assert ostrzezenia == ["Popraw pole: numer osoby z kartoteki to liczba, np. 3"]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT count(*) FROM rezydencja_odbiorcy").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_wpis_pit8ar_w_oknie_zapisuje_kwote_w_bazie(qtbot, watek, monkeypatch):

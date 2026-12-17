@@ -403,9 +403,11 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _pokaz_odsetki(self, wynik: WynikOdsetek) -> None:
+        ostrzezenia = "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         self._werdykt_wyniku.setText(
             f"Zapisano odsetki od pożyczki wspólnika: podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+            f"{ostrzezenia}"
         )
 
     def _pokaz_pozyczke(self, wynik: WynikPozyczkiWspolnika) -> None:
@@ -805,6 +807,7 @@ class EkranDeklaracjePlace(QWidget):
             ("Kraj rezydencji podatkowej (kod ISO, np. PL albo DE):", "kraj"),
             ("Certyfikat rezydencji: data wystawienia (RRRR-MM-DD; pusty = brak):", "cert_data"),
             ("Certyfikat rezydencji: ważny do (RRRR-MM-DD; pusty = brak):", "cert_wazny_do"),
+            ("Numer osoby z kartoteki płacowej, jeśli wypłaty idą z umowy (pusty = brak):", "ubezpieczony_id"),
         )
         wpisane: dict[str, str] = {}
         for etykieta, klucz in pola:
@@ -821,6 +824,10 @@ class EkranDeklaracjePlace(QWidget):
             cert_wazny_do = (
                 None if not wpisane["cert_wazny_do"].strip() else date.fromisoformat(wpisane["cert_wazny_do"].strip())
             )
+            ubezpieczony_tekst = wpisane["ubezpieczony_id"].strip()
+            if ubezpieczony_tekst and not ubezpieczony_tekst.isdigit():
+                raise ValueError("numer osoby z kartoteki to liczba, np. 3")
+            ubezpieczony_id = int(ubezpieczony_tekst) if ubezpieczony_tekst else None
         except ValueError as blad:
             QMessageBox.warning(self, "Rezydencja odbiorcy", f"Popraw pole: {blad}")
             return
@@ -835,6 +842,7 @@ class EkranDeklaracjePlace(QWidget):
             kraj=wpisane["kraj"],
             cert_data=cert_data,
             cert_wazny_do=cert_wazny_do,
+            ubezpieczony_id=ubezpieczony_id,
         )
 
     def _zestawienie_ift(self) -> None:

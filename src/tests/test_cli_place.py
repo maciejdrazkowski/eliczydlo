@@ -767,3 +767,22 @@ def test_rezydencja_nierezydenta_przez_cli_daje_ift1r_z_certyfikatem(repo, monke
     assert "Wypłaty bez wpisanej rezydencji" not in wyjscie
     assert _uruchom(repo, "place", "rezydencja", "lista") == 0
     assert "Jan Nierezydent  osoba fizyczna  kraj DE" in capsys.readouterr().out
+
+
+def test_rezydencja_z_numerem_kartoteki_przez_cli(repo, monkeypatch, capsys):
+    """`place rezydencja ustaw --ubezpieczony` wiąże wpis z osobą z kartoteki, bo nazwa nie jest jednoznaczna.
+    Numer, którego nie ma w kartotece, to odmowa bez zapisu."""
+    _pracownicy(repo, monkeypatch, 1)
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "place", "rezydencja", "ustaw", "--odbiorca", "Pracownik1 Testowy", "--osoba", "fizyczna",
+        "--kraj", "DE", "--ubezpieczony", "99",
+    ) == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _uruchom(
+        repo, "place", "rezydencja", "ustaw", "--odbiorca", "Pracownik1 Testowy", "--osoba", "fizyczna",
+        "--kraj", "DE", "--ubezpieczony", "1",
+    ) == 0
+    assert "osoba z kartoteki nr 1" in capsys.readouterr().out
+    assert _uruchom(repo, "place", "rezydencja", "lista") == 0
+    assert "kartoteka nr 1" in capsys.readouterr().out

@@ -135,6 +135,7 @@
     {{ pole("kraj", "Kraj rezydencji", podpowiedz="kod ISO, np. PL, DE", prefiks="rez-") }}
     {{ pole("cert_data", "Certyfikat: data wystawienia", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
     {{ pole("cert_wazny_do", "Certyfikat: ważny do", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
+    {{ pole("ubezpieczony", "Numer osoby z kartoteki płacowej", podpowiedz="tylko gdy wypłaty idą z umowy zlecenia albo dzieła", wymagane=False, prefiks="rez-") }}
   {% endcall %}
   {% if ift_linie %}
   <h4>Zestawienie IFT za {{ rok }} r.</h4>

@@ -2,7 +2,9 @@
 
 Liczby policzone ręcznie z przepisów. Dywidenda 10 000 zł, PIT 19 % = 1 900 zł (art. 30a ust. 1 pkt 4 PIT).
 IFT-1R za 2026 r. do końca lutego 2027 r.; 28.02.2027 r. to niedziela, więc termin przypada 1.03.2027 r.
-(art. 12 § 5 Ordynacji podatkowej, zgodnie z terminarzem programu). Osoba prawna: IFT-2R bez terminu w programie.
+(art. 12 § 5 Ordynacji podatkowej, zgodnie z terminarzem programu). Osoba prawna: IFT-2R do 31.03.2027 r.
+(art. 26 ust. 3 pkt 2 i ust. 3a CIT). Wypłata z dzieła 3 000 zł dla osoby z CZ: ryłtzałt 20 % = 600 zł (art. 29 ust. 1 pkt 1 PIT).
+Odsetki od pożyczki 1 000 zł: 19 % = 190 zł (art. 30a ust. 1 pkt 1 PIT).
 
 Test na bazie spółki z fikstury `dwa_podmioty_jdg_i_spolka`, odmowa dla JDG na jej bazie.
 """
@@ -20,6 +22,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import ift as uslugi_ift
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
@@ -66,6 +69,8 @@ def _dywidenda(cfg, conn, **zmiany):
 
 
 DZIEN_ZESTAWIENIA = date(2027, 2, 10)
+#: Fikcyjny PESEL o poprawnej sumie kontrolnej (03231500011).
+PESEL_TESTOWY = "03231500011"
 
 
 def test_migracja_0241_odrzuca_zle_dane_w_bazie(spolka):
@@ -173,18 +178,176 @@ def test_przypadek_3_wyplata_bez_rezydencji_daje_pytanie(spolka):
     assert "place rezydencja ustaw" in pozycje[0].zdanie
 
 
-def test_nierezydent_osoba_prawna_daje_ift2r_bez_terminu(spolka):
+def test_nierezydent_osoba_prawna_daje_ift2r_z_terminem_31_marca(spolka):
+    """Dywidenda 50 000 zł dla spółki z DE w 2026 r.: podatek 19 % = 9 500 zł (art. 30a ust. 1 pkt 4 PIT).
+    IFT-2R do końca marca 2027 r. (art. 26 ust. 3a CIT), 31.03.2027 r. to środa, więc bez przesunięcia."""
     cfg, conn = spolka
-    _ustaw(cfg, conn, odbiorca="Spółka Holenderska", osoba="prawna", kraj="NL")
-    _dywidenda(cfg, conn, wspolnik="Spółka Holenderska")
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    wynik = _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+    assert wynik.pit == Decimal("9500")
 
     pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
 
     assert [p.identyfikator for p in pozycje] == ["placowe:ift2r:2026:nierezydent"]
-    assert pozycje[0].termin is None
-    assert pozycje[0].termin_tekst == ""
-    assert "nie ustala jego terminu" in pozycje[0].zdanie
-    assert "10000" in pozycje[0].zdanie
+    assert pozycje[0].termin == date(2027, 3, 31)
+    assert pozycje[0].kategoria == "Terminy"
+    assert pozycje[0].termin_tekst != ""
+    assert "art. 26 ust. 3 pkt 2 i ust. 3a CIT" in pozycje[0].zdanie
+    assert "50000" in pozycje[0].zdanie and "9500" in pozycje[0].zdanie
+    assert "termin i wzór" not in pozycje[0].zdanie
+
+
+def test_ift2r_zostaje_w_skrzynce_po_terminie_ift1r(spolka):
+    """Po 1.03.2027 r. IFT-1R przepada, ale IFT-2R ma osobny termin 31.03.2027 r."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 20))
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift2r:2026:nierezydent"]
+    assert pozycje[0].termin == date(2027, 3, 31)
+
+
+def test_odsetki_od_pozyczki_z_certyfikatem_daja_notke(spolka):
+    """Odsetki 1 000 zł od pożyczki wspólnika z DE z certyfikatem: 19 % = 190 zł (art. 30a ust. 1 pkt 1 PIT).
+    Stawkę z umowy o unikaniu podwójnego opodatkowania ustala człowiek, tak jak przy dywidendzie."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, cert_data=date(2026, 1, 10), cert_wazny_do=date(2027, 1, 9))
+
+    wynik = uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odsetki", nip=NIP_TESTOWY_SPOLKA),
+        wspolnik="Wspólnik Niemiec",
+        kwota=Decimal("1000"),
+        data_wyplaty=date(2026, 7, 15),
+    )
+
+    assert wynik.pit == Decimal("190")
+    assert any("wymaga decyzji człowieka" in tekst for tekst in wynik.ostrzezenia)
+
+
+def test_odsetki_bez_certyfikatu_nie_maja_notki(spolka):
+    cfg, conn = spolka
+    wynik = uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odsetki", nip=NIP_TESTOWY_SPOLKA),
+        wspolnik="Wspólnik bez wpisu",
+        kwota=Decimal("1000"),
+        data_wyplaty=date(2026, 7, 15),
+    )
+    assert wynik.ostrzezenia == ()
+
+
+def _umowa_dzielo(cfg, conn) -> int:
+    """Umowa o dzieło bez składek (art. 6 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych)."""
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa", nip=NIP_TESTOWY_SPOLKA),
+        imie="Ludmila",
+        nazwisko="Testova",
+        pesel=PESEL_TESTOWY,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=False,
+    )
+
+
+def _wyplac_z_listy(cfg, conn, umowa_id: int, brutto: str) -> None:
+    """Zatwierdzona lista za czerwiec 2026 r., wypłata 10.06.2026 r."""
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista", nip=NIP_TESTOWY_SPOLKA),
+        miesiac_tekst="2026-06",
+        data_wyplaty_tekst="2026-06-10",
+        numer_tekst="6/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja", nip=NIP_TESTOWY_SPOLKA),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst=brutto,
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zatwierdzenie", nip=NIP_TESTOWY_SPOLKA),
+        lista_id=lista_id,
+        dzisiaj=date(2026, 6, 10),
+    )
+
+
+def _osoba_umowy(conn, umowa_id: int) -> int:
+    return int(conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0])
+
+
+def test_dzielo_nierezydenta_z_listy_daje_wiersz_ift1r(spolka):
+    """Dzieło 3 000 zł dla osoby z CZ: ryczałt 20 % przychodu z art. 29 ust. 1 pkt 1 PIT, 3 000 × 20 % = 600 zł.
+    Ten sam ubezpieczony z PL: brak wiersza IFT."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(w.wspolnik, w.rodzaj, str(w.kwota), str(w.pit)) for w in zestawienie.ift1r] == [
+        ("Ludmila Testova", "dzielo", "3000", "600")
+    ]
+    linie = uslugi_ift.linie_zestawienia(zestawienie)
+    assert "kwota 3000 zł  podatek 600 zł" in linie[1]
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:nierezydent"]
+    assert "3000" in pozycje[0].zdanie and "600" in pozycje[0].zdanie
+
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=osoba)
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert zestawienie.ift1r == zestawienie.ift2r == zestawienie.bez_rezydencji == ()
+
+
+def test_wyplata_z_umowy_bez_rezydencji_to_pytanie_bez_podatku_jako_faktu(spolka):
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert zestawienie.ift1r == zestawienie.ift2r == ()
+    assert [w.rodzaj for w in zestawienie.bez_rezydencji] == ["dzielo"]
+    linie = uslugi_ift.linie_zestawienia(zestawienie)
+    assert "podatek 20 % przy nierezydencie 600 zł" in linie[-1]
+
+
+def test_powiazanie_z_kartoteka_odmawia_zlych_wpisow(spolka):
+    cfg, conn = spolka
+    osoba = _osoba_umowy(conn, _umowa_dzielo(cfg, conn))
+    with pytest.raises(NieprawidloweDaneError):
+        _ustaw(cfg, conn, odbiorca="Ludmila Testova", osoba="prawna", kraj="NL", ubezpieczony_id=osoba)
+    with pytest.raises(NieprawidloweDaneError):
+        _ustaw(cfg, conn, odbiorca="Ludmila Testova", ubezpieczony_id=987654)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", ubezpieczony_id=osoba)
+    with pytest.raises(NieprawidloweDaneError):
+        _ustaw(cfg, conn, odbiorca="Ludmila T.", ubezpieczony_id=osoba)
+    # Zmiana kraju bez podawania numeru nie zdejmuje powiązania z kartoteką.
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="SK")
+    wiersz = uslugi_rezydencja.dla_ubezpieczonego(conn, osoba)
+    assert wiersz is not None and (wiersz.odbiorca, wiersz.kraj) == ("Ludmila Testova", "SK")
+    with pytest.raises(NieprawidloweDaneError):
+        _ustaw(cfg, conn, odbiorca="Ludmila Testova", osoba="prawna", kraj="SK")
+    assert conn.execute("SELECT count(*) FROM rezydencja_odbiorcy").fetchone()[0] == 1
 
 
 def test_certyfikat_pokazuje_informacje_o_stawce_z_umowy(spolka):

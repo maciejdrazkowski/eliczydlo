@@ -202,6 +202,8 @@ PCC_POZYCZKA_STAWKA = "pcc_pozyczka_stawka"
 PCC_POZYCZKA_PROG_ZWOLNIENIA = "pcc_pozyczka_prog_zwolnienia"
 DYWIDENDA_PIT_STAWKA = "dywidenda_pit_stawka"
 ODSETKI_POZYCZKA_PIT_STAWKA = "odsetki_pozyczka_pit_stawka"
+#: Zlecenie i dzieło wypłacane nierezydentowi przez spółkę: ryczałt bez kosztów (art. 29 ust. 1 pkt 1 PIT).
+ART29_RYCZALT_NIEREZYDENT_STAWKA = "art29_ryczalt_nierezydent_stawka"
 #: Estoński CIT: stawka ryczałtu od podzielonego zysku i ukrytych zysków (art. 28o ust. 1).
 CIT_EST_STAWKA_MALY = "cit_est_stawka_maly"
 CIT_EST_STAWKA_POZOSTALY = "cit_est_stawka_pozostaly"
@@ -4177,6 +4179,22 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=ART29_RYCZALT_NIEREZYDENT_STAWKA,
+        wartosc=Decimal("0.20"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 29 ust. 1 pkt 1 ustawy o PIT w związku z art. 13 pkt 8 (zlecenie i dzieło od osoby "
+            "prawnej, tekst jednolity Dz.U. 2026 poz. 592): ryczałt 20 % przychodu od nierezydenta, bez kosztów "
+            "uzyskania przychodów. Sprawdzone 17.12.2026"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 29 ust. 1 pkt 1"),
+            Podstawa("DU/1991/350", "art. 13 pkt 8"),
+        ),
+    ),
+    Regula(
         klucz=PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
         wartosc=Decimal("0.003"),
         obowiazuje_od=date(2024, 1, 1),
@@ -5067,6 +5085,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ODSETKI_POZYCZKA_PIT_STAWKA: (
         "art. 30a ust. 1 pkt 1 ustawy o PIT (stawka 19 % od odsetek od pożyczki)"
+    ),
+    ART29_RYCZALT_NIEREZYDENT_STAWKA: (
+        "art. 29 ust. 1 pkt 1 ustawy o PIT (ryczałt 20 % od zlecenia i dzieła nierezydenta)"
     ),
     CIT_EST_STAWKA_MALY: "art. 28o ust. 1 pkt 1 ustawy o CIT (ryczałt 10 %)",
     CIT_EST_STAWKA_POZOSTALY: "art. 28o ust. 1 pkt 2 ustawy o CIT (ryczałt 20 %)",

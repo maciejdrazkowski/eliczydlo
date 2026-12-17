@@ -61,7 +61,7 @@ class WynikDywidendy:
 
 @dataclass(frozen=True)
 class WynikOdsetek:
-    """Zapisane odsetki od pożyczki wspólnika: podatek i termin wpłaty."""
+    """Zapisane odsetki od pożyczki wspólnika: podatek, termin wpłaty i ostrzeżenia dla wpisującego."""
 
     id: int
     wspolnik: str
@@ -70,6 +70,7 @@ class WynikOdsetek:
     termin_wplaty: date
     termin_pit8ar: date
     wiersz: pit8ar.WierszPit8ar
+    ostrzezenia: tuple[str, ...] = ()
 
 
 def _grosze(kwota: Decimal) -> int:
@@ -381,6 +382,12 @@ def zapisz_odsetki_wspolnika(
     wiersz = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
     termin = terminarz_model.termin_zryczaltowanego_podatku(data_wyplaty).data
     termin_8ar = _termin_pit8ar(data_wyplaty.year)
+    ostrzezenia: tuple[str, ...] = ()
+    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
+    if rezydencja is not None:
+        tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, data_wyplaty)
+        if tekst is not None:
+            ostrzezenia = (tekst,)
 
     with operacja(conn, kontekst), transakcja(conn):
         cur = conn.execute(
@@ -412,6 +419,7 @@ def zapisz_odsetki_wspolnika(
         termin_wplaty=termin,
         termin_pit8ar=termin_8ar,
         wiersz=wiersz,
+        ostrzezenia=ostrzezenia,
     )
 
 

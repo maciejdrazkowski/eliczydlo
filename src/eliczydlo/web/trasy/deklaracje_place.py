@@ -56,6 +56,15 @@ def _data_albo_brak(tekst: str, nazwa: str) -> date | None:
         raise ValueError(f"Pole „{nazwa}”: podaj datę RRRR-MM-DD, np. 2027-07-15.") from e
 
 
+def _numer_albo_brak(tekst: str, nazwa: str) -> int | None:
+    """Numer osoby z kartoteki albo brak (pusty tekst); tekst, który nie jest liczbą, to odmowa z nazwą pola."""
+    if not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise ValueError(f"Pole „{nazwa}”: podaj numer osoby z kartoteki, np. 3.")
+    return int(tekst.strip())
+
+
 def _data_wymagana(tekst: str, nazwa: str) -> date:
     data = _data_albo_brak(tekst, nazwa)
     if data is None:
@@ -564,6 +573,7 @@ def zapisz_rezydencje_odbiorcy(
     kraj: str = Form(""),
     cert_data: str = Form(""),
     cert_wazny_do: str = Form(""),
+    ubezpieczony: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"odbiorca": odbiorca, "kraj": kraj})
@@ -576,6 +586,7 @@ def zapisz_rezydencje_odbiorcy(
             kraj=kraj,
             cert_data=_data_albo_brak(cert_data, "certyfikat: data wystawienia"),
             cert_wazny_do=_data_albo_brak(cert_wazny_do, "certyfikat: ważny do"),
+            ubezpieczony_id=_numer_albo_brak(ubezpieczony, "osoba z kartoteki"),
         )
         return f"Zapisano rezydencję odbiorcy {wynik.odbiorca}: osoba {wynik.osoba}, kraj {wynik.kraj}."
 
@@ -611,6 +622,7 @@ def zapisz_odsetki_wspolnika(
         return (
             f"Zapisano odsetki od pożyczki wspólnika: podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+            + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         )
 
     return uruchom(
