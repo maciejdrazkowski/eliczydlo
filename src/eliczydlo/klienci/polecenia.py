@@ -153,6 +153,7 @@ from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import pit37 as podatki_pit37
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36_ulgi, pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
@@ -199,6 +200,7 @@ from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+from eliczydlo.uslugi import postepowania as uslugi_postepowania
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
@@ -3045,6 +3047,79 @@ def ustaw_podmiot_powiazany_kontrahenta(
         identyfikator=identyfikator,
         podmiot_powiazany=podmiot_powiazany,
     )
+
+
+def zapisz_postepowanie_podatkowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    organ: str,
+    podatek: str,
+    okres_od: str,
+    okres_do: str,
+    data_wszczecia: str,
+) -> int:
+    """„+ Kontrola albo postępowanie” (ekran profili podatkowych, strona): ta sama funkcja co
+    CLI `podatki postepowanie dodaj`, `uslugi.postepowania.dodaj`. Zwraca id wpisu; odmowa
+    przychodzi jako wyjątek z komunikatem dla użytkownika."""
+    return uslugi_postepowania.dodaj(
+        conn,
+        kontekst,
+        rodzaj=rodzaj,
+        organ=organ,
+        podatek=podatek,
+        okres_od=okres_od,
+        okres_do=okres_do,
+        data_wszczecia=data_wszczecia,
+    )
+
+
+def zakoncz_postepowanie_podatkowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_zakonczenia: str,
+    decyzja: bool,
+) -> None:
+    """„Zakończ kontrolę albo postępowanie” (ekran profili podatkowych, strona): ta sama funkcja
+    co CLI `podatki postepowanie zakoncz`, `uslugi.postepowania.zakoncz`."""
+    uslugi_postepowania.zakoncz(
+        conn,
+        kontekst,
+        wpis_id=wpis_id,
+        data_zakonczenia=data_zakonczenia,
+        decyzja=decyzja,
+    )
+
+
+def zapisz_doreczenie_postepowania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_doreczenia: str,
+) -> None:
+    """„Wpisz doręczenie zawiadomienia” (ekran profili podatkowych, strona): ta sama funkcja co
+    CLI `podatki postepowanie doreczenie`, `uslugi.postepowania.zapisz_doreczenie`."""
+    uslugi_postepowania.zapisz_doreczenie(
+        conn,
+        kontekst,
+        wpis_id=wpis_id,
+        data_doreczenia=data_doreczenia,
+    )
+
+
+def lista_postepowan_podatkowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[podatki_postepowania.Wpis, ...]:
+    """Rejestr kontroli i postępowań (ekran, strona i CLI `podatki postepowanie lista`): ta sama
+    usługa, czysty odczyt. `kontekst` przychodzi od wątku roboczego razem z każdym poleceniem."""
+    return tuple(uslugi_postepowania.lista(conn))
 
 
 def pobierz_historie_profilu_podatkowego(

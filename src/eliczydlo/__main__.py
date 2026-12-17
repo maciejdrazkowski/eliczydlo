@@ -2845,6 +2845,60 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
     return None if wartosc is None else wartosc == "tak"
 
 
+def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
+    """`podatki postepowanie dodaj|zakoncz|doreczenie|lista`: rejestr kontroli i postępowań podatkowych
+    (art. 81b Ordynacji). Wpisuje człowiek, bo program nie zna kontroli urzędu. Gdy wpis
+    zawiesza prawo do korekty, generator JPK i zeznania odmawia z komunikatem przed plikiem.
+    Ta sama usługa co okno i strona (`klienci.polecenia`)."""
+    from eliczydlo.uslugi import postepowania as uslugi_postepowania
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.postepowanie_polecenie == "dodaj":
+            id_nowy = uslugi_postepowania.dodaj(
+                conn,
+                _kontekst(cfg, "podatki postepowanie dodaj"),
+                rodzaj=args.rodzaj,
+                organ=args.organ,
+                podatek=args.podatek,
+                okres_od=args.okres_od,
+                okres_do=args.okres_do,
+                data_wszczecia=args.data_wszczecia,
+            )
+            print(f"Zapisano kontrolę albo postępowanie nr {id_nowy}.")
+        elif args.postepowanie_polecenie == "zakoncz":
+            uslugi_postepowania.zakoncz(
+                conn,
+                _kontekst(cfg, f"podatki postepowanie zakoncz {args.id}"),
+                wpis_id=args.id,
+                data_zakonczenia=args.data_zakonczenia,
+                decyzja=args.decyzja == "tak",
+            )
+            print(f"Zakończono wpis nr {args.id} z dnia {args.data_zakonczenia}.")
+        elif args.postepowanie_polecenie == "doreczenie":
+            uslugi_postepowania.zapisz_doreczenie(
+                conn,
+                _kontekst(cfg, f"podatki postepowanie doreczenie {args.id}"),
+                wpis_id=args.id,
+                data_doreczenia=args.data,
+            )
+            print(f"Zapisano doręczenie zawiadomienia dla wpisu nr {args.id} z dnia {args.data}.")
+        else:
+            for w in uslugi_postepowania.lista(conn):
+                koniec = w.data_zakonczenia.isoformat() if w.data_zakonczenia else "trwa"
+                print(
+                    f"{w.id}: {w.rodzaj}, {w.podatek}, {w.organ}, okresy {w.okres_od} do {w.okres_do}, "
+                    f"wszczęcie {w.data_wszczecia.isoformat()}, zakończenie {koniec}, "
+                    f"decyzja: {'tak' if w.decyzja else 'nie'}"
+                )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
     """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe|kontrahent-powiazany`: okresy zawieszenia z CEIDG
     (`uslugi.zawieszenie`). Odmowy (krótszy niż minimum z rejestru, nakładanie, pracownik w
@@ -15027,6 +15081,43 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
     )
 
+    postepowanie_parser = podatki_sub.add_parser(
+        "postepowanie",
+        help="kontrole i postępowania podatkowe wpisane przez człowieka (art. 81b Ordynacji)",
+    )
+    postepowanie_sub = postepowanie_parser.add_subparsers(dest="postepowanie_polecenie")
+    postepowanie_dodaj = postepowanie_sub.add_parser(
+        "dodaj", help="wpisz kontrolę albo postępowanie (zawiesza korektę za objęty okres)"
+    )
+    postepowanie_dodaj.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=["kontrola", "postepowanie", "postepowanie_119g"],
+        help="postepowanie_119g: postępowanie z art. 119g (unikanie opodatkowania), datę doręczenia wpisuje `doreczenie`",
+    )
+    postepowanie_dodaj.add_argument("--organ", required=True, help="organ prowadzący, np. nazwa urzędu")
+    postepowanie_dodaj.add_argument("--podatek", required=True, choices=["VAT", "PIT", "CIT"])
+    postepowanie_dodaj.add_argument("--okres-od", required=True, metavar="RRRR-MM")
+    postepowanie_dodaj.add_argument("--okres-do", required=True, metavar="RRRR-MM")
+    postepowanie_dodaj.add_argument("--data-wszczecia", required=True, metavar="RRRR-MM-DD")
+    postepowanie_zakoncz = postepowanie_sub.add_parser(
+        "zakoncz", help="wpisz datę zakończenia; decyzja określająca zobowiązanie tylko przy postępowaniu"
+    )
+    postepowanie_zakoncz.add_argument("--id", required=True, type=int)
+    postepowanie_zakoncz.add_argument("--data-zakonczenia", required=True, metavar="RRRR-MM-DD")
+    postepowanie_zakoncz.add_argument(
+        "--decyzja",
+        required=True,
+        choices=["tak", "nie"],
+        help="tak: postępowanie zakończyła decyzja określająca zobowiązanie (art. 81b § 1 pkt 2 lit. b)",
+    )
+    postepowanie_doreczenie = postepowanie_sub.add_parser(
+        "doreczenie",
+        help="wpisz datę doręczenia zawiadomienia z art. 200 § 3 dla postępowania z art. 119g (termin korekty 14 dni)",
+    )
+    postepowanie_doreczenie.add_argument("--id", required=True, type=int)
+    postepowanie_doreczenie.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    postepowanie_sub.add_parser("lista", help="pokaż wpisane kontrole i postępowania")
     zawieszenie_parser = podatki_sub.add_parser(
         "zawieszenie",
         help=(
@@ -19134,6 +19225,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_usun(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
+        if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "dodaj":
+            return _polecenie_podatki_postepowanie(args)
+        if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "zakoncz":
+            return _polecenie_podatki_postepowanie(args)
+        if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "doreczenie":
+            return _polecenie_podatki_postepowanie(args)
+        if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "lista":
+            return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "zawieszenie":
             if args.zawieszenie_polecenie == "dodaj":
                 return _polecenie_podatki_zawieszenie(args)

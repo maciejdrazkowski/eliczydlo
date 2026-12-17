@@ -233,6 +233,11 @@ python -m eliczydlo jpk v7k --okres 2026-12
     bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).
     Nadpłata to kwartalne P_53, a plik za miesiąc 1 lub 2 kwartału jej
     nie niesie.
+    Korekta za okres objęty trwającą kontrolą albo postępowaniem z rejestru
+    (`podatki postepowanie`) odmawia z kodem `podatki.korekta_zawieszona_postepowaniem`
+    (art. 81b § 1 pkt 1 Ordynacji podatkowej). Dotyczy też korekty zeznania PIT-36L.
+    Postepowanie z art. 119g przepuszcza korektę w 14 dniach od doręczenia zawiadomienia z art. 200 § 3
+    (art. 81b § 1a); bez daty doręczenia odmawia z kodem `podatki.korekta_119g_bez_doreczenia`.
 
 python -m eliczydlo jpk wyslij-v7k --okres 2026-12 [--srodowisko test|prod] [--tryb-autoryzacji dane_autoryzujace]
     Wysyła wygenerowany plik JPK_V7K do e-bramki JPK_VAT; środowisko i
