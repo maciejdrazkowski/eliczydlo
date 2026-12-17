@@ -14,6 +14,7 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
     OPISY_PRZYCZYN_CHOROBY_LISTY,
     STATUS_ROBOCZY,
@@ -170,6 +171,12 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_zatwierdz": operacje.nowy_token(),
             "token_przekazanie_ppk": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
+            "samochod_do_60kw": rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, kon.teraz.date()),
+            "samochod_powyzej_60kw": rejestr_regul.liczba_tekst(
+                rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE, kon.teraz.date()
+            ),
+            "choroba_dni": rejestr_regul.liczba_tekst(rejestr_regul.CHOROBOWE_LIMIT_DNI, kon.teraz.date()),
+            "choroba_dni_po_50": rejestr_regul.liczba_tekst(rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50, kon.teraz.date()),
         },
     )
 

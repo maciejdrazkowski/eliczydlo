@@ -2652,6 +2652,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
         rejestr_regul.PCC_POZYCZKA_STAWKA,
         rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA,
+        # Termin deklaracji PCC (art. 10 ust. 1 ustawy o PCC) dotyczy czynności JDG; spółka nie ma toru PCC czynności.
+        rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI,
         rejestr_regul.PIT_LINIOWY_STAWKA,
         # Dni terminów, które liczy tylko osoba fizyczna: DRA z dniem 20, zaliczka PIT-36L, KPiR (zapis
         # przychodu i wycena spisu).
@@ -2791,6 +2793,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 _KLUCZE_SPOLKI = frozenset(
     {
         rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
+        # Najdłuższe zawieszenie wpisane do KRS (art. 23 ust. 2 Prawa przedsiębiorców); spółka zawiesza przez KRS.
+        rejestr_regul.ZAWIESZENIE_KRS_MAKS_MIESIECY,
         # Dni terminów spółki: DRA i RCA z dniem 15 (osoba prawna) oraz zaliczka CIT.
         rejestr_regul.DRA_DZIEN_OSOBY_PRAWNEJ,
         rejestr_regul.ZALICZKA_CIT_DZIEN,
@@ -2869,6 +2873,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.PIT_ZRYCZALT_30A_STAWKA,
         rejestr_regul.OPLATA_ZA_POLECENIE,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+        # Wiek ucznia albo studenta z art. 6 ust. 4 ustawy systemowej dotyczy płatnika obu form (kartoteka płacowa).
+        rejestr_regul.ZUS_STUDENT_WIEK_DO_LAT,
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
         rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
         rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,
@@ -2880,6 +2886,10 @@ _KLUCZE_WSPOLNE = frozenset(
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
         rejestr_regul.VAT_STAWKA_PODSTAWOWA,
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+        rejestr_regul.VAT_STAWKA_OBNIZONA_5,
+        # Zryczałtowany zwrot przy nabyciu od rolnika (art. 115 ust. 2 i art. 146ef ust. 1 pkt 3 ustawy o VAT)
+        # liczy każdy nabywca, JDG i spółka tak samo, więc jest w liście wspólnej.
+        rejestr_regul.VAT_ZWROT_ROLNIK_STAWKA,
         # Okresy korekty z art. 91 ust. 2 ustawy o VAT liczą JDG i spółkę tak samo.
         rejestr_regul.VAT_LATA_KOREKTY_SRODKA,
         rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI,
@@ -2911,6 +2921,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_GRUPA_C,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_LACZNY,
         rejestr_regul.ZASILEK_OPIEKA_LIMIT_BEZ_GRUPY_A,
+        # Składka na FEP (art. 36 ust. 1 ustawy o emeryturach pomostowych) dotyczy każdego płatnika z pracownikiem w szczególnych warunkach.
+        rejestr_regul.FEP_STAWKA,
         # Dzielnik ekwiwalentu za urlop i cykl PPK dotyczą każdego pracodawcy, JDG i spółki.
         rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
         rejestr_regul.PPK_CYKL_REZYGNACJI_LAT,

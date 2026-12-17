@@ -20,6 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
@@ -96,6 +97,11 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "zasilek_miesiac": polecenia.miesiac_naleznosci_dla_dra(miesiac),
         "kod_zasilku": polecenia.KOD_ZASILKU_ZUS,
         "przypadki_art_31": polecenia.OPISY_PRZYPADKOW_ART_31,
+        "stopa_art_30a": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, kon.teraz.date()),
+        "termin_30a_dni": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, kon.teraz.date()),
+        "stopa_chorobowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_CHOROBOWY_STOPA, kon.teraz.date()),
+        "stopa_wypadkowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_WYPADKOWY_STOPA, kon.teraz.date()),
+        "miesiecy_podstawy": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, kon.teraz.date()),
     }
 
 
@@ -318,6 +324,10 @@ def zasilek_zus_platnika(
     kwota_zasilku_bezrobotnego: str = Form(""),
     przyczyna_100: str = Form(""),
     czas_pracy: str = Form(""),
+    dni_czesci_drugiego_rodzica: str = Form(""),
+    wymiar_pracy: str = Form(""),
+    nie_wykorzystano_urlopu_rodzicielskiego: str = Form(""),
+    wyrownanie_do_100: str = Form(""),
 ) -> Response:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
     i okno. Kod domyślnie 313; pola 312, wariant 311/319 i przypadek art. 31 idą z formularza. Napisy idą
@@ -350,6 +360,10 @@ def zasilek_zus_platnika(
                 kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego.strip() or None,
                 przyczyna_100=przyczyna_100.strip() or None,
                 czas_pracy_tekst=czas_pracy.strip() or None,
+                dni_czesci_drugiego_rodzica_tekst=dni_czesci_drugiego_rodzica.strip() or None,
+                wymiar_pracy_tekst=wymiar_pracy.strip() or None,
+                nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie_albo_brak(nie_wykorzystano_urlopu_rodzicielskiego),
+                wyrownanie_do_100=_tak_nie_albo_brak(wyrownanie_do_100),
                 kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}

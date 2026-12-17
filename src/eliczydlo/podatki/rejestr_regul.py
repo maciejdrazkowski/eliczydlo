@@ -270,6 +270,12 @@ PPK_WPLATY_DZIEN = "ppk_wplaty_dzien"
 #: przedsiębiorców). Wyjątek z art. 23 ust. 3 (zawieszenie obejmujące wyłącznie pełny luty)
 #: nie jest osobną wartością: usługa zawieszenia liczy go z kalendarza, nie z rejestru.
 ZAWIESZENIE_MINIMALNY_OKRES_DNI = "zawieszenie_minimalny_okres_dni"
+#: Najdłuższe zawieszenie działalności wpisanej do KRS (art. 23 ust. 2 Prawa przedsiębiorców): 24 miesiące.
+ZAWIESZENIE_KRS_MAKS_MIESIECY = "zawieszenie_krs_maks_miesiecy"
+#: Termin zgłoszenia PCC i zapłaty podatku w dniach od powstania obowiązku (art. 10 ust. 1 ustawy o PCC).
+PCC_ZGLOSZENIE_TERMIN_DNI = "pcc_zgloszenie_termin_dni"
+#: Wiek, do którego uczeń albo student wyłączony z emerytalnego i rentowego (art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych).
+ZUS_STUDENT_WIEK_DO_LAT = "zus_student_wiek_do_lat"
 #: Zwolnienie JDG z przesyłania ewidencji środków trwałych i WNiP (JPK_ST) za rok, osobno dla ksiąg (art. 24a)
 #: i dla ryczałtu (wykaz z art. 15 ust. 12). Wartość 1 znaczy zwolnienie za rok, 0 brak zwolnienia.
 #: Okno to lata, nie dni: `zwolnienie_na_dzien` sprawdza 1 stycznia roku.
@@ -444,6 +450,12 @@ LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
 #: reguła nie ma daty końca i liczy się do odwołania.
 VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
+#: Stawka 5 % dla towarów z załącznika nr 10 (art. 41 ust. 2a): stała, bez okresu przejściowego.
+VAT_STAWKA_OBNIZONA_5 = "vat_stawka_obnizona_5"
+#: Stawka zryczałtowanego zwrotu podatku przy nabyciu produktów rolnych od rolnika ryczałtowego
+#: (art. 115 ust. 2, art. 116 ust. 2 pkt 9 i 10 ustawy o VAT). Zakres VAT: ta sama podstawa co
+#: stawki z art. 146ef, a przy wystawieniu faktury VAT RR czytana na dzień nabycia.
+VAT_ZWROT_ROLNIK_STAWKA = "vat_zwrot_rolnik_stawka"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
 VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
@@ -567,6 +579,9 @@ FS_STAWKA = "fs_stawka"
 #: etatu; zwolnienie wiekowe 55/60 patrz art. 9b ust. 2. Na rok bez ustawy
 #: budżetowej program odmawia, jak przy FP_STAWKA i FS_STAWKA.
 FGSP_STAWKA = "fgsp_stawka"
+#: Składka na Fundusz Emerytur Pomostowych (art. 36 ust. 1 ustawy o emeryturach pomostowych): 1,5 %
+#: podstawy wymiaru składek emerytalnej i rentowej po limicie (art. 36 ust. 2-3). Płatnik finansuje ją w całości (art. 36 ust. 4).
+FEP_STAWKA = "fep_stawka"
 #: Roczny limit przychodu dla Małego ZUS Plus (art. 18c ust. 1 i ust. 7 u.s.u.s.),
 #: proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
@@ -2950,6 +2965,42 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 2"),
         ),
     ),
+    # Art. 146ef ust. 1 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): w okresie warunku
+    # obronnego stawka zryczałtowanego zwrotu podatku z art. 115 ust. 2 wynosi 7 %. Po ustaniu tego okresu
+    # obowiązuje art. 115 ust. 2 (6,5 %), ale jego początek ustala obwieszczenie z art. 146ef ust. 2.
+    # W M.P. 2026 takiego obwieszczenia nie ma (przeszukanie listy ELI na 17.12.2026), więc reguła nie ma
+    # daty końca i liczy się do odwołania, tak jak stawki z art. 146ef ust. 1 pkt 1 i 2.
+    Regula(
+        klucz=VAT_ZWROT_ROLNIK_STAWKA,
+        wartosc=Decimal("0.07"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 146ef ust. 1 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): stawka "
+            "zryczałtowanego zwrotu podatku z art. 115 ust. 2 wynosi 7 % w okresie warunku obronnego. "
+            "Koniec okresu ustala obwieszczenie MF z art. 146ef ust. 2, którego w M.P. 2026 nie ma "
+            "(przeszukanie ELI 17.12.2026). Sprawdzone 17.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 3"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_5,
+        wartosc=Decimal("0.05"),
+        obowiazuje_od=date(2011, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 41 ust. 2a ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): stawka 5 % dla towarów "
+            "z załącznika nr 10. Przepis nie ma okresu przejściowego; data od 1 stycznia 2011 r. to data "
+            "wejścia tego brzmienia, do potwierdzenia w historii aktu. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 41 ust. 2a"),
+        ),
+    ),
     Regula(
         klucz=VAT_LATA_KOREKTY_SRODKA,
         wartosc=Decimal("5"),
@@ -4292,6 +4343,53 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2018/646", "art. 23 ust. 3"),
         ),
     ),
+    Regula(
+        klucz=ZAWIESZENIE_KRS_MAKS_MIESIECY,
+        wartosc=Decimal("24"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 6.03.2018 Prawo przedsiębiorców, art. 23 ust. 2: przedsiębiorca wpisany do rejestru "
+            "przedsiębiorców KRS może zawiesić wykonywanie działalności na okres od 30 dni do 24 miesięcy. "
+            "Stan wg tekstu jednolitego DU/2026/1484 (API ELI, api.sejm.gov.pl/eli/acts/DU/2018/646); "
+            "obowiazuje_od jak przy ZAWIESZENIE_MINIMALNY_OKRES_DNI (30.04.2018); sprawdzono 16.12.2026. Do odwołania."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/646", "art. 23 ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=PCC_ZGLOSZENIE_TERMIN_DNI,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 9.09.2000 o podatku od czynności cywilnoprawnych, art. 10 ust. 1: podatnik "
+            "składa deklarację, oblicza i wpłaca podatek w terminie 14 dni od dnia powstania obowiązku "
+            "podatkowego. Akt bazowy DU/2000/959, tekst jednolity DU/2026/191 (API ELI, api.sejm.gov.pl/eli/acts/DU/2000/959); sprawdzono 16.12.2026. Do odwołania."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2000/959", "art. 10 ust. 1"),
+        ),
+    ),
+    Regula(
+        klucz=ZUS_STUDENT_WIEK_DO_LAT,
+        wartosc=Decimal("26"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 13.10.1998 o systemie ubezpieczeń społecznych, art. 6 ust. 4: osoby z art. 6 ust. 1 pkt 4 "
+            "nie podlegają obowiązkowo emerytalnemu i rentowym, jeżeli są uczniami szkół ponadpodstawowych "
+            "lub studentami do ukończenia 26 lat. Akt DU/1998/887, tekst jednolity DU/2026/1474 (API ELI, "
+            "api.sejm.gov.pl/eli/acts/DU/1998/887); sprawdzono 16.12.2026. Do odwołania."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 6 ust. 4"),
+        ),
+    ),
     # Zwolnienia z JPK_ST (ewidencji ŚT i WNiP) z rozporządzeń MFiG z 2026 r. Okno obejmuje lata,
     # więc wpis 0 od 1.01.2029 jest zapisem przepisu (zwolnienie kończy się z 2028 r.), a nie luką.
     Regula(
@@ -4530,6 +4628,17 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_PLACE,
         zrodlo="art. 31 ust. 3 ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854): 81,5 % podstawy wymiaru przy wniosku z art. 30a.",
         podstawy=(Podstawa("DU/1999/636", "art. 31 ust. 3"),),
+    ),
+    # Art. 36 ust. 1 ustawy o emeryturach pomostowych: stopa składki na FEP 1,5 % podstawy wymiaru. Jednostka nie
+    # zmieniła się w nagłówku t.j. do 2027 r. (jedyna zmiana DU/2024/1243 wchodzi w życie 1.01.2025 i jest już w tekście).
+    Regula(
+        klucz=FEP_STAWKA,
+        wartosc=Decimal("0.015"),
+        obowiazuje_od=date(2009, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_PLACE,
+        zrodlo="art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696, sprawdzono 2026): 1,5 % podstawy wymiaru składki na FEP.",
+        podstawy=(Podstawa("DU/2008/1656", "art. 36 ust. 1"),),
     ),
     # Art. 35 ust. 1 ustawy zasiłkowej: miesięczny zasiłek opiekuńczy wynosi 80 % podstawy wymiaru.
     Regula(
@@ -4971,6 +5080,15 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZAWIESZENIE_MINIMALNY_OKRES_DNI: (
         "art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646), najkrótszy okres zawieszenia w CEIDG"
     ),
+    ZAWIESZENIE_KRS_MAKS_MIESIECY: (
+        "art. 23 ust. 2 ustawy Prawo przedsiębiorców (DU/2018/646), okres zawieszenia spółki wpisanej do KRS: od 30 dni do 24 miesięcy"
+    ),
+    PCC_ZGLOSZENIE_TERMIN_DNI: (
+        "art. 10 ust. 1 ustawy o podatku od czynności cywilnoprawnych (DU/2000/959), termin 14 dni od powstania obowiązku"
+    ),
+    ZUS_STUDENT_WIEK_DO_LAT: (
+        "art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych (DU/1998/887), wiek ucznia albo studenta: 26 lat"
+    ),
     CRBR_TERMIN_DNI_ROBOCZYCH: (
         "art. 60 ust. 1 pkt 1, ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy "
         "(DU/2018/723): dni roboczych, bez sobót i dni wolnych; 7 dni do 9.11.2022, 14 dni od 10.11.2022 "
@@ -5118,6 +5236,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). Na 2027 r. — "
         "jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
     ),
+    FEP_STAWKA: (
+        "art. 36 ust. 1 ustawy o emeryturach pomostowych (t.j. Dz.U. 2024 poz. 1696): 1,5 % podstawy wymiaru "
+        "składki na FEP; podstawa z art. 36 ust. 2-3 to podstawa emerytalna i rentowa po limicie z art. 19 ust. 1 "
+        "ustawy o systemie ubezpieczeń społecznych. Płatnik finansuje składkę w całości (art. 36 ust. 4)."
+    ),
     FGSP_STAWKA: (
         "art. 27 ustawy budżetowej na dany rok na podstawie art. 29 ust. 2 "
         "ustawy o ochronie roszczeń pracowniczych w razie niewypłacalności "
@@ -5182,6 +5305,12 @@ GDZIE_SZUKAC: dict[str, str] = {
     VAT_STAWKA_OBNIZONA_8: (
         "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
+    ),
+    VAT_STAWKA_OBNIZONA_5: "art. 41 ust. 2a ustawy o VAT (stawka 5 % dla załącznika nr 10, stała)",
+    VAT_ZWROT_ROLNIK_STAWKA: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (zwrot 7 %, art. 146ef ust. 1 pkt 3; "
+        "po okresie 6,5 % z art. 115 ust. 2)"
     ),
     VAT_LATA_KOREKTY_SRODKA: "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)",
     VAT_LATA_KOREKTY_NIERUCHOMOSCI: (

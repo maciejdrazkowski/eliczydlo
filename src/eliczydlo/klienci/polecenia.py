@@ -144,6 +144,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
@@ -184,6 +185,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import mail as uslugi_mail
+from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import teka as uslugi_teka
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
@@ -269,6 +271,7 @@ from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -1915,6 +1918,27 @@ def wykonaj_ksef_pull(
     przez `klienci.sesja.otworz_baze`)."""
     return uslugi_ksef.pull_i_zapisz(
         cfg, conn, kontekst=kontekst, srodowisko=srodowisko, od_daty=od_daty, http=client
+    )
+
+
+def wykonaj_ksef_identyfikator_zbiorczy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktury_zakupu_ids: tuple[int, ...],
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> WygenerowanyIdentyfikator:
+    """Identyfikator zbiorczy KSeF dla faktur zakupu jednego dostawcy: ta sama usługa co
+    `ksef identyfikator-zbiorczy`, okno i strona. `None` znaczy środowisko domyślne z configu."""
+    return uslugi_ksef.generuj_identyfikator_zbiorczy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktury_zakupu_ids=faktury_zakupu_ids,
+        srodowisko=srodowisko,
+        http=http,
     )
 
 
@@ -7282,8 +7306,246 @@ def pobierz_plan_kont(
     )
 
 
+def _wymagany(tekst: str, pole: str) -> str:
+    wartosc = tekst.strip()
+    if not wartosc:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” jest wymagane. Program nie wpisuje za jednostkę wartości domyślnej.",
+            kod="ksiegi.pole_wymagane",
+        )
+    return wartosc
+
+
+def _wybor_z_listy(pole: str, wartosc: str, dozwolone: tuple[str, ...]) -> str:
+    if wartosc not in dozwolone:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” wymaga wyboru z listy: {', '.join(dozwolone)}.",
+            kod="ksiegi.wybor_z_listy",
+        )
+    return wartosc
+
+
+def zasiej_plan_kont(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_od_tekst: str
+) -> int:
+    """Zakłada wzorcowy plan kont z pliku dostarczonego z programem; zwraca liczbę kont.
+
+    Ten sam zapis co `ksiegi konto zasiej --od`. Zasianie działa tylko na pustym planie,
+    więc powtórka odmawia zamiast dublować konta."""
+    return uslugi_ksiegi.zasiej_plan_kont(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_data_z_napisu(obowiazuje_od_tekst, "obowiązuje od"),
+    )
+
+
+def dodaj_konto(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer: str,
+    nazwa: str,
+    rodzaj: str,
+    typ_salda: str,
+    obowiazuje_od_tekst: str,
+    znacznik_jpk_kr: str = "",
+) -> int:
+    """Dodaje konto do planu. Ten sam zapis co `ksiegi konto dodaj`.
+
+    Rodzaj i typ salda są wyborami z listy: wartość spoza niej to odmowa przed zapisem.
+    Znacznik JPK_KR jest opcjonalny; pusty znaczy brak znacznika, nie wartość domyślną."""
+    return uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        nazwa=_wymagany(nazwa, "nazwa konta"),
+        rodzaj=cast(
+            ksiegi_model.RodzajKonta,
+            _wybor_z_listy("rodzaj", rodzaj, ("bilansowe", "wynikowe", "pozabilansowe")),
+        ),
+        typ_salda=cast(
+            ksiegi_model.TypSalda,
+            _wybor_z_listy("typ salda", typ_salda, ("Wn", "Ma", "dwustronne")),
+        ),
+        obowiazuje_od=_data_z_napisu(obowiazuje_od_tekst, "obowiązuje od"),
+        znacznik_jpk_kr=znacznik_jpk_kr.strip() or None,
+    )
+
+
+def zamknij_konto(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer: str,
+    obowiazuje_do_tekst: str,
+) -> None:
+    """Wycofuje konto z użycia datą. Konto z zapisami zostaje w planie (ten sam zapis co
+    `ksiegi konto zamknij --do`)."""
+    uslugi_ksiegi.zamknij_konto(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        obowiazuje_do=_data_z_napisu(obowiazuje_do_tekst, "zamknięte z dniem"),
+    )
+
+
+def ustaw_znacznik_jpk_kr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, znacznik: str
+) -> None:
+    """Przypisuje kontu znacznik JPK_KR_PD. Ten sam zapis co `ksiegi konto znacznik`; pusty
+    znacznik to odmowa, bo samo przypisanie bez wartości nic nie znaczy."""
+    uslugi_ksiegi.ustaw_znacznik_jpk_kr(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        znacznik=_wymagany(znacznik, "znacznik JPK_KR"),
+    )
+
+
+def _liczba_ksiegi(tekst: str, pole: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” musi być liczbą całkowitą, jest {tekst!r}.", kod="ksiegi.liczba"
+        ) from None
+
+
+def _pozycje_dekretu(pozycje: list[dict[str, str]]) -> list[PozycjaDekretu]:
+    """Pozycje z formularza (konto, strona, kwota, opis) na pozycje dekretu.
+
+    Strona spoza Wn i Ma oraz pusta kwota to odmowa przed zapisem. Kwota ujemna zostaje,
+    bo znaczy storno czerwone. Zbilansowania nie liczy tu nikt: odmawia usługa."""
+    wynik: list[PozycjaDekretu] = []
+    for numer, pozycja in enumerate(pozycje, start=1):
+        strona = _wybor_z_listy(f"strona (pozycja {numer})", pozycja.get("strona", ""), ("Wn", "Ma"))
+        wynik.append(
+            PozycjaDekretu(
+                konto_numer=_wymagany(pozycja.get("konto", ""), f"konto (pozycja {numer})"),
+                strona=cast(ksiegi_model.Strona, strona),
+                kwota=parsuj_kwote(_wymagany(pozycja.get("kwota", ""), f"kwota (pozycja {numer})")),
+                opis=pozycja.get("opis", "").strip() or None,
+            )
+        )
+    return wynik
+
+
+#: Typy dowodu dekretu do list wyboru w oknie i na stronie; ta sama lista, co walidacja usługi.
+TYPY_DOWODU_DEKRETU: tuple[str, ...] = ksiegi_model.TYPY_DOWODU
+
+
+def _typ_dowodu(tekst: str) -> ksiegi_model.TypDowodu | None:
+    if not tekst.strip():
+        return None
+    return cast(
+        ksiegi_model.TypDowodu,
+        _wybor_z_listy("typ dowodu", tekst.strip(), TYPY_DOWODU_DEKRETU),
+    )
+
+
+def zaksieguj_dekret(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_operacji_tekst: str,
+    data_zaksiegowania_tekst: str,
+    opis_dekretu: str,
+    pozycje: list[dict[str, str]],
+    dokument_id_tekst: str = "",
+    typ_dowodu: str = "",
+    uzasadnienie_dowodu: str = "",
+    wykaz_dowodow: str = "",
+) -> int:
+    """Dekret i jego zatwierdzenie w jednej operacji; ten sam zapis co `ksiegi dekret ksieguj`.
+
+    Dekret niezbilansowany dostaje odmowę usługi i nie zostawia w bazie ani wiersza.
+    Pusty typ dowodu znaczy „nie wskazano”, bo tak go przyjmuje usługa, a nie domyślna wartość."""
+    dokument = dokument_id_tekst.strip()
+    return uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=_data_z_napisu(data_operacji_tekst, "data operacji"),
+        data_zaksiegowania=_data_z_napisu(data_zaksiegowania_tekst, "data zaksięgowania"),
+        opis=_wymagany(opis_dekretu, "opis dekretu"),
+        pozycje=_pozycje_dekretu(pozycje),
+        dokument_id=None if not dokument else _liczba_ksiegi(dokument, "dokument"),
+        typ_dowodu=_typ_dowodu(typ_dowodu),
+        uzasadnienie_dowodu=uzasadnienie_dowodu.strip() or None,
+        wykaz_dowodow=wykaz_dowodow.strip() or None,
+    )
+
+
+def stornuj_dekret(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id_tekst: str,
+    data_zaksiegowania_tekst: str,
+    opis_storna: str,
+) -> int:
+    """Storno czerwone zatwierdzonego dekretu; ten sam zapis co `ksiegi dekret storno`.
+
+    To jedyna korekta w programie: kwoty idą ujemne po tych samych stronach, a obroty nie rosną."""
+    return uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst,
+        dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret"),
+        data_zaksiegowania=_data_z_napisu(data_zaksiegowania_tekst, "data zaksięgowania"),
+        opis=_wymagany(opis_storna, "opis storna"),
+    )
+
+
+def wprowadz_bilans_otwarcia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id_tekst: str,
+    pozycje: list[dict[str, str]],
+    opis_bilansu: str = "",
+) -> int:
+    """Bilans otwarcia jako pierwszy dekret spółki; ten sam zapis co `ksiegi bilans-otwarcia`.
+
+    Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
+    Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
+    return uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
+        pozycje=[
+            uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer=p.konto_numer, strona=p.strona, kwota=p.kwota)
+            for p in _pozycje_dekretu(pozycje)
+        ],
+        opis=opis_bilansu.strip() or "Bilans otwarcia",
+    )
+
+
+def ustal_stawke_amortyzacji_bilansowej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id_tekst: str,
+    stawka_tekst: str,
+) -> None:
+    """Roczna stawka amortyzacji BILANSOWEJ składnika; ten sam zapis co `ksiegi amortyzacja stawka`.
+
+    Stawka ułamkowa: 0,20 znaczy 20 % rocznie. Program nie podstawia tu stawki podatkowej."""
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=_liczba_ksiegi(srodek_trwaly_id_tekst, "składnik"),
+        stawka=parsuj_kwote(_wymagany(stawka_tekst, "stawka roczna")),
+    )
+
+
 @dataclass(frozen=True)
 class WierszDziennika:
+    id: int
     numer: str
     data_operacji: str
     data_zaksiegowania: str
@@ -7300,6 +7562,8 @@ class DziennikOkresu:
     okres_zakres: str
     okres_status: str
     wiersze: tuple[WierszDziennika, ...]
+    #: Identyfikator okresu, na który wskazuje ekran (bilans otwarcia wymaga pierwszego okresu).
+    okres_id: int | None = None
 
 
 def pobierz_dziennik(
@@ -7311,6 +7575,7 @@ def pobierz_dziennik(
         return DziennikOkresu("", "", "", ())
     wiersze = tuple(
         WierszDziennika(
+            id=int(wiersz["id"]),
             numer=str(wiersz["numer"]),
             data_operacji=str(wiersz["data_operacji"]),
             data_zaksiegowania=str(wiersz["data_zaksiegowania"]),
@@ -7327,6 +7592,7 @@ def pobierz_dziennik(
         okres_zakres=f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}",
         okres_status=okres.status,
         wiersze=wiersze,
+        okres_id=okres.id,
     )
 
 
@@ -9016,6 +9282,10 @@ def dodaj_nieobecnosc_zus_rsa(
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
     przyczyna_100: str | None = None,
     czas_pracy_tekst: str | None = None,
+    dni_czesci_drugiego_rodzica_tekst: str | None = None,
+    wymiar_pracy_tekst: str | None = None,
+    nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
+    wyrownanie_do_100: bool | None = None,
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
@@ -9045,6 +9315,31 @@ def dodaj_nieobecnosc_zus_rsa(
         kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego_tekst,
         przyczyna_100=przyczyna_100,
         czas_pracy_tekst=czas_pracy_tekst,
+        dni_czesci_drugiego_rodzica_tekst=dni_czesci_drugiego_rodzica_tekst,
+        wymiar_pracy_tekst=wymiar_pracy_tekst,
+        nie_wykorzystano_urlopu_rodzicielskiego=nie_wykorzystano_urlopu_rodzicielskiego,
+        wyrownanie_do_100=wyrownanie_do_100,
+    )
+
+
+def ustaw_znacznik_fep(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    od_dnia_tekst: str,
+    podstawa: str,
+) -> None:
+    """Znacznik FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep ustaw`. Okno i strona
+    przekazują napisy z formularza. Bez podstawy albo bez umowy o pracę odmowa bez zapisu."""
+    uslugi_place.ustaw_znacznik_fep(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        od_dnia_tekst=od_dnia_tekst,
+        podstawa=podstawa,
     )
 
 
@@ -9659,3 +9954,94 @@ def eksportuj_sprawozdanie_xml(
         sciezka=wynik.sciezka,
         wskazowka_zlozenia=uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs),
     )
+
+
+def wystaw_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rolnik_id: int,
+    data_nabycia: date,
+    data_wystawienia: date,
+    produkt: str,
+    jednostka: str,
+    ilosc: str,
+    cena: str,
+    zwiazane_z_dostawa: bool,
+    kontekst: Kontekst,
+) -> uslugi_vat_rr.WynikRR:
+    """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF, bez księgowania.
+    `ilosc` i `cena` to tekst z formularza, usługa go parsuje."""
+    return uslugi_vat_rr.wystaw_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rolnik_id=rolnik_id,
+        data_nabycia=data_nabycia,
+        data_wystawienia=data_wystawienia,
+        produkt=produkt,
+        jednostka=jednostka,
+        ilosc=ilosc,
+        cena=cena,
+        zwiazane_z_dostawa=zwiazane_z_dostawa,
+    )
+
+
+def zaplac_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_rr_id: int,
+    data_zaplaty: date,
+    forma: str,
+    rachunek: str | None,
+    kontekst: Kontekst,
+) -> uslugi_vat_rr.WynikZaplatyRR:
+    """Zapłata faktury RR: wiersz zakupu, KPiR i rejestr VAT w jednej operacji."""
+    return uslugi_vat_rr.zaplac_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_rr_id=faktura_rr_id,
+        data_zaplaty=data_zaplaty,
+        forma=forma,
+        rachunek=rachunek,
+    )
+
+
+def dodaj_rolnika_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    adres: str,
+    pesel: str | None,
+    nip: str | None,
+    rachunek: str | None,
+    data_oswiadczenia: date,
+    wskazany_w_ksef: bool,
+) -> int:
+    """Rolnik ryczałtowy do faktur VAT RR. Wymaga PESEL albo NIP. `cfg` jest tu dla spójności
+    sygnatury z pozostałymi adapterami RR; zapis go nie czyta."""
+    del cfg
+    return uslugi_vat_rr.dodaj_rolnika(
+        conn,
+        kontekst=kontekst,
+        nazwa=nazwa,
+        adres=adres,
+        pesel=pesel,
+        nip=nip,
+        rachunek=rachunek,
+        data_oswiadczenia=data_oswiadczenia,
+        wskazany_w_ksef=wskazany_w_ksef,
+    )
+
+
+def lista_faktur_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int | None = None) -> list[uslugi_vat_rr.WierszRR]:
+    del cfg
+    return uslugi_vat_rr.lista(conn, rok)
+
+
+def pdf_faktury_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> Path:
+    return uslugi_vat_rr.pdf(cfg, conn, faktura_rr_id=faktura_rr_id)

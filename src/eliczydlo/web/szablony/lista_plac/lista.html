@@ -73,9 +73,9 @@
       <p class="pole"><label for="pozycja-samochod">Samochód służbowy (tylko pracownik)</label>
       <select id="pozycja-samochod" name="samochod">
         <option value="">— brak —</option>
-        <option value="do_60kw">do 60 kW (250 zł miesięcznie)</option>
-        <option value="powyzej_60kw">powyżej 60 kW (400 zł miesięcznie)</option>
-        <option value="elektryczny">elektryczny albo wodorowy (250 zł miesięcznie)</option>
+        <option value="do_60kw">do 60 kW ({{ samochod_do_60kw }} zł miesięcznie)</option>
+        <option value="powyzej_60kw">powyżej 60 kW ({{ samochod_powyzej_60kw }} zł miesięcznie)</option>
+        <option value="elektryczny">elektryczny albo wodorowy ({{ samochod_do_60kw }} zł miesięcznie)</option>
       </select></p>
       {{ pole("samochod_dni", "Dni prywatnego użytku", wymagane=False, podpowiedz="1-30; puste = cały miesiąc") }}
       {{ pole("samochod_odplatnosc", "Odpłatność za samochód (zł)", wymagane=False, podpowiedz="pracownik płaci za prywatny użytek, np. 150,00") }}
@@ -85,7 +85,7 @@
 
   <details class="sekcja">
     <summary>Nieobecność: choroba (kod 331)</summary>
-    <p class="przytlumiony">Wynagrodzenie za czas choroby płatnika z listy liczy program: stawka z przyczyny, podstawa z 12 zatwierdzonych list i limit roku (33 dni, a 14 dni po 50. roku życia). Wpisz to przed pozycją tej umowy. Wymagana jest ewidencja czasu pracy tej umowy (poniżej). Listę z oświadczeniem „brak” program odrzuci z powodem.</p>
+    <p class="przytlumiony">Wynagrodzenie za czas choroby płatnika z listy liczy program: stawka z przyczyny, podstawa z 12 zatwierdzonych list i limit roku ({{ choroba_dni }} dni, a {{ choroba_dni_po_50 }} dni po 50. roku życia). Wpisz to przed pozycją tej umowy. Wymagana jest ewidencja czasu pracy tej umowy (poniżej). Listę z oświadczeniem „brak” program odrzuci z powodem.</p>
     {% call formularz("/lista-plac/nieobecnosc", "wynik-nieobecnosc", token_nieobecnosc, "Dopisz nieobecność") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="nieobecnosc-umowa">Pracownik i umowa</label>

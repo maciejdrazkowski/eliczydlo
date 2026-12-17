@@ -40,6 +40,7 @@ from eliczydlo.web.ekrany import (
 )
 from eliczydlo.web.formaty import kwota
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
+from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.wynik_strony import widok_wyniku
 
@@ -139,6 +140,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "rodzaje": [{"kod": k, "opis": o} for k, o in RODZAJE_SKLADNIKA.items()],
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
         "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
+        # Ewidencja środków trwałych to KPiR, czyli tor PIT (JDG), więc limity PIT.
+        "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), False),
     }
     cel = next((s for s in srodki if s.id == wybrany), None)
     if wybrany is not None and cel is None:

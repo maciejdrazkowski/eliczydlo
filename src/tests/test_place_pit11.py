@@ -524,6 +524,10 @@ def _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, *, kod: str, kwota: str = "3
         pobiera_zasilek_dla_bezrobotnych=None,
         kwota_zasilku_bezrobotnego=None,
         przyczyna_100="brak" if kod == "313" else None,
+        dni_czesci_drugiego_rodzica=None,
+        wymiar_pracy=None,
+        nie_wykorzystano_urlopu_rodzicielskiego=None,
+        wyrownanie_do_100=None,
     )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
@@ -622,6 +626,10 @@ def test_zasilek_dopisany_po_zatwierdzeniu_rozjezdza_liste_i_to_odmowa(tmp_path,
         pobiera_zasilek_dla_bezrobotnych=None,
         kwota_zasilku_bezrobotnego=None,
         przyczyna_100=None,
+        dni_czesci_drugiego_rodzica=None,
+        wymiar_pracy=None,
+        nie_wykorzystano_urlopu_rodzicielskiego=None,
+        wyrownanie_do_100=None,
     )
     _adres_pracownika(cfg, conn, kontekst)
     with pytest.raises(NieprawidloweDaneError) as blad:
