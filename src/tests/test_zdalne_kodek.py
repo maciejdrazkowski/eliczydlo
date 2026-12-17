@@ -212,6 +212,9 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "vat_ue_posrednik"): False,
     ("DaneFaktury", "vat_ue_ostatni"): None,
     ("DaneFaktury", "zwolnienie_ust_9"): False,
+    # Zwolnienie SME tylko z numerem EX i państwem: wartości `None` nie wybierają trybu SME.
+    ("DaneFaktury", "zwolnienie_sme_kraj"): None,
+    ("DaneFaktury", "zwolnienie_sme_ex"): None,
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.

@@ -9286,11 +9286,10 @@ def zapisz_zwolnienie_sme(
     panstwa: Sequence[str],
     od: date,
     kontekst: Kontekst,
-) -> uslugi_sme.Zwolnienie:
-    """Zapisuje numer EX, państwa i dzień obowiązywania (art. 113b ust. 4 pkt 1)."""
-    return uslugi_sme.zapisz_zwolnienie(
-        conn, numer_ex=numer_ex, panstwa=panstwa, od=od, kontekst=kontekst
-    )
+) -> None:
+    """Zapisuje numer EX, państwa i dzień obowiązywania (art. 113b ust. 4 pkt 1). Bez wyniku:
+    wykonawca zdalny przesyła tylko dane proste, a odczyt idzie przez `pobierz_zwolnienie_sme`."""
+    uslugi_sme.zapisz_zwolnienie(conn, numer_ex=numer_ex, panstwa=panstwa, od=od, kontekst=kontekst)
 
 
 def zapisz_kurs_euro_sme(
@@ -9314,7 +9313,8 @@ def wydruk_informacji_sme(
     *,
     rok: int,
     kwartal: int,
-) -> Path:
+) -> str:
     """Zapisuje do katalogu eksportu treść informacji kwartalnej SME (art. 113b ust. 15) i zwraca
-    jej ścieżkę. Składa ją człowiek przez e-Urząd Skarbowy (ust. 18), program tylko przygotowuje."""
-    return uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=rok, kwartal=kwartal)
+    jej ścieżkę jako napis (wynik idzie przez wykonawcę zdalnego). Składa ją człowiek przez
+    e-Urząd Skarbowy (ust. 18), program tylko przygotowuje."""
+    return str(uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=rok, kwartal=kwartal))
