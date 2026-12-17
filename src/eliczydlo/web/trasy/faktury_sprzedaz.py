@@ -854,6 +854,11 @@ def kreator_formularz(request: Request) -> Response:
                     "cena_netto": str(p.cena_netto).replace(".", ","),
                     "stawka_vat": p.stawka_vat,
                     "zalacznik_15": "tak" if p.zalacznik_15 else "nie",
+                    "oss_rodzaj": "" if p.oss is None else p.oss.rodzaj,
+                    "oss_stawka_panstwa": ""
+                    if p.oss is None or p.oss.stawka_panstwa is None
+                    else str(p.oss.stawka_panstwa).replace(".", ","),
+                    "oss_zrodlo_stawki": "" if p.oss is None or p.oss.zrodlo is None else p.oss.zrodlo,
                 }
                 for p in szkic.pozycje
             ]

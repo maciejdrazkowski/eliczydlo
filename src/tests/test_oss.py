@@ -554,6 +554,24 @@ def test_wiersz_poleceniowy_przyjmuje_pola_oss_a_nieznane_pole_odmawia():
         )
 
 
+def test_wiersz_z_samym_oss_bez_nazwy_i_ceny_to_odmowa_a_nie_pominiecie():
+    """Pusty wiersz jest pomijany, ale wiersz z rodzajem OSS bez nazwy i ceny to odmowa: inaczej
+    sprzedaż WSTO zniknęłaby z faktury po cichu."""
+    from eliczydlo.bledy import BladFormularzaFakturyError
+    from eliczydlo.klienci import formularze_faktury
+
+    wiersze = polecenia._wiersze_pozycji_z_formularza(
+        [
+            {"nazwa": "Towar", "ilosc": "1", "jm": "szt", "cena_netto": "8000", "stawka_vat": "np I",
+             "oss_rodzaj": "wsto", "oss_stawka_panstwa": "19", "oss_zrodlo_stawki": "DE: 19 %"},
+            {"nazwa": "", "ilosc": "1", "jm": "szt", "cena_netto": "", "stawka_vat": "np I",
+             "oss_rodzaj": "wsto", "oss_stawka_panstwa": "", "oss_zrodlo_stawki": ""},
+        ]
+    )
+    with pytest.raises(BladFormularzaFakturyError):
+        formularze_faktury.pozycje_z_wierszy(wiersze, pomijaj_puste=True)
+
+
 def test_pozycja_wsto_idzie_w_k_11_rejestru_vat(cfg_i_baza):
     """Sprzedaż WSTO w kraju konsumenta to dostawa towarów poza terytorium kraju (§ 10 ust. 1 pkt 2
     lit. b rozporządzenia MF z 19.12.2019, DU/2019/1988), a w JPK_V7M to pole K_11. Pozycja niesie
