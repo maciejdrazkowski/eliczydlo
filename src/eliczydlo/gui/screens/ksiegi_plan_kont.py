@@ -3,14 +3,14 @@ prowadzącego księgi handlowe.
 
 ## Czym ten ekran jest, a czym nie
 
-Jest ODCZYTEM planu kont: tabelą tego, co siedzi w tabeli `konto`
+Pokazuje plan kont: tabelą tego, co siedzi w tabeli `konto`
 (migracja `0033`), razem z datą wejścia w życie i datą zamknięcia konta.
-Nie jest edytorem planu — zakładanie konta (`ksiegi konto dodaj`),
-zamykanie (`ksiegi konto zamknij`), znacznik JPK_KR (`ksiegi konto
-znacznik`) i zasianie wzorca (`ksiegi konto zasiej`) zostają w wierszu
-poleceń, bo każda z tych czynności jest mutacją planu kont, a mutacja
-przez okno wymaga formularza z walidacją nadrzędności, której ten ekran
- nie obejmuje.
+
+Zapisy planu są cztery i okno wykonuje je przyciskami nad tabelą: założenie konta
+(`ksiegi konto dodaj`), zamknięcie konta datą (`ksiegi konto zamknij`), znacznik
+JPK_KR (`ksiegi konto znacznik`) i zasianie wzorca na pustej księdze (`ksiegi konto
+zasiej`). Każdy idzie przez tę samą usługę co polecenie w wierszu poleceń, a odmowę
+usługi pokazuje komunikat; plan wtedy się nie zmienia.
 
 Ekran mówi to wprost zdaniem pod tabelą, zamiast pokazywać wyszarzone
 przyciski — przycisk, który nigdy nie działa, jest obietnicą, nie
@@ -39,10 +39,15 @@ Liczba kont w planie zostaje tym, czym była — zdaniem pod tabelą."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 from PySide6.QtWidgets import (
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -56,6 +61,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.gui.polecenia import WierszPlanuKont
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -70,6 +76,24 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_PLAN_KONT = "ksiegi_plan_kont"
+_POL_ZASIEJ = "ksiegi_plan_kont_zasiej"
+_POL_DODAJ = "ksiegi_plan_kont_dodaj"
+_POL_ZAMKNIJ = "ksiegi_plan_kont_zamknij"
+_POL_ZNACZNIK = "ksiegi_plan_kont_znacznik"
+_ZAPISY = (_POL_ZASIEJ, _POL_DODAJ, _POL_ZAMKNIJ, _POL_ZNACZNIK)
+
+_KOMUNIKATY_ZAPISU: dict[str, str] = {
+    _POL_DODAJ: "Konto dodane do planu kont.",
+    _POL_ZAMKNIJ: "Konto zamknięte. Zapisy sprzed tej daty zostają, konto z zapisami nie znika z planu.",
+    _POL_ZNACZNIK: "Znacznik JPK_KR przypisany do konta.",
+}
+
+_RODZAJE_KONTA: tuple[tuple[str, str], ...] = (
+    ("bilansowe", "bilansowe"),
+    ("wynikowe", "wynikowe"),
+    ("pozabilansowe", "pozabilansowe"),
+)
+_TYPY_SALDA: tuple[tuple[str, str], ...] = (("Wn", "Wn"), ("Ma", "Ma"), ("dwustronne", "dwustronne"))
 
 _NAGLOWKI = (
     "Numer",
@@ -93,9 +117,8 @@ _PUSTO = "Plan kont jest pusty — zasiej go poleceniem `ksiegi konto zasiej`."
 #: WIDOKIEM, ma prawo powiedzieć, CZEGO nie robi i GDZIE to się robi, ale
 #: nie ma prawa uczyć składni narzędzia, którego to okno nie uruchamia.
 _ZAKRES = (
-    "Ten ekran plan kont POKAZUJE, nie zmienia. Założenie nowego konta, "
-    "jego zamknięcie i ustawienie znacznika JPK_KR robi się poza tym "
-    "oknem, w wierszu poleceń programu."
+    "Konta zakładasz, zamykasz i opisujesz znacznikiem JPK_KR przyciskami nad tabelą. "
+    "Wzorcowy plan zasiewa się tylko na pustej księdze. Konto z zapisami nie znika z planu."
 )
 
 _SZCZEGOLY_PUSTO = "Wybierz konto w tabeli, aby zobaczyć jego szczegóły."
@@ -162,6 +185,25 @@ _MINIMALNA_SZEROKOSC_NAZWY = 100
 _SZEROKOSC_PANELU_SZCZEGOLOW = 140
 
 
+_POLA_ZASIEJ = (Pole("obowiazuje_od_tekst", "Obowiązuje od", "RRRR-MM-DD, zwykle pierwszy dzień okresu"),)
+_POLA_DODAJ = (
+    Pole("numer", "Numer konta", "np. 200.1122003017"),
+    Pole("nazwa", "Nazwa konta"),
+    Pole("rodzaj", "Rodzaj", wybory=_RODZAJE_KONTA),
+    Pole("typ_salda", "Typ salda", wybory=_TYPY_SALDA),
+    Pole("obowiazuje_od_tekst", "Obowiązuje od", "RRRR-MM-DD"),
+    Pole("znacznik_jpk_kr", "Znacznik JPK_KR", "pusty: konto bez znacznika", opcjonalne=True),
+)
+_POLA_ZAMKNIJ = (
+    Pole(
+        "obowiazuje_do_tekst",
+        "Ostatni dzień użycia",
+        "RRRR-MM-DD, zapisy do tego dnia zostają, po nim konto nie przyjmuje zapisów",
+    ),
+)
+_POLA_ZNACZNIK = (Pole("znacznik", "Znacznik JPK_KR", "wartość ze słownika JPK_KR_PD"),)
+
+
 class EkranPlanKont(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -171,6 +213,7 @@ class EkranPlanKont(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._wiersze: tuple[WierszPlanuKont, ...] = ()
+        self._zajety = False
 
         # Naprawa : `naglowek_ekranu`/`podtytul_ekranu` zamiast
         # `QLabel("<h2>…")` i roli „podpis" — patrz docstring obu funkcji w
@@ -220,12 +263,27 @@ class EkranPlanKont(QWidget):
         # „Następna") rolą `glowny`.
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
+        self._przycisk_zasiej = QPushButton("Zasiej wzorcowy plan…")
+        self._przycisk_zasiej.clicked.connect(self._zasiej)
+        self._przycisk_dodaj = QPushButton("Dodaj konto…")
+        self._przycisk_dodaj.clicked.connect(self._dodaj)
+        self._przycisk_zamknij = QPushButton("Zamknij konto…")
+        self._przycisk_zamknij.clicked.connect(self._zamknij)
+        self._przycisk_znacznik = QPushButton("Znacznik JPK_KR…")
+        self._przycisk_znacznik.clicked.connect(self._znacznik)
 
         naglowek_karty = QHBoxLayout()
         tytul_karty = QLabel("Plan kont")
         tytul_karty.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul_karty)
         naglowek_karty.addStretch(1)
+        for przycisk in (
+            self._przycisk_zasiej,
+            self._przycisk_dodaj,
+            self._przycisk_zamknij,
+            self._przycisk_znacznik,
+        ):
+            naglowek_karty.addWidget(przycisk)
         naglowek_karty.addWidget(self._przycisk_odswiez)
 
         karta_tabeli = Karta()
@@ -288,9 +346,12 @@ class EkranPlanKont(QWidget):
         self._zaslona = NakladkaZajetosci(self)
 
         self._ustaw_szczegoly(None)
+        self._ustaw_stan_przyciskow()
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_PLAN_KONT, self._blad)
+        for id_zapisu in _ZAPISY:
+            self._watek.router_bledow.zarejestruj(id_zapisu, self._blad_zapisu)
 
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
@@ -306,10 +367,12 @@ class EkranPlanKont(QWidget):
         self._wiersze = ()
         self._tabela.setRowCount(0)
         self._etykieta_stan.setText("")
+        self._zajety = False
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
         self._stos.setCurrentWidget(self._tabela)
         self._ustaw_szczegoly(None)
+        self._ustaw_stan_przyciskow()
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -318,6 +381,14 @@ class EkranPlanKont(QWidget):
             self._przycisk_odswiez.setEnabled(True)
             self._zaslona.ukryj()
             self._pokaz(wynik)  # type: ignore[arg-type]
+        elif id_polecenia in _ZAPISY:
+            self._ustaw_zajety(False)
+            if id_polecenia == _POL_ZASIEJ:
+                komunikat = f"Zasiano {wynik} kont. Znaczniki JPK_KR są puste; przypisuje się je osobno."
+            else:
+                komunikat = _KOMUNIKATY_ZAPISU[str(id_polecenia)]
+            QMessageBox.information(self, "Plan kont", komunikat)
+            self.odswiez()
 
     def _pokaz(self, wiersze: tuple[WierszPlanuKont, ...]) -> None:
         self._wiersze = wiersze
@@ -345,16 +416,20 @@ class EkranPlanKont(QWidget):
                 STAN_INFORMACJA,
                 "pusty-dokumenty",
                 naglowek="Plan kont jest pusty",
-                opis="Załóż konta w wierszu poleceń programu, poza tym oknem.",
+                opis="Zasiej wzorcowy plan kont albo dodaj konta przyciskami nad tabelą.",
             )
             self._stos.setCurrentWidget(self._pusty_stan)
+        self._ustaw_stan_przyciskow()
 
-    def _zaznaczenie_zmienione(self) -> None:
+    def _zaznaczony_konto(self) -> WierszPlanuKont | None:
         numery = sorted({indeks.row() for indeks in self._tabela.selectedIndexes()})
         if not numery or numery[0] >= len(self._wiersze):
-            self._ustaw_szczegoly(None)
-            return
-        self._ustaw_szczegoly(self._wiersze[numery[0]])
+            return None
+        return self._wiersze[numery[0]]
+
+    def _zaznaczenie_zmienione(self) -> None:
+        self._ustaw_szczegoly(self._zaznaczony_konto())
+        self._ustaw_stan_przyciskow()
 
     def _ustaw_szczegoly(self, wiersz: WierszPlanuKont | None) -> None:
         if wiersz is None:
@@ -384,3 +459,81 @@ class EkranPlanKont(QWidget):
         self._zaslona.ukryj()
         self._etykieta_stan.setText("Nie udało się wczytać planu kont.")
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _blad_zapisu(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _ustaw_stan_przyciskow(self) -> None:
+        """Przyciski zapisu zależne od stanu planu: zasianie tylko na pustym planie, zamknięcie
+        i znacznik tylko przy zaznaczonym koncie. Wynik zależy od danych, nie od kliknięcia."""
+        zajety = self._zajety
+        zaznaczone = self._zaznaczony_konto() is not None
+        self._przycisk_zasiej.setEnabled(not zajety and not self._wiersze)
+        self._przycisk_dodaj.setEnabled(not zajety)
+        self._przycisk_zamknij.setEnabled(not zajety and zaznaczone)
+        self._przycisk_znacznik.setEnabled(not zajety and zaznaczone)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
+        self._przycisk_odswiez.setEnabled(not zajety)
+        self._ustaw_stan_przyciskow()
+        if zajety:
+            self._zaslona.pokaz("Zapisywanie…")
+        else:
+            self._zaslona.ukryj()
+
+    def _wyslij_zapis(
+        self, id_polecenia: str, polecenie: Callable[..., Any], opis: str, **wartosci: str
+    ) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, id_polecenia, polecenie, opis=opis, **wartosci)
+
+    def _zasiej(self) -> None:
+        dialog = FormularzZapisu("Zasiej wzorcowy plan kont", _POLA_ZASIEJ, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_zapis(
+            _POL_ZASIEJ, polecenia.zasiej_plan_kont, "Zasiewanie wzorcowego planu kont.", **dialog.wartosci()
+        )
+
+    def _dodaj(self) -> None:
+        dialog = FormularzZapisu("Dodaj konto", _POLA_DODAJ, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wartosci = dialog.wartosci()
+        self._wyslij_zapis(
+            _POL_DODAJ, polecenia.dodaj_konto, f"Dodanie konta {wartosci['numer']}.", **wartosci
+        )
+
+    def _zamknij(self) -> None:
+        konto = self._zaznaczony_konto()
+        if konto is None:
+            return
+        dialog = FormularzZapisu(f"Zamknij konto {konto.numer}", _POLA_ZAMKNIJ, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_zapis(
+            _POL_ZAMKNIJ,
+            polecenia.zamknij_konto,
+            f"Zamknięcie konta {konto.numer}.",
+            numer=konto.numer,
+            **dialog.wartosci(),
+        )
+
+    def _znacznik(self) -> None:
+        konto = self._zaznaczony_konto()
+        if konto is None:
+            return
+        dialog = FormularzZapisu(f"Znacznik JPK_KR konta {konto.numer}", _POLA_ZNACZNIK, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_zapis(
+            _POL_ZNACZNIK,
+            polecenia.ustaw_znacznik_jpk_kr,
+            f"Znacznik JPK_KR konta {konto.numer}.",
+            numer=konto.numer,
+            **dialog.wartosci(),
+        )

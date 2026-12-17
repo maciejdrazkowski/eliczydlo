@@ -32,6 +32,7 @@ sam akapit w `ksiegi_plan_kont.py`, dotyczy identycznie tego ekranu."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -50,6 +51,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu, Pole
 from eliczydlo.gui.pliki_zdalne import opis_pliku
 from eliczydlo.gui.polecenia import DziennikOkresu, WierszDziennika
 from eliczydlo.gui.powloka import (
@@ -67,6 +69,45 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 _POL_DZIENNIK = "ksiegi_dziennik"
 _POL_OSOBA = "ksiegi_dziennik_osoba"
 _POL_WYDRUK = "ksiegi_dziennik_wydruk"
+_POL_ZAKSIEGUJ = "ksiegi_dziennik_zaksieguj"
+_POL_STORNO = "ksiegi_dziennik_storno"
+_POL_BILANS = "ksiegi_dziennik_bilans"
+_POL_STAWKA = "ksiegi_dziennik_stawka"
+_ZAPISY_DZIENNIKA = (_POL_ZAKSIEGUJ, _POL_STORNO, _POL_BILANS, _POL_STAWKA)
+
+_KOMUNIKATY_DZIENNIKA: dict[str, str] = {
+    _POL_ZAKSIEGUJ: "Dekret zaksięgowany.",
+    _POL_STORNO: "Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont.",
+    _POL_BILANS: "Bilans otwarcia zaksięgowany.",
+    _POL_STAWKA: "Stawka amortyzacji bilansowej zapisana.",
+}
+
+#: Pola nagłówka dekretu. Żadne nie ma wartości domyślnej; dowód jest opcjonalny, bo pusty
+#: znaczy „nie wskazano”, tak jak w usłudze.
+_POLA_DEKRET = (
+    Pole("data_operacji_tekst", "Data operacji", "RRRR-MM-DD, to ona wyznacza okres"),
+    Pole("data_zaksiegowania_tekst", "Data zaksięgowania", "RRRR-MM-DD"),
+    Pole("opis_dekretu", "Opis"),
+    Pole("dokument_id_tekst", "Dokument (ID z kartoteki)", "opcjonalnie", opcjonalne=True),
+    Pole(
+        "typ_dowodu",
+        "Typ dowodu",
+        "opcjonalnie: nie wskazano",
+        wybory=tuple((typ, typ) for typ in polecenia.TYPY_DOWODU_DEKRETU),
+        opcjonalne=True,
+    ),
+    Pole("uzasadnienie_dowodu", "Uzasadnienie dowodu zastępczego", "opcjonalnie", opcjonalne=True),
+    Pole("wykaz_dowodow", "Wykaz dowodów zbiorczych", "opcjonalnie", opcjonalne=True),
+)
+_POLA_STORNO = (
+    Pole("data_zaksiegowania_tekst", "Data zaksięgowania", "RRRR-MM-DD"),
+    Pole("opis_storna", "Opis storna"),
+)
+_POLA_BILANS = (Pole("opis_bilansu", "Opis bilansu", "pusty: „Bilans otwarcia”", opcjonalne=True),)
+_POLA_STAWKA = (
+    Pole("srodek_trwaly_id_tekst", "ID składnika", "numer z ewidencji środków trwałych"),
+    Pole("stawka_tekst", "Stawka roczna", "ułamek: 0,20 znaczy 20 % rocznie"),
+)
 
 _NAGLOWKI = (
     "Nr",
@@ -139,6 +180,8 @@ class EkranDziennik(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._wiersze: tuple[WierszDziennika, ...] = ()
+        self._okres_id: int | None = None
+        self._zajety = False
 
         # Naprawa  — patrz identyczny komentarz w
         # `ksiegi_plan_kont.py`.
@@ -177,12 +220,27 @@ class EkranDziennik(QWidget):
         self._przycisk_osoba.clicked.connect(self.ustal_osobe)
         self._przycisk_wydruk = QPushButton("Wydruk dziennika")
         self._przycisk_wydruk.clicked.connect(self.wydruk)
+        self._przycisk_zaksieguj = QPushButton("Zaksięguj dekret…")
+        self._przycisk_zaksieguj.clicked.connect(self.zaksieguj)
+        self._przycisk_storno = QPushButton("Storno zaznaczonego…")
+        self._przycisk_storno.clicked.connect(self.storno)
+        self._przycisk_bilans = QPushButton("Bilans otwarcia…")
+        self._przycisk_bilans.clicked.connect(self.bilans)
+        self._przycisk_stawka = QPushButton("Stawka amortyzacji…")
+        self._przycisk_stawka.clicked.connect(self.stawka)
 
         naglowek_karty = QHBoxLayout()
         tytul_karty = QLabel("Dziennik")
         tytul_karty.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul_karty)
         naglowek_karty.addStretch(1)
+        for przycisk in (
+            self._przycisk_zaksieguj,
+            self._przycisk_storno,
+            self._przycisk_bilans,
+            self._przycisk_stawka,
+        ):
+            naglowek_karty.addWidget(przycisk)
         naglowek_karty.addWidget(self._przycisk_osoba)
         naglowek_karty.addWidget(self._przycisk_wydruk)
         naglowek_karty.addWidget(self._przycisk_odswiez)
@@ -244,6 +302,9 @@ class EkranDziennik(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_DZIENNIK, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_OSOBA, self._blad_akcji)
         self._watek.router_bledow.zarejestruj(_POL_WYDRUK, self._blad_akcji)
+        for id_zapisu in _ZAPISY_DZIENNIKA:
+            self._watek.router_bledow.zarejestruj(id_zapisu, self._blad_akcji)
+        self._ustaw_stan_akcji()
 
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
@@ -273,6 +334,9 @@ class EkranDziennik(QWidget):
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._wiersze = ()
+        self._okres_id = None
+        self._zajety = False
+        self._ustaw_stan_akcji()
         self._tabela.setRowCount(0)
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_stan.setText("")
@@ -291,18 +355,106 @@ class EkranDziennik(QWidget):
         elif id_polecenia == _POL_OSOBA:
             self._odblokuj_akcje()
             QMessageBox.information(self, "Osoba odpowiedzialna", str(wynik))
+        elif id_polecenia in _ZAPISY_DZIENNIKA:
+            self._odblokuj_akcje()
+            QMessageBox.information(self, "Dziennik", _KOMUNIKATY_DZIENNIKA[str(id_polecenia)])
+            self.odswiez()
         elif id_polecenia == _POL_WYDRUK:
             self._odblokuj_akcje()
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Wydruk dziennika", f"Zapisano {plik}.")
 
     def _odblokuj_akcje(self) -> None:
-        self._przycisk_osoba.setEnabled(True)
-        self._przycisk_wydruk.setEnabled(True)
+        self._zajety = False
+        self._ustaw_stan_akcji()
         self._zaslona.ukryj()
 
+    def _ustaw_stan_akcji(self) -> None:
+        """Przyciski zależą od stanu: zapisy wymagają okresu, storno zaznaczonego dekretu, a w
+        trakcie zapisu wszystkie są zablokowane, żeby drugi klik nie wysłał tego samego zapisu."""
+        aktywne = not self._zajety
+        okres = self._okres_id is not None
+        self._przycisk_osoba.setEnabled(aktywne)
+        self._przycisk_wydruk.setEnabled(aktywne)
+        self._przycisk_zaksieguj.setEnabled(aktywne and okres)
+        self._przycisk_bilans.setEnabled(aktywne and okres)
+        self._przycisk_storno.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
+        self._przycisk_stawka.setEnabled(aktywne)
+
+    def _zaznaczony_dekret(self) -> WierszDziennika | None:
+        numery = sorted({indeks.row() for indeks in self._tabela.selectedIndexes()})
+        if not numery or numery[0] >= len(self._wiersze):
+            return None
+        return self._wiersze[numery[0]]
+
+    def _wyslij_akcje(self, id_polecenia: str, polecenie, opis: str, **wartosci) -> None:
+        self._zajety = True
+        self._ustaw_stan_akcji()
+        self._zaslona.pokaz("Zapisywanie…")
+        self._kontekst.wyslij(self._watek, id_polecenia, polecenie, opis=opis, **wartosci)
+
+    def zaksieguj(self) -> None:
+        dialog = FormularzDekretu("Nowy dekret", _POLA_DEKRET, z_opisem_pozycji=True, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        naglowek, pozycje = dialog.wartosci()
+        self._wyslij_akcje(
+            _POL_ZAKSIEGUJ,
+            polecenia.zaksieguj_dekret,
+            f"Zaksięgowanie dekretu: {naglowek['opis_dekretu']}.",
+            pozycje=pozycje,
+            **naglowek,
+        )
+
+    def storno(self) -> None:
+        """Storno czerwone zaznaczonego dekretu; identyfikator idzie z wiersza, nie z tekstu."""
+        dekret = self._zaznaczony_dekret()
+        if dekret is None:
+            return
+        dialog = FormularzZapisu(f"Storno dekretu nr {dekret.numer}", _POLA_STORNO, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_akcje(
+            _POL_STORNO,
+            polecenia.stornuj_dekret,
+            f"Storno dekretu nr {dekret.numer}.",
+            dekret_id_tekst=str(dekret.id),
+            **dialog.wartosci(),
+        )
+
+    def bilans(self) -> None:
+        if self._okres_id is None:
+            return
+        dialog = FormularzDekretu("Bilans otwarcia", _POLA_BILANS, z_opisem_pozycji=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        naglowek, pozycje = dialog.wartosci()
+        self._wyslij_akcje(
+            _POL_BILANS,
+            polecenia.wprowadz_bilans_otwarcia,
+            "Bilans otwarcia.",
+            okres_id_tekst=str(self._okres_id),
+            pozycje=pozycje,
+            opis_bilansu=naglowek["opis_bilansu"],
+        )
+
+    def stawka(self) -> None:
+        dialog = FormularzZapisu("Stawka amortyzacji bilansowej", _POLA_STAWKA, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_akcje(
+            _POL_STAWKA,
+            polecenia.ustal_stawke_amortyzacji_bilansowej,
+            "Stawka amortyzacji bilansowej.",
+            **dialog.wartosci(),
+        )
+
+
     def _pokaz(self, dziennik: DziennikOkresu) -> None:
+        self._okres_id = dziennik.okres_id
+        self._tabela.clearSelection()
         self._ustaw_szczegoly(None)
+        self._ustaw_stan_akcji()
         if not dziennik.okres_nazwa:
             self._wiersze = ()
             self._etykieta_okres.setText("Okres obrotowy: —")
@@ -347,11 +499,8 @@ class EkranDziennik(QWidget):
             self._stos.setCurrentWidget(self._pusty_stan)
 
     def _zaznaczenie_zmienione(self) -> None:
-        numery = sorted({indeks.row() for indeks in self._tabela.selectedIndexes()})
-        if not numery or numery[0] >= len(self._wiersze):
-            self._ustaw_szczegoly(None)
-            return
-        self._ustaw_szczegoly(self._wiersze[numery[0]])
+        self._ustaw_szczegoly(self._zaznaczony_dekret())
+        self._ustaw_stan_akcji()
 
     def _ustaw_szczegoly(self, wiersz: WierszDziennika | None) -> None:
         if wiersz is None:

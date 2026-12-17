@@ -3,9 +3,10 @@
 
 Odczyt: `polecenia.pobierz_dziennik` — dziennik ostatniego okresu obrotowego.
 Pusty `okres_nazwa` znaczy „nie ma żadnego okresu obrotowego” (normalny stan
-świeżej spółki, nie awaria). Dwie akcje wołają te same polecenia co CLI i okno:
-wskazanie osoby odpowiedzialnej za zapisy oraz wydruk dziennika. Tor: księgi
-handlowe (KPiR: 404).
+świeżej spółki, nie awaria). Akcje wołają te same polecenia co CLI i okno:
+osoba odpowiedzialna, wydruk, nowy dekret, storno czerwone, bilans otwarcia
+i stawka amortyzacji bilansowej. Każda to operacja z jednorazowym tokenem.
+Tor: księgi handlowe (KPiR: 404).
 """
 
 from __future__ import annotations
@@ -17,13 +18,17 @@ from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import plik_po_operacji, uruchom
+from eliczydlo.web.akcje import plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
 EKRAN = Ekran(klucz="ksiegi_dziennik", sciezka="/ksiegi/dziennik")
 
+#: Liczba wierszy pozycji w formularzu dekretu i bilansu (puste wiersze są pomijane).
+LICZBA_POZYCJI = 6
+
 KOLUMNY = (
+    Kolumna("id", "ID"),
     Kolumna("numer", "Numer"),
     Kolumna("data_operacji", "Data operacji"),
     Kolumna("data_zaksiegowania", "Data zaksięgowania"),
@@ -33,12 +38,25 @@ KOLUMNY = (
 )
 
 
+def _pozycje_z_formularza(
+    konto: list[str], strona: list[str], kwota: list[str], opis: list[str]
+) -> list[dict[str, str]]:
+    """Wiersze formularza pozycji na pozycje dla usługi. Wiersz z samymi pustymi polami
+    to pusty wiersz formularza, nie pozycja; resztę sprawdza usługa."""
+    pozycje = [
+        {"konto": k, "strona": s, "kwota": q, "opis": o}
+        for k, s, q, o in zip(konto, strona, kwota, opis, strict=True)
+    ]
+    return [p for p in pozycje if any(p.values())]
+
+
 @router.get(EKRAN.sciezka)
 def dziennik(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         dane = polecenia.pobierz_dziennik(kon.cfg, kon.conn, kontekst=kon.kontekst("dziennik księgowań"))
         wiersze = [
             {
+                "id": w.id,
                 "numer": w.numer,
                 "data_operacji": w.data_operacji,
                 "data_zaksiegowania": w.data_zaksiegowania,
@@ -53,7 +71,19 @@ def dziennik(request: Request) -> Response:
         request,
         kon,
         "ksiegi/dziennik.html",
-        {"kolumny": KOLUMNY, "wiersze": wiersze, "okres": okres, "token": operacje.nowy_token()},
+        {
+            "kolumny": KOLUMNY,
+            "wiersze": wiersze,
+            "okres": okres,
+            "okres_id": "" if dane.okres_id is None else str(dane.okres_id),
+            "token": operacje.nowy_token(),
+            "token_zaksieguj": operacje.nowy_token(),
+            "token_storno": operacje.nowy_token(),
+            "token_bilans": operacje.nowy_token(),
+            "token_stawka": operacje.nowy_token(),
+            "wybory_dowodu": tuple((typ, typ) for typ in polecenia.TYPY_DOWODU_DEKRETU),
+            "numery_pozycji": range(1, LICZBA_POZYCJI + 1),
+        },
     )
 
 
@@ -69,6 +99,158 @@ def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form(""
         EKRAN,
         operacja="ksiegi_osoba_ustal",
         tytul="Osoba odpowiedzialna",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zaksieguj")
+def zaksieguj(
+    request: Request,
+    token_operacji: str = Form(""),
+    data_operacji_tekst: str = Form(""),
+    data_zaksiegowania_tekst: str = Form(""),
+    opis_dekretu: str = Form(""),
+    dokument_id_tekst: str = Form(""),
+    typ_dowodu: str = Form(""),
+    uzasadnienie_dowodu: str = Form(""),
+    wykaz_dowodow: str = Form(""),
+    konto: list[str] = Form([]),
+    strona: list[str] = Form([]),
+    kwota: list[str] = Form([]),
+    opis: list[str] = Form([]),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {
+                "data operacji": data_operacji_tekst,
+                "data zaksięgowania": data_zaksiegowania_tekst,
+                "opis dekretu": opis_dekretu,
+            }
+        )
+        dekret_id = polecenia.zaksieguj_dekret(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zaksięgowanie dekretu {opis_dekretu.strip()}"),
+            data_operacji_tekst=data_operacji_tekst,
+            data_zaksiegowania_tekst=data_zaksiegowania_tekst,
+            opis_dekretu=opis_dekretu,
+            pozycje=_pozycje_z_formularza(konto, strona, kwota, opis),
+            dokument_id_tekst=dokument_id_tekst,
+            typ_dowodu=typ_dowodu,
+            uzasadnienie_dowodu=uzasadnienie_dowodu,
+            wykaz_dowodow=wykaz_dowodow,
+        )
+        return f"Dekret {dekret_id} zaksięgowany."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_zaksieguj",
+        tytul="Nowy dekret",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/storno")
+def storno(
+    request: Request,
+    token_operacji: str = Form(""),
+    dekret: str = Form(""),
+    data_zaksiegowania_tekst: str = Form(""),
+    opis_storna: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {
+                "ID dekretu": dekret,
+                "data zaksięgowania": data_zaksiegowania_tekst,
+                "opis storna": opis_storna,
+            }
+        )
+        storno_id = polecenia.stornuj_dekret(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: storno dekretu {dekret.strip()}"),
+            dekret_id_tekst=dekret,
+            data_zaksiegowania_tekst=data_zaksiegowania_tekst,
+            opis_storna=opis_storna,
+        )
+        return f"Storno zapisane jako dekret {storno_id}; kwoty dekretu zostały zdjęte z kont."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_storno",
+        tytul="Storno dekretu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/bilans-otwarcia")
+def bilans_otwarcia(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    opis_bilansu: str = Form(""),
+    konto: list[str] = Form([]),
+    strona: list[str] = Form([]),
+    kwota: list[str] = Form([]),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"okres": okres})
+        dekret_id = polecenia.wprowadz_bilans_otwarcia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: bilans otwarcia okresu {okres.strip()}"),
+            okres_id_tekst=okres,
+            pozycje=_pozycje_z_formularza(konto, strona, kwota, [""] * len(konto)),
+            opis_bilansu=opis_bilansu,
+        )
+        return f"Bilans otwarcia zaksięgowany dekretem {dekret_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_bilans",
+        tytul="Bilans otwarcia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/stawka")
+def stawka(
+    request: Request,
+    token_operacji: str = Form(""),
+    srodek: str = Form(""),
+    stawka: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ID składnika": srodek, "stawka roczna": stawka})
+        polecenia.ustal_stawke_amortyzacji_bilansowej(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: stawka amortyzacji bilansowej składnika {srodek.strip()}"),
+            srodek_trwaly_id_tekst=srodek,
+            stawka_tekst=stawka,
+        )
+        return f"Stawka amortyzacji bilansowej składnika {srodek.strip()} zapisana."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_stawka",
+        tytul="Stawka amortyzacji bilansowej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

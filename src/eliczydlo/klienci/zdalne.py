@@ -243,6 +243,14 @@ _KLIENT_HTTP = ("client",)
 #: Zapisy bez argumentów dokładanych na serwerze i bez argumentów plikowych
 #: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
 _ZAPISY_PROSTE: tuple[str, ...] = (
+    "zaksieguj_dekret",
+    "stornuj_dekret",
+    "wprowadz_bilans_otwarcia",
+    "ustal_stawke_amortyzacji_bilansowej",
+    "zasiej_plan_kont",
+    "dodaj_konto",
+    "ustaw_znacznik_jpk_kr",
+    "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
     "cofnij_pominiecie_faktury_zakupu",
     "cofnij_zwiazek_zakupu",
@@ -569,6 +577,10 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wyslij_podsumowanie_email",
         "usun_odliczenie_straty",
         "usun_strate",
+        # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
+        "zasiej_plan_kont",
+        # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
+        "stornuj_dekret",
     }
 )
 
