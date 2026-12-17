@@ -5328,7 +5328,7 @@ def zapisz_pit4r(
     """„Zapisz PIT-4R”: XML za rok z zatwierdzonych list (XSD sprawdzony) i wydruk kontrolny.
     Ta sama usługa co CLI `place pit4r zbuduj`; plik nazwany SHA-256 leży w `biezace/<rok>/pit4r/`.
     Rok bez zakończenia to odmowa z usługi. Dzisiejsza data idzie do usługi tu, nie z formularza."""
-    return uslugi_place.zapisz_pit4r(cfg, conn, rok=rok, dzisiaj=date.today())
+    return uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today())
 
 
 def wpisz_przychod_pit8ar(
@@ -5367,7 +5367,7 @@ def zapisz_pit8ar(
     """„Zapisz PIT-8AR”: XML za rok z wpisanych przychodów (XSD sprawdzony) i wydruk kontrolny.
     Ta sama usługa co CLI `place pit8ar zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit8ar/`.
     Dzisiejsza data idzie do usługi tu, nie z formularza."""
-    return uslugi_place.zapisz_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
+    return uslugi_place.zapisz_pit8ar(cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today())
 
 
 def lista_pit11(
