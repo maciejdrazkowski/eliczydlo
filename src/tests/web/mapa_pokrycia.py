@@ -267,6 +267,7 @@ MAPA: dict[str, Wpis] = {
     # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
+    "zapisz_rezydencje_odbiorcy": Wpis("deklaracje_place", "5d"),
     # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
     "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.

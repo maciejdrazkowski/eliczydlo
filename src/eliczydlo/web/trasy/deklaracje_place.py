@@ -97,6 +97,10 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             if rok_ok
             else ()
         )
+        spolka = prowadzi_ksiegi_handlowe(kon.cfg)
+        ift_linie = (
+            polecenia.zestawienie_ift1r(kon.cfg, kon.conn, rok=int(rok)) if rok_ok and spolka else ()
+        )
         wiersze_pit11 = [
             {
                 "osoba": f"{w.imie} {w.nazwisko}",
@@ -149,8 +153,10 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
+            "token_rezydencja": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
-            "spolka": prowadzi_ksiegi_handlowe(kon.cfg),
+            "spolka": spolka,
+            "ift_linie": ift_linie,
             "opisy_podzialow": opisy_podzialow,
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
@@ -539,6 +545,41 @@ def zapisz_pozyczke_wspolnika(
         EKRAN,
         operacja="deklaracje_pozyczka_wspolnika",
         tytul="Pożyczka z wspólnikiem",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/rezydencja/zapisz")
+def zapisz_rezydencje_odbiorcy(
+    request: Request,
+    token_operacji: str = Form(""),
+    odbiorca: str = Form(""),
+    osoba: str = Form(""),
+    kraj: str = Form(""),
+    cert_data: str = Form(""),
+    cert_wazny_do: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"odbiorca": odbiorca, "kraj": kraj})
+        wynik = polecenia.zapisz_rezydencje_odbiorcy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: rezydencja odbiorcy"),
+            odbiorca=odbiorca,
+            osoba=osoba,
+            kraj=kraj,
+            cert_data=_data_albo_brak(cert_data, "certyfikat: data wystawienia"),
+            cert_wazny_do=_data_albo_brak(cert_wazny_do, "certyfikat: ważny do"),
+        )
+        return f"Zapisano rezydencję odbiorcy {wynik.odbiorca}: osoba {wynik.osoba}, kraj {wynik.kraj}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_rezydencja_odbiorcy",
+        tytul="Rezydencja odbiorcy",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

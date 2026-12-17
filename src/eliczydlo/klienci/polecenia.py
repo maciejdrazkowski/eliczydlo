@@ -213,6 +213,8 @@ from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
+from eliczydlo.uslugi import ift as uslugi_ift
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
@@ -5771,6 +5773,43 @@ def zapisz_odsetki_wspolnika(
         kwota=kwota,
         data_wyplaty=data_wyplaty,
     )
+
+
+def zapisz_rezydencje_odbiorcy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    odbiorca: str,
+    osoba: str,
+    kraj: str,
+    cert_data: date | None = None,
+    cert_wazny_do: date | None = None,
+) -> uslugi_rezydencja.Rezydencja:
+    """Rezydencja podatkowa odbiorcy wypłat (wspólnik, kontrahent): kraj ISO i certyfikat. Program nie
+    zgaduje kraju, więc wpisuje go człowiek. `cfg` jak przy dywidendzie."""
+    return uslugi_rezydencja.ustaw(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        odbiorca=odbiorca,
+        osoba=osoba,
+        kraj=kraj,
+        cert_data=cert_data,
+        cert_wazny_do=cert_wazny_do,
+    )
+
+
+def lista_rezydencji_odbiorcow(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[uslugi_rezydencja.Rezydencja, ...]:
+    """Rezydencje odbiorców wypłat, po nazwie. Czysty odczyt, `cfg` jak przy dywidendzie."""
+    return uslugi_rezydencja.lista(cfg, conn)
+
+
+def zestawienie_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[str, ...]:
+    """Wiersze zestawienia IFT-1R i IFT-2R do przepisania oraz pytanie o wypłaty bez rezydencji. Czysty odczyt."""
+    return uslugi_ift.linie_zestawienia(uslugi_ift.zestawienie(cfg, conn, rok))
 
 
 # --- Estoński CIT (ryczałt od dochodów spółek) ---

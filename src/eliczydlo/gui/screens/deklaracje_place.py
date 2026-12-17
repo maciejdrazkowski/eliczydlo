@@ -51,7 +51,9 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
+from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja
 from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
 from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikPit11
 
@@ -65,6 +67,8 @@ _POL_DYWIDENDA = "deklaracje_place_dywidenda"
 _POL_RYCZALT = "deklaracje_place_stan_ryczaltu_dywidendy"
 _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
+_POL_REZYDENCJA = "deklaracje_place_rezydencja_odbiorcy"
+_POL_IFT = "deklaracje_place_zestawienie_ift"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
 
@@ -185,6 +189,10 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_odsetki.clicked.connect(self._odsetki_wspolnika)
         self._przycisk_pozyczka = QPushButton("Pożyczka z wspólnikiem…")
         self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
+        self._przycisk_rezydencja = QPushButton("Rezydencja odbiorcy…")
+        self._przycisk_rezydencja.clicked.connect(self._rezydencja_odbiorcy)
+        self._przycisk_ift = QPushButton("Zestawienie IFT…")
+        self._przycisk_ift.clicked.connect(self._zestawienie_ift)
         self._przycisk_wpisz_pit8ar = QPushButton("Wpisz przychód PIT-8AR…")
         self._przycisk_wpisz_pit8ar.clicked.connect(self._wpisz_pit8ar)
         self._przycisk_zapisz_pit8ar = QPushButton("Zapisz PIT-8AR…")
@@ -249,6 +257,8 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_dywidenda)
         pasek_wspolnika.addWidget(self._przycisk_odsetki)
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
+        pasek_wspolnika.addWidget(self._przycisk_rezydencja)
+        pasek_wspolnika.addWidget(self._przycisk_ift)
         pasek_wspolnika.addStretch()
 
         # Dywidenda i pożyczka ze wspólnikiem dotyczą tylko spółki z o.o.; u JDG karta by kusiła do czynności, która zawsze kończy się odmową.
@@ -290,6 +300,8 @@ class EkranDeklaracjePlace(QWidget):
             _POL_DYWIDENDA,
             _POL_ODSETKI,
             _POL_POZYCZKA,
+            _POL_REZYDENCJA,
+            _POL_IFT,
             _POL_WPISZ_PIT8AR,
             _POL_ZAPISZ_PIT8AR,
         ):
@@ -368,6 +380,10 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_odsetki(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_POZYCZKA:
             self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_REZYDENCJA:
+            self._pokaz_rezydencje(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_IFT:
+            self._pokaz_zestawienie_ift(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_WPISZ_PIT8AR:
             self._werdykt_pit8ar.setText("Przychód PIT-8AR zapisany. Zapisz PIT-8AR, gdy wpiszesz wszystkie kwoty za rok.")
         elif id_polecenia == _POL_ZAPISZ_PIT8AR:
@@ -397,6 +413,15 @@ class EkranDeklaracjePlace(QWidget):
             f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota} zł. "
             f"{wynik.komunikat}"
         )
+
+    def _pokaz_rezydencje(self, wynik: Rezydencja) -> None:
+        self._werdykt_wyniku.setText(
+            f"Zapisano rezydencję odbiorcy {wynik.odbiorca}: osoba {wynik.osoba}, kraj {wynik.kraj}. "
+            f"{uslugi_rezydencja.opis_certyfikatu(wynik)}."
+        )
+
+    def _pokaz_zestawienie_ift(self, linie: tuple[str, ...]) -> None:
+        self._werdykt_wyniku.setText("\n".join(linie))
 
     def _pokaz_stan(self, stan: tuple[WierszPit11, ...]) -> None:
         self._stan = stan
@@ -457,6 +482,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_dywidenda.setEnabled(wolne)
         self._przycisk_odsetki.setEnabled(wolne)
         self._przycisk_pozyczka.setEnabled(wolne)
+        self._przycisk_rezydencja.setEnabled(wolne)
+        self._przycisk_ift.setEnabled(wolne)
         self._przycisk_wpisz_pit8ar.setEnabled(wolne)
         self._przycisk_zapisz_pit8ar.setEnabled(wolne)
 
@@ -770,6 +797,57 @@ class EkranDeklaracjePlace(QWidget):
             wspolnik=wpisane["wspolnik"],
             data=data,
             kwota=kwota,
+        )
+
+    def _rezydencja_odbiorcy(self) -> None:
+        pola = (
+            ("Odbiorca (nazwa jak przy wypłacie):", "odbiorca"),
+            ("Kraj rezydencji podatkowej (kod ISO, np. PL albo DE):", "kraj"),
+            ("Certyfikat rezydencji: data wystawienia (RRRR-MM-DD; pusty = brak):", "cert_data"),
+            ("Certyfikat rezydencji: ważny do (RRRR-MM-DD; pusty = brak):", "cert_wazny_do"),
+        )
+        wpisane: dict[str, str] = {}
+        for etykieta, klucz in pola:
+            tekst, ok = QInputDialog.getText(self, "Rezydencja odbiorcy", etykieta)
+            if not ok:
+                return
+            wpisane[klucz] = tekst
+        opisy = list(OSOBY_REZYDENCJI)
+        wybor, ok = QInputDialog.getItem(self, "Rezydencja odbiorcy", "Osoba:", opisy, 0, False)
+        if not ok:
+            return
+        try:
+            cert_data = None if not wpisane["cert_data"].strip() else date.fromisoformat(wpisane["cert_data"].strip())
+            cert_wazny_do = (
+                None if not wpisane["cert_wazny_do"].strip() else date.fromisoformat(wpisane["cert_wazny_do"].strip())
+            )
+        except ValueError as blad:
+            QMessageBox.warning(self, "Rezydencja odbiorcy", f"Popraw pole: {blad}")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REZYDENCJA,
+            polecenia.zapisz_rezydencje_odbiorcy,
+            opis=f"Rezydencja odbiorcy {wpisane['odbiorca'].strip()}",
+            odbiorca=wpisane["odbiorca"],
+            osoba=wybor,
+            kraj=wpisane["kraj"],
+            cert_data=cert_data,
+            cert_wazny_do=cert_wazny_do,
+        )
+
+    def _zestawienie_ift(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IFT,
+            polecenia.zestawienie_ift1r,
+            opis=f"Zestawienie IFT za {rok} r.",
+            rok=rok,
         )
 
     def _wystaw_pit11(self) -> None:

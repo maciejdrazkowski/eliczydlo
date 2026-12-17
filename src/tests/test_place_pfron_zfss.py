@@ -383,7 +383,7 @@ def test_skrzynka_ift1r_w_lutym_po_roku_wyplat(tmp_path, conn):
     pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 10))
 
     assert len(pozycje) == 1
-    assert pozycje[0].identyfikator == "placowe:ift1r:2026"
+    assert pozycje[0].identyfikator == "placowe:ift1r:2026:bez-rezydencji"
     assert pozycje[0].kategoria == "Do decyzji"
     assert pozycje[0].termin == date(2027, 3, 1)
     assert "10000" in pozycje[0].zdanie

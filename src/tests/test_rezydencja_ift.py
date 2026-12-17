@@ -1,0 +1,224 @@
+"""Rezydencja odbiorcy wypłat i IFT: kartoteka, odmowy, pozycje skrzynki, zestawienie.
+
+Liczby policzone ręcznie z przepisów. Dywidenda 10 000 zł, PIT 19 % = 1 900 zł (art. 30a ust. 1 pkt 4 PIT).
+IFT-1R za 2026 r. do końca lutego 2027 r.; 28.02.2027 r. to niedziela, więc termin przypada 1.03.2027 r.
+(art. 12 § 5 Ordynacji podatkowej, zgodnie z terminarzem programu). Osoba prawna: IFT-2R bez terminu w programie.
+
+Test na bazie spółki z fikstury `dwa_podmioty_jdg_i_spolka`, odmowa dla JDG na jej bazie.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+from eliczydlo.uslugi import ift as uslugi_ift
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+
+
+@pytest.fixture
+def spolka(dwa_podmioty_jdg_i_spolka):
+    wynik = dwa_podmioty_jdg_i_spolka.spolka
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    conn.row_factory = sqlite3.Row
+    yield cfg, conn
+    conn.close()
+
+
+def _ustaw(cfg, conn, **zmiany):
+    dane = dict(
+        odbiorca="Wspólnik Niemiec",
+        osoba="fizyczna",
+        kraj="DE",
+        cert_data=None,
+        cert_wazny_do=None,
+    )
+    dane.update(zmiany)
+    return uslugi_rezydencja.ustaw(
+        cfg, conn, kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY_SPOLKA), **dane
+    )
+
+
+def _dywidenda(cfg, conn, **zmiany):
+    """Dywidenda za 2025 r., uchwalona 30.06.2026 r., wypłacona 15.07.2026 r.: podatek 19 % od 10 000 zł."""
+    dane = dict(
+        kontekst=kontekst_testowy("dywidenda", nip=NIP_TESTOWY_SPOLKA),
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Niemiec",
+        rok_obrotowy=2025,
+        uchwala=date(2026, 6, 30),
+        dzien_dywidendy=date(2026, 7, 1),
+        kwota=Decimal("10000"),
+        data_wyplaty=date(2026, 7, 15),
+    )
+    dane.update(zmiany)
+    return uslugi_dywidenda.zapisz_dywidende(cfg, conn, **dane)
+
+
+DZIEN_ZESTAWIENIA = date(2027, 2, 10)
+
+
+def test_migracja_0241_odrzuca_zle_dane_w_bazie(spolka):
+    _cfg, conn = spolka
+    zle = [
+        ("firma", "DE", None, None),
+        ("fizyczna", "de1", None, None),
+        ("fizyczna", "PL", "2026-01-10", "2027-01-09"),
+        ("fizyczna", "DE", "2026-01-10", None),
+        ("fizyczna", "DE", "2026-05-01", "2026-04-01"),
+    ]
+    for numer, (osoba, kraj, cert_data, cert_wazny_do) in enumerate(zle):
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO rezydencja_odbiorcy (odbiorca, osoba, kraj, cert_data, cert_wazny_do) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (f"Odbiorca {numer}", osoba, kraj, cert_data, cert_wazny_do),
+            )
+
+
+def test_ustaw_odmawia_przed_zapisem(spolka):
+    cfg, conn = spolka
+    przypadki = [
+        dict(osoba="firma"),
+        dict(kraj=""),
+        dict(kraj="XX"),
+        dict(cert_data=date(2026, 1, 10)),
+        dict(kraj="PL", cert_data=date(2026, 1, 10), cert_wazny_do=date(2027, 1, 9)),
+        dict(cert_data=date(2026, 5, 1), cert_wazny_do=date(2026, 4, 1)),
+        dict(odbiorca="   "),
+    ]
+    for zmiany in przypadki:
+        with pytest.raises(NieprawidloweDaneError):
+            _ustaw(cfg, conn, **zmiany)
+    assert conn.execute("SELECT count(*) FROM rezydencja_odbiorcy").fetchone()[0] == 0
+
+
+def test_ustaw_zapisuje_kraj_wielkimi_literami_i_zmienia_wiersz(spolka):
+    cfg, conn = spolka
+    wiersz = _ustaw(cfg, conn, odbiorca="  Wspólnik Niemiec ", kraj="de", cert_data=date(2026, 1, 10),
+                    cert_wazny_do=date(2027, 1, 9))
+    assert (wiersz.odbiorca, wiersz.kraj, wiersz.osoba) == ("Wspólnik Niemiec", "DE", "fizyczna")
+    _ustaw(cfg, conn, osoba="prawna", kraj="NL")
+    wiersze = conn.execute("SELECT odbiorca, osoba, kraj, cert_data FROM rezydencja_odbiorcy").fetchall()
+    assert [tuple(w) for w in wiersze] == [("Wspólnik Niemiec", "prawna", "NL", None)]
+    dziennik = conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rezydencja_odbiorcy_ustaw'"
+    ).fetchone()[0]
+    assert dziennik == 2
+
+
+def test_jdg_odmawia_rezydencji(dwa_podmioty_jdg_i_spolka):
+    wynik = dwa_podmioty_jdg_i_spolka.jdg
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        with pytest.raises(NieprawidloweDaneError):
+            _ustaw(cfg, conn)
+        assert conn.execute("SELECT count(*) FROM rezydencja_odbiorcy").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_przypadek_1_dywidenda_nierezydent_osoba_fizyczna_daje_ift1r(spolka):
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:nierezydent"]
+    pozycja = pozycje[0]
+    assert pozycja.termin == date(2027, 3, 1)
+    assert pozycja.kategoria == "Terminy"
+    assert "10000" in pozycja.zdanie and "1900" in pozycja.zdanie
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(w.wspolnik, str(w.kwota), str(w.pit)) for w in zestawienie.ift1r] == [
+        ("Wspólnik Niemiec", "10000", "1900")
+    ]
+    linie = uslugi_ift.linie_zestawienia(zestawienie)
+    assert linie[0].startswith("IFT-1R za 2026 r.")
+    assert "kraj DE" in linie[1] and "kwota 10000 zł  podatek 1900 zł" in linie[1]
+
+
+def test_przypadek_2_wspolnik_z_polski_nie_ma_pozycji_ift(spolka):
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Wspólnik Polak", kraj="PL")
+    _dywidenda(cfg, conn, wspolnik="Wspólnik Polak")
+
+    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA) == ()
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert zestawienie.ift1r == zestawienie.ift2r == zestawienie.bez_rezydencji == ()
+
+
+def test_przypadek_3_wyplata_bez_rezydencji_daje_pytanie(spolka):
+    cfg, conn = spolka
+    _dywidenda(cfg, conn, wspolnik="Wspólnik Bez Odpowiedzi")
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:bez-rezydencji"]
+    assert pozycje[0].kategoria == "Do decyzji"
+    assert pozycje[0].termin == date(2027, 3, 1)
+    assert "place rezydencja ustaw" in pozycje[0].zdanie
+
+
+def test_nierezydent_osoba_prawna_daje_ift2r_bez_terminu(spolka):
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Holenderska", osoba="prawna", kraj="NL")
+    _dywidenda(cfg, conn, wspolnik="Spółka Holenderska")
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift2r:2026:nierezydent"]
+    assert pozycje[0].termin is None
+    assert pozycje[0].termin_tekst == ""
+    assert "nie ustala jego terminu" in pozycje[0].zdanie
+    assert "10000" in pozycje[0].zdanie
+
+
+def test_certyfikat_pokazuje_informacje_o_stawce_z_umowy(spolka):
+    cfg, conn = spolka
+    _ustaw(cfg, conn, cert_data=date(2026, 1, 10), cert_wazny_do=date(2027, 1, 9))
+
+    wynik = _dywidenda(cfg, conn)
+
+    assert any("wymaga decyzji człowieka" in tekst for tekst in wynik.ostrzezenia)
+    assert wynik.pit == Decimal("1900")
+    pozycja = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)[0]
+    assert "Odbiorcy z certyfikatem rezydencji: Wspólnik Niemiec" in pozycja.zdanie
+
+
+def test_certyfikat_niewazny_w_dniu_wyplaty_mowi_o_tym():
+    rezydencja = uslugi_rezydencja.Rezydencja(
+        odbiorca="Wspólnik Niemiec",
+        osoba="fizyczna",
+        kraj="DE",
+        cert_data=date(2025, 1, 10),
+        cert_wazny_do=date(2026, 1, 9),
+    )
+    tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, date(2026, 7, 15))
+    assert tekst is not None and "nie obejmuje dnia wypłaty 2026-07-15" in tekst
+    assert uslugi_rezydencja.ostrzezenie_certyfikatu(
+        uslugi_rezydencja.Rezydencja("X", "fizyczna", "DE", None, None), date(2026, 7, 15)
+    ) is None
+
+
+def test_lista_rezydencji_po_nazwie(spolka):
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Zeta", kraj="DE")
+    _ustaw(cfg, conn, odbiorca="Alfa", osoba="prawna", kraj="NL")
+
+    lista = uslugi_rezydencja.lista(cfg, conn)
+
+    assert [(r.odbiorca, r.kraj) for r in lista] == [("Alfa", "NL"), ("Zeta", "DE")]

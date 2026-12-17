@@ -454,7 +454,13 @@ def test_przyciski_wspolnika_sa_w_oknie(qtbot, watek):
     qtbot.addWidget(ekran)
 
     # Przyciski spółki i wspólnika muszą być w układzie okna, a nie tylko utworzone.
-    for przycisk in (ekran._przycisk_dywidenda, ekran._przycisk_odsetki, ekran._przycisk_pozyczka):
+    for przycisk in (
+        ekran._przycisk_dywidenda,
+        ekran._przycisk_odsetki,
+        ekran._przycisk_pozyczka,
+        ekran._przycisk_rezydencja,
+        ekran._przycisk_ift,
+    ):
         assert przycisk.parent() is not None
     assert not ekran._karta_wspolnika.isHidden()
 
@@ -492,6 +498,32 @@ def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, m
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
+def test_rezydencja_odbiorcy_w_oknie_zapisuje_wiersz_i_zestawienie_ift(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter(["Wspólnik Pierwszy", "de", "", ""])
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("fizyczna", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+
+    ekran._rezydencja_odbiorcy()
+    _czekaj(qtbot, ekran)
+
+    assert "kraj DE" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT odbiorca, osoba, kraj FROM rezydencja_odbiorcy").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("Wspólnik Pierwszy", "fizyczna", "DE")]
+
+    ekran._zestawienie_ift()
+    _czekaj(qtbot, ekran)
+
+    assert "nie ma wypłat" in ekran._werdykt_wyniku.text()
+
+
 def test_wpis_pit8ar_w_oknie_zapisuje_kwote_w_bazie(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)

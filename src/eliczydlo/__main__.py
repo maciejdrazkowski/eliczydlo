@@ -12813,16 +12813,64 @@ def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_ift1r_zestawienie(args: argparse.Namespace) -> int:
-    from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+    from eliczydlo.uslugi import ift as uslugi_ift
 
     cfg, conn = _otworz_baze(args)
-    wyplaty = uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, args.rok)
-    if not wyplaty:
-        print(f"Brak wypłat dywidend i odsetek wspólników w {args.rok} r.: IFT-1R nie dotyczy tych wypłat.")
+    try:
+        linie = uslugi_ift.linie_zestawienia(uslugi_ift.zestawienie(cfg, conn, args.rok))
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    for linia in linie:
+        print(linia)
+    return 0
+
+
+def _polecenie_place_rezydencja_ustaw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rezydencja = uslugi_rezydencja.ustaw(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place rezydencja ustaw"),
+            odbiorca=args.odbiorca,
+            osoba=args.osoba,
+            kraj=args.kraj,
+            cert_data=args.certyfikat_data,
+            cert_wazny_do=args.certyfikat_wazny_do,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Rezydencja odbiorcy {rezydencja.odbiorca} zapisana: osoba {rezydencja.osoba}, kraj {rezydencja.kraj}, "
+        f"{uslugi_rezydencja.opis_certyfikatu(rezydencja)}."
+    )
+    return 0
+
+
+def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = uslugi_rezydencja.lista(cfg, conn)
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not wiersze:
+        print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
         return 0
-    print(f"Wypłaty wspólników w {args.rok} r. (IFT-1R, art. 42 ust. 2 pkt 2 PIT); program nie zna rezydencji odbiorców:")
-    for w in wyplaty:
-        print(f"{w.data_wyplaty.isoformat()}  {w.rodzaj:<9} {w.wspolnik}  kwota {w.kwota} zł  podatek {w.pit} zł")
+    for r in wiersze:
+        print(f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {uslugi_rezydencja.opis_certyfikatu(r)}")
     return 0
 
 
@@ -18276,6 +18324,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_ift1r_sub = place_ift1r_parser.add_subparsers(dest="place_ift1r_polecenie")
     place_ift1r_zestawienie = place_ift1r_sub.add_parser("zestawienie", help="wypłaty wspólników z roku")
     place_ift1r_zestawienie.add_argument("--rok", required=True, type=int, metavar="RRRR")
+    place_rezydencja_parser = place_sub.add_parser(
+        "rezydencja", help="rezydencja podatkowa odbiorcy wypłat: kraj ISO i certyfikat (IFT-1R, IFT-2R)"
+    )
+    place_rezydencja_sub = place_rezydencja_parser.add_subparsers(dest="place_rezydencja_polecenie")
+    place_rezydencja_ustaw = place_rezydencja_sub.add_parser("ustaw", help="zapisz albo zmień rezydencję odbiorcy")
+    place_rezydencja_ustaw.add_argument("--odbiorca", required=True, metavar="NAZWA", help="nazwa tak, jak przy wypłacie")
+    place_rezydencja_ustaw.add_argument("--osoba", required=True, choices=("fizyczna", "prawna"))
+    place_rezydencja_ustaw.add_argument("--kraj", required=True, metavar="ISO", help="kod ISO, np. PL albo DE")
+    place_rezydencja_ustaw.add_argument("--certyfikat-data", type=date.fromisoformat, metavar="RRRR-MM-DD")
+    place_rezydencja_ustaw.add_argument("--certyfikat-wazny-do", type=date.fromisoformat, metavar="RRRR-MM-DD")
+    place_rezydencja_sub.add_parser("lista", help="rezydencje wpisane dla odbiorców wypłat")
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 38 ust. 1a i art. 42 ust. 1a u.p.d.o.f.)",
@@ -19914,6 +19973,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "ift1r":
             if args.place_ift1r_polecenie == "zestawienie":
                 return _polecenie_place_ift1r_zestawienie(args)
+        if args.place_polecenie == "rezydencja":
+            if args.place_rezydencja_polecenie == "ustaw":
+                return _polecenie_place_rezydencja_ustaw(args)
+            if args.place_rezydencja_polecenie == "lista":
+                return _polecenie_place_rezydencja_lista(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "zasilek-zus":

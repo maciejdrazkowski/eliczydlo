@@ -735,3 +735,35 @@ def test_ift1r_zestawienie_przez_cli_listuje_wyplaty_roku(repo, monkeypatch, cap
     assert "Jan Nierezydent" in wyjscie
     assert "kwota 10000 zł" in wyjscie
     assert "podatek 1900 zł" in wyjscie
+
+
+def test_rezydencja_nierezydenta_przez_cli_daje_ift1r_z_certyfikatem(repo, monkeypatch, capsys):
+    """`place rezydencja ustaw` zapisuje kraj i certyfikat; zestawienie IFT-1R pokazuje wypłatę nierezydenta z
+    kwotą 10 000 zł i podatkiem 1 900 zł (19 % z odsetek). Odmowa kraju spoza listy nie zapisuje wiersza."""
+    _pracownicy(repo, monkeypatch, 1)
+    capsys.readouterr()
+    assert _uruchom(repo, "place", "rezydencja", "ustaw", "--odbiorca", "Jan Nierezydent", "--osoba", "fizyczna",
+                    "--kraj", "XX") == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _uruchom(
+        repo, "place", "rezydencja", "ustaw", "--odbiorca", "Jan Nierezydent", "--osoba", "fizyczna",
+        "--kraj", "DE", "--certyfikat-data", "2026-01-10", "--certyfikat-wazny-do", "2027-01-09",
+    ) == 0
+    capsys.readouterr()
+    baza = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        baza.execute(
+            "INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty) "
+            "VALUES ('Jan Nierezydent', 1000000, '2026-03-10', 190000, '2026-03-10')"
+        )
+        baza.commit()
+    finally:
+        baza.close()
+    assert _uruchom(repo, "place", "ift1r", "zestawienie", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "IFT-1R za 2026 r." in wyjscie
+    assert "Jan Nierezydent  kraj DE  kwota 10000 zł  podatek 1900 zł" in wyjscie
+    assert "certyfikat od 2026-01-10 do 2027-01-09" in wyjscie
+    assert "Wypłaty bez wpisanej rezydencji" not in wyjscie
+    assert _uruchom(repo, "place", "rezydencja", "lista") == 0
+    assert "Jan Nierezydent  osoba fizyczna  kraj DE" in capsys.readouterr().out

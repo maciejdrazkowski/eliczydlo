@@ -1,0 +1,232 @@
+"""Rezydencja podatkowa odbiorcy wypłat spółki: kartoteka, z której czytają dywidenda, odsetki od
+pożyczki wspólnika i zestawienie IFT. Jedyna droga zapisu dla CLI, okna i strony.
+
+Program nie zgaduje rezydencji. Brak wiersza znaczy, że człowiek jeszcze nie odpowiedział, a nie
+„Polska”. Kraj to kod z listy ISO 3166-1 alfa-2 zapisanej w `CountryCode.xsd` (plik urzędowy, nie
+edytujemy go), bez wartości domyślnej.
+
+Certyfikat rezydencji (data wystawienia i ważność do) nie zmienia wyliczenia podatku: stawka z umowy
+o unikaniu podwójnego opodatkowania wymaga decyzji człowieka, więc program pokazuje o tym
+ostrzeżenie i liczy stawkę ustawową."""
+
+from __future__ import annotations
+
+import functools
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
+from eliczydlo.uslugi.wejscie import operacja
+
+KRAJ_POLSKA = "PL"
+OSOBY: tuple[str, ...] = ("fizyczna", "prawna")
+_PLIK_KODOW_KRAJOW = SCHEMATY_XSD_DOMYSLNE / "CountryCode.xsd"
+_RE_KOD_KRAJU = re.compile(r'<enumeration value="([A-Z]{2})"/>')
+
+
+@functools.cache
+def kody_krajow() -> frozenset[str]:
+    return frozenset(_RE_KOD_KRAJU.findall(_PLIK_KODOW_KRAJOW.read_text(encoding="utf-8")))
+
+
+@dataclass(frozen=True)
+class Rezydencja:
+    """Rezydencja odbiorcy wypłat. Certyfikat występuje razem albo wcale."""
+
+    odbiorca: str
+    osoba: str
+    kraj: str
+    cert_data: date | None
+    cert_wazny_do: date | None
+
+    @property
+    def nierezydent(self) -> bool:
+        return self.kraj != KRAJ_POLSKA
+
+    def certyfikat_obejmuje(self, dzien: date) -> bool:
+        return (
+            self.cert_data is not None
+            and self.cert_wazny_do is not None
+            and self.cert_data <= dzien <= self.cert_wazny_do
+        )
+
+
+def opis_certyfikatu(rezydencja: Rezydencja) -> str:
+    """Krótko, co wpisano o certyfikacie, do wierszy zestawienia i listy rezydencji."""
+    if rezydencja.cert_data is None or rezydencja.cert_wazny_do is None:
+        return "certyfikat brak"
+    return (
+        f"certyfikat od {rezydencja.cert_data.isoformat()} do {rezydencja.cert_wazny_do.isoformat()}: "
+        "stawkę z umowy ustala człowiek"
+    )
+
+
+def ostrzezenie_certyfikatu(rezydencja: Rezydencja, dzien: date) -> str | None:
+    """Informacja przy certyfikacie: program liczy stawkę ustawową, a stawkę z umowy ustala człowiek.
+    Gdy certyfikat nie obejmuje dnia wypłaty, o tym też mówi."""
+    if rezydencja.cert_data is None or rezydencja.cert_wazny_do is None:
+        return None
+    if rezydencja.certyfikat_obejmuje(dzien):
+        return (
+            f"Odbiorca {rezydencja.odbiorca} ma certyfikat rezydencji z kraju {rezydencja.kraj}, ważny w dniu "
+            f"wypłaty {dzien.isoformat()}. Stawka z umowy o unikaniu podwójnego opodatkowania wymaga decyzji "
+            "człowieka: program liczy ustawową stawkę 19 %."
+        )
+    return (
+        f"Certyfikat rezydencji odbiorcy {rezydencja.odbiorca} (kraj {rezydencja.kraj}, ważny do "
+        f"{rezydencja.cert_wazny_do.isoformat()}) nie obejmuje dnia wypłaty {dzien.isoformat()}. Program liczy "
+        "ustawową stawkę 19 %; stawkę z umowy ustala człowiek na podstawie aktualnego certyfikatu."
+    )
+
+
+def _odbiorca(tekst: str) -> str:
+    odbiorca = tekst.strip()
+    if not odbiorca:
+        raise NieprawidloweDaneError(
+            "Podaj nazwę odbiorcy tak, jak ją wpisano przy wypłacie: po niej program łączy rezydencję z wypłatą.",
+            kod="rezydencja.odbiorca",
+        )
+    return odbiorca
+
+
+def _kraj(tekst: str) -> str:
+    kraj = tekst.strip().upper()
+    if not kraj:
+        raise NieprawidloweDaneError(
+            "Podaj kraj rezydencji podatkowej odbiorcy jako kod ISO, np. PL albo DE. Program nie wpisuje kraju sam.",
+            kod="rezydencja.kraj_brak",
+        )
+    if kraj not in kody_krajow():
+        raise NieprawidloweDaneError(
+            f"Kraj {tekst.strip()!r} nie jest kodem ISO 3166-1 alfa-2 z listy (np. PL, DE, NL).",
+            kod="rezydencja.kraj",
+        )
+    return kraj
+
+
+def _osoba(tekst: str) -> str:
+    osoba = tekst.strip()
+    if osoba not in OSOBY:
+        raise NieprawidloweDaneError(
+            f"Osoba {tekst.strip()!r} nie jest ani fizyczna, ani prawna: od tego zależy formularz "
+            "(IFT-1R dla osoby fizycznej, IFT-2R dla prawnej).",
+            kod="rezydencja.osoba",
+        )
+    return osoba
+
+
+def ustaw(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    odbiorca: str,
+    osoba: str,
+    kraj: str,
+    cert_data: date | None = None,
+    cert_wazny_do: date | None = None,
+) -> Rezydencja:
+    """Zapisuje albo zmienia rezydencję odbiorcy. Odmowa przed zapisem: zła osoba, kraj spoza listy,
+    certyfikat bez pary dat, certyfikat dla Polski albo ważność przed wystawieniem."""
+    wymagaj_spolki_wspolnika(cfg)
+    odbiorca_n = _odbiorca(odbiorca)
+    osoba_n = _osoba(osoba)
+    kraj_n = _kraj(kraj)
+    if (cert_data is None) != (cert_wazny_do is None):
+        raise NieprawidloweDaneError(
+            "Certyfikat rezydencji ma dwie daty: wystawienia i ważności do. Podaj obie albo żadnej.",
+            kod="rezydencja.certyfikat_para",
+        )
+    if cert_data is not None and cert_wazny_do is not None:
+        if kraj_n == KRAJ_POLSKA:
+            raise NieprawidloweDaneError(
+                "Rezydent Polski nie przedstawia certyfikatu rezydencji: zostaw daty certyfikatu puste.",
+                kod="rezydencja.certyfikat_polska",
+            )
+        if cert_wazny_do < cert_data:
+            raise NieprawidloweDaneError(
+                f"Certyfikat ważny do {cert_wazny_do.isoformat()} wygasa przed wystawieniem "
+                f"{cert_data.isoformat()}.",
+                kod="rezydencja.certyfikat_daty",
+            )
+    rezydencja = Rezydencja(
+        odbiorca=odbiorca_n,
+        osoba=osoba_n,
+        kraj=kraj_n,
+        cert_data=cert_data,
+        cert_wazny_do=cert_wazny_do,
+    )
+
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            """
+            INSERT INTO rezydencja_odbiorcy (odbiorca, osoba, kraj, cert_data, cert_wazny_do)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (odbiorca) DO UPDATE SET
+                osoba = excluded.osoba,
+                kraj = excluded.kraj,
+                cert_data = excluded.cert_data,
+                cert_wazny_do = excluded.cert_wazny_do
+            """,
+            (
+                odbiorca_n,
+                osoba_n,
+                kraj_n,
+                None if cert_data is None else cert_data.isoformat(),
+                None if cert_wazny_do is None else cert_wazny_do.isoformat(),
+            ),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="rezydencja_odbiorcy_ustaw",
+            encja="rezydencja_odbiorcy",
+            encja_id=None,
+            dane_po={
+                "odbiorca": odbiorca_n,
+                "osoba": osoba_n,
+                "kraj": kraj_n,
+                "cert_data": None if cert_data is None else cert_data.isoformat(),
+                "cert_wazny_do": None if cert_wazny_do is None else cert_wazny_do.isoformat(),
+            },
+        )
+    return rezydencja
+
+
+def _z_wiersza(wiersz: tuple[object, ...]) -> Rezydencja:
+    cert_data, cert_wazny_do = wiersz[3], wiersz[4]
+    return Rezydencja(
+        odbiorca=str(wiersz[0]),
+        osoba=str(wiersz[1]),
+        kraj=str(wiersz[2]),
+        cert_data=None if cert_data is None else date.fromisoformat(str(cert_data)),
+        cert_wazny_do=None if cert_wazny_do is None else date.fromisoformat(str(cert_wazny_do)),
+    )
+
+
+_KOLUMNY = "odbiorca, osoba, kraj, cert_data, cert_wazny_do"
+
+
+def dla_odbiorcy(conn: sqlite3.Connection, odbiorca: str) -> Rezydencja | None:
+    wiersz = conn.execute(
+        f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy WHERE odbiorca = ?", (odbiorca.strip(),)
+    ).fetchone()
+    return None if wiersz is None else _z_wiersza(tuple(wiersz))
+
+
+def wszystkie(conn: sqlite3.Connection) -> dict[str, Rezydencja]:
+    """Rezydencje po nazwie odbiorcy: czytają je wypłaty przy zestawieniu, bez zapytania na każdą wypłatę."""
+    wiersze = conn.execute(f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy").fetchall()
+    return {r.odbiorca: r for r in (_z_wiersza(tuple(w)) for w in wiersze)}
+
+
+def lista(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[Rezydencja, ...]:
+    wymagaj_spolki_wspolnika(cfg)
+    wiersze = conn.execute(f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy ORDER BY odbiorca").fetchall()
+    return tuple(_z_wiersza(tuple(w)) for w in wiersze)
