@@ -99,7 +99,11 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
         )
         spolka = prowadzi_ksiegi_handlowe(kon.cfg)
         ift_linie = (
-            polecenia.zestawienie_ift1r(kon.cfg, kon.conn, rok=int(rok)) if rok_ok and spolka else ()
+            polecenia.zestawienie_ift1r(
+                kon.cfg, kon.conn, rok=int(rok), kontekst=kon.kontekst("strona: zestawienie IFT")
+            )
+            if rok_ok and spolka
+            else ()
         )
         wiersze_pit11 = [
             {

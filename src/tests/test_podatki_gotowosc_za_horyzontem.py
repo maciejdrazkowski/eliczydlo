@@ -152,16 +152,19 @@ def test_inwentarz_pokazuje_dokad_siegaja_zakodowane_przepisy():
     """Pytanie zadawane w sierpniu 2027: co trzeba zdobyć przed styczniem
     2028."""
     stany = {s.klucz: s for s in rejestr_regul.inwentarz(LUTY_2028)}
-    # Inwentarz pomija wyłącznie klucze z zakresem WEZWANIA (odsetki z okien
-    # półrocznych, których rok kalendarzowy nie domknie). Pominięcie czegokolwiek
-    # innego byłoby cichą dziurą, która uspokaja.
+    # Inwentarz pomija klucze z zakresem WEZWANIA (odsetki z okien półrocznych, których rok kalendarzowy
+    # nie domknie) i klucze z zakresem OBWIESZCZENIA (przeciętne wynagrodzenie GUS, którego brak program
+    # zgłasza przy wyliczeniu). Pominięcie czegokolwiek innego byłoby cichą dziurą, która uspokaja.
     pominiete = set(rejestr_regul.klucze_regul()) - set(stany)
-    assert pominiete == {
+    wezwania = {
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
         rejestr_regul.OPLATA_ZA_POLECENIE,
-    }, (
-        "inwentarz może pominąć wyłącznie klucz z zakresem WEZWANIA"
+    }
+    obwieszczenia = {r.klucz for r in rejestr_regul.REGULY if r.zakres == rejestr_regul.ZAKRES_OBWIESZCZENIA}
+    assert wezwania <= pominiete, "klucze z zakresem WEZWANIA muszą być poza inwentarzem"
+    assert pominiete <= wezwania | obwieszczenia, (
+        "inwentarz może pominąć wyłącznie klucze z zakresem WEZWANIA albo OBWIESZCZENIA"
     )
 
     minimum = stany[rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM]

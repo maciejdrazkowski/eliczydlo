@@ -2287,22 +2287,22 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
         terminy_jednorazowe=tuple((data, opis) for data, _, opis in rozkład),
     )
     pozycje: list[PozycjaSkrzynki] = []
-    for termin in terminy:
-        kwota = next(k for data, k, _ in rozkład if data == termin.data_ustawowa)
-        opis = next(o for data, _, o in rozkład if data == termin.data_ustawowa)
+    for wpis in terminy:
+        kwota = next(k for data, k, _ in rozkład if data == wpis.data_ustawowa)
+        opis = next(o for data, _, o in rozkład if data == wpis.data_ustawowa)
         pozycje.append(
             PozycjaSkrzynki(
-                identyfikator=f"placowe:zfss:{rok}:{termin.data_ustawowa.isoformat()}",
+                identyfikator=f"placowe:zfss:{rok}:{wpis.data_ustawowa.isoformat()}",
                 kategoria="Terminy",
                 waga="Wysoki",
-                tytul=f"Odpis na ZFŚS za {rok}: {kwota} zł do {termin.data_ustawowa.strftime('%d.%m.%Y')}",
+                tytul=f"Odpis na ZFŚS za {rok}: {kwota} zł do {wpis.data_ustawowa.strftime('%d.%m.%Y')}",
                 zdanie=(
                     f"Odpis {odpis.kwota} zł: {odpis.etaty_przecietne} etatu przeciętnie razy "
                     f"37,5 % podstawy {odpis.podstawa} zł (art. 5 ust. 2 ustawy o ZFŚS). "
                     f"Do przekazania {opis}."
                 ),
-                termin=termin.data,
-                termin_tekst=_termin_tekst(termin.data, dzisiaj),
+                termin=wpis.data,
+                termin_tekst=_termin_tekst(wpis.data, dzisiaj),
                 zrodlo="Płace",
                 cel_nawigacji="Kartoteka płacowa",
                 naprawa=f"python -m eliczydlo place zfss zestawienie --rok {rok}",

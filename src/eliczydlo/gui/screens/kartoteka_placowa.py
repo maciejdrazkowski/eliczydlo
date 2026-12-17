@@ -900,10 +900,12 @@ class EkranKartotekaPlacowa(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_ZESTAWIENIE_PFRON:
+            assert isinstance(wynik, WplataPfron), "zestawienie PFRON zwraca WplataPfron"
             QMessageBox.information(self, "Wpłata na PFRON", _opis_pfron(wynik))
             self._ustaw_zajety(False)
             return
         if id_polecenia == _POL_ZESTAWIENIE_ZFSS:
+            assert isinstance(wynik, ZestawienieZfss), "zestawienie ZFSS zwraca ZestawienieZfss"
             QMessageBox.information(self, "Odpis na ZFŚS", _opis_zfss(wynik))
             self._ustaw_zajety(False)
             return

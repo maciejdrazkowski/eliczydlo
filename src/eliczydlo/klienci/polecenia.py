@@ -5800,15 +5800,11 @@ def zapisz_rezydencje_odbiorcy(
     )
 
 
-def lista_rezydencji_odbiorcow(
-    cfg: Konfiguracja, conn: sqlite3.Connection
-) -> tuple[uslugi_rezydencja.Rezydencja, ...]:
-    """Rezydencje odbiorców wypłat, po nazwie. Czysty odczyt, `cfg` jak przy dywidendzie."""
-    return uslugi_rezydencja.lista(cfg, conn)
-
-
-def zestawienie_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[str, ...]:
-    """Wiersze zestawienia IFT-1R i IFT-2R do przepisania oraz pytanie o wypłaty bez rezydencji. Czysty odczyt."""
+def zestawienie_ift1r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> tuple[str, ...]:
+    """Wiersze zestawienia IFT-1R i IFT-2R do przepisania oraz pytanie o wypłaty bez rezydencji. Czysty odczyt.
+    `kontekst` dostaje od wątku bazy każde polecenie, także odczyt."""
     return uslugi_ift.linie_zestawienia(uslugi_ift.zestawienie(cfg, conn, rok))
 
 
