@@ -1411,7 +1411,7 @@ def stan_stop_wypadkowych(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisia
     if cfg.forma_prawna == "jdg":
         liczba += 1
     komunikat: str | None = None
-    if liczba < podatki_skladki_spoleczne.PROG_STOPY_Z_ZAWIADOMIENIA:
+    if liczba < podatki_skladki_spoleczne.prog_stopy_z_zawiadomienia(poczatek):
         stopa = podatki_skladki_spoleczne.stopa_wypadkowa_do_dziewieciu(poczatek) * 100
         komunikat = (
             f"Do dziewięciu ubezpieczonych stopa wypadkowa to {_kwota_tekst(stopa)} % z rozporządzenia. "
@@ -2418,6 +2418,7 @@ def _podstawa_zasilku(
         minimalne_wynagrodzenie=minimalne,
         # Wymiar zapisany w umowie jest zredukowany (`normalizuj_wymiar`), więc pełny etat to dokładnie "1/1".
         pelny_wymiar=umowa.wymiar_etatu == "1/1",
+        na_dzien=na_dzien,
     )
 
 
@@ -2530,21 +2531,21 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     _sprawdz_pola_kodu(kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat)
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
-    stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100)
+    stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100, na_dzien=okres_od)
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
-    platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych)
+    platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=okres_od)
     liczba_dni: int | None = None
     kwota: Decimal | None = None
     podwyzszenie_art_31: Decimal | None = None
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(
-            okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia)
+            okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
         )
         podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od, czas_pracy_tekst)
-        kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa)
+        kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa, na_dzien=okres_od)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             # Art. 31 ust. 3a i 3c: miesięczna kwota zasiłku poniżej świadczenia rodzicielskiego podwyższana do tej kwoty,
             # za część miesiąca proporcjonalnie. Kwota zasiłku, która idzie do DRA, zawiera podwyższenie (RSA: kod 311).
@@ -2552,9 +2553,10 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             if kwota_bezrobotnego is not None:
                 # Art. 17c ust. 6: przy zasiłku dla bezrobotnych świadczenie to różnica z tym zasiłkiem, a nie 1000,00 zł.
                 swiadczenie = place_zasilki.swiadczenie_przy_zasilku_bezrobotnym(swiadczenie, kwota_bezrobotnego)
-            miesieczna = place_zasilki.kwota_zasilku(podstawa, place_zasilki.DNI_W_MIESIACU_ZASILKOWYM, stopa)
+            dni_miesiaca = int(rejestr_regul.wartosc(rejestr_regul.ZASILEK_DNI_MIESIACA_ZASILKOWEGO, okres_od))
+            miesieczna = place_zasilki.kwota_zasilku(podstawa, dni_miesiaca, stopa, na_dzien=okres_od)
             podwyzszenie_art_31 = place_zasilki.podwyzszenie_do_swiadczenia_rodzicielskiego(
-                miesieczna, swiadczenie, liczba_dni
+                miesieczna, swiadczenie, liczba_dni, na_dzien=okres_od
             )
             if podwyzszenie_art_31 > 0 and pobiera_zasilek_dla_bezrobotnych is None:
                 # Art. 31 ust. 3a: podwyższenie wymaga odpowiedzi o zasiłek dla bezrobotnych (art. 17c ust. 6). Bez
@@ -2809,12 +2811,12 @@ def _sprawdz_limit_opieki(
     for istniejacy in place_zasilek_zus.dla_umowy_w_roku(conn, umowa_id, okres_od.year):
         if istniejacy.kod_swiadczenia == "312" and istniejacy.rodzaj_opieki is not None:
             dni[istniejacy.rodzaj_opieki] = dni.get(istniejacy.rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
-                istniejacy.okres_od, istniejacy.okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312")
+                istniejacy.okres_od, istniejacy.okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312", na_dzien=okres_od)
             )
     dni[rodzaj_opieki] = dni.get(rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
-        okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312")
+        okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312", na_dzien=okres_od)
     )
-    place_zasilki.sprawdz_limit_opieki(dni)
+    place_zasilki.sprawdz_limit_opieki(dni, rok=okres_od.year)
 
 
 def _nastepny_miesiac(okres: str) -> str:
@@ -3026,7 +3028,8 @@ def termin_wyplaty_wynagrodzenia(miesiac_naleznosci: str) -> date:
     wolnym, wypłatę przesuwa się wstecz. Dzień wolny to sobota, niedziela i święto ustawowe, jak w kalendarzu
     terminów programu (`terminarz`)."""
     pierwszy, _ = kartoteka.granice_miesiaca(miesiac_naleznosci)
-    dziesiaty = date(pierwszy.year + (pierwszy.month == 12), pierwszy.month % 12 + 1, DZIEN_TERMINU_WYPLATY)
+    dzien_terminu = int(rejestr_regul.wartosc(rejestr_regul.WYNAGRODZENIE_TERMIN_WYPLATY_DNIA, pierwszy))
+    dziesiaty = date(pierwszy.year + (pierwszy.month == 12), pierwszy.month % 12 + 1, dzien_terminu)
     swieta = swieta_ustawowe(dziesiaty.year) | swieta_ustawowe(dziesiaty.year - 1)
     dzien = dziesiaty
     while dzien.weekday() >= 5 or dzien in swieta:
@@ -3155,7 +3158,7 @@ def dodaj_nieobecnosc_listy_plac(
         raise NieprawidloweDaneError(
             f"Nieobecność wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
-    stopa = place_zasilki.stopa_wynagrodzenia_chorobowego(przyczyna)
+    stopa = place_zasilki.stopa_wynagrodzenia_chorobowego(przyczyna, na_dzien=okres_od)
     for istniejaca in lista_plac.nieobecnosci_listy(conn, lista_id):
         if istniejaca.umowa_id == umowa_id and (
             okres_od <= istniejaca.okres_do and okres_do >= istniejaca.okres_od
@@ -3194,7 +3197,7 @@ def dodaj_nieobecnosc_listy_plac(
             kod="place.nieobecnosci",
         )
     podstawa = _podstawa_zasilku(conn, umowa_id, lista.miesiac_naleznosci, okres_od, czas_pracy_tekst)
-    kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa)
+    kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa, na_dzien=okres_od)
     okres_do_platnika = okres_od + timedelta(days=dni_platnika - 1)
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = lista_plac.wstaw_nieobecnosc(
@@ -3659,9 +3662,6 @@ KONTO_ROZRACHUNKI_Z_ZUS = "225"
 KONTO_ROZRACHUNKI_PIT = "224"
 #: Zobowiązanie wobec instytucji finansowej PPK za wpłaty pracodawcy i uczestnika.
 KONTO_ROZRACHUNKI_PPK = "240"
-
-#: Termin wypłaty: do 10. dnia następnego miesiąca włącznie (KP art. 85 § 2).
-DZIEN_TERMINU_WYPLATY = 10
 
 
 def _suma(pozycje: list[PozycjaListy], pole: Callable[[PozycjaListy], Decimal]) -> Decimal:
@@ -5086,20 +5086,71 @@ class PlikPit4R:
     wydruk: str
 
 
-def zapisz_pit4r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> PlikPit4R:
+def zapisz_pit4r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, dzisiaj: date
+) -> PlikPit4R:
     """XML PIT-4R z `zbuduj_pit4r` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit4r/`.
 
     Nazwa zaczyna się od SHA-256 treści, więc ten sam XML zawsze trafia w ten sam plik,
     a odnotowanie z tego pliku liczy ten sam skrót (jak `odnotuj_pit4r_z_bajtow`). Odmowa
-    `zbuduj_pit4r` zostawia katalog nietknięty."""
+    `zbuduj_pit4r` zostawia katalog nietknięty. Zapisany plik zostawia wpis `pit4r_zapisany`."""
     xml, wydruk = zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
     skrot = hashlib.sha256(xml).hexdigest()
     katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
     sciezka = katalog / f"{skrot[:12]}-PIT-4R_{rok}.xml"
-    if not sciezka.exists():
+    _zapisz_deklaracje(
+        cfg, conn, kontekst=kontekst, rodzaj="pit4r", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
+    )
+    return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
+
+
+def _zapisz_deklaracje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    rok: int,
+    katalog: Path,
+    sciezka: Path,
+    xml: bytes,
+    skrot: str,
+) -> None:
+    """Plik deklaracji na dysk, a po nim wpis `<rodzaj>_zapisany` w dzienniku.
+
+    Wpis idzie PO zapisie pliku, więc opisuje bajty, które są na dysku. Gdy wpis się nie zapisze,
+    plik utworzony przez to wywołanie znika: bajt bez śladu w dzienniku jest tym, czego program
+    nie zostawia. Plik, który już stał pod tą nazwą, zostaje; nazwa niesie skrót treści."""
+    utworzony = not sciezka.exists()
+    if utworzony:
         katalog.mkdir(parents=True, exist_ok=True)
         _zapisz_plik(sciezka, xml)
-    return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
+    try:
+        with operacja(conn, kontekst), transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja=f"{rodzaj}_zapisany",
+                encja=rodzaj,
+                dane_po={
+                    "rok": rok,
+                    "sciezka": _sciezka_wzgledem_katalogu_glownego(cfg, sciezka),
+                    "sha256": skrot,
+                },
+            )
+    except BaseException:
+        if utworzony:
+            with contextlib.suppress(OSError):
+                sciezka.unlink(missing_ok=True)
+        raise
+
+
+def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str:
+    """Ścieżka pliku względem katalogu głównego programu, żeby wpis nie niósł układu dysku tej
+    maszyny. Katalog ustawiony poza katalogiem głównym zostaje bezwzględny."""
+    try:
+        return sciezka.resolve().relative_to(cfg.katalog_glowny.resolve()).as_posix()
+    except ValueError:
+        return str(sciezka)
 
 
 def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
@@ -5267,18 +5318,20 @@ class PlikPit8ar:
     wydruk: str
 
 
-def zapisz_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> PlikPit8ar:
+def zapisz_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, dzisiaj: date
+) -> PlikPit8ar:
     """XML PIT-8AR z `zbuduj_pit8ar` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit8ar/`.
 
     Nazwa zaczyna się od SHA-256 treści, jak przy PIT-4R. Odmowa `zbuduj_pit8ar` zostawia
-    katalog nietknięty."""
+    katalog nietknięty. Zapisany plik zostawia wpis `pit8ar_zapisany`."""
     xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj)
     skrot = hashlib.sha256(xml).hexdigest()
     katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
     sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
-    if not sciezka.exists():
-        katalog.mkdir(parents=True, exist_ok=True)
-        _zapisz_plik(sciezka, xml)
+    _zapisz_deklaracje(
+        cfg, conn, kontekst=kontekst, rodzaj="pit8ar", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
+    )
     return PlikPit8ar(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 

@@ -22,12 +22,14 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import mikrorachunek
 from eliczydlo.web.ekrany import LIMIT_MT940
-from tests.conftest import NIP_TESTOWY, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
-from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
+from tests.test_bank_108g_status import NIP_A, _zakup
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, tekst_strony
 
@@ -776,3 +778,21 @@ def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_formularza(klient, c
     assert z_kursem.status_code == 200 and "dopasowana" in z_kursem.text
     assert baza_ksiegowa.execute("SELECT kurs_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "4.2500"
     assert baza_ksiegowa.execute("SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == "10.80"
+
+
+def test_dopasowanie_wyciagu_pokazuje_uwage_108g_zakupu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Art. 108g na stronie Bank: propozycja zakupu od 1.01.2027 niesie ten sam dopisek co CLI i okno.
+    Firma czynna, dostawca czynny na 4.01.2027 w wykazie, a opis bez numeru KSeF: gotowy tytuł w odpowiedzi."""
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    _zakup(baza_ksiegowa, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    kontrahenci_cache.zapisz_status_na_dzien(
+        baza_ksiegowa, nip=NIP_A, dzien=date(2027, 1, 4), status_vat="Czynny", request_id="REQ-WEB"
+    )
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew za FZ/1", data_waluty="2027-01-04")
+
+    odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+
+    assert odp.status_code == 200
+    assert "art. 108g" in odp.text
+    assert "tytuł: Za fakturę FZ/1; nr KSeF KSEF-A" in odp.text

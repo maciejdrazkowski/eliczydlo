@@ -497,6 +497,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "wyslij_jpk_v7k",
         "zamknij_miesiac",
         "zamknij_rok",
+        "zamknij_okres",
         "rozstrzygnij_probe_ksef_recznie",
         "usun_odliczenie_straty",
         "usun_strate",
@@ -1081,6 +1082,7 @@ _NIEODWRACALNE: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {
     "wyslij_jpk_v7m": (("2026-06",), {"srodowisko": "test"}),
     "zamknij_miesiac": (("2026-06",), {}),
     "zamknij_rok": ((2026,), {}),
+    "zamknij_okres": ((1,), {}),
     "rozstrzygnij_probe_ksef_recznie": ((1,), {"doszla": False, "uzasadnienie": "test"}),
 }
 
