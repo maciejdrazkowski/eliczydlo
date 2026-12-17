@@ -201,7 +201,7 @@ def test_plik_zmieniony_po_wygenerowaniu_blokuje_wysylke_z_przycisku_przy_pliku_
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):
         przycisk.click()
-    qtbot.wait(50)
+    qtbot.waitUntil(lambda: len(komunikaty) >= 1, timeout=5000)
 
     assert len(komunikaty) == 1 and "zmienił się od wygenerowania" in komunikaty[0]
     assert atrapa.zadania == []
