@@ -137,13 +137,22 @@
   </details>
   <details class="sekcja">
     <summary>Zwolnienie z art. 21 ust. 1 pkt 152–154</summary>
-    <p class="przytlumiony">Płatnik stosuje zwolnienie tylko po oświadczeniu pracownika. Pkt 152 liczy cztery lata od podanego roku, pkt 153 wymaga co najmniej czworga dzieci, pkt 154 bierze wiek z PESEL. Limit 85 528 zł rocznie jest wspólny dla pkt 148 i 152–154.</p>
+    <p class="przytlumiony">Płatnik stosuje zwolnienie tylko po oświadczeniu pracownika. Pkt 152 liczy {{ powrot_lat }} lata od podanego roku, pkt 153 wymaga co najmniej {{ rodzina_dzieci }} dzieci, pkt 154 bierze wiek z PESEL. Limit {{ limit_mlodych }} zł rocznie jest wspólny dla pkt 148 i 152–154.</p>
     {% call formularz("/kartoteka-placowa/zwolnienie-art21", "wynik-zwolnienie", token_zwolnienie, "Zapisz zwolnienie") %}
       {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="zwolnienie-") }}
       {{ wybierz("rodzaj", "Zwolnienie", opcje_zwolnienia_art21) }}
       {{ pole("data_oswiadczenia", "Data oświadczenia (przy zapisie)", wymagane=False, podpowiedz="RRRR-MM-DD; puste przy „brak”", prefiks="zwolnienie-") }}
       {{ pole("rok_od", "Rok pierwszy z czterech lat (tylko pkt 152)", wymagane=False, podpowiedz="RRRR", prefiks="zwolnienie-") }}
       {{ pole("dzieci", "Liczba dzieci (tylko pkt 153)", wymagane=False, podpowiedz="co najmniej 4", prefiks="zwolnienie-") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Znacznik FEP: praca w szczególnych warunkach</summary>
+    <p class="przytlumiony">Składka na Fundusz Emerytur Pomostowych (1,5 % podstawy emerytalnej i rentowej, koszt płatnika) liczy się w pozycjach listy od miesiąca, w którym wpisany dzień przypada. Podstawa to tekst z uzasadnieniem, program jej nie sprawdza.</p>
+    {% call formularz("/kartoteka-placowa/fep", "wynik-fep", token_fep, "Zapisz znacznik FEP") %}
+      {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="fep-") }}
+      {{ pole("od_dnia", "Od dnia", podpowiedz="RRRR-MM-DD", prefiks="fep-") }}
+      {{ pole("podstawa", "Podstawa (tekst z uzasadnieniem)", prefiks="fep-") }}
     {% endcall %}
   </details>
   <details class="sekcja">

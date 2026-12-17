@@ -171,6 +171,7 @@ ELEMENTY: tuple[ElementGui, ...] = (
     ElementGui("dialogi_faktury", "dialogi", "gui/dialogi_faktury.py", "Dialogi faktur sprzedaży", "2"),
     ElementGui("dialogi_plany_faktur", "dialogi", "gui/dialogi_plany_faktur.py", "Dialogi planów faktur (podgląd, zatwierdzenie, odrzucenie)", "2"),
     ElementGui("dialogi_ksef", "dialogi", "gui/dialogi_ksef.py", "Dialogi KSeF (pobranie, księgowanie, środowisko)", "2"),
+    ElementGui("dialogi_vat_rr", "dialogi", "gui/dialogi_vat_rr.py", "Dialogi faktur VAT RR (rolnik, wystawienie, zapłata)", "2"),
     ElementGui("dialogi_proby_ksef", "dialogi", "gui/dialogi_proby_ksef.py", "Rozstrzyganie prób wysyłki do KSeF", "2"),
     ElementGui("dialogi_wezwanie", "dialogi", "gui/dialogi_wezwanie.py", "Wezwanie do zapłaty (odsetki, rekompensata)", "2"),
     ElementGui("dialogi_jpk", "dialogi", "gui/dialogi_jpk.py", "Dialogi JPK", "4"),
@@ -201,6 +202,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "dialogi",
         "gui/dialogi_pit36_xml.py",
         "Zapis zeznania PIT-36 za rok jako XML i dane zeznania (adres, małżonek)",
+        "w3",
+    ),
+    ElementGui(
+        "dialogi_decyzje_organu",
+        "dialogi",
+        "gui/dialogi_decyzje_organu.py",
+        "Decyzje organu o ratach: lista rat, dodanie decyzji, wpłata raty, usunięcie",
         "w3",
     ),
     ElementGui(

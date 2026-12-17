@@ -103,7 +103,7 @@
         <select id="zasilek-wariant-platnika" name="wariant_wniosku">
           <option value="">nie dotyczy</option>
           <option value="standard">standard (art. 31 ust. 1-2)</option>
-          <option value="art_30a">wniosek z art. 30a: 81,5 %</option>
+          <option value="art_30a">wniosek z art. 30a: {{ stopa_art_30a }} %</option>
         </select>
       </div>
       <div class="pole">
@@ -134,11 +134,11 @@
         </select>
       </div>
       <div class="pole">
-        <label for="zasilek-wniosek-30a-platnika">Wniosek z art. 30a złożony w terminie: data złożenia (wariant 81,5 %)</label>
+        <label for="zasilek-wniosek-30a-platnika">Wniosek z art. 30a złożony w terminie: data złożenia (wariant {{ stopa_art_30a }} %)</label>
         <input type="date" id="zasilek-wniosek-30a-platnika" name="wniosek_30a_data">
       </div>
       <div class="pole">
-        <label for="zasilek-porod-platnika">Data porodu (wariant 81,5 %: termin wniosku to 21 dni po porodzie, art. 30a ust. 1)</label>
+        <label for="zasilek-porod-platnika">Data porodu (wariant {{ stopa_art_30a }} %: termin wniosku to {{ termin_30a_dni }} dni po porodzie, art. 30a ust. 1)</label>
         <input type="date" id="zasilek-porod-platnika" name="data_porodu">
       </div>
       <div class="pole">
@@ -166,15 +166,39 @@
         <label for="zasilek-przyczyna-platnika">Przyczyna z art. 11 ust. 2 (tylko 313; bez wyboru zasiłek nie zostaje zapisany)</label>
         <select id="zasilek-przyczyna-platnika" name="przyczyna_100">
           <option value="">wybierz przyczynę</option>
-          <option value="brak">żadna z przyczyn: 80 %</option>
+          <option value="brak">żadna z przyczyn: {{ stopa_chorobowa }} %</option>
           <option value="ciaza">niezdolność w ciąży: 100 %</option>
           <option value="dawca">badania albo pobranie dla dawcy: 100 %</option>
-          <option value="wypadek_w_drodze">wypadek w drodze do pracy lub z pracy: 100 %</option>
+          <option value="wypadek_w_drodze">wypadek w drodze do pracy lub z pracy: {{ stopa_wypadkowa }} %</option>
         </select>
       </div>
       <div class="pole">
-        <label for="zasilek-czas-pracy-platnika">Czas pracy za 12 miesięcy przed miesiącem należności (przy zasiłku płatnika): RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], rozdzielone średnikami; KWOTA to uzupełnienie z art. 37 ust. 2</label>
+        <label for="zasilek-czas-pracy-platnika">Czas pracy za {{ miesiecy_podstawy }} miesięcy przed miesiącem należności (przy zasiłku płatnika): RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], rozdzielone średnikami; KWOTA to uzupełnienie z art. 37 ust. 2</label>
         <input type="text" id="zasilek-czas-pracy-platnika" name="czas_pracy">
+      </div>
+      <div>
+        <label for="zasilek-dni-czesci-platnika">Dni zasiłku w części urlopu rodzicielskiego drugiego rodzica (319, art. 31 ust. 3f; 0, gdy żaden)</label>
+        <input type="text" id="zasilek-dni-czesci-platnika" name="dni_czesci_drugiego_rodzica">
+      </div>
+      <div>
+        <label for="zasilek-wymiar-platnika">Wymiar czasu pracy przy urlopie rodzicielskim, ułamek etatu (319, art. 31 ust. 4a; 0, gdy nie pracuje)</label>
+        <input type="text" id="zasilek-wymiar-platnika" name="wymiar_pracy">
+      </div>
+      <div>
+        <label for="zasilek-nie-wykorzystano-platnika">Czy w pierwszym roku życia dziecka nie wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319)</label>
+        <select id="zasilek-nie-wykorzystano-platnika" name="nie_wykorzystano_urlopu_rodzicielskiego">
+          <option value="">wybierz odpowiedź</option>
+          <option value="tak">tak</option>
+          <option value="nie">nie</option>
+        </select>
+      </div>
+      <div>
+        <label for="zasilek-wyrownanie-platnika">Wniosek o jednorazowe wyrównanie do 100 % za urlop macierzyński (311 z wnioskiem art. 30a; bez wniosku 81,5 %)</label>
+        <select id="zasilek-wyrownanie-platnika" name="wyrownanie_do_100">
+          <option value="">bez wniosku</option>
+          <option value="tak">tak</option>
+          <option value="nie">nie</option>
+        </select>
       </div>
     </div>
     <button type="submit">Dopisz zasiłek ZUS</button>

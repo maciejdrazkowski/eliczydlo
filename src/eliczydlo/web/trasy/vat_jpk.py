@@ -19,6 +19,7 @@ wyłącznie wiersz zlecenia w kolejce.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Callable
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
@@ -27,6 +28,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 from eliczydlo.web.wgrywanie import wczytaj_plik
@@ -308,6 +310,17 @@ def _numer_formularza(tekst: str, pole: str) -> int:
     return int(tekst.strip())
 
 
+def _przepisy_korekt(na_dzien: date) -> dict[str, str]:
+    """Liczby z art. 91 i 89a ustawy o VAT na dzień wejścia na stronę, gotowe do zdań: szablon ich nie liczy."""
+    return {
+        "lata_srodka": rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_SRODKA, na_dzien),
+        "lata_nieruchomosci": rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI, na_dzien),
+        "miesiecy_do_15_tys": rejestr_regul.liczba_tekst(rejestr_regul.VAT_MIESIECY_KOREKTY_7C, na_dzien),
+        "prog_korekty": rejestr_regul.liczba_tekst(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, na_dzien),
+        "dni_ulgi": rejestr_regul.liczba_tekst(rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI, na_dzien),
+    }
+
+
 def _strona(
     request: Request,
     kon: KontekstEkranu,
@@ -324,6 +337,7 @@ def _strona(
         kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, zapisany=zapisany
     )
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
+    widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()

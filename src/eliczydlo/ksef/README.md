@@ -343,6 +343,18 @@ Zapisujemy wszystkich członków (`ksef_identyfikator_zbiorczy`), bo tytuł prze
 
 Tytuł składa `bank/przelew_zbiorczy.py`, a lista „Do zapłaty” (`uslugi.kontrahenci.do_zaplaty`) dokleja go do faktur jednego dostawcy.
 
+### Generowanie identyfikatora (`ksef/zbiorcze.py::generuj`)
+
+Nabywca także może wygenerować identyfikator dla swoich faktur zakupu: `POST /collective-identifiers` z body `invoices` (`ksefNumber` każdej faktury). Woła to `ksef identyfikator-zbiorczy`, okno (Faktury zakupu, lista „Do zapłaty”) i strona (zlecenie `ksef_identyfikator_zbiorczy`). Zestaw sprawdza się przed uwierzytelnieniem i wywołaniem API:
+
+- co najmniej dwie różne faktury (API: `minItems` 2), najwyżej 500 (domyślny limit KSeF),
+- wszystkie z KSeF (faktura spoza KSeF nie ma numeru), wszystkie od jednego sprzedawcy (KSeF odrzuca mieszany zestaw kodem 71004, więc program nie wysyła go wcale),
+- zestaw nie jest już dokładnie objęty istniejącym identyfikatorem w bazie.
+
+Odpowiedź `201` zwraca `collectiveIdentifierNumber` (35 znaków). Program zapisuje go razem z numerami KSeF jego członków i wpisuje `ksef_identyfikator_zbiorczy_wygenerowany` do dziennika. Odmowa API (kod błędu w treści) nie zostawia wiersza. Pola `payment` i `description` nie są wysyłane: tytuł przelewu ich nie potrzebuje, a dane przesłane do KSeF nie są cofane.
+
+Ponowienia (`ponawianie`) dotyczą tylko wywołań bezpiecznych. POST, który tworzy identyfikator, przy 429 zwraca odpowiedź jako wynik, bez ponowienia na ślepo; użytkownik ponawia polecenie po chwili.
+
 ## Kody QR KOD I / KOD II (tryb offline24)
 
 Źródło: `CIRFMF/ksef-api`, plik [`kody-qr.md`](https://github.com/CIRFMF/ksef-api/blob/main/kody-qr.md).

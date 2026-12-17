@@ -418,6 +418,33 @@ def _zwolnienie_w_oknie(monkeypatch, *, rodzaj: str, data: str, rok_od: str = ""
     monkeypatch.setattr(modul_ekranu._ZwolnienieArt21Dialog, "exec", wypelnij_i_zatwierdz)
 
 
+def test_znacznik_fep_z_okna_zapisuje_dzien_i_podstawe(qtbot, watek_z_umowa, monkeypatch):
+    """Znacznik FEP z okna: dzień i podstawa idą do usługi (ta sama co CLI `place fep ustaw`) i zostają w kartotece osoby."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+
+    def wypelnij_i_zatwierdz(self):
+        self._od_dnia.setText("2026-11-15")
+        self._podstawa.setText("praca pod ziemią, wpis kadrowy")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZnacznikFepDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._znacznik_fep()
+
+    def zapisane() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute("SELECT od_dnia, podstawa FROM ubezpieczony_fep").fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(lambda: bool(zapisane()), timeout=5000)
+    assert zapisane() == [("2026-11-15", "praca pod ziemią, wpis kadrowy")]
+
+
 def test_zwolnienie_pkt_154_z_okna_zapisuje_oswiadczenie(qtbot, watek_z_umowa, monkeypatch):
     """Pkt 154 z okna: rodzaj i data oświadczenia idą do usługi i zostają w tabeli zwolnień."""
     cfg, watek, sciezka_bazy = watek_z_umowa

@@ -2728,6 +2728,81 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
+    """`podatki decyzja …`: decyzje organu o ratach. Wołają te same funkcje `uslugi`, co okno
+    i strona (przez `klienci.polecenia`), a napisy parsuje usługa, więc odmowa wygląda tak samo."""
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.decyzja_polecenie == "lista":
+            decyzje = uslugi_decyzje_organu.lista(conn)
+            if not decyzje:
+                print("Brak decyzji organu w rejestrze.")
+                return 0
+            for d in decyzje:
+                print(
+                    f"Decyzja nr {d.id}: {uslugi_decyzje_organu.NAZWY_ZOBOWIAZAN[d.zobowiazanie]} "
+                    f"za {d.okres}, {d.podstawa}, z {d.data_decyzji.isoformat()}, kwota {d.kwota} zł"
+                    + (f", doręczono {d.doreczono.isoformat()}" if d.doreczono else "")
+                    + (f", opłata prolongacyjna {d.oplata_prolongacyjna} zł" if d.oplata_prolongacyjna else "")
+                )
+                for r in d.raty:
+                    print(
+                        f"  rata {r.nr}: termin {r.termin.isoformat()}"
+                        + (
+                            f" (z dokumentu {r.termin_podany.isoformat()})"
+                            if r.termin != r.termin_podany
+                            else ""
+                        )
+                        + f", kwota {r.kwota} zł, zapłacono {r.zaplacono} zł"
+                    )
+            return 0
+        if args.decyzja_polecenie == "dodaj":
+            raty = uslugi_decyzje_organu.rozbij_rate(args.rata)
+            nowa = uslugi_decyzje_organu.dodaj(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki decyzja dodaj"),
+                zobowiazanie=args.zobowiazanie,
+                okres=args.okres,
+                rodzaj=args.rodzaj,
+                data_decyzji=args.data_decyzji,
+                doreczono=args.doreczono,
+                kwota=args.kwota,
+                raty=raty,
+                oplata_prolongacyjna=args.oplata_prolongacyjna,
+                uwagi=args.uwagi,
+            )
+            print(f"Zapisano decyzję nr {nowa}: {len(raty)} rat.")
+            return 0
+        if args.decyzja_polecenie == "usun":
+            uslugi_decyzje_organu.usun(
+                cfg, conn, kontekst=_kontekst(cfg, "podatki decyzja usuń"), decyzja_id=args.id
+            )
+            print(f"Usunięto decyzję nr {args.id}.")
+            return 0
+        if args.decyzja_polecenie == "zaplac":
+            uslugi_decyzje_organu.zaplac(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki decyzja zapłać"),
+                decyzja_id=args.id,
+                rata_nr=args.rata,
+                data_wplaty=args.data,
+                kwota=args.kwota,
+            )
+            print(f"Zapisano wpłatę {args.kwota} zł na ratę {args.rata} decyzji nr {args.id}.")
+            return 0
+        print("Podaj polecenie: dodaj, lista, usun albo zaplac (python -m eliczydlo podatki decyzja --help).")
+        return 1
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+
 def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     """Idzie przez `uslugi.podatki`, nie wprost do `podatki.wplaty` —
     ta sama brama, z której korzysta okno (reguła 1 testu architektury).
@@ -5336,6 +5411,44 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
         _wypisz_eksport(pozycja.eksport)
 
     conn.close()
+    return 0
+
+
+def _polecenie_ksef_identyfikator_zbiorczy(args: argparse.Namespace) -> int:
+    """`ksef identyfikator-zbiorczy` — identyfikator zbiorczy KSeF dla faktur zakupu jednego
+    dostawcy. Usługę `uslugi.ksef.generuj_identyfikator_zbiorczy` wołają też okno i strona;
+    ta funkcja tylko drukuje wynik."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    cfg, conn = _otworz_baze(args)
+
+    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
+    if kod_odmowy is not None:
+        conn.close()
+        return kod_odmowy
+
+    try:
+        wynik = uslugi_ksef.generuj_identyfikator_zbiorczy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksef identyfikator-zbiorczy"),
+            faktury_zakupu_ids=args.faktura,
+            srodowisko=args.srodowisko,
+        )
+    except (KsefError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    _zapisz_slad_srodowiska_cli(
+        cfg, args, opis="ksef identyfikator-zbiorczy — jednorazowe środowisko", conn=conn
+    )
+    conn.close()
+
+    print(f"Identyfikator zbiorczy KSeF: {wynik.identyfikator}")
+    print(f"  obejmuje {len(wynik.nr_ksef)} faktur: {', '.join(wynik.nr_ksef)}")
+    print("  dowód: wpis ksef_identyfikator_zbiorczy_wygenerowany w dzienniku zdarzeń")
     return 0
 
 
@@ -10751,6 +10864,129 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def _polecenie_rr(args: argparse.Namespace) -> int:
+    """`rr`: faktury VAT RR (art. 116 ustawy o VAT). Ta sama usługa co okno i strona
+    (`uslugi.vat_rr`, adaptery `klienci.polecenia.*_rr`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as adaptery
+    from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
+
+    try:
+        if args.rr_polecenie == "rolnik":
+            return _polecenie_rr_rolnik(args)
+        cfg, conn = _otworz_baze(args)
+        try:
+            if args.rr_polecenie == "wystaw":
+                try:
+                    data_nabycia = date.fromisoformat(args.data_nabycia)
+                    data_wystawienia = (
+                        data_nabycia if args.data_wystawienia is None else date.fromisoformat(args.data_wystawienia)
+                    )
+                except ValueError:
+                    print("BŁĄD: data w zapisie RRRR-MM-DD nie jest poprawną datą.")
+                    return 1
+                wystawiona = uslugi_vat_rr.wystaw_fakture(
+                    cfg,
+                    conn,
+                    rolnik_id=args.rolnik,
+                    data_nabycia=data_nabycia,
+                    data_wystawienia=data_wystawienia,
+                    produkt=args.produkt,
+                    jednostka=args.jednostka,
+                    ilosc=args.ilosc,
+                    cena=args.cena,
+                    zwiazane_z_dostawa=not args.nabycie_niezwiazane_z_dostawa,
+                    kontekst=_kontekst(cfg, f"rr: wystawienie faktury, rolnik {args.rolnik}"),
+                )
+                print(
+                    f"Wystawiono fakturę VAT RR {wystawiona.numer} (id {wystawiona.id}): netto {wystawiona.wartosc_netto} zł, "
+                    f"zwrot {wystawiona.kwota_zwrotu} zł ({wystawiona.stawka * 100:f}%), razem {wystawiona.wartosc_brutto} zł. "
+                    "Zapłata księguje zakup: `rr zaplac`."
+                )
+                return 0
+            if args.rr_polecenie == "zaplac":
+                try:
+                    data_zaplaty = date.fromisoformat(args.data)
+                except ValueError:
+                    print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+                    return 1
+                zaplata = uslugi_vat_rr.zaplac_fakture(
+                    cfg,
+                    conn,
+                    faktura_rr_id=args.id,
+                    data_zaplaty=data_zaplaty,
+                    forma=args.forma,
+                    rachunek=args.rachunek,
+                    kontekst=_kontekst(cfg, f"rr: zapłata faktury {args.id}"),
+                )
+                prawo = (
+                    f"odliczenie zwrotu w okresie {zaplata.okres_vat}"
+                    if zaplata.ma_prawo_odliczenia
+                    else "bez odliczenia zwrotu"
+                )
+                print(
+                    f"Zapłacono fakturę VAT RR {zaplata.numer}: koszt w KPiR {zaplata.koszt_kpir} zł, {prawo}. "
+                    f"Powód: {zaplata.powod}."
+                )
+                return 0
+            if args.rr_polecenie == "lista":
+                wiersze = uslugi_vat_rr.lista(conn, args.rok)
+                if not wiersze:
+                    print("Brak faktur VAT RR.")
+                    return 0
+                for w in wiersze:
+                    odliczenie = (
+                        "niezapłacona" if w.ma_prawo_odliczenia is None
+                        else ("odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia")
+                    )
+                    print(
+                        f"{w.id}\t{w.numer}\t{w.data_wystawienia}\t{w.rolnik_nazwa}\t{w.wartosc_netto}\t"
+                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}"
+                    )
+                return 0
+            if args.rr_polecenie == "pdf":
+                sciezka = uslugi_vat_rr.pdf(cfg, conn, faktura_rr_id=args.id)
+                print(f"Zapisano wydruk: {sciezka}")
+                return 0
+        finally:
+            conn.close()
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    print("BŁĄD: podaj podpolecenie: rr rolnik, rr wystaw, rr zaplac, rr lista albo rr pdf.")
+    return 1
+
+
+def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
+
+    if args.rr_rolnik_polecenie != "dodaj":
+        print("BŁĄD: podaj podpolecenie: rr rolnik dodaj.")
+        return 1
+    try:
+        data_oswiadczenia = date.fromisoformat(args.data_oswiadczenia)
+    except ValueError:
+        print(f"BŁĄD: --data-oswiadczenia {args.data_oswiadczenia!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        rolnik_id = uslugi_vat_rr.dodaj_rolnika(
+            conn,
+            nazwa=args.nazwa,
+            adres=args.adres,
+            pesel=args.pesel,
+            nip=args.nip,
+            rachunek=args.rachunek,
+            data_oswiadczenia=data_oswiadczenia,
+            wskazany_w_ksef=args.wskazany_w_ksef,
+            kontekst=_kontekst(cfg, "rr: rolnik ryczałtowy"),
+        )
+    finally:
+        conn.close()
+    print(f"Zapisano rolnika {rolnik_id}: {args.nazwa}.")
+    return 0
+
+
 def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     """`ryczalt przychod dodaj`: wpis przychodu do ewidencji ryczałtowca.
     Ta sama usługa co okno i strona (`uslugi.ryczalt.dodaj_przychod`, adapter
@@ -12655,6 +12891,10 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             kwota_zasilku_bezrobotnego_tekst=args.kwota_zasilku_bezrobotnego,
             przyczyna_100=args.przyczyna_100,
             czas_pracy_tekst=args.czas_pracy,
+            dni_czesci_drugiego_rodzica_tekst=args.dni_czesci_drugiego_rodzica,
+            wymiar_pracy_tekst=args.wymiar_pracy,
+            nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie(args.nie_wykorzystano_urlopu_rodzicielskiego),
+            wyrownanie_do_100=_tak_nie(args.wyrownanie_do_100),
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -12662,6 +12902,33 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Dopisano zasiłek nr {nowy_id} za należności {args.miesiac}.")
+    return 0
+
+
+def _tak_nie(wartosc: str | None) -> bool | None:
+    """Odpowiedź „tak”/„nie” z wiersza poleceń; brak odpowiedzi zostaje `None`, a usługa go odmawia, gdy jest potrzebny."""
+    return None if wartosc is None else wartosc == "tak"
+
+
+def _polecenie_place_fep_ustaw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_znacznik_fep(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place fep ustaw"),
+            umowa_id=args.umowa,
+            od_dnia_tekst=args.od_dnia,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano znacznik FEP umowy nr {args.umowa} od {args.od_dnia}.")
     return 0
 
 
@@ -13267,6 +13534,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "wymagane, gdy jawny --srodowisko odbiega od config.toml "
             "[ksef].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie "
             "następna faktura (P3, reguła 4)"
+        ),
+    )
+
+    identyfikator_parser = ksef_sub.add_parser(
+        "identyfikator-zbiorczy",
+        help=(
+            "wygeneruj w KSeF identyfikator zbiorczy dla faktur zakupu jednego dostawcy "
+            "(art. 108g ust. 1 ustawy o VAT); wysyłka jest nieodwracalna"
+        ),
+    )
+    identyfikator_parser.add_argument(
+        "--faktura",
+        action="append",
+        type=int,
+        required=True,
+        metavar="ID",
+        help=(
+            "id faktury zakupu z KSeF; powtórz co najmniej dwa razy, wszystkie od jednego "
+            "dostawcy (lista: ekran Faktury zakupu albo eksport CSV)"
+        ),
+    )
+    identyfikator_parser.add_argument(
+        "--srodowisko",
+        choices=["test", "prod"],
+        default=None,
+        help="środowisko KSeF (domyślnie z config.toml [ksef].srodowisko_domyslne)",
+    )
+    identyfikator_parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy jawny --srodowisko odbiega od config.toml "
+            "[ksef].srodowisko_domyslne: jawne potwierdzenie, dokąd pójdzie "
+            "identyfikator (P3, reguła 4)"
         ),
     )
 
@@ -15105,6 +15407,52 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_lista.add_argument(
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
     )
+
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+
+    decyzja_parser = podatki_sub.add_parser(
+        "decyzja",
+        help=(
+            "decyzje organu o ratach i odroczeniu (art. 67a OP) i umowy o ratach ze składek (art. 29 SUS): "
+            "dodaj, lista, usuń, zapłać ratę"
+        ),
+    )
+    decyzja_sub = decyzja_parser.add_subparsers(dest="decyzja_polecenie")
+    decyzja_dodaj = decyzja_sub.add_parser("dodaj", help="zapisz decyzję albo umowę z ratami")
+    decyzja_dodaj.add_argument(
+        "--zobowiazanie",
+        required=True,
+        choices=list(uslugi_decyzje_organu.NAZWY_ZOBOWIAZAN),
+    )
+    decyzja_dodaj.add_argument("--okres", required=True, help="RRRR-MM, a dla dopłaty z zeznania RRRR")
+    decyzja_dodaj.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=list(uslugi_decyzje_organu.PODSTAWY),
+        help="podatek: art. 67a § 1 pkt 1 OP; zaleglosc: art. 67a § 1 pkt 2 OP; skladka: art. 29 ust. 1 SUS",
+    )
+    decyzja_dodaj.add_argument("--data-decyzji", required=True, help="RRRR-MM-DD")
+    decyzja_dodaj.add_argument(
+        "--doreczono", default=None, help="RRRR-MM-DD; bez niej termin z art. 47 § 1 OP jest nieznany"
+    )
+    decyzja_dodaj.add_argument("--kwota", required=True, help="kwota z dokumentu, w zł")
+    decyzja_dodaj.add_argument(
+        "--rata",
+        action="append",
+        required=True,
+        metavar="TERMIN:KWOTA",
+        help="rata z dokumentu, np. 2027-03-20:2000; powtórz dla każdej raty",
+    )
+    decyzja_dodaj.add_argument("--oplata-prolongacyjna", default=None, help="kwota z dokumentu, w zł")
+    decyzja_dodaj.add_argument("--uwagi", default=None)
+    decyzja_sub.add_parser("lista", help="pokaż decyzje i stan rat")
+    decyzja_usun = decyzja_sub.add_parser("usun", help="usuń decyzję wpisaną błędnie")
+    decyzja_usun.add_argument("--id", type=int, required=True)
+    decyzja_zaplac = decyzja_sub.add_parser("zaplac", help="zapisz wpłatę jednej raty")
+    decyzja_zaplac.add_argument("--id", type=int, required=True)
+    decyzja_zaplac.add_argument("--rata", type=int, required=True, help="numer raty z dokumentu")
+    decyzja_zaplac.add_argument("--data", required=True, help="RRRR-MM-DD, dzień obciążenia rachunku")
+    decyzja_zaplac.add_argument("--kwota", required=True, help="kwota wpłaty w zł")
 
     postepowanie_parser = podatki_sub.add_parser(
         "postepowanie",
@@ -18311,6 +18659,42 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], rozdzielone średnikami; KWOTA to uzupełnienie z art. 37 ust. 2"
         ),
     )
+    place_zasilek_dodaj.add_argument(
+        "--dni-czesci-drugiego-rodzica",
+        metavar="N",
+        help=(
+            "319: dni zasiłku przypadające na część urlopu rodzicielskiego drugiego "
+            "rodzica (art. 31 ust. 3f), 0, gdy żaden; bez liczby odmowa"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
+        "--wymiar-pracy",
+        metavar="ULAMEK",
+        help="319: wymiar czasu pracy przy urlopie rodzicielskim jako ułamek etatu, np. 0,5; 0, gdy nie pracuje (art. 31 ust. 4a)",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--nie-wykorzystano-urlopu-rodzicielskiego",
+        choices=("tak", "nie"),
+        help=(
+            "319: tak, gdy w pierwszym roku życia dziecka nie wykorzystano ani jednego dnia zasiłku za urlop "
+            "rodzicielski (art. 31 ust. 3g); bez odpowiedzi odmowa"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
+        "--wyrownanie-do-100",
+        choices=("tak", "nie"),
+        help="311 z wariantem art_30a: wniosek o jednorazowe wyrównanie do 100 %% za urlop macierzyński (art. 31 ust. 4); bez wniosku zasiłek 81,5 %%",
+    )
+    place_fep_parser = place_sub.add_parser(
+        "fep", help="znacznik pracownika w szczególnych warunkach albo o szczególnym charakterze (składka FEP)"
+    )
+    place_fep_sub = place_fep_parser.add_subparsers(dest="place_fep_polecenie", required=True)
+    place_fep_ustaw = place_fep_sub.add_parser(
+        "ustaw", help="zapisz znacznik FEP w kartotece osoby z umowy od wskazanego dnia (art. 36 ust. 1 ustawy o emeryturach pomostowych)"
+    )
+    place_fep_ustaw.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_fep_ustaw.add_argument("--od-dnia", required=True, metavar="RRRR-MM-DD", help="od którego dnia składka FEP się liczy")
+    place_fep_ustaw.add_argument("--podstawa", required=True, metavar="TEKST", help="podstawa, na której praca jest szczególna")
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )
@@ -18748,6 +19132,57 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wykaz składników majątku na dzień wpisu (JDG, art. 24 ust. 3f ustawy o PIT)",
     )
 
+    rr_parser = subparsers.add_parser(
+        "rr", help="faktury VAT RR (art. 116 ustawy o VAT): rolnicy ryczałtowi, wystawienie, zapłata, lista"
+    )
+    rr_sub = rr_parser.add_subparsers(dest="rr_polecenie")
+    rr_rolnik = rr_sub.add_parser("rolnik", help="rolnik ryczałtowy do faktur VAT RR")
+    rr_rolnik_sub = rr_rolnik.add_subparsers(dest="rr_rolnik_polecenie")
+    rr_rolnik_dodaj = rr_rolnik_sub.add_parser("dodaj", help="zapisz rolnika (PESEL albo NIP)")
+    rr_rolnik_dodaj.add_argument("--nazwa", required=True, help="imię i nazwisko albo nazwa rolnika")
+    rr_rolnik_dodaj.add_argument("--adres", required=True, help="adres zamieszkania rolnika")
+    rr_rolnik_dodaj.add_argument("--pesel", default=None, help="PESEL rolnika (11 cyfr)")
+    rr_rolnik_dodaj.add_argument("--nip", default=None, help="NIP rolnika (10 cyfr)")
+    rr_rolnik_dodaj.add_argument(
+        "--rachunek", default=None, help="numer NRB rolnika (26 cyfr), bez niego zwrot nie wchodzi do odliczenia"
+    )
+    rr_rolnik_dodaj.add_argument(
+        "--data-oswiadczenia", required=True, metavar="YYYY-MM-DD", help="data oświadczenia rolnika (art. 116 ust. 3)"
+    )
+    rr_rolnik_dodaj.add_argument(
+        "--wskazany-w-ksef",
+        action="store_true",
+        help="rolnik wskazał nabywcę w KSeF: faktura RR idzie wtedy wyłącznie przez KSeF",
+    )
+    rr_wystaw = rr_sub.add_parser("wystaw", help="wystaw fakturę VAT RR poza KSeF (bez księgowania)")
+    rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
+    rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
+    rr_wystaw.add_argument(
+        "--data-wystawienia", default=None, metavar="YYYY-MM-DD", help="data wystawienia (domyślnie dzień nabycia)"
+    )
+    rr_wystaw.add_argument("--produkt", required=True, help="nazwa produktu rolnego, np. pszenica konsumpcyjna")
+    rr_wystaw.add_argument("--jednostka", required=True, help="jednostka miary, np. t albo kg")
+    rr_wystaw.add_argument("--ilosc", required=True, help="ilość, np. 10 albo 10,5")
+    rr_wystaw.add_argument("--cena", required=True, help="cena jednostkowa netto bez zwrotu, np. 1000,00")
+    rr_wystaw.add_argument(
+        "--nabycie-niezwiazane-z-dostawa",
+        action="store_true",
+        help="nabycie niezwiązane z dostawą opodatkowaną: zwrot nie wchodzi do odliczenia (art. 116 ust. 6 pkt 1)",
+    )
+    rr_zaplac = rr_sub.add_parser(
+        "zaplac", help="zapłata faktury VAT RR: księguje zakup, KPiR i rejestr VAT, ocenia prawo do zwrotu"
+    )
+    rr_zaplac.add_argument("--id", required=True, type=int, help="numer faktury RR (`rr lista`)")
+    rr_zaplac.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zapłaty")
+    rr_zaplac.add_argument(
+        "--forma", required=True, choices=("przelew", "gotowka"), help="przelew na rachunek rolnika albo gotówka"
+    )
+    rr_zaplac.add_argument("--rachunek", default=None, help="numer NRB, na który poszła zapłata (przy przelewie)")
+    rr_lista = rr_sub.add_parser("lista", help="faktury VAT RR i ich zapłata")
+    rr_lista.add_argument("--rok", default=None, type=int, help="rok wystawienia (domyślnie wszystkie)")
+    rr_pdf = rr_sub.add_parser("pdf", help="wydruk faktury VAT RR do PDF")
+    rr_pdf.add_argument("--id", required=True, type=int, help="numer faktury RR")
+
     ryczalt_parser = subparsers.add_parser(
         "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
     )
@@ -18938,6 +19373,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "dosylka":
         return _polecenie_ksef_dosylka(args)
+
+    if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "identyfikator-zbiorczy":
+        return _polecenie_ksef_identyfikator_zbiorczy(args)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "przypadek":
         return _polecenie_ksef_przypadek(args)
@@ -19250,6 +19688,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_usun(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
+        if args.podatki_polecenie == "decyzja":
+            if args.decyzja_polecenie == "dodaj":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "lista":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "usun":
+                return _polecenie_podatki_decyzja(args)
+            if args.decyzja_polecenie == "zaplac":
+                return _polecenie_podatki_decyzja(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "dodaj":
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "zakoncz":
@@ -19794,6 +20241,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_osoba_status(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
+        if args.place_polecenie == "fep" and args.place_fep_polecenie == "ustaw":
+            return _polecenie_place_fep_ustaw(args)
         if args.place_polecenie == "zasilek-zus":
             if args.place_zasilek_polecenie == "dodaj":
                 return _polecenie_place_zasilek_zus(args)
@@ -19898,6 +20347,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_przeksztalcenie(args)
         if args.przeksztalcenie_polecenie == "wykaz":
             return _polecenie_przeksztalcenie(args)
+
+    if args.polecenie == "rr" and args.rr_polecenie is not None:
+        # Zapłata faktury RR księguje zakup w KPiR, więc wymaga księgi podatkowej jak `kpir`.
+        odmowa = _brama_ksiege_kpir(args)
+        if odmowa is not None:
+            return odmowa
+        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie == "dodaj":
+            return _polecenie_rr(args)
+        if args.rr_polecenie in ("wystaw", "zaplac", "lista", "pdf"):
+            return _polecenie_rr(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":
