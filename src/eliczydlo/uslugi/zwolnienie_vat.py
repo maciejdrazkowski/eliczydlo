@@ -52,6 +52,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
+from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
@@ -803,7 +804,9 @@ def z_ostrzezeniami_limitu(
     ostrzezenia: list[str] = []
 
     def zbuduj(numer: str) -> DaneFaktury:
-        dane = zbuduj_dane(numer)
+        # Zwolnienie SME (art. 113b) to zwolnienie w innym państwie: jego odmowa i numer EX
+        # idą tą samą drogą co zwolnienie z art. 113, przed rezerwacją numeru.
+        dane = uslugi_sme.zastosuj_zwolnienie(conn, zbuduj_dane(numer), numer)
         odmowa = odmowa_zw_po_przekroczeniu(cfg, conn, dane)
         if odmowa is not None:
             raise FakturyError(odmowa, kod="uslugi.zwolnienie_vat.limit_zwolnienia")

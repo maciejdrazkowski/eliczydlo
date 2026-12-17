@@ -904,6 +904,8 @@ def _faktura_do_ostrzezenia(dzien: date, netto: str, tryb: str = "zwolniony_113"
         data_wystawienia=dzien,
         usluga_budowlana=False,
         netto=Decimal(netto),
+        # Owijacz sprawdza też zwolnienie SME (`uslugi.sme.zastosuj_zwolnienie`); bez SME faktura go nie ma.
+        zwolnienie_sme_kraj=None,
     )
 
 

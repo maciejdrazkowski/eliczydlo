@@ -3538,6 +3538,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 nabywca_adres_l1=args.adres_l1,
                 nabywca_adres_l2=args.adres_l2,
                 tryb_vat=args.tryb_vat,
+                zwolnienie_sme_kraj=args.zwolnienie_sme,
                 usluga_budowlana=bool(getattr(args, "usluga_budowlana", False)),
                 termin_platnosci=args.termin,
                 waluta=args.waluta,
@@ -9836,6 +9837,55 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_sme(args: argparse.Namespace) -> int:
+    """`sme`: zwolnienie SME (art. 113b ustawy o VAT). Okno i strona przechodzą przez te same
+    adaptery `klienci/polecenia.py`."""
+    from datetime import date as data
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import sme as uslugi_sme
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.sme_polecenie == "pokaz":
+            zw = uslugi_sme.zwolnienie(conn)
+            if zw is None:
+                print("Brak numeru EX: zwolnienie SME nie jest wpisane.")
+            else:
+                print(f"Numer EX: {zw.numer_ex}")
+                print(f"Państwa: {', '.join(zw.panstwa)}")
+                print(f"Od: {zw.od.isoformat()}")
+            return 0
+        if args.sme_polecenie == "ustaw":
+            zw = uslugi_sme.zapisz_zwolnienie(
+                conn,
+                numer_ex=args.ex,
+                panstwa=args.panstwa.split(","),
+                od=data.fromisoformat(args.od),
+                kontekst=_kontekst(cfg, f"sme ustaw {args.ex}"),
+            )
+            print(f"Zapisano numer EX {zw.numer_ex} dla państw {', '.join(zw.panstwa)} od {zw.od.isoformat()}.")
+            return 0
+        if args.sme_polecenie == "kurs":
+            uslugi_sme.zapisz_kurs_euro(
+                conn,
+                dzien=data.fromisoformat(args.dzien),
+                kurs=uslugi_sme.kurs_z_tekstu(args.kurs),
+                tabela=args.tabela,
+                kontekst=_kontekst(cfg, f"sme kurs {args.dzien}"),
+            )
+            print(f"Zapisano kurs euro {args.kurs} z dnia {args.dzien} (tabela {args.tabela}).")
+            return 0
+        sciezka = uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=args.rok, kwartal=args.kwartal)
+        print(f"Informacja kwartalna SME zapisana w pliku: {sciezka}")
+        return 0
+    except (BladProgramuError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+
 def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
     """`podatki podstawa-etatu`: podstawa z etatu osoby w czasie (okno profilu i
     strona przechodzą przez te same adaptery). `--lista` wypisuje okna, bez
@@ -15531,6 +15581,39 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     # --- faktury ---
+    sme_parser = subparsers.add_parser(
+        "sme",
+        help=(
+            "zwolnienie w innym państwie UE (procedura SME, art. 113b ustawy o VAT): numer EX, "
+            "kurs euro, informacja kwartalna"
+        ),
+    )
+    sme_sub = sme_parser.add_subparsers(dest="sme_polecenie")
+    sme_ustaw_parser = sme_sub.add_parser(
+        "ustaw", help="zapisz numer EX, państwa i dzień, od którego numer obowiązuje"
+    )
+    sme_ustaw_parser.add_argument("--ex", required=True, metavar="PLxxxEX", help="numer EX z decyzji US")
+    sme_ustaw_parser.add_argument(
+        "--panstwa", required=True, metavar="DE,CZ", help="kody państw UE bez Polski, po przecinku"
+    )
+    sme_ustaw_parser.add_argument(
+        "--od", required=True, metavar="RRRR-MM-DD", help="dzień, od którego numer EX obowiązuje"
+    )
+    sme_sub.add_parser("pokaz", help="wypisz numer EX i państwa")
+    sme_kurs_parser = sme_sub.add_parser(
+        "kurs", help="zapisz kurs euro NBP ogłoszony danego dnia (przelicza faktury do limitu SME)"
+    )
+    sme_kurs_parser.add_argument("--dzien", required=True, metavar="RRRR-MM-DD")
+    sme_kurs_parser.add_argument("--kurs", required=True, metavar="KURS", help="np. 4,2500")
+    sme_kurs_parser.add_argument(
+        "--tabela", required=True, metavar="NUMER", help="numer tabeli NBP, np. 245/A/NBP/2026"
+    )
+    sme_informacja_parser = sme_sub.add_parser(
+        "informacja", help="przygotuj informację kwartalną (art. 113b ust. 15) do pliku w eksporcie"
+    )
+    sme_informacja_parser.add_argument("--rok", required=True, type=int)
+    sme_informacja_parser.add_argument("--kwartal", required=True, type=int, choices=[1, 2, 3, 4])
+
     faktury_parser = subparsers.add_parser("faktury", help="faktury sprzedaży, FA(3), wysyłka KSeF")
     faktury_sub = faktury_parser.add_subparsers(dest="faktury_polecenie")
 
@@ -15568,6 +15651,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wystaw_parser.add_argument(
         "--tryb-vat", required=True, choices=["vat", "zwolniony_113"]
+    )
+    wystaw_parser.add_argument(
+        "--zwolnienie-sme",
+        default=None,
+        metavar="KRAJ",
+        help=(
+            "faktura zwolniona w państwie nabywcy w procedurze SME (art. 113b ust. 1 ustawy o VAT), "
+            "np. DE; wymaga numeru EX z `sme ustaw` i tego państwa na jego liście"
+        ),
     )
     wystaw_parser.add_argument(
         "--tryb",
@@ -19851,6 +19943,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "lista":
         return _polecenie_czynnosci_cywilnoprawne_lista(args)
 
+    if args.polecenie == "sme" and args.sme_polecenie == "pokaz":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "ustaw":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "kurs":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "informacja":
+        return _polecenie_sme(args)
     if args.polecenie == "plik" and args.plik_polecenie == "ponow":
         return _polecenie_plik_ponow(args)
 

@@ -1,0 +1,442 @@
+"""Zwolnienie z VAT w innym państwie UE: procedura SME (art. 113b ustawy o VAT).
+
+Człowiek wpisuje numer EX nadany przez naczelnika urzędu skarbowego (art. 113b ust. 4 pkt 1),
+państwa, w których z niego korzysta, i kurs euro z tabeli NBP. Z tego program liczy:
+
+- roczny obrót na terytorium UE z faktur sprzedaży: nabywcom z Polski i z państw UE, w euro.
+  Limit 100 000 euro w poprzednim i w bieżącym roku (art. 113a ust. 1 pkt 1, na który odsyła
+  art. 113b ust. 1). Kraj nabywcy przesądza o miejscu świadczenia, bo faktura niesie kraj
+  nabywcy, a nie miejsce czynności,
+- odmowę faktury ze zwolnieniem SME, gdy brakuje numeru EX, państwa nie ma na liście, numer
+  jeszcze nie obowiązuje albo sprzedaż przekracza limit od dnia tej sprzedaży,
+- informację kwartalną (art. 113b ust. 14 i 15) i termin jej złożenia.
+
+Zwolnienie w innym państwie dotyczy tylko sprzedaży, którą to państwo opodatkowuje. Adnotację
+wymaganą przez prawo tego państwa program nie wpisuje.
+"""
+
+from __future__ import annotations
+
+import calendar
+import re
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.model import podsumuj_pozycje
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz.swieta import dzien_roboczy_numer, ostatni_dzien_roboczy_przed
+from eliczydlo.uslugi.wejscie import operacja
+
+if TYPE_CHECKING:
+    from eliczydlo.core.config import Konfiguracja
+    from eliczydlo.faktury.model import DaneFaktury
+
+__all__ = [
+    "EU_BEZ_POLSKI",
+    "InformacjaKwartalna",
+    "Przekroczenie",
+    "SprzedazUE",
+    "Zwolnienie",
+    "granice_kwartalu",
+    "informacja_kwartalna",
+    "kurs_euro",
+    "kurs_z_tekstu",
+    "limit_roku",
+    "przekroczenie",
+    "suma_roku",
+    "termin_informacji_kwartalnej",
+    "zapisz_wydruk_informacji",
+    "termin_przekroczenia",
+    "zapisz_kurs_euro",
+    "zapisz_zwolnienie",
+    "zastosuj_zwolnienie",
+    "zwolnienie",
+]
+
+#: Państwa członkowskie UE bez Polski: państwa, w których podatnik z Polski może korzystać ze SME.
+EU_BEZ_POLSKI: frozenset[str] = frozenset(
+    {
+        "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU",
+        "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "RO", "SE", "SI", "SK",
+    }
+)
+
+#: Kraje nabywcy liczone do obrotu UE: Polska (sprzedaż na terytorium kraju wchodzi do limitu,
+#: art. 113a ust. 1 pkt 1: „w tym wartość sprzedaży na terytorium kraju”) i państwa UE.
+_KRAJE_OBROTU_UE: frozenset[str] = EU_BEZ_POLSKI | {"PL"}
+
+_NUMER_EX = re.compile(r"PL[A-Z0-9]{1,20}EX")
+_GROSZ = Decimal("0.01")
+_ZERO = Decimal("0")
+
+
+def limit_roku(rok: int) -> Decimal:
+    """Limit obrotu UE z rejestru reguł (100 000 euro). Brak wartości to wyjątek, nie domyślna."""
+    return rejestr_regul.wartosc(rejestr_regul.SME_LIMIT_OBROTU_UE, date(rok, 1, 1))
+
+
+@dataclass(frozen=True)
+class Zwolnienie:
+    """Numer EX podmiotu i państwa, w których z niego korzysta."""
+
+    numer_ex: str
+    panstwa: tuple[str, ...]
+    od: date
+
+
+@dataclass(frozen=True)
+class SprzedazUE:
+    """Sprzedaż faktury wliczona do obrotu UE: wartość netto w euro."""
+
+    faktura_id: int
+    numer: str
+    dzien: date
+    kraj: str
+    eur: Decimal
+
+
+@dataclass(frozen=True)
+class Przekroczenie:
+    """Sprzedaż, po której narastający obrót roku przekroczył limit."""
+
+    sprzedaz: SprzedazUE
+    suma: Decimal
+    limit: Decimal
+
+
+@dataclass(frozen=True)
+class InformacjaKwartalna:
+    """Dane informacji kwartalnej (art. 113b ust. 15): obroty per państwo za kwartał."""
+
+    rok: int
+    kwartal: int
+    numer_ex: str
+    obroty: tuple[tuple[str, Decimal], ...]
+    termin: date
+
+    @property
+    def razem(self) -> Decimal:
+        return sum((eur for _, eur in self.obroty), _ZERO)
+
+    def tekst(self) -> str:
+        """Treść wydruku: to, co trafia do e-Urzędu Skarbowego (ust. 18), zapisane dla człowieka."""
+        linie = [
+            f"Informacja kwartalna SME za {self.kwartal}. kwartał {self.rok} r.",
+            f"Numer identyfikacyjny EX: {self.numer_ex}",
+            f"Termin złożenia: {self.termin.strftime('%d.%m.%Y')} (art. 113b ust. 14 pkt 1 ustawy o VAT)",
+            "Obroty w euro per państwo (art. 113b ust. 15):",
+        ]
+        if not self.obroty:
+            linie.append("  brak sprzedaży w kwartale")
+        for kraj, eur in self.obroty:
+            opis = " (sprzedaż na terytorium kraju)" if kraj == "PL" else ""
+            linie.append(f"  {kraj}{opis}: {formatuj_kwote(eur)} euro")
+        linie.append(f"Razem: {formatuj_kwote(self.razem)} euro")
+        linie.append(
+            "Składa się wyłącznie przez konto w e-Urzędzie Skarbowym (art. 113b ust. 18); "
+            "program przygotowuje treść, nie wysyła."
+        )
+        return "\n".join(linie) + "\n"
+
+
+def kurs_z_tekstu(tekst: str) -> Decimal:
+    """Kurs wpisany w formularzu albo w wierszu poleceń: „4,2500” albo „4.2500”, dodatni."""
+    try:
+        kurs = Decimal(tekst.strip().replace(",", "."))
+    except (InvalidOperation, AttributeError) as blad:
+        raise NieprawidloweDaneError(f"Kurs {tekst!r} nie jest liczbą, np. 4,2500.") from blad
+    if not kurs.is_finite() or kurs <= 0:
+        raise NieprawidloweDaneError("Kurs euro musi być dodatni.")
+    return kurs
+
+
+def zwolnienie(conn: sqlite3.Connection) -> Zwolnienie | None:
+    """Wpisany numer EX i państwa, albo `None`, gdy podmiot nie ma numeru SME."""
+    wiersz = conn.execute("SELECT numer_ex, panstwa, od FROM zwolnienie_sme WHERE id = 1").fetchone()
+    if wiersz is None:
+        return None
+    return Zwolnienie(
+        numer_ex=wiersz[0],
+        panstwa=tuple(wiersz[1].split(",")),
+        od=date.fromisoformat(wiersz[2]),
+    )
+
+
+def zapisz_zwolnienie(
+    conn: sqlite3.Connection,
+    *,
+    numer_ex: str,
+    panstwa: Iterable[str],
+    od: date,
+    kontekst: Kontekst,
+) -> Zwolnienie:
+    """Zapisuje numer EX, państwa i dzień obowiązywania. Ponowny zapis zastępuje poprzedni."""
+    numer = numer_ex.strip().upper()
+    if not _NUMER_EX.fullmatch(numer):
+        raise NieprawidloweDaneError(
+            f"Numer EX {numer_ex!r} nie ma postaci PL, znaków i końcówki EX, np. PL123456EX. "
+            "Przepisz go z decyzji naczelnika urzędu skarbowego (art. 113b ust. 4 pkt 1)."
+        )
+    kody = sorted({k.strip().upper() for k in panstwa if k.strip()})
+    if not kody:
+        raise NieprawidloweDaneError("Podaj co najmniej jedno państwo członkowskie, w którym korzystasz ze zwolnienia.")
+    if "PL" in kody:
+        raise NieprawidloweDaneError("PL to kraj podatnika, nie państwo SME. Podaj państwa UE bez Polski.")
+    obce = [k for k in kody if k not in EU_BEZ_POLSKI]
+    if obce:
+        raise NieprawidloweDaneError(
+            f"Nie ma takiego państwa członkowskiego: {', '.join(obce)}. Podaj dwuliterowe kody UE, np. DE, CZ."
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO zwolnienie_sme (id, numer_ex, panstwa, od) VALUES (1, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET numer_ex = excluded.numer_ex, "
+                "panstwa = excluded.panstwa, od = excluded.od",
+                (numer, ",".join(kody), od.isoformat()),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="zwolnienie_sme_zapisane",
+                encja="zwolnienie_sme",
+                encja_id=1,
+                dane_po={"numer_ex": numer, "panstwa": kody, "od": od.isoformat()},
+            )
+    return Zwolnienie(numer_ex=numer, panstwa=tuple(kody), od=od)
+
+
+def kurs_euro(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
+    """Kurs euro NBP ogłoszony `dzien`, albo `None`, gdy nikt go nie wpisał."""
+    wiersz = conn.execute("SELECT kurs FROM kurs_euro_sme WHERE dzien = ?", (dzien.isoformat(),)).fetchone()
+    return None if wiersz is None else Decimal(wiersz[0])
+
+
+def zapisz_kurs_euro(
+    conn: sqlite3.Connection,
+    *,
+    dzien: date,
+    kurs: Decimal,
+    tabela: str,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje kurs euro z tabeli NBP ogłoszonej `dzien`. Kurs na dany dzień jest niezmienny:
+    wpis z przeliczonymi już fakturami nie może się zmienić po cichu."""
+    if kurs <= 0:
+        raise NieprawidloweDaneError("Kurs euro musi być dodatni.")
+    if not tabela.strip():
+        raise NieprawidloweDaneError("Podaj numer tabeli NBP, z której wzięto kurs (np. 245/A/NBP/2026).")
+    if kurs_euro(conn, dzien) is not None:
+        raise NieprawidloweDaneError(
+            f"Kurs euro na dzień {dzien.strftime('%d.%m.%Y')} już jest. Kursu zapisanego nie zmienia się, "
+            "bo wpływa na przeliczone faktury."
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO kurs_euro_sme (dzien, kurs, tabela) VALUES (?, ?, ?)",
+                (dzien.isoformat(), format(kurs, "f"), tabela.strip()),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="kurs_euro_sme_zapisany",
+                encja="kurs_euro_sme",
+                dane_po={"dzien": dzien.isoformat(), "kurs": format(kurs, "f"), "tabela": tabela.strip()},
+            )
+
+
+def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int) -> Path:
+    """Zapisuje do katalogu eksportu treść informacji kwartalnej (art. 113b ust. 15) i zwraca jej
+    ścieżkę. Składa ją człowiek przez e-Urząd Skarbowy (ust. 18); program tylko przygotowuje plik."""
+    informacja = informacja_kwartalna(conn, rok=rok, kwartal=kwartal)
+    sciezka = cfg.sciezka("eksport") / f"sme-informacja-{rok}-kw{kwartal}.txt"
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_text(informacja.tekst(), encoding="utf-8", newline="\n")
+    return sciezka
+
+
+def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, netto: Decimal, netto_pln: Decimal | None) -> Decimal:
+    """Wartość netto faktury w euro. Waluta euro idzie wprost, złotówki i inne waluty przez kurs
+    euro z dnia ogłoszenia poprzedzającego sprzedaż (art. 31a ust. 1 ustawy o VAT)."""
+    if waluta == "EUR":
+        return netto.quantize(_GROSZ, ROUND_HALF_UP)
+    pln = netto if waluta == "PLN" else netto_pln
+    if pln is None:
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} w walucie {waluta} nie ma wartości w złotych, więc nie da się jej policzyć "
+            "w euro do limitu SME."
+        )
+    dzien_kursu = ostatni_dzien_roboczy_przed(dzien)
+    kurs = kurs_euro(conn, dzien_kursu)
+    if kurs is None:
+        raise NieprawidloweDaneError(
+            f"Brak kursu euro z dnia {dzien_kursu.strftime('%d.%m.%Y')}, potrzebnego do przeliczenia faktury "
+            f"{numer} na euro (limit SME). CO ZROBIĆ: przepisz kurs średni NBP z tej daty i zapisz go: "
+            f"sme kurs --dzien {dzien_kursu.isoformat()} --kurs KURS --tabela NUMER_TABELI."
+        )
+    return (pln / kurs).quantize(_GROSZ, ROUND_HALF_UP)
+
+
+def _sprzedaz_w_przedziale(conn: sqlite3.Connection, od: date, do: date) -> tuple[SprzedazUE, ...]:
+    """Faktury sprzedaży wystawione (nie robocze i nie odrzucone) z obrotem UE w przedziale dat,
+    w kolejności dnia sprzedaży i numeru wewnętrznego. Kwoty w euro."""
+    wiersze = conn.execute(
+        "SELECT id, numer, COALESCE(data_sprzedazy, data_wystawienia), nabywca_kod_kraju, waluta, "
+        "netto, netto_pln_kpir FROM faktura_sprzedazy "
+        "WHERE status NOT IN ('robocza', 'odrzucona') "
+        "AND COALESCE(data_sprzedazy, data_wystawienia) BETWEEN ? AND ? "
+        "ORDER BY COALESCE(data_sprzedazy, data_wystawienia), id",
+        (od.isoformat(), do.isoformat()),
+    ).fetchall()
+    wynik: list[SprzedazUE] = []
+    for faktura_id, numer, dzien_tekst, kraj, waluta, netto, netto_pln in wiersze:
+        if kraj not in _KRAJE_OBROTU_UE:
+            continue
+        if netto is None:
+            raise NieprawidloweDaneError(f"Faktura {numer} nie ma kwoty netto, więc nie wchodzi do obrotu SME.")
+        dzien = date.fromisoformat(dzien_tekst)
+        wynik.append(
+            SprzedazUE(
+                faktura_id=faktura_id,
+                numer=numer,
+                dzien=dzien,
+                kraj=kraj,
+                eur=_eur(
+                    conn,
+                    numer=numer,
+                    dzien=dzien,
+                    waluta=waluta,
+                    netto=Decimal(netto),
+                    netto_pln=None if netto_pln is None else Decimal(netto_pln),
+                ),
+            )
+        )
+    return tuple(wynik)
+
+
+def _suma(sprzedaz: Iterable[SprzedazUE]) -> Decimal:
+    return sum((s.eur for s in sprzedaz), _ZERO).quantize(_GROSZ, ROUND_HALF_UP)
+
+
+def _rok(conn: sqlite3.Connection, rok: int) -> tuple[SprzedazUE, ...]:
+    return _sprzedaz_w_przedziale(conn, date(rok, 1, 1), date(rok, 12, 31))
+
+
+def suma_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Obrót UE roku w euro, z zaokrągleniem do grosza."""
+    return _suma(_rok(conn, rok))
+
+
+def przekroczenie(conn: sqlite3.Connection, rok: int) -> Przekroczenie | None:
+    """Pierwsza sprzedaż roku, po której narastający obrót przekracza limit. Równość z limitem
+    nie przekracza go (art. 113a ust. 1 pkt 1: „nie przekroczył”)."""
+    limit = limit_roku(rok)
+    suma = _ZERO
+    for sprzedaz in _rok(conn, rok):
+        suma += sprzedaz.eur
+        if suma > limit:
+            return Przekroczenie(sprzedaz=sprzedaz, suma=suma.quantize(_GROSZ, ROUND_HALF_UP), limit=limit)
+    return None
+
+
+def termin_przekroczenia(dzien: date) -> date:
+    """Termin informacji kwartalnej po przekroczeniu limitu: 15 dni roboczych od dnia przekroczenia
+    (art. 113b ust. 17), bez przesunięcia z soboty i święta, bo ust. 17 tak nie każe."""
+    return dzien_roboczy_numer(dzien, int(rejestr_regul.wartosc(rejestr_regul.SME_DNI_INFORMACJI_PO_PRZEKROCZENIU, dzien)))
+
+
+def termin_informacji_kwartalnej(rok: int, kwartal: int) -> date:
+    """Ostatni dzień miesiąca po kwartale (art. 113b ust. 14 pkt 1). Termin nie przesuwa się na dzień
+    roboczy: gdy wypada w sobotę albo święto, pozostaje tym dniem."""
+    if kwartal not in (1, 2, 3, 4):
+        raise NieprawidloweDaneError(f"Kwartał {kwartal} nie istnieje: podaj 1, 2, 3 albo 4.")
+    miesiac = 3 * kwartal + 1
+    rok_terminu = rok + 1 if miesiac > 12 else rok
+    miesiac = 1 if miesiac > 12 else miesiac
+    return date(rok_terminu, miesiac, calendar.monthrange(rok_terminu, miesiac)[1])
+
+
+def granice_kwartalu(rok: int, kwartal: int) -> tuple[date, date]:
+    miesiac_koncowy = 3 * kwartal
+    return (
+        date(rok, 3 * kwartal - 2, 1),
+        date(rok, miesiac_koncowy, calendar.monthrange(rok, miesiac_koncowy)[1]),
+    )
+
+
+def informacja_kwartalna(conn: sqlite3.Connection, *, rok: int, kwartal: int) -> InformacjaKwartalna:
+    """Dane informacji kwartalnej: obroty w euro per państwo, również Polski, za kwartał."""
+    zw = zwolnienie(conn)
+    if zw is None:
+        raise NieprawidloweDaneError(
+            "Brak numeru EX: informacja kwartalna dotyczy podatnika z numerem SME. CO ZROBIĆ: "
+            "wpisz numer EX poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`."
+        )
+    od, do = granice_kwartalu(rok, kwartal)
+    obroty: dict[str, Decimal] = {}
+    for sprzedaz in _sprzedaz_w_przedziale(conn, od, do):
+        obroty[sprzedaz.kraj] = obroty.get(sprzedaz.kraj, _ZERO) + sprzedaz.eur
+    return InformacjaKwartalna(
+        rok=rok,
+        kwartal=kwartal,
+        numer_ex=zw.numer_ex,
+        obroty=tuple(sorted((k, v.quantize(_GROSZ, ROUND_HALF_UP)) for k, v in obroty.items())),
+        termin=termin_informacji_kwartalnej(rok, kwartal),
+    )
+
+
+def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str) -> DaneFaktury:
+    """Sprawdza zwolnienie SME faktury i dopisuje numer EX do danych. Wołana przed rezerwacją numeru
+    przez każdego klienta (przez `uslugi.zwolnienie_vat.z_ostrzezeniami_limitu`), więc odmowa nie
+    zostawia numeru faktury. Bez zwolnienia SME zwraca dane bez zmian."""
+    kraj = dane.zwolnienie_sme_kraj
+    if kraj is None:
+        return dane
+    zw = zwolnienie(conn)
+    if zw is None:
+        raise FakturyError(
+            "Faktura ze zwolnieniem SME wymaga numeru EX, którego w programie nie ma. CO ZROBIĆ: wpisz go "
+            "poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`.",
+            kod="sme.brak_numeru_ex",
+        )
+    if kraj not in zw.panstwa:
+        raise FakturyError(
+            f"Państwo {kraj} nie jest na liście państw ze zwolnieniem SME ({', '.join(zw.panstwa)}). "
+            "CO ZROBIĆ: dodaj je poleceniem `sme ustaw` z pełną listą państw.",
+            kod="sme.panstwo_spoza_listy",
+        )
+    dzien = dane.data_sprzedazy or dane.data_wystawienia
+    if dzien < zw.od:
+        raise FakturyError(
+            f"Numer EX {zw.numer_ex} obowiązuje od {zw.od.strftime('%d.%m.%Y')}, a sprzedaż jest z "
+            f"{dzien.strftime('%d.%m.%Y')}. Zwolnienia SME przed tą datą nie ma.",
+            kod="sme.przed_numerem_ex",
+        )
+    limit = limit_roku(dzien.year)
+    if suma_roku(conn, dzien.year - 1) > limit:
+        raise FakturyError(
+            f"Obrót UE w {dzien.year - 1} r. przekroczył {formatuj_kwote(limit)} euro, więc zwolnienie SME "
+            f"nie przysługuje w {dzien.year} r. (art. 113a ust. 1 pkt 1 w zw. z art. 113b ust. 1 ustawy o VAT).",
+            kod="sme.limit_roku_poprzedniego",
+        )
+    netto = podsumuj_pozycje(dane.pozycje, dzien).netto
+    wartosc = _eur(conn, numer=numer, dzien=dzien, waluta=dane.waluta, netto=netto, netto_pln=None)
+    przed = _suma(s for s in _rok(conn, dzien.year) if s.dzien <= dzien)
+    if przed + wartosc > limit:
+        raise FakturyError(
+            f"Ta sprzedaż ({formatuj_kwote(wartosc)} euro) przekroczy limit obrotu UE "
+            f"{formatuj_kwote(limit)} euro w {dzien.year} r. Od tej sprzedaży zwolnienie SME traci moc "
+            "(art. 113a ust. 7 w zw. z art. 113b ust. 1 ustawy o VAT), więc nie wystawi się jako zwolnione.",
+            kod="sme.limit_przekroczony",
+        )
+    return replace(dane, zwolnienie_sme_ex=zw.numer_ex)
+

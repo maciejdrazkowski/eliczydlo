@@ -192,6 +192,7 @@ from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import maly_podatnik as uslugi_maly_podatnik
+from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki_sposob
 from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
@@ -9265,3 +9266,52 @@ def eksportuj_sprawozdanie_xml(
         sciezka=wynik.sciezka,
         wskazowka_zlozenia=uslugi_ksiegi.wskazowka_zlozenia(wynik, cfg.spolka_krs),
     )
+
+
+# ---------------------------------------------------------------------
+# Zwolnienie SME (art. 113b ustawy o VAT): numer EX, państwa, kurs euro, informacja kwartalna.
+# CLI, okno i strona wołają te same funkcje.
+# ---------------------------------------------------------------------
+
+
+def pobierz_zwolnienie_sme(conn: sqlite3.Connection) -> uslugi_sme.Zwolnienie | None:
+    """Wpisany numer EX i państwa SME, albo `None`. Czysty odczyt."""
+    return uslugi_sme.zwolnienie(conn)
+
+
+def zapisz_zwolnienie_sme(
+    conn: sqlite3.Connection,
+    *,
+    numer_ex: str,
+    panstwa: Sequence[str],
+    od: date,
+    kontekst: Kontekst,
+) -> uslugi_sme.Zwolnienie:
+    """Zapisuje numer EX, państwa i dzień obowiązywania (art. 113b ust. 4 pkt 1)."""
+    return uslugi_sme.zapisz_zwolnienie(
+        conn, numer_ex=numer_ex, panstwa=panstwa, od=od, kontekst=kontekst
+    )
+
+
+def zapisz_kurs_euro_sme(
+    conn: sqlite3.Connection,
+    *,
+    dzien: date,
+    kurs: Decimal,
+    tabela: str,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje kurs euro NBP ogłoszony `dzien`, którym przelicza się faktury do limitu SME."""
+    uslugi_sme.zapisz_kurs_euro(conn, dzien=dzien, kurs=kurs, tabela=tabela, kontekst=kontekst)
+
+
+def wydruk_informacji_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+) -> Path:
+    """Zapisuje do katalogu eksportu treść informacji kwartalnej SME (art. 113b ust. 15) i zwraca
+    jej ścieżkę. Składa ją człowiek przez e-Urząd Skarbowy (ust. 18), program tylko przygotowuje."""
+    return uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=rok, kwartal=kwartal)
