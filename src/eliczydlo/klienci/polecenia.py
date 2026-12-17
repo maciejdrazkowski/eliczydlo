@@ -148,6 +148,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
@@ -232,6 +233,8 @@ from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
+from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
 from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania, WynikZatwierdzeniaPropozycji
@@ -7534,8 +7537,246 @@ def pobierz_plan_kont(
     )
 
 
+def _wymagany(tekst: str, pole: str) -> str:
+    wartosc = tekst.strip()
+    if not wartosc:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” jest wymagane. Program nie wpisuje za jednostkę wartości domyślnej.",
+            kod="ksiegi.pole_wymagane",
+        )
+    return wartosc
+
+
+def _wybor_z_listy(pole: str, wartosc: str, dozwolone: tuple[str, ...]) -> str:
+    if wartosc not in dozwolone:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” wymaga wyboru z listy: {', '.join(dozwolone)}.",
+            kod="ksiegi.wybor_z_listy",
+        )
+    return wartosc
+
+
+def zasiej_plan_kont(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_od_tekst: str
+) -> int:
+    """Zakłada wzorcowy plan kont z pliku dostarczonego z programem; zwraca liczbę kont.
+
+    Ten sam zapis co `ksiegi konto zasiej --od`. Zasianie działa tylko na pustym planie,
+    więc powtórka odmawia zamiast dublować konta."""
+    return uslugi_ksiegi.zasiej_plan_kont(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_data_z_napisu(obowiazuje_od_tekst, "obowiązuje od"),
+    )
+
+
+def dodaj_konto(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer: str,
+    nazwa: str,
+    rodzaj: str,
+    typ_salda: str,
+    obowiazuje_od_tekst: str,
+    znacznik_jpk_kr: str = "",
+) -> int:
+    """Dodaje konto do planu. Ten sam zapis co `ksiegi konto dodaj`.
+
+    Rodzaj i typ salda są wyborami z listy: wartość spoza niej to odmowa przed zapisem.
+    Znacznik JPK_KR jest opcjonalny; pusty znaczy brak znacznika, nie wartość domyślną."""
+    return uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        nazwa=_wymagany(nazwa, "nazwa konta"),
+        rodzaj=cast(
+            ksiegi_model.RodzajKonta,
+            _wybor_z_listy("rodzaj", rodzaj, ("bilansowe", "wynikowe", "pozabilansowe")),
+        ),
+        typ_salda=cast(
+            ksiegi_model.TypSalda,
+            _wybor_z_listy("typ salda", typ_salda, ("Wn", "Ma", "dwustronne")),
+        ),
+        obowiazuje_od=_data_z_napisu(obowiazuje_od_tekst, "obowiązuje od"),
+        znacznik_jpk_kr=znacznik_jpk_kr.strip() or None,
+    )
+
+
+def zamknij_konto(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer: str,
+    obowiazuje_do_tekst: str,
+) -> None:
+    """Wycofuje konto z użycia datą. Konto z zapisami zostaje w planie (ten sam zapis co
+    `ksiegi konto zamknij --do`)."""
+    uslugi_ksiegi.zamknij_konto(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        obowiazuje_do=_data_z_napisu(obowiazuje_do_tekst, "zamknięte z dniem"),
+    )
+
+
+def ustaw_znacznik_jpk_kr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, znacznik: str
+) -> None:
+    """Przypisuje kontu znacznik JPK_KR_PD. Ten sam zapis co `ksiegi konto znacznik`; pusty
+    znacznik to odmowa, bo samo przypisanie bez wartości nic nie znaczy."""
+    uslugi_ksiegi.ustaw_znacznik_jpk_kr(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        znacznik=_wymagany(znacznik, "znacznik JPK_KR"),
+    )
+
+
+def _liczba_ksiegi(tekst: str, pole: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” musi być liczbą całkowitą, jest {tekst!r}.", kod="ksiegi.liczba"
+        ) from None
+
+
+def _pozycje_dekretu(pozycje: list[dict[str, str]]) -> list[PozycjaDekretu]:
+    """Pozycje z formularza (konto, strona, kwota, opis) na pozycje dekretu.
+
+    Strona spoza Wn i Ma oraz pusta kwota to odmowa przed zapisem. Kwota ujemna zostaje,
+    bo znaczy storno czerwone. Zbilansowania nie liczy tu nikt: odmawia usługa."""
+    wynik: list[PozycjaDekretu] = []
+    for numer, pozycja in enumerate(pozycje, start=1):
+        strona = _wybor_z_listy(f"strona (pozycja {numer})", pozycja.get("strona", ""), ("Wn", "Ma"))
+        wynik.append(
+            PozycjaDekretu(
+                konto_numer=_wymagany(pozycja.get("konto", ""), f"konto (pozycja {numer})"),
+                strona=cast(ksiegi_model.Strona, strona),
+                kwota=parsuj_kwote(_wymagany(pozycja.get("kwota", ""), f"kwota (pozycja {numer})")),
+                opis=pozycja.get("opis", "").strip() or None,
+            )
+        )
+    return wynik
+
+
+#: Typy dowodu dekretu do list wyboru w oknie i na stronie; ta sama lista, co walidacja usługi.
+TYPY_DOWODU_DEKRETU: tuple[str, ...] = ksiegi_model.TYPY_DOWODU
+
+
+def _typ_dowodu(tekst: str) -> ksiegi_model.TypDowodu | None:
+    if not tekst.strip():
+        return None
+    return cast(
+        ksiegi_model.TypDowodu,
+        _wybor_z_listy("typ dowodu", tekst.strip(), TYPY_DOWODU_DEKRETU),
+    )
+
+
+def zaksieguj_dekret(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_operacji_tekst: str,
+    data_zaksiegowania_tekst: str,
+    opis_dekretu: str,
+    pozycje: list[dict[str, str]],
+    dokument_id_tekst: str = "",
+    typ_dowodu: str = "",
+    uzasadnienie_dowodu: str = "",
+    wykaz_dowodow: str = "",
+) -> int:
+    """Dekret i jego zatwierdzenie w jednej operacji; ten sam zapis co `ksiegi dekret ksieguj`.
+
+    Dekret niezbilansowany dostaje odmowę usługi i nie zostawia w bazie ani wiersza.
+    Pusty typ dowodu znaczy „nie wskazano”, bo tak go przyjmuje usługa, a nie domyślna wartość."""
+    dokument = dokument_id_tekst.strip()
+    return uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=_data_z_napisu(data_operacji_tekst, "data operacji"),
+        data_zaksiegowania=_data_z_napisu(data_zaksiegowania_tekst, "data zaksięgowania"),
+        opis=_wymagany(opis_dekretu, "opis dekretu"),
+        pozycje=_pozycje_dekretu(pozycje),
+        dokument_id=None if not dokument else _liczba_ksiegi(dokument, "dokument"),
+        typ_dowodu=_typ_dowodu(typ_dowodu),
+        uzasadnienie_dowodu=uzasadnienie_dowodu.strip() or None,
+        wykaz_dowodow=wykaz_dowodow.strip() or None,
+    )
+
+
+def stornuj_dekret(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id_tekst: str,
+    data_zaksiegowania_tekst: str,
+    opis_storna: str,
+) -> int:
+    """Storno czerwone zatwierdzonego dekretu; ten sam zapis co `ksiegi dekret storno`.
+
+    To jedyna korekta w programie: kwoty idą ujemne po tych samych stronach, a obroty nie rosną."""
+    return uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst,
+        dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret"),
+        data_zaksiegowania=_data_z_napisu(data_zaksiegowania_tekst, "data zaksięgowania"),
+        opis=_wymagany(opis_storna, "opis storna"),
+    )
+
+
+def wprowadz_bilans_otwarcia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id_tekst: str,
+    pozycje: list[dict[str, str]],
+    opis_bilansu: str = "",
+) -> int:
+    """Bilans otwarcia jako pierwszy dekret spółki; ten sam zapis co `ksiegi bilans-otwarcia`.
+
+    Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
+    Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
+    return uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
+        pozycje=[
+            uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer=p.konto_numer, strona=p.strona, kwota=p.kwota)
+            for p in _pozycje_dekretu(pozycje)
+        ],
+        opis=opis_bilansu.strip() or "Bilans otwarcia",
+    )
+
+
+def ustal_stawke_amortyzacji_bilansowej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id_tekst: str,
+    stawka_tekst: str,
+) -> None:
+    """Roczna stawka amortyzacji BILANSOWEJ składnika; ten sam zapis co `ksiegi amortyzacja stawka`.
+
+    Stawka ułamkowa: 0,20 znaczy 20 % rocznie. Program nie podstawia tu stawki podatkowej."""
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=_liczba_ksiegi(srodek_trwaly_id_tekst, "składnik"),
+        stawka=parsuj_kwote(_wymagany(stawka_tekst, "stawka roczna")),
+    )
+
+
 @dataclass(frozen=True)
 class WierszDziennika:
+    id: int
     numer: str
     data_operacji: str
     data_zaksiegowania: str
@@ -7552,6 +7793,8 @@ class DziennikOkresu:
     okres_zakres: str
     okres_status: str
     wiersze: tuple[WierszDziennika, ...]
+    #: Identyfikator okresu, na który wskazuje ekran (bilans otwarcia wymaga pierwszego okresu).
+    okres_id: int | None = None
 
 
 def pobierz_dziennik(
@@ -7563,6 +7806,7 @@ def pobierz_dziennik(
         return DziennikOkresu("", "", "", ())
     wiersze = tuple(
         WierszDziennika(
+            id=int(wiersz["id"]),
             numer=str(wiersz["numer"]),
             data_operacji=str(wiersz["data_operacji"]),
             data_zaksiegowania=str(wiersz["data_zaksiegowania"]),
@@ -7579,6 +7823,7 @@ def pobierz_dziennik(
         okres_zakres=f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}",
         okres_status=okres.status,
         wiersze=wiersze,
+        okres_id=okres.id,
     )
 
 
@@ -8866,6 +9111,73 @@ def usun_ulge_pit36(
     uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu, kontekst=kontekst)
 
 
+def lista_decyzji_organu(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[DecyzjaOrganu, ...]:
+    """Decyzje organu o ratach ze stanem rat (okno, strona i CLI `podatki decyzja lista`):
+    czysty odczyt tabel z migracji 0230."""
+    return uslugi_decyzje_organu.lista(conn)
+
+
+def dodaj_decyzje_organu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zobowiazanie: str,
+    okres: str,
+    rodzaj: str,
+    data_decyzji: str,
+    doreczono: str | None,
+    kwota: str,
+    raty: list[str],
+    oplata_prolongacyjna: str | None = None,
+    uwagi: str | None = None,
+) -> int:
+    """Zapisuje decyzję albo umowę z ratami, każda rata jako `RRRR-MM-DD:kwota`. Napisy idą
+    wprost do usługi, która je parsuje i odmawia, zanim cokolwiek zapisze: odmowa wygląda
+    tak samo w oknie, na stronie i w CLI."""
+    return uslugi_decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie=zobowiazanie,
+        okres=okres,
+        rodzaj=rodzaj,
+        data_decyzji=data_decyzji,
+        doreczono=doreczono,
+        kwota=kwota,
+        raty=uslugi_decyzje_organu.rozbij_rate(raty),
+        oplata_prolongacyjna=oplata_prolongacyjna,
+        uwagi=uwagi,
+    )
+
+
+def usun_decyzje_organu(cfg: Konfiguracja, conn: sqlite3.Connection, decyzja_id: int, *, kontekst: Kontekst) -> None:
+    """Usuwa decyzję wpisaną błędnie; stan z ratami i wpłatami idzie do dziennika."""
+    uslugi_decyzje_organu.usun(cfg, conn, kontekst=kontekst, decyzja_id=decyzja_id)
+
+
+def zaplac_rate_decyzji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    decyzja_id: int,
+    rata_nr: int,
+    *,
+    data_wplaty: str,
+    kwota: str,
+    kontekst: Kontekst,
+) -> None:
+    """Rejestruje wpłatę jednej raty decyzji (okno, strona i `podatki decyzja zaplac`)."""
+    uslugi_decyzje_organu.zaplac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        decyzja_id=decyzja_id,
+        rata_nr=rata_nr,
+        data_wplaty=data_wplaty,
+        kwota=kwota,
+    )
+
+
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:
     try:
         return int(tekst)
@@ -9201,6 +9513,10 @@ def dodaj_nieobecnosc_zus_rsa(
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
     przyczyna_100: str | None = None,
     czas_pracy_tekst: str | None = None,
+    dni_czesci_drugiego_rodzica_tekst: str | None = None,
+    wymiar_pracy_tekst: str | None = None,
+    nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
+    wyrownanie_do_100: bool | None = None,
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
@@ -9230,6 +9546,31 @@ def dodaj_nieobecnosc_zus_rsa(
         kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego_tekst,
         przyczyna_100=przyczyna_100,
         czas_pracy_tekst=czas_pracy_tekst,
+        dni_czesci_drugiego_rodzica_tekst=dni_czesci_drugiego_rodzica_tekst,
+        wymiar_pracy_tekst=wymiar_pracy_tekst,
+        nie_wykorzystano_urlopu_rodzicielskiego=nie_wykorzystano_urlopu_rodzicielskiego,
+        wyrownanie_do_100=wyrownanie_do_100,
+    )
+
+
+def ustaw_znacznik_fep(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    od_dnia_tekst: str,
+    podstawa: str,
+) -> None:
+    """Znacznik FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep ustaw`. Okno i strona
+    przekazują napisy z formularza. Bez podstawy albo bez umowy o pracę odmowa bez zapisu."""
+    uslugi_place.ustaw_znacznik_fep(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        od_dnia_tekst=od_dnia_tekst,
+        podstawa=podstawa,
     )
 
 

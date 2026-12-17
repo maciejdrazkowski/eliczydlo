@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat, plakietka, przycisk_pobrania with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
 {% block tytul %}Dziennik{% endblock %}
 {% block naglowek_tytul %}Dziennik księgowań{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
@@ -20,5 +21,70 @@
   <div id="dziennik-osoba" aria-live="polite"></div>
   {{ przycisk_pobrania("/ksiegi/dziennik/wydruk", token, "Wydruk dziennika") }}
   {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zapisy-dziennika">
+  <div class="karta-naglowek"><h2 id="naglowek-zapisy-dziennika"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Zapisy</h2></div>
+
+  {% if okres %}
+  <details class="sekcja">
+    <summary>Nowy dekret</summary>
+    <p class="przytlumiony">Pozycje: strona Wn albo Ma i kwota; ujemna kwota to storno czerwone. Sumę Wn i Ma sprawdza usługa: dekret niezbilansowany jest odmawiany i nie zostawia wiersza. Puste wiersze pozycji są pomijane.</p>
+    {% call formularz("/ksiegi/dziennik/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj dekret") %}
+      {{ pole("data_operacji_tekst", "Data operacji (ona wyznacza okres)", typ="date") }}
+      {{ pole("data_zaksiegowania_tekst", "Data zaksięgowania", typ="date") }}
+      {{ pole("opis_dekretu", "Opis dekretu") }}
+      {{ pole("dokument_id_tekst", "Dokument (ID z kartoteki, opcjonalnie)", wymagane=False) }}
+      {{ wybor("typ_dowodu", "Typ dowodu (opcjonalnie)", wybory_dowodu, radio_do=0, pusta="— nie wskazano —", wymagane=False) }}
+      {{ pole("uzasadnienie_dowodu", "Uzasadnienie dowodu zastępczego (opcjonalnie)", wymagane=False) }}
+      {{ pole("wykaz_dowodow", "Wykaz dowodów zbiorczych (opcjonalnie)", wymagane=False) }}
+      {% for numer in numery_pozycji %}
+      <fieldset class="pole">
+        <legend>Pozycja {{ numer }}</legend>
+        <label>Konto <input type="text" name="konto" autocomplete="off"></label>
+        <label>Strona <select name="strona"><option value="">— wybierz —</option><option value="Wn">Wn</option><option value="Ma">Ma</option></select></label>
+        <label>Kwota <input type="text" name="kwota" inputmode="decimal" autocomplete="off"></label>
+        <label>Opis <input type="text" name="opis" autocomplete="off"></label>
+      </fieldset>
+      {% endfor %}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Storno zatwierdzonego dekretu</summary>
+    <p class="przytlumiony">Storno czerwone: kwoty idą ujemne po tych samych stronach. ID dekretu jest w pierwszej kolumnie tabeli. Dekret roboczy poprawia się wprost, nie stornem.</p>
+    {% call formularz("/ksiegi/dziennik/storno", "wynik-storno", token_storno, "Storno dekretu") %}
+      {{ pole("dekret", "ID dekretu", typ="number", podpowiedz="z pierwszej kolumny tabeli") }}
+      {{ pole("data_zaksiegowania_tekst", "Data zaksięgowania storna", typ="date") }}
+      {{ pole("opis_storna", "Opis storna") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Bilans otwarcia</summary>
+    <p class="przytlumiony">Tylko w PIERWSZYM okresie spółki, jako pierwszy dekret: aktywa po Wn, pasywa po Ma. Suma musi się domykać, inaczej usługa odmawia. Puste wiersze są pomijane.</p>
+    {% call formularz("/ksiegi/dziennik/bilans-otwarcia", "wynik-bilans", token_bilans, "Zaksięguj bilans otwarcia") %}
+      <input type="hidden" name="okres" value="{{ okres_id }}">
+      {{ pole("opis_bilansu", "Opis bilansu (opcjonalnie)", wymagane=False, podpowiedz="pusty: Bilans otwarcia") }}
+      {% for numer in numery_pozycji %}
+      <fieldset class="pole">
+        <legend>Pozycja {{ numer }}</legend>
+        <label>Konto <input type="text" name="konto" autocomplete="off"></label>
+        <label>Strona <select name="strona"><option value="">— wybierz —</option><option value="Wn">Wn</option><option value="Ma">Ma</option></select></label>
+        <label>Kwota <input type="text" name="kwota" inputmode="decimal" autocomplete="off"></label>
+      </fieldset>
+      {% endfor %}
+    {% endcall %}
+  </details>
+  {% endif %}
+
+  <details class="sekcja">
+    <summary>Stawka amortyzacji bilansowej</summary>
+    <p class="przytlumiony">Roczna stawka BILANSOWA składnika. Program nie podstawia stawki podatkowej, choćby miała być ta sama; 0,20 znaczy 20 % rocznie.</p>
+    {% call formularz("/ksiegi/dziennik/stawka", "wynik-stawka", token_stawka, "Zapisz stawkę") %}
+      {{ pole("srodek", "ID składnika", typ="number", podpowiedz="numer z ewidencji środków trwałych") }}
+      {{ pole("stawka", "Stawka roczna", podpowiedz="np. 0,20", tryb="decimal") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}
