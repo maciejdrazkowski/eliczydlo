@@ -145,6 +145,7 @@ from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
@@ -7770,6 +7771,56 @@ def pobierz_okresy_obrotowe(
             ),
         )
         for o in sorted(uslugi_ksiegi.okresy(conn), key=lambda o: (o.data_od, o.id), reverse=True)
+    )
+
+
+# --- Okres obrotowy spółki: okno, strona i CLI wołają te same funkcje ---
+
+
+def otworz_okres_obrotowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """„Otwórz okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres otworz`,
+    `uslugi.ksiegi.otworz_okres_obrotowy`. Zwraca identyfikator nowego okresu; odmowa jest
+    wyjątkiem bez zapisu."""
+    return uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do
+    )
+
+
+def zamknij_okres(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> WynikZamknieciaOkresu:
+    """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`,
+    `uslugi.ksiegi.zamknij_okres`. NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć
+    i przestaje przyjmować dekrety. Wynik niesie pieczęć, żeby ekran mógł ją pokazać."""
+    return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+
+
+def rozlicz_wynik_finansowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_operacji: date,
+    konto_docelowe: str,
+    opis: str,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """„Rozlicz wynik finansowy” (okno, strona, CLI): ta sama funkcja co `ksiegi wynik-rozlicz`,
+    `uslugi.ksiegi.rozlicz_wynik_finansowy`. `konto_docelowe` to 820 albo 801 i nie ma wartości
+    domyślnej: podział wyniku jest decyzją organu zatwierdzającego."""
+    return uslugi_ksiegi.rozlicz_wynik_finansowy(
+        conn,
+        kontekst=kontekst,
+        data_operacji=data_operacji,
+        konto_docelowe=konto_docelowe,
+        opis=opis,
     )
 
 
