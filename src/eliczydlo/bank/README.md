@@ -34,6 +34,7 @@ nie dotyczy w inny sposób niż reszty modułu.
 | `csv_import.py` | Parser CSV z parametryzowalnym mapowaniem kolumn (`ProfilCSV`) |
 | `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga; od 1.01.2027 r. kontrola tytułu przelewu (art. 108g: numer KSeF, jeden przelew za kilka faktur, art. 105a przy P_18A = 1) |
 | `przelew_mpp.py` | Komunikat przelewu MPP (art. 108a ust. 3) dla zakupu z P_18A = 1: kwota podatku, brutto, numer faktury albo KSeF (od 1.01.2027 r.), NIP dostawcy; P_18A czytany z dokumentu XML, a brak pewnego P_18A to odmowa |
+| `przelew_zbiorczy.py` | Tytuł przelewu za kilka faktur jednego dostawcy (art. 108g ust. 1 ustawy o VAT): identyfikator zbiorczy z KSeF tylko wtedy, gdy obejmuje dokładnie te faktury; inaczej numery KSeF i wskazanie polecenia `ksef pull`. Faktury od różnych dostawców to odmowa |
 | `eksport.py` | `dane/eksport/wyciagi-{rok}.csv`, deterministyczny, wzorowany na `rejestr_vat/eksport.py` |
 | `rozrachunki.py` | Raport: nieopłacone faktury + wpłaty bez faktury |
 | `reguly.py` | Propozycje wpisów dla pozycji bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów); czysty odczyt |
