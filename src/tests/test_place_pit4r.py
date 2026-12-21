@@ -179,9 +179,9 @@ def test_dwa_miesiace_pracownika_daja_582_w_wierszu_stosunku_pracy(tmp_path, con
     # Liczba podatników z umową o pracę: 1 w XI (P_26) i w XII (P_27).
     assert pola["P_26"] == "1" and pola["P_27"] == "1"
     # Wiersz 11 za XII: 0,3 % z 291 zł = 0,873 zł, zaokrąglone do 1 zł (art. 63 § 1 OP).
-    # Wiersz 12 = wiersz 10 minus wiersz 11; część E zostaje w sumie zaliczek.
+    # Wiersz 12 = wiersz 10 minus wiersz 11; część E (grosze) to ten sam wiersz 12, nie suma zaliczek.
     assert pola["P_145"] == "1"
-    assert pola["P_157"] == "290" and pola["P_182"] == "291.00"
+    assert pola["P_157"] == "290" and pola["P_182"] == "290.00"
     # Styczeń bez listy: zero w wierszu 12 (wymagane przez schemat każdego miesiąca).
     assert pola["P_146"] == "0"
     assert pola["P_158"] == "2"
@@ -200,7 +200,7 @@ def test_zleceniobiorca_w_grudniu_dodaje_sie_do_sumy_wierszy(tmp_path, conn, kon
     assert pola["P_81"] == "547"  # suma wierszy 1–4, XII
     # 547 zł × 0,003 = 1,641 zł → 2 zł; wiersz 12 = 547 − 2.
     assert pola["P_145"] == "2"
-    assert pola["P_157"] == "545" and pola["P_182"] == "547.00"
+    assert pola["P_157"] == "545" and pola["P_182"] == "545.00"
     assert pola["P_32"] == "291"  # XI bez zlecenia
 
 
