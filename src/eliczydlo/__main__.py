@@ -10177,16 +10177,14 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
 def _polecenie_sme(args: argparse.Namespace) -> int:
     """`sme`: zwolnienie SME (art. 113b ustawy o VAT). Okno i strona wołają te same funkcje
     domenowe przez `klienci/polecenia.py`."""
-    from datetime import date as data
-
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
-    from eliczydlo.uslugi import sme as uslugi_sme
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
         if args.sme_polecenie == "pokaz":
-            zw = uslugi_sme.zwolnienie(conn)
+            zw = polecenia.pobierz_zwolnienie_sme(cfg, conn, kontekst=_kontekst(cfg, "sme pokaz"))
             if zw is None:
                 print("Brak numeru EX: zwolnienie SME nie jest wpisane.")
             else:
@@ -10194,7 +10192,9 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 print(f"Państwa: {', '.join(zw.panstwa)}")
                 print(f"Od: {zw.od.isoformat()}")
             if args.rok is not None:
-                stan = uslugi_sme.stan_roku(conn, args.rok)
+                stan = polecenia.pobierz_stan_sme(
+                    cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"sme pokaz {args.rok}")
+                )
                 print(f"Limit obrotu UE w {args.rok}: {formatuj_kwote(stan.limit)} euro")
                 if stan.kurs_tekst is None or stan.kurs_dzien is None or stan.kurs_zrodlo is None:
                     print(f"Kurs euro EBC na rok {args.rok}: brak, wpisz go poleceniem `sme kurs`.")
@@ -10212,27 +10212,35 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                     print(przekroczenie)
             return 0
         if args.sme_polecenie == "ustaw":
-            zw = uslugi_sme.zapisz_zwolnienie(
+            zw = polecenia.zapisz_zwolnienie_sme(
+                cfg,
                 conn,
                 numer_ex=args.ex,
-                panstwa=args.panstwa.split(","),
-                od=data.fromisoformat(args.od),
+                panstwa_tekst=args.panstwa,
+                od_tekst=args.od,
                 kontekst=_kontekst(cfg, f"sme ustaw {args.ex}"),
             )
             print(f"Zapisano numer EX {zw.numer_ex} dla państw {', '.join(zw.panstwa)} od {zw.od.isoformat()}.")
             return 0
         if args.sme_polecenie == "kurs":
-            uslugi_sme.zapisz_kurs_euro(
+            polecenia.zapisz_kurs_euro_sme(
+                cfg,
                 conn,
                 rok=args.rok,
-                dzien_kursu=data.fromisoformat(args.dzien),
-                kurs=uslugi_sme.kurs_z_tekstu(args.kurs),
+                dzien_kursu_tekst=args.dzien,
+                kurs_tekst=args.kurs,
                 zrodlo=args.zrodlo,
                 kontekst=_kontekst(cfg, f"sme kurs {args.rok}"),
             )
             print(f"Zapisano kurs euro EBC {args.kurs} na rok {args.rok} (dzień kursu {args.dzien}).")
             return 0
-        sciezka = uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=args.rok, kwartal=args.kwartal)
+        sciezka = polecenia.wydruk_informacji_sme(
+            cfg,
+            conn,
+            rok=args.rok,
+            kwartal=args.kwartal,
+            kontekst=_kontekst(cfg, f"sme informacja {args.rok} {args.kwartal}"),
+        )
         print(f"Informacja kwartalna SME zapisana w pliku: {sciezka}")
         return 0
     except (BladProgramuError, ValueError) as e:

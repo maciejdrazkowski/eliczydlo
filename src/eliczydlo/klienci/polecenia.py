@@ -10562,11 +10562,10 @@ def zapisz_zwolnienie_sme(
     panstwa_tekst: str,
     od_tekst: str,
     kontekst: Kontekst,
-) -> None:
+) -> uslugi_sme.Zwolnienie:
     """Zapisuje numer EX, państwa (kody po przecinku) i dzień obowiązywania (art. 113b ust. 4 pkt 1).
-    Okno i strona przekazują napisy z formularza; dzieli je i czyta ten adapter. Bez wyniku: odczyt idzie przez
-    `pobierz_zwolnienie_sme`."""
-    uslugi_sme.zapisz_zwolnienie(
+    Okno, strona i CLI przekazują napisy; dzieli je i czyta ten adapter. Zwraca zapisany wpis, już znormalizowany."""
+    return uslugi_sme.zapisz_zwolnienie(
         conn,
         numer_ex=numer_ex,
         panstwa=[kod for kod in panstwa_tekst.split(",") if kod.strip()],
@@ -10609,6 +10608,7 @@ def wydruk_informacji_sme(
     jej ścieżkę jako napis (wynik idzie przez wykonawcę zdalnego). Składa ją człowiek przez
     e-Urząd Skarbowy (ust. 18), program tylko przygotowuje."""
     return str(uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=rok, kwartal=kwartal))
+
 
 def wystaw_fakture_rr(
     cfg: Konfiguracja,
