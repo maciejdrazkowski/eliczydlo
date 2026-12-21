@@ -626,6 +626,25 @@ def test_skrzynka_pokazuje_wysylke_po_terminie(cfg_i_baza):
     ]
 
 
+def test_skrzynka_po_czesciowym_przejeciu_podaje_pozostala_wartosc(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(conn)  # 15 000 zł
+    uslugi_rejestr_vat.przejecie_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-06-30", wartosc="4000,00"
+    )
+
+    # Po terminie pozostałe 11 000 zł jest WDT. Skrzynka nie może podawać całych 15 000 zł, bo przejęte 4 000 zł by
+    # wtedy wyszło dwa razy (raz z przejęcia fakturą, raz z WDT).
+    pozycje = uslugi_skrzynka._pozycje_call_off(conn, date(2028, 1, 11))
+    assert len(pozycje) == 1
+    assert "pozostała wartość wysyłki jest WDT" in pozycje[0].zdanie
+    assert "11000.00 zł" in pozycje[0].zdanie
+    assert "15000.00" not in pozycje[0].zdanie
+    # Powrót i ustanie z datą w terminie są w naprawie obok rozliczenia.
+    assert "`rejestr-vat call-off powrot`" in pozycje[0].naprawa
+    assert "`rejestr-vat call-off ustanie`" in pozycje[0].naprawa
+
+
 # --- CLI ----------------------------------------------------------------------------
 
 

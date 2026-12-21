@@ -12,6 +12,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Opisy punktów art. 13 ust. 4 w oknie są z tekstu ustawy (pkt 6 to wycena i prace, pkt 8 to czasowe używanie do 24 miesięcy).
 - Wydruk kontrolny VAT-UE pokazuje pozycję call-off (grupa 4) bez kwoty w złotych.
 - Powrót towaru i ustanie warunków call-off mogą dotyczyć części wartości wysyłki (art. 13l ust. 2 i art. 13k ust. 4): kwota w polu „Część wartości” (okno, strona, `rejestr-vat call-off powrot|ustanie --wartosc`), a pusta to cała pozostała wartość. WDT z ustania idzie za tę część, a reszta wysyłki zostaje otwarta do przejęcia, powrotu, ustania albo rozliczenia po terminie.
+- Skrzynka pracy po częściowym przejęciu wysyłki call-off po terminie podaje pozostałą wartość jako WDT, a nie całą wysyłkę, i wymienia powrót oraz ustanie jako drogę przed rozliczeniem.
 - Powrót towaru z magazynu call-off trafia do informacji VAT-UE jako pozycja grupy 4 z P_Cd = 2 w miesiącu powrotu (art. 100 ust. 3 pkt 2 ustawy o VAT). Wcześniej powrót był tylko w ewidencji, a VAT-UE go nie pokazywał. Migracja 0290.
 
 ### Dodano
