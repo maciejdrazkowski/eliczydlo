@@ -5,6 +5,8 @@ Wartości oczekiwane liczę ręcznie z ustawy o PCC, w komentarzach przy testach
   art. 9 pkt 6, DU/2026/1354 art. 3), przed tą datą 1000 zł,
 - pożyczka zaciągnięta: 0,5 %, zwolnienie do 1000 zł od osoby spoza I grupy (art. 7 ust. 1 pkt 4,
   art. 9 pkt 10 lit. d),
+- podstawa (także zakupu, pożyczki i umowy spółki) zaokrąglona do pełnych złotych przed stawką (art. 63 § 1 OP),
+  próg zakupu liczony od zaokrąglonej podstawy, próg pożyczki od kwoty z groszami,
 - pożyczka wspólnika spółki cywilnej: zmiana umowy spółki, 0,5 % od całej kwoty bez progu i bez
   zwolnienia z I grupy (art. 1 ust. 3 pkt 1, art. 6 ust. 1 pkt 8 lit. d, art. 7 ust. 1 pkt 9 ustawy o PCC),
 - termin: 14 dni od czynności, przesuwany na dzień roboczy (art. 10 ust. 1 PCC, art. 12 OP).
@@ -168,6 +170,49 @@ def test_pozyczka_1000_zl_zwolniona_a_1000_01_zl_oplacana(jdg):
 
     assert rowna.podatek_zl == 0
     assert ponad.podatek_zl == 5
+
+
+@pytest.mark.parametrize(
+    ("wartosc", "podatek"),
+    [
+        # Podstawa 3000 zł (3000,49 zł zaokrąglone w dół) nie przekracza 3000 zł: zwolnienie, bez podatku.
+        ("3000,49", 0),
+        # 3274,50 zł zaokrągla się do 3275 zł: 3275 × 2 % = 65,50 zł, połówka w górę: 66 zł.
+        ("3274,50", 66),
+    ],
+)
+def test_zakup_liczy_stawke_od_podstawy_zaokraglonej_do_zlotych(jdg, wartosc, podatek):
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc=wartosc
+    )
+
+    assert czynnosc.podatek_zl == podatek
+    assert czynnosc.termin == (date(2027, 3, 24) if podatek else None)
+
+
+@pytest.mark.parametrize(
+    ("wartosc", "podatek"),
+    [
+        # 1099,99 zł zaokrągla się do 1100 zł: 1100 × 0,5 % = 5,50 zł, połówka w górę: 6 zł.
+        ("1099,99", 6),
+        # Próg 1000 zł dotyczy kwoty pożyczki z groszami: 1000,40 zł go przekracza, więc płaci się
+        # od podstawy 1000 zł: 1000 × 0,5 % = 5 zł.
+        ("1000,40", 5),
+    ],
+)
+def test_pozyczka_obca_liczy_stawke_od_podstawy_zaokraglonej_do_zlotych(jdg, wartosc, podatek):
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+        data=date(2027, 3, 10),
+        wartosc=wartosc,
+        pozyczkodawca="inny",
+    )
+
+    assert czynnosc.podatek_zl == podatek
 
 
 def test_zwolnienie_ruchomosci_zmienia_sie_3_11_2026(jdg):

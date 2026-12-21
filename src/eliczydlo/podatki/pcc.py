@@ -5,9 +5,9 @@ Tu są tylko arytmetyka i termin, które wołają wszyscy wpisujący czynność
 (umowa spółki na skrzynce, czynności JDG z `uslugi.czynnosci_cywilnoprawne`).
 
 Podstawą jest wartość wkładu po odjęciu opłat, które notariusz albo sąd
-pobiera od umowy (ustawa o PCC, art. 6 ust. 9). Wynik zaokrągla się do pełnych
-złotych tak, że końcówka poniżej 50 groszy przechodzi w dół, a 50 groszy i
-więcej w górę (Ordynacja podatkowa, art. 63 § 1).
+pobiera od umowy (ustawa o PCC, art. 6 ust. 9). Podstawę i podatek zaokrągla się
+do pełnych złotych tak, że końcówka poniżej 50 groszy przechodzi w dół, a 50 groszy i
+więcej w górę (Ordynacja podatkowa, art. 63 § 1). Stawkę liczy się od zaokrąglonej podstawy.
 """
 
 from __future__ import annotations
@@ -32,11 +32,19 @@ def podstawa_opodatkowania_grosze(kapital_grosze: int, oplaty_grosze: int) -> in
     return podstawa
 
 
+def _podstawa_zl(podstawa_grosze: int) -> Decimal:
+    """Podstawa opodatkowania w pełnych złotych, od której liczy się stawkę i próg zakupu.
+    Ordynacja podatkowa, art. 63 § 1: „końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki
+    kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”. Dotyczy wszystkich czynności tego modułu."""
+    return (Decimal(podstawa_grosze) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
 def podatek_od_umowy_spolki(kapital_grosze: int, oplaty_grosze: int, na_dzien: date) -> int:
-    """Podatek w pełnych złotych od umowy spółki zawartej `na_dzien`."""
-    podstawa = podstawa_opodatkowania_grosze(kapital_grosze, oplaty_grosze)
+    """Podatek w pełnych złotych od umowy spółki zawartej `na_dzien`. Stawka idzie od podstawy
+    zaokrąglonej do złotych: 3899,99 zł to 3900 zł, 3900 × 0,5 % = 19,50 zł, czyli 20 zł."""
+    podstawa_zl = _podstawa_zl(podstawa_opodatkowania_grosze(kapital_grosze, oplaty_grosze))
     stawka = rejestr_regul.wartosc(rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA, na_dzien)
-    kwota_zl = (Decimal(podstawa) / Decimal(100)) * stawka
+    kwota_zl = podstawa_zl * stawka
     return int(kwota_zl.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
@@ -111,7 +119,7 @@ def podatek_od_pozyczki_wspolnika(wartosc_grosze: int, na_dzien: date) -> int:
     (art. 63 § 1 Ordynacji podatkowej: końcówka 50 groszy i więcej w górę). Przykład: 1099,99 zł
     to podstawa 1100 zł, 1100 × 0,5 % = 5,50 zł, czyli 6 zł."""
     stawka = rejestr_regul.wartosc(rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA, na_dzien)
-    podstawa_zl = (Decimal(wartosc_grosze) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    podstawa_zl = _podstawa_zl(wartosc_grosze)
     return int((podstawa_zl * stawka).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
@@ -130,13 +138,16 @@ def podatek_od_czynnosci(
     if rodzaj == ZAKUP_RUCHOMOSCI:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_RUCHOMOSCI_PROG_ZWOLNIENIA, na_dzien)
         stawka = rejestr_regul.wartosc(rejestr_regul.PCC_RUCHOMOSCI_STAWKA, na_dzien)
+        # Próg z art. 9 pkt 6 dotyczy podstawy opodatkowania, więc porównuje się podstawę zaokrągloną.
+        porownanie_zl = _podstawa_zl(wartosc_grosze)
     elif rodzaj == POZYCZKA_ZACIAGNIETA:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
         stawka = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_STAWKA, na_dzien)
+        # Próg z art. 9 pkt 10 lit. d mówi o kwocie pożyczki, nie o podstawie, więc porównuje się kwotę z groszami.
+        porownanie_zl = Decimal(wartosc_grosze) / Decimal(100)
     else:
         raise ValueError(f"nieznany rodzaj czynności PCC: {rodzaj!r}")
-    kwota_zl = Decimal(wartosc_grosze) / Decimal(100)
-    if kwota_zl <= prog:
+    if porownanie_zl <= prog:
         return 0
-    podatek = kwota_zl * stawka
+    podatek = _podstawa_zl(wartosc_grosze) * stawka
     return int(podatek.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
