@@ -38,6 +38,7 @@ class _Wynik:
             ostrzezenia_terminu=(),
         )
         self.ostrzezenie_zapisu = ostrzezenie_zapisu
+        self.odmowa_kpir = None
 
 
 class _Okno:

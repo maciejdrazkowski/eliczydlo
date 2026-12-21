@@ -25,6 +25,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.test_integracja_faktury_kpir import (
     _KSEF_NUMBER,
     _mock_handler,
+    _wystaw_rozliczenie_przez_usluge,
     _wystaw_z_awaria_po_wysylce,
     _wystaw_zaliczke_przez_usluge,
     _zbuduj_dane,
@@ -225,6 +226,43 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 
+def test_korekta_bez_remanentu_roku_odmawia_przed_numerem_i_ksef(conn, cfg, kontekst):
+    """Korekta TypKorekty=2 z datą 2027-01-02 bez remanentu 2027: odmowa przed rezerwacją numeru FK i przed
+    wysyłką, a nie po wysłaniu do KSeF."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        fv = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    zapytania: list[str] = []
+    with httpx.Client(transport=httpx.MockTransport(_rejestrator(zapytania))) as client:
+        with pytest.raises(KpirError) as blad:
+            uslugi_faktury.koryguj_i_zaksieguj(
+                cfg,
+                conn,
+                kontekst=kontekst,
+                numer_korygowanej=fv.dane.numer,
+                nowe_netto={1: Decimal("800.00")},
+                przyczyna="Zmniejszenie sprzedazy",
+                typ_korekty=2,
+                data_wystawienia=date(2027, 1, 2),
+                srodowisko="test",
+                http=client,
+            )
+
+    assert blad.value.kod == "kpir.remanent_wymagany"
+    assert zapytania == [], "odmowa przed wysyłką: atrapa KSeF nie dostaje żadnego wywołania"
+    assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'") == 0, "numer FK nie zarezerwowany"
+
+
 # --- Odmowa po wysyłce wraca wynikiem, komenda domknięcia ----------------
 
 
@@ -375,6 +413,73 @@ def test_wykonanie_zaliczki_calosc_ksieguje_netto_w_dniu_wykonania(conn, cfg, ko
         "10000.00",
     )
     assert uslugi_faktury.zaliczki_nierozliczone(conn) == []
+
+
+def test_wykonanie_zaliczki_czesciowej_odmawia_a_rozliczenie_wnosi_netto_raz(conn, cfg, kontekst):
+    """ZAL 123,00 zł brutto na zamówienie 1000,00 zł netto (1230,00 brutto): zaliczka pokryła tylko
+    część. Wykonanie odmawia, a ROZ wnosi pełne netto 1000,00 zł jeden raz, nie 1100,00 zł."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    zal_id = zal.wystawienie.faktura_id
+
+    with pytest.raises(FakturyError, match="nie pokryła całości"):
+        uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        )
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+
+    roz = _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal)
+
+    assert roz.kpir_wpis_id is not None
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()
+    assert [w["kol11_razem_przychod"] for w in wpisy] == ["1000.00"]
+
+
+def test_rozliczenie_po_wykonaniu_zaliczki_odmawia_przed_numerem(conn, cfg, kontekst):
+    """Zaliczka 12 300,00 zł pokryła całe zamówienie 10 000,00 zł netto i wykonanie już ujmuje jej netto w KPiR.
+    ROZ z tą zaliczką odmawia przed numerem i przed wysyłką, bo wniosłaby pełne netto drugi raz."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        zal = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_zaliczke_calosc,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ZAL",
+        )
+    zal_id = zal.wystawienie.faktura_id
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst)
+    zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))
+
+    def zbuduj_roz(numer: str) -> DaneFaktury:
+        return replace(_zbuduj_zaliczke_calosc(numer), zaliczka=None, rozliczone_zaliczki=zaliczki)
+
+    zapytania: list[str] = []
+    with httpx.Client(transport=httpx.MockTransport(_rejestrator(zapytania))) as client:
+        with pytest.raises(FakturyError, match="ma już przychód w KPiR"):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                zbuduj_roz,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+                seria="ROZ",
+                zaliczki_ids=(zal_id,),
+            )
+
+    assert zapytania == []
+    assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
 
 
 def test_wykonanie_zaliczki_drugi_raz_odmawia(conn, cfg, kontekst):

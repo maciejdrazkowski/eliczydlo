@@ -147,6 +147,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- `faktury wykonanie-zaliczki` odmawia, gdy zaliczka nie pokrywa całego zamówienia albo je przekracza (brutto zaliczki i brutto pozycji zamówienia z XML zaliczki). Częściową zaliczkę wpisuje faktura rozliczeniowa (ROZ). Faktura ROZ z zaliczką, której przychód jest już w KPiR, odmawia przed numerem, więc netto zamówienia nie wchodzi do KPiR dwa razy.
+- Korekta faktury sprzedaży w KPiR odmawia przed numerem i wysyłką przy braku remanentu początkowego roku przychodu albo po zakończeniu działalności, tak jak wystawienie faktury.
 - Faktura sprzedaży w KPiR: zamknięty miesiąc przychodu, brak remanentu roku i data po zakończeniu działalności odmawiają przed wysłaniem do KSeF i przed rezerwacją numeru. Wcześniej odmowa padała po wysłaniu: faktura była w KSeF, a przychodu w księdze nie było, i ponowne wystawienie tworzyło drugą fakturę. Odmowa po wysyłce, jeśli się zdarzy, wraca w wyniku z komendą domknięcia, a rejestr VAT i PDF zostają zapisane.
 - Korekta zaliczki (KOR_ZAL) nie jest już na liście niezaksięgowanych i nie wpisuje różnicy zaliczki jako przychodu w `faktury dokoncz-ksiegowanie`. Ta sama zasada dla korekty faktury do paragonu.
 - Faktura do paragonu (FP) nie idzie do KPiR: przychód jest już w raporcie kasy (§ 12 ust. 3 rozporządzenia o KPiR). Rejestr VAT zostaje bez zmian.

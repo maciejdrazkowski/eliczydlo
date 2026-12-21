@@ -247,6 +247,7 @@ _KLIENT_HTTP = ("client",)
 #: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
 _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_dekret",
+    "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
     "wprowadz_bilans_otwarcia",
     "ustal_stawke_amortyzacji_bilansowej",

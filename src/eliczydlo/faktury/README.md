@@ -70,7 +70,7 @@ mimo to padnie po wysyłce, wraca w wyniku jako `odmowa_kpir`: rejestr VAT i PDF
 faktura jest na liście niezaksięgowanych. Zaliczka (ZAL) i faktura do paragonu (FP) nie idą do KPiR;
 korekta zaliczki (KOR_ZAL, seria FK) i korekta FP dziedziczą to po korygowanej. Zaliczka, która pokryła
 całe zamówienie, daje przychód dopiero przy wykonaniu: `faktury wykonanie-zaliczki --zaliczka ID --data
-RRRR-MM-DD` (netto zaliczki, dzień wykonania, `zrodlo_id` = id zaliczki). Nierozliczone zaliczki są na
+RRRR-MM-DD` (netto zaliczki, dzień wykonania, `zrodlo_id` = id zaliczki). Wykonanie odmawia, gdy brutto zaliczki nie równa się brutto pozycji zamówienia z XML zaliczki (`Zamowienie`): zaliczka częściowa daje przychód w fakturze ROZ. Faktura ROZ z zaliczką, której przychód jest już w KPiR, odmawia przed numerem. Nierozliczone zaliczki są na
 liście `faktury niezaksiegowane` jako informacja, nie jako blokada zamknięcia miesiąca.
 
 - **`model.py`**: `DaneFaktury`/`Podmiot`/`PozycjaFaktury`. Status VAT sprzedawcy jest PARAMETREM

@@ -33,7 +33,7 @@ from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import STAWKI_ZALICZKI, DaneFaktury, DaneZaliczki, ZaliczkaRozliczana
+from eliczydlo.faktury.model import STAWKI_ZALICZKI, DaneFaktury, DaneZaliczki, ZaliczkaRozliczana, podsumuj_pozycje
 from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
@@ -718,6 +718,7 @@ class WynikWystawieniaIZaksiegowania:
     #: termin nie minął albo wpisu KPiR nie ma (zaliczka).
     ostrzezenie_zapisu: str | None = None
     #: Pełny tekst odmowy wpisu KPiR po wysyłce do KSeF (rejestr VAT zapisany). `None`, gdy KPiR przyjął wpis.
+    odmowa_kpir: str | None = None
 
 
 def sprawdz_przed_numerem(
@@ -1257,7 +1258,7 @@ def _przygotuj_korekte(
         # Księgi spółki (`kpir=False`) nie mają miesiąca KPiR; datę dekretów niesie korekta.
         rok_kpir = data_wystawienia.year
     else:
-        rok_kpir, miesiac_kpir, _data = _okres_kpir_korekty(
+        rok_kpir, miesiac_kpir, data_zdarzenia = _okres_kpir_korekty(
             conn,
             korygowana_id=f["id"],
             numer_korygowanej=numer_korygowanej,
@@ -1271,6 +1272,10 @@ def _przygotuj_korekte(
                 f"Miesiąc {miesiac_kpir}, w którym ma być ujęta korekta, jest zamknięty. "
             "Korekta wysłana do KSeF nie miałaby wpisu w księdze — dlatego odmowa "
             "przed wysyłką.", kod="faktury.korekta_niedozwolona")
+        # Te same odmowy przed numerem co przy przychodzie faktury (`_sprawdz_przychod_kpir_przed_numerem`):
+        # bez remanentu roku albo po końcu działalności `_zaksieguj_korekte_w_kpir` odmawiałaby już po wysyłce.
+        kpir_model.wymagaj_remanent(conn, rok_kpir)
+        _wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
 
     rejestr = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (f["id"],)
@@ -1590,7 +1595,27 @@ def zaksieguj_wykonanie_zaliczki(
             f"Przychód z zaliczki {wiersz['numer']} jest już w KPiR (wpis id={juz[0]}).",
             kod="faktury.wykonanie_zaliczki",
         )
-    netto = zaliczki_do_rozliczenia(conn, (zaliczka_id,))[0].zaliczka.netto
+    # Wykonanie księguje netto CAŁEJ zaliczki jako przychód zamówienia. Zaliczka, która pokryła tylko
+    # część zamówienia, daje przychód z faktury ROZ, a nie tutaj: wpis tutaj i ROZ wnosiłyby to samo netto
+    # dwa razy. Brutto zamówienia liczy się z pozycji zamówienia w XML zaliczki (`Zamowienie`).
+    zamowienie = faktury_odtworz.odtworz_z_bazy(conn, zaliczka_id)
+    brutto_zamowienia = podsumuj_pozycje(zamowienie.pozycje, zamowienie.data_wystawienia).brutto
+    zaliczka = zaliczki_do_rozliczenia(conn, (zaliczka_id,))[0].zaliczka
+    if zaliczka.kwota_zaplaty < brutto_zamowienia:
+        raise FakturyError(
+            f"Zaliczka {wiersz['numer']} wynosi {zaliczka.kwota_zaplaty} zł brutto, a zamówienie "
+            f"{brutto_zamowienia} zł brutto: zaliczka nie pokryła całości. Wykonanie nie księguje części "
+            "zaliczki; przychód z takiej zaliczki wpisuje faktura rozliczeniowa (ROZ) na tę zaliczkę.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    if zaliczka.kwota_zaplaty > brutto_zamowienia:
+        raise FakturyError(
+            f"Zaliczka {wiersz['numer']} wynosi {zaliczka.kwota_zaplaty} zł brutto, a zamówienie "
+            f"{brutto_zamowienia} zł brutto: zaliczka przekracza zamówienie. Nadpłaty program nie "
+            "księguje jako przychodu tego zamówienia.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    netto = zaliczka.netto
     _wymagaj_przed_zakonczeniem(cfg, conn, data_wykonania)
 
     with operacja(conn, kontekst):

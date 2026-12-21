@@ -5878,7 +5878,7 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
 
     Program nie zna ceny zamówienia, więc właściciel oświadcza, że usługa została wykonana w tym dniu
     i zaliczka pokryła ją w całości. Netto zaliczki wpada do KPiR w dniu wykonania (art. 14 ust. 1c PIT)."""
-    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from eliczydlo.klienci import polecenia
 
     try:
         data_wykonania = date.fromisoformat(args.data)
@@ -5887,7 +5887,7 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        wynik = polecenia.zaksieguj_wykonanie_zaliczki(
             cfg,
             conn,
             args.zaliczka,

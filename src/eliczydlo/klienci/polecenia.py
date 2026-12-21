@@ -246,6 +246,7 @@ from eliczydlo.uslugi.edeklaracje import WynikWyslania
 from eliczydlo.uslugi.faktury import (
 
     WynikDokonczenia,
+    WynikWykonaniaZaliczki,
     WynikWystawieniaIZaksiegowania,
 )
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
@@ -465,6 +466,22 @@ def dokoncz_ksiegowanie(
             termin=uslugi_ksiegi_dokumenty.wymagaj_terminu_platnosci(termin),
         )
     return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+
+def zaksieguj_wykonanie_zaliczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zaliczka_id: int,
+    *,
+    data_wykonania: date,
+    kontekst: Kontekst,
+) -> WynikWykonaniaZaliczki:
+    """`faktury wykonanie-zaliczki`: przychód z zaliczki, która pokryła całe zamówienie.
+
+    Ta sama funkcja usługi co wiersz poleceń (reguła 4 AGENTS.md), więc okno i strona mają tę samą drogę."""
+    return uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, zaliczka_id, data_wykonania=data_wykonania, kontekst=kontekst
+    )
 
 
 def wyslij_fakture_email(
