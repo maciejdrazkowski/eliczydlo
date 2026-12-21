@@ -91,9 +91,9 @@ def test_spis_z_pozycjami_liczy_wartosc_i_vat(repo, capsys):
         "dzialalnosc",
         "spis",
         "--pozycja",
-        "Towar A:1:szt:4000:23",
+        "Towar A:1:szt:4000:23:oba",
         "--pozycja",
-        "Towar B:2:szt:500:8",
+        "Towar B:2:szt:500:8:oba",
     )
 
     # 4 000 zł × 23 % = 920 zł; 1 000 zł × 8 % = 80 zł; razem 5 000 zł i 1 000 zł VAT.

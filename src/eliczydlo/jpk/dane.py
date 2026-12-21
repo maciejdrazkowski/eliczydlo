@@ -417,14 +417,15 @@ def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
     """Podatek od spisu z natury z dnia zakończenia, jeśli wypada w `okres`.
 
     Stawkę VAT niesie tylko spis z dnia zakończenia (`kpir.model.zapisz_pozycje_remanentu`),
-    więc pozycje ze stawką w danym miesiącu to cały spis zaprzestania. Podatek liczy
+    więc składniki ze stawką (zbiór `spis_vat` albo `oba`) w danym miesiącu to cały spis zaprzestania,
+    a wyposażenie spisu VAT, które nie jest w remanencie, też tu wchodzi. Podatek liczy
     `PozycjaRemanentu.podatek_vat` (podstawa: cena nabycia, art. 14 ust. 8 ustawy o VAT).
 
     Okres to miesiąc dnia zakończenia (JPK_V7M) albo kwartał, do którego on należy (JPK_V7K, sumowany w
     `zbierz_kwartal`). Art. 14 ust. 5 zdanie drugie ustawy o VAT w brzmieniu od 1.01.2027 (DU/2026/1270,
     art. 1 pkt 3) wykazuje tę kwotę w deklaracji za okres obejmujący dzień zaprzestania."""
     wiersze = conn.execute(
-        "SELECT p.nazwa, p.ilosc, p.jm, p.cena_jednostkowa, p.stawka_vat "
+        "SELECT p.nazwa, p.ilosc, p.jm, p.cena_jednostkowa, p.stawka_vat, p.zbior "
         "FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
         "WHERE r.typ = 'koncowy' AND substr(r.data, 1, 7) = ? AND p.stawka_vat IS NOT NULL "
         "ORDER BY p.lp",
@@ -437,6 +438,7 @@ def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
                 ilosc=Decimal(w[1]),
                 jm=w[2],
                 cena_jednostkowa=Decimal(w[3]),
+                zbior=w[5],
                 stawka_vat=w[4],
             ).podatek_vat
             for w in wiersze

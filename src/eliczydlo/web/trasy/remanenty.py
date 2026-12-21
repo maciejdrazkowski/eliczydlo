@@ -509,7 +509,7 @@ def zakonczenie_spis(
     spis_pusty: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
-    """Spis z natury na dzień zakończenia: jedna pozycja w wierszu, `NAZWA:ILOSC:JM:CENA:STAWKA_VAT`."""
+    """Spis z natury na dzień zakończenia: jedna pozycja w wierszu, `NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`."""
     with otworz(request, EKRAN) as kon:
         sprawdz_potwierdzenie(potwierdzenie, _FRAZA_SPISU_ZAKONCZENIA)
         wiersze = tuple(linia.strip() for linia in pozycje.splitlines() if linia.strip())

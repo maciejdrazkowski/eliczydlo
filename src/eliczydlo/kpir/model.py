@@ -53,6 +53,11 @@ PROG_SRODKA_TRWALEGO = Decimal("10000")
 #: napisy zgodne z kolumną `pozycja_remanentu.stawka_vat` (`zw` to zwolnienie).
 STAWKI_VAT_SPISU = ("23", "8", "5", "0", "zw")
 
+#: Zbiory pozycji spisu z natury (`pozycja_remanentu.zbior`): `remanent` to składnik remanentu KPiR
+#: (§ 20 rozporządzenia DU/2025/1299), `spis_vat` to składnik spisu VAT (art. 14 ust. 5 ustawy o VAT),
+#: który nie jest towarem remanentu (np. wyposażenie), a `oba` to składnik obu zbiorów.
+ZBIORY_SPISU = ("remanent", "spis_vat", "oba")
+
 #: Długość pól K_5A i K_6 w JPK_PKPiR(3) (`TZnakowyJPK`, maxLength 256). Opis
 #: wpisu idzie do obu, więc skracana jest nazwa kontrahenta, a nie opis.
 MAKS_OPIS_KPIR = 256
@@ -265,13 +270,37 @@ class PozycjaRemanentu:
     ilosc: Decimal
     jm: str
     cena_jednostkowa: Decimal
-    #: Stawka VAT towaru (`STAWKI_VAT_SPISU`). Podaje się ją tylko w spisie z dnia
-    #: zakończenia działalności; w spisie na 31.12 zostaje pusta.
+    #: Zbiór pozycji (`ZBIORY_SPISU`). Podaje się go zawsze: program nie zgaduje, do której księgi
+    #: składnik należy.
+    zbior: str
+    #: Stawka VAT towaru (`STAWKI_VAT_SPISU`). Jest wtedy i tylko wtedy, gdy zbiór to `spis_vat` albo
+    #: `oba` (pilnuje `__post_init__`). W spisie na 31.12 i przy składniku tylko remanentu zostaje pusta.
     stawka_vat: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.zbior not in ZBIORY_SPISU:
+            raise ValueError(
+                f"Pozycja {self.nazwa!r}: zbiór {self.zbior!r} nie jest jednym z {', '.join(ZBIORY_SPISU)}."
+            )
+        if self.zbior == "remanent" and self.stawka_vat is not None:
+            raise ValueError(
+                f"Pozycja {self.nazwa!r} należy tylko do remanentu, więc nie niesie stawki VAT. Stawkę podaje "
+                "się przy składniku spisu VAT (zbiór spis_vat albo oba)."
+            )
+        if self.zbior != "remanent" and self.stawka_vat is None:
+            raise ValueError(
+                f"Pozycja {self.nazwa!r} należy do spisu VAT, więc musi mieć stawkę VAT (art. 14 ust. 5 "
+                "ustawy o VAT): 23, 8, 5, 0 albo zw."
+            )
 
     @property
     def wartosc(self) -> Decimal:
         return _zaokraglij(self.ilosc * self.cena_jednostkowa)
+
+    @property
+    def w_remanencie(self) -> bool:
+        """Czy składnik wchodzi do wartości remanentu KPiR. Spis VAT bez remanentu (wyposażenie) nie wchodzi."""
+        return self.zbior in ("remanent", "oba")
 
     @property
     def podatek_vat(self) -> Decimal:
@@ -293,8 +322,9 @@ def zapisz_pozycje_remanentu(
     """Zapisuje pozycje spisu — wołane PO wstawieniu wiersza `remanent`
     (potrzebuje jego `id`), w tej samej transakcji. Pilnuje dokładnie
     tego, co miało pilnować: pozycje DODAJĄ SIĘ do
-    `remanent.wartosc`, nie zastępują jej — suma `pozycja_remanentu.
-    wartosc` musi się zgadzać z `oczekiwana_wartosc` (ta sama liczba,
+    `remanent.wartosc`, nie zastępują jej — suma `wartosc` składników
+    w remanencie (zbiór `remanent` albo `oba`) musi się zgadzać z
+    `oczekiwana_wartosc` (ta sama liczba,
     którą wołający już zapisał do `remanent.wartosc` w tej transakcji).
     Niezgodność jest `ValueError`, wycofującym całą transakcję razem z
     już wstawionym wierszem `remanent`.
@@ -342,12 +372,13 @@ def zapisz_pozycje_remanentu(
                 f"Pozycja {i} ({pozycja.nazwa}): stawka VAT {pozycja.stawka_vat!r} "
                 f"nie jest jedną z {', '.join(STAWKI_VAT_SPISU)}."
             )
-        suma += pozycja.wartosc
+        if pozycja.w_remanencie:
+            suma += pozycja.wartosc
         conn.execute(
             """
             INSERT INTO pozycja_remanentu
-                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, stawka_vat)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, stawka_vat, zbior)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 remanent_id,
@@ -358,6 +389,7 @@ def zapisz_pozycje_remanentu(
                 _fmt(pozycja.cena_jednostkowa),
                 _fmt(pozycja.wartosc),
                 pozycja.stawka_vat,
+                pozycja.zbior,
             ),
         )
     if _zaokraglij(suma) != _zaokraglij(oczekiwana_wartosc):

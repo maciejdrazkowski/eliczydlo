@@ -6935,7 +6935,7 @@ def zapisz_remanent_poczatkowy(
 # --- Zakończenie działalności: data, spis z natury na ten dzień, wykaz ---
 #
 # Te same funkcje co `python -m eliczydlo dzialalnosc ...` (`uslugi.zakonczenie`).
-# Spis przyjmuje pozycje jako teksty `NAZWA:ILOSC:JM:CENA:STAWKA_VAT`, nie obiekty:
+# Spis przyjmuje pozycje jako teksty `NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`, nie obiekty:
 # tekst przechodzi przez łącze zdalne bez rejestru typów, a parsuje go ta sama
 # funkcja usługi, co w CLI.
 

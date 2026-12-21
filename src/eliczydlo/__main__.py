@@ -3550,6 +3550,7 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
                 ilosc=ilosc,
                 jm=jm,
                 cena_jednostkowa=cena_jednostkowa,
+                zbior="remanent",
                 stawka_vat=stawka[0] if stawka else None,
             )
         )
@@ -19316,8 +19317,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     dzialalnosc_spis_parser.add_argument(
         "--pozycja",
         action="append",
-        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
-        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR",
+        help=(
+            "pozycja spisu, można podać wiele razy; stawka 23, 8, 5, 0 albo zw, a - gdy składnik nie ma VAT; "
+            "zbiór remanent (w remanencie KPiR), spis_vat (tylko spis VAT, np. wyposażenie) albo oba"
+        ),
     )
     dzialalnosc_spis_parser.add_argument(
         "--spis-pusty",
@@ -19350,8 +19354,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przeksztalcenie_spis_parser.add_argument(
         "--pozycja",
         action="append",
-        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
-        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR",
+        help=(
+            "pozycja spisu, można podać wiele razy; stawka 23, 8, 5, 0 albo zw, a - gdy składnik nie ma VAT; "
+            "zbiór remanent (w remanencie KPiR), spis_vat (tylko spis VAT, np. wyposażenie) albo oba"
+        ),
     )
     przeksztalcenie_spis_parser.add_argument(
         "--spis-pusty",

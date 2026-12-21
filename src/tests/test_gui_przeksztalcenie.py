@@ -164,7 +164,7 @@ def test_spis_z_ekranu_zapisuje_remanent_koncowy_na_dzien_wpisu(qtbot, tmp_path,
     cfg, watek = uruchom_watek(z_wpisem=True, z_remanentem_poczatkowym=True)
     ekran = _ekran(qtbot, cfg, watek)
     _czekaj_na_stan(qtbot, pomost_zadan, ekran)
-    _potwierdz_dialogi(monkeypatch, wiersze=("Towar:1:szt:4000:23",), pusty=False)
+    _potwierdz_dialogi(monkeypatch, wiersze=("Towar:1:szt:4000:23:oba",), pusty=False)
 
     with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_PRZ_SPIS):
         ekran._przeksztalcenie._zapisz_spis()

@@ -95,7 +95,7 @@ def test_spis_bez_daty_zakonczenia_nie_zapisuje_remanentu(klient, konto, zegar, 
         data={
             "csrf": csrf,
             "token_operacji": TOKEN + "s",
-            "pozycje": "Towar:1:szt:4000:23",
+            "pozycje": "Towar:1:szt:4000:23:oba",
             "potwierdzenie": "ZAPISZ SPIS ZAKOŃCZENIA",
         },
     )

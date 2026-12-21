@@ -100,7 +100,7 @@ def zapisz_remanent_koncowy(
     """Zapisuje remanent końcowy roku podatkowego: na 31.12 albo, gdy działalność
     zakończyła się w tym roku, na dzień zakończenia (`dzien_zakonczenia` z configu).
     Podstawa spisu na dzień zakończenia: § 20 ust. 1 rozporządzenia DU/2025/1299, art. 24
-    ust. 3a ustawy o PIT oraz art. 14 ust. 5 ustawy o VAT, więc każda pozycja takiego spisu niesie stawkę VAT. Spis na
+    ust. 3a ustawy o PIT oraz art. 14 ust. 5 ustawy o VAT, więc każda pozycja takiego spisu ma zbiór, a składniki spisu VAT stawkę. Spis na
     31.12 stawki nie niesie. Zwraca id wiersza `remanent` (w odróżnieniu od
     `zapisz_remanent_poczatkowy` NIE tworzy wpisu w `kpir_wpis` — wartość
     remanentu końcowego koryguje dochód roczny bezpośrednio (art. 24 ust.
@@ -125,10 +125,10 @@ def zapisz_remanent_koncowy(
     # Dzień zakończenia sprawdzany pierwszy: gdy działalność kończy się 31.12, spis na ten dzień
     # to spis zakończenia (ze stawką VAT), a nie zwykły spis roczny.
     if dzien_zakonczenia is not None and data_spisu == dzien_zakonczenia and data_spisu.year == rok:
-        if pozycje is None or any(p.stawka_vat is None for p in pozycje):
+        if pozycje is None:
             raise ValueError(
-                "Spis z dnia zakończenia działalności wymaga stawki VAT przy każdej pozycji "
-                "(art. 14 ust. 5 ustawy o VAT)."
+                "Spis z dnia zakończenia działalności wymaga pozycji, a każda ma zbiór (remanent, spis_vat "
+                "albo oba). Stawka VAT jest wymagana przy składnikach spisu VAT (art. 14 ust. 5 ustawy o VAT)."
             )
     elif data_spisu == date(rok, 12, 31):
         if pozycje and any(p.stawka_vat is not None for p in pozycje):

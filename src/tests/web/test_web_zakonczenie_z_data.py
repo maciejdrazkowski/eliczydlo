@@ -92,7 +92,7 @@ def test_spis_zakonczenia_liczy_wartosc_i_vat_z_pozycji(klient, konto, zegar, us
         data={
             "csrf": csrf,
             "token_operacji": TOKEN,
-            "pozycje": "Towar A:1:szt:4000:23\nTowar B:2:szt:500:8\n",
+            "pozycje": "Towar A:1:szt:4000:23:oba\nTowar B:2:szt:500:8:oba\n",
             "potwierdzenie": FRAZA_SPISU,
         },
     )

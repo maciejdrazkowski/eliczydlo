@@ -72,7 +72,7 @@ def _remanent_poczatkowy(conn: sqlite3.Connection) -> None:
         rok=2027,
         data_spisu=date(2027, 1, 1),
         wartosc=Decimal("10000"),
-        pozycje=[kpir_model.PozycjaRemanentu("Towar startowy", Decimal("1"), "szt", Decimal("10000"))],
+        pozycje=[kpir_model.PozycjaRemanentu("Towar startowy", Decimal("1"), "szt", Decimal("10000"), "remanent")],
     )
 
 
@@ -120,7 +120,7 @@ def test_spis_bez_wpisu_to_odmowa_z_kodem(tmp_path, conn: sqlite3.Connection):
         uslugi_przeksztalcenie.zapisz_spis(
             _cfg(tmp_path),
             conn,
-            ("Towar:1:szt:4000:23",),
+            ("Towar:1:szt:4000:23:oba",),
             kontekst=kontekst_testowy(),
             spis_pusty=False,
         )
@@ -137,7 +137,7 @@ def test_spis_na_dzien_wpisu_liczy_wartosc_i_podatek_vat(tmp_path, conn: sqlite3
     wynik = uslugi_przeksztalcenie.zapisz_spis(
         cfg,
         conn,
-        ("Towar:1:szt:4000:23",),
+        ("Towar:1:szt:4000:23:oba",),
         kontekst=kontekst_testowy(),
         spis_pusty=False,
     )

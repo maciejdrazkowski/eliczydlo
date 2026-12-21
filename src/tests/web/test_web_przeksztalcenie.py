@@ -93,7 +93,7 @@ def test_spis_bez_wpisu_nie_zapisuje_remanentu(klient, konto, zegar, ustawienia,
         data={
             "csrf": csrf,
             "token_operacji": TOKEN + "s",
-            "pozycje": "Towar:1:szt:4000:23",
+            "pozycje": "Towar:1:szt:4000:23:oba",
             "potwierdzenie": "ZAPISZ SPIS PRZEKSZTAŁCENIA",
         },
     )

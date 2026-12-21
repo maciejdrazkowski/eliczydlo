@@ -181,7 +181,7 @@ def test_zapis_spisu_zapisuje_remanent_koncowy_i_pokazuje_wartosc_i_vat(
     monkeypatch.setattr(
         ekran_zakonczenia._DialogSpisu,
         "wiersze",
-        lambda self: ("Towar A:1:szt:4000:23", "Towar B:2:szt:500:8"),
+        lambda self: ("Towar A:1:szt:4000:23:oba", "Towar B:2:szt:500:8:oba"),
     )
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)

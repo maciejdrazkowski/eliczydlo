@@ -56,11 +56,13 @@ def zbierz_spis(wiersze: Sequence[WierszSpisu], *, spis_pusty: bool) -> SpisRema
         nazwa = nazwa_surowa.strip()
         if not nazwa:
             continue
+        # Spis z natury na 31.12 nie ma stawki VAT, więc każdy składnik to składnik remanentu KPiR.
         pozycja = PozycjaRemanentu(
             nazwa=nazwa,
             ilosc=parsuj_kwote(ilosc_tekst),
             jm=jm_tekst.strip() or "szt.",
             cena_jednostkowa=parsuj_kwote(cena_tekst),
+            zbior="remanent",
         )
         if arkusz_tekst.strip():
             z_arkusza = parsuj_kwote(arkusz_tekst)
