@@ -151,6 +151,50 @@ def test_dopisanie_wspolnika_z_ekranu_zapisuje_wiersz_i_pokazuje_liste(qtbot, po
         watek.wait()
 
 
+def test_zakoncz_wspolnika_z_ekranu_zapisuje_koniec_udzialu(qtbot, podmioty, pomost_zadan):
+    """Zakończenie udziału z ekranu idzie tą samą usługą co CLI: koniec okresu trafia do bazy."""
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    conn = db.polacz(cywilna.sciezka_bazy)
+    try:
+        uslugi_spolka.dodaj_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test ekranu"),
+            nazwa="Anna Testowa",
+            udzial=Fraction(1, 2),
+            forma_opodatkowania="liniowy",
+            obowiazuje_od=date(2027, 1, 1),
+        )
+    finally:
+        conn.close()
+
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranWspolnicySpolki(cfg, watek)
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_WSPOLNICY, timeout=10000):
+            ekran.odswiez_liste()
+        qtbot.waitUntil(lambda: ekran._wybor.count() == 1, timeout=5000)
+        ekran._do.setText("2027-06-30")
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_ZAKONCZ, wspolnicy_modul._POL_WSPOLNICY, timeout=10000):
+            ekran._zakoncz()
+
+        conn = db.polacz(cywilna.sciezka_bazy)
+        try:
+            do = conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki").fetchone()[0]
+        finally:
+            conn.close()
+        assert do == "2027-06-30"
+        qtbot.waitUntil(lambda: "do 2027-06-30" in ekran._lista.toPlainText(), timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_policz_zaliczki_z_ekranu_zapisuje_zaliczke_kazdego_wspolnika(qtbot, podmioty, pomost_zadan):
     # Przychód spółki 20 000 zł netto w styczniu 2027, dwóch wspólników po 1/2 na liniowym: dochód udziału
     # 10 000 zł, zaliczka 19 % = 1 900 zł każdemu (art. 30c ust. 1 PIT). Wiersze zaliczek to skutek przycisku.
