@@ -196,6 +196,10 @@ def przygotuj_korekte_zaliczki(
             usluga_budowlana=korygowana.usluga_budowlana,
             nabywca_rozlicza_podatek=korygowana.nabywca_rozlicza_podatek,
             zwolnienie_ust_9=korygowana.zwolnienie_ust_9,
+            # Zwolnienie SME idzie z korygowanej: korekta dotyczy tej samej sprzedaży, więc P_19C
+            # ma ten sam kraj i numer EX. Bez tego korekta dostaje podstawę krajową z art. 113.
+            zwolnienie_sme_kraj=korygowana.zwolnienie_sme_kraj,
+            zwolnienie_sme_ex=korygowana.zwolnienie_sme_ex,
             zaliczka=zaliczka_po,
             korekta=korekta,
         )
@@ -264,6 +268,10 @@ def przygotuj_korekte(
             usluga_budowlana=korygowana.usluga_budowlana,
             nabywca_rozlicza_podatek=korygowana.nabywca_rozlicza_podatek,
             zwolnienie_ust_9=korygowana.zwolnienie_ust_9,
+            # Zwolnienie SME idzie z korygowanej: korekta dotyczy tej samej sprzedaży, więc P_19C
+            # ma ten sam kraj i numer EX. Bez tego korekta dostaje podstawę krajową z art. 113.
+            zwolnienie_sme_kraj=korygowana.zwolnienie_sme_kraj,
+            zwolnienie_sme_ex=korygowana.zwolnienie_sme_ex,
             rozliczone_zaliczki=korygowana.rozliczone_zaliczki,
             korekta=korekta,
         )
