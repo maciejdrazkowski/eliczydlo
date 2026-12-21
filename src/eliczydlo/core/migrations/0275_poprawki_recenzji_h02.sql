@@ -178,4 +178,17 @@ CREATE UNIQUE INDEX ux_zeznanie_pit36_dziecko_pesel
 CREATE UNIQUE INDEX ux_zeznanie_pit36_dziecko_osoba
     ON zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia);
 
+-- 4. Małżonek w zeznaniu PIT-36 może mieć PESEL zamiast NIP-u (XSD: wybór NIP albo PESEL). Kolumna
+--    `malzonek_nip` staje się `malzonek_identyfikator`, a rodzaj zapisuje się obok. Wiersze sprzed migracji
+--    mają identyfikator z NIP-em, więc dostają rodzaj 'nip'.
+
+ALTER TABLE zeznanie_pit36_dane RENAME COLUMN malzonek_nip TO malzonek_identyfikator;
+
+ALTER TABLE zeznanie_pit36_dane ADD COLUMN malzonek_rodzaj_identyfikatora TEXT
+    CHECK (malzonek_rodzaj_identyfikatora IS NULL OR malzonek_rodzaj_identyfikatora IN ('nip', 'pesel'));
+
+UPDATE zeznanie_pit36_dane
+   SET malzonek_rodzaj_identyfikatora = 'nip'
+ WHERE malzonek_identyfikator IS NOT NULL;
+
 COMMIT;

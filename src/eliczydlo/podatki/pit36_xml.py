@@ -115,13 +115,21 @@ class DaneMalzonkaP36:
     stosunku pracy (PIT-11). Adres małżonka jest taki sam jak podatnika
     (poz. 6 = 2), więc w zeznaniu go nie ma."""
 
-    nip: str
+    #: NIP albo PESEL, zależnie od `rodzaj_identyfikatora`. XSD bierze jeden z dwóch elementów.
+    identyfikator: str
+    rodzaj_identyfikatora: str
     imie: str
     nazwisko: str
     data_urodzenia: date
     przychod: Decimal
     koszty: Decimal
     zaliczka_pobrana: Decimal
+
+
+def _element_identyfikatora(malzonek: DaneMalzonkaP36) -> str:
+    """Nazwa elementu XML dla identyfikatora małżonka: `TIdentyfikatorOsobyFizycznej1`
+    to wybór NIP albo PESEL, więc element musi odpowiadać wartości."""
+    return "PESEL" if malzonek.rodzaj_identyfikatora == "pesel" else "NIP"
 
 
 @dataclass(frozen=True)
@@ -544,7 +552,7 @@ def buduj_xml(
     if malzonek is not None:
         podmiot2 = el(root, "Podmiot2", rola="Małżonek")
         osoba2 = el(podmiot2, "OsobaFizyczna")
-        el(osoba2, "NIP", malzonek.nip)
+        el(osoba2, _element_identyfikatora(malzonek), malzonek.identyfikator)
         el(osoba2, "ImiePierwsze", malzonek.imie)
         el(osoba2, "Nazwisko", malzonek.nazwisko)
         el(osoba2, "DataUrodzenia", malzonek.data_urodzenia.isoformat(), poz="P_26")
@@ -646,7 +654,7 @@ def _buduj_pit_o(
     el(podmiot1, "DataUrodzenia", podatnik.data_urodzenia.isoformat(), przestrzen=NAMESPACE_ETD)
     if malzonek is not None:
         podmiot2 = el(zalacznik, "Podmiot2", rola="Małżonek")
-        el(podmiot2, "NIP", malzonek.nip, przestrzen=NAMESPACE_ETD)
+        el(podmiot2, _element_identyfikatora(malzonek), malzonek.identyfikator, przestrzen=NAMESPACE_ETD)
         el(podmiot2, "ImiePierwsze", malzonek.imie, przestrzen=NAMESPACE_ETD)
         el(podmiot2, "Nazwisko", malzonek.nazwisko, przestrzen=NAMESPACE_ETD)
         el(podmiot2, "DataUrodzenia", malzonek.data_urodzenia.isoformat(), przestrzen=NAMESPACE_ETD)

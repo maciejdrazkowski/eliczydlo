@@ -3735,6 +3735,33 @@ def usun_ulge_pit36(
         )
 
 
+def _identyfikator_malzonka(tekst: str) -> tuple[str, str]:
+    """NIP (10 cyfr) albo PESEL (11 cyfr) małżonka z poprawną sumą kontrolną. Długość wskazuje
+    rodzaj, bo oba numery mają inną liczbę cyfr, a suma kontrolna łapie literówkę. Komunikat bez
+    wartości: to dana osobowa, a idzie na ekran."""
+    if tekst.isascii() and tekst.isdigit():
+        if len(tekst) == 11 and _suma_kontrolna_pesel_ok(tekst):
+            return tekst, "pesel"
+        if len(tekst) == 10 and _suma_kontrolna_nip_ok(tekst):
+            return tekst, "nip"
+    raise NieprawidloweDaneError(
+        "Identyfikator małżonka: NIP (10 cyfr) albo PESEL (11 cyfr) z poprawną sumą kontrolną.",
+        kod="podatki.pit36_malzonek_identyfikator",
+    )
+
+
+def _suma_kontrolna_pesel_ok(pesel: str) -> bool:
+    wagi = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
+    kontrolna = (10 - sum(int(c) * w for c, w in zip(pesel, wagi)) % 10) % 10
+    return kontrolna == int(pesel[10])
+
+
+def _suma_kontrolna_nip_ok(nip: str) -> bool:
+    wagi = (6, 5, 7, 2, 3, 4, 5, 6, 7)
+    reszta = sum(int(c) * w for c, w in zip(nip, wagi)) % 11
+    return reszta != 10 and reszta == int(nip[9])
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3826,8 +3853,10 @@ def zapisz_dane_pit36_z_napisow(
                 "Data urodzenia małżonka: wpisz datę w formacie RRRR-MM-DD.",
                 kod="podatki.pit36_malzonek_data",
             ) from None
+        identyfikator, rodzaj_identyfikatora = _identyfikator_malzonka(malzonek_nip.strip())
         malzonek = pit36_xml.DaneMalzonkaP36(
-            nip=malzonek_nip.strip(),
+            identyfikator=identyfikator,
+            rodzaj_identyfikatora=rodzaj_identyfikatora,
             imie=malzonek_imie.strip(),
             nazwisko=malzonek_nazwisko.strip(),
             data_urodzenia=data_urodzenia,
@@ -3863,7 +3892,8 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
     else:
         m = dane.malzonek
         linie.append(
-            f"Małżonek: NIP {m.nip}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
+            f"Małżonek: {'PESEL' if m.rodzaj_identyfikatora == 'pesel' else 'NIP'} {m.identyfikator}, "
+            f"przychód {m.przychod} zł, koszty {m.koszty} zł, "
             f"zaliczka pobrana {m.zaliczka_pobrana} zł"
         )
     return "\n".join(linie)

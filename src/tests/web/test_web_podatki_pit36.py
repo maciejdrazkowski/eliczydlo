@@ -73,7 +73,7 @@ def test_dane_pit36_zapisuja_wiersz_i_pokazuja_potwierdzenie(klient, csrf_sesji,
     assert odp.status_code == 200, odp.text
     assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(odp)
     wiersz = baza_ksiegowa.execute(
-        "SELECT wojewodztwo, gmina, nr_domu, nr_lokalu, malzonek_nip FROM zeznanie_pit36_dane WHERE rok = 2026"
+        "SELECT wojewodztwo, gmina, nr_domu, nr_lokalu, malzonek_identyfikator FROM zeznanie_pit36_dane WHERE rok = 2026"
     ).fetchone()
     # Pusty numer lokalu to brak lokalu (NULL), a brak małżonka to rozliczenie indywidualne.
     assert wiersz == ("mazowieckie", "Testowo", "1", None, None)
