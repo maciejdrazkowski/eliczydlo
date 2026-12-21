@@ -40,6 +40,7 @@ _POL_IOSS_ZESTAWIENIE_LISTA = "ioss_zestawienie_lista"
 _POL_IOSS_ZESTAWIENIE_DODAJ = "ioss_zestawienie_dodaj"
 _POL_IOSS_ZESTAWIENIE_USUN = "ioss_zestawienie_usun"
 _POL_IOSS_BRAK_SPRZEDAZY = "ioss_brak_sprzedazy"
+_POL_IOSS_BRAK_COFNIECIE = "ioss_brak_sprzedazy_cofnij"
 
 
 def _kontener(uklad: QHBoxLayout) -> QWidget:
@@ -280,6 +281,9 @@ class EkranOss(QWidget):
         pasek_ioss_brak.addWidget(QLabel("Potwierdzono"))
         pasek_ioss_brak.addWidget(self._dzien_braku_ioss)
         pasek_ioss_brak.addWidget(self._przycisk_ioss_brak)
+        self._przycisk_ioss_brak_cofnij = QPushButton("Cofnij potwierdzenie")
+        self._przycisk_ioss_brak_cofnij.clicked.connect(self.cofnij_ioss_brak_sprzedazy)
+        pasek_ioss_brak.addWidget(self._przycisk_ioss_brak_cofnij)
         pasek_ioss_brak.addStretch()
 
         self._karta_ioss.dodaj(QLabel(
@@ -327,6 +331,7 @@ class EkranOss(QWidget):
             _POL_IOSS_ZESTAWIENIE_DODAJ,
             _POL_IOSS_ZESTAWIENIE_USUN,
             _POL_IOSS_BRAK_SPRZEDAZY,
+            _POL_IOSS_BRAK_COFNIECIE,
         ):
             router.zarejestruj(pol, self._blad)
 
@@ -533,6 +538,21 @@ class EkranOss(QWidget):
             opis="Potwierdzenie braku sprzedaży IOSS",
         )
 
+    def cofnij_ioss_brak_sprzedazy(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok miesiąca, którego potwierdzenie cofasz (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_BRAK_COFNIECIE,
+            polecenia.cofnij_brak_sprzedazy_ioss,
+            rok=int(rok),
+            miesiac=int(self._miesiac_ioss.currentText()),
+            opis="Cofnięcie potwierdzenia braku sprzedaży IOSS",
+        )
+
     # --- wyniki ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -558,6 +578,8 @@ class EkranOss(QWidget):
             self._wynik.setPlainText("Zestawienie IOSS: wpis usunięty.")
         elif id_polecenia == _POL_IOSS_BRAK_SPRZEDAZY:
             self._wynik.setPlainText("Brak sprzedaży IOSS potwierdzony.")
+        elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
+            self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
         elif id_polecenia == _POL_REJESTRACJA:
             self._wynik.setPlainText("Rejestracja w OSS zapisana.")
         elif id_polecenia == _POL_KURS:

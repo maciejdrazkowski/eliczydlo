@@ -7819,6 +7819,15 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss ioss-brak-sprzedazy {args.rok}-{args.miesiac:02d}"),
             )
             print(f"Brak sprzedaży IOSS za {args.miesiac:02d}.{args.rok} potwierdzony {args.potwierdzono}.")
+        elif args.oss_polecenie == "ioss-brak-sprzedazy-cofnij":
+            polecenia.cofnij_brak_sprzedazy_ioss(
+                cfg,
+                conn,
+                rok=args.rok,
+                miesiac=args.miesiac,
+                kontekst=_kontekst(cfg, f"oss ioss-brak-sprzedazy-cofnij {args.rok}-{args.miesiac:02d}"),
+            )
+            print(f"Potwierdzenie braku sprzedaży IOSS za {args.miesiac:02d}.{args.rok} cofnięte.")
         elif args.oss_polecenie == "ioss-ewidencja":
             print(
                 polecenia.ewidencja_ioss(
@@ -7829,7 +7838,7 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
             print(
                 "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, deklaracja, zloz, "
                 "ioss-stan, ioss-zgloszenie, ioss-deklaracja, ioss-zloz, ioss-ewidencja, ioss-zestawienie-dodaj, "
-                "ioss-zestawienie-lista, ioss-zestawienie-usun albo ioss-brak-sprzedazy."
+                "ioss-zestawienie-lista, ioss-zestawienie-usun, ioss-brak-sprzedazy albo ioss-brak-sprzedazy-cofnij."
             )
             return 2
     except (ValueError, RuntimeError) as e:
@@ -18080,6 +18089,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_ioss_brak_sprzedazy_parser.add_argument("--rok", type=int, required=True)
     oss_ioss_brak_sprzedazy_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
     oss_ioss_brak_sprzedazy_parser.add_argument("--potwierdzono", required=True, metavar="RRRR-MM-DD")
+    oss_ioss_brak_cofnij_parser = oss_sub.add_parser(
+        "ioss-brak-sprzedazy-cofnij",
+        help="cofa potwierdzenie braku sprzedaży IOSS za miesiąc, dopóki VIOSS-DO za ten miesiąc nie jest odnotowana",
+    )
+    oss_ioss_brak_cofnij_parser.add_argument("--rok", type=int, required=True)
+    oss_ioss_brak_cofnij_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
 
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",

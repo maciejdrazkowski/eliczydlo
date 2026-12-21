@@ -476,6 +476,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zestawienie_ioss",
     "usun_zestawienie_ioss",
     "potwierdz_brak_sprzedazy_ioss",
+    "cofnij_brak_sprzedazy_ioss",
     "zapisz_zaplate_bez_rachunku",
     "zapisz_zawiadomienie_zaw_nr",
     "zapisz_wnt_ue",

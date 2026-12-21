@@ -348,6 +348,22 @@ def test_brak_sprzedazy_ioss_odmawia_gdy_zegar_strony_przed_koncem_miesiaca(
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_brak_sprzedazy").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("cofnij_brak_sprzedazy_ioss")
+def test_cofnij_brak_sprzedazy_ioss_usuwa_potwierdzenie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zegar.teraz = datetime(2027, 4, 2, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    baza_ksiegowa.execute(
+        "INSERT INTO ioss_brak_sprzedazy (rok, miesiac, potwierdzono) VALUES (2027, 3, '2027-04-02')"
+    )
+    odp = klient.post(
+        "/oss/ioss-brak-sprzedazy-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN, "rok": "2027", "miesiac": "3"},
+    )
+    assert "Potwierdzenie braku sprzedaży IOSS za 03.2027 cofnięte." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_brak_sprzedazy").fetchone()[0] == 0
+
+
 def test_zestawienie_ioss_na_stronie_pokazuje_wpisy_miesiaca(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     _zgloszenie_ioss_w_bazie(baza_ksiegowa)

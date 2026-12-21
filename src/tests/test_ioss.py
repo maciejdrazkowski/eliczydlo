@@ -799,6 +799,53 @@ def test_brak_sprzedazy_nie_da_sie_potwierdzic_gdy_sa_faktury_ioss(cfg_i_baza):
     assert uslugi_oss.brak_sprzedazy_ioss(conn, 2027, 3) is None
 
 
+def test_cofnij_brak_sprzedazy_otwiera_wpis_i_deklaracja_liczy_kwote(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2), dzisiaj=date(2027, 4, 2)
+    )
+    uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)
+    assert uslugi_oss.brak_sprzedazy_ioss(conn, 2027, 3) is None
+    _zestawienie(conn, netto="1000.00")
+    dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    # 1000 EUR netto x 19 % = 190,00 EUR VAT, liczone ręcznie.
+    assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("1000.00"), Decimal("190.00")),)
+
+
+def test_cofniecie_zostawia_slad_w_dzienniku(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2), dzisiaj=date(2027, 4, 2)
+    )
+    uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)
+    wiersze = conn.execute(
+        "SELECT operacja, dane_przed FROM dziennik_zdarzen WHERE encja = 'ioss_brak_sprzedazy'"
+    ).fetchall()
+    assert len(wiersze) == 1
+    assert wiersze[0][0] == "ioss_brak_sprzedazy_cofnij"
+    assert "2027-04-02" in wiersze[0][1]
+
+
+def test_cofniecie_odmawia_bez_potwierdzenia_i_po_zlozeniu_viosdo(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)
+    assert blad.value.kod == "ioss.brak_potwierdzenia"
+    uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2), dzisiaj=date(2027, 4, 2)
+    )
+    uslugi_oss.zloz_deklaracje_ioss(
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20)
+    )
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)
+    assert blad.value.kod == "ioss.okres_zlozony"
+    assert uslugi_oss.brak_sprzedazy_ioss(conn, 2027, 3) == date(2027, 4, 2)
+
+
 def test_skrzynka_ioss_mowi_czego_brakuje_w_miesiacu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn, data=date(2026, 12, 15))
@@ -808,6 +855,19 @@ def test_skrzynka_ioss_mowi_czego_brakuje_w_miesiacu(cfg_i_baza):
     assert "nie jest odnotowana jako złożona" in pozycje["ioss:2026-12"].zdanie
     assert "nie ma zestawienia sprzedaży IOSS" in pozycje["ioss:2027-01"].zdanie
     assert "ioss-brak-sprzedazy" in pozycje["ioss:2027-01"].naprawa
+
+
+def test_cli_ioss_brak_sprzedazy_cofnij_przywraca_wpis(plik_config: Path, capsys, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 2, 10, 0, tzinfo=timezone.utc))
+    assert _oss(plik_config, "ioss-zgloszenie", "--numer-im", "IM123456789K", "--data", "2026-12-01") == 0
+    assert _oss(
+        plik_config, "ioss-brak-sprzedazy", "--rok", "2027", "--miesiac", "3", "--potwierdzono", "2027-04-02",
+    ) == 0
+    capsys.readouterr()
+    assert _oss(plik_config, "ioss-brak-sprzedazy-cofnij", "--rok", "2027", "--miesiac", "3") == 0
+    assert "Potwierdzenie braku sprzedaży IOSS za 03.2027 cofnięte." in capsys.readouterr().out
+    assert _oss(plik_config, "ioss-deklaracja", "--rok", "2027", "--miesiac", "3") == 1
+    assert "Brak wpisów IOSS za 03.2027" in capsys.readouterr().out
 
 
 def test_cli_ioss_brak_sprzedazy_pyta_zegar_programu(plik_config: Path, capsys, monkeypatch):

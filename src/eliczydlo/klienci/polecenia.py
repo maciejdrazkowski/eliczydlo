@@ -10185,6 +10185,13 @@ def potwierdz_brak_sprzedazy_ioss(
     )
 
 
+def cofnij_brak_sprzedazy_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
+) -> None:
+    """Cofnięcie potwierdzenia braku sprzedaży IOSS. Ta sama funkcja co `oss ioss-brak-sprzedazy-cofnij`."""
+    uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=kontekst, rok=rok, miesiac=miesiac)
+
+
 def lista_zestawienia_ioss(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
 ) -> str:

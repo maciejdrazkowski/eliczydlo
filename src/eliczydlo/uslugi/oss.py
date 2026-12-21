@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bledy import NieprawidloweDaneError, OssError
+from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
@@ -429,6 +430,28 @@ def potwierdz_brak_sprzedazy_ioss(
         conn.execute(
             "INSERT INTO ioss_brak_sprzedazy (rok, miesiac, potwierdzono) VALUES (?, ?, ?)",
             (rok, miesiac, potwierdzono.isoformat()),
+        )
+
+
+def cofnij_brak_sprzedazy_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, miesiac: int) -> None:
+    """Cofa potwierdzenie braku sprzedaży za miesiąc, żeby dało się wpisać sprzedaż z tego miesiąca.
+    Działa tylko, dopóki VIOSS-DO za miesiąc nie jest odnotowana; po złożeniu to odmowa, a zmiana wymaga
+    korekty poza programem. Każde cofnięcie zostaje w dzienniku z datą cofniętego potwierdzenia."""
+    _sprawdz_miesiac(rok, miesiac)
+    with operacja(conn, kontekst), transakcja(conn):
+        potwierdzono = sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac)
+        if potwierdzono is None:
+            raise OssError(
+                f"Za {miesiac:02d}.{rok} nie ma potwierdzenia braku sprzedaży do cofnięcia.",
+                kod="ioss.brak_potwierdzenia",
+            )
+        _sprawdz_okres_zapisu(conn, rok, miesiac)
+        conn.execute("DELETE FROM ioss_brak_sprzedazy WHERE rok = ? AND miesiac = ?", (rok, miesiac))
+        dziennik.zapisz(
+            conn,
+            operacja="ioss_brak_sprzedazy_cofnij",
+            encja="ioss_brak_sprzedazy",
+            dane_przed={"rok": rok, "miesiac": miesiac, "potwierdzono": potwierdzono.isoformat()},
         )
 
 

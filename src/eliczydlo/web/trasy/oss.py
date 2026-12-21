@@ -138,6 +138,7 @@ def oss(
             "token_ioss_zestawienie": operacje.nowy_token(),
             "token_ioss_usun": operacje.nowy_token(),
             "token_ioss_brak": operacje.nowy_token(),
+            "token_ioss_brak_cofnij": operacje.nowy_token(),
         }
         return strona_ekranu(request, kon, "oss/oss.html", kontekst)
 
@@ -250,6 +251,36 @@ def ioss_zgloszenie(
         EKRAN,
         operacja="ioss_zgloszenie",
         tytul="Zgłoszenie IOSS",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-brak-sprzedazy-cofnij")
+def ioss_brak_sprzedazy_cofnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    miesiac: str = Form("1"),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_nr = _rok_ioss(rok)
+        miesiac_nr = _miesiac_ioss(miesiac)
+        polecenia.cofnij_brak_sprzedazy_ioss(
+            kon.cfg,
+            kon.conn,
+            rok=rok_nr,
+            miesiac=miesiac_nr,
+            kontekst=kon.kontekst("oss: cofnięcie potwierdzenia braku sprzedaży IOSS"),
+        )
+        return [f"Potwierdzenie braku sprzedaży IOSS za {miesiac_nr:02d}.{rok_nr} cofnięte."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_brak_sprzedazy_cofnij",
+        tytul=f"Cofnięcie potwierdzenia braku sprzedaży IOSS za {rok.strip()}-{miesiac}",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
