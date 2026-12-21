@@ -4,10 +4,19 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Zmieniono
+- Okres JPK i VAT-UE dla WDT, WNT i konwersji call-off bez faktury to miesiąc obowiązku podatkowego: 15. dzień następnego miesiąca (art. 20 ust. 1 i 5 ustawy o VAT), a nie miesiąc przemieszczenia. Wyłączenie z art. 13 ust. 4 zostaje w miesiącu ruchu.
+- Numer dokumentu WEW jest wspólny dla dokumentu wewnętrznego i przemieszczenia i liczy się od najwyższego numeru w roku.
+- Numer LpZakupu w JPK_V7M idzie ciągiem: wiersz WNT z przemieszczenia nie powtarza numeru pierwszej faktury zakupu.
+- Zakup towaru od nabywcy zwolnionego z siedzibą w kraju (art. 17 ust. 1 pkt 5 lit. b) odmawia z obowiązkiem VAT-9M poza programem (art. 99 ust. 9), zamiast twierdzić, że przepis go nie dotyczy. Od 1.01.2027 dostawa zwolniona u dostawcy (art. 17 ust. 1k) jest odmową, a odpowiedź o zwolnieniu wymagana.
+- Opisy punktów art. 13 ust. 4 w oknie są z tekstu ustawy (pkt 6 to wycena i prace, pkt 8 to czasowe używanie do 24 miesięcy).
+- Wydruk kontrolny VAT-UE pokazuje pozycję call-off (grupa 4) bez kwoty w złotych.
+
 ### Dodano
 - Zakup towaru od podatnika bez siedziby w Polsce z odwrotnym obciążeniem (art. 17 ust. 1 pkt 5 ustawy o VAT): flaga przy fakturze spoza KSeF (`zakupy zagraniczne`, `kpir zaksieguj zakup-zagraniczny --towar-art17`, okno i strona). Dostawa idzie do rejestru VAT po obu stronach: K_31/K_32 (P_31/P_32 w JPK_V7M) i K_42/K_43 po prawie do odliczenia. Koszt KPiR to netto w złotych plus VAT nieodliczony. Stawkę 23, 8 albo 5 i oświadczenie dostawcy wpisuje właściciel; program ich nie sprawdza w urzędzie.
 - Przemieszczenie własnych towarów bez faktury: WDT z art. 13 ust. 3 (K_21, VAT-UE grupa 1), WNT z art. 11 ust. 1 (K_23/K_24, K_42/K_43 przy pełnym odliczeniu, VAT-UE grupa 2) i wyłączenie z art. 13 ust. 4 pkt 6-8 bez podatku, z ewidencją (`rejestr-vat przemieszczenie`, okno i strona; migracja 0243). WDT wlicza się do limitu zwolnienia od 1.01.2027 (art. 113 ust. 1a).
 - Magazyn call-off wysłany z Polski (art. 13h-13l): wysyłka z ewidencją (art. 109 ust. 11c), przejęcie w terminie 12 miesięcy, rozliczenie po terminie jako WDT z art. 13 ust. 3 dnia następnego, pozycja VAT-UE grupy 4 i pozycja skrzynki pracy po terminie (`rejestr-vat call-off`, okno i strona).
+- Zdarzenia wysyłki call-off przed terminem: przejęcie częściowe (art. 13i, pozostała wartość maleje), powrót towaru do Polski w ewidencji bez WDT (art. 13l ust. 2) i ustanie warunków przed terminem z WDT dnia zdarzenia (art. 13k: zbycie, dalsza wysyłka, utrata). Polecenia `rejestr-vat call-off powrot|ustanie|lista`, okno (przycisk „Magazyn call-off (przejęcie, powrót, ustanie)” i „Otwarte wysyłki call-off”) i strona mają te same funkcje.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
 - Procedura OSS w oknie i na stronie (art. 130a-130d ustawy o VAT): ekran „OSS” z progiem 10 000 euro i stanem sprzedaży, zgłoszeniem do OSS, kursem EBC, wydrukiem deklaracji VIU-DO za kwartał z kwotami w euro i odnotowaniem złożenia (strona `/oss`). Pozycja faktury w kreatorze okna i na stronie ma rodzaj sprzedaży (WSTO, TBE, poza OSS), stawkę państwa i źródło stawki, bez wartości domyślnych; brak stawki albo źródła przy sprzedaży po progu odmawia przed wysyłką do KSeF. Pozycja WSTO idzie w K_11 JPK_V7M (dostawa poza terytorium kraju).
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.

@@ -36,6 +36,7 @@ from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
 from eliczydlo.gui.dialogi_ksef import (
     CallOffDialog,
     DokumentWewnetrznyDialog,
+    CallOffZdarzenieDialog,
     PrzemieszczenieDialog,
     OdliczenieImportuDialog,
     PobierzZKSeFDialog,
@@ -74,6 +75,8 @@ _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
 _POL_CALL_OFF = "faktury_zakupu_call_off"
+_POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
+_POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
@@ -194,6 +197,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_przemieszczenie = QPushButton("Przemieszczenie towaru (UE)")
         self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
+        self._przycisk_call_off_zdarzenie = QPushButton("Magazyn call-off (przejęcie, powrót, ustanie)")
+        self._przycisk_call_off_lista = QPushButton("Otwarte wysyłki call-off")
         # Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT).
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
@@ -231,6 +236,8 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_przemieszczenie)
         pasek.addWidget(self._przycisk_call_off)
+        pasek.addWidget(self._przycisk_call_off_zdarzenie)
+        pasek.addWidget(self._przycisk_call_off_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_wystaw)
@@ -304,6 +311,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_przemieszczenie.clicked.connect(self._dodaj_przemieszczenie)
         self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
+        self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
+        self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
@@ -674,6 +683,14 @@ class EkranFakturyZakupu(QWidget):
             QMessageBox.information(
                 self, "Magazyn call-off", f"Zapisano wysyłkę call-off id={wynik}."
             )
+        elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
+            self._ustaw_zajety(False)
+            # Przejęcie i powrót nie zwracają nic, ustanie i rozliczenie zwracają (id, numer WEW).
+            dokument = f" Dokument: {wynik[1]}." if isinstance(wynik, tuple) else ""
+            QMessageBox.information(self, "Magazyn call-off", f"Zapisano zdarzenie wysyłki call-off.{dokument}")
+        elif id_polecenia == _POL_CALL_OFF_LISTA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -824,6 +841,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_przemieszczenie.setEnabled(wolny)
         self._przycisk_call_off.setEnabled(wolny)
+        self._przycisk_call_off_zdarzenie.setEnabled(wolny)
+        self._przycisk_call_off_lista.setEnabled(wolny)
         self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
@@ -1313,6 +1332,58 @@ class EkranFakturyZakupu(QWidget):
                 wartosc=parametry["wartosc"],
             ),
             opis="Magazyn call-off (wysyłka do magazynu)",
+        )
+
+    def _zdarzenie_call_off(self) -> None:
+        dialog = CallOffZdarzenieDialog(parent=self)
+        if dialog.exec() != CallOffZdarzenieDialog.DialogCode.Accepted:
+            return
+        p = dialog.parametry()
+        if not p["id"].isdigit():
+            QMessageBox.warning(self, "Zdarzenie wysyłki", "Podaj numer wysyłki (liczbę) z listy otwartych wysyłek.")
+            return
+        numer = int(p["id"])
+        dzien = p["data"]
+        if p["rodzaj"] == "przejecie":
+            wykonanie = partial(
+                polecenia.przejecie_call_off, call_off_id=numer, data=dzien, wartosc=p["wartosc"]
+            )
+        elif p["rodzaj"] == "powrot":
+            wykonanie = partial(polecenia.powrot_call_off, call_off_id=numer, data=dzien)
+        elif p["rodzaj"] == "ustanie":
+            wykonanie = partial(
+                polecenia.ustanie_call_off, call_off_id=numer, data=dzien, powod=p["powod"]
+            )
+        elif p["rodzaj"] == "rozlicz":
+            wykonanie = partial(polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien)
+        else:
+            QMessageBox.warning(self, "Zdarzenie wysyłki", "Wybierz rodzaj zdarzenia.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF_ZDARZENIE,
+            wykonanie,
+            opis=f"Zdarzenie wysyłki call-off ({p['rodzaj']})",
+        )
+
+    def _lista_call_off(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF_LISTA,
+            polecenia.otwarte_call_off,
+            opis="Otwarte wysyłki call-off",
+        )
+
+    @staticmethod
+    def _opis_otwartych(wysylki) -> str:
+        if not wysylki:
+            return "Brak otwartych wysyłek call-off."
+        return "\n".join(
+            f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
+            f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
+            for w in wysylki
         )
 
     def _pokaz_wynik_przemieszczenia(self, wynik) -> None:

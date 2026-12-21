@@ -327,7 +327,29 @@
     <input type="text" id="cp_id" name="call_off_id" inputmode="numeric" required>
     <label for="cp_data">Dzień przejęcia</label>
     <input type="date" id="cp_data" name="data" required>
+    <label for="cp_wartosc">Część wartości przejęta w zł (puste: cała pozostała wartość)</label>
+    <input type="text" id="cp_wartosc" name="wartosc" inputmode="decimal">
     <button type="submit">Zapisz przejęcie</button>
+  </form>
+  <form method="post" action="/faktury-zakup/call-off/powrot" hx-post="/faktury-zakup/call-off/powrot" hx-target="#wynik-call-off-akcja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_call_off_powrot }}">
+    <label for="cw_id">Numer wysyłki</label>
+    <input type="text" id="cw_id" name="call_off_id" inputmode="numeric" required>
+    <label for="cw_data">Dzień powrotu do Polski</label>
+    <input type="date" id="cw_data" name="data" required>
+    <button type="submit">Zapisz powrót towaru</button>
+  </form>
+  <form method="post" action="/faktury-zakup/call-off/ustanie" hx-post="/faktury-zakup/call-off/ustanie" hx-target="#wynik-call-off-akcja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_call_off_ustanie }}">
+    <label for="cu_id">Numer wysyłki</label>
+    <input type="text" id="cu_id" name="call_off_id" inputmode="numeric" required>
+    <label for="cu_data">Dzień zdarzenia przed terminem</label>
+    <input type="date" id="cu_data" name="data" required>
+    <label for="cu_powod">Powód (zbycie, dalsza-wysylka, utrata)</label>
+    <input type="text" id="cu_powod" name="powod" required>
+    <button type="submit">Zapisz ustanie warunków (WDT)</button>
   </form>
   <form method="post" action="/faktury-zakup/call-off/rozlicz" hx-post="/faktury-zakup/call-off/rozlicz" hx-target="#wynik-call-off-akcja">
     <input type="hidden" name="csrf" value="{{ csrf }}">

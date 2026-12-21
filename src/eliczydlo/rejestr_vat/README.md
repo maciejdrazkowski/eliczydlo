@@ -340,11 +340,12 @@ Przemieszczenie własnego towaru do innego państwa UE nie ma faktury, więc jeg
 jest dokument WEW z tą samą numeracją co `rejestr_vat_wewnetrzny` (`WEW/RRRR/NNNN`).
 Tabela `rejestr_vat_przemieszczenie` (migracja 0243) ma trzy rodzaje:
 
-- `wdt` (art. 13 ust. 3): K_21 w okresie dnia przemieszczenia, VAT-UE grupa 1 z numerem
+- `wdt` (art. 13 ust. 3): K_21 w okresie obowiązku (15. dzień następnego miesiąca, art. 20 ust. 1), VAT-UE grupa 1 z numerem
   VAT UE podatnika w tym państwie. Podstawa to cena nabycia albo koszt wytworzenia (art.
   29a ust. 3), VAT 0 zł.
-- `wnt` (art. 11 ust. 1): K_23 podstawa, K_24 VAT po stawce krajowej. Przy pełnym prawie do
-  odliczenia K_42/K_43 (zakup WEW w JPK, `TypDokumentu` WEW). VAT-UE grupa 2.
+- `wnt` (art. 11 ust. 1): K_23 podstawa, K_24 VAT po stawce krajowej, okres jak przy WDT. Przy
+  pełnym prawie do odliczenia K_42/K_43 (zakup WEW w JPK, `TypDokumentu` WEW, `LpZakupu` ciągły
+  z zakupami). VAT-UE grupa 2.
 - `wylaczenie` (art. 13 ust. 4 pkt 6-8): bez kwot i bez VAT-UE, tylko ewidencja z art. 109
   ust. 9 i 10 (naprawa) albo 9a i 10a (użycie) z datą powrotu. Inne punkty art. 13 ust. 4
   idą fakturą i program ich nie przyjmuje tym dokumentem.
@@ -353,7 +354,8 @@ Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_of
 wysyłka jest ewidencjonowana (art. 109 ust. 11c), a termin przejęcia to 12 miesięcy od
 wprowadzenia do magazynu (art. 13i). Przejęcie w terminie zamyka wysyłkę. Po terminie bez
 przejęcia powstaje WDT z art. 13 ust. 3 dnia następnego po upływie terminu (art. 13l ust. 1)
-przez `call-off rozlicz`. Bez rozliczenia JPK i VAT-UE za okres konwersji nie powstają
+przez `call-off rozlicz`. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
+ustanie warunków przed terminem (art. 13k) zamykają wysyłkę przez `call-off powrot|ustanie`. Bez rozliczenia JPK i VAT-UE za okres konwersji nie powstają
 (`sprawdz_zaleglosci`), a skrzynka pokazuje wysyłkę po terminie.
 
 Wysyłka do magazynu wchodzi do VAT-UE grupy 4 (schema VAT-UE(5) v2-0E) bez kwoty, z

@@ -796,6 +796,16 @@ class DokumentWewnetrznyDialog(QDialog):
         }
 
 
+#: Punkty art. 13 ust. 4 z treści ustawy (nie z opisu w werdykcie): pkt 6 to wycena i prace na towarze,
+#: pkt 7 to czasowe używanie w celu świadczenia usług przez podatnika, pkt 8 to czasowe używanie przez
+#: tego podatnika do 24 miesięcy, pod warunkiem że import byłby zwolniony od cła.
+PUNKTY_WYLACZEN_OPIS: tuple[tuple[str, str], ...] = (
+    ("6", "Pkt 6: wycena albo prace na towarze"),
+    ("7", "Pkt 7: czasowe używanie w celu świadczenia usług przez podatnika"),
+    ("8", "Pkt 8: czasowe używanie przez podatnika do 24 miesięcy (zwolnienie z cła przy imporcie)"),
+)
+
+
 class PrzemieszczenieDialog(QDialog):
     """Zbiera dane przemieszczenia własnego towaru bez faktury (WDT z art. 13 ust. 3, WNT z art. 11
     ust. 1, wyłączenie z art. 13 ust. 4) PRZED wywołaniem `polecenia.zapisz_przemieszczenie`, czyli tej
@@ -835,14 +845,7 @@ class PrzemieszczenieDialog(QDialog):
         self._odliczenie = _lista_wyboru(
             [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")]
         )
-        self._punkt = _lista_wyboru(
-            [
-                ("", "— wybierz —"),
-                ("6", "Pkt 6: naprawa, przeróbka, wymiana"),
-                ("7", "Pkt 7: wysyłka do użycia czasowego"),
-                ("8", "Pkt 8: wysyłka do zaprojektowania albo wykonania"),
-            ]
-        )
+        self._punkt = _lista_wyboru([("", "— wybierz —"), *PUNKTY_WYLACZEN_OPIS])
         self._data_powrotu = QLineEdit()
         self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
         formularz.addRow("Rodzaj przemieszczenia", self._rodzaj)
@@ -876,6 +879,63 @@ class PrzemieszczenieDialog(QDialog):
             "odliczenie": self._odliczenie.currentData(),
             "punkt": self._punkt.currentData(),
             "data_powrotu": self._data_powrotu.text().strip(),
+        }
+
+
+class CallOffZdarzenieDialog(QDialog):
+    """Zdarzenie wysyłki call-off PRZED wywołaniem tej samej funkcji co CLI i strona (reguła 4):
+    przejęcie (art. 13i), powrót towaru (art. 13l ust. 2), ustanie warunków przed terminem (art. 13k) albo
+    rozliczenie po terminie (art. 13l ust. 1). Żadne pole nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zdarzenie wysyłki call-off")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Numer wysyłki podaje lista otwartych wysyłek. Przejęcie może być częściowe; "
+                "powrót i ustanie zamykają pozostałą wartość."
+            )
+        )
+        formularz = QFormLayout()
+        self._rodzaj = QComboBox()
+        self._rodzaj.addItem("— wybierz —", "")
+        self._rodzaj.addItem("Przejęcie towaru przez nabywcę (art. 13i)", "przejecie")
+        self._rodzaj.addItem("Powrót towaru do Polski, w ewidencji (art. 13l ust. 2)", "powrot")
+        self._rodzaj.addItem("Ustanie warunków przed terminem (art. 13k)", "ustanie")
+        self._rodzaj.addItem("Rozliczenie po terminie bez przejęcia (art. 13l ust. 1)", "rozlicz")
+        formularz.addRow("Zdarzenie", self._rodzaj)
+        self._id = QLineEdit()
+        formularz.addRow("Numer wysyłki", self._id)
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD")
+        formularz.addRow("Dzień zdarzenia", self._data)
+        self._wartosc = QLineEdit()
+        self._wartosc.setPlaceholderText("puste: cała pozostała wartość")
+        formularz.addRow("Wartość przejęcia w zł (tylko przejęcie)", self._wartosc)
+        self._powod = QComboBox()
+        self._powod.addItem("— wybierz —", "")
+        self._powod.addItem("zbycie innemu podmiotowi (art. 13k ust. 2)", "zbycie")
+        self._powod.addItem("dalsza wysyłka (art. 13k ust. 3)", "dalsza-wysylka")
+        self._powod.addItem("utrata, kradzież albo zniszczenie (art. 13k ust. 4)", "utrata")
+        formularz.addRow("Powód ustania (tylko ustanie)", self._powod)
+        uklad.addLayout(formularz)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz zdarzenie")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza: wybór rodzaju zdarzenia i pola w kształcie argumentów poleceń wysyłki."""
+        return {
+            "rodzaj": self._rodzaj.currentData(),
+            "id": self._id.text().strip(),
+            "data": self._data.text().strip(),
+            "wartosc": self._wartosc.text().strip(),
+            "powod": self._powod.currentData(),
         }
 
 

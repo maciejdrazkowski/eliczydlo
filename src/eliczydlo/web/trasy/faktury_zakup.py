@@ -217,6 +217,8 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off": operacje.nowy_token(),
             "token_call_off_przejecie": operacje.nowy_token(),
             "token_call_off_rozlicz": operacje.nowy_token(),
+            "token_call_off_powrot": operacje.nowy_token(),
+            "token_call_off_ustanie": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
@@ -615,8 +617,9 @@ def przejecie_call_off(
     token_operacji: str = Form(""),
     call_off_id: str = Form(""),
     data: str = Form(""),
+    wartosc: str = Form(""),
 ) -> Response:
-    """Nabywca przejął towar z magazynu call-off: ta sama funkcja co `rejestr-vat call-off przejecie`."""
+    """Nabywca przejął towar z magazynu call-off, całość albo część: ta sama funkcja co `rejestr-vat call-off przejecie`."""
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -626,11 +629,64 @@ def przejecie_call_off(
                 kontekst=kon.kontekst("strona: call-off przejecie"),
                 call_off_id=_id_call_off(call_off_id),
                 data=data.strip(),
+                wartosc=wartosc.strip(),
             )
             return {"wynik": f"Zapisano przejęcie wysyłki call-off id={call_off_id.strip()}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "call_off_przejecie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Magazyn call-off (przejęcie)", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/powrot")
+def powrot_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    call_off_id: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    """Towar wrócił do Polski i jest w ewidencji (art. 13l ust. 2): ta sama funkcja co `rejestr-vat call-off powrot`."""
+    numer = _id_call_off(call_off_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.powrot_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: call-off powrot"),
+                call_off_id=numer,
+                data=data.strip(),
+            )
+            return {"wynik": f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_powrot", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Magazyn call-off (powrót)", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/ustanie")
+def ustanie_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    call_off_id: str = Form(""),
+    data: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    """Warunki call-off przestały być spełnione przed terminem (art. 13k): ta sama funkcja co `rejestr-vat call-off ustanie`."""
+    numer = _id_call_off(call_off_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            _id_przem, dowod = polecenia.ustanie_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: call-off ustanie"),
+                call_off_id=numer,
+                data=data.strip(),
+                powod=powod.strip(),
+            )
+            return {"wynik": f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_ustanie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Magazyn call-off (ustanie warunków)", wynik, stan)
 
 
 @router.post("/faktury-zakup/call-off/rozlicz")
