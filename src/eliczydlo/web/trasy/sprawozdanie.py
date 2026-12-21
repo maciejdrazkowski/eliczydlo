@@ -65,7 +65,8 @@ def _strona(
         dane = polecenia.pobierz_sprawozdanie(kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie finansowe"))
         sprawozdanie_blad = ""
     except KsiegiError as blad:
-        # Brak zatrudnienia albo załącznika ponad progami to odmowa: pokazujemy ją zamiast stron błędu.
+        # Brak zatrudnienia, roku poprzedniego albo załącznika ponad progami to odmowa: pokazujemy ją
+        # zamiast stron błędu. Odmowa to nie brak okresu, więc pusty `okres_nazwa` tu nic nie znaczy.
         dane = polecenia.DaneSprawozdania("", "", "", "", (), (), (), "", "", "", "", True)
         sprawozdanie_blad = str(blad)
     try:
@@ -87,6 +88,7 @@ def _strona(
         "sumy": f"Suma aktywów: {dane.suma_aktywow}. Suma pasywów: {dane.suma_pasywow}.",
         "zgadza_sie": dane.zgadza_sie,
         "sprawozdanie_blad": sprawozdanie_blad,
+        "brak_okresu": not dane.okres_nazwa and not sprawozdanie_blad,
         "progi": progi,
         "progi_blad": progi_blad,
         "kurs_eur": kurs_eur,
