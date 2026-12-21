@@ -445,6 +445,9 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
     def _exec_wypelniony(self):
         self._data_zbycia.setDate(QDate(2026, 8, 20))
         self._pole_dokument.setText("Faktura sprzedaży nr 1/2026")
+        # Sprzedaż bez faktury z programu musi mieć przychód: 0,00 bez wpisu KPiR
+        # to odmowa `kpir.zbycie_bez_przychodu`, a nie zapis zbycia.
+        self._pole_przychod.setText("3000,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
@@ -452,8 +455,14 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
 
+    # Zbycie zleca trzy polecenia: odczyt wpisów faktur (krok przed dialogiem),
+    # samo zbycie i odświeżenie listy. Czekamy na komplet, nie na pierwszy wynik.
     with pomost_zadan.czekaj_na(
-        qtbot, ekran_modul._POL_ZBADZ, ekran_modul._POL_LISTA, timeout=5000
+        qtbot,
+        ekran_modul._POL_LISTA_WPISOW_ZBYCIA,
+        ekran_modul._POL_ZBADZ,
+        ekran_modul._POL_LISTA,
+        timeout=5000,
     ):
         ekran._przycisk_zbadz.click()
 
@@ -471,6 +480,17 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
     srodek = _z_dysku(sciezka_bazy, _odczyt)
     assert srodek["data_zbycia"] == "2026-08-20"
     assert srodek["przyczyna_zbycia"] == "S"
+
+    def _odczyt_wylaczen(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT przychod FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?",
+            (srodek_id,),
+        ).fetchall()
+
+    # Kwota z formularza wchodzi do wyłączenia z podstawy składki bez zmian.
+    wylaczenia = _z_dysku(sciezka_bazy, _odczyt_wylaczen)
+    assert [Decimal(w["przychod"]) for w in wylaczenia] == [Decimal("3000")]
 
 def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
@@ -523,8 +543,14 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
 
+    # Zbycie zleca trzy polecenia: odczyt wpisów faktur (krok przed dialogiem),
+    # samo zbycie i odświeżenie listy. Czekamy na komplet, nie na pierwszy wynik.
     with pomost_zadan.czekaj_na(
-        qtbot, ekran_modul._POL_ZBADZ, ekran_modul._POL_LISTA, timeout=5000
+        qtbot,
+        ekran_modul._POL_LISTA_WPISOW_ZBYCIA,
+        ekran_modul._POL_ZBADZ,
+        ekran_modul._POL_LISTA,
+        timeout=5000,
     ):
         ekran._przycisk_zbadz.click()
 
