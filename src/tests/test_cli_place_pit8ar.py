@@ -224,7 +224,7 @@ def test_cli_zbuduj_wydruk_pokazuje_wiersz_6_z_listy(tmp_path: Path, capsys, mon
     assert kod == 0
     wyjscie = capsys.readouterr().out
     assert "wiersz 6" in wyjscie
-    assert "razem: podatek 24 zł" in wyjscie
+    assert "razem: podatek 24.00 zł" in wyjscie
     assert wynik.read_bytes().startswith(b"<?xml")
 
 
@@ -261,7 +261,7 @@ def test_cli_zapisz_po_koncu_roku_zapisuje_plik_z_wierszem_17(tmp_path: Path, ca
 
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
-    assert "razem: podatek 24 zł, wynagrodzenie płatnika 0 zł, do przekazania 24 zł" in wyjscie
+    assert "razem: podatek 24.00 zł, wynagrodzenie płatnika 0 zł, do przekazania 24.00 zł" in wyjscie
     pliki = sorted((tmp_path / "biezace" / "2025" / "pit8ar").glob("*-PIT-8AR_2025.xml"))
     assert len(pliki) == 1
     xml = pliki[0].read_bytes()
@@ -269,7 +269,7 @@ def test_cli_zapisz_po_koncu_roku_zapisuje_plik_z_wierszem_17(tmp_path: Path, ca
     wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / "PIT-8AR(14)_v1-0E_schemat.xsd").waliduj(xml)
     assert wynik.ok, wynik.bledy
     assert _pola(xml)[204] == "24"  # wiersz 17, marzec
-    assert _pola(xml)[456] == "24"  # do przekazania, marzec
+    assert _pola(xml)[456] == "24.00"  # do przekazania, marzec
     # Dowód zapisu: wpis w dzienniku niesie rok, ścieżkę względną do katalogu głównego i SHA-256 bajtów.
     assert _wpisy_zapisu_pit8ar(tmp_path) == [
         {

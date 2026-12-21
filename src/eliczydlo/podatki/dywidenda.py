@@ -11,11 +11,13 @@ reguły wpisu z Kodeksu spółek handlowych i arytmetyka, z której korzysta us�
   Podstawę (zysk po pomniejszeniach z art. 195 § 1) wpisuje człowiek, program sprawdza
   tylko granicę.
 - DU/2026/1585 od 1.01.2027 zmienia art. 30a ust. 19a, czyli pomniejszenie z ust. 19 przy
-  zysku z ryczałtu od dochodów spółek. Stawka 19 % się nie zmienia. Spółka na ryczałcie
-  jest odrzucana w usłudze, bo to pomniejszenie program nie liczy.
+  zysku z ryczałtu od dochodów spółek. Stawka 19 % się nie zmienia. Pomniejszenie liczy usługa
+  z należnego ryczałtu podziału, a łączne pomniejszenie wspólnika z jednego podziału nie przekracza
+  tego, co należy się od całego podziału.
 
-Podatek liczy się od pełnej kwoty wypłaty i zaokrągla do pełnych złotych (Ordynacja
-podatkowa, art. 63 § 1), tak jak wiersz PIT-8AR w `podatki.pit8ar`.
+Podatek dywidendy liczy się od pełnej kwoty wypłaty i zaokrągla do pełnych złotych (Ordynacja
+podatkowa, art. 63 § 1). Odsetki od pożyczki (art. 30a ust. 1 pkt 1) zaokrągla się w górę do grosza
+(art. 63 § 1a), tak jak wiersze 14–16 w `podatki.pit8ar`.
 """
 
 from __future__ import annotations

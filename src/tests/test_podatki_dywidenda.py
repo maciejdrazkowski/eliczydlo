@@ -48,11 +48,26 @@ def test_pit_od_dywidendy_10000_zl_to_1900_zl():
     assert pit8ar.wiersz_pit8ar(przychod=Decimal("10000"), stawka=stawka).podatek == Decimal("1900")
 
 
-def test_pit_od_odsetek_zaokragla_do_pelnych_zlotych():
-    # 1 234,56 × 0,19 = 234,5664, czyli 235 zł (art. 63 § 1 Ordynacji podatkowej).
+@pytest.mark.parametrize(
+    ("przychod", "podatek"),
+    [
+        # Art. 63 § 1a Ordynacji podatkowej: podatek z pkt 1–3 zaokrąglany w górę do grosza.
+        ("1234.56", "234.57"),  # 234,5664
+        ("123.45", "23.46"),  # 23,4555
+        ("2.00", "0.38"),  # 0,38 bez reszty
+    ],
+)
+def test_pit_od_odsetek_zaokragla_w_gore_do_grosza(przychod, podatek):
     stawka = rejestr_regul.wartosc(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, date(2027, 3, 10))
     assert stawka == Decimal("0.19")
-    assert pit8ar.wiersz_pit8ar(przychod=Decimal("1234.56"), stawka=stawka).podatek == Decimal("235")
+    assert pit8ar.wiersz_pit8ar_grosze(przychod=Decimal(przychod), stawka=stawka).podatek == Decimal(podatek)
+    assert pit8ar.podatek_wiersza_grosze(pit8ar.WIERSZ_ODSETEK, Decimal(przychod), stawka) == int(Decimal(podatek) * 100)
+
+
+def test_wiersz_dywidendy_zaokragla_do_pelnych_zlotych():
+    # Dywidenda (pkt 4) zostaje w złotych: 1 234,56 × 0,19 = 234,5664, czyli 235 zł (art. 63 § 1 OP).
+    stawka = rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, date(2027, 3, 10))
+    assert pit8ar.podatek_wiersza_grosze(pit8ar.WIERSZ_DYWIDEND, Decimal("1234.56"), stawka) == 23500
 
 
 def test_termin_wplaty_to_20_dnia_nastepnego_miesiaca():

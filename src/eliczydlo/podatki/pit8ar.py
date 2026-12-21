@@ -2,30 +2,33 @@
 
 Moduł liczy podatek wiersza i składa XML z liczb, które policzyła i zapisała usługa
 (`uslugi.place`). Nie czyta bazy. Stawkę bierze wołający z rejestru reguł, bo to ona niesie
-podstawę prawną. Podatek zaokrąglany jest do pełnych złotych (art. 63 § 1 Ordynacji podatkowej),
-więc wszystkie kwoty w XML są całkowite. Plik przechodzi walidację XSD wzoru PRZED zwróceniem.
+podstawę prawną. Podatek wiersza 14–16 (art. 30a ust. 1 pkt 1–3 ustawy o PIT) zaokrąglany jest
+w górę do grosza (art. 63 § 1a Ordynacji podatkowej), a pozostałe wiersze do pełnych złotych
+(art. 63 § 1). Plik przechodzi walidację XSD wzoru PRZED zwróceniem.
 
 Program wypełnia tylko wiersze 6 i 14–17 wzoru. Wiersz 6 to ryczałt 12 % od należności z umów
 zlecenia i o dzieło do progu (art. 30 ust. 1 pkt 5a ustawy o PIT), a wiersze 14–17 to art. 30a
 ust. 1 pkt 1–4 (odsetki od pożyczek, odsetki i dyskonto od papierów wartościowych, odsetki od
-środków na rachunku, dywidendy). Pozostałe wiersze wzoru mają własne stawki i podstawy; dopóki
-ich nie ma w rejestrze reguł, wpis takiego wiersza jest odmową, a nie pustym polem.
+środków na rachunku, dywidendy). Wiersze 14 i 17 biorą kwotę z zapisanych odsetek i dywidend
+(`uslugi.dywidenda`), a nie z ręcznego wpisu. Pozostałe wiersze wzoru mają własne stawki i podstawy;
+dopóki ich nie ma w rejestrze reguł, wpis takiego wiersza jest odmową, a nie pustym polem.
 
 Pola formularza numerowane jak w XSD (`P_n`). Wiersz k ma 12 pól od `P_(10 + 12·(k-1))`, po
 jednym na miesiąc wypłaty:
-- wiersze 6 i 14–17: podatek wiersza za miesiąc,
-- wiersz 36: suma podatku wierszy 1–35 za miesiąc,
-- wiersz 37: wynagrodzenie płatnika z art. 28 Ordynacji podatkowej,
-- wiersz 38: podatek do przekazania (wiersz 36 minus wiersz 37), wymagany przez schemat,
+- wiersze 14–16: podatek wiersza za miesiąc, dziesiętny (XSD `TKwota2Nieujemna`),
+- wiersze 6 i 17: podatek wiersza za miesiąc, całkowity (XSD `TKwotaCNieujemna`),
+- wiersz 36: suma podatku wierszy 1–35 za miesiąc, dziesiętny,
+- wiersz 37: wynagrodzenie płatnika z art. 28 Ordynacji podatkowej, całkowite,
+- wiersz 38: podatek do przekazania (wiersz 36 minus wiersz 37), dziesiętny, wymagany przez schemat,
 - P_466: pomniejszenie z art. 26eb ustawy o PIT, wartość 2 (nie); program tej ulgi nie stosuje,
-- E (P_479–P_490): podatek do wpłaty, równy wierszowi 38.
+- E (P_479–P_490): podatek do wpłaty, równy wierszowi 38, dziesiętny.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import NoReturn
 
@@ -47,6 +50,12 @@ MIESIECY = 12
 WIERSZ_ZLECEN = 6
 #: Obsługiwane wiersze wzoru: 6 (art. 30 ust. 1 pkt 5a) i 14–17 (art. 30a ust. 1 pkt 1–4 ustawy o PIT).
 WIERSZE = (6, 14, 15, 16, 17)
+#: Wiersze z odsetek i dyskonta (art. 30a ust. 1 pkt 1–3): podatek w groszach. Pozostałe wiersze w złotych.
+WIERSZE_GROSZOWE = (14, 15, 16)
+#: Wiersz odsetek od pożyczek wspólnika (pkt 1) i wiersz dywidend oraz zaliczek (pkt 4). Kwoty biorą się
+#: z zapisów `uslugi.dywidenda`, nie z ręcznego wpisu.
+WIERSZ_ODSETEK = 14
+WIERSZ_DYWIDEND = 17
 WIERSZ_SUMY = 36
 WIERSZ_WYNAGRODZENIA = 37
 WIERSZ_DO_PRZEKAZANIA = 38
@@ -54,6 +63,7 @@ POLE_POMNIEJSZENIA = 466
 POLE_WPLATY_PIERWSZE = 479
 
 ZLOTO = Decimal("1")
+GROSZ = Decimal("0.01")
 
 _NAZWY_MIESIECY = (
     "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
@@ -62,19 +72,14 @@ _NAZWY_MIESIECY = (
 
 @dataclass(frozen=True)
 class WierszPit8ar:
-    """Przychód i zryczałtowany podatek za jeden wiersz PIT-8AR, w pełnych złotych."""
+    """Przychód i zryczałtowany podatek za jeden wiersz PIT-8AR."""
 
     przychod: Decimal
     stawka: Decimal
     podatek: Decimal
 
 
-def wiersz_pit8ar(przychod: Decimal, stawka: Decimal) -> WierszPit8ar:
-    """Wiersz PIT-8AR: podatek = przychód × stawka, zaokrąglony do pełnych złotych.
-
-    Przychód i stawka nieujemne; stawka większa niż 1 to błąd wpisu. Przykład:
-    przychód 126,32 zł, stawka 19 %: 126,32 × 0,19 = 24,0008, czyli 24 zł.
-    """
+def _sprawdz_wiersz(przychod: Decimal, stawka: Decimal) -> None:
     if przychod < 0:
         raise NieprawidloweDaneError(
             "Przychód w wierszu PIT-8AR jest ujemny.", kod="pit8ar.przychod"
@@ -83,8 +88,33 @@ def wiersz_pit8ar(przychod: Decimal, stawka: Decimal) -> WierszPit8ar:
         raise NieprawidloweDaneError(
             "Stawka zryczałtowanego podatku w PIT-8AR musi być z przedziału 0-1.", kod="pit8ar.stawka"
         )
+
+
+def wiersz_pit8ar(przychod: Decimal, stawka: Decimal) -> WierszPit8ar:
+    """Wiersz PIT-8AR w pełnych złotych: podatek = przychód × stawka, zaokrąglony (art. 63 § 1 OP).
+
+    Przychód i stawka nieujemne; stawka większa niż 1 to błąd wpisu. Przykład:
+    przychód 126,32 zł, stawka 19 %: 126,32 × 0,19 = 24,0008, czyli 24 zł.
+    """
+    _sprawdz_wiersz(przychod, stawka)
     podatek = (przychod * stawka).quantize(ZLOTO, rounding=ROUND_HALF_UP)
     return WierszPit8ar(przychod=przychod, stawka=stawka, podatek=podatek)
+
+
+def wiersz_pit8ar_grosze(przychod: Decimal, stawka: Decimal) -> WierszPit8ar:
+    """Wiersz z art. 30a ust. 1 pkt 1–3: podatek zaokrąglony w górę do grosza (art. 63 § 1a OP).
+
+    Przykład: odsetki 1 234,56 zł, stawka 19 %: 1 234,56 × 0,19 = 234,5664, czyli 234,57 zł.
+    """
+    _sprawdz_wiersz(przychod, stawka)
+    podatek = (przychod * stawka).quantize(GROSZ, rounding=ROUND_CEILING)
+    return WierszPit8ar(przychod=przychod, stawka=stawka, podatek=podatek)
+
+
+def podatek_wiersza_grosze(wiersz: int, przychod: Decimal, stawka: Decimal) -> int:
+    """Podatek wiersza w groszach, zaokrąglony wg przepisu tego wiersza (`WIERSZE_GROSZOWE`)."""
+    wynik = wiersz_pit8ar_grosze(przychod, stawka) if wiersz in WIERSZE_GROSZOWE else wiersz_pit8ar(przychod, stawka)
+    return int(wynik.podatek * 100)
 
 
 def odmowa_wystawienia(rodzaj: str, rok: int) -> NoReturn:
@@ -122,30 +152,48 @@ def _sprawdz(podatki: Mapping[int, Sequence[int]], wynagrodzenia: Sequence[int])
             raise PodatkiError(f"Wiersz {w}: podatek nie może być ujemny.", kod="podatki.pit8ar_kwota")
 
 
+def _kwota_gr(grosze: int) -> str:
+    """Kwota z dwoma miejscami po przecinku, jak w polu dziesiętnym XSD (`TKwota2Nieujemna`)."""
+    return f"{grosze // 100}.{grosze % 100:02d}"
+
+
+def _pole_zl(grosze: int, nazwa: str) -> str:
+    """Pole całkowite XSD (`TKwotaCNieujemna`). Grosze w nim to błąd zaokrąglenia, więc odmowa."""
+    if grosze % 100:
+        raise PodatkiError(
+            f"{nazwa}: kwota {_kwota_gr(grosze)} zł nie jest w całych złotych, a pole wymaga całych złotych.",
+            kod="podatki.pit8ar_kwota",
+        )
+    return str(grosze // 100)
+
+
 def wiersze_formularza(podatki: Mapping[int, Sequence[int]], wynagrodzenia: Sequence[int]) -> dict[int, str]:
     """Pola `P_n` z wartościami tekstowymi dla 12 miesięcy.
 
-    `podatki[wiersz][m]`: podatek wiersza za miesiąc m (zł, całkowity). `wynagrodzenia[m]`:
-    wynagrodzenie płatnika za miesiąc (zł). Wiersz 36 to suma wierszy 6 i 14–17, wiersz 38 to
-    wiersz 36 minus wynagrodzenie, a część E (podatek do wpłaty) równa się wierszowi 38."""
+    `podatki[wiersz][m]`: podatek wiersza za miesiąc m w groszach. `wynagrodzenia[m]`: wynagrodzenie
+    płatnika za miesiąc w pełnych złotych. Wiersz 36 to suma wierszy 6 i 14–17, wiersz 38 to wiersz 36
+    minus wynagrodzenie, a część E (podatek do wpłaty) równa się wierszowi 38."""
     _sprawdz(podatki, wynagrodzenia)
     pola: dict[int, str] = {}
     for m in range(1, MIESIECY + 1):
         suma = sum(podatki[w][m - 1] for w in WIERSZE)
         wynagrodzenie = wynagrodzenia[m - 1]
-        if not 0 <= wynagrodzenie <= suma:
+        if not 0 <= wynagrodzenie * 100 <= suma:
             raise PodatkiError(
                 f"Miesiąc {_NAZWY_MIESIECY[m - 1]}: wynagrodzenie płatnika musi mieścić się "
                 "między zerem a pobranym podatkiem tego miesiąca.",
                 kod="podatki.pit8ar_kwota",
             )
-        do_przekazania = suma - wynagrodzenie
+        do_przekazania = suma - wynagrodzenie * 100
         for w in WIERSZE:
-            pola[pole_wiersza(w, m)] = str(podatki[w][m - 1])
-        pola[pole_wiersza(WIERSZ_SUMY, m)] = str(suma)
+            kwota = podatki[w][m - 1]
+            pola[pole_wiersza(w, m)] = (
+                _kwota_gr(kwota) if w in WIERSZE_GROSZOWE else _pole_zl(kwota, f"wiersz {w}, miesiąc {m}")
+            )
+        pola[pole_wiersza(WIERSZ_SUMY, m)] = _kwota_gr(suma)
         pola[pole_wiersza(WIERSZ_WYNAGRODZENIA, m)] = str(wynagrodzenie)
-        pola[pole_wiersza(WIERSZ_DO_PRZEKAZANIA, m)] = str(do_przekazania)
-        pola[POLE_WPLATY_PIERWSZE + m - 1] = str(do_przekazania)
+        pola[pole_wiersza(WIERSZ_DO_PRZEKAZANIA, m)] = _kwota_gr(do_przekazania)
+        pola[POLE_WPLATY_PIERWSZE + m - 1] = _kwota_gr(do_przekazania)
     pola[POLE_POMNIEJSZENIA] = "2"
     return pola
 
@@ -161,6 +209,7 @@ def buduj_xml(
 ) -> bytes:
     """XML deklaracji PIT-8AR za `rok`, zwalidowany XSD PRZED zwróceniem.
 
+    `podatki` w groszach, `wynagrodzenia` w pełnych złotych (patrz `wiersze_formularza`).
     Deterministyczny: brak daty wytworzenia w schemacie, kolejność elementów stała. Cel
     złożenia 1 (złożenie); korekta (CelZlozenia 2) jest poza zakresem programu."""
     if rok < ROK_PIERWSZY:
@@ -246,14 +295,14 @@ def wydruk_kontrolny(rok: int, podatki: Mapping[int, Sequence[int]], wynagrodzen
         wynagrodzenie = wynagrodzenia[m]
         linie.append(
             f"{_NAZWY_MIESIECY[m]:<10}"
-            + "".join(f"{kwota:>8}  " for kwota in wiersze)
-            + f"{suma:>5}  {wynagrodzenie:>12}  {suma - wynagrodzenie:>12}"
+            + "".join(f"{_kwota_gr(kwota):>8}  " for kwota in wiersze)
+            + f"{_kwota_gr(suma):>8}  {wynagrodzenie:>12}  {_kwota_gr(suma - wynagrodzenie * 100):>12}"
         )
         razem_podatek += suma
         razem_wynagrodzenie += wynagrodzenie
     linie.append(
-        f"razem: podatek {razem_podatek} zł, wynagrodzenie płatnika {razem_wynagrodzenie} zł, "
-        f"do przekazania {razem_podatek - razem_wynagrodzenie} zł"
+        f"razem: podatek {_kwota_gr(razem_podatek)} zł, wynagrodzenie płatnika {razem_wynagrodzenie} zł, "
+        f"do przekazania {_kwota_gr(razem_podatek - razem_wynagrodzenie * 100)} zł"
     )
     linie.append(
         "Wynagrodzenie płatnika przysługuje tylko przy wpłacie w terminie (art. 28 § 1 Ordynacji "
@@ -265,13 +314,18 @@ def wydruk_kontrolny(rok: int, podatki: Mapping[int, Sequence[int]], wynagrodzen
 
 __all__ = [
     "PLIK_XSD",
+    "WIERSZ_ODSETEK",
+    "WIERSZ_DYWIDEND",
     "WIERSZ_ZLECEN",
     "WIERSZE",
+    "WIERSZE_GROSZOWE",
     "WierszPit8ar",
     "buduj_xml",
     "odmowa_wystawienia",
     "pole_wiersza",
+    "podatek_wiersza_grosze",
     "wiersz_pit8ar",
+    "wiersz_pit8ar_grosze",
     "wiersze_formularza",
     "wydruk_kontrolny",
 ]
