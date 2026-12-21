@@ -42,6 +42,7 @@ __all__ = [
     "odlicz_strate",
     "odpowiedz",
     "odpowiedzi",
+    "usun_odliczenie_straty",
     "wydruk_kontrolny",
     "zapisz_strate",
 ]
@@ -162,9 +163,11 @@ def zapisz_strate(
                     f"Strata za {rok_powstania} pochodzi z zamkniętego zeznania i nie jest edytowana ręcznie.",
                     kod="podatki.cit_strata_zamknieta",
                 )
-            if any(True for _ in conn.execute("SELECT 1 FROM cit_odliczenie_straty WHERE strata_id = ?", (wiersz[0],))):
+            lata = _lata_odliczen(conn, int(wiersz[0]))
+            if lata:
                 raise PodatkiError(
-                    f"Strata za {rok_powstania} ma już odliczenia; zmiana kwoty wymaga ich wcześniejszego usunięcia.",
+                    f"Strata za {rok_powstania} ma już odliczenia za lata {_lista_lat(lata)}; zmiana kwoty wymaga ich "
+                    f"wcześniejszego usunięcia: {_polecenie_usuniecia(rok_powstania, lata)}.",
                     kod="podatki.cit_strata_ma_odliczenia",
                 )
         conn.execute(
@@ -221,6 +224,65 @@ def odlicz_strate(
                 "jednorazowe": jednorazowe,
             },
         )
+
+
+def usun_odliczenie_straty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+    rok: int,
+) -> None:
+    """Usuwa odliczenie straty CIT za `rok` (okno, strona, CLI).
+
+    Strata z odliczeniem nie zmienia się i nie znika, dopóki odliczenie nie zostanie usunięte. Usunięcie
+    niczego nie przelicza: limity z art. 7 ust. 5 po usunięciu tylko się luzują, więc pozostałe odliczenia
+    zostają."""
+    uslugi_cit.wymagaj_cit(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        strata = conn.execute("SELECT id FROM cit_strata WHERE rok_powstania = ?", (rok_powstania,)).fetchone()
+        if strata is None:
+            raise PodatkiError(f"Brak straty za {rok_powstania}.", kod="podatki.cit_strata_brak")
+        odliczenie = conn.execute(
+            "SELECT id, kwota_grosze, jednorazowe FROM cit_odliczenie_straty WHERE strata_id = ? AND rok = ?",
+            (int(strata[0]), rok),
+        ).fetchone()
+        if odliczenie is None:
+            raise PodatkiError(
+                f"Za {rok} nie ma odliczenia straty za {rok_powstania}.", kod="podatki.cit_odliczenie_brak"
+            )
+        conn.execute("DELETE FROM cit_odliczenie_straty WHERE id = ?", (int(odliczenie[0]),))
+        dziennik.zapisz(
+            conn,
+            operacja="cit_strata_odliczenie_usuniete",
+            encja="cit_odliczenie_straty",
+            dane_przed={
+                "rok_powstania": rok_powstania,
+                "rok": rok,
+                "kwota": f"{Decimal(int(odliczenie[1])) / 100:.2f}",
+                "jednorazowe": bool(odliczenie[2]),
+            },
+        )
+
+
+def _lata_odliczen(conn: sqlite3.Connection, strata_id: int) -> list[int]:
+    return [
+        int(wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT rok FROM cit_odliczenie_straty WHERE strata_id = ? ORDER BY rok", (strata_id,)
+        ).fetchall()
+    ]
+
+
+def _lista_lat(lata: list[int]) -> str:
+    return ", ".join(str(rok) for rok in lata)
+
+
+def _polecenie_usuniecia(rok_powstania: int, lata: list[int]) -> str:
+    return "; ".join(
+        f"`cit cit8 strata usun-odliczenie --rok-powstania {rok_powstania} --rok {rok}`" for rok in lata
+    )
 
 
 def _kwota(tekst: str, nazwa: str) -> Decimal:
@@ -480,10 +542,11 @@ def _uzgodnij_strate_zamknietego_roku(
         return
     strata_id, kwota_stara, zrodlo = int(wiersz[0]), int(wiersz[1]), str(wiersz[2])
     if zrodlo == "zamkniety_rok" and kwota_nowa != kwota_stara:
-        if any(True for _ in conn.execute("SELECT 1 FROM cit_odliczenie_straty WHERE strata_id = ?", (strata_id,))):
+        lata = _lata_odliczen(conn, strata_id)
+        if lata:
             raise PodatkiError(
-                f"Strata za {rok} ma już odliczenia; zmiana wyniku z zamkniętego zeznania wymaga ich "
-                "wcześniejszego usunięcia.",
+                f"Strata za {rok} ma już odliczenia za lata {_lista_lat(lata)}; zmiana wyniku z zamkniętego "
+                f"zeznania wymaga ich wcześniejszego usunięcia: {_polecenie_usuniecia(rok, lata)}.",
                 kod="podatki.cit_strata_ma_odliczenia",
             )
         if kwota_nowa is None:

@@ -25,7 +25,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
-from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku, wykonaj_lub_409
@@ -670,6 +670,36 @@ def odlicz_strate_cit8_strona(
             return {"tekst": f"Zapisano odliczenie straty z {rok_straty} za {rok_zeznania} rok."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odlicz", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
+
+
+@router.post("/cit/cit8/usun-odliczenie")
+def usun_odliczenie_straty_cit8_strona(
+    request: Request,
+    rok_powstania: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Usuwa odliczenie straty CIT za rok zeznania. Ta sama funkcja co `cit cit8 strata usun-odliczenie`."""
+    rok_zeznania = _rok_cit8(rok)
+    rok_straty = _rok_cit8(rok_powstania)
+    sprawdz_potwierdzenie(potwierdzenie, f"USUŃ ODLICZENIE CIT ZA {rok_zeznania}")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_odliczenie_straty_cit8(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: usunięcie odliczenia straty CIT z {rok_straty} za {rok_zeznania}"),
+                rok_powstania=rok_straty,
+                rok=rok_zeznania,
+            )
+            return {"tekst": f"Usunięto odliczenie straty z {rok_straty} za {rok_zeznania} rok."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_odliczenie", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 

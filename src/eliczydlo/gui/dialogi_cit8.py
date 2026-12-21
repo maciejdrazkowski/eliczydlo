@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu
+from eliczydlo.gui.dialogi import PowlokaEkranu, potwierdz_nieodwracalne
 from eliczydlo.gui.pliki_zdalne import opis_pliku
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.cit8 import Cit8Wynik
 
@@ -38,6 +39,7 @@ _POL_ODCZYT = "cit8_odczyt"
 _POL_PLIK = "cit8_plik"
 _POL_STRATA = "cit8_strata"
 _POL_ODLICZENIE = "cit8_odliczenie"
+_POL_USUNIECIE_ODLICZENIA = "cit8_usuniecie_odliczenia"
 
 _ZDANIE_PUSTE = "Wybierz rok zeznania, potem pytanie i odpowiedź."
 
@@ -92,6 +94,7 @@ class PanelCit8(QGroupBox):
             f"(zamiast do {rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, dzis)}% straty)"
         )
         self._przycisk_odliczenie = QPushButton("Zapisz odliczenie za rok zeznania")
+        self._przycisk_usun_odliczenie = QPushButton("Usuń odliczenie za rok zeznania")
 
         self._komunikat = QLabel(_ZDANIE_PUSTE)
         self._odczyt = QPlainTextEdit()
@@ -127,6 +130,7 @@ class PanelCit8(QGroupBox):
         uklad_odliczenie.addWidget(self._kwota_odliczenia, 1)
         uklad_odliczenie.addWidget(self._jednorazowe)
         uklad_odliczenie.addWidget(self._przycisk_odliczenie)
+        uklad_odliczenie.addWidget(self._przycisk_usun_odliczenie)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_rok)
@@ -143,8 +147,16 @@ class PanelCit8(QGroupBox):
         self._przycisk_plik.clicked.connect(self._zapisz_plik)
         self._przycisk_strata.clicked.connect(self._zapisz_strate)
         self._przycisk_odliczenie.clicked.connect(self._zapisz_odliczenie)
+        self._przycisk_usun_odliczenie.clicked.connect(self._usun_odliczenie)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for id_polecenia in (_POL_ODPOWIEDZ, _POL_ODCZYT, _POL_PLIK, _POL_STRATA, _POL_ODLICZENIE):
+        for id_polecenia in (
+            _POL_ODPOWIEDZ,
+            _POL_ODCZYT,
+            _POL_PLIK,
+            _POL_STRATA,
+            _POL_ODLICZENIE,
+            _POL_USUNIECIE_ODLICZENIA,
+        ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
 
     def _rok_zeznania(self) -> int | None:
@@ -223,8 +235,37 @@ class PanelCit8(QGroupBox):
             opis=f"Odliczenie straty CIT z {rok_powstania} za {rok}",
         )
 
+    def _usun_odliczenie(self) -> None:
+        rok = self._rok_zeznania()
+        rok_powstania = _rok_z(self._strata_odliczenia)
+        if rok is None or rok_powstania is None:
+            self._komunikat.setText("Najpierw wybierz rok zeznania i rok powstania straty.")
+            return
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Usunąć odliczenie straty z {rok_powstania} za {rok}?",
+            "Strata wraca do kwoty pozostałej do odliczenia. Zeznanie za ten rok trzeba wyeksportować ponownie.",
+            "Program usunie wpis odliczenia z bazy.",
+        ):
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUNIECIE_ODLICZENIA,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_odliczenie_straty_cit8),
+            rok_powstania=rok_powstania,
+            rok=rok,
+            opis=f"Usunięcie odliczenia straty CIT z {rok_powstania} za {rok}",
+        )
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_ODPOWIEDZ, _POL_ODCZYT, _POL_PLIK, _POL_STRATA, _POL_ODLICZENIE):
+        if id_polecenia not in (
+            _POL_ODPOWIEDZ,
+            _POL_ODCZYT,
+            _POL_PLIK,
+            _POL_STRATA,
+            _POL_ODLICZENIE,
+            _POL_USUNIECIE_ODLICZENIA,
+        ):
             return
         if not self._kontekst.przyjmij(id_polecenia):
             return
@@ -241,6 +282,8 @@ class PanelCit8(QGroupBox):
             self._komunikat.setText("Strata zapisana.")
         elif id_polecenia == _POL_ODLICZENIE:
             self._komunikat.setText("Odliczenie straty zapisane.")
+        elif id_polecenia == _POL_USUNIECIE_ODLICZENIA:
+            self._komunikat.setText("Odliczenie straty usunięte.")
         else:
             assert isinstance(wynik, Cit8Wynik)
             self._komunikat.setText("Plik zapisany i zwalidowany schematem XSD. Plik do urzędu wysyła właściciel sam.")

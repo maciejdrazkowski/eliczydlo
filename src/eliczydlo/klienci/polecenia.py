@@ -9599,6 +9599,20 @@ def odlicz_strate_cit8(
     )
 
 
+def usun_odliczenie_straty_cit8(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+    rok: int,
+) -> None:
+    """Usunięcie odliczenia straty CIT za `rok` (okno, strona, CLI): ta sama funkcja, co `cit cit8 strata usun-odliczenie`."""
+    uslugi_cit8.usun_odliczenie_straty(
+        cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania, rok=rok
+    )
+
+
 ETYKIETY_ODPOWIEDZI_CIT8 = uslugi_cit8.ETYKIETY_ODPOWIEDZI
 
 

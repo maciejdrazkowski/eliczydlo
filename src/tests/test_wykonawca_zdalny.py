@@ -501,6 +501,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "zamknij_probe_jpk_odrzucona",
         "rozstrzygnij_probe_ksef_recznie",
         "usun_odliczenie_straty",
+        "usun_odliczenie_straty_cit8",
         "usun_strate",
         "zasiej_plan_kont",
         "stornuj_dekret",

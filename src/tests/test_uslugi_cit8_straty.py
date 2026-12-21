@@ -286,3 +286,51 @@ def test_wpis_czlowieka_rozny_od_ksiag_odmawia(spolka):
         _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
     assert blad.value.kod == "podatki.cit_strata_niezgodna"
     assert _straty(conn) == [(2026, 10000000, "wpis_czlowieka")]
+
+
+def test_poprawka_ksiag_po_odliczeniu_wskazuje_usuniecie_i_po_nim_przechodzi(spolka):
+    """Zysk po poprawce ksiąg, a odliczenie już wpisane: odmowa podaje polecenie usunięcia, po usunięciu eksport przechodzi."""
+    conn, cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="10000,00")
+    with pytest.raises(PodatkiError) as blad:
+        _uzgodnij(conn, na_dzien=date(2027, 4, 2), dochod="5000")
+    assert blad.value.kod == "podatki.cit_strata_ma_odliczenia"
+    assert "cit cit8 strata usun-odliczenie --rok-powstania 2026 --rok 2027" in str(blad.value)
+    assert _liczba_odliczen(conn) == 1
+
+    uslugi_cit8.usun_odliczenie_straty(
+        cfg, conn, kontekst=kontekst_testowy("usunięcie odliczenia CIT"), rok_powstania=2026, rok=2027
+    )
+    assert _liczba_odliczen(conn) == 0
+    _uzgodnij(conn, na_dzien=date(2027, 4, 2), dochod="5000")
+    assert _straty(conn) == []
+
+
+def test_usuniecie_odliczenia_bez_wiersza_odmowa(spolka):
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2026, "100000,00")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.usun_odliczenie_straty(
+            cfg, conn, kontekst=kontekst_testowy("usunięcie"), rok_powstania=2026, rok=2027
+        )
+    assert blad.value.kod == "podatki.cit_odliczenie_brak"
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.usun_odliczenie_straty(
+            cfg, conn, kontekst=kontekst_testowy("usunięcie"), rok_powstania=2025, rok=2027
+        )
+    assert blad.value.kod == "podatki.cit_strata_brak"
+
+
+def test_zmiana_wpisanej_straty_podaje_lata_odliczen_do_usuniecia(spolka):
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2023, "100000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2024, kwota="50000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2025, kwota="20000,00")
+    with pytest.raises(PodatkiError) as blad:
+        _zapisz(conn, cfg, 2023, "80000,00")
+    assert blad.value.kod == "podatki.cit_strata_ma_odliczenia"
+    assert "za lata 2024, 2025" in str(blad.value)
+    assert "--rok-powstania 2023 --rok 2024" in str(blad.value)
+    assert "--rok-powstania 2023 --rok 2025" in str(blad.value)
+    assert _liczba_odliczen(conn) == 2

@@ -2700,8 +2700,18 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                 )
                 print(
                     f"Odliczenie straty z {args.rok_powstania} za {args.rok} zapisane "
-                    f"({'jednorazowe' if args.jednorazowe else 'do ' + rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, date(args.rok, 1, 1)) + '% straty'})."
+                    f"({'jednorazowe' if args.jednorazowe else 'do ' + rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, date(args.rok, 1, 1)) + '% straty'}))."
                 )
+                return 0
+            if args.cit8_strata_polecenie == "usun-odliczenie":
+                polecenia.usun_odliczenie_straty_cit8(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "cit8 strata usun-odliczenie"),
+                    rok_powstania=args.rok_powstania,
+                    rok=args.rok,
+                )
+                print(f"Odliczenie straty z {args.rok_powstania} za {args.rok} usunięte.")
                 return 0
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -15256,6 +15266,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit8_strata_odlicz.add_argument("--rok", type=int, required=True)
     cit8_strata_odlicz.add_argument("--kwota", required=True)
     cit8_strata_odlicz.add_argument("--jednorazowe", action="store_true")
+    cit8_strata_usun = cit8_strata_sub.add_parser(
+        "usun-odliczenie", help="usuwa odliczenie straty CIT za rok (błędne albo po poprawce ksiąg)"
+    )
+    cit8_strata_usun.add_argument("--rok-powstania", type=int, required=True)
+    cit8_strata_usun.add_argument("--rok", type=int, required=True)
 
     vat_spolki_parser = subparsers.add_parser(
         "vat-spolki",
