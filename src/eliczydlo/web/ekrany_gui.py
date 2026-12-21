@@ -40,7 +40,9 @@ TOR_SPOLKA_CYWILNA = "sp_cywilna"
 #: Testy w `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika.py`.
 # "5d": PIT-4R i PIT-11 (E5d): okno i strona, testy w `test_gui_deklaracje_place.py`
 #: i `web/test_web_deklaracje_place.py`.
-ETAPY = ("1e", "2", "3", "4", "5", "5b", "5c", "5d", "5e", "w3")
+# "2b": usuwanie wpisu obniżenia z art. 108d na oknie i stronie (kontynuacja etapu 2). Adapter i CLI są, ekranu
+#: jeszcze nie ma, więc etap jest otwarty.
+ETAPY = ("1e", "2", "2b", "3", "4", "5", "5b", "5c", "5d", "5e", "w3")
 
 #: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
 # stronie; test egzekwuje to dla każdego etapu z tego zbioru (ekran

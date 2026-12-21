@@ -9520,6 +9520,18 @@ def dodaj_obnizenie_zobowiazania_vat(
     )
 
 
+def usun_obnizenie_zobowiazania_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    obnizenie_id: int,
+    kontekst: Kontekst,
+) -> None:
+    """Usuwa wpis obniżenia z art. 108d (pomyłka w okresie, stopie albo kwocie). Ta sama usługa co
+    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku."""
+    uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
+
+
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:
     try:
         return int(tekst)
