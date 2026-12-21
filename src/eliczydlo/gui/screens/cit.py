@@ -528,7 +528,7 @@ class EkranCit(QWidget):
         self._potwierdzenie_zle_dlugi.toggled.connect(self._ustaw_stan_zle_dlugi)
         self._pole_koszt_zle_dlugi = QLineEdit()
         self._pole_koszt_zle_dlugi.setPlaceholderText(
-            "koszt z faktury zakupu, np. 1000,00 (dla dłużnika; puste dla należności)"
+            "koszt z faktury zakupu w złotych, np. 1000,00 (dla dłużnika; puste dla należności)"
         )
         self._przycisk_zle_dlugi = QPushButton("Ujmij korektę z art. 18f")
         self._przycisk_zle_dlugi.setEnabled(False)

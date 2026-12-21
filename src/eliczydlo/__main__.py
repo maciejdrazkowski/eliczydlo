@@ -15186,8 +15186,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_zle_dlugi_ujmij.add_argument(
         "--koszt", default=None, metavar="KWOTA",
         help=(
-            "zobowiązanie: kwota z faktury zakupu zaliczona do kosztów (od 0,01 do bazy kosztowej, czyli "
-            "brutto minus VAT odliczony); wymagana dla dłużnika, zakazana dla należności i etapu rozliczenia"
+            "zobowiązanie: kwota w złotych z faktury zakupu zaliczona do kosztów (od 0,01 do bazy kosztowej "
+            "w złotych, czyli brutto minus VAT odliczony; faktura w walucie przelicza się kursem z dekretu); "
+            "wymagana dla dłużnika, zakazana dla należności i etapu rozliczenia"
         ),
     )
 

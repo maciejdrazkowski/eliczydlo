@@ -393,14 +393,16 @@ _GROSZ = Decimal("0.01")
 
 
 def _baza_kosztowa_zobowiazania(conn: sqlite3.Connection, rozrachunek_id: int) -> tuple[Decimal, Decimal]:
-    """Brutto faktury zakupu rozrachunku i jego baza kosztowa: brutto minus VAT naliczony odliczony.
+    """Brutto faktury zakupu rozrachunku i jego baza kosztowa w złotych: brutto minus VAT naliczony odliczony.
 
     Zobowiązanie wchodzi do kosztów bez VAT naliczonego, który podatnik odliczył (art. 12 ust. 4 pkt 9
     wyłącza go z przychodów i kosztów). Gdy VAT był kosztem, baza to brutto. Faktura spoza zakupów
-    albo brak wpisu w rejestrze VAT to odmowa."""
+    albo brak wpisu w rejestrze VAT to odmowa. Faktura w walucie obcej przelicza się na złote jak dekret
+    (kurs z `dekret_kurs_waluty`, ta sama funkcja), więc baza zgadza się z księgami."""
     wiersz = conn.execute(
         """
-        SELECT f.netto, f.vat, f.brutto, rv.prawo_do_odliczenia, rv.proporcja_odliczenia
+        SELECT f.waluta, f.netto, f.vat, f.brutto, rv.prawo_do_odliczenia, rv.proporcja_odliczenia,
+               k.kurs, k.netto_waluty, k.vat_waluty
           FROM rozrachunek AS r
           JOIN zapis AS z ON z.id = r.zapis_id
           JOIN dekret AS d
@@ -410,30 +412,43 @@ def _baza_kosztowa_zobowiazania(conn: sqlite3.Connection, rozrachunek_id: int) -
           JOIN dokument AS dok ON dok.id = d.dokument_id AND dok.encja_typ = 'faktura_zakupu'
           JOIN faktura_zakupu AS f ON f.id = dok.encja_id
           LEFT JOIN rejestr_vat_zakup AS rv ON rv.faktura_zakupu_id = f.id
+          LEFT JOIN dekret_kurs_waluty AS k ON k.dekret_id = d.id
          WHERE r.id = ?
          ORDER BY d.id DESC
          LIMIT 1
         """,
         (rozrachunek_id,),
     ).fetchone()
-    if wiersz is None or wiersz[3] is None:
+    if wiersz is None or wiersz[4] is None:
         raise NieprawidloweDaneError(
             f"Nie da się ustalić, która część zobowiązania rozrachunku {rozrachunek_id} jest kosztem: "
             "brak faktury zakupu z dekretem i wpisu w rejestrze VAT. Zadekretuj fakturę zakupu, a potem "
             "wpisz ulgę.",
             kod="cit.zly_dlug_koszt_brak",
         )
-    netto, vat, brutto = Decimal(wiersz[0]), Decimal(wiersz[1]), Decimal(wiersz[2])
+    if str(wiersz[0]) == "PLN":
+        vat = Decimal(str(wiersz[2]))
+        brutto = Decimal(str(wiersz[3]))
+    elif wiersz[6] is None:
+        raise NieprawidloweDaneError(
+            f"Faktura rozrachunku {rozrachunek_id} jest w walucie {wiersz[0]}, a dekret nie ma kursu, więc nie da "
+            "się przeliczyć jej na złote. Zadekretuj fakturę zakupu z kursem, a potem wpisz ulgę.",
+            kod="cit.zly_dlug_kurs_brak",
+        )
+    else:
+        kurs = Decimal(str(wiersz[6]))
+        vat = nbp.przelicz_na_zlote(Decimal(str(wiersz[8])), kurs)
+        brutto = nbp.przelicz_na_zlote(Decimal(str(wiersz[7])), kurs) + vat
     if brutto <= 0:
         raise NieprawidloweDaneError(
             f"Faktura rozrachunku {rozrachunek_id} ma kwotę brutto {brutto}; nie ma od czego liczyć proporcji.",
             kod="cit.zly_dlug_koszt_brutto",
         )
-    prawo = str(wiersz[3])
+    prawo = str(wiersz[4])
     if prawo == "pelne":
         vat_odliczony = vat
     elif prawo == "czesciowe":
-        vat_odliczony = vat * Decimal(str(wiersz[4]))
+        vat_odliczony = vat * Decimal(str(wiersz[5]))
     else:
         vat_odliczony = Decimal(0)
     return brutto, (brutto - vat_odliczony).quantize(_GROSZ, rounding=ROUND_HALF_UP)
@@ -444,15 +459,17 @@ def _kwota_kosztowa_zle_dlugu(
 ) -> Decimal:
     """Część niezapłaconego salda brutto, która jest kosztem zobowiązania (art. 18f ust. 1 pkt 2 CIT).
 
-    Część kosztową wpisuje człowiek: kwota z całej faktury zakupu zaliczona do kosztów, od 0,01 do bazy
-    kosztowej. Program nie zgaduje udziału kosztowego: reprezentacja, 25 % wydatków na auto i nadwyżka nad
-    limit nie są kosztem, a nieodliczony VAT bywa. Proporcja to salda do brutto faktury, więc saldo złożone
-    z kosztem 600,00 zł z faktury 1230,00 zł (baza 1000,00 zł) daje 615 × 600 / 1230 = 300,00 zł."""
+    Część kosztową wpisuje człowiek w złotych: kwota z całej faktury zakupu zaliczona do kosztów, od 0,01
+    do bazy kosztowej w złotych. Program nie zgaduje udziału kosztowego: reprezentacja, 25 % wydatków na
+    auto i nadwyżka nad limit nie są kosztem, a nieodliczony VAT bywa. Proporcja to salda do brutto faktury
+    (w złotych), więc saldo złożone z kosztem 600,00 zł z faktury 1230,00 zł (baza 1000,00 zł) daje
+    615 × 600 / 1230 = 300,00 zł."""
     brutto, baza = _baza_kosztowa_zobowiazania(conn, rozrachunek_id)
     if koszt_tekst is None:
         raise NieprawidloweDaneError(
-            f"Podaj, jaka kwota faktury zakupu rozrachunku {rozrachunek_id} jest kosztem uzyskania przychodów, "
-            f"od 0,01 do {baza} zł. Gdy cała kwota bez VAT odliczonego jest kosztem, wpisz {baza}.",
+            f"Podaj w złotych, jaka część faktury zakupu rozrachunku {rozrachunek_id} jest kosztem uzyskania "
+            f"przychodów, od 0,01 do {baza} zł (brutto w złotych minus VAT odliczony). Gdy cała baza jest kosztem, "
+            f"wpisz {baza}.",
             kod="cit.zly_dlug_koszt_nie_podano",
         )
     koszt = parsuj_kwote(koszt_tekst)

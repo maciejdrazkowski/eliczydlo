@@ -25,6 +25,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -62,19 +63,24 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection, int]:
     conn.close()
 
 
-def _faktura_zakupu(conn: sqlite3.Connection) -> int:
-    """Faktura zakupu w złotych, netto 1000,00 i VAT 230,00 (jak w testach dekretacji zakupu)."""
+def _faktura_zakupu(
+    conn: sqlite3.Connection, *, waluta: str = "PLN", kurs_nbp: str | None = None, tabela_nbp: str | None = None
+) -> int:
+    """Faktura zakupu netto 1000,00 i VAT 230,00 w walucie `waluta` (domyślnie złote, jak w testach dekretacji).
+
+    Dla waluty obcej kwoty są w tej walucie, a kurs z faktury wygrywa przy dekretacji w dniu wystawienia."""
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
+            kurs_nbp, tabela_nbp
         ) VALUES ('KSEF-18F', 'FZ 18F/2027', '1111111111', 'Dostawca sp. j.', ?,
-                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'hash-18f')
+                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', ?, 'zakup.xml', 'hash-18f', ?, ?)
         """,
         (NIP_TESTOWY, _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(),
-         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat()),
+         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(), waluta, kurs_nbp, tabela_nbp),
     )
     faktura_id = int(cur.lastrowid or 0)
     conn.execute(
@@ -88,9 +94,12 @@ def _faktura_zakupu(conn: sqlite3.Connection) -> int:
     return faktura_id
 
 
-def _zadekretuj(cfg: Konfiguracja, conn: sqlite3.Connection) -> int:
+def _zadekretuj(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, waluta: str = "PLN", kurs_nbp: str | None = None,
+    tabela_nbp: str | None = None,
+) -> int:
     """Dekret zakupu z rozrachunkiem z terminem; zwraca id rozrachunku."""
-    faktura_id = _faktura_zakupu(conn)
+    faktura_id = _faktura_zakupu(conn, waluta=waluta, kurs_nbp=kurs_nbp, tabela_nbp=tabela_nbp)
     wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
         conn,
@@ -298,6 +307,25 @@ def test_vat_nieodliczony_wchodzi_do_bazy_kosztowej(spolka) -> None:
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1230,01")
     assert blad.value.kod == "cit.zly_dlug_koszt_zakres"
+
+
+def test_koszt_w_zlotych_z_faktury_w_walucie_liczy_baze_po_kursie_dekretu(spolka) -> None:
+    """Faktura 1000,00 EUR netto i 230,00 EUR VAT, kurs 4,3000 z faktury, VAT odliczony.
+
+    Ręcznie w złotych: netto 4300,00 zł, VAT 989,00 zł, brutto 5289,00 zł, baza kosztowa 4300,00 zł
+    (5289 − 989). Koszt wpisywany w złotych: całe saldo 5289,00 zł i koszt 860,00 zł daje 860,00 zł;
+    połowa salda 2644,50 zł i ten sam koszt daje 2644,50 × 860 / 5289 = 430,00 zł. Koszt 4300,01 zł
+    ponad bazę odmawia z bazą podaną w złotych, a nie w euro."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn, waluta="EUR", kurs_nbp="4,3000", tabela_nbp="173/A/NBP/2027")
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).kwota == Decimal("5289.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("5289.00"), "860,00") == Decimal("860.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("2644.50"), "860") == Decimal("430.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("5289.00"), "4300") == Decimal("4300.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("5289.00"), "4300,01")
+    assert blad.value.kod == "cit.zly_dlug_koszt_zakres"
+    assert "4300.00 zł" in str(blad.value)
 
 
 def test_brak_faktury_zakupu_odmowa_zamiast_zgadywania(spolka) -> None:
