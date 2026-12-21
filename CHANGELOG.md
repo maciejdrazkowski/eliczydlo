@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Zasiłek wypadkowy 314 na liście ZUS (RSA) liczy się za 31. dzień miesiąca, jak zasiłki z ubezpieczenia chorobowego: art. 7 ustawy wypadkowej stosuje odpowiednio przepisy ustawy zasiłkowej, w tym art. 11 ust. 4. Limit 30 dni blokował też 31 dni dla 311, 312, 313, 319 i 327 w bazie (migracja 0267).
 - Ekwiwalent za niewykorzystany urlop (`place lista ekwiwalent`, okno i strona): podstawa to miesięczne wynagrodzenie z § 15-17, a nie suma 12 miesięcy, która dawąa wynik 12 razy za wysoki. Wpisy sprzed poprawki (migracja 0267) nie mają podstawy: robocza lista odmawia pozycji, póki płatnik nie wpisze ekwiwalentu ponownie, a zatwierdzona zostaje bez zmian.
 - Ekwiwalent za niewykorzystany urlop (`place lista ekwiwalent`, okno i strona): współczynnik z § 19 liczy dni robocze po odjęciu świąt przypadających w sobotę, bo art. 130 § 2 Kodeksu pracy obniża wymiar czasu pracy o 8 godzin za każde święto w dzień inny niż niedziela. Dla 2026 r. wychodzi 251 dni zamiast 253, więc ekwiwalent za dzień jest wyższy. Zatwierdzone listy zostają bez zmian.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.

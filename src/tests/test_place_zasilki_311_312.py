@@ -774,6 +774,28 @@ def test_313_przyczyna_ciaza_100_procent(tmp_path, conn, kontekst):
     )
 
 
+def test_314_grudzien_31_dni_zapisuje_sie_art_7_ustawy_wypadkowej(tmp_path, conn, kontekst):
+    # Art. 7 ustawy wypadkowej: wysokość i wypłata 314 jak w ustawie zasiłkowej, więc 31. dzień miesiąca to dzień
+    # zasiłkowy (art. 11 ust. 4). Podstawa 4314,50 (12 list po 5000,00 brutto, listopad 2026 zatwierdzony przed grudniem).
+    # 100 %: 4314,50 × 31 / 30 = 4458,3167 → 4458,32. Limit 30 dni przed poprawką dałby 4314,50.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="314",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-31",
+        ),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "4458.32")
+
+
 def test_313_przyczyna_brak_80_procent(tmp_path, conn, kontekst):
     # 4314,50 × 10 × 0,80 / 30 = 1150,5333 → 1150,53.
     cfg = _cfg(tmp_path)

@@ -14,7 +14,8 @@ jednolity tekst Dz.U. 2026 poz. 854):
 - art. 11 ust. 1 i 2: miesięczny zasiłek chorobowy wynosi 80 % podstawy,
   a 100 % w wymienionych przypadkach (ciąża, pobranie komórek, wypadek w drodze);
 - art. 11 ust. 4 i 5: zasiłek przysługuje za każdy dzień, także za 31. dzień miesiąca
-  (kody 311, 312, 313, 319, 327); miesiąc w rozumieniu okresów miesięcznych to 30 dni;
+  (kody 311, 312, 313, 319, 327); miesiąc w rozumieniu okresów miesięcznych to 30 dni. Kod 314 ma ten sam
+  limit 31 dni przez art. 7 ustawy wypadkowej, bo jej wysokość i wypłatę ustala się odpowiednio według ustawy zasiłkowej;
 - art. 36 ust. 1 i 3: podstawa to przeciętne miesięczne wynagrodzenie za 12
   miesięcy kalendarzowych przed miesiącem niezdolności; za jeden dzień
   jedna trzydziesta tej podstawy;
@@ -71,6 +72,9 @@ PRZYCZYNY_ART_11_2: dict[str, str] = {
 
 #: Kody RSA z ubezpieczenia chorobowego (załącznik nr 24, Dz.U. 2026 poz. 518, część XI): DRA V.01 i V.02.
 KODY_Z_UBEZPIECZENIA_CHOROBOWEGO = ("311", "312", "313", "319", "327")
+#: Kody liczone za każdy dzień miesiąca kalendarzowego (do 31 dni): z ubezpieczenia chorobowego (art. 11 ust. 4)
+#: i wypadkowy 314, bo art. 7 ustawy wypadkowej stosuje do niego odpowiednio przepisy ustawy zasiłkowej.
+KODY_ZA_KAZDY_DZIEN_MIESIACA = (*KODY_Z_UBEZPIECZENIA_CHOROBOWEGO, "314")
 #: Warianty wysokości zasiłku macierzyńskiego: `standard` (art. 31 ust. 1 i 2) albo `art_30a` (ust. 3).
 WARIANTY_MACIERZYNSKIE = ("standard", "art_30a")
 #: Przypadki art. 31, których program nie liczy (311, 319, 327). Zgłoszony przypadek to odmowa.
@@ -201,8 +205,9 @@ def podstawa_wymiaru(
 
 def maks_dni_w_miesiacu(kod_swiadczenia: str, *, na_dzien: date) -> int:
     """Najwięcej dni zasiłkowych w miesiącu kalendarzowym: 31 dla zasiłków z ubezpieczenia chorobowego
-    (art. 11 ust. 4), a dla pozostałych kodów miesiąc zasiłkowy z rejestru (30 dni, art. 11 ust. 5)."""
-    if kod_swiadczenia in KODY_Z_UBEZPIECZENIA_CHOROBOWEGO:
+    i wypadkowego (art. 11 ust. 4 i art. 7 ustawy wypadkowej), a dla pozostałych kodów miesiąc zasiłkowy
+    z rejestru (30 dni, art. 11 ust. 5)."""
+    if kod_swiadczenia in KODY_ZA_KAZDY_DZIEN_MIESIACA:
         return DNI_W_MIESIACU_KALENDARZOWYM
     return _liczba(rejestr_regul.ZASILEK_DNI_MIESIACA_ZASILKOWEGO, na_dzien)
 
