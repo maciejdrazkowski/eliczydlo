@@ -15,14 +15,23 @@ usługa.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
+from typing import TypeVar
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, inne_zrodla_umowy, opcje_kup, opis_wymiaru
+from eliczydlo.uslugi.place import (
+    PODPOWIEDZ_ZRODLA_STOPY,
+    StopaWypadkowa,
+    UmowaPlacowa,
+    inne_zrodla_umowy,
+    opcje_kup,
+    opis_wymiaru,
+)
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import koniec_miesiaca_okna, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -126,8 +135,64 @@ def _tak_nie_z_formularza(wartosc: str) -> bool | None:
     return {"tak": True, "nie": False}.get(wartosc)
 
 
+T = TypeVar("T", UmowaPlacowa, StopaWypadkowa)
+
+
+def _wybrana(pozycje: Sequence[T], wybor: str, nazwa: str) -> T | None:
+    """Pozycja z wyboru po id. Pusty wybór to brak korekty; nieznane id to 404, nie zgadywanie."""
+    if not wybor:
+        return None
+    for poz in pozycje:
+        if str(poz.id) == wybor:
+            return poz
+    raise HTTPException(status_code=404, detail=f"Nie ma takiej pozycji ({nazwa} nr {wybor}).")
+
+
+def _formularz_korekty_umowy(u: UmowaPlacowa) -> dict[str, str]:
+    """Obecne wartości umowy w polach korekty. Te same reguły co okno (`_SkorygujUmoweDialog`),
+    żeby korekta bez zmian zapisała to samo, co jest w kartotece."""
+
+    def tak_nie(wartosc: bool | None) -> str:
+        return "" if wartosc is None else "tak" if wartosc else "nie"
+
+    return {
+        "id": str(u.id),
+        "osoba": f"{u.imie} {u.nazwisko}, PESEL {u.pesel_zamaskowany}",
+        "obowiazuje_od": u.obowiazuje_od.isoformat(),
+        "obowiazuje_do": u.obowiazuje_do.isoformat() if u.obowiazuje_do else "",
+        "rodzaj": u.rodzaj,
+        "odplatnosc": "tak" if u.wynagradzany else "nie",
+        "kod_tytulu": u.kod_tytulu or "",
+        "kup": u.kup,
+        "zarzad_inny_platnik": tak_nie(u.zarzad_inny_platnik),
+        "dzielo_na_rzecz_pracodawcy": tak_nie(u.dzielo_na_rzecz_pracodawcy),
+        "pit2": "tak" if u.pit2 else "nie",
+        "pit2_platnikow": str(u.pit2_platnikow),
+        "wniosek_31c": "tak" if u.wniosek_31c else "nie",
+        "ppk": u.ppk,
+        "ppk_rezygnacja": u.ppk_rezygnacja.isoformat() if u.ppk_rezygnacja else "",
+        "wymiar_etatu": u.wymiar_etatu or "",
+        "chorobowe": "tak" if "chorobowe" in u.zakres and u.rodzaj == "umowa_zlecenia" else "",
+        "oswiadczenie": u.oswiadczenie or "",
+        "oswiadczenie_data": u.oswiadczenie_data.isoformat() if u.oswiadczenie_data else "",
+    }
+
+
+def _formularz_korekty_stopy(s: StopaWypadkowa) -> dict[str, str]:
+    """Obecne wartości stopy w polach korekty (jak `_DodajStopeDialog` w oknie: przecinek w stopie)."""
+    return {
+        "id": str(s.id),
+        "obowiazuje_od": s.obowiazuje_od.isoformat(),
+        "obowiazuje_do": s.obowiazuje_do.isoformat() if s.obowiazuje_do else "",
+        "stopa": s.stopa.replace(".", ","),
+        "podstawa": s.podstawa,
+    }
+
+
 @router.get(EKRAN.sciezka)
-def kartoteka_placowa(request: Request) -> Response:
+def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str = "") -> Response:
+    """Strona z kartoteką. `skoryguj` i `skoryguj_stope` (id z listy) wypełniają formularze korekty
+    obecnymi wartościami z serwera, tak jak okno po wyborze pozycji."""
     with otworz(request, EKRAN) as kon:
         umowy = polecenia.lista_umow_placowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: umowy")
@@ -192,11 +257,15 @@ def kartoteka_placowa(request: Request) -> Response:
             ("Umów otwartych", str(len(otwarte))),
             ("Stóp wypadkowych", str(len(stopy))),
         )
+    umowa_do_korekty = _wybrana(umowy, skoryguj, "umowa")
+    stopa_do_korekty = _wybrana(stopy, skoryguj_stope, "stopa")
     return strona_ekranu(
         request,
         kon,
         "kartoteka_placowa/lista.html",
         {
+            "wartosci_umowy": None if umowa_do_korekty is None else _formularz_korekty_umowy(umowa_do_korekty),
+            "wartosci_stopy": None if stopa_do_korekty is None else _formularz_korekty_stopy(stopa_do_korekty),
             "kolumny_umow": KOLUMNY_UMOW,
             "wiersze_umow": wiersze_umow,
             "kolumny_stop": KOLUMNY_STOP,

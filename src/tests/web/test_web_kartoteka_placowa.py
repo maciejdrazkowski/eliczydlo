@@ -175,6 +175,80 @@ def test_stopa_bez_zrodla_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika") == []
 
 
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_formularz_korekty_umowy_pokazuje_obecne_wartosci_i_korekta_ich_nie_kasuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Zlecenie z dobrowolnym chorobowym, końcem 2026-12-31 i PIT-2 u dwóch płatników. Formularz korekty
+    po wyborze umowy pokazuje te wartości (jak okno). Korekta wysłana z nimi nie kasuje końca, liczby
+    płatników ani chorobowego; pusty formularz kasowałby je cicho."""
+    _umowa(
+        klient, csrf_sesji, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="",
+        obowiazuje_do="2026-12-31", pit2_platnikow="2", dobrowolne_chorobowe="1",
+    )
+    umowa_id = _id_umowy(ustawienia)
+
+    html = klient.get(f"{URL}?skoryguj={umowa_id}").text
+
+    assert f'<option value="{umowa_id}" selected>' in html
+    assert f'<input type="hidden" name="umowa_id" value="{umowa_id}">' in html
+    assert 'name="obowiazuje_do" value="2026-12-31"' in html
+    assert '<option value="2" selected>' in html
+    assert 'name="dobrowolne_chorobowe" value="1" checked' in html
+
+    odp = klient.post(
+        f"{URL}/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "skoryguj-wartosci",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "umowa_zlecenia",
+            "odplatnosc": "tak",
+            "kod_tytulu": "041100",
+            "kup": "procent20",
+            "pit2": "tak",
+            "pit2_platnikow": "2",
+            "wniosek_31c": "nie",
+            "ppk": "nie_uczestniczy",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-12-31",
+            "dobrowolne_chorobowe": "1",
+        },
+    )
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do, pit2_platnikow FROM umowa_placowa") == [("2026-12-31", 2)]
+    assert ("chorobowe",) in wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_umowy")
+
+
+@pokrywa_mutacje("skoryguj_stope_wypadkowa")
+def test_formularz_korekty_stopy_pokazuje_obecne_wartosci(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{URL}/stopa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-pokaz",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "stopa": "1,67",
+            "podstawa": "art. 28 ust. 1 ustawy wypadkowej",
+        },
+    )
+    stopa_id = int(wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika")[0][0])
+
+    html = klient.get(f"{URL}?skoryguj_stope={stopa_id}").text
+
+    assert f'<option value="{stopa_id}" selected>' in html
+    assert f'<input type="hidden" name="stopa_id" value="{stopa_id}">' in html
+    assert 'name="obowiazuje_od" value="2026-01-01"' in html
+    assert 'name="obowiazuje_do" value="2026-06-30"' in html
+    assert 'name="stopa" value="1,67"' in html
+    assert 'name="podstawa" value="art. 28 ust. 1 ustawy wypadkowej"' in html
+
+
+def test_wybor_nieistniejacej_umowy_do_korekty_to_404(klient, konto, csrf_sesji, ustawienia):
+    assert klient.get(f"{URL}?skoryguj=999999").status_code == 404
+
+
 def _zasiej_zlozenie_dra(ustawienia) -> None:
     """Wpis złożenia DRA za 2026-01 w rejestrze (tabela `zlozenie`), zatwierdzony."""
     from eliczydlo.klienci import sesja as sesja_bazy
