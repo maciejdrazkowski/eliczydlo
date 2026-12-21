@@ -65,12 +65,12 @@ def plik_config(tmp_path: Path) -> Path:
     return wynik.plik_config
 
 
-def _zgloszenie(conn) -> None:
+def _zgloszenie(conn, data: date = date(2026, 12, 1)) -> None:
     uslugi_oss.zarejestruj_ioss(
         conn,
         kontekst=_kontekst(),
         numer_im="IM123456789K",
-        data_zgloszenia=date(2026, 12, 1),
+        data_zgloszenia=data,
         posrednik_numer_im=None,
     )
 
@@ -189,12 +189,13 @@ def _dane_ioss(
     zrodlo: str | None = "test: DE 19 %",
     waluta: str = "EUR",
     kurs: str | None = "4.25",
+    data: date = date(2027, 3, 10),
 ):
     oss = OssPozycja(rodzaj, None if stawka is None else Decimal(stawka), zrodlo)
     return _dane(
         pozycje=(_pozycja("np I", oss=oss),),
         nabywca_kod="DE",
-        data=date(2027, 3, 10),
+        data=data,
         waluta=waluta,
         kurs=None if kurs is None else Decimal(kurs),
         cena=Decimal(cena),
@@ -247,6 +248,17 @@ def test_przesylka_160_euro_odmowa_przed_numerem_z_komunikatem_progu(cfg_i_baza)
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="160"))
     assert blad.value.kod == "ioss.prog"
     assert "150 euro" in str(blad.value)
+
+
+def test_sprzedaz_przed_dniem_zgloszenia_odmowa_a_w_dniu_zgloszenia_przechodzi(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn, data=date(2027, 3, 1))
+    # 28.02.2027 to dzień przed zgłoszeniem od 1.03.2027: numer IM jeszcze nie obowiązywał.
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", data=date(2027, 2, 28)))
+    assert blad.value.kod == "ioss.przed_zgloszeniem"
+    # W dniu zgłoszenia (1.03.2027) sprzedaż już mieści się w procedurze.
+    sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", data=date(2027, 3, 1)))
 
 
 def test_wyrob_akcyzowy_odmowa(cfg_i_baza):

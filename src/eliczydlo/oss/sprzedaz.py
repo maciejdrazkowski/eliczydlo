@@ -375,11 +375,20 @@ def _sprawdz_ioss(
                 "ustawy o VAT). Rozlicz tę sprzedaż poza procedurą.",
                 kod="ioss.akcyza",
             )
-    if zgloszenie_ioss(conn) is None:
+    zgloszenie = zgloszenie_ioss(conn)
+    if zgloszenie is None:
         raise OssError(
             "Brak zgłoszenia IOSS: sprzedaży w procedurze importu nie wystawia się bez numeru IM "
             "(art. 138e ustawy o VAT). Zgłoś IOSS poleceniem `oss ioss-zgloszenie`.",
             kod="ioss.brak_zgloszenia",
+        )
+    if dane.data_sprzedazy < zgloszenie.data_zgloszenia:
+        # Numer IM obowiązuje od dnia zgłoszenia; wcześniejsza sprzedaż nie ma podstawy w procedurze.
+        raise OssError(
+            f"Sprzedaż z {dane.data_sprzedazy.isoformat()} jest przed zgłoszeniem IOSS od "
+            f"{zgloszenie.data_zgloszenia.isoformat()}: numer IM wtedy nie obowiązywał. "
+            "Rozlicz tę sprzedaż poza procedurą importu.",
+            kod="ioss.przed_zgloszeniem",
         )
     if dane.waluta == "EUR":
         # Próg 150 euro jest w euro (art. 138a pkt 2): netto porównuje się z nim wprost, bez kursu.
