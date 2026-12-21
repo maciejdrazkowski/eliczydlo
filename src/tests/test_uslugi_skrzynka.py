@@ -720,7 +720,7 @@ def test_awaria_i_niedostepnosc_pozycja_otwarta_oraz_po_terminie(cfg, conn):
     rusza od dnia zakończenia przyczyny z komunikatu MF (art. 106ne
     ust. 1 i 4 ustawy o VAT), którego program nie zna, więc prosi o datę
     zamiast milczeć (przemilczony obowiązek to kara z art. 106ni
-    ust. 1 pkt 3 od 1.01.2027). Z datą zakończenia: awaria z 10.08.2026
+    ust. 1 pkt 3 od 1.01.2028). Z datą zakończenia: awaria z 10.08.2026
     (poniedziałek) ma termin w SIÓDMYM dniu roboczym, czyli 19.08.2026
     (11-14.08 to wtorek-piątek, 15-16.08 weekend, 17-19.08 to
     poniedziałek-środa), a 29.08.2026 jest już po nim; niedostępność

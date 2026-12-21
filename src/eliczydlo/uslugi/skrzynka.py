@@ -2471,8 +2471,9 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 
 
 def _koszt_zaksiegowany_z_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
-    """Koszt, który KPiR zaksięgował z faktury zakupu: suma kolumn 12–15 wszystkich wpisów
-    (także korekt kosztu). Brak wpisu daje None, bo wtedy program nie zna kosztu i nie podaje kwoty."""
+    """Koszt, który KPiR zaksięgował z faktury zakupu: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
+    faktury. Korekta zakupu ma własny wpis pod własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy
+    program nie zna kosztu i nie podaje kwoty."""
     wiersze = conn.execute(
         "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
         "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
@@ -2577,8 +2578,9 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             elif koszt_zaksiegowany is None:
                 tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
                 opis_kwoty = (
-                    "Program nie zna kosztu zaksięgowanego z tej faktury (brak wpisu w KPiR), "
-                    "więc nie podaje kwoty korekty."
+                    "Program nie zna kosztu zaksięgowanego z tej faktury: czyta go tylko z KPiR, a wpisu tam nie ma. "
+                    "Spółka prowadząca księgi nie ma KPiR, więc jej koszt trzeba wziąć z dekretu w księgach. "
+                    "Program nie podaje kwoty korekty."
                 )
                 naprawa_koszt = (
                     f"Zmniejsz koszt zaksięgowany z tej faktury o część zapłaconą poza MPP w miesiącu {miesiac}. "
@@ -2609,7 +2611,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                         f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
                         f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata, brutto), waluta)} z "
                         f"{_kwota_z_waluty(brutto, waluta)} brutto, więc wyłączona część kosztu to "
-                        f"{formatuj_kwote(czesc)} zł."
+                        f"{formatuj_kwote(czesc)} zł. Koszt nie obejmuje korekt zakupu, które program księguje osobno."
                     )
                     naprawa_koszt = (
                         f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(czesc)} zł w miesiącu {miesiac}. "

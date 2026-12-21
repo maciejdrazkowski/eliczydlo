@@ -171,6 +171,7 @@ def test_zwykly_przelew_faktura_sprzed_2027_dodaje_koszt_w_miesiacu_zaplaty(conn
     assert "20000,00" in koszt[0].zdanie
     assert not _kwota_w_tekscie(koszt[0].zdanie, "4600,00")
     assert "01.2027" in koszt[0].zdanie
+    assert "Koszt nie obejmuje korekt zakupu" in koszt[0].zdanie
 
 
 def test_platnosc_w_grudniu_2026_nie_ma_sankcji_ale_koszt_tak(conn, tmp_path):
@@ -285,6 +286,7 @@ def test_koszt_bez_wpisu_w_kpir_daje_pozycje_bez_kwoty(conn, tmp_path):
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert koszt[0].tytul.endswith("koszt do zmniejszenia")
     assert "nie podaje kwoty" in koszt[0].zdanie
+    assert "z dekretu w księgach" in koszt[0].zdanie
 
 
 def test_zaplata_w_mpp_nie_daje_pozycji(conn, tmp_path):
