@@ -64,6 +64,7 @@ from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -469,6 +470,7 @@ def wystaw(
         )
     probe = replace(probe, metoda_kasowa=metoda_kasowa)
     _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
+    oss_sprzedaz.sprawdz_sprzedaz(conn, probe)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)
     )
@@ -686,8 +688,9 @@ def wystaw(
                 """
                 INSERT INTO pozycja_faktury_sprzedazy (
                     faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed,
+                    oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     szkic.id,
@@ -702,6 +705,11 @@ def wystaw(
                     str(pozycja.wartosc_brutto(dane.data_sprzedazy)),
                     1 if pozycja.zalacznik_15 else 0,
                     1 if pozycja.stan_przed else 0,
+                    None if pozycja.oss is None else pozycja.oss.rodzaj,
+                    None
+                    if pozycja.oss is None or pozycja.oss.stawka_panstwa is None
+                    else str(pozycja.oss.stawka_panstwa),
+                    None if pozycja.oss is None else pozycja.oss.zrodlo,
                 ),
             )
         zapisz_wpis_z_plikiem(

@@ -35,5 +35,16 @@
       <label><input type="radio" name="zal15_{{ w.id }}" value="tak"{% if w.zalacznik_15 == "tak" %} checked{% endif %}><span>Tak</span></label>
     </div>
   </fieldset>
+  <fieldset class="pole pole-oss">
+    <legend>Procedura OSS (sprzedaż do konsumenta z UE)</legend>
+    <label for="oss-rodzaj-{{ w.id }}">Rodzaj sprzedaży</label>
+    <select id="oss-rodzaj-{{ w.id }}" name="poz_oss_rodzaj">
+      {% for r in rodzaje_oss %}<option value="{{ r.wartosc }}"{% if r.wartosc == w.oss_rodzaj %} selected{% endif %}>{{ r.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="oss-stawka-{{ w.id }}">Stawka VAT państwa konsumenta (%)</label>
+    <input type="text" id="oss-stawka-{{ w.id }}" name="poz_oss_stawka_panstwa" value="{{ w.oss_stawka_panstwa }}" inputmode="decimal" placeholder="np. 19">
+    <label for="oss-zrodlo-{{ w.id }}">Źródło stawki</label>
+    <input type="text" id="oss-zrodlo-{{ w.id }}" name="poz_oss_zrodlo_stawki" value="{{ w.oss_zrodlo_stawki }}" placeholder="np. adres publikacji stawki">
+  </fieldset>
   <button type="submit" name="usun" value="{{ w.id }}" class="duch usun-pozycje" formaction="/faktury-sprzedaz/nowa/usun-pozycje" formnovalidate hx-get="/faktury-sprzedaz/nowa/pozycja/usun" hx-target="#pozycja-{{ w.id }}" hx-swap="outerHTML" aria-label="Usuń pozycję {{ w.numer }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#usun"/></svg>Usuń</button>
 </div>

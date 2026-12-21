@@ -165,6 +165,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.ksiegi.model:OkresObrotowy",
     "eliczydlo.ksiegi.zamkniecie:WynikZamknieciaOkresu",
     "eliczydlo.kursy.nbp:WynikKursu",
+    "eliczydlo.oss.model:OssPozycja",
     "eliczydlo.podatki.maly_podatnik:KursMalego",
     "eliczydlo.podatki.ordynacja:Interpretacja",
     "eliczydlo.podatki.ordynacja:Mdr",
