@@ -197,6 +197,9 @@ def faktury_zakup(request: Request) -> Response:
             if kpir
             else ()
         )
+        # Odczyty RR idą przed wyjściem z `with`: `otworz` zamyka połączenie na jego końcu.
+        rr_faktury = _rr_faktury(kon, rok) if kpir else []
+        rr_rolnicy = _rr_rolnicy(kon) if kpir else []
     return strona_ekranu(
         request,
         kon,
@@ -222,8 +225,8 @@ def faktury_zakup(request: Request) -> Response:
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
             "propozycje_regul": [_wiersz_propozycji_reguly(p) for p in propozycje_regul],
             "token_regula": operacje.nowy_token(),
-            "rr_faktury": _rr_faktury(kon, rok) if kpir else [],
-            "rr_rolnicy": _rr_rolnicy(kon) if kpir else [],
+            "rr_faktury": rr_faktury,
+            "rr_rolnicy": rr_rolnicy,
             "token_rr_rolnik": operacje.nowy_token(),
             "token_rr_wystaw": operacje.nowy_token(),
             "tak_nie": _TAK_NIE,
