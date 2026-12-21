@@ -85,9 +85,13 @@ class PrzyjmijSrodekDialog(QDialog):
         limit_a = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, dzis)
         limit_b = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, dzis)
         limit_c = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, dzis)
+        limit_c_przed_2026 = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026, dzis)
         self._kategoria.addItem(f"lit. a: elektryczny lub wodorowy, {limit_a} zł", "a")
         self._kategoria.addItem(f"lit. b: CO2 poniżej 50 g/km, {limit_b} zł", "b")
-        self._kategoria.addItem(f"lit. c: CO2 od 50 g/km, {limit_c} zł", "c")
+        self._kategoria.addItem(
+            f"lit. c: CO2 od 50 g/km, {limit_c} zł (wprowadzony przed 1.01.2026: {limit_c_przed_2026} zł)",
+            "c",
+        )
         self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
         self._uprawnienie = QCheckBox(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"

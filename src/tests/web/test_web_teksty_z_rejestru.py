@@ -61,6 +61,17 @@ def test_srodki_trwale_pokazuje_limit_kategorii_z_rejestru(
     assert "225 000 zł" not in odp.text
 
 
+def test_srodki_trwale_pokazuje_limit_lit_c_przed_2026_z_rejestru(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Samochód wprowadzony przed 1.01.2026 ma w lit. c dotychczasowy limit (art. 30 ustawy z 2.12.2021).
+    _podmien(monkeypatch, rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026, Decimal("160000"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/srodki-trwale")
+    assert odp.status_code == 200
+    assert "wprowadzony przed 1.01.2026: 160 000 zł" in odp.text
+
+
 def test_korekty_vat_pokazuja_okresy_i_progi_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
     # Art. 91 ust. 2 i 7c, art. 89a ust. 1a: 11 lat dla nieruchomości, próg 16 000 zł, 100 dni.
     _podmien(monkeypatch, rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI, Decimal("11"))
