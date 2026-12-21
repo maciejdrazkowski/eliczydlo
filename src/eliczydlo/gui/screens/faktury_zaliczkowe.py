@@ -27,6 +27,7 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 
 _POL_WYSTAW = "faktury_zaliczkowe_wystaw"
 
@@ -163,8 +164,14 @@ class EkranFakturyZaliczkowej(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        self._przycisk_wystaw.setEnabled(True)
-        self._komunikat.setText("Dokument wystawiony.")
+        zastrzezenie = zastrzezenie_po_wysylce(wynik)
+        # Dokument jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.
+        self._przycisk_wystaw.setEnabled(zastrzezenie is None)
+        if zastrzezenie is None:
+            self._komunikat.setText("Dokument wystawiony.")
+            return
+        self._komunikat.setText("Dokument jest w KSeF, ale zapis nie jest pełny. Nie wystawiaj go ponownie.")
+        QMessageBox.warning(self, "Dokument w KSeF: zapis niedokończony", zastrzezenie)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._przycisk_wystaw.setEnabled(True)

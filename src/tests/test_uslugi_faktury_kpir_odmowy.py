@@ -296,6 +296,17 @@ def test_odmowa_kpir_po_wysylce_wraca_wynikiem_a_rejestr_vat_zostaje(conn, cfg, 
     assert braki[0].brak_kpir is True and braki[0].brak_rejestru_vat is False
 
 
+def test_zastrzezenie_po_wysylce_laczy_odmowe_i_niedokonczenie():
+    """Okna i strona czytają zastrzeżenie jedną funkcją: odmowa KPiR i niedokończony zapis idą razem,
+    a wynik bez obu nie budzi żadnego ostrzeżenia. Spółka nie ma `odmowa_kpir`, więc brak pola nie jest błędem."""
+    from types import SimpleNamespace
+
+    assert uslugi_faktury.zastrzezenie_po_wysylce(SimpleNamespace(odmowa_kpir=None, nie_dokonczono=None)) is None
+    assert uslugi_faktury.zastrzezenie_po_wysylce(SimpleNamespace(nie_dokonczono=None)) is None
+    assert uslugi_faktury.zastrzezenie_po_wysylce(SimpleNamespace(odmowa_kpir="A", nie_dokonczono="B")) == "A\n\nB"
+    assert uslugi_faktury.zastrzezenie_po_wysylce(SimpleNamespace(odmowa_kpir=None, nie_dokonczono="B")) == "B"
+
+
 def _wysylki_faktur(zapytania: list[str]) -> list[str]:
     """Wysyłki faktury do KSeF: `POST .../sessions/online/{ref}/invoices`, bez odczytów statusu."""
     return [z for z in zapytania if z.startswith("POST") and z.endswith("/invoices")]

@@ -23,10 +23,13 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from PySide6.QtWidgets import QMessageBox
+
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 
 _POL_KORYGUJ = "faktury_korekty_koryguj"
 
@@ -113,8 +116,14 @@ class EkranFakturyKorekty(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        self._przycisk_koryguj.setEnabled(True)
-        self._komunikat.setText("Korekta wystawiona.")
+        zastrzezenie = zastrzezenie_po_wysylce(wynik)
+        # Korekta jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.
+        self._przycisk_koryguj.setEnabled(zastrzezenie is None)
+        if zastrzezenie is None:
+            self._komunikat.setText("Korekta wystawiona.")
+            return
+        self._komunikat.setText("Korekta jest w KSeF, ale zapis nie jest pełny. Nie wysyłaj jej ponownie.")
+        QMessageBox.warning(self, "Korekta w KSeF: zapis niedokończony", zastrzezenie)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._przycisk_koryguj.setEnabled(True)

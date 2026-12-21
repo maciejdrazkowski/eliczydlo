@@ -216,6 +216,20 @@ def _zapisz_odmowe_kpir(conn: sqlite3.Connection, operacja: str, faktura_id: int
     )
 
 
+def zastrzezenie_po_wysylce(wynik: object) -> str | None:
+    """Zdania dla właściciela, gdy faktura JEST w KSeF, a wpis KPiR albo zapis po wysyłce nie jest pełny.
+
+    Wynik niesie to w `odmowa_kpir` (KPiR) i `nie_dokonczono` (pozostałe kroki). Spółka nie ma pola
+    `odmowa_kpir`, stąd `getattr`. `None`, gdy zapis jest kompletny. Okna czytają to jedną funkcją
+    i po takim wyniku nie włączają ponownego wystawienia: numer KSeF jest już zajęty."""
+    czesci = [
+        tekst
+        for tekst in (getattr(wynik, "odmowa_kpir", None), getattr(wynik, "nie_dokonczono", None))
+        if tekst
+    ]
+    return "\n\n".join(czesci) or None
+
+
 def nie_dokonczono_po_wysylce(
     conn: sqlite3.Connection,
     *,

@@ -114,7 +114,7 @@ from eliczydlo.klienci.formularze_faktury import (
     sprzedawca_z_konfiguracji,
 )
 from eliczydlo.oss.model import OssPozycja
-from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_SZKIC = "kreator_szkic"
@@ -1316,13 +1316,10 @@ class KreatorFakturyDialog(QDialog):
                 "Faktura wystawiona: termin wystawienia",
                 "\n\n".join(wystawienie.ostrzezenia_terminu),
             )
-        # Spółka dekretuje zamiast księgować w KPiR, więc jej wynik nie ma tego pola.
-        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.odmowa_kpir:
-            QMessageBox.warning(
-                self,
-                "Faktura w KSeF: wpisu w KPiR nie ma",
-                wynik.odmowa_kpir,
-            )
+        # Faktura jest już w KSeF: zastrzeżenie zamyka kreator i nie wraca do „Wystaw fakturę” (C097#1).
+        zastrzezenie = zastrzezenie_po_wysylce(wynik)
+        if zastrzezenie is not None:
+            QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", zastrzezenie)
         if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
             QMessageBox.warning(
                 self,
