@@ -2594,7 +2594,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 )
             elif koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0:
                 # Środek z zerowym kosztem w KPiR: KPiR zeruje koszt tylko dla środka powyżej progu (kpir/model.py),
-                # bo reprezentację odrzucono wyżej. Koszt idzie wtedy przez odpisy, których program nie liczy.
+                # bo reprezentację odrzucono wyżej. Koszt idzie wtedy przez odpisy, które program księguje w pełnej kwocie.
                 tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: część odpisów do wyłączenia"
                 opis_kwoty = (
                     "Faktura jest środkiem trwałym albo WNiP, więc jej koszt idzie przez odpisy amortyzacyjne "
