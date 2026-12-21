@@ -516,3 +516,21 @@ def test_jpk_v7k_brak_klucza_jpk_odmawia_przed_wysylka(tmp_path, capsys, monkeyp
     assert kod == 1
     assert wywolania == []
     assert "srodowisko_domyslne" in capsys.readouterr().out
+
+
+def test_jpk_v7k_odwrotna_konfiguracja_bez_flag_idzie_na_jpk_a_nie_ksef(tmp_path, capsys, monkeypatch):
+    """C154#11: [ksef]=test, [jpk]=prod, bez `--srodowisko`: wysyłka idzie na środowisko
+    z [jpk] (prod), bez odmowy, bez uwagi o teście i bez śladu jednorazowego."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="prod")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09")
+
+    assert kod == 0
+    assert wywolania == ["prod"]
+    wydruk = capsys.readouterr().out
+    assert "ODMOWA" not in wydruk
+    assert uslugi_jpk.UWAGA_SRODOWISKO_TEST not in wydruk
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
