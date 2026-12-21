@@ -119,6 +119,11 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
     ("czesciowe", "częściowe (proporcja)"),
     ("brak", "brak prawa do odliczenia"),
 )
+#: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
+_ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (
+    (None, "z przepisu (czynny: pełne, zwolniony: brak)"),
+    *_ODLICZENIA,
+)
 
 
 class PobierzZKSeFDialog(QDialog):
@@ -236,7 +241,7 @@ class ZaksiegujZakupDialog(QDialog):
         self._combo_kolumna.setCurrentIndex(3)  # domyślnie '15' — pozostałe wydatki
 
         self._combo_odliczenie = QComboBox()
-        for kod, etykieta in _ODLICZENIA:
+        for kod, etykieta in _ODLICZENIA_ZAKUPU:
             self._combo_odliczenie.addItem(etykieta, kod)
 
         self._pole_proporcja = QLineEdit()

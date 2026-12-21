@@ -23,6 +23,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -40,6 +41,24 @@ def scenariusz(cfg_conn):
     return cfg, conn
 
 
+def _zaksieguj_zakup_zwolniony(
+    cfg, conn, *, numer: str, wplyw: str, netto: str, vat: str, odliczenie: str | None = None
+) -> int:
+    """Zakup z okresu zwolnienia księgowany usługą KPiR, tak jak robi to właściciel. Prawo
+    bierze się z przepisu (bez `odliczenie`) albo z jawnego wyboru, a rejestr wpisuje usługa."""
+    faktura_id = _zakup(conn, numer=numer, wplyw=wplyw, netto=netto, vat=vat, w_rejestrze=False)
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(f"zakup {numer}"),
+        miesiac=wplyw[:7],
+        kolumna_kosztu="15",
+        odliczenie=odliczenie,
+    )
+    return faktura_id
+
+
 def _wpisy_korekty(conn, miesiac: str):
     return conn.execute(
         "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
@@ -50,7 +69,7 @@ def _wpisy_korekty(conn, miesiac: str):
 
 def test_wyzwalacz_liczy_vat_z_decyzji_w_miesiacu_utraty(scenariusz):
     cfg, conn = scenariusz
-    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
 
     korekta = uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026)
@@ -69,7 +88,7 @@ def test_bez_decyzji_nie_ma_korekty(scenariusz):
 
 def test_korekta_bez_kosztow_w_miesiacu_daje_caly_vat_jako_przychod(scenariusz):
     cfg, conn = scenariusz
-    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
 
     wynik = uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
@@ -89,7 +108,7 @@ def test_korekta_bez_kosztow_w_miesiacu_daje_caly_vat_jako_przychod(scenariusz):
 
 def test_korekta_zmniejsza_koszty_miesiaca_do_zera_a_nadwyzke_daje_do_przychodu(scenariusz):
     cfg, conn = scenariusz
-    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
     z4 = _zakup(conn, numer="F/Z4", wplyw="2026-09-05", netto="100.00", vat="23.00")
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
@@ -117,7 +136,7 @@ def test_korekta_zmniejsza_koszty_miesiaca_do_zera_a_nadwyzke_daje_do_przychodu(
 
 def test_drugi_wpis_korekty_za_ten_miesiac_odmawia(scenariusz):
     cfg, conn = scenariusz
-    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
     uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
         cfg, conn, kontekst=kontekst_testowy("korekta VAT"), rok=2026
@@ -143,3 +162,75 @@ def test_bez_decyzji_korekta_odmawia_bez_wpisu(scenariusz):
 
     assert blad.value.kod == "kpir.brak_vat_do_korekty"
     assert _wpisy_korekty(conn, "2026-09") == []
+
+
+def test_zakup_zwolnionego_domyslnie_idzie_brutto_do_kosztu_i_po_decyzji_wraca_do_p48(scenariusz):
+    """Przypadek z werdyktu C207#1 przez pełną ścieżkę księgowania, liczby ręcznie. Zakup z marca,
+    netto 500,00 zł + VAT 115,00 zł, bez jawnego wyboru: firma zwolniona nie odlicza, więc kol. 15 =
+    615,00 zł. Utrata 05.08, decyzja o związku, korekta we wrześniu: przychód 115,00 zł, redukcja
+    0,00 zł, netto zakupu w koszcie zostaje 500,00 zł. P_48 sierpnia: Z2 460,00 + Z3 230,00 z
+    `_scenariusz_utraty` oraz Z0 115,00 = 805,00 zł."""
+    cfg, conn = scenariusz
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+
+    prawo = conn.execute(
+        "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (z0,)
+    ).fetchone()[0]
+    assert prawo == "brak"
+    kol15 = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (z0,),
+    ).fetchone()[0]
+    assert Decimal(kol15) == Decimal("615.00")
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
+    wynik = uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst_testowy("korekta VAT"), rok=2026
+    )
+
+    assert wynik.miesiac == "2026-09"
+    assert wynik.kwota_vat == Decimal("115.00")
+    assert wynik.redukcja == Decimal("0.00")
+    assert wynik.przychod == Decimal("115.00")
+    przychod, koszt = (Decimal(x) for x in _wpisy_korekty(conn, "2026-09")[0])
+    assert (przychod, koszt) == (Decimal("115.00"), Decimal("0"))
+
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08")
+    assert jpk_dane.zbierz(conn, "2026-08", korekty=korekty).p_48_podatek_naliczony == Decimal("805")
+
+
+def test_zakup_zwolnionego_z_jawnym_pelne_zostaje_poza_kosztem_i_korekty_nie_ma(scenariusz):
+    """Wyjątek, którego nie wolno zablokować: zakup z okresu zwolnienia, którego prawo powstanie po
+    utracie, wybrany jawnie jako `pelne`. Jego VAT nie wszedł do kosztu, więc korekta kosztu ma kwotę
+    zero i odmawia, a P_48 sierpnia bierze VAT: 460,00 + 230,00 + 115,00 = 805,00 zł."""
+    cfg, conn = scenariusz
+    z0 = _zaksieguj_zakup_zwolniony(
+        cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00", odliczenie="pelne"
+    )
+    kol15 = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (z0,),
+    ).fetchone()[0]
+    assert Decimal(kol15) == Decimal("500.00")
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
+    korekta = uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026)
+    assert korekta is not None
+    assert korekta.kwota == Decimal("0.00")
+
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+            cfg, conn, kontekst=kontekst_testowy("korekta VAT"), rok=2026
+        )
+    assert _wpisy_korekty(conn, "2026-09") == []
+
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08")
+    assert jpk_dane.zbierz(conn, "2026-08", korekty=korekty).p_48_podatek_naliczony == Decimal("805")
+
+
+def test_prawo_z_przepisu_rozstrzyga_dzien_utraty(scenariusz):
+    cfg, conn = scenariusz
+    assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 3, 10)) == "brak"
+    assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 8, 4)) == "brak"
+    assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 8, 5)) == "pelne"
+    assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 9, 5)) == "pelne"

@@ -383,6 +383,26 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
+def _kwoty_zakupu(w: sqlite3.Row) -> dict[str, Decimal]:
+    """K_40-K_43 wiersza rejestru zakupu. Zakup `brak` nie ma kwot w rejestrze, a wchodzi do JPK
+    tylko dopisany do P_48 po decyzji (art. 91 ust. 7d): wtedy netto i VAT biorą się z faktury
+    w złotych, jak przy `pelne`."""
+    if w["prawo_do_odliczenia"] != "brak":
+        return {k: _dec(w[k]) for k in _KOLUMNY_ZAKUP_K if w[k] is not None}
+    if w["f_waluta"] != "PLN":
+        raise NieprawidloweDaneError(
+            f"Zakup {w['dowod_zakupu']} w walucie {w['f_waluta']} bez prawa do odliczenia nie ma złotowego VAT "
+            "w programie, więc JPK za ten okres nie powstaje. Ustaw prawo do odliczenia jawnie.",
+            kod="jpk.zakup_bez_prawa_waluta",
+        )
+    grosz = Decimal("0.01")
+    netto = _dec(w["f_netto"]).quantize(grosz, rounding=ROUND_HALF_UP)
+    vat = _dec(w["f_vat"]).quantize(grosz, rounding=ROUND_HALF_UP)
+    if w["srodek_trwaly"]:
+        return {"k_40": netto, "k_41": vat}
+    return {"k_42": netto, "k_43": vat}
+
+
 #: K_12 (art. 100 ust. 1 pkt 4) jest pozycją „w tym” względem K_11 (wniosek z sumy P_37,
 #: do potwierdzenia objaśnieniami MF): P_37 i podgląd
 #: sumują K_11, a nie K_12 (XSD: P_37 = suma P_10, P_11, P_13, … bez P_12).
@@ -610,10 +630,14 @@ def zbierz(
 
     # Faktury zakupu BEZ prawa do odliczenia nie wchodzą do ewidencji JPK
     # (rejestr_vat/README.md — brak podstawy do wykazania K_40-K_43).
+    # Zakup dopisany do P_48 po decyzji z art. 91 ust. 7d wchodzi także z prawem `brak`: przy `brak`
+    # rejestr nie ma kwot, więc `_kwoty_zakupu` bierze je z faktury.
     wiersze_zakup = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE (okres = ? OR faktura_zakupu_id IN "
-        "(SELECT value FROM json_each(?))) AND prawo_do_odliczenia != 'brak' AND kasowa = 0 "
-        "ORDER BY faktura_zakupu_id",
+        "SELECT r.*, f.netto AS f_netto, f.vat AS f_vat, f.waluta AS f_waluta FROM rejestr_vat_zakup r "
+        "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "WHERE ((r.okres = ? AND r.prawo_do_odliczenia != 'brak') OR r.faktura_zakupu_id IN "
+        "(SELECT value FROM json_each(?))) AND r.kasowa = 0 "
+        "ORDER BY r.faktura_zakupu_id",
         (okres, json.dumps(sorted(korekty.dopisane))),
     ).fetchall()
     zakup = []
@@ -638,7 +662,7 @@ def zbierz(
                 kod="rejestr_vat.import_uslug_bez_odliczenia",
             )
     for lp, w in enumerate(wiersze_zakup, start=1):
-        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ZAKUP_K if w[k] is not None}
+        kwoty = _kwoty_zakupu(w)
         zakup.append(
             WierszZakupu(
                 lp=lp,

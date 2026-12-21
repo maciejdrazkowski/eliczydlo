@@ -474,6 +474,37 @@ def _wymagaj_miesiaca_korekty(
         )
 
 
+def _prawo_domyslne(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> PrawoDoOdliczenia:
+    """Prawo do odliczenia zakupu, gdy użytkownik go nie podał. Zakup KSeF dostaje je z dnia
+    wpływu (`uslugi.zwolnienie_vat.prawo_domyslne_zakupu`): czynny podatnik odlicza (`pelne`),
+    zwolniony nie odlicza (`brak`), więc cały VAT idzie do kosztu KPiR. Zakup spoza KSeF zostaje
+    przy `pelne`, bo jego VAT do kosztu idzie tylko z `vat_obcy_do_kosztow`. Nieustalony status
+    to odmowa: program nie zgaduje (reguła 5)."""
+    wiersz = conn.execute(
+        "SELECT zrodlo, data_nadania_numeru FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None or wiersz[0] != "ksef":
+        return "pelne"
+    if not wiersz[1]:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} nie ma daty nadania numeru KSeF, więc nie wiadomo, "
+            "czy w dniu wpływu firma była czynna. Podaj prawo do odliczenia jawnie.",
+            kod="kpir.prawo_do_odliczenia_nieustalone",
+        )
+    dzien = dzien_w_polsce(wiersz[1])
+    prawo = uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, dzien)
+    if prawo == "nieustalony":
+        raise NieprawidloweDaneError(
+            f"Nie wiadomo, czym firma była w dniu wpływu faktury id={faktura_zakupu_id} "
+            f"({dzien.isoformat()}): profil podatkowy tego dnia nie obejmuje. Uzupełnij profil VAT "
+            "albo podaj prawo do odliczenia jawnie.",
+            kod="kpir.prawo_do_odliczenia_nieustalone",
+        )
+    return "brak" if prawo == "brak" else "pelne"
+
+
 def _vat_nieodliczony_z_faktury(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -556,7 +587,9 @@ def zaksieguj_zakup_i_eksportuj(
     # Zawężone do `Literal` z `rejestr_vat.model`, bo wartość leci wprost
     # do `zasilanie_zakup(prawo_do_odliczenia=...)`. `str` tylko udawał, że
     # ta funkcja przyjmuje dowolny tekst — nie przyjmuje.
-    odliczenie: PrawoDoOdliczenia = "pelne",
+    # `None`: prawo z przepisu według dnia wpływu faktury (`_prawo_domyslne`). Jawny wybór zostaje,
+    # także `pelne` od zwolnionego (zakup, od którego prawo powstaje po utracie zwolnienia).
+    odliczenie: PrawoDoOdliczenia | None = None,
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
     leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
@@ -574,6 +607,8 @@ def zaksieguj_zakup_i_eksportuj(
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
+            if odliczenie is None:
+                odliczenie = _prawo_domyslne(cfg, conn, faktura_zakupu_id)
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
                 faktura_zakupu_id,
