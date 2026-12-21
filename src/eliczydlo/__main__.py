@@ -3435,9 +3435,9 @@ def _polecenie_podatki_zaliczka_uproszczona(args: argparse.Namespace) -> int:
         print(f"Brak wpisanej podstawy za {args.rok}.")
     else:
         print(
-            f"Dochód za {args.rok - 1}: "
+            f"Zeznanie złożone w {args.rok - 1} (za {args.rok - 2}): "
             f"{wpis.dochod_r1 if wpis.dochod_r1 is not None else 'brak wpisu'} zł; "
-            f"za {args.rok - 2}: "
+            f"złożone w {args.rok - 2} (za {args.rok - 3}): "
             f"{wpis.dochod_r2 if wpis.dochod_r2 is not None else 'brak wpisu'} zł."
         )
     conn.close()
@@ -7285,6 +7285,7 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
     program nie zna z księgi (migracja 0218): dzieci do ulgi na dzieci, wpłaty na IKZE,
     darowizny i wydatki na internet. Ta sama funkcja co w oknie i na stronie."""
     from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.podatki import pit36_ulgi
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -7314,6 +7315,8 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
                 "pesel": args.pesel,
                 "miesiace": args.miesiace,
                 "odlicza": args.odlicza,
+                "samotnie_wychowuje": pit36_ulgi.flaga_z_tekstu(args.samotnie_wychowuje, "samotne wychowywanie dziecka"),
+                "ma_orzeczenie": pit36_ulgi.flaga_z_tekstu(args.ma_orzeczenie, "orzeczenie dziecka"),
             }
         elif args.rodzaj == "ikze":
             dane = {"data_wplaty": args.data, "kwota": parsuj_kwote(args.kwota)}
@@ -7350,7 +7353,7 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
 
 
 def _wypisz_ulgi_pit36(ulgi) -> None:
-    print(f"Dzieci do ulgi na dzieci (art. 27f): {len(ulgi.dzieci)}")
+    print(f"Wpisy dzieci do ulgi na dzieci (art. 27f): {len(ulgi.dzieci)}")
     for d in ulgi.dzieci:
         pesel = d.pesel or "bez PESEL"
         print(
@@ -7405,6 +7408,7 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             malzonek_przychod=args.malzonek_przychod or "",
             malzonek_koszty=args.malzonek_koszty or "",
             malzonek_zaliczka=args.malzonek_zaliczka or "",
+            malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
@@ -15541,15 +15545,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="zaliczka_uproszczona_polecenie"
     )
     zu_zapisz = zaliczka_uproszczona_sub.add_parser(
-        "zapisz", help="zapisz dochód z zeznania za rok poprzedni i/lub za dwa lata wcześniej"
+        "zapisz", help="zapisz dochód z zeznania złożonego w roku R-1 (za R-2) i/lub w roku R-2 (za R-3)"
     )
     zu_zapisz.add_argument("--rok", type=int, required=True, metavar="RRRR")
     zu_zapisz.add_argument(
-        "--dochod-r1", default=None, metavar="KWOTA", help="dochód z zeznania za rok poprzedni"
+        "--dochod-r1", default=None, metavar="KWOTA", help="dochód z zeznania złożonego w roku R-1 (za rok R-2)"
     )
     zu_zapisz.add_argument(
         "--dochod-r2", default=None, metavar="KWOTA",
-        help="dochód z zeznania za rok poprzedzający o dwa lata",
+        help="dochód z zeznania złożonego w roku R-2 (za rok R-3)",
     )
     zu_pokaz = zaliczka_uproszczona_sub.add_parser("pokaz", help="wpisana podstawa i próg")
     zu_pokaz.add_argument("--rok", type=int, required=True, metavar="RRRR")
@@ -15989,7 +15993,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument("--malzonek-data-urodzenia", default=None, help="RRRR-MM-DD")
     pit36_dane_parser.add_argument("--malzonek-przychod", default=None, help="przychód ze stosunku pracy, zł")
     pit36_dane_parser.add_argument("--malzonek-koszty", default=None, help="koszty uzyskania, zł (0 gdy brak)")
-    pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł (PIT-11)")
+    pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł, (PIT-11)")
+    pit36_dane_parser.add_argument(
+        "--malzonek-skladki-spoleczne", default=None,
+        help="składki na ubezpieczenia społeczne małżonka za rok, zł z groszami (poz. 209)",
+    )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
     pit36_ulgi_parser = podatki_sub.add_parser(
@@ -16006,6 +16014,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--pesel", default=None, help="gdy dziecko ma PESEL")
     pit36_ulgi_parser.add_argument("--miesiace", type=int, default=None, help="miesiące ulgi w roku, 1-12")
     pit36_ulgi_parser.add_argument("--odlicza", choices=["podatnik", "malzonek"], default="podatnik")
+    pit36_ulgi_parser.add_argument(
+        "--samotnie-wychowuje", choices=["tak", "nie"], default=None,
+        help="dziecko: podatnik samotnie wychowuje dziecko (art. 6 ust. 4c); bez wpisu program nie zgaduje",
+    )
+    pit36_ulgi_parser.add_argument(
+        "--ma-orzeczenie", choices=["tak", "nie"], default=None,
+        help="dziecko: orzeczenie z art. 26 ust. 7d (art. 27f ust. 2e); bez wpisu program nie zgaduje",
+    )
     pit36_ulgi_parser.add_argument("--data", default=None, help="wpłaty na IKZE, RRRR-MM-DD")
     pit36_ulgi_parser.add_argument("--kwota", default=None, help="kwota w zł z groszami")
     pit36_ulgi_parser.add_argument("--rodzaj-darowizny", choices=["pozytku", "kultu", "krwiodawstwa", "ksztalcenia", "odbudowy", "odrebna"], default=None)

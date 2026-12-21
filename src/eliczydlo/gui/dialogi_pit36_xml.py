@@ -64,7 +64,9 @@ _RODZAJE_ULGI: tuple[tuple[str, str], ...] = (
 )
 #: Pola dialogu dla każdego rodzaju; nazwy to parametry `polecenia.dodaj_ulge_pit36`.
 _POLA_ULGI: dict[str, tuple[str, ...]] = {
-    "dziecko": ("imie", "nazwisko", "data_urodzenia", "pesel", "miesiace", "odlicza"),
+    "dziecko": (
+        "imie", "nazwisko", "data_urodzenia", "pesel", "miesiace", "odlicza", "samotnie_wychowuje", "ma_orzeczenie",
+    ),
     "ikze": ("data_wplaty", "kwota"),
     "darowizna": ("rodzaj_darowizny", "nazwa", "identyfikator", "kraj", "kwota"),
     "internet": ("wydatki", "rok_pierwszego"),
@@ -76,6 +78,8 @@ _ETYKIETY_POL_ULGI: dict[str, str] = {
     "pesel": "PESEL dziecka (puste, gdy brak)",
     "miesiace": "Miesiące ulgi w roku (od 1 do 12)",
     "odlicza": "Ulgę odlicza",
+    "samotnie_wychowuje": "Podatnik samotnie wychowuje dziecko (art. 6 ust. 4c)",
+    "ma_orzeczenie": "Dziecko ma orzeczenie (art. 26 ust. 7d)",
     "data_wplaty": "Data wpłaty na IKZE (RRRR-MM-DD)",
     "kwota": "Kwota (zł, z groszami)",
     "rodzaj_darowizny": "Rodzaj darowizny",
@@ -88,6 +92,8 @@ _ETYKIETY_POL_ULGI: dict[str, str] = {
 #: Pola o zamkniętym zbiorze wartości; pierwsza pozycja to puste „wybierz”, nie wartość domyślna.
 _WYBORY_ULGI: dict[str, tuple[tuple[str, str], ...]] = {
     "odlicza": (("podatnik", "podatnik"), ("malzonek", "małżonek")),
+    "samotnie_wychowuje": (("tak", "tak"), ("nie", "nie")),
+    "ma_orzeczenie": (("tak", "tak"), ("nie", "nie")),
     "rodzaj_darowizny": (
         ("pozytku", "pozytku"),
         ("kultu", "kultu"),
@@ -123,6 +129,7 @@ _POLA_MALZONKA: tuple[tuple[str, str], ...] = (
     ("malzonek_przychod", "Przychód małżonka ze stosunku pracy (zł)"),
     ("malzonek_koszty", "Koszty uzyskania małżonka (zł)"),
     ("malzonek_zaliczka", "Zaliczka pobrana przez płatnika małżonka (zł, pełne złote)"),
+    ("malzonek_skladki_spoleczne", "Składki na ubezpieczenia społeczne małżonka (zł, z groszami)"),
 )
 
 

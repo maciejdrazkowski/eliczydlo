@@ -9332,6 +9332,8 @@ def dodaj_ulge_pit36(
     pesel: str = "",
     miesiace: str = "",
     odlicza: str = "podatnik",
+    samotnie_wychowuje: str = "",
+    ma_orzeczenie: str = "",
     data_wplaty: str = "",
     kwota: str = "",
     rodzaj_darowizny: str = "",
@@ -9351,6 +9353,8 @@ def dodaj_ulge_pit36(
             "pesel": pesel or None,
             "miesiace": _liczba_calkowita(miesiace, "liczba miesięcy ulgi"),
             "odlicza": odlicza,
+            "samotnie_wychowuje": pit36_ulgi.flaga_z_tekstu(samotnie_wychowuje, "samotne wychowywanie dziecka"),
+            "ma_orzeczenie": pit36_ulgi.flaga_z_tekstu(ma_orzeczenie, "orzeczenie dziecka"),
         }
     elif rodzaj == "ikze":
         dane = {"data_wplaty": data_wplaty, "kwota": parsuj_kwote(kwota)}
@@ -9526,6 +9530,7 @@ def zapisz_dane_pit36(
     malzonek_przychod: str = "",
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
+    malzonek_skladki_spoleczne: str = "",
 ) -> None:
     """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
     i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
@@ -9548,6 +9553,7 @@ def zapisz_dane_pit36(
         malzonek_przychod=malzonek_przychod,
         malzonek_koszty=malzonek_koszty,
         malzonek_zaliczka=malzonek_zaliczka,
+        malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
     )
 
 

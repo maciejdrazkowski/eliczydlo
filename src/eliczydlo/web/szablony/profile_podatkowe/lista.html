@@ -151,11 +151,11 @@
   </details>
   <details class="sekcja">
     <summary>Podstawa zaliczek uproszczonych</summary>
-    <p class="przytlumiony">Dochód z zeznania za rok poprzedni (art. 44 ust. 6b pkt 1 ustawy o PIT). Gdy nie przekracza progu, wpisz też dochód sprzed dwóch lat. Program nie zgaduje dochodu: bez wpisu zaliczki uproszczone nie liczą się.</p>
+    <p class="przytlumiony">Dochód z zeznania złożonego w roku poprzedzającym rok zaliczek, czyli za rok o dwa lata wcześniejszy (art. 44 ust. 6b pkt 1 ustawy o PIT). Gdy nie przekracza progu, wpisz też dochód z zeznania złożonego dwa lata przed rokiem zaliczek (za rok o trzy lata wcześniejszy). Program nie zgaduje dochodu: bez wpisu zaliczki uproszczone nie liczą się.</p>
     {% call formularz("/profile-podatkowe/zaliczka-uproszczona", "wynik-podstawa", token_podstawa, "Zapisz podstawę") %}
       {{ pole("rok", "Rok podatkowy", na_dzien[:4], typ="number", prefiks="podstawa-") }}
-      {{ pole("dochod_r1", "Dochód z zeznania za rok poprzedni (zł)", wymagane=False, podpowiedz="np. 120000,00", prefiks="podstawa-") }}
-      {{ pole("dochod_r2", "Dochód z zeznania za rok sprzed dwóch lat (zł)", wymagane=False, podpowiedz="tylko gdy poprzedni nie przekracza progu", prefiks="podstawa-") }}
+      {{ pole("dochod_r1", "Dochód z zeznania złożonego w roku poprzedzającym rok zaliczek (za rok o dwa lata wcześniej) (zł)", wymagane=False, podpowiedz="np. 120000,00", prefiks="podstawa-") }}
+      {{ pole("dochod_r2", "Dochód z zeznania złożonego dwa lata przed rokiem zaliczek (za rok o trzy lata wcześniej) (zł)", wymagane=False, podpowiedz="tylko gdy poprzedni nie przekracza progu", prefiks="podstawa-") }}
     {% endcall %}
     <form method="get" action="/profile-podatkowe/podstawa-odczyt" hx-get="/profile-podatkowe/podstawa-odczyt" hx-target="#wynik-podstawa-odczyt">
       {{ pole("rok", "Rok podatkowy (odczyt wpisanej podstawy)", na_dzien[:4], typ="number", prefiks="podstawa-odczyt-") }}

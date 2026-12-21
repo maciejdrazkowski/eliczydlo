@@ -112,8 +112,9 @@ class DanePodatnikaP36:
 @dataclass(frozen=True)
 class DaneMalzonkaP36:
     """Małżonek we wspólnym rozliczeniu: dane identyfikacyjne i dochód ze
-    stosunku pracy (PIT-11). Adres małżonka jest taki sam jak podatnika
-    (poz. 6 = 2), więc w zeznaniu go nie ma."""
+    stosunku pracy (PIT-11) oraz składki na ubezpieczenia społeczne, które
+    pomniejszają dochód przed podstawą (poz. 209 i 211). Adres małżonka jest taki sam jak
+    podatnika (poz. 6 = 2), więc w zeznaniu go nie ma."""
 
     nip: str
     imie: str
@@ -122,6 +123,8 @@ class DaneMalzonkaP36:
     przychod: Decimal
     koszty: Decimal
     zaliczka_pobrana: Decimal
+    #: `None` = składek nie wpisano; program ich nie zgaduje, więc zeznanie odmawia.
+    skladki_spoleczne: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -257,13 +260,29 @@ def wylicz(
     dochod_podatnika = dochod_po_skladkach - odliczenia_od_dochodu
 
     if malzonek is not None:
-        dochod_malzonka = malzonek.przychod - malzonek.koszty
+        skladki_malzonka = malzonek.skladki_spoleczne
+        if skladki_malzonka is None:
+            raise _odmowa(
+                f"Brak składek na ubezpieczenia społeczne małżonka za {rok}. Dochód małżonka do "
+                "podstawy i ulgi liczy się po składkach (poz. 209 i 211), a program ich nie zgaduje. "
+                "Wpisz je poleceniem `podatki pit36-dane ustaw` z `--malzonek-skladki-spoleczne` "
+                "(razem z pozostałymi danymi małżonka)."
+            )
+        dochod_malzonka_przed = malzonek.przychod - malzonek.koszty
+        if skladki_malzonka > dochod_malzonka_przed:
+            raise _odmowa(
+                "Składki małżonka są większe od jego dochodu przed składkami, a generator nie obsługuje "
+                "straty małżonka (poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            )
+        dochod_malzonka = dochod_malzonka_przed - skladki_malzonka
         zaliczka_malzonka = _whole_zaliczka(malzonek.zaliczka_pobrana)
         sposob = 2
         podstawa = dochod_podatnika + dochod_malzonka
         podstawa_pelna = obliczenia.podstawa_skali(podstawa / 2)
     else:
         dochod_malzonka = _ZERO
+        dochod_malzonka_przed = _ZERO
+        skladki_malzonka = _ZERO
         zaliczka_malzonka = _ZERO
         sposob = 1
         podstawa = dochod_podatnika
@@ -273,7 +292,7 @@ def wylicz(
 
     # Ulga na dzieci (art. 27f ust. 1 i 8–10). Najpierw ogranicza podatek; nadwyżka to
     # dodatkowy zwrot, ale nie więcej niż składki (ust. 9). Przy wspólnym rozliczeniu limit
-    # liczy się z sumy składek obojga (ust. 10), a program składek małżonka nie zna.
+    # liczy się z sumy składek obojga (ust. 10), a program składek zdrowotnych małżonka nie zna.
     dzieci = pit36_ulgi.ulga_na_dzieci(
         ulgi.dzieci,
         rok=rok,
@@ -339,12 +358,14 @@ def wylicz(
         poz |= {
             "P_139": malzonek.przychod,
             "P_140": malzonek.koszty,
-            "P_141": dochod_malzonka,
+            "P_141": dochod_malzonka_przed,
             "P_143": zaliczka_malzonka,
             "P_197": malzonek.przychod,
             "P_198": malzonek.koszty,
-            "P_199": dochod_malzonka,
+            "P_199": dochod_malzonka_przed,
             "P_200": zaliczka_malzonka,
+            "P_209": skladki_malzonka,
+            "P_211": dochod_malzonka,
             "P_291": dochod_malzonka,
         }
     # Wybór jednej z dwóch pozycji (wzór: P_308 albo P_309, P_433 albo P_435, P_434, P_436).
@@ -417,7 +438,8 @@ def _zalacznik_pit_o(
     if odliczenia_od_dochodu != _ZERO:
         poz["P_42"] = odliczenia_od_dochodu
     if dzieci.dzieci:
-        poz["P_48"] = Decimal(len(dzieci.dzieci))
+        # Liczba dzieci, nie wpisów: dziecko rozdzielone między rodziców ma dwa wpisy, a jedno dziecko.
+        poz["P_48"] = Decimal(len({o.kolejnosc for o in dzieci.dzieci}))
         if dzieci.przysluguje_podatnik != _ZERO:
             poz["P_48A"] = dzieci.przysluguje_podatnik
             poz["P_50"] = ulga_p
@@ -676,8 +698,13 @@ def _buduj_pit_o(
         if "P_48B" in pit_o.poz:
             el(szcz, "P_48B", kwota("P_48B"))
             el(szcz, "P_51", kwota("P_51"))
+        # Jedno dziecko to jeden wiersz P_E: XSD wymaga unikalnego PESEL-u wśród P_E. Wpisy podziału
+        # miesięcy sumują się w kolumnach podatnika (P_E5, P_E7) i małżonka (P_E6, P_E8) tego wiersza.
+        wpisy_dzieci: dict[int, list[pit36_ulgi.DzieckoObliczone]] = {}
         for o in pit_o.dzieci:
-            dziecko = o.dziecko
+            wpisy_dzieci.setdefault(o.kolejnosc, []).append(o)
+        for wpisy in wpisy_dzieci.values():
+            dziecko = next((o.dziecko for o in wpisy if o.dziecko.pesel is not None), wpisy[0].dziecko)
             pe = el(szcz, "P_E", typ="G")
             if dziecko.pesel is not None:
                 el(pe, "P_E1", dziecko.pesel)
@@ -685,12 +712,15 @@ def _buduj_pit_o(
                 el(pe, "P_E2", dziecko.imie)
                 el(pe, "P_E3", dziecko.nazwisko)
                 el(pe, "P_E4", dziecko.data_urodzenia.isoformat())
-            if dziecko.odlicza == pit36_ulgi.ODLICZA_PODATNIK:
-                el(pe, "P_E5", str(dziecko.miesiace))
-                el(pe, "P_E7", f"{o.kwota_roczna.quantize(_GROSZ):.2f}")
-            else:
-                el(pe, "P_E6", str(dziecko.miesiace))
-                el(pe, "P_E8", f"{o.kwota_roczna.quantize(_GROSZ):.2f}")
+            for odlicza, nazwa_miesiecy, nazwa_kwoty in (
+                (pit36_ulgi.ODLICZA_PODATNIK, "P_E5", "P_E7"),
+                (pit36_ulgi.ODLICZA_MALZONEK, "P_E6", "P_E8"),
+            ):
+                czesci = [o for o in wpisy if o.dziecko.odlicza == odlicza]
+                if czesci:
+                    el(pe, nazwa_miesiecy, str(sum(o.dziecko.miesiace for o in czesci)))
+                    suma_wiersza = sum((o.kwota_roczna for o in czesci), _ZERO)
+                    el(pe, nazwa_kwoty, f"{suma_wiersza.quantize(_GROSZ):.2f}")
             el(pe, "P_E11", "1")
     el(szcz, "P_57", kwota("P_57"))
     if "P_58" in pit_o.poz:

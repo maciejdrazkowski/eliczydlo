@@ -7,6 +7,7 @@ wpisuje człowiek, i nie zgadują go.
 
 from __future__ import annotations
 
+import shutil
 from datetime import date
 from decimal import Decimal
 
@@ -139,6 +140,57 @@ def test_podstawa_bez_zadnej_kwoty_nie_zostaje_zapisana(conn):
     with pytest.raises(NieprawidloweDaneError):
         podatki_zaliczki.zapisz_podstawe(conn, rok=2026, dochod_r1=None, dochod_r2=None)
     assert podatki_zaliczki.podstawa(conn, 2026) is None
+
+
+def test_zaliczki_2027_pytaja_o_zeznanie_zlozone_w_2026_czyli_za_2025(conn):
+    # Art. 44 ust. 6b pkt 1: zeznanie złożone w roku 2026 to dowód za 2025. Komunikat nie może
+    # nazywać go zeznaniem za 2026.
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2027)
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_brak_podstawy"
+    assert "złożonego w 2026 (za 2025)" in str(blad.value)
+
+
+def test_r1_ponizej_progu_pyta_o_zeznanie_za_2024_nie_za_2025(conn):
+    # Zeznanie złożone w 2026 (za 2025) z dochodem 20 000 zł nie przekracza progu 30 000 zł, więc
+    # podstawą jest zeznanie złożone w 2025 (za 2024), a program pyta o nie właśnie o 2025.
+    podatki_zaliczki.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("20000"), dochod_r2=None)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2027)
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_brak_podstawy"
+    assert "złożonego w 2025 (za 2024)" in str(blad.value)
+
+
+def test_migracja_0253_czysci_stare_podstawy_i_odmawia_zaliczek(tmp_path):
+    # Wpis z kwotami sprzed 0253 liczył się z lat o rok za wczesnych. Migracja musi je wyczyścić: wtedy
+    # program odmawia zamiast liczyć zaliczki za zły rok.
+    katalog = tmp_path / "przed0253"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0253_pit36_ulgi_zaliczki":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0253.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO zaliczka_uproszczona_podstawa (rok_podatkowy, dochod_r1, dochod_r2) VALUES (?, ?, ?)",
+        (2027, "120000", "150000"),
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT dochod_r1, dochod_r2 FROM zaliczka_uproszczona_podstawa WHERE rok_podatkowy = 2027"
+    ).fetchall() == [(None, None)]
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2027)
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_brak_podstawy"
+    conn.close()
+
+
+def test_r1_ponizej_progu_bierze_zeznanie_za_2024_2027(conn):
+    podatki_zaliczki.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("20000"), dochod_r2=Decimal("120000"))
+    assert podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2027) == Decimal("120000")
 
 
 def test_podstawa_ujemna_jest_odrzucana(conn):

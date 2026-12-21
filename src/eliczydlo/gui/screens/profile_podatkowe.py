@@ -1340,14 +1340,14 @@ class EkranProfilePodatkowe(QWidget):
         if not zatwierdzono:
             return
         dochod_r1, ok_r1 = QInputDialog.getText(
-            self, "Podstawa zaliczek uproszczonych", f"Dochód z zeznania za {rok - 1} (zł):"
+            self, "Podstawa zaliczek uproszczonych", f"Dochód z zeznania złożonego w {rok - 1} (za {rok - 2}) (zł):"
         )
         if not ok_r1:
             return
         dochod_r2, ok_r2 = QInputDialog.getText(
             self,
             "Podstawa zaliczek uproszczonych",
-            f"Dochód z zeznania za {rok - 2} (zł), puste gdy nie dotyczy:",
+            f"Dochód z zeznania złożonego w {rok - 2} (za {rok - 3}) (zł), puste gdy nie dotyczy:",
         )
         if not ok_r2:
             return
