@@ -61,8 +61,8 @@ _OKRES_ROK = re.compile(r"\d{4}")
 #: Ten sam warunek co CHECK kolumny `zlozenie.sha256_pliku` (migracja 0049).
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
-#: Dokumenty roczne (rodzaj po normalizacji: wielkie litery, bez spacji i
-#: myślników) → nazwa w komunikacie. Okres miesiąca albo brak okresu przy
+#: Dokumenty roczne (rodzaj po normalizacji `klucz_rodzaju`: wielkie litery, bez
+#: spacji, myślników i podkreśleń) → nazwa w komunikacie. Okres miesiąca albo brak okresu przy
 #: nich zrywa dopasowanie złożenia do roku, za który zeznanie jest składane
 #: (zaległość PIT-36L, bramka wpłat). PIT-36, PIT-28 i CIT-8 mają okres roczny,
 #: bo do nich wchodzą zaliczki liczone per okres.
@@ -121,7 +121,7 @@ def _sprawdz_okres(okres: str | None) -> None:
 
 def _sprawdz_okres_roczny(rodzaj: str, okres: str | None) -> None:
     """Dokument roczny (PIT-36L, PIT-11) wymaga okresu 'YYYY'."""
-    nazwa = _RODZAJE_ROCZNE.get(rodzaj.replace(" ", "").replace("-", "").upper())
+    nazwa = _RODZAJE_ROCZNE.get(klucz_rodzaju(rodzaj))
     if nazwa is not None and (okres is None or not _OKRES_ROK.fullmatch(okres)):
         raise NieprawidloweDaneError(
             f"{nazwa} wymaga okresu RRRR (podano {okres!r}).\n"
