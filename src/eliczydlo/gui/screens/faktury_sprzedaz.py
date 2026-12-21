@@ -311,6 +311,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:
