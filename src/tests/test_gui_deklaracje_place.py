@@ -374,7 +374,7 @@ def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch
     ekran._odsetki_wspolnika()
     _czekaj(qtbot, ekran)
 
-    assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
+    assert "podatek 19 % 950.00 zł" in ekran._werdykt_wyniku.text()
 
 
 
@@ -408,7 +408,7 @@ def test_odsetki_zla_kwota_pokazuje_komunikat_i_przyjmuje_kolejne_polecenie(qtbo
     ekran._odsetki_wspolnika()
     _czekaj(qtbot, ekran)
 
-    assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
+    assert "podatek 19 % 950.00 zł" in ekran._werdykt_wyniku.text()
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT kwota_grosze, pit_grosze FROM odsetki_wspolnika").fetchall()

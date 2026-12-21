@@ -446,7 +446,7 @@ def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawi
     )
 
     assert odp.status_code == 200, odp.text
-    assert "podatek 19 % 950 zł" in tekst_widoczny(odp.text)
+    assert "podatek 19 % 950.00 zł" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT pit_grosze FROM odsetki_wspolnika") == [(95000,)]
 
 
