@@ -105,7 +105,7 @@ if tryb == "zawieszenie_przed_wyslaniem":
     sys.exit(255)
 
 err.write("debug1: Authentication succeeded (publickey).\\n")
-err.write("debug1: Sending command: " + polecenie + "\\n")
+if tryb != "bez_wiersza_sending": err.write("debug1: Sending command: " + polecenie + "\\n")
 err.flush()
 dane = sys.stdin.buffer.read()
 with open(os.environ["FAKE_SSH_ZADANIE"], "wb") as f:
@@ -113,6 +113,8 @@ with open(os.environ["FAKE_SSH_ZADANIE"], "wb") as f:
 
 if tryb == "zawieszenie_po_wyslaniu":
     time.sleep(120)
+    sys.exit(255)
+if tryb == "zerwanie_bez_wiersza_sending":
     sys.exit(255)
 if tryb == "zerwanie_przed_wykonaniem":
     err.write("Connection to " + host + " closed by remote host.\\n")
@@ -282,6 +284,7 @@ def test_polecenie_ssh_idzie_z_configu_i_nie_pyta_o_haslo(st: Stanowisko) -> Non
     assert "BatchMode=yes" in argumenty
     assert "ConnectTimeout=10" in argumenty
     assert "ClearAllForwardings=yes" in argumenty
+    assert "ControlMaster=no" in argumenty and "ControlPath=none" in argumenty
     assert "-T" in argumenty and "-v" in argumenty
     assert "-i" not in argumenty and "IdentitiesOnly=yes" not in argumenty
 
@@ -365,6 +368,15 @@ def test_limit_czasu_przed_wyslaniem_daje_polaczenie_zdalne_error(st: Stanowisko
 
 
 # --- błędy po wysłaniu --------------------------------------------------------
+
+
+def test_zerwanie_po_uwierzytelnieniu_bez_wiersza_sending_daje_wynik_nierozstrzygniety(st: Stanowisko) -> None:
+    """Linii „Sending command” może nie być (klient z masterem multipleksowania jej nie loguje),
+    ale po uwierzytelnieniu polecenie mogło wyjść: zerwany zapis to wynik nierozstrzygnięty."""
+    command_id = str(uuid.uuid4())
+    with pytest.raises(WynikNierozstrzygniety) as e:
+        st.zapisz_srodowisko(st.klient("zerwanie_bez_wiersza_sending"), command_id=command_id)
+    assert e.value.command_id == command_id
 
 
 def test_zerwanie_po_wyslaniu_przed_wykonaniem_daje_wynik_nierozstrzygniety(st: Stanowisko) -> None:

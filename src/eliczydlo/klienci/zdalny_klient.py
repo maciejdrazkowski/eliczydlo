@@ -86,6 +86,8 @@ _KAWALEK: Final = 1024 * 1024
 _WIERSZY_BLEDU: Final = 20
 _DLUGOSC_WIERSZA: Final = 200
 _SENDING_COMMAND: Final = "Sending command:"
+#: Wiersz klienta po udanym uwierzytelnieniu: od tej chwili polecenie może już wyjść do serwera.
+_UWIERZYTELNIONO: Final = "Authentication succeeded"
 _HOST: Final = re.compile(r"[A-Za-z0-9_][^\s\x00-\x1f]*")
 
 
@@ -138,7 +140,7 @@ class _Stderr:
             for surowa in strumien:
                 wiersz = surowa.decode("utf-8", "replace").rstrip()
                 if wiersz.startswith("debug"):
-                    if _SENDING_COMMAND in wiersz:
+                    if _SENDING_COMMAND in wiersz or _UWIERZYTELNIONO in wiersz:
                         self.wyslano.set()
                 elif wiersz:
                     self.wiersze.append(wiersz[:_DLUGOSC_WIERSZA])
@@ -212,6 +214,12 @@ class KlientZdalny:
             "ServerAliveCountMax=3",
             "-o",
             "ClearAllForwardings=yes",
+            # Połączenie ma być bezpośrednie: przy masterze z ~/.ssh/config klient
+            # przez multipleksowanie nie uwierzytelnia się sam i nie loguje, co wysłał.
+            "-o",
+            "ControlMaster=no",
+            "-o",
+            "ControlPath=none",
         ]
         if self._plik_klucza is not None:
             argumenty += ["-i", str(self._plik_klucza), "-o", "IdentitiesOnly=yes"]
