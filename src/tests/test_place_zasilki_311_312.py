@@ -37,6 +37,7 @@ from tests.test_zus_kedu_platnika import (
     _osoba,
     _pole,
     _platnik_21_osob_z_dwunastoma_listami,
+    _stopa_od_2025,
     _zasilek,
 )
 
@@ -900,6 +901,67 @@ def test_313_kontynuacja_niezdolnosci_dziedziczy_podstawe_art_43(tmp_path, conn,
     assert conn.execute(
         "SELECT miesiac_naleznosci, liczba_dni, kwota, podstawa_wymiaru FROM nieobecnosc_zus_rsa ORDER BY id"
     ).fetchall() == [("2026-11", 10, "1150.53", "4314.50"), ("2026-11", 19, "2186.01", "4314.50"), ("2026-12", 31, "3566.65", "4314.50")]
+
+
+def _platnik_21_z_listami(cfg, conn, kontekst, brutto_po_miesiacu: dict[str, str]) -> list[int]:
+    """21 pracowników od 1.01.2025 i zatwierdzone listy. Pierwszy ma brutto z `brutto_po_miesiacu`, reszta bez pozycji."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowy = [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01") for nr in range(1, 22)]
+    for miesiac, brutto in brutto_po_miesiacu.items():
+        _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowy[0], brutto)])
+    return umowy
+
+
+def test_314_stycznia_31_dni_przy_podstawie_6000_daje_6200(tmp_path, conn, kontekst):
+    # W-K3 C052#1: 314 za 1-31.01.2026 przy podstawie 6000,00: 6000 × 31 × 1,00 / 30 = 6200,00 (art. 7 ustawy wypadkowej,
+    # art. 11 ust. 4 ustawy zasiłkowej). Brutto 6953,30 po składkach (9,76 % + 1,5 % + 2,45 %) daje 6000,00: 6953,30 − 678,64 −
+    # 104,30 − 170,36 = 6000,00.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_listami(cfg, conn, kontekst, {f"2025-{m:02d}": "6953.30" for m in range(1, 13)})
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="314",
+            miesiac_naleznosci="2026-01",
+            okres_od_tekst="2026-01-01",
+            okres_do_tekst="2026-01-31",
+        ),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "6200.00")
+
+
+def test_313_kontynuacja_z_pazdziernika_2026_dziedziczy_podstawe_5500(tmp_path, conn, kontekst):
+    # W-K3 C052#4: niezdolność od 20.10.2026. Podstawa z X 2025 – IX 2026: X-XI 2025 po 3476,65 brutto = 3000,00 po
+    # składkach, pozostałe 10 miesięcy po 6953,30 brutto = 6000,00. Średnia (2 × 3000 + 10 × 6000) / 12 = 5500,00.
+    # Październik 12 dni: 5500 × 12 × 0,8 / 30 = 1760,00. Listopad 30 dni: 4400,00. Grudzień 31 dni, przerwa 0 dni
+    # (art. 43): 5500 × 31 × 0,8 / 30 = 4546,67 z podstawą dziedziczoną, nie z okna bez października.
+    cfg = _cfg(tmp_path)
+    miesiace = {"2025-10": "3476.65", "2025-11": "3476.65"}
+    miesiace.update({m: "6953.30" for m in (
+        "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09",
+    )})
+    umowy = _platnik_21_z_listami(cfg, conn, kontekst, miesiace)
+    for miesiac, od, do in (
+        ("2026-10", "2026-10-20", "2026-10-31"),
+        ("2026-11", "2026-11-01", "2026-11-30"),
+        ("2026-12", "2026-12-01", "2026-12-31"),
+    ):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], miesiac_naleznosci=miesiac, okres_od_tekst=od, okres_do_tekst=do),
+        )
+    assert conn.execute(
+        "SELECT miesiac_naleznosci, liczba_dni, kwota, podstawa_wymiaru FROM nieobecnosc_zus_rsa ORDER BY id"
+    ).fetchall() == [
+        ("2026-10", 12, "1760.00", "5500.00"),
+        ("2026-11", 30, "4400.00", "5500.00"),
+        ("2026-12", 31, "4546.67", "5500.00"),
+    ]
 
 
 def test_313_przerwa_na_granicy_miesiaca_odmawia_art_43(tmp_path, conn, kontekst):
