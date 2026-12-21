@@ -86,6 +86,7 @@ def backup(request: Request) -> Response:
             "fraza_odtworzenie": FRAZA_ODTWORZENIE,
             "fraza_wysylka": FRAZA_WYSYLKA,
             "fraza_pliki": FRAZA_PLIKI,
+            "powod_pliki": polecenia.powod_wysylki_plikow(kon.cfg),
             "tokeny": {nazwa: operacje.nowy_token() for nazwa in ("kopia", "integralnosc", "odtworzenie", "wysylka", "pliki")},
         }
     return strona_ekranu(request, kon, "centrum/backup.html", kontekst)
@@ -180,6 +181,9 @@ def wyslij_pliki(request: Request, token_operacji: str = Form(""), potwierdzenie
     with otworz(request, EKRAN) as kon:
         try:
             potwierdz(potwierdzenie, FRAZA_PLIKI)
+            powod = polecenia.powod_wysylki_plikow(kon.cfg)
+            if powod:
+                raise ValueError(powod)
         except ValueError as blad:
             return fragment_zadania(request, None, blad=str(blad))
         try:
