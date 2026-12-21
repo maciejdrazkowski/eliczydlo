@@ -163,3 +163,25 @@ def test_reszta_po_jednorazowym_w_pozniejszym_roku_przechodzi():
     jednorazowe = [_odliczenie("3000000", 2028, jednorazowe=True)]
     assert cs.maks_odliczenie(strata, jednorazowe, 2029, jednorazowe=False) == D("4000000.00")
     cs.sprawdz_odliczenie(strata, jednorazowe, rok=2029, kwota=D("4000000"), jednorazowe=False)
+
+
+def test_strata_2023_wyczerpana_dwoma_odliczeniami_po_50_odmawia_2026():
+    # Strata z 2023 r. 100 000 zł: 50 000 zł za 2024 r. i 50 000 zł za 2025 r. wyczerpują ją,
+    # więc odliczenie za 2026 r. (CIT o 9 500 zł niższy przy 19 %) jest odmawiane.
+    strata = _strata("100000", rok=2023)
+    istniejace = [_odliczenie("50000", 2024), _odliczenie("50000", 2025)]
+    assert cs.maks_odliczenie(strata, istniejace, 2026, jednorazowe=False) == D(0)
+    with pytest.raises(PodatkiError) as blad:
+        cs.sprawdz_odliczenie(strata, istniejace, rok=2026, kwota=D("1"), jednorazowe=False)
+    assert blad.value.kod == "podatki.cit_strata_limit"
+
+
+def test_strata_sprzed_2019_odmowa_bez_zgadywania_brzmienia():
+    # Art. 38 ust. 2 DU/2018/2244: nowe brzmienie art. 7 ust. 5 dotyczy strat od roku podatkowego po 31.12.2018.
+    with pytest.raises(PodatkiError) as blad:
+        cs.sprawdz_odliczenie(_strata("100000", rok=2018), [], rok=2026, kwota=D("10"), jednorazowe=False)
+    assert blad.value.kod == "podatki.cit_strata_sprzed_2019"
+
+
+def test_reguly_dla_straty_z_2019_obowiazuja_z_rejestru():
+    assert cs.reguly(2019) == (D("0.5"), D("5000000"), 5)

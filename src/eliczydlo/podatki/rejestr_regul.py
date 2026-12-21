@@ -2449,30 +2449,32 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_STRATA_UDZIAL_ROCZNY,
         wartosc=Decimal("0.5"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2019, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 7 ust. 5 pkt 1 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): kwota odliczenia "
-            "straty w roku nie może przekroczyć 50% jej wysokości. Zakres dat od 1.01.2026 "
-            "jak przy pozostałych regułach straty CIT. Sprawdzone 16.12.2026 w tekście jednolitym: "
-            "„obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie "
+            "straty w roku nie może przekroczyć 50% jej wysokości. Dotyczy strat powstałych "
+            "począwszy od roku podatkowego rozpoczynającego się po 31.12.2018 (art. 38 ust. 2 "
+            "ustawy zmieniającej DU/2018/2244, wejście 1.01.2019). Sprawdzone 16.12.2026 w tekście "
+            "jednolitym: „obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie "
             "następujących pięciu latach podatkowych, z tym że kwota obniżenia w którymkolwiek z tych "
             "lat nie może przekroczyć 50 % wysokości tej straty, albo”."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
             Podstawa("DU/1992/86", "art. 7 ust. 5 pkt 1"),
+            Podstawa("DU/2018/2244", "art. 38 ust. 2"),
         ),
     ),
     Regula(
         klucz=CIT_STRATA_LIMIT_JEDNORAZOWY,
         wartosc=Decimal("5000000"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2019, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 7 ust. 5 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): jednorazowe "
             "odliczenie straty do 5 000 000 zł w jednym z pięciu lat. Zakres dat jak przy "
-            "CIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 16.12.2026 w tekście jednolitym: „o kwotę "
+            "CIT_STRATA_UDZIAL_ROCZNY (art. 38 ust. 2 DU/2018/2244). Sprawdzone 16.12.2026 w tekście jednolitym: „o kwotę "
             "nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych "
             "latach tego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat "
             "nie może przekroczyć 50 % wysokości tej straty”."
@@ -2485,12 +2487,12 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_STRATA_LATA,
         wartosc=Decimal("5"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2019, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 7 ust. 5 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): odliczenie w pięciu "
             "kolejnych latach podatkowych po roku powstania straty. Zakres dat jak przy "
-            "CIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 16.12.2026 w tekście jednolitym: „najbliższych "
+            "CIT_STRATA_UDZIAL_ROCZNY (art. 38 ust. 2 DU/2018/2244). Sprawdzone 16.12.2026 w tekście jednolitym: „najbliższych "
             "kolejno po sobie następujących pięciu latach podatkowych”."
         ),
         zakres=ZAKRES_CIT,
