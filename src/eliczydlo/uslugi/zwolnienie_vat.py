@@ -962,17 +962,17 @@ def prawo_domyslne_zakupu(
     """Prawo do odliczenia zakupu, gdy użytkownik go nie podał, według dnia wpływu faktury
     (art. 86 ust. 10b pkt 1 ustawy o VAT). `pelne`: czynny podatnik, a także zakup z dnia utraty
     zwolnienia albo późniejszy, bo od tego dnia każda sprzedaż podlega VAT (art. 113 ust. 5).
-    `brak`: zwolniony albo utrata przed dniem utraty, czyli VAT nie odlicza się w chwili wpływu
-    i idzie do kosztu KPiR (art. 23 ust. 1 pkt 43 lit. a PIT). `nieustalony`: program nie wie, czym
-    firma była w tym dniu. Status `niezarejestrowany` zostaje przy `pelne` jak dotychczas: jego
-    koszt VAT to osobna zmiana, bo dotyka rejestru i JPK wszystkich firm bez rejestracji."""
+    `brak`: zwolniony, niezarejestrowany (art. 88 ust. 4 ustawy o VAT: odliczenia nie stosuje się do
+    podatników niezarejestrowanych jako czynni) albo utrata przed dniem utraty, czyli VAT nie odlicza się
+    w chwili wpływu i idzie do kosztu KPiR (art. 23 ust. 1 pkt 43 lit. a PIT). `nieustalony`: program nie wie,
+    czym firma była w tym dniu."""
     dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, dzien.year)
     if dzien_utraty is not None and dzien >= dzien_utraty:
         return "pelne"
     status = status_vat_na_dzien(cfg, conn, dzien)
     if status == "nieustalony":
         return "nieustalony"
-    if status in ("zwolniony", "utrata"):
+    if status in ("zwolniony", "niezarejestrowany", "utrata"):
         return "brak"
     return "pelne"
 

@@ -260,6 +260,24 @@ def test_vat_nieodliczony_odmawia_zlej_proporcji(odliczenie, proporcja):
         rv_model.vat_nieodliczony(Decimal("230"), odliczenie, proporcja)
 
 
+def test_niezarejestrowany_bez_wyboru_ksieguje_caly_vat_w_koszcie(conn, cfg):
+    """Firma niezarejestrowana jako czynny podatnik nie odlicza VAT (art. 88 ust. 4 ustawy o VAT),
+    więc bez jawnego wyboru cały VAT idzie do kosztu KPiR (art. 23 ust. 1 pkt 43 lit. a PIT).
+    Liczby ręcznie: netto 1000,00 + VAT 230,00 = kol. 15 1230,00 zł."""
+    faktura = _faktura(conn, nr="NIEZAR-1", netto="1000.00", vat="230.00")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15"
+    )
+
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1230.00")
+    prawo = conn.execute(
+        "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()[0]
+    assert prawo == "brak"
+
+
 def test_zakup_spoza_ksef_nie_przyjmuje_vat_nieodliczonego(conn):
     f = _faktura(conn, nr="POZA-KSEF/X/1", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
     with pytest.raises(KpirError, match="vat_obcy_do_kosztow") as blad:
