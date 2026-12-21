@@ -79,8 +79,8 @@ ORDER BY r.id
 def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży."""
     sumy: dict[Klucz, Decimal] = {}
-    # WDT wykazuje się w okresie, który wyznacza dowód wywozu (art. 42 ust. 12 ustawy o VAT),
-    # a nie w okresie powstania obowiązku. Do informacji wchodzi WDT wykazany w tym okresie ze stawką 0 %.
+    # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
+    # podatnik rozlicza się kwartalnie. Dowód wywozu decyduje tylko o stawce 0 %, nie o miesiącu.
     wiersze_wywozu, _ = rv_nabycie.wywoz_do_okresu(
         conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
     )

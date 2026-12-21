@@ -214,7 +214,7 @@ do NBP); bez nich dla waluty innej niż PLN odmowa.
 Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_wywozu`, migracja
 0146). Dostawa WDT albo eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
-25. dzień następnego miesiąca, przesunięty na dzień roboczy). Bez takiego dowodu dostawa
+25. dzień następnego miesiąca, przesunięty na dzień roboczy). WDT wykazuje się w miesiącu powstania obowiązku także przy kwartalnym rozliczeniu (objaśnienia do JPK, część II pkt 13), a termin dowodu zostaje terminem deklaracji za kwartał; eksport zostaje w okresie deklaracji. Bez takiego dowodu dostawa
 idzie do okresu następnego: WDT przy okresie miesięcznym do kolejnego po następnym (art. 42
 ust. 12 pkt 2 ustawy o VAT), WDT przy okresie kwartalnym i eksport do następnego (art. 42 ust.
 12 pkt 1, art. 41 ust. 7). Tam dowód przed terminem tego okresu daje 0 %, a brak dowodu
