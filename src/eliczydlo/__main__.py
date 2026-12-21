@@ -4610,6 +4610,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
+    from eliczydlo.jpk import bramka as jpk_bramka
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
@@ -4632,7 +4633,12 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
             tryb_autoryzacji=args.tryb_autoryzacji,
         )
     except VatJpkError as e:
-        if e.kod == "jpk.bramka":
+        if e.kod in (
+            jpk_bramka.KOD_BRAMKA,
+            jpk_bramka.KOD_ODRZUCENIE,
+            jpk_bramka.KOD_PROXY_ODMOWA,
+            jpk_bramka.KOD_PROXY_NIEROZSTRZYGNIETE,
+        ):
             print(f"BŁĄD (e-bramka): {e}")
         elif e.kod == "jpk.wysylka_plik_poza_schematem":
             print(f"BŁĄD (JPK): {e}")

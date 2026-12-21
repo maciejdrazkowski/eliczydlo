@@ -420,6 +420,62 @@ class WynikWysylkiIZapisu:
     sciezka_upo: Path | None
 
 
+@dataclass(frozen=True)
+class _TabeleWysylki:
+    """Tabele jednej drogi wysyłki: próba, rejestr złożeń i nazwa operacji w dzienniku."""
+
+    proba: str
+    wysylka: str
+    operacja: str
+
+
+_TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jpk_v7m")
+_TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k")
+
+
+def _zamknij_probe_po_bledzie(
+    conn: sqlite3.Connection,
+    blad: Exception,
+    *,
+    proba_id: int,
+    okres: str,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji,
+    tabele: _TabeleWysylki,
+) -> None:
+    """Zapisuje skutek nieudanego żądania do bramki. Ten sam podział kodów dla V7M i V7K:
+    - odmowa proxy przed FinishUpload (`KOD_PROXY_ODMOWA`) i jawne odrzucenie przez bramkę
+      (`KOD_ODRZUCENIE`) zamykają próbę jako odrzuconą;
+    - tylko jawne odrzucenie dostaje wiersz rejestru złożeń i wpis w dzienniku, bo
+      bramka odpowiedziała decyzją;
+    - każdy inny błąd (`KOD_BRAMKA`, transport) zostawia próbę OTWARTĄ: deklaracja
+      mogła dojść, więc nie wolno jej wysyłać na ślepo."""
+    kod = blad.kod if isinstance(blad, VatJpkError) else None
+    with transakcja(conn):
+        conn.execute(
+            f"UPDATE {tabele.proba} SET szczegoly = ? WHERE id = ?",
+            (f"{nazwa_bledu(blad)}: {blad}", proba_id),
+        )
+        if kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE):
+            conn.execute(
+                f"UPDATE {tabele.proba} SET zakonczono_ts = "
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
+                (proba_id,),
+            )
+        if kod == jpk_bramka.KOD_ODRZUCENIE:
+            conn.execute(
+                f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
+                "VALUES (?, ?, ?, 'odrzucone', ?)",
+                (okres, tryb_autoryzacji, srodowisko, str(blad)),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja=f"{tabele.operacja}.odrzucona",
+                encja=tabele.wysylka,
+                dane_po={"okres": okres, "srodowisko": srodowisko, "blad": str(blad)},
+            )
+
+
 def wyslij_v7m_i_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -588,45 +644,15 @@ def wyslij_v7m_i_zapisz(
             # kodu, Put Blob, Status bez decyzji) zostaje otwarty: deklaracja
             # mogła dojść. Odmowy PRZED sesją (`jpk.szyfrowanie.*`,
             # `jpk.metadane.*`) nie dostają wiersza 'odrzucone'.
-            with transakcja(conn):
-                conn.execute(
-                    "UPDATE proba_wysylki_jpk SET szczegoly = ? WHERE id = ?",
-                    (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
-                )
-                if (
-                    isinstance(blad_wysylki, VatJpkError)
-                    and blad_wysylki.kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE)
-                ):
-                    # Odmowa proxy przed FinishUpload i jawne odrzucenie przez bramkę
-                    # zamykają próbę jako odrzuconą: sesja nie dała ważnego wyniku, a
-                    # ślad zostaje w `proba_wysylki_jpk` z treścią błędu.
-                    conn.execute(
-                        "UPDATE proba_wysylki_jpk SET zakonczono_ts = "
-                        "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' "
-                        "WHERE id = ?",
-                        (proba_id,),
-                    )
-                if (
-                    isinstance(blad_wysylki, VatJpkError)
-                    and blad_wysylki.kod == jpk_bramka.KOD_ODRZUCENIE
-                ):
-                    # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
-                    # odpowiedziała, więc jest co pokazać w historii okresu.
-                    conn.execute(
-                        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
-                        "VALUES (?, ?, ?, 'odrzucone', ?)",
-                        (okres, tryb_autoryzacji, srodowisko, str(blad_wysylki)),
-                    )
-                    dziennik.zapisz(
-                        conn,
-                        operacja="wysylka_jpk_v7m.odrzucona",
-                        encja="jpk_v7m_wysylka",
-                        dane_po={
-                            "okres": okres,
-                            "srodowisko": srodowisko,
-                            "blad": str(blad_wysylki),
-                        },
-                    )
+            _zamknij_probe_po_bledzie(
+                conn,
+                blad_wysylki,
+                proba_id=proba_id,
+                okres=okres,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                tabele=_TABELE_V7M,
+            )
             raise
 
         sciezka_upo: Path | None = None
@@ -801,33 +827,17 @@ def wyslij_v7k_i_zapisz(
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
-            # urzędu: próba zostaje OTWARTA, zapisujemy wyłącznie treść błędu.
-            with transakcja(conn):
-                conn.execute(
-                    "UPDATE proba_wysylki_jpk_v7k SET szczegoly = ? WHERE id = ?",
-                    (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
-                )
-                if (
-                    isinstance(blad_wysylki, VatJpkError)
-                    and blad_wysylki.kod == "jpk.bramka"
-                ):
-                    # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
-                    # odpowiedziała, więc jest co pokazać w historii okresu.
-                    conn.execute(
-                        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
-                        "VALUES (?, ?, ?, 'odrzucone', ?)",
-                        (okres, tryb_autoryzacji, srodowisko, str(blad_wysylki)),
-                    )
-                    dziennik.zapisz(
-                        conn,
-                        operacja="wysylka_jpk_v7k.odrzucona",
-                        encja="jpk_v7k_wysylka",
-                        dane_po={
-                            "okres": okres,
-                            "srodowisko": srodowisko,
-                            "blad": str(blad_wysylki),
-                        },
-                    )
+            # urzędu: próba zostaje OTWARTA, chyba że bramka odpowiedziała jawnie.
+            # Podział kodów jak w V7M, w jednym miejscu (`_zamknij_probe_po_bledzie`).
+            _zamknij_probe_po_bledzie(
+                conn,
+                blad_wysylki,
+                proba_id=proba_id,
+                okres=okres,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                tabele=_TABELE_V7K,
+            )
             raise
 
         sciezka_upo: Path | None = None

@@ -1106,3 +1106,35 @@ def test_wysylka_nie_nadpisuje_istniejacego_upo(tmp_path, conn, kontekst, rodzaj
     assert _proby(conn) == []
     assert plik.read_bytes() == b"<UPO>STARE</UPO>"
 
+
+@pytest.mark.parametrize(
+    ("kod", "zamknieta", "wiersz_odrzucenia"),
+    [
+        (jpk_bramka.KOD_BRAMKA, False, False),
+        (jpk_bramka.KOD_PROXY_ODMOWA, True, False),
+        (jpk_bramka.KOD_ODRZUCENIE, True, True),
+    ],
+)
+def test_v7k_bledy_bramki_rozstrzygaja_probe_jak_w_v7m(
+    tmp_path, conn, kontekst, monkeypatch, kod, zamknieta, wiersz_odrzucenia
+):
+    """C205#4: wynik nieznany (`jpk.bramka`) zostawia próbę otwartą bez wiersza 'odrzucone'.
+    Odmowa proxy zamyka próbę bez wiersza. Jawne odrzucenie zamyka próbę i dokłada
+    jeden wiersz 'odrzucone' w rejestrze złożeń."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+    def _atrapa_bramki(*args, **kwargs):
+        raise VatJpkError("odpowiedź bramki", kod=kod)
+
+    monkeypatch.setattr(jpk_bramka, "wyslij", _atrapa_bramki)
+    with pytest.raises(VatJpkError):
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", kontekst=kontekst)
+
+    zakonczono = conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk_v7k").fetchone()[0]
+    assert (zakonczono is not None) == zamknieta
+    odrzucone = conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7k_wysylka WHERE status = 'odrzucone'"
+    ).fetchone()[0]
+    assert odrzucone == (1 if wiersz_odrzucenia else 0)
