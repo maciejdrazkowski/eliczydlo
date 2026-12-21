@@ -18,6 +18,7 @@ Dwie rzeczy są tu mierzone i żadnej nie widać z poziomu warstwy usług:
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,9 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.jpk import kr_pd
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
@@ -159,7 +163,7 @@ def test_nkup_reczny_odmawia_bez_wiersza_gdy_dra_nieprawidlowa(
 ) -> None:
     """Nkup składek płatnika z okresem bez zatwierdzonej listy albo z błędnym okresem nie ma z czym
     się związać: program odmawia, a ewidencja zostaje pusta (pusta lista to twierdzenie, że nic nie
-    ujęto). Nkup bez DRA to zwykła korekta, patrz `test_nkup_bez_dra_to_zwykla_korekta_z_data_w_okresie`."""
+    ujęto). Nkup bez DRA to zwykła korekta, patrz `test_nkup_bez_dra_z_mandatu_daje_dochod_25000_i_k4_5000`."""
     kod = main([
         "--config", str(spolka), "cit", "roznica", "dodaj",
         "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
@@ -186,12 +190,30 @@ def _zapytaj_baze(plik: Path, sql: str) -> list[tuple]:
         conn.close()
 
 
-def test_nkup_bez_dra_to_zwykla_korekta_z_data_w_okresie(spolka: Path, capsys) -> None:
-    """Mandat zaksięgowany w kosztach to nkup spółki bez składek płatnika: program go ujmuje, nie wiąże
-    z żadną DRA (brak wiersza `nkup_dra`), a wiersz ma datę ujęcia i kwotę z polecenia."""
+def test_nkup_bez_dra_z_mandatu_daje_dochod_25000_i_k4_5000(spolka: Path, capsys) -> None:
+    """Scenariusz z werdyktu: wynik rachunkowy 20 000 zł po zaksięgowaniu mandatu 5 000 zł w koszty.
+    `cit roznica dodaj --rodzaj nkup --kwota 5000` bez `--dra`: kod 0, dochód podatkowy 25 000 zł,
+    w RPD K_4 = 5 000 zł i K_7 = 0. Nkup bez DRA nie tworzy wiązania `nkup_dra`."""
+    # Fixture ma przychód 10 000 zł i koszt 500 zł, czyli wynik 9 500 zł. Przychód 15 500 zł daje 25 000 zł,
+    # a mandat 5 000 zł w koszty obniża wynik do 20 000 zł.
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-06-10", "--data-ksiegowania", "2027-06-10",
+        "--opis", "Sprzedaż usług",
+        "--pozycja", "200:Wn:15500,00",
+        "--pozycja", "700:Ma:15500,00",
+    ]) == 0
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-06-20", "--data-ksiegowania", "2027-06-20",
+        "--opis", "Mandat zaksięgowany w kosztach",
+        "--pozycja", "765:Wn:5000,00",
+        "--pozycja", "130:Ma:5000,00",
+    ]) == 0
+
     kod = main([
         "--config", str(spolka), "cit", "roznica", "dodaj",
-        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
+        "--okres", "1", "--data", "2027-06-20", "--rodzaj", "nkup",
         "--kwota", "5000,00", "--opis", "Mandat zaksięgowany w kosztach",
         "--podstawa-prawna", "art. 16 ust. 1 pkt 18 ustawy o CIT",
     ])
@@ -199,8 +221,20 @@ def test_nkup_bez_dra_to_zwykla_korekta_z_data_w_okresie(spolka: Path, capsys) -
     assert kod == 0
     assert _zapytaj_baze(
         spolka, "SELECT rodzaj, kwota_grosze, data_ujecia FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
-    ) == [("nkup", 500000, "2027-05-12")]
+    ) == [("nkup", 500000, "2027-06-20")]
     assert _zapytaj_baze(spolka, "SELECT COUNT(*) FROM nkup_dra") == [(0,)]
+
+    cfg = core_config.wczytaj(sciezka_config=spolka)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        okres = ksiegi_model.okres_po_id(conn, 1)
+        dochod = podatki_cit.dochod_podatkowy(conn, okres=okres, na_dzien=okres.data_do)
+        assert dochod.dochod == Decimal("25000.00")
+        rpd = kr_pd.stan_rpd(conn, okres)
+        assert rpd["K_4"] == 500000
+        assert rpd["K_7"] == 0
+    finally:
+        conn.close()
 
 
 def test_nkup_bez_dra_z_data_spoza_okresu_odmawia_bez_wiersza(spolka: Path, capsys) -> None:
