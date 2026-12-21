@@ -1,5 +1,5 @@
-"""Otwarcie likwidacji spółki: data i podstawa (uchwała albo wpis), zamknięcie ksiąg
-dniem przed otwarciem i pierwszy okres likwidacji (migracja 0197).
+"""Otwarcie likwidacji spółki: data i podstawa (uchwała albo wpis), skrócenie okresu obrotowego
+do dnia przed otwarciem i pierwszy okres likwidacji (migracja 0197).
 
 Księgi zamyka się na dzień przed otwarciem (UoR art. 12 ust. 2 pkt 6). Ten dzień
 kończy rok podatkowy spółki (CIT art. 8 ust. 6), więc okres obrotowy, który go
@@ -141,12 +141,12 @@ def _wymagaj_brak_zapisow_po(conn: sqlite3.Connection, okres: ksiegi_model.Okres
 
 
 def _wymagaj_nie_z_przyszlosci(data: date, dzis: date) -> None:
-    """Zamknięcie ksiąg jest nieodwracalne, więc otwarcia z przyszłą datą nie wpisuje się
+    """Wpis otwarcia i skrócenia okresu nie da się cofnąć, więc otwarcia z przyszłą datą nie wpisuje się
     z wyprzedzeniem: człowiek wpisuje je w dniu uchwały albo później."""
     if data > dzis:
         raise NieprawidloweDaneError(
             f"Otwarcie likwidacji z datą {data.isoformat()} jest późniejsze niż dziś ({dzis.isoformat()}). "
-            "Zamknięcie ksiąg jest nieodwracalne, więc wpisz otwarcie w dniu uchwały albo później.",
+            "Wpis otwarcia i skrócenia okresu nie da się cofnąć, więc wpisz otwarcie w dniu uchwały albo później.",
             kod="likwidacja.data_z_przyszlosci",
         )
 
