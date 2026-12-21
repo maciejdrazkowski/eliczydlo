@@ -25,9 +25,11 @@ Rodzaje porażki (każdy to osobny wyjątek, bo okno robi po nich co innego):
   (rejestr kodeka), albo jako `OdmowaZdalnaError`.
 
 Czy polecenie dotarło do serwera, klient poznaje z komunikatów `ssh -v` na
-stderr: wiersz `Sending command:` pojawia się dopiero po uwierzytelnieniu,
-tuż przed zleceniem polecenia, a odebrany jakikolwiek bajt odpowiedzi też to
-dowodzi. Przy braku takiego dowodu polecenie na pewno nie ruszyło. Samo
+stderr: wiersz `Authenticated to ...` pojawia się po uwierzytelnieniu (OpenSSH
+wypisuje go zwykłym komunikatem, bez przedrostka `debug`), a wiersz `Sending
+command:` tuż przed zleceniem polecenia. Od pierwszego z nich polecenie może już
+wyjść do serwera, więc odebrany jakikolwiek bajt odpowiedzi też to dowodzi.
+Przy braku takiego dowodu polecenie na pewno nie ruszyło. Samo
 zapisanie żądania do rury `ssh` niczego nie dowodzi (`ssh` buforuje je, zanim
 nawiąże połączenie).
 
@@ -86,8 +88,9 @@ _KAWALEK: Final = 1024 * 1024
 _WIERSZY_BLEDU: Final = 20
 _DLUGOSC_WIERSZA: Final = 200
 _SENDING_COMMAND: Final = "Sending command:"
-#: Wiersz klienta po udanym uwierzytelnieniu: od tej chwili polecenie może już wyjść do serwera.
-_UWIERZYTELNIONO: Final = "Authentication succeeded"
+#: Wiersz `ssh -v` po udanym uwierzytelnieniu (`verbose` w OpenSSH, więc bez przedrostka
+#: `debug`): od tej chwili polecenie może już wyjść do serwera.
+_UWIERZYTELNIONO: Final = "Authenticated to "
 _HOST: Final = re.compile(r"[A-Za-z0-9_][^\s\x00-\x1f]*")
 
 
@@ -139,8 +142,11 @@ class _Stderr:
         with contextlib.suppress(OSError, ValueError):
             for surowa in strumien:
                 wiersz = surowa.decode("utf-8", "replace").rstrip()
-                if wiersz.startswith("debug"):
-                    if _SENDING_COMMAND in wiersz or _UWIERZYTELNIONO in wiersz:
+                if wiersz.startswith(_UWIERZYTELNIONO):
+                    # To nie jest tekst błędu, tylko dowód, że uwierzytelnienie się udało.
+                    self.wyslano.set()
+                elif wiersz.startswith("debug"):
+                    if _SENDING_COMMAND in wiersz:
                         self.wyslano.set()
                 elif wiersz:
                     self.wiersze.append(wiersz[:_DLUGOSC_WIERSZA])

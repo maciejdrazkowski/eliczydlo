@@ -11,6 +11,7 @@ przed odpowiedzią, w połowie pliku, zawieszenie. Dane fikcyjne (NIP
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
@@ -104,7 +105,7 @@ if tryb == "zawieszenie_przed_wyslaniem":
     time.sleep(120)
     sys.exit(255)
 
-err.write("debug1: Authentication succeeded (publickey).\\n")
+err.write("Authenticated to " + host + " ([127.0.0.1]:22) using \\"publickey\\".\\n")
 if tryb != "bez_wiersza_sending": err.write("debug1: Sending command: " + polecenie + "\\n")
 err.flush()
 dane = sys.stdin.buffer.read()
@@ -773,3 +774,15 @@ def test_limity_czasu_musza_byc_dodatnimi_calkowitymi(pole: str, zla: Any) -> No
 def test_limit_czasu_idzie_do_ssh_jako_connect_timeout(st: Stanowisko) -> None:
     argumenty = st.klient(limity=LimityCzasu(7, 8, 9, 10)).argumenty_ssh()
     assert "ConnectTimeout=7" in argumenty
+
+
+def test_wiersz_uwierzytelnienia_ssh_dowodzi_wyslania_i_nie_jest_bledem() -> None:
+    """OpenSSH po uwierzytelnieniu pisze `Authenticated to ...` zwykłym komunikatem `ssh -v`, bez
+    przedrostka `debug`. Ten wiersz dowodzi, że polecenie mogło wyjść do serwera, więc wynik zapisu
+    jest nierozstrzygnięty, a nie „nic nie zostało wykonane". Nie trafia też do tekstu błędu."""
+    stderr = zdalny_klient._Stderr()
+
+    stderr.czytaj(io.BytesIO(b'Authenticated to 192.0.2.1 ([192.0.2.1]:22) using "publickey".\n'))
+
+    assert stderr.wyslano.is_set()
+    assert stderr.opis() == ""
