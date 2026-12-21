@@ -73,6 +73,24 @@ def pole_deklaracji(kwota: Decimal) -> Decimal:
 
 
 @dataclass(frozen=True)
+class ZaplataMpp:
+    """Faktura zakupu zapłacona (choćby częściowo) w mechanizmie podzielonej płatności: suma kwot
+    przelanych w MPP z wyciągu i VAT tej faktury. Udział to część VAT zapłacona w MPP, nie cała faktura
+    (art. 108c ust. 2 ustawy o VAT: „faktur, które zostały zapłacone z zastosowaniem mechanizmu”)."""
+
+    faktura_zakupu_id: int
+    kwota_mpp: Decimal
+    vat_faktury: Decimal
+
+    def czesc_vat(self, vat_wiersza: Decimal) -> Decimal:
+        """Część K_41/K_43 wiersza zakupu zapłacona w MPP: `vat_wiersza` x (kwota MPP, ale nie więcej niż VAT
+        faktury) / VAT faktury. Mnożenie przed dzieleniem, żeby 230 zł z 2 300 zł dawało dokładnie 10 %."""
+        if self.vat_faktury <= _ZERO:
+            return _ZERO
+        return vat_wiersza * min(self.kwota_mpp, self.vat_faktury) / self.vat_faktury
+
+
+@dataclass(frozen=True)
 class WierszSprzedazy:
     lp: int
     nr_kontrahenta: str
@@ -129,9 +147,12 @@ class DaneOkresuJPK:
     #: (art. 14 ust. 5 ustawy o VAT), sumowany z pozycji spisu w okresie zakończenia.
     #: Pole P_33 („Wysokość podatku należnego od towarów objętych spisem”).
     p_33_spis_zaprzestania: Decimal = Decimal("0")
-    #: Faktury zakupu zapłacone w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`).
-    #: Z nich liczy się udział w podatku naliczonym (art. 108c ust. 2 ustawy o VAT).
-    zaplacone_mpp: tuple[int, ...] = ()
+    #: Faktury zakupu z zapłatą w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`),
+    #: z kwotą przelaną w MPP. Z nich liczy się udział w podatku naliczonym (art. 108c ust. 2 ustawy o VAT).
+    zaplacone_mpp: tuple[ZaplataMpp, ...] = ()
+    #: Faktury zakupu, których zapłata z wyciągu nie ma jeszcze oznaczenia MPP (`zaplata_mpp IS NULL`).
+    #: Dopóki takie są w okresie, program nie orzeka o progu 95 % (żadnej odpowiedzi nie zgaduje).
+    zakupy_bez_znacznika_mpp: tuple[int, ...] = ()
     #: Zapłata podatku z rachunku VAT przed terminem za ten okres (art. 108d): pole P_67 deklaracji.
     obnizenie_108d: bool = False
 
@@ -252,16 +273,23 @@ class DaneOkresuJPK:
 
     @property
     def vat_naliczony_zaplacony_mpp(self) -> Decimal:
-        """Podatek naliczony z zakupów zapłaconych w MPP: część K_41 i K_43 należąca do faktur z
-        `zaplacone_mpp`. Licznik udziału z art. 108c ust. 2 ustawy o VAT."""
+        """Podatek naliczony z zakupów zapłaconych w MPP: K_41 i K_43 wiersza, w części zapłaconej w MPP
+        (`ZaplataMpp.czesc_vat`). Licznik udziału z art. 108c ust. 2 ustawy o VAT."""
+        zaplaty = {z.faktura_zakupu_id: z for z in self.zaplacone_mpp}
         return sum(
             (
-                w.kwoty.get("k_41", _ZERO) + w.kwoty.get("k_43", _ZERO)
+                zaplaty[w.faktura_zakupu_id].czesc_vat(w.kwoty.get("k_41", _ZERO) + w.kwoty.get("k_43", _ZERO))
                 for w in self.zakup
-                if w.faktura_zakupu_id in self.zaplacone_mpp
+                if w.faktura_zakupu_id in zaplaty
             ),
             _ZERO,
         )
+
+    @property
+    def faktury_mpp_nierozstrzygniete(self) -> tuple[int, ...]:
+        """Faktury zakupu okresu z zapłatą bez oznaczenia MPP. Ich udziału nie da się orzec."""
+        bez = set(self.zakupy_bez_znacznika_mpp)
+        return tuple(sorted({w.faktura_zakupu_id for w in self.zakup if w.faktura_zakupu_id in bez}))
 
     @property
     def k_44(self) -> Decimal:
@@ -696,6 +724,7 @@ def zbierz(
                 kwoty=kwoty_czesci,
                 kod_kraju_tin=w["kod_kraju_tin"],
                 bfk=bool(w["bfk"]),
+                faktura_zakupu_id=w["faktura_zakupu_id"],
             )
         )
 
@@ -768,19 +797,9 @@ def zbierz(
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
         p_33_spis_zaprzestania=_p33_spisu_zaprzestania(conn, okres),
-        zaplacone_mpp=tuple(
-            sorted(
-                fid
-                for (fid,) in conn.execute(
-                    "SELECT DISTINCT faktura_zakupu_id FROM wyciag_pozycja "
-                    "WHERE zaplata_mpp = 1 AND faktura_zakupu_id IS NOT NULL"
-                ).fetchall()
-            )
-        ),
-        obnizenie_108d=conn.execute(
-            "SELECT 1 FROM obnizenie_zobowiazania_vat WHERE okres = ?", (okres,)
-        ).fetchone()
-        is not None,
+        zaplacone_mpp=_zaplaty_mpp(conn),
+        zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
+        obnizenie_108d=_ma_obnizenie(conn, okres),
     )
 
 
@@ -792,6 +811,51 @@ _KWARTALY = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
 #: deklarację kwartalną (art. 99 ust. 2 ustawy o VAT; schemat JPK_V7K(3)
 #: ma `Deklaracja` z minOccurs="0" i element `Kwartal` w jej nagłówku).
 _MIESIACE_DEKLARACJI = (3, 6, 9, 12)
+
+
+def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
+    """Faktury zakupu z wyciągiem oznaczonym `zaplata_mpp = 1`, z sumą przelanych w MPP."""
+    kwoty: dict[int, Decimal] = {}
+    vat: dict[int, Decimal] = {}
+    for fid, kwota, vat_faktury in conn.execute(
+        "SELECT w.faktura_zakupu_id, w.kwota, f.vat FROM wyciag_pozycja w "
+        "JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id WHERE w.zaplata_mpp = 1"
+    ).fetchall():
+        # Wyciąg zapisuje wydatek ujemnie.
+        kwoty[fid] = kwoty.get(fid, _ZERO) + abs(Decimal(kwota))
+        vat[fid] = _dec(vat_faktury)
+    return tuple(ZaplataMpp(fid, kwoty[fid], vat[fid]) for fid in sorted(kwoty))
+
+
+def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
+    return tuple(
+        fid
+        for (fid,) in conn.execute(
+            "SELECT DISTINCT faktura_zakupu_id FROM wyciag_pozycja "
+            "WHERE zaplata_mpp IS NULL AND faktura_zakupu_id IS NOT NULL ORDER BY faktura_zakupu_id"
+        ).fetchall()
+    )
+
+
+def _ma_obnizenie(conn: sqlite3.Connection, klucz: str) -> bool:
+    """Czy deklaracja za `klucz` ('RRRR-MM') ma zapisane obniżenie z art. 108d."""
+    return conn.execute(
+        "SELECT 1 FROM obnizenie_zobowiazania_vat WHERE okres = ?", (klucz,)
+    ).fetchone() is not None
+
+
+def zapisane_obnizenie(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """S z art. 108d za deklarację `okres` (kwartał: ostatni miesiąc kwartału). 0, gdy wpisu nie ma."""
+    wiersz = conn.execute(
+        "SELECT obnizenie FROM obnizenie_zobowiazania_vat WHERE okres = ?", (okres,)
+    ).fetchone()
+    return _ZERO if wiersz is None else Decimal(wiersz[0])
+
+
+def nalezny_vat_po_obnizeniu(conn: sqlite3.Connection, okres: str, p_51: Decimal) -> Decimal:
+    """Należność VAT do zapłaty za `okres` po obniżeniu z art. 108d: P_51 minus zapisane S, nie mniej niż 0.
+    Ta sama kwota idzie do zaległości, danych do płatności i „ile odłożyć”. P_51 w pliku JPK zostaje bez zmian."""
+    return max(p_51 - zapisane_obnizenie(conn, okres), _ZERO)
 
 
 def _miesiace_kwartalu(okres: str) -> tuple[str, str, str]:
@@ -913,6 +977,10 @@ def zbierz_kwartal(
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
         p_33_spis_zaprzestania=sum((d.p_33_spis_zaprzestania for d in dane_miesiecy), _ZERO),
+        zaplacone_mpp=_zaplaty_mpp(conn),
+        zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
+        # Deklaracja kwartalna niesie jeden wpis obniżenia, klucz to ostatni miesiąc kwartału.
+        obnizenie_108d=_ma_obnizenie(conn, miesiace[2]),
     )
     return DaneKwartaluV7K(
         okres=okres,

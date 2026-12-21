@@ -215,6 +215,149 @@ def test_obnizenie_zapisuje_sie_w_jpk_jako_p_67(conn, cfg, kontekst):
     assert jpk_dane.zbierz(conn, "2027-02").obnizenie_108d is False
 
 
+def _tagi_z_p67(deklaracja) -> list[str]:
+    return [el.text for el in deklaracja.iter() if el.tag.endswith("P_67")]
+
+
+def test_p_67_stoi_w_pozycjach_deklaracji_tylko_przy_obnizeniu():
+    from eliczydlo.jpk import v7m
+
+    bez = jpk_dane.DaneOkresuJPK(okres="2027-01", sprzedaz=(), zakup=(), p_39_nadwyzka_z_poprzedniej=Decimal("0"))
+    deklaracja = v7m.etree.Element("Deklaracja")
+    v7m.pozycje_szczegolowe(deklaracja, bez)
+    assert _tagi_z_p67(deklaracja) == []
+
+    z_obnizeniem = jpk_dane.DaneOkresuJPK(
+        okres="2027-01", sprzedaz=(), zakup=(), p_39_nadwyzka_z_poprzedniej=Decimal("0"), obnizenie_108d=True
+    )
+    deklaracja = v7m.etree.Element("Deklaracja")
+    v7m.pozycje_szczegolowe(deklaracja, z_obnizeniem)
+    assert _tagi_z_p67(deklaracja) == ["1"]
+
+
+def test_obnizenie_odmawia_drugiego_wpisu_za_ten_sam_okres(conn, cfg, kontekst):
+    _obnizenie(conn, cfg, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="już wpis"):
+        _obnizenie(conn, cfg, kontekst, data_zaplaty="2027-02-15")
+    assert len(ur.obnizenia(conn)) == 1
+
+
+def test_obnizenie_odmawia_miesiaca_spoza_zakresu(conn, cfg, kontekst):
+    for okres in ("2027-13", "2027-00"):
+        with pytest.raises(NieprawidloweDaneError, match="01-12"):
+            _obnizenie(conn, cfg, kontekst, okres=okres)
+    assert ur.obnizenia(conn) == ()
+
+
+def test_obnizenie_odmawia_zaplaty_sprzed_poczatku_okresu(conn, cfg, kontekst):
+    with pytest.raises(NieprawidloweDaneError, match="przed początkiem okresu"):
+        _obnizenie(conn, cfg, kontekst, data_zaplaty="2026-02-15")
+    assert ur.obnizenia(conn) == ()
+
+
+def test_usuniecie_obnizenia_pozwala_wpisac_poprawiony(conn, cfg, kontekst):
+    wid = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000")
+    ur.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=wid)
+    assert ur.obnizenia(conn) == ()
+    # 20 000 x 5,75 % x 10 / 360 = 31,94 zł, zaokrąglone do 32 zł.
+    _obnizenie(conn, cfg, kontekst, zobowiazanie="20000")
+    [wpis] = ur.obnizenia(conn)
+    assert wpis.zobowiazanie == Decimal("20000")
+    assert wpis.obnizenie == Decimal("32")
+
+
+def test_naleznosc_po_obnizeniu_odejmuje_s_i_nie_schodzi_ponizej_zera(conn, cfg, kontekst):
+    # 100 000 x 5,75 % x 11 / 360 = 175,69 zł -> 176 zł; 100 000 - 176 = 99 824 zł.
+    _obnizenie(conn, cfg, kontekst, zobowiazanie="100000", data_zaplaty="2027-02-14")
+    assert jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("100000")) == Decimal("99824")
+    assert jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-02", Decimal("100000")) == Decimal("100000")
+    assert jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("50")) == Decimal("0")
+
+
+def test_kwartalnik_wpis_ma_koniec_kwartalu_i_termin_od_jego_konca(conn, cfg, kontekst):
+    conn.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
+    conn.commit()
+    # Za I kwartał wpisany jako 2027-01, zapłata 15.04.2027. Termin: 25.04.2027 to niedziela, więc 26.04.2027.
+    # n = 11 dni (16.04-26.04). 10 000 x 5,75 % x 11 / 360 = 17,57 zł -> 18 zł.
+    _obnizenie(conn, cfg, kontekst, okres="2027-01", zobowiazanie="10000", data_zaplaty="2027-04-15")
+    [wpis] = ur.obnizenia(conn)
+    assert wpis.okres == "2027-03"
+    assert wpis.termin == date(2027, 4, 26)
+    assert wpis.dni == 11
+    assert wpis.obnizenie == Decimal("18")
+    assert jpk_dane.zbierz_kwartal(conn, "2027-03").kwartal_dane.obnizenie_108d is True
+
+
+def test_wniosek_sprzed_wejscia_art_108b_jest_odmawiany(conn, cfg, kontekst):
+    with pytest.raises(NieprawidloweDaneError, match="przed wejściem"):
+        _wniosek(conn, cfg, kontekst, data="2002-01-15")
+    assert ur.wnioski(conn) == ()
+
+
+def _zakup(faktura_id: int, k_41: Decimal) -> jpk_dane.WierszZakupu:
+    return jpk_dane.WierszZakupu(
+        lp=1,
+        nr_dostawcy="1234567890",
+        nazwa_dostawcy="Dostawca",
+        dowod_zakupu="FZ/1",
+        data_zakupu="2027-01-05",
+        data_wplywu=None,
+        nr_ksef=None,
+        dokument_zakupu=None,
+        imp=False,
+        srodek_trwaly=False,
+        kwoty={"k_41": k_41},
+        kod_kraju_tin=None,
+        bfk=False,
+        faktura_zakupu_id=faktura_id,
+    )
+
+
+def _dane_z_zakupem(zakup, zaplacone=(), bez_znacznika=()) -> jpk_dane.DaneOkresuJPK:
+    return jpk_dane.DaneOkresuJPK(
+        okres="2027-01",
+        sprzedaz=(),
+        zakup=tuple(zakup),
+        p_39_nadwyzka_z_poprzedniej=Decimal("0"),
+        zaplacone_mpp=tuple(zaplacone),
+        zakupy_bez_znacznika_mpp=tuple(bez_znacznika),
+    )
+
+
+def test_licznik_mpp_liczy_tylko_vat_zaplacony_w_mpp():
+    # Faktura 12 300 zł, VAT 2 300 zł: 100 zł zapłacone w MPP, reszta zwykłym przelewem. Do licznika wchodzi
+    # 100 / 2 300 = 1/23 VAT, czyli 100 zł, a nie całe 2 300 zł.
+    czesc = _dane_z_zakupem(
+        [_zakup(7, Decimal("2300"))],
+        [jpk_dane.ZaplataMpp(7, Decimal("100"), Decimal("2300"))],
+    )
+    assert czesc.vat_naliczony_zaplacony_mpp == Decimal("100")
+    # Cały VAT w MPP: wszystko wchodzi. Nadpłata MPP ponad VAT nie podnosi udziału ponad 100 %.
+    cala = _dane_z_zakupem([_zakup(7, Decimal("2300"))], [jpk_dane.ZaplataMpp(7, Decimal("2300"), Decimal("2300"))])
+    assert cala.vat_naliczony_zaplacony_mpp == Decimal("2300")
+    nadplata = _dane_z_zakupem([_zakup(7, Decimal("2300"))], [jpk_dane.ZaplataMpp(7, Decimal("2500"), Decimal("2300"))])
+    assert nadplata.vat_naliczony_zaplacony_mpp == Decimal("2300")
+    # Faktura bez wpisu MPP nie wchodzi do licznika.
+    assert _dane_z_zakupem([_zakup(8, Decimal("2300"))]).vat_naliczony_zaplacony_mpp == Decimal("0")
+
+
+def test_zaplata_bez_znacznika_mpp_zostawia_prog_nierozstrzygniety():
+    dane = _dane_z_zakupem([_zakup(7, Decimal("2300"))], bez_znacznika=(7,))
+    assert dane.faktury_mpp_nierozstrzygniete == (7,)
+    tekst = ur.opis_udzialu_108c(
+        ur.UdzialMpp(
+            okres="2027-01",
+            naliczony=Decimal("2300"),
+            z_mpp=Decimal("0"),
+            procent=Decimal("0.00"),
+            spelniony=None,
+            nierozstrzygniete=(7,),
+        )
+    )
+    assert "nie da się orzec" in tekst
+    assert "nie spełniony" not in tekst
+
+
 # --- art. 108e: rachunek rozliczeniowy przy towarach z załącznika nr 15 -----------------------
 
 

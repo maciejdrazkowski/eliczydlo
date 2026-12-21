@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
@@ -125,7 +126,8 @@ def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
                 )
             )
             continue
-        nalezne = Decimal(wiersz[0])
+        # Należność po obniżeniu z art. 108d: wpłata P_51 pomniejszonej o S nie jest nadpłatą.
+        nalezne = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, Decimal(wiersz[0]))
         wplacono = wplaty.sumy_po_okresach(
             conn, rodzaj=wplaty.RODZAJ_VAT, rok=int(okres[:4])
         ).get(okres, Decimal("0"))

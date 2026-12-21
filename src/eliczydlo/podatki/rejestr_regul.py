@@ -3473,7 +3473,7 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=VAT_RACHUNEK_TERMIN_POSTANOWIENIA_DNI,
         wartosc=Decimal("60"),
-        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_od=date(2018, 7, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 108b ust. 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): naczelnik wydaje postanowienie "
@@ -3490,7 +3490,7 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=VAT_RACHUNEK_PROG_UDZIALU_MPP,
         wartosc=Decimal("0.95"),
-        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_od=date(2018, 7, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 108c ust. 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): co najmniej 95 % podatku "
@@ -3505,7 +3505,7 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=VAT_RACHUNEK_DZIELNIK_OBNIZENIA,
         wartosc=Decimal("360"),
-        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_od=date(2018, 7, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 108d ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): wzór S = Z x r x n / 360. "

@@ -15,6 +15,10 @@ from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 _JEDEN_ZLOTY = Decimal("1")
 _PROCENT = Decimal("100")
 
+#: Pierwszy dzień, od którego art. 108b ustawy o VAT (rachunek VAT, wniosek o przekazanie środków)
+#: obowiązuje. Wcześniejsza data w rejestrze reguł nie ma sensu, a wniosek z takim dniem to pomyłka w roku.
+POCZATEK_ART_108B = date(2018, 7, 1)
+
 
 def termin_postanowienia(data_zlozenia: date) -> date:
     """Ostatni dzień terminu na postanowienie naczelnika (art. 108b ust. 3 ustawy o VAT).

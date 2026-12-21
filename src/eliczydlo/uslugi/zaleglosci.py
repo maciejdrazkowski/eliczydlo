@@ -864,7 +864,7 @@ def zaleglosci(
                         )
                     )
                     continue
-                nalezny_vat = kwartal.kwartal_dane.p_51_do_zaplaty
+                nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
                 brakuje_vat = nalezny_vat - _wplacono(conn, wplaty.RODZAJ_VAT, okres)
                 if nalezny_vat > 0 and brakuje_vat > 0:
                     pozycje.append(
@@ -893,9 +893,13 @@ def zaleglosci(
                 )
             )
         try:
-            nalezny_vat = jpk_dane.zbierz(
-                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-            ).p_51_do_zaplaty
+            nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(
+                conn,
+                okres,
+                jpk_dane.zbierz(
+                    conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                ).p_51_do_zaplaty,
+            )
         except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
             nie_sprawdzono.append(
                 Nieustalone(

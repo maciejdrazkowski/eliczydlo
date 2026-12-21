@@ -2836,7 +2836,16 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
             )
             print(f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {args.okres}).")
             return 0
-        print("Podaj polecenie: wniosek-dodaj, wniosek-postanowienie, wniosek-lista, obnizenie-dodaj albo obnizenie-lista.")
+        if args.rachunek_polecenie == "obnizenie-usun":
+            uslugi_rachunek_vat.usun_obnizenie(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki rachunek-vat obnizenie-usun"),
+                obnizenie_id=args.id,
+            )
+            print(f"Usunięto wpis obniżenia nr {args.id}. Plik JPK_V7M za ten okres trzeba wygenerować ponownie.")
+            return 0
+        print("Podaj polecenie: wniosek-dodaj, wniosek-postanowienie, wniosek-lista, obnizenie-dodaj, obnizenie-usun albo obnizenie-lista.")
         return 1
     except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
@@ -15736,6 +15745,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rachunek_obnizenie_dodaj.add_argument(
         "--zrodlo-stopy", required=True, help="skąd stopa, np. komunikat NBP z datą"
     )
+    rachunek_obnizenie_usun = rachunek_sub.add_parser(
+        "obnizenie-usun", help="usuń wpis obniżenia (pomyłka w okresie, stopie albo kwocie); zapis idzie do dziennika"
+    )
+    rachunek_obnizenie_usun.add_argument("--id", required=True, type=int, help="numer wpisu z obnizenie-lista")
     rachunek_sub.add_parser("obnizenie-lista", help="pokaż zapłaty z rachunku VAT i obniżenia")
 
     postepowanie_parser = podatki_sub.add_parser(
@@ -20065,6 +20078,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.rachunek_polecenie == "wniosek-lista":
                 return _polecenie_podatki_rachunek_vat(args)
             if args.rachunek_polecenie == "obnizenie-dodaj":
+                return _polecenie_podatki_rachunek_vat(args)
+            if args.rachunek_polecenie == "obnizenie-usun":
                 return _polecenie_podatki_rachunek_vat(args)
             if args.rachunek_polecenie == "obnizenie-lista":
                 return _polecenie_podatki_rachunek_vat(args)

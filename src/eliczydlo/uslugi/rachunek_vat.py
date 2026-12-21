@@ -21,7 +21,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.rejestr_vat.nabycie import termin_deklaracji
+from eliczydlo.rejestr_vat.nabycie import okres_kwartalny, termin_deklaracji
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
 from eliczydlo.uslugi.wejscie import operacja
@@ -34,6 +34,7 @@ __all__ = [
     "dodaj_wniosek",
     "obnizenia",
     "opis_udzialu_108c",
+    "usun_obnizenie",
     "otwarte_wnioski",
     "procent_tekst",
     "wnioski",
@@ -134,6 +135,12 @@ def dodaj_wniosek(
         )
     kwota_dec = _kwota_dodatnia(kwota, "kwota środków")
     data_dec = _data(data_zlozenia, "data złożenia wniosku")
+    if data_dec < podatki_rachunek_vat.POCZATEK_ART_108B:
+        raise NieprawidloweDaneError(
+            f"Data złożenia wniosku {data_dec.isoformat()} jest przed wejściem w życie art. 108b ustawy o VAT "
+            f"({podatki_rachunek_vat.POCZATEK_ART_108B.isoformat()}). Sprawdź rok w dacie.",
+            kod="rachunek_vat.data",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         cur = conn.execute(
             "INSERT INTO wniosek_rachunek_vat (rachunek_vat, rachunek_docelowy, kwota, data_zlozenia) "
@@ -246,11 +253,34 @@ def dodaj_obnizenie(
     termin deklaracji za okres (art. 103 ust. 1 ustawy o VAT, art. 12 § 5 OP). Stopę r wpisuje człowiek razem
     z jej źródłem, bo program nie ma stopy NBP. Obniżenie w złotych zaokrąglone jak w art. 108d ust. 2.
     Zero złotych odmawia: nie ma czego wpisywać."""
-    if not _OKRES.fullmatch(okres or ""):
-        raise NieprawidloweDaneError("Okres podaj jako RRRR-MM.", kod="rachunek_vat.okres")
+    rok, miesiac = _okres_rozliczeniowy(okres)
     zobowiazanie_dec = _kwota_dodatnia(zobowiazanie, "zobowiązanie (Z)")
     data_dec = _data(data_zaplaty, "data zapłaty")
-    termin_dec = termin_deklaracji(okres)
+    # Kwartałnik płaci jeden podatek za kwartał (art. 103 ust. 2 ustawy o VAT), więc wpis i termin dotyczą
+    # końca kwartału. Klucz wpisu to ostatni miesiąc kwartału, tak jak klucz deklaracji JPK_V7K.
+    if okres_kwartalny(conn, okres):
+        miesiac_konca = 3 * ((miesiac - 1) // 3 + 1)
+        miesiac_poczatku = miesiac_konca - 2
+    else:
+        miesiac_konca = miesiac_poczatku = miesiac
+    klucz = f"{rok:04d}-{miesiac_konca:02d}"
+    poczatek_okresu = date(rok, miesiac_poczatku, 1)
+    if data_dec < poczatek_okresu:
+        raise NieprawidloweDaneError(
+            f"Zapłata {data_dec.isoformat()} jest przed początkiem okresu {klucz} ({poczatek_okresu.isoformat()}). "
+            "Sprawdź datę zapłaty albo okres.",
+            kod="rachunek_vat.data",
+        )
+    istniejacy = conn.execute(
+        "SELECT id FROM obnizenie_zobowiazania_vat WHERE okres = ?", (klucz,)
+    ).fetchone()
+    if istniejacy is not None:
+        raise NieprawidloweDaneError(
+            f"Za okres {klucz} jest już wpis obniżenia (numer {istniejacy[0]}). Usuń go poleceniem "
+            "obnizenie-usun, zanim wpiszesz poprawiony.",
+            kod="rachunek_vat.duplikat",
+        )
+    termin_dec = termin_deklaracji(klucz)
     if data_dec >= termin_dec:
         raise NieprawidloweDaneError(
             "Obniżenie dotyczy zapłaty przed terminem: data zapłaty musi być wcześniej niż termin.",
@@ -276,7 +306,7 @@ def dodaj_obnizenie(
             "INSERT INTO obnizenie_zobowiazania_vat (okres, zobowiazanie, data_zaplaty, termin, dni, "
             "stopa_procent, zrodlo_stopy, obnizenie) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                okres,
+                klucz,
                 str(zobowiazanie_dec),
                 data_dec.isoformat(),
                 termin_dec.isoformat(),
@@ -292,9 +322,52 @@ def dodaj_obnizenie(
             operacja="obnizenie_zobowiazania_vat_dodane",
             encja="obnizenie_zobowiazania_vat",
             encja_id=id_nowy,
-            dane_po={"okres": okres, "dni": dni, "obnizenie": str(kwota_s)},
+            dane_po={"okres": klucz, "dni": dni, "obnizenie": str(kwota_s)},
         )
     return id_nowy
+
+
+def _okres_rozliczeniowy(okres: str) -> tuple[int, int]:
+    """'RRRR-MM' z miesiącem 01-12. Inny zapis to odmowa, nie zgadywanie miesiąca."""
+    if not _OKRES.fullmatch(okres or ""):
+        raise NieprawidloweDaneError("Okres podaj jako RRRR-MM.", kod="rachunek_vat.okres")
+    miesiac = int(okres[5:7])
+    if not 1 <= miesiac <= 12:
+        raise NieprawidloweDaneError(f"Okres {okres}: miesiąc musi być z zakresu 01-12.", kod="rachunek_vat.okres")
+    return int(okres[:4]), miesiac
+
+
+def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
+    """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
+    w dzienniku (`dane_przed`). Plik JPK_V7M z P_67 trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
+            "FROM obnizenie_zobowiazania_vat WHERE id = ?",
+            (obnizenie_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma wpisu obniżenia o numerze {obnizenie_id}.", kod="rachunek_vat.obnizenie"
+            )
+        conn.execute("DELETE FROM obnizenie_zobowiazania_vat WHERE id = ?", (obnizenie_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="obnizenie_zobowiazania_vat_usuniete",
+            encja="obnizenie_zobowiazania_vat",
+            encja_id=obnizenie_id,
+            dane_przed={
+                "id": obnizenie_id,
+                "okres": wiersz[0],
+                "zobowiazanie": wiersz[1],
+                "data_zaplaty": wiersz[2],
+                "termin": wiersz[3],
+                "dni": wiersz[4],
+                "stopa_procent": wiersz[5],
+                "zrodlo_stopy": wiersz[6],
+                "obnizenie": wiersz[7],
+            },
+        )
 
 
 def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
@@ -327,8 +400,10 @@ class UdzialMpp:
     z_mpp: Decimal
     #: Udział w procentach, `None` gdy okres nie ma podatku naliczonego.
     procent: Decimal | None
-    #: Czy spełniony próg z art. 108c ust. 2; `None` bez naliczonego.
+    #: Czy spełniony próg z art. 108c ust. 2; `None` bez naliczonego albo dopóki są faktury bez znacznika MPP.
     spelniony: bool | None
+    #: Faktury zakupu okresu, których zapłata w banku nie ma oznaczenia MPP (`zaplata_mpp IS NULL`).
+    nierozstrzygniete: tuple[int, ...] = ()
 
 
 def udzial_mpp_okresu(conn: sqlite3.Connection, okres: str) -> UdzialMpp | None:
@@ -346,7 +421,12 @@ def udzial_mpp_okresu(conn: sqlite3.Connection, okres: str) -> UdzialMpp | None:
         naliczony=naliczony,
         z_mpp=z_mpp,
         procent=podatki_rachunek_vat.udzial_mpp_procent(naliczony, z_mpp),
-        spelniony=podatki_rachunek_vat.spelnia_prog_udzialu_mpp(naliczony, z_mpp, date(rok, miesiac, 1)),
+        spelniony=(
+            None
+            if dane.faktury_mpp_nierozstrzygniete
+            else podatki_rachunek_vat.spelnia_prog_udzialu_mpp(naliczony, z_mpp, date(rok, miesiac, 1))
+        ),
+        nierozstrzygniete=dane.faktury_mpp_nierozstrzygniete,
     )
 
 
@@ -373,7 +453,12 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
         return f"{prefiks}: okres bez podatku naliczonego, próg 95 % nie ma zastosowania."
     procent = procent_tekst(udzial.procent)
     naliczony = formatuj_kwote(udzial.naliczony)
-    if udzial.spelniony is True:
+    if udzial.spelniony is None:
+        wynik = (
+            f"nie da się orzec o progu 95 %, bo {len(udzial.nierozstrzygniete)} faktur zakupu ma zapłatę bez "
+            "oznaczenia MPP w banku; oznacz zapłaty w banku, zanim uznasz wyłączenie z art. 56b za pewne"
+        )
+    elif udzial.spelniony is True:
         wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"
     else:
         wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"
