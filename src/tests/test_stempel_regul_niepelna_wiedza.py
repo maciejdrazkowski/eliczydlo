@@ -145,14 +145,17 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
 
     Najnowsza zmiana (limit lit. c dla samochodu wprowadzonego przed 1.01.2026): dołożyła się reguła
     `SAMOCHOD_LIMIT_KAT_C_PRZED_2026` (art. 30 ustawy z 2.12.2021), zakres miesięczny, bo zmienia odpis
-    w KPiR, obowiązuje od 1.01.2026. Obie daty testowe są po tym progu, więc skrót dnia 2026-07-01 zmienił
+    w KPiR, obowiązuje od 1.01.2026. Obie daty testowe są po tym progu, więc skrót obu dni zmienił
     się. W tym samym diffie nie zmieniono wartości ani dat żadnej istniejącej reguły (tylko dodania); reguła
-    CIT tego samego przepisu ma zakres CIT i do stempla miesiąca nie wchodzi. Nowy skrót dnia 2026-07-01
-    policzony przez `wersja_regul` na tym stosie (przebieg na gałęzi `popr-limit-aut-sprzed-2026`)."""
+    CIT tego samego przepisu ma zakres CIT i do stempla miesiąca nie wchodzi. Nowe skróty obu dni (2026-07-01 i 2026-01-15)
+    policzone przez `wersja_regul` na tym stosie reguł."""
     # Skróty zmieniła reguła PIT_ZRYCZALT_30A_STAWKA (art. 30a ust. 1 pkt 1–4 ustawy o PIT, od 2024 r.).
     # Bez niej przypięte wartości z poprzedniej wersji zgadzają się co do znaku.
     assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "dd0ee08bc5f40f96"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fc26c562c9dbe80e"
+    # Od 1.01.2026 wchodzi do skrótu reguła SAMOCHOD_LIMIT_KAT_C_PRZED_2026 (zakres
+    # miesięczny, obowiązuje od 1.01.2026). Dzień 15.01.2026 jest więc po jej progu
+    # i skrót zmienia się względem wcześniejszego fc26c562c9dbe80e.
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "a5f8978635a56467"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
