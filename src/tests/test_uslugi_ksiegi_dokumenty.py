@@ -288,9 +288,12 @@ def _wstaw_fakture_zakupu(
     *,
     sprzedawca_nazwa: str = "Dostawca sp. j.",
     waluta: str = "PLN",
+    netto: str = "1000.00",
+    vat: str = "230.00",
+    brutto: str = "1230.00",
 ) -> int:
-    """Faktura zakupu z dowodem w rejestrze dokumentów — netto 1000,00,
-    VAT 230,00, brutto 1230,00.
+    """Faktura zakupu z dowodem w rejestrze dokumentów — domyślnie netto 1000,00,
+    VAT 230,00, brutto 1230,00 (kwoty można podstawić parametrami).
 
     Wstawiona wprost, z tego samego powodu, co
     `_wstaw_fakture_sprzedazy`: pobranie z KSeF ma własne testy, a
@@ -307,7 +310,7 @@ def _wstaw_fakture_zakupu(
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef
         ) VALUES ('KSEF-1', 'FZ 7/2027', ?, ?, ?, ?, ?, ?, ?,
-                  '1000.00', '230.00', '1230.00', ?, 'zakup.xml', 'hash-zakup')
+                  ?, ?, ?, ?, 'zakup.xml', 'hash-zakup')
         """,
         (
             _NIP_ODBIORCY,
@@ -317,6 +320,9 @@ def _wstaw_fakture_zakupu(
             _SPRZEDAZ.isoformat(),
             _SPRZEDAZ.isoformat(),
             _SPRZEDAZ.isoformat(),
+            netto,
+            vat,
+            brutto,
             waluta,
         ),
     )
@@ -367,9 +373,9 @@ def test_faktura_zakupu_dostaje_konto_kosztu_od_wolajacego(
 @pytest.mark.parametrize(
     ("odliczenie", "proporcja", "koszt", "naliczony"),
     [
-        ("pelne", None, Decimal("1000.00"), Decimal("230.00")),
-        ("czesciowe", Decimal("0.5"), Decimal("1115.00"), Decimal("115.00")),
-        ("brak", None, Decimal("1230.00"), Decimal("0")),
+        ("pelne", None, Decimal("10000.00"), Decimal("2300.00")),
+        ("czesciowe", Decimal("0.5"), Decimal("11150.00"), Decimal("1150.00")),
+        ("brak", None, Decimal("12300.00"), Decimal("0")),
     ],
 )
 def test_dekret_zakupu_z_odliczeniem_czesciowym_bilansuje_sie_a_nieodliczony_vat_jest_w_koszcie(
@@ -379,15 +385,15 @@ def test_dekret_zakupu_z_odliczeniem_czesciowym_bilansuje_sie_a_nieodliczony_vat
     koszt: Decimal,
     naliczony: Decimal,
 ) -> None:
-    """Faktura: netto 1000,00, VAT 230,00, brutto 1230,00. Liczby policzone ręcznie.
+    """Faktura: netto 10 000, VAT 2 300, brutto 12 300 (liczby policzone ręcznie, dane fikcyjne).
 
     VAT, którego nie odlicza się, jest częścią ceny nabycia (art. 28 ust. 2 UoR), więc idzie na
-    konto kosztu z netto. Przy `czesciowe` 0,5 odliczone 115,00 (230 × 0,5) zostaje na 222,
-    a nieodliczone 115,00 jest w koszcie: 1000 + 115 = 1115. Przy `brak` cały VAT jest w koszcie,
-    a 222 pozostaje zerem. Dekret zawsze bilansuje się do brutto 1230,00 po stronie dostawcy.
-    Rejestr VAT zakupu liczy tę samą kwotę do K_43, więc 222 i deklaracja się zgadzają."""
+    konto kosztu z netto. Przy `brak` koszt 12 300, a 222 zero. Przy `czesciowe` 0,5 koszt 11 150
+    (10 000 + nieodliczone 1 150), a na 222 zostaje odliczone 1 150. Przy `pelne` koszt 10 000 i 222 2 300.
+    Dekret zawsze bilansuje się do brutto 12 300 po stronie dostawcy. Rejestr VAT zakupu liczy tę samą
+    kwotę do K_43, więc 222 i deklaracja się zgadzają."""
     cfg, conn = spolka
-    faktura_id = _wstaw_fakture_zakupu(conn)
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
 
     wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
@@ -404,12 +410,12 @@ def test_dekret_zakupu_z_odliczeniem_czesciowym_bilansuje_sie_a_nieodliczony_vat
     zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
     wn = sum((p.kwota for p in zapisy if p.strona == "Wn"), Decimal("0"))
     ma = sum((p.kwota for p in zapisy if p.strona == "Ma"), Decimal("0"))
-    assert wn == ma == Decimal("1230.00")
+    assert wn == ma == Decimal("12300.00")
 
     kwoty = {(p.konto_numer, p.strona): p.kwota for p in zapisy}
     assert kwoty[("402", "Wn")] == koszt
     assert kwoty.get(("222", "Wn"), Decimal("0")) == naliczony
-    assert kwoty[(f"210.{_NIP_ODBIORCY}", "Ma")] == Decimal("1230.00")
+    assert kwoty[(f"210.{_NIP_ODBIORCY}", "Ma")] == Decimal("12300.00")
 
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
