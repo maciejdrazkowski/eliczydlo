@@ -378,6 +378,26 @@ def ustaw_status_osoby(
     )
 
 
+def dane_zgloszenia_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str | None, str | None]:
+    """`(nazwisko rodowe, obywatelstwo)` z karty osoby; `None` tam, gdzie człowiek jeszcze nie wpisał."""
+    wiersz = conn.execute(
+        "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony WHERE id = ?",
+        (ubezpieczony_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    return wiersz[0], wiersz[1]
+
+
+def ustaw_dane_zgloszenia_osoby(
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, nazwisko_rodowe: str, obywatelstwo: str
+) -> None:
+    conn.execute(
+        "UPDATE ubezpieczony SET nazwisko_rodowe = ?, obywatelstwo = ? WHERE id = ?",
+        (nazwisko_rodowe, obywatelstwo, ubezpieczony_id),
+    )
+
+
 def pesel_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> str:
     """Pełny PESEL osoby z kartoteki. Wyłącznie do sprawdzeń usługi, nigdy na ekran."""
     wiersz = conn.execute(

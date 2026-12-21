@@ -12404,6 +12404,28 @@ def _polecenie_place_osoba_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_osoba_dane(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zapisz_dane_zgloszenia_osoby(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place osoba dane"),
+            pesel_tekst=args.pesel,
+            nazwisko_rodowe=args.nazwisko_rodowe,
+            obywatelstwo=args.obywatelstwo,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print("Zapisano dane do zgłoszenia ZUA i ZZA: nazwisko rodowe i obywatelstwo.")
+    return 0
+
+
 def _polecenie_place_stopa_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -18750,6 +18772,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=("0", "1", "2", "3", "4"),
         help="stopień niepełnosprawności z orzeczenia: 0 brak, 1 lekki, 2 umiarkowany, 3 znaczny, 4 do 16. roku życia",
     )
+    place_osoba_dane = place_osoba_sub.add_parser(
+        "dane",
+        help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe i obywatelstwo (blok IV)",
+    )
+    place_osoba_dane.add_argument("--pesel", required=True, metavar="PESEL")
+    place_osoba_dane.add_argument("--nazwisko-rodowe", required=True, metavar="NAZWISKO")
+    place_osoba_dane.add_argument(
+        "--obywatelstwo", required=True, metavar="OBYWATELSTWO", help="tekst do 22 znaków, np. POLSKIE"
+    )
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 38 ust. 1a i art. 42 ust. 1a u.p.d.o.f.)",
@@ -20486,6 +20517,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "osoba":
             if args.place_osoba_polecenie == "status":
                 return _polecenie_place_osoba_status(args)
+            if args.place_osoba_polecenie == "dane":
+                return _polecenie_place_osoba_dane(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "fep" and args.place_fep_polecenie == "ustaw":

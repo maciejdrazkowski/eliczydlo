@@ -70,6 +70,7 @@ _POL_DODAJ_STOPE = "kartoteka_placowa_dodaj_stope"
 _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
+_POL_DANE_OSOBY = "kartoteka_placowa_dane_osoby"
 _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
 _POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
@@ -535,6 +536,55 @@ class _StatusOsobyDialog(QDialog):
         }
 
 
+class _DaneZgloszeniaOsobyDialog(QDialog):
+    """„Dane osoby do zgłoszenia” — nazwisko rodowe i obywatelstwo do bloku IV ZUA i ZZA. Program ich nie zgaduje:
+    wpisuje je człowiek z dokumentów osoby."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dane osoby do zgłoszenia")
+        self._pesel = QLineEdit()
+        self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
+        self._nazwisko_rodowe = QLineEdit()
+        self._obywatelstwo = QLineEdit()
+        self._obywatelstwo.setPlaceholderText("np. POLSKIE, do 22 znaków")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("PESEL:", self._pesel)
+        uklad_formularza.addRow("Nazwisko rodowe:", self._nazwisko_rodowe)
+        uklad_formularza.addRow("Obywatelstwo:", self._obywatelstwo)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace: list[str] = []
+        if not self._pesel.text().strip():
+            brakujace.append("PESEL")
+        if not self._nazwisko_rodowe.text().strip():
+            brakujace.append("nazwisko rodowe")
+        if not self._obywatelstwo.text().strip():
+            brakujace.append("obywatelstwo")
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "pesel_tekst": self._pesel.text().strip(),
+            "nazwisko_rodowe": self._nazwisko_rodowe.text().strip(),
+            "obywatelstwo": self._obywatelstwo.text().strip(),
+        }
+
+
 _RODZAJE_ZWOLNIENIA_ART21: tuple[tuple[str, str | None], ...] = (
     ("— brak (kasuje zwolnienie) —", None),
     ("pkt 152: powrót z zagranicy", "powrot_152"),
@@ -677,6 +727,8 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_podstawa_etatu.clicked.connect(self._podstawa_etatu)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
+        self._przycisk_dane_osoby = QPushButton("Dane do zgłoszenia ZUS…")
+        self._przycisk_dane_osoby.clicked.connect(self._dane_osoby)
         self._przycisk_iwa = QPushButton("Potwierdź ciągłość ZUS-IWA…")
         self._przycisk_iwa.clicked.connect(self._potwierdz_iwa)
         self._przycisk_dodaj_stope = QPushButton("+ Dodaj stopę wypadkową…")
@@ -697,6 +749,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_podstawa_etatu)
         pasek_umow.addWidget(self._przycisk_status_osoby)
+        pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_iwa)
         pasek_umow.addStretch()
 
@@ -752,6 +805,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
+            _POL_DANE_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
@@ -804,6 +858,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
+            _POL_DANE_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
@@ -911,6 +966,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_dodaj_umowe.setEnabled(not zajety)
         self._przycisk_dodaj_stope.setEnabled(not zajety)
         self._przycisk_status_osoby.setEnabled(not zajety)
+        self._przycisk_dane_osoby.setEnabled(not zajety)
         self._przycisk_iwa.setEnabled(not zajety)
         if zajety:
             self._przycisk_zakoncz.setEnabled(False)
@@ -1044,6 +1100,19 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_STATUS_OSOBY,
             polecenia.zapisz_status_osoby,
             opis="Zapis statusu osoby: emerytura lub renta, niepełnosprawność.",
+            **dialog.dane(),
+        )
+
+    def _dane_osoby(self) -> None:
+        dialog = _DaneZgloszeniaOsobyDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DANE_OSOBY,
+            polecenia.zapisz_dane_zgloszenia_osoby,
+            opis="Zapis danych osoby do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo.",
             **dialog.dane(),
         )
 

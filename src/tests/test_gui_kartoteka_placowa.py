@@ -529,6 +529,36 @@ def test_status_osoby_z_okna_zapisuje_karte(qtbot, watek_z_umowa, monkeypatch):
     assert karta() == [("2", "3")]
 
 
+def _dane_osoby_w_oknie(monkeypatch, *, pesel: str, nazwisko_rodowe: str, obywatelstwo: str) -> None:
+    def wypelnij_i_zatwierdz(self):
+        self._pesel.setText(pesel)
+        self._nazwisko_rodowe.setText(nazwisko_rodowe)
+        self._obywatelstwo.setText(obywatelstwo)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._DaneZgloszeniaOsobyDialog, "exec", wypelnij_i_zatwierdz)
+
+
+def test_dane_osoby_z_okna_zapisuja_karte(qtbot, watek_z_umowa, monkeypatch):
+    """Nazwisko rodowe i obywatelstwo z okna idą do usługi i zostają w karcie osoby, z której bierze je blok IV ZUA."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _dane_osoby_w_oknie(monkeypatch, pesel=PESEL_PRACOWNIKA, nazwisko_rodowe="Nowak", obywatelstwo="polskie")
+
+    ekran._dane_osoby()
+
+    def karta() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute("SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony").fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(lambda: karta() == [("Nowak", "polskie")], timeout=5000)
+
+
 def _podstawa_w_oknie(monkeypatch, *, miesiac_od: str, kwota: str, miesiac_do: str = "") -> None:
     """Dialog „Podstawa z etatu” z wpisanymi polami i „Ok”: `exec` zastępuje klik, a `miesiac_od()`,
     `miesiac_do()` i `kwota()` zostają prawdziwe, więc test idzie przez to, co dialog faktycznie zbiera."""

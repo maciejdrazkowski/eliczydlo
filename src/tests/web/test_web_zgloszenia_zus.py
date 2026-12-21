@@ -71,6 +71,8 @@ def test_zua_wlasciciela_na_stronie_pokazuje_plik_sha256_i_wydruk_jak_w_cli(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
 ):
     _platnik(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie'")
+    baza_ksiegowa.commit()
 
     odp = _post(klient, csrf_sesji, "/podatki/zgloszenie-zus", rodzaj="ZUA", osoba="wlasciciel")
 
@@ -92,6 +94,8 @@ def test_zua_wlasciciela_na_stronie_pokazuje_plik_sha256_i_wydruk_jak_w_cli(
 
 def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _platnik(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie'")
+    baza_ksiegowa.commit()
     assert _post(klient, csrf_sesji, "/podatki/zgloszenie-zus", rodzaj="ZUA", osoba="wlasciciel").status_code == 200
     plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()

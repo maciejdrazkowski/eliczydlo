@@ -528,6 +528,28 @@ def test_status_osoby_przez_cli_zapisuje_karte(repo, monkeypatch, capsys):
     assert _zapytaj(repo, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony")[0][:] == ("2", "1")
 
 
+def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monkeypatch, capsys):
+    """`place osoba dane` wpisuje nazwisko rodowe i obywatelstwo na karcie osoby z umową; pusta wartość to odmowa."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "osoba", "dane",
+        "--pesel", PESEL_ANNA, "--nazwisko-rodowe", "Nowak", "--obywatelstwo", "polskie",
+    ) == 0
+    assert "Zapisano dane do zgłoszenia ZUA i ZZA" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony")[0][:] == ("Nowak", "polskie")
+
+    assert _uruchom(
+        repo, "place", "osoba", "dane",
+        "--pesel", PESEL_ANNA, "--nazwisko-rodowe", " ", "--obywatelstwo", "polskie",
+    ) == 1
+    assert "ODMOWA" in capsys.readouterr().out
+
+
 def test_potwierdzenie_ciaglosci_iwa_przez_cli(repo, capsys):
     """`place iwa potwierdz` zapisuje rok; drugie potwierdzenie tego roku to odmowa z kodem 1."""
     assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 0

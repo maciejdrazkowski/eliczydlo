@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Dane osoby do zgłoszeń ZUA i ZZA: nazwisko rodowe i obywatelstwo wpisuje się w karcie osoby (`place osoba dane`, okno „Dane do zgłoszenia ZUS…”, strona, migracja 0249), ta sama usługa we wszystkich trzech. Płeć program czyta z PESEL-u. Bez nich zgłoszenie odmawia z nazwą pola.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
 - Procedura OSS w oknie i na stronie (art. 130a-130d ustawy o VAT): ekran „OSS” z progiem 10 000 euro i stanem sprzedaży, zgłoszeniem do OSS, kursem EBC, wydrukiem deklaracji VIU-DO za kwartał z kwotami w euro i odnotowaniem złożenia (strona `/oss`). Pozycja faktury w kreatorze okna i na stronie ma rodzaj sprzedaży (WSTO, TBE, poza OSS), stawkę państwa i źródło stawki, bez wartości domyślnych; brak stawki albo źródła przy sprzedaży po progu odmawia przed wysyłką do KSeF. Pozycja WSTO idzie w K_11 JPK_V7M (dostawa poza terytorium kraju).
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
@@ -147,6 +148,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Zgłoszenia ZUA i ZZA (KEDU 5.7): blok IV niesie nazwisko rodowe, obywatelstwo i płeć (art. 36 ust. 10 ustawy o systemie ubezpieczeń społecznych) zamiast pustego bloku. ZUA z dobrowolnym chorobowym odmawia, bo blok VIII nie ma opisanego przyporządkowania pól, a adresy, stopień niepełnosprawności, prawo do emerytury lub renty i wykonywany zawód są wypisane przy pliku jako braki do uzupełnienia w e-Płatniku. Wcześniej plik wyglądał na gotowy do importu.
 - Termin przesyłania w DRA (pole I.p1): spółka z o.o. wysyła deklarację z kodem 3 (do 15. dnia), a pozostali płatnicy z kodem 6 (do 20. dnia), zgodnie z art. 47 ust. 1 pkt 3 i 4 ustawy o systemie ubezpieczeń społecznych. Wcześniej każdy plik miał kod 6.
 - Roczne rozliczenie składki zdrowotnej w DRA (blok XII, za kwiecień) i w RCA (blok III.F) dla właściciela JDG na skali: pola skali (p4–p12, p28) zamiast polów liniowego. Dopłata z rozliczenia wchodzi do VI.02 i IX.02 tak samo jak wcześniej; kontrola sum w RCA czyta dopłatę z p11 albo p19.
 - Imienny raport RCA właściciela JDG z pracownikami niesie blok III.E (forma opodatkowania, dochód miesiąca poprzedzającego, podstawa i składka zdrowotna). Wcześniej bloku nie było. Właściciel na ryczałcie z pracownikami dostaje odmowę: blok III.E nie ma pola dla ryczałtu.

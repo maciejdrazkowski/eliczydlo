@@ -137,6 +137,8 @@ def test_skladka_wspolnika_na_stronie_podaje_810_zl(klient, csrf_sesji, ustawien
 
 def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _wlasciciel_z_jdg(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie'")
+    baza_ksiegowa.commit()
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
 
     odp = _post(

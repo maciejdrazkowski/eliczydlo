@@ -926,12 +926,16 @@ def test_dra_liczy_pierwszy_miesiac_z_proporcji_bez_recznej_sumy(tmp_path: Path)
 OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(
     pesel=PESEL_TESTOWY, nazwisko="Testowy", imie="Jan", data_urodzenia=date(1944, 5, 14)
 )
+#: Dane z karty osoby (blok IV): fikcyjne, bez dobrowolnego chorobowego.
+DANE_OSOBOWE = kedu.DaneOsobowe(nazwisko_rodowe="Nowak", obywatelstwo="polskie", plec="M")
 
 
 def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
     pola = dict(
         kod_tytulu="011000",
         data_powstania=date(2027, 1, 4),
+        dane_osobowe=DANE_OSOBOWE,
+        dobrowolne_chorobowe=False,
         nip_platnika="1122003017",
         producent="p",
         symbol="s",
@@ -1002,6 +1006,49 @@ def test_zza_przechodzi_xsd_z_ta_sama_osoba():
     root = etree.fromstring(_zgloszenie("ZZA"))
     assert root.find("k:ZUSZZA", NS) is not None
     assert root.findtext("k:ZUSZZA/k:I/k:p3", namespaces=NS) == "2027-01-04"
+
+
+def test_zua_blok_iv_niesie_nazwisko_rodowe_obywatelstwo_i_plec():
+    """Blok IV (`t_DEOZ`): p2 nazwisko rodowe, p3 obywatelstwo, p4 płeć. Imienia p1 program nie wpisuje."""
+    root = etree.fromstring(_zgloszenie("ZUA"))
+    assert root.findtext("k:ZUSZUA/k:IV/k:p2", namespaces=NS) == "NOWAK"
+    assert root.findtext("k:ZUSZUA/k:IV/k:p3", namespaces=NS) == "POLSKIE"
+    assert root.findtext("k:ZUSZUA/k:IV/k:p4", namespaces=NS) == "M"
+    assert root.find("k:ZUSZUA/k:IV/k:p1", NS) is None
+
+
+def test_zza_blok_iv_tak_samo_jak_zua():
+    root = etree.fromstring(_zgloszenie("ZZA"))
+    assert root.findtext("k:ZUSZZA/k:IV/k:p2", namespaces=NS) == "NOWAK"
+    assert root.findtext("k:ZUSZZA/k:IV/k:p4", namespaces=NS) == "M"
+
+
+@pytest.mark.parametrize(
+    ("dane", "nazwa_pola"),
+    [
+        (kedu.DaneOsobowe(nazwisko_rodowe=None, obywatelstwo="polskie", plec="M"), "nazwisko rodowe (blok IV p2)"),
+        (kedu.DaneOsobowe(nazwisko_rodowe="Nowak", obywatelstwo="  ", plec="M"), "obywatelstwo (blok IV p3)"),
+        (kedu.DaneOsobowe(nazwisko_rodowe="Nowak", obywatelstwo="polskie", plec=None), "płeć (blok IV p4)"),
+    ],
+)
+def test_zua_bez_danych_osobowych_odmawia_z_nazwa_pola(dane, nazwa_pola):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zgloszenie("ZUA", dane_osobowe=dane)
+    assert blad.value.kod == "zus.zgloszenie_brak_danych"
+    assert nazwa_pola in str(blad.value)
+
+
+def test_zua_z_dobrowolnym_chorobowym_odmawia_bez_pliku():
+    """Blok VIII (t_DOBU) nie ma opisu p1–p6, więc wniosku o chorobowe program nie wpisuje: ZUA nie powstaje."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zgloszenie("ZUA", dobrowolne_chorobowe=True)
+    assert blad.value.kod == "zus.zgloszenie_brak_bloku_viii"
+
+
+def test_zza_z_dobrowolnym_chorobowym_nie_odmawia():
+    """ZZA nie ma bloku VIII w schemacie, więc wniosek o chorobowe go nie dotyczy."""
+    root = etree.fromstring(_zgloszenie("ZZA", dobrowolne_chorobowe=True))
+    assert root.find("k:ZUSZZA", NS) is not None
 
 
 def test_rud_odmawia_z_kodem_i_kanalem_wedlug_zus_pl():
@@ -1119,6 +1166,7 @@ def test_pesel_z_bledna_cyfra_kontrolna_odmawia():
     with pytest.raises(NieprawidloweDaneError) as blad:
         kedu.buduj_zgloszenie_xml(
             "ZUA", osoba, "011000", date(2027, 1, 4),
+            dane_osobowe=DANE_OSOBOWE, dobrowolne_chorobowe=False,
             nip_platnika="1122003017", producent="p", symbol="s", wersja="1", katalog_xsd=XSD_DIR,
         )
     assert blad.value.kod == "zus.zgloszenie_dane"
@@ -1131,6 +1179,7 @@ def test_data_urodzenia_rozna_od_pesel_odmawia():
     with pytest.raises(NieprawidloweDaneError) as blad:
         kedu.buduj_zgloszenie_xml(
             "ZUA", osoba, "011000", date(2027, 1, 4),
+            dane_osobowe=DANE_OSOBOWE, dobrowolne_chorobowe=False,
             nip_platnika="1122003017", producent="p", symbol="s", wersja="1", katalog_xsd=XSD_DIR,
         )
     assert blad.value.kod == "zus.zgloszenie_dane"

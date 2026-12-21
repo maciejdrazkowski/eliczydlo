@@ -121,6 +121,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.execute("UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie'")
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(

@@ -23,6 +23,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import obliczenia as place_obliczenia
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.place import lista as place_lista
@@ -49,6 +50,12 @@ KANAL_ZLOZENIA = "zus_dra"
 RODZAJ_ZLOZENIA = "ZUS DRA"
 
 #: Zdanie pod wynikiem i pod odmową w konsoli, oknie i na stronie.
+#: Braki ZUA i ZZA w pliku (art. 36 ust. 10 u.s.u.s.): tych bloków program nie wypełnia, bo schemat nie opisuje ich pól.
+ZDANIE_BRAKI_ZUA = (
+    "ZUA i ZZA nie niosą adresów (bloki XI–XIII), stopnia niepełnosprawności, prawa do emerytury lub renty ani "
+    "wykonywanego zawodu: schemat ma na nie bloki bez opisu pól, więc program ich nie wpisuje. Uzupełnij je w "
+    "e-Płatniku przed importem."
+)
 ZDANIE_IMPORT_EPLATNIKA = (
     "Program pliku nie wysyła: import do ePłatnika i wysyłkę robi "
     "właściciel. Przyjęcie KEDU 5.7 przez ePłatnik nie jest jeszcze sprawdzone."
@@ -1624,6 +1631,22 @@ def _zapisz_zgloszenie(
     )
 
 
+def _dane_osobowe_zgloszenia(conn: sqlite3.Connection, osoba: podatki_ubezpieczenie.Ubezpieczony) -> kedu.DaneOsobowe:
+    """Blok IV z karty osoby: nazwisko rodowe i obywatelstwo wpisane przez człowieka, płeć z dziesiątej cyfry
+    PESEL-u (ta sama reguła, którą czyta próg wiekowy FP)."""
+    nazwisko_rodowe, obywatelstwo = place_kartoteka.dane_zgloszenia_osoby(conn, osoba.id)
+    plec = "K" if place_obliczenia.plec_z_pesel(osoba.pesel) == "kobieta" else "M"
+    return kedu.DaneOsobowe(nazwisko_rodowe=nazwisko_rodowe, obywatelstwo=obywatelstwo, plec=plec)
+
+
+def _dobrowolne_chorobowe(conn: sqlite3.Connection, umowa_id: int | None) -> bool:
+    """Wniosek o dobrowolne chorobowe z umowy: składka chorobowa w zakresie umowy. Właściciel nie ma umowy."""
+    if umowa_id is None:
+        return False
+    umowa = place_kartoteka.pobierz_umowe(conn, umowa_id)
+    return umowa is not None and "chorobowe" in umowa.zakres
+
+
 def zgloszenie_do_ubezpieczen(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1650,6 +1673,8 @@ def zgloszenie_do_ubezpieczen(
         _dane_osoby_zgloszenia(osoba),
         kod,
         od,
+        dane_osobowe=_dane_osobowe_zgloszenia(conn, osoba),
+        dobrowolne_chorobowe=_dobrowolne_chorobowe(conn, umowa_id),
         nip_platnika=cfg.firma_nip,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
@@ -1879,6 +1904,8 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
 def opis_zgloszenia(wynik: PlikZgloszeniaKedu) -> str:
     """Tekst po zapisie zgłoszenia: ten sam dla konsoli, okna i strony. Bez PESEL-u i nazwiska."""
     linie = [f"{wynik.rodzaj} (KEDU 5.7)"]
+    if wynik.rodzaj in RODZAJE_ZGLOSZENIA_OSOBY:
+        linie.append(ZDANIE_BRAKI_ZUA)
     if wynik.kod_tytulu:
         linie.append(f"kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}")
     linie.append(f"data: {wynik.data.isoformat()}")

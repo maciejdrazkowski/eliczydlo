@@ -30,8 +30,8 @@ właściciela jest jeden, a tytuł z niego.
 
 ## Zgłoszenie osobowe (ZUA, ZZA)
 
-`buduj_zgloszenie_xml(rodzaj, osoba, kod_tytulu, data_powstania, *, nip_platnika, producent,
-symbol, wersja, katalog_xsd)` zwraca bajty KEDU z jednym zgłoszeniem:
+`buduj_zgloszenie_xml(rodzaj, osoba, kod_tytulu, data_powstania, *, dane_osobowe, dobrowolne_chorobowe,
+nip_platnika, producent, symbol, wersja, katalog_xsd)` zwraca bajty KEDU z jednym zgłoszeniem:
 
 - `rodzaj`: `"ZUA"` (zgłoszenie do ubezpieczeń społecznych i zdrowotnego) albo `"ZZA"` (do
   ubezpieczenia zdrowotnego);
@@ -40,14 +40,23 @@ symbol, wersja, katalog_xsd)` zwraca bajty KEDU z jednym zgłoszeniem:
 - `kod_tytulu`: sześć cyfr kodu tytułu ubezpieczenia (załącznik nr 24 do DU/2026/518), np.
   `"011000"`;
 - `data_powstania`: data powstania obowiązku ubezpieczenia, zapisywana w bloku I p3;
-- `nip_platnika`: NIP płatnika składek (blok II), `producent`, `symbol` i `wersja` to dane
-  programu w nagłówku KEDU.
+- `dane_osobowe`: `DaneOsobowe` (nazwisko rodowe, obywatelstwo, płeć `K`/`M`) do bloku IV (`t_DEOZ`):
+  p2 nazwisko rodowe, p3 obywatelstwo, p4 płeć. Płeć program czyta z PESEL-u, nazwisko rodowe i
+  obywatelstwo wpisuje człowiek (`place osoba dane`). Brak którejkolwiek odmawia kodem
+  `zus.zgloszenie_brak_danych` z nazwą pola. Imienia p1 program nie wpisuje: kartoteka ma jedno imię,
+  a schemat nie opisuje p1. Przyporządkowanie p2–p4 jest wnioskiem z nazw elementów schematu (`Nazwisko`,
+  `Obywatelstwo`, `Plec`) i z kolejności art. 36 ust. 10 u.s.u.s.; schemat nie ma opisów pól, więc w
+  decyzjach dla właściciela jest to pozycja do potwierdzenia na wzorze ZUA;
+- `dobrowolne_chorobowe`: wniosek o dobrowolne chorobowe z umowy. Blok VIII (`t_DOBU`) ma p1–p6
+  bez opisu, więc ZUA z tym wnioskiem odmawia kodem `zus.zgloszenie_brak_bloku_viii` i pliku nie
+  robi. ZZA nie ma bloku VIII, więc jego nie dotyczy.
 
 Plik przechodzi walidację `kedu_5_7.xsd` przed zwróceniem. Niezgodny plik nie powstaje i funkcja
 zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.
 
-Blok IV (dane osobowe) i pola klasyfikacji zgłoszenia (I p1, p2) nie są wypełniane. Schemat ich
-nie wymaga, a program nie ma źródła ich wartości.
+Bloki XI–XIII (adresy) oraz stopień niepełnosprawności, prawo do emerytury lub renty i wykonywany
+zawód (art. 36 ust. 10 u.s.u.s.) program nie wpisuje: schemat ma na nie bloki bez opisu pól, więc
+ich nie zgaduje. `opis_zgloszenia` (konsola, okno, strona) mówi o tych brakach przy każdym ZUA i ZZA.
 
 Umowa o dzieło (RUD) jest odmawiana kodem `zus.zgloszenie_brak_wzoru`: schemat `kedu_5_7.xsd` nie ma
 typu RUD. Komunikat podaje kanał według zus.pl: formularz do wypełnienia i wydruku z PDF oraz na

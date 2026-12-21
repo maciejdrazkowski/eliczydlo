@@ -774,6 +774,13 @@ _RUD_BRAK_WZORU = (
     "Według zus.pl formularz RUD („Zgłoszenie umowy o dzieło”) wypełnia się i drukuje z PDF "
     "albo wypełnia na eZUS, gdzie jest dostępny."
 )
+#: ZUA z dobrowolnym chorobowym (blok VIII, `t_DOBU`) odmawia: pola p1–p6 nie mają w schemacie opisu,
+#: więc nie wiadomo, która para to wniosek o chorobowe (art. 14 ust. 1a i 1b, art. 36 ust. 14 u.s.u.s.).
+_CHOROBOWE_BRAK_BLOKU_VIII = (
+    "ZUA z dobrowolnym chorobowym nie powstaje: blok VIII zgłoszenia (t_DOBU) nie ma opisanego przyporządkowania "
+    "pól p1–p6 do ubezpieczeń, więc program nie wpisuje wniosku o chorobowe do pliku. Zgłoszenie z chorobowym "
+    "wypełnij w e-Płatniku."
+)
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
 #: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
 #: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
@@ -791,6 +798,21 @@ class OsobaZgloszenia:
     nazwisko: str
     imie: str
     data_urodzenia: date
+
+
+@dataclass(frozen=True)
+class DaneOsobowe:
+    """Blok IV zgłoszenia ZUA i ZZA (`t_DEOZ`): dane z art. 36 ust. 10 u.s.u.s., których nie ma w bloku III.
+
+    Przyporządkowanie do schematu: p2 `Nazwisko` to nazwisko rodowe, p3 `Obywatelstwo`, p4 `Plec` to płeć
+    (`K` albo `M`, jak `PlecTyp` w `osoba.xsd`). Ta kolejność jest też kolejnością art. 36 ust. 10 („nazwisko
+    rodowe, obywatelstwo i płeć”). Imienia p1 program nie wpisuje: kartoteka ma jedno imię, a schemat nie
+    opisuje, czym p1 jest. Pola `None` albo puste odmawiają z nazwą pola, bez wartości zastępczej.
+    """
+
+    nazwisko_rodowe: str | None
+    obywatelstwo: str | None
+    plec: str | None
 
 
 def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
@@ -869,6 +891,36 @@ def _zapisz_platnika_i_osobe(dokument: etree._Element, nip_platnika: str, osoba:
     _el(blok_iii, "p7", osoba.data_urodzenia.isoformat())
 
 
+def _dane_osobowe_do_bloku(dane: DaneOsobowe) -> tuple[str, str, str]:
+    """Wartości bloku IV po sprawdzeniu, że wszystkie trzy są podane. Brak odmawia z nazwami pól, nie z wartościami:
+    to dane osobowe, a komunikat trafia na ekran."""
+    nazwisko = (dane.nazwisko_rodowe or "").strip()
+    obywatelstwo = (dane.obywatelstwo or "").strip()
+    braki: list[str] = []
+    if not nazwisko:
+        braki.append("nazwisko rodowe (blok IV p2)")
+    if not obywatelstwo:
+        braki.append("obywatelstwo (blok IV p3)")
+    if dane.plec not in ("K", "M"):
+        braki.append("płeć (blok IV p4)")
+    if braki:
+        raise NieprawidloweDaneError(
+            "W karcie osoby brakuje: " + ", ".join(braki) + ". Uzupełnij je poleceniem `place osoba dane`, "
+            "zanim zgłoszenie powstanie.",
+            kod="zus.zgloszenie_brak_danych",
+        )
+    return nazwisko, obywatelstwo, dane.plec or ""
+
+
+def _zapisz_dane_osobowe(dokument: etree._Element, dane: DaneOsobowe) -> None:
+    """Blok IV (`t_DEOZ`): nazwisko rodowe p2, obywatelstwo p3 i płeć p4. Imię p1 zostaje puste."""
+    nazwisko, obywatelstwo, plec = _dane_osobowe_do_bloku(dane)
+    blok_iv = _el(dokument, "IV")
+    _el(blok_iv, "p2", nazwisko.upper())
+    _el(blok_iv, "p3", obywatelstwo.upper())
+    _el(blok_iv, "p4", plec)
+
+
 def _zapisz_kod_tytulu(blok: etree._Element, kod_tytulu: str) -> None:
     """Pole `p1` typu `t_KodTytuluUbezpieczenia_6` w bloku V (ZUA, ZZA) albo IV (ZWUA)."""
     kod = _el(blok, "p1")
@@ -894,6 +946,8 @@ def buduj_zgloszenie_xml(
     kod_tytulu: str,
     data_powstania: date,
     *,
+    dane_osobowe: DaneOsobowe,
+    dobrowolne_chorobowe: bool,
     nip_platnika: str,
     producent: str,
     symbol: str,
@@ -904,8 +958,13 @@ def buduj_zgloszenie_xml(
 
     `data_powstania` to data powstania obowiązku ubezpieczenia: trafia do bloku I p3 zgłoszenia.
     Termin, w którym ta data ma zostać zgłoszona, liczy `termin_zgloszenia`. Płatnikiem jest
-    `nip_platnika` (blok II). Blok IV (dane osobowe) i pola klasyfikacji zgłoszenia zostają puste:
-    schemat ich nie wymaga, a ich wartości program nie zna.
+    `nip_platnika` (blok II). Blok IV niesie `dane_osobowe` (nazwisko rodowe, obywatelstwo, płeć), a brak
+    którejkolwiek z nich odmawia z nazwą pola. Bloków XI–XIII (adresy) program nie wypełnia: schemat ma je
+    bez opisu pól, więc ich nie zgaduje.
+
+    `dobrowolne_chorobowe` dotyczy wyłącznie ZUA: wniosek o dobrowolne chorobowe idzie do bloku VIII
+    (`t_DOBU`), którego pola p1–p6 nie mają w schemacie opisu. ZUA z tym wnioskiem odmawia, bo bez
+    przyporządkowania nie wolno wpisać go do żadnego pola.
 
     Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.
     Dla RUD funkcja odmawia z kanałem według zus.pl. Wynik przechodzi walidację XSD przed zwróceniem;
@@ -916,9 +975,12 @@ def buduj_zgloszenie_xml(
     if rodzaj not in RODZAJE_ZGLOSZEN:
         raise NieprawidloweDaneError(f"Ten generator nie buduje zgłoszenia {rodzaj!r}.", kod="zus.zgloszenie_dane")
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
+    if rodzaj == "ZUA" and dobrowolne_chorobowe:
+        raise NieprawidloweDaneError(_CHOROBOWE_BRAK_BLOKU_VIII, kod="zus.zgloszenie_brak_bloku_viii")
     root, dokument = _koperta_kedu(rodzaj, producent=producent, symbol=symbol, wersja=wersja)
     _el(_el(dokument, "I"), "p3", data_powstania.isoformat())
     _zapisz_platnika_i_osobe(dokument, nip_platnika, osoba)
+    _zapisz_dane_osobowe(dokument, dane_osobowe)
     _zapisz_kod_tytulu(_el(dokument, "V"), kod_tytulu)
     return _waliduj_kedu(root, rodzaj, katalog_xsd)
 

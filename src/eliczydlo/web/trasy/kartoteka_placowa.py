@@ -232,6 +232,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "token_zakoncz": operacje.nowy_token(),
             "token_stopa": operacje.nowy_token(),
             "token_status_osoby": operacje.nowy_token(),
+            "token_dane_osoby": operacje.nowy_token(),
             "token_zwolnienie": operacje.nowy_token(),
             "token_fep": operacje.nowy_token(),
             "token_iwa": operacje.nowy_token(),
@@ -592,6 +593,37 @@ def zapisz_status_osoby_strona(
         EKRAN,
         operacja="status_osoby_zapisz",
         tytul="Status osoby",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dane-osoby")
+def zapisz_dane_osoby_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    pesel: str = Form(""),
+    nazwisko_rodowe: str = Form(""),
+    obywatelstwo: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"PESEL": pesel, "nazwisko rodowe": nazwisko_rodowe, "obywatelstwo": obywatelstwo})
+        polecenia.zapisz_dane_zgloszenia_osoby(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: dane osoby do zgłoszenia"),
+            pesel_tekst=pesel.strip(),
+            nazwisko_rodowe=nazwisko_rodowe.strip(),
+            obywatelstwo=obywatelstwo.strip(),
+        )
+        return "Zapisano dane osoby do zgłoszenia ZUA i ZZA."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="dane_osoby_zgloszenia_zapisz",
+        tytul="Dane osoby do zgłoszenia",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

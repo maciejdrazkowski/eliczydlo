@@ -1068,6 +1068,50 @@ def zapisz_status_osoby(
         )
 
 
+def zapisz_dane_zgloszenia_osoby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    nazwisko_rodowe: str,
+    obywatelstwo: str,
+) -> None:
+    """Karta osoby: nazwisko rodowe i obywatelstwo do bloku IV zgłoszenia ZUA i ZZA (art. 36 ust. 10 u.s.u.s.).
+    Program ich nie zgaduje i nie podstawia z innego pola: wpisuje je człowiek, a osoba musi już być w kartotece.
+    Płeć do bloku IV program czyta z PESEL-u, więc tu jej nie ma."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    nazwisko_rodowe = nazwisko_rodowe.strip()
+    obywatelstwo = obywatelstwo.strip()
+    if not 1 <= len(nazwisko_rodowe) <= 31:
+        raise NieprawidloweDaneError("Nazwisko rodowe: od 1 do 31 znaków.", kod="place.dane_osoby")
+    if not 1 <= len(obywatelstwo) <= 22:
+        raise NieprawidloweDaneError("Obywatelstwo: od 1 do 22 znaków.", kod="place.dane_osoby")
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError(
+            "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
+        )
+    ubezpieczony_id, imie, nazwisko, _ = osoba
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = kartoteka.dane_zgloszenia_osoby(conn, ubezpieczony_id)
+        kartoteka.ustaw_dane_zgloszenia_osoby(
+            conn, ubezpieczony_id, nazwisko_rodowe=nazwisko_rodowe, obywatelstwo=obywatelstwo
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dane_zgloszenia_osoby_zapisane",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"nazwisko_rodowe": przed[0], "obywatelstwo": przed[1]},
+            dane_po={
+                "osoba": f"{imie} {nazwisko}",
+                "nazwisko_rodowe": nazwisko_rodowe,
+                "obywatelstwo": obywatelstwo,
+            },
+        )
+
+
 def _liczba_calkowita(tekst: str | None, pole: str) -> int | None:
     if tekst is None or not tekst.strip():
         return None

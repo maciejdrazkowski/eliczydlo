@@ -5257,6 +5257,26 @@ def zapisz_status_osoby(
     )
 
 
+def zapisz_dane_zgloszenia_osoby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    nazwisko_rodowe: str,
+    obywatelstwo: str,
+) -> None:
+    """„Dane osoby do zgłoszenia”: nazwisko rodowe i obywatelstwo do bloku IV ZUA i ZZA z karty osoby."""
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=pesel_tekst,
+        nazwisko_rodowe=nazwisko_rodowe,
+        obywatelstwo=obywatelstwo,
+    )
+
+
 def ustaw_zwolnienie_art21_umowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

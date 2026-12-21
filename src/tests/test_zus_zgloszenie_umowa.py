@@ -69,8 +69,16 @@ def _zxsd_ok(cfg, plik) -> None:
     assert wynik.ok, wynik.bledy
 
 
+def _dane_osoby(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None:
+    """Nazwisko rodowe i obywatelstwo wpisane przez człowieka, tą samą usługą co okno i strona."""
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg, conn, kontekst=kontekst, pesel_tekst=pesel, nazwisko_rodowe="Testowa", obywatelstwo="polskie",
+    )
+
+
 def _zgloszenie_z_umowy(cfg, conn, kontekst, obowiazuje_od: str, dzis: date):
     umowa_id = _umowa(cfg, conn, kontekst, obowiazuje_od)
+    _dane_osoby(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_zus(
         cfg,
         conn,
@@ -97,7 +105,25 @@ def test_umowa_od_4_stycznia_daje_zua_z_terminem_11_stycznia(tmp_path, conn, kon
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZUA/k:I/k:p3", namespaces=NS) == "2027-01-04"
     assert root.findtext("k:ZUSZUA/k:III/k:p6", namespaces=NS) == "ANNA"
+    assert root.findtext("k:ZUSZUA/k:IV/k:p2", namespaces=NS) == "TESTOWA"
+    assert root.findtext("k:ZUSZUA/k:IV/k:p3", namespaces=NS) == "POLSKIE"
+    assert root.findtext("k:ZUSZUA/k:IV/k:p4", namespaces=NS) == "K"
     assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0110"
+
+
+def test_umowa_bez_nazwiska_rodowego_odmawia_z_nazwa_pola_i_bez_pliku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+            data_skladek_tekst="", dzis=date(2027, 1, 4),
+        )
+
+    assert odmowa.value.kod == "zus.zgloszenie_brak_danych"
+    assert "nazwisko rodowe" in str(odmowa.value)
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
 
 
 def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_bez_przesuniecia(tmp_path, conn, kontekst):
@@ -119,7 +145,7 @@ def test_umowa_po_terminie_jest_oznaczona(tmp_path, conn, kontekst):
     assert wynik.termin == date(2027, 1, 11) and wynik.po_terminie
 
 
-def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn):
+def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn, kontekst):
     """Właściciel ma w kartotece okres 05 10 od 14.07.2026, a zgłoszenie idzie z podanym kodem i datą:
     plik niesie to, co podano, i nie czyta okresu."""
     cfg = _cfg(tmp_path)
@@ -137,6 +163,7 @@ def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn):
         zakres_skladek=("zdrowotne",),
     )
     conn.commit()
+    _dane_osoby(cfg, conn, kontekst, pesel="75031500005")
 
     wynik = uslugi_zus.zgloszenie_do_ubezpieczen(
         cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=date(2027, 1, 4),
@@ -149,13 +176,14 @@ def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn):
     _zxsd_ok(cfg, wynik.sciezka)
 
 
-def test_podany_tytul_nie_wymaga_okresu_w_kartotece(tmp_path, conn):
+def test_podany_tytul_nie_wymaga_okresu_w_kartotece(tmp_path, conn, kontekst):
     """Bez okresu właściciel odmawia, gdy tytułu nie podano. Z kodem i datą zgłoszenie powstaje."""
     cfg = _cfg(tmp_path)
     podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
     )
     conn.commit()
+    _dane_osoby(cfg, conn, kontekst, pesel="75031500005")
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
         uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=date(2027, 1, 4))
@@ -201,6 +229,48 @@ def test_zwua_z_podanym_kodem_i_ostatnim_dniem_bez_kartoteki(tmp_path, conn):
     assert wynik.termin == date(2027, 1, 7)
     assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
     _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zlecenie_z_chorobowym_odmawia_zua_a_zza_powstaje(tmp_path, conn, kontekst):
+    """Wniosek o dobrowolne chorobowe z umowy zlecenia nie dochodzi do ZUA: ZUA odmawia bez pliku. ZZA tej
+    samej osoby nie ma bloku VIII, więc powstaje i przechodzi XSD."""
+    cfg = _cfg(tmp_path)
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2027-01-04", obowiazuje_do_tekst=None,
+        wynagradzany=True, kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=True, wymiar_etatu=None,
+    )
+    _dane_osoby(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+            data_skladek_tekst="", dzis=date(2027, 1, 4),
+        )
+    assert odmowa.value.kod == "zus.zgloszenie_brak_bloku_viii"
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 1, 4),
+    )
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_dane_osoby_odmawiaja_pustej_i_za_dlugiej_wartosci_bez_zapisu(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, "2027-01-04")
+
+    for nazwisko, obywatelstwo in (("  ", "polskie"), ("N" * 32, "polskie"), ("Nowak", "O" * 23)):
+        with pytest.raises(NieprawidloweDaneError) as odmowa:
+            uslugi_place.zapisz_dane_zgloszenia_osoby(
+                cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK,
+                nazwisko_rodowe=nazwisko, obywatelstwo=obywatelstwo,
+            )
+        assert odmowa.value.kod == "place.dane_osoby"
+
+    assert conn.execute("SELECT COUNT(*) FROM ubezpieczony WHERE nazwisko_rodowe IS NOT NULL").fetchone()[0] == 0
 
 
 def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zlej_daty_zpa(tmp_path, conn):
