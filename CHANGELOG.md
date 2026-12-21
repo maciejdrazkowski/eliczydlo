@@ -147,6 +147,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Faktura sprzedaży w KPiR: zamknięty miesiąc przychodu, brak remanentu roku i data po zakończeniu działalności odmawiają przed wysłaniem do KSeF i przed rezerwacją numeru. Wcześniej odmowa padała po wysłaniu: faktura była w KSeF, a przychodu w księdze nie było, i ponowne wystawienie tworzyło drugą fakturę. Odmowa po wysyłce, jeśli się zdarzy, wraca w wyniku z komendą domknięcia, a rejestr VAT i PDF zostają zapisane.
+- Korekta zaliczki (KOR_ZAL) nie jest już na liście niezaksięgowanych i nie wpisuje różnicy zaliczki jako przychodu w `faktury dokoncz-ksiegowanie`. Ta sama zasada dla korekty faktury do paragonu.
+- Faktura do paragonu (FP) nie idzie do KPiR: przychód jest już w raporcie kasy (§ 12 ust. 3 rozporządzenia o KPiR). Rejestr VAT zostaje bez zmian.
+- Komenda z komunikatu o zamkniętym miesiącu zawiera `--faktura-id`, więc wpis KPiR wiąże się z fakturą. Odmowa dokończenia nie cofa już rejestru VAT.
+- Zaliczka, która pokryła całe zamówienie, ma przychód przy wykonaniu: `faktury wykonanie-zaliczki --zaliczka ID --data RRRR-MM-DD` księguje netto zaliczki w dniu wykonania. Nierozliczone zaliczki widać na liście `faktury niezaksiegowane` jako informację, bez blokady zamknięcia miesiąca.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
 - Nazwy zeznania rocznego i zaliczek w terminarzu, skrzynce i zaległościach idą z formy opodatkowania z profilu (`terminarz.model.opis_formy`): liniowy to PIT-36L, skala PIT-36 i „Zaliczka PIT (PIT-36)”, ryczałt to PIT-28 i „Ryczałt od przychodów ewidencjonowanych”. Brak profilu na 1 stycznia roku zeznania daje pozycję braku, a nie PIT-36L za domyślnie. Zeznanie roczne ma tekst „Zeznanie PIT-36L za 2027 i wpłata podatku z zeznania” (art. 45 ust. 1 i ust. 4 pkt 1 ustawy o PIT; art. 21 ust. 2 pkt 2 ustawy o ryczałcie).

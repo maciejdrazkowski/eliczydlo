@@ -3893,10 +3893,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    print(
-        f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
-        f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
-    )
+    if wynik.kpir_wpis_id is not None:
+        print(
+            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
+            f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
+        )
+    if wynik.odmowa_kpir is not None:
+        print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
     if wynik.ostrzezenie_zapisu is not None:
         print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
@@ -4176,7 +4179,10 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
-        print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
+        if wynik.kpir_wpis_id is not None:
+            print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
+        if wynik.odmowa_kpir is not None:
+            print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE: {wynik.ostrzezenie_zapisu}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
@@ -5816,10 +5822,12 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
         if w_ksiegach
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
+    zaliczki = [] if w_ksiegach else uslugi_faktury.zaliczki_nierozliczone(conn)
     conn.close()
 
     if not braki:
         print("Wszystkie wysłane faktury mają komplet wpisów w księgach.")
+        _wypisz_zaliczki_nierozliczone(zaliczki)
         return 0
 
     print(f"Faktury z niedokończonym księgowaniem: {len(braki)}")
@@ -5846,6 +5854,56 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
             )
         else:
             print(f"    domknij:     faktury dokoncz-ksiegowanie --faktura {f.faktura_id}")
+    _wypisz_zaliczki_nierozliczone(zaliczki)
+    return 0
+
+
+def _wypisz_zaliczki_nierozliczone(zaliczki) -> None:
+    """Zaliczki bez przychodu w KPiR. Informacja, nie blokada zamknięcia miesiąca: zaliczka
+    czeka na fakturę ROZ albo na wykonanie (`faktury wykonanie-zaliczki`), gdy pokryła całość."""
+    if not zaliczki:
+        return
+    print()
+    print(f"Zaliczki bez przychodu w KPiR: {len(zaliczki)} (nie blokują zamknięcia miesiąca)")
+    for z in zaliczki:
+        print(f"  zaliczka {z.numer} (id={z.faktura_id}), wystawiona {z.data_wystawienia or '?'}")
+    print(
+        "    jeśli zamówienie zostało wykonane, a zaliczka pokryła je w całości: "
+        "faktury wykonanie-zaliczki --zaliczka ID --data RRRR-MM-DD"
+    )
+
+
+def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
+    """`faktury wykonanie-zaliczki` — przychód z zaliczki, która pokryła całe zamówienie.
+
+    Program nie zna ceny zamówienia, więc właściciel oświadcza, że usługa została wykonana w tym dniu
+    i zaliczka pokryła ją w całości. Netto zaliczki wpada do KPiR w dniu wykonania (art. 14 ust. 1c PIT)."""
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    try:
+        data_wykonania = date.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg,
+            conn,
+            args.zaliczka,
+            data_wykonania=data_wykonania,
+            kontekst=_kontekst(cfg, "faktury wykonanie zaliczki"),
+        )
+    except (FakturyError, KpirError) as e:
+        print(str(e))
+        return 1
+    finally:
+        conn.close()
+
+    print(f"Przychód z zaliczki {wynik.numer} zaksięgowany w dniu {data_wykonania.isoformat()}.")
+    print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}, netto {wynik.netto} zł")
+    for sciezka in wynik.eksport:
+        print(f"  eksport: {sciezka}")
     return 0
 
 
@@ -5928,7 +5986,11 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
             print(f"  rejestr VAT sprzedaży: id={wynik_dekretacji.rejestr_vat_id}")
         return 0
 
-    print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
+    if wynik.odmowa_kpir is not None:
+        print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: KPiR odmówił.")
+        print(f"  ODMOWA KPiR: {wynik.odmowa_kpir}")
+    else:
+        print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
     if wynik.kpir_wpis_id is not None:
         print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}")
     if wynik.rejestr_vat_id is not None:
@@ -5936,7 +5998,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     _wypisz_wizualizacje(wynik.wizualizacja)
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
-    return 0
+    return 1 if wynik.odmowa_kpir is not None else 0
 
 
 def _polecenie_podatki_reguly(args: argparse.Namespace) -> int:
@@ -11802,6 +11864,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
             f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
         )
+        if wynik.odmowa_kpir is not None:
+            print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
@@ -16713,6 +16777,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     niezaksiegowane_parser.set_defaults(faktury_polecenie="niezaksiegowane")
 
+    wykonanie_zaliczki_parser = faktury_sub.add_parser(
+        "wykonanie-zaliczki",
+        help="przychód z zaliczki, która pokryła całe zamówienie: netto wpada do KPiR w dniu wykonania",
+    )
+    wykonanie_zaliczki_parser.add_argument(
+        "--zaliczka", type=int, required=True, metavar="ID", help="id zaliczki ZAL z listy `faktury niezaksiegowane`"
+    )
+    wykonanie_zaliczki_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"
+    )
+    wykonanie_zaliczki_parser.set_defaults(faktury_polecenie="wykonanie-zaliczki")
+
     dokoncz_parser = faktury_sub.add_parser(
         "dokoncz-ksiegowanie",
         help="dopisz brakujące wpisy do ksiąg dla wysłanej faktury (bez ponownej wysyłki)",
@@ -20110,6 +20186,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "faktury_polecenie", None) == "dokoncz-ksiegowanie"
     ):
         return _polecenie_faktury_dokoncz_ksiegowanie(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wykonanie-zaliczki":
+        return _polecenie_faktury_wykonanie_zaliczki(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "email":
         return _polecenie_faktury_email(args)

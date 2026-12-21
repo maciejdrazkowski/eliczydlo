@@ -351,6 +351,9 @@ class EkranFakturySprzedazy(QWidget):
             self._selekcja_zmieniona()
         if id_polecenia == _POL_DOKONCZ:
             self.odswiez()
+            odmowa = getattr(wynik, "odmowa_kpir", None)
+            if odmowa:
+                QMessageBox.warning(self, "Wpisu w KPiR nie ma", odmowa)
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()

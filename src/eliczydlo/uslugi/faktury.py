@@ -128,6 +128,7 @@ def zaksieguj_przychod_z_faktury(
 
 def _instrukcja_storna(
     *,
+    faktura_id: int,
     numer: str,
     nr_ksef: str | None,
     data_wystawienia: date,
@@ -139,29 +140,76 @@ def _instrukcja_storna(
     """Komunikat, który ma zamienić ślepy zaułek w wykonalny krok.
 
     Wysyłki do KSeF nie da się cofnąć, więc jedyne wyjście prowadzi
-    przez księgę — i właściciel musi dostać gotową komendę, a nie
-    informację, że coś jest zamknięte."""
+    przez księgę i właściciel musi dostać gotową komendę, a nie
+    informację, że coś jest zamknięte. Komenda podaje `--faktura-id`, bo bez
+    niego wpis nie wiąże się z fakturą i jej brak w księgach nie znika."""
     miesiac = data_wystawienia.strftime("%Y-%m")
     return (
         f"Faktura {numer} jest już w KSeF"
         + (f" (numer {nr_ksef})" if nr_ksef else "")
         + f", ale miesiąc {miesiac} jest zamknięty i nie przyjmie nowego wpisu.\n"
-        "SKUTEK: przychód NIE został zaksięgowany. Faktura istnieje w rejestrze "
-        "krajowym i nie ma odpowiednika w księdze — trzeba to domknąć ręcznie.\n"
+        "SKUTEK: przychód NIE został zaksięgowany w KPiR. Rejestr VAT jest zasilony, "
+        "faktura jest w rejestrze krajowym i nie ma odpowiednika w księdze — trzeba to domknąć ręcznie.\n"
         "CO ZROBIĆ: zaksięguj ten przychód w bieżącym OTWARTYM miesiącu, "
         "z opisem wskazującym pierwotną datę:\n"
         f"    python -m eliczydlo kpir zaksieguj przychod --rok {data_wystawienia.year} \\\n"
         "        --miesiac RRRR-MM --data DZIEN-KSIEGOWANIA \\\n"
         f'        --nip {nabywca_nip} --nazwa "{nabywca_nazwa}" \\\n'
         f'        --opis "Faktura {numer} z {data_wystawienia.isoformat()}" \\\n'
-        f"        --kwota {netto}"
+        f"        --kwota {netto} --faktura-id {faktura_id}"
         + (f" --nr-ksef {nr_ksef}" if nr_ksef else "")
         + "\n"
         "DLACZEGO NIE do zamkniętego miesiąca: zamknięcie zapisuje sumę "
         "kontrolną wpisów, a jeżeli za ten miesiąc poszedł już JPK_V7M, "
         "dopisanie rozjechałoby księgę ze złożoną deklaracją.\n"
-        "Ślad tej nieudanej próby jest w dzienniku zdarzeń jako "
-        f"`{slad_dziennika}.nieudana`."
+        "Odmowa jest w dzienniku zdarzeń jako "
+        f"`{slad_dziennika}.odmowa_kpir`."
+    )
+
+
+def _odmowa_kpir_po_wysylce(
+    blad: KpirError | FakturyError,
+    *,
+    faktura_id: int,
+    numer: str,
+    nr_ksef: str | None,
+    data_wystawienia: date,
+    nabywca_nip: str,
+    nabywca_nazwa: str,
+    netto: Decimal,
+    slad_dziennika: str,
+) -> str:
+    """Zdanie dla właściciela, gdy faktura już jest w KSeF, a wpisu KPiR nie ma.
+
+    Odmowa KPiR po wysyłce nie cofa rejestru VAT ani PDF-u: wraca jako wynik, a faktura
+    zostaje na liście niezaksięgowanych. Zamknięty miesiąc ma swój komunikat z
+    gotową komendą; każda inna przyczyna idzie dosłownie z jej własnym tekstem."""
+    if isinstance(blad, KpirError) and blad.kod == "kpir.miesiac_zamkniety":
+        return _instrukcja_storna(
+            faktura_id=faktura_id,
+            numer=numer,
+            nr_ksef=nr_ksef,
+            data_wystawienia=data_wystawienia,
+            nabywca_nip=nabywca_nip,
+            nabywca_nazwa=nabywca_nazwa,
+            netto=netto,
+            slad_dziennika=slad_dziennika,
+        )
+    return (
+        f"Faktura {numer} (id={faktura_id}) jest w KSeF, ale wpisu w KPiR nie ma: {blad}\n"
+        "SKUTEK: rejestr VAT jest zasilony, przychód w KPiR nie. Gdy przyczyna zniknie, "
+        f"domknij księgowanie: `faktury dokoncz-ksiegowanie --faktura {faktura_id}`."
+    )
+
+
+def _zapisz_odmowe_kpir(conn: sqlite3.Connection, operacja: str, faktura_id: int, powod: str) -> None:
+    """Ślad odmowy w dzienniku: po wysyłce nie ma wyjątku, który by go zostawił, więc zapisuje go sam program."""
+    dziennik.zapisz(
+        conn,
+        operacja=f"{operacja}.odmowa_kpir",
+        encja="faktura_sprzedazy",
+        dane_przed={"faktura_id": faktura_id},
+        dane_po={"powod": powod},
     )
 
 
@@ -201,7 +249,19 @@ class FakturaNiezaksiegowana:
         return " i ".join(braki)
 
 
-_ZAPYTANIE_NIEZAKSIEGOWANE = """
+# Wpisu KPiR wymaga faktura, która jest przychodem w KPiR. Zaliczka (ZAL) nie jest
+# przychodem (art. 14 ust. 3 pkt 1 PIT), faktura do paragonu jest już w raporcie kasy
+# (§ 12 ust. 3 rozporządzenia o KPiR). Korekta zaliczki (KOR_ZAL ma serię FK) i korekta
+# faktury do paragonu dziedziczą ten skutek po korygowanej, bo korekta nie niesie własnej serii ani flagi.
+_WYMAGA_WPISU_KPIR_SQL = """
+    (k.id IS NULL
+     AND f.seria <> 'ZAL'
+     AND f.faktura_do_paragonu = 0
+     AND COALESCE(kor.seria, '') <> 'ZAL'
+     AND COALESCE(kor.faktura_do_paragonu, 0) = 0)
+"""
+
+_ZAPYTANIE_NIEZAKSIEGOWANE = f"""
 SELECT
     f.id                AS faktura_id,
     f.numer             AS numer,
@@ -215,15 +275,17 @@ SELECT
     f.nabywca_nazwa     AS nabywca_nazwa,
     f.nabywca_kod_kraju AS nabywca_kod_kraju,
     f.potwierdzono_9a   AS potwierdzono_9a,
-    (k.id IS NULL AND f.seria <> 'ZAL') AS brak_kpir,
+    {_WYMAGA_WPISU_KPIR_SQL} AS brak_kpir,
     (r.id IS NULL)      AS brak_rejestru_vat
 FROM faktura_sprzedazy AS f
+LEFT JOIN faktura_sprzedazy AS kor
+       ON kor.id = f.koryguje_fakture_id
 LEFT JOIN kpir_wpis AS k
        ON k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id
 LEFT JOIN rejestr_vat_sprzedaz AS r
        ON r.faktura_sprzedazy_id = f.id
 WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
-  AND ((k.id IS NULL AND f.seria <> 'ZAL') OR r.id IS NULL)
+  AND ({_WYMAGA_WPISU_KPIR_SQL} OR r.id IS NULL)
 ORDER BY f.rok, f.nr_w_roku
 """
 
@@ -365,6 +427,9 @@ class WynikDokonczenia:
     #: nr 2 często nie ma jej wcale — była wysłana do KSeF, ale zapisy po
     #: stronie ksiąg (razem ze ścieżką PDF) nigdy się nie dokończyły.
     wizualizacja: OdswiezenieWizualizacji = OdswiezenieWizualizacji()
+    #: Pełny tekst odmowy wpisu KPiR, gdy faktura jest już w KSeF. Rejestr VAT i PDF zapisano mimo odmowy;
+    #: `None`, gdy KPiR przyjął wpis.
+    odmowa_kpir: str | None = None
 
 
 def dokoncz_ksiegowanie(
@@ -421,6 +486,7 @@ def dokoncz_ksiegowanie(
 
         kpir_wpis_id: int | None = None
         rejestr_vat_id: int | None = None
+        odmowa_kpir: str | None = None
 
         with transakcja(conn):
             dziennik.zapisz_probe(
@@ -462,19 +528,21 @@ def dokoncz_ksiegowanie(
                             potwierdzono_9a=faktura.potwierdzono_9a,
                             zrodlo_id=faktura.faktura_id,
                         )
-                except KpirError as zamkniety:
-                    if zamkniety.kod != "kpir.miesiac_zamkniety":
-                        raise
-                    raise FakturyError(
-                        _instrukcja_storna(
-                            numer=faktura.numer,
-                            nr_ksef=faktura.nr_ksef,
-                            data_wystawienia=data_wystawienia,
-                            nabywca_nip=faktura.nabywca_nip,
-                            nabywca_nazwa=faktura.nabywca_nazwa,
-                            netto=faktura.netto,
-                            slad_dziennika="faktura_dokonczenie_ksiegowania",
-                        ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
+                except (KpirError, FakturyError) as blad:
+                    # Faktura jest już w KSeF: odmowa KPiR wraca wynikiem, a rejestr VAT
+                    # i PDF zapisują się dalej, bo nie zależą od wpisu KPiR.
+                    odmowa_kpir = _odmowa_kpir_po_wysylce(
+                        blad,
+                        faktura_id=faktura.faktura_id,
+                        numer=faktura.numer,
+                        nr_ksef=faktura.nr_ksef,
+                        data_wystawienia=data_wystawienia,
+                        nabywca_nip=faktura.nabywca_nip,
+                        nabywca_nazwa=faktura.nabywca_nazwa,
+                        netto=faktura.netto,
+                        slad_dziennika="faktura_dokonczenie_ksiegowania",
+                    )
+                    _zapisz_odmowe_kpir(conn, "faktura_dokonczenie_ksiegowania", faktura.faktura_id, odmowa_kpir)
 
             if faktura.brak_rejestru_vat:
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
@@ -489,6 +557,7 @@ def dokoncz_ksiegowanie(
                 dane_po={
                     "kpir_wpis_id": kpir_wpis_id,
                     "rejestr_vat_id": rejestr_vat_id,
+                    "odmowa_kpir": odmowa_kpir is not None,
                 },
             )
 
@@ -500,6 +569,7 @@ def dokoncz_ksiegowanie(
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
             wizualizacja=odswiez_wizualizacje(cfg, conn, faktura_id),
+            odmowa_kpir=odmowa_kpir,
         )
 
 
@@ -647,6 +717,7 @@ class WynikWystawieniaIZaksiegowania:
     #: Zdanie o zapisie przychodu po terminie (§ 11 ust. 2 rozporządzenia o KPiR). `None`, gdy
     #: termin nie minął albo wpisu KPiR nie ma (zaliczka).
     ostrzezenie_zapisu: str | None = None
+    #: Pełny tekst odmowy wpisu KPiR po wysyłce do KSeF (rejestr VAT zapisany). `None`, gdy KPiR przyjął wpis.
 
 
 def sprawdz_przed_numerem(
@@ -730,6 +801,24 @@ def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None) -
     )
 
 
+def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> None:
+    """Odmowy zapisu przychodu w KPiR, które dotąd wypadały dopiero po wysyłce: zamknięty miesiąc
+    przychodu, brak remanentu początkowego roku przychodu i data po końcu działalności. Ten sam predykat
+    co plan (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`) i ten sam dzień przychodu co przy
+    zapisie (`zaksieguj_przychod_z_faktury`), więc odmowa tu jest pewna, a sieci nie ma czego cofać."""
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+        cfg,
+        conn,
+        data_sprzedazy=dane.data_sprzedazy,
+        data_wystawienia=dane.data_wystawienia,
+    )
+    _wymagaj_przed_zakonczeniem(
+        cfg, conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)
+    )
+
+
 def wystaw_i_zaksieguj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -763,6 +852,11 @@ def wystaw_i_zaksieguj(
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
+    # Odmowy KPiR (zamknięty miesiąc, brak remanentu, data po końcu działalności) pytają PRZED
+    # rezerwacją numeru i wysyłką do KSeF (AGENTS, reguła 8). Zaliczka i faktura do paragonu do KPiR nie idą.
+    probe = zbuduj_dane(f"{seria}/{rok}/0")
+    if seria != "ZAL" and not probe.faktura_do_paragonu:
+        _sprawdz_przychod_kpir_przed_numerem(cfg, conn, probe)
     with operacja(conn, kontekst):
         wynik = faktury_wystaw.wystaw(
             cfg,
@@ -833,32 +927,32 @@ def wystaw_i_zaksieguj(
                 (None if bez_pdf else str(sciezka_pdf), wynik.faktura_id),
             )
 
-            # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1
-            # ustawy o PIT wyłącza wpłaty na poczet dostaw wykonanych w następnych
-            # okresach. Przychód wpisze faktura rozliczeniowa przy wykonaniu.
-            try:
-                kpir_wpis_id = (
-                    None
-                    if seria == "ZAL"
-                    else zaksieguj_przychod_z_faktury(
+            # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1 ustawy o PIT
+            # wyłącza wpłaty na poczet dostaw wykonanych w następnych okresach. Przychód
+            # wpisze faktura rozliczeniowa przy wykonaniu. Faktura do paragonu jest już w raporcie
+            # kasy (§ 12 ust. 3 rozporządzenia o KPiR), więc też nie idzie do KPiR.
+            kpir_wpis_id: int | None = None
+            odmowa_kpir: str | None = None
+            if seria != "ZAL" and not dane.faktura_do_paragonu:
+                try:
+                    kpir_wpis_id = zaksieguj_przychod_z_faktury(
                         cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
                     )
-                )
-            except KpirError as zamkniety:
-                if zamkniety.kod != "kpir.miesiac_zamkniety":
-                    raise
-                raise FakturyError(
-                    _instrukcja_storna(
+                except (KpirError, FakturyError) as blad:
+                    # Faktura jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
+                    # KPiR w złotych: dla faktury w walucie to przychód po kursie art. 11a ustawy o PIT.
+                    odmowa_kpir = _odmowa_kpir_po_wysylce(
+                        blad,
+                        faktura_id=wynik.faktura_id,
                         numer=wynik.numer,
                         nr_ksef=wynik.nr_ksef,
                         data_wystawienia=dane.data_wystawienia,
                         nabywca_nip=dane.nabywca.nip,
                         nabywca_nazwa=dane.nabywca.nazwa,
-                        # KPiR jest w złotych: dla faktury w walucie to przychód po kursie
-                        # art. 11a ustawy o PIT, nie netto w walucie faktury.
                         netto=dane.netto_pln_kpir,
                         slad_dziennika="faktura_zaksiegowanie",
-                    ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
+                    )
+                    _zapisz_odmowe_kpir(conn, "faktura_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
 
             # Zasilenie rejestru VAT — czyta faktura_sprzedazy
             # (właśnie zaktualizowaną wyżej), nie zależy od kpir_wpis.
@@ -891,6 +985,7 @@ def wystaw_i_zaksieguj(
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
             ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
+            odmowa_kpir=odmowa_kpir,
         )
 
 
@@ -911,6 +1006,8 @@ class _PlanKorekty:
     #: Treść korygowanej faktury odtworzona z XML (stan przed korektą); księgi spółki z niej liczą stan po.
     korygowana: DaneFaktury
     seria: Seria
+    #: Korekta faktury do paragonu nie wchodzi do KPiR, bo jej korygowana też nie weszła.
+    faktura_do_paragonu: bool
 
 
 def _czy_korekta(conn: sqlite3.Connection, faktura_id: int) -> bool:
@@ -1046,7 +1143,7 @@ def _przygotuj_korekte(
     conn.row_factory = sqlite3.Row
     f = conn.execute(
         "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a, "
-        "waluta, nabywca_kod_kraju FROM faktura_sprzedazy WHERE numer = ?",
+        "waluta, nabywca_kod_kraju, faktura_do_paragonu FROM faktura_sprzedazy WHERE numer = ?",
         (numer_korygowanej,),
     ).fetchone()
     if f is None:
@@ -1097,6 +1194,15 @@ def _przygotuj_korekte(
     # Korekta liczy „stan przed” z DOKUMENTU w KSeF, nie z tabel pomocniczych:
     # treść odtworzona z zapisanego XML musi go odbudować bajt w bajt.
     if f["seria"] == "ZAL":
+        wpis_zaliczki = conn.execute(
+            "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+            (f["id"],),
+        ).fetchone()
+        if wpis_zaliczki is not None:
+            raise FakturyError(
+                f"Zaliczka {numer_korygowanej} jest już ujęta w KPiR przy wykonaniu zamówienia. "
+                "Korekta zaliczki po wykonaniu zmieniłaby przychód, którego program nie przelicza.",
+                kod="faktury.korekta_niedozwolona")
         # Zaliczka rozliczona fakturą ROZ: korekta zmieniłaby kwotę, którą ROZ już odjęło.
         rozliczona = conn.execute(
             "SELECT r.numer FROM rozliczenie_zaliczki AS rz "
@@ -1146,7 +1252,7 @@ def _przygotuj_korekte(
             termin_platnosci=termin_platnosci,
         )
 
-    if not kpir or f["seria"] == "ZAL":
+    if not kpir or f["seria"] == "ZAL" or f["faktura_do_paragonu"]:
         # Zaliczka nie jest w KPiR (art. 14 ust. 3 pkt 1 PIT), więc zamknięty miesiąc KPiR jej nie blokuje.
         # Księgi spółki (`kpir=False`) nie mają miesiąca KPiR; datę dekretów niesie korekta.
         rok_kpir = data_wystawienia.year
@@ -1206,6 +1312,7 @@ def _przygotuj_korekte(
         zaliczki_ids=zaliczki_ids,
         korygowana=korygowana,
         seria=f["seria"],
+        faktura_do_paragonu=bool(f["faktura_do_paragonu"]),
     )
 
 
@@ -1308,23 +1415,26 @@ def koryguj_i_zaksieguj(
                 (str(sciezka_pdf), wynik.faktura_id),
             )
             kpir_wpis_id: int | None = None
+            odmowa_kpir: str | None = None
             try:
                 # Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 PIT), więc nie idzie do KPiR.
-                if plan.rodzaj_korygowanej != "ZAL":
+                # Faktura do paragonu jest już w raporcie kasy (§ 12 ust. 3 rozporządzenia o KPiR).
+                if plan.rodzaj_korygowanej != "ZAL" and not plan.faktura_do_paragonu:
                     kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, wynik.faktura_id)
-            except KpirError as zamkniety:
-                if zamkniety.kod != "kpir.miesiac_zamkniety":
-                    raise
-                raise FakturyError(
-                    _instrukcja_storna(
-                        numer=wynik.numer,
-                        nr_ksef=wynik.nr_ksef,
-                        data_wystawienia=dane.data_wystawienia,
-                        nabywca_nip=dane.nabywca.nip,
-                        nabywca_nazwa=dane.nabywca.nazwa,
-                        netto=dane.netto,
-                        slad_dziennika="faktura_korygujaca_zaksiegowanie",
-                    ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
+            except (KpirError, FakturyError) as blad:
+                # Korekta jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
+                odmowa_kpir = _odmowa_kpir_po_wysylce(
+                    blad,
+                    faktura_id=wynik.faktura_id,
+                    numer=wynik.numer,
+                    nr_ksef=wynik.nr_ksef,
+                    data_wystawienia=dane.data_wystawienia,
+                    nabywca_nip=dane.nabywca.nip,
+                    nabywca_nazwa=dane.nabywca.nazwa,
+                    netto=dane.netto,
+                    slad_dziennika="faktura_korygujaca_zaksiegowanie",
+                )
+                _zapisz_odmowe_kpir(conn, "faktura_korygujaca_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
             # GTU i TP przechodzą z wiersza rejestru faktury korygowanej
             # (`rejestr_vat.model._okres_i_oznaczenia_korekty`).
             rejestr_vat_id = rv_model.zasilanie_sprzedaz(conn, wynik.faktura_id)
@@ -1368,7 +1478,158 @@ def koryguj_i_zaksieguj(
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
             ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
+            odmowa_kpir=odmowa_kpir,
         )
+
+
+@dataclass(frozen=True)
+class ZaliczkaNierozliczona:
+    """Zaliczka ZAL bez przychodu w KPiR i bez faktury rozliczeniowej ROZ."""
+
+    faktura_id: int
+    numer: str
+    data_wystawienia: str | None
+
+
+_ZAPYTANIE_ZALICZKI_NIEROZLICZONE = """
+SELECT f.id AS faktura_id, f.numer AS numer, f.data_wystawienia AS data_wystawienia
+  FROM faktura_sprzedazy AS f
+ WHERE f.seria = 'ZAL'
+   AND f.status IN ('wyslana', 'przyjeta', 'offline')
+   AND NOT EXISTS (
+       SELECT 1 FROM kpir_wpis AS k
+        WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id)
+   AND NOT EXISTS (
+       SELECT 1 FROM rozliczenie_zaliczki AS rz
+         JOIN faktura_sprzedazy AS r ON r.id = rz.rozliczenie_id
+        WHERE rz.zaliczka_id = f.id AND r.status NOT IN ('odrzucona', 'robocza'))
+ ORDER BY f.rok, f.nr_w_roku
+"""
+
+
+def zaliczki_nierozliczone(conn: sqlite3.Connection) -> list[ZaliczkaNierozliczona]:
+    """Zaliczki, które czekają na przychód: albo zamknięcie zamówienia fakturą ROZ, albo wykonanie
+    (`zaksieguj_wykonanie_zaliczki`), gdy zaliczka pokryła całość.
+
+    Lista jest informacyjna. Zaliczka w niej nie blokuje zamknięcia miesiąca, bo nie każda czeka
+    na wykonanie od razu (zamknięcie zablokowałoby każdą zaliczkę zapisaną w miesiącu)."""
+    wiersze = conn.execute(_ZAPYTANIE_ZALICZKI_NIEROZLICZONE).fetchall()
+    return [
+        ZaliczkaNierozliczona(
+            faktura_id=int(w[0]),
+            numer=str(w[1]),
+            data_wystawienia=w[2],
+        )
+        for w in wiersze
+    ]
+
+
+@dataclass(frozen=True)
+class WynikWykonaniaZaliczki:
+    faktura_id: int
+    numer: str
+    kpir_wpis_id: int
+    netto: Decimal
+    eksport: list[Path]
+
+
+def zaksieguj_wykonanie_zaliczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zaliczka_id: int,
+    *,
+    data_wykonania: date,
+    kontekst: Kontekst,
+) -> WynikWykonaniaZaliczki:
+    """Przychód z zaliczki, która pokryła całe zamówienie: netto zaliczki wpada do KPiR w dniu
+    wykonania usługi (art. 14 ust. 1c PIT), nie w dniu wpłaty. Faktura końcowa nie powstaje, bo zaliczka
+    nie objęła tylko części zapłaty (art. 106f ust. 3 ustawy o VAT). Rejestr VAT zaliczki już istnieje.
+
+    Program nie zna ceny zamówienia, więc to, że zaliczka pokryła całość, deklaruje właściciel,
+    wykonując tę czynność. Odmowy padają przed zapisem: inna seria, zaliczka nie wysłana, już
+    rozliczona fakturą ROZ albo już ujtą w KPiR."""
+    _wymagaj_kpir(cfg)
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT numer, seria, status, nr_ksef, nabywca_nip, nabywca_nazwa, nabywca_kod_kraju, "
+        "potwierdzono_9a FROM faktura_sprzedazy WHERE id = ?",
+        (zaliczka_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise FakturyError(f"Nie ma faktury o id={zaliczka_id}.", kod="faktury.wykonanie_zaliczki")
+    if wiersz["seria"] != "ZAL":
+        raise FakturyError(
+            f"{wiersz['numer']} nie jest zaliczką (seria {wiersz['seria']}). Wykonanie zamówienia dotyczy "
+            "zaliczki ZAL; zwykłą fakturę domyka `faktury dokoncz-ksiegowanie`.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    if wiersz["status"] not in ("wyslana", "przyjeta", "offline"):
+        raise FakturyError(
+            f"Zaliczka {wiersz['numer']} ma status {wiersz['status']!r}; wykonanie księguje się "
+            "tylko dla zaliczki wysłanej do KSeF.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    rozliczona = conn.execute(
+        "SELECT r.numer FROM rozliczenie_zaliczki AS rz "
+        "JOIN faktura_sprzedazy AS r ON r.id = rz.rozliczenie_id "
+        "WHERE rz.zaliczka_id = ? AND r.status NOT IN ('odrzucona', 'robocza')",
+        (zaliczka_id,),
+    ).fetchone()
+    if rozliczona is not None:
+        raise FakturyError(
+            f"Zaliczka {wiersz['numer']} jest już rozliczona fakturą {rozliczona[0]}: przychód wpisze "
+            "ta faktura rozliczeniowa.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    juz = conn.execute(
+        "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (zaliczka_id,),
+    ).fetchone()
+    if juz is not None:
+        raise FakturyError(
+            f"Przychód z zaliczki {wiersz['numer']} jest już w KPiR (wpis id={juz[0]}).",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    netto = zaliczki_do_rozliczenia(conn, (zaliczka_id,))[0].zaliczka.netto
+    _wymagaj_przed_zakonczeniem(cfg, conn, data_wykonania)
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            kpir_wpis_id = kpir_model.zaksieguj_przychod(
+                conn,
+                rok=data_wykonania.year,
+                miesiac=okres_miesieczny(data_wykonania),
+                data_zdarzenia=data_wykonania,
+                kraj_kontrahenta=wiersz["nabywca_kod_kraju"],
+                nip_kontrahenta=wiersz["nabywca_nip"],
+                nazwa_kontrahenta=wiersz["nabywca_nazwa"],
+                opis=f"Wykonanie zamówienia, zaliczka {wiersz['numer']}",
+                kwota_netto=netto,
+                nip_pracodawcow=cfg.nip_pracodawcow,
+                nr_ksef=wiersz["nr_ksef"],
+                potwierdzono_9a=bool(wiersz["potwierdzono_9a"]),
+                zrodlo_id=zaliczka_id,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_wykonanie_zaliczki",
+                encja="faktura_sprzedazy",
+                dane_przed={"faktura_id": zaliczka_id, "numer": wiersz["numer"]},
+                dane_po={
+                    "kpir_wpis_id": kpir_wpis_id,
+                    "netto": str(netto),
+                    "data_wykonania": data_wykonania.isoformat(),
+                },
+            )
+        eksport = eksportuj_po_zmianie(cfg, conn, data_wykonania.year)
+
+    return WynikWykonaniaZaliczki(
+        faktura_id=zaliczka_id,
+        numer=str(wiersz["numer"]),
+        kpir_wpis_id=kpir_wpis_id,
+        netto=netto,
+        eksport=eksport,
+    )
 
 
 @dataclass(frozen=True)

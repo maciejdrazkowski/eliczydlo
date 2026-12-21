@@ -1610,27 +1610,22 @@ def wznow_plan_faktury(
                     "wznów plan.",
                 )
         else:
-            try:
-                uslugi_faktury.dokoncz_ksiegowanie(
-                    cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
-                )
-            except FakturyError as odmowa:
-                # Faktura JEST w KSeF, więc odmowa księgowania nie cofa planu ani nie
-                # wysyła drugi raz. Plan zostaje `wystawiana`, a wynik podaje polecenie,
-                # którym księgowanie zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
-                if odmowa.kod != "faktury.w_zamknietym_miesiacu":
-                    raise
+            wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
+                cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+            )
+            if wynik_domkniecia.odmowa_kpir is not None:
+                # Faktura JEST w KSeF, więc odmowa KPiR nie cofa planu ani nie wysyła drugi raz.
+                # Plan zostaje `wystawiana`, a wynik niesie komendę, którą księgowanie zrobi się
+                # po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
                 return WynikWznowienia(
                     plan_id,
                     "wystawiana",
                     faktura_id,
                     numer,
-                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale księgowania nie da się "
-                    "zrobić w zamkniętym miesiącu. Plan zostaje `wystawiana` i nie wysyłam faktury "
-                    "ponownie. Zaksięguj przychód ręcznie instrukcją storna z poprzedniego "
-                    "komunikatu, a potem uruchom `faktury dokoncz-ksiegowanie --faktura "
-                    f"{faktura_id}`, albo wznów poleceniem `faktury plan wznow --id {plan_id}`, "
-                    "gdy miesiąc będzie otwarty.",
+                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale wpisu w KPiR jeszcze nie ma. "
+                    "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie.\n"
+                    f"{wynik_domkniecia.odmowa_kpir}\n"
+                    f"Gdy przyczyna zniknie, wznów plan poleceniem `faktury plan wznow --id {plan_id}`.",
                 )
     uslugi_kartoteka.oznacz_wystawiona(
         conn, plan_id, faktura_id=faktura_id, numer=numer, kontekst=kontekst

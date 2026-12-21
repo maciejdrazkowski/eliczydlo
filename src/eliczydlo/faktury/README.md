@@ -63,6 +63,16 @@ zamkniętego miesiąca z — działa niezależnie od tego, czy miesiąc jest ju�
 `kpir_wpis.zrodlo_typ='faktura_sprzedazy'` + `zrodlo_id=faktura_sprzedazy.id` (istniejące pole, nie
 nowa kolumna).
 
+Odmowy KPiR (zamknięty miesiąc przychodu, brak remanentu roku przychodu, data po zakończeniu
+działalności) padają w `uslugi.faktury.wystaw_i_zaksieguj` PRZED rezerwacją numeru i wysyłką do KSeF, bo
+ten sam predykat co plan (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`). Odmowa, która
+mimo to padnie po wysyłce, wraca w wyniku jako `odmowa_kpir`: rejestr VAT i PDF zostają zapisane, a
+faktura jest na liście niezaksięgowanych. Zaliczka (ZAL) i faktura do paragonu (FP) nie idą do KPiR;
+korekta zaliczki (KOR_ZAL, seria FK) i korekta FP dziedziczą to po korygowanej. Zaliczka, która pokryła
+całe zamówienie, daje przychód dopiero przy wykonaniu: `faktury wykonanie-zaliczki --zaliczka ID --data
+RRRR-MM-DD` (netto zaliczki, dzień wykonania, `zrodlo_id` = id zaliczki). Nierozliczone zaliczki są na
+liście `faktury niezaksiegowane` jako informacja, nie jako blokada zamknięcia miesiąca.
+
 - **`model.py`**: `DaneFaktury`/`Podmiot`/`PozycjaFaktury`. Status VAT sprzedawcy jest PARAMETREM
   (`tryb_vat: "vat" | "zwolniony_113"`), nie stałą — dziś (firma niezarejestrowana jako VAT czynny)
   używane jest `zwolniony_113`; po VAT-R przełącznik na `vat` nie wymaga zmiany kodu.

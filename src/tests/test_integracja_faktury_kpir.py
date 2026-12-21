@@ -39,7 +39,6 @@ from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import faktury as uslugi_faktury
-from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import (
     kontekst_testowy,
     oznacz_podmiot,
@@ -345,94 +344,6 @@ def test_awaria_ksiegowania_wycofuje_wszystko_ale_zostawia_slad(conn, cfg, monke
     assert _KSEF_NUMBER in slad["dane_przed"]
     assert "rejestr VAT padł" in slad["dane_po"]
 
-def test_faktura_w_zamknietym_miesiacu_odmawia_i_podaje_gotowa_komende(conn, cfg, kontekst):
-    """zamknięcie miesiąca zostaje
-    twarde, a przychód idzie stornem do bieżącego otwartego miesiąca.
-
-    Ta ścieżka istnieje, bo wysyłki do KSeF nie da się cofnąć: faktura
-    JEST w rejestrze krajowym, a księga jej nie przyjmie. Komunikat musi
-    więc dać wykonalny krok, nie samą informację o odmowie.
-    """
-    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(uslugi_faktury.FakturyError) as e:
-            uslugi_faktury.wystaw_i_zaksieguj(
-                cfg,
-                conn,
-                _zbuduj_dane,
-                rok=2026,
-                nabywca_nip="1111111111",
-                tryb="online",
-                srodowisko="test",
-                http=client,
-                kontekst=kontekst,
-            )
-
-    tresc = str(e.value)
-    assert "jest już w KSeF" in tresc
-    assert _KSEF_NUMBER in tresc
-    assert "kpir zaksieguj przychod" in tresc, "komunikat musi podać komendę"
-    assert "2026-08" in tresc
-
-    conn.row_factory = sqlite3.Row
-
-    # Faktura poszła do KSeF i tam została — to jest nieodwracalne.
-    faktura = conn.execute("SELECT * FROM faktura_sprzedazy").fetchone()
-    assert faktura["nr_ksef"] == _KSEF_NUMBER
-
-    # Ale księga jej nie przyjęła i nic się w niej nie zmieniło.
-    assert (
-        conn.execute(
-            "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
-        ).fetchone()[0]
-        == 0
-    )
-
-    # Ślad nieudanego księgowania przeżył wycofanie — bez niego faktura
-    # wysłana i niezaksięgowana byłaby stanem niewidocznym.
-    slad = conn.execute(
-        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'faktura_zaksiegowanie.nieudana'"
-    ).fetchone()
-    assert slad is not None
-    assert _KSEF_NUMBER in slad["dane_przed"]
-
-def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, kontekst):
-    """Druga połowa tej samej decyzji: droga wskazana w komunikacie musi
-    naprawdę działać, a nie tylko brzmieć sensownie."""
-    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(uslugi_faktury.FakturyError):
-            uslugi_faktury.wystaw_i_zaksieguj(
-                cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip="1111111111",
-                tryb="online", srodowisko="test", http=client,
-                kontekst=kontekst,
-            )
-
-    wynik = uslugi_kpir.zaksieguj_przychod_i_eksportuj(
-        cfg,
-        conn,
-        rok=2026,
-        miesiac="2026-09",
-        data_zdarzenia=date(2026, 9, 1),
-        nip_kontrahenta="1111111111",
-        nazwa_kontrahenta="Gmina Testowa",
-        opis="Faktura FV/2026/1 z 2026-08-20",
-        kwota_netto=Decimal("1234.56"),
-        nip_pracodawcow=[],
-        nr_ksef=_KSEF_NUMBER,
-        kontekst=kontekst,
-    )
-
-    conn.row_factory = sqlite3.Row
-    wpis = conn.execute(
-        "SELECT * FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)
-    ).fetchone()
-    assert wpis["miesiac"] == "2026-09"
-    assert wpis["kol3_nr_ksef"] == _KSEF_NUMBER
-    assert "FV/2026/1" in wpis["kol8_opis"]
-
 def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
     """Odtwarza tryb awarii nr 2 przez PRAWDZIWĄ awarię, nie przez
     ręczne kasowanie wierszy.
@@ -534,31 +445,6 @@ def test_dokonczenie_nie_dubluje_tego_co_juz_jest(conn, cfg, monkeypatch, kontek
         "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
     ).fetchall()
     assert [w["id"] for w in kpir_po] == [w["id"] for w in kpir_przed]
-
-def test_dokonczenie_w_zamknietym_miesiacu_prowadzi_przez_storno(
-    conn, cfg, monkeypatch, kontekst
-):
-    """Tryb awarii nie jest furtką do zamkniętego miesiąca — obowiązuje
-    ta sama co przy pierwszym księgowaniu."""
-    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
-    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
-
-    assert uslugi_faktury.niezaksiegowane(cfg, conn)[0].miesiac_zamkniety is True
-
-    with pytest.raises(uslugi_faktury.FakturyError) as e:
-        uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
-
-    tresc = str(e.value)
-    assert _KSEF_NUMBER in tresc
-    assert "kpir zaksieguj przychod" in tresc
-    assert "faktura_dokonczenie_ksiegowania.nieudana" in tresc
-
-    conn.row_factory = sqlite3.Row
-    slad = conn.execute(
-        "SELECT * FROM dziennik_zdarzen "
-        "WHERE operacja = 'faktura_dokonczenie_ksiegowania.nieudana'"
-    ).fetchone()
-    assert slad is not None
 
 def test_nieznana_faktura_nie_udaje_sukcesu(conn, cfg, kontekst):
     with pytest.raises(uslugi_faktury.FakturyError):

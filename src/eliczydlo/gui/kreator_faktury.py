@@ -1317,6 +1317,12 @@ class KreatorFakturyDialog(QDialog):
                 "\n\n".join(wystawienie.ostrzezenia_terminu),
             )
         # Spółka dekretuje zamiast księgować w KPiR, więc jej wynik nie ma tego pola.
+        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.odmowa_kpir:
+            QMessageBox.warning(
+                self,
+                "Faktura w KSeF: wpisu w KPiR nie ma",
+                wynik.odmowa_kpir,
+            )
         if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
             QMessageBox.warning(
                 self,
