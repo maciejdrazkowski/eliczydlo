@@ -313,10 +313,10 @@ def test_jedno_dziecko_caly_rok_daje_1112_04_i_odlicza_sie_od_podatku(conn: sqli
 
 def test_ulga_na_dzieci_powyzej_progu_56000_nie_jest_wpisywana(conn: sqlite3.Connection):
     # Dochód 60 000 zł przekracza 56 000 zł przy braku małżonka, a podatnik nie wychowuje dziecka
-    # samotnie: ulgi nie ma, więc nie ma PIT/O.
+    # samotnie, a dziecko nie ma orzeczenia: ulgi nie ma, więc nie ma PIT/O.
     _rok_z_przychodem(conn, "60000.00")
 
-    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(samotnie_wychowuje=False),)))
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(samotnie_wychowuje=False, ma_orzeczenie=False),)))
 
     assert not etree.fromstring(xml).findall(f".//{NS_PIT_O}Zalacznik_PIT_O")
     assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_302")
