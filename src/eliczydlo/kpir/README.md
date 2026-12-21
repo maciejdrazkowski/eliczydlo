@@ -9,6 +9,12 @@ nie jest kosztem tylko w tej części, w której przysługuje jego odliczenie.
 Odliczenie `brak` daje VAT cały w kosztach, `częściowe` (proporcja, np. 50% dla
 pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
 
+Gdy użytkownik nie podał prawa, zakup KSeF dostaje je z dnia wpływu
+(`uslugi.zwolnienie_vat.prawo_domyslne_zakupu`): czynny podatnik `pełne`, zwolniony
+i utrata zwolnienia przed dniem utraty `brak`, więc cały VAT idzie do kosztu. Zakup
+z dnia utraty i późniejszy dostaje `pełne`. Nieustalony status to odmowa. Jawny
+wybór zostaje bez zmian.
+
 Faktura KSeF w PLN wchodzi do kosztu z netto. W innej walucie wchodzi netto w złotych
 (`faktura_zakupu.netto_pln`) z kursem NBP z dnia przed wystawieniem (art. 11a ust. 2 PIT).
 Brak kursu daje odmowę `kpir.brak_kursu_nbp`, która podaje polecenie uzupełnienia

@@ -38,7 +38,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik, zegar
@@ -47,6 +47,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk.dane import KorektyZakupu
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.podatki import momenty as podatki_momenty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -815,9 +816,9 @@ def z_ostrzezeniami_limitu(
 
 @dataclass(frozen=True)
 class NaliczonyPrzedUtrata:
-    """Zakup z prawem do odliczenia, którego VAT przypada na okres przed dniem
-    utraty zwolnienia. W dniu wpływu faktury czynności były zwolnione (albo
-    program nie wie, czym firma była), więc ten VAT nie wchodzi do p_48 ani do
+    """Zakup z wpływem przed dniem utraty zwolnienia: z prawem do odliczenia albo bez
+    (`brak`, wtedy cały VAT był w kosztach KPiR). W dniu wpływu faktury czynności były
+    zwolnione (albo program nie wie, czym firma była), więc ten VAT nie wchodzi do p_48 ani do
     JPK (art. 86 ust. 1 ustawy o VAT, odliczenie tylko w zakresie czynności
     opodatkowanych; okres rozliczeniowy wg art. 86 ust. 10b pkt 1)."""
 
@@ -825,8 +826,14 @@ class NaliczonyPrzedUtrata:
     okres: str
     dowod: str
     data_wplywu: date | None
+    #: VAT do P_48 po decyzji: kwoty rejestru, a przy `brak` cały VAT z faktury (rejestr nie niesie kwot).
     vat: Decimal
+    #: VAT, który wszedł do kosztu KPiR przy księgowaniu (art. 23 ust. 1 pkt 43 lit. a PIT): cały przy
+    #: `brak`, część nieodliczona przy `czesciowe`, zero przy `pelne`. Korekta kosztu bierze tę kwotę.
+    vat_w_koszcie: Decimal
     dzien_utraty: date
+    #: Prawo z rejestru przy księgowaniu: `brak` zakupu z miesiąca utraty trzeba dopisać do P_48 po decyzji.
+    prawo_do_odliczenia: str
     #: Dzień decyzji właściciela z `ustaw_zwiazek_zakupu` (art. 91 ust. 7d), `None`
     #: gdy decyzji nie ma i zakup czeka w pozycji „Do decyzji”.
     data_decyzji: date | None = None
@@ -878,8 +885,9 @@ def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
 def naliczony_przed_utrata(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> tuple[NaliczonyPrzedUtrata, ...]:
-    """Zakupy `rok` z prawem do odliczenia, których wpływ przypadł przed dniem
-    utraty, a status VAT w dniu wpływu nie był `czynny`.
+    """Zakupy `rok` z wpływem przed dniem utraty, a status VAT w dniu wpływu nie był
+    `czynny`, także te z prawem `brak` (rejestr VAT dla zakupu zwolnionego domyślnie
+    niesie `brak`, a VAT i tak był w kosztach KPiR, więc decyzja go przenosi do P_48).
 
     Zakup z wpływem w dniu utraty albo później nie jest tu wyłączany: od dnia
     utraty każda sprzedaż podlega VAT (art. 113 ust. 5), więc towar nabyty dla
@@ -899,15 +907,16 @@ def naliczony_przed_utrata(
     dane = _rok(cfg, conn, rok)
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.okres, r.dowod_zakupu, r.data_wplywu, r.k_41, r.k_43, "
-        "z.data_decyzji "
+        "r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat, f.reprezentacja, z.data_decyzji "
         "FROM rejestr_vat_zakup r "
+        "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
-        "WHERE r.okres LIKE ? AND r.prawo_do_odliczenia != 'brak' "
+        "WHERE r.okres LIKE ? AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
         "ORDER BY r.okres, r.faktura_zakupu_id",
         (f"{rok:04d}-%",),
     ).fetchall()
     wynik: list[NaliczonyPrzedUtrata] = []
-    for faktura_id, okres, dowod, wplyw, k_41, k_43, decyzja in wiersze:
+    for faktura_id, okres, dowod, wplyw, k_41, k_43, prawo, proporcja, vat_faktury_txt, reprezentacja, decyzja in wiersze:
         data_wplywu: date | None = None
         if wplyw is not None:
             data_wplywu = date.fromisoformat(wplyw)
@@ -915,10 +924,22 @@ def naliczony_przed_utrata(
                 continue
             if _status_na_dzien(cfg, conn, data_wplywu, dane) == "czynny":
                 continue
-        vat = _ZERO
-        for kwota in (k_41, k_43):
-            if kwota is not None:
-                vat += Decimal(str(kwota))
+        vat_faktury = Decimal(str(vat_faktury_txt))
+        if prawo == "brak":
+            # Przy `brak` rejestr nie niesie kwot (K_41 i K_43 puste): po decyzji P_48 bierze cały VAT z faktury.
+            vat = vat_faktury
+        else:
+            vat = _ZERO
+            for kwota in (k_41, k_43):
+                if kwota is not None:
+                    vat += Decimal(str(kwota))
+        # Tyle VAT zakupu wszedł do kosztu KPiR przy księgowaniu: ten sam wzór co przy zapisie kosztu.
+        # Przy reprezentacji koszt jest zerem, więc korekta kosztu nic nie zmienia.
+        w_koszcie = _ZERO if reprezentacja else rv_model.vat_nieodliczony(
+            vat_faktury,
+            cast(rv_model.PrawoDoOdliczenia, prawo),
+            Decimal(str(proporcja)) if proporcja is not None else None,
+        )
         wynik.append(
             NaliczonyPrzedUtrata(
                 faktura_zakupu_id=int(faktura_id),
@@ -926,11 +947,34 @@ def naliczony_przed_utrata(
                 dowod=str(dowod),
                 data_wplywu=data_wplywu,
                 vat=vat.quantize(_GROSZ),
+                vat_w_koszcie=w_koszcie.quantize(_GROSZ),
                 dzien_utraty=dzien_utraty,
+                prawo_do_odliczenia=prawo,
                 data_decyzji=date.fromisoformat(decyzja) if decyzja is not None else None,
             )
         )
     return tuple(wynik)
+
+
+def prawo_domyslne_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
+) -> Literal["pelne", "brak", "nieustalony"]:
+    """Prawo do odliczenia zakupu, gdy użytkownik go nie podał, według dnia wpływu faktury
+    (art. 86 ust. 10b pkt 1 ustawy o VAT). `pelne`: czynny podatnik, a także zakup z dnia utraty
+    zwolnienia albo późniejszy, bo od tego dnia każda sprzedaż podlega VAT (art. 113 ust. 5).
+    `brak`: zwolniony, niezarejestrowany (art. 88 ust. 4 ustawy o VAT: odliczenia nie stosuje się do
+    podatników niezarejestrowanych jako czynni) albo utrata przed dniem utraty, czyli VAT nie odlicza się
+    w chwili wpływu i idzie do kosztu KPiR (art. 23 ust. 1 pkt 43 lit. a PIT). `nieustalony`: program nie wie,
+    czym firma była w tym dniu."""
+    dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, dzien.year)
+    if dzien_utraty is not None and dzien >= dzien_utraty:
+        return "pelne"
+    status = status_vat_na_dzien(cfg, conn, dzien)
+    if status == "nieustalony":
+        return "nieustalony"
+    if status in ("zwolniony", "niezarejestrowany", "utrata"):
+        return "brak"
+    return "pelne"
 
 
 @dataclass(frozen=True)
@@ -957,7 +1001,7 @@ def korekta_kosztow_vat(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
     if not dopisane:
         return None
     wybrane = [w for w in naliczony_przed_utrata(cfg, conn, rok) if w.faktura_zakupu_id in dopisane]
-    kwota = sum((w.vat for w in wybrane), _ZERO).quantize(_GROSZ)
+    kwota = sum((w.vat_w_koszcie for w in wybrane), _ZERO).quantize(_GROSZ)
     return KorektaKosztowVat(
         miesiac_utraty=miesiac,
         kwota=kwota,
@@ -972,7 +1016,8 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     VAT do zapłaty. Zakup sprzed utraty wyłącza się z własnego okresu, chyba że
     właściciel go ustalił i jego okres to miesiąc utraty. Ustalony zakup z wcześniejszego
     okresu dopisuje się do P_48 miesiąca utraty: art. 91 ust. 7d, korekta w deklaracji
-    za okres, w którym wystąpiła zmiana."""
+    za okres, w którym wystąpiła zmiana. Ustalony zakup `brak` z miesiąca utraty też się dopisuje:
+    jego VAT był w koszcie KPiR, a rejestr nie niesie dla `brak` kwot, więc P_48 i korekta biorą go z tej listy."""
     sprzedaz, zakup = uslugi_korekty_vat.wiersze_okresu(conn, okres)
     wiersze = naliczony_przed_utrata(cfg, conn, int(okres[:4]))
     if not wiersze:
@@ -986,7 +1031,9 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     dopisane = frozenset(
         w.faktura_zakupu_id
         for w in wiersze
-        if okres == miesiac_utraty and w.data_decyzji is not None and w.okres != miesiac_utraty
+        if okres == miesiac_utraty
+        and w.data_decyzji is not None
+        and (w.okres != miesiac_utraty or w.prawo_do_odliczenia == "brak")
     )
     return KorektyZakupu(
         wykluczone=wykluczone, dopisane=dopisane, sprzedaz=sprzedaz, zakup=zakup

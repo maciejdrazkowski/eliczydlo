@@ -101,8 +101,11 @@ def _sprzedaz(
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
 
-def _zakup(conn: sqlite3.Connection, *, numer: str, wplyw: str, netto: str, vat: str) -> int:
-    """Faktura zakupu z prawem do odliczenia w pełni, zasilona do rejestru zakupu.
+def _zakup(
+    conn: sqlite3.Connection, *, numer: str, wplyw: str, netto: str, vat: str, w_rejestrze: bool = True
+) -> int:
+    """Faktura zakupu z prawem do odliczenia w pełni, zasilona do rejestru zakupu (chyba że
+    `w_rejestrze=False`: wtedy księguje ją usługa KPiR, która sama wpisuje rejestr).
     `wplyw` to dzień otrzymania (`data_przyjecia_ksef`), od którego liczy się
     okres prawa do odliczenia (art. 86 ust. 10b pkt 1)."""
     cur = conn.execute(
@@ -121,7 +124,8 @@ def _zakup(conn: sqlite3.Connection, *, numer: str, wplyw: str, netto: str, vat:
     )
     conn.commit()
     faktura_id = db.wymagany_lastrowid(cur)
-    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    if w_rejestrze:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
     return faktura_id
 
 

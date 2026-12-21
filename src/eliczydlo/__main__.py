@@ -14001,11 +14001,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zakup_parser.add_argument(
         "--odliczenie",
-        default="pelne",
+        default=None,
         choices=["pelne", "czesciowe", "brak"],
         help=(
-            "prawo do odliczenia VAT dla rejestru VAT — "
-            "decyzja księgowa, domyślnie 'pelne'"
+            "prawo do odliczenia VAT dla rejestru VAT — decyzja księgowa; "
+            "bez wyboru z przepisu według dnia wpływu: czynny pełne, zwolniony brak"
         ),
     )
     zakup_parser.add_argument(

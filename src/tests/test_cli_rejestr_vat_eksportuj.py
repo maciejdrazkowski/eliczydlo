@@ -193,6 +193,8 @@ def test_zakup_reeksport_na_zadanie_bez_nowej_mutacji(repo, capsys):
             "1",
             "--miesiac",
             "2026-08",
+            "--odliczenie",
+            "pelne",
         )
         == 0
     )

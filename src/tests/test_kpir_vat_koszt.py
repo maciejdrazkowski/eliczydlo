@@ -18,8 +18,9 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 NIP_DOSTAWCY = "1112223344"
 POLOWA = Decimal("0.5")
@@ -258,6 +259,77 @@ def test_vat_nieodliczony_wartosci_brzegowe(vat, odliczenie, proporcja, oczekiwa
 def test_vat_nieodliczony_odmawia_zlej_proporcji(odliczenie, proporcja):
     with pytest.raises(ValueError):
         rv_model.vat_nieodliczony(Decimal("230"), odliczenie, proporcja)
+
+
+def test_pojazd_50_proc_bez_wyboru_zostaje_w_koszcie_a_jawne_pelne_odmawia(conn, cfg):
+    """Liczby ręcznie. Czynny podatnik, faktura za samochód: netto 1000,00 + VAT 230,00, pojazd 50 %
+    (art. 86a ust. 1 ustawy o VAT): odliczone 115,00, nieodliczone 115,00 idzie do kosztu KPiR. Księgowanie
+    bez wyboru bierze prawo i proporcję z wpisu pojazdu: kol. 15 = 1115,00. Jawne `pelne` przy tym wpisie
+    to odmowa, a wpis i KPiR zostają bez zmian."""
+    oznacz_profil_vat(conn)
+    faktura = _faktura(conn, nr="POJAZD-1", netto="1000.00", vat="230.00")
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15"
+    )
+
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1115.00")
+    prawo, proporcja = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert (prawo, proporcja) == ("czesciowe", "0.5")
+
+    druga = _faktura(conn, nr="POJAZD-2", netto="1000.00", vat="230.00")
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=druga,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, druga, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+            odliczenie="pelne",
+        )
+    assert blad.value.kod == "kpir.prawo_rozni_sie_od_rejestru"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (druga,)
+    ).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (druga,)
+    ).fetchone()[0] == "czesciowe"
+
+
+def test_niezarejestrowany_bez_wyboru_ksieguje_caly_vat_w_koszcie(conn, cfg):
+    """Firma niezarejestrowana jako czynny podatnik nie odlicza VAT (art. 88 ust. 4 ustawy o VAT),
+    więc bez jawnego wyboru cały VAT idzie do kosztu KPiR (art. 23 ust. 1 pkt 43 lit. a PIT).
+    Liczby ręcznie: netto 1000,00 + VAT 230,00 = kol. 15 1230,00 zł."""
+    faktura = _faktura(conn, nr="NIEZAR-1", netto="1000.00", vat="230.00")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15"
+    )
+
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1230.00")
+    prawo = conn.execute(
+        "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()[0]
+    assert prawo == "brak"
 
 
 def test_zakup_spoza_ksef_nie_przyjmuje_vat_nieodliczonego(conn):

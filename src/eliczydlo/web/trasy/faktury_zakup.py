@@ -619,7 +619,7 @@ def pobierz_xml(request: Request, faktura_id: int) -> Response:
         return odpowiedz_plikiem(Path(w.sciezka_xml), korzenie=dozwolone_korzenie(kon.cfg))
 
 
-def _proporcja(odliczenie: str, napis: str) -> Any:
+def _proporcja(odliczenie: str | None, napis: str) -> Any:
     """`None` poza odliczeniem częściowym, inaczej `Decimal` z
     `core.kwoty.parsuj_procent` (ułamek 0-1); zły napis to 400 zanim token
     zostanie zużyty, żeby dało się poprawić pole."""
