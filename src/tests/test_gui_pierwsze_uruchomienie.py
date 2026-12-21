@@ -221,12 +221,14 @@ def test_nowy_podmiot_woła_zaloz_podmiot_z_tymi_samymi_argumentami_co_cli(
     assert kw_gui["kontekst"].entity_id == NIP_NOWY
     for kw in (kw_cli, kw_gui):
         kw.pop("kontekst")
-    kw_cli.pop("sekrety_katalog")
+    # Katalog sekretów niesie wspólny domyślnik: CLI przekazuje swój domyślnik `sekrety`, okno nic,
+    # a adapter przekazuje domyślnik usługi. Oba wywołania mają więc tę samą wartość.
     assert kw_gui == kw_cli == {
         "nip": NIP_NOWY,
         "nazwa": NAZWA,
         "data_rozpoczecia": date(2026, 4, 1),
         "forma_prawna": "jdg",
+        "sekrety_katalog": "sekrety",
     }
     assert dialog.wynik is None
     assert "podstawione" in dialog.komunikat.text()
