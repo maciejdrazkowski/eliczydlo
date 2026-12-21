@@ -147,6 +147,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- KSeF: odmowa KSeF blokuje ponowną wysyłkę tylko przy kodach, w których KSeF mówi wprost „nie” (410, 415, 430, 450). Duplikat (440), błąd po stronie KSeF (500, 550) i inne zostawiają próbę otwartą, więc nie powstaje druga faktura za tę samą sprzedaż.
+- KSeF: faktura zastępcza za fakturę offline odrzuconą przez dosyłkę zdejmuje najpierw jej ujęcie w KPiR i rejestrze VAT, więc sprzedaż nie wchodzi do ksiąg dwa razy. Przy zamkniętym miesiącu KPiR albo wysłanym JPK_V7M zastępcza jest odmawiana przed numerem.
+- KSeF: dosyłka offline wysyła fakturę tylko do środowiska, w którym ją wystawiono (migracja 0277). Faktury offline sprzed tej zmiany bez zapisanego środowiska dosyłka odmawia do decyzji właściciela.
+- KSeF: punkt ciągłości pobierania nie wybiega poza okno, którego faktury przeszły; po nieudanym oknie następny pobór nie pomija faktur z przerwy.
+
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
 - Nazwy zeznania rocznego i zaliczek w terminarzu, skrzynce i zaległościach idą z formy opodatkowania z profilu (`terminarz.model.opis_formy`): liniowy to PIT-36L, skala PIT-36 i „Zaliczka PIT (PIT-36)”, ryczałt to PIT-28 i „Ryczałt od przychodów ewidencjonowanych”. Brak profilu na 1 stycznia roku zeznania daje pozycję braku, a nie PIT-36L za domyślnie. Zeznanie roczne ma tekst „Zeznanie PIT-36L za 2027 i wpłata podatku z zeznania” (art. 45 ust. 1 i ust. 4 pkt 1 ustawy o PIT; art. 21 ust. 2 pkt 2 ustawy o ryczałcie).
