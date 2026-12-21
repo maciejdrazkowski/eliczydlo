@@ -538,10 +538,14 @@ def test_zaliczka_nad_progiem_skali_liczy_32_proc_od_nadwyzki(tmp_path, conn, ko
     assert zaliczka > (podstawa * Decimal("0.12")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
 
-def test_limit_30_krotnosci_przez_caly_rok_zatrzymuje_er_a_reszta_biegnie(tmp_path, conn, kontekst):
-    # Pracownik 28 000 zł brutto co miesiąc w 2026 r. Limit E i R to 282 600 zł (art. 19 ust. 1
-    # u.s.u.s.): po 10 miesiącach podstawa E i R wynosi 280 000 zł, w 11. miesiącu zostaje
-    # 2 600 zł, w 12. zero. Chorobowe, wypadkowe i FGŚP liczą się od całej podstawy co miesiąc.
+def test_limit_30_krotnosci_2026_zatrzymuje_er_w_11_a_grudzien_wyplacony_w_2027_ma_nowy_limit(tmp_path, conn, kontekst):
+    # Pracownik 28 000 zł brutto co miesiąc, należności 01–12.2026, każda wypłacona w następnym miesiącu.
+    # Limit E i R 2026 to 282 600 zł (art. 19 ust. 1 u.s.u.s.), a podstawa narasta według roku WYPŁATY (C054#1).
+    # Wypłaty 2026 (należności 01–10) dają 280 000 zł. Należność 11. (wypłata 10.12.2026): 308 000 zł przekracza
+    # limit, zostaje 2 600 zł: emerytalne 2 600 × 9,76 % = 253,76, rentowe 2 600 × 1,5 % = 39,00.
+    # Należność 12. wypłacona 10.01.2027 wchodzi w limit 2027 (300 990 zł), więc idzie cała: emerytalne
+    # 28 000 × 9,76 % = 2 732,80, rentowe 28 000 × 1,5 % = 420,00; płatnika: emerytalne 2 732,80, rentowe
+    # 28 000 × 6,5 % = 1 820,00. Chorobowe, wypadkowe i FGŚP liczą się od całej podstawy co miesiąc.
     # Stawki 2026: emerytalne 9,76 %, rentowe 1,5 %, chorobowe 2,45 %, wypadkowe 1,67 %, FGŚP 0,10 %.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst)
@@ -561,9 +565,10 @@ def test_limit_30_krotnosci_przez_caly_rok_zatrzymuje_er_a_reszta_biegnie(tmp_pa
     dwunasta = _kwoty(conn, pozycje[11])
     assert Decimal(jedenasta["emerytalne_ubezpieczonego"]) == Decimal("253.76")  # 2600 x 9,76 %
     assert Decimal(jedenasta["rentowe_ubezpieczonego"]) == Decimal("39.00")  # 2600 x 1,5 %
-    assert Decimal(dwunasta["emerytalne_ubezpieczonego"]) == 0
-    assert Decimal(dwunasta["rentowe_ubezpieczonego"]) == 0
-    assert Decimal(dwunasta["emerytalne_platnika"]) == 0
+    assert Decimal(dwunasta["emerytalne_ubezpieczonego"]) == Decimal("2732.80")
+    assert Decimal(dwunasta["rentowe_ubezpieczonego"]) == Decimal("420.00")
+    assert Decimal(dwunasta["emerytalne_platnika"]) == Decimal("2732.80")
+    assert Decimal(dwunasta["rentowe_platnika"]) == Decimal("1820.00")
     assert Decimal(dwunasta["chorobowe_ubezpieczonego"]) == Decimal("686.00")  # 28000 x 2,45 %
     assert Decimal(dwunasta["wypadkowe_platnika"]) == Decimal("467.60")  # 28000 x 1,67 %
     assert Decimal(dwunasta["fgsp"]) == Decimal("28.00")  # 28000 x 0,10 %
@@ -611,6 +616,8 @@ def test_limit_30_krotnosci_2027_300990_zatrzymuje_er_a_reszta_biegnie(tmp_path,
     # 2027: 30 × 10 033 zł = 300 990 zł (art. 19 ust. 1 u.s.u.s.). Pracownik 28 000 zł brutto co miesiąc: po 10
     # miesiącach podstawa E i R to 280 000 zł, w 11. zostaje 20 990 zł, w 12. zero.
     # Ręcznie za 11. miesiąc: emerytalne 20 990 × 9,76 % = 2048,624 → 2048,62; rentowe 20 990 × 1,5 % = 314,85.
+    # Wypłaty w tych samych miesiącach co należności: cały limit zużywa się w 2027 r. Wypłata w 2028 r. wymagałaby
+    # limitu 2028, którego rejestr nie zna, a program wtedy odmawia zamiast zgadywać.
     # Chorobowe 28 000 × 2,45 % = 686,00 i wypadkowe 28 000 × 1,67 % = 467,60 idą od całej podstawy w obu miesiącach.
     # FP i FS (art. 259 ust. 1 ustawy o promocji zatrudnienia) też idą od całej podstawy: 28 000 × 2,45 % = 686,00.
     # FGŚP od całej podstawy (art. 29 ust. 1 ustawy o ochronie roszczeń pracowniczych): 28 000 × 0,10 % = 28,00.
@@ -620,10 +627,9 @@ def test_limit_30_krotnosci_2027_300990_zatrzymuje_er_a_reszta_biegnie(tmp_path,
     _stopa(cfg, conn, kontekst)
     pozycje = []
     for miesiac in range(1, 13):
-        rok_wyplaty, miesiac_wyplaty = (2027, miesiac + 1) if miesiac < 12 else (2028, 1)
         lista_id = _lista(
             cfg, conn, kontekst, miesiac=f"2027-{miesiac:02d}",
-            data_wyplaty=f"{rok_wyplaty}-{miesiac_wyplaty:02d}-10", numer=f"{miesiac}/2027",
+            data_wyplaty=f"2027-{miesiac:02d}-10", numer=f"{miesiac}/2027",
         )
         pozycje.append(uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="28000",
