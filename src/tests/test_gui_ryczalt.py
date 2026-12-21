@@ -96,8 +96,9 @@ def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
     ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
     assert ekran._tabela.item(0, 3).text() == "1"
-    assert ekran._tabela.item(0, 4).text() == "17 %"
-    assert ekran._tabela.item(0, 6).text() == "FV/2026/1"
+    assert ekran._tabela.item(0, 4).text() == ""
+    assert ekran._tabela.item(0, 5).text() == "17 %"
+    assert ekran._tabela.item(0, 7).text() == "FV/2026/1"
     assert "Wpisów: 1" in ekran._suma.text()
 
 
@@ -140,7 +141,7 @@ def test_ekran_podaza_za_rokiem_z_naglowka(qtbot, watek_gotowy):
     ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
     assert ekran.tytul_karty.text() == "Ewidencja 2026"
-    assert ekran._tabela.item(0, 6).text() == "FV/2026/1"
+    assert ekran._tabela.item(0, 7).text() == "FV/2026/1"
     assert "Suma przychodów 2026: 1000,00." in ekran._suma.text()
 
 
