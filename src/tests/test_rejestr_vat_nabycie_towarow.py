@@ -65,6 +65,16 @@ def _wnt(conn, *, dowod: str = "DE-FV/2026/9", nr_vat: str = "DE123456789", kwot
     )
 
 
+_PROCENT_VAT_KRAJOWY = {"23": Decimal("0.23"), "8": Decimal("0.08"), "5": Decimal("0.05")}
+
+
+def _vat_pozycji(stawka: str, netto: Decimal) -> Decimal:
+    """Kwota VAT pozycji: stawka krajowa z netto, 0 dla stawek bez podatku (0 WDT, 0 EX, np I, np II)."""
+    if stawka not in _PROCENT_VAT_KRAJOWY:
+        return Decimal("0.00")
+    return (netto * _PROCENT_VAT_KRAJOWY[stawka]).quantize(Decimal("0.01"))
+
+
 def _faktura(
     conn,
     nr: int,
@@ -94,14 +104,16 @@ def _faktura(
     )
     faktura_id = cur.lastrowid
     for lp, (stawka, netto) in enumerate(pozycje, start=1):
+        # Rejestr czyta kwotę VAT z pozycji, więc 23 % z 1000 zł musi być zapisane jako 230 zł.
+        vat = _vat_pozycji(stawka, Decimal(netto))
         conn.execute(
             """
             INSERT INTO pozycja_faktury_sprzedazy (
                 faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
                 stawka_vat, kwota_vat, wartosc_brutto
-            ) VALUES (?, ?, 'Dostawa', '1', 'szt', ?, ?, ?, '0', ?)
+            ) VALUES (?, ?, 'Dostawa', '1', 'szt', ?, ?, ?, ?, ?)
             """,
-            (faktura_id, lp, netto, netto, stawka, netto),
+            (faktura_id, lp, netto, netto, stawka, str(vat), str(Decimal(netto) + vat)),
         )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
@@ -660,6 +672,19 @@ def _mieszana_eksport_i_usluga(conn) -> int:
         conn, 5, data="2026-09-15", nabywca_nip="123456789", kod="US",
         pozycje=(("0 EX", "10000.00"), ("23", "1000.00")),
     )
+
+
+def test_eksport_z_dowodem_w_terminie_nie_jest_brakiem_skrzynki(cfg_i_baza):
+    # Eksport 2000 zł z 15.09.2026, dowód 10.10.2026: przed terminem deklaracji za wrzesień (26.10.2026),
+    # więc 0 % za wrzesień i nic do zgłoszenia w skrzynce. Ta ścieżka wcześniej rzucała NameError,
+    # a skrzynka połyka wyjątek, więc całe źródło „Wywóz towarów UE” znikało.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 10, 10), dokument="CMR 3/2026"
+    )
+    assert nabycie.brakujace_wywozu(conn, date(2026, 10, 15)) == ()
+    assert jpk_dane.zbierz(conn, _OKRES).k_22 == Decimal("2000.00")
 
 
 def test_mieszana_faktura_eksport_i_usluga_23_idzie_jednym_wierszem_jpk(cfg_i_baza):

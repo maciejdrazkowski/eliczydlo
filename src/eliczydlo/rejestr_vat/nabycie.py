@@ -721,7 +721,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                             f"złóż korektę JPK za {okres_nastepny}",
                         )
                     )
-        elif rodzaj == "EKS" and not wykazania_pozycje[0].zerowa:
+        elif rodzaj == "EKS" and not wykazania_pozycji[0].zerowa:
             korekta = okres_korekty(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
             pozycje.append(
                 BrakWywozu(
