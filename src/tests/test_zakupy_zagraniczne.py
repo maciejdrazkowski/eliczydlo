@@ -407,6 +407,7 @@ def test_import_usluga_za_11_2026_zaplacona_12_2026_ma_okres_vat_z_wykonania(cfg
     z ostatniego dnia roboczego przed 30.11, czyli 27.11 (kurs 4,2000). Kurs kosztu PIT
     z dnia przed wystawieniem, 2.12 (kurs 4,3000). Ręcznie: VAT 1000 x 4,2000 = 4200,00 zł,
     23% = 966,00 zł; koszt 1000 x 4,3000 = 4300,00 zł w KPiR za 12.2026."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj_z_datami(
         cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-03",
         numer="DA-VAT-1", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
@@ -427,6 +428,7 @@ def test_import_usluga_za_11_2026_zaplacona_12_2026_ma_okres_vat_z_wykonania(cfg
 
 def test_zaplata_10_12_2026_daje_ten_sam_okres_vat(cfg, conn):
     # Zapłata po wykonaniu (30.11) nie przesuwa obowiązku: wynik jak przy zapłacie w dniu wystawienia.
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj_z_datami(
         cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-10",
         numer="DA-VAT-2", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
@@ -440,6 +442,7 @@ def test_zaplata_przed_wykonaniem_przesuwa_okres_vat_i_wymaga_kursu_z_tego_dnia(
     """Zapłata 25.11, usługa 2.12, faktura 3.12: obowiązek powstaje z zapłatą (art. 19a ust. 8),
     więc okres VAT 11.2026, a kurs VAT z ostatniego dnia roboczego przed 25.11. Bez tego kursu
     odmowa, która podaje datę obowiązku."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     with pytest.raises(NieprawidloweDaneError, match="2026-11-25"):
         _dodaj_z_datami(
             cfg, conn, wystawienia="2026-12-03", wykonania="2026-12-02", zaplaty="2026-11-25",
@@ -462,6 +465,7 @@ def test_zmiana_stawki_importu_zmienia_podatek_w_tym_samym_scenariuszu(cfg, conn
     """Ten sam scenariusz co w teście 11.2026 (netto VAT 1000 x 4,2000 = 4200,00 zł). Ze stawką 23%
     VAT to 966,00 zł; z podmienioną wartością klucza 22% ma wyjść 4200,00 x 22% = 924,00 zł.
     Dowód, że wynik czyta rejestr, a nie stałą wpisaną w kod."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     monkeypatch.setattr(
         rejestr_regul,
         "REGULY",
@@ -495,6 +499,7 @@ def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, c
     """Usługa finansowa za 500 zł (PLN), obowiązek 4.01.2027, zwolniona u usługodawcy: art. 17
     ust. 1k ustawy o VAT. Brak K_27-K_30 i K_42/K_43; koszt 500,00 zł zostaje w KPiR za 01.2027.
     Bez odpowiedzi o zwolnieniu odmowa."""
+    oznacz_profil_vat(conn, status_vat="czynny")
     _remanent_2027(conn)
     with pytest.raises(NieprawidloweDaneError, match="Podaj, czy"):
         _dodaj_z_datami(
@@ -515,7 +520,8 @@ def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, c
 
 
 def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):
-    # Bez zwolnienia (nie) import działa jak dotąd: 500 zł netto, VAT 23% = 115,00 zł.
+    # Bez zwolnienia (nie) import działa jak dotychczas: 500 zł netto, VAT 23% = 115,00 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
     _remanent_2027(conn)
     wynik = _dodaj_z_datami(
         cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
@@ -531,6 +537,7 @@ def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):
 
 
 def test_zwolnienie_przed_2027_i_kurs_vat_przy_pln_to_odmowa(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
     with pytest.raises(NieprawidloweDaneError, match="od 1.01.2027"):
         _dodaj_z_datami(
             cfg, conn, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="2026-09-08",
@@ -575,6 +582,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
     db.migruj(baza)
     zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
     kpir_model.zapisz_remanent_poczatkowy(
         baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -609,6 +617,7 @@ def test_cli_zakup_zagraniczny_odmowa_zdaniem_bez_tracebacku(cfg, tmp_path, caps
     db.migruj(baza)
     zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
     kpir_model.zapisz_remanent_poczatkowy(
         baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -865,7 +874,7 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
     db.migruj(baza)
     zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
-    oznacz_profil_vat(baza, status_vat="niezarejestrowany")
+    oznacz_profil_vat(baza, status_vat="czynny")
     kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="pelne")
     _zasiej_stan_sprzed_0144(baza, wynik.faktura_zakupu_id)
