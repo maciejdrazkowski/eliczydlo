@@ -835,6 +835,10 @@ class EkranFakturyZakupu(QWidget):
             _POL_REGULA_USUN,
             _POL_PROPOZYCJA_ODRZUC,
             _POL_KURS,
+            _POL_RR_ROLNIK,
+            _POL_RR_WYSTAW,
+            _POL_RR_ZAPLAC,
+            _POL_RR_PDF,
         ):
             self._ustaw_zajety(False)
         if id_polecenia in (_POL_PULL, _POL_ZAKSIEGUJ, _POL_ZADEKRETUJ, _POL_ZAGRANICZNY):

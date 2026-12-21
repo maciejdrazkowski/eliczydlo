@@ -14,9 +14,11 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtWidgets import QDialog
+
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.gui.dialogi_vat_rr import WystawRRDialog
+from eliczydlo.gui.dialogi_vat_rr import WystawRRDialog, ZaplataRRDialog
 from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -170,4 +172,36 @@ def test_wydruk_pdf_zaznaczonej_faktury_otwiera_plik_z_katalogu_roku(
     sciezka = Path(otwarte[0])
     assert sciezka == cfg.sciezka("biezace") / "2026" / "vat-rr" / "RR_2026_0001.pdf"
     assert sciezka.is_file()
+    assert ekran._przycisk_rr_pdf.isEnabled()
+
+
+def test_odmowa_zaplaty_rr_zdejmuje_zaslone_i_odblokowuje_ekran(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # Zapłata z dniem 2026-04-01 przed wystawieniem 2026-04-15 to odmowa domeny (`rr.zaplata_przed_wystawieniem`).
+    # Zasłona „Wczytywanie danych…” ma zejść po odmowie, a wiersz z przyciskiem PDF ma znów działać.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    faktura_id = _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+    monkeypatch.setattr(ZaplataRRDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        ZaplataRRDialog,
+        "parametry",
+        lambda self: {
+            "faktura_rr_id": faktura_id,
+            "data_zaplaty": date(2026, 4, 1),
+            "forma": "przelew",
+            "rachunek": RACHUNEK_ROLNIKA,
+            "tytul_przelewu": "Zapłata faktury VAT RR/2026/0001 z 15.04.2026",
+        },
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_rr_zaplac.click()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert not ekran._zajety
+    assert ekran._zaslona.isHidden()
+    ekran._tabela_rr.selectRow(0)
     assert ekran._przycisk_rr_pdf.isEnabled()
