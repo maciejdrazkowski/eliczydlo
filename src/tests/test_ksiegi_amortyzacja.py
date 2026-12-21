@@ -34,8 +34,10 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
@@ -624,3 +626,110 @@ def test_zmiana_stawki_po_odpisach_rozklada_tylko_reszte(spolka) -> None:
     assert nowe[0].miesiac == "2028-01"
     assert all(r.kwota_bilansowa == Decimal("200.00") for r in nowe)
     assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == Decimal("12000.00")
+
+
+# ---------------------------------------------------------------------
+# Korekta CIT z planu spółki (C046#2, C046#3)
+# ---------------------------------------------------------------------
+
+
+def _dwanascie_odpisow_potem_stawka_20(conn: sqlite3.Connection) -> int:
+    """12 000 zł, bilansowa 50% (500 zł miesięcznie), podatkowa 10% (100 zł), dwanaście
+    odpisów za 2027, potem zmiana bilansowej na 20%."""
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.10"),
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 50%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.50"),
+    )
+    for numer in range(1, 13):
+        miesiac = f"2027-{numer:02d}"
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy(f"odpis {miesiac}"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=miesiac,
+        )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 20%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.20"),
+    )
+    return srodek_id
+
+
+def test_korekta_cit_bierze_zaksiegowane_raty_a_nie_nowy_plan(spolka) -> None:
+    """Korekta CIT za 2027 liczy zaksięgowane 500 zł, a nie nową ratę 200 zł.
+
+    Za każdy z dwunastu zaksięgowanych miesięcy: 500 − 100 (podatkowa) = 400 zł, razem
+    4 800 zł. Przed poprawką nowa rata 200 zł dawała 100 zł za miesiąc, czyli 1 200 zł.
+    """
+    conn, okres_id = spolka
+    _dwanascie_odpisow_potem_stawka_20(conn)
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_id),
+        na_dzien=_KONIEC,
+    )
+
+    assert len(korekty) == 1
+    assert korekty[0].kwota == Decimal("4800.00")
+    assert korekty[0].kierunek == "zwieksza"
+
+
+def test_koszt_podatkowy_po_koncu_planu_bilansowego_trafia_do_korekty(spolka) -> None:
+    """W trzecim roku bilansowa 50% (24 raty po 500 zł) już się skończyła, a podatkowa 20%
+    (60 rat po 200 zł) trwa. Korekta za 2029 zmniejsza dochód o 12 × 200 = 2 400 zł.
+
+    Wystarczy jeden zaksięgowany odpis, żeby składnik był w księgach. Raty z 2027 i 2028
+    poza tym jednym nie są zaksięgowane i nie wchodzą do korekty za 2029.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.20"),
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 50%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.50"),
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis 2027-01"),
+        srodek_trwaly_id=srodek_id,
+        miesiac="2027-01",
+    )
+    okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2029"),
+        nazwa="2029",
+        data_od=date(2029, 1, 1),
+        data_do=date(2029, 12, 31),
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    raty_2029 = [r for r in plan if r.miesiac.startswith("2029")]
+    assert len(raty_2029) == 12
+    assert all(r.kwota_bilansowa == Decimal("0") for r in raty_2029)
+    assert sum((r.kwota_podatkowa for r in raty_2029), Decimal("0")) == Decimal("2400.00")
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_2029),
+        na_dzien=date(2029, 12, 31),
+    )
+    assert len(korekty) == 1
+    assert korekty[0].kwota == Decimal("2400.00")
+    assert korekty[0].kierunek == "zmniejsza"

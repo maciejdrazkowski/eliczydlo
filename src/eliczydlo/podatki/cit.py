@@ -666,11 +666,12 @@ def korekty_amortyzacji(
 ) -> tuple[KorektaDochodu, ...]:
     """Różnice między amortyzacją bilansową a podatkową — wyliczone.
 
-    LICZĄ SIĘ WYŁĄCZNIE ODPISY ZAKSIĘGOWANE, i to jest rozstrzygnięcie,
-    nie ograniczenie implementacji. Korekta prostuje WYNIK RACHUNKOWY, a
-    w wyniku rachunkowym siedzą tylko odpisy, które faktycznie weszły do
-    ksiąg. Rata zaplanowana, lecz niezaksięgowana, nie obniżyła wyniku o
-    nic — więc nie ma czego prostować. Program nie podstawia jej za
+    Korekta prostuje WYNIK RACHUNKOWY, a w wyniku rachunkowym siedzą odpisy,
+    które faktycznie weszły do ksiąg. Dlatego w każdym miesiącu odcinka liczy się
+    zaksięgowany odpis bilansowy albo zero, gdy rata bilansowa już nie istnieje (plan
+    bilansowy się skończył, a podatkowy trwa). Koszt podatkowy po końcu planu
+    bilansowego nie ma pokrycia w wyniku, więc trafia do korekty. Rata zaplanowana, lecz
+    niezaksięgowana, nie obniżyła wyniku o nic — więc nie ma czego prostować. Program nie podstawia jej za
     księgowego: brak odpisu w księgach jest luką W KSIĘGACH, do
     naprawienia poleceniem `ksiegi amortyzacja ksieguj`, a nie cichą
     korektą podatkową, po której nikt by tej luki nie zobaczył.
@@ -694,21 +695,20 @@ def korekty_amortyzacji(
           FROM odpis_amortyzacyjny AS o
           JOIN srodek_trwaly AS s ON s.id = o.srodek_trwaly_id
          WHERE o.dekret_id IS NOT NULL
-           AND o.miesiac >= ? AND o.miesiac <= ?
          ORDER BY o.srodek_trwaly_id
-        """,
-        (od, granica),
+        """
     ).fetchall()
 
     korekty: list[KorektaDochodu] = []
     for skladnik in skladniki:
         plan = ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"]))
+        # Rata bez kwoty bilansowej (plan bilansowy już się skończył) wchodzi z zerem:
+        # w księgach nie ma dla niej odpisu. Rata zaplanowana i niezaksięgowana to luka w księgach.
         roznica_groszy = sum(
             na_grosze(rata.roznica)
             for rata in plan
-            if rata.zaksiegowany
-            and rata.dekret_id is not None
-            and od <= rata.miesiac <= granica
+            if od <= rata.miesiac <= granica
+            and (rata.zaksiegowany or not rata.kwota_bilansowa)
         )
         if roznica_groszy == 0:
             continue
