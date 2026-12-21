@@ -782,6 +782,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
+            _POL_FEP,
+            _POL_FEP_ZAKONCZ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -834,6 +836,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
+            _POL_FEP,
+            _POL_FEP_ZAKONCZ,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
