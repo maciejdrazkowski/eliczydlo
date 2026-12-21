@@ -7347,7 +7347,7 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
 
 
 def _wypisz_ulgi_pit36(ulgi) -> None:
-    print(f"Dzieci do ulgi na dzieci (art. 27f): {len(ulgi.dzieci)}")
+    print(f"Wpisy dzieci do ulgi na dzieci (art. 27f): {len(ulgi.dzieci)}")
     for d in ulgi.dzieci:
         pesel = d.pesel or "bez PESEL"
         print(
