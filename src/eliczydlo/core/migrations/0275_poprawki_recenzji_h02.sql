@@ -109,6 +109,62 @@ BEGIN
     UPDATE nieobecnosc_zus_rsa
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
+    END;
+
+-- 2. `faktura_import.nabywca_nip` może być pusty. Parser FA(3) zwraca brak NIP-u dla nabywcy bez
+--    identyfikatora (BrakID, KodUE z NrVatUE, NrID), a program sam wystawia takie faktury. Poprzedni
+--    NOT NULL odrzucał całą partię importu. Strażą duplikatów jest indeks po (numer, nabywca_nip
+--    z pustym napisem zamiast NULL), bo SQLite w UNIQUE traktuje dwa NULL jako różne wartości.
+--    Tabela jest przebudowywana, bo NOT NULL nie da się zdjąć przez ALTER.
+
+CREATE TABLE faktura_import_nowa (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    numer TEXT NOT NULL,
+    nabywca_nip TEXT,
+    rok INTEGER NOT NULL,
+    data_wystawienia TEXT NOT NULL,
+    data_sprzedazy TEXT,
+    sprzedawca_nip TEXT NOT NULL,
+    nabywca_nazwa TEXT NOT NULL,
+    nabywca_adres TEXT,
+    netto TEXT NOT NULL,
+    vat TEXT NOT NULL,
+    brutto TEXT NOT NULL,
+    waluta TEXT NOT NULL DEFAULT 'PLN',
+    termin_platnosci TEXT,
+    sciezka_xml TEXT NOT NULL,
+    plik_sha256 TEXT NOT NULL,
+    utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT ''
+);
+
+INSERT INTO faktura_import_nowa (
+    id, numer, nabywca_nip, rok, data_wystawienia, data_sprzedazy, sprzedawca_nip,
+    nabywca_nazwa, nabywca_adres, netto, vat, brutto, waluta, termin_platnosci,
+    sciezka_xml, plik_sha256, utworzono_ts, entity_id
+)
+SELECT
+    id, numer, nabywca_nip, rok, data_wystawienia, data_sprzedazy, sprzedawca_nip,
+    nabywca_nazwa, nabywca_adres, netto, vat, brutto, waluta, termin_platnosci,
+    sciezka_xml, plik_sha256, utworzono_ts, entity_id
+FROM faktura_import;
+
+DROP TABLE faktura_import;
+
+ALTER TABLE faktura_import_nowa RENAME TO faktura_import;
+
+CREATE UNIQUE INDEX ux_faktura_import_numer_nabywca
+    ON faktura_import (numer, COALESCE(nabywca_nip, ''));
+
+CREATE INDEX idx_faktura_import_rok ON faktura_import (rok);
+
+CREATE TRIGGER trg_faktura_import_entity_id
+AFTER INSERT ON faktura_import
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE faktura_import
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
 END;
 
 COMMIT;
