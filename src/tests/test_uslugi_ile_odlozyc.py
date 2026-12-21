@@ -540,6 +540,7 @@ def test_zakres_skladek_inny_kod_tytulu_to_nieznana(tmp_path, conn):
         "podatki.forma_opodatkowania_nieobslugiwana",
         "podatki.brak_okresu_ubezpieczenia",
         "podatki.zakres_skladek_nieobslugiwany",
+        "podatki.podstawa_mzp_brak",
     ],
 )
 def test_kazdy_kod_odmowy_silnika_jest_nieznana_nie_wyjatkiem(tmp_path, conn, monkeypatch, kod):
