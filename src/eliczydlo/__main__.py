@@ -17254,7 +17254,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozyczkodawca",
         choices=tuple(uslugi_czynnosci.POZYCZKODAWCY),
         default=None,
-        help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (zmiana umowy spółki cywilnej: program jej nie wpisuje)",
+        help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 % od całej kwoty; w JDG program odmawia)",
     )
     czynnosci_sub.add_parser("lista", help="pokaż wpisane czynności z podatkiem")
 

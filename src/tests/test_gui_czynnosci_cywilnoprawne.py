@@ -23,13 +23,13 @@ from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from tests.conftest import NIP_TESTOWY
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, forma: str = "jdg") -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "regon": "123456789", "forma_prawna": "jdg"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "regon": "123456789", "forma_prawna": forma},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy", "email": ""},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
@@ -101,6 +101,19 @@ def test_pozyczka_od_i_grupy_z_ekranu_to_odmowa_bez_wpisu(qtbot, watek, monkeypa
     qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
     assert "I grupy" in str(bledy[0])
     assert _liczba_czynnosci(sciezka) == 0
+
+
+@pytest.mark.parametrize(
+    ("forma", "oczekiwane"),
+    [("jdg", ["inny", "i_grupa"]), ("sp_cywilna", ["inny", "i_grupa", "wspolnik"])],
+)
+def test_wspolnik_jest_w_wyborze_tylko_przy_spolce_cywilnej(qtbot, watek, tmp_path, forma, oczekiwane):
+    _cfg_, watek_, _sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(_cfg(tmp_path, forma), watek_)
+    qtbot.addWidget(ekran)
+
+    kody = [ekran._pozyczkodawca.itemData(indeks) for indeks in range(ekran._pozyczkodawca.count())]
+    assert kody == ["", *oczekiwane]
 
 
 def test_pole_pozyczkodawcy_jest_zablokowane_poza_pozyczka_zaciagnieta(qtbot, watek):

@@ -43,7 +43,8 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         self._etykieta = QLabel(
             "Program liczy PCC z reguł na dzień czynności. Zakup rzeczy ruchomych od osoby prywatnej "
             "płaci kupujący, pożyczkę zaciągniętą płaci biorący. Termin 14 dni przesuwa się na dzień "
-            "roboczy i trafia do skrzynki. Pożyczka od osoby z I grupy podatkowej nie jest liczona, a od wspólnika spółki cywilnej nie jest wpisywana (zmiana umowy spółki)."
+            "roboczy i trafia do skrzynki. Pożyczka od osoby z I grupy podatkowej nie jest liczona. Pożyczka od wspólnika "
+            "spółki cywilnej to zmiana umowy spółki: 0,5 % od całej kwoty, płacą wspólnicy."
         )
         self._etykieta.setWordWrap(True)
 
@@ -56,7 +57,7 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         self._wartosc.setPlaceholderText("w złotych, np. 3500,00")
         self._pozyczkodawca = QComboBox()
         self._pozyczkodawca.addItem("nie dotyczy", userData="")
-        for kod, opis in uslugi_czynnosci.POZYCZKODAWCY.items():
+        for kod, opis in uslugi_czynnosci.pozyczkodawcy_dla(cfg).items():
             self._pozyczkodawca.addItem(opis, userData=kod)
         self._rodzaj.currentIndexChanged.connect(self._rodzaj_zmieniony)
         self._rodzaj_zmieniony(0)

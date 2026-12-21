@@ -7,7 +7,7 @@
 {% block tresc %}
 <section aria-labelledby="naglowek-czynnosci">
   <div class="karta-naglowek"><h2 id="naglowek-czynnosci">Wpisane czynności</h2></div>
-  {{ komunikat("uwaga", "Program liczy PCC z reguł na dzień czynności. Termin " ~ termin_pcc_dni ~ " dni przesuwa się na dzień roboczy i trafia do skrzynki. Pożyczka od osoby z I grupy podatkowej nie jest liczona i nie da się jej wpisać. Pożyczka od wspólnika spółki cywilnej nie da się wpisać: to zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC).") }}
+  {{ komunikat("uwaga", "Program liczy PCC z reguł na dzień czynności. Termin " ~ termin_pcc_dni ~ " dni przesuwa się na dzień roboczy i trafia do skrzynki. Pożyczka od osoby z I grupy podatkowej nie jest liczona i nie da się jej wpisać. Pożyczka od wspólnika spółki cywilnej to zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC): 0,5 % od całej kwoty, bez progu, płacą wspólnicy.") }}
   {% if czynnosci %}
   <table>
     <thead><tr><th>Data</th><th>Czynność</th><th>Wartość</th><th>PCC</th><th>Zapłata do</th></tr></thead>

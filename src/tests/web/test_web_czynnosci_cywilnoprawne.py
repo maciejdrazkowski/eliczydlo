@@ -81,3 +81,30 @@ def test_zla_data_to_400_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
 
     assert "RRRR-MM-DD" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_cywilna"])
+def test_wspolnik_w_liscie_kto_pozycza_tylko_przy_spolce_cywilnej(klient, csrf_sesji, forma_prawna):
+    odp = klient.get("/czynnosci-cywilnoprawne")
+
+    assert odp.status_code == 200
+    assert ('value="wspolnik"' in odp.text) == (forma_prawna == "sp_cywilna")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_pozyczka_wspolnika_spolki_cywilnej_ma_pcc_0_5_procent_i_wiersz(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    # 0,5 % z 1000 zł = 5 zł, termin 14 dni od 10.03.2027 (art. 7 ust. 1 pkt 9, art. 6 ust. 1 pkt 8 lit. d ustawy o PCC).
+    odp = _zapisz(klient, csrf_sesji, rodzaj="pozyczka_zaciagnieta", wartosc="1000", pozyczkodawca="wspolnik")
+
+    assert odp.status_code == 200
+    assert "PCC 5 zł, zapłata do 24.03.2027." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE pozyczkodawca = 'wspolnik'") == 1
+
+
+def test_pozyczka_wspolnika_w_jdg_nie_zostawia_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna")
+
+    odp = _zapisz(klient, csrf_sesji, rodzaj="pozyczka_zaciagnieta", wartosc="1000", pozyczkodawca="wspolnik")
+
+    assert "JDG nie ma wspólników" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
