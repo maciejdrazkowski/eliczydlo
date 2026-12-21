@@ -286,9 +286,9 @@
     <label for="p_punkt">Punkt art. 13 ust. 4 (tylko wyłączenie)</label>
     <select id="p_punkt" name="punkt">
       <option value="" selected>— wybierz —</option>
-      <option value="6">Pkt 6: naprawa, przeróbka, wymiana</option>
-      <option value="7">Pkt 7: wysyłka do użycia czasowego</option>
-      <option value="8">Pkt 8: wysyłka do zaprojektowania albo wykonania</option>
+      {% for kod, opis in punkty_wylaczen %}
+      <option value="{{ kod }}">{{ opis }}</option>
+      {% endfor %}
     </select>
     <label for="p_powrot">Data powrotu towaru (tylko wyłączenie)</label>
     <input type="date" id="p_powrot" name="data_powrotu">
@@ -318,6 +318,27 @@
     <button type="submit">Zapisz wysyłkę</button>
   </form>
   <div id="wynik-call-off" aria-live="polite"></div>
+
+  <h3>Otwarte wysyłki call-off</h3>
+  {% if otwarte_call_off %}
+  <table class="tabela" id="tabela-otwartych-wysylek">
+    <thead><tr><th scope="col">Numer</th><th scope="col">Nabywca</th><th scope="col">Numer VAT UE nabywcy</th><th scope="col" class="liczba">Pozostało w zł</th><th scope="col">Termin przejęcia</th><th scope="col">WDT z art. 13 ust. 3 dnia</th></tr></thead>
+    <tbody>
+    {% for w in otwarte_call_off %}
+      <tr>
+        <td data-label="Numer">{{ w.id }}</td>
+        <td data-label="Nabywca">{{ w.nazwa_nabywcy }}</td>
+        <td data-label="Numer VAT UE nabywcy">{{ w.nr_vat_nabywcy }}</td>
+        <td data-label="Pozostało w zł" class="liczba">{{ w.pozostalo }}</td>
+        <td data-label="Termin przejęcia">{{ w.termin }}</td>
+        <td data-label="WDT dnia">{{ w.konwersja }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak otwartych wysyłek call-off.</p>
+  {% endif %}
 
   <h3>Przejęcie albo rozliczenie wysyłki</h3>
   <form method="post" action="/faktury-zakup/call-off/przejecie" hx-post="/faktury-zakup/call-off/przejecie" hx-target="#wynik-call-off-akcja">

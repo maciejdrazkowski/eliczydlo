@@ -38,6 +38,7 @@ from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
@@ -167,6 +168,18 @@ def _wiersz_faktury(kon: Any, faktura_id: int, rok: int | None = None) -> Any:
     raise HTTPException(status_code=404, detail="Nie ma takiej faktury zakupu.")
 
 
+def _widok_otwartej_wysylki(w: Any) -> dict[str, str]:
+    """Wiersz listy otwartych wysyłek call-off: numer do przejęcia, powrotu albo ustania."""
+    return {
+        "id": str(w.id),
+        "nazwa_nabywcy": tekst(w.nazwa_nabywcy),
+        "nr_vat_nabywcy": tekst(w.nr_vat_nabywcy),
+        "pozostalo": kwota(w.pozostalo),
+        "termin": w.termin.isoformat(),
+        "konwersja": w.konwersja.isoformat(),
+    }
+
+
 @router.get(EKRAN.sciezka)
 def faktury_zakup(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -195,12 +208,17 @@ def faktury_zakup(request: Request) -> Response:
             if kpir
             else ()
         )
+        otwarte_call_off = polecenia.otwarte_call_off(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: otwarte wysyłki call-off")
+        )
     return strona_ekranu(
         request,
         kon,
         "faktury/zakup.html",
         {
             "rok": str(rok),
+            "punkty_wylaczen": OPISY_PUNKTOW_WYLACZEN,
+            "otwarte_call_off": [_widok_otwartej_wysylki(w) for w in otwarte_call_off],
             "lata": lata_do_wyboru(kon.rok_biezacy, rok),
             "kolumny": KOLUMNY,
             "wiersze": widok,
@@ -620,6 +638,7 @@ def przejecie_call_off(
     wartosc: str = Form(""),
 ) -> Response:
     """Nabywca przejął towar z magazynu call-off, całość albo część: ta sama funkcja co `rejestr-vat call-off przejecie`."""
+    numer = _id_call_off(call_off_id)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -627,11 +646,11 @@ def przejecie_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off przejecie"),
-                call_off_id=_id_call_off(call_off_id),
+                call_off_id=numer,
                 data=data.strip(),
                 wartosc=wartosc.strip(),
             )
-            return {"wynik": f"Zapisano przejęcie wysyłki call-off id={call_off_id.strip()}."}
+            return {"wynik": f"Zapisano przejęcie wysyłki call-off id={numer}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "call_off_przejecie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Magazyn call-off (przejęcie)", wynik, stan)
@@ -698,6 +717,7 @@ def rozlicz_call_off(
 ) -> Response:
     """Rozliczenie wysyłki po terminie: WDT z art. 13 ust. 3 (art. 13l). Ta sama funkcja co
     `rejestr-vat call-off rozlicz`."""
+    numer = _id_call_off(call_off_id)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -705,10 +725,10 @@ def rozlicz_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off rozlicz"),
-                call_off_id=_id_call_off(call_off_id),
+                call_off_id=numer,
                 na_dzien=na_dzien.strip(),
             )
-            return {"wynik": f"Rozliczono wysyłkę call-off id={call_off_id.strip()}: WDT z art. 13 ust. 3 jako {dowod}."}
+            return {"wynik": f"Rozliczono wysyłkę call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "call_off_rozlicz", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Magazyn call-off (rozliczenie)", wynik, stan)

@@ -161,6 +161,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Magazyn call-off: `rejestr-vat call-off lista` podaje otwarte wysyłki zamiast błędu wywołania. Lista z numerem, pozostałą wartością i terminem jest też w oknie zdalnym i na stronie Faktury zakupu. Strona pokazuje opisy punktów art. 13 ust. 4 z ustawy (pkt 6 wycena albo prace na towarze, pkt 7 czasowe używanie w celu świadczenia usług, pkt 8 czasowe używanie do 24 miesięcy) z tego samego źródła co okno. Numer wysyłki z literą na stronie przy przejęciu i rozliczeniu jest odmową przed operacją.
 - Zapłata na metodzie kasowej w oknie (Faktury sprzedaży i Faktury zakupu): odmowa usługi, na przykład za fakturę spoza metody kasowej, wraca do ekranu, który odblokowuje się po komunikacie, zamiast zostawać zajęty. Lista faktur zakupu odświeża się po zapisie zapłaty, tak jak lista faktur sprzedaży.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).

@@ -60,6 +60,14 @@ PUNKTY_WYLACZEN: dict[str, str] = {
     "7": "art. 13 ust. 4 pkt 7",
     "8": "art. 13 ust. 4 pkt 8",
 }
+#: Etykiety wyboru punktu dla okna i strony, z treści ustawy: pkt 6 to wycena albo prace na towarze, pkt 7 to
+#: czasowe używanie w celu świadczenia usług przez podatnika, pkt 8 to czasowe używanie przez tego podatnika
+#: do 24 miesięcy, pod warunkiem że import byłby zwolniony od cła. Jedno źródło dla obu klientów.
+OPISY_PUNKTOW_WYLACZEN: tuple[tuple[str, str], ...] = (
+    ("6", "Pkt 6: wycena albo prace na towarze"),
+    ("7", "Pkt 7: czasowe używanie w celu świadczenia usług przez podatnika"),
+    ("8", "Pkt 8: czasowe używanie przez podatnika do 24 miesięcy (zwolnienie z cła przy imporcie)"),
+)
 #: Powody ustania warunków call-off przed terminem (art. 13k ust. 2–4), z podstawą do opisu WDT.
 POWODY_USTANIA: dict[str, str] = {
     "zbycie": "art. 13k ust. 2",

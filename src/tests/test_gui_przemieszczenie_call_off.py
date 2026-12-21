@@ -9,10 +9,11 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from eliczydlo.gui import dialogi_ksef  # noqa: E402
+from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN  # noqa: E402
 
 
 def test_punkty_wylaczen_sa_z_tresci_ustawy():
-    opisy = dict(dialogi_ksef.PUNKTY_WYLACZEN_OPIS)
+    opisy = dict(OPISY_PUNKTOW_WYLACZEN)
 
     # Pkt 6 to wycena i prace, nie wymiana; pkt 8 to czasowe u\u017cywanie do 24 miesi\u0119cy z zwolnieniem z cła.
     assert opisy["6"] == "Pkt 6: wycena albo prace na towarze"

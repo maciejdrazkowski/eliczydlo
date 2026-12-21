@@ -24,6 +24,7 @@ import pytest
 
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.kursy import nbp
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
@@ -718,6 +719,37 @@ def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
         "2027-09-01",
         "15000.00",
     )
+
+
+@JDG
+def test_strona_pokazuje_opisy_punktow_z_ustawy_i_liste_otwartych_wysylek(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Etykiety punktów art. 13 ust. 4 idą z jednego źródła (`OPISY_PUNKTOW_WYLACZEN`), tak jak w oknie.
+    strona = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
+    for _kod, opis in OPISY_PUNKTOW_WYLACZEN:
+        assert opis in strona
+    assert "wysyłka do zaprojektowania albo wykonania" not in strona
+    assert "naprawa, przeróbka, wymiana" not in strona
+    assert "Brak otwartych wysyłek call-off." in strona
+
+    assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-lista-strona").status_code == 200
+    strona = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
+    assert "Muster GmbH DE987654321" in strona
+    assert "Brak otwartych wysyłek call-off." not in strona
+
+    # Numer z literą to odmowa przed operacją przy przejęciu i rozliczeniu, a nie błąd programu.
+    przejecie = klient.post(
+        "/faktury-zakup/call-off/przejecie",
+        data={**_podstawa(csrf_sesji, "token-call-off-przejecie-zle"), "call_off_id": "1.", "data": "2027-06-30"},
+    )
+    assert przejecie.status_code == 400 and "liczbę" in przejecie.text, przejecie.text
+    rozliczenie = klient.post(
+        "/faktury-zakup/call-off/rozlicz",
+        data={**_podstawa(csrf_sesji, "token-call-off-rozlicz-zle"), "call_off_id": "1.", "na_dzien": "2028-01-11"},
+    )
+    assert rozliczenie.status_code == 400 and "liczbę" in rozliczenie.text, rozliczenie.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
 
 
 # --- dekretacja (księgi handlowe) ---------------------------------------

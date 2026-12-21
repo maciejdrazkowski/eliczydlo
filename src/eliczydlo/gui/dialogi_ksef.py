@@ -75,6 +75,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu
 from eliczydlo.ksef.widok import WierszFakturyZakupu
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
 #: (kod kolumny KPIR, etykieta) — te same cztery kody co
@@ -796,16 +797,6 @@ class DokumentWewnetrznyDialog(QDialog):
         }
 
 
-#: Punkty art. 13 ust. 4 z treści ustawy (nie z opisu w werdykcie): pkt 6 to wycena i prace na towarze,
-#: pkt 7 to czasowe używanie w celu świadczenia usług przez podatnika, pkt 8 to czasowe używanie przez
-#: tego podatnika do 24 miesięcy, pod warunkiem że import byłby zwolniony od cła.
-PUNKTY_WYLACZEN_OPIS: tuple[tuple[str, str], ...] = (
-    ("6", "Pkt 6: wycena albo prace na towarze"),
-    ("7", "Pkt 7: czasowe używanie w celu świadczenia usług przez podatnika"),
-    ("8", "Pkt 8: czasowe używanie przez podatnika do 24 miesięcy (zwolnienie z cła przy imporcie)"),
-)
-
-
 class PrzemieszczenieDialog(QDialog):
     """Zbiera dane przemieszczenia własnego towaru bez faktury (WDT z art. 13 ust. 3, WNT z art. 11
     ust. 1, wyłączenie z art. 13 ust. 4) PRZED wywołaniem `polecenia.zapisz_przemieszczenie`, czyli tej
@@ -845,7 +836,7 @@ class PrzemieszczenieDialog(QDialog):
         self._odliczenie = _lista_wyboru(
             [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")]
         )
-        self._punkt = _lista_wyboru([("", "— wybierz —"), *PUNKTY_WYLACZEN_OPIS])
+        self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
         self._data_powrotu = QLineEdit()
         self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
         formularz.addRow("Rodzaj przemieszczenia", self._rodzaj)
