@@ -540,6 +540,39 @@ def test_remanent_roczny_na_dzien_zakonczenia_odmawia_przed_zapisem(
     assert not kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
 
 
+def test_roczny_remanent_na_31_12_przy_zakonczeniu_w_roku_odmawia_i_nie_blokuje_spisu(
+    tmp_path, conn: sqlite3.Connection, kontekst
+):
+    """Zakończenie 30.09.2027: remanent roczny na 31.12 bez stawek nie zastępuje spisu na 30.09 (art. 14 ust. 5
+    ustawy o VAT). Przed tą poprawką zapisywał się i blokował spis na 30.09 jako drugi remanent końcowy roku.
+    Po odmowie spis na 30.09 z towarem 4 000 zł przy 23 %: VAT 920 zł (ręcznie: 4 000 × 23 %)."""
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+
+    with pytest.raises(ValueError, match="nie zastępuje spisu"):
+        uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2027,
+            data_spisu=date(2027, 12, 31),
+            wartosc=Decimal("4000"),
+            pozycje=[kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "remanent")],
+        )
+    assert not kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
+
+    wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg,
+        conn,
+        ("Towar:1:szt:4000:23:oba",),
+        kontekst=kontekst,
+        spis_pusty=False,
+    )
+    assert wynik.dzien == KONIEC
+    assert wynik.podatek_vat == Decimal("920")
+
+
 def test_spis_zakonczenia_na_31_12_zapisuje_remanent_i_vat(tmp_path, conn: sqlite3.Connection, kontekst):
     """Ta sama data, co w odmowie wyżej, idzie drogą spisu zakończenia: towar 4 000 zł z VAT 23 % daje 920 zł."""
     cfg = _cfg(tmp_path, zakonczenie=date(2027, 12, 31))

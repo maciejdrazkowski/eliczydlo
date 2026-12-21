@@ -128,7 +128,8 @@ def zapisz_remanent_koncowy(
     przekształcenia (koniec działalności z configu i wpis przekształcenia). Na taki dzień remanent
     roczny jest odmową przed zapisem: tylko `ze_spisu_zakonczenia=True` (`dzialalnosc spis`,
     `przeksztalcenie spis`) niesie stawki VAT składników spisu. Bez tego remanent roczny na ten dzień
-    zapisywałby spis bez podatku od spisu (art. 14 ust. 5 ustawy o VAT)."""
+    zapisywałby spis bez podatku od spisu (art. 14 ust. 5 ustawy o VAT). Ten sam powód odmawia remanentu
+    na 31.12, gdy dzień z tej listy wypada w roku `rok`."""
     # Dzień spisu zakończenia sprawdzany pierwszy: na ten dzień obowiązuje tylko droga spisu z pozycjami.
     if data_spisu in dni_spisu_zakonczenia and data_spisu.year == rok:
         if not ze_spisu_zakonczenia:
@@ -143,6 +144,15 @@ def zapisz_remanent_koncowy(
                 "albo oba). Stawka VAT jest wymagana przy składnikach spisu VAT (art. 14 ust. 5 ustawy o VAT)."
             )
     elif data_spisu == date(rok, 12, 31):
+        # Zakończenie albo przekształcenie w tym roku ma własny spis z natury na swój dzień. Remanent na 31.12
+        # nie może go zastąpić: zająłby jedyny remanent końcowy roku i odebrał spisowi wartość z VAT.
+        zdarzenia = sorted(d for d in dni_spisu_zakonczenia if d.year == rok)
+        if zdarzenia:
+            raise ValueError(
+                f"Działalność zakończyła się albo przekształciła w tym roku ({zdarzenia[0].isoformat()}), "
+                f"więc remanent na 31.12.{rok} nie zastępuje spisu na ten dzień. Spis z natury sporządza się przez "
+                "`dzialalnosc spis` albo `przeksztalcenie spis`."
+            )
         if pozycje and any(p.stawka_vat is not None for p in pozycje):
             raise ValueError(
                 "Stawkę VAT podaje się tylko w spisie z dnia zakończenia działalności, "
