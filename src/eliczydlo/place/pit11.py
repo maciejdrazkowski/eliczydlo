@@ -35,6 +35,10 @@ class PozycjaRoku:
     skladki_spoleczne: Decimal
     zdrowotna: Decimal
     zaliczka: int
+    #: Część `zwolniony` przypadająca na zasiłek macierzyński z pkt 148 (wzór P_113), 0 gdy brak.
+    zwolniony_zasilek_148: Decimal
+    #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński z pkt 152–154 (wzór P_117), 0 gdy brak.
+    zwolniony_zasilek_152_154: Decimal
     #: Przychód zwolniony z art. 21 ust. 1 pkt 148 (wzór P_109), 0 gdy brak.
     zwolniony: Decimal = Decimal("0")
     #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (wzór P_114), 0 gdy brak.
@@ -117,6 +121,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "SELECT p.id AS pozycja_id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, "
         "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
+        "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, "
         "z.rodzaj AS rodzaj_152_154 "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -147,6 +152,8 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             zaliczka=int(Decimal(w["zaliczka"])),
             zwolniony=Decimal(w["zwolniony_art21"]),
             zwolniony_152_154=Decimal(w["zwolniony_152_154"]),
+            zwolniony_zasilek_148=Decimal(w["zwolniony_zasilek_148"]),
+            zwolniony_zasilek_152_154=Decimal(w["zwolniony_zasilek_152_154"]),
             rodzaj_152_154=w["rodzaj_152_154"] if Decimal(w["zwolniony_152_154"]) > 0 else None,
         )
         for w in wiersze
