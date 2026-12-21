@@ -214,8 +214,10 @@ def test_deklaracja_pusty_kwartal_to_deklaracja_zerowa_z_terminem(cfg_i_baza):
     assert dekl.vat_ogolem == Decimal("0")
     tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=2, kontekst=_kontekst())
     assert "Brak sprzedaży" in tekst
-    # 31.07.2027 to sobota: termin przesuwa się na poniedziałek 2.08.2027 (art. 130c ust. 3 ustawy o VAT).
-    assert "2027-08-02" in tekst
+    # 31.07.2027 to sobota. Art. 130c ust. 3 ustawy o VAT: termin upływa również w sobotę, więc nie
+    # przesuwa się na poniedziałek; program podaje datę z tekstu ustawy.
+    assert "2027-07-31" in tekst
+    assert "2027-08-02" not in tekst
 
 
 def test_deklaracja_pln_bez_kursu_ebc_odmawia(cfg_i_baza):
@@ -488,7 +490,10 @@ def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
     kurs_nbp = None
     if kurs is not None:
         # Kurs z ostatniego dnia roboczego przed wystawieniem (art. 31a ust. 1 i 2 ustawy o VAT).
-        ostatni_roboczy = data - timedelta(days=3 if data.weekday() == 0 else 1)
+        # Pomijane są soboty i niedziele; w datach tych testów nie wypada święto.
+        ostatni_roboczy = data - timedelta(days=1)
+        while ostatni_roboczy.weekday() >= 5:
+            ostatni_roboczy -= timedelta(days=1)
         kurs_nbp = KursNbp(waluta=waluta, kurs=kurs, tabela="1/A/NBP/2027", data_publikacji=ostatni_roboczy)
     return DaneFaktury(
         numer="FV/2027/1",
