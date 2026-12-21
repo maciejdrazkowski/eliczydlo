@@ -496,6 +496,20 @@ def test_skrzynka_w_styczniu_pokazuje_informacje_za_iv_kwartal_roku_poprzedniego
     assert pozycje[0].waga == "Średni"
 
 
+def test_skrzynka_za_2026_w_styczniu_2027_pokazuje_iv_kwartal_2026(cfg, conn):
+    """Skrzynka liczona za 2026 r., oglądana 10.01.2027. IV kwartał 2026 ma termin 1.02.2027, więc termin
+    wypada w roku następnym i filtr po roku terminu nie może jej odrzucić. Pozycja ma wagę Średnia."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-11-05", netto="1000.00", kraj="DE", waluta="EUR")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2027, 1, 10))
+
+    iv = [p for p in pozycje if p.identyfikator == "sme-informacja:2026-K4"]
+    assert len(iv) == 1
+    assert iv[0].termin == date(2027, 2, 1)
+    assert iv[0].waga == "Średni"
+
+
 def test_skrzynka_po_terminie_zostaje_jako_przeterminowana(cfg, conn):
     """I kwartał 2026 miał termin 30.04.2026 (czwartek). 1.06.2026 pozycja zostaje z ostrzeżeniem, że termin
     minął, a program nie wie, czy informację złożono."""

@@ -148,6 +148,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Skrzynka SME liczona za 2026 r. pokazuje w styczniu 2027 r. informację kwartalną za IV kwartał 2026 r. (termin 1.02.2027). Wcześniej filtr po roku terminu ją chował.
 - Zwolnienie SME w 2026 r. nie wywraca już skrzynki: obrót UE roku poprzedniego jest porównywany z limitem roku bieżącego, tak jak przy odmowie faktury. Rok bez limitu w rejestrze reguł (np. 2025) pokazuje strona, okno i `sme pokaz --rok 2025` z powodem zamiast błędu, a kurs EBC tego roku da się wpisać.
 - Skrzynka SME pokazuje informację kwartalną za IV kwartał roku poprzedniego, a także przekroczenie 100 000 euro z grudnia, którego termin 15 dni roboczych wypada w styczniu. Informacja po terminie zostaje na liście z ostrzeżeniem, bo program nie zapisuje, że ją złożono.
 - Informacja kwartalna SME jest do pobrania: strona oddaje plik do pobrania zamiast ścieżki na serwerze, a okno w trybie zdalnym ma przycisk pobrania i otwarcia pliku, jak inne wydruki.
