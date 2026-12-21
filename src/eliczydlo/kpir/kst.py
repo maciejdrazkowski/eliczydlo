@@ -124,6 +124,23 @@ def _pasujace_wiersze(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWyka
     return pasujace
 
 
+def _zwezony(w: rejestr_regul.WierszWykazu, symbol: str) -> bool:
+    """Czy wiersz daje odmowę bez stawki wprost dla tego symbolu. Wiersz z `reszta` (2, 46, 47)
+    obejmuje resztę rodzaju, więc dla dłuższego symbolu pod nim jest zwykłą stawką. Odmawia tylko,
+    gdy zapytany symbol to jego własny symbol: rodzaj z wyjątkami nie ma stawki dla samego symbolu."""
+    return w.wezszy_niz_rodzaj and not (w.reszta and symbol != w.symbol_kst)
+
+
+def _reszta(symbol: str, pasujace: list[rejestr_regul.WierszWykazu]) -> list[rejestr_regul.WierszWykazu]:
+    """Wiersze, które dają resztę rodzaju dla tego symbolu: niezwężone, a wiersz z `wyjatki` (np. 47)
+    nie dotyczy symbolu, który sam jest wyjątkiem (np. 479). Wtedy reszta przechodzi do wyższego wiersza."""
+    return [
+        w
+        for w in pasujace
+        if not _zwezony(w, symbol) and not any(symbol.startswith(x) for x in w.wyjatki)
+    ]
+
+
 def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
     """Roczna stawka amortyzacyjna z Wykazu dla symbolu KŚT na dany dzień.
 
@@ -136,7 +153,8 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
     pasujace = _pasujace_wiersze(kst, na_dzien)
     najdluzszy = max(len(w.symbol_kst) for w in pasujace)
     najlepsze = [w for w in pasujace if len(w.symbol_kst) == najdluzszy]
-    wezsze = [w for w in najlepsze if w.wezszy_niz_rodzaj]
+    symbol = symbol_wykazu(kst)
+    wezsze = [w for w in najlepsze if _zwezony(w, symbol)]
     if wezsze:
         raise KpirError(
             _komunikat_wezszego_wyjatku(kst, wezsze, pasujace),
@@ -163,13 +181,14 @@ def stawka_do_zmiany_na_rok(kst: str, stawka_skladnika: Decimal, na_dzien: date)
     zamienia jej na żadną z tych dwóch."""
     pasujace = _pasujace_wiersze(kst, na_dzien)
     najdluzszy = max(len(w.symbol_kst) for w in pasujace)
+    symbol = symbol_wykazu(kst)
     wezsze = [
-        w for w in pasujace if len(w.symbol_kst) == najdluzszy and w.wezszy_niz_rodzaj
+        w for w in pasujace if len(w.symbol_kst) == najdluzszy and _zwezony(w, symbol)
     ]
     if not wezsze:
         return stawka_z_wykazu(kst, na_dzien)
     dopuszczalne = {w.stawka for w in wezsze}
-    ogolne = [w for w in pasujace if not w.wezszy_niz_rodzaj]
+    ogolne = _reszta(symbol, pasujace)
     if ogolne:
         najdluzszy_ogolny = max(len(w.symbol_kst) for w in ogolne)
         dopuszczalne |= {w.stawka for w in ogolne if len(w.symbol_kst) == najdluzszy_ogolny}
@@ -194,10 +213,11 @@ def _komunikat_wezszego_wyjatku(
     wezsze: list[rejestr_regul.WierszWykazu],
     pasujace: list[rejestr_regul.WierszWykazu],
 ) -> str:
-    """Odmowa z obiema stawkami i pełnymi nazwami (jak przy 745): wiersz węższy i wiersz
-    ogólny, który obejmowałby resztę rodzaju. Bez wiersza ogólnego program mówi to wprost."""
+    """Odmowa z obiema stawkami i pełnymi nazwami: wiersz węższy i wiersz ogólny, który
+    obejmowałby resztę rodzaju. Bez wiersza ogólnego program mówi to wprost."""
     opis_wezszych = "; ".join(f"{w.nazwa} ({_procent(w.stawka)})" for w in wezsze)
-    ogolne = [w for w in pasujace if not w.wezszy_niz_rodzaj]
+    symbol = symbol_wykazu(kst)
+    ogolne = _reszta(symbol, pasujace)
     if ogolne:
         najdluzszy_ogolny = max(len(w.symbol_kst) for w in ogolne)
         opis_ogolnych = "; ".join(

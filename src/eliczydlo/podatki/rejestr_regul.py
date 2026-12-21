@@ -615,6 +615,9 @@ PPK_WPLATA_UCZESTNIKA_STAWKA = "ppk_wplata_uczestnika_stawka"
 # w 102): jego stawki nie wolno podać całemu rodzajowi, więc bez stawki wprost symbol jest odmową.
 # Symbole, których numeracja Wykazu nie zgadza się z KŚT 2016 (110, 202, 010, 21), też są oznaczone,
 # żeby cudza stawka nie poszła po cichu na inny rodzaj.
+# Pary, które razem pokrywają cały rodzaj (745: 14 % i 18 %; 511: 20 % i 25 %; 581: 20 %), nie są węższe:
+# ich stawki są jedynymi dla symbolu, więc to odmowa niejednoznaczna. Wiersze 2, 46, 47 są ogólne z wyjątkami
+# (`reszta`): obejmują resztę rodzaju, a wyjątki (np. 473, 469, 479) mają własne wiersze.
 WYKAZ_STAWEK_OBOWIAZUJE_OD = date(2026, 1, 1)
 
 
@@ -627,6 +630,12 @@ class WierszWykazu:
     stawka: Decimal
     nazwa: str
     wezszy_niz_rodzaj: bool = False
+    #: Wiersz ogólny z wyjątkami (2, 46, 47): obejmuje resztę rodzaju poza wyjątkami, które mają
+    #: własne wiersze. Dłuższy symbol pod nim dostaje jego stawkę; sam symbol zostaje odmową.
+    reszta: bool = False
+    #: Symbole wyłączone z wiersza `reszta` (tekst wykazu: "z wyjątkiem ..."). Wyłączony symbol nie dostaje
+    #: stawki tego wiersza, tylko stawkę wyższego, ogólniejszego wiersza.
+    wyjatki: tuple[str, ...] = ()
 
     @property
     def podstawa(self) -> Podstawa:
@@ -648,7 +657,7 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
     WierszWykazu("291", Decimal("0.025"), "Wieże przeciwpożarowe", wezszy_niz_rodzaj=True),
     WierszWykazu("225", Decimal("0.025"), "Urządzenia melioracji wodnych podstawowych"),
     WierszWykazu("226", Decimal("0.025"), "Urządzenia melioracji wodnych szczegółowych"),
-    WierszWykazu("2", Decimal("0.045"), "Obiekty inżynierii lądowej i wodnej, z wyłączeniem ogrodów", wezszy_niz_rodzaj=True),
+    WierszWykazu("2", Decimal("0.045"), "Obiekty inżynierii lądowej i wodnej, z wyłączeniem ogrodów", wezszy_niz_rodzaj=True, reszta=True),
     WierszWykazu("211", Decimal("0.1"), "Przewody sieci technologicznych", wezszy_niz_rodzaj=True),
     WierszWykazu("221", Decimal("0.1"), "Urządzenia zabezpieczające ruch pociągów", wezszy_niz_rodzaj=True),
     WierszWykazu("202", Decimal("0.14"), "Wieże ekstrakcyjne", wezszy_niz_rodzaj=True),
@@ -670,8 +679,8 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
     WierszWykazu("4", Decimal("0.1"), "Maszyny, urządzenia i aparaty ogólnego zastosowania"),
     WierszWykazu("41", Decimal("0.14"), "Obrabiarki do metali"),
     WierszWykazu("44", Decimal("0.14"), "Maszyny i urządzenia do przetłaczania i sprężania cieczy i gazów"),
-    WierszWykazu("46", Decimal("0.14"), "Aparaty do wymiany ciepła (z wyjątkiem wymienników", wezszy_niz_rodzaj=True),
-    WierszWykazu("47", Decimal("0.14"), "Maszyny, urządzenia i aparaty do operacji i procesów", wezszy_niz_rodzaj=True),
+    WierszWykazu("46", Decimal("0.14"), "Aparaty do wymiany ciepła (z wyjątkiem wymienników", wezszy_niz_rodzaj=True, reszta=True, wyjatki=("461", "469")),
+    WierszWykazu("47", Decimal("0.14"), "Maszyny, urządzenia i aparaty do operacji i procesów", wezszy_niz_rodzaj=True, reszta=True, wyjatki=("472", "473", "475", "479")),
     WierszWykazu("449", Decimal("0.18"), "Urządzenia dystrybucyjne do benzyny i olejów elektryczne", wezszy_niz_rodzaj=True),
     WierszWykazu("461", Decimal("0.18"), "Wymienniki płynów obiegowych przy produkcji sody", wezszy_niz_rodzaj=True),
     WierszWykazu("469", Decimal("0.18"), "Chłodnice odmulin i prób kołowych rozkładni gazu", wezszy_niz_rodzaj=True),
@@ -714,15 +723,15 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
     WierszWykazu("58", Decimal("0.18"), "Maszyny do robót ziemnych, budowlanych i drogowych"),
     WierszWykazu("506", Decimal("0.2"), "Odgazowywacze", wezszy_niz_rodzaj=True),
     WierszWykazu("510", Decimal("0.2"), "Maszyny i urządzenia wiertnicze"),
-    WierszWykazu("511", Decimal("0.2"), "Obudowy zmechanizowane", wezszy_niz_rodzaj=True),
+    WierszWykazu("511", Decimal("0.2"), "Obudowy zmechanizowane"),
     WierszWykazu("518", Decimal("0.2"), "Aparaty i urządzenia do:", wezszy_niz_rodzaj=True),
     WierszWykazu("535", Decimal("0.2"), "Aparaty specjalne do wytwarzania kwasu wolframowego i maszyny", wezszy_niz_rodzaj=True),
     WierszWykazu("579", Decimal("0.2"), "Dystrybutory", wezszy_niz_rodzaj=True),
     WierszWykazu("580", Decimal("0.2"), "Maszyny do robót ziemnych i fundamentowych"),
-    WierszWykazu("581", Decimal("0.2"), "Maszyny do robót budowlanych", wezszy_niz_rodzaj=True),
+    WierszWykazu("581", Decimal("0.2"), "Maszyny do robót budowlanych"),
     WierszWykazu("582", Decimal("0.2"), "Szczotki mechaniczne i osprzęt do utrzymania dróg", wezszy_niz_rodzaj=True),
     WierszWykazu("501", Decimal("0.25"), "Aparaty szklane i porcelanowe do destylacji", wezszy_niz_rodzaj=True),
-    WierszWykazu("511", Decimal("0.25"), "Maszyny górnicze, z wyłączeniem obudów zmechanizowanych", wezszy_niz_rodzaj=True),
+    WierszWykazu("511", Decimal("0.25"), "Maszyny górnicze, z wyłączeniem obudów zmechanizowanych"),
     WierszWykazu("524", Decimal("0.25"), "Piece do topienia żużla wielkopiecowego i bazaltu", wezszy_niz_rodzaj=True),
     WierszWykazu("571", Decimal("0.25"), "Autoklawy do hydrolizy", wezszy_niz_rodzaj=True),
     WierszWykazu("581", Decimal("0.25"), "Wibratory", wezszy_niz_rodzaj=True),
@@ -757,11 +766,11 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
     WierszWykazu("780", Decimal("0.14"), "Samoloty"),
     WierszWykazu("781", Decimal("0.14"), "Śmigłowce"),
     WierszWykazu("743", Decimal("0.14"), "Samochody specjalne"),
-    WierszWykazu("745", Decimal("0.14"), "Trolejbusy i samochody ciężarowe o napędzie elektrycznym", wezszy_niz_rodzaj=True),
+    WierszWykazu("745", Decimal("0.14"), "Trolejbusy i samochody ciężarowe o napędzie elektrycznym"),
     WierszWykazu("746", Decimal("0.14"), "Ciągniki"),
     WierszWykazu("747", Decimal("0.14"), "Naczepy i przyczepy"),
     WierszWykazu("76", Decimal("0.14"), "Pozostały tabor bezszynowy (wózki jezdniowe akumulatorowe,"),
-    WierszWykazu("745", Decimal("0.18"), "Pozostałe samochody o napędzie elektrycznym", wezszy_niz_rodzaj=True),
+    WierszWykazu("745", Decimal("0.18"), "Pozostałe samochody o napędzie elektrycznym"),
     WierszWykazu("783", Decimal("0.18"), "Balony"),
     WierszWykazu("789", Decimal("0.18"), "Pozostałe środki transportu lotniczego"),
     WierszWykazu("79", Decimal("0.18"), "Pozostałe środki transportu"),

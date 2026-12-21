@@ -259,8 +259,10 @@ def test_intensywne_granica_1_4_dla_grupy_4(conn, cfg_jdg):
 
 
 def test_stawka_skladnika_spoza_wykazu_blokuje_zmiane(conn, cfg_jdg):
-    # Stawka indywidualna (0,20 przy Wykazie 0,14) nie jest stawką, którą art. 22i ust. 2–5 zmienia.
-    srodek_id = _maszyna(conn, stawka="0.20")
+    # Stawka indywidualna (0,40 przy Wykazie 0,30 dla 491, czyli 487) nie jest stawką, którą art. 22i
+    # ust. 2–5 zmienia. Symbolu 803 nie używamy: wiersz 803 jest węższy, więc 20 % z wiersza 8 jest
+    # dla niego dopuszczalnym punktem (test_kpir_srodki_metody_limity pilnuje tej reguły).
+    srodek_id = _maszyna(conn, stawka="0.40", kst="491")
     with pytest.raises(PodatkiError) as blad:
         _zmien(cfg_jdg, conn, srodek_id, 2027, "0.25", podstawa="szybki_postep")
     assert blad.value.kod == "podatki.zmiana_stawki_nie_z_wykazu"
