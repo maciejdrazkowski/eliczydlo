@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 import smtplib
 import sqlite3
+import ssl
 from pathlib import Path
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -220,12 +221,20 @@ def _wiadomosc(
 
 
 def _polacz(ust: UstawieniaMail, timeout: float) -> smtplib.SMTP:
+    # Kontekst z weryfikacją certyfikatu i nazwy serwera. Bez `context` smtplib
+    # używa nieweryfikowanego kontekstu z biblioteki standardowej, więc hasło
+    # i faktury poszłyby do serwera podszywającego się pod dostawcę.
+    kontekst = ssl.create_default_context()
     if ust.bezpieczenstwo == "ssl":
-        return smtplib.SMTP_SSL(ust.host, ust.port, timeout=timeout)
+        return smtplib.SMTP_SSL(ust.host, ust.port, timeout=timeout, context=kontekst)
     polaczenie = smtplib.SMTP(ust.host, ust.port, timeout=timeout)
-    polaczenie.ehlo()
-    polaczenie.starttls()
-    polaczenie.ehlo()
+    try:
+        polaczenie.ehlo()
+        polaczenie.starttls(context=kontekst)
+        polaczenie.ehlo()
+    except BaseException:
+        polaczenie.close()
+        raise
     return polaczenie
 
 
