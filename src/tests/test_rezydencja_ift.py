@@ -20,6 +20,8 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.place import pit11 as place_pit11
+from eliczydlo.place import pit8ar as place_pit8ar
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import ift as uslugi_ift
 from eliczydlo.uslugi import place as uslugi_place
@@ -429,3 +431,18 @@ def test_rezydencja_wpisana_po_policzeniu_pozycji_blokuje_zatwierdzenie(spolka):
         )
     assert blad.value.kod == "place.ryczalt_nierezydenta"
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] != "zatwierdzona"
+
+
+def test_zlecenie_nierezydenta_nie_idzie_do_pit11_ani_pit8ar(spolka):
+    """Podatek nierezydenta z listy to ryczałt wykazywany w IFT. PIT-11 i PIT-8AR go nie zawierają;
+    po wpisaniu rezydencji PL ta sama pozycja wraca do PIT-11."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    assert place_pit11.pozycje_zatwierdzone_roku(conn, 2026) == []
+    assert place_pit8ar.pozycje_zatwierdzone_roku(conn, 2026) == []
+
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=osoba)
+    assert len(place_pit11.pozycje_zatwierdzone_roku(conn, 2026)) == 1
