@@ -549,6 +549,46 @@ def test_dosylka_odrzucenie_jednej_faktury_nie_przerywa_partii(conn, cfg, monkey
     ).fetchone()
     assert wpis_dziennika is not None, "odrzucenie w dosyłce musi mieć ten sam typ wpisu dziennika co online"
 
+def test_dosylka_oddaje_wynik_przyjetej_przed_bledem_kolejnej(conn, cfg, monkeypatch):
+    """Partia dwóch faktur offline: pierwsza przyjęta przez KSeF, przy drugiej wyjątek z warstwy HTTP.
+
+    Dosyłka przerywa się (stan drugiej jest nieznany), ale wynik pierwszej musi trafić do `po_fakturze`
+    zanim wyjątek wyjdzie na zewnątrz. Inaczej kolumna 3 KPiR, eksport i PDF tej faktury nie powstają,
+    a ponowna dosyłka jej już nie obejmie.
+
+    MUTACJA-DOWOD: bez wywołania `po_fakturze` po pierwszej fakturze lista `widziane` zostaje pusta."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        pierwsza = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+        faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+
+    kolejka: list[object] = [_WynikPrzyjetyDosylka(), httpx.ReadTimeout("brak odpowiedzi")]
+
+    def _wyslij_z_kolejki(base_url, sesja, xml, client=None, conn=None):
+        wynik = kolejka.pop(0)
+        if isinstance(wynik, Exception):
+            raise wynik
+        return wynik
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij_z_kolejki)
+
+    widziane: list[ksef_dosylka.WynikDosylkiFaktury] = []
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            ksef_dosylka.dosylka(
+                cfg, conn, srodowisko="test", http=client, po_fakturze=widziane.append
+            )
+
+    assert [w.faktura_id for w in widziane] == [pierwsza.faktura_id]
+    assert widziane[0].status == "przyjeta"
+    assert widziane[0].nr_ksef == _WynikPrzyjetyDosylka.nr_ksef
+
+
 def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monkeypatch):
     """Warunek `faktury/wystaw.py:174` (`_sprawdz_zastepowana`) przepuszcza
     tylko fakturę ze statusem 'odrzucona'. Zanim to zostało naprawione,

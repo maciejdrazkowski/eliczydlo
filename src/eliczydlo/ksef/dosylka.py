@@ -42,6 +42,7 @@ wycofuje się razem z bazą:
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -181,6 +182,7 @@ def dosylka(
     *,
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
+    po_fakturze: Callable[[WynikDosylkiFaktury], None] | None = None,
 ) -> list[WynikDosylkiFaktury]:
     """Wysyła do KSeF wszystkie faktury sprzedaży ze statusem
     'offline' POZA przypadkiem 'komunikat' (wyłączenie w
@@ -215,7 +217,11 @@ def dosylka(
     `nr_ksef IS NULL`, więc jest osiągalna dla `faktury wystaw
     --zastepuje-fakture-id` dokładnie tak jak odrzucona online
     (`faktury/wystaw.py:_sprawdz_zastepowana` sprawdza tylko
-    `status == 'odrzucona'`)."""
+    `status == 'odrzucona'`).
+
+    `po_fakturze` wołane jest po zatwierdzeniu KAŻDEJ faktury partii, także odrzuconej, zanim
+    ruszy następna. Wynik faktury, którą KSeF już przyjął, nie zostaje tylko w pamięci: gdy
+    kolejna faktura rzuci wyjątkiem, wołający dostał już jej kolumnę 3, PDF i eksport."""
     wiersze = _faktury_offline(conn)
     if not wiersze:
         return []
@@ -320,6 +326,8 @@ def dosylka(
                     ),
                 )
             )
+            if po_fakturze is not None:
+                po_fakturze(wyniki[-1])
             continue
 
         sciezka_upo = None
@@ -395,4 +403,6 @@ def dosylka(
                 ),
             )
         )
+        if po_fakturze is not None:
+            po_fakturze(wyniki[-1])
     return wyniki

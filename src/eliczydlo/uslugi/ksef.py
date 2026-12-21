@@ -131,10 +131,11 @@ def dosylka_i_eksportuj(
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
 
-        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko=srodowisko, http=http)
-
         pozycje: list[WynikDosylkiPozycji] = []
-        for wynik in wyniki:
+
+        def po_fakturze(wynik: ksef_dosylka.WynikDosylkiFaktury) -> None:
+            # Po KAŻDEJ fakturze partii, a nie po całej: wynik przyjęty przed błędem kolejnej
+            # nie może zostać bez kolumny 3 KPiR, eksportu i PDF.
             kpir = _uzupelnij_kolumne3(
                 cfg,
                 conn,
@@ -158,6 +159,9 @@ def dosylka_i_eksportuj(
                 )
             )
 
+        ksef_dosylka.dosylka(
+            cfg, conn, srodowisko=srodowisko, http=http, po_fakturze=po_fakturze
+        )
         return pozycje
 
 
