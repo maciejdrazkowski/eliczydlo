@@ -285,7 +285,11 @@ def test_wdt_50000_styczen_2027_dowod_po_marcu_korekta_stycznia_i_marca(cfg_i_ba
     assert jpk_dane.zbierz(conn, "2027-03").k_20 == Decimal("0")
     assert jpk_dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
     korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 5, 10)) if p.rodzaj_pozycji == "korekta"]
-    assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-01", "złóż korektę JPK za 2027-03"]
+    # Styczeń to miesiąc powstania WDT: VAT-UEK za niego, jeśli VAT-UE już poszła. Marzec tylko JPK.
+    assert [p.naprawa for p in korekty] == [
+        "złóż korektę JPK za 2027-01 i VAT-UEK za 2027-01 (jeśli VAT-UE już złożono)",
+        "złóż korektę JPK za 2027-03",
+    ]
     assert "za 2027-03" not in korekty[0].komunikat
     assert "za 2027-01" in korekty[0].komunikat
 
@@ -319,6 +323,7 @@ def test_wdt_dowod_po_terminie_okresu_powstania_korekta_we_wrzesniu(cfg_i_baza):
     assert len(korekty) == 1
     assert "za 2026-09" in korekty[0].komunikat
     assert "za 2026-11" not in korekty[0].komunikat
+    assert "VAT-UEK za 2026-09" in korekty[0].naprawa
 
 
 def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
@@ -823,4 +828,5 @@ def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
     assert len(korekty) == 1
     assert "za 2026-01" in korekty[0].komunikat
     assert "za 2026-03" in korekty[0].komunikat
+    assert "VAT-UEK za 2026-01" in korekty[0].naprawa
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}

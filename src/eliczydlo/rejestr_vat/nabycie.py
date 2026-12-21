@@ -694,7 +694,11 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     f"({termin_deklaracji(okres):%d.%m.%Y}), a przed terminem deklaracji za {okres_terminu}. "
                     f"Wywóz jest w ewidencji za {okres} ze stawką 0 %, więc jeśli plik za {okres} już poszedł "
                     "bez niego, trzeba go skorygować.",
-                    f"złóż korektę JPK za {okres}, jeśli plik już poszedł",
+                    (
+                        f"złóż korektę JPK za {okres} (jeśli plik już poszedł) i VAT-UEK za {okres} (jeśli VAT-UE już złożono)"
+                        if rodzaj == "WDT"
+                        else f"złóż korektę JPK za {okres}, jeśli plik już poszedł"
+                    ),
                 )
             )
         elif rodzaj == "WDT" and dowod > termin_deklaracji(okres_terminu):
@@ -705,7 +709,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     None,
                     f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
                     f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
-                    f"złóż korektę JPK za {okres}",
+                    f"złóż korektę JPK za {okres} i VAT-UEK za {okres} (jeśli VAT-UE już złożono)",
                 )
             )
             okres_nastepny = _okres_nastepny(rodzaj, okres_terminu, kwartalny=kwartalny)
