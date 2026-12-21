@@ -650,3 +650,48 @@ def test_wiersz_sprzed_wyboru_prawa_odmawia_jpk_tylko_za_swoj_okres(cfg_i_baza):
     dane = jpk_dane.zbierz(conn, _OKRES)
     assert dane.k_43 == Decimal("989.00")
     assert v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO).xml_bytes
+
+
+def _mieszana_eksport_i_usluga(conn) -> int:
+    """Faktura PLN z 15.09.2026: eksport 0 EX 10 000,00 zł i usługa 23 % 1000,00 zł na jednym wierszu rejestru."""
+    return _faktura(
+        conn, 5, data="2026-09-15", nabywca_nip="123456789", kod="US",
+        pozycje=(("0 EX", "10000.00"), ("23", "1000.00")),
+    )
+
+
+def test_mieszana_faktura_eksport_i_usluga_23_idzie_jednym_wierszem_jpk(cfg_i_baza):
+    # Dowód wywozu 10.10.2026 przed terminem deklaracji za wrzesień (26.10.2026): eksport wykazany za
+    # wrzesień ze stawką 0 % (K_22 10 000,00). Usługa 23 % należy do września: K_19 1000,00, K_20 230,00.
+    # Wiersz z k_21/k_22 nie wpada do zwykłego odczytu JPK, więc tę część niesie tylko wywóz: obie kwoty
+    # muszą wyjść w jednym wierszu ewidencji.
+    _cfg, conn = cfg_i_baza
+    faktura = _mieszana_eksport_i_usluga(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 10, 10), dokument="CMR 9/2026"
+    )
+    dane = jpk_dane.zbierz(conn, _OKRES)
+    wiersze = [w for w in dane.sprzedaz if w.kwoty.keys() & {"k_19", "k_20", "k_22"}]
+    assert len(wiersze) == 1
+    assert wiersze[0].kwoty == {"k_22": Decimal("10000.00"), "k_19": Decimal("1000.00"), "k_20": Decimal("230.00")}
+    assert dane.k_22 == Decimal("10000.00")
+    assert dane.k_19 == Decimal("1000.00")
+    assert dane.k_20 == Decimal("230.00")
+
+
+def test_mieszana_faktura_wywoz_w_innym_okresie_rozdziela_czesci(cfg_i_baza):
+    # Dowód eksportu 20.11.2026: po terminie za wrzesień (26.10.2026), przed terminem za październik
+    # (25.11.2026). Eksport idzie za październik (art. 41 ust. 7). Usługa 23 % zostaje we wrześniu i nie
+    # może zniknąć z JPK ani przejść do października.
+    _cfg, conn = cfg_i_baza
+    faktura = _mieszana_eksport_i_usluga(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 11, 20), dokument="CMR 9/2026"
+    )
+    wrzesien = jpk_dane.zbierz(conn, _OKRES)
+    assert wrzesien.k_19 == Decimal("1000.00")
+    assert wrzesien.k_20 == Decimal("230.00")
+    assert wrzesien.k_22 == Decimal("0")
+    pazdziernik = jpk_dane.zbierz(conn, "2026-10")
+    assert pazdziernik.k_22 == Decimal("10000.00")
+    assert pazdziernik.k_19 == Decimal("0")

@@ -571,6 +571,24 @@ def _dowod_z_wiersza(w: sqlite3.Row, rodzaj: str) -> date | None:
     return date.fromisoformat(w["data_otrzymania"])
 
 
+#: Kolumny K zwykłej sprzedaży, które może nieść wiersz dostawy albo eksportu tej samej faktury
+#: (np. usługa 23 % na fakturze z eksportem). Należą do miesiąca powstania obowiązku.
+_KOLUMNY_ZWYKLEJ_SPRZEDAZY = ("k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
+
+
+def _zwykla_sprzedaz(w: sqlite3.Row) -> dict[str, Decimal]:
+    return {k: Decimal(w[k]) for k in _KOLUMNY_ZWYKLEJ_SPRZEDAZY if w[k] is not None}
+
+
+def _scal(*czesci: dict[str, Decimal]) -> dict[str, Decimal]:
+    """Sumuje kwoty K jednego wiersza, gdy zwykła sprzedaż i wywóz trafiają do tej samej kolumny."""
+    wynik: dict[str, Decimal] = {}
+    for czesc in czesci:
+        for klucz, kwota in czesc.items():
+            wynik[klucz] = wynik.get(klucz, Decimal("0")) + kwota
+    return wynik
+
+
 def wywoz_do_okresu(
     conn: sqlite3.Connection, okres: str, *, kwartalny: bool
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
@@ -578,6 +596,12 @@ def wywoz_do_okresu(
 
     Pozycja, która wypada ze stawką krajową, a nie ma wpisanej stawki, nie wchodzi do JPK.
     Odmowa dotyczy tylko tej pozycji; komunikat mówi, jak ją uzupełnić.
+
+    Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
+    `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
+    wiersz tylko przez tę funkcję, bo zwykłe odczytanie pomija wiersze z k_21 albo k_22. Gdy oba
+    wypadają w `okres`, idą jednym wierszem ewidencji; gdy część wywozowa idzie gdzie indziej,
+    zwykła sprzedaż zostaje w miesiącu powstania obowiązku osobno.
     """
     wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
     odmowy: list[str] = []
@@ -585,11 +609,12 @@ def wywoz_do_okresu(
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
         netto = Decimal(w[kolumna])
+        czesc_wywozu: dict[str, Decimal] | None = None
         for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
             if wyk.okres != okres:
                 continue
             if wyk.zerowa:
-                wiersze.append((w, {kolumna: netto}))
+                czesc_wywozu = {kolumna: netto}
                 continue
             stawka = w["stawka_krajowa"]
             if stawka is None:
@@ -600,7 +625,11 @@ def wywoz_do_okresu(
                 )
                 continue
             kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
-            wiersze.append((w, {kol_podstawa: netto, kol_podatek: _zaokr(netto * Decimal(stawka) / _STO)}))
+            czesc_wywozu = {kol_podstawa: netto, kol_podatek: _zaokr(netto * Decimal(stawka) / _STO)}
+        # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
+        zwykla = _zwykla_sprzedaz(w) if w["okres"] == okres and w["kasowa"] == 0 else {}
+        if czesc_wywozu is not None or zwykla:
+            wiersze.append((w, _scal(zwykla, czesc_wywozu or {})))
     return tuple(wiersze), tuple(odmowy)
 
 
