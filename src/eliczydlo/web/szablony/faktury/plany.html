@@ -193,6 +193,20 @@
     <input type="text" id="sz-nab2" name="nabywca_adres_l2" autocomplete="off" required>
     <label for="sz-vat">Tryb VAT</label>
     <input type="text" id="sz-vat" name="tryb_vat" autocomplete="off" required>
+    <label for="sz-gtu">Kody GTU (puste: bez GTU)</label>
+    <input type="text" id="sz-gtu" name="gtu" autocomplete="off" placeholder="np. 12 albo 12,13">
+    <label for="sz-tp">Nabywca jest podmiotem powiązanym (TP)</label>
+    <select id="sz-tp" name="tp" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak</option>
+      <option value="nie">nie</option>
+    </select>
+    <label for="sz-usluga">Usługa budowlana lub budowlano-montażowa</label>
+    <select id="sz-usluga" name="usluga_budowlana" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak</option>
+      <option value="nie">nie</option>
+    </select>
     <label for="sz-miej">Miejsce wystawienia</label>
     <input type="text" id="sz-miej" name="miejsce_wystawienia" autocomplete="off" required>
     <label for="sz-spr1">Adres sprzedawcy, wiersz 1</label>
@@ -209,12 +223,15 @@
     <input type="text" id="sz-od" name="od" autocomplete="off" placeholder="RRRR-MM-DD" required>
     <label for="sz-pnazwa">Pozycja: nazwa</label>
     <input type="text" id="sz-pnazwa" name="pozycja_nazwa" autocomplete="off" required>
+    <label for="sz-pilosc">Pozycja: ilość</label>
+    <input type="text" id="sz-pilosc" name="pozycja_ilosc" inputmode="decimal" autocomplete="off" required>
     <label for="sz-pjm">Pozycja: jednostka miary</label>
     <input type="text" id="sz-pjm" name="pozycja_jm" autocomplete="off" required>
     <label for="sz-pcena">Pozycja: cena netto</label>
     <input type="text" id="sz-pcena" name="pozycja_cena_netto" inputmode="decimal" autocomplete="off" required>
     <label for="sz-pvat">Pozycja: stawka VAT</label>
     <input type="text" id="sz-pvat" name="pozycja_stawka_vat" autocomplete="off" required>
+    <label><input type="checkbox" name="pozycja_zalacznik_15" value="1"> Pozycja z załącznika nr 15</label>
     <button type="submit">Dodaj szablon</button>
   </form>
   <div id="szablon-dodany" aria-live="polite"></div>

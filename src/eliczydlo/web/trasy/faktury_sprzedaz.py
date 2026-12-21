@@ -98,7 +98,7 @@ from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.trasy.zadania import fragment_zadania
-from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji
+from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji, tak_nie
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -1702,26 +1702,34 @@ def dodaj_szablon_cykliczny(
     co_ile_miesiecy: str = Form(""),
     dzien_wystawienia: str = Form(""),
     od: str = Form(""),
+    gtu: str = Form(""),
+    tp: str = Form(""),
+    usluga_budowlana: str = Form(""),
     pozycja_nazwa: str = Form(""),
+    pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
     pozycja_cena_netto: str = Form(""),
     pozycja_stawka_vat: str = Form(""),
+    pozycja_zalacznik_15: str = Form(""),
 ) -> Response:
     """Nowy szablon faktury cyklicznej: ta sama usluga co `faktury cykliczne dodaj` i okno. Trasa
-    zamienia tylko liczby i date z formularza; kazde pole bez wartosci domyslnej waliduje usluga.
-    Odmowa zwalnia token, bo nic nie zostalo zapisane."""
+    zamienia tylko liczby, daty i wybory tak/nie z formularza; kazde pole bez wartosci domyslnej
+    waliduje usluga albo ta trasa. GTU jest opcjonalne (puste = bez GTU), TP i usluga budowlana
+    nie maja wartosci domyslnej. Odmowa zwalnia token, bo nic nie zostalo zapisane."""
     liczba_terminu = None if not termin_platnosci_dni.strip() else liczba_calkowita(termin_platnosci_dni, "termin")
     miesiace = liczba_calkowita(co_ile_miesiecy, "co ile miesięcy")
     dzien = liczba_calkowita(dzien_wystawienia, "dzień wystawienia")
     data_od = data_iso(od, "początek")
+    tp_wybor = tak_nie(tp, "Nabywca jest podmiotem powiązanym (TP)")
+    usluga_wybor = tak_nie(usluga_budowlana, "Usługa budowlana lub budowlano-montażowa")
     pozycje = [
         {
             "nazwa": pozycja_nazwa.strip(),
-            "ilosc": "1",
+            "ilosc": pozycja_ilosc.strip(),
             "jm": pozycja_jm.strip(),
             "cena_netto": pozycja_cena_netto.strip(),
             "stawka_vat": pozycja_stawka_vat.strip(),
-            "zalacznik_15": False,
+            "zalacznik_15": pozycja_zalacznik_15 == "1",
         }
     ]
     with otworz(request, EKRAN) as kon:
@@ -1745,6 +1753,9 @@ def dodaj_szablon_cykliczny(
                 co_ile_miesiecy=miesiace,
                 dzien_wystawienia=dzien,
                 od=date.fromisoformat(data_od),
+                gtu=gtu.strip(),
+                tp=tp_wybor,
+                usluga_budowlana=usluga_wybor,
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 
