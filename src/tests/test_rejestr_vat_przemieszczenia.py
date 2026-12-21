@@ -686,6 +686,17 @@ def test_cli_call_off_lista_pokazuje_otwarta_wysylke_i_pusta_po_rozliczeniu(repo
     assert capsys.readouterr().out == "Brak otwartych wysyłek call-off.\n"
 
 
+def test_cli_przejecie_wypisuje_polskie_slowo(repo, capsys):
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+    capsys.readouterr()
+
+    assert main(argumenty + ["przejecie", "--id", "1", "--data", "2027-06-30"]) == 0
+    assert capsys.readouterr().out.startswith("Zapisano przejęcie wysyłki call-off id=1 z dnia 2027-06-30")
+
+
 def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",

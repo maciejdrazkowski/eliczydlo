@@ -8487,7 +8487,7 @@ def _polecenie_rejestr_vat_call_off_przejecie(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Zapisano przejecie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1).")
+    print(f"Zapisano przejęcie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1).")
     conn.close()
     return 0
 
