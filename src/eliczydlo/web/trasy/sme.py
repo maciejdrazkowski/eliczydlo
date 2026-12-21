@@ -63,6 +63,7 @@ def sme(request: Request) -> Response:
             "kwartaly": KWARTALY,
             "token_zwolnienie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
+            "token_kurs_waluty": operacje.nowy_token(),
             "token_informacja": operacje.nowy_token(),
         },
     )
@@ -127,6 +128,43 @@ def zapisz_kurs(
         EKRAN,
         operacja="sme_kurs",
         tytul="Zapis kursu euro EBC",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kurs-waluty")
+def zapisz_kurs_waluty(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    waluta: str = Form(""),
+    dzien_kursu: str = Form(""),
+    kurs: str = Form(""),
+    zrodlo: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        rok_liczba = _rok(rok)
+        uzupelnij({"waluta": waluta, "dzień kursu": dzien_kursu, "kurs": kurs, "źródło": zrodlo})
+        kod = waluta.strip().upper()
+        polecenia.zapisz_kurs_waluty_sme(
+            kon.cfg,
+            kon.conn,
+            rok=rok_liczba,
+            waluta=kod,
+            dzien_kursu_tekst=dzien_kursu,
+            kurs_tekst=kurs,
+            zrodlo=zrodlo,
+            kontekst=kon.kontekst(f"strona: kurs EBC {kod} na rok {rok_liczba}"),
+        )
+        return f"Zapisano kurs EBC {kod} {kurs.strip()} na rok {rok_liczba} (dzień kursu {dzien_kursu.strip()})."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_kurs_waluty",
+        tytul="Zapis kursu EBC waluty",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

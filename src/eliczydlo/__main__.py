@@ -10234,6 +10234,21 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
             )
             print(f"Zapisano kurs euro EBC {args.kurs} na rok {args.rok} (dzień kursu {args.dzien}).")
             return 0
+        if args.sme_polecenie == "kurs-waluty":
+            polecenia.zapisz_kurs_waluty_sme(
+                cfg,
+                conn,
+                rok=args.rok,
+                waluta=args.waluta,
+                dzien_kursu_tekst=args.dzien,
+                kurs_tekst=args.kurs,
+                zrodlo=args.zrodlo,
+                kontekst=_kontekst(cfg, f"sme kurs-waluty {args.rok} {args.waluta}"),
+            )
+            print(
+                f"Zapisano kurs EBC {args.waluta} {args.kurs} na rok {args.rok} (dzień kursu {args.dzien})."
+            )
+            return 0
         sciezka = polecenia.wydruk_informacji_sme(
             cfg,
             conn,
@@ -16301,6 +16316,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sme_kurs_parser.add_argument(
         "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC EUR/PLN z 4.01.2027”"
     )
+    sme_kurs_waluty_parser = sme_sub.add_parser(
+        "kurs-waluty",
+        help="kurs EBC waluty innej niż PLN i EUR do limitu SME, dla faktur w tej walucie (art. 113a ust. 8)",
+    )
+    sme_kurs_waluty_parser.add_argument("--rok", required=True, type=int)
+    sme_kurs_waluty_parser.add_argument(
+        "--waluta", required=True, metavar="KOD", help="kod ISO waluty, np. SEK (nie PLN ani EUR)"
+    )
+    sme_kurs_waluty_parser.add_argument(
+        "--kurs", required=True, metavar="KURS", help="kurs EBC: jednostek waluty za 1 euro, np. 11,2345"
+    )
+    sme_kurs_waluty_parser.add_argument(
+        "--dzien", required=True, metavar="RRRR-MM-DD",
+        help="dzień ogłoszenia kursu: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował",
+    )
+    sme_kurs_waluty_parser.add_argument(
+        "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC SEK z 2.01.2027”"
+    )
     sme_informacja_parser = sme_sub.add_parser(
         "informacja", help="przygotuj informację kwartalną (art. 113b ust. 15) do pliku w eksporcie"
     )
@@ -20816,6 +20849,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "sme" and args.sme_polecenie == "ustaw":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "kurs":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "kurs-waluty":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "informacja":
         return _polecenie_sme(args)

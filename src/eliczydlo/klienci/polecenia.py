@@ -10596,6 +10596,30 @@ def zapisz_kurs_euro_sme(
     )
 
 
+def zapisz_kurs_waluty_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    waluta: str,
+    dzien_kursu_tekst: str,
+    kurs_tekst: str,
+    zrodlo: str,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje kurs EBC waluty innej niż PLN i EUR roku `rok` (art. 113a ust. 8 w zw. z art. 113b ust. 21).
+    Bez niego faktury w tej walucie nie wchodzą do obrotu SME. CLI, okno i strona przekazują napisy."""
+    uslugi_sme.zapisz_kurs_ebc(
+        conn,
+        rok=rok,
+        waluta=waluta,
+        dzien_kursu=_data_sme(dzien_kursu_tekst, "dzień kursu"),
+        kurs=uslugi_sme.kurs_z_tekstu(kurs_tekst),
+        zrodlo=zrodlo,
+        kontekst=kontekst,
+    )
+
+
 def wydruk_informacji_sme(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -108,6 +108,25 @@ def test_zapis_kursu_zapisuje_wiersz_i_nie_nadpisuje_roku(klient, konto, csrf_se
     assert wiersze(ustawienia, "SELECT kurs FROM kurs_euro_sme") == [("4.2500",)]
 
 
+@pokrywa_mutacje("zapisz_kurs_waluty_sme")
+def test_zapis_kursu_waluty_zapisuje_wiersz_i_nie_nadpisuje_roku(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs-waluty", TOKEN,
+        rok="2026", waluta="sek", dzien_kursu="2026-01-02", kurs="11,2345", zrodlo="kurs EBC SEK z 2.01.2026",
+    )
+    assert odp.status_code == 200 and "Zapisano kurs EBC SEK 11,2345 na rok 2026" in odp.text
+    assert wiersze(ustawienia, "SELECT rok, waluta, kurs, dzien_kursu, zrodlo FROM kurs_ebc_waluty") == [
+        (2026, "SEK", "11.2345", "2026-01-02", "kurs EBC SEK z 2.01.2026"),
+    ]
+
+    drugi = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs-waluty", TOKEN + "b",
+        rok="2026", waluta="SEK", dzien_kursu="2026-01-02", kurs="12,0000", zrodlo="inne źródło",
+    )
+    assert drugi.status_code == 200 and "już jest" in drugi.text
+    assert wiersze(ustawienia, "SELECT kurs FROM kurs_ebc_waluty") == [("11.2345",)]
+
+
 @pokrywa_mutacje("wydruk_informacji_sme")
 def test_informacja_kwartalna_zapisuje_plik_w_eksporcie(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)

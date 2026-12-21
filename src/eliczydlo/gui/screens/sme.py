@@ -1,7 +1,8 @@
 """Ekran „Podatki i deklaracje > Zwolnienie SME” (art. 113b ustawy o VAT).
 
 Odczyt i zapis idą przez `polecenia` (te same funkcje co strona i CLI `sme`):
-`pobierz_stan_sme`, `zapisz_zwolnienie_sme`, `zapisz_kurs_euro_sme` i `wydruk_informacji_sme`.
+`pobierz_stan_sme`, `zapisz_zwolnienie_sme`, `zapisz_kurs_euro_sme`, `zapisz_kurs_waluty_sme` i
+`wydruk_informacji_sme`.
 Ekran nie liczy: kwoty, kurs i zdania o przekroczeniu przychodzą gotowe z usługi. Puste pole
 w dialogu zatrzymuje zapis komunikatem, bo numer EX, państwa, dzień i kurs wpisuje człowiek.
 """
@@ -36,6 +37,7 @@ from eliczydlo.uslugi import sme as uslugi_sme
 _SME_STAN = "sme_stan"
 _SME_ZWOLNIENIE = "sme_zwolnienie"
 _SME_KURS = "sme_kurs"
+_SME_KURS_WALUTY = "sme_kurs_waluty"
 _SME_INFORMACJA = "sme_informacja"
 
 #: Pola dialogu: (klucz parametru adaptera, etykieta do komunikatu „Uzupełnij”, podpowiedź).
@@ -48,6 +50,12 @@ _POLA_KURSU = (
     ("dzien_kursu_tekst", "dzień kursu", "RRRR-MM-DD, pierwszy dzień roku albo najbliższy"),
     ("kurs_tekst", "kurs EUR/PLN", "np. 4,2500"),
     ("zrodlo", "źródło kursu", "np. kurs EBC EUR/PLN z 4.01.2027"),
+)
+_POLA_KURSU_WALUTY = (
+    ("waluta", "waluta", "kod ISO, np. SEK (nie PLN ani EUR)"),
+    ("dzien_kursu_tekst", "dzień kursu", "RRRR-MM-DD, pierwszy dzień roku albo najbliższy"),
+    ("kurs_tekst", "kurs EBC waluty", "jednostek waluty za 1 euro, np. 11,2345"),
+    ("zrodlo", "źródło kursu", "np. kurs EBC SEK z 2.01.2027"),
 )
 _KWARTALY = ((1, "I kwartał"), (2, "II kwartał"), (3, "III kwartał"), (4, "IV kwartał"))
 
@@ -109,6 +117,8 @@ class EkranSme(QWidget):
         self._etykieta_kurs.setWordWrap(True)
         self._przycisk_kurs = QPushButton("Wpisz kurs euro EBC…")
         self._przycisk_kurs.clicked.connect(self._wpisz_kurs)
+        self._przycisk_kurs_waluty = QPushButton("Wpisz kurs EBC waluty…")
+        self._przycisk_kurs_waluty.clicked.connect(self._wpisz_kurs_waluty)
 
         self._etykieta_obrot = QLabel("")
         self._etykieta_obrot.setWordWrap(True)
@@ -136,6 +146,7 @@ class EkranSme(QWidget):
         karta_kurs = Karta("Kurs euro EBC roku")
         karta_kurs.dodaj(self._etykieta_kurs)
         karta_kurs.dodaj(self._przycisk_kurs)
+        karta_kurs.dodaj(self._przycisk_kurs_waluty)
 
         karta_obrot = Karta("Obrót UE wobec limitu")
         karta_obrot.dodaj(self._etykieta_obrot)
@@ -162,7 +173,7 @@ class EkranSme(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_SME_STAN, _SME_ZWOLNIENIE, _SME_KURS, _SME_INFORMACJA):
+        for id_polecenia in (_SME_STAN, _SME_ZWOLNIENIE, _SME_KURS, _SME_KURS_WALUTY, _SME_INFORMACJA):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Po podłączeniu sygnałów i routera, jak w `ksiegi_polityka`: szybka odpowiedź
@@ -195,6 +206,9 @@ class EkranSme(QWidget):
             self.odswiez()
         elif id_polecenia == _SME_KURS:
             QMessageBox.information(self, "Kurs zapisany", f"Zapisano kurs euro EBC na rok {self._rok.value()}.")
+            self.odswiez()
+        elif id_polecenia == _SME_KURS_WALUTY:
+            QMessageBox.information(self, "Kurs zapisany", "Zapisano kurs EBC waluty na ten rok.")
             self.odswiez()
         elif id_polecenia == _SME_INFORMACJA:
             self._etykieta_plik.setText(f"Zapisano w pliku: {wynik}")
@@ -262,6 +276,22 @@ class EkranSme(QWidget):
             **dialog.wartosci(),
         )
 
+    def _wpisz_kurs_waluty(self) -> None:
+        dialog = _FormularzDialog(
+            f"Kurs EBC waluty na rok {self._rok.value()}", _POLA_KURSU_WALUTY, self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _SME_KURS_WALUTY,
+            polecenia.zapisz_kurs_waluty_sme,
+            opis=f"Zapis kursu EBC waluty na rok {self._rok.value()}.",
+            rok=self._rok.value(),
+            **dialog.wartosci(),
+        )
+
     def _zapisz_informacje(self) -> None:
         kwartal = self._kwartal.currentData()
         if kwartal is None:
@@ -278,7 +308,12 @@ class EkranSme(QWidget):
         )
 
     def _ustaw_zajety(self, zajety: bool) -> None:
-        for przycisk in (self._przycisk_zwolnienie, self._przycisk_kurs, self._przycisk_informacja):
+        for przycisk in (
+            self._przycisk_zwolnienie,
+            self._przycisk_kurs,
+            self._przycisk_kurs_waluty,
+            self._przycisk_informacja,
+        ):
             przycisk.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Zapisywanie…")

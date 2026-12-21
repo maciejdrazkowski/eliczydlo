@@ -13,7 +13,7 @@ Liczby liczone ręcznie:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,7 +22,7 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -104,8 +104,33 @@ def _sprzedaz_ue(
     conn.commit()
 
 
+def _kurs_waluty(cfg, conn: sqlite3.Connection, waluta: str, kurs: str, dzien: date) -> None:
+    """Kurs EBC waluty wpisany tą samą funkcją co CLI, okno i strona (art. 113a ust. 8)."""
+    polecenia.zapisz_kurs_waluty_sme(
+        cfg,
+        conn,
+        rok=dzien.year,
+        waluta=waluta,
+        dzien_kursu_tekst=dzien.isoformat(),
+        kurs_tekst=kurs,
+        zrodlo=f"kurs EBC {waluta} z {dzien.isoformat()}",
+        kontekst=kontekst_testowy("kurs waluty"),
+    )
+
+
 def _faktura_sme(numer: str, *, dzien: date, netto: str, kraj: str = "DE", waluta: str = "PLN") -> DaneFaktury:
-    """Faktura zwolniona SME. Program liczy jej wartość w euro kursem EBC roku sprzedaży."""
+    """Faktura zwolniona SME. Program liczy jej wartość w euro kursem EBC roku sprzedaży.
+    Waluta inna niż PLN dostaje kurs NBP z dnia poprzedzającego sprzedaż (10.12.2026 to czwartek, więc
+    9.12.2026): bez niego `DaneFaktury` nie powstanie. Tego kursu SME nie używa."""
+    kursy: dict[str, KursNbp] = {}
+    if waluta != "PLN":
+        nbp = KursNbp(
+            waluta=waluta,
+            kurs=Decimal("0.4000"),
+            tabela="239/A/NBP/2026",
+            data_publikacji=dzien - timedelta(days=1),
+        )
+        kursy = {"kurs": nbp, "kurs_pit": nbp}
     return DaneFaktury(
         numer=numer,
         data_wystawienia=dzien,
@@ -115,6 +140,7 @@ def _faktura_sme(numer: str, *, dzien: date, netto: str, kraj: str = "DE", walut
         nabywca=Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
         tryb_vat="zwolniony_113",
         waluta=waluta,
+        **kursy,
         zwolnienie_sme_kraj=kraj,
         pozycje=(
             PozycjaFaktury(
@@ -429,17 +455,59 @@ def test_stan_roku_przekroczenie_podaje_sprzedaz_i_termin(cfg, conn):
 # --- waluta inna niż PLN i EUR: odmowa z komunikatem, a nie przeliczenie kursem NBP -------------
 
 
-def test_faktura_sek_w_obrocie_ue_blokuje_obrot_bez_kursu_ebc(cfg, conn):
-    # Program nie zna kursu EBC SEK/EUR, więc obrót UE roku nie da się policzyć. Brak wartości
-    # zamiast liczby: zaniemyślenie tu zaniżyłoby obrót, a przybliżenie kursem NBP nie jest kursem ustawy.
+def test_faktura_sek_bez_kursu_ebc_nie_blokuje_reszty_obrotu(cfg, conn):
+    # Ręcznie: 4250,00 zł przy kursie euro 4,2500 to 1000,00 euro. Faktura w SEK bez kursu EBC
+    # SEK nie wchodzi do sumy, nie przerywa jej ani nie blokuje faktur w złotych. Obrót jest pokazany
+    # jako niepełny z numerem tej faktury, a nie jako liczba.
     _kurs_roku(cfg, conn, 2026)
     _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="1000.00", kraj="DE", waluta="SEK")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-06-02", netto="4250.00", kraj="PL", waluta="PLN")
 
-    with pytest.raises(NieprawidloweDaneError, match="SEK"):
-        uslugi_sme.suma_roku(conn, 2026)
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1000.00")
     stan = uslugi_sme.stan_roku(conn, 2026)
     assert stan.obrot is None
-    assert stan.brak_obrotu is not None and "SEK" in stan.brak_obrotu
+    assert stan.brak_obrotu is not None and "FV/2026/1 w SEK" in stan.brak_obrotu
+
+
+def test_kurs_ebc_waluty_przelicza_fakture_na_euro_i_wchodzi_do_obrotu(cfg, conn):
+    # Ręcznie: 5000,00 SEK / 11,0000 (kurs EBC SEK z 2.01.2026) = 454,5454 euro, zaokrąglone do 454,55.
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _kurs_waluty(cfg, conn, "SEK", "11,0000", date(2026, 1, 2))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="5000.00", kraj="DE", waluta="SEK")
+
+    stan = uslugi_sme.stan_roku(conn, 2026)
+    assert stan.obrot == Decimal("454.55")
+    assert stan.brak_obrotu is None
+    inf = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+    assert inf.obroty == (("DE", Decimal("454.55")),)
+
+
+def test_kurs_ebc_waluty_odrzuca_pln_i_eur_rok_i_drugi_zapis(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="PLN i EUR"):
+        _kurs_waluty(cfg, conn, "EUR", "1", date(2026, 1, 2))
+    with pytest.raises(NieprawidloweDaneError, match="nie jest kursem roku 2027"):
+        polecenia.zapisz_kurs_waluty_sme(
+            cfg, conn, rok=2027, waluta="SEK", dzien_kursu_tekst="2026-01-02", kurs_tekst="11,0000",
+            zrodlo="kurs EBC", kontekst=kontekst_testowy("test"),
+        )
+    _kurs_waluty(cfg, conn, "SEK", "11,0000", date(2026, 1, 2))
+    with pytest.raises(NieprawidloweDaneError, match="już jest"):
+        _kurs_waluty(cfg, conn, "SEK", "12,0000", date(2026, 1, 2))
+    # Odrzucone zapisy nie zostawiają wierszy, a kurs roku zostaje ten pierwszy.
+    assert [tuple(w) for w in conn.execute("SELECT rok, waluta, kurs FROM kurs_ebc_waluty").fetchall()] == [
+        (2026, "SEK", "11.0000")
+    ]
+
+
+def test_informacja_kwartalna_odmawia_przy_sprzedazy_bez_kursu_ebc(cfg, conn):
+    # Informacja bez tej sprzedaży byłaby zła, więc nie powstaje, dopóki kurs EBC SEK nie jest wpisany.
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _sprzedaz_ue(conn, numer="FV/2026/5", dzien="2026-05-10", netto="5000.00", kraj="DE", waluta="SEK")
+
+    with pytest.raises(NieprawidloweDaneError, match="SEK"):
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
 
 
 def test_faktura_w_walucie_obcej_dla_nabywcy_spoza_ue_nie_blokuje_obrotu(cfg, conn):
@@ -453,8 +521,33 @@ def test_faktura_w_walucie_obcej_dla_nabywcy_spoza_ue_nie_blokuje_obrotu(cfg, co
 def test_faktura_sme_w_sek_odmawia_bez_kursu_ebc(cfg, conn):
     _zwolnienie(cfg, conn, od=date(2026, 1, 1))
     _kurs_roku(cfg, conn, 2026)
+    dane = _faktura_sme("FV/2026/2", dzien=date(2026, 12, 10), netto="5000.00", waluta="SEK")
 
-    with pytest.raises(NieprawidloweDaneError, match="SEK"):
-        uslugi_sme.zastosuj_zwolnienie(
-            conn, _faktura_sme("FV/2026/2", dzien=date(2026, 12, 10), netto="5000.00", waluta="SEK"), "FV/2026/2"
-        )
+    with pytest.raises(NieprawidloweDaneError, match="kursu EBC SEK na rok 2026"):
+        uslugi_sme.zastosuj_zwolnienie(conn, dane, "FV/2026/2")
+    # Odmowa nie zapisuje nic: żadnej faktury w rejestrze ani numeru faktury.
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_faktura_sme_w_sek_przechodzi_po_wpisaniu_kursu_ebc(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _kurs_waluty(cfg, conn, "SEK", "11,0000", date(2026, 1, 2))
+
+    wynik = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/2", dzien=date(2026, 12, 10), netto="5000.00", waluta="SEK"), "FV/2026/2"
+    )
+    assert wynik.zwolnienie_sme_ex == NUMER_EX
+
+
+def test_faktura_sme_w_pln_nie_blokowana_przez_sek_bez_kursu_ebc(cfg, conn):
+    # Faktura w zlotych przechodzi, mimo że obrót roku ma fakturę w SEK bez kursu: jej brak to
+    # zaznaczenie w obrocie, a nie zatrzymanie sprzedaży w złotych.
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="1000.00", kraj="DE", waluta="SEK")
+
+    wynik = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/3", dzien=date(2026, 12, 10), netto="5000.00"), "FV/2026/3"
+    )
+    assert wynik.zwolnienie_sme_ex == NUMER_EX

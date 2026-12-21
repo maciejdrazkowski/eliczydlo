@@ -7,7 +7,9 @@ ust. 21). Z tego program liczy:
 - roczny obrót na terytorium UE z faktur sprzedaży: nabywcom z Polski i z państw UE, w euro.
   Limit 100 000 euro w poprzednim i w bieżącym roku (art. 113a ust. 1 pkt 1, na który odsyła
   art. 113b ust. 1). Kraj nabywcy przesądza o miejscu świadczenia, bo faktura niesie kraj
-  nabywcy, a nie miejsce czynności. Złotówki przelicza się kursem euro EBC roku sprzedaży; inna waluta bez kursu EBC tej waluty to odmowa,
+  nabywcy, a nie miejsce czynności. Złotówki przelicza się kursem euro EBC roku sprzedaży. Inna
+  waluta przelicza się kursem EBC tej waluty z tego samego roku (`kurs_ebc_waluty`). Brak takiego
+  kursu to odmowa tylko tej faktury, a obrót roku pokazuje brak z powodem,
 - odmowę faktury ze zwolnieniem SME, gdy brakuje numeru EX, państwa nie ma na liście, numer
   jeszcze nie obowiązuje albo sprzedaż przekracza limit od dnia tej sprzedaży (art. 113a ust. 7),
 - informację kwartalną (art. 113b ust. 14 i 15) i termin jej złożenia.
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from eliczydlo.faktury.model import DaneFaktury
 
 __all__ = [
+    "BrakKursuEbcWaluty",
     "EU_BEZ_POLSKI",
     "InformacjaKwartalna",
     "Przekroczenie",
@@ -52,6 +55,7 @@ __all__ = [
     "Zwolnienie",
     "granice_kwartalu",
     "informacja_kwartalna",
+    "kurs_ebc_wpis",
     "kurs_euro",
     "kurs_wpis",
     "kurs_z_tekstu",
@@ -62,6 +66,7 @@ __all__ = [
     "termin_nominalny_informacji",
     "termin_informacji_kwartalnej",
     "termin_przekroczenia",
+    "zapisz_kurs_ebc",
     "zapisz_kurs_euro",
     "zapisz_wydruk_informacji",
     "zapisz_zwolnienie",
@@ -82,8 +87,14 @@ EU_BEZ_POLSKI: frozenset[str] = frozenset(
 _KRAJE_OBROTU_UE: frozenset[str] = EU_BEZ_POLSKI | {"PL"}
 
 _NUMER_EX = re.compile(r"PL[A-Z0-9]{1,20}EX")
+_WALUTA = re.compile(r"[A-Z]{3}")
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
+
+
+class BrakKursuEbcWaluty(NieprawidloweDaneError):
+    """Faktura w walucie innej niż PLN i EUR, której roku nie ma kursu EBC tej waluty. Odmowa dotyczy
+    tej faktury: reszta obrotu i inne faktury się nie zatrzymują."""
 
 
 def limit_roku(rok: int) -> Decimal:
@@ -320,6 +331,72 @@ def zapisz_kurs_euro(
                 },
             )
 
+def kurs_ebc_wpis(conn: sqlite3.Connection, rok: int, waluta: str) -> tuple[Decimal, date, str] | None:
+    """Kurs EBC waluty `waluta` (jednostek za 1 euro) roku `rok` z dniem ogłoszenia i źródłem, albo `None`."""
+    wiersz = conn.execute(
+        "SELECT kurs, dzien_kursu, zrodlo FROM kurs_ebc_waluty WHERE rok = ? AND waluta = ?", (rok, waluta)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return Decimal(wiersz[0]), date.fromisoformat(wiersz[1]), wiersz[2]
+
+
+def zapisz_kurs_ebc(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    waluta: str,
+    dzien_kursu: date,
+    kurs: Decimal,
+    zrodlo: str,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje kurs EBC waluty `waluta` (inna niż PLN i EUR) roku `rok`, ogłoszony `dzien_kursu`:
+    pierwszy dzień roku albo najbliższy, w którym EBC go opublikował (art. 113a ust. 8 w zw. z art. 113b
+    ust. 21 ustawy o VAT). Kurs roku jest niezmienny, bo wpływa na przeliczone faktury."""
+    waluta = waluta.strip().upper()
+    if not _WALUTA.fullmatch(waluta):
+        raise NieprawidloweDaneError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO, np. SEK.", kod="sme.waluta")
+    if waluta in ("PLN", "EUR"):
+        raise NieprawidloweDaneError(
+            "PLN i EUR mają swój kurs (`sme kurs`), a ten zapis jest dla walut obcych, np. SEK.", kod="sme.waluta"
+        )
+    if kurs <= 0:
+        raise NieprawidloweDaneError("Kurs musi być dodatni.", kod="sme.kurs")
+    if dzien_kursu.year != rok:
+        raise NieprawidloweDaneError(
+            f"Kurs EBC z {dzien_kursu.strftime('%d.%m.%Y')} nie jest kursem roku {rok}. Podaj dzień z roku {rok}: "
+            "pierwszy dzień roku albo najbliższy, w którym EBC go opublikował.",
+            kod="sme.kurs_dzien",
+        )
+    if not zrodlo.strip():
+        raise NieprawidloweDaneError("Podaj źródło kursu, np. „kurs EBC SEK z 2.01.2027”.", kod="sme.zrodlo")
+    if kurs_ebc_wpis(conn, rok, waluta) is not None:
+        raise NieprawidloweDaneError(
+            f"Kurs EBC {waluta} na rok {rok} już jest. Kursu roku nie zmienia się, bo wpływa na przeliczone faktury.",
+            kod="sme.kurs_istnieje",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO kurs_ebc_waluty (rok, waluta, kurs, dzien_kursu, zrodlo) VALUES (?, ?, ?, ?, ?)",
+                (rok, waluta, format(kurs, "f"), dzien_kursu.isoformat(), zrodlo.strip()),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="kurs_ebc_waluty_zapisany",
+                encja="kurs_ebc_waluty",
+                encja_id=rok,
+                dane_po={
+                    "rok": rok,
+                    "waluta": waluta,
+                    "kurs": format(kurs, "f"),
+                    "dzien_kursu": dzien_kursu.isoformat(),
+                    "zrodlo": zrodlo.strip(),
+                },
+            )
+
+
 def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int) -> Path:
     """Zapisuje do katalogu eksportu treść informacji kwartalnej (art. 113b ust. 15) i zwraca jej
     ścieżkę. Składa ją człowiek przez e-Urząd Skarbowy (ust. 18); program tylko przygotowuje plik."""
@@ -332,32 +409,43 @@ def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok
 
 def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, netto: Decimal) -> Decimal:
     """Wartość netto faktury w euro. Waluta euro idzie wprost, złotówki przez kurs euro EBC roku
-    sprzedaży (art. 113a ust. 8 w zw. z art. 113b ust. 21 ustawy o VAT). Inna waluta wymaga kursu
-    EBC tej waluty z pierwszego dnia roku, którego program nie przechowuje. Nie przelicza jej kursem
-    NBP z faktury: to byłoby przybliżenie, a ustawa wskazuje kurs EBC."""
+    sprzedaży (`kurs_euro_sme`, art. 113a ust. 8 w zw. z art. 113b ust. 21 ustawy o VAT). Inna waluta
+    przelicza się kursem EBC tej waluty z tego samego roku (`kurs_ebc_waluty`): euro = netto / kurs,
+    bo EBC podaje jednostki waluty za 1 euro. Brak takiego kursu to `BrakKursuEbcWaluty` dla tej faktury.
+    Nie przelicza się kursem NBP z faktury: ustawa wskazuje kurs EBC, a NBP byłby przybliżeniem."""
     if waluta == "EUR":
         return netto.quantize(_GROSZ, ROUND_HALF_UP)
-    if waluta != "PLN":
-        raise NieprawidloweDaneError(
-            f"Faktura {numer} w walucie {waluta} nie wchodzi do obrotu SME: limit liczy się kursem EBC "
-            f"{waluta}/EUR z pierwszego dnia roku {dzien.year} (art. 113a ust. 8 w zw. z art. 113b ust. 21), "
-            "a program takiego kursu nie ma. Dopóki go nie ma, obrót UE tego roku nie da się policzyć."
+    if waluta == "PLN":
+        kurs_roku = kurs_euro(conn, dzien.year)
+        if kurs_roku is None:
+            raise NieprawidloweDaneError(
+                f"Brak kursu euro EBC na rok {dzien.year}, potrzebnego do przeliczenia faktury {numer} na euro "
+                f"(limit SME). CO ZROBIĆ: wpisz kurs EBC z pierwszego dnia roku {dzien.year} (albo najbliższego, "
+                f"w którym EBC go opublikował): sme kurs --rok {dzien.year} --kurs KURS --dzien RRRR-MM-DD "
+                "--zrodlo OPIS_ZRODLA."
+            )
+        return (netto / kurs_roku).quantize(_GROSZ, ROUND_HALF_UP)
+    wpis = kurs_ebc_wpis(conn, dzien.year, waluta)
+    if wpis is None:
+        raise BrakKursuEbcWaluty(
+            f"Faktura {numer} w walucie {waluta} nie ma kursu EBC {waluta} na rok {dzien.year}, więc nie wchodzi "
+            "do obrotu SME: limit liczy się w euro kursem EBC z pierwszego dnia roku (art. 113a ust. 8 w zw. z "
+            f"art. 113b ust. 21 ustawy o VAT). CO ZROBIĆ: wpisz kurs EBC {waluta} poleceniem `sme kurs-waluty "
+            f"--rok {dzien.year} --waluta {waluta} --kurs KURS --dzien RRRR-MM-DD --zrodlo OPIS_ZRODLA`.",
+            kod="sme.brak_kursu_ebc_waluty",
         )
-    pln = netto
-    kurs = kurs_euro(conn, dzien.year)
-    if kurs is None:
-        raise NieprawidloweDaneError(
-            f"Brak kursu euro EBC na rok {dzien.year}, potrzebnego do przeliczenia faktury {numer} na euro "
-            f"(limit SME). CO ZROBIĆ: wpisz kurs EBC z pierwszego dnia roku {dzien.year} (albo najbliższego, "
-            f"w którym EBC go opublikował): sme kurs --rok {dzien.year} --kurs KURS --dzien RRRR-MM-DD "
-            "--zrodlo OPIS_ZRODLA."
-        )
-    return (pln / kurs).quantize(_GROSZ, ROUND_HALF_UP)
+    return (netto / wpis[0]).quantize(_GROSZ, ROUND_HALF_UP)
 
 
-def _sprzedaz_w_przedziale(conn: sqlite3.Connection, od: date, do: date) -> tuple[SprzedazUE, ...]:
+def _sprzedaz_w_przedziale(
+    conn: sqlite3.Connection, od: date, do: date
+) -> tuple[tuple[SprzedazUE, ...], tuple[str, ...]]:
     """Faktury sprzedaży wystawione (nie robocze i nie odrzucone) z obrotem UE w przedziale dat,
-    w kolejności dnia sprzedaży i numeru wewnętrznego. Kwoty w euro."""
+    w kolejności dnia sprzedaży i numeru wewnętrznego. Kwoty w euro.
+
+    Zwraca (policzone, braki). Faktura w walucie bez kursu EBC nie przerywa reszty: trafia do `braki`
+    jako napis z numerem i walutą, a wołający decyduje, czy brak go zatrzymuje (informacja kwartalna)
+    czy tylko zaznacza obrót (stan roku)."""
     wiersze = conn.execute(
         "SELECT id, numer, COALESCE(data_sprzedazy, data_wystawienia), nabywca_kod_kraju, waluta, "
         "netto FROM faktura_sprzedazy "
@@ -367,28 +455,20 @@ def _sprzedaz_w_przedziale(conn: sqlite3.Connection, od: date, do: date) -> tupl
         (od.isoformat(), do.isoformat()),
     ).fetchall()
     wynik: list[SprzedazUE] = []
+    braki: list[str] = []
     for faktura_id, numer, dzien_tekst, kraj, waluta, netto in wiersze:
         if kraj not in _KRAJE_OBROTU_UE:
             continue
         if netto is None:
             raise NieprawidloweDaneError(f"Faktura {numer} nie ma kwoty netto, więc nie wchodzi do obrotu SME.")
         dzien = date.fromisoformat(dzien_tekst)
-        wynik.append(
-            SprzedazUE(
-                faktura_id=faktura_id,
-                numer=numer,
-                dzien=dzien,
-                kraj=kraj,
-                eur=_eur(
-                    conn,
-                    numer=numer,
-                    dzien=dzien,
-                    waluta=waluta,
-                    netto=Decimal(netto),
-                ),
-            )
-        )
-    return tuple(wynik)
+        try:
+            eur = _eur(conn, numer=numer, dzien=dzien, waluta=waluta, netto=Decimal(netto))
+        except BrakKursuEbcWaluty:
+            braki.append(f"{numer} w {waluta}")
+            continue
+        wynik.append(SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=kraj, eur=eur))
+    return tuple(wynik), tuple(braki)
 
 
 def _suma(sprzedaz: Iterable[SprzedazUE]) -> Decimal:
@@ -396,11 +476,16 @@ def _suma(sprzedaz: Iterable[SprzedazUE]) -> Decimal:
 
 
 def _rok(conn: sqlite3.Connection, rok: int) -> tuple[SprzedazUE, ...]:
-    return _sprzedaz_w_przedziale(conn, date(rok, 1, 1), date(rok, 12, 31))
+    return _sprzedaz_w_przedziale(conn, date(rok, 1, 1), date(rok, 12, 31))[0]
+
+
+def _braki_roku(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+    return _sprzedaz_w_przedziale(conn, date(rok, 1, 1), date(rok, 12, 31))[1]
 
 
 def suma_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Obrót UE roku w euro, z zaokrągleniem do grosza."""
+    """Obrót UE roku w euro z faktur, które da się przeliczyć, z zaokrągleniem do grosza. Faktury bez
+    kursu EBC waluty nie wchodzą do sumy: `stan_roku` zaznacza wtedy obrót jako niepełny."""
     return _suma(_rok(conn, rok))
 
 
@@ -426,7 +511,14 @@ def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
     try:
         obrot = suma_roku(conn, rok)
         przekroczenie_roku = przekroczenie(conn, rok)
+        braki = _braki_roku(conn, rok)
         brak = None
+        if braki:
+            obrot = None
+            brak = (
+                f"Obrót roku jest niepełny: brak kursu EBC dla faktur {', '.join(braki)}. Bez nich obrót "
+                "i ostrzeżenie o limicie nie są pełne. CO ZROBIĆ: wpisz kurs EBC tej waluty poleceniem `sme kurs-waluty`."
+            )
     except NieprawidloweDaneError as blad:
         obrot = None
         przekroczenie_roku = None
@@ -487,9 +579,16 @@ def informacja_kwartalna(conn: sqlite3.Connection, *, rok: int, kwartal: int) ->
             "wpisz numer EX poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`."
         )
     od, do = granice_kwartalu(rok, kwartal)
+    sprzedaz, braki = _sprzedaz_w_przedziale(conn, od, do)
+    if braki:
+        raise NieprawidloweDaneError(
+            f"Informacja kwartalna nie może pominąć sprzedaży bez kursu EBC: {', '.join(braki)}. CO ZROBIĆ: wpisz "
+            "kurs EBC tej waluty poleceniem `sme kurs-waluty` i przygotuj informację ponownie.",
+            kod="sme.brak_kursu_ebc_waluty",
+        )
     obroty: dict[str, Decimal] = {}
-    for sprzedaz in _sprzedaz_w_przedziale(conn, od, do):
-        obroty[sprzedaz.kraj] = obroty.get(sprzedaz.kraj, _ZERO) + sprzedaz.eur
+    for sprzedaz_ue in sprzedaz:
+        obroty[sprzedaz_ue.kraj] = obroty.get(sprzedaz_ue.kraj, _ZERO) + sprzedaz_ue.eur
     return InformacjaKwartalna(
         rok=rok,
         kwartal=kwartal,

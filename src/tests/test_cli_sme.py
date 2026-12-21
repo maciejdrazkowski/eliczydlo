@@ -122,6 +122,17 @@ def test_cli_ustaw_pokaz_kurs_i_informacja_kwartalna(repo, capsys):
     assert "Numer identyfikacyjny EX: PL123456EX" in tekst
 
 
+def test_cli_kurs_waluty_zapisuje_raz_i_odmawia_powtorki(repo, capsys):
+    # Kurs EBC SEK na 2027 r. tą samą funkcją co okno i strona. Drugi zapis tego roku odmawia.
+    assert _uruchom(repo, "sme", "kurs-waluty", "--rok", "2027", "--waluta", "SEK", "--kurs", "11,2345",
+                    "--dzien", "2027-01-04", "--zrodlo", "kurs EBC SEK z 4.01.2027") == 0
+    assert "Zapisano kurs EBC SEK 11,2345 na rok 2027 (dzień kursu 2027-01-04)." in capsys.readouterr().out
+
+    assert _uruchom(repo, "sme", "kurs-waluty", "--rok", "2027", "--waluta", "SEK", "--kurs", "11,0000",
+                    "--dzien", "2027-01-04", "--zrodlo", "kurs EBC SEK z 4.01.2027") == 1
+    assert "już jest" in capsys.readouterr().out
+
+
 def test_cli_zly_numer_ex_to_blad_bez_zapisu(repo, capsys):
     kod = _uruchom(repo, "sme", "ustaw", "--ex", "DE123EX", "--panstwa", "DE", "--od", "2027-01-01")
 

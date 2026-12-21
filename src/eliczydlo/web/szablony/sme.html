@@ -55,6 +55,17 @@
       {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC EUR/PLN z 4.01.2027") }}
     {% endcall %}
   </details>
+  <details class="sekcja">
+    <summary>Wpisz kurs EBC waluty innej niż PLN i EUR roku {{ rok }}</summary>
+    <p class="przytlumiony">Faktury w tej walucie przelicza się na euro tym kursem (art. 113a ust. 8 ustawy o VAT). Bez niego ta jedna faktura nie wchodzi do obrotu SME, a obrót roku pokazuje brak.</p>
+    {% call formularz("/sme/kurs-waluty", "wynik-kurs-waluty", token_kurs_waluty, "Zapisz kurs waluty") %}
+      <input type="hidden" name="rok" value="{{ rok }}">
+      {{ pole("waluta", "Kod waluty", podpowiedz="np. SEK") }}
+      {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date") }}
+      {{ pole("kurs", "Kurs EBC waluty za 1 euro", podpowiedz="np. 11,2345", tryb="decimal") }}
+      {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027") }}
+    {% endcall %}
+  </details>
 </section>
 
 <section aria-labelledby="naglowek-obrot">

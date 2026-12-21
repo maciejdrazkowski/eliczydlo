@@ -21,9 +21,9 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
 - **Zwolnienie SME** (`faktury wystaw --zwolnienie-sme KRAJ`, art. 113b ustawy o VAT): zamiast `P_19A` faktura niesie
   `P_19C` z numerem EX i państwem nabywcy. Przed rezerwacją numeru odmowa bez numeru EX, przy państwie spoza listy,
   przed dniem obowiązywania numeru i gdy sprzedaż przekroczy limit obrotu UE (100 000 euro, art. 113a ust. 1 pkt 1).
-  Taka sprzedaż idzie w rejestrze VAT do K_11 (poza terytorium kraju), a nie do K_10, więc nie wchodzi do limitu z art. 113.
+  Taka sprzedaż nie idzie do żadnej kolumny sprzedaży JPK (K_10, K_11, K_21): poza terytorium kraju bez prawa do odliczenia (art. 86 ust. 8 pkt 1 ustawy o VAT). Wiersz rejestru zostaje bez kwot, a sprzedaż wchodzi do obrotu UE i informacji kwartalnej. Nie wchodzi do limitu z art. 113.
   Państwo i numer EX korekty i fakturę podobną czytają z P_19C w XML faktury. Faktura w walucie innej niż PLN i EUR
-  nie wchodzi do obrotu SME bez kursu EBC tej waluty, którego program nie przechowuje: odmowa, a nie kurs NBP.
+  przelicza się kursem EBC tej waluty z pierwszego dnia roku (`sme kurs-waluty`). Bez niego odmawia się tylko tej faktury, a obrót roku pokazuje brak; kursu NBP z faktury nie używa się.
 - **Prefiks PL** przed NIP sprzedawcy przy WDT, np II i pośredniku (art. 97 ust. 10 pkt 2 i 3, art. 136 ust. 1 pkt 3).
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
 - **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
