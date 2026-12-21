@@ -20,6 +20,7 @@ from eliczydlo.oss.model import (
     RODZAJE_IOSS,
     RODZAJE_PROGOWE,
     OssPozycja,
+    PROG_IOSS_EUR,
     STAWKA_VAT_POZA_KRAJEM,
     cel_zagraniczny,
     czy_konsument_z_ue,
@@ -380,21 +381,32 @@ def _sprawdz_ioss(
             "(art. 138e ustawy o VAT). Zgłoś IOSS poleceniem `oss ioss-zgloszenie`.",
             kod="ioss.brak_zgloszenia",
         )
-    kurs = dane.kurs.kurs if dane.kurs is not None else None
-    try:
-        wartosc = sum(
-            (wartosc_pln(pozycja.wartosc_netto, dane.waluta, kurs) for _n, pozycja, _o in pozycje),
-            Decimal("0"),
-        )
-    except ValueError as blad:
-        raise OssError(str(blad), kod="oss.waluta") from blad
-    prog = prog_ioss(conn, dane.data_sprzedazy.year)
-    if zaokr(wartosc) > prog:
-        raise OssError(
-            f"Przesyłka {zaokr(wartosc)} zł przekracza próg {prog} zł (150 euro, art. 138a pkt 2 "
-            "ustawy o VAT). Sprzedaż nie wchodzi do procedury importu: odmowa przed numerem.",
-            kod="ioss.prog",
-        )
+    if dane.waluta == "EUR":
+        # Próg 150 euro jest w euro (art. 138a pkt 2): netto porównuje się z nim wprost, bez kursu.
+        netto_eur = sum((pozycja.wartosc_netto for _n, pozycja, _o in pozycje), Decimal("0"))
+        if netto_eur > PROG_IOSS_EUR:
+            raise OssError(
+                f"Przesyłka {netto_eur} EUR przekracza próg {PROG_IOSS_EUR} euro (art. 138a pkt 2 "
+                "ustawy o VAT). Sprzedaż nie wchodzi do procedury importu: odmowa przed numerem.",
+                kod="ioss.prog",
+            )
+    else:
+        # Faktura w złotych: próg w złotych z kursu EBC z 1 października roku poprzedniego.
+        kurs = dane.kurs.kurs if dane.kurs is not None else None
+        try:
+            wartosc = sum(
+                (wartosc_pln(pozycja.wartosc_netto, dane.waluta, kurs) for _n, pozycja, _o in pozycje),
+                Decimal("0"),
+            )
+        except ValueError as blad:
+            raise OssError(str(blad), kod="oss.waluta") from blad
+        prog = prog_ioss(conn, dane.data_sprzedazy.year)
+        if zaokr(wartosc) > prog:
+            raise OssError(
+                f"Przesyłka {zaokr(wartosc)} zł przekracza próg {prog} zł (150 euro, art. 138a pkt 2 "
+                "ustawy o VAT). Sprzedaż nie wchodzi do procedury importu: odmowa przed numerem.",
+                kod="ioss.prog",
+            )
     for numer, pozycja, oss in pozycje:
         if oss.stawka_panstwa is None:
             raise OssError(

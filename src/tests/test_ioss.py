@@ -2,10 +2,12 @@
 numerem, deklaracja miesięczna VIOSS-DO, ewidencja i wiersz w rejestrze VAT (K_11).
 
 Wartości oczekiwane policzono ręcznie z przepisów, nie z kodu:
-- próg: 150 euro x kurs EBC z 1.10.2026 (4,20 zł za euro, fikcyjny w teście) = 630 zł;
+- próg w euro: 150 euro (faktura w euro bez kursu); faktura w złotych: 150 euro x kurs EBC z 1.10.2026
+  (4,20 zł za euro, fikcyjny w teście) = 630 zł;
 - przesyłka 120 euro do DE, stawka 19 %: VAT 120,00 x 19 % = 22,80 euro, sprzedaż 10.03.2027,
   deklaracja za marzec 2027, termin 30.04.2027 (piątek);
-- przesyłka 160 euro x kurs NBP 4,25 = 680 zł > 630 zł: odmowa przed numerem.
+- przesyłka 160 euro > 150 euro: odmowa przed numerem; 155 euro przy kursie NBP 4,05 (627,75 zł)
+  też odmowa, bo próg liczy się w euro, a nie w złotych.
 """
 
 from __future__ import annotations
@@ -179,14 +181,22 @@ def test_rodzaj_ioss_przechodzi_w_bazie_a_obcy_rodzaj_odrzuca_baza(cfg_i_baza):
 # --- odmowa przed numerem (sprawdz_sprzedaz) --------------------------------------------------
 
 
-def _dane_ioss(*, cena: str, rodzaj: str = "ioss", stawka: str | None = "19", zrodlo: str | None = "test: DE 19 %"):
+def _dane_ioss(
+    *,
+    cena: str,
+    rodzaj: str = "ioss",
+    stawka: str | None = "19",
+    zrodlo: str | None = "test: DE 19 %",
+    waluta: str = "EUR",
+    kurs: str | None = "4.25",
+):
     oss = OssPozycja(rodzaj, None if stawka is None else Decimal(stawka), zrodlo)
     return _dane(
         pozycje=(_pozycja("np I", oss=oss),),
         nabywca_kod="DE",
         data=date(2027, 3, 10),
-        waluta="EUR",
-        kurs=Decimal("4.25"),
+        waluta=waluta,
+        kurs=None if kurs is None else Decimal(kurs),
         cena=Decimal(cena),
     )
 
@@ -195,8 +205,37 @@ def test_przesylka_120_euro_do_de_przechodzi_przed_numerem(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     _kurs_pazdziernika(conn)
-    # 120 x 4,25 = 510 zł <= 630 zł (próg z kursu 1.10.2026).
+    # 120 euro <= 150 euro: próg w euro, więc kurs EBC nie jest potrzebny.
     sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120"))
+
+
+def test_przesylka_150_euro_przechodzi_nawet_gdy_kurs_nbp_daje_powyzej_630_zl(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    # 150 euro to dokładnie próg (nie przekracza 150 euro). Kurs NBP 4,40 daje 660 zł, ale próg jest w euro.
+    sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="150", kurs="4.40"))
+
+
+def test_przesylka_155_euro_odmowa_mimo_kursu_nbp_ponizej_progu_zlotych(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    # 155 euro przy kursie NBP 4,05 to 627,75 zł <= 630 zł, ale 155 euro przekracza 150 euro (art. 138a pkt 2).
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="155", kurs="4.05"))
+    assert blad.value.kod == "ioss.prog"
+    assert "150 euro" in str(blad.value)
+
+
+def test_faktura_w_zlotych_prog_630_zl_z_kursu_ebc_na_granicy(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _kurs_pazdziernika(conn)
+    # Kurs EBC 4,20: 150 euro = 630 zł. Faktura w złotych: 630,00 przechodzi, 630,01 odmowa.
+    sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="630", waluta="PLN", kurs=None))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="630.01", waluta="PLN", kurs=None))
+    assert blad.value.kod == "ioss.prog"
+    assert "630" in str(blad.value)
 
 
 def test_przesylka_160_euro_odmowa_przed_numerem_z_komunikatem_progu(cfg_i_baza):
@@ -207,7 +246,7 @@ def test_przesylka_160_euro_odmowa_przed_numerem_z_komunikatem_progu(cfg_i_baza)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="160"))
     assert blad.value.kod == "ioss.prog"
-    assert "630" in str(blad.value)
+    assert "150 euro" in str(blad.value)
 
 
 def test_wyrob_akcyzowy_odmowa(cfg_i_baza):
@@ -228,10 +267,11 @@ def test_bez_zgloszenia_ioss_odmowa(cfg_i_baza):
 
 
 def test_brak_kursu_1_pazdziernika_odmowa_a_nie_zgadywanie(cfg_i_baza):
+    # Próg w złotych (faktura w PLN) liczy się z kursu EBC: bez niego odmowa, a nie zgadywanie.
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     with pytest.raises(OssError) as blad:
-        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120"))
+        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", waluta="PLN", kurs=None))
     assert blad.value.kod == "ioss.brak_kursu_progu"
 
 
