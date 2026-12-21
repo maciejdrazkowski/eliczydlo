@@ -18,7 +18,7 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
   kolumna kosztu, prawo do odliczenia VAT, proporcja, środek trwały)
   PRZED wywołaniem `polecenia.zaksieguj_fakture_zakupu`
   (`uslugi.kpir.zaksieguj_zakup_i_eksportuj` pod spodem — inwariant
-  eksportu audytowego). Proporcja odliczenia wpisywana jako procent i
+  eksportu audytowego). Proporcja odliczenia wpisywana jako ułamek albo z znakiem % (0,5 albo 50%) i
   zamieniana na ułamek WYŁĄCZNIE przez `core.kwoty.parsuj_proporcje_ulamek`
   (domena) — ten dialog sam nie dzieli przez 100.
 
@@ -378,7 +378,7 @@ class RegulaZakupuDialog(QDialog):
             self._combo_odliczenie.addItem(etykieta, kod)
 
         self._pole_proporcja = QLineEdit()
-        self._pole_proporcja.setPlaceholderText("np. 50 (%) — tylko dla odliczenia częściowego")
+        self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
 
