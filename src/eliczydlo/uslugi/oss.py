@@ -254,11 +254,11 @@ def wydruk_ewidencji_ioss(
             f"{wpis.data_sprzedazy.isoformat()} {wpis.numer_faktury} {wpis.kraj}, "
             f"stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}"
         )
-    for wpis in zestawienia:
-        kurs = "" if wpis.kurs_pln is None else f", kurs {wpis.kurs_pln} zł za euro"
+    for zapis in zestawienia:
+        kurs = "" if zapis.kurs_pln is None else f", kurs {zapis.kurs_pln} zł za euro"
         linie.append(
-            f"zestawienie {wpis.miesiac:02d}.{rok}, {wpis.kraj}, stawka {wpis.stawka_panstwa}%: "
-            f"netto {wpis.netto} {wpis.waluta}{kurs}"
+            f"zestawienie {zapis.miesiac:02d}.{rok}, {zapis.kraj}, stawka {zapis.stawka_panstwa}%: "
+            f"netto {zapis.netto} {zapis.waluta}{kurs}"
         )
     linie.append(
         "Do ewidencji z art. 138h brakuje w tym zestawieniu: opisu, ilości towaru i kwoty VAT w walucie, "
