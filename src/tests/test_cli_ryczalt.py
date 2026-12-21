@@ -11,6 +11,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -298,6 +299,24 @@ def test_zaliczka_z_cli_pokazuje_ryczalt_z_ewidencji(repo, capsys):
     assert _uruchom(repo, "ryczalt", "zaliczka", "--miesiac", "2026-03") == 0
     wyjscie = capsys.readouterr().out
     assert "Zaliczka ryczałtu (art. 21 ust. 1): 1200,00 zł" in wyjscie
+    assert "Odliczenie 50 % składki zdrowotnej (art. 11 ust. 1a): " in wyjscie
+
+
+def test_zaliczka_z_cli_czyta_udzial_odliczenia_z_rejestru(repo, capsys, monkeypatch):
+    """Procent w wydruku idzie z rejestru: zmieniony wpis zmienia tekst, a nie tylko kwotę."""
+    from dataclasses import replace
+
+    from eliczydlo.podatki import rejestr_regul
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("0.4")) if r.klucz == rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--kwota", "10000", "--punkt", "2b", "--dowod", "FV/1") == 0
+    capsys.readouterr()
+    assert _uruchom(repo, "ryczalt", "zaliczka", "--miesiac", "2026-03") == 0
+    assert "Odliczenie 40 % składki zdrowotnej (art. 11 ust. 1a): " in capsys.readouterr().out
 
 
 def test_zdrowotna_miesieczna_z_cli_liczy_od_przychodu_narastajaco(repo, capsys):

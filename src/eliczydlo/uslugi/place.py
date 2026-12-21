@@ -49,7 +49,6 @@ from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
@@ -2348,8 +2347,9 @@ def _odpowiedzi_czasu_pracy(
     z art. 37 ust. 2 (0,00 albo więcej). Brak miesiąca z listy, miesiąc obcy, powtórzony, zły zapis albo
     ujemna kwota to odmowa."""
     if tekst is None or not tekst.strip():
+        miesiecy = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())
         raise NieprawidloweDaneError(
-            "Zasiłek z podstawy wymaga odpowiedzi za 12 miesięcy przed miesiącem niezdolności: "
+            f"Zasiłek z podstawy wymaga odpowiedzi za {miesiecy} miesięcy przed miesiącem niezdolności: "
             "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]. Brak odpowiedzi to odmowa.",
             kod="place.zasilek",
         )
@@ -3434,7 +3434,8 @@ def zapisz_ekwiwalent_urlopu_listy(
             kod="place.ekwiwalent",
         )
     dni = _dni_tekst(dni_tekst, "Liczba dni urlopu")
-    suma = _nieujemna_kwota(suma_wynagrodzen_tekst, "Suma wynagrodzeń z 12 miesięcy")
+    okres = rejestr_regul.liczba_tekst(rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY, date.today())
+    suma = _nieujemna_kwota(suma_wynagrodzen_tekst, f"Suma wynagrodzeń z {okres} miesięcy")
     licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
     wymiar = Decimal(licznik) / Decimal(mianownik)
     rok = int(lista.miesiac_naleznosci[:4])

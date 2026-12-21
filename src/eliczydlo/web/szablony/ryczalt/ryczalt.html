@@ -76,7 +76,7 @@
 
 <section aria-labelledby="naglowek-zaliczka">
   <div class="karta-naglowek"><h2 id="naglowek-zaliczka">Zaliczka za miesiąc</h2></div>
-  <p class="przytlumiony">Zaliczka ryczałtu z ewidencji po odliczeniu 50 % składki zdrowotnej zapłaconej do końca miesiąca (art. 21 ust. 1 i art. 11 ust. 1a).</p>
+  <p class="przytlumiony">Zaliczka ryczałtu z ewidencji po odliczeniu {{ udzial_odliczenia_zdrowotnej }} % składki zdrowotnej zapłaconej do końca miesiąca (art. 21 ust. 1 i art. 11 ust. 1a).</p>
   {% if wynik_zaliczki %}{{ komunikat("blad" if wynik_zaliczki.blad else "ok", wynik_zaliczki.tekst) }}{% endif %}
   <form method="post" action="/ryczalt/zaliczka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
