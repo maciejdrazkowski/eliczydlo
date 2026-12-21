@@ -701,17 +701,21 @@ def test_wiersz_pit8ar_ujemny_przychod_i_stawka_spoza_zakresu_to_odmowa():
 def test_pit11_pomija_zlecenie_ryczaltowe_bo_idzie_do_pit8ar(tmp_path, conn, kontekst):
     # Art. 30 ust. 1 pkt 5a i ust. 8 PIT: zlecenie 200 zł (na progu, osoba bez etatu) idzie ryczałtem 12 % do PIT-8AR,
     # więc PIT-11 go nie wykazuje. Zlecenie 3000 zł tej samej osoby idzie skalą i zostaje w PIT-11 jako jedyna pozycja.
+    # Zlecenie wymaga godzin (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu): 4 godziny daje 50 zł za godzinę,
+    # 40 godzin daje 75 zł za godzinę, oba powyżej minimalnej stawki 31,40 zł na 2026 r.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20")
     _stopa(cfg, conn, kontekst)
     lista_ryczalt = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_id, brutto_tekst="200",
+        godziny_tekst="4",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt)
     lista_skala = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_id, brutto_tekst="3000",
+        godziny_tekst="40",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_skala)
     wiersze = place_pit11.pozycje_zatwierdzone_roku(conn, 2026)
