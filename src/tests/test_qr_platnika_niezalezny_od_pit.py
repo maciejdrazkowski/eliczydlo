@@ -4,7 +4,8 @@ zależą od odmowy wyliczenia PIT-36L.
 Scenariusz: JDG z jedną pracownicą na liście zatwierdzonej za listopad 2026 (wypłata
 10.12.2026). Właściciel ma okres ubezpieczenia od 14.07.2026, a wyliczenie PIT narastająco
 sięga od stycznia, więc `uslugi.podatki.dane_zaliczki` odmawia (`podatki.brak_okresu_ubezpieczenia`).
-Odmowa dotyczy tylko PIT-36L i składki zdrowotnej, nie DRA ani PIT-4.
+Odmowa dotyczy tylko PIT-36L. Składka zdrowotna płatnika ma kwotę z DRA (ta sama, którą DRA
+odejmuje od IX.02), więc odmowa PIT jej nie zabiera.
 
 Liczby oczekiwane policzone ręcznie. Stawki i składki są te same, co w już zielonych testach
 `test_zus_kedu_platnika.py` (właściciel, pracownica) i `test_place_zaliczka_pit4.py` (PIT-4):
@@ -182,19 +183,22 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst):
 
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=DZIS)
 
-    # PIT-36L i składka zdrowotna: własna odmowa z powodem, kwota nieznana.
+    # PIT-36L: własna odmowa z powodem, kwota nieznana.
     pit = _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT)
     assert pit.kwota is None
     assert pit.kwota_tekst == "—"
     assert pit.nazwa.startswith("PIT-36L — ")
+    # Składka zdrowotna płatnika idzie z DRA, więc odmowa PIT jej nie zabiera (432,54 zł).
     skladka = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
-    assert skladka.kwota is None
-    # Suma z nieznanym składnikiem nie jest sumą.
+    assert skladka.kwota == Decimal("432.54")
+    # Suma z nieznanym składnikiem (PIT-36L) nie jest sumą.
     assert wynik.razem is None
     assert wynik.razem_tekst == "—"
 
-    # Pozostałe pozycje liczą się z własnych danych, nie z odmowy PIT.
-    assert _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA).kwota == Decimal("4444.13")
+    # DRA płatnika i składka zdrowotna właściciela dają IX.02 raz, także przy odmowie PIT.
+    dra = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
+    assert dra.kwota == Decimal("4444.13")
+    assert dra.kwota + skladka.kwota == Decimal("4876.67")
     assert _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4).kwota == Decimal("291")
     assert _pozycja(wynik, podatki_wplaty.RODZAJ_VAT).kwota is not None
 

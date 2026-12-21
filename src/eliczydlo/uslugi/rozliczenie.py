@@ -3347,6 +3347,33 @@ def _tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str,
     return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, miesiac=miesiac, nip=nip)
 
 
+def _skladka_zdrowotna_jdg(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzien: date,
+    skladka_pit: Decimal | None,
+    powod_pit: str,
+) -> tuple[Decimal | None, str]:
+    """Kwota składki zdrowotnej właściciela JDG w płatnościach i powód, gdy kwoty nie ma.
+
+    Gdy w miesiącu jest DRA płatnika, kwota idzie z DRA: ta sama składka jest odejmowana od
+    IX.02 (`uslugi.zus.kwota_dra_do_zaplaty`), więc pozycja i DRA sumują się do IX.02 także przy
+    ryczałcie i przy odmowie PIT-36L. Bez DRA kwota to wyliczenie PIT, jak dotąd; bez wyliczenia
+    kwoty nie ma, a powód to odmowa PIT."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    if uslugi_zus.dra_za_okres(conn, okres):
+        try:
+            return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            return None, str(blad)
+    if skladka_pit is None:
+        return None, powod_pit
+    return skladka_pit, ""
+
+
 def _platnosci_miesiaca_jdg(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3357,8 +3384,9 @@ def _platnosci_miesiaca_jdg(
     """Krok 6 JDG: PIT-36L, składka zdrowotna i VAT. Zobowiązania płatnika dokłada
     `_z_platnikiem` w `platnosci_miesiaca`, tu ich nie ma.
 
-    Odmowa wyliczenia PIT (`_dane_pit_lub_powod`) zostaje przy pozycjach PIT-36L i składki
-    zdrowotnej. VAT liczy się z rejestru i profilu, więc nie przepada razem z nimi."""
+    Odmowa wyliczenia PIT (`_dane_pit_lub_powod`) zostaje przy pozycji PIT-36L. Składka zdrowotna
+    płatnika bierze kwotę z DRA (`_skladka_zdrowotna_jdg`), więc odmowa PIT jej nie zabiera. VAT liczy się
+    z rejestru i profilu, więc nie przepada razem z PIT."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
@@ -3415,22 +3443,30 @@ def _platnosci_miesiaca_jdg(
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
-    if wynik is None:
+    skladka_kwota, powod_skladki = _skladka_zdrowotna_jdg(
+        cfg,
+        conn,
+        okres,
+        dzien_wytworzenia,
+        wynik.skladka_zdrowotna if wynik is not None else None,
+        powod_pit,
+    )
+    if skladka_kwota is None:
         skladka = _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_SKLADKA_ZDROWOTNA, "Składka zdrowotna", powod_pit, wplacono_skladka
+            wplaty.RODZAJ_SKLADKA_ZDROWOTNA, "Składka zdrowotna", powod_skladki, wplacono_skladka
         )
     else:
         skladka = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
             nazwa="Składka zdrowotna",
-            kwota_tekst=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+            kwota_tekst=f"{formatuj_kwote(skladka_kwota)} zł",
             termin=termin_pit_zus,
             odbiorca="",
             rachunek="",
             tytul_przelewu=f"Składka zdrowotna {rzymski} {rok}, NIP {nip}",
             zaplacono_tekst=f"{formatuj_kwote(wplacono_skladka)} zł",
-            status=_status_zobowiazania(wynik.skladka_zdrowotna, wplacono_skladka),
-            kwota=wynik.skladka_zdrowotna,
+            status=_status_zobowiazania(skladka_kwota, wplacono_skladka),
+            kwota=skladka_kwota,
             zaplacono=wplacono_skladka,
         )
 
@@ -3465,14 +3501,14 @@ def _platnosci_miesiaca_jdg(
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
-    if wynik is None or kwota_vat is None or kwota_zus is None:
+    if wynik is None or skladka_kwota is None or kwota_vat is None or kwota_zus is None:
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat + kwota_zus
+        razem = wynik.zaliczka_biezaca + skladka_kwota + kwota_vat + kwota_zus
         pozostalo = (
             max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
-            + max(wynik.skladka_zdrowotna - wplacono_skladka, Decimal("0"))
+            + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))
         )

@@ -1309,6 +1309,16 @@ def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
     return kedu_platnika.kwota_do_zaplaty(dane) - _zdrowotna_wlasciciela_w_dra(dane)
 
 
+def skladka_zdrowotna_wlasciciela_w_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
+) -> Decimal:
+    """Składka zdrowotna właściciela JDG-płatnika za `okres` w tej samej kwocie, którą DRA odejmuje od
+    IX.02 (`kwota_dra_do_zaplaty`). Pozycja „Składka zdrowotna” w płatnościach bierze ją stąd, a nie z wyliczenia
+    PIT: przy ryczałcie i przy odmowie PIT-36L wyliczenie kwoty nie daje, a DRA tę składkę już odjęła. Odmowa tą
+    samą drogą co DRA (`NieprawidloweDaneError`, `KonfiguracjaError`)."""
+    return _zdrowotna_wlasciciela_w_dra(_dane_platnika(cfg, conn, okres, dzis))
+
+
 def _zdrowotna_wlasciciela_w_dra(dane: kedu_platnika.DaneDraRca) -> Decimal:
     """Miesięczna składka zdrowotna właściciela JDG w DRA płatnika (VI.02 bez dopłaty rocznej). Dopłata
     roczna z kwietnia zostaje w DRA, bo ZUS ją wpisuje do IX.02. Bez płatnika osoby fizycznej zero."""
