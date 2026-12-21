@@ -151,6 +151,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - KSeF: faktura zastępcza za fakturę offline odrzuconą przez dosyłkę zdejmuje najpierw jej ujęcie w KPiR i rejestrze VAT, więc sprzedaż nie wchodzi do ksiąg dwa razy. Przy zamkniętym miesiącu KPiR albo wysłanym JPK_V7M zastępcza jest odmawiana przed numerem.
 - KSeF: dosyłka offline wysyła fakturę tylko do środowiska, w którym ją wystawiono (migracja 0277). Faktury offline sprzed tej zmiany bez zapisanego środowiska dosyłka odmawia do decyzji właściciela.
 - KSeF: punkt ciągłości pobierania nie wybiega poza okno, którego faktury przeszły; po nieudanym oknie następny pobór nie pomija faktur z przerwy.
+- KSeF, spółka: faktura zastępcza za fakturę offline odrzuconą przez dosyłkę zdejmuje jej dekret storno czerwonym i wiersz rejestru VAT, więc sprzedaż nie wchodzi do ksiąg dwa razy. Odmowa przed numerem przy zamkniętym okresie, rozliczonym rozrachunku, dekrecie pomocniczym ZAL/ROZ albo wysłanym JPK_V7M.
+- KSeF: dosyłka zapisuje kolumnę 3 KPiR, eksport i PDF każdej przyjętej faktury od razu po niej. Błąd przy kolejnej fakturze partii nie gubi uzupełnień poprzednich.
+- KSeF: wniosek o certyfikat na serwerze, gdzie sekrety są w systemd-credentials (tylko do odczytu), jest odmawiany przed połączeniem z KSeF, z podaniem, gdzie go złożyć.
+- e-Deklaracje na serwerze: bramka testowa jest na liście hostów proxy, więc wysyłka zeznania do bramki testowej i sprawdzenie statusu nie są blokowane przez proxy.
 
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
