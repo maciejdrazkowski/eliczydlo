@@ -664,6 +664,34 @@ def test_dwa_rozne_pesele_to_dwoje_dzieci_bez_progu():
     assert ulga.przysluguje_podatnik == Decimal("2224.08")
 
 
+def test_dwa_rozne_pesele_w_bazie_to_dwa_dzieci(conn: sqlite3.Connection):
+    # To samo imię, nazwisko i data urodzenia, ale dwa różne PESEL-e: w bazie to dwa dzieci, każde z własnym
+    # wpisem i kolejnością. Program nie zgaduje literówki w PESEL-u i nie odmawia, tylko liczy dwoje dzieci.
+    for pesel in (_PESEL_PIERWSZEGO, _PESEL_DRUGIEGO):
+        pit36_ulgi.dodaj_dziecko(
+            conn,
+            ROK,
+            imie="Jan",
+            nazwisko="Testowy",
+            data_urodzenia="2015-05-01",
+            pesel=pesel,
+            miesiace=12,
+            odlicza=pit36_ulgi.ODLICZA_PODATNIK,
+        )
+
+    ulgi = pit36_ulgi.wczytaj(conn, ROK)
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        ulgi.dzieci,
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("150000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert len(ulga.dzieci) == 2
+    assert ulga.przysluguje_podatnik == Decimal("2224.08")
+
+
 def test_wpis_bez_peselu_pasujacy_do_dwojga_dzieci_odmawia():
     # Wpis bez PESEL-u o tym samym imieniu, nazwisku i dacie co dwoje dzieci z różnymi PESEL-ami: nie wiadomo, którego dotyczy.
     dzieci = (
