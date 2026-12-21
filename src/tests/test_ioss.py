@@ -76,6 +76,10 @@ def _zgloszenie(conn, data: date = date(2026, 12, 1)) -> None:
     )
 
 
+def _kurs_ebc_dnia(conn, dzien: date, kurs: str) -> None:
+    uslugi_oss.ustaw_kurs_ebc(conn, kontekst=_kontekst(), dzien=dzien, kurs_pln=kurs, zrodlo="test: EBC")
+
+
 def _kurs_pazdziernika(conn, kurs: str = "4,20") -> None:
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2026, 10, 1), kurs_pln=kurs, zrodlo="test: EBC"
@@ -625,9 +629,10 @@ def test_deklaracja_ioss_sumuje_zestawienie_z_faktura(cfg_i_baza):
     assert dekl.kurs_pln is None
 
 
-def test_zestawienie_w_zlotych_przelicza_kursem_z_wpisu(cfg_i_baza):
+def test_zestawienie_w_zlotych_przelicza_kursem_z_ebc_i_wpisu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
+    _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,25")
     _zestawienie(conn, netto="1000.00", waluta="PLN", kurs="4,25")
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     # 1000 zł / 4,25 = 235,294117… euro, VAT 19 % = 44,705882… euro; zaokrąglenie raz na grupę.
@@ -635,13 +640,25 @@ def test_zestawienie_w_zlotych_przelicza_kursem_z_wpisu(cfg_i_baza):
     assert dekl.kurs_pln == Decimal("4.25")
 
 
+def test_zestawienie_w_zlotych_bez_kursu_ebc_w_tabeli_to_odmowa(cfg_i_baza):
+    # Brak kursu EBC nie wolno pominąć po cichu: wpis w złotych bez porownania z EBC to widoczna odmowa.
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _zestawienie(conn, netto="1000.00", waluta="PLN", kurs="4,25")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    assert blad.value.kod == "oss.brak_kursu_ebc"
+    assert "2027-03-31" in str(blad.value)
+    # Kurs EBC z dnia następnego (art. 138g ust. 7) wystarcza, a deklaracja liczy się z kursu wpisu.
+    _kurs_ebc_dnia(conn, date(2027, 4, 1), "4,25")
+    assert uslugi_oss.deklaracja_ioss(conn, 2027, 3).kurs_pln == Decimal("4.25")
+
+
 def test_kurs_wpisow_zgodny_z_ebc_z_konca_miesiaca(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     _zestawienie(conn, netto="1000.00", waluta="PLN", kurs="4,25")
-    uslugi_oss.ustaw_kurs_ebc(
-        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln="4,30", zrodlo="test: EBC"
-    )
+    _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,30")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "ioss.kurs_nie_zgadza_sie_z_ebc"

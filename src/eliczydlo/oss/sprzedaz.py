@@ -562,11 +562,9 @@ def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> Deklara
             "(`oss ioss-brak-sprzedazy`). Program nie składa deklaracji zerowej bez jednego z nich.",
             kod="ioss.brak_zestawienia",
         )
-    kurs_faktur = (
-        kurs_ebc_na_koniec(conn, koniec) if any(waluta == "PLN" for waluta, *_ in faktury) else None
-    )
+    # Faktura w złotych nie niesie kursu wpisu: jej kurs to kurs EBC, sprawdzany w `_kurs_miesiaca`.
     pozycje: list[tuple[str, str, str, str, Decimal | None]] = [
-        (waluta, kraj, stawka, netto, kurs_faktur) for waluta, kraj, stawka, netto in faktury
+        (waluta, kraj, stawka, netto, None) for waluta, kraj, stawka, netto in faktury
     ]
     pozycje += [
         (wpis.waluta, wpis.kraj, str(wpis.stawka_panstwa), str(wpis.netto), wpis.kurs_pln)
@@ -589,8 +587,10 @@ def _kurs_miesiaca(
     koniec: date,
     pozycje: list[tuple[str, str, str, str, Decimal | None]],
 ) -> Decimal | None:
-    """Jeden kurs złotego do euro za miesiąc. Różne kursy w jednej deklaracji to odmowa, a kurs z wpisów
-    musi zgadzać się z kursem EBC, jeśli program go ma (art. 138g ust. 7 ustawy o VAT)."""
+    """Jeden kurs złotego do euro za miesiąc (art. 138g ust. 7 ustawy o VAT). Różne kursy w jednej deklaracji
+    to odmowa. Gdy w miesiącu są pozycje w złotych, kurs musi zgadzać się z kursem EBC z ostatniego dnia
+    miesiąca (albo dnia następnego); brak kursu EBC w tabeli to odmowa `oss.brak_kursu_ebc`, nie pominięcie
+    porównania."""
     kursy = {kurs for waluta, _kraj, _stawka, _netto, kurs in pozycje if waluta == "PLN" and kurs is not None}
     if len(kursy) > 1:
         raise OssError(
@@ -599,19 +599,16 @@ def _kurs_miesiaca(
             "miesiąca (art. 138g ust. 7): popraw wpisy.",
             kod="ioss.kurs_niespojny",
         )
-    if not kursy:
+    if not any(waluta == "PLN" for waluta, *_ in pozycje):
         return None
-    (kurs,) = kursy
-    ebc = _kurs_ebc_z_dnia(conn, koniec)
-    if ebc is None:
-        ebc = _kurs_ebc_z_dnia(conn, koniec + timedelta(days=1))
-    if ebc is not None and ebc != kurs:
+    ebc = kurs_ebc_na_koniec(conn, koniec)
+    if kursy and kursy != {ebc}:
         raise OssError(
-            f"Kurs {kurs} zł za euro we wpisach IOSS nie zgadza się z kursem EBC {ebc} zapisanym "
-            f"w programie dla {koniec.isoformat()} (lub dnia następnego). Popraw wpis albo tabelę kursów.",
+            f"Kurs {', '.join(sorted(str(k) for k in kursy))} zł za euro we wpisach IOSS nie zgadza się "
+            f"z kursem EBC {ebc} z ostatniego dnia miesiąca albo z dnia następnego. Popraw wpis albo tabelę kursów.",
             kod="ioss.kurs_nie_zgadza_sie_z_ebc",
         )
-    return kurs
+    return ebc
 
 
 def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[WpisEwidencjiIoss, ...]:
