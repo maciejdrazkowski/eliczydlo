@@ -5,6 +5,9 @@
 --    CHECK (1-30) odrzucał taki zasiłek wyjątkiem sqlite3.IntegrityError. SQLite nie zmienia CHECK
 --    przez ALTER, więc tabela jest przebudowywana (ta sama procedura co w migracjach 0095-0101).
 --    Kolumny z migracji 0091-0101 i 0236 zostają bez zmian.
+--
+-- 2. Faktura VAT RR (`faktura_rr`) dostaje klasę lub jakość produktu, obowiązkowy element z art. 116
+--    ust. 2 pkt 6 ustawy o VAT. Wiersze sprzed migracji mają NULL: program nie zgaduje klasy.
 
 BEGIN;
 
@@ -97,5 +100,8 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
+
+ALTER TABLE faktura_rr ADD COLUMN klasa_jakosc TEXT
+    CHECK (klasa_jakosc IS NULL OR length(trim(klasa_jakosc)) > 0);
 
 COMMIT;

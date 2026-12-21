@@ -76,6 +76,7 @@ class WystawRRDialog(QDialog):
         self._data_nabycia = PoleDatyBezWartosciPoczatkowej()
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._produkt = QLineEdit()
+        self._klasa_jakosc = QLineEdit()
         self._jednostka = QLineEdit("t")
         self._ilosc = QLineEdit()
         self._cena = QLineEdit()
@@ -86,6 +87,7 @@ class WystawRRDialog(QDialog):
         formularz.addRow("Dzień nabycia:", self._data_nabycia)
         formularz.addRow("Data wystawienia (najpóźniej 7. dnia):", self._data_wystawienia)
         formularz.addRow("Produkt rolny:", self._produkt)
+        formularz.addRow("Klasa lub jakość produktu:", self._klasa_jakosc)
         formularz.addRow("Jednostka miary:", self._jednostka)
         formularz.addRow("Ilość:", self._ilosc)
         formularz.addRow("Cena jednostkowa netto (bez zwrotu):", self._cena)
@@ -105,6 +107,7 @@ class WystawRRDialog(QDialog):
             "data_nabycia": self._data_nabycia.wartosc,
             "data_wystawienia": self._data_wystawienia.wartosc,
             "produkt": self._produkt.text(),
+            "klasa_jakosc": self._klasa_jakosc.text(),
             "jednostka": self._jednostka.text(),
             "ilosc": self._ilosc.text(),
             "cena": self._cena.text(),

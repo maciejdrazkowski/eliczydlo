@@ -11039,6 +11039,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     data_nabycia=data_nabycia,
                     data_wystawienia=data_wystawienia,
                     produkt=args.produkt,
+                    klasa_jakosc=args.klasa_jakosc,
                     jednostka=args.jednostka,
                     ilosc=args.ilosc,
                     cena=args.cena,
@@ -19395,6 +19396,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-wystawienia", default=None, metavar="YYYY-MM-DD", help="data wystawienia (domyślnie dzień nabycia)"
     )
     rr_wystaw.add_argument("--produkt", required=True, help="nazwa produktu rolnego, np. pszenica konsumpcyjna")
+    rr_wystaw.add_argument(
+        "--klasa-jakosc", required=True, help="klasa albo jakość produktu, np. klasa I albo II gatunek"
+    )
     rr_wystaw.add_argument("--jednostka", required=True, help="jednostka miary, np. t albo kg")
     rr_wystaw.add_argument("--ilosc", required=True, help="ilość, np. 10 albo 10,5")
     rr_wystaw.add_argument("--cena", required=True, help="cena jednostkowa netto bez zwrotu, np. 1000,00")

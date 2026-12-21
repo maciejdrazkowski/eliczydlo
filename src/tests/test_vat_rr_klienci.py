@@ -71,7 +71,8 @@ def _rolnik_cli(sciezka, *, rachunek: str | None = RACHUNEK_ROLNIKA) -> int:
 def _wystaw_cli(sciezka, rolnik_id: int, data: str = "2027-04-15") -> int:
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", data,
-        "--produkt", "Pszenica konsumpcyjna", "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00",
+        "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t", "--ilosc", "10",
+        "--cena", "1000,00",
     ) == 0
     baza = _baza(sciezka)
     try:
@@ -148,7 +149,7 @@ def test_cli_wystawienie_po_7_dniu_zwraca_blad(sciezka, capsys):
     rolnik_id = _rolnik_cli(sciezka)
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2027-04-15",
-        "--data-wystawienia", "2027-04-23", "--produkt", "Pszenica", "--jednostka", "t",
+        "--data-wystawienia", "2027-04-23", "--produkt", "Pszenica", "--klasa-jakosc", "klasa I", "--jednostka", "t",
         "--ilosc", "10", "--cena", "1000,00",
     ) == 1
     assert "7. dnia" in capsys.readouterr().out
@@ -197,6 +198,7 @@ def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
             data_nabycia=date(2027, 4, 15),
             data_wystawienia=date(2027, 4, 15),
             produkt="Pszenica",
+            klasa_jakosc="klasa I",
             jednostka="t",
             ilosc="10",
             cena="1000,00",
@@ -244,6 +246,7 @@ def test_adapter_zaplaty_bez_tytulu_zwrot_w_kpir(sciezka):
             data_nabycia=date(2027, 4, 15),
             data_wystawienia=date(2027, 4, 15),
             produkt="Pszenica",
+            klasa_jakosc="klasa I",
             jednostka="t",
             ilosc="10",
             cena="1000,00",

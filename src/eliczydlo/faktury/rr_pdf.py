@@ -43,6 +43,8 @@ class DaneRR:
     dostawca_adres: str
     dostawca_identyfikator: str
     produkt: str
+    #: Klasa albo jakość produktu (art. 116 ust. 2 pkt 6). `None` dla faktur wystawionych przed tym polem.
+    klasa_jakosc: str | None
     jednostka: str
     ilosc: str
     cena_jednostkowa: str
@@ -69,6 +71,7 @@ def _styl(nazwa: str, czcionka: str, wyrownanie: int, rozmiar: float = 9.5) -> P
 def _tabela(dane: DaneRR, style: dict[str, ParagraphStyle]) -> Table:
     naglowki = (
         "Nazwa produktu",
+        "Klasa lub jakość",
         "Jm.",
         "Ilość",
         "Cena jedn. bez zwrotu",
@@ -79,6 +82,7 @@ def _tabela(dane: DaneRR, style: dict[str, ParagraphStyle]) -> Table:
     )
     wiersz = (
         dane.produkt,
+        dane.klasa_jakosc or "",
         dane.jednostka,
         dane.ilosc,
         dane.cena_jednostkowa,
@@ -89,7 +93,7 @@ def _tabela(dane: DaneRR, style: dict[str, ParagraphStyle]) -> Table:
     )
     komorki = [[Paragraph(escape(t), style["gruba"]) for t in naglowki]]
     komorki.append([Paragraph(escape(t), style["zwykla"]) for t in wiersz])
-    stol = Table(komorki, colWidths=[38 * mm, 12 * mm, 14 * mm, 22 * mm, 20 * mm, 18 * mm, 20 * mm, 22 * mm])
+    stol = Table(komorki, colWidths=[30 * mm, 16 * mm, 10 * mm, 14 * mm, 20 * mm, 18 * mm, 16 * mm, 20 * mm, 22 * mm])
     stol.setStyle(
         TableStyle(
             [
