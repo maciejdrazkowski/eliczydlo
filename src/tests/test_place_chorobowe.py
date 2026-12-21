@@ -206,6 +206,7 @@ def test_limit_roku_liczy_dni_juz_wpisane_w_roku(tmp_path, conn, kontekst):
         okres_do=date(2026, 1, 30),
         liczba_dni=30,
         kwota=D("4800.00"),
+        podstawa_wymiaru=D("4314.50"),
     )
 
     wynik = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-05")
@@ -224,10 +225,12 @@ def test_wyczerpany_limit_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     lista_plac.wstaw_nieobecnosc(
         conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
         okres_od=date(2026, 1, 1), okres_do=date(2026, 1, 31), liczba_dni=31, kwota=D("4960.00"),
+        podstawa_wymiaru=D("4314.50"),
     )
     lista_plac.wstaw_nieobecnosc(
         conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
         okres_od=date(2026, 2, 1), okres_do=date(2026, 2, 2), liczba_dni=2, kwota=D("320.00"),
+        podstawa_wymiaru=D("4314.50"),
     )
 
     with pytest.raises(NieprawidloweDaneError, match="Limit 33"):

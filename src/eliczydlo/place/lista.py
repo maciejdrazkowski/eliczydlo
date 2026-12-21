@@ -518,11 +518,12 @@ def wstaw_nieobecnosc(
     okres_do: date,
     liczba_dni: int,
     kwota: Decimal,
+    podstawa_wymiaru: Decimal,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_listy_plac (lista_plac_id, umowa_placowa_id, "
-        "kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, podstawa_wymiaru) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -531,6 +532,7 @@ def wstaw_nieobecnosc(
             okres_do.isoformat(),
             liczba_dni,
             str(kwota),
+            str(podstawa_wymiaru),
         ),
     )
     return wymagany_lastrowid(kursor)

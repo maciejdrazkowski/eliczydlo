@@ -876,6 +876,68 @@ def test_311_wyrownanie_odmawia_gdy_w_pierwszym_roku_bylo_319(tmp_path, conn, ko
     assert _liczba_zasilkow(conn) == 1
 
 
+def test_313_kontynuacja_niezdolnosci_dziedziczy_podstawe_art_43(tmp_path, conn, kontekst):
+    # Art. 36 ust. 1 i art. 43: podstawa 4314,50 (12 list po 5000,00 brutto, okno przed listopadem 2026) jest przyjęta
+    # przy powstaniu niezdolności. Przerwa 0 dni: grudzień dziedziczy 4314,50 i nie liczy nowej z okna bez listopada 2026,
+    # którego lista nie ma. Ręcznie: 4314,50 × 10 × 0,80 / 30 = 1150,53; 4314,50 × 19 × 0,80 / 30 = 2186,01;
+    # 4314,50 × 31 × 0,80 / 30 = 3566,65.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-11")
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-12", okres_do_tekst="2026-11-30")
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0], miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
+        ),
+    )
+    assert conn.execute(
+        "SELECT miesiac_naleznosci, liczba_dni, kwota, podstawa_wymiaru FROM nieobecnosc_zus_rsa ORDER BY id"
+    ).fetchall() == [("2026-11", 10, "1150.53", "4314.50"), ("2026-11", 19, "2186.01", "4314.50"), ("2026-12", 31, "3566.65", "4314.50")]
+
+
+def test_313_przerwa_na_granicy_miesiaca_odmawia_art_43(tmp_path, conn, kontekst):
+    # Przerwa 30 dni (11.11 → 12.12) mieści się w 28-31 dniach: czy jest krótsza niż miesiąc, zależy od miesiąca,
+    # więc program odmawia zamiast zgadywać podstawę.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-11")
+    )
+    with pytest.raises(NieprawidloweDaneError, match="art. 43"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0], miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-12", okres_do_tekst="2026-12-31"
+            ),
+        )
+    assert _liczba_zasilkow(conn) == 1
+
+
+def test_313_kontynuacja_bez_zapisanej_podstawy_odmawia(tmp_path, conn, kontekst):
+    # Wpis sprzed 0267 nie ma podstawy. Program nie zgaduje, że kontynuacja ma tę samą podstawę: odmowa.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, "
+        "liczba_dni, kwota, przyczyna_100) VALUES (?, '2026-11', '313', '2026-11-02', '2026-11-11', 10, '1150.53', 'brak')",
+        (umowy[0],),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="podstawa nie jest zapisana"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-12", okres_do_tekst="2026-11-30")
+        )
+    assert _liczba_zasilkow(conn) == 1
+
+
 def test_313_przyczyna_brak_80_procent(tmp_path, conn, kontekst):
     # 4314,50 × 10 × 0,80 / 30 = 1150,5333 → 1150,53.
     cfg = _cfg(tmp_path)

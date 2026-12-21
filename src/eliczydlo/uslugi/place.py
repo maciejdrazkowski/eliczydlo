@@ -2433,6 +2433,60 @@ def _podstawa_zasilku(
     )
 
 
+#: Przerwa między niezdolnościami, przy której podstawa się przenosi (art. 43 ustawy zasiłkowej, „krótsza niż miesiąc
+#: kalendarzowy”). Przerwa do 27 dni jest na pewno krótsza od każdego miesiąca, ponad 31 dni na pewno dłuższa. Przerwa
+#: 28-31 dni zależy od tego, który miesiąc się liczy: program nie rozstrzyga tego sam i odmawia.
+_PRZERWA_KROTSZA_NA_PEWNO_DNI = 27
+_PRZERWA_DLUZSZA_NA_PEWNO_DNI = 31
+
+
+def _przeniesiona_podstawa(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> Decimal | None:
+    """Podstawa z poprzedniej niezdolności tej umowy, jeśli `okres_od` jest jej kontynuacją (art. 43).
+
+    Szuka ostatniej nieobecności (zasiłek ZUS albo wynagrodzenie na liście) kończącej się przed `okres_od`. Gdy
+    przerwa jest krótsza niż miesiąc, zwraca jej zapisaną podstawę, żeby nie liczyć nowej z 12 miesięcy. Brak
+    poprzedniej albo przerwa dłuższa niż miesiąc to `None`: nowa podstawa. Kontynuacja bez zapisanej podstawy
+    (wpis sprzed migracji 0267 albo zasiłek wypłacony przez ZUS) to odmowa, bo program nie zgaduje."""
+    wiersz = conn.execute(
+        "SELECT okres_do, podstawa FROM ("
+        "SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? "
+        "UNION ALL "
+        "SELECT okres_do, podstawa_wymiaru FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ?"
+        ") WHERE okres_do < ? ORDER BY okres_do DESC LIMIT 1",
+        (umowa_id, umowa_id, okres_od.isoformat()),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    przerwa = (okres_od - date.fromisoformat(wiersz[0])).days - 1
+    if przerwa > _PRZERWA_DLUZSZA_NA_PEWNO_DNI:
+        return None
+    if przerwa > _PRZERWA_KROTSZA_NA_PEWNO_DNI:
+        raise NieprawidloweDaneError(
+            f"Przerwa {przerwa} dni między niezdolnościami (do {wiersz[0]}) jest na granicy miesiąca kalendarzowego "
+            "(art. 43 ustawy zasiłkowej): program nie rozstrzyga, czy jest krótsza niż miesiąc. Odmowa, bez zgadywania.",
+            kod="place.zasilek",
+        )
+    if wiersz[1] is None:
+        raise NieprawidloweDaneError(
+            f"Niezdolność od {okres_od.isoformat()} jest kontynuacją niezdolności zakończonej {wiersz[0]}, której podstawa "
+            "nie jest zapisana (wpis sprzed poprawki albo zasiłek wypłacany przez ZUS). Program nie zgaduje podstawy.",
+            kod="place.zasilek",
+        )
+    return Decimal(wiersz[1])
+
+
+def _podstawa_nieobecnosci(
+    conn: sqlite3.Connection, umowa_id: int, okres_od: date, czas_pracy_tekst: str | None
+) -> Decimal:
+    """Podstawa wymiaru dla nowej niezdolności: przeniesiona w łańcuchu (art. 43), a w pozostałych przypadkach
+    z 12 miesięcy przed miesiącem jej powstania (art. 36 ust. 1), nie przed miesiącem należności."""
+    przeniesiona = _przeniesiona_podstawa(conn, umowa_id, okres_od)
+    if przeniesiona is not None:
+        return przeniesiona
+    miesiac_powstania = f"{okres_od.year:04d}-{okres_od.month:02d}"
+    return _podstawa_zasilku(conn, umowa_id, miesiac_powstania, okres_od, czas_pracy_tekst)
+
+
 def _pobiera_wynagrodzenie(cfg: Konfiguracja, jawnie: bool | None) -> bool:
     """Przełącznik „ppłatnik pobiera wynagrodzenie” (art. 3 ust. 2 u.s.u.s.): jawna wartość wołającego
     albo domyślna z `[zus] platnik_pobiera_wynagrodzenie`. Brak klucza to odmowa z jego nazwą (reguła 5)."""
@@ -2581,11 +2635,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     kwota: Decimal | None = None
     podwyzszenie_art_31: Decimal | None = None
     wyrownanie_kwota: Decimal | None = None
+    podstawa: Decimal | None = None
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(
             okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
         )
-        podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od, czas_pracy_tekst)
+        podstawa = _podstawa_nieobecnosci(conn, umowa_id, okres_od, czas_pracy_tekst)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             kwota = place_zasilki.kwota_macierzynskiego(
                 podstawa, liczba_dni, kod_swiadczenia, wariant_wniosku, pola_macierzynskiego, na_dzien=okres_od
@@ -2666,6 +2721,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
             kwota_zasilku_bezrobotnego=kwota_bezrobotnego,
             przyczyna_100=przyczyna_100,
+            podstawa_wymiaru=podstawa,
             dni_czesci_drugiego_rodzica=pola_macierzynskiego.dni_czesci_drugiego_rodzica,
             wymiar_pracy=pola_macierzynskiego.wymiar_pracy,
             nie_wykorzystano_urlopu_rodzicielskiego=pola_macierzynskiego.nie_wykorzystano_urlopu_rodzicielskiego,
@@ -3334,7 +3390,7 @@ def dodaj_nieobecnosc_listy_plac(
             f"({wykorzystane} dni na listach). Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
             kod="place.nieobecnosci",
         )
-    podstawa = _podstawa_zasilku(conn, umowa_id, lista.miesiac_naleznosci, okres_od, czas_pracy_tekst)
+    podstawa = _podstawa_nieobecnosci(conn, umowa_id, okres_od, czas_pracy_tekst)
     kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa, na_dzien=okres_od)
     okres_do_platnika = okres_od + timedelta(days=dni_platnika - 1)
     with operacja(conn, kontekst), transakcja(conn):
@@ -3347,6 +3403,7 @@ def dodaj_nieobecnosc_listy_plac(
             okres_do=okres_do_platnika,
             liczba_dni=dni_platnika,
             kwota=kwota,
+            podstawa_wymiaru=podstawa,
         )
         dziennik.zapisz(
             conn,
