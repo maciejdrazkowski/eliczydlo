@@ -280,8 +280,13 @@ def test_pozyczka_wspolnika_w_jdg_to_odmowa(jdg):
     assert _liczba(conn) == 0
 
 
-def test_pozyczkodawcy_dla_podmiotu_maja_wspolnika_tylko_w_spolce_cywilnej(jdg, spolka_cywilna):
+def test_pozyczkodawcy_dla_jdg_nie_ma_wspolnika(jdg):
     assert tuple(uslugi_czynnosci.pozyczkodawcy_dla(jdg[0])) == ("inny", "i_grupa")
+
+
+def test_pozyczkodawcy_dla_spolki_cywilnej_maja_wspolnika(spolka_cywilna):
+    """Dwa podmioty w jednym teście nie są możliwe: zakładanie używa stałego NIP testowego i rejestr
+    odmawia drugiego podmiotu o tym samym NIP."""
     assert tuple(uslugi_czynnosci.pozyczkodawcy_dla(spolka_cywilna[0])) == ("inny", "i_grupa", "wspolnik")
 
 
