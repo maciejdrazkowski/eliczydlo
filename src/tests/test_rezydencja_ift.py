@@ -488,3 +488,123 @@ def test_zlecenie_nierezydenta_nie_idzie_do_pit11_ani_pit8ar(spolka):
 
     _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=osoba)
     assert len(place_pit11.pozycje_zatwierdzone_roku(conn, 2026)) == 1
+
+
+#: Drugi fikcyjny PESEL o poprawnej sumie kontrolnej (ta sama reguła co `_pesel_nr` w innych testach).
+PESEL_DRUGI = "03010100108"
+
+
+def _druga_osoba(cfg, conn, *, imie: str, nazwisko: str) -> int:
+    """Osoba z kartoteki o innym PESEL-u i zadanym imieniu i nazwisku; zwraca jej numer osoby."""
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa", nip=NIP_TESTOWY_SPOLKA),
+        imie=imie,
+        nazwisko=nazwisko,
+        pesel=PESEL_DRUGI,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=False,
+    )
+    return _osoba_umowy(conn, umowa_id)
+
+
+def test_numer_innej_osoby_odmawia_bo_nazwa_sie_nie_zgadza(spolka):
+    """Numer z `place umowa lista` to numer umowy, a numer osoby to inny numer. Gdy wybrany numer należy do innej
+    osoby, zapis odmawia: wypłaty nie trafiają do cudzej rezydencji. Nazwa w odwrotnej kolejności to ta sama osoba."""
+    cfg, conn = spolka
+    osoba = _osoba_umowy(conn, _umowa_dzielo(cfg, conn))
+    inna = _druga_osoba(cfg, conn, imie="Jan", nazwisko="Kowalski")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=inna)
+    assert blad.value.kod == "rezydencja.ubezpieczony_nazwa"
+    assert conn.execute("SELECT count(*) FROM rezydencja_odbiorcy").fetchone()[0] == 0
+
+    zapisana = _ustaw(cfg, conn, odbiorca="Testova Ludmila", kraj="CZ", ubezpieczony_id=osoba)
+    assert zapisana.ubezpieczony_id == osoba
+
+
+def test_dwie_osoby_o_tej_samej_nazwie_nie_nadpisuja_sobie_wpisu(spolka):
+    """Dwie osoby z kartoteki o nazwisku Ludmila Testova: drugi zapis z jej numerem nie zmienia kraju pierwszej."""
+    cfg, conn = spolka
+    pierwsza = _osoba_umowy(conn, _umowa_dzielo(cfg, conn))
+    druga = _druga_osoba(cfg, conn, imie="Ludmila", nazwisko="Testova")
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=pierwsza)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="DE", ubezpieczony_id=druga)
+    assert blad.value.kod == "rezydencja.ubezpieczony_inny"
+    assert uslugi_rezydencja.dla_ubezpieczonego(conn, pierwsza).kraj == "CZ"
+    assert uslugi_rezydencja.dla_ubezpieczonego(conn, druga) is None
+
+
+def test_przypiecie_do_wpisu_bez_powiazania_nie_zmienia_jego_danych(spolka):
+    """Wpis po nazwie (np. wspólnika) z krajem DE. Przypięcie zlecenia o tej nazwie z krajem PL zmieniłoby
+    rezydencję wspólnika, więc odmowa; z tymi samymi danymi przypięcie przechodzi."""
+    cfg, conn = spolka
+    osoba = _osoba_umowy(conn, _umowa_dzielo(cfg, conn))
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="DE")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=osoba)
+    assert blad.value.kod == "rezydencja.ubezpieczony_nadpisanie"
+    assert uslugi_rezydencja.dla_odbiorcy(conn, "Ludmila Testova").kraj == "DE"
+
+    zapisana = _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="DE", ubezpieczony_id=osoba)
+    assert zapisana.ubezpieczony_id == osoba
+
+
+def test_odlacz_zdejmuje_powiazanie_jawnie(spolka):
+    """Powiązanie zostaje, gdy kolejny wpis go nie podaje. Zdjęcie idzie tylko przez `odlacz`, a numer i zdjęcie naraz
+    to odmowa. Przy zdjętym powiązaniu wypłaty z umowy znów są bez rezydencji."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+    assert _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ").ubezpieczony_id == osoba
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba, odlacz=True)
+    assert blad.value.kod == "rezydencja.ubezpieczony_odlacz"
+
+    zdjeta = _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", odlacz=True)
+    assert zdjeta.ubezpieczony_id is None
+    assert uslugi_rezydencja.dla_ubezpieczonego(conn, osoba) is None
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [w.rodzaj for w in zestawienie.bez_rezydencji] == ["dzielo"]
+
+
+def test_wyplata_z_umowy_po_samej_nazwie_zostaje_pytaniem_w_skrzynce(spolka):
+    """Skrzynka mówi o wypłatach z umów osobno i każe podać numer osoby. Wpis po samej nazwie nie łączy wypłaty z
+    umową: pytanie zostaje. Z numerem pytanie znika."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [w.rodzaj for w in zestawienie.bez_rezydencji] == ["dzielo"]
+    assert f"osoba nr {osoba}" in uslugi_ift.linie_zestawienia(zestawienie)[-1]
+    pozycja = [
+        p
+        for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+        if p.identyfikator == "placowe:ift1r:2026:bez-rezydencji"
+    ]
+    assert len(pozycja) == 1
+    assert "wypłat z umów" in pozycja[0].zdanie and "wspólników" not in pozycja[0].zdanie
+    assert "--ubezpieczony" in pozycja[0].zdanie and "sama nazwa nie łączy" in pozycja[0].zdanie
+
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+    pozostale = [
+        p
+        for p in uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+        if p.identyfikator == "placowe:ift1r:2026:bez-rezydencji"
+    ]
+    assert pozostale == []

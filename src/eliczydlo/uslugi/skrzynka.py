@@ -2181,15 +2181,30 @@ def _pozycja_ift_bez_rezydencji(
     wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
 ) -> PozycjaSkrzynki:
     kwota, _pit = _kwoty_wyplat(wyplaty)
+    wspolnicy = [w for w in wyplaty if w.rodzaj not in uslugi_ift.RODZAJE_CYWILNE]
+    z_umow = [w for w in wyplaty if w.rodzaj in uslugi_ift.RODZAJE_CYWILNE]
+    czesci = []
+    if wspolnicy:
+        czesci.append(f"{len(wspolnicy)} wypłat wspólników")
+    if z_umow:
+        czesci.append(f"{len(z_umow)} wypłat z umów zlecenia albo dzieła")
+    wskazowki = []
+    if wspolnicy:
+        wskazowki.append("Wspólnika wpisz nazwą i krajem (`place rezydencja ustaw`).")
+    if z_umow:
+        wskazowki.append(
+            "Osobę z umowy wpisz razem z jej numerem z `place umowa lista` („osoba nr N”, `--ubezpieczony N`): "
+            "sama nazwa nie łączy wypłaty z umową."
+        )
     return PozycjaSkrzynki(
         identyfikator=f"placowe:ift1r:{rok}:bez-rezydencji",
         kategoria="Do decyzji",
         waga="Wysoki",
         tytul=f"IFT za {rok}: wypłaty bez wpisanej rezydencji odbiorcy",
         zdanie=(
-            f"W {rok} r. było {len(wyplaty)} wypłat wspólników bez wpisanej rezydencji na łączną kwotę {kwota} zł. "
-            "Wpisz rezydencję każdego odbiorcy (`place rezydencja ustaw`): bez tego nie wiadomo, czy trzeba "
-            "złożyć IFT-1R albo IFT-2R, a program nie zgaduje."
+            f"W {rok} r. było {' i '.join(czesci)} bez wpisanej rezydencji na łączną kwotę {kwota} zł. "
+            + " ".join(wskazowki)
+            + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje."
         ),
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),

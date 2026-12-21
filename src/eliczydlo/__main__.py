@@ -12307,7 +12307,7 @@ def _polecenie_place_umowa_lista(args: argparse.Namespace) -> int:
         kod = u.kod_tytulu or "bez kodu"
         zakres = ", ".join(u.zakres) or "brak"
         print(
-            f"#{u.id}  {u.rodzaj}  {u.nazwisko} {u.imie}  PESEL {u.pesel_zamaskowany}  "
+            f"#{u.id}  osoba nr {u.ubezpieczony_id}  {u.rodzaj}  {u.nazwisko} {u.imie}  PESEL {u.pesel_zamaskowany}  "
             f"od {u.obowiazuje_od.isoformat()} do {do}  kod {kod}  KUP {u.kup}  "
             f"PIT-2 {'tak' if u.pit2 else 'nie'}  PPK {u.ppk}  składki: {zakres}"
         )
@@ -13303,13 +13303,20 @@ def _polecenie_place_rezydencja_ustaw(args: argparse.Namespace) -> int:
             cert_data=args.certyfikat_data,
             cert_wazny_do=args.certyfikat_wazny_do,
             ubezpieczony_id=args.ubezpieczony,
+            odlacz=args.odlacz,
+        )
+        nazwa = None if rezydencja.ubezpieczony_id is None else uslugi_rezydencja.nazwa_powiazanej(
+            conn, rezydencja.ubezpieczony_id
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    powiazanie = "" if rezydencja.ubezpieczony_id is None else f", osoba z kartoteki nr {rezydencja.ubezpieczony_id}"
+    if rezydencja.ubezpieczony_id is None:
+        powiazanie = ", bez powiązania z kartoteką płacową"
+    else:
+        powiazanie = f", powiązana z osobą nr {rezydencja.ubezpieczony_id} ({nazwa})"
     print(
         f"Rezydencja odbiorcy {rezydencja.odbiorca} zapisana: osoba {rezydencja.osoba}, kraj {rezydencja.kraj}, "
         f"{uslugi_rezydencja.opis_certyfikatu(rezydencja)}{powiazanie}."
@@ -18953,8 +18960,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_rezydencja_ustaw.add_argument(
         "--ubezpieczony",
         type=int,
-        metavar="ID",
-        help="numer osoby z kartoteki płacowej, której wypłaty idą z umowy zlecenia albo dzieła",
+        metavar="NR",
+        help=(
+            "numer osoby z kartoteki płacowej („osoba nr N” w `place umowa lista`, a nie numer umowy); "
+            "nazwa odbiorcy musi być nazwiskiem tej osoby"
+        ),
+    )
+    place_rezydencja_ustaw.add_argument(
+        "--odlacz",
+        action="store_true",
+        help="zdejmij powiązanie z osobą z kartoteki płacowej",
     )
     place_rezydencja_sub.add_parser("lista", help="rezydencje wpisane dla odbiorców wypłat")
     place_pit4r_parser = place_sub.add_parser(

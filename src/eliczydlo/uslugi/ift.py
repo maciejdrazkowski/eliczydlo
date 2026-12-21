@@ -24,7 +24,7 @@ from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 #: Rodzaje wypłat z umów cywilnoprawnych w zestawieniu (kolumna „rodzaj”).
 RODZAJ_ZLECENIE = "zlecenie"
 RODZAJ_DZIELO = "dzielo"
-_RODZAJE_CYWILNE = (RODZAJ_ZLECENIE, RODZAJ_DZIELO)
+RODZAJE_CYWILNE = (RODZAJ_ZLECENIE, RODZAJ_DZIELO)
 _RODZAJ_UMOWY = {"umowa_zlecenia": RODZAJ_ZLECENIE, "umowa_o_dzielo": RODZAJ_DZIELO}
 
 
@@ -69,6 +69,7 @@ def _wyplaty_umow_cywilnych(conn: sqlite3.Connection, rok: int) -> tuple[uslugi_
                 kwota=_zl(kwota),
                 pit=_zl(Decimal(str(zaliczka))),
                 rezydencja=uslugi_rezydencja.dla_ubezpieczonego(conn, int(ubezpieczony_id)),
+                ubezpieczony_id=int(ubezpieczony_id),
             )
         )
     return tuple(wyplaty)
@@ -105,14 +106,16 @@ def _wiersz_nierezydenta(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
 
 
 def _wiersz_bez_rezydencji(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
-    if wyplata.rodzaj in _RODZAJE_CYWILNE:
+    if wyplata.rodzaj in RODZAJE_CYWILNE:
         # Zaliczka z listy liczona jak dla rezydenta; gdy odbiorca jest nierezydentem, należy się ryczałt 20 %.
         podatek = f"zaliczka z listy {wyplata.pit} zł (jak dla rezydenta; nierezydentowi ryczałt 20 %)"
+        osoba = f"  osoba nr {wyplata.ubezpieczony_id}"
     else:
         podatek = f"podatek {wyplata.pit} zł"
+        osoba = ""
     return (
         f"  {wyplata.data_wyplaty.isoformat()}  {wyplata.rodzaj:<9} {wyplata.wspolnik}  kwota {wyplata.kwota} zł  "
-        f"{podatek}"
+        f"{podatek}{osoba}"
     )
 
 
@@ -137,7 +140,19 @@ def linie_zestawienia(zestawienie: ZestawienieIft) -> tuple[str, ...]:
             "roku następnego; kwoty do przepisania:"
         )
         linie.extend(_wiersz_nierezydenta(w) for w in zestawienie.ift2r)
-    if zestawienie.bez_rezydencji:
-        linie.append(f"Wypłaty bez wpisanej rezydencji w {rok} r. (wpisz: place rezydencja ustaw):")
-        linie.extend(_wiersz_bez_rezydencji(w) for w in zestawienie.bez_rezydencji)
+    wspolnicy = [w for w in zestawienie.bez_rezydencji if w.rodzaj not in RODZAJE_CYWILNE]
+    z_umow = [w for w in zestawienie.bez_rezydencji if w.rodzaj in RODZAJE_CYWILNE]
+    if wspolnicy:
+        linie.append(
+            f"Wypłaty wspólników bez wpisanej rezydencji w {rok} r. (wpisz: place rezydencja ustaw --odbiorca "
+            "NAZWA --osoba fizyczna albo prawna --kraj KOD):"
+        )
+        linie.extend(_wiersz_bez_rezydencji(w) for w in wspolnicy)
+    if z_umow:
+        linie.append(
+            f"Wypłaty z umów zlecenia albo dzieła bez wpisanej rezydencji w {rok} r. Sama nazwa nie łączy wypłaty "
+            "z umową: wpisz osobę z jej numerem z `place umowa lista` (osoba nr N), np. `place rezydencja ustaw "
+            "--odbiorca NAZWA --osoba fizyczna --kraj KOD --ubezpieczony N`:"
+        )
+        linie.extend(_wiersz_bez_rezydencji(w) for w in z_umow)
     return tuple(linie)

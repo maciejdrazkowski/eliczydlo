@@ -434,6 +434,8 @@ class WyplataWspolnika:
     kwota: Decimal
     pit: Decimal
     rezydencja: uslugi_rezydencja.Rezydencja | None = None
+    #: Numer osoby z kartoteki płacowej, gdy wypłata idzie z umowy zlecenia albo dzieła (`None` dla wspólnika).
+    ubezpieczony_id: int | None = None
 
 
 def wyplaty_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[WyplataWspolnika, ...]:

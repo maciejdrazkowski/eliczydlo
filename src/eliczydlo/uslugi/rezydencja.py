@@ -135,16 +135,49 @@ def ustaw(
     cert_data: date | None = None,
     cert_wazny_do: date | None = None,
     ubezpieczony_id: int | None = None,
+    odlacz: bool = False,
 ) -> Rezydencja:
     """Zapisuje albo zmienia rezydencję odbiorcy. Odmowa przed zapisem: zła osoba, kraj spoza listy,
-    certyfikat bez pary dat, certyfikat dla Polski, ważność przed wystawieniem albo powiązanie z osobą
-    z kartoteki, która nie istnieje, nie jest fizyczna albo ma już wpis pod inną nazwą.
-    Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania: wpis zmienia kraj i certyfikat, nie kartotekę."""
+    certyfikat bez pary dat, certyfikat dla Polski, ważność przed wystawieniem, powiązanie z osobą
+    z kartoteki, która nie istnieje, nie jest fizyczna, ma inną nazwę albo ma już wpis pod inną nazwą,
+    albo gdy nazwa ma już powiązanie z inną osobą albo wpis bez powiązania o innych danych.
+    Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania; zdjęcie jest jawne: `odlacz=True`."""
     wymagaj_spolki_wspolnika(cfg)
     odbiorca_n = _odbiorca(odbiorca)
     osoba_n = _osoba(osoba)
     kraj_n = _kraj(kraj)
-    powiazany = ubezpieczony_id if ubezpieczony_id is not None else _powiazanie_odbiorcy(conn, odbiorca_n)
+    if odlacz and ubezpieczony_id is not None:
+        raise NieprawidloweDaneError(
+            "Podaj numer osoby albo zdjęcie powiązania (--odlacz), nie oba naraz.",
+            kod="rezydencja.ubezpieczony_odlacz",
+        )
+    obecny = _powiazanie_odbiorcy(conn, odbiorca_n)
+    if ubezpieczony_id is not None and obecny is not None and obecny != ubezpieczony_id:
+        raise NieprawidloweDaneError(
+            f"Ta nazwa jest już powiązana z osobą nr {obecny} z kartoteki. Zdejmij tamto powiązanie "
+            "(--odlacz) zanim przypniesz inną osobę.",
+            kod="rezydencja.ubezpieczony_inny",
+        )
+    if ubezpieczony_id is not None and obecny is None:
+        # Wpis bez powiązania może być rezydencją innej osoby o tej samej nazwie (np. wspólnika). Przypięcie
+        # nie może po cichu zmienić jego kraju: wolno tylko z tymi samymi danymi.
+        dotychczasowy = dla_odbiorcy(conn, odbiorca_n)
+        if dotychczasowy is not None and (
+            dotychczasowy.osoba,
+            dotychczasowy.kraj,
+            dotychczasowy.cert_data,
+            dotychczasowy.cert_wazny_do,
+        ) != (osoba_n, kraj_n, cert_data, cert_wazny_do):
+            raise NieprawidloweDaneError(
+                f"Odbiorca {odbiorca_n!r} ma już rezydencję bez powiązania z kartoteką (kraj "
+                f"{dotychczasowy.kraj}). Jeśli to ta sama osoba, wpisz ją z tym samym krajem i certyfikatem; "
+                "jeśli inna, program nie prowadzi dwóch wpisów o tej nazwie.",
+                kod="rezydencja.ubezpieczony_nadpisanie",
+            )
+    if odlacz:
+        powiazany: int | None = None
+    else:
+        powiazany = ubezpieczony_id if ubezpieczony_id is not None else obecny
     if powiazany is not None:
         _sprawdz_powiazanie_z_kartoteka(conn, odbiorca_n, osoba_n, powiazany)
     if (cert_data is None) != (cert_wazny_do is None):
@@ -165,8 +198,7 @@ def ustaw(
                 kod="rezydencja.certyfikat_daty",
             )
     with operacja(conn, kontekst), transakcja(conn):
-        # Powiązanie z kartoteką zostaje, gdy kolejny wpis go nie podaje: zmiana kraju nie może po cichu
-        # odciąć wypłat z umowy od rezydencji.
+        # `powiazany` to podane powiązanie, a bez podania zostaje dotychczasowe; zdjęcie idzie tylko z `odlacz`.
         conn.execute(
             """
             INSERT INTO rezydencja_odbiorcy
@@ -177,7 +209,7 @@ def ustaw(
                 kraj = excluded.kraj,
                 cert_data = excluded.cert_data,
                 cert_wazny_do = excluded.cert_wazny_do,
-                ubezpieczony_id = COALESCE(excluded.ubezpieczony_id, rezydencja_odbiorcy.ubezpieczony_id)
+                ubezpieczony_id = excluded.ubezpieczony_id
             """,
             (
                 odbiorca_n,
@@ -185,7 +217,7 @@ def ustaw(
                 kraj_n,
                 None if cert_data is None else cert_data.isoformat(),
                 None if cert_wazny_do is None else cert_wazny_do.isoformat(),
-                ubezpieczony_id,
+                powiazany,
             ),
         )
         zapisana = _z_wiersza(
@@ -217,18 +249,38 @@ def _powiazanie_odbiorcy(conn: sqlite3.Connection, odbiorca: str) -> int | None:
     return None if wiersz is None or wiersz[0] is None else int(wiersz[0])
 
 
+def _klucz_nazwy(tekst: str) -> tuple[str, ...]:
+    """Nazwa osoby bez względu na wielkość liter i kolejność członów: „Jan Kowalski” i „Kowalski Jan” to ta sama osoba."""
+    return tuple(sorted(tekst.casefold().split()))
+
+
+def nazwa_powiazanej(conn: sqlite3.Connection, ubezpieczony_id: int) -> str | None:
+    """Imię i nazwisko osoby z kartoteki, do komunikatu po zapisie. PESEL nie wchodzi do komunikatów."""
+    wiersz = conn.execute("SELECT imie, nazwisko FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone()
+    return None if wiersz is None else f"{wiersz[0]} {wiersz[1]}"
+
+
 def _sprawdz_powiazanie_z_kartoteka(conn: sqlite3.Connection, odbiorca: str, osoba: str, ubezpieczony_id: int) -> None:
     """Kartoteka płacowa ma osoby fizyczne, a jedna osoba ma jeden wpis rezydencji: wpis z inną nazwą
-    dla tej samej osoby to odmowa, a nie drugi wiersz."""
+    dla tej samej osoby to odmowa, a nie drugi wiersz. Nazwa odbiorcy musi być nazwą tej osoby, bo numer
+    z listy umów (`#`) jest numerem umowy, a numer osoby trzeba wskazać osobno."""
     if osoba != "fizyczna":
         raise NieprawidloweDaneError(
             "Osoba z kartoteki płacowej jest osobą fizyczną: wpisz ją jako fizyczną (IFT-1R), a nie prawną.",
             kod="rezydencja.ubezpieczony_osoba",
         )
-    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
+    nazwa = nazwa_powiazanej(conn, ubezpieczony_id)
+    if nazwa is None:
         raise NieprawidloweDaneError(
-            f"Nie ma osoby z kartoteki płacowej o numerze {ubezpieczony_id}.",
+            f"Nie ma osoby z kartoteki płacowej o numerze {ubezpieczony_id}. Numer osoby jest w `place umowa lista` "
+            "(osoba nr N), a nie numer umowy.",
             kod="rezydencja.ubezpieczony_brak",
+        )
+    if _klucz_nazwy(odbiorca) != _klucz_nazwy(nazwa):
+        raise NieprawidloweDaneError(
+            f"Osoba nr {ubezpieczony_id} z kartoteki to {nazwa}, a odbiorca to {odbiorca!r}. Sprawdź numer osoby "
+            "w `place umowa lista` i wpisz nazwę tak, jak przy wypłacie.",
+            kod="rezydencja.ubezpieczony_nazwa",
         )
     inny = conn.execute(
         "SELECT odbiorca FROM rezydencja_odbiorcy WHERE ubezpieczony_id = ? AND odbiorca <> ?",
