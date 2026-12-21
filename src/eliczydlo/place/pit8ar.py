@@ -3,7 +3,7 @@ odczyt pozycji zatwierdzonych list płac, z których idzie wiersz 6 (ryczałt zl
 
 Moduł tylko czyta i zapisuje kwoty. Nie liczy podatku (`podatki.pit8ar`) i nie decyduje,
 które wiersze są obsługiwane (`podatki.pit8ar.WIERSZE`) ani czy pozycja idzie ryczałtem
-(`place.obliczenia.czy_ryczalt_zlecenia`); to robi usługa `uslugi.place`.
+(`place.kartoteka.pozycja_idzie_ryczaltem`); to robi usługa `uslugi.place`.
 Kwota trzymana jest jako tekst z dwoma miejscami po przecinku, więc odczyt daje ten sam
 `Decimal`, który zapisano."""
 
@@ -45,13 +45,14 @@ class PozycjaWyplaty:
     data_wyplaty: date
     rodzaj: str
     brutto: Decimal
+    ubezpieczony_id: int
 
 
 def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
     """Pozycje list ZATWIERDZONYCH z wypłatą w `rok`. Przychód powstaje w dniu wypłaty, więc
     wybór roku idzie po dacie wypłaty, a nie po miesiącu należności."""
     wiersze = conn.execute(
-        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto "
+        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto, u.ubezpieczony_id "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
@@ -65,6 +66,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             data_wyplaty=date.fromisoformat(w[1]),
             rodzaj=w[2],
             brutto=Decimal(w[3]),
+            ubezpieczony_id=int(w[4]),
         )
         for w in wiersze
     ]

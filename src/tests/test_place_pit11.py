@@ -23,6 +23,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka
+from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import pit8ar
@@ -695,6 +696,26 @@ def test_wiersz_pit8ar_ujemny_przychod_i_stawka_spoza_zakresu_to_odmowa():
     with pytest.raises(NieprawidloweDaneError) as stawka:
         pit8ar.wiersz_pit8ar(Decimal("10"), Decimal("19"))
     assert stawka.value.kod == "pit8ar.stawka"
+
+
+def test_pit11_pomija_zlecenie_ryczaltowe_bo_idzie_do_pit8ar(tmp_path, conn, kontekst):
+    # Art. 30 ust. 1 pkt 5a i ust. 8 PIT: zlecenie 200 zł (na progu, osoba bez etatu) idzie ryczałtem 12 % do PIT-8AR,
+    # więc PIT-11 go nie wykazuje. Zlecenie 3000 zł tej samej osoby idzie skalą i zostaje w PIT-11 jako jedyna pozycja.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20")
+    _stopa(cfg, conn, kontekst)
+    lista_ryczalt = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_id, brutto_tekst="200",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt)
+    lista_skala = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_id, brutto_tekst="3000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_skala)
+    wiersze = place_pit11.pozycje_zatwierdzone_roku(conn, 2026)
+    assert [w.brutto for w in wiersze] == [Decimal("3000")]
 
 
 def _liczba(conn, zapytanie: str) -> int:

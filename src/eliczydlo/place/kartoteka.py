@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.place import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
@@ -414,6 +415,39 @@ def umowy_osoby_nakladajace(
         ),
     ).fetchall()
     return [(int(w[0]), w[1]) for w in wiersze]
+
+
+def ma_umowe_o_prace_w_miesiacu(conn: sqlite3.Connection, ubezpieczony_id: int, pierwszy: date, ostatni: date) -> bool:
+    """Czy osoba jest pracownikiem tego płatnika, czyli ma umowę o pracę obowiązującą w miesiącu. Taka osoba nie
+    dostaje ryczałtu 12 % od zlecenia (art. 30 ust. 1 pkt 5a ustawy o PIT)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM umowa_placowa WHERE ubezpieczony_id = ? AND rodzaj = 'umowa_o_prace' "
+            "AND obowiazuje_od <= ? AND (obowiazuje_do IS NULL OR obowiazuje_do >= ?) LIMIT 1",
+            (ubezpieczony_id, ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchone()
+        is not None
+    )
+
+
+def pozycja_idzie_ryczaltem(
+    conn: sqlite3.Connection,
+    *,
+    ubezpieczony_id: int,
+    rodzaj: str,
+    miesiac_naleznosci: str,
+    przychod: Decimal,
+) -> bool:
+    """Jedna reguła ryczałtu dla listy, PIT-8AR i PIT-11: próg z rejestru na dzień miesiąca należności,
+    a osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu."""
+    pierwszy, ostatni = granice_miesiaca(miesiac_naleznosci)
+    prog = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_PROG, pierwszy)
+    return obliczenia.czy_ryczalt_zlecenia(
+        rodzaj,
+        przychod,
+        prog,
+        pracownik_platnika=ma_umowe_o_prace_w_miesiacu(conn, ubezpieczony_id, pierwszy, ostatni),
+    )
 
 
 def pobierz_umowe(conn: sqlite3.Connection, umowa_id: int) -> UmowaPlacowa | None:

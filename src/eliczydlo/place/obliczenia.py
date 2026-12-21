@@ -297,11 +297,13 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
-def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal) -> bool:
+def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
     """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie albo dzieło, którego
-    należność nie przekracza progu z rejestru. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
-    zapisanych kwot, więc zmiana progu działa w obu miejscach tak samo."""
-    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= prog
+    należność nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ pracownikiem płatnika.
+    Osoba będąca pracownikiem płatnika (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to
+    wyłącza wprost, więc jej zlecenie idzie skalą. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
+    zapisanych kwot, więc zmiana progu i warunku działa w obu miejscach tak samo."""
+    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= prog and not pracownik_platnika
 
 
 def natura_samochodu(
@@ -353,9 +355,9 @@ def wylicz(
     ppk_uczestniczy: bool,
     ppk_przychod: Decimal,
     fep_aktywny: bool = False,
+    art_41: bool = False,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
-    art_41: bool = False,
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
 
     `zakres` to składki z kartoteki umowy (0073). Podstawa społeczna
@@ -380,11 +382,11 @@ def wylicz(
     `ppk_przychod` to przychód PPK tego miesiąca wypłaty: wpłaty pracodawcy z przekazań. Wchodzi do
     podstawy zaliczki i do limitu zwolnienia, a wpłata pracodawcy tej pozycji idzie tylko do kosztu.
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
-
-    `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
     `art_41` to zlecenie, dzieło albo powołanie (art. 41 ust. 1 ustawy o PIT): cała podstawa idzie najniższą
     stawką skali (12%), bez progu z art. 32 ust. 2 i bez `dochod_narastajaco_przed`. Art. 32 dotyczy tylko
     umów o pracę.
+
+    `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
     i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
     `limit_kup_autorski` to pozostały roczny limit tego KUP z art. 22 ust. 9a. `pit2_platnikow`
     (1-3) wybiera dzielnik pomniejszenia z art. 31b. `bez_zaliczki` to wniosek z art. 31c.

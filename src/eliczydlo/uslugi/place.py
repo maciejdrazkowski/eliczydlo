@@ -1511,19 +1511,22 @@ def _sprawdz_dni_przepracowane(
         )
 
 
-def _narastajaco(
-    conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: int, rok_naleznosci: int
-) -> tuple[Decimal, Decimal]:
-    """(podstawa E+R, dochód PIT) osoby z ZATWIERDZONYCH list. Podstawa E+R według roku
-    MIESIĄCA NALEŻNOŚCI (składka jest za miesiąc należności), dochód PIT według roku WYPŁATY
-    (zaliczka narasta od początku roku podatkowego, art. 32 ust. 2 ustawy o PIT)."""
+def _narastajaco(conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: int) -> tuple[Decimal, Decimal]:
+    """(podstawa E+R, dochod PIT) osoby z ZATWIERDZONYCH list, oba według roku WYPŁATY. Przychód, od którego
+    liczy się podstawę E+R, powstaje w dniu wypłaty (art. 4 pkt 9 u.s.u.s. odsyła do PIT), a limit z art. 19
+    ust. 1 u.s.u.s. dotyczy "w danym roku kalendarzowym". Dochod PIT do progu art. 32 ust. 2 ma też rok wypłaty."""
     _, podstawa = lista_plac.narastajaco_osoby(
-        conn, umowa.ubezpieczony_id, rok=rok_naleznosci, wedlug="miesiac_naleznosci"
+        conn, umowa.ubezpieczony_id, rok=rok_wyplaty, wedlug="data_wyplaty"
     )
     dochod = lista_plac.dochod_pit_narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=rok_wyplaty
     )
     return podstawa, dochod
+
+
+def _ograniczenie_roczne(data_wyplaty: date) -> Decimal:
+    """Roczne ograniczenie podstawy E+R (30-krotność) z roku wypłaty, bo podstawa narasta według tego roku."""
+    return rejestr_regul.wartosc(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(data_wyplaty.year, 1, 1))
 
 
 def _sprawdz_progi(*, podstawa_er: Decimal, ograniczenie_roczne: Decimal, rok: int) -> None:
@@ -1838,13 +1841,18 @@ def _licz_pozycje(
     # Narastanie roku ze zatwierdzonych list: przychód według roku wypłaty podaje wołający.
     # Podstawa emerytalna i rentowa dostaje tylko resztę rocznego limitu, a nadwyżka nie idzie
     # do składek emerytalnej i rentowej (art. 19 ust. 1 u.s.u.s.).
-    podstawa_zatw, dochod_zatw = _narastajaco(
-        conn, umowa, rok_wyplaty=data_wyplaty.year, rok_naleznosci=pierwszy.year
-    )
+    podstawa_zatw, dochod_zatw = _narastajaco(conn, umowa, rok_wyplaty=data_wyplaty.year)
+    ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
-    ryczalt = obliczenia.czy_ryczalt_zlecenia(umowa.rodzaj, przychod, stawki.ryczalt_zlecenia_prog)
+    ryczalt = kartoteka.pozycja_idzie_ryczaltem(
+        conn,
+        ubezpieczony_id=umowa.ubezpieczony_id,
+        rodzaj=umowa.rodzaj,
+        miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
+        przychod=przychod,
+    )
     if ryczalt and zasilek_platnika:
         raise NieprawidloweDaneError(
             f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, a w tej samej "
@@ -1960,10 +1968,11 @@ def _licz_pozycje(
             limit_kup_autorski=limit_kup,
             pit2_platnikow=umowa.pit2_platnikow,
             bez_zaliczki=bez_zaliczki,
-            limit_er=max(Decimal(0), stawki.ograniczenie_roczne - podstawa_zatw),
+            limit_er=max(Decimal(0), ograniczenie_roczne - podstawa_zatw),
             dochod_narastajaco_przed=dochod_zatw,
             minimum_za_okres=minimum,
             fep_aktywny=fep_aktywny,
+            art_41=umowa.rodzaj != "umowa_o_prace",
         )
 
     wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
@@ -1972,7 +1981,6 @@ def _licz_pozycje(
     if umowa.wniosek_31c and not ryczalt:
         przed = lista_plac.suma_roku_wyplaty_osoby(
             conn, umowa.ubezpieczony_id, rok=data_wyplaty.year, kolumna="podstawa_pit"
-            art_41=umowa.rodzaj != "umowa_o_prace",
         )
         if przed + wynik.podstawa_pit <= stawki.wniosek_31c_prog_dochodu:
             wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=True)
@@ -1996,8 +2004,8 @@ def _licz_pozycje(
 
     _sprawdz_progi(
         podstawa_er=podstawa_zatw + wynik.podstawa_er,
-        ograniczenie_roczne=stawki.ograniczenie_roczne,
-        rok=pierwszy.year,
+        ograniczenie_roczne=ograniczenie_roczne,
+        rok=data_wyplaty.year,
     )
     return wynik
 
@@ -3639,12 +3647,12 @@ def zatwierdz_liste_plac(
         )
     for ubezpieczony_id, podstawa in po_osobie.items():
         _, podstawa_zatw = lista_plac.narastajaco_osoby(
-            conn, ubezpieczony_id, rok=pierwszy.year, wedlug="miesiac_naleznosci"
+            conn, ubezpieczony_id, rok=lista.data_wyplaty.year, wedlug="data_wyplaty"
         )
         _sprawdz_progi(
             podstawa_er=podstawa_zatw + podstawa,
-            ograniczenie_roczne=stawki.ograniczenie_roczne,
-            rok=pierwszy.year,
+            ograniczenie_roczne=_ograniczenie_roczne(lista.data_wyplaty),
+            rok=lista.data_wyplaty.year,
         )
     for ubezpieczony_id, zwolnione in zwolnione_po_osobie.items():
         # Zwolnienie liczy pozycja przy dodaniu z zatwierdzonych list; dwie listy robocze
@@ -5259,10 +5267,13 @@ def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, De
     a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
     sumy: dict[int, Decimal] = {}
     for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
-        prog = rejestr_regul.wartosc(
-            rejestr_regul.RYCZALT_ZLECENIA_PROG, date.fromisoformat(poz.miesiac_naleznosci + "-01")
-        )
-        if obliczenia.czy_ryczalt_zlecenia(poz.rodzaj, poz.brutto, prog):
+        if kartoteka.pozycja_idzie_ryczaltem(
+            conn,
+            ubezpieczony_id=poz.ubezpieczony_id,
+            rodzaj=poz.rodzaj,
+            miesiac_naleznosci=poz.miesiac_naleznosci,
+            przychod=poz.brutto,
+        ):
             miesiac = poz.data_wyplaty.month
             sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
     return sumy

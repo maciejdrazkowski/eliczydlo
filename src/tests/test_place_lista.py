@@ -569,6 +569,34 @@ def test_limit_30_krotnosci_przez_caly_rok_zatrzymuje_er_a_reszta_biegnie(tmp_pa
     assert Decimal(dwunasta["fgsp"]) == Decimal("28.00")  # 28000 x 0,10 %
 
 
+def test_podstawa_er_i_limit_wedlug_roku_wyplaty_nie_naleznosci(tmp_path, conn, kontekst):
+    # Przychód w SUS (art. 4 pkt 9) to przychód wg PIT, czyli kasowo, a limit z art. 19 ust. 1 działa „w danym roku
+    # kalendarzowym”. Dziesięć list 2026 po 28 000 zł wypłaconych w 2026 r. zużywa 280 000 zł z limitu 2026 (282 600 zł).
+    # Grudniowa należność 30 000 zł wypłacona 10.01.2027 ma podstawę E i R od zera w 2027 r. (limit 300 990 zł):
+    # emerytalne 30 000 × 9,76 % = 2928,00, rentowe 30 000 × 1,5 % = 450,00. Liczone wg roku należności dostałoby
+    # tylko 2 600 zł z limitu 2026: 253,76 i 39,00.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    for miesiac in range(1, 11):
+        lista_id = _lista(
+            cfg, conn, kontekst, miesiac=f"2026-{miesiac:02d}",
+            data_wyplaty=f"2026-{miesiac + 1:02d}-10", numer=f"{miesiac}/2026",
+        )
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="28000",
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2027-01-10", numer="12/2026")
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="30000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    kwoty = _kwoty(conn, pozycja_id)
+    assert Decimal(kwoty["emerytalne_ubezpieczonego"]) == Decimal("2928.00")
+    assert Decimal(kwoty["rentowe_ubezpieczonego"]) == Decimal("450.00")
+
+
 def _rejestr_2027_z_stawek_2026(monkeypatch) -> None:
     # Ustawy budżetowe na 2027 nie są jeszcze ogłoszone, więc stawki FP, FS i FGŚP za 2027 są kopią z 2026.
     kopie = tuple(
