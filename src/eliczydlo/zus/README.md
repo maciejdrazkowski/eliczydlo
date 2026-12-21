@@ -30,8 +30,9 @@ właściciela jest jeden, a tytuł z niego.
 
 ## Zgłoszenie osobowe (ZUA, ZZA)
 
-`buduj_zgloszenie_xml(rodzaj, osoba, kod_tytulu, data_powstania, *, dane_osobowe, dobrowolne_chorobowe,
-nip_platnika, producent, symbol, wersja, katalog_xsd)` zwraca bajty KEDU z jednym zgłoszeniem:
+`buduj_zgloszenie_xml(rodzaj, osoba, kod_tytulu, data_powstania, *, dane_osobowe, podlega,
+dobrowolne_chorobowe_od, nip_platnika, producent, symbol, wersja, katalog_xsd)` zwraca bajty KEDU z jednym
+zgłoszeniem:
 
 - `rodzaj`: `"ZUA"` (zgłoszenie do ubezpieczeń społecznych i zdrowotnego) albo `"ZZA"` (do
   ubezpieczenia zdrowotnego);
@@ -39,7 +40,9 @@ nip_platnika, producent, symbol, wersja, katalog_xsd)` zwraca bajty KEDU z jedny
   cyfrą kontrolną i datą urodzenia;
 - `kod_tytulu`: sześć cyfr kodu tytułu ubezpieczenia (załącznik nr 24 do DU/2026/518), np.
   `"011000"`;
-- `data_powstania`: data powstania obowiązku ubezpieczenia, zapisywana w bloku I p3;
+- `data_powstania`: data powstania obowiązku ubezpieczenia. ZUA niesie ją w VI p1 i VII p1 (ubezpieczenie
+  zdrowotne), ZZA w VI p1. Blok I p3 (data nadania) wypełnia ZUS, więc program jej nie wpisuje; I p1 (zgłoszenie)
+  jest zaznaczone;
 - `dane_osobowe`: `DaneOsobowe` (nazwisko rodowe, obywatelstwo, płeć `K`/`M`) do bloku IV (`t_DEOZ`):
   p2 nazwisko rodowe, p3 obywatelstwo, p4 płeć. Płeć program czyta z PESEL-u, nazwisko rodowe i
   obywatelstwo wpisuje człowiek (`place osoba dane`). Brak którejkolwiek odmawia kodem
@@ -47,16 +50,21 @@ nip_platnika, producent, symbol, wersja, katalog_xsd)` zwraca bajty KEDU z jedny
   a schemat nie opisuje p1. Przyporządkowanie p2–p4 jest wnioskiem z nazw elementów schematu (`Nazwisko`,
   `Obywatelstwo`, `Plec`) i z kolejności art. 36 ust. 10 u.s.u.s.; schemat nie ma opisów pól, więc w
   decyzjach dla właściciela jest to pozycja do potwierdzenia na wzorze ZUA;
-- `dobrowolne_chorobowe`: wniosek o dobrowolne chorobowe z umowy. Blok VIII (`t_DOBU`) ma p1–p6
-  bez opisu, więc ZUA z tym wnioskiem odmawia kodem `zus.zgloszenie_brak_bloku_viii` i pliku nie
-  robi. ZZA nie ma bloku VIII, więc jego nie dotyczy.
+- `podlega`: składki obowiązkowe osoby (`emerytalne`, `rentowe`, `chorobowe`, `wypadkowe`, `zdrowotne`).
+  ZUA zaznacza nimi VI p2–p5 (emerytalne, rentowe, chorobowe, wypadkowe); chorobowe pracownika jest
+  obowiązkowe, zleceniobiorcy, właściciela i wspólnika już nie (dobrowolne).
+- `dobrowolne_chorobowe_od`: wniosek o dobrowolne chorobowe. ZUA zaznacza VIII p5 i wpisuje od dnia w p6.
+  Wołający podaje dzień nie wcześniejszy niż złożenie zgłoszenia (art. 14 ust. 1 u.s.u.s.); `uslugi.zus`
+  przyjmuje `max(data powstania, dzień wytworzenia pliku)`, bo złożenie następuje w dniu pliku. Po terminie
+  (art. 14 ust. 1a) ta sama reguła daje dzień pliku. ZZA wniosku nie niesie: podanie daty to odmowa.
 
 Plik przechodzi walidację `kedu_5_7.xsd` przed zwróceniem. Niezgodny plik nie powstaje i funkcja
 zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.
 
-Bloki XI–XIII (adresy) oraz stopień niepełnosprawności, prawo do emerytury lub renty i wykonywany
-zawód (art. 36 ust. 10 u.s.u.s.) program nie wpisuje: schemat ma na nie bloki bez opisu pól, więc
-ich nie zgaduje. `opis_zgloszenia` (konsola, okno, strona) mówi o tych brakach przy każdym ZUA i ZZA.
+Stopień niepełnosprawności i prawo do emerytury lub renty idą z karty osoby do kodu tytułu (V p1 p2 i p3,
+`place.kartoteka.kod_tytulu_dla_osoby`). Adresy, kod wykonywanego zawodu (ZUA X.01, ZZA V.02) i kod oddziału
+NFZ (ZUA VII.02, ZZA VI.02) program nie wpisuje, bo kartoteka ich nie ma. `opis_zgloszenia` (konsola, okno,
+strona) mówi o tych brakach przy każdym ZUA i ZZA.
 
 Umowa o dzieło (RUD) jest odmawiana kodem `zus.zgloszenie_brak_wzoru`: schemat `kedu_5_7.xsd` nie ma
 typu RUD. Komunikat podaje kanał według zus.pl: formularz do wypełnienia i wydruku z PDF oraz na

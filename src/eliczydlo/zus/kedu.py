@@ -776,11 +776,6 @@ _RUD_BRAK_WZORU = (
 )
 #: ZUA z dobrowolnym chorobowym (blok VIII, `t_DOBU`) odmawia: pola p1–p6 nie mają w schemacie opisu,
 #: więc nie wiadomo, która para to wniosek o chorobowe (art. 14 ust. 1a i 1b, art. 36 ust. 14 u.s.u.s.).
-_CHOROBOWE_BRAK_BLOKU_VIII = (
-    "ZUA z dobrowolnym chorobowym nie powstaje: blok VIII zgłoszenia (t_DOBU) nie ma opisanego przyporządkowania "
-    "pól p1–p6 do ubezpieczeń, więc program nie wpisuje wniosku o chorobowe do pliku. Zgłoszenie z chorobowym "
-    "wypełnij w e-Płatniku."
-)
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
 #: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
 #: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
@@ -929,6 +924,34 @@ def _zapisz_kod_tytulu(blok: etree._Element, kod_tytulu: str) -> None:
     _el(kod, "p3", kod_tytulu[5])
 
 
+def _zapisz_ubezpieczenia_zua(
+    dokument: etree._Element,
+    podlega: tuple[str, ...],
+    data_powstania: date,
+    dobrowolne_chorobowe_od: date | None,
+) -> None:
+    """Bloki VI, VII i VIII ZUA. VI: data powstania obowiązku i znaczniki obowiązkowych ubezpieczeń (w formularzu
+    X w polu, w XML `true`; pola bez X są puste). VII: data powstania obowiązku zdrowotnego, bez kodu NFZ, którego
+    program nie ma w kartotece. VIII: wniosek o dobrowolne chorobowe, p5 i od dnia p6 (art. 14 ust. 1 i 1a ustawy
+    o systemie ubezpieczeń społecznych); `dobrowolne_chorobowe_od` to już dzień nie wcześniejszy niż złożenie."""
+    blok_vi = _el(dokument, "VI")
+    _el(blok_vi, "p1", data_powstania.isoformat())
+    for pole, skladka in (
+        ("p2", "emerytalne"),
+        ("p3", "rentowe"),
+        ("p4", "chorobowe"),
+        ("p5", "wypadkowe"),
+    ):
+        if skladka in podlega:
+            _el(blok_vi, pole, "true")
+    if "zdrowotne" in podlega:
+        _el(_el(dokument, "VII"), "p1", data_powstania.isoformat())
+    if dobrowolne_chorobowe_od is not None:
+        blok_viii = _el(dokument, "VIII")
+        _el(blok_viii, "p5", "true")
+        _el(blok_viii, "p6", dobrowolne_chorobowe_od.isoformat())
+
+
 def _waliduj_kedu(root: etree._Element, rodzaj: str, katalog_xsd: Path) -> bytes:
     tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
     wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)
@@ -947,7 +970,8 @@ def buduj_zgloszenie_xml(
     data_powstania: date,
     *,
     dane_osobowe: DaneOsobowe,
-    dobrowolne_chorobowe: bool,
+    podlega: tuple[str, ...],
+    dobrowolne_chorobowe_od: date | None,
     nip_platnika: str,
     producent: str,
     symbol: str,
@@ -956,15 +980,19 @@ def buduj_zgloszenie_xml(
 ) -> bytes:
     """KEDU z jednym zgłoszeniem ZUA albo ZZA dla `osoba` z kodem `kod_tytulu`.
 
-    `data_powstania` to data powstania obowiązku ubezpieczenia: trafia do bloku I p3 zgłoszenia.
-    Termin, w którym ta data ma zostać zgłoszona, liczy `termin_zgloszenia`. Płatnikiem jest
-    `nip_platnika` (blok II). Blok IV niesie `dane_osobowe` (nazwisko rodowe, obywatelstwo, płeć), a brak
-    którejkolwiek z nich odmawia z nazwą pola. Bloków XI–XIII (adresy) program nie wypełnia: schemat ma je
-    bez opisu pól, więc ich nie zgaduje.
+    `data_powstania` to data powstania obowiązku ubezpieczenia. ZUA niesie ją w VI p1 i VII p1 (ubezpieczenie
+    zdrowotne), ZZA w VI p1, a I p1 jest zaznaczone (zgłoszenie do ubezpieczeń). I p3 (data nadania) wypełnia ZUS,
+    więc program jej nie wpisuje. Termin liczy `termin_zgloszenia`. Płatnikiem jest `nip_platnika` (blok II).
+    Blok IV niesie `dane_osobowe` (nazwisko rodowe, obywatelstwo, płeć), a brak którejkolwiek z nich odmawia
+    z nazwą pola.
 
-    `dobrowolne_chorobowe` dotyczy wyłącznie ZUA: wniosek o dobrowolne chorobowe idzie do bloku VIII
-    (`t_DOBU`), którego pola p1–p6 nie mają w schemacie opisu. ZUA z tym wnioskiem odmawia, bo bez
-    przyporządkowania nie wolno wpisać go do żadnego pola.
+    `podlega` to składki obowiązkowe osoby (`emerytalne`, `rentowe`, `chorobowe`, `wypadkowe`, `zdrowotne`):
+    VI p2–p5 zaznaczają emerytalne, rentowe, chorobowe i wypadkowe. Dobrowolne chorobowe nie jest w `podlega`.
+
+    `dobrowolne_chorobowe_od` to wniosek o dobrowolne chorobowe (ZUA, blok VIII p5 i p6): dzień od którego ma
+    obowiązywać (art. 14 ust. 1 i 1a ustawy o systemie ubezpieczeń społecznych). Wołający podaje dzień nie
+    wcześniejszy niż złożenie zgłoszenia. `None` to brak wniosku, bo ZZA go nie niesie, a pracownik nie składa go
+    dobrowolnie. Bloków adresów, kodu zawodu i kodu NFZ program nie wypełnia (kartoteka ich nie ma).
 
     Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.
     Dla RUD funkcja odmawia z kanałem według zus.pl. Wynik przechodzi walidację XSD przed zwróceniem;
@@ -975,13 +1003,19 @@ def buduj_zgloszenie_xml(
     if rodzaj not in RODZAJE_ZGLOSZEN:
         raise NieprawidloweDaneError(f"Ten generator nie buduje zgłoszenia {rodzaj!r}.", kod="zus.zgloszenie_dane")
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
-    if rodzaj == "ZUA" and dobrowolne_chorobowe:
-        raise NieprawidloweDaneError(_CHOROBOWE_BRAK_BLOKU_VIII, kod="zus.zgloszenie_brak_bloku_viii")
+    if rodzaj != "ZUA" and dobrowolne_chorobowe_od is not None:
+        raise NieprawidloweDaneError(
+            "Wniosek o dobrowolne chorobowe niesie tylko ZUA (blok VIII).", kod="zus.zgloszenie_dane"
+        )
     root, dokument = _koperta_kedu(rodzaj, producent=producent, symbol=symbol, wersja=wersja)
-    _el(_el(dokument, "I"), "p3", data_powstania.isoformat())
+    _el(_el(dokument, "I"), "p1", "true")
     _zapisz_platnika_i_osobe(dokument, nip_platnika, osoba)
     _zapisz_dane_osobowe(dokument, dane_osobowe)
     _zapisz_kod_tytulu(_el(dokument, "V"), kod_tytulu)
+    if rodzaj == "ZUA":
+        _zapisz_ubezpieczenia_zua(dokument, podlega, data_powstania, dobrowolne_chorobowe_od)
+    else:
+        _el(_el(dokument, "VI"), "p1", data_powstania.isoformat())
     return _waliduj_kedu(root, rodzaj, katalog_xsd)
 
 

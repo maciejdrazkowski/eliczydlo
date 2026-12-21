@@ -362,8 +362,8 @@ def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, s
 
 
 def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str) -> str:
-    """Kod tytułu z DRA albo RCA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
-    to status z karty osoby. Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
+    """Kod tytułu z DRA, RCA, ZUA i ZWUA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
+    to status z karty osoby (prawo do emerytury lub renty, stopień niepełnosprawności). Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
     Zakres składek z tego się nie wylicza: status tylko opisuje osobę w dokumencie."""
     prawo, stopien = status_osoby(conn, ubezpieczony_id)
     return kod[:4] + prawo + stopien

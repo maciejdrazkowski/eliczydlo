@@ -52,9 +52,8 @@ RODZAJ_ZLOZENIA = "ZUS DRA"
 #: Zdanie pod wynikiem i pod odmową w konsoli, oknie i na stronie.
 #: Braki ZUA i ZZA w pliku (art. 36 ust. 10 u.s.u.s.): tych bloków program nie wypełnia, bo schemat nie opisuje ich pól.
 ZDANIE_BRAKI_ZUA = (
-    "ZUA i ZZA nie niosą adresów (bloki XI–XIII), stopnia niepełnosprawności, prawa do emerytury lub renty ani "
-    "wykonywanego zawodu: schemat ma na nie bloki bez opisu pól, więc program ich nie wpisuje. Uzupełnij je w "
-    "e-Płatniku przed importem."
+    "ZUA i ZZA nie niosą adresów, kodu zawodu ani kodu oddziału NFZ: kartoteka ich nie ma, więc program ich nie "
+    "wpisuje. Uzupełnij je w e-Płatniku przed importem."
 )
 ZDANIE_IMPORT_EPLATNIKA = (
     "Program pliku nie wysyła: import do ePłatnika i wysyłkę robi "
@@ -1530,12 +1529,55 @@ def _osoba_po_id(conn: sqlite3.Connection, ubezpieczony_id: int) -> podatki_ubez
     raise NieprawidloweDaneError("Brak osoby o tym numerze w kartotece ubezpieczonych.", kod="zus.zgloszenie_dane")
 
 
+#: Składki wspólnika w programie (`_skladki_wspolnika`): bez chorobowej, bo wspólnik jej nie zgłasza.
+ZAKRES_WSPOLNIKA = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
+
+
+@dataclass(frozen=True)
+class _Zgloszona:
+    """Osoba zgłoszenia z tytułem. `podlega` to składki obowiązkowe (ZUA VI p2–p5), a `dobrowolne_chorobowe` to
+    wniosek o chorobowe z zakresu (ZUA VIII). Chorobowe pracownika jest obowiązkowe, więc wniosku nie ma."""
+
+    osoba: podatki_ubezpieczenie.Ubezpieczony
+    kod: str
+    od: date
+    do: date | None
+    klucz: str
+    podlega: tuple[str, ...]
+    dobrowolne_chorobowe: bool
+
+
+def _zgloszona(
+    conn: sqlite3.Connection,
+    osoba: podatki_ubezpieczenie.Ubezpieczony,
+    kod: str,
+    od: date,
+    do: date | None,
+    klucz: str,
+    zakres: tuple[str, ...],
+    *,
+    pracownik: bool,
+) -> _Zgloszona:
+    """Zakres składek osoby rozdzielony na obowiązkowe i wniosek o dobrowolne chorobowe. Kod tytułu idzie przez
+    `kod_tytulu_dla_osoby`, bo prawo do emerytury lub renty i stopień niepełnosprawności są na karcie osoby."""
+    dobrowolne = "chorobowe" in zakres and not pracownik
+    return _Zgloszona(
+        osoba=osoba,
+        kod=place_kartoteka.kod_tytulu_dla_osoby(conn, osoba.id, kod),
+        od=od,
+        do=do,
+        klucz=klucz,
+        podlega=tuple(s for s in zakres if not (s == "chorobowe" and dobrowolne)),
+        dobrowolne_chorobowe=dobrowolne,
+    )
+
+
 def _zgloszona_osoba(
     conn: sqlite3.Connection,
     umowa_id: int | None,
     kod_tytulu: str | None,
     data: date | None,
-) -> tuple[podatki_ubezpieczenie.Ubezpieczony, str, date, date | None, str]:
+) -> _Zgloszona:
     """Osoba, kod tytułu, pierwszy i ostatni dzień tytułu oraz klucz nazwy pliku. Bez `umowa_id` to właściciel,
     z okresu ubezpieczenia najnowszego w kartotece. Z `umowa_id` to osoba umowy z list płac (kod z umowy).
 
@@ -1550,7 +1592,9 @@ def _zgloszona_osoba(
     if umowa_id is None:
         osoba = _platnik(conn)
         if kod_tytulu is not None and data is not None:
-            return osoba, kod_tytulu, data, data, "wlasciciel"
+            return _zgloszona(
+                conn, osoba, kod_tytulu, data, data, "wlasciciel", ZAKRES_WSPOLNIKA, pracownik=False
+            )
         okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
         if not okresy:
             raise NieprawidloweDaneError(
@@ -1558,24 +1602,27 @@ def _zgloszona_osoba(
                 "Dodaj okres w profilu ubezpieczeniowym.", kod="zus.zgloszenie_brak_tytulu"
             )
         okres = okresy[0]
-        return osoba, okres.kod_tytulu, okres.obowiazuje_od, okres.obowiazuje_do, "wlasciciel"
+        return _zgloszona(
+            conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, okres.obowiazuje_do, "wlasciciel",
+            okres.zakres_skladek, pracownik=False,
+        )
     umowa = place_kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
         raise NieprawidloweDaneError("Nie ma umowy o tym numerze w kartotece płacowej.", kod="zus.zgloszenie_brak_umowy")
     osoba = _osoba_po_id(conn, umowa.ubezpieczony_id)
     if kod_tytulu is not None and data is not None:
-        return osoba, kod_tytulu, data, data, f"umowa-{umowa_id}"
+        return _zgloszona(
+            conn, osoba, kod_tytulu, data, data, f"umowa-{umowa_id}", umowa.zakres,
+            pracownik=umowa.rodzaj == "umowa_o_prace",
+        )
     if umowa.kod_tytulu is None:
         raise NieprawidloweDaneError(
             "Ta umowa nie niesie kodu tytułu (nieodpłatne powołanie), więc nie ma czego zgłosić do ubezpieczeń.",
             kod="zus.zgloszenie_brak_tytulu",
         )
-    return (
-        osoba,
-        umowa.kod_tytulu,
-        umowa.obowiazuje_od,
-        umowa.obowiazuje_do,
-        f"umowa-{umowa_id}",
+    return _zgloszona(
+        conn, osoba, umowa.kod_tytulu, umowa.obowiazuje_od, umowa.obowiazuje_do, f"umowa-{umowa_id}",
+        umowa.zakres, pracownik=umowa.rodzaj == "umowa_o_prace",
     )
 
 
@@ -1639,14 +1686,6 @@ def _dane_osobowe_zgloszenia(conn: sqlite3.Connection, osoba: podatki_ubezpiecze
     return kedu.DaneOsobowe(nazwisko_rodowe=nazwisko_rodowe, obywatelstwo=obywatelstwo, plec=plec)
 
 
-def _dobrowolne_chorobowe(conn: sqlite3.Connection, umowa_id: int | None) -> bool:
-    """Wniosek o dobrowolne chorobowe z umowy: składka chorobowa w zakresie umowy. Właściciel nie ma umowy."""
-    if umowa_id is None:
-        return False
-    umowa = place_kartoteka.pobierz_umowe(conn, umowa_id)
-    return umowa is not None and "chorobowe" in umowa.zakres
-
-
 def zgloszenie_do_ubezpieczen(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1667,23 +1706,28 @@ def zgloszenie_do_ubezpieczen(
         raise NieprawidloweDaneError(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
-    osoba, kod, od, _do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Dzień od którego ma obowiązywać to nie wcześniej niż
+    # dzień złożenia (art. 14 ust. 1 u.s.u.s.), a plik powstaje dziś, więc za dzień złożenia bierze się dziś.
+    chorobowe_od = max(zg.od, dzis) if rodzaj == "ZUA" and zg.dobrowolne_chorobowe else None
     xml = kedu.buduj_zgloszenie_xml(
         rodzaj,
-        _dane_osoby_zgloszenia(osoba),
-        kod,
-        od,
-        dane_osobowe=_dane_osobowe_zgloszenia(conn, osoba),
-        dobrowolne_chorobowe=_dobrowolne_chorobowe(conn, umowa_id),
+        _dane_osoby_zgloszenia(zg.osoba),
+        zg.kod,
+        zg.od,
+        dane_osobowe=_dane_osobowe_zgloszenia(conn, zg.osoba),
+        podlega=zg.podlega,
+        dobrowolne_chorobowe_od=chorobowe_od,
         nip_platnika=cfg.firma_nip,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         katalog_xsd=cfg.sciezka("xsd"),
     )
-    termin, _opis = kedu.termin_zgloszenia(od, rodzaj)
+    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
     return _zapisz_zgloszenie(
-        cfg, rodzaj=rodzaj, klucz=klucz_pliku or klucz, xml=xml, kod_tytulu=kod, data=od, termin=termin, dzis=dzis
+        cfg, rodzaj=rodzaj, klucz=klucz_pliku or zg.klucz, xml=xml, kod_tytulu=zg.kod, data=zg.od, termin=termin,
+        dzis=dzis,
     )
 
 
@@ -1718,7 +1762,8 @@ def wyrejestrowanie_zwua(
     wyrejestrowania to dzień następny po ostatnim dniu; termin 7 dni liczy `kedu.termin_wyrejestrowania`. Tytuł bez
     daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze.
     Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki."""
-    osoba, kod, _od, do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    osoba, kod, do, klucz = zg.osoba, zg.kod, zg.do, zg.klucz
     if umowa_id is None and kod_tytulu is None:
         do = _koniec_tytulu_wlasciciela(cfg, do)
     if do is None:

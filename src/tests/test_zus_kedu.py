@@ -930,12 +930,17 @@ OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(
 DANE_OSOBOWE = kedu.DaneOsobowe(nazwisko_rodowe="Nowak", obywatelstwo="polskie", plec="M")
 
 
+#: Pracownik ma wszystkie pięć składek obowiązkowo, chorobowe też (art. 6 ust. 1 pkt 1 u.s.u.s.).
+PODLEGA_PRACOWNIKA = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
+
+
 def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
     pola = dict(
         kod_tytulu="011000",
         data_powstania=date(2027, 1, 4),
         dane_osobowe=DANE_OSOBOWE,
-        dobrowolne_chorobowe=False,
+        podlega=PODLEGA_PRACOWNIKA,
+        dobrowolne_chorobowe_od=None,
         nip_platnika="1122003017",
         producent="p",
         symbol="s",
@@ -990,7 +995,11 @@ def test_termin_zgloszenia_7_dni_od_umowy_od_4_stycznia():
 def test_zua_niesie_date_powstania_platnika_osobe_i_tytul():
     xml = _zgloszenie()
     root = etree.fromstring(xml)
-    assert root.findtext("k:ZUSZUA/k:I/k:p3", namespaces=NS) == "2027-01-04"
+    # Data powstania obowiązku idzie do VI p1 i VII p1; I p3 (data nadania) wypełnia ZUS, więc jej nie ma.
+    assert root.findtext("k:ZUSZUA/k:I/k:p1", namespaces=NS) == "true"
+    assert root.find("k:ZUSZUA/k:I/k:p3", NS) is None
+    assert root.findtext("k:ZUSZUA/k:VI/k:p1", namespaces=NS) == "2027-01-04"
+    assert root.findtext("k:ZUSZUA/k:VII/k:p1", namespaces=NS) == "2027-01-04"
     assert root.findtext("k:ZUSZUA/k:II/k:p1", namespaces=NS) == "1122003017"
     assert root.findtext("k:ZUSZUA/k:III/k:p1", namespaces=NS) == PESEL_TESTOWY
     assert root.findtext("k:ZUSZUA/k:III/k:p5", namespaces=NS) == "TESTOWY"
@@ -1005,7 +1014,10 @@ def test_zua_niesie_date_powstania_platnika_osobe_i_tytul():
 def test_zza_przechodzi_xsd_z_ta_sama_osoba():
     root = etree.fromstring(_zgloszenie("ZZA"))
     assert root.find("k:ZUSZZA", NS) is not None
-    assert root.findtext("k:ZUSZZA/k:I/k:p3", namespaces=NS) == "2027-01-04"
+    # ZZA to zgłoszenie do ubezpieczenia zdrowotnego: I p1 zaznaczone, data powstania w VI p1.
+    assert root.findtext("k:ZUSZZA/k:I/k:p1", namespaces=NS) == "true"
+    assert root.find("k:ZUSZZA/k:I/k:p3", NS) is None
+    assert root.findtext("k:ZUSZZA/k:VI/k:p1", namespaces=NS) == "2027-01-04"
 
 
 def test_zua_blok_iv_niesie_nazwisko_rodowe_obywatelstwo_i_plec():
@@ -1038,17 +1050,33 @@ def test_zua_bez_danych_osobowych_odmawia_z_nazwa_pola(dane, nazwa_pola):
     assert nazwa_pola in str(blad.value)
 
 
-def test_zua_z_dobrowolnym_chorobowym_odmawia_bez_pliku():
-    """Blok VIII (t_DOBU) nie ma opisu p1–p6, więc wniosku o chorobowe program nie wpisuje: ZUA nie powstaje."""
+def test_zua_zlecenia_z_dobrowolnym_chorobowym_niesie_wniosek_w_bloku_viii():
+    """Zleceniobiorca bez obowiązkowego chorobowego: VI p4 pusta, VIII p5 zaznaczone i od dnia w p6 (art. 14 ust. 1
+    i 1a u.s.u.s.). Plik przechodzi XSD, czyli `buduj_zgloszenie_xml` nie odmawia."""
+    podlega = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
+    root = etree.fromstring(
+        _zgloszenie("ZUA", podlega=podlega, dobrowolne_chorobowe_od=date(2027, 1, 4))
+    )
+    assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZUA/k:VI/k:p3", namespaces=NS) == "true"
+    assert root.find("k:ZUSZUA/k:VI/k:p4", NS) is None
+    assert root.findtext("k:ZUSZUA/k:VI/k:p5", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2027-01-04"
+
+
+def test_zua_pracownika_ma_chorobowe_obowiazkowe_i_bez_bloku_viii():
+    """Pracownik: chorobowe to obowiązkowe ubezpieczenie, więc VI p4 zaznaczone, a VIII nie ma wniosku."""
+    root = etree.fromstring(_zgloszenie("ZUA"))
+    assert root.findtext("k:ZUSZUA/k:VI/k:p4", namespaces=NS) == "true"
+    assert root.find("k:ZUSZUA/k:VIII", NS) is None
+
+
+def test_zza_nie_niesie_wniosku_o_dobrowolne_chorobowe():
+    """ZZA nie ma wniosku o chorobowe: podanie daty w ZZA to odmowa, a nie cicha zmiana pliku."""
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zgloszenie("ZUA", dobrowolne_chorobowe=True)
-    assert blad.value.kod == "zus.zgloszenie_brak_bloku_viii"
-
-
-def test_zza_z_dobrowolnym_chorobowym_nie_odmawia():
-    """ZZA nie ma bloku VIII w schemacie, więc wniosek o chorobowe go nie dotyczy."""
-    root = etree.fromstring(_zgloszenie("ZZA", dobrowolne_chorobowe=True))
-    assert root.find("k:ZUSZZA", NS) is not None
+        _zgloszenie("ZZA", dobrowolne_chorobowe_od=date(2027, 1, 4))
+    assert blad.value.kod == "zus.zgloszenie_dane"
 
 
 def test_rud_odmawia_z_kodem_i_kanalem_wedlug_zus_pl():
