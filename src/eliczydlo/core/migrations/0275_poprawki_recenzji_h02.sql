@@ -147,7 +147,7 @@ SELECT
     id, numer, nabywca_nip, rok, data_wystawienia, data_sprzedazy, sprzedawca_nip,
     nabywca_nazwa, nabywca_adres, netto, vat, brutto, waluta, termin_platnosci,
     sciezka_xml, plik_sha256, utworzono_ts, entity_id
-FROM faktura_import;
+    FROM faktura_import;
 
 DROP TABLE faktura_import;
 
@@ -165,6 +165,17 @@ BEGIN
     UPDATE faktura_import
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
-END;
+    END;
+
+-- 3. To samo dziecko w zeznaniu PIT-36 nie może wystąpić dwa razy w roku: P_48 liczy wiersze, więc
+--    powtórka podwajała ulgę. Unikalność po PESEL-u oraz po imieniu, nazwisku i dacie urodzenia.
+--    Gdy w bazie są już powtórki, indeks się nie założy i migracja wycofa się z błędem SQLite
+--    (zmiany nie zostają w połowie); takie wiersze usuwa się ręcznie, przed startem programu.
+
+CREATE UNIQUE INDEX ux_zeznanie_pit36_dziecko_pesel
+    ON zeznanie_pit36_dziecko (rok, pesel) WHERE pesel IS NOT NULL;
+
+CREATE UNIQUE INDEX ux_zeznanie_pit36_dziecko_osoba
+    ON zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia);
 
 COMMIT;

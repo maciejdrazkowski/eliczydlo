@@ -337,6 +337,19 @@ def test_dziecko_u_malzonka_bez_malzonka_w_zeznaniu_odmawia(conn: sqlite3.Connec
         _xml_z_ulgami(conn, None, ulgi)
 
 
+def test_to_samo_dziecko_drugi_raz_odmawia_i_wskazuje_wpis(conn: sqlite3.Connection):
+    # Dziecko wpisane dwa razy (6 miesięcy, potem 12) liczy się jako dwoje: P_48 = 2, ulga
+    # 1 668,06 zł zamiast 1 112,04 zł. Drugi wpis ma odmówić i podać numer pierwszego, a w bazie zostaje jeden wiersz.
+    dodaj = dict(imie="Jan", nazwisko="Testowy", data_urodzenia="2015-05-01", pesel="15050112345")
+    pit36_ulgi.dodaj_dziecko(conn, ROK, miesiace=6, odlicza=pit36_ulgi.ODLICZA_PODATNIK, **dodaj)
+    numer = conn.execute("SELECT id FROM zeznanie_pit36_dziecko").fetchone()[0]
+
+    with pytest.raises(PodatkiError, match=f"wpis nr {numer}"):
+        pit36_ulgi.dodaj_dziecko(conn, ROK, miesiace=12, odlicza=pit36_ulgi.ODLICZA_PODATNIK, **dodaj)
+
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_dziecko").fetchone()[0] == 1
+
+
 def test_dziecko_pelnoletnie_w_roku_odmawia_za_wiele_miesiecy(conn: sqlite3.Connection):
     # Urodzone 10.06.2008: 18 lat kończy 10.06.2026. Miesiące liczą się, gdy 1. dnia miesiąca
     # dziecko ma mniej niż 18 lat, czyli styczeń–czerwiec, 6 miesięcy. Dwanaście to błąd.

@@ -215,18 +215,26 @@ def dodaj_dziecko(
         )
     if pesel is not None and (len(pesel) != 11 or not pesel.isdigit()):
         raise PodatkiError("PESEL dziecka: 11 cyfr.", kod="podatki.pit36_ulgi_dane")
+    imie_tekst = _sprawdz_tekst(imie, "imię dziecka")
+    nazwisko_tekst = _sprawdz_tekst(nazwisko, "nazwisko dziecka")
+    data_tekst = _sprawdz_date(data_urodzenia, "data urodzenia dziecka").isoformat()
+    # Dwa wpisy tego samego dziecka liczyłyby się jako dwoje (P_48 liczy wiersze), więc drugi odmawia.
+    # Ta sama reguła stoi w migracji 0275 jako indeks unikalny, tu daje czytelny komunikat z numerem wpisu.
+    powtorka = conn.execute(
+        "SELECT id FROM zeznanie_pit36_dziecko WHERE rok = ? AND "
+        "((imie = ? AND nazwisko = ? AND data_urodzenia = ?) OR (? IS NOT NULL AND pesel = ?)) LIMIT 1",
+        (rok, imie_tekst, nazwisko_tekst, data_tekst, pesel, pesel),
+    ).fetchone()
+    if powtorka is not None:
+        raise PodatkiError(
+            f"Dziecko {imie_tekst} {nazwisko_tekst} ({data_tekst}) jest już w zeznaniu za {rok} jako wpis nr "
+            f"{powtorka[0]}. Usuń wpis nr {powtorka[0]} i dodaj dziecko ponownie z poprawną liczbą miesięcy.",
+            kod="podatki.pit36_ulgi_dziecko_powtorzone",
+        )
     conn.execute(
         "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (
-            rok,
-            _sprawdz_tekst(imie, "imię dziecka"),
-            _sprawdz_tekst(nazwisko, "nazwisko dziecka"),
-            _sprawdz_date(data_urodzenia, "data urodzenia dziecka").isoformat(),
-            pesel,
-            miesiace,
-            odlicza,
-        ),
+        (rok, imie_tekst, nazwisko_tekst, data_tekst, pesel, miesiace, odlicza),
     )
 
 
