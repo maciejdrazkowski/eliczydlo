@@ -461,9 +461,10 @@ class _RemanentPoczatkowyDialog(QDialog):
 
         self._data_spisu = QDateEdit(QDate(rok, 1, 1))
         self._data_spisu.setCalendarPopup(True)
-        # Spis zapisuje się jako pozycja roku, za który jest sporządzany: data spoza roku zostałaby odrzucona
-        # przez domenę, więc pole jej nie przyjmuje (zakres dat, a nie komunikat po kliknięciu).
-        self._data_spisu.setDateRange(QDate(rok, 1, 1), QDate(rok, 12, 31))
+        # Domena przyjmuje datę w roku remanentu albo 31.12 roku poprzedniego (spis na koniec roku
+        # poprzedniego, § 20 ust. 2 rozporządzenia o KPiR). Inna data zostałaby odrzucona przez domenę,
+        # więc pole jej nie przyjmuje (zakres dat, a nie komunikat po kliknięciu).
+        self._data_spisu.setDateRange(QDate(rok - 1, 12, 31), QDate(rok, 12, 31))
 
         formularz = QFormLayout()
         formularz.addRow("Data spisu:", self._data_spisu)

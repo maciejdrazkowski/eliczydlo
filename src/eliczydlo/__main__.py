@@ -13940,7 +13940,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "remanent", help="zapisz remanent początkowy jako pozycję 1 księgi"
     )
     remanent_parser.add_argument("--rok", type=int, required=True)
-    remanent_parser.add_argument("--data", required=True, metavar="YYYY-MM-DD")
+    remanent_parser.add_argument(
+        "--data",
+        required=True,
+        metavar="YYYY-MM-DD",
+        help="data spisu: w roku remanentu albo 31.12 roku poprzedniego (spis na koniec roku poprzedniego)",
+    )
     remanent_parser.add_argument(
         "--wartosc",
         required=True,

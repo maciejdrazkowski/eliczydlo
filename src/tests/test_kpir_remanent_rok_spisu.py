@@ -15,6 +15,7 @@ import pytest
 from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie_roku
 from tests.conftest import oznacz_podmiot
 
 
@@ -31,12 +32,32 @@ def _pozycje() -> list[kpir_model.PozycjaRemanentu]:
     return [kpir_model.PozycjaRemanentu("Towar", Decimal("100"), "szt", Decimal("50.00"))]
 
 
-def test_spis_z_grudnia_poprzedniego_roku_to_odmowa_bez_zadnego_wpisu(conn):
+def test_spis_na_31_grudnia_poprzedniego_roku_wchodzi_jako_remanent_poczatkowy(conn):
+    # § 20 ust. 2 rozporządzenia o KPiR: spis z natury na koniec roku poprzedniego zastępuje spis
+    # na 1 stycznia. Wpis idzie do stycznia roku (pozycja nr 1), data spisu zostaje 31.12.2025.
+    wpis_id = kpir_model.zapisz_remanent_poczatkowy(
+        conn,
+        rok=2026,
+        data_spisu=date(2025, 12, 31),
+        wartosc=Decimal("5000.00"),
+        pozycje=_pozycje(),
+    )
+
+    miesiac, data_zdarzenia = conn.execute(
+        "SELECT miesiac, data_zdarzenia FROM kpir_wpis WHERE id = ?", (wpis_id,)
+    ).fetchone()
+    assert (miesiac, data_zdarzenia) == ("2026-01", "2025-12-31")
+    assert conn.execute("SELECT data FROM remanent WHERE rok = 2026").fetchone()[0] == "2025-12-31"
+    # Rok KPiR ma dwanaście miesięcy od stycznia, a nie jeden grudniowy (błąd z 5fcfa6d3).
+    assert len(zamkniecie_roku.miesiace_roku(conn, 2026)) == 12
+
+
+def test_spis_z_innego_dnia_roku_poprzedniego_to_odmowa_bez_zadnego_wpisu(conn):
     with pytest.raises(ValueError, match="nie leży w roku 2026"):
         kpir_model.zapisz_remanent_poczatkowy(
             conn,
             rok=2026,
-            data_spisu=date(2025, 12, 31),
+            data_spisu=date(2025, 12, 30),
             wartosc=Decimal("5000.00"),
             pozycje=_pozycje(),
         )
