@@ -716,6 +716,18 @@ def zapisz_stawke_krajowa(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int
             f"Faktura id={faktura_sprzedazy_id} nie ma dostawy WDT ani eksportu w rejestrze VAT.",
             kod="rejestr_vat.stawka_krajowa_faktura",
         )
+    pozycji = conn.execute(
+        "SELECT COUNT(*) FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_sprzedazy_id,)
+    ).fetchone()[0]
+    if pozycji > 1:
+        # Art. 42 ust. 12 pkt 1 i 2 ustawy o VAT: stawka krajowa zależy od towaru. Jedna stawka na
+        # kilka pozycji wykazałaby cały K_21 albo K_22 jedną stawką, więc program odmawia.
+        raise NieprawidloweDaneError(
+            f"Faktura id={faktura_sprzedazy_id} ma {pozycji} pozycje, a stawka krajowa zależy od towaru. "
+            "Program nie wpisuje jednej stawki na kilka towarów, więc ta dostawa nie ma stawki krajowej "
+            "i nie wchodzi do JPK.",
+            kod="rejestr_vat.stawka_krajowa_wiele_pozycji",
+        )
     with transakcja(conn):
         conn.execute(
             "INSERT INTO stawka_krajowa_wywozu (faktura_sprzedazy_id, stawka_vat) VALUES (?, ?) "

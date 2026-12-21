@@ -405,6 +405,24 @@ def test_stawka_krajowa_spoza_23_8_5_odmawia(cfg_i_baza):
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_wywozu").fetchone()[0] == 0
 
 
+def test_stawka_krajowa_na_wiele_pozycji_odmawia_bez_wpisu(cfg_i_baza):
+    # Art. 42 ust. 12 pkt 1 i 2 ustawy o VAT: stawka zależy od towaru. Dostawa z dwiema pozycjami
+    # (1000 zł żywności i 1000 zł sprzętu) nie dostaje jednej stawki: program odmawia i nic nie zapisuje.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn,
+        2,
+        data="2026-09-15",
+        nabywca_nip="123456789",
+        kod="DE",
+        pozycje=(("0 WDT", "1000.00"), ("0 WDT", "1000.00")),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_wiele_pozycji"
+    assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_wywozu").fetchone()[0] == 0
+
+
 # Terminy z przepisów: 26.10.2026 (za wrzesień), 25.11.2026 (za październik), 28.12.2026 (za listopad, bo 25.12
 # to święto, a 26.12 i 27.12 to sobota i niedziela), 27.04.2026 (za marzec, bo 25.04 to sobota, 26.04 niedziela),
 # 27.07.2026 (za czerwiec, bo 25.07 to sobota, 26.07 niedziela).
