@@ -16,6 +16,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tabele
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
 PESEL = "90010100009"
@@ -579,8 +580,13 @@ def test_podstawa_z_etatu_ze_strony_zapisuje_okno_i_dziennik(klient, konto, csrf
     assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 1
     strona = klient.get(URL).text
     assert "Zapisz podstawę z etatu" in strona
-    # Tabela „Podstawa z etatu” pokazuje zapisane okno tej osoby, kwota tak jak w usłudze.
-    assert formatuj_kwote(Decimal("4950.00")) in strona and "nadal" in strona
+    # Kwota ma stać w komórce wiersza tej osoby w tabeli „Podstawa z etatu”. Sama obecność napisu nie wystarcza:
+    # ta sama kwota jest w podpowiedzi formularza (placeholder), więc asercja na całej stronie przechodzi bez tabeli.
+    naglowek = ["Osoba", "Miesiąc od", "Miesiąc do", "Kwota za miesiąc (zł)"]
+    tabele_podstaw = [t for t in tabele(strona) if t and t[0] == naglowek]
+    assert len(tabele_podstaw) == 1, "tabela „Podstawa z etatu” z nagłówkiem nie istnieje"
+    wiersze = tabele_podstaw[0][1:]
+    assert len(wiersze) == 1 and wiersze[0][1:] == ["2027-01", "nadal", formatuj_kwote(Decimal("4950.00"))]
 
 
 @pokrywa_mutacje("zapisz_podstawe_etatu")
