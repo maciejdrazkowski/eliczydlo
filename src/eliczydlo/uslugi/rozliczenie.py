@@ -87,7 +87,14 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import (
+    KonfiguracjaError,
+    KpirError,
+    KsiegiError,
+    NieprawidloweDaneError,
+    PodatkiError,
+    RozliczenieError,
+)
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -101,6 +108,7 @@ from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
@@ -1827,10 +1835,13 @@ def _zaliczka_cit_lub_powod(
             uslugi_cit.zaliczka(cfg, conn, okres_id=okres_obrotowy.id, miesiac=okres),
             "",
         )
-    except (
-        PodatkiError,
-        NieprawidloweDaneError,
-    ) as blad:
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        return None, str(blad)
+    except KsiegiError as blad:
+        # Odmowa przychodu z księg (konto dwustronne) to odmowa zaliczki, nie błąd kroku:
+        # bez tego jej wyjście blokowałoby wysyłkę JPK i zamknięcie miesiąca.
+        if blad.kod not in ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT:
+            raise
         return None, str(blad)
 
 

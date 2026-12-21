@@ -43,11 +43,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -86,6 +87,8 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_brak_kursu_art38ae",
         "podatki.cit_kurs_nie_z_dnia_art38ae",
         "podatki.cit_art38ae_poza_programem",
+        "podatki.cit_wplata_na_granicy_okresow",
+        *ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT,
     }
 )
 
@@ -627,7 +630,7 @@ def _cit_wiersz(
         # od wpłat. `zaplacono` idzie z tej samej funkcji, więc okres wpłat
         # zgadza się z okresem należnych.
         return Skladnik.kwota_z(zaliczka.podatek_narastajaco), zaliczka.zaplacono
-    except (PodatkiError, NieprawidloweDaneError) as blad:
+    except (PodatkiError, NieprawidloweDaneError, KsiegiError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ_CIT:
             raise
         return Skladnik.nieznana(str(blad)), Decimal("0")

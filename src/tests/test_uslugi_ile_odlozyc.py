@@ -701,6 +701,42 @@ def test_cit_miesiac_bez_okresu_obrotowego_to_nieznana_z_powodem(tmp_path, spolk
     assert "okresu obrotowego" in cit.nalezne.powod
 
 
+def test_cit_konto_dwustronne_z_obrotem_to_nieznana_nie_wyjatek(tmp_path, spolka):
+    """Konto 705 z typem „dwustronne” i obrotem Ma 500 zł odmawia przychodu CIT
+    (`ksiegi.przychod_konto_dwustronne`). Odmowa ma wyjść jako „nieznana” z numerem konta w
+    wierszu CIT, a nie jako wyjątek, bo ten wyjątek zablokowałby całe zestawienie roku.
+    Liczby policzone ręcznie: 500 zł na koncie 705 to zapis, którego program nie wie, czy jest
+    przychodem."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    ustal_kartoteke_cit(spolka)
+    uslugi_ksiegi.dodaj_konto(
+        spolka,
+        kontekst=kontekst_testowy("konto przychodowe dwustronne"),
+        numer="705",
+        nazwa="Inne przychody testowe",
+        rodzaj="wynikowe",
+        typ_salda="dwustronne",
+        obowiazuje_od=START_SPOLKI,
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        spolka,
+        kontekst=kontekst_testowy("przychód na koncie 705"),
+        data_operacji=date(2027, 3, 1),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="Przychód na koncie 705",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("500")),
+            PozycjaDekretu(konto_numer="705", strona="Ma", kwota=Decimal("500")),
+        ],
+    )
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2027, dzisiaj=date(2027, 3, 25))
+
+    cit = dane.wiersze[3]
+    assert cit.nalezne.status == "nieznana"
+    assert "705" in cit.nalezne.powod
+
+
 def _sprzedaz_netto(conn, data: date, kwota: str) -> None:
     """Sprzedaż bez VAT: należność 200 (Wn) i przychód 700 (Ma)."""
     uslugi_ksiegi.zaksieguj_dekret(

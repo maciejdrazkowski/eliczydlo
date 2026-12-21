@@ -182,6 +182,14 @@ def _typy_kont(conn: sqlite3.Connection, numery: set[str]) -> dict[str, str]:
     return {str(w["numer"]): str(w["typ_salda"]) for w in wiersze}
 
 
+#: Kody odmów `przychody_groszy`. Odmowa przychodu CIT jest odmową zaliczki, a nie wyjątkiem
+#: zestawienia: wołający, który liczy CIT, zamienia je na „nieznana” z powodem, zamiast przepuścić
+#: je dalej i zablokować wysyłkę JPK albo domknięcie miesiąca.
+KODY_ODMOWY_PRZYCHODU_CIT: frozenset[str] = frozenset(
+    {"ksiegi.przychod_konto_dwustronne", "ksiegi.konto_nieznane"}
+)
+
+
 def przychody_groszy(
     conn: sqlite3.Connection,
     *,
@@ -200,7 +208,10 @@ def przychody_groszy(
     i obrotami odmawia, bo program nie wie, czy jego obroty Ma są przychodem. Storno
     przychodu (Wn na koncie przychodowym) zmniejsza przychód. Dekret przeksięgowania wyniku zamkniętego okresu
     zdejmuje konta zespołu 7 po obu stronach, więc `pomin_dekret_id` go wyłącza:
-    bez tego zamknięcie zawyżałoby przychód o koszty."""
+    bez tego zamknięcie zawyżałoby przychód o koszty.
+
+    Konto `dwustronne` z obrotem netto zero (storno i przeksięgowanie zdjęły obroty) nie
+    wnosi niczego do przychodu, więc nie odmawia."""
     filtr, parametry = _filtr_obrotow_wynikowych(
         od=od, na_dzien=na_dzien, pomin_dekret_id=pomin_dekret_id
     )
@@ -236,12 +247,17 @@ def przychody_groszy(
         if typ == "Wn":
             continue
         if typ == "dwustronne":
+            if int(w["suma_g"]) == 0:
+                continue
             raise KsiegiError(
                 f"Konto „{numer}” ({w['nazwa']}) należy do konta „{syntetyczne}” z typem "
-                "salda „dwustronne”. Program nie wie, czy jego obroty Ma są przychodem, "
-                "więc odmawia zamiast je pominąć. Program nie zmienia typu salda istniejącego "
-                "konta, więc obroty tego konta trzeba przenieść na konto o typie Ma (przychód) "
-                "albo Wn (koszt), a potem policzyć CIT ponownie.",
+                "salda „dwustronne” i ma obroty w tym okresie. Program nie wie, czy jego obroty "
+                "Ma są przychodem, więc odmawia zamiast je pominąć, i nie zmienia typu salda "
+                "istniejącego konta. Odmowa znika, gdy obroty tego konta netto wynoszą zero: storno "
+                "zapisów na nim (`ksiegi dekret storno`) albo przeksięgowanie na konto o typie Ma "
+                "(przychód) lub Wn (koszt) (`ksiegi dekret ksieguj`; nowe konto: `ksiegi konto dodaj`). "
+                "Korekta idzie w otwartym okresie: zamknięty okres nie przyjmuje ani storna, ani nowych "
+                "zapisów, więc tam odmowa zostaje.",
                 kod="ksiegi.przychod_konto_dwustronne",
             )
         suma += int(w["suma_g"])
