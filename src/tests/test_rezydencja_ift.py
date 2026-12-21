@@ -303,6 +303,12 @@ def test_dzielo_nierezydenta_z_listy_daje_wiersz_ift1r(spolka):
     _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
     _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
 
+    # Lista potrąca to, co IFT wykazuje: 600 zł to ryczałt, a nie zaliczka 288 zł jak dla rezydenta.
+    zaliczka_na_liscie = conn.execute(
+        "SELECT zaliczka FROM pozycja_listy_plac WHERE umowa_placowa_id = ?", (umowa_id,)
+    ).fetchone()[0]
+    assert Decimal(str(zaliczka_na_liscie)) == Decimal("600")
+
     zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
     assert [(w.wspolnik, w.rodzaj, str(w.kwota), str(w.pit)) for w in zestawienie.ift1r] == [
         ("Ludmila Testova", "dzielo", "3000", "600")
@@ -328,7 +334,8 @@ def test_wyplata_z_umowy_bez_rezydencji_to_pytanie_bez_podatku_jako_faktu(spolka
     assert zestawienie.ift1r == zestawienie.ift2r == ()
     assert [w.rodzaj for w in zestawienie.bez_rezydencji] == ["dzielo"]
     linie = uslugi_ift.linie_zestawienia(zestawienie)
-    assert "podatek 20 % przy nierezydencie 600 zł" in linie[-1]
+    # Kwota z listy liczona jak dla rezydenta: (3000 - KUP 20 % = 2400) x 12 % = 288 zł.
+    assert "zaliczka z listy 288 zł" in linie[-1]
 
 
 def test_powiazanie_z_kartoteka_odmawia_zlych_wpisow(spolka):
@@ -385,3 +392,40 @@ def test_lista_rezydencji_po_nazwie(spolka):
     lista = uslugi_rezydencja.lista(cfg, conn)
 
     assert [(r.odbiorca, r.kraj) for r in lista] == [("Alfa", "NL"), ("Zeta", "DE")]
+
+
+def test_rezydencja_wpisana_po_policzeniu_pozycji_blokuje_zatwierdzenie(spolka):
+    """Pozycja policzona jak dla rezydenta (zaliczka 288 zł), a potem wpisany nierezydent: lista nie może się
+    zatwierdzić z tą zaliczką, bo ryczałt 20 % z art. 29 to 600 zł. Bez tej odmowy IFT wykazałby zaliczkę
+    rezydenta jako podatek nierezydenta."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista", nip=NIP_TESTOWY_SPOLKA),
+        miesiac_tekst="2026-06",
+        data_wyplaty_tekst="2026-06-10",
+        numer_tekst="6/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja", nip=NIP_TESTOWY_SPOLKA),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst="3000.00",
+    )
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zatwierdzenie", nip=NIP_TESTOWY_SPOLKA),
+            lista_id=lista_id,
+            dzisiaj=date(2026, 6, 10),
+        )
+    assert blad.value.kod == "place.ryczalt_nierezydenta"
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] != "zatwierdzona"

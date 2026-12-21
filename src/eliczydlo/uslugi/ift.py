@@ -6,9 +6,9 @@ Podział idzie po rezydencji z kartoteki (`uslugi.rezydencja`): osoba fizyczna n
 (art. 42 ust. 2 pkt 2 PIT), osoba prawna nierezydent to IFT-2R (CIT), rezydent Polski nie wchodzi nigdzie.
 Wypłata bez rezydencji nie jest zgadywana, tylko trafia do pytania.
 
-Zlecenie i dzieło wypłacane nierezydentowi przez spółkę podlegają ryczałtowi 20 % przychodu (art. 29 ust. 1
-pkt 1 PIT), a nie zaliczce z listy płac, którą lista liczy jak dla rezydenta. Rezydencję osoby z listy czyta się
-po numerze z kartoteki płacowej, bo nazwa nie jest jednoznaczna."""
+Zlecenie i dzieło wypłacone nierezydentowi idą w IFT tym podatkiem, który lista płac faktycznie potrąciła
+(ryczałt 20 % z art. 29 ust. 1 pkt 1 PIT, liczony w `place.obliczenia`). Zestawienie go nie przelicza. Rezydencję
+osoby z listy czyta się po numerze z kartoteki płacowej, bo nazwa nie jest jednoznaczna."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 
@@ -45,10 +44,10 @@ def _zl(kwota: Decimal) -> Decimal:
 
 
 def _wyplaty_umow_cywilnych(conn: sqlite3.Connection, rok: int) -> tuple[uslugi_dywidenda.WyplataWspolnika, ...]:
-    """Zlecenie i dzieło z zatwierdzonych list roku, po dacie wypłaty. Kwota to brutto pozycji; podatek to
-    ryczałt z art. 29 ust. 1 pkt 1 PIT, który dotyczy tylko nierezydenta, więc przy braku rezydencji to pytanie."""
+    """Zlecenie i dzieło z zatwierdzonych list roku, po dacie wypłaty. Kwota to brutto pozycji, podatek to
+    zaliczka zapisana na pozycji listy (faktycznie potrącona). Przy braku rezydencji to pytanie."""
     wiersze = conn.execute(
-        "SELECT u.rodzaj, ub.id, ub.imie, ub.nazwisko, l.data_wyplaty, p.brutto "
+        "SELECT u.rodzaj, ub.id, ub.imie, ub.nazwisko, l.data_wyplaty, p.brutto, p.zaliczka "
         "FROM pozycja_listy_plac p "
         "JOIN lista_plac l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id "
@@ -59,17 +58,16 @@ def _wyplaty_umow_cywilnych(conn: sqlite3.Connection, rok: int) -> tuple[uslugi_
         (str(rok),),
     ).fetchall()
     wyplaty: list[uslugi_dywidenda.WyplataWspolnika] = []
-    for rodzaj_umowy, ubezpieczony_id, imie, nazwisko, data_wyplaty, brutto in wiersze:
+    for rodzaj_umowy, ubezpieczony_id, imie, nazwisko, data_wyplaty, brutto, zaliczka in wiersze:
         data = date.fromisoformat(str(data_wyplaty))
         kwota = Decimal(str(brutto))
-        stawka = rejestr_regul.wartosc(rejestr_regul.ART29_RYCZALT_NIEREZYDENT_STAWKA, data)
         wyplaty.append(
             uslugi_dywidenda.WyplataWspolnika(
                 rodzaj=_RODZAJ_UMOWY[str(rodzaj_umowy)],
                 wspolnik=f"{imie} {nazwisko}",
                 data_wyplaty=data,
                 kwota=_zl(kwota),
-                pit=_zl(kwota * stawka),
+                pit=_zl(Decimal(str(zaliczka))),
                 rezydencja=uslugi_rezydencja.dla_ubezpieczonego(conn, int(ubezpieczony_id)),
             )
         )
@@ -108,8 +106,8 @@ def _wiersz_nierezydenta(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
 
 def _wiersz_bez_rezydencji(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
     if wyplata.rodzaj in _RODZAJE_CYWILNE:
-        # Podatek 20 % należy się tylko, gdy odbiorca okaże się nierezydentem, więc tekst mówi o tym wprost.
-        podatek = f"podatek 20 % przy nierezydencie {wyplata.pit} zł"
+        # Zaliczka z listy liczona jak dla rezydenta; gdy odbiorca jest nierezydentem, należy się ryczałt 20 %.
+        podatek = f"zaliczka z listy {wyplata.pit} zł (jak dla rezydenta; nierezydentowi ryczałt 20 %)"
     else:
         podatek = f"podatek {wyplata.pit} zł"
     return (

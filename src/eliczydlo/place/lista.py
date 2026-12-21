@@ -75,6 +75,13 @@ _KOLUMNY_POZYCJI = (
     "data_rachunku",
 )
 
+#: Warunek SQL na `umowa_placowa u`: pozycja zlecenia albo dzieła nierezydenta nie idzie do PIT-11, PIT-8AR
+#: ani do PIT-4R, bo jego podatek to ryczałt w IFT (art. 29 ust. 1 pkt 1 PIT). Etat zostaje w każdym wypadku.
+SQL_BEZ_NIEREZYDENTA_CYWILNEGO = (
+    "(u.rodzaj = 'umowa_o_prace' OR NOT EXISTS ("
+    "SELECT 1 FROM rezydencja_odbiorcy AS r WHERE r.ubezpieczony_id = u.ubezpieczony_id AND r.kraj <> 'PL'))"
+)
+
 
 @dataclass(frozen=True)
 class ListaPlac:

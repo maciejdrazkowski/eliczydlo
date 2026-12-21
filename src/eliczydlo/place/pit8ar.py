@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.place.lista import SQL_BEZ_NIEREZYDENTA_CYWILNEGO
+
 
 def zapisz_przychod(
     conn: sqlite3.Connection, rok: int, wiersz: int, miesiac: int, kwota: Decimal
@@ -55,7 +57,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
+        f"WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? AND {SQL_BEZ_NIEREZYDENTA_CYWILNEGO} "
         "ORDER BY p.id",
         (str(rok),),
     ).fetchall()

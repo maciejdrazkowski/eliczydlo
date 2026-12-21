@@ -62,6 +62,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -1847,17 +1848,22 @@ def _licz_pozycje(
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
-    ryczalt = obliczenia.czy_ryczalt_zlecenia(umowa.rodzaj, przychod, stawki.ryczalt_zlecenia_prog)
-    if ryczalt and zasilek_platnika:
+    # Zlecenie albo dzieło nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
+    # rezydenta. Ten sam wpis rezydencji czyta zestawienie IFT, więc lista i IFT nie rozjadą się.
+    nierezydent = umowa.rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and (
+        uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id)
+    )
+    ryczalt = not nierezydent and obliczenia.czy_ryczalt_zlecenia(umowa.rodzaj, przychod, stawki.ryczalt_zlecenia_prog)
+    if (ryczalt or nierezydent) and zasilek_platnika:
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, a w tej samej "
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej "
             f"pozycji jest zasiłek płatnika {zasilek_platnika} zł. Zasiłek nie łączy się "
             "z ryczałtem: program nie rozdzieli tej pozycji.",
             kod="place.ryczalt",
         )
-    if ryczalt and autorskie:
+    if (ryczalt or nierezydent) and autorskie:
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem 12%, bez KUP. Udział z praw "
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, bez KUP. Udział z praw "
             "autorskich nie łączy się z ryczałtem w tej samej pozycji.",
             kod="place.ryczalt",
         )
@@ -1956,6 +1962,7 @@ def _licz_pozycje(
             zwolniony=zwolniony,
             zwolniony_152_154=zwolniony_152,
             ryczalt=ryczalt,
+            ryczalt_nierezydent=nierezydent,
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
             ppk_przychod=przychod_ppk,
             natura=natura,
@@ -3518,6 +3525,26 @@ def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
     return umowa.rodzaj == "umowa_o_dzielo"
 
 
+def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Zaliczka pozycji liczy się w dniu dodania, a rezydencję można wpisać później. Pozycja zlecenia
+    albo dzieła nierezydenta musi mieć ryczałt 20 % od podstawy; inna zaliczka to stara rezydencja, więc odmowa."""
+    stawki = obliczenia.Stawki.z_rejestru(kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0])
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None or umowa.rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+            continue
+        if not uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id):
+            continue
+        if pozycja.zaliczka != obliczenia.zaliczka_ryczaltu_nierezydenta(pozycja.podstawa_pit, stawki):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) policzyła zaliczkę zanim wpisano rezydencję "
+                "nierezydenta, a ryczałt 20 % z art. 29 jest inny. Usuń pozycję i dodaj ją ponownie.",
+                kod="place.ryczalt_nierezydenta",
+            )
+
+
 def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
     conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
 ) -> None:
@@ -3593,6 +3620,7 @@ def zatwierdz_liste_plac(
             _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
+    _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.
@@ -4683,7 +4711,8 @@ def zbuduj_pit4r(
             if umowa.rodzaj == "umowa_o_prace":
                 etat[miesiac] += pozycja.zaliczka
                 osoby[miesiac].add(umowa.ubezpieczony_id)
-            else:
+            elif not uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id):
+                # Zaliczka nierezydenta to ryczałt z art. 29, wykazywany w IFT, a nie w PIT-4R (jak zaliczki rezydenta).
                 zlecenia[miesiac] += pozycja.zaliczka
 
     miesiace: list[pit4r.MiesiacPit4R] = []

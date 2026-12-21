@@ -273,6 +273,13 @@ def dla_ubezpieczonego(conn: sqlite3.Connection, ubezpieczony_id: int) -> Rezyde
     return None if wiersz is None else _z_wiersza(tuple(wiersz))
 
 
+def nierezydent_ubezpieczonego(conn: sqlite3.Connection, ubezpieczony_id: int) -> bool:
+    """Osoba z kartoteki płacowej z rezydencją inną niż Polska. Jej zlecenie i dzieło idą ryczałtem 20 %
+    (art. 29 ust. 1 pkt 1 PIT), a lista płac i zestawienie IFT czytają tę samą regułę."""
+    rezydencja = dla_ubezpieczonego(conn, ubezpieczony_id)
+    return rezydencja is not None and rezydencja.nierezydent
+
+
 def wszystkie(conn: sqlite3.Connection) -> dict[str, Rezydencja]:
     """Rezydencje po nazwie odbiorcy: czytają je wypłaty przy zestawieniu, bez zapytania na każdą wypłatę."""
     wiersze = conn.execute(f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy").fetchall()
