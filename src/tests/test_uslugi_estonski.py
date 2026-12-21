@@ -89,6 +89,28 @@ def _liczba(conn, sql, *parametry):
     return conn.execute(sql, parametry).fetchone()[0]
 
 
+def test_status_sprzeczny_z_zapisanym_ryczaltem_odmawia_i_nie_rusza_pozycji(conn):
+    # Stan sprzed migracji 0254: pozycja 2026 policzona stawką 10 % z ZAW-RD (100 000 zł -> 10 000 zł),
+    # a status za 2026 nie jest zapisany. Potwierdzenie 20 % dawałoby 20 000 zł: odmowa, pozycja zostaje.
+    _zawiadomienie(conn)
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("podstawa"), rodzaj="ukryte_zyski", data=date(2026, 3, 15),
+        kwota=Decimal("100000"), rok_zysku=None, opis="Wypłata bez uchwały",
+    )
+    conn.execute("DELETE FROM estonski_status_roku WHERE rok = 2026")
+
+    with pytest.raises(PodatkiError) as blad:
+        _status_roku(conn, 2026, "pozostaly")
+
+    assert blad.value.kod == "podatki.estonski_status_niezgodny_z_pozycjami"
+    assert "nr 1 z 2026-03-15" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_status_roku WHERE rok = 2026") == 0
+    assert _liczba(conn, "SELECT ryczalt_grosze FROM estonski_podstawa WHERE id = 1") == 1000000
+
+    _status_roku(conn, 2026, "maly")
+    assert uslugi_estonski.status_roku(conn, 2026) == "maly"
+
+
 def test_zawiadomienie_zapisuje_wybor_w_kartotece_i_dziennik(conn):
     zaw = _ryczalt(conn)
 

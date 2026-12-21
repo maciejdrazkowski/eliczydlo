@@ -197,6 +197,26 @@ def _wpisz_status_roku(conn: sqlite3.Connection, rok: int, status_stawki: str) -
     )
 
 
+def _wymagaj_zgodnego_ryczaltu(conn: sqlite3.Connection, rok: int, status_stawki: str) -> None:
+    """Pozycje ryczałtu roku policzono wcześniej, np. stawką z ZAW-RD przed migracją 0254. Potwierdzenie
+    innego statusu nie może im przeczyć: program ich nie przelicza, bo wpłata od nich mogła już pójść."""
+    niezgodne = []
+    for p in pozycje(conn, rok=rok):
+        wyliczony = podatki_estonski.podatek_ryczaltu_grosze(p.kwota_grosze, status_stawki, p.data)
+        if wyliczony != p.ryczalt_grosze:
+            niezgodne.append(
+                f"nr {p.id} z {p.data.isoformat()}: zapisany ryczałt {p.ryczalt_grosze / 100:.2f} zł, "
+                f"przy tym statusie {wyliczony / 100:.2f} zł"
+            )
+    if niezgodne:
+        raise PodatkiError(
+            f"Status „{podatki_estonski.ETYKIETY_STATUSU[status_stawki]}” za {rok} rok nie zgadza się z "
+            f"zapisanymi pozycjami ryczałtu: {'; '.join(niezgodne)}. Program nie przelicza zapisanych pozycji. "
+            "Potwierdź status, który dał zapisany ryczałt.",
+            kod="podatki.estonski_status_niezgodny_z_pozycjami",
+        )
+
+
 def zapisz_status_roku(
     conn: sqlite3.Connection,
     *,
@@ -211,6 +231,7 @@ def zapisz_status_roku(
     tylko w roku rozpoczęcia), albo status za ten rok już jest zapisany."""
     podatki_estonski.sprawdz_status_roku(status_stawki, rok, data_rozpoczecia)
     _wymagaj_ryczalt(conn, date(rok, 12, 31))
+    _wymagaj_zgodnego_ryczaltu(conn, rok, status_stawki)
     with operacja(conn, kontekst), transakcja(conn):
         _wpisz_status_roku(conn, rok, status_stawki)
         dziennik.zapisz(
