@@ -679,7 +679,10 @@ def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
         "--stopien", "umiarkowany", "--od", "2026-01-01", "--podstawa", "orzeczenie testowe nr 1",
     ) == 0
     capsys.readouterr()
-    assert _uruchom(repo, "place", "pfron", "zestawienie", "--okres", "2026-12") == 0
+    # Stan 30 sięga progu, więc CLI wymaga liczby etatów wyłączonych; tu nikogo nie wyłączono.
+    assert _uruchom(
+        repo, "place", "pfron", "zestawienie", "--okres", "2026-12", "--wylaczone-etaty", "0"
+    ) == 0
     wyjscie = capsys.readouterr().out
     assert "Brakujące etaty do 6 %: 0.80" in wyjscie
     assert "Kwota wpłaty (DEK-I-0): 3029.89 zł" in wyjscie
@@ -783,6 +786,6 @@ def test_rezydencja_z_numerem_kartoteki_przez_cli(repo, monkeypatch, capsys):
         repo, "place", "rezydencja", "ustaw", "--odbiorca", "Pracownik1 Testowy", "--osoba", "fizyczna",
         "--kraj", "DE", "--ubezpieczony", "1",
     ) == 0
-    assert "osoba z kartoteki nr 1" in capsys.readouterr().out
+    assert "powiązana z osobą nr 1" in capsys.readouterr().out
     assert _uruchom(repo, "place", "rezydencja", "lista") == 0
     assert "kartoteka nr 1" in capsys.readouterr().out
