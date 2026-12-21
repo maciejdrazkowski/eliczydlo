@@ -145,6 +145,8 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
     linie += [f"OSTRZEŻENIE (termin wystawienia): {o}" for o in _lista(w.get("ostrzezenia_terminu"))]
     if wynik.get("odmowa_kpir"):
         linie.append(f"ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik['odmowa_kpir']}")
+    if wynik.get("nie_dokonczono"):
+        linie.append(f"NIE DOKOŃCZONO po wysyłce do KSeF: {wynik['nie_dokonczono']}")
     if wynik.get("ostrzezenie_zapisu"):
         linie.append(f"OSTRZEŻENIE (termin zapisu KPiR): {wynik['ostrzezenie_zapisu']}")
     if wynik.get("kpir_wpis_id") is not None:
@@ -281,6 +283,8 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,
     "faktura_wystaw": _faktura_wystaw,
     "faktura_zaliczkowa": _faktura_wystaw,
+    "faktura_korekta": _faktura_wystaw,
+    "faktura_wystaw_z_planu": _faktura_wystaw,
     "aktualizacja_sprawdz": _aktualizacja_sprawdz,
 }
 
