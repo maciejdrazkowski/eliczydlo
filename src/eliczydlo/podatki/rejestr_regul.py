@@ -5557,8 +5557,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     CIT_ZLE_DLUGI_DNI: "art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (90 dni od terminu płatności)",
     CIT_ZLE_DLUGI_LAT_OD_FAKTURY: "art. 18f ust. 10 pkt 2 ustawy o CIT (2 lata od końca roku wystawienia faktury)",
     KOREKTA_PROG_UZASADNIENIA: (
-        "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
-        "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
+        "art. 81 § 2b ustawy Ordynacja podatkowa (ustawa z 29.05.2026, Dz.U. 2026 poz. 846, art. 1 pkt 22 lit. c; "
+        "wchodzi w życie 1.10.2026, art. 35): korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
     ),
     PRZEDAWNIENIE_ZOBOWIAZANIA_LAT: (
         "art. 70 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
@@ -5569,13 +5569,14 @@ GDZIE_SZUKAC: dict[str, str] = {
         "należności z tytułu składek przedawniają się po 5 latach od dnia, w którym stały się wymagalne"
     ),
     ZWROT_NADPLATY_MIESIECY_KOREKTA: (
-        "art. 77 § 1 pkt 6 lit. a ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
-        "nadpłata z korekty po terminie na deklarację podlega zwrotowi w 2 miesiące od złożenia korekty, "
-        "nie wcześniej niż 3 miesiące od złożenia deklaracji"
+        "art. 77 § 1 pkt 6 lit. a ustawy Ordynacja podatkowa (ustawa z 29.05.2026, Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. a; "
+        "wchodzi w życie 1.10.2026, art. 35): nadpłata z korekty po terminie na deklarację podlega zwrotowi w "
+        "2 miesiące od złożenia korekty, nie wcześniej niż 3 miesiące od złożenia deklaracji"
     ),
     ZWROT_NADPLATY_MIESIECY_ZLOZENIA: (
-        "art. 77 § 1 pkt 6 lit. a i § 2 pkt 3 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
-        "3 miesiące od złożenia deklaracji (dolna granica) albo od skorygowania przed terminem na deklarację"
+        "art. 77 § 2 pkt 3 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): 3 miesiące od dnia "
+        "skorygowania w innych przypadkach (wprowadzenie § 2 zmienione przez Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. b); "
+        "dolna granica 3 miesiące od złożenia deklaracji: art. 77 § 1 pkt 6 ustawy w brzmieniu z Dz.U. 2026 poz. 846"
     ),
     ZAPLATA_DNI_OD_DORECZENIA: (
         "art. 47 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
