@@ -35,7 +35,7 @@ def test_cli_dodaje_wspolnika_i_pokazuje_liste(tmp_path: Path, capsys) -> None:
 
     kod = main(
         ["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", "Anna Testowa",
-         "--udzial", "1/2", "--forma", "liniowy"]
+         "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"]
     )
     assert kod == 0
     capsys.readouterr()
@@ -53,7 +53,7 @@ def test_cli_odmawia_udzialu_bez_ulamka_i_nic_nie_zapisuje(tmp_path: Path, capsy
 
     kod = main(
         ["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", "X",
-         "--udzial", "50%", "--forma", "liniowy"]
+         "--udzial", "50%", "--forma", "liniowy", "--od-dnia", "2027-01-01"]
     )
 
     assert kod == 1
@@ -102,7 +102,7 @@ def test_cli_liczy_zaliczke_wspolnikow_z_kpir_spolki(tmp_path: Path, capsys) -> 
         conn.close()
     for nazwa in ("Wspólnik A", "Wspólnik B"):
         main(["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", nazwa,
-              "--udzial", "1/2", "--forma", "liniowy"])
+              "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"])
     capsys.readouterr()
 
     kod = main(["--config", str(config), "spolka", "zaliczki", "policz", "--miesiac", "2027-01"])
@@ -129,3 +129,68 @@ def test_cli_kod_qr_pit_wspolnikow_odmawia_bez_bramy_pit(tmp_path: Path, capsys)
     wyjscie = capsys.readouterr().out
     assert "nie płaci podatku dochodowego" in wyjscie
     assert "Plik NIE powstał" in wyjscie
+
+
+def _dodaj_anne(config: Path) -> int:
+    return main(
+        ["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", "Anna Testowa",
+         "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"]
+    )
+
+
+def test_cli_popraw_wspolnika_zmienia_udzial_i_zapisuje_dziennik(tmp_path: Path, capsys) -> None:
+    config, sciezka = _zaloz(tmp_path / "spolka", "sp_cywilna")
+    assert _dodaj_anne(config) == 0
+    capsys.readouterr()
+
+    kod = main(
+        ["--config", str(config), "spolka", "wspolnik", "popraw", "--id", "1", "--udzial", "1/3",
+         "--forma", "liniowy", "--od-dnia", "2027-01-01"]
+    )
+
+    assert kod == 0
+    conn = db.polacz(sciezka)
+    try:
+        udzial = conn.execute("SELECT udzial_licznik, udzial_mianownik FROM wspolnik_spolki WHERE id = 1").fetchone()
+        wpisy = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'spolka.wspolnik.popraw'").fetchone()
+    finally:
+        conn.close()
+    assert tuple(udzial) == (1, 3)
+    assert wpisy[0] == 1
+
+
+def test_cli_zakoncz_wspolnika_ustawia_koniec_okresu_i_lista_go_pokazuje(tmp_path: Path, capsys) -> None:
+    config, sciezka = _zaloz(tmp_path / "spolka", "sp_cywilna")
+    assert _dodaj_anne(config) == 0
+    capsys.readouterr()
+
+    kod = main(["--config", str(config), "spolka", "wspolnik", "zakoncz", "--id", "1", "--do-dnia", "2027-06-30"])
+    assert kod == 0
+    capsys.readouterr()
+
+    kod = main(["--config", str(config), "spolka", "wspolnik", "lista"])
+    assert kod == 0
+    assert "do 2027-06-30" in capsys.readouterr().out
+    conn = db.polacz(sciezka)
+    try:
+        do = conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki WHERE id = 1").fetchone()[0]
+    finally:
+        conn.close()
+    assert do == "2027-06-30"
+
+
+def test_cli_zakoncz_bez_daty_odmawia_i_nic_nie_zmienia(tmp_path: Path, capsys) -> None:
+    config, sciezka = _zaloz(tmp_path / "spolka", "sp_cywilna")
+    assert _dodaj_anne(config) == 0
+    capsys.readouterr()
+
+    kod = main(["--config", str(config), "spolka", "wspolnik", "zakoncz", "--id", "1", "--do-dnia", ""])
+
+    assert kod == 1
+    assert "nie jest datą" in capsys.readouterr().out
+    conn = db.polacz(sciezka)
+    try:
+        do = conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki WHERE id = 1").fetchone()[0]
+    finally:
+        conn.close()
+    assert do is None

@@ -15454,6 +15454,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=("liniowy", "skala"),
         help="forma opodatkowania wspólnika: liniowy (zaliczka liczona w programie) albo skala",
     )
+    spolka_wspolnik_dodaj_parser.add_argument(
+        "--od-dnia", required=True, metavar="RRRR-MM-DD", help="od kiedy udział obowiązuje (pierwszy dzień)"
+    )
+    spolka_wspolnik_popraw_parser = spolka_wspolnik_sub.add_parser(
+        "popraw", help="popraw wpis wspólnika (udział, forma, początek okresu), np. po błędzie przy wpisie"
+    )
+    spolka_wspolnik_popraw_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
+    spolka_wspolnik_popraw_parser.add_argument("--udzial", required=True, metavar="L/M", help="poprawiony udział jako ułamek")
+    spolka_wspolnik_popraw_parser.add_argument(
+        "--forma", required=True, choices=("liniowy", "skala"), help="forma opodatkowania wspólnika"
+    )
+    spolka_wspolnik_popraw_parser.add_argument(
+        "--od-dnia", required=True, metavar="RRRR-MM-DD", help="od kiedy udział obowiązuje (pierwszy dzień)"
+    )
+    spolka_wspolnik_zakoncz_parser = spolka_wspolnik_sub.add_parser(
+        "zakoncz", help="zakończ udział wspólnika: ostatni dzień, w którym udział obowiązuje"
+    )
+    spolka_wspolnik_zakoncz_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
+    spolka_wspolnik_zakoncz_parser.add_argument(
+        "--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
+    )
     spolka_wspolnik_sub.add_parser("lista", help="pokaż wspólników i udziały")
     spolka_zaliczki_parser = spolka_sub.add_parser("zaliczki", help="zaliczki PIT wspólników")
     spolka_zaliczki_sub = spolka_zaliczki_parser.add_subparsers(dest="spolka_zaliczki_polecenie")
@@ -20707,6 +20728,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return odmowa
         if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "dodaj":
             return _polecenie_spolka_wspolnik_dodaj(args)
+        if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "popraw":
+            return _polecenie_spolka_wspolnik_popraw(args)
+        if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "zakoncz":
+            return _polecenie_spolka_wspolnik_zakoncz(args)
         if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "lista":
             return _polecenie_spolka_wspolnik_lista(args)
         if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "policz":
@@ -20753,13 +20778,14 @@ def _polecenie_spolka_wspolnik_dodaj(args: argparse.Namespace) -> int:
             nazwa=args.nazwa,
             udzial=args.udzial,
             forma_opodatkowania=args.forma,
+            obowiazuje_od=args.od_dnia,
         )
     except (ValueError, NieprawidloweDaneError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
     print(
-        f"Wspólnik id={wspolnik.id} {wspolnik.nazwa}: udział {wspolnik.udzial.numerator}/"
+        f"Wspólnik id={wspolnik.id} {wspolnik.nazwa}: udłiał {wspolnik.udzial.numerator}/"
         f"{wspolnik.udzial.denominator}, {wspolnik.forma_opodatkowania}."
     )
     conn.close()
@@ -20778,9 +20804,65 @@ def _polecenie_spolka_wspolnik_lista(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     if not lista:
-        print("Brak wspólników. Dodaj: spolka wspolnik dodaj --nazwa N --udzial L/M --forma liniowy")
+        print("Brak wspólników. Dodaj: spolka wspolnik dodaj --nazwa N --udzial L/M --forma liniowy --od-dnia RRRR-MM-DD")
     for w in lista:
-        print(f"{w.id}  {w.nazwa}  udział {w.udzial.numerator}/{w.udzial.denominator}  {w.forma_opodatkowania}")
+        od = "brak (popraw wpis)" if w.obowiazuje_od is None else w.obowiazuje_od.isoformat()
+        do = "bez końca" if w.obowiazuje_do is None else w.obowiazuje_do.isoformat()
+        print(
+            f"{w.id}  {w.nazwa}  udział {w.udzial.numerator}/{w.udzial.denominator}  {w.forma_opodatkowania}"
+            f"  od {od}  do {do}"
+        )
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_wspolnik_popraw(args: argparse.Namespace) -> int:
+    """`spolka wspolnik popraw --id N --udzial L/M --forma F --od-dnia D`: poprawka wpisu. Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wspolnik = uslugi_spolka.popraw_wspolnika_z_napisu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "spolka wspolnik popraw"),
+            wspolnik_id=args.id,
+            udzial=args.udzial,
+            forma_opodatkowania=args.forma,
+            obowiazuje_od=args.od_dnia,
+        )
+    except (ValueError, NieprawidloweDaneError, KonfiguracjaError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Poprawiono wspólnika id={wspolnik.id} {wspolnik.nazwa}: udział {wspolnik.udzial.numerator}/"
+        f"{wspolnik.udzial.denominator}, {wspolnik.forma_opodatkowania}, od {args.od_dnia}."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_wspolnik_zakoncz(args: argparse.Namespace) -> int:
+    """`spolka wspolnik zakoncz --id N --do-dnia D`: ostatni dzień udziału. Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wspolnik = uslugi_spolka.zakoncz_wspolnika_z_napisu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "spolka wspolnik zakoncz"),
+            wspolnik_id=args.id,
+            obowiazuje_do=args.do_dnia,
+        )
+    except (ValueError, NieprawidloweDaneError, KonfiguracjaError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
     conn.close()
     return 0
 

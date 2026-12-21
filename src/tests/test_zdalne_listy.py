@@ -91,6 +91,10 @@ ZAPISY_OKNA = frozenset(
         "ustaw_date_dokumentu",
         "ustaw_rachunek_domyslny",
         "ustaw_znacznik_fep",
+        "zakoncz_znacznik_fep",
+        "dodaj_wspolnika_spolki",
+        "popraw_wspolnika_spolki",
+        "zakoncz_wspolnika_spolki",
         "uzupelnij_dane_jpk_st",
         "wniosek_certyfikat_ksef",
         "wyslij_jpk_v7m",
@@ -298,9 +302,10 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    # 95 zapisów z inwentarza okna plus trzy nowe: nkup z limitu samochodu (CIT), dane samochodu
-    # na karcie środka i znacznik FEP w kartotece osoby. Wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 98
+    # 98 zapisów z inwentarza okna plus cztery z okna społki cywilnej i kartoteki FEP, które w inwentarzu
+    # brakowały: dopisanie wspólnika, poprawka i zakończenie wspólnika, zakończenie znacznika FEP.
+    # Wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
+    assert len(ZAPISY_OKNA) == 102
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

@@ -259,6 +259,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",
     "dodaj_wspolnika_spolki",
+    "popraw_wspolnika_spolki",
+    "zakoncz_wspolnika_spolki",
     "cit8e_estonski",
     "dodaj_podstawe_estonski",
     "zapisz_dywidende",

@@ -188,7 +188,7 @@ Podatku dochodowego spółka nie płaci. Dochód dzielą wspólnicy według udzi
 rozlicza każdy z nich. PIT-36L, PIT-37, straty i zaliczki właściciela odmawiają spółce
 kodem `konfiguracja.forma_prawna_bez_pit_spolki`.
 
-Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy`
+Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy --od-dnia RRRR-MM-DD`. Każdy udział ma początek okresu (`--od-dnia`) i może mieć koniec (`spolka wspolnik zakoncz --id N --do-dnia RRRR-MM-DD`); poprawka wpisu to `spolka wspolnik popraw`. Zaliczek nie liczy się, gdy zestaw wspólników zmienia się w roku przed końcem miesiąca albo gdy wspólnik nie ma początku okresu: art. 8 ust. 1 ustawy o PIT nie mówi, który udział obowiązuje w takiej zmianie.
 (udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`
 liczy zaliczkę każdego wspólnika: dochód narastająco z KPiR, udział, 19 % narastająco,
 minus zaliczki zapisane wcześniej w roku. Zaliczka jest zapisana, więc drugi zapis za ten

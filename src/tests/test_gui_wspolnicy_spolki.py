@@ -134,6 +134,7 @@ def test_dopisanie_wspolnika_z_ekranu_zapisuje_wiersz_i_pokazuje_liste(qtbot, po
         qtbot.addWidget(ekran)
         ekran._nazwa.setText("Anna Testowa")
         ekran._udzial.setText("1/2")
+        ekran._od.setText("2027-01-01")
         ekran._forma.setCurrentIndex(ekran._forma.findData("liniowy"))
         # Pierwsza odpowiedź po starcie ekranu to odczyt listy, więc czekamy na odpowiedź na dopisanie.
         with qtbot.waitSignal(
@@ -178,6 +179,7 @@ def test_policz_zaliczki_z_ekranu_zapisuje_zaliczke_kazdego_wspolnika(qtbot, pod
                 nazwa=nazwa,
                 udzial=Fraction(1, 2),
                 forma_opodatkowania="liniowy",
+                obowiazuje_od=date(2027, 1, 1),
             )
     finally:
         conn.close()

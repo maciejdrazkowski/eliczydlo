@@ -10,16 +10,22 @@ Odliczenie składki zdrowotnej wspólnika nie jest tu liczone, bo program nie pr
 wspólników. Zaliczka jest wtedy 19 % podstawy z udziału bez tego odliczenia i wychodzi wyższa
 od zaliczki wspólnika, który płaci składkę zdrowotną od tej części dochodu.
 
-Moduł nie sprawdza formy prawnej podmiotu: to rozstrzyga `uslugi`. Dane, w tym udziały, wpisuje
+Udział ma okres obowiązywania. Art. 8 ust. 1 dzieli przychód według prawa do udziału w zysku, ale nie mówi,
+który udział obowiązuje, gdy zestaw wspólników zmienia się w roku, ani jak podzielić dochód narastający między
+udziały sprzed i po zmianie. Dlatego zaliczki nie liczą się przez taką zmianę (`zestaw_na_okres`).
+
+Moduł nie sprawdza formy prawnej podmiotu: to rozstrzyga `uslugi`. Dane, w tym udziały i daty, wpisuje
 człowiek; tu są tylko arytmetyka, odczyt KPiR i zapis wierszy."""
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
+from typing import Any
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -42,6 +48,8 @@ class Wspolnik:
     nazwa: str
     udzial: Fraction
     forma_opodatkowania: str
+    obowiazuje_od: date | None
+    obowiazuje_do: date | None
 
 
 @dataclass(frozen=True)
@@ -57,9 +65,13 @@ class ZaliczkaWspolnika:
     stawka: Decimal
 
 
+def _data_z_bazy(wartosc: str | None) -> date | None:
+    return None if wartosc is None else date.fromisoformat(wartosc)
+
+
 def wczytaj_wspolnikow(conn: sqlite3.Connection) -> tuple[Wspolnik, ...]:
     wiersze = conn.execute(
-        "SELECT id, nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania "
+        "SELECT id, nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania, obowiazuje_od, obowiazuje_do "
         "FROM wspolnik_spolki ORDER BY id"
     ).fetchall()
     return tuple(
@@ -68,6 +80,8 @@ def wczytaj_wspolnikow(conn: sqlite3.Connection) -> tuple[Wspolnik, ...]:
             nazwa=str(w[1]),
             udzial=Fraction(int(w[2]), int(w[3])),
             forma_opodatkowania=str(w[4]),
+            obowiazuje_od=_data_z_bazy(w[5]),
+            obowiazuje_do=_data_z_bazy(w[6]),
         )
         for w in wiersze
     )
@@ -77,23 +91,45 @@ def suma_udzialow(wspolnicy: tuple[Wspolnik, ...]) -> Fraction:
     return sum((w.udzial for w in wspolnicy), Fraction(0))
 
 
-def dodaj_wspolnika(
-    conn: sqlite3.Connection,
-    *,
-    nazwa: str,
-    udzial: Fraction,
-    forma_opodatkowania: str,
-    kontekst: Kontekst,
-) -> Wspolnik:
-    """Zapisuje wspólnika. Odmawia, gdy udział spoza (0, 1] albo gdy suma udziałów
-    przekroczyłaby całość: udziały spółki dzielą jej dochód co do grosza, więc nadwyżka
-    oznacza pomyłkę w danych, a nie wspólnika do dopisania."""
-    nazwa = nazwa.strip()
-    if not nazwa:
-        raise NieprawidloweDaneError(
-            "Wspólnik musi mieć nazwę (imię i nazwisko albo firmę).",
-            kod="spolka.wspolnik_brak_nazwy",
-        )
+def _obowiazuje(w: Wspolnik, dzien: date) -> bool:
+    return (
+        w.obowiazuje_od is not None
+        and w.obowiazuje_od <= dzien
+        and (w.obowiazuje_do is None or dzien <= w.obowiazuje_do)
+    )
+
+
+def wspolnicy_na_dzien(wspolnicy: tuple[Wspolnik, ...], dzien: date) -> tuple[Wspolnik, ...]:
+    """Wspólnicy, których udział obowiązuje w `dzien`. Wiersz bez początku okresu nie obowiązuje nigdy."""
+    return tuple(w for w in wspolnicy if _obowiazuje(w, dzien))
+
+
+def zestaw_na_okres(wspolnicy: tuple[Wspolnik, ...], pierwszy: date, ostatni: date) -> tuple[Wspolnik, ...]:
+    """Wspólnicy za okres `pierwszy`..`ostatni` (narastająco od początku roku). Odmawia, gdy któryś wiersz nie ma
+    początku okresu albo gdy granica okresu wypada w środku: wtedy nie wiadomo, jaki udział dotyczy dochodu
+    sprzed zmiany, a przepis tego nie rozstrzyga."""
+    for w in wspolnicy:
+        if w.obowiazuje_od is None:
+            raise NieprawidloweDaneError(
+                f"Wspólnik {w.nazwa!r} nie ma wpisanego początku okresu udziału, więc program nie wie, od kiedy "
+                "jego udział obowiązuje. Uzupełnij go: `spolka wspolnik popraw --od-dnia`.",
+                kod="spolka.wspolnik_bez_okresu",
+            )
+        granice = [w.obowiazuje_od]
+        if w.obowiazuje_do is not None:
+            granice.append(w.obowiazuje_do + timedelta(days=1))
+        for granica in granice:
+            if pierwszy < granica <= ostatni:
+                raise NieprawidloweDaneError(
+                    f"Zestaw wspólników zmienia się {granica.isoformat()}, w okresie od {pierwszy.isoformat()} do "
+                    f"{ostatni.isoformat()}. Art. 8 ust. 1 ustawy o PIT nie mówi, który udział obowiązuje przed zmianą "
+                    "ani jak podzielić dochód narastający między udziały, więc zaliczki nie są liczone.",
+                    kod="spolka.zmiana_wspolnikow_w_okresie",
+                )
+    return wspolnicy_na_dzien(wspolnicy, ostatni)
+
+
+def _sprawdz_udzial_i_forme(udzial: Fraction, forma_opodatkowania: str) -> None:
     if not (Fraction(0) < udzial <= Fraction(1)):
         raise NieprawidloweDaneError(
             f"Udział {udzial} jest poza przedziałem (0, 1]. Podaj udział jako ułamek, np. 1/2.",
@@ -104,19 +140,52 @@ def dodaj_wspolnika(
             f"Forma opodatkowania {forma_opodatkowania!r} nieznana: dozwolone liniowy albo skala.",
             kod="spolka.forma_wspolnika_nieznana",
         )
-    istniejacy = wczytaj_wspolnikow(conn)
-    if suma_udzialow(istniejacy) + udzial > Fraction(1):
+
+
+def _dane_wspolnika(w: Wspolnik) -> dict[str, Any]:
+    return {
+        "nazwa": w.nazwa,
+        "udzial": f"{w.udzial.numerator}/{w.udzial.denominator}",
+        "forma_opodatkowania": w.forma_opodatkowania,
+        "obowiazuje_od": None if w.obowiazuje_od is None else w.obowiazuje_od.isoformat(),
+        "obowiazuje_do": None if w.obowiazuje_do is None else w.obowiazuje_do.isoformat(),
+    }
+
+
+def dodaj_wspolnika(
+    conn: sqlite3.Connection,
+    *,
+    nazwa: str,
+    udzial: Fraction,
+    forma_opodatkowania: str,
+    obowiazuje_od: date,
+    kontekst: Kontekst,
+) -> Wspolnik:
+    """Zapisuje wspólnika od `obowiazuje_od`. Odmawia, gdy udział spoza (0, 1], gdy forma nieznana albo gdy suma
+    udziałów obowiązujących tego dnia przekroczyłaby całość: udziały spółki dzielą jej dochód co do grosza,
+    więc nadwyżka oznacza pomyłkę w danych, a nie wspólnika do dopisania."""
+    nazwa = nazwa.strip()
+    if not nazwa:
         raise NieprawidloweDaneError(
-            f"Suma udziałów przekroczyłaby 1 (obecnie {suma_udzialow(istniejacy)}, dodawany {udzial}). "
-            "Popraw udziały istniejących wspólników albo podany udział.",
+            "Wspólnik musi mieć nazwę (imię i nazwisko albo firmę).",
+            kod="spolka.wspolnik_brak_nazwy",
+        )
+    _sprawdz_udzial_i_forme(udzial, forma_opodatkowania)
+    istniejacy = wczytaj_wspolnikow(conn)
+    aktywni = wspolnicy_na_dzien(istniejacy, obowiazuje_od)
+    if suma_udzialow(aktywni) + udzial > Fraction(1):
+        raise NieprawidloweDaneError(
+            f"Suma udziałów wspólników obowiązujących od {obowiazuje_od.isoformat()} przekroczyłaby 1 "
+            f"(obecnie {suma_udzialow(aktywni)}, dodawany {udzial}). Popraw udział istniejącego wspólnika "
+            "(`spolka wspolnik popraw`) albo podaj mniejszy udział.",
             kod="spolka.udzialy_przekraczaja_calosc",
         )
     licznik, mianownik = udzial.numerator, udzial.denominator
     with transakcja(conn):
         kursor = conn.execute(
-            "INSERT INTO wspolnik_spolki (nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania) "
-            "VALUES (?, ?, ?, ?)",
-            (nazwa, licznik, mianownik, forma_opodatkowania),
+            "INSERT INTO wspolnik_spolki (nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania, "
+            "obowiazuje_od) VALUES (?, ?, ?, ?, ?)",
+            (nazwa, licznik, mianownik, forma_opodatkowania, obowiazuje_od.isoformat()),
         )
         wspolnik_id = int(kursor.lastrowid or 0)
         dziennik.zapisz(
@@ -127,13 +196,131 @@ def dodaj_wspolnika(
                 "nazwa": nazwa,
                 "udzial": f"{licznik}/{mianownik}",
                 "forma_opodatkowania": forma_opodatkowania,
+                "obowiazuje_od": obowiazuje_od.isoformat(),
                 "kontekst": kontekst.command_id,
             },
             encja_id=wspolnik_id,
         )
     return Wspolnik(
-        id=wspolnik_id, nazwa=nazwa, udzial=udzial, forma_opodatkowania=forma_opodatkowania
+        id=wspolnik_id,
+        nazwa=nazwa,
+        udzial=udzial,
+        forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=obowiazuje_od,
+        obowiazuje_do=None,
     )
+
+
+def _wspolnik_po_id(conn: sqlite3.Connection, wspolnik_id: int) -> Wspolnik:
+    for w in wczytaj_wspolnikow(conn):
+        if w.id == wspolnik_id:
+            return w
+    raise NieprawidloweDaneError(f"Nie ma wspólnika nr {wspolnik_id}.", kod="spolka.wspolnik_nie_ma")
+
+
+def _odmow_zmiany_w_latach(conn: sqlite3.Connection, daty: tuple[date | None, ...]) -> None:
+    """Zmiana udziału albo okresu nie cofa zapisanych zaliczek. Gdy w roku, którego dotyczy, zaliczki już są, odmawia."""
+    for rok in sorted({d.year for d in daty if d is not None}):
+        wiersz = conn.execute(
+            "SELECT 1 FROM zaliczka_wspolnika WHERE substr(miesiac, 1, 4) = ? LIMIT 1", (str(rok),)
+        ).fetchone()
+        if wiersz is not None:
+            raise NieprawidloweDaneError(
+                f"Zaliczki wspólników za {rok} rok są już policzone. Zmiana udziału albo okresu w tym roku "
+                "zostawiłaby je z innym udziałem, a program zapisanych zaliczek nie cofa.",
+                kod="spolka.zaliczka_juz_policzona",
+            )
+
+
+def popraw_wspolnika(
+    conn: sqlite3.Connection,
+    *,
+    wspolnik_id: int,
+    udzial: Fraction,
+    forma_opodatkowania: str,
+    obowiazuje_od: date,
+    kontekst: Kontekst,
+) -> Wspolnik:
+    """Poprawka wpisu wspólnika: udział, forma i początek okresu. Zapis w dzienniku z wartościami przed i po.
+    Odmawia, gdy w roku, którego dotyczy zmiana, zaliczki są już zapisane."""
+    stary = _wspolnik_po_id(conn, wspolnik_id)
+    _sprawdz_udzial_i_forme(udzial, forma_opodatkowania)
+    if stary.obowiazuje_do is not None and obowiazuje_od > stary.obowiazuje_do:
+        raise NieprawidloweDaneError(
+            f"Początek okresu {obowiazuje_od.isoformat()} wypada po końcu {stary.obowiazuje_do.isoformat()}.",
+            kod="spolka.okres_zly",
+        )
+    _odmow_zmiany_w_latach(conn, (stary.obowiazuje_od, obowiazuje_od, stary.obowiazuje_do))
+    licznik, mianownik = udzial.numerator, udzial.denominator
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE wspolnik_spolki SET udzial_licznik = ?, udzial_mianownik = ?, forma_opodatkowania = ?, "
+            "obowiazuje_od = ? WHERE id = ?",
+            (licznik, mianownik, forma_opodatkowania, obowiazuje_od.isoformat(), wspolnik_id),
+        )
+        nowy = Wspolnik(
+            id=wspolnik_id,
+            nazwa=stary.nazwa,
+            udzial=udzial,
+            forma_opodatkowania=forma_opodatkowania,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=stary.obowiazuje_do,
+        )
+        dziennik.zapisz(
+            conn,
+            "spolka.wspolnik.popraw",
+            ENCJA_WSPOLNIK,
+            dane_przed=_dane_wspolnika(stary),
+            dane_po={**_dane_wspolnika(nowy), "kontekst": kontekst.command_id},
+            encja_id=wspolnik_id,
+        )
+    return nowy
+
+
+def zakoncz_wspolnika(
+    conn: sqlite3.Connection,
+    *,
+    wspolnik_id: int,
+    obowiazuje_do: date,
+    kontekst: Kontekst,
+) -> Wspolnik:
+    """Ostatni dzień udziału wspólnika (wyjście ze spółki albo koniec udziału). Odmawia, gdy wiersz nie ma
+    początku okresu, gdy koniec wypada przed początkiem albo gdy w roku końca zaliczki są już zapisane."""
+    stary = _wspolnik_po_id(conn, wspolnik_id)
+    if stary.obowiazuje_od is None:
+        raise NieprawidloweDaneError(
+            f"Wspólnik {stary.nazwa!r} nie ma początku okresu, więc nie ma czego zakończyć. Najpierw uzupełnij "
+            "go: `spolka wspolnik popraw --od-dnia`.",
+            kod="spolka.wspolnik_bez_okresu",
+        )
+    if obowiazuje_do < stary.obowiazuje_od:
+        raise NieprawidloweDaneError(
+            f"Koniec okresu {obowiazuje_do.isoformat()} wypada przed początkiem {stary.obowiazuje_od.isoformat()}.",
+            kod="spolka.okres_zly",
+        )
+    _odmow_zmiany_w_latach(conn, (stary.obowiazuje_do, obowiazuje_do))
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE wspolnik_spolki SET obowiazuje_do = ? WHERE id = ?",
+            (obowiazuje_do.isoformat(), wspolnik_id),
+        )
+        nowy = Wspolnik(
+            id=wspolnik_id,
+            nazwa=stary.nazwa,
+            udzial=stary.udzial,
+            forma_opodatkowania=stary.forma_opodatkowania,
+            obowiazuje_od=stary.obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+        )
+        dziennik.zapisz(
+            conn,
+            "spolka.wspolnik.zakoncz",
+            ENCJA_WSPOLNIK,
+            dane_przed=_dane_wspolnika(stary),
+            dane_po={**_dane_wspolnika(nowy), "kontekst": kontekst.command_id},
+            encja_id=wspolnik_id,
+        )
+    return nowy
 
 
 def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
@@ -184,7 +371,7 @@ def policz_zaliczki(
 ) -> tuple[ZaliczkaWspolnika, ...]:
     """Liczy i zapisuje zaliczkę każdego wspólnika za `miesiac`.
 
-    Dochód narastająco spółki dzieli się według udziałów, zaokrągla do pełnych złotych
+    Dochód narastający spółki dzieli się według udziałów, zaokrągla do pełnych złotych
     (art. 63 § 1 Ordynacji podatkowej), liczy 19 % narastająco i odejmuje zaliczki zapisane
     wcześniej w roku. Wynik nie jest ujemny, bo nadpłatę rozlicza się w rocznym PIT-36L."""
     stawka = rejestr_regul.wartosc(
@@ -266,3 +453,9 @@ def zaliczki_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> tuple[Zaliczk
         )
         for w in wiersze
     )
+
+
+def ostatni_dzien_miesiaca(miesiac: str) -> date:
+    """Ostatni dzień miesiąca `RRRR-MM`, potrzebny do zakresu narastającego dochodu."""
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    return date(rok, mies, calendar.monthrange(rok, mies)[1])

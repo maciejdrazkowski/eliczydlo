@@ -103,6 +103,7 @@ def _dwoch_wspolnikow_i_zaliczki(cfg, conn) -> None:
             nazwa=nazwa,
             udzial=Fraction(1, 2),
             forma_opodatkowania="liniowy",
+            obowiazuje_od=date(2026, 1, 1),
         )
     uslugi_spolka.policz_zaliczki(
         cfg, conn, kontekst=kontekst_testowy("test płatności spółki"), miesiac=OKRES

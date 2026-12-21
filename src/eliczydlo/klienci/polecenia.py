@@ -4046,8 +4046,9 @@ def dodaj_wspolnika_spolki(
     nazwa: str,
     udzial: str,
     forma_opodatkowania: str,
+    obowiazuje_od: str,
 ) -> uslugi_spolka.Wspolnik:
-    """Dodaje wspólnika z udziałem jako napisem `L/M`: ta sama usługa co `spolka wspolnik dodaj`."""
+    """Dodaje wspólnika z udziałem `L/M` i datą początku okresu: ta sama usługa co `spolka wspolnik dodaj`."""
     return uslugi_spolka.dodaj_wspolnika_z_napisu(
         cfg,
         conn,
@@ -4055,6 +4056,47 @@ def dodaj_wspolnika_spolki(
         nazwa=nazwa,
         udzial=udzial,
         forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=obowiazuje_od,
+    )
+
+
+def popraw_wspolnika_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    udzial: str,
+    forma_opodatkowania: str,
+    obowiazuje_od: str,
+) -> uslugi_spolka.Wspolnik:
+    """Poprawka wspólnika (udział, forma, początek okresu): ta sama usługa co `spolka wspolnik popraw`."""
+    return uslugi_spolka.popraw_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wspolnik_id=wspolnik_id,
+        udzial=udzial,
+        forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=obowiazuje_od,
+    )
+
+
+def zakoncz_wspolnika_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    obowiazuje_do: str,
+) -> uslugi_spolka.Wspolnik:
+    """Zakończenie udziału wspólnika: ta sama usługa co `spolka wspolnik zakoncz`."""
+    return uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wspolnik_id=wspolnik_id,
+        obowiazuje_do=obowiazuje_do,
     )
 
 

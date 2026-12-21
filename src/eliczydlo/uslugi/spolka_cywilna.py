@@ -8,6 +8,7 @@ i nie płaci zaliczek wspólnika, a sp. z o.o. płaci CIT, nie PIT wspólników.
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from fractions import Fraction
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
@@ -54,6 +55,17 @@ def ulamek_z_napisu(tekst: str) -> Fraction:
         ) from blad
 
 
+def _data_okresu(tekst: str, pole: str) -> date:
+    """Data okresu udziału RRRR-MM-DD. Pusta albo zła data to odmowa, bez domyślnego dnia."""
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"{pole}: {tekst!r} nie jest datą w formacie RRRR-MM-DD.",
+            kod="spolka.data_zla",
+        ) from blad
+
+
 def wspolnicy(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[Wspolnik, ...]:
     wymagaj_spolki_cywilnej(cfg)
     return podatki_wspolnicy.wczytaj_wspolnikow(conn)
@@ -67,6 +79,7 @@ def dodaj_wspolnika(
     nazwa: str,
     udzial: Fraction,
     forma_opodatkowania: str,
+    obowiazuje_od: date,
 ) -> Wspolnik:
     wymagaj_spolki_cywilnej(cfg)
     return podatki_wspolnicy.dodaj_wspolnika(
@@ -74,6 +87,7 @@ def dodaj_wspolnika(
         nazwa=nazwa,
         udzial=udzial,
         forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=obowiazuje_od,
         kontekst=kontekst,
     )
 
@@ -86,8 +100,9 @@ def dodaj_wspolnika_z_napisu(
     nazwa: str,
     udzial: str,
     forma_opodatkowania: str,
+    obowiazuje_od: str,
 ) -> Wspolnik:
-    """Wariant dla okna, strony i CLI: udział przychodzi jako napis z formularza."""
+    """Wariant dla okna, strony i CLI: udział i data przychodzą jako napisy z formularza."""
     return dodaj_wspolnika(
         cfg,
         conn,
@@ -95,6 +110,47 @@ def dodaj_wspolnika_z_napisu(
         nazwa=nazwa,
         udzial=ulamek_z_napisu(udzial),
         forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=_data_okresu(obowiazuje_od, "Obowiązuje od"),
+    )
+
+
+def popraw_wspolnika_z_napisu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    udzial: str,
+    forma_opodatkowania: str,
+    obowiazuje_od: str,
+) -> Wspolnik:
+    """Poprawka wpisu wspólnika (CLI, okno i strona): ta sama usługa, napisy z formularza."""
+    wymagaj_spolki_cywilnej(cfg)
+    return podatki_wspolnicy.popraw_wspolnika(
+        conn,
+        wspolnik_id=wspolnik_id,
+        udzial=ulamek_z_napisu(udzial),
+        forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=_data_okresu(obowiazuje_od, "Obowiązuje od"),
+        kontekst=kontekst,
+    )
+
+
+def zakoncz_wspolnika_z_napisu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    obowiazuje_do: str,
+) -> Wspolnik:
+    """Zakończenie udziału wspólnika (CLI, okno i strona): ostatni dzień, który wpisuje człowiek."""
+    wymagaj_spolki_cywilnej(cfg)
+    return podatki_wspolnicy.zakoncz_wspolnika(
+        conn,
+        wspolnik_id=wspolnik_id,
+        obowiazuje_do=_data_okresu(obowiazuje_do, "Obowiązuje do"),
+        kontekst=kontekst,
     )
 
 
@@ -105,12 +161,13 @@ def policz_zaliczki(
     kontekst: Kontekst,
     miesiac: str,
 ) -> tuple[ZaliczkaWspolnika, ...]:
-    """Zaliczki wspólników za `miesiac` (RRRR-MM), liczone od dochodu spółki z KPiR.
+    """Zaliczki wspólników za `miesiac` (RRRR-MM), liczone od dochodu spółki z KPiR od stycznia.
 
-    Odmawia, zanim cokolwiek zapisze, gdy: udziały nie dają 1, któryś wspólnik płaci na skali
-    (jego zaliczka wymaga dochodu z innych źródeł, którego program nie zna), albo zaliczki za
-    ten miesiąc już są. Odmowa idzie przed zapisem, bo zaliczka zapisana raz pomniejsza każdą
-    następną."""
+    Odmawia, zanim cokolwiek zapisze, gdy: któryś wiersz nie ma początku okresu, zestaw wspólników zmienia się
+    w roku przed końcem miesiąca (przepis nie mówi, jak to podzielić), udziały wspólników obowiązujących w tym
+    okresie nie dają 1, któryś wspólnik płaci na skali (jego zaliczka wymaga dochodu z innych źródeł, którego
+    program nie zna), albo zaliczki za ten miesiąc już są. Odmowa idzie przed zapisem, bo zaliczka zapisana
+    raz pomniejsza każdą następną."""
     wymagaj_spolki_cywilnej(cfg)
     if len(miesiac) != 7 or miesiac[4] != "-" or not miesiac.replace("-", "").isdigit():
         raise NieprawidloweDaneError(
@@ -123,10 +180,13 @@ def policz_zaliczki(
             "pomniejszyłby każdą następną zaliczkę.",
             kod="spolka.zaliczka_juz_policzona",
         )
-    lista = podatki_wspolnicy.wczytaj_wspolnikow(conn)
+    pierwszy = date(int(miesiac[:4]), 1, 1)
+    ostatni = podatki_wspolnicy.ostatni_dzien_miesiaca(miesiac)
+    lista = podatki_wspolnicy.zestaw_na_okres(podatki_wspolnicy.wczytaj_wspolnikow(conn), pierwszy, ostatni)
     if not lista:
         raise NieprawidloweDaneError(
-            "Spółka nie ma wspólników. Dodaj ich `spolka wspolnik dodaj` przed liczeniem zaliczek.",
+            "Spółka nie ma wspólników obowiązujących w tym okresie. Dodaj ich `spolka wspolnik dodaj` "
+            "przed liczeniem zaliczek.",
             kod="spolka.brak_wspolnikow",
         )
     suma = podatki_wspolnicy.suma_udzialow(lista)
@@ -177,5 +237,3 @@ def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[
         "kwota nie wchodzi do zobowiązań spółki."
         for z in zaliczki_miesiaca
     )
-
-

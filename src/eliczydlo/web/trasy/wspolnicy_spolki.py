@@ -1,10 +1,10 @@
-"""Ekran „Wspólnicy spółki cywilnej” na stronie: wspólnicy z udziałem L/M i formą opodatkowania,
-dopisanie wspólnika oraz zaliczki PIT wspólników za miesiąc. Odpowiednik
+"""Ekran „Wspólnicy spółki cywilnej” na stronie: wspólnicy z udziałem L/M, formą opodatkowania i okresem,
+dopisanie wspólnika, poprawka i zakończenie udziału oraz zaliczki PIT wspólników za miesiąc. Odpowiednik
 `gui/screens/wspolnicy_spolki.py`.
 
 Ekran widzi tylko spółka cywilna (tor `TOR_SPOLKA_CYWILNA` w `web/ekrany_gui.py`). Liczenie
 i odmowy należą do `uslugi.spolka_cywilna`, ta sama droga co okno i CLI. Strona niczego nie liczy:
-udział przychodzi jako napis `L/M`, a zaliczki pokazuje to, co usługa zapisała.
+udział przychodzi jako napis `L/M`, daty jako napisy, a zaliczki pokazuje to, co usługa zapisała.
 """
 
 from __future__ import annotations
@@ -26,6 +26,12 @@ def _udzial(wspolnik: uslugi_spolka.Wspolnik) -> str:
     return f"{wspolnik.udzial.numerator}/{wspolnik.udzial.denominator}"
 
 
+def _okres(wspolnik: uslugi_spolka.Wspolnik) -> str:
+    od = "brak (popraw wpis)" if wspolnik.obowiazuje_od is None else wspolnik.obowiazuje_od.isoformat()
+    do = "bez końca" if wspolnik.obowiazuje_do is None else wspolnik.obowiazuje_do.isoformat()
+    return f"od {od}, do {do}"
+
+
 @router.get(EKRAN.sciezka)
 def wspolnicy_spolki(request: Request, miesiac: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
@@ -40,7 +46,14 @@ def wspolnicy_spolki(request: Request, miesiac: str = "") -> Response:
         widok = {
             "miesiac": miesiac.strip(),
             "wspolnicy": [
-                {"nazwa": w.nazwa, "udzial": _udzial(w), "forma": w.forma_opodatkowania} for w in lista
+                {
+                    "id": w.id,
+                    "nazwa": w.nazwa,
+                    "udzial": _udzial(w),
+                    "forma": w.forma_opodatkowania,
+                    "okres": _okres(w),
+                }
+                for w in lista
             ],
             "zaliczki": [
                 {
@@ -55,6 +68,8 @@ def wspolnicy_spolki(request: Request, miesiac: str = "") -> Response:
             ],
             "formy": list(uslugi_spolka.FORMY_OPODATKOWANIA),
             "token_dodaj": operacje.nowy_token(),
+            "token_popraw": operacje.nowy_token(),
+            "token_zakoncz": operacje.nowy_token(),
             "token_policz": operacje.nowy_token(),
         }
     return strona_ekranu(request, kon, "wspolnicy_spolki/strona.html", widok)
@@ -67,6 +82,7 @@ def dodaj(
     nazwa: str = Form(""),
     udzial: str = Form(""),
     forma: str = Form(""),
+    obowiazuje_od: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         wspolnik = polecenia.dodaj_wspolnika_spolki(
@@ -76,6 +92,7 @@ def dodaj(
             nazwa=nazwa.strip(),
             udzial=udzial.strip(),
             forma_opodatkowania=forma.strip(),
+            obowiazuje_od=obowiazuje_od.strip(),
         )
         return Wynik(
             (f"Dopisano wspólnika {wspolnik.nazwa}: udział {_udzial(wspolnik)}, {wspolnik.forma_opodatkowania}.",)
@@ -85,6 +102,68 @@ def dodaj(
         request,
         EKRAN,
         operacja="wspolnik_spolki_dodaj",
+        tytul="Wspólnicy spółki cywilnej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/wspolnicy-spolki/popraw")
+def popraw(
+    request: Request,
+    token_operacji: str = Form(""),
+    wspolnik_id: int = Form(...),
+    udzial: str = Form(""),
+    forma: str = Form(""),
+    obowiazuje_od: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wspolnik = polecenia.popraw_wspolnika_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawka wspólnika nr {wspolnik_id}"),
+            wspolnik_id=wspolnik_id,
+            udzial=udzial.strip(),
+            forma_opodatkowania=forma.strip(),
+            obowiazuje_od=obowiazuje_od.strip(),
+        )
+        return Wynik(
+            (f"Poprawiono wspólnika {wspolnik.nazwa}: udział {_udzial(wspolnik)}, {wspolnik.forma_opodatkowania}.",)
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="wspolnik_spolki_popraw",
+        tytul="Wspólnicy spółki cywilnej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/wspolnicy-spolki/zakoncz")
+def zakoncz(
+    request: Request,
+    token_operacji: str = Form(""),
+    wspolnik_id: int = Form(...),
+    obowiazuje_do: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wspolnik = polecenia.zakoncz_wspolnika_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zakończenie udziału wspólnika nr {wspolnik_id}"),
+            wspolnik_id=wspolnik_id,
+            obowiazuje_do=obowiazuje_do.strip(),
+        )
+        return Wynik((f"Zakończono udział wspólnika {wspolnik.nazwa} z dniem {obowiazuje_do.strip()}.",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="wspolnik_spolki_zakoncz",
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,
