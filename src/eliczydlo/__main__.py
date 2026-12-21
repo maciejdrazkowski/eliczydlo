@@ -12958,6 +12958,7 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
             okres_do_tekst=args.do,
             przyczyna=args.przyczyna,
             czas_pracy_tekst=args.czas_pracy,
+            podstawa_przejeta_tekst=args.podstawa_przejeta,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -13053,6 +13054,7 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             kwota_zasilku_bezrobotnego_tekst=args.kwota_zasilku_bezrobotnego,
             przyczyna_100=args.przyczyna_100,
             czas_pracy_tekst=args.czas_pracy,
+            podstawa_przejeta_tekst=args.podstawa_przejeta,
             dni_czesci_drugiego_rodzica_tekst=args.dni_czesci_drugiego_rodzica,
             wymiar_pracy_tekst=args.wymiar_pracy,
             nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie(args.nie_wykorzystano_urlopu_rodzicielskiego),
@@ -18894,6 +18896,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     place_zasilek_dodaj.add_argument(
+        "--podstawa-przejeta",
+        metavar="KWOTA",
+        help=(
+            "przy kontynuacji niezdolności, której poprzedni wpis nie ma zapisanej podstawy (sprzed 0267 albo ZUS): "
+            "podstawa wymiaru od płatnika, art. 43; bez niej odmowa"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
         "--dni-czesci-drugiego-rodzica",
         metavar="N",
         help=(
@@ -19021,6 +19031,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_nieobecnosc.add_argument(
         "--czas-pracy", required=True, metavar="ODPOWIEDZI",
         help="za 12 miesięcy przed miesiącem należności, po średniku: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]",
+    )
+    place_lista_nieobecnosc.add_argument(
+        "--podstawa-przejeta",
+        metavar="KWOTA",
+        help=(
+            "przy kontynuacji niezdolności, której poprzedni wpis nie ma zapisanej podstawy (sprzed 0267 albo ZUS): "
+            "podstawa wymiaru od płatnika, art. 43; bez niej odmowa"
+        ),
     )
     place_lista_ewidencja = place_lista_sub.add_parser(
         "ewidencja",

@@ -281,6 +281,8 @@ class _DodajNieobecnoscDialog(QDialog):
         self._czas_pracy = QLineEdit()
         miesiecy = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())
         self._czas_pracy.setPlaceholderText(f"RRRR-MM:tak:KWOTA;RRRR-MM:nie, {miesiecy} miesięcy przed należnością")
+        self._podstawa_przejeta = QLineEdit()
+        self._podstawa_przejeta.setPlaceholderText("tylko przy kontynuacji bez zapisanej podstawy: podstawa od płatnika, np. 5500,00")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
@@ -288,6 +290,7 @@ class _DodajNieobecnoscDialog(QDialog):
         uklad_formularza.addRow("Do:", self._do)
         uklad_formularza.addRow("Przyczyna:", self._przyczyna)
         uklad_formularza.addRow("Odpowiedzi o czas pracy:", self._czas_pracy)
+        uklad_formularza.addRow("Podstawa przejęta od płatnika:", self._podstawa_przejeta)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -320,6 +323,7 @@ class _DodajNieobecnoscDialog(QDialog):
             "okres_do_tekst": self._do.text().strip(),
             "przyczyna": self._przyczyna.currentData(),
             "czas_pracy_tekst": self._czas_pracy.text().strip(),
+            "podstawa_przejeta_tekst": self._podstawa_przejeta.text().strip() or None,
         }
 
 

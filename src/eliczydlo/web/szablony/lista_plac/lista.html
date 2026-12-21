@@ -101,6 +101,7 @@
         {% for klucz, opis in przyczyny %}<option value="{{ klucz }}">{{ opis }}</option>{% endfor %}
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, 12 miesięcy przed należnością") }}
+      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>
 

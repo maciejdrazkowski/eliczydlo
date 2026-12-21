@@ -262,6 +262,42 @@ def test_choroba_bez_przyczyny_odmawia(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
 
 
+def test_kontynuacja_bez_zapisanej_podstawy_przyjmuje_podstawe_od_platnika(tmp_path, conn, kontekst):
+    # Wpis sprzed 0267 bez podstawy (NULL): kontynuacja po 4 dniach przerwy odmawia, dopóki płatnik nie poda podstawy.
+    # Z podstawą 5500,00 od płatnika wpis przechodzi: 5500 × 5 dni × 80 % / 30 = 733,33 zł, a podstawa zapisuje się w wierszu.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-05")
+    conn.execute("UPDATE nieobecnosc_listy_plac SET podstawa_wymiaru = NULL")
+
+    def wpis(podstawa_przejeta_tekst):
+        return uslugi_place.dodaj_nieobecnosc_listy_plac(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            rodzaj="choroba",
+            okres_od_tekst="2026-11-10",
+            okres_do_tekst="2026-11-14",
+            przyczyna="brak",
+            czas_pracy_tekst=czas_pracy_tak("2026-11"),
+            podstawa_przejeta_tekst=podstawa_przejeta_tekst,
+        )
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest zapisana"):
+        wpis(None)
+    wynik = wpis("5500,00")
+    assert wynik.kwota == D("733.33")
+    assert conn.execute(
+        "SELECT podstawa_wymiaru FROM nieobecnosc_listy_plac WHERE id = ?", (wynik.id,)
+    ).fetchone() == ("5500.00",)
+
+
 def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")

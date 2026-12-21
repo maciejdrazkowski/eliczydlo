@@ -1578,6 +1578,13 @@ def _kwota_grosze(tekst: str, pole: str) -> Decimal:
     return kwota
 
 
+def _podstawa_przejeta(tekst: str | None) -> Decimal | None:
+    """Podstawa wymiaru, od której płatnik przejmuje kontynuację niezdolności; pusty tekst to brak, a nie zero."""
+    if tekst is None or not tekst.strip():
+        return None
+    return _kwota_grosze(tekst, "Podstawa wymiaru przejęta od płatnika")
+
+
 def _podstawa_z_etatu(conn: sqlite3.Connection, umowa: UmowaPlacowa, pierwszy: date) -> Decimal | None:
     """Podstawa emerytalna i rentowa z etatu za miesiąc listy z kartoteki podstaw tej osoby.
     Kartoteka jest jedynym źródłem tej kwoty: ta sama osoba, którą składki z działalności
@@ -2442,13 +2449,16 @@ _PRZERWA_KROTSZA_NA_PEWNO_DNI = 27
 _PRZERWA_DLUZSZA_NA_PEWNO_DNI = 31
 
 
-def _przeniesiona_podstawa(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> Decimal | None:
+def _przeniesiona_podstawa(
+    conn: sqlite3.Connection, umowa_id: int, okres_od: date, podstawa_przejeta: Decimal | None
+) -> Decimal | None:
     """Podstawa z poprzedniej niezdolności tej umowy, jeśli `okres_od` jest jej kontynuacją (art. 43).
 
     Szuka ostatniej nieobecności (zasiłek ZUS albo wynagrodzenie na liście) kończącej się przed `okres_od`. Gdy
     przerwa jest krótsza niż miesiąc, zwraca jej zapisaną podstawę, żeby nie liczyć nowej z 12 miesięcy. Brak
     poprzedniej albo przerwa dłuższa niż miesiąc to `None`: nowa podstawa. Kontynuacja bez zapisanej podstawy
-    (wpis sprzed migracji 0267 albo zasiłek wypłacony przez ZUS) to odmowa, bo program nie zgaduje."""
+    (wpis sprzed migracji 0267 albo zasiłek wypłacany przez ZUS) bierze podstawę podaną przez płatnika; bez niej to
+    odmowa, bo program nie zgaduje. Podana podstawa przy zapisanej musi być tą samą kwotą."""
     wiersz = conn.execute(
         "SELECT okres_do, podstawa FROM ("
         "SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? "
@@ -2469,20 +2479,34 @@ def _przeniesiona_podstawa(conn: sqlite3.Connection, umowa_id: int, okres_od: da
             kod="place.zasilek",
         )
     if wiersz[1] is None:
+        if podstawa_przejeta is None:
+            raise NieprawidloweDaneError(
+                f"Niezdolność od {okres_od.isoformat()} jest kontynuacją niezdolności zakończonej {wiersz[0]}, której podstawa "
+                "nie jest zapisana (wpis sprzed poprawki albo zasiłek wypłacany przez ZUS). Program nie zgaduje podstawy: "
+                "podaj podstawę wymiaru przejętą od płatnika (pole „podstawa przejęta”).",
+                kod="place.zasilek",
+            )
+        return podstawa_przejeta
+    zapisana = Decimal(wiersz[1])
+    if podstawa_przejeta is not None and podstawa_przejeta != zapisana:
         raise NieprawidloweDaneError(
-            f"Niezdolność od {okres_od.isoformat()} jest kontynuacją niezdolności zakończonej {wiersz[0]}, której podstawa "
-            "nie jest zapisana (wpis sprzed poprawki albo zasiłek wypłacany przez ZUS). Program nie zgaduje podstawy.",
+            f"Podstawa przejęta ({podstawa_przejeta}) różni się od zapisanej przy niezdolności zakończonej {wiersz[0]} "
+            f"({zapisana}). Program nie wybiera między nimi: popraw wpis albo podaj zapisaną kwotę.",
             kod="place.zasilek",
         )
-    return Decimal(wiersz[1])
+    return zapisana
 
 
 def _podstawa_nieobecnosci(
-    conn: sqlite3.Connection, umowa_id: int, okres_od: date, czas_pracy_tekst: str | None
+    conn: sqlite3.Connection,
+    umowa_id: int,
+    okres_od: date,
+    czas_pracy_tekst: str | None,
+    podstawa_przejeta: Decimal | None,
 ) -> Decimal:
     """Podstawa wymiaru dla nowej niezdolności: przeniesiona w łańcuchu (art. 43), a w pozostałych przypadkach
     z 12 miesięcy przed miesiącem jej powstania (art. 36 ust. 1), nie przed miesiącem należności."""
-    przeniesiona = _przeniesiona_podstawa(conn, umowa_id, okres_od)
+    przeniesiona = _przeniesiona_podstawa(conn, umowa_id, okres_od, podstawa_przejeta)
     if przeniesiona is not None:
         return przeniesiona
     miesiac_powstania = f"{okres_od.year:04d}-{okres_od.month:02d}"
@@ -2529,6 +2553,7 @@ def dodaj_nieobecnosc_zus_rsa(
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
     przyczyna_100: str | None = None,
     czas_pracy_tekst: str | None = None,
+    podstawa_przejeta_tekst: str | None = None,
     dni_czesci_drugiego_rodzica_tekst: str | None = None,
     wymiar_pracy_tekst: str | None = None,
     nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
@@ -2638,11 +2663,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     podwyzszenie_art_31: Decimal | None = None
     wyrownanie_kwota: Decimal | None = None
     podstawa: Decimal | None = None
+    podstawa_przejeta = _podstawa_przejeta(podstawa_przejeta_tekst)
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(
             okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
         )
-        podstawa = _podstawa_nieobecnosci(conn, umowa_id, okres_od, czas_pracy_tekst)
+        podstawa = _podstawa_nieobecnosci(conn, umowa_id, okres_od, czas_pracy_tekst, podstawa_przejeta)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             kwota = place_zasilki.kwota_macierzynskiego(
                 podstawa, liczba_dni, kod_swiadczenia, wariant_wniosku, pola_macierzynskiego, na_dzien=okres_od
@@ -3311,6 +3337,7 @@ def dodaj_nieobecnosc_listy_plac(
     okres_do_tekst: str,
     przyczyna: str | None,
     czas_pracy_tekst: str | None,
+    podstawa_przejeta_tekst: str | None = None,
 ) -> WynikNieobecnosci:
     """Wpisuje wynagrodzenie za czas choroby pracownika na roboczej liście „wystepuja”, przed pozycją umowy.
 
@@ -3392,7 +3419,9 @@ def dodaj_nieobecnosc_listy_plac(
             f"({wykorzystane} dni na listach). Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
             kod="place.nieobecnosci",
         )
-    podstawa = _podstawa_nieobecnosci(conn, umowa_id, okres_od, czas_pracy_tekst)
+    podstawa = _podstawa_nieobecnosci(
+        conn, umowa_id, okres_od, czas_pracy_tekst, _podstawa_przejeta(podstawa_przejeta_tekst)
+    )
     kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa, na_dzien=okres_od)
     okres_do_platnika = okres_od + timedelta(days=dni_platnika - 1)
     with operacja(conn, kontekst), transakcja(conn):

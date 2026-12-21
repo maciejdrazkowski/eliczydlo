@@ -272,6 +272,7 @@ def dodaj_nieobecnosc(
     okres_do: str = Form(""),
     przyczyna: str = Form(""),
     czas_pracy: str = Form(""),
+    podstawa_przejeta: str = Form(""),
 ) -> Response:
     """Wynagrodzenie za czas choroby na liście: ta sama funkcja co CLI `place lista nieobecnosc`. Kwotę i limit
     dni liczy usługa. Rodzaj stały, bo strona ma tylko chorobę; odmowa wraca jako komunikat."""
@@ -290,6 +291,7 @@ def dodaj_nieobecnosc(
             okres_do_tekst=okres_do.strip(),
             przyczyna=przyczyna.strip() or None,
             czas_pracy_tekst=czas_pracy.strip() or None,
+            podstawa_przejeta_tekst=podstawa_przejeta.strip() or None,
         )
         tekst = f"Dopisano nieobecność nr {wynik.id} do listy nr {lid}: płatnik płaci {wynik.dni_platnika} dni."
         if wynik.dni_zasilku:

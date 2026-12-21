@@ -259,6 +259,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_przyczyna.addItem("przyczyna art. 11 ust. 2 (tylko 313): wybierz", None)
         for przyczyna, opis in polecenia.OPISY_PRZYCZYN_ART_11_2:
             self._zasilek_przyczyna.addItem(opis, przyczyna)
+        self._zasilek_podstawa_przejeta = QLineEdit()
+        self._zasilek_podstawa_przejeta.setObjectName("dra_rca_zasilek_podstawa_przejeta")
+        self._zasilek_podstawa_przejeta.setPlaceholderText("tylko przy kontynuacji bez zapisanej podstawy: podstawa od płatnika, np. 5500,00")
         self._zasilek_czas_pracy = QLineEdit()
         self._zasilek_czas_pracy.setObjectName("dra_rca_zasilek_czas_pracy")
         miesiecy = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())
@@ -325,6 +328,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku.addWidget(self._zasilek_kwota_bezrobotny)
         uklad_zasilku.addWidget(self._zasilek_przyczyna)
         uklad_zasilku.addWidget(self._zasilek_czas_pracy)
+        uklad_zasilku.addWidget(self._zasilek_podstawa_przejeta)
         uklad_zasilku.addWidget(self._zasilek_dni_czesci)
         uklad_zasilku.addWidget(self._zasilek_wymiar)
         uklad_zasilku.addWidget(self._zasilek_nie_wykorzystano)
@@ -598,6 +602,7 @@ class PanelDraRcaPlatnika(QGroupBox):
             kwota_zasilku_bezrobotnego_tekst=self._zasilek_kwota_bezrobotny.text().strip(),
             przyczyna_100=self._zasilek_przyczyna.currentData(),
             czas_pracy_tekst=self._zasilek_czas_pracy.text().strip() or None,
+            podstawa_przejeta_tekst=self._zasilek_podstawa_przejeta.text().strip() or None,
             dni_czesci_drugiego_rodzica_tekst=self._zasilek_dni_czesci.text().strip() or None,
             wymiar_pracy_tekst=self._zasilek_wymiar.text().strip() or None,
             nie_wykorzystano_urlopu_rodzicielskiego=self._zasilek_nie_wykorzystano.currentData(),
