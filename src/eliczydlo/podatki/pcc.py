@@ -105,10 +105,14 @@ POZYCZKODAWCA_WSPOLNIK = "wspolnik"
 def podatek_od_pozyczki_wspolnika(wartosc_grosze: int, na_dzien: date) -> int:
     """Podatek w pełnych złotych od pożyczki wspólnika spółki cywilnej: 0,5 % od całej kwoty
     (art. 6 ust. 1 pkt 8 lit. d i art. 7 ust. 1 pkt 9 ustawy o PCC), bez progu i bez zwolnienia.
-    Płacą go wspólnicy solidarnie (art. 4 pkt 9 i art. 5 ust. 2)."""
+    Płacą go wspólnicy solidarnie (art. 4 pkt 9 i art. 5 ust. 2).
+
+    Podstawa jest zaokrąglana do pełnych złotych przed stawką, a podatek do pełnych złotych
+    (art. 63 § 1 Ordynacji podatkowej: końcówka 50 groszy i więcej w górę). Przykład: 1099,99 zł
+    to podstawa 1100 zł, 1100 × 0,5 % = 5,50 zł, czyli 6 zł."""
     stawka = rejestr_regul.wartosc(rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA, na_dzien)
-    kwota_zl = Decimal(wartosc_grosze) / Decimal(100)
-    return int((kwota_zl * stawka).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    podstawa_zl = (Decimal(wartosc_grosze) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return int((podstawa_zl * stawka).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def podatek_od_czynnosci(

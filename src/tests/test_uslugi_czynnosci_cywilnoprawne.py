@@ -237,10 +237,14 @@ def test_pozyczkodawca_przy_zakupie_to_odmowa(jdg):
         ("1000", 5),
         # 0,5 % z 50 000 zł = 250 zł.
         ("50000", 250),
-        # 0,5 % z 1100 zł = 5,50 zł, połówka w górę (Ordynacja podatkowa, art. 63 § 1): 6 zł.
+        # Podstawa 1100 zł, 1100 × 0,5 % = 5,50 zł, połówka w górę (Ordynacja podatkowa, art. 63 § 1): 6 zł.
         ("1100", 6),
-        # 0,5 % z 1099,99 zł = 5,499995 zł, poniżej połówki: 5 zł.
-        ("1099,99", 5),
+        # 1099,99 zł zaokrągla się do 1100 zł (końcówka 99 groszy), więc 5,50 zł i 6 zł, a nie 5,499995 zł.
+        ("1099,99", 6),
+        # 1099,49 zł zaokrągla się do 1099 zł: 1099 × 0,5 % = 5,495 zł, czyli 5 zł.
+        ("1099,49", 5),
+        # 99,50 zł zaokrągla się do 100 zł: 100 × 0,5 % = 0,50 zł, połówka w górę: 1 zł.
+        ("99,50", 1),
     ],
 )
 def test_pozyczka_wspolnika_spolki_cywilnej_liczy_pol_procent_bez_progu(spolka_cywilna, wartosc, podatek):
