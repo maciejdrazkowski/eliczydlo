@@ -86,6 +86,7 @@ a nie przechowywany.
 from __future__ import annotations
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+import calendar
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -98,6 +99,8 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.kpir import kst as kpir_kst
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.ksiegi.model import OkresObrotowy, na_grosze, z_groszy
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import cit8_odpowiedzi, cit_straty, rejestr_regul, wplaty
@@ -661,6 +664,27 @@ def wynik_rachunkowy(
     return z_groszy(-sum(saldo for _, saldo in salda))
 
 
+def _koszt_podatkowy_raty(
+    skladnik: sqlite3.Row, rata: ksiegi_amortyzacja.RataAmortyzacji
+) -> Decimal:
+    """Koszt podatkowy miesiąca, w którym nie ma raty bilansowej.
+
+    Samochód osobowy (KŚT 741) ma koszt po limicie z art. 16 ust. 1 pkt 4 ustawy o CIT, tak
+    jak przy księgowaniu odpisu: nadwyżka ponad limit nie jest kosztem także wtedy, gdy
+    odpis w ogóle nie trafił do ksiąg. Limit liczy się od wartości samochodu i na ostatni
+    dzień miesiąca, tak samo jak `uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`."""
+    if rata.kwota_podatkowa == 0 or not kpir_kst.jest_samochod_osobowy(skladnik["kst"]):
+        return rata.kwota_podatkowa
+    rok, miesiac = int(rata.miesiac[:4]), int(rata.miesiac[5:7])
+    dzien = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+    return kpir_srodki_trwale.koszt_samochodu(
+        rata.kwota_podatkowa,
+        Decimal(str(skladnik["wartosc_poczatkowa"])),
+        klucz_limitu_samochodu(skladnik["naped_samochodu"], skladnik["emisja_co2"]),
+        dzien,
+    )
+
+
 def korekty_amortyzacji(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> tuple[KorektaDochodu, ...]:
@@ -689,27 +713,31 @@ def korekty_amortyzacji(
     conn.row_factory = sqlite3.Row
     granica = f"{na_dzien.year:04d}-{na_dzien.month:02d}"
     od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
+    # Składnik bez stawki bilansowej nie ma planu bilansowego i nie da się go zaksięgować,
+    # więc nie ma czego porównywać z podatkowym. Wchodzi każdy inny, także bez dekretu.
     skladniki = conn.execute(
         """
-        SELECT DISTINCT o.srodek_trwaly_id AS id, s.nazwa AS nazwa
-          FROM odpis_amortyzacyjny AS o
-          JOIN srodek_trwaly AS s ON s.id = o.srodek_trwaly_id
-         WHERE o.dekret_id IS NOT NULL
-         ORDER BY o.srodek_trwaly_id
+        SELECT id, nazwa, kst, wartosc_poczatkowa, naped_samochodu, emisja_co2
+          FROM srodek_trwaly
+         WHERE stawka_amortyzacji_bilansowa IS NOT NULL
+         ORDER BY id
         """
     ).fetchall()
 
     korekty: list[KorektaDochodu] = []
     for skladnik in skladniki:
-        plan = ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"]))
-        # Rata bez kwoty bilansowej (plan bilansowy już się skończył) wchodzi z zerem:
-        # w księgach nie ma dla niej odpisu. Rata zaplanowana i niezaksięgowana to luka w księgach.
-        roznica_groszy = sum(
-            na_grosze(rata.roznica)
-            for rata in plan
-            if od <= rata.miesiac <= granica
-            and (rata.zaksiegowany or not rata.kwota_bilansowa)
-        )
+        roznica_groszy = 0
+        for rata in ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"])):
+            if not od <= rata.miesiac <= granica:
+                continue
+            if rata.zaksiegowany:
+                roznica_groszy += na_grosze(rata.roznica)
+            elif not rata.kwota_bilansowa:
+                # Brak raty bilansowej to brak odpisu w księgach, więc do dochodu wchodzi
+                # koszt podatkowy tego miesiąca. Rata zaplanowana, lecz niezaksięgowana, to luka
+                # w księgach i nie wchodzi tu wcale.
+                koszt = _koszt_podatkowy_raty(skladnik, rata)
+                roznica_groszy += na_grosze(rata.kwota_bilansowa - koszt)
         if roznica_groszy == 0:
             continue
         korekty.append(
