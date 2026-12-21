@@ -5400,6 +5400,28 @@ def usun_nieobecnosc_listy_plac(
     )
 
 
+def usun_pozycje_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+) -> None:
+    """Usuwa pozycję z roboczej listy: ta sama funkcja co CLI `place lista pozycja-usun`, okno i strona."""
+    uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
+
+
+def usun_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+) -> None:
+    """Usuwa roboczą listę płac: ta sama funkcja co CLI `place lista usun`, okno i strona."""
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
 def dodaj_pozycje_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

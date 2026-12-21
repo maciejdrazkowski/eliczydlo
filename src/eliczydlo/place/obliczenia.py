@@ -404,7 +404,7 @@ def wylicz(
     pracował część miesiąca); `None` to pełny miesiąc. Od niego zależy próg podstawy FP.
 
     Kolejne listy tej samej osoby w tym samym miesiącu wypłaty dostają sumy wcześniejszych pozycji: `kup_staly_przed`
-    to stały KUP już wykorzystany w miesiącu, `pomniejszenie_przed` to pomniejszenie z art. 31b już zapisane przy
+    to stały KUP już wykorzystany w miesiącu przez pozycje tego samego tytułu (umowa o pracę osobno, powołanie osobno), `pomniejszenie_przed` to pomniejszenie z art. 31b już zapisane przy
     tych pozycjach, a `fp_podstawa_przed` i `fp_przed` to podstawa FP i składka FP tych pozycji. Pozycja liczy
     przyrost: KUP i pomniejszenie z reszty miesięcznej kwoty, FP od sumy miesiąca minus składka już naliczona.
     """

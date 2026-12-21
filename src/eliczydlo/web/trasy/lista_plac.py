@@ -44,6 +44,7 @@ KOLUMNY_LIST = (
     Kolumna("ksiegowanie", "Księgowanie"),
 )
 KOLUMNY_POZYCJI = (
+    Kolumna("nr", "Nr"),
     Kolumna("osoba", "Osoba"),
     Kolumna("rodzaj", "Rodzaj"),
     Kolumna("kod", "Kod tytułu"),
@@ -118,6 +119,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             u = osoby.get(p.umowa_id)
             wiersze_pozycji.append(
                 {
+                    "nr": str(p.id),
                     "osoba": f"{u.imie} {u.nazwisko}" if u is not None else f"umowa nr {p.umowa_id}",
                     "rodzaj": _etykieta(_RODZAJE, u.rodzaj) if u is not None else "—",
                     "kod": p.kod_tytulu or "—",
@@ -169,6 +171,8 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_ewidencja": operacje.nowy_token(),
             "token_ekwiwalent": operacje.nowy_token(),
             "token_zatwierdz": operacje.nowy_token(),
+            "token_usun": operacje.nowy_token(),
+            "token_pozycja_usun": operacje.nowy_token(),
             "token_przekazanie_ppk": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "samochod_do_60kw": rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, kon.teraz.date()),
@@ -429,6 +433,60 @@ def zatwierdz_liste(
         EKRAN,
         operacja="lista_plac_zatwierdz",
         tytul="Zatwierdzenie listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/usun")
+def usun_liste(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        lid = _id(lista_id, "lista płac")
+        polecenia.usun_liste_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie roboczej listy płac nr {lid}"),
+            lista_id=lid,
+        )
+        return f"Usunięto roboczą listę płac nr {lid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_usun",
+        tytul="Usunięcie roboczej listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozycja-usun")
+def usun_pozycje(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycja_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        pid = _id(pozycja_id, "pozycja listy płac")
+        polecenia.usun_pozycje_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie pozycji listy płac nr {pid}"),
+            pozycja_id=pid,
+        )
+        return f"Usunięto pozycję listy płac nr {pid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_pozycja_usun",
+        tytul="Usunięcie pozycji listy płac",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

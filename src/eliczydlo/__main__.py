@@ -13094,6 +13094,46 @@ def _polecenie_place_fep_ustaw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.usun_pozycje_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista pozycja-usun"),
+            pozycja_id=args.id,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto pozycję nr {args.id}.")
+    return 0
+
+
+def _polecenie_place_lista_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.usun_liste_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista usun"),
+            lista_id=args.lista,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto roboczą listę nr {args.lista}.")
+    return 0
+
+
 def _polecenie_place_lista_nieobecnosc_usun(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -19049,6 +19089,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "nieobecnosc-usun", help="usuń nieobecność z roboczej listy, dopóki nie ma na niej pozycji tej umowy"
     )
     place_lista_nieobecnosc_usun.add_argument("--id", type=int, required=True, help="numer z `place nieobecnosci`")
+    place_lista_pozycja_usun = place_lista_sub.add_parser(
+        "pozycja-usun",
+        help="usuń pozycję z roboczej listy; najpierw późniejsze pozycje tej osoby na tej liście",
+    )
+    place_lista_pozycja_usun.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_usun = place_lista_sub.add_parser(
+        "usun", help="usuń roboczą listę razem z jej pozycjami (bez nieobecności)"
+    )
+    place_lista_usun.add_argument("--lista", type=int, required=True)
     place_lista_zatwierdz = place_lista_sub.add_parser(
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
     )
@@ -20512,6 +20561,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_ekwiwalent(args)
             if args.place_lista_polecenie == "nieobecnosc-usun":
                 return _polecenie_place_lista_nieobecnosc_usun(args)
+            if args.place_lista_polecenie == "pozycja-usun":
+                return _polecenie_place_lista_pozycja_usun(args)
+            if args.place_lista_polecenie == "usun":
+                return _polecenie_place_lista_usun(args)
             if args.place_lista_polecenie == "zatwierdz":
                 return _polecenie_place_lista_zatwierdz(args)
             if args.place_lista_polecenie == "przekazanie-ppk":

@@ -1730,6 +1730,7 @@ def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
     umowa: UmowaPlacowa,
+    lista_id: int,
     brutto: Decimal,
     wynagrodzenie_chorobowe: Decimal,
     zasilek_platnika: Decimal,
@@ -1945,17 +1946,19 @@ def _licz_pozycje(
     # Znacznik FEP z kartoteki osoby (art. 36 ust. 1 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
     fep_aktywny = place_fep.aktywny_w_miesiacu(place_fep.odczytaj(conn, umowa.ubezpieczony_id), ostatni)
 
-    # Kolejna lista tej samej osoby w tym samym miesiącu wypłaty dostaje sumy wcześniejszych pozycji: KUP stały,
-    # pomniejszenie z art. 31b i podstawę oraz składkę FP. Pozycje sprzed migracji 0268 nie mają zapisanego KUP ani
-    # pomniejszenia, więc ich wykorzystania nie da się odtworzyć: program zatrzymuje się, zamiast zgadywać.
+    # Kolejna pozycja tej samej osoby w tym samym miesiącu wypłaty dostaje sumy pozycji z list zatwierdzonych
+    # i tej listy: stały KUP tego samego tytułu, pomniejszenie z art. 31b, podstawę i składkę FP. Pozycja sprzed
+    # migracji 0268 z PIT-2 nie ma zapisanego pomniejszenia, więc jej wykorzystania nie da się odtworzyć: program
+    # zatrzymuje się, zamiast zgadywać. Bez PIT-2 pomniejszenia nie ma i ta blokada nie dotyczy.
     suma_miesiaca = lista_plac.sumy_miesiaca_osoby(
-        conn, umowa.ubezpieczony_id, miesiac=data_wyplaty.strftime("%Y-%m")
+        conn, umowa.ubezpieczony_id, miesiac=data_wyplaty.strftime("%Y-%m"),
+        rodzaj=umowa.rodzaj, lista_id=lista_id,
     )
-    if suma_miesiaca.legacy:
+    if suma_miesiaca.pomniejszenie_nieznane and umowa.pit2:
         raise NieprawidloweDaneError(
-            f"Osoba ma pozycje z wypłatami w {data_wyplaty:%Y-%m} sprzed migracji 0268, bez zapisanego KUP "
-            "i pomniejszenia z art. 31b. Program nie zgaduje, ile z nich już wykorzystano, więc nowej listy "
-            "za ten miesiąc nie policzy. Rozlicz ten miesiąc poza programem albo zgłoś to właścicielowi.",
+            f"Osoba ma w {data_wyplaty:%Y-%m} pozycję z PIT-2 sprzed migracji 0268, bez zapisanego pomniejszenia "
+            "z art. 31b. Program nie zgaduje, ile z niego już wykorzystano, więc nowej pozycji z PIT-2 za ten "
+            "miesiąc nie policzy. Rozlicz ten miesiąc poza programem albo zgłoś to właścicielowi.",
             kod="place.miesiac",
         )
 
@@ -2188,6 +2191,7 @@ def dodaj_pozycje_listy_plac(
     wynik = _licz_pozycje(
         conn,
         umowa=umowa,
+        lista_id=lista_id,
         brutto=brutto,
         wynagrodzenie_chorobowe=_wynagrodzenie_chorobowe(conn, lista_id, umowa_id),
         zasilek_platnika=zasilek_platnika,
@@ -3098,6 +3102,90 @@ def usun_nieobecnosc_listy_plac(
         )
 
 
+def usun_pozycje_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+) -> None:
+    """Usuwa pozycję z ROBOCZEJ listy. Późniejsza pozycja tej osoby na tej liście liczyła KUP i pomniejszenie
+    z tej pozycji, więc najpierw usuwa się ją. Zatwierdzona lista to odmowa bez zmiany w bazie."""
+    wiersz = conn.execute(
+        "SELECT p.lista_plac_id, u.ubezpieczony_id, p.umowa_placowa_id "
+        "FROM pozycja_listy_plac AS p JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE p.id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+    lista_id, ubezpieczony_id, umowa_id = (int(x) for x in wiersz)
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None or lista.status != STATUS_ROBOCZY:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} jest zatwierdzona: jej pozycji nie usuwa się. Zmiany wymagałyby "
+            "korekty DRA, która jest poza zakresem programu.",
+            kod="place.lista",
+        )
+    pozniejsza = lista_plac.pozniejsza_pozycja_osoby(conn, lista_id, ubezpieczony_id, pozycja_id)
+    if pozniejsza is not None:
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja_id} nie jest ostatnią pozycją tej osoby na liście nr {lista_id} "
+            f"(późniejsza: nr {pozniejsza}). KUP i pomniejszenie późniejszej pozycji liczono z tej, więc "
+            "najpierw usuń późniejszą.",
+            kod="place.lista",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        lista_plac.usun_pozycje(conn, pozycja_id)
+        dziennik.zapisz(
+            conn,
+            operacja="pozycja_listy_plac_usunieta",
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"lista_plac_id": lista_id, "umowa_placowa_id": umowa_id},
+        )
+
+
+def usun_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+) -> None:
+    """Usuwa ROBOCZĄ listę razem z pozycjami i ewidencją. Zatwierdzona lista nie liczyła roboczej w swoich sumach,
+    więc usunięcie nie zmienia żadnej zatwierdzonej kwoty. Lista z nieobecnościami to odmowa: wpisy RSA najpierw
+    usuwa się poleceniem `nieobecnosc-usun`. Zatwierdzona lista to odmowa bez zmiany w bazie."""
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None:
+        raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
+    if lista.status != STATUS_ROBOCZY:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} jest zatwierdzona i nie znika z bazy: zmiany wymagałyby korekty DRA, "
+            "która jest poza zakresem programu.",
+            kod="place.lista",
+        )
+    if lista_plac.liczba_nieobecnosci_listy(conn, lista_id):
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} ma nieobecności. Usuń je najpierw (`place lista nieobecnosc-usun`), "
+            "potem usuń listę.",
+            kod="place.lista",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        lista_plac.usun_liste(conn, lista_id)
+        dziennik.zapisz(
+            conn,
+            operacja="lista_plac_usunieta",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_przed={
+                "numer": lista.numer,
+                "miesiac_naleznosci": lista.miesiac_naleznosci,
+                "data_wyplaty": lista.data_wyplaty.isoformat(),
+            },
+        )
+
+
 def usun_nieobecnosc_zus_rsa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3583,6 +3671,39 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
         )
 
 
+def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac.PozycjaListy) -> None:
+    """Student do 26 lat na zleceniu nie podlega ubezpieczeniom (art. 6 ust. 4 u.s.u.s.), więc od migracji 0268 jego
+    pozycja nie ma składek. Pozycja policzona PRZED tą zmianą ma składki ze starego zakresu i nie może pójść do DRA
+    ani PIT: zatwierdzenie odmawia i każe ją przeliczyć."""
+    if umowa.rodzaj != "umowa_zlecenia" or umowa.oswiadczenie != "student_do_26":
+        return
+    skladki = (
+        pozycja.zdrowotna, pozycja.emerytalne_ubezpieczonego, pozycja.rentowe_ubezpieczonego,
+        pozycja.chorobowe_ubezpieczonego, pozycja.emerytalne_platnika, pozycja.rentowe_platnika,
+        pozycja.wypadkowe_platnika, pozycja.fp_fs, pozycja.fgsp,
+    )
+    if any(kwota != 0 for kwota in skladki):
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} studenta do 26 lat na zleceniu ma składki policzone przed zmianą z migracji "
+            "0268. Student nie podlega ubezpieczeniom, a zdrowotna też nie. Usuń tę pozycję "
+            "(`place lista pozycja-usun`) i dodaj ją ponownie, żeby policzyła się od nowa.",
+            kod="place.student",
+        )
+
+
+def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.ListaPlac) -> None:
+    """Sumy KUP i pomniejszenia liczono tylko z list zatwierdzonych i z tej listy. Gdy inna robocza lista tego
+    miesiąca ma pozycję tej samej osoby, obie liczyły KUP bez siebie: zatwierdzenie obu dałoby podwójny KUP."""
+    inna = lista_plac.inna_robocza_lista_osoby(conn, lista.id, lista.data_wyplaty.strftime("%Y-%m"))
+    if inna is not None:
+        raise NieprawidloweDaneError(
+            f"Robocza lista nr {inna} z wypłatą w {lista.data_wyplaty:%Y-%m} ma pozycję tej samej osoby. "
+            "KUP i pomniejszenie każdej z tych list liczono bez drugiej, więc obu nie można zatwierdzić. "
+            "Usuń jedną z nich (`place lista usun`), zanim zatwierdzisz drugą.",
+            kod="place.lista",
+        )
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3620,6 +3741,8 @@ def zatwierdz_liste_plac(
         if umowa_pozycji is not None:
             _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
+            _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
+    _sprawdz_inna_robocza_tej_osoby(conn, lista)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);

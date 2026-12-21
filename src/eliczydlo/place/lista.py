@@ -378,32 +378,77 @@ def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int,
 
 @dataclass(frozen=True)
 class SumyMiesiacaOsoby:
-    """Suma pozycji jednej osoby za miesiąc wypłaty we WSZYSTKICH listach tego miesiąca, roboczych i zatwierdzonych:
-    druga lista w miesiącu musi widzieć KUP i pomniejszenie, które zużyła pierwsza. `legacy` to pozycje sprzed
-    migracji 0268 bez zapisanego KUP albo pomniejszenia: ile z nich wykorzystano, nie da się odtworzyć."""
+    """Suma pozycji jednej osoby za miesiąc wypłaty z list ZATWIERDZONYCH tego miesiąca i z listy, która właśnie
+    jest liczona. Roboczej listy innej niż ta nie liczy się: porzucona robocza nie zabiera KUP ani pomniejszenia.
+    Druga lista w miesiącu widzi KUP i pomniejszenie, które zużyła pierwsza.
+
+    `kup_staly` to suma stałego KUP tylko z pozycji tego samego tytułu (rodzaju umowy). KUP ze stosunku pracy
+    i z powołania to osobne kwoty miesięczne (art. 22 ust. 2 pkt 1 i ust. 9 pkt 5 ustawy o PIT). `fp_fs`, `podstawa`
+    i `pomniejszenie_pit2` są na całą osobę: FP liczy się od łącznej podstawy, a pomniejszenie z art. 31b
+    dotyczy osoby.
+
+    `pomniejszenie_nieznane` to pozycja z PIT-2 sprzed migracji 0268, bez zapisanego pomniejszenia: ile z niego
+    zużyto, nie da się odtworzyć. Pozycja bez PIT-2 nie ma pomniejszenia, więc nie ma czego odtwarzać.
+    """
 
     podstawa: Decimal
     fp_fs: Decimal
     kup_staly: Decimal
     pomniejszenie_pit2: Decimal
-    legacy: bool
+    pomniejszenie_nieznane: bool
 
 
-def sumy_miesiaca_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, miesiac: str) -> SumyMiesiacaOsoby:
-    """Sumy pozycji osoby z wypłatami w `miesiac` (RRRR-MM). Ten sam klucz miesiąca co DRA (`_listy_dra`): miesiąc wypłaty."""
+def _kup_staly_pozycji(
+    kup_staly: str | None, *, kup_umowy: str, rodzaj: str, kup: str, kup_autorski: str
+) -> Decimal:
+    """Stały KUP pozycji. Pozycja sprzed migracji 0268 nie ma zapisanej kolumny `kup_staly`, ale wynika ona
+    z kolumn zapisanych: `kup` to stały KUP plus KUP z praw autorskich (`kup_autorski`). Stały KUP jest tylko
+    przy KUP podstawowym albo podwyższonym; `tworca` w umowie o pracę liczy się jak podstawowy (jak w usłudze).
+    Gdy pozycja miała zwolnienie z art. 21, obie kolumny są już pomniejszone o udział, więc wynik może różnić się
+    od pierwotnego stałego KUP o grosz."""
+    if kup_staly is not None:
+        return Decimal(kup_staly)
+    kup_bazowy = kup_umowy
+    if kup_umowy == "tworca":
+        kup_bazowy = "podstawowe" if rodzaj == "umowa_o_prace" else "procent20"
+    if kup_bazowy not in ("podstawowe", "podwyzszone"):
+        return Decimal(0)
+    return max(Decimal(0), Decimal(kup) - Decimal(kup_autorski))
+
+
+def sumy_miesiaca_osoby(
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, miesiac: str, rodzaj: str, lista_id: int
+) -> SumyMiesiacaOsoby:
+    """Sumy pozycji osoby z wypłatami w `miesiac` (RRRR-MM) z list zatwierdzonych i z listy `lista_id`.
+    Ten sam klucz miesiąca co DRA (`_listy_dra`): miesiąc wypłaty. `rodzaj` to tytuł nowej pozycji, dla którego
+    liczy się stały KUP."""
     wiersze = conn.execute(
-        "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2 "
+        "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2, p.kup, p.kup_autorski, "
+        "u.rodzaj, u.kup, u.pit2 "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ?",
-        (miesiac, ubezpieczony_id),
+        "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ? "
+        "AND (l.status = 'zatwierdzona' OR l.id = ?)",
+        (miesiac, ubezpieczony_id, lista_id),
     ).fetchall()
+    kup_staly = Decimal(0)
+    pomniejszenie = Decimal(0)
+    nieznane = False
+    for _podstawa, _fp, kup_staly_w, pomniejszenie_w, kup, kup_autorski, rodzaj_w, kup_umowy, pit2 in wiersze:
+        if rodzaj_w == rodzaj:
+            kup_staly += _kup_staly_pozycji(
+                kup_staly_w, kup_umowy=kup_umowy, rodzaj=rodzaj_w, kup=kup, kup_autorski=kup_autorski
+            )
+        if pomniejszenie_w is not None:
+            pomniejszenie += Decimal(pomniejszenie_w)
+        elif pit2:
+            nieznane = True
     return SumyMiesiacaOsoby(
         podstawa=sum((Decimal(w[0]) for w in wiersze), Decimal(0)),
         fp_fs=sum((Decimal(w[1]) for w in wiersze), Decimal(0)),
-        kup_staly=sum((Decimal(w[2]) for w in wiersze if w[2] is not None), Decimal(0)),
-        pomniejszenie_pit2=sum((Decimal(w[3]) for w in wiersze if w[3] is not None), Decimal(0)),
-        legacy=any(w[2] is None or w[3] is None for w in wiersze),
+        kup_staly=kup_staly,
+        pomniejszenie_pit2=pomniejszenie,
+        pomniejszenie_nieznane=nieznane,
     )
 
 
@@ -618,6 +663,52 @@ def odczytaj_nieobecnosc(conn: sqlite3.Connection, nieobecnosc_id: int) -> Nieob
 
 def usun_nieobecnosc(conn: sqlite3.Connection, nieobecnosc_id: int) -> None:
     conn.execute("DELETE FROM nieobecnosc_listy_plac WHERE id = ?", (nieobecnosc_id,))
+
+
+def liczba_nieobecnosci_listy(conn: sqlite3.Connection, lista_id: int) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM nieobecnosc_listy_plac WHERE lista_plac_id = ?", (lista_id,)
+    ).fetchone()[0]
+
+
+def usun_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    conn.execute("DELETE FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,))
+
+
+def usun_liste(conn: sqlite3.Connection, lista_id: int) -> None:
+    """Usuwa roboczą listę z jej pozycjami, ewidencją i ekwiwalentami. Nieobecności usługa usuwa wcześniej."""
+    for tabela in ("ewidencja_czasu_pracy_listy", "ekwiwalent_urlopu_listy", "pozycja_listy_plac"):
+        conn.execute(f"DELETE FROM {tabela} WHERE lista_plac_id = ?", (lista_id,))
+    conn.execute("DELETE FROM lista_plac WHERE id = ?", (lista_id,))
+
+
+def pozniejsza_pozycja_osoby(
+    conn: sqlite3.Connection, lista_id: int, ubezpieczony_id: int, pozycja_id: int
+) -> int | None:
+    """Id późniejszej pozycji tej osoby (także z innej umowy) na tej liście, jeśli jest. Późniejsza liczyła
+    KUP i pomniejszenie z tej pozycji."""
+    w = conn.execute(
+        "SELECT p.id FROM pozycja_listy_plac AS p JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE p.lista_plac_id = ? AND u.ubezpieczony_id = ? AND p.id > ? ORDER BY p.id LIMIT 1",
+        (lista_id, ubezpieczony_id, pozycja_id),
+    ).fetchone()
+    return None if w is None else int(w[0])
+
+
+def inna_robocza_lista_osoby(conn: sqlite3.Connection, lista_id: int, miesiac: str) -> int | None:
+    """Id innej ROBOCZEJ listy z wypłatą w `miesiac` (RRRR-MM), która ma pozycję osoby z tej listy. Obie liczyły
+    KUP i pomniejszenie bez siebie, więc nie mogą być zatwierdzone."""
+    w = conn.execute(
+        "SELECT DISTINCT l2.id FROM pozycja_listy_plac AS p1 "
+        "JOIN umowa_placowa AS u1 ON u1.id = p1.umowa_placowa_id "
+        "JOIN umowa_placowa AS u2 ON u2.ubezpieczony_id = u1.ubezpieczony_id "
+        "JOIN pozycja_listy_plac AS p2 ON p2.umowa_placowa_id = u2.id "
+        "JOIN lista_plac AS l2 ON l2.id = p2.lista_plac_id "
+        "WHERE p1.lista_plac_id = ? AND l2.id <> ? AND l2.status = 'roboczy' "
+        "AND substr(l2.data_wyplaty, 1, 7) = ? ORDER BY l2.id LIMIT 1",
+        (lista_id, lista_id, miesiac),
+    ).fetchone()
+    return None if w is None else int(w[0])
 
 
 @dataclass(frozen=True)

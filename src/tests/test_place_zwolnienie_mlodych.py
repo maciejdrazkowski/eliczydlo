@@ -261,10 +261,10 @@ def test_osoba_powyzej_26_lat_bez_zwolnienia(jdg, rejestr_2027):
     assert zwolniony == Decimal("0")
 
 
-def test_dwie_listy_robocze_na_jeden_limit_odmowa_przy_zatwierdzeniu(jdg, rejestr_2027):
-    """Dwie listy listopadowe robocze, dodane przed zatwierdzeniem: każda liczy zwolnione
-    5528 zł od tych samych 80 000 zł. Zatwierdzenie drugiej przekroczyłoby limit 85 528 zł,
-    więc program odmawia i nie zapisuje zatwierdzenia."""
+def test_dwie_listy_robocze_tej_osoby_nie_zatwierdzaja_sie_obie(jdg, rejestr_2027):
+    """Dwie listy listopadowe robocze tej samej osoby: każda liczyła zwolnienie i KUP bez drugiej, więc
+    żadnej nie wolno zatwierdzić, dopóki druga istnieje (kod place.lista). Dawny test zatwierdzał pierwszą z nich
+    i odmawiał drugiej z powodu limitu: utrwalał zatwierdzenie listy liczonej bez drugiej, więc został zmieniony."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa_1 = _umowa(cfg, conn, pesel=PESEL_MLODY)
@@ -275,13 +275,13 @@ def test_dwie_listy_robocze_na_jeden_limit_odmowa_przy_zatwierdzeniu(jdg, rejest
     _pozycja(cfg, conn, lista_id=lista_a, umowa_id=umowa_1, brutto="8000")
     _pozycja(cfg, conn, lista_id=lista_b, umowa_id=umowa_1, brutto="8000")
 
-    _zatwierdz(cfg, conn, lista_a, date(2027, 12, 10))
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _zatwierdz(cfg, conn, lista_b, date(2027, 12, 10))
-    assert blad.value.kod == "place.zwolnienie"
+    for lista in (lista_a, lista_b):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _zatwierdz(cfg, conn, lista, date(2027, 12, 10))
+        assert blad.value.kod == "place.lista"
     assert conn.execute(
-        "SELECT status FROM lista_plac WHERE id = ?", (lista_b,)
-    ).fetchone()[0] == "roboczy"
+        "SELECT COUNT(*) FROM lista_plac WHERE id IN (?, ?) AND status = 'roboczy'", (lista_a, lista_b)
+    ).fetchone()[0] == 2
 
 
 def test_wyplata_stycznia_2027_po_terminie_kol14_w_lutym(jdg, rejestr_2027):
