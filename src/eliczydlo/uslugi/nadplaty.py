@@ -4,11 +4,15 @@ Nadpłata powstaje, gdy wpłacony VAT za okres przewyższa należność z deklar
 (`jpk_v7m_deklaracja.p_51_do_zaplaty`). Kwotę bierze się wyłącznie z tych dwóch miejsc.
 Brak zapisanej deklaracji po korekcie daje pozycję bez kwoty z opisem, a nie zgadniętą kwotę.
 
-Termin zwrotu (art. 77 § 1 pkt 6 lit. a OP i § 2 pkt 3 OP):
+Termin zwrotu (art. 77 § 2 pkt 3 OP i § 1 pkt 6 lit. a OP w brzmieniu z ustawy z 29.05.2026, Dz.U. 2026 poz. 846):
 - korekta złożona do upływu terminu na deklarację: 3 miesiące od jej złożenia (§ 2 pkt 3);
-- korekta po terminie: 2 miesiące od jej złożenia, nie wcześniej niż 3 miesiące od złożenia
+- korekta po terminie złożona przed 1.10.2026: 3 miesiące od jej złożenia (§ 2 pkt 3, art. 22 tej ustawy);
+- korekta po terminie złożona od 1.10.2026: 2 miesiące od jej złożenia, nie wcześniej niż 3 miesiące od złożenia
   deklaracji pierwotnej (§ 1 pkt 6 lit. a).
 Termin przypadający w dzień wolny przesuwa się na dzień roboczy (art. 12 § 5 OP).
+Program liczy termin tylko z korekty. Wniosek o stwierdzenie nadpłaty (w dawnym brzmieniu art. 77 § 1 pkt 6:
+2 miesiące od wniosku, nie wcześniej niż 3 miesiące od deklaracji, w przypadkach z art. 75 § 3) program
+nie zna i jego terminu nie wylicza.
 
 Oprocentowanie (art. 78 § 1 OP) to odsetki za zwłokę, a nie kwota z tego modułu.
 Odsetek nie ma, gdy nadpłata nie przekracza dwukrotności kosztów upomnienia (art. 78 § 2 OP).
@@ -61,12 +65,23 @@ def _termin_deklaracji(okres: str) -> date:
     return przesun_na_dzien_roboczy(date(rok, miesiac, _DZIEN_DEKLARACJI_VAT))
 
 
+def _nowe_zasady_zwrotu(korekta: date) -> bool:
+    """Czy korekta po terminie ma termin z art. 77 § 1 pkt 6 lit. a OP w brzmieniu z 1.10.2026.
+    Korekta złożona wcześniej zostaje przy dotychczasowym terminie (art. 22 ustawy z 29.05.2026)."""
+    return rejestr_regul.obowiazuje_klucz(rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA, korekta)
+
+
 def _podstawa_zwrotu(korekta: date, okres: str) -> str:
     """Punkt art. 77 OP, z którego wynika termin zwrotu: § 2 pkt 3 dla korekty złożonej przed
-    upływem terminu na deklarację, a § 1 pkt 6 lit. a po nim. Pkt 1 dotyczy zmiany decyzji,
-    a tu nadpłata wynika z deklaracji."""
+    upływem terminu na deklarację (a przed 1.10.2026 także po nim), od 1.10.2026 § 1 pkt 6 lit. a
+    po terminie. Pkt 1 dotyczy zmiany decyzji, a tu nadpłata wynika z deklaracji."""
     if korekta <= _termin_deklaracji(okres):
         return "art. 77 § 2 pkt 3 OP: 3 miesiące od korekty"
+    if not _nowe_zasady_zwrotu(korekta):
+        return (
+            "art. 77 § 2 pkt 3 OP: 3 miesiące od korekty, dotychczasowe przepisy (art. 22 ustawy "
+            "Dz.U. 2026 poz. 846)"
+        )
     return (
         "art. 77 § 1 pkt 6 lit. a OP: 2 miesiące od korekty, nie wcześniej niż 3 miesiące "
         "od deklaracji pierwotnej"
@@ -74,10 +89,10 @@ def _podstawa_zwrotu(korekta: date, okres: str) -> str:
 
 
 def _termin_zwrotu(korekta: date, pierwotna: date, okres: str) -> date:
-    mies_korekta = int(rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA, korekta))
     mies_zlozenia = int(rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_MIESIECY_ZLOZENIA, korekta))
-    if korekta <= _termin_deklaracji(okres):
+    if korekta <= _termin_deklaracji(okres) or not _nowe_zasady_zwrotu(korekta):
         return przesun_na_dzien_roboczy(_dodaj_miesiace(korekta, mies_zlozenia))
+    mies_korekta = int(rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA, korekta))
     najpozniejszy = max(
         _dodaj_miesiace(korekta, mies_korekta),
         _dodaj_miesiace(pierwotna, mies_zlozenia),

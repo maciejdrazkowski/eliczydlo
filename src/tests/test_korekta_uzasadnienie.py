@@ -1,8 +1,8 @@
 """Uzasadnienie korekty przy nadpłacie ponad próg z art. 81 § 2b OP.
 
-Próg 10 000 zł z rejestru (DU/1997/926, art. 81 § 2b). Przepis mówi „większej
-niż”, więc nadpłata 10 000,00 zł przechodzi bez uzasadnienia, a 10 000,01 zł
-nie. Jedna funkcja `podatki.korekta.sprawdz` jest wołana dla zeznania PIT-36L
+Próg 10 000 zł z rejestru (DU/1997/926, art. 81 § 2b), obowiązuje od 1.10.2026 (art. 35
+ustawy Dz.U. 2026 poz. 846). Przepis mówi „większej niż”, więc nadpłata 10 000,00 zł
+przechodzi bez uzasadnienia, a 10 000,01 zł nie. Jedna funkcja `podatki.korekta.sprawdz` jest wołana dla zeznania PIT-36L
 i dla JPK_V7M, więc testy idą przez wszystkie trzy wejścia."""
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def test_xml_korekty_ma_cel_2_przechodzi_xsd_i_zly_cel_odmowa():
 
 
 def test_prog_jest_z_rejestru_z_podstawa_art_81_par_2b():
-    dzien = date(2026, 7, 1)
+    dzien = date(2026, 10, 1)
     assert rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, dzien) == Decimal("10000")
     regula = rejestr_regul.obowiazujaca(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, dzien)
     assert regula.podstawy == (Podstawa("DU/1997/926", "art. 81 § 2b"),)
@@ -103,20 +103,43 @@ def test_usluga_prog_uzasadnienia_czyta_regule_na_dzien(jdg):
     """Okno i strona piszą ten próg przy polu; odczyt idzie z tego samego klucza co odmowa."""
     cfg, conn = jdg
     assert (
-        uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date(2026, 7, 1)) == Decimal("10000")
+        uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date(2026, 10, 1)) == Decimal("10000")
     )
     with pytest.raises(PodatkiError):
         uslugi_podatki.prog_uzasadnienia_korekty(cfg, conn, na_dzien=date(2025, 6, 1))
 
 
-def test_prog_przed_oknem_reguly_odmawia_zamiast_zgadywac():
-    with pytest.raises(PodatkiError):
+@pytest.mark.parametrize("dzien", [date(2025, 6, 1), date(2026, 9, 30)])
+def test_przed_1_pazdziernika_2026_korekta_bez_uzasadnienia_przechodzi(dzien: date):
+    """Art. 81 § 2b OP wchodzi 1.10.2026 (art. 35 ustawy Dz.U. 2026 poz. 846). Przed tą datą żaden
+    przepis nie wymaga uzasadnienia, więc brak reguły na dzień nie jest powodem odmowy."""
+    assert (
+        korekta.sprawdz(cel_zlozenia=2, nadplata=Decimal("20000"), uzasadnienie=None, na_dzien=dzien)
+        is None
+    )
+
+
+def test_nadplata_ponad_prog_30_wrzesnia_2026_bez_uzasadnienia_przechodzi():
+    assert (
         korekta.sprawdz(
             cel_zlozenia=2,
-            nadplata=Decimal("20000"),
-            uzasadnienie="Pomyłka",
-            na_dzien=date(2025, 6, 1),
+            nadplata=Decimal("10000.01"),
+            uzasadnienie=None,
+            na_dzien=date(2026, 9, 30),
         )
+        is None
+    )
+
+
+def test_nadplata_ponad_prog_1_pazdziernika_2026_bez_uzasadnienia_odmowa():
+    with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
+        korekta.sprawdz(
+            cel_zlozenia=2,
+            nadplata=Decimal("10000.01"),
+            uzasadnienie=None,
+            na_dzien=date(2026, 10, 1),
+        )
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
 
 
 @pytest.mark.parametrize("nadplata", [Decimal("0"), Decimal("10000.00")])

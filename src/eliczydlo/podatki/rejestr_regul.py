@@ -811,6 +811,8 @@ CIT_ZLE_DLUGI_LAT_OD_FAKTURY = "cit_zle_dlugi_lat_od_faktury"
 #: uzasadnieniem przyczyn korekty (art. 81 § 2b OP). Czyta go wyłącznie
 #: `podatki/korekta.py`. Zakres INFORMACYJNY: kwota decyduje o przyjęciu
 #: korekty, nie wchodzi do żadnego obliczenia, więc nie zmienia stempla miesiąca.
+#: Obowiązuje od 1.10.2026 (art. 35 ustawy Dz.U. 2026 poz. 846). Przed tą datą reguły
+#: nie ma i `korekta.sprawdz` nie wymaga uzasadnienia, więc nie odmawia za jej brak.
 KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
 #: Lata przedawnienia zobowiązania podatkowego, licząc od końca roku, w którym upłynął termin
 #: płatności (art. 70 § 1 OP). Czyta go wyłącznie `podatki/przechowywanie.py`. Zakres
@@ -820,10 +822,13 @@ PRZEDAWNIENIE_ZOBOWIAZANIA_LAT = "przedawnienie_zobowiazania_lat"
 #: (art. 24 ust. 4 ustawy o SUS). Liczy się od terminu, nie od końca roku jak podatek.
 PRZEDAWNIENIE_SKLADEK_LAT = "przedawnienie_skladek_lat"
 #: Termin zwrotu nadpłaty po skorygowaniu deklaracji po terminie: 2 miesiące od złożenia korekty
-#: (art. 77 § 1 pkt 6 lit. a OP), nie wcześniej niż 3 miesiące od złożenia oryginału.
+#: (art. 77 § 1 pkt 6 lit. a OP w brzmieniu z Dz.U. 2026 poz. 846), nie wcześniej niż 3 miesiące
+#: od złożenia oryginału. Obowiązuje od 1.10.2026; wcześniejsza korekta ma 3 miesiące od korekty
+#: (art. 22 tej ustawy), więc `nadplaty` przed tą datą tego klucza nie czyta.
 ZWROT_NADPLATY_MIESIECY_KOREKTA = "zwrot_nadplaty_miesiecy_korekta"
-#: 3 miesiące: dolna granica zwrotu po korekcie (art. 77 § 1 pkt 6 lit. a OP) i termin po korekcie
-#: złożonej przed upływem terminu na deklarację (art. 77 § 2 pkt 3 OP).
+#: 3 miesiące: termin po korekcie złożonej przed upływem terminu na deklarację (art. 77 § 2 pkt 3 OP),
+#: dolna granica zwrotu po korekcie od 1.10.2026 (art. 77 § 1 pkt 6 lit. a OP) oraz termin po korekcie
+#: złożonej przed 1.10.2026 także po terminie na deklarację (art. 77 § 2 pkt 3 OP, art. 22 ustawy Dz.U. 2026 poz. 846).
 ZWROT_NADPLATY_MIESIECY_ZLOZENIA = "zwrot_nadplaty_miesiecy_zlozenia"
 #: Termin zapłaty po doręczeniu decyzji, do którego wraca termin raty po jej niezapłaceniu
 #: (art. 47 § 1 OP, art. 49 § 2 OP).
@@ -4098,15 +4103,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=KOREKTA_PROG_UZASADNIENIA,
         wartosc=Decimal("10000"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2026, 10, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), "
-            "art. 81 § 2b: korektę deklaracji, z której wynika nadpłata w wysokości większej niż "
-            "10 000 zł, składa się wraz z pisemnym uzasadnieniem przyczyn korekty. Tekst odczytany z "
-            "tekstu jednolitego stan prawny 21.04.2026. Okno od 1.01.2026: data wejścia tego brzmienia "
-            "nie była ustalana, więc "
-            "korekty z wcześniejszych lat dostają odmowę brakującej reguły."
+            "ustawa z 29.05.2026 o zmianie ustawy Ordynacja podatkowa (Dz.U. 2026 poz. 846), art. 1 pkt 22 lit. c "
+            "(art. 81 § 2b OP): korektę deklaracji, z której wynika nadpłata w wysokości większej niż 10 000 zł, "
+            "składa się wraz z pisemnym uzasadnieniem przyczyn korekty. Wchodzi w życie 1.10.2026 (art. 35). "
+            "Przed tą datą żaden przepis nie wymaga uzasadnienia; tekst jednolity Dz.U. 2026 poz. 622 "
+            "tego paragrafu nie zawiera."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1997/926", "art. 81 § 2b"),),
@@ -4143,13 +4147,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=ZWROT_NADPLATY_MIESIECY_KOREKTA,
         wartosc=Decimal("2"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2026, 10, 1),
         obowiazuje_do=None,
         zakres=ZAKRES_INFORMACYJNY,
         zrodlo=(
-            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 77 § 1 pkt 6 lit. a: "
-            "nadpłata z skorygowanej deklaracji po terminie podlega zwrotowi w 2 miesiące od jej złożenia, "
-            "lecz nie wcześniej niż w 3 miesiące od złożenia deklaracji."
+            "ustawa z 29.05.2026 o zmianie ustawy Ordynacja podatkowa (Dz.U. 2026 poz. 846), art. 1 pkt 18 lit. a "
+            "(art. 77 § 1 pkt 6 lit. a OP): nadpłata ze skorygowanej deklaracji po terminie podlega zwrotowi w "
+            "2 miesiące od jej złożenia, lecz nie wcześniej niż w 3 miesiące od złożenia deklaracji pierwotnej. "
+            "Wchodzi w życie 1.10.2026 (art. 35); korekta złożona wcześniej ma 3 miesiące od korekty (art. 22)."
         ),
         podstawy=(Podstawa("DU/1997/926", "art. 77 § 1"),),
     ),
@@ -4160,8 +4165,10 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=None,
         zakres=ZAKRES_INFORMACYJNY,
         zrodlo=(
-            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 77 § 1 pkt 6 lit. a "
-            "(dolna granica) i § 2 pkt 3 (korekta złożona przed upływem terminu na deklarację): 3 miesiące."
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 77 § 2 pkt 3 "
+            "(korekta złożona przed upływem terminu na deklarację, a przed 1.10.2026 także po nim): 3 miesiące od korekty. "
+            "Od 1.10.2026 dolną granicę 3 miesięcy od deklaracji pierwotnej daje art. 77 § 1 pkt 6 lit. a w brzmieniu "
+            "z Dz.U. 2026 poz. 846."
         ),
         podstawy=(Podstawa("DU/1997/926", "art. 77 § 2"),),
     ),
