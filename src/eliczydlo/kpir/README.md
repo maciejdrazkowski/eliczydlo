@@ -141,7 +141,7 @@ Skutki w KPiR:
   albo `oba`; podatek od spisu (P_33) to VAT ze wszystkich pozycji ze stawką. Gdy działalność kończy się
   31.12, spis tego dnia to spis zakończenia.
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
-  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt.
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG.
 
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 
@@ -194,6 +194,12 @@ idą tą samą drogą, a JPK_PKPiR idzie pod NIP-em spółki (`Podmiot1/OsobaNie
 Podatku dochodowego spółka nie płaci. Dochód dzielą wspólnicy według udziałów, a PIT
 rozlicza każdy z nich. PIT-36L, PIT-37, straty i zaliczki właściciela odmawiają spółce
 kodem `konfiguracja.forma_prawna_bez_pit_spolki`.
+
+Spis z natury na dzień rozwiązania spółki (art. 14 ust. 5 ustawy o VAT) sporządza się przez
+`dzialalnosc spis`, okno Remanenty albo stronę, tak samo jak u JDG. Datę rozwiązania wpisuje człowiek do
+configu `[dzialalnosc] data_zakonczenia`: zapis daty przez `dzialalnosc zakonczenie` jest tylko dla JDG. Wykaz
+składników (art. 24 ust. 3a ustawy o PIT) i `dzialalnosc stan` są tylko dla JDG, więc okno i strona
+społce wykazu nie pokazują.
 
 Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy`
 (udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`
