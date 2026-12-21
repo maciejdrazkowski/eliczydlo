@@ -863,6 +863,10 @@ class PrzebiegCli:
     #: liczyć go sobie drugi raz z kalendarza.
     rok: int
     okres: str
+    #: Dzień, na który poszedł `rozliczenie skrzynka --na-dzien`. Etykiety
+    #: „Dziś" i „Jutro" w wydruku są względne do tego dnia, więc bez niego
+    #: nie da się ich przeliczyć na daty.
+    dzis: date
     ogniwa: tuple[OgniwoCli, ...]
     #: Zawartość `dane/eksport/` zmierzona ZARAZ po `faktury wystaw` i
     #: przed czymkolwiek z toru KPiR — patrz `test_ogniwo04_katalog…`.
@@ -889,6 +893,31 @@ def _zawartosc(katalog: Path) -> tuple[str, ...]:
     if not katalog.is_dir():
         return ()
     return tuple(sorted(p.name for p in katalog.iterdir()))
+
+def terminy_z_wydruku_skrzynki(wydruk: str, dzis: date) -> set[date]:
+    """Daty terminów z linii `termin:` wydruku `rozliczenie skrzynka`.
+
+    Linia niesie datę albo etykietę względną z `_termin_tekst`: „Dziś",
+    „Jutro" albo „Po terminie od …". Etykiety przelicza się na datę względem
+    `dzis`, czyli dnia, który poszedł do `--na-dzien`, więc wynik nie zależy
+    od dnia biegu. „Po terminie" pomijamy jawnie: Pulpit trzyma przeterminowane
+    w osobnej liście zaległości, a jego lista terminów zaczyna się od dziś.
+    Nieznana etykieta to błąd, nie ciche pominięcie."""
+    daty: set[date] = set()
+    for tekst in re.findall(r"^    termin:  (.+?)[ \t\r]*$", wydruk, flags=re.MULTILINE):
+        if re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", tekst):
+            dzien, miesiac, rok = tekst.split(".")
+            daty.add(date(int(rok), int(miesiac), int(dzien)))
+        elif tekst == "Dziś":
+            daty.add(dzis)
+        elif tekst == "Jutro":
+            daty.add(dzis + timedelta(days=1))
+        elif tekst.startswith("Po terminie od "):
+            continue
+        else:
+            raise AssertionError(f"nieznana etykieta terminu w wydruku Skrzynki: {tekst!r}")
+    return daty
+
 
 def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     """CAŁY łańcuch odbioru przez `main(argv)`, ogniwo po ogniwie.
@@ -1125,6 +1154,7 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         sciezka_bazy=sciezka_bazy,
         rok=_ROK_CLI,
         okres=_OKRES_CLI,
+        dzis=_DZIS_CLI,
         ogniwa=tuple(ogniwa),
         eksport_po_fakturze=eksport_po_fakturze,
         zakup_faktura_id=zakup_faktura_id,
@@ -1438,6 +1468,30 @@ def test_ogniwo08_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     # Profil VAT tej bazy to miesięczny (JPK_V7M), więc JPK_KR_PD za 2026 ma termin z datą.
     assert "JPK_KR_PD za okres obrotowy 2026" in wyjscie
 
+@pytest.mark.parametrize(
+    ("dzis", "oczekiwane"),
+    [
+        (date(2026, 12, 20), {date(2026, 12, 20), date(2026, 12, 21)}),
+        (date(2026, 12, 21), {date(2026, 12, 21), date(2026, 12, 22)}),
+        (date(2026, 12, 22), {date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 23)}),
+    ],
+)
+def test_wydruk_skrzynki_czyta_etykiety_wzgledne_wzgledem_dnia_wydruku(dzis, oczekiwane):
+    wydruk = (
+        "    termin:  21.12.2026\n"
+        "    termin:  Dziś\n"
+        "    termin:  Jutro\n"
+        "    termin:  Po terminie od wczoraj\n"
+        "    termin:  Po terminie od 3 dni\n"
+    )
+    assert terminy_z_wydruku_skrzynki(wydruk, dzis) == oczekiwane
+
+
+def test_wydruk_skrzynki_nieznana_etykieta_to_blad():
+    with pytest.raises(AssertionError, match="nieznana etykieta"):
+        terminy_z_wydruku_skrzynki("    termin:  wkrótce\n", date(2026, 12, 21))
+
+
 def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1448,7 +1502,7 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     między nimi jest gorszy niż brak jednego z nich: właściciel dostaje
     dwie różne odpowiedzi na to samo pytanie i nie ma jak rozstrzygnąć,
     która jest prawdziwa. Porównanie idzie po DATACH z obu wydruków, bo
-    formaty są różne (ISO na Pulpicie, `DD.MM.RRRR` w Skrzynce) — więc
+    formaty są różne (ISO na Pulpicie, w Skrzynce datę albo „Dziś"/„Jutro") — więc
     równość napisów niczego by nie dowiodła.
 
     Nagłówek listy miesięcy brzmi „Miesiące bez dekretów", nie „bez
@@ -1468,14 +1522,7 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
     bloki = [b for b in bloki if "stawki podatkowe na" not in b.split("\n")[0]]
     bez_stawek = "\n".join(bloki)
-    terminy_skrzynki = {
-        date(int(r), int(m), int(dz))
-        for dz, m, r in re.findall(
-            r"^    termin:  (\d{2})\.(\d{2})\.(\d{4})\s*$",
-            bez_stawek,
-            flags=re.MULTILINE,
-        )
-    }
+    terminy_skrzynki = terminy_z_wydruku_skrzynki(bez_stawek, przebieg_cli.dzis)
     assert terminy_pulpitu, f"Pulpit spółki bez ani jednego terminu:\n{pulpit}"
     assert terminy_pulpitu == terminy_skrzynki, (
         "Pulpit i Skrzynka spółki pokazują RÓŻNE terminy — "
