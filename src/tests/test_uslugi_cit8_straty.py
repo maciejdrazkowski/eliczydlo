@@ -10,6 +10,7 @@ Limit 50% nie zależy od dochodu roku odliczenia: dochód sprawdza generator zez
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ import pytest
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.podatki import cit_straty
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -196,3 +198,91 @@ def test_piaty_rok_po_powstaniu_przechodzi_szosty_odmowa(spolka):
 def test_termin_cit8_za_2026_to_31_03_2027():
     # Art. 27 ust. 1 ustawy o CIT: CIT-8 do końca trzeciego miesiąca po zakończeniu roku podatkowego.
     assert uslugi_skrzynka.termin_cit8(date(2026, 12, 31)) == date(2027, 3, 31)
+
+
+def test_odliczona_wczesniej_w_cit8o_to_suma_odliczen_z_lat_przed_rokiem(spolka):
+    # Strata z 2023 r. 100 000 zł: 50 000 zł za 2024 r. przed 2026 r. Załącznik CIT-8/O za 2026 r.
+    # pokazuje 50 000 zł odliczone wcześniej i 50 000 zł do odliczenia.
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2023, "100000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2024, kwota="50000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2026, kwota="50000,00")
+    rzedy = [(s.rok_powstania, k, w) for s, k, w in cit_straty.odliczenia_roku(conn, 2026)]
+    assert rzedy == [(2023, Decimal("50000"), Decimal("50000"))]
+
+
+def test_odliczenie_za_2026_po_dwoch_odliczeniach_po_50_odmowa_bez_zapisu(spolka):
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2023, "100000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2024, kwota="50000,00")
+    _odlicz(conn, cfg, rok_powstania=2023, rok=2025, kwota="50000,00")
+    with pytest.raises(PodatkiError) as blad:
+        _odlicz(conn, cfg, rok_powstania=2023, rok=2026, kwota="1,00")
+    assert blad.value.kod == "podatki.cit_strata_limit"
+    assert _liczba_odliczen(conn) == 2
+
+
+def test_strata_sprzed_2019_nie_ma_odliczenia_w_serwisie(spolka):
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2018, "100000,00")
+    with pytest.raises(PodatkiError) as blad:
+        _odlicz(conn, cfg, rok_powstania=2018, rok=2026, kwota="10,00")
+    assert blad.value.kod == "podatki.cit_strata_sprzed_2019"
+    assert _liczba_odliczen(conn) == 0
+
+
+class _Okres:
+    """Tylko koniec okresu: uzgodnienie straty czyta z okresu wyłącznie `data_do`."""
+
+    def __init__(self, data_do: date) -> None:
+        self.data_do = data_do
+
+
+def _uzgodnij(conn, *, na_dzien: date, dochod: str) -> None:
+    uslugi_cit8._uzgodnij_strate_zamknietego_roku(
+        conn, okres=_Okres(date(2026, 12, 31)), rok=2026, dochod=Decimal(dochod), na_dzien=na_dzien
+    )
+
+
+def _straty(conn) -> list[tuple[int, int, str]]:
+    return conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata ORDER BY rok_powstania").fetchall()
+
+
+def test_eksport_przed_koncem_roku_nie_zapisuje_straty(spolka):
+    conn, _cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2026, 6, 30), dochod="-30000")
+    assert _straty(conn) == []
+
+
+def test_eksport_po_roku_zapisuje_zamkniety_rok_i_aktualizuje_wynik(spolka):
+    conn, _cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    assert _straty(conn) == [(2026, 3000000, "zamkniety_rok")]
+    _uzgodnij(conn, na_dzien=date(2027, 4, 2), dochod="-20000")
+    assert _straty(conn) == [(2026, 2000000, "zamkniety_rok")]
+
+
+def test_zysk_po_roku_usuwa_zamkniety_wiersz_straty(spolka):
+    conn, _cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    _uzgodnij(conn, na_dzien=date(2027, 4, 2), dochod="5000")
+    assert _straty(conn) == []
+
+
+def test_zmiana_wyniku_po_odliczeniu_odmawia_bez_zmiany_wiersza(spolka):
+    conn, cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="10000,00")
+    with pytest.raises(PodatkiError) as blad:
+        _uzgodnij(conn, na_dzien=date(2027, 4, 2), dochod="-20000")
+    assert blad.value.kod == "podatki.cit_strata_ma_odliczenia"
+    assert _straty(conn) == [(2026, 3000000, "zamkniety_rok")]
+
+
+def test_wpis_czlowieka_rozny_od_ksiag_odmawia(spolka):
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2026, "100000,00")
+    with pytest.raises(PodatkiError) as blad:
+        _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    assert blad.value.kod == "podatki.cit_strata_niezgodna"
+    assert _straty(conn) == [(2026, 10000000, "wpis_czlowieka")]

@@ -421,8 +421,7 @@ def eksport(
     sciezka = cfg.sciezka("eksport") / f"{rok}-cit8.xml"
     tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
     with operacja(conn, kontekst), transakcja(conn):
-        if dochod < _ZERO:
-            _zapisz_strate_zamknietego_roku(conn, rok, -dochod)
+        _uzgodnij_strate_zamknietego_roku(conn, okres=okres, rok=rok, dochod=dochod, na_dzien=date.today())
         sciezka.parent.mkdir(parents=True, exist_ok=True)
         try:
             tymczasowy.write_bytes(xml)
@@ -456,26 +455,65 @@ def eksport(
     )
 
 
-def _zapisz_strate_zamknietego_roku(conn: sqlite3.Connection, rok: int, kwota: Decimal) -> None:
-    """Strata roku z zamkniętego zeznania trafia do `cit_strata` jako `zamkniety_rok`.
+def _uzgodnij_strate_zamknietego_roku(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, rok: int, dochod: Decimal, na_dzien: date
+) -> None:
+    """Strata roku z zamkniętego zeznania trafia do `cit_strata` jako `zamkniety_rok` i przy każdym
+    eksporcie zgadza się z wynikiem ksiąg.
 
+    Rok, który się jeszcze nie skończył, nie daje straty: wynik jest przejściowy, aż do końca okresu.
+    Zmiana wyniku po odliczeniach jest odmową, bo odliczona część straty już poszła do zeznań.
     Strata wpisana ręcznie za ten sam rok musi mieć tę samą kwotę; inna oznacza, że któreś z
     dwóch źródeł jest błędne, a program nie wybiera między nimi."""
+    if okres.data_do >= na_dzien:
+        return
+    kwota_nowa = None if dochod >= _ZERO else int(-dochod * 100)
     wiersz = conn.execute(
-        "SELECT kwota_grosze, zrodlo FROM cit_strata WHERE rok_powstania = ?", (rok,)
+        "SELECT id, kwota_grosze, zrodlo FROM cit_strata WHERE rok_powstania = ?", (rok,)
     ).fetchone()
     if wiersz is None:
-        conn.execute(
-            "INSERT INTO cit_strata (rok_powstania, kwota_grosze, zrodlo) VALUES (?, ?, 'zamkniety_rok')",
-            (rok, int(kwota * 100)),
-        )
+        if kwota_nowa is not None:
+            conn.execute(
+                "INSERT INTO cit_strata (rok_powstania, kwota_grosze, zrodlo) VALUES (?, ?, 'zamkniety_rok')",
+                (rok, kwota_nowa),
+            )
         return
-    if int(wiersz[0]) != int(kwota * 100):
-        raise PodatkiError(
-            f"Strata za {rok} w tabeli strat ({Decimal(wiersz[0]) / 100} zł) różni się od wyniku ksiąg "
-            f"({kwota} zł). Popraw wpis straty albo księgi, zanim wyeksportujesz zeznanie.",
-            kod="podatki.cit_strata_niezgodna",
-        )
+    strata_id, kwota_stara, zrodlo = int(wiersz[0]), int(wiersz[1]), str(wiersz[2])
+    if zrodlo == "zamkniety_rok" and kwota_nowa != kwota_stara:
+        if any(True for _ in conn.execute("SELECT 1 FROM cit_odliczenie_straty WHERE strata_id = ?", (strata_id,))):
+            raise PodatkiError(
+                f"Strata za {rok} ma już odliczenia; zmiana wyniku z zamkniętego zeznania wymaga ich "
+                "wcześniejszego usunięcia.",
+                kod="podatki.cit_strata_ma_odliczenia",
+            )
+        if kwota_nowa is None:
+            conn.execute("DELETE FROM cit_strata WHERE id = ?", (strata_id,))
+            dziennik.zapisz(
+                conn,
+                operacja="cit_strata_usunieta",
+                encja="cit_strata",
+                dane_po={"rok_powstania": rok, "kwota": "0.00"},
+            )
+        else:
+            conn.execute(
+                "UPDATE cit_strata SET kwota_grosze = ?, wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+                "WHERE id = ?",
+                (kwota_nowa, strata_id),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="cit_strata_zaktualizowana",
+                encja="cit_strata",
+                dane_po={"rok_powstania": rok, "kwota": f"{Decimal(kwota_nowa) / 100:.2f}"},
+            )
+        return
+    if kwota_nowa is None or kwota_nowa == kwota_stara:
+        return
+    raise PodatkiError(
+        f"Strata za {rok} w tabeli strat ({Decimal(kwota_stara) / 100} zł) różni się od wyniku ksiąg "
+        f"({Decimal(kwota_nowa) / 100} zł). Popraw wpis straty albo księgi, zanim wyeksportujesz zeznanie.",
+        kod="podatki.cit_strata_niezgodna",
+    )
 
 
 def wydruk_kontrolny(wynik: Cit8Wynik) -> str:
