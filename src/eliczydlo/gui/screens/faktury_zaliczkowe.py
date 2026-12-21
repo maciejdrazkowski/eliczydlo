@@ -20,15 +20,24 @@ from PySide6.QtWidgets import (
 )
 
 from datetime import date
+from typing import Any
+
+from PySide6.QtWidgets import QDialog
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_faktury import PotwierdzenieWysylkiDialog
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
+_POL_PODGLAD = "faktury_zaliczkowe_podglad"
 _POL_WYSTAW = "faktury_zaliczkowe_wystaw"
+#: Odmiana rodzaju w tytule potwierdzenia, np. „Potwierdź wysyłkę faktury zaliczkowej do KSeF”.
+_RODZAJ_DOKUMENTU = {"ZAL": "faktury zaliczkowej", "ROZ": "faktury rozliczeniowej"}
 
 
 class EkranFakturyZaliczkowej(QWidget):
@@ -105,7 +114,10 @@ class EkranFakturyZaliczkowej(QWidget):
         uklad.addStretch(1)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        #: Argumenty zlecenia wystawienia, trzymane od podglądu do zgody w dialogu.
+        self._zlecenie: dict[str, Any] | None = None
         router = self._watek.router_bledow
+        router.zarejestruj(_POL_PODGLAD, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
@@ -135,22 +147,38 @@ class EkranFakturyZaliczkowej(QWidget):
             "tryb_vat": self._tryb_vat.currentText(),
             "usluga_budowlana": False,
         }
+        kwota_zaplaty = self._kwota_zaplaty.text() or None
+        stawka = self._stawka_zaliczki.text() or None
+        data_otrzymania = self._data_otrzymania.text() or None
+        zaliczki = self._zaliczki.text()
+        nabywca_nip = self._nip.text()
+        self._zlecenie = {
+            "rodzaj": rodzaj,
+            "rok": self._rok(),
+            "nabywca_nip": nabywca_nip,
+            "srodowisko": self._stan.ksef_srodowisko,
+            "pola": pola,
+            "pozycje": pozycje,
+            "kwota_zaplaty": kwota_zaplaty,
+            "stawka": stawka,
+            "data_otrzymania": data_otrzymania,
+            "zaliczki": zaliczki,
+        }
+        # Najpierw kwoty z usługi, potem dialog. Zapis idzie dopiero po zgodzie (C136#1).
         self._przycisk_wystaw.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
-            _POL_WYSTAW,
-            polecenia.wystaw_zaliczke_z_formularza,
+            _POL_PODGLAD,
+            polecenia.podsumuj_zaliczkowa_z_formularza,
             rodzaj=rodzaj,
-            rok=self._rok(),
-            nabywca_nip=self._nip.text(),
-            srodowisko=self._stan.ksef_srodowisko,
+            nabywca_nip=nabywca_nip,
             pola=pola,
             pozycje=pozycje,
-            kwota_zaplaty=self._kwota_zaplaty.text() or None,
-            stawka=self._stawka_zaliczki.text() or None,
-            data_otrzymania=self._data_otrzymania.text() or None,
-            zaliczki=self._zaliczki.text(),
-            opis=f"Wystawienie {rodzaj}.",
+            kwota_zaplaty=kwota_zaplaty,
+            stawka=stawka,
+            data_otrzymania=data_otrzymania,
+            zaliczki=zaliczki,
+            opis=f"Podgląd kwot {rodzaj}.",
         )
 
     def _rok(self) -> int:
@@ -161,10 +189,39 @@ class EkranFakturyZaliczkowej(QWidget):
             return date.today().year
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if id_polecenia == _POL_PODGLAD and self._kontekst.przyjmij(id_polecenia):
+            self._pokaz_potwierdzenie(wynik)
+            return
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._przycisk_wystaw.setEnabled(True)
         self._komunikat.setText("Dokument wystawiony.")
+
+    def _pokaz_potwierdzenie(self, wynik: object) -> None:
+        """Okno z kwotami z usługi i środowiskiem. Anulowanie niczego nie zleca i oddaje przycisk."""
+        zlecenie = self._zlecenie
+        if zlecenie is None:
+            self._przycisk_wystaw.setEnabled(True)
+            return
+        podglad: PodgladZaliczki = wynik  # type: ignore[assignment]
+        dialog = PotwierdzenieWysylkiDialog(
+            self._nazwa.text().strip(),
+            zlecenie["nabywca_nip"],
+            podglad,
+            self._stan.ksef_srodowisko,
+            parent=self,
+            rodzaj=_RODZAJ_DOKUMENTU[zlecenie["rodzaj"]],
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self._przycisk_wystaw.setEnabled(True)
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYSTAW,
+            potwierdzone_w_dialogu(self._watek, polecenia.wystaw_zaliczke_z_formularza),
+            **zlecenie,
+            opis=f"Wystawienie {zlecenie['rodzaj']}.",
+        )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._przycisk_wystaw.setEnabled(True)

@@ -111,6 +111,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.faktury.model:DaneKorekty",
     "eliczydlo.faktury.model:DaneZaliczki",
     "eliczydlo.faktury.model:KursNbp",
+    "eliczydlo.faktury.model:PodgladZaliczki",
     "eliczydlo.faktury.model:Podmiot",
     "eliczydlo.faktury.model:PozycjaFaktury",
     "eliczydlo.faktury.model:ZaliczkaRozliczana",

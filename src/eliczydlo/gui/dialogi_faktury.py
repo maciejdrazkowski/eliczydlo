@@ -43,18 +43,22 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.kwoty import formatuj_kwote
-from eliczydlo.faktury.model import Sumy
+from eliczydlo.faktury.model import PodgladZaliczki, Sumy
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
 
 
 class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
+    """`sumy` to `Sumy` z podsumowania pozycji albo `PodgladZaliczki` z usługi dla ZAL i ROZ;
+    dialog czyta z nich tylko brutto i P_18A. `rodzaj` wchodzi do tytułu, np. „faktury zaliczkowej”."""
+
     def __init__(
         self,
         nabywca_nazwa: str,
         nabywca_nip: str,
-        sumy: Sumy,
+        sumy: Sumy | PodgladZaliczki,
         srodowisko: str,
         parent: QWidget | None = None,
+        rodzaj: str = "faktury",
     ) -> None:
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
@@ -65,7 +69,7 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         )
         super().__init__(
             parent,
-            "Potwierdź wysyłkę faktury do KSeF",
+            f"Potwierdź wysyłkę {rodzaj} do KSeF",
             skutki=skutki,
             napis_potwierdzenia="Wyślij fakturę do KSeF",
         )

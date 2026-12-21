@@ -17,10 +17,13 @@ pytestmark = pytest.mark.gui
 from datetime import date
 from decimal import Decimal
 
+from PySide6.QtWidgets import QDialog
+
 from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import faktury_zaliczkowe as ekran_modul
 from eliczydlo.gui.screens.faktury_zaliczkowe import EkranFakturyZaliczkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -83,8 +86,8 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def _ekran(qtbot, cfg, watek) -> EkranFakturyZaliczkowej:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+def _ekran(qtbot, cfg, watek, srodowisko: str = "test") -> EkranFakturyZaliczkowej:
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne=srodowisko)
     ekran = EkranFakturyZaliczkowej(cfg, watek, stan)
     qtbot.addWidget(ekran)
     return ekran
@@ -124,6 +127,29 @@ def test_pusty_tryb_vat_odmawia_w_oknie_przed_numerem(
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
 
 
+def _zgoda_w_dialogu(monkeypatch, zgoda: bool) -> list[dict]:
+    """Podstawia dialog potwierdzenia: `zgoda` to odpowiedź użytkownika. Zwraca listę pokazanych dialogów."""
+    pokazane: list[dict] = []
+
+    class _Dialog:
+        def __init__(self, nabywca_nazwa, nabywca_nip, podglad, srodowisko, parent=None, rodzaj="faktury"):
+            pokazane.append(
+                {
+                    "nabywca": nabywca_nazwa,
+                    "nip": nabywca_nip,
+                    "podglad": podglad,
+                    "srodowisko": srodowisko,
+                    "rodzaj": rodzaj,
+                }
+            )
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted if zgoda else QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ekran_modul, "PotwierdzenieWysylkiDialog", _Dialog)
+    return pokazane
+
+
 @pytest.mark.parametrize("tryb", ["vat", "zwolniony_113"])
 def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
     qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch, tryb
@@ -132,6 +158,7 @@ def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
     ekran._tryb_vat.setCurrentText(tryb)
+    _zgoda_w_dialogu(monkeypatch, zgoda=True)
 
     zebrane: list[dict] = []
 
@@ -147,3 +174,78 @@ def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
     assert len(zebrane) == 1
     assert zebrane[0]["rodzaj"] == "ZAL"
     assert zebrane[0]["pola"]["tryb_vat"] == tryb
+
+
+def test_potwierdzenie_pokazuje_kwoty_z_uslugi_i_srodowisko(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    """ZAL 1 230,00 brutto przy 23 %: netto 1 000,00 i VAT 230,00 liczy usługa, okno tylko je pokazuje.
+    Po zgodzie zapis idzie raz, z tym samym trybem VAT."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    pokazane = _zgoda_w_dialogu(monkeypatch, zgoda=True)
+
+    zebrane: list[dict] = []
+
+    def atrapa(cfg, conn, **kwargs):
+        zebrane.append(kwargs)
+        raise FakturyError("atrapa adaptera: wystawienie zatrzymane przed KSeF")
+
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_z_formularza", atrapa)
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert len(pokazane) == 1
+    assert pokazane[0]["rodzaj"] == "faktury zaliczkowej"
+    assert pokazane[0]["srodowisko"] == "prod"
+    assert pokazane[0]["nip"] == _NABYWCA_NIP
+    podglad = pokazane[0]["podglad"]
+    assert (podglad.netto, podglad.vat, podglad.brutto) == (
+        Decimal("1000.00"),
+        Decimal("230.00"),
+        Decimal("1230.00"),
+    )
+    assert len(zebrane) == 1 and zebrane[0]["pola"]["tryb_vat"] == "vat"
+
+
+def test_anulowanie_potwierdzenia_nie_wystawia_zal(qtbot, watek_gotowy, monkeypatch):
+    """Bez zgody w dialogu ZAL nie idzie do adaptera zapisu, faktura nie powstaje, a przycisk wraca."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    pokazane = _zgoda_w_dialogu(monkeypatch, zgoda=False)
+
+    wywolania: list[dict] = []
+
+    def atrapa(cfg, conn, **kwargs):
+        wywolania.append(kwargs)
+        return None
+
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_z_formularza", atrapa)
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+    qtbot.waitUntil(lambda: ekran._przycisk_wystaw.isEnabled(), timeout=5000)
+    assert wywolania == []
+    assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_zgoda_w_trybie_zdalnym_owija_zapis_potwierdzeniem():
+    """Przez łącze zapis z ZAL idzie jako `Potwierdzone`, czyli z `potwierdzenie=true`; lokalnie bez zmian."""
+    from eliczydlo.gui.watek_zdalny import Potwierdzone, potwierdzone_w_dialogu
+
+    class _Watek:
+        def __init__(self, zdalny: bool) -> None:
+            self.tryb_zdalny = zdalny
+
+    def zapis(cfg, conn, **kwargs):
+        return None
+
+    owiniete = potwierdzone_w_dialogu(_Watek(zdalny=True), zapis)
+    assert isinstance(owiniete, Potwierdzone) and owiniete.polecenie is zapis
+    assert potwierdzone_w_dialogu(_Watek(zdalny=False), zapis) is zapis
