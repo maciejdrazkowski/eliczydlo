@@ -147,6 +147,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Ekran Wyliczeń spółki z o.o. (strona i okno) znów liczy krok 4 przy otwartym okresie obrotowym i kartotece CIT: źródła z KPiR są puste, bo spółka z księgami handlowymi KPiR nie ma, a nie odmawiają. Narzędzie MCP `kpir_wiersze` dla spółki odmawia zamiast zwracać pustą listę.
+- Złożenie JPK_V7M zapisane z odstępem lub myślnikiem w rodzaju (np. „JPK V7M”, „JPK-V7M”) liczy się w terminie wysyłki korekt VAT i w nadpłacie tak samo jak „JPK_V7M”.
 - Nabywca faktury FA(3) bez polskiego NIP-u (konsument, UE, KodUE/NrVatUE) wchodzi do rejestru historii zamiast wycofywać całą partię (migracja 0278). Plik, którego sprzedawca to nie ta firma, odmawia w podglądzie.
 - Wpis złożenia DRA liczy się tylko z rodzajem ZUS DRA: VAT-R czy ZUS RCA w kanale ZUS nie zamykają już obowiązku. Rodzaj i data złożenia są sprawdzane tak samo w każdym miejscu, a `zlozenia status --id N --status S` zmienia stan wpisu, np. na odrzucone.
 - Wykaz składników majątku na dzień zakończenia i przekształcenia zawiera pozycje ewidencji wyposażenia, przyjęte i nieskreślone.
