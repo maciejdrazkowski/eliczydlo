@@ -505,6 +505,36 @@ def _prawo_domyslne(
     return "brak" if prawo == "brak" else "pelne"
 
 
+def _prawo_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    odliczenie: PrawoDoOdliczenia | None,
+    proporcja: Decimal | None,
+) -> tuple[PrawoDoOdliczenia, Decimal | None]:
+    """Prawo i proporcja zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
+    (pojazd z art. 86a wpisany przed księgowaniem), wpis jest źródłem prawa: brak wyboru bierze
+    prawo i proporcję z wpisu, a inny jawny wybór to odmowa, bo koszt KPiR i rejestr muszą się zgadzać."""
+    wpis = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wpis is None:
+        if odliczenie is None:
+            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja
+        return odliczenie, proporcja
+    prawo_wpisu: PrawoDoOdliczenia = wpis[0]
+    proporcja_wpisu = Decimal(wpis[1]) if wpis[1] is not None else None
+    if odliczenie is not None and (odliczenie, proporcja) != (prawo_wpisu, proporcja_wpisu):
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} jest już w rejestrze VAT z prawem {prawo_wpisu}, "
+            f"a podano {odliczenie}. Prawo ustala się przed księgowaniem, a księgowanie go nie zmienia: "
+            "zostaw wybór pusty albo podaj to samo prawo.",
+            kod="kpir.prawo_rozni_sie_od_rejestru",
+        )
+    return prawo_wpisu, proporcja_wpisu
+
+
 def _vat_nieodliczony_z_faktury(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -607,8 +637,7 @@ def zaksieguj_zakup_i_eksportuj(
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
-            if odliczenie is None:
-                odliczenie = _prawo_domyslne(cfg, conn, faktura_zakupu_id)
+            odliczenie, proporcja = _prawo_zakupu(cfg, conn, faktura_zakupu_id, odliczenie, proporcja)
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
                 faktura_zakupu_id,
