@@ -98,6 +98,8 @@ def test_widok_bez_kopii_pokazuje_pusty_stan_i_nie_uruchamia_rclone(klient, kont
     assert "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać plików." in tekst
 
 
+# Ostatnia asercja czyta formularz wysyłki z wartością nazwy zrzutu. Bez aktywnego celu formularza nie ma (C118#1).
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
 @pokrywa_mutacje("zrob_kopie_zapasowa")
 def test_kopia_tworzy_plik_wpis_dziennika_i_jeden_skutek_na_token(klient, konto, csrf_sesji, ustawienia):
     assert _nazwy_zrzutow(ustawienia) == []
