@@ -467,6 +467,7 @@ def suma_zaplacona_za_okresy_do(
     rok: int,
     do_miesiaca: str,
     do_dnia: date | None = None,
+    forma: str | None = None,
 ) -> Decimal:
     """Suma wpłat ZA okresy od stycznia `rok` do `do_miesiaca` włącznie —
     niezależnie od tego, kiedy pieniądze wyszły z rachunku.
@@ -494,10 +495,18 @@ def suma_zaplacona_za_okresy_do(
     `do_dnia` liczą się wszystkie wpłaty ZA te okresy."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(do_miesiaca)
-    zapytanie = "SELECT kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
+    if forma is not None and forma not in podatki_profil.FORMY_OPODATKOWANIA:
+        raise NieprawidloweDaneError(
+            f"Forma „{forma}” nie istnieje. Dopuszczalne: "
+            + ", ".join(podatki_profil.FORMY_OPODATKOWANIA) + ".",
+            kod="podatki.wplata_forma",
+        )
+    zapytanie = "SELECT okres, kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
     parametry: list[str] = [rodzaj, f"{rok:04d}-01", do_miesiaca]
     if do_dnia is not None:
         zapytanie += " AND data_wplaty <= ?"
         parametry.append(do_dnia.isoformat())
     rows = conn.execute(zapytanie, parametry).fetchall()
-    return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+    if forma is not None:
+        rows = [r for r in rows if _forma_okresu(conn, r[0]) == forma]
+    return sum((Decimal(r[1]) for r in rows), Decimal("0"))

@@ -1057,6 +1057,38 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
     assert ponownie.value.kod == "ryczalt.najem_ustalony"
 
 
+def test_roczna_zdrowotna_liczy_wplaty_za_okresy_a_nie_dzien_przelewu(tmp_path):
+    # Grudzień 2025 był na liniowym, cały 2026 na ryczałcie, przychód 50 000 zł (poniżej 60 000 zł, 60 %).
+    # Dwanaście wpłat po 498,35 zł za miesiące 2026, ostatnia za grudzień zapłacona 20.01.2027. Grudniowa wpłata
+    # z 2025 r. (zapłacona w 2026) nie należy do roku 2026, bo jej okres jest na liniowym.
+    # Wpłaty za okresy: 12 × 498,35 = 5 980,20 zł. Roczna składka: 9 228,64 × 60 % × 12 = 66 446,21 zł po zaokrągleniu,
+    # × 9 % = 5 980,16 zł. Różnica −0,04 zł to nadpłata, którą zwraca ZUS na wniosek (art. 81 ust. 2i), a nie dopłata 0 zł.
+    # Przed poprawką liczono wpłaty z dnia przelewu: w 2026 r. weszło 11 × 498,35 zł, a grudzień wypadał w 2027 r.
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _dodaj(conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _zdrowotna(conn, data_wplaty=date(2026, 1, 20), okres="2025-12", kwota="498.35")
+        for m in range(1, 13):
+            data_wplaty = date(2026, m + 1, 20) if m < 12 else date(2027, 1, 20)
+            _zdrowotna(conn, data_wplaty=data_wplaty, okres=f"2026-{m:02d}", kwota="498.35")
+        wynik = uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2026, miesiace=12)
+        assert wynik.zaplacona == Decimal("5980.20")
+        assert wynik.skladka_roczna == Decimal("5980.16")
+        assert wynik.doplata == Decimal("-0.04")
+    finally:
+        conn.close()
+
+
 def test_skladki_spoleczne_ida_do_zeznania_a_nie_do_zaliczek(baza):
     # Pełne składki społeczne właściciela za 2026 r., 12 × 1 788,29 zł (poz. 98), wchodzą do zeznania,
     # a nie do miesięcznej zaliczki: za marzec to nadal 10 000 × 12 % = 1 200 zł.

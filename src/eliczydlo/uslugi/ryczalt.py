@@ -1106,7 +1106,9 @@ def rozliczenie_zdrowotnej_roku(
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
     do_progu = przychod_do_progu(conn, do_miesiaca=f"{rok}-12")
     skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, do_progu)
-    zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
+    # Art. 81 ust. 2j: różnica wobec składek za poszczególne miesiące roku, więc wpłaty liczone są za okresy,
+    # a nie według dnia przelewu. Grudzień zapłacony w styczniu należy do roku, którego dotyczy.
+    zaplacona = podatki_wplaty.suma_zaplacona_za_okresy_do(
         conn,
         rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
         rok=rok,
