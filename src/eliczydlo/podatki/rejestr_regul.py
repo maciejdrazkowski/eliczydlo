@@ -611,6 +611,10 @@ PPK_WPLATA_UCZESTNIKA_STAWKA = "ppk_wplata_uczestnika_stawka"
 # Wiersz wiąże symbol KŚT ze stawką. Stawka obowiązuje wszystkie symbole pod nią w tabeli
 # (komórka z rozpiętością wierszy), a ten sam symbol może mieć dwie stawki (745: 14 % i 18 %).
 # Wyboru nie robi program: wołający podaje stawkę wprost, a `kpir.kst` odmawia z komunikatem.
+# Wiersz z `wezszy_niz_rodzaj` obejmuje tylko część rodzaju KŚT (np. kioski w 103, garaże podziemne
+# w 102): jego stawki nie wolno podać całemu rodzajowi, więc bez stawki wprost symbol jest odmową.
+# Symbole, których numeracja Wykazu nie zgadza się z KŚT 2016 (110, 202, 010, 21), też są oznaczone,
+# żeby cudza stawka nie poszła po cichu na inny rodzaj.
 WYKAZ_STAWEK_OBOWIAZUJE_OD = date(2026, 1, 1)
 
 
@@ -622,6 +626,7 @@ class WierszWykazu:
     symbol_kst: str
     stawka: Decimal
     nazwa: str
+    wezszy_niz_rodzaj: bool = False
 
     @property
     def podstawa(self) -> Podstawa:
@@ -630,24 +635,24 @@ class WierszWykazu:
 
 WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
     WierszWykazu("10", Decimal("0.025"), "Budynki niemieszkalne"),
-    WierszWykazu("110", Decimal("0.025"), "Placówki opiekuńczo-wychowawcze, domy opieki społecznej bez"),
+    WierszWykazu("110", Decimal("0.025"), "Placówki opiekuńczo-wychowawcze, domy opieki społecznej bez", wezszy_niz_rodzaj=True),
     WierszWykazu("121", Decimal("0.025"), "Lokale niemieszkalne"),
-    WierszWykazu("102", Decimal("0.045"), "Podziemne garaże i zadaszone parkingi oraz budynki kontroli ruchu"),
-    WierszWykazu("104", Decimal("0.045"), "Zbiorniki, silosy oraz magazyny podziemne, zbiorniki i komory"),
-    WierszWykazu("103", Decimal("0.1"), "Kioski towarowe o kubaturze poniżej 500 m3"),
-    WierszWykazu("109", Decimal("0.1"), "Domki kempingowe, budynki zastępcze"),
-    WierszWykazu("010", Decimal("0.1"), "Plantacje wikliny"),
+    WierszWykazu("102", Decimal("0.045"), "Podziemne garaże i zadaszone parkingi oraz budynki kontroli ruchu powietrznego (wieże)", wezszy_niz_rodzaj=True),
+    WierszWykazu("104", Decimal("0.045"), "Zbiorniki, silosy oraz magazyny podziemne, zbiorniki i komory podziemne (z wyłączeniem budynków magazynowych i naziemnych)", wezszy_niz_rodzaj=True),
+    WierszWykazu("103", Decimal("0.1"), "Kioski towarowe o kubaturze poniżej 500 m3 – trwale związane z gruntem", wezszy_niz_rodzaj=True),
+    WierszWykazu("109", Decimal("0.1"), "Domki kempingowe, budynki zastępcze – trwale związane z gruntem", wezszy_niz_rodzaj=True),
+    WierszWykazu("010", Decimal("0.1"), "Plantacje wikliny", wezszy_niz_rodzaj=True),
     WierszWykazu("224", Decimal("0.025"), "Budowle wodne, z wyłączeniem urządzeń melioracji wodnych,"),
-    WierszWykazu("21", Decimal("0.025"), "Budowle sklasyfikowane jako budowle do uzdatniania wód,"),
+    WierszWykazu("21", Decimal("0.025"), "Budowle sklasyfikowane jako budowle do uzdatniania wód,", wezszy_niz_rodzaj=True),
     WierszWykazu("290", Decimal("0.025"), "Budowle sportowe i rekreacyjne, z wyłączeniem ogrodów i parków"),
     WierszWykazu("291", Decimal("0.025"), "Wieże przeciwpożarowe"),
     WierszWykazu("225", Decimal("0.025"), "Urządzenia melioracji wodnych podstawowych"),
     WierszWykazu("226", Decimal("0.025"), "Urządzenia melioracji wodnych szczegółowych"),
     WierszWykazu("2", Decimal("0.045"), "Obiekty inżynierii lądowej i wodnej, z wyłączeniem ogrodów"),
     WierszWykazu("211", Decimal("0.1"), "Przewody sieci technologicznych"),
-    WierszWykazu("221", Decimal("0.1"), "Urządzenia zabezpieczające ruch pociągów"),
-    WierszWykazu("202", Decimal("0.14"), "Wieże ekstrakcyjne"),
-    WierszWykazu("200", Decimal("0.2"), "Wieże wiertnicze, wieżomaszty"),
+    WierszWykazu("221", Decimal("0.1"), "Urządzenia zabezpieczające ruch pociągów", wezszy_niz_rodzaj=True),
+    WierszWykazu("202", Decimal("0.14"), "Wieże ekstrakcyjne", wezszy_niz_rodzaj=True),
+    WierszWykazu("200", Decimal("0.2"), "Wieże wiertnicze, wieżomaszty", wezszy_niz_rodzaj=True),
     WierszWykazu("3", Decimal("0.07"), "Kotły i maszyny energetyczne"),
     WierszWykazu("322", Decimal("0.14"), "Silniki spalinowe na paliwo lekkie (niezespolone)"),
     WierszWykazu("323", Decimal("0.14"), "Silniki spalinowe na paliwo ciężkie (niezespolone)"),

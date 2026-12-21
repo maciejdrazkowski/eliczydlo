@@ -20,8 +20,9 @@ załącznik, podział na grupy 0–9.
 Nazwy grup służą kartotece. Stawkę amortyzacji z Wykazu stawek
 (załącznik nr 1 do ustawy o PIT) program bierze z rejestru reguł przez
 `stawka_z_wykazu`: najdłuższy pasujący symbol (grupa, podgrupa albo
-rodzaj) wygrywa, a gdy najdłuższy pasujący symbol ma dwie różne stawki,
-program odmawia zamiast wybierać.
+rodzaj) wygrywa, a gdy najdłuższy pasujący symbol ma dwie różne stawki
+albo jest wierszem węższym niż rodzaj (kioski w 103), program odmawia
+zamiast wybierać.
 
 Modul nie jest walidatorem klasyfikacji: nie orzeka, czy symbol istnieje.
 Sprawdza, czy da się odczytać grupę (`None` przy odmowie), i czy symbol
@@ -107,8 +108,9 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
     Bierze najdłuższy symbol Wykazu, który jest początkiem symbolu KŚT.
     Gdy ten najdłuższy symbol występuje w dwóch pozycjach z różnymi
     stawkami (np. 745: 14 % i 18 %), program nie wybiera: odmawia, a
-    stawkę podaje wołający wprost. Brak symbolu w Wykazie to odmowa, nigdy
-    stawka domyślna."""
+    stawkę podaje wołający wprost. Wiersz węższy niż rodzaj (`wezszy_niz_rodzaj`,
+    np. kioski w 103) też jest odmową: jego stawka nie należy do całego rodzaju.
+    Brak symbolu w Wykazie to odmowa, nigdy stawka domyślna."""
     if na_dzien < rejestr_regul.WYKAZ_STAWEK_OBOWIAZUJE_OD:
         raise KpirError(
             f"Wykaz stawek amortyzacyjnych nie obowiązuje na dzień {na_dzien.isoformat()}, "
@@ -126,7 +128,14 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
             kod="kpir.kst_bez_stawki",
         )
     najdluzszy = max(len(w.symbol_kst) for w in pasujace)
-    kandydaci = {w.stawka for w in pasujace if len(w.symbol_kst) == najdluzszy}
+    najlepsze = [w for w in pasujace if len(w.symbol_kst) == najdluzszy]
+    wezsze = [w for w in najlepsze if w.wezszy_niz_rodzaj]
+    if wezsze:
+        raise KpirError(
+            _komunikat_wezszego_wyjatku(kst, wezsze, pasujace),
+            kod="kpir.kst_wezszy_wyjatek",
+        )
+    kandydaci = {w.stawka for w in najlepsze}
     if len(kandydaci) > 1:
         opcje = ", ".join(f"{(s * 100).normalize():f} %" for s in sorted(kandydaci))
         raise KpirError(
@@ -135,3 +144,33 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
             kod="kpir.kst_niejednoznaczny",
         )
     return kandydaci.pop()
+
+
+def _procent(stawka: Decimal) -> str:
+    return f"{(stawka * 100).normalize():f} %"
+
+
+def _komunikat_wezszego_wyjatku(
+    kst: str,
+    wezsze: list[rejestr_regul.WierszWykazu],
+    pasujace: list[rejestr_regul.WierszWykazu],
+) -> str:
+    """Odmowa z obiema stawkami i pełnymi nazwami (jak przy 745): wiersz węższy i wiersz
+    ogólny, który obejmowałby resztę rodzaju. Bez wiersza ogólnego program mówi to wprost."""
+    opis_wezszych = "; ".join(f"{w.nazwa} ({_procent(w.stawka)})" for w in wezsze)
+    ogolne = [w for w in pasujace if not w.wezszy_niz_rodzaj]
+    if ogolne:
+        najdluzszy_ogolny = max(len(w.symbol_kst) for w in ogolne)
+        opis_ogolnych = "; ".join(
+            f"{w.nazwa} ({_procent(w.stawka)})"
+            for w in ogolne
+            if len(w.symbol_kst) == najdluzszy_ogolny
+        )
+        reszta = f"pozostałe składniki tego rodzaju: {opis_ogolnych}"
+    else:
+        reszta = "w Wykazie nie ma stawki dla całego rodzaju"
+    return (
+        f"Symbol KŚT {kst!r} ma w Wykazie wiersz węższy niż rodzaj: {opis_wezszych}. "
+        f"Ta stawka nie należy do całego rodzaju, a {reszta}. "
+        "Program nie wybiera, do którego wiersza należy składnik: podaj stawkę wprost."
+    )

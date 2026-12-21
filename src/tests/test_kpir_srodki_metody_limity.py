@@ -55,10 +55,55 @@ def test_samochod_osobowy_741_ma_20_procent_i_jest_rozpoznawany():
     assert not kst_slownik.jest_samochod_osobowy("491")
 
 
-def test_najdluzszy_symbol_wygrywa_z_grupa():
-    # 103 (kioski, 10 %) ma pierwszeństwo przed grupą 10 (budynki, 2,5 %).
-    assert kst_slownik.stawka_z_wykazu("103", DZIEN) == Decimal("0.10")
-    assert kst_slownik.stawka_z_wykazu("110", DZIEN) == Decimal("0.025")
+def test_symbol_bez_wezszego_wiersza_bierze_stawke_grupy():
+    # 101 (budynki przemysłowe) nie ma węższego wiersza: grupa 10 daje 2,5 %.
+    assert kst_slownik.stawka_z_wykazu("101", DZIEN) == Decimal("0.025")
+
+
+@pytest.mark.parametrize(
+    ("kst", "stawka_grupy"),
+    [
+        ("103", "2.5 %"),
+        ("102", "2.5 %"),
+        ("104", "2.5 %"),
+        ("109", "2.5 %"),
+        ("110", "2.5 %"),
+        ("202", "4.5 %"),
+        ("221", "4.5 %"),
+    ],
+)
+def test_wezszy_wiersz_nie_daje_stawki_calemu_rodzajowi(kst, stawka_grupy):
+    # Kioski w 103 (10 %) to nie cały rodzaj 103 (budynki handlowo-usługowe): bez stawki wprost
+    # program odmawia i podaje obie stawki, nie wybiera jednej.
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu(kst, DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert "wiersz węższy" in str(blad.value)
+    assert stawka_grupy in str(blad.value)
+
+
+def test_kiosk_103_bez_stawki_odmawia_a_stawka_grupy_daje_odpis_1250(conn: sqlite3.Connection):
+    # Werdykt C055#1: 600 000 zł przy 10 % dawałoby 5 000 zł miesięcznie; przy 2,5 % jest 1 250 zł.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Budynek handlowo-usługowy", "103", date(2026, 7, 15), Decimal("600000")
+        )
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Budynek handlowo-usługowy",
+        "103",
+        date(2026, 7, 15),
+        Decimal("600000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    stawka = conn.execute(
+        "SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()[0]
+    assert Decimal(stawka) == Decimal("0.025")
+    assert srodki_trwale.odpis_miesieczny(Decimal("600000"), Decimal("0.025")) == Decimal("1250")
 
 
 def test_symbol_z_dwiema_stawkami_jest_odmowa():

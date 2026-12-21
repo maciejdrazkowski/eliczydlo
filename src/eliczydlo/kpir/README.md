@@ -246,7 +246,9 @@ art. 86a, jeśli odliczenie jest częściowe.
 Stawkę z Wykazu stawek (załącznik nr 1 do ustawy o PIT, w rejestrze jako `WYKAZ_STAWEK_AMORTYZACYJNYCH`)
 bierze przyjęcie, gdy nie podano stawki. Symbol KŚT szuka się najdłuższym pasującym
 prefiksem; symbol 491 (KŚT 2010) przekodowuje się na 487. Symbol z dwiema stawkami w różnych
-pozycjach (np. 745) i symbol bez stawki to odmowa: stawkę podaje użytkownik.
+pozycjach (np. 745), wiersz węższy niż rodzaj (kioski w 103, podziemne garaże w 102) i symbol bez
+stawki to odmowa: stawkę podaje użytkownik. Stawka wiersza węższego nie obejmuje całego rodzaju,
+więc program nie podaje jej symbolowi, tylko zwraca obie stawki z nazwami.
 
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
 potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
