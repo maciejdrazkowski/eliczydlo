@@ -202,7 +202,7 @@ async def formularz_faktury(
     usluga_budowlana: str = Form("nie"),
     tp: str = Form("nie"),
     gtu: list[str] = Form([]),
-    tryb: str = Form("online"),
+    tryb: str = Form(""),
     sprzedawca_adres_l1: str = Form(""),
     sprzedawca_adres_l2: str = Form(""),
     waluta: str = Form(""),

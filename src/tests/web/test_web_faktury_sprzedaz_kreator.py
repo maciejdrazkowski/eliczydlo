@@ -52,6 +52,7 @@ def _formularz(csrf: str, **zmiany) -> dict:
     """Dane formularza kreatora (słownik; listy dla pól `poz_*`)."""
     dane = {
         "csrf": csrf,
+        "tryb": "online",
         "rok": "2026",
         "nabywca_nip": NIP,
         "termin": "2026-10-15",
@@ -670,6 +671,35 @@ def test_nabywca_bez_nip_wystawia_sie_z_brakid(klient, csrf_sesji, ustawienia, f
     parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
     assert "nabywca_nip" not in parametry
     assert parametry["pola"]["nabywca_rodzaj_id"] == "brak_id"
+
+
+@JDG
+def test_tryb_offline24_przechodzi_przez_podsumowanie_do_zadania(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Wybór trybu z kroku 2 idzie polem ukrytym podsumowania (krok 3) i trafia do zadania wystawienia."""
+    html = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, tryb="offline")
+    ).text
+    assert ("tryb", "offline") in _ukryte_pola(html)
+    assert "offline24" in html
+
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html, tryb="offline"))
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["tryb"] == "offline"
+
+
+@JDG
+def test_wystawienie_bez_pola_tryb_to_odmowa_przed_kolejka(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Brak pola `tryb` nie znaczy „online”: wystawienie odmawia (400) i nie zostawia zadania."""
+    html = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji)).text
+    dane = _dane_wystawienia(csrf_sesji, html)
+    del dane["tryb"]
+
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 def _formularz_oss(csrf: str, **zmiany) -> dict:
