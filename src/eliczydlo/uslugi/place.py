@@ -5061,6 +5061,16 @@ def _informacja(
     zasilki_zwolnione_152 = Decimal(0)
     podstawy_152_154: set[str] = set()
     for p in pozycje:
+        zasilek_148 = p.zwolniony_zasilek_148
+        zasilek_152 = p.zwolniony_zasilek_152_154
+        if zasilek_148 is None or zasilek_152 is None:
+            raise NieprawidloweDaneError(
+                f"{imie} {nazwisko}: pozycja za {rok} r. nie ma podziału zwolnienia na zasiłek macierzyński "
+                "(pkt 148 i 152–154). Wpis sprzed poprawki 0267 tej części nie ma, a program jej nie zgaduje. "
+                "Uzupełnij, która część zwolnienia przypada na zasiłek, a nie na wynagrodzenie. Zatwierdzonej "
+                "listy program nie poprawia, więc to wymaga decyzji, jak wpisać podział.",
+                kod="place.pit11",
+            )
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
                 f"{imie} {nazwisko}: zasiłki na liście za {rok} r. nie zgadzają się z kartoteką "
@@ -5073,11 +5083,11 @@ def _informacja(
         # ale zasiłek nie wchodzi do brutto. Wiersz wynagrodzenia odejmuje więc tylko część wynagrodzeniową, a część
         # zasiłkową odejmuje wiersz 12 (niżej). Wynagrodzenie zwolnione idzie do P_110/P_111 i P_115/P_116, zasiłek do
         # P_113 i P_117. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc wchodzi do wiersza.
-        wynagrodzenie_148 = p.zwolniony - p.zwolniony_zasilek_148
-        wynagrodzenie_152 = p.zwolniony_152_154 - p.zwolniony_zasilek_152_154
+        wynagrodzenie_148 = p.zwolniony - zasilek_148
+        wynagrodzenie_152 = p.zwolniony_152_154 - zasilek_152
         s[0] += p.brutto - wynagrodzenie_148 - wynagrodzenie_152 + p.ppk_przychod
-        zasilki_zwolnione_148 += p.zwolniony_zasilek_148
-        zasilki_zwolnione_152 += p.zwolniony_zasilek_152_154
+        zasilki_zwolnione_148 += zasilek_148
+        zasilki_zwolnione_152 += zasilek_152
         if p.rodzaj_152_154 is not None:
             podstawy_152_154.add(p.rodzaj_152_154)
         if p.rodzaj == "umowa_o_prace":

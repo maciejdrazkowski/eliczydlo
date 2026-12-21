@@ -132,9 +132,11 @@ class PozycjaListy:
     zwolniony_art21: Decimal
     zwolniony_152_154: Decimal
     #: Część `zwolniony_art21` przypadająca na zasiłek macierzyński (PIT-11 P_113); reszta to wynagrodzenie.
-    zwolniony_zasilek_148: Decimal
+    #: None: wpis sprzed migracji 0267 bez podziału, którego program nie zgaduje.
+    zwolniony_zasilek_148: Decimal | None
     #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński (PIT-11 P_117); reszta to wynagrodzenie.
-    zwolniony_zasilek_152_154: Decimal
+    #: None: jak przy `zwolniony_zasilek_148`.
+    zwolniony_zasilek_152_154: Decimal | None
     natura: Decimal
     kup_autorski: Decimal
     ppk_pracodawcy: Decimal
@@ -270,10 +272,20 @@ def ustaw_kod_tytulu(conn: sqlite3.Connection, pozycja_id: int, kod_tytulu: str)
     )
 
 
+_INDEKS_KWOTY = {nazwa: indeks for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)}
+_PODZIAL_ZASILKU = frozenset({"zwolniony_zasilek_148", "zwolniony_zasilek_152_154"})
+
+
+def _kwota_podzialu(surowa: str | None) -> Decimal | None:
+    # NULL to wpis bez podziału zwolnienia: zero udawałoby fakt, którego program nie zna.
+    return None if surowa is None else Decimal(surowa)
+
+
 def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
     wartosci = {
         nazwa: Decimal(w[indeks])
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
+        if nazwa not in _PODZIAL_ZASILKU
     }
     # `kod_tytulu`, `data_rachunku` i `dni_przepracowane` są ostatnimi kolumnami zapytania.
     kod_tytulu, data_rachunku, dni = w[-3], w[-2], w[-1]
@@ -282,6 +294,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         lista_plac_id=int(w[1]),
         umowa_id=int(w[2]),
         **wartosci,
+        zwolniony_zasilek_148=_kwota_podzialu(w[_INDEKS_KWOTY["zwolniony_zasilek_148"]]),
+        zwolniony_zasilek_152_154=_kwota_podzialu(w[_INDEKS_KWOTY["zwolniony_zasilek_152_154"]]),
         kod_tytulu=None if kod_tytulu is None else str(kod_tytulu),
         data_rachunku=None if data_rachunku is None else date.fromisoformat(data_rachunku),
         dni_przepracowane=None if dni is None else int(dni),

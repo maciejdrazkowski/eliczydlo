@@ -644,6 +644,19 @@ def test_zasilek_311_mlodej_bez_wynagrodzenia_zwolniony_idzie_do_p_113_nie_do_wi
     assert Decimal(_wartosc(xml, "P_81") or "0") == 0
 
 
+def test_pozycja_bez_podzialu_zasilku_odmawia_pit11_zamiast_zera(tmp_path, conn, kontekst):
+    # Wpis sprzed 0267 ze zwolnieniem i zasiłkiem 311 ma NULL w części zasiłkowej (brak podziału). PIT-11 nie
+    # wpisuje wtedy zera jako faktu: odmawia, a plik nie powstaje.
+    cfg = _cfg(tmp_path)
+    _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
+    conn.execute("UPDATE pozycja_listy_plac SET zwolniony_zasilek_148 = NULL, zwolniony_zasilek_152_154 = NULL")
+    with pytest.raises(NieprawidloweDaneError, match="podziału") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    assert blad.value.kod == "place.pit11"
+    assert not any((tmp_path / "pit11").glob("*.xml"))
+
+
 def test_zwolnienie_zasilku_w_xml_p_113_i_p_117_poza_pracowymi():
     zwolnione = podatki_pit11.ZwolnieniePit11(
         razem=Decimal("3000"),

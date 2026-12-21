@@ -36,9 +36,10 @@ class PozycjaRoku:
     zdrowotna: Decimal
     zaliczka: int
     #: Część `zwolniony` przypadająca na zasiłek macierzyński z pkt 148 (wzór P_113), 0 gdy brak.
-    zwolniony_zasilek_148: Decimal
-    #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński z pkt 152–154 (wzór P_117), 0 gdy brak.
-    zwolniony_zasilek_152_154: Decimal
+    #: Część `zwolniony` przypadająca na zasiłek macierzyński z pkt 148 (wzór P_113); `None` przy wpisie bez podziału (sprzed 0267).
+    zwolniony_zasilek_148: Decimal | None
+    #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński z pkt 152–154 (wzór P_117); `None` jak wyżej.
+    zwolniony_zasilek_152_154: Decimal | None
     #: Przychód zwolniony z art. 21 ust. 1 pkt 148 (wzór P_109), 0 gdy brak.
     zwolniony: Decimal = Decimal("0")
     #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (wzór P_114), 0 gdy brak.
@@ -110,6 +111,12 @@ def dane_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str
     return None if w is None else (w[0], w[1], w[2])
 
 
+def _kwota_podzialu(tekst: str | None) -> Decimal | None:
+    """`None` to pozycja sprzed migracji 0267 bez podziału zwolnienia. Nie zamienia się jej na zero: zero
+    udawałoby fakt, którego program nie zna."""
+    return None if tekst is None else Decimal(tekst)
+
+
 def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaRoku]:
     """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty).
 
@@ -152,8 +159,8 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             zaliczka=int(Decimal(w["zaliczka"])),
             zwolniony=Decimal(w["zwolniony_art21"]),
             zwolniony_152_154=Decimal(w["zwolniony_152_154"]),
-            zwolniony_zasilek_148=Decimal(w["zwolniony_zasilek_148"]),
-            zwolniony_zasilek_152_154=Decimal(w["zwolniony_zasilek_152_154"]),
+            zwolniony_zasilek_148=_kwota_podzialu(w["zwolniony_zasilek_148"]),
+            zwolniony_zasilek_152_154=_kwota_podzialu(w["zwolniony_zasilek_152_154"]),
             rodzaj_152_154=w["rodzaj_152_154"] if Decimal(w["zwolniony_152_154"]) > 0 else None,
         )
         for w in wiersze

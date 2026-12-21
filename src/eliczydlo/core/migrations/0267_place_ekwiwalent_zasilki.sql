@@ -195,9 +195,32 @@ ALTER TABLE nieobecnosc_listy_plac ADD COLUMN podstawa_wymiaru TEXT
 
 -- Część zwolnienia z pkt 148 i 152–154, która przypada na zasiłek macierzyński (nie na wynagrodzenie). Wchodzi do
 -- `zwolniony_art21` i `zwolniony_152_154` (limit roczny), a PIT-11 wykazuje ją w P_113 i P_117, nie w P_110 i P_115.
-ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_148 TEXT NOT NULL DEFAULT '0'
-    CHECK (zwolniony_zasilek_148 GLOB '[0-9]*');
-ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_152_154 TEXT NOT NULL DEFAULT '0'
-    CHECK (zwolniony_zasilek_152_154 GLOB '[0-9]*');
+-- NULL oznacza brak podziału: wpis sprzed tej migracji, w którym zwolnienie może dotyczyć zasiłku macierzyńskiego,
+-- nie ma zapisanej części zasiłkowej. Program jej nie zgaduje, a PIT-11 odmawia z komunikatem, co uzupełnić.
+ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_148 TEXT
+    CHECK (zwolniony_zasilek_148 IS NULL OR zwolniony_zasilek_148 GLOB '[0-9]*');
+ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_152_154 TEXT
+    CHECK (zwolniony_zasilek_152_154 IS NULL OR zwolniony_zasilek_152_154 GLOB '[0-9]*');
+
+-- Część zasiłkowa zero tam, gdzie zasiłku macierzyńskiego z kwotą na liście nie ma albo zwolnienia z tej części nie ma:
+-- zero jest faktem. Reszta zostaje NULL. Migracja przed wpisami nowej wersji, więc działa tylko na wierszach sprzed 0267.
+UPDATE pozycja_listy_plac SET zwolniony_zasilek_148 = '0'
+ WHERE CAST(zwolniony_art21 AS REAL) = 0 OR NOT EXISTS (
+    SELECT 1 FROM nieobecnosc_zus_rsa AS z
+    JOIN lista_plac AS l ON l.id = pozycja_listy_plac.lista_plac_id
+    WHERE z.umowa_placowa_id = pozycja_listy_plac.umowa_placowa_id
+      AND z.miesiac_naleznosci = l.miesiac_naleznosci
+      AND z.kod_swiadczenia IN ('311', '319', '327')
+      AND z.kwota IS NOT NULL
+);
+UPDATE pozycja_listy_plac SET zwolniony_zasilek_152_154 = '0'
+ WHERE CAST(zwolniony_152_154 AS REAL) = 0 OR NOT EXISTS (
+    SELECT 1 FROM nieobecnosc_zus_rsa AS z
+    JOIN lista_plac AS l ON l.id = pozycja_listy_plac.lista_plac_id
+    WHERE z.umowa_placowa_id = pozycja_listy_plac.umowa_placowa_id
+      AND z.miesiac_naleznosci = l.miesiac_naleznosci
+      AND z.kod_swiadczenia IN ('311', '319', '327')
+      AND z.kwota IS NOT NULL
+);
 
 COMMIT;
