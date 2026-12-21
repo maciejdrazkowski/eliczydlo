@@ -14650,7 +14650,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="0.20",
         help=(
-            "ułamek roczny: 0,20 znaczy 20% rocznie. Program NIE podstawia tu "
+            "ułamek roczny: 0,20 znaczy 20%% rocznie. Program NIE podstawia tu "
             "stawki podatkowej, choćby miała być ta sama — równość obu stawek "
             "jest polityką rachunkowości spółki, a polityka "
             "wpisana przez program byłaby polityką, której nikt nie ustalił"
@@ -17254,7 +17254,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozyczkodawca",
         choices=tuple(uslugi_czynnosci.POZYCZKODAWCY),
         default=None,
-        help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 % od całej kwoty; w JDG program odmawia)",
+        help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 %% od całej kwoty; w JDG program odmawia)",
     )
     czynnosci_sub.add_parser("lista", help="pokaż wpisane czynności z podatkiem")
 
