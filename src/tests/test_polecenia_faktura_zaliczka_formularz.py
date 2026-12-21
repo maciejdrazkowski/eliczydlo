@@ -113,7 +113,7 @@ def cfg(tmp_path) -> Konfiguracja:
     )
 
 
-def _wystaw_zal(cfg, conn, pola: dict):
+def _wystaw_zal(cfg, conn, pola: dict, *, data_otrzymania: str | None = "2026-09-01"):
     with _klient_bez_sesji_ksef() as klient:
         return polecenia.wystaw_zaliczke_z_formularza(
             cfg,
@@ -127,7 +127,7 @@ def _wystaw_zal(cfg, conn, pola: dict):
             pozycje=POZYCJE,
             kwota_zaplaty="123,00",
             stawka="23",
-            data_otrzymania="2026-09-01",
+            data_otrzymania=data_otrzymania,
             tryb="offline",
             http=klient,
         )
@@ -175,4 +175,33 @@ def test_brak_trybu_vat_to_odmowa_przed_numeracja(cfg, conn):
     """Tryb VAT nie ma wartości z góry: pusty wybór odmawia przed rezerwacją numeru i przed KSeF."""
     with pytest.raises(BladFormularzaFakturyError, match="tryb VAT"):
         _wystaw_zal(cfg, conn, {**POLA, "tryb_vat": ""})
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_zal_bez_daty_otrzymania_odmawia_przed_numeracja(cfg, conn):
+    """Pusta data otrzymania zapłaty nie dostaje daty wystawienia: odmowa przed rezerwacją numeru."""
+    with pytest.raises(BladFormularzaFakturyError, match="daty otrzymania"):
+        _wystaw_zal(cfg, conn, dict(POLA), data_otrzymania=None)
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_zal_bez_daty_sprzedazy_ma_p6_rowna_dacie_otrzymania(cfg, conn):
+    """P_6 zaliczki to data otrzymania zapłaty (28.09), a data wystawienia (05.10) zostaje osobno."""
+    wynik = _wystaw_zal(
+        cfg,
+        conn,
+        {**POLA, "data_wystawienia": "2026-10-05", "data_sprzedazy": ""},
+        data_otrzymania="2026-09-28",
+    )
+    wiersz = conn.execute(
+        "SELECT data_wystawienia, data_sprzedazy FROM faktura_sprzedazy WHERE id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()
+    assert tuple(wiersz) == ("2026-10-05", "2026-09-28")
+
+
+def test_zal_z_data_sprzedazy_innej_niz_otrzymania_to_odmowa(cfg, conn):
+    """Sprzeczna data sprzedaży zaliczki to odmowa przed numerem, nie cicha zamiana na datę otrzymania."""
+    with pytest.raises(BladFormularzaFakturyError, match="data sprzedaży"):
+        _wystaw_zal(cfg, conn, {**POLA, "data_sprzedazy": "2026-10-05"}, data_otrzymania="2026-09-28")
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0

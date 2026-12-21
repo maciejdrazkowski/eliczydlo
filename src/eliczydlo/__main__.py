@@ -3972,10 +3972,8 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
         data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
         data_sprzedazy = data_wystawienia
         if args.faktury_polecenie == "zaliczka":
-            # Data sprzedaży zaliczki to data otrzymania zapłaty (P_6), nie wystawienia.
-            data_sprzedazy = (
-                date.fromisoformat(args.data_otrzymania) if args.data_otrzymania else data_wystawienia
-            )
+            # Data sprzedaży zaliczki to data otrzymania zapłaty (P_6), nie wystawienia. Argument jest wymagany.
+            data_sprzedazy = date.fromisoformat(args.data_otrzymania)
             zaliczka = uslugi_faktury.zaliczka_z_napisow(args.kwota_zaplaty, args.stawka, data_sprzedazy.isoformat())
         else:
             ids: list[int] = []
@@ -16684,9 +16682,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaliczka_parser.add_argument("--stawka", required=True, help="stawka VAT zaliczki, np. 23")
     zaliczka_parser.add_argument(
         "--data-otrzymania",
-        default=None,
+        required=True,
         metavar="YYYY-MM-DD",
-        help="data otrzymania zapłaty (moment powstania obowiązku), domyślnie data wystawienia",
+        help="data otrzymania zapłaty (moment powstania obowiązku i data sprzedaży zaliczki, P_6); wymagana",
     )
 
     rozliczenie_parser = faktury_sub.add_parser(
