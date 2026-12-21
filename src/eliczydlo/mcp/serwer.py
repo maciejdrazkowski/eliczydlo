@@ -92,22 +92,25 @@ NARZEDZIA: tuple[NarzedzieOdczytu, ...] = (
     NarzedzieOdczytu(
         "kpir_wiersze",
         "pobierz_wiersze_ksiegi",
-        "Wiersze księgi przychodów i rozchodów (KPiR) za rok, z sumami "
-        "miesięcy takimi, jakie pokazuje ekran Księga.",
+        "Wiersze księgi przychodów i rozchodów (KPiR) za rok. Każdy wiersz niesie "
+        "kwoty z dekretu i sumy narastające od początku roku; sum miesięcznych wynik "
+        "nie zawiera.",
         (ArgumentNarzedzia("rok", "rok księgowy, np. 2026", int),),
     ),
     NarzedzieOdczytu(
         "vat_sprzedaz",
         "pobierz_faktury_sprzedazy",
-        "Rejestr VAT sprzedaży za rok: faktury sprzedaży z numerami KSeF "
-        "i kwotami, takie jak na ekranie Faktury sprzedaży.",
+        "Faktury sprzedaży za rok z numerami KSeF i kwotą brutto, o każdym statusie, "
+        "także szkicach i odrzuconych. To nie jest rejestr VAT: nie ma w nim netto ani "
+        "VAT i nie odróżnia faktur weszłych do rejestru od pozostałych.",
         (ArgumentNarzedzia("rok", "rok księgowy, np. 2026", int),),
     ),
     NarzedzieOdczytu(
         "vat_zakup",
         "pobierz_faktury_zakupu",
-        "Rejestr VAT zakupu za rok: faktury zakupu pobrane z KSeF, takie "
-        "jak na ekranie Faktury zakupu.",
+        "Faktury zakupu za rok pobrane z KSeF, także w kwarantannie, pominięte i "
+        "niezaksięgowane. To nie jest rejestr VAT zakupu: nie odróżnia faktur weszłych "
+        "do rejestru od pozostałych.",
         (ArgumentNarzedzia("rok", "rok księgowy, np. 2026", int),),
     ),
     NarzedzieOdczytu(
@@ -203,6 +206,9 @@ def opis_narzedzi() -> list[dict[str, Any]]:
     ]
 
 
+_OKRES_MIESIAC = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
 def _argumenty(
     narzedzie: NarzedzieOdczytu, argumenty: dict[str, Any] | None
 ) -> list[Any]:
@@ -238,6 +244,11 @@ def _argumenty(
             raise NieprawidloweDaneError(
                 f"Argument „{argument.nazwa}” ma być napisem, jest: {wartosc!r}.",
                 kod="mcp.argument_typ",
+            )
+        if argument.nazwa in ("okres", "miesiac") and wartosc and not _OKRES_MIESIAC.fullmatch(wartosc):
+            raise NieprawidloweDaneError(
+                f"Argument „{argument.nazwa}” ma zapis RRRR-MM z miesiącem 01-12, jest: {wartosc!r}.",
+                kod="mcp.argument_okres",
             )
         pozycyjne.append(wartosc)
     return pozycyjne
@@ -350,6 +361,19 @@ def _bez_sciezek(tekst: str, korzenie: Sequence[str] = ()) -> str:
     return _SCIEZKA_W_TEKSCIE.sub("<ścieżka>", tekst)
 
 
+def _bez_sciezek_w_wyniku(wartosc: Any, korzenie: Sequence[str]) -> Any:
+    """Napisy w udanym wyniku bez ścieżek z programu. Pola `sciezka*` niosą już samą nazwę
+    pliku, ale teksty (naprawa, bledy_zrodel, terminy_uwaga) niosą `str(wyjątku)` i pełną
+    ścieżkę XML, która zdradza katalog i nazwę konta."""
+    if isinstance(wartosc, str):
+        return _bez_sciezek(wartosc, korzenie)
+    if isinstance(wartosc, list):
+        return [_bez_sciezek_w_wyniku(element, korzenie) for element in wartosc]
+    if isinstance(wartosc, dict):
+        return {klucz: _bez_sciezek_w_wyniku(element, korzenie) for klucz, element in wartosc.items()}
+    return wartosc
+
+
 def _komunikat_odmowy(odmowa: BladProgramuError, korzenie: Sequence[str] = ()) -> str:
     """Odmowa domenowa dla klienta MCP: kod i treść bez ścieżek. Treść
     z pełnymi ścieżkami zostaje w programie."""
@@ -397,7 +421,7 @@ def _wykonaj_narzedzie(
             wynik = adapter(cfg, conn, *pozycyjne, kontekst=kontekst)
     finally:
         conn.close()
-    return json.dumps(_do_json(wynik), ensure_ascii=False)
+    return json.dumps(_bez_sciezek_w_wyniku(_do_json(wynik), _korzenie(cfg)), ensure_ascii=False)
 
 
 def _brak_pakietu_mcp(blad: ImportError) -> bool:

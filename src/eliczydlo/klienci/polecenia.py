@@ -325,6 +325,8 @@ def pobierz_stan_ksiegi(
 def pobierz_wiersze_ksiegi(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> tuple[WierszKpir, ...]:
+    # Spółka prowadzi księgi handlowe: KPiR dla niej nie istnieje, więc odmowa ta sama co w CLI.
+    uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
     return wiersze_roku(conn, rok)
 
 

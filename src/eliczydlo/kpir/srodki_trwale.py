@@ -1345,30 +1345,49 @@ class WierszWykazu:
 def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
     """Wykaz składników majątku na dzień `dzien` (zakończenie działalności): środki trwałe
     przyjęte do tego dnia, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
-    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie przyjęcia."""
+    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie przyjęcia.
+
+    Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
+    przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost."""
     odpisy: dict[int, Decimal] = {}
     for srodek_id, kwota in conn.execute(
         "SELECT srodek_trwaly_id, kwota FROM odpis_amortyzacyjny WHERE miesiac <= ?",
         (dzien.strftime("%Y-%m"),),
     ).fetchall():
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
-    wiersze = conn.execute(
+    # (data przyjęcia, nazwa, wartość, metoda, suma odpisów); sortowanie po dacie przyjęcia.
+    pozycje: list[tuple[str, str, Decimal, str, Decimal]] = []
+    for srodek_id, nazwa, data_przyjecia, wartosc, metoda in conn.execute(
         "SELECT id, nazwa, data_przyjecia, wartosc_poczatkowa, metoda_amortyzacji "
-        "FROM srodek_trwaly WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
+        "FROM srodek_trwaly WHERE data_przyjecia <= ?",
         (dzien.isoformat(),),
-    ).fetchall()
+    ).fetchall():
+        pozycje.append(
+            (data_przyjecia, nazwa, Decimal(wartosc), metoda, odpisy.get(srodek_id, Decimal("0")))
+        )
+    for nazwa, data_przyjecia, cena in conn.execute(
+        "SELECT nazwa, data_przyjecia, cena_nabycia FROM wyposazenie "
+        "WHERE data_przyjecia <= ? AND (data_likwidacji IS NULL OR data_likwidacji > ?)",
+        (dzien.isoformat(), dzien.isoformat()),
+    ).fetchall():
+        pozycje.append((data_przyjecia, nazwa, Decimal(cena), _METODA_WYPOSAZENIA, Decimal("0")))
+    pozycje.sort(key=lambda pozycja: pozycja[0])
     return tuple(
         WierszWykazu(
             lp=lp,
             nazwa=nazwa,
             data_nabycia=date.fromisoformat(data_przyjecia),
-            wydatki=Decimal(wartosc),
-            wartosc_poczatkowa=Decimal(wartosc),
+            wydatki=wartosc,
+            wartosc_poczatkowa=wartosc,
             metoda_amortyzacji=metoda,
-            suma_odpisow=odpisy.get(srodek_id, Decimal("0")),
+            suma_odpisow=suma,
         )
-        for lp, (srodek_id, nazwa, data_przyjecia, wartosc, metoda) in enumerate(wiersze, start=1)
+        for lp, (data_przyjecia, nazwa, wartosc, metoda, suma) in enumerate(pozycje, start=1)
     )
+
+
+#: Metoda w wykazie dla pozycji ewidencji wyposażenia: koszt jednorazowy, bez odpisów.
+_METODA_WYPOSAZENIA = "wyposażenie (koszt w KPiR, bez odpisów)"
 
 
 def _procent_tekst(stawka: Decimal) -> str:

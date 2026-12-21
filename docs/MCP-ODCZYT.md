@@ -120,9 +120,9 @@ samą parą `command` i `args`.
 | Nazwa | Dane | Argumenty |
 |---|---|---|
 | `pulpit` | stan księgi na rok, terminy, miesiące bez wpisów, zaległości | `rok` (liczba) |
-| `kpir_wiersze` | wiersze KPiR za rok z sumami miesięcy | `rok` (liczba) |
-| `vat_sprzedaz` | rejestr VAT sprzedaży za rok | `rok` (liczba) |
-| `vat_zakup` | rejestr VAT zakupu za rok | `rok` (liczba) |
+|| `kpir_wiersze` | wiersze KPiR za rok, sumy narastające (bez sum miesięcy); tylko JDG | `rok` (liczba) |
+|| `vat_sprzedaz` | faktury sprzedaży za rok z brutto, każdy status; to nie rejestr VAT | `rok` (liczba) |
+|| `vat_zakup` | faktury zakupu za rok z KSeF, także kwarantanna; to nie rejestr VAT | `rok` (liczba) |
 | `podatki_zaliczka` | zaliczka PIT narastająco, składka zdrowotna, podstawy | `miesiac`, zapis `RRRR-MM` |
 | `podatki_platnosci` | zobowiązania miesiąca, terminy i rachunki płatności | `okres`, zapis `RRRR-MM` |
 | `skrzynka_pracy` | sprawy czekające na właściciela za miesiąc | `okres`, zapis `RRRR-MM`; pusty napis to miesiąc bieżący |
