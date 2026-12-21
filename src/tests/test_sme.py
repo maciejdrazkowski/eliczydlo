@@ -426,16 +426,16 @@ def test_stan_roku_przekroczenie_podaje_sprzedaz_i_termin(cfg, conn):
     assert "do 02.07.2026 (art. 113b ust. 17)" in opis
 
 
-def test_stan_roku_2025_nie_pada_bez_limitu_i_przyjmuje_kurs(cfg, conn):
-    """Rejestr nie ma limitu na 2025 r. Stan roku ma się wyświetlić: bez kursu podaje powód, a po wpisaniu
-    kursu liczy obrót. 4250,00 zł : 4,2500 = 1000,00 euro. Limitu nie pokazuje jako zera."""
+def test_stan_roku_2025_ma_limit_i_przyjmuje_kurs(cfg, conn):
+    """Limit 2025 r. jest w rejestrze od 1.01.2025 (art. 10 ustawy z 8.11.2024). Bez kursu stan roku podaje powód,
+    a po wpisaniu kursu liczy obrót. 4250,00 zł : 4,2500 = 1000,00 euro."""
     _zwolnienie(cfg, conn, od=date(2026, 1, 1))
     _sprzedaz_ue(conn, numer="FV/2025/1", dzien="2025-06-10", netto="4250.00", kraj="DE", waluta="PLN")
 
     stan = uslugi_sme.stan_roku(conn, 2025)
 
-    assert stan.limit is None
-    assert stan.brak_limitu is not None
+    assert stan.limit == Decimal("100000")
+    assert stan.brak_limitu is None
     assert stan.obrot is None
     assert stan.brak_obrotu is not None and "Brak kursu euro EBC na rok 2025" in stan.brak_obrotu
     assert stan.przekroczenie is None
@@ -443,7 +443,7 @@ def test_stan_roku_2025_nie_pada_bez_limitu_i_przyjmuje_kurs(cfg, conn):
     _kurs_roku(cfg, conn, 2025)
     stan = uslugi_sme.stan_roku(conn, 2025)
 
-    assert stan.limit is None
+    assert stan.limit == Decimal("100000")
     assert stan.obrot == Decimal("1000.00")
     assert stan.brak_obrotu is None
 
@@ -459,8 +459,7 @@ def test_stan_roku_2026_ma_limit_i_brak_powodu(cfg, conn):
 
 
 def test_skrzynka_2026_nie_pada_gdy_rok_poprzedni_jest_pod_limitem(cfg, conn):
-    """Przed poprawką `limit_roku(2025)` rzucało wyjątek i źdne źródło SME nie działało w 2026 r.
-    Obrót 2025 = 1000,00 euro, poniżej 100 000 euro: żadnej pozycji, a skrzynka nie pada."""
+    """Obrót 2025 = 1000,00 euro, poniżej 100 000 euro: żadnej pozycji, a skrzynka nie pada."""
     _zwolnienie(cfg, conn, od=date(2026, 1, 1))
     _sprzedaz_ue(conn, numer="FV/2025/1", dzien="2025-06-10", netto="1000.00", kraj="DE", waluta="EUR")
 
@@ -478,6 +477,33 @@ def test_skrzynka_2026_utrata_gdy_obrot_2025_przekroczyl_100k(cfg, conn):
     utraty = [p for p in pozycje if p.identyfikator == "sme-utrata:2026"]
     assert len(utraty) == 1
     assert utraty[0].waga == "Wysoki"
+
+
+def test_faktura_sme_z_2025_odmawia_po_przekroczeniu_limitu_z_rejestru(cfg, conn):
+    """Limit 2025 r. działa na fakturze: 99 999,00 euro z marca plus 2,00 euro z czerwca to 100 001,00 euro,
+    więc druga faktura ma odmowę z kodem przekroczenia limitu, a nie wyjątek braku limitu."""
+    _zwolnienie(cfg, conn, od=date(2025, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2025/1", dzien="2025-03-01", netto="99999.00", kraj="DE", waluta="EUR")
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2025/2", dzien=date(2025, 6, 10), netto="2.00", waluta="EUR"), "FV/2025/2"
+        )
+    assert blad.value.kod == "sme.limit_przekroczony"
+
+
+def test_skrzynka_2026_pokazuje_przekroczenie_z_grudnia_2025(cfg, conn):
+    """Sprzedaż 12.12.2025 r. przekroczyła 100 000 euro. Termin 15 dni roboczych wypada 9.01.2026 r.: 24.12 jest
+    wolny od 2025 r. (Wigilia), 26.12, 1.01 i 6.01 też są wolne. Skrzynka za 2026 r. z 5.01.2026 r. ma pozycję."""
+    _zwolnienie(cfg, conn, od=date(2025, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2025/9", dzien="2025-12-12", netto="100000.01", kraj="DE", waluta="EUR")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 1, 5))
+
+    przekroczenia = [p for p in pozycje if p.identyfikator == "sme-przekroczenie:2025"]
+    assert len(przekroczenia) == 1
+    assert przekroczenia[0].termin == date(2026, 1, 9)
+    assert przekroczenia[0].waga == "Wysoki"
 
 
 # --- skrzynka: informacje kwartalne na przełomie roku i po terminie ---------------------------

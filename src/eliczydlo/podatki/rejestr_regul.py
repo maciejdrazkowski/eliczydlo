@@ -2856,32 +2856,39 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=SME_LIMIT_OBROTU_UE,
         wartosc=Decimal("100000.00"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 113a ust. 1 pkt 1 ustawy o VAT, na który odsyła art. 113b ust. 1 (tekst jednolity "
             "Dz.U. 2026 poz. 1263): roczny obrót na terytorium UE nie przekroczył w poprzednim ani "
             "bieżącym roku podatkowym 100 000 euro. Nowelizacja Dz.U. 2026 poz. 1270 zmieniła w art. 113a "
-            "ust. 1 pkt 2 tylko odesłanie do art. 113 (od 1.01.2027), kwoty z pkt 1 nie ruszyła."
+            "ust. 1 pkt 2 tylko odesłanie do art. 113 (od 1.01.2027), kwoty z pkt 1 nie ruszyła. Obowiązuje od "
+            "1.01.2025: art. 10 ustawy z 8.11.2024 (Dz.U. 2024 poz. 1721), która wprowadziła art. 113a i 113b; "
+            "tekst jednolity 2026 daty nie podaje."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(
             Podstawa("DU/2004/535", "art. 113a ust. 1 pkt 1"),
             Podstawa("DU/2004/535", "art. 113b ust. 1"),
+            Podstawa("DU/2024/1721", "art. 10"),
         ),
     ),
     Regula(
         klucz=SME_DNI_INFORMACJI_PO_PRZEKROCZENIU,
         wartosc=Decimal("15"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 113b ust. 17 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): po przekroczeniu "
             "100 000 euro podatnik w terminie 15 dni roboczych od dnia przekroczenia składa informację "
-            "kwartalną za okres od początku kwartału do dnia przekroczenia."
+            "kwartalną za okres od początku kwartału do dnia przekroczenia. Obowiązuje od 1.01.2025: art. 10 "
+            "ustawy z 8.11.2024 (Dz.U. 2024 poz. 1721); tekst jednolity 2026 daty nie podaje."
         ),
         zakres=ZAKRES_TERMINY,
-        podstawy=(Podstawa("DU/2004/535", "art. 113b ust. 17"),),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 113b ust. 17"),
+            Podstawa("DU/2024/1721", "art. 10"),
+        ),
     ),
     Regula(
         klucz=OSS_PROG_SPRZEDAZY_EUR,

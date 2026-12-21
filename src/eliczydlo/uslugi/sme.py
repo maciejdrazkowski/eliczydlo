@@ -93,8 +93,8 @@ def limit_roku(rok: int) -> Decimal:
 
 
 def limit_roku_znany(rok: int) -> Decimal | None:
-    """Limit obrotu UE roku albo `None`, gdy rejestr reguł nie ma reguły na ten rok. Brak reguły to nie
-    zero: nie wolno go porównywać z obrotem. Rejestr zna limit od 2026 r., więc za 2025 r. wynik to `None`."""
+    """Limit obrotu UE roku albo `None`, gdy rejestr regł nie ma reguły na ten rok (przed 1.01.2025, od kiedy
+    obowiązują art. 113a i 113b). Brak reguły to nie zero: nie wolno go porównywać z obrotem."""
     if not rejestr_regul.obowiazuje_klucz(rejestr_regul.SME_LIMIT_OBROTU_UE, date(rok, 1, 1)):
         return None
     return limit_roku(rok)

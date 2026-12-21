@@ -58,13 +58,13 @@ def test_ekran_pokazuje_profil_brak_kursu_i_limit(klient, konto, csrf_sesji, ust
 
 
 def test_ekran_roku_2025_renderuje_formularz_kursu_bez_bledu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Rok 2025 nie ma limitu w rejestrze reguł. Strona ma pokazać formularz kursu EBC tego roku (faktury
-    SME w 2026 r. potrzebują kursu 2025), a nie błąd serwera."""
+    """Rok 2025 ma limit w rejestrze reguł (od 1.01.2025). Strona pokazuje limit i formularz kursu EBC tego roku
+    (faktury SME w 2026 r. potrzebują kursu 2025), a nie błąd serwera."""
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     strona = klient.get(f"{ADRES}?rok=2025")
     assert strona.status_code == 200
     assert "Wpisz kurs euro EBC roku 2025" in strona.text
-    assert "brak w rejestrze reguł" in strona.text
+    assert "100\u202f000,00 euro" in strona.text
 
 
 def test_ekran_bez_numeru_ex_mowi_ze_faktura_nie_przejdzie(klient, konto, csrf_sesji):

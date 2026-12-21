@@ -122,15 +122,15 @@ def test_cli_ustaw_pokaz_kurs_i_informacja_kwartalna(repo, capsys):
     assert "Numer identyfikacyjny EX: PL123456EX" in tekst
 
 
-def test_cli_pokaz_roku_2025_bez_limitu_w_rejestrze_nie_pada(repo, capsys):
-    """Rejestr nie ma limitu na 2025 r.: `sme pokaz --rok 2025` pokazuje brak limitu i brak kursu, bez błędu."""
+def test_cli_pokaz_roku_2025_ma_limit_z_rejestru(repo, capsys):
+    """Limit 2025 r. jest w rejestrze od 1.01.2025: `sme pokaz --rok 2025` pokazuje limit i brak kursu, bez błędu."""
     assert _uruchom(repo, "sme", "ustaw", "--ex", "PL123456EX", "--panstwa", "DE", "--od", "2026-01-01") == 0
     capsys.readouterr()
 
     assert _uruchom(repo, "sme", "pokaz", "--rok", "2025") == 0
 
     wyjscie = capsys.readouterr().out
-    assert "Limit obrotu UE w 2025: brak w rejestrze." in wyjscie
+    assert "Limit obrotu UE w 2025: 100000,00 euro" in wyjscie
     assert "Kurs euro EBC na rok 2025: brak, wpisz go poleceniem `sme kurs`." in wyjscie
 
 
