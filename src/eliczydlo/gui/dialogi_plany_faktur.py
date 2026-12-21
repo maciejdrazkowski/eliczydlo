@@ -620,6 +620,11 @@ _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("nabywca_adres_l1", "Adres nabywcy, linia 1"),
     Pole("nabywca_adres_l2", "Adres nabywcy, linia 2", "kod i miejscowość"),
     Pole("tryb_vat", "Tryb VAT", wybory=_WYBORY_TRYBU_VAT),
+    # GTU, TP i usługa budowlana idą do planu i do rejestru VAT; nie są wartościami domyślnymi.
+    # Pola tak/nie bez zaznaczenia są wymagane, więc program nie zakłada „nie” za człowieka.
+    Pole("gtu", "Kody GTU", "np. 12 albo 12,13; puste: bez GTU", opcjonalne=True),
+    Pole("tp", "Nabywca jest podmiotem powiązanym (TP)", wybory=_WYBORY_TAK_NIE),
+    Pole("usluga_budowlana", "Usługa budowlana lub budowlano-montażowa", wybory=_WYBORY_TAK_NIE),
     Pole("miejsce_wystawienia", "Miejsce wystawienia"),
     Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
     Pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2", "kod i miejscowość"),
@@ -703,8 +708,21 @@ class KartotekaPozycjiDialog(QDialog):
             _POL_KARTOTEKA_STAN,
         ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
+        # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
+        self.finished.connect(self._wyrejestruj_bledy)
         self._selekcja_zmieniona()
         self.odswiez()
+
+    def _wyrejestruj_bledy(self) -> None:
+        router = self._watek.router_bledow
+        for id_polecenia in (
+            _POL_KARTOTEKA_LISTA,
+            _POL_KARTOTEKA_DODAJ,
+            _POL_KARTOTEKA_CENA,
+            _POL_KARTOTEKA_STAN,
+        ):
+            router.wyrejestruj(id_polecenia)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_KARTOTEKA_LISTA, polecenia.lista_pozycji_kartoteki)
@@ -884,8 +902,21 @@ class SzablonyCykliczneDialog(QDialog):
             _POL_SZABLONY_WZNOW,
         ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
+        # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
+        self.finished.connect(self._wyrejestruj_bledy)
         self._selekcja_zmieniona()
         self.odswiez()
+
+    def _wyrejestruj_bledy(self) -> None:
+        router = self._watek.router_bledow
+        for id_polecenia in (
+            _POL_SZABLONY_LISTA,
+            _POL_SZABLONY_DODAJ,
+            _POL_SZABLONY_ZATRZYMAJ,
+            _POL_SZABLONY_WZNOW,
+        ):
+            router.wyrejestruj(id_polecenia)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_SZABLONY_LISTA, polecenia.lista_szablonow_cyklicznych)
@@ -984,6 +1015,9 @@ class SzablonyCykliczneDialog(QDialog):
             co_ile_miesiecy=co_ile,
             dzien_wystawienia=dzien,
             od=od,
+            gtu=w["gtu"],
+            tp=w["tp"] == "tak",
+            usluga_budowlana=w["usluga_budowlana"] == "tak",
         )
 
     def _zatrzymaj(self) -> None:

@@ -29,7 +29,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import pliki_zdalne
 from eliczydlo.gui.screens import centrum_backup as backup_modul
 from eliczydlo.gui.screens import podatki as podatki_modul
+from eliczydlo.gui.screens import dokumenty as dokumenty_modul
 from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
+from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.screens.podatki import EkranPodatki
@@ -238,11 +240,137 @@ def test_zalacznik_roczny_z_laptopa_idzie_jako_bajty_bez_sciezki_laptopa(qtbot, 
     assert rodzaj == "wynik", wynik
     ostatnie = okno.lacze.wywolania[-1]
     assert ostatnie[1] == "zarejestruj_zalacznik_roczny_z_bajtow"
-    assert ostatnie[2] == (ROK, "umowa.pdf", PDF + b" umowa")
+    assert ostatnie[2] == ()
+    assert ostatnie[3] == {"rok": ROK, "nazwa": "umowa.pdf", "zawartosc": PDF + b" umowa"}
     _nie_ma_sciezki_laptopa(okno, laptop)
     zapisane = list((okno.tmp / "biezace" / str(ROK) / "zalaczniki-roczne").glob("*-umowa.pdf"))
     assert len(zapisane) == 1
     assert zapisane[0].read_bytes() == PDF + b" umowa"
+
+
+def _umowy(okno: Any) -> list[tuple[str, str]]:
+    conn = db.polacz(okno.tmp / "test.db")
+    try:
+        return [tuple(wiersz) for wiersz in conn.execute("SELECT rodzaj, nazwa FROM umowa ORDER BY id").fetchall()]
+    finally:
+        conn.close()
+
+
+def test_umowa_ze_skanem_z_laptopa_idzie_bajtami_do_dodaj_umowe_z_bajtow(qtbot, okno, laptop):
+    skan = laptop / "polisa-oc.pdf"
+    skan.write_bytes(PDF + b" polisa")
+
+    rodzaj, wynik = _wyslij(
+        okno,
+        qtbot,
+        "u1",
+        polecenia.dodaj_umowe,
+        rodzaj="polisa",
+        nazwa="OC działalności",
+        data_wygasniecia_tekst="2027-06-30",
+        bezterminowa=False,
+        kontrahent="Ubezpieczyciel Testowy",
+        numer="POL-1",
+        uwagi=None,
+        plik=PlikZLaptopa(skan),
+    )
+
+    assert rodzaj == "wynik", wynik
+    ostatnie = okno.lacze.wywolania[-1]
+    assert ostatnie[1] == "dodaj_umowe_z_bajtow"
+    assert ostatnie[2] == ()
+    # `nazwa` to nazwa umowy, a nazwa pliku idzie osobno: stad parametr `nazwa_pliku`.
+    assert ostatnie[3] == {
+        "rodzaj": "polisa",
+        "nazwa": "OC działalności",
+        "data_wygasniecia_tekst": "2027-06-30",
+        "bezterminowa": False,
+        "kontrahent": "Ubezpieczyciel Testowy",
+        "numer": "POL-1",
+        "uwagi": None,
+        "nazwa_pliku": "polisa-oc.pdf",
+        "zawartosc": PDF + b" polisa",
+    }
+    _nie_ma_sciezki_laptopa(okno, laptop)
+    assert _umowy(okno) == [("polisa", "OC działalności")]
+
+
+def test_ekran_dokumenty_w_trybie_zdalnym_wysyla_skan_bajtami(qtbot, okno, laptop, monkeypatch):
+    skan = laptop / "polisa-ekran.pdf"
+    skan.write_bytes(PDF + b" ekran")
+    monkeypatch.setattr(dokumenty_modul._DodajUmoweDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        dokumenty_modul._DodajUmoweDialog,
+        "wartosci",
+        lambda self: {
+            "rodzaj": "polisa",
+            "nazwa": "OC ekran",
+            "wygasa": "",
+            "bezterminowa": "tak",
+            "kontrahent": "",
+            "numer": "",
+            "uwagi": "",
+        },
+    )
+    monkeypatch.setattr(dokumenty_modul._DodajUmoweDialog, "plik", lambda self: skan)
+    monkeypatch.setattr(dokumenty_modul.QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(dokumenty_modul.QMessageBox, "warning", lambda *a, **k: None)
+    ekran = EkranDokumenty(okno.cfg, okno.watek)
+    qtbot.addWidget(ekran)
+
+    ekran._dodaj_umowe()
+
+    qtbot.waitUntil(lambda: _umowy(okno) == [("polisa", "OC ekran")], timeout=60000)
+    ostatnie = okno.lacze.wywolania[-1]
+    assert ostatnie[1] == "dodaj_umowe_z_bajtow"
+    assert ostatnie[3]["nazwa_pliku"] == "polisa-ekran.pdf" and ostatnie[3]["zawartosc"] == PDF + b" ekran"
+    _nie_ma_sciezki_laptopa(okno, laptop)
+
+
+def test_umowa_bez_skanu_idzie_z_plikiem_none_do_dodaj_umowe(qtbot, okno):
+    rodzaj, wynik = _wyslij(
+        okno,
+        qtbot,
+        "u2",
+        polecenia.dodaj_umowe,
+        rodzaj="umowa",
+        nazwa="Najem biura",
+        data_wygasniecia_tekst=None,
+        bezterminowa=True,
+        kontrahent=None,
+        numer=None,
+        uwagi=None,
+        plik=None,
+    )
+
+    assert rodzaj == "wynik", wynik
+    ostatnie = okno.lacze.wywolania[-1]
+    assert ostatnie[1] == "dodaj_umowe"
+    assert ostatnie[3]["plik"] is None
+    assert _umowy(okno) == [("umowa", "Najem biura")]
+
+
+def test_umowa_ze_zwykla_sciezka_w_trybie_zdalnym_jest_odmowa_przed_polaczeniem(qtbot, okno, laptop):
+    skan = laptop / "polisa.pdf"
+    skan.write_bytes(PDF)
+
+    rodzaj, blad = _wyslij(
+        okno,
+        qtbot,
+        "u3",
+        polecenia.dodaj_umowe,
+        rodzaj="polisa",
+        nazwa="OC",
+        data_wygasniecia_tekst=None,
+        bezterminowa=True,
+        kontrahent=None,
+        numer=None,
+        uwagi=None,
+        plik=skan,
+    )
+
+    assert rodzaj == "blad" and isinstance(blad, OknoError)
+    assert okno.lacze.wywolania == []
 
 
 def test_zalacznik_roczny_ze_zwykla_sciezka_jest_odmowa_przed_polaczeniem(qtbot, okno, laptop):

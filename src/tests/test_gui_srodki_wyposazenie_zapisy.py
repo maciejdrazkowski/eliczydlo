@@ -177,6 +177,18 @@ def test_przyjecie_przed_nabyciem_jest_odmowa_bez_wiersza_i_wpisu(qtbot, przygot
     ) == [(0,)]
 
 
+def test_wyposazenie_otwarte_ponownie_nie_rzuca_przy_rejestracji(qtbot, przygotuj):
+    cfg, watek, _ = przygotuj()
+    pierwsze = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(pierwsze)
+    # Zamknięcie wyrejestrowuje id; bez tego drugie otwarcie na tym samym wątku rzuciłoby ValueError.
+    pierwsze.reject()
+    drugie = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(drugie)
+    qtbot.waitUntil(lambda: drugie._tabela.rowCount() == 0, timeout=5000)
+    drugie.reject()
+
+
 def test_zla_cena_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj()
     dialog = dialogi_modul.WyposazenieDialog(cfg, watek)

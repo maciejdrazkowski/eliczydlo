@@ -121,6 +121,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
@@ -976,6 +977,11 @@ class EkranDokumenty(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wartosci = dialog.wartosci()
+        plik = dialog.plik()
+        # Zdalnie skan idzie bajtami (`PlikZLaptopa`, wątek zamienia go na `dodaj_umowe_z_bajtow`).
+        # Wątek lokalny dostaje zwykłą ścieżkę. Brak skanu to `None`, bez żadnego pliku.
+        if plik is not None and self._watek.tryb_zdalny:
+            plik = PlikZLaptopa(plik)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -989,7 +995,7 @@ class EkranDokumenty(QWidget):
             kontrahent=wartosci["kontrahent"] or None,
             numer=wartosci["numer"] or None,
             uwagi=wartosci["uwagi"] or None,
-            plik=dialog.plik(),
+            plik=plik,
         )
 
     def _zamknij_umowe(self) -> None:

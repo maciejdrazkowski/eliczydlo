@@ -363,10 +363,17 @@ def test_zamkniecie_umowy_bez_potwierdzenia_nic_nie_zmienia(qtbot, przygotuj, mo
     _czekaj_na_odczyt(qtbot, watek, ekran, 1)
 
     ekran._tabela_umow.selectRow(0)
+    pytania: list[str] = []
     monkeypatch.setattr(
         ekran_modul.QMessageBox,
         "question",
-        lambda *_a, **_k: ekran_modul.QMessageBox.StandardButton.No,
+        lambda *a, **_k: pytania.append(a[1]) or ekran_modul.QMessageBox.StandardButton.No,
     )
+    wyslania: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **_k: wyslania.append(a))
     ekran._zamknij_umowe()
+    # Zapis idzie przez `wyslij`, więc brak wywołania `wyslij` dowodzi, że nic nie zlecono.
+    # Sam odczyt bazy zaraz po wywołaniu nie dowodzi tego: WatekBazy wykonuje zadania asynchronicznie.
+    assert pytania == ["Zamknąć umowę?"]
+    assert wyslania == []
     assert _zapytanie(sciezka_bazy, "SELECT zamknieta_dnia FROM umowa") == [(None,)]

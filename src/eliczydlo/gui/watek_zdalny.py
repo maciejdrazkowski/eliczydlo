@@ -80,13 +80,13 @@ class PlikZLaptopa:
     wysyła jego bajty (`BAJTY_PRZEZ_ZAPIS`: najpierw zapis pliku na serwerze,
     potem właściwy zapis ze ścieżką serwera; `BAJTY_ZASTEPUJA_WYWOLANIE`:
     zapis z bajtami zamiast adaptera ze ścieżką). `rok` to rok dokumentu
-    (katalog roku na serwerze). Zwykła `Path` w argumencie plikowym znaczy
-    ścieżkę serwera (np. z wyniku wcześniejszego zapisu). Ekran tworzy
-    `PlikZLaptopa` tylko w trybie zdalnym; wątek lokalny wymaga zwykłej
-    ścieżki."""
+    (katalog roku na serwerze); `None`, gdy zastępca roku nie bierze (np. umowa).
+    Zwykła `Path` w argumencie plikowym znaczy ścieżkę serwera (np. z wyniku
+    wcześniejszego zapisu). Ekran tworzy `PlikZLaptopa` tylko w trybie zdalnym;
+    wątek lokalny wymaga zwykłej ścieżki."""
 
     sciezka: Path
-    rok: int
+    rok: int | None = None
 
 
 class Potwierdzone:
@@ -578,26 +578,16 @@ class WatekZdalny(WatekBazy):
         for plik in opis.pliki:
             wartosc = wiazanie.arguments.get(plik.parametr)
             if plik.rodzaj == zdalne.BAJTY_ZASTEPUJA_WYWOLANIE:
+                # Brak pliku (np. umowa bez skanu) nie jest ścieżką laptopa: wykonawca przyjmuje `None` na tym parametrze.
+                if wartosc is None:
+                    continue
                 if not isinstance(wartosc, PlikZLaptopa):
                     raise OknoError(
                         f"Zapis „{wywolanie.nazwa}” przyjmuje plik z laptopa, a dostał zwykłą ścieżkę. Plik z "
                         "laptopa trzeba przekazać jako PlikZLaptopa (bajty idą na serwer). Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
                     )
-                inne = set(wiazanie.arguments) - {"cfg", "conn", plik.parametr}
-                if inne:
-                    raise OknoError(
-                        f"Zapis „{wywolanie.nazwa}” z plikiem z laptopa nie przenosi argumentów {sorted(inne)}. "
-                        "Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
-                    )
-                assert plik.zastepca is not None
                 bajty = self._wczytaj_plik_laptopa(wartosc.sciezka)
-                return _Wywolanie(
-                    getattr(polecenia, plik.zastepca),
-                    plik.zastepca,
-                    (wartosc.rok, wartosc.sciezka.name, bajty),
-                    {},
-                    wywolanie.potwierdzone,
-                )
+                return self._zastepca_z_bajtami(wywolanie, plik, wiazanie, wartosc, bajty)
             if plik.rodzaj == zdalne.BAJTY_PRZEZ_ZAPIS and isinstance(wartosc, PlikZLaptopa):
                 assert plik.zastepca is not None
                 bajty = self._wczytaj_plik_laptopa(wartosc.sciezka)
@@ -618,6 +608,42 @@ class WatekZdalny(WatekBazy):
                     "Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
                 )
         return replace(wywolanie, args=argumenty, kwargs=nazwane)
+
+    @staticmethod
+    def _zastepca_z_bajtami(
+        wywolanie: _Wywolanie,
+        plik: zdalne.ArgumentPlikowy,
+        wiazanie: inspect.BoundArguments,
+        wartosc: PlikZLaptopa,
+        bajty: bytes,
+    ) -> _Wywolanie:
+        """Zapis z bajtami zamiast adaptera. Pozostałe argumenty idą nazwanie, bo zastępca może mieć
+        parametry po `*` (np. `dodaj_umowe_z_bajtow`). Nazwa pliku idzie pod `plik.nazwa_parametr`, `rok` tylko
+        wtedy, gdy `PlikZLaptopa` go niesie. Kolizja nazw to odmowa, a nie cicha podmiana argumentu."""
+        assert plik.zastepca is not None
+        nazwane = {k: v for k, v in wiazanie.arguments.items() if k not in ("cfg", "conn", plik.parametr)}
+        if any(isinstance(v, PlikZLaptopa) for v in nazwane.values()):
+            raise OknoError(
+                f"Zapis „{wywolanie.nazwa}” dostał więcej niż jeden plik z laptopa. Nic nie zostało wysłane.",
+                kod="okno.nieobslugiwane_zdalnie",
+            )
+        dolozone: dict[str, Any] = {plik.nazwa_parametr: wartosc.sciezka.name, "zawartosc": bajty}
+        if wartosc.rok is not None:
+            dolozone["rok"] = wartosc.rok
+        kolizje = sorted(set(nazwane) & set(dolozone))
+        if kolizje:
+            raise OknoError(
+                f"Zapis „{wywolanie.nazwa}” ma już argumenty {kolizje}, a plik z laptopa idzie pod tymi samymi nazwami. "
+                "Nic nie zostało wysłane.",
+                kod="okno.nieobslugiwane_zdalnie",
+            )
+        return _Wywolanie(
+            getattr(polecenia, plik.zastepca),
+            plik.zastepca,
+            (),
+            {**nazwane, **dolozone},
+            wywolanie.potwierdzone,
+        )
 
     @staticmethod
     def _wczytaj_plik_laptopa(sciezka: Path) -> bytes:

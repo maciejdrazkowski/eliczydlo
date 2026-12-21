@@ -272,6 +272,9 @@ _WARTOSCI_SZABLONU = {
     "pozycja_cena_netto": "100,00",
     "pozycja_stawka_vat": "zw",
     "pozycja_zalacznik_15": "nie",
+    "gtu": "",
+    "tp": "nie",
+    "usluga_budowlana": "nie",
 }
 
 
@@ -374,3 +377,59 @@ def test_szablon_z_zla_stawka_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypat
     qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert _zapytanie(sciezka_bazy, "SELECT count(*) FROM szablon_cykliczny") == [(0,)]
     assert _dziennik(sciezka_bazy, "szablon_cykliczny_dodany") == [(0,)]
+
+
+def test_formularz_szablonu_wymaga_wyboru_tp_i_uslugi_budowlanej(qtbot, monkeypatch):
+    dialog = FormularzZapisu("Dodaj szablon", dialogi_modul._POLA_SZABLONU_CYKLICZNEGO)
+    qtbot.addWidget(dialog)
+    ostrzezenia = _przechwyc_ostrzezenia(monkeypatch)
+    dialog._sprobuj_zaakceptowac()
+    # Brak zaznaczenia to brak odpowiedzi: program nie zakłada „nie” za człowieka.
+    assert ostrzezenia and "Nabywca jest podmiotem powiązanym (TP)" in ostrzezenia[0]
+    assert "Usługa budowlana lub budowlano-montażowa" in ostrzezenia[0]
+    # Kody GTU są opcjonalne: puste pole go nie zatrzymuje.
+    assert "Kody GTU" not in ostrzezenia[0]
+
+
+@pytest.mark.parametrize(
+    ("pola", "oczekiwane"),
+    [
+        ({"gtu": "12", "tp": "tak", "usluga_budowlana": "nie"}, ("12", 1, 0)),
+        ({"gtu": "", "tp": "nie", "usluga_budowlana": "tak"}, ("", 0, 1)),
+    ],
+)
+def test_szablon_zapisuje_gtu_tp_i_usluge_budowlana_z_formularza(
+    qtbot, przygotuj, monkeypatch, pola, oczekiwane
+):
+    cfg, watek, sciezka_bazy = przygotuj()
+    dialog = dialogi_modul.SzablonyCykliczneDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+
+    _formularz_zaakceptowany(monkeypatch, {**_WARTOSCI_SZABLONU, **pola})
+    dialog._dodaj()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+    # Te pola trafiają do szablonu, a z szablonu do każdego planu i rejestru VAT.
+    assert _zapytanie(sciezka_bazy, "SELECT gtu, tp, usluga_budowlana FROM szablon_cykliczny") == [oczekiwane]
+
+
+def _otworz_ponownie(qtbot, klasa, cfg, watek) -> None:
+    """Okno zamknięte i otwarte ponownie na tym samym wątku: drugie `zarejestruj` nie może rzucić ValueError."""
+    pierwsze = klasa(cfg, watek)
+    qtbot.addWidget(pierwsze)
+    pierwsze.reject()
+    drugie = klasa(cfg, watek)
+    qtbot.addWidget(drugie)
+    qtbot.waitUntil(lambda: drugie._tabela.rowCount() == 0, timeout=5000)
+    drugie.reject()
+
+
+def test_kartoteka_pozycji_otwarta_ponownie_nie_rzuca_przy_rejestracji(qtbot, przygotuj):
+    cfg, watek, _ = przygotuj()
+    _otworz_ponownie(qtbot, dialogi_modul.KartotekaPozycjiDialog, cfg, watek)
+
+
+def test_szablony_cykliczne_otwarte_ponownie_nie_rzuca_przy_rejestracji(qtbot, przygotuj):
+    cfg, watek, _ = przygotuj()
+    _otworz_ponownie(qtbot, dialogi_modul.SzablonyCykliczneDialog, cfg, watek)

@@ -545,7 +545,15 @@ class WyposazenieDialog(QDialog):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for id_polecenia in (_POL_WYPOSAZENIE_LISTA, _POL_WYPOSAZENIE_DODAJ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
+        # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
+        self.finished.connect(self._wyrejestruj_bledy)
         self.odswiez()
+
+    def _wyrejestruj_bledy(self) -> None:
+        router = self._watek.router_bledow
+        router.wyrejestruj(_POL_WYPOSAZENIE_LISTA)
+        router.wyrejestruj(_POL_WYPOSAZENIE_DODAJ)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_WYPOSAZENIE_LISTA, polecenia.lista_wyposazenia)
