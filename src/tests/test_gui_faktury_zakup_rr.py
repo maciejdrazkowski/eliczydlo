@@ -29,9 +29,21 @@ from tests.test_jpk_v7m import _zapisz_config
 RACHUNEK_ROLNIKA = "10203040506070809010111213"
 
 
+def _zapisz_config_z_adresem(tmp_path: Path) -> Path:
+    """Config jak w `_zapisz_config`, z adresem siedziby firmy. Wydruk faktury RR wpisuje ją jako nabywcę
+    (`cfg.firma_adres`), a program nie zgaduje brakującego adresu, więc bez tego pola wydruk odmawia."""
+    plik = _zapisz_config(tmp_path)
+    tekst = plik.read_text(encoding="utf-8")
+    plik.write_text(
+        tekst.replace('forma_prawna = "jdg"\n', 'forma_prawna = "jdg"\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1),
+        encoding="utf-8",
+    )
+    return plik
+
+
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
-    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config_z_adresem(tmp_path))
     sciezka_bazy = tmp_path / "test.db"
 
     conn_setup = db.polacz(sciezka_bazy)
