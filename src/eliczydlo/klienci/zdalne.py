@@ -373,6 +373,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_nieobecnosc_zus_rsa",
     "usun_regule_zakupu",
     "usun_wplate",
+    "ustal_okres_wplaty_cit",
     "uzupelnij_dane_jpk_st",
     "utworz_liste_plac",
     "usun_odliczenie_straty",

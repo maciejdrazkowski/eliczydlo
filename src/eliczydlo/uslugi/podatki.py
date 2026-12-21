@@ -322,6 +322,11 @@ class WierszWplaty:
     uwagi: str
     #: `kwota` jako `Decimal` — ekran WWW formatuje ją sam; `kwota` (napis) zostaje dla okna.
     kwota_dec: Decimal | None = None
+    #: Okres obrotowy zaliczki CIT za miesiąc dzielący granicę okresów (napis dla ekranu);
+    #: pusty, gdy wpis go nie dotyczy.
+    okres_obrotowy: str = ""
+    #: Zaliczka CIT czeka na wskazanie okresu: program odmawia, dopóki go nie wskazano.
+    wymaga_okresu: bool = False
 
 
 @dataclass(frozen=True)
@@ -333,6 +338,8 @@ class DaneEwidencjiWplat:
     #: (kod, nazwa) do wypełnienia listy wyboru rodzaju — okno nie ma
     #: powielać słownika kodów technicznych własnym literałem.
     rodzaje: tuple[tuple[str, str], ...]
+    #: (numer, opis) okresów obrotowych do wyboru przy zaliczce CIT (migracja 0287).
+    okresy: tuple[tuple[int, str], ...] = ()
 
 
 def dane_ewidencji_wplat(
@@ -368,9 +375,10 @@ def dane_ewidencji_wplat(
         suma = sum((w.kwota for w in pozycje if w.rodzaj == r), Decimal("0"))
         czesci.append(f"{wplaty.NAZWY_RODZAJOW[r]}: {formatuj_kwote(suma)} zł")
 
-    return DaneEwidencjiWplat(
-        rok=rok,
-        pozycje=tuple(
+    wiersze: list[WierszWplaty] = []
+    for w in pozycje:
+        okres_opis, wymaga = _okres_zaliczki_cit_opis(conn, w)
+        wiersze.append(
             WierszWplaty(
                 id=w.id,
                 data_wplaty=w.data_wplaty.isoformat(),
@@ -379,17 +387,42 @@ def dane_ewidencji_wplat(
                 rodzaj_nazwa=w.rodzaj_nazwa,
                 uwagi=w.uwagi or "",
                 kwota_dec=w.kwota,
+                okres_obrotowy=okres_opis,
+                wymaga_okresu=wymaga,
             )
-            for w in pozycje
-        ),
+        )
+
+    return DaneEwidencjiWplat(
+        rok=rok,
+        pozycje=tuple(wiersze),
         podsumowanie=f"Razem w {rok} r. — " + " · ".join(czesci),
         # Formularz wpłaty przyjmuje też dopłatę z zeznania. Ma okres roczny, więc nie
-        # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
+        # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylacy).
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
             for kod in (*rodzaje_do_podsumowania, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
         ),
+        okresy=tuple(
+            (o.id, f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()})")
+            for o in ksiegi_model.okresy(conn)
+        ),
     )
+
+
+def _okres_zaliczki_cit_opis(conn: sqlite3.Connection, w: wplaty.Wplata) -> tuple[str, bool]:
+    """Opis okresu obrotowego zaliczki CIT dla ewidencji i to, czy czeka na wskazanie.
+
+    Pusty opis znaczy, że wpis nie dotyczy okresów: inny rodzaj albo miesiąc w jednym okresie,
+    którego okres ustala program."""
+    if w.rodzaj != wplaty.RODZAJ_ZALICZKA_CIT:
+        return "", False
+    okresy = ksiegi_model.okresy_miesiaca(conn, w.okres)
+    if len(okresy) < 2:
+        return "", False
+    if w.okres_obrotowy_id is None:
+        return "nie wskazano — zaliczka CIT stoi, dopóki nie wskażesz okresu", True
+    nazwa = next((o.nazwa for o in okresy if o.id == w.okres_obrotowy_id), "")
+    return f"nr {w.okres_obrotowy_id}" + (f" („{nazwa}”)" if nazwa else ""), False
 
 
 def zapisz_wiersz_wplaty(
@@ -405,6 +438,7 @@ def zapisz_wiersz_wplaty(
     ponownie_uzyty: bool,
     dekret_id: int | None = None,
     kpir_wpis_id: int | None = None,
+    okres_obrotowy_id: int | None = None,
 ) -> int:
     """Jedyna droga zapisu wiersza wpłaty: wiersz `wplata`, wpis `wplata_zapisana`
     w `dziennik_zdarzen` i wiązanie kopii dokumentu. Każda wpłata (zwykła z
@@ -423,6 +457,7 @@ def zapisz_wiersz_wplaty(
         dokument_id=dokument_id,
         dekret_id=dekret_id,
         kpir_wpis_id=kpir_wpis_id,
+        okres_obrotowy_id=okres_obrotowy_id,
     )
     dziennik.zapisz(
         conn,
@@ -437,6 +472,7 @@ def zapisz_wiersz_wplaty(
             "uwagi": uwagi_oczyszczone,
             "dokument_id": dokument_id,
             "dokument_ponownie_uzyty": ponownie_uzyty,
+            "okres_obrotowy_id": okres_obrotowy_id,
         },
     )
     # Kopia przypięta do wpłaty nie jest dokumentem leżącym bez księgowania.
@@ -501,6 +537,7 @@ def zapisz_wplate(
     kwota_tekst: str,
     uwagi: str | None = None,
     plik: Path | None = None,
+    okres_obrotowy_id: int | None = None,
 ) -> int:
     """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu polecenia
 
@@ -530,7 +567,13 @@ def zapisz_wplate(
         # Okres sprawdza się przed bramką, bo bramka wyciąga z niego rok. Bramka idzie
         # przed kopią pliku: kopia zostaje na dysku, nawet gdy transakcja się wycofa.
         wplaty.sprawdz_okres(okres_oczyszczony)
-        zeznanie = _zeznanie_obejmujace_wplate(conn, rodzaj=rodzaj, data_wplaty=data_wplaty, okres=okres_oczyszczony)
+        zeznanie = _zeznanie_obejmujace_wplate(
+            conn,
+            rodzaj=rodzaj,
+            data_wplaty=data_wplaty,
+            okres=okres_oczyszczony,
+            okres_obrotowy_id=okres_obrotowy_id,
+        )
         if zeznanie is not None:
             nazwa, rok = zeznanie
             raise NieprawidloweDaneError(
@@ -561,6 +604,7 @@ def zapisz_wplate(
             uwagi=uwagi_oczyszczone,
             dokument_id=dokument_id,
             ponownie_uzyty=ponownie_uzyty,
+            okres_obrotowy_id=okres_obrotowy_id,
         )
 
 
@@ -575,6 +619,7 @@ def zapisz_wplate_i_tytul(
     kwota_tekst: str,
     uwagi: str | None = None,
     plik: Path | None = None,
+    okres_obrotowy_id: int | None = None,
 ) -> WynikZapisuWplaty:
     """`zapisz_wplate` i zdanie o tytule przelewu dla klientów: okno, strona i CLI
     pokazują to samo po zapisie (`WynikZapisuWplaty.zdanie`). Wpłata zapisuje się tak
@@ -589,6 +634,7 @@ def zapisz_wplate_i_tytul(
         kwota_tekst=kwota_tekst,
         uwagi=uwagi,
         plik=plik,
+        okres_obrotowy_id=okres_obrotowy_id,
     )
     return _wynik_zapisu_wplaty(cfg, conn, id_wplaty, rodzaj=rodzaj, okres=okres.strip())
 
@@ -616,8 +662,60 @@ def _wynik_zapisu_wplaty(
     )
 
 
+def ustal_okres_wplaty_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    id_wplaty: int,
+    okres_obrotowy_id: int,
+) -> None:
+    """Uzupełnia okres obrotowy zaliczki CIT zapisanej, zanim granica okresów rozdzieli
+    jej miesiąc. Ta sama funkcja woła wiersz polecenia, okno i strona.
+
+    Odmowa, gdy wpłata wchodzi do złożonego zeznania roku wskazanego okresu, tak jak przy zapisie.
+    Wpis `wplata_okres_ustalony` zostaje w dzienniku zdarzeń."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT rodzaj, data_wplaty, okres FROM wplata WHERE id = ?", (id_wplaty,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma wpłaty o numerze {id_wplaty}, więc nie ma czego uzupełnić.", kod="podatki.wplata"
+            )
+        zeznanie = _zeznanie_obejmujace_wplate(
+            conn,
+            rodzaj=str(wiersz[0]),
+            data_wplaty=date.fromisoformat(str(wiersz[1])),
+            okres=str(wiersz[2]),
+            okres_obrotowy_id=okres_obrotowy_id,
+        )
+        if zeznanie is not None:
+            nazwa, rok = zeznanie
+            raise NieprawidloweDaneError(
+                f"Nie zmieniono okresu wpłaty: weszłaby do złożonego zeznania {nazwa} za {rok}.\n"
+                "CO ZROBIĆ: zmiana złożonego zeznania wymaga korekty poza programem.",
+                kod="podatki.wplata_zlozone_zeznanie",
+            )
+        wplaty.ustal_okres_zaliczki_cit(
+            conn, id_wplaty=id_wplaty, okres_obrotowy_id=okres_obrotowy_id
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="wplata_okres_ustalony",
+            encja="wplata",
+            encja_id=id_wplaty,
+            dane_po={"okres_obrotowy_id": okres_obrotowy_id},
+        )
+
+
 def _zeznanie_obejmujace_wplate(
-    conn: sqlite3.Connection, *, rodzaj: str, data_wplaty: date, okres: str
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data_wplaty: date,
+    okres: str,
+    okres_obrotowy_id: int | None = None,
 ) -> tuple[str, int] | None:
     """Złożone zeznanie roczne, do którego wpłata wchodzi kwotą: jego nazwa i rok.
 
@@ -626,7 +724,9 @@ def _zeznanie_obejmujace_wplate(
     skalowe jej nie odlicza). Zaliczka PIT liczy się per okres w roku okresu i wchodzi do
     PIT-36L, PIT-36 albo PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
     obrotowego i wchodzi do CIT-8. VAT i DRA nie wchodzą do żadnego zeznania rocznego.
-    `okres` musi być już sprawdzony przez `wplaty.sprawdz_okres`.
+    `okres` musi być już sprawdzony przez `wplaty.sprawdz_okres`. Zaliczka CIT z podanym
+    `okres_obrotowy_id` idzie do roku tego okresu (miesiąc graniczny), a bez niego do roku okresu,
+    w którym leży pierwszy dzień miesiąca.
     """
     kandydaci: tuple[tuple[str, str], ...]
     if rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
@@ -640,7 +740,12 @@ def _zeznanie_obejmujace_wplate(
             (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
         )
     elif rodzaj == wplaty.RODZAJ_ZALICZKA_CIT:
-        okres_obrotowy = ksiegi_model.okres_dla_daty(conn, date(int(okres[:4]), int(okres[5:]), 1))
+        # Zaliczka za miesiąc graniczny idzie do roku okresu, który właściciel wskazał; bez
+        # wskazania pierwszy dzień miesiąca, jak dla każdego miesiąca w jednym okresie.
+        if okres_obrotowy_id is not None:
+            okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_obrotowy_id)
+        else:
+            okres_obrotowy = ksiegi_model.okres_dla_daty(conn, date(int(okres[:4]), int(okres[5:]), 1))
         if okres_obrotowy is None:
             return None
         rok = okres_obrotowy.data_od.year

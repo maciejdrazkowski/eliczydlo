@@ -313,6 +313,10 @@ def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, c
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
     assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, rodzaj="")).status_code == 400
     assert klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "id_wplaty": "x"}).status_code == 400
+    zly_okres = {"csrf": csrf_sesji, "token_operacji": TOKEN, "id_wplaty": "x", "okres_obrotowy": "1"}
+    assert klient.post("/podatki/wplata/okres", data=zly_okres).status_code == 400
+    brak_okresu = {"csrf": csrf_sesji, "token_operacji": TOKEN, "id_wplaty": "1", "okres_obrotowy": ""}
+    assert klient.post("/podatki/wplata/okres", data=brak_okresu).status_code == 400
     # Usunięcie nieistniejącej wpłaty to odmowa usługi, nie wyjątek strony.
     brak = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "b", "id_wplaty": "99999"})
     assert brak.status_code == 200

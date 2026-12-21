@@ -43,7 +43,11 @@ from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import profil as podatki_profil
+
+#: Kod odmowy, gdy zaliczka CIT za miesiąc dzielący granicę okresów nie wskazuje okresu.
+KOD_WPLATA_NA_GRANICY = "podatki.cit_wplata_na_granicy_okresow"
 
 #: Składka na ubezpieczenie zdrowotne z działalności (ZUS, rachunek
 #: składkowy). Jedyna składka, jaką działalność płaci przy zbiegu tytułów z
@@ -161,6 +165,9 @@ class Wplata:
     #: Wiersz `dokument` z kopią potwierdzenia przelewu (migracja 0045);
     #: `None` — wpłata wpisana bez pliku.
     dokument_id: int | None = None
+    #: Okres obrotowy wskazany przez właściciela (migracja 0287). Tylko zaliczka CIT za
+    #: miesiąc dzielący granicę okresów; `None` znaczy, że okres ustala program z miesiąca.
+    okres_obrotowy_id: int | None = None
 
     @property
     def rodzaj_nazwa(self) -> str:
@@ -173,6 +180,37 @@ def _sprawdz_rodzaj(rodzaj: str) -> None:
             f"Nieznany rodzaj wpłaty „{rodzaj}”. Dopuszczalne: "
             + ", ".join(RODZAJE)
             + ".", kod="podatki.wplata"
+        )
+
+
+def _sprawdz_okres_zaliczki_cit(
+    conn: sqlite3.Connection, *, miesiac: str, okres_obrotowy_id: int | None
+) -> None:
+    """Wpłata zaliczki CIT za `miesiac` musi wskazać okres, gdy miesiąc dzieli granicę okresów.
+
+    Bez wskazania przy takim miesiącu program nie wie, który okres ją rozlicza, więc odmawia
+    zamiast liczyć ją w obu. Wskazany okres musi mieć dzień w tym miesiącu."""
+    okresy = ksiegi_model.okresy_miesiaca(conn, miesiac)
+    opis = " albo ".join(f"nr {o.id} („{o.nazwa}”)" for o in okresy)
+    if okres_obrotowy_id is None:
+        if len(okresy) >= 2:
+            raise NieprawidloweDaneError(
+                f"Miesiąc {miesiac} dzieli granicę okresów obrotowych: {opis}. Wpłata CIT za ten "
+                "miesiąc musi wskazać okres, którego dotyczy, bo program nie zgaduje i nie liczy "
+                "jej w obu. CO ZROBIĆ: zapisz ją z `--okres-obrotowy N`, gdzie N to numer okresu, "
+                "którego dotyczy.",
+                kod=KOD_WPLATA_NA_GRANICY,
+            )
+        return
+    if okres_obrotowy_id not in {o.id for o in okresy}:
+        raise NieprawidloweDaneError(
+            f"Okres obrotowy nr {okres_obrotowy_id} nie ma dnia w miesiącu {miesiac}. "
+            + (
+                f"Miesiąc obejmują okresy: {opis}."
+                if okresy
+                else "Miesiąc nie należy do żadnego okresu obrotowego."
+            ),
+            kod="podatki.cit_okres_nie_dotyczy_miesiaca",
         )
 
 
@@ -225,10 +263,15 @@ def zapisz(
     dokument_id: int | None = None,
     dekret_id: int | None = None,
     kpir_wpis_id: int | None = None,
+    okres_obrotowy_id: int | None = None,
 ) -> int:
     """Zapisuje jedną wpłatę i zwraca jej `id`. `dekret_id` wiąże wpłatę z dekretem
     zapłaty (spółka), `kpir_wpis_id` z wpisem kol. 15 (JDG); migracja 0084 nie pozwala
     na oba naraz.
+
+    `okres_obrotowy_id` wskazuje okres, którego dotyczy zaliczka CIT. Przy miesiącu dzielącym
+    granicę okresów jest wymagany (`_sprawdz_okres_zaliczki_cit`); poza granicą program ustala
+    okres sam, więc wtedy wolno go nie podać.
 
     Kwota musi być dodatnia. Zwrot nadpłaty z ZUS albo z urzędu NIE jest
     wpłatą ujemną — gdyby kiedyś trzeba go było ewidencjonować, będzie to
@@ -246,11 +289,19 @@ def zapisz(
         raise NieprawidloweDaneError(
             f"Kwota wpłaty musi być dodatnia, podano {kwota} zł.", kod="podatki.wplata"
         )
+    if rodzaj == RODZAJ_ZALICZKA_CIT:
+        _sprawdz_okres_zaliczki_cit(conn, miesiac=okres, okres_obrotowy_id=okres_obrotowy_id)
+    elif okres_obrotowy_id is not None:
+        raise NieprawidloweDaneError(
+            f"Okres obrotowy wskazuje się tylko przy zaliczce CIT, a wpłata to "
+            f"{NAZWY_RODZAJOW[rodzaj]}.",
+            kod="podatki.wplata_okres_obrotowy",
+        )
 
     with transakcja(conn):
         kursor = conn.execute(
             "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id, dekret_id, "
-            "kpir_wpis_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "kpir_wpis_id, okres_obrotowy_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 rodzaj,
                 data_wplaty.isoformat(),
@@ -260,6 +311,7 @@ def zapisz(
                 dokument_id,
                 dekret_id,
                 kpir_wpis_id,
+                okres_obrotowy_id,
             ),
         )
         id_nowej = wymagany_lastrowid(kursor)
@@ -293,6 +345,7 @@ def _z_wiersza(r) -> Wplata:
         kwota=Decimal(r[4]),
         uwagi=r[5],
         dokument_id=None if r[6] is None else int(r[6]),
+        okres_obrotowy_id=None if r[7] is None else int(r[7]),
     )
 
 
@@ -317,7 +370,10 @@ def lista(
         warunki.append("data_wplaty >= ? AND data_wplaty <= ?")
         parametry.extend([f"{rok:04d}-01-01", f"{rok:04d}-12-31"])
 
-    sql = "SELECT id, rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id FROM wplata"
+    sql = (
+        "SELECT id, rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id, okres_obrotowy_id "
+        "FROM wplata"
+    )
     if warunki:
         sql += " WHERE " + " AND ".join(warunki)
     sql += " ORDER BY data_wplaty, id"
@@ -462,6 +518,7 @@ def suma_zaplacona_za_okresy_do(
     do_miesiaca: str,
     do_dnia: date | None = None,
     od_miesiaca: str | None = None,
+    okres_obrotowy_id: int | None = None,
 ) -> Decimal:
     """Suma wpłat ZA okresy od stycznia `rok` do `do_miesiaca` włącznie —
     niezależnie od tego, kiedy pieniądze wyszły z rachunku.
@@ -490,29 +547,76 @@ def suma_zaplacona_za_okresy_do(
     `do_dnia` (opcjonalnie) zawęża do wpłat z datą nie późniejszą niż ten
     dzień (włącznie): „ile było wpłacone na dzień terminu” — obowiązek
     ustala się na dzień terminu, a wpłata po terminie go nie cofa. Bez
-    `do_dnia` liczą się wszystkie wpłaty ZA te okresy."""
+    `do_dnia` liczą się wszystkie wpłaty ZA te okresy.
+
+    `okres_obrotowy_id` (tylko zaliczka CIT) liczy wpłaty wskazane temu okresowi oraz te bez
+    wskazania, których miesiąc leży w całości w jednym okresie. Wpłata wskazana innemu okresowi
+    się nie liczy, więc miesiąc graniczny nie wchodzi do obu okresów naraz."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(do_miesiaca)
     poczatek = f"{rok:04d}-01" if od_miesiaca is None else od_miesiaca
     if od_miesiaca is not None:
         sprawdz_okres(od_miesiaca)
     zapytanie = "SELECT kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
-    parametry: list[str] = [rodzaj, poczatek, do_miesiaca]
+    parametry: list[object] = [rodzaj, poczatek, do_miesiaca]
     if do_dnia is not None:
         zapytanie += " AND data_wplaty <= ?"
         parametry.append(do_dnia.isoformat())
+    if okres_obrotowy_id is not None:
+        zapytanie += " AND (okres_obrotowy_id IS NULL OR okres_obrotowy_id = ?)"
+        parametry.append(okres_obrotowy_id)
     rows = conn.execute(zapytanie, parametry).fetchall()
     return sum((Decimal(r[0]) for r in rows), Decimal("0"))
 
 
-def czy_zaplacono_za_miesiac(conn: sqlite3.Connection, *, rodzaj: str, miesiac: str) -> bool:
-    """Czy jest choć jedna wpłata tego rodzaju z okresem `miesiac` (RRRR-MM)."""
-    _sprawdz_rodzaj(rodzaj)
+def wplata_bez_okresu_cit(conn: sqlite3.Connection, *, miesiac: str) -> int | None:
+    """Numer wpłaty zaliczki CIT za `miesiac`, która nie niesie okresu obrotowego, albo `None`.
+
+    Taka wpłata może istnieć tylko sprzed podziału okresów (zapis przy miesiącu jeszcze w jednym
+    okresie). Odczyt zaliczki i ewidencji CIT odmawia, dopóki właściciel jej nie wskaże."""
     sprawdz_okres(miesiac)
-    return (
+    wiersz = conn.execute(
+        "SELECT id FROM wplata WHERE rodzaj = ? AND okres = ? AND okres_obrotowy_id IS NULL "
+        "ORDER BY id LIMIT 1",
+        (RODZAJ_ZALICZKA_CIT, miesiac),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def ustal_okres_zaliczki_cit(conn: sqlite3.Connection, *, id_wplaty: int, okres_obrotowy_id: int) -> None:
+    """Uzupełnia okres obrotowy wpłaty zaliczki CIT, która go jeszcze nie niesie.
+
+    Odmowa, gdy wpłata nie jest zaliczką CIT, ma już wskazany okres (zmiana to usunięcie i
+    ponowny zapis), albo jej miesiąc nie dzieli granicy okresów. Wskazany okres musi mieć dzień
+    w tym miesiącu. Nic poza kolumną wpłaty nie zmienia się."""
+    wiersz = conn.execute(
+        "SELECT rodzaj, okres, okres_obrotowy_id FROM wplata WHERE id = ?", (id_wplaty,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma wpłaty o numerze {id_wplaty}, więc nie ma czego uzupełnić.", kod="podatki.wplata"
+        )
+    rodzaj, miesiac, obecny = str(wiersz[0]), str(wiersz[1]), wiersz[2]
+    if rodzaj != RODZAJ_ZALICZKA_CIT:
+        raise NieprawidloweDaneError(
+            f"Okres obrotowy uzupełnia się tylko przy zaliczce CIT, a wpłata nr {id_wplaty} to "
+            f"{NAZWY_RODZAJOW[rodzaj]}.",
+            kod="podatki.wplata_okres_obrotowy",
+        )
+    if obecny is not None:
+        raise NieprawidloweDaneError(
+            f"Wpłata nr {id_wplaty} ma już wskazany okres obrotowy nr {int(obecny)}. Zmiana wymaga "
+            "usunięcia wpłaty i zapisania jej ponownie.",
+            kod="podatki.cit_okres_juz_wskazany",
+        )
+    if len(ksiegi_model.okresy_miesiaca(conn, miesiac)) < 2:
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac} nie dzieli granicy okresów, więc okres wpłaty ustala program. "
+            "Nie ma czego uzupełniać.",
+            kod="podatki.cit_okres_nie_do_uzupelnienia",
+        )
+    _sprawdz_okres_zaliczki_cit(conn, miesiac=miesiac, okres_obrotowy_id=okres_obrotowy_id)
+    with transakcja(conn):
         conn.execute(
-            "SELECT 1 FROM wplata WHERE rodzaj = ? AND okres = ? LIMIT 1",
-            (rodzaj, miesiac),
-        ).fetchone()
-        is not None
-    )
+            "UPDATE wplata SET okres_obrotowy_id = ? WHERE id = ?", (okres_obrotowy_id, id_wplaty)
+        )

@@ -1558,44 +1558,38 @@ def _rrrr_mm(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
 
-def _granice_z_sasiadami(
-    conn: sqlite3.Connection, okres: OkresObrotowy
-) -> list[tuple[str, str]]:
-    """Miesiące, w których granica tego okresu wypada w połowie miesiąca, z nazwą
-    sąsiedniego okresu. Taki miesiąc należy do obu okresów, a wpłata ma tylko miesiąc."""
-    granice: list[tuple[str, str]] = []
-    for inny in ksiegi_model.okresy(conn):
-        if inny.id == okres.id:
-            continue
-        if inny.data_do < okres.data_od and _rrrr_mm(inny.data_do) == _rrrr_mm(okres.data_od):
-            granice.append((_rrrr_mm(okres.data_od), inny.nazwa))
-        if inny.data_od > okres.data_do and _rrrr_mm(inny.data_od) == _rrrr_mm(okres.data_do):
-            granice.append((_rrrr_mm(okres.data_do), inny.nazwa))
-    return granice
+def _miesiace_od_do(od_miesiaca: str, do_miesiaca: str) -> list[str]:
+    """Miesiące ('RRRR-MM') od `od_miesiaca` do `do_miesiaca` włącznie."""
+    indeks = int(od_miesiaca[:4]) * 12 + int(od_miesiaca[5:7]) - 1
+    koniec = int(do_miesiaca[:4]) * 12 + int(do_miesiaca[5:7]) - 1
+    return [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(indeks, koniec + 1)]
 
 
-def _wymagaj_brak_wplat_na_granicy(
-    conn: sqlite3.Connection, okres: OkresObrotowy, *, od_miesiaca: str, do_miesiaca: str
+def _wymagaj_okresu_wplat_na_granicy(
+    conn: sqlite3.Connection, *, od_miesiaca: str, do_miesiaca: str
 ) -> None:
-    """Odmowa, gdy suma wpłat obejmuje miesiąc graniczny okresu i jest za niego wpłata.
+    """Odmowa, gdy zaliczka CIT za miesiąc dzielący granicę okresów nie wskazuje okresu.
 
-    Wpłata ma tylko miesiąc RRRR-MM, a granica wypada w jego środku, więc program nie wie,
-    który okres ją rozlicza. Nie liczy jej ani do jednego, ani do obu. Odmowa wraca z
-    nazwą sąsiada, żeby wiadomo było, o które okresy chodzi."""
-    for miesiac, sasiad in _granice_z_sasiadami(conn, okres):
-        if not od_miesiaca <= miesiac <= do_miesiaca:
+    Wpłata ma tylko miesiąc RRRR-MM, a granica wypada w jego środku, więc nie wiadomo, który
+    okres ją rozlicza. Program nie liczy jej ani do jednego, ani do obu. Wskazanie okresu zdejmuje
+    odmowę: wtedy wpłata liczy się tylko do wskazanego okresu (`wplaty.suma_zaplacona_za_okresy_do`).
+    Odmowa wskazuje polecenie, które wskazanie robi."""
+    for miesiac in _miesiace_od_do(od_miesiaca, do_miesiaca):
+        okresy = ksiegi_model.okresy_miesiaca(conn, miesiac)
+        if len(okresy) < 2:
             continue
-        if wplaty.czy_zaplacono_za_miesiac(
-            conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, miesiac=miesiac
-        ):
-            raise NieprawidloweDaneError(
-                f"Miesiąc {miesiac} jest granicą okresów „{okres.nazwa}” i „{sasiad}”: "
-                "granica wypada w połowie miesiąca. Wpłata CIT za ten miesiąc ma tylko "
-                "miesiąc, nie dzień, więc program nie wie, który okres ją rozlicza, i nie "
-                "zgaduje. Zaliczki i ewidencja CIT obejmujące ten miesiąc są wstrzymane, aż "
-                "będzie wiadomo, do którego okresu należy ta wpłata.",
-                kod="podatki.cit_wplata_na_granicy_okresow",
-            )
+        wplata_id = wplaty.wplata_bez_okresu_cit(conn, miesiac=miesiac)
+        if wplata_id is None:
+            continue
+        opis = " albo ".join(f"nr {o.id} („{o.nazwa}”)" for o in okresy)
+        raise NieprawidloweDaneError(
+            f"Wpłata CIT nr {wplata_id} za {miesiac} nie wskazuje okresu, a miesiąc dzieli granicę "
+            f"okresów: {opis}. Program nie zgaduje, do którego okresu ona należy, więc zaliczki "
+            "i ewidencja CIT obejmujące ten miesiąc są wstrzymane. CO ZROBIĆ: wskaż okres "
+            f"poleceniem `podatki wplata uzupelnij-okres --id {wplata_id} --okres-obrotowy N`, gdzie N "
+            f"to numer okresu: {opis}.",
+            kod=wplaty.KOD_WPLATA_NA_GRANICY,
+        )
 
 
 def zaliczka(
@@ -1621,8 +1615,8 @@ def zaliczka(
     koniec = _ostatni_dzien_miesiaca(int(miesiac[:4]), int(miesiac[5:7]))
     na_dzien = min(koniec, okres.data_do)
     _wymagaj_dzien_w_okresie(okres, na_dzien)
-    _wymagaj_brak_wplat_na_granicy(
-        conn, okres, od_miesiaca=_rrrr_mm(okres.data_od), do_miesiaca=miesiac
+    _wymagaj_okresu_wplat_na_granicy(
+        conn, od_miesiaca=_rrrr_mm(okres.data_od), do_miesiaca=miesiac
     )
 
     karta = profil(conn, na_dzien)
@@ -1650,6 +1644,7 @@ def zaliczka(
             rok=okres.data_od.year,
             od_miesiaca=f"{okres.data_od.year:04d}-{okres.data_od.month:02d}",
             do_miesiaca=miesiac,
+            okres_obrotowy_id=okres.id,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
@@ -1735,8 +1730,8 @@ def ewidencja_roczna(
     poczatek_dzialalnosci: date | None,
 ) -> EwidencjaRoczna:
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
-    _wymagaj_brak_wplat_na_granicy(
-        conn, okres, od_miesiaca=_rrrr_mm(okres.data_od), do_miesiaca=_rrrr_mm(okres.data_do)
+    _wymagaj_okresu_wplat_na_granicy(
+        conn, od_miesiaca=_rrrr_mm(okres.data_od), do_miesiaca=_rrrr_mm(okres.data_do)
     )
     karta = profil(conn, okres.data_do)
     stawka = stawka_cit(
@@ -1766,6 +1761,7 @@ def ewidencja_roczna(
             rok=okres.data_od.year,
             od_miesiaca=f"{okres.data_od.year:04d}-{okres.data_od.month:02d}",
             do_miesiaca=ostatni,
+            okres_obrotowy_id=okres.id,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(okres.data_do),
         odliczenie_straty=odliczenie,

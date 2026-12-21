@@ -2836,11 +2836,13 @@ def zapisz_wplate(
     uwagi: str,
     *,
     kontekst: Kontekst,
+    okres_obrotowy_id: int | None = None,
 ) -> uslugi_podatki.WynikZapisuWplaty:
     """Napisy wpisane w oknie idą PROSTO do warstwy usług — parsowanie
     kwoty i daty siedzi tam, po stronie domeny (`uslugi.podatki
     .zapisz_wplate`), bo `gui/**` nie wolno importować `decimal`
-    (test architektury, reguła 3)."""
+    (test architektury, reguła 3). `okres_obrotowy_id` wskazuje okres zaliczki CIT za
+    miesiąc dzielący granicę okresów."""
     return uslugi_podatki.zapisz_wplate_i_tytul(
         cfg,
         conn,
@@ -2850,6 +2852,26 @@ def zapisz_wplate(
         okres=okres,
         kwota_tekst=kwota_tekst,
         uwagi=uwagi,
+        okres_obrotowy_id=okres_obrotowy_id,
+    )
+
+
+def ustal_okres_wplaty_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    id_wplaty: int,
+    okres_obrotowy_id: int,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Uzupełnienie okresu zaliczki CIT zapisanej przed podziałem okresów. Okno, strona i
+    `podatki wplata uzupelnij-okres` wołają tę samą funkcję z `uslugi.podatki`."""
+    uslugi_podatki.ustal_okres_wplaty_cit(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        id_wplaty=id_wplaty,
+        okres_obrotowy_id=okres_obrotowy_id,
     )
 
 

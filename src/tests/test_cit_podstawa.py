@@ -347,6 +347,44 @@ def test_przychod_odmawia_przy_koncie_zespolu_7_dwustronnym(spolka_2027) -> None
     assert blad.value.kod == "ksiegi.przychod_konto_dwustronne"
     assert "705" in str(blad.value)
     assert "Inne przychody testowe" in str(blad.value)
+    assert "ksiegi dekret storno" in str(blad.value)
+
+
+def test_konto_dwustronne_z_obrotem_netto_zero_nie_odmawia(spolka_2027) -> None:
+    """Konto 705 (dwustronne) z Ma 500 zł i Wn 500 zł tego samego dnia: obroty netto zero, więc
+    konto nie wnosi do przychodu i nie odmawia. Taki stan wychodzi po stornie zapisu, a wcześniej
+    przez to samo konto CIT roku odmawiał mimo zerowego przychodu."""
+    _cfg, conn, okres_id = spolka_2027
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst_testowy("konto przychodowe dwustronne"),
+        numer="705",
+        nazwa="Inne przychody testowe",
+        rodzaj="wynikowe",
+        typ_salda="dwustronne",
+        obowiazuje_od=_START_2027,
+    )
+    _zaksieguj(
+        conn,
+        date(2027, 3, 1),
+        "Przychód na koncie 705",
+        [
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("500")),
+            PozycjaDekretu(konto_numer="705", strona="Ma", kwota=Decimal("500")),
+        ],
+    )
+    _zaksieguj(
+        conn,
+        date(2027, 3, 2),
+        "Storno przychodu na koncie 705",
+        [
+            PozycjaDekretu(konto_numer="705", strona="Wn", kwota=Decimal("500")),
+            PozycjaDekretu(konto_numer="200", strona="Ma", kwota=Decimal("500")),
+        ],
+    )
+
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=_KONIEC_2027) == Decimal("0")
 
 
 def test_dochod_roku_obrotowego_nie_zbiera_otwartego_roku_poprzedniego(
@@ -413,23 +451,62 @@ def spolka_likwidacja(tmp_path: Path):
             ("likwidacja", date(2027, 9, 30), _KONIEC_2027),
         ),
     )
+    # Okres przed likwidacją ma poprzedni rok dla progu art. 38ae, więc jego kurs NBP z 29.09.2027
+    # (ostatni dzień roboczy) musi być zapisany, zanim stawka likwidacji się policzy.
+    podatki_cit.zapisz_kurs_roku_art38ae(
+        conn,
+        okres=ksiegi_model.okres_po_id(conn, ids["przed likwidacją"]),
+        dzien_kursu=date(2027, 9, 29),
+        kurs=Decimal("4.2763"),
+        tabela="001/A/NBP/2027",
+        data_publikacji=date(2027, 9, 28),
+    )
     yield cfg, conn, ids
     conn.close()
 
 
-def test_wplata_za_miesiac_granicy_okresow_odmawia_zamiast_liczyc_dwa_razy(
-    spolka_likwidacja,
-) -> None:
+def _wplata_za_wrzesien_bez_okresu(conn) -> int:
+    """Zaliczka 10 000 zł za wrzesień zapisana bez okresu, tak jak przed podziałem okresów: miesiąc
+    był jeszcze w jednym okresie. Wstawiona wprost, bo zapis dziś tej wpłaty bez okresu odmawia."""
+    kursor = conn.execute(
+        "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota) "
+        "VALUES ('zaliczka_cit', '2027-09-20', '2027-09', '10000')"
+    )
+    conn.commit()
+    return int(kursor.lastrowid)
+
+
+def test_zapis_wplaty_za_miesiac_granicy_wymaga_okresu(spolka_likwidacja) -> None:
     """Zaliczka 10 000 zł za wrzesień 2027 leży w miesiącu, który dzieli okres do 29.09
-    i okres od 30.09. Wpłata ma tylko miesiąc, więc program nie wie, który okres ją
-    rozlicza, i odmawia zamiast liczyć ją w obu. Bez wpłaty za wrzesień zaliczki działają."""
+    i okres od 30.09. Wpłata ma tylko miesiąc, więc zapis bez okresu odmawia. Z okresem
+    wpłata liczy się tylko do wskazanego, a drugi okres widzi zero."""
     cfg, conn, ids = spolka_likwidacja
     przed, likwidacja = ids["przed likwidacją"], ids["likwidacja"]
     _sprzedaz(conn, date(2027, 2, 10), Decimal("100000"))
-    assert (
-        uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja, miesiac="2027-10").zaplacono
-        == Decimal("0")
-    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2027, 9, 20),
+            okres="2027-09",
+            kwota=Decimal("10000"),
+        )
+    assert blad.value.kod == "podatki.cit_wplata_na_granicy_okresow"
+    assert "2027-09" in str(blad.value)
+    assert "--okres-obrotowy" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM wplata").fetchone()[0] == 0
+
+    # Okres spoza miesiąca (przed likwidacją w październiku) to odmowa, nie cicha zamiana.
+    with pytest.raises(NieprawidloweDaneError) as zly:
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2027, 10, 20),
+            okres="2027-10",
+            kwota=Decimal("10000"),
+            okres_obrotowy_id=przed,
+        )
+    assert zly.value.kod == "podatki.cit_okres_nie_dotyczy_miesiaca"
 
     wplaty.zapisz(
         conn,
@@ -437,21 +514,71 @@ def test_wplata_za_miesiac_granicy_okresow_odmawia_zamiast_liczyc_dwa_razy(
         data_wplaty=date(2027, 9, 20),
         okres="2027-09",
         kwota=Decimal("10000"),
+        okres_obrotowy_id=przed,
     )
+    assert (
+        uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja, miesiac="2027-10").zaplacono
+        == Decimal("0")
+    )
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=przed).zaliczki_zaplacone == Decimal(
+        "10000"
+    )
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=likwidacja).zaliczki_zaplacone == Decimal(
+        "0"
+    )
+
+
+def test_wplata_sprzed_podzialu_odmawia_do_uzupelnienia_okresu(spolka_likwidacja) -> None:
+    """Wpłata za wrzesień bez okresu, zapisana przed granicą, nie wchodzi ani do jednego okresu
+    po cichu: zaliczka i ewidencja obu okresów odmawiają z poleceniem uzupełnienia. Po wskazaniu
+    okresu odmowa znika i wpłata liczy się tylko do tego okresu."""
+    cfg, conn, ids = spolka_likwidacja
+    przed, likwidacja = ids["przed likwidacją"], ids["likwidacja"]
+    _sprzedaz(conn, date(2027, 2, 10), Decimal("100000"))
+    wplata_id = _wplata_za_wrzesien_bez_okresu(conn)
+
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja, miesiac="2027-10")
     assert blad.value.kod == "podatki.cit_wplata_na_granicy_okresow"
-    assert "2027-09" in str(blad.value)
+    assert f"uzupelnij-okres --id {wplata_id}" in str(blad.value)
     with pytest.raises(NieprawidloweDaneError):
         uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=przed)
     with pytest.raises(NieprawidloweDaneError):
         uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=likwidacja)
-
     # Zaliczka starego okresu za sierpień nie obejmuje września, więc odmowy nie ma.
     assert (
         uslugi_cit.zaliczka(cfg, conn, okres_id=przed, miesiac="2027-08").zaplacono
         == Decimal("0")
     )
+
+    wplaty.ustal_okres_zaliczki_cit(conn, id_wplaty=wplata_id, okres_obrotowy_id=likwidacja)
+    assert (
+        uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja, miesiac="2027-10").zaplacono
+        == Decimal("10000")
+    )
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=przed).zaliczki_zaplacone == Decimal(
+        "0"
+    )
+
+    # Wskazanie zapisuje się raz: drugie wskazanie to odmowa, a nie cicha zmiana.
+    with pytest.raises(NieprawidloweDaneError) as drugi:
+        wplaty.ustal_okres_zaliczki_cit(conn, id_wplaty=wplata_id, okres_obrotowy_id=przed)
+    assert drugi.value.kod == "podatki.cit_okres_juz_wskazany"
+
+
+def test_uzupelnienie_okresu_odmawia_gdy_miesiac_nie_dzieli_granicy(spolka_likwidacja) -> None:
+    """Wpłata za marzec nie dzieli granicy, więc jej okres ustala program i nie ma czego uzupełniać."""
+    _cfg, conn, ids = spolka_likwidacja
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 3, 20),
+        okres="2027-03",
+        kwota=Decimal("1000"),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        wplaty.ustal_okres_zaliczki_cit(conn, id_wplaty=1, okres_obrotowy_id=ids["przed likwidacją"])
+    assert blad.value.kod == "podatki.cit_okres_nie_do_uzupelnienia"
 
 
 def test_podatek_na_870_nie_obniza_dochodu_roku_obrotowego(spolka_rok_obrotowy) -> None:
