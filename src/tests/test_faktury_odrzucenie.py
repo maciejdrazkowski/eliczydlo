@@ -354,6 +354,38 @@ def test_faktura_z_numerem_ksef_nie_jest_odrzucona_mimo_bledu_sesji():
             is None
         )
 
+@pytest.mark.parametrize("kod", [410, 415, 430, 450])
+def test_kod_merytoryczny_faktury_to_odmowa(kod):
+    """KSeF odmawia wprost: faktury nie ma w rejestrze, wolno ją uznać za odrzuconą."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"invoices": [{"status": {"code": kod, "description": "Odmowa"}}]}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        powod = ksef_wyslij._powod_odrzucenia_faktury(
+            client, "https://ksef.test", _sesja_stub(), "SESJA-1"
+        )
+    assert powod is not None and f"KSeF {kod}" in powod
+
+@pytest.mark.parametrize("kod", [405, 435, 440, 500, 550])
+def test_kod_bez_odmowy_faktury_zostawia_probe_otwarta(kod):
+    """440 to duplikat, który mógł wejść wcześniej (`originalKsefNumber`), 500 i 550 to
+    błąd po stronie KSeF, 405 i 435 to przerwanie albo błąd szyfrowania. Żaden nie mówi
+    „nie", więc wynik to „nie wiadomo" (None), a nie odrzucenie."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"invoices": [{"status": {"code": kod, "description": "Brak odmowy"}}]}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert (
+            ksef_wyslij._powod_odrzucenia_faktury(
+                client, "https://ksef.test", _sesja_stub(), "SESJA-1"
+            )
+            is None
+        )
+
 def _repo_z_odrzucona(tmp_path: Path) -> Path:
     """Odrzucona faktura wprost w bazie — ten test sprawdza powłokę, nie
     drogę, którą faktura doszła do tego stanu."""

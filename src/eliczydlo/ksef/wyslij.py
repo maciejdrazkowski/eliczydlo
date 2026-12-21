@@ -31,6 +31,14 @@ _HTTP_TIMEOUT_S = 30.0
 _POLL_PROBY = 30
 _POLL_ODSTEP_S = 3.0
 
+#: Statusy FAKTURY z `SessionInvoiceStatusResponse` (OpenAPI KSeF), przy których
+#: KSeF mówi wprost, że faktury nie przyjął, więc nie ma jej w rejestrze. Każdy
+#: inny kod ≥ 400 zostawia próbę otwartą: 440 to duplikat (`originalKsefNumber`,
+#: faktura mogła wejść wcześniej), 405 i 550 to przerwanie przetwarzania, 500 to
+#: nieznany błąd, 435 to błąd odszyfrowania po naszej stronie. Dodanie kodu tutaj
+#: musi mieć powód, że faktura nie wchodzi do KSeF.
+_KODY_ODMOWY_FAKTURY = frozenset({410, 415, 430, 450})
+
 
 def nr_ksef_z_sesji(
     http: httpx.Client,
@@ -130,7 +138,7 @@ def _powod_odrzucenia_faktury(
     kod = status.get("code")
     opis = status.get("description")
     szczegoly = status.get("details")
-    if not isinstance(kod, int) or kod < 400:
+    if not isinstance(kod, int) or kod not in _KODY_ODMOWY_FAKTURY:
         return None
 
     czesci = [f"KSeF {kod}"]
