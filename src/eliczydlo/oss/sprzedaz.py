@@ -161,6 +161,14 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
                     kod="oss.pozycja_bez_oznaczenia",
                 )
     elif oznaczone:
+        if nabywca.kod_kraju == "PL" and any(p.oss is not None and p.oss.rodzaj in RODZAJE_IOSS for p in oznaczone):
+            # Procedura importu obejmuje też konsumenta w Polsce (art. 22 ust. 1 pkt 1c, art. 138b ust. 2
+            # ustawy o VAT), ale program jej nie liczy: odmowa z własnym komunikatem, nie zgadywanie.
+            raise OssError(
+                "Procedura importu IOSS dla nabywcy z Polski nie jest obsługiwana: program nie liczy tej "
+                "sprzedaży towarów importowanych. Rozlicz ją poza programem.",
+                kod="ioss.konsument_pl",
+            )
         raise OssError(
             "Oznaczenie OSS dotyczy wyłącznie konsumenta z innego państwa UE bez numeru identyfikacyjnego.",
             kod="oss.nabywca_nie_konsument",
@@ -434,6 +442,14 @@ def _sprawdz_ioss(
                 f"{STAWKA_VAT_POZA_KRAJEM!r} (podatek rozlicza się w procedurze), nie {pozycja.stawka_vat!r}.",
                 kod="ioss.stawka_vat_pl",
             )
+    # Ostatnia kontrola: program nie ma drogi wystawienia faktury IOSS. Pozycja `np I` bez stawki
+    # i kwoty VAT państwa konsumenta trafiłaby do KSeF jako sprzedaż bez podatku (art. 106e ust. 1
+    # pkt 12, 14 i 15 ustawy o VAT), a program wystawia tylko faktury w KSeF. Odmowa przed numerem.
+    raise OssError(
+        "Faktura IOSS nie wychodzi z programu: pozycja `np I` nie niesie stawki ani kwoty VAT państwa "
+        "konsumenta, a program wystawia tylko faktury w KSeF. Rozlicz tę sprzedaż poza programem.",
+        kod="ioss.faktura_poza_programem",
+    )
 
 
 def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> DeklaracjaIoss:
