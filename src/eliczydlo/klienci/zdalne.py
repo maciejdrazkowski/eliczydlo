@@ -213,6 +213,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_dra_rca_kedu",
         "wydruk_kod_qr_przelewu",
         "wymog_dra_rca_platnika",
+        "zpa_dostepne",
         "wydruk_kontrolny_xml_pit36l",
         "wydruk_kontrolny_xml_pit36",
         "opis_dane_pit36",
