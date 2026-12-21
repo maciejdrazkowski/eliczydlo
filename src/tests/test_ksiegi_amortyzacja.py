@@ -79,6 +79,9 @@ def _przyjmij_skladnik(
     nazwa: str = "Serwer",
     rodzaj_skladnika: str | None = "srodek_trwaly",
     stawka_podatkowa: Decimal = _STAWKA_PODATKOWA,
+    data_przyjecia: date = _PRZYJECIE,
+    wartosc: Decimal = _WARTOSC,
+    metoda: str = "liniowa",
 ) -> int:
     """Wiersz `srodek_trwaly` wstawiony wprost.
 
@@ -93,15 +96,16 @@ def _przyjmij_skladnik(
         """
         INSERT INTO srodek_trwaly (
             nazwa, kst, data_przyjecia, wartosc_poczatkowa,
-            stawka_amortyzacji_roczna, rodzaj_skladnika
-        ) VALUES (?, '491', ?, ?, ?, ?)
+            stawka_amortyzacji_roczna, rodzaj_skladnika, metoda_amortyzacji
+        ) VALUES (?, '491', ?, ?, ?, ?, ?)
         """,
         (
             nazwa,
-            _PRZYJECIE.isoformat(),
-            str(_WARTOSC),
+            data_przyjecia.isoformat(),
+            str(wartosc),
             str(stawka_podatkowa),
             rodzaj_skladnika,
+            metoda,
         ),
     )
     conn.commit()
@@ -522,3 +526,53 @@ def test_bilans_otwarcia_i_odpisy_razem_domykaja_zestawienie(spolka) -> None:
     srodki = _wiersz(zestawienie, "010")
     umorzenie = _wiersz(zestawienie, _KONTO_UMORZENIA_ST)
     assert srodki.saldo_wn - umorzenie.saldo_ma == _WARTOSC - _RATA * 3
+
+
+# ---------------------------------------------------------------------
+# Plan podatkowy spółki: metoda z ewidencji (C046#1)
+# ---------------------------------------------------------------------
+
+
+def _suma_roku(plan, rok: str, pole: str) -> Decimal:
+    return sum((getattr(r, pole) for r in plan if r.miesiac.startswith(rok)), Decimal("0"))
+
+
+def test_plan_podatkowy_spolki_liczy_degresywna_z_ewidencji(spolka) -> None:
+    """Metoda z ewidencji wchodzi do planu podatkowego spółki tak samo jak do KPiR.
+
+    100 000 zł, stawka 14%, przyjęcie 2026-12: odpis 2027 to 28 000 zł (14% razy
+    współczynnik 2), 2028 to 20 160 zł (28% z 72 000 zł pozostałych). Przed poprawką
+    plan podatkowy był zawsze liniowy: 14 000 zł rocznie.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("100000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.14"),
+        metoda="degresywna",
+    )
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+
+    assert _suma_roku(plan, "2027", "kwota_podatkowa") == Decimal("28000.00")
+    assert _suma_roku(plan, "2028", "kwota_podatkowa") == Decimal("20160.00")
+    assert sum((r.kwota_podatkowa for r in plan), Decimal("0")) == Decimal("100000.00")
+
+
+def test_plan_podatkowy_jednorazowy_to_jedna_kwota_w_miesiacu_wprowadzenia(spolka) -> None:
+    """Jednorazowy odpis podatkowy to jedna kwota, nie 12 rat.
+
+    Miesiąc jak w KPiR (art. 22k ust. 8 PIT): wprowadzenie w styczniu 2027 daje odpis
+    12 000 zł w 2027-01. Bilansowa stawka nie jest ustalona, więc plan bilansowy jest pusty.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        stawka_podatkowa=Decimal("1"),
+        metoda="jednorazowa",
+    )
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    podatkowe = [(r.miesiac, r.kwota_podatkowa) for r in plan if r.kwota_podatkowa > Decimal("0")]
+
+    assert podatkowe == [("2027-01", Decimal("12000"))]

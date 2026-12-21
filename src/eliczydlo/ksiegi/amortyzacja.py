@@ -300,13 +300,27 @@ def plan_amortyzacji(
     wiersz = _skladnik(conn, srodek_trwaly_id)
     wartosc = Decimal(str(wiersz["wartosc_poczatkowa"]))
     podatkowa, bilansowa = _stawki(wiersz)
-    pierwszy = miesiac_pierwszej_raty(date.fromisoformat(str(wiersz["data_przyjecia"])))
+    data_przyjecia = date.fromisoformat(str(wiersz["data_przyjecia"]))
+    pierwszy = miesiac_pierwszej_raty(data_przyjecia)
+    metoda = str(wiersz["metoda_amortyzacji"])
+    # Jednorazowy odpis podatkowy nie wcześniej niż w miesiącu wprowadzenia (art. 22k ust. 8 PIT);
+    # plan podatkowy liczy się tak samo jak w torze KPiR, z tą samą funkcją metod.
+    pierwszy_podatkowy = (
+        f"{data_przyjecia.year:04d}-{data_przyjecia.month:02d}" if metoda == "jednorazowa" else pierwszy
+    )
 
     # Zmiana stawki na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) dotyczy wyłącznie
     # podatkowej; bilansowa stawka roku nie ma wyjątków.
     plan_bilansowy = _harmonogram(wartosc, bilansowa, pierwszy, {})
-    plan_podatkowy = _harmonogram(
-        wartosc, podatkowa, pierwszy, amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id)
+    plan_podatkowy = dict(
+        amortyzacja_stawki.rozklad_metody(
+            metoda,
+            wartosc,
+            podatkowa,
+            amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id),
+            int(pierwszy_podatkowy[:4]),
+            int(pierwszy_podatkowy[5:7]),
+        )
     )
 
     zaksiegowane = {
