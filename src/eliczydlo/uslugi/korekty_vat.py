@@ -17,6 +17,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
@@ -1103,13 +1104,20 @@ def _zakup_zle_dlugi(conn: sqlite3.Connection, okres: str) -> list[WierszZakupu]
     późniejsza daje ponowne odliczenie w okresie zapłaty (K_47, ust. 4).
 
     Kandydaci to faktury zakupu z ostatnich dwóch lat: 90 dni od terminu nie wypada dalej
-    od wystawienia. Faktury bez terminu w dokumencie nie dostają korekty (brak terminu)."""
+    od wystawienia. Faktury bez terminu w dokumencie nie dostają korekty (brak terminu), a takie,
+    których XML nie da się przeczytać, to odmowa. Metoda kasowa (`kasowa = 1`) nie ma korekty:
+    VAT odliczono dopiero przy zapłacie.
+
+    Zapłaty biorą się z `_zaplaty_zakupu_pelne`. Nieuregulowana część VAT na koniec miesiąca
+    90. dnia to K_46 (ust. 1), a późniejsze części dają K_47 w okresie zapłaty (ust. 4)."""
     conn.row_factory = sqlite3.Row
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     poczatek_okna = date(rok - 2, miesiac, 1)
     kandydaci = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE prawo_do_odliczenia != 'brak' "
-        "AND data_zakupu >= ? AND data_zakupu <= ? ORDER BY faktura_zakupu_id",
+        "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
+        "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
+        "AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
         (poczatek_okna.isoformat(), _koniec_miesiaca(okres).isoformat()),
     ).fetchall()
     wiersze: list[WierszZakupu] = []
@@ -1117,24 +1125,75 @@ def _zakup_zle_dlugi(conn: sqlite3.Connection, okres: str) -> list[WierszZakupu]
         vat = _dec(r["k_41"] or 0) + _dec(r["k_43"] or 0)
         if vat == _ZERO:
             continue
-        try:
-            termin = faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, r["faktura_zakupu_id"])
-        except (ValueError, OSError):
-            termin = None
+        faktura_id = r["faktura_zakupu_id"]
+        termin = _termin_zakupu(conn, faktura_id)
         if termin is None:
             continue
         okres_90 = rv_korekty.okres_ulgi_zle_dlugi(termin)
-        zaplata = conn.execute(
-            "SELECT MIN(data_waluty) FROM wyciag_pozycja WHERE faktura_zakupu_id = ?",
-            (r["faktura_zakupu_id"],),
-        ).fetchone()[0]
-        if zaplata is not None and date.fromisoformat(zaplata) <= _koniec_miesiaca(okres_90):
-            continue
-        if okres_90 == okres:
-            wiersze.append(_wiersz_zakupu(r, {"k_46": -vat}))
-        if zaplata is not None and _okres_dnia(date.fromisoformat(zaplata)) == okres:
-            wiersze.append(_wiersz_zakupu(r, {"k_47": vat}))
+        koniec_90 = _koniec_miesiaca(okres_90)
+        brutto = _dec(r["brutto_faktury"])
+        zdarzenia = podatki_vat_kasowy.rozloz_zakup(
+            {"vat": vat}, brutto, _zaplaty_zakupu_pelne(conn, faktura_id, brutto)
+        )
+        zaplacone_do_90 = sum(
+            (z.kwoty.get("vat", _ZERO) for z in zdarzenia if z.data <= koniec_90), _ZERO
+        )
+        if okres_90 == okres and zaplacone_do_90 != vat:
+            wiersze.append(_wiersz_zakupu(r, {"k_46": -(vat - zaplacone_do_90)}))
+        for zdarzenie in zdarzenia:
+            vat_czesci = zdarzenie.kwoty.get("vat", _ZERO)
+            if zdarzenie.data > koniec_90 and zdarzenie.okres == okres and vat_czesci != _ZERO:
+                wiersze.append(_wiersz_zakupu(r, {"k_47": vat_czesci}))
     return wiersze
+
+
+def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
+    """Termin z XML faktury zakupu. Brak pliku (albo wpisu bez XML) nie daje terminu w dokumencie, więc
+    `None` i bez korekty. Plik, który jest, ale nie daje się odczytać, to odmowa: bez terminu nie ma
+    90 dni (art. 89b ust. 1a), a program nie zgaduje."""
+    try:
+        return faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
+    except (ValueError, OSError) as blad:
+        sciezka = conn.execute(
+            "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        ).fetchone()[0]
+        if not sciezka or not Path(sciezka).is_file():
+            return None
+        raise NieprawidloweDaneError(
+            f"Nie da się odczytać XML faktury zakupu #{faktura_zakupu_id}: {blad}. Bez terminu nie ma "
+            "90 dni (art. 89b ust. 1a), a program nie zgaduje.",
+            kod="korekty.brak_terminu_zakupu",
+        ) from blad
+
+
+def _zaplaty_zakupu_pelne(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal
+) -> list[tuple[date, Decimal]]:
+    """Zapłaty brutto za zakup do korekty art. 89b: wyciąg, gotówka i ręczne wpisy (wspólne źródło
+    metody kasowej) oraz zapłaty zapisane w XML faktury (`Platnosc`). Zapłata z XML, która już jest
+    w ewidencji (ta sama data i kwota), liczy się raz. Nadpłata to odmowa, nie zgadywanie."""
+    zaplaty = list(podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id))
+    try:
+        z_xml = faktury_odtworz.zaplaty_zakupu_z_xml(conn, faktura_zakupu_id, brutto)
+    except (ValueError, OSError) as blad:
+        raise NieprawidloweDaneError(
+            f"Nie da się odczytać płatności w XML faktury zakupu #{faktura_zakupu_id}: {blad}. "
+            "Bez tego nie wiadomo, czy korekta art. 89b należy, a program nie zgaduje.",
+            kod="korekty.platnosc_xml_nieczytelna",
+        ) from blad
+    wolne = list(zaplaty)
+    for pozycja in z_xml:
+        if pozycja in wolne:
+            wolne.remove(pozycja)
+        else:
+            zaplaty.append(pozycja)
+    if sum((kwota for _, kwota in zaplaty), _ZERO) > brutto:
+        raise NieprawidloweDaneError(
+            f"Zakup #{faktura_zakupu_id}: zapłaty przekraczają brutto {brutto} zł. Sprawdź wpisane "
+            "zapłaty i XML faktury.",
+            kod="korekty.zaplaty_ponad_brutto_zakupu",
+        )
+    return zaplaty
 
 
 def _wiersz_zakupu(r: sqlite3.Row, kwoty: dict[str, Decimal]) -> WierszZakupu:

@@ -12,6 +12,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.kpir import srodki_trwale
@@ -631,6 +632,7 @@ def test_zle_dlugi_zaplata_po_90_dniach_koryguje_w_okresie_minus_i_plus(conn, mo
     monkeypatch.setattr(
         faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2027, 1, 10)
     )
+    monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
     _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
     assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
 
@@ -659,6 +661,7 @@ def test_skrzynka_pokazuje_korekte_89b_w_okresie_jpk(conn, monkeypatch):
     monkeypatch.setattr(
         faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2027, 1, 10)
     )
+    monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
 
     pozycje = skrzynka._pozycje_korekt_nabywcy(conn, "2027-04", date(2027, 4, 20))
 
@@ -899,3 +902,150 @@ def test_ulga_zaplata_gotowka_przed_zlozeniem_jpk_znosi_minus(conn, monkeypatch)
     sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
 
     assert sprzedaz_maj == ()
+
+
+def _zakup_z_xml(conn, tmp_path, platnosc_xml):
+    # Faktura zakupu 1000 + 230 (brutto 1230), termin 10.01.2027 z XML. Plik FA(3) z podanym
+    # elementem Platnosc; sam termin stubuje test, a zapłaty czyta prawdziwy plik.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    sciezka = tmp_path / f"zakup-{faktura}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa>{platnosc_xml}</Fa></Faktura>',
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura))
+    conn.commit()
+    return faktura
+
+
+def _termin_zakupu_stub(monkeypatch):
+    monkeypatch.setattr(
+        faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2027, 1, 10)
+    )
+
+
+def _wyplata_zakupu(conn, faktura, data, kwota):
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, "
+        "typ_zrodla, hash_pozycji, faktura_zakupu_id) VALUES ('PL', ?, ?, 'x', 'x', 'mt940', ?, ?)",
+        (data, kwota, f"hash-89b-{faktura}-{data}-{kwota}", faktura),
+    )
+    conn.commit()
+
+
+def test_zakup_zaplata_gotowka_w_terminie_znosi_k46(conn, monkeypatch):
+    # Zakup 1230 zł brutto, termin 10.01.2027, 90 dni do 10.04.2027, koniec miesiąca 30.04. Zapłata
+    # gotówką 1.03.2027 (zaplata_bez_rachunku) zamyka sprawę przed końcem tego miesiąca: K_46 nie ma.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    _termin_zakupu_stub(monkeypatch)
+    monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, '2027-03-01', '1230.00')",
+        (faktura,),
+    )
+    conn.commit()
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+
+
+def test_zakup_zaplata_czesciowa_w_terminie_zmniejsza_k46_a_reszta_daje_k47(conn, monkeypatch):
+    # 615 zł brutto zapłacone 1.03.2027 w terminie: połowa VAT (115 zł) jest już zapłacona, więc K_46 w 04.2027
+    # to -115 zł. Druga połowa, 615 zł zapłacone 3.05.2027, daje K_47 = 115 zł w 05.2027 (art. 89b ust. 1 i 4).
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    _termin_zakupu_stub(monkeypatch)
+    monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
+    _wyplata_zakupu(conn, faktura, "2027-03-01", "-615.00")
+    _wyplata_zakupu(conn, faktura, "2027-05-03", "-615.00")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    _, zakup_maj = korekty_vat.wiersze_okresu(conn, "2027-05")
+
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-115.00")}]
+    assert [w.kwoty for w in zakup_maj] == [{"k_47": Decimal("115.00")}]
+
+
+def test_zakup_zaplacono_w_xml_liczy_sie_jako_zaplata_w_terminie(conn, monkeypatch, tmp_path):
+    # Dokument FA(3) mówi 'zapłacono' 3.03.2027 (Platnosc/Zaplacono i DataZaplaty), a w ewidencji nic
+    # nie ma. Zapłata z dokumentu jest dowodem: w terminie, więc K_46 nie powstaje.
+    _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><Zaplacono>1</Zaplacono><DataZaplaty>2027-03-03</DataZaplaty></Platnosc>",
+    )
+    _termin_zakupu_stub(monkeypatch)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+
+
+def test_zakup_zaplata_z_xml_i_z_wyciagu_ta_sama_liczy_sie_raz(conn, monkeypatch, tmp_path):
+    # Ta sama wpłata 3.05.2027 w wyciągu i w XML: liczy się raz, więc K_47 to 230 zł, a nie 460 zł.
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><Zaplacono>1</Zaplacono><DataZaplaty>2027-05-03</DataZaplaty></Platnosc>",
+    )
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-05-03", "-1230.00")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    _, zakup_maj = korekty_vat.wiersze_okresu(conn, "2027-05")
+
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
+    assert [w.kwoty for w in zakup_maj] == [{"k_47": Decimal("230.00")}]
+
+
+def test_zakup_zaplacono_w_xml_bez_daty_to_odmowa(conn, monkeypatch, tmp_path):
+    # 'Zapłacono' bez daty nie dowodzi, kiedy zapłacono, więc korekty nie da się ustalić: program odmawia,
+    # zamiast uznać, że zapłacono w terminie albo nie zapłacono wcale.
+    _zakup_z_xml(conn, tmp_path, "<Platnosc><Zaplacono>1</Zaplacono></Platnosc>")
+    _termin_zakupu_stub(monkeypatch)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wiersze_okresu(conn, "2027-04")
+    assert blad.value.kod == "korekty.platnosc_xml_nieczytelna"
+
+
+def test_zakup_uszkodzony_xml_to_odmowa_a_brak_pliku_nie_daje_korekty(conn, tmp_path):
+    # Plik, który jest, ale nie jest FA(3), to odmowa: bez terminu nie ma 90 dni.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("to nie jest xml", encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wiersze_okresu(conn, "2027-04")
+    assert blad.value.kod == "korekty.brak_terminu_zakupu"
+
+
+def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
+    # Zakup na metodzie kasowej (kasowa = 1) odlicza VAT dopiero przy zapłacie. Nieopłacony nie
+    # jest VAT do odliczenia, więc korekta art. 89b go nie dotyczy.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE rejestr_vat_zakup SET kasowa = 1 WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.commit()
+    _termin_zakupu_stub(monkeypatch)
+    monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
