@@ -217,6 +217,35 @@ def test_wyslij_do_chmury_wylaczony_bez_celow_backupu(
     assert "brak aktywnych celów" in ekran._przycisk_wyslij.toolTip().lower()
 
 
+def test_cel_nieaktywny_nie_wlacza_wysylki_ani_nie_pisze_gotowa(qtbot, watek_gotowy, pomost_zadan):
+    """Cel z `aktywny = false` (szablon nowego podmiotu) nie jest celem: przycisk wysyłki
+    zostaje wyłączony z powodem, a kafel nie mówi o gotowości z pustą listą nazw."""
+    cfg, watek = watek_gotowy
+    cfg.dane_surowe["backup"]["cele"] = [
+        {
+            "nazwa": "chmura",
+            "typ": "cloud",
+            "sciezka": "gdrive-crypt:",
+            "szyfrowanie_wymagane": True,
+            "aktywny": False,
+        }
+    ]
+    ekran = EkranCentrumBackup(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_KOPIA, ekran_modul._POL_STAN, timeout=5000
+    ):
+        ekran._przycisk_kopia.click()
+    qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=5000)
+
+    ekran._tabela.selectRow(0)
+    assert not ekran._przycisk_wyslij.isEnabled()
+    assert "brak aktywnych celów" in ekran._przycisk_wyslij.toolTip().lower()
+    assert "gotowa" not in ekran._kafel_wysylka.text()
+    assert "brak aktywnych celów" in ekran._kafel_wysylka.text()
+
+
 def test_testuj_odtworzenie_wymaga_potwierdzenia_i_pokazuje_katalog(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):

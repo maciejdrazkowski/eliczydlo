@@ -619,6 +619,25 @@ def testuj_odtworzenie(
         return wynik
 
 
+def _odmowa_wysylki_do_celow(cfg: Konfiguracja) -> BackupError | None:
+    """Odmowa wysyłki zrzutu, gdy żaden cel nie jest aktywny. Pusta lista z
+    `core.backup.wyslij_do_celow` znaczy „nic nie wysłano”, nie sukces, więc
+    bez aktywnego celu wysyłka nie może zakończyć się jako udana."""
+    if any(cel.aktywny for cel in core_backup.cele_backupu(cfg)):
+        return None
+    return BackupError(
+        "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać kopii.",
+        kod="backup.brak_aktywnego_celu",
+    )
+
+
+def powod_wysylki_do_celow(cfg: Konfiguracja) -> str:
+    """Powód z `_odmowa_wysylki_do_celow` jako napis dla strony; pusty napis, gdy
+    wysyłka zrzutu może ruszyć."""
+    odmowa = _odmowa_wysylki_do_celow(cfg)
+    return "" if odmowa is None else str(odmowa)
+
+
 def wyslij(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -628,9 +647,13 @@ def wyslij(
 ) -> tuple[str, ...]:
     """(brak na makiecie) `Wyślij do chmury` — `core.backup.wyslij_do_celow`
     + wpis w dzienniku, TAKŻE przy niepowodzeniu: dane finansowe opuszczają
-    maszynę, więc próba (udana czy nie) musi zostać widoczna w audycie."""
+    maszynę, więc próba (udana czy nie) musi zostać widoczna w audycie.
+    Odmawia przed rclone, gdy nie ma aktywnego celu (`_odmowa_wysylki_do_celow`)."""
     with operacja(conn, kontekst):
         try:
+            odmowa = _odmowa_wysylki_do_celow(cfg)
+            if odmowa is not None:
+                raise odmowa
             wyslane = core_backup.wyslij_do_celow(cfg, zrzut)
         except BackupError as blad:
             with transakcja(conn):

@@ -4550,6 +4550,12 @@ def powod_wysylki_plikow(cfg: Konfiguracja) -> str:
     return uslugi_backup.powod_wysylki_plikow(cfg)
 
 
+def powod_wysylki_do_celow(cfg: Konfiguracja) -> str:
+    """Powód odmowy wysyłki zrzutu bazy widoczny z configu (strona go pokazuje zamiast
+    formularza); pusty napis, gdy wysyłka może ruszyć."""
+    return uslugi_backup.powod_wysylki_do_celow(cfg)
+
+
 def sprawdz_aktualizacje_programu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> WynikSprawdzenia:

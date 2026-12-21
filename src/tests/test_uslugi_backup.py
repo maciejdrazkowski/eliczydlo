@@ -445,3 +445,34 @@ def test_wyslij_porazka_zapisuje_nieudana_i_rzuca(
     assert len(wpisy) == 1
     assert "BackupError" in (wpisy[0]["dane_po"] or "")
     assert _wpisy_dziennika(conn, "backup_wyslij") == []
+
+
+def test_wyslij_bez_aktywnego_celu_odmawia_przed_rclone(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Cel z `aktywny = false` (taki zostawia szablon nowego podmiotu) nie jest celem.
+    Wysyłka odmawia przed `core.backup.wyslij_do_celow`, bo pusta lista z niego
+    byłaby przyjęta jako udana kopia. Próba zostaje w dzienniku jako nieudana."""
+    cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = False
+    zrzut = tmp_path / "eliczydlo-20260101T000000Z.db"
+    zrzut.write_bytes(b"atrapa-zrzutu")
+
+    wywolania: list[Path] = []
+
+    def _atrapa_wyslij_do_celow(cfg_arg: Konfiguracja, zrzut_arg: Path, katalog_eksportu=None):
+        wywolania.append(zrzut_arg)
+        return []
+
+    monkeypatch.setattr(core_backup, "wyslij_do_celow", _atrapa_wyslij_do_celow)
+
+    with pytest.raises(BackupError) as blad:
+        uslugi_backup.wyslij(cfg, conn, zrzut, kontekst=kontekst)
+
+    assert blad.value.kod == "backup.brak_aktywnego_celu"
+    assert wywolania == []
+    assert _wpisy_dziennika(conn, "backup_wyslij") == []
+    assert len(_wpisy_dziennika(conn, "backup_wyslij.nieudana")) == 1

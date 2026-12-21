@@ -6446,9 +6446,6 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
-    if not wyslane:
-        print("Brak aktywnych celów backupu w config.toml — nic nie wysłano.")
-        return 0
     for cel in wyslane:
         print(f"  wysłano: {cel}")
     return 0

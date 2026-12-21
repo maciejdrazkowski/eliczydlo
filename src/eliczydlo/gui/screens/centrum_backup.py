@@ -445,13 +445,14 @@ class EkranCentrumBackup(QWidget):
                 "backupem."
             )
 
-        if not stan.cele:
+        aktywne = [c for c in stan.cele if c.aktywny]
+        if not aktywne:
             self._kafel_wysylka.setText(
                 "Gotowość wysyłki do chmury: brak aktywnych celów backupu w "
                 "config.toml — kopia zostaje wyłącznie na tym dysku."
             )
         elif stan.crypt_gotowy:
-            nazwy = ", ".join(c.nazwa for c in stan.cele if c.aktywny)
+            nazwy = ", ".join(c.nazwa for c in aktywne)
             self._kafel_wysylka.setText(f"Gotowość wysyłki do chmury: gotowa ({nazwy}).")
         else:
             self._kafel_wysylka.setText(
@@ -464,7 +465,7 @@ class EkranCentrumBackup(QWidget):
         stan = self._stan_biezacy
         ma_zrzuty = stan is not None and bool(stan.zrzuty)
         wiersz_zaznaczony = self._zaznaczony_wiersz() is not None
-        ma_cele = stan is not None and bool(stan.cele)
+        ma_cele = stan is not None and any(c.aktywny for c in stan.cele)
         # UWAGA: `stan.crypt_gotowy` jest PRAWDZIWE, gdy `stan.cele` jest
         # PUSTE — `uslugi.backup.stan_kopii` liczy `wymaga_szyfrowania =
         # any` po pustej krotce, więc bez żadnego celu nie ma czego
