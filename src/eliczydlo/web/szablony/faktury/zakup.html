@@ -172,7 +172,7 @@
       <label for="r_nip">NIP sprzedawcy (10 cyfr)</label>
       <input type="text" id="r_nip" name="nip" inputmode="numeric" required>
       {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
-      {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia_zakupu, "") }}
+      {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "") }}
       <label for="r_proporcja">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
       <input type="text" id="r_proporcja" name="proporcja" inputmode="decimal" placeholder="np. 50">
       {{ wybor_segmentow("srodek_trwaly", "Środek trwały", tak_nie, "nie") }}

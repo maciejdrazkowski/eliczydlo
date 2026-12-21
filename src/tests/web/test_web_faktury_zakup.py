@@ -15,6 +15,7 @@ powstaje z terminem, którego nikt nie podał); po cofnięciu zielono.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -30,7 +31,7 @@ from eliczydlo.ksiegi import osoba
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.web import dane_testowe
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -977,3 +978,45 @@ def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
     assert polecenia.pobierz_propozycje_regul_zakupu(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy()
     ) == ()
+
+
+# --- prawo do odliczenia na formularzach (werdykt G-F01-1) -----------------
+
+
+@JDG
+def test_szczegoly_domyslnie_z_przepisu_a_zwolniony_dostaje_brak(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Formularz księgowania nie podsuwa `pelne`: domyślnie zaznaczone jest „z przepisu”.
+    Zwolniony, który wysyła formularz bez zmian, księguje `brak` (art. 88 ust. 4 ustawy o VAT
+    oraz art. 86 ust. 1), a nie jawne `pelne` od strony formularza."""
+    oznacz_profil_vat(baza_ksiegowa, status_vat="zwolniony")
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+
+    tekst = klient.get("/faktury-zakup/1?rok=2026").text
+    zaznaczone = re.findall(r'name="odliczenie" value="([^"]*)" checked', tekst)
+    assert zaznaczone == [""]
+
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie=zaznaczone[0])
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersz(
+        ustawienia, "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1"
+    ) == ("brak",)
+
+
+@JDG
+def test_formularz_reguly_pokazuje_trzy_kody_i_nic_nie_zaznacza(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Ręczna reguła na liście ma wybór z kodami, które przyjmuje `dodaj_regule` (pelne, czesciowe,
+    brak), bez pustej opcji i bez zaznaczenia: wybiera właściciel, a pusty wybór to odmowa 400."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    tekst = klient.get("/faktury-zakup?rok=2026").text
+    assert 'name="odliczenie" value="pelne" required>' in tekst
+    assert 'name="odliczenie" value="czesciowe" required>' in tekst
+    assert 'name="odliczenie" value="brak" required>' in tekst
+    assert 'name="odliczenie" value="" required>' not in tekst
+    assert not re.search(r'name="odliczenie" value="[^"]*" checked', tekst)
