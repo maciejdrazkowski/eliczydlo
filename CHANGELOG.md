@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Wysyłka kopii (`backup wyslij`, `backup pliki`, okno i strona) odmawia, gdy aktywny cel nie wymaga szyfrowania albo jego `sciezka` nie zaczyna się od nazwy `rclone_remote_crypt`. Wcześniej sprawdzano tylko, czy remote crypt istnieje, więc cel wskazujący inny remote dostawał kopię niezaszyfrowaną. Odmowa pada przed każdym wywołaniem rclone, dla wszystkich aktywnych celów naraz. Status kopii pokazuje tę samą blokadę. Domyślny `config.toml` przechodzi kontrolę bez zmian.
 - Część E PIT-4R (pola P_171–P_182) jest równa wierszowi 12 w każdym miesiącu, czyli zaliczkom pomniejszonym o wynagrodzenie płatnika. Wcześniej część E równała się samym zaliczkom, więc wynagrodzenie płatnika nie było odjęte od podatku do wpłaty. Zeznanie już złożone nie zmienia się samo; wydruk kontrolny i XML za rok pokazują nową wartość.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
