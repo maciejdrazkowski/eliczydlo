@@ -7,8 +7,9 @@ Wartości oczekiwane liczone ręcznie:
 - dodatkowe zobowiązanie z art. 108a ust. 7 dla płatności od 1.01.2027: 30 % × 4 600,00 zł = 1 380,00 zł;
 - faktura 12 000,00 zł brutto (poniżej progu): brak obowiązku MPP, więc brak pozycji;
 - koszt z art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT dotyczy tylko faktury wystawionej
-  przed 1.01.2027 (DU/2026/1371 art. 3 ust. 2); w tej części wyłącza kwotę podatku z faktury,
-  ograniczoną kwotą zapłaty.
+  przed 1.01.2027 (DU/2026/1371 art. 3 ust. 2); wyłącza część kosztu zaksięgowanego z faktury
+  (KPiR, kolumny 12-15) w stosunku zapłaty z pominięciem MPP do brutto, najwyżej 100 %.
+  Bez wpisu w KPiR program nie podaje kwoty.
 P_18A czyta się z dokumentu XML, więc każdy test zapisuje minimalny dokument FA(3) w katalogu tymczasowym.
 """
 
@@ -24,7 +25,11 @@ import pytest
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 
 _NIP = "1112223344"
@@ -35,9 +40,27 @@ _NAMESPACE = "http://crd.gov.pl/wzor/2025/06/25/13775/"
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
     _rachunek_wlasny(polaczenie, "PL0", "PLN")
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
     yield polaczenie
     polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
 
 
 def _xml(tmp_path: Path, nazwa: str, p18a: str | None) -> str:
@@ -89,6 +112,19 @@ def _rozstrzygnij(conn, pozycja_id: int, faktura_id: int, zaplata_mpp: bool | No
     )
 
 
+def _ksieguj(conn: sqlite3.Connection, cfg: Konfiguracja, faktura_id: int, *, odliczenie: str) -> None:
+    """Księguje zakup w KPiR za grudzień 2026 (ta sama ścieżka co `kpir zaksieguj`)."""
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-12",
+        kolumna_kosztu="13",
+        odliczenie=odliczenie,
+    )
+
+
 def _znacznik(conn, pozycja_id: int) -> int | None:
     return conn.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]
 
@@ -108,18 +144,22 @@ def test_zwykly_przelew_zal15_powyzej_progu_daje_sankcje_1380_i_koszt_nie_wraca_
     assert "1380,00" in pozycje[0].zdanie
 
 
-def test_zwykly_przelew_faktura_sprzed_2027_dodaje_koszt_w_miesiacu_zaplaty(conn, tmp_path):
-    """Faktura z 20.12.2026 opłacona 5.01.2027 zwykłym przelewem: dawne brzmienie art. 22p ust. 1
-    pkt 3 i art. 15d ust. 1 pkt 3 wyłącza koszt w kwocie podatku z faktury (4 600,00 zł) i koryguje
-    go w miesiącu zapłaty, czyli 01.2027."""
+def test_zwykly_przelew_faktura_sprzed_2027_dodaje_koszt_w_miesiacu_zaplaty(conn, cfg, tmp_path):
+    """Faktura z 20.12.2026 opłacona 5.01.2027 zwykłym przelewem, księgowana z odliczeniem pełnym:
+    KPiR ma netto 20 000,00 zł (VAT odliczony nie jest kosztem). Zapłata 24 600,00 zł poza MPP wyłącza
+    całe 20 000,00 zł kosztu i korekta idzie w miesiącu zapłaty, czyli 01.2027. Stara formuła podawała kwotę podatku
+    (4 600,00 zł) i była błędna."""
     faktura = _zakup(conn, tmp_path, numer="FZ-2", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     pozycja = _platnosc(conn, data="2027-01-05")
     _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
 
     koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
 
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
-    assert "4600,00" in koszt[0].zdanie
+    assert "20000,00" in koszt[0].tytul
+    assert "20000,00" in koszt[0].zdanie
+    assert "4600,00" not in koszt[0].zdanie
     assert "01.2027" in koszt[0].zdanie
 
 
@@ -134,6 +174,52 @@ def test_platnosc_w_grudniu_2026_nie_ma_sankcji_ale_koszt_tak(conn, tmp_path):
 
     assert [p.identyfikator for p in pozycje] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert "12.2026" in pozycje[0].zdanie
+
+
+def test_koszt_czesciowej_zaplaty_liczy_czesc_kosztu_zaksiegowanego(conn, cfg, tmp_path):
+    """Czynny z pełnym odliczeniem: KPiR ma netto 20 000,00 zł, brutto 24 600,00 zł. Zapłata
+    12 300,00 zł poza MPP to połowa brutto, więc wyłącza połowę kosztu: 10 000,00 zł.
+    Stara formuła min(VAT, zapłata) dałaby 4 600,00 zł i ta asercja ją odrzuca."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-6", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "10000,00" in koszt[0].tytul
+    assert "10000,00" in koszt[0].zdanie
+    assert "4600,00" not in koszt[0].tytul
+    assert "4600,00" not in koszt[0].zdanie
+
+
+def test_nieczynny_bez_odliczenia_koszt_to_caly_brutto(conn, cfg, tmp_path):
+    """Nieczynny: KPiR ma cały brutto 24 600,00 zł (VAT nieodliczony idzie do kosztu). Zapłata
+    24 600,00 zł poza MPP wyłącza całość: 24 600,00 zł."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-7", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="brak")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "24600,00" in koszt[0].tytul
+    assert "24600,00" in koszt[0].zdanie
+
+
+def test_koszt_bez_wpisu_w_kpir_daje_pozycje_bez_kwoty(conn, tmp_path):
+    """Faktura nieksięgowana w KPiR: program nie zna kosztu, więc pozycja jest bez kwoty."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-8", data="2026-12-20")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert koszt[0].tytul.endswith("koszt do zmniejszenia")
+    assert "nie podaje kwoty" in koszt[0].zdanie
 
 
 def test_zaplata_w_mpp_nie_daje_pozycji(conn, tmp_path):

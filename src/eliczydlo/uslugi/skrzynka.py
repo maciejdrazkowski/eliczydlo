@@ -2469,6 +2469,19 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 # --- źródło 8: zapłata za fakturę zakupu poza MPP -------------------------
 
 
+def _koszt_zaksiegowany_z_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
+    """Koszt, który KPiR zaksięgował z faktury zakupu: suma kolumn 12–15 wszystkich wpisów
+    (także korekt kosztu). Brak wpisu daje None, bo wtedy program nie zna kosztu i nie podaje kwoty."""
+    wiersze = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    if not wiersze:
+        return None
+    return sum((Decimal(kwota or "0") for wiersz in wiersze for kwota in wiersz), Decimal("0"))
+
+
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
@@ -2479,7 +2492,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     pozycje: list[PozycjaSkrzynki] = []
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
-        "f.brutto, f.sciezka_xml FROM wyciag_pozycja AS p "
+        "f.brutto, f.sciezka_xml, f.id AS faktura_id FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
         "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
     ).fetchall()
@@ -2523,27 +2536,54 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             rejestr_regul.obowiazuje_klucz(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia)
             and rejestr_regul.wartosc(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia) == 1
         ):
-            koszt = min(vat, zaplata)
+            koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
+            if koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0:
+                continue
+            miesiac = f"{platnosc.month:02d}.{platnosc.year}"
+            brutto = Decimal(wiersz["brutto"])
+            if koszt_zaksiegowany is None:
+                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
+                opis_kwoty = (
+                    "Program nie zna kosztu zaksięgowanego z tej faktury (brak wpisu w KPiR), "
+                    "więc nie podaje kwoty korekty."
+                )
+                naprawa_koszt = (
+                    f"Zmniejsz koszt zaksięgowany z tej faktury o część zapłaconą poza MPP w miesiącu {miesiac}. "
+                    "Program tej korekty nie księguje sam."
+                )
+            else:
+                czesc = koszt_zaksiegowany * min(zaplata, brutto) / brutto
+                tytul_koszt = (
+                    f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia o {formatuj_kwote(czesc)} zł"
+                )
+                opis_kwoty = (
+                    f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
+                    f"a zapłata poza MPP to {formatuj_kwote(min(zaplata, brutto))} zł z "
+                    f"{formatuj_kwote(brutto)} zł brutto, więc wyłączona część kosztu to "
+                    f"{formatuj_kwote(czesc)} zł."
+                )
+                naprawa_koszt = (
+                    f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(czesc)} zł w miesiącu {miesiac}. "
+                    "Program tej korekty nie księguje sam."
+                )
+            zdanie_koszt = (
+                f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów część kosztu "
+                "zaksięgowanego z tej faktury (art. 22p ust. 1 pkt 3 ustawy o PIT albo art. 15d ust. 1 pkt 3 "
+                "ustawy o CIT), w tej części, w jakiej płatność została dokonana z pominięciem MPP. "
+                f"{opis_kwoty} Korekta idzie w miesiącu zapłaty {miesiac}."
+            )
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"zaplata-poza-mpp-koszt:{wiersz['id']}",
                     kategoria="Do decyzji",
                     waga="Średni",
-                    tytul=f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia",
-                    zdanie=(
-                        f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów "
-                        f"{formatuj_kwote(koszt)} zł, czyli część z kwoty podatku (art. 22p ust. 1 pkt 3 ustawy "
-                        "o PIT albo art. 15d ust. 1 pkt 3 ustawy o CIT). Korekta idzie w miesiącu zapłaty "
-                        f"{platnosc.month:02d}.{platnosc.year}."
-                    ),
+                    tytul=tytul_koszt,
+                    zdanie=zdanie_koszt,
                     termin=None,
                     termin_tekst="",
                     zrodlo="Bank",
                     cel_nawigacji="Bank",
-                    naprawa=(
-                        f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(koszt)} zł w miesiącu "
-                        f"{platnosc.month:02d}.{platnosc.year}. Program tej korekty nie księguje sam."
-                    ),
+                    naprawa=naprawa_koszt,
                 )
             )
     return tuple(pozycje)
