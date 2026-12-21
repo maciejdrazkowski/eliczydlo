@@ -18,6 +18,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk.podglad import PodgladJPK
 from eliczydlo.podatki import rachunek_vat as pr
 from eliczydlo.uslugi import rachunek_vat as ur
 from eliczydlo.uslugi import skrzynka
@@ -248,6 +249,87 @@ def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(con
     assert ur.brak_wlasnego_rachunku(conn) is False
     wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
     assert not [p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}"]
+
+
+# --- art. 108c ust. 2: wynik progu 95 % przy zwrocie na rachunek VAT ------------------------
+
+
+def _udzial(naliczony: str, z_mpp: str, procent: str | None, spelniony: bool | None) -> ur.UdzialMpp:
+    return ur.UdzialMpp(
+        okres="2027-01",
+        naliczony=Decimal(naliczony),
+        z_mpp=Decimal(z_mpp),
+        procent=None if procent is None else Decimal(procent),
+        spelniony=spelniony,
+    )
+
+
+def test_opis_udzialu_108c_ponizej_progu_wylacza_56b_za_okres():
+    # 949 zł z MPP przy 1000 zł naliczonego: 94,90 % < 95 %, więc wyłączenie z art. 56b OP nie działa.
+    tekst = ur.opis_udzialu_108c(_udzial("1000", "949", "94.90", False))
+    assert "94,90 %" in tekst
+    assert "próg 95 % nie spełniony" in tekst
+    assert "nie działa za ten okres" in tekst
+
+
+def test_opis_udzialu_108c_na_granicy_95_procent_spelnia_prog():
+    # 950 zł z MPP przy 1000 zł naliczonego: dokładnie 95,00 %, a art. 108c ust. 2 wymaga co najmniej 95 %.
+    tekst = ur.opis_udzialu_108c(_udzial("1000", "950", "95.00", True))
+    assert "95,00 %" in tekst
+    assert "próg 95 % spełniony" in tekst
+    assert "nie działa" not in tekst
+
+
+def test_opis_udzialu_108c_bez_naliczonego_i_bez_danych_okresu():
+    assert "bez podatku naliczonego" in ur.opis_udzialu_108c(_udzial("0", "0", None, None))
+    assert "nie da się policzyć" in ur.opis_udzialu_108c(None)
+
+
+def test_podglad_jpk_niesie_udzial_tylko_gdy_jest_zwrot_na_rachunek_vat():
+    pusty = dict(
+        naglowek=(),
+        podmiot=(),
+        deklaracja=(),
+        sumy_kontrolne=(),
+        sumy_k=(),
+        liczba_wierszy_sprzedazy=0,
+        liczba_wierszy_zakupow=0,
+        liczba_fp=0,
+        suma_netto_sprzedazy=Decimal("0"),
+        suma_netto_zakupu=Decimal("0"),
+        rozbieznosci=(),
+    )
+    zwykly = PodgladJPK(**pusty)
+    assert "Zwrot na rachunek VAT" not in zwykly.tekst()
+    ze_zwrotem = PodgladJPK(
+        **pusty,
+        udzial_108c=ur.opis_udzialu_108c(_udzial("1000", "949", "94.90", False)),
+    )
+    assert any(w.startswith("Zwrot na rachunek VAT (art. 108c ust. 2)") for w in ze_zwrotem.tekst().splitlines())
+
+
+def test_zwrot_na_rachunek_vat_ponizej_95_procent_daje_pozycje_skrzynki(conn, monkeypatch):
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia, zwrot_termin) "
+        "VALUES ('2027-01', 'JPK_V7M_2027-01.xml', '0', '0', '1000', '0', '1000', '0', 'vat-25')"
+    )
+    conn.commit()
+    monkeypatch.setattr(ur, "udzial_mpp_okresu", lambda _conn, _okres: _udzial("1000", "949", "94.90", False))
+    zwrot = [
+        p
+        for p in skrzynka._pozycje_rachunku_vat(conn, date(2027, 1, 10))
+        if p.identyfikator == "rachunek-vat-zwrot-108c:2027-01"
+    ]
+    assert len(zwrot) == 1
+    assert "94,90 %" in zwrot[0].zdanie
+    assert zwrot[0].waga == "Średni"
+
+    monkeypatch.setattr(ur, "udzial_mpp_okresu", lambda _conn, _okres: _udzial("1000", "950", "95.00", True))
+    assert not [
+        p for p in skrzynka._pozycje_rachunku_vat(conn, date(2027, 1, 10))
+        if p.identyfikator == "rachunek-vat-zwrot-108c:2027-01"
+    ]
 
 
 # --- klient CLI: `podatki rachunek-vat` idzie przez te same usługi ----------------------------

@@ -2579,7 +2579,7 @@ def _pozycje_rachunku_vat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozy
         if int(okres[:4]) < dzisiaj.year - 1:
             continue
         udzial = uslugi_rachunek_vat.udzial_mpp_okresu(conn, okres)
-        if udzial is None or udzial.spelniony is not False:
+        if udzial is None or udzial.procent is None or udzial.spelniony is not False:
             continue
         pozycje.append(
             PozycjaSkrzynki(
@@ -2588,7 +2588,7 @@ def _pozycje_rachunku_vat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozy
                 waga="Średni",
                 tytul=f"Zwrot na rachunek VAT za {okres}: udział MPP poniżej 95 %",
                 zdanie=(
-                    f"Zapłaty MPP to {udzial.procent} % podatku naliczonego za {okres} (próg 95 %, art. 108c "
+                    f"Zapłaty MPP to {uslugi_rachunek_vat.procent_tekst(udzial.procent)} % podatku naliczonego za {okres} (próg 95 %, art. 108c "
                     "ust. 2 ustawy o VAT). Bez progu zaległość z tego okresu nie korzysta z wyłączenia "
                     "art. 56b Ordynacji podatkowej."
                 ),

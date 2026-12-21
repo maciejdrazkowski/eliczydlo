@@ -33,7 +33,9 @@ __all__ = [
     "dodaj_obnizenie",
     "dodaj_wniosek",
     "obnizenia",
+    "opis_udzialu_108c",
     "otwarte_wnioski",
+    "procent_tekst",
     "wnioski",
     "zapisz_postanowienie",
 ]
@@ -354,6 +356,28 @@ def okresy_ze_zwrotem_na_rachunek_vat(conn: sqlite3.Connection) -> tuple[str, ..
         "SELECT okres FROM jpk_v7m_deklaracja WHERE zwrot_termin = 'vat-25' ORDER BY okres"
     ).fetchall()
     return tuple(w[0] for w in wiersze)
+
+
+def procent_tekst(procent: Decimal) -> str:
+    """Procent z dwoma miejscami po przecinku, jak w polskim zapisie (94,90)."""
+    return str(procent).replace(".", ",")
+
+
+def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
+    """Zdanie do podglądu JPK_V7M przy zwrocie na rachunek VAT (art. 108c ust. 2): udział zapłat MPP w podatku
+    naliczonym i wynik progu 95 %. Liczby z tej samej usługi co skrzynka, więc okno, strona i CLI pokazują to samo."""
+    prefiks = "Zwrot na rachunek VAT (art. 108c ust. 2)"
+    if udzial is None:
+        return f"{prefiks}: z danych okresu nie da się policzyć udziału zapłat MPP."
+    if udzial.procent is None:
+        return f"{prefiks}: okres bez podatku naliczonego, próg 95 % nie ma zastosowania."
+    procent = procent_tekst(udzial.procent)
+    naliczony = formatuj_kwote(udzial.naliczony)
+    if udzial.spelniony is True:
+        wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"
+    else:
+        wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"
+    return f"{prefiks}: zapłaty MPP to {procent} % podatku naliczonego ({naliczony} zł), {wynik}."
 
 
 def brak_wlasnego_rachunku(conn: sqlite3.Connection) -> bool:

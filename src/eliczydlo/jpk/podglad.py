@@ -241,6 +241,9 @@ class PodgladJPK:
     suma_netto_zakupu: Decimal
     #: Zdania o rozbieżnościach; pusta krotka znaczy zgodność.
     rozbieznosci: tuple[str, ...]
+    #: Zdanie o udziale zapłat MPP przy zwrocie na rachunek VAT (art. 108c ust. 2). Wylicza je usługa
+    #: z bazy, nie plik, więc `None` także tam, gdzie podgląd idzie z samych bajtów.
+    udzial_108c: str | None = None
 
     @property
     def zgodne(self) -> bool:
@@ -268,6 +271,8 @@ class PodgladJPK:
                 "kwartału zawiera tylko ewidencję; deklaracja kwartalna pójdzie "
                 "w pliku za ostatni miesiąc kwartału (art. 99 ust. 2 ustawy o VAT)."
             )
+        if self.udzial_108c:
+            wiersze.append(self.udzial_108c)
         wiersze.append("Sumy kontrolne ewidencji:")
         wiersze.extend(
             f"  {s.nazwa}: w pliku {s.w_pliku}, wyliczono {s.wyliczono}"

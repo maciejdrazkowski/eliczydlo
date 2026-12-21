@@ -39,6 +39,7 @@ from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
@@ -1026,7 +1027,13 @@ def podglad_v7m_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podg
             f"(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
-    return podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+    podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+    if okres not in uslugi_rachunek_vat.okresy_ze_zwrotem_na_rachunek_vat(conn):
+        return podglad
+    # Przy zwrocie na rachunek VAT od progu 95 % z art. 108c ust. 2 zależy wyłączenie z art. 56b OP
+    # za ten okres, więc wynik idzie do podglądu razem z plikiem.
+    udzial = uslugi_rachunek_vat.udzial_mpp_okresu(conn, okres)
+    return replace(podglad, udzial_108c=uslugi_rachunek_vat.opis_udzialu_108c(udzial))
 
 
 def podglad_v7k_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:
