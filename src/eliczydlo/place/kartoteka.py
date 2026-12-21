@@ -131,13 +131,15 @@ class StopaWypadkowa:
     podstawa: str
 
 
-def kod_tytulu_dla(rodzaj: str, *, wynagradzany: bool) -> str | None:
-    """Kod tytułu, jaki niesie rodzaj umowy. `None` wyłącznie dla nieodpłatnego
-    powołania: taka osoba nie podlega składkom u tego płatnika."""
+def kod_tytulu_dla(rodzaj: str, *, wynagradzany: bool, oswiadczenie: str | None = None) -> str | None:
+    """Kod tytułu, jaki niesie rodzaj umowy. `None` dla nieodpłatnego powołania, dla umowy o dzieło
+    i dla zlecenia studenta do 26 lat: taka osoba nie podlega składkom u tego płatnika, więc nie ma tytułu."""
     if rodzaj == "umowa_o_prace":
         return KOD_UMOWY_O_PRACE
     if rodzaj == "umowa_zlecenia":
-        return KOD_ZLECENIA
+        # Student do 26 lat (art. 6 ust. 4 u.s.u.s.) nie podlega ubezpieczeniom z tytułu zlecenia, a zdrowotne
+        # z art. 66 ust. 1 pkt 1 lit. e u.ś.o.z. wymaga warunków do ubezpieczeń społecznych. Kod zostaje pusty.
+        return None if oswiadczenie == "student_do_26" else KOD_ZLECENIA
     if rodzaj == "powolanie":
         return KOD_POWOLANIA_Z_WYNAGRODZENIEM if wynagradzany else None
     if rodzaj == "umowa_o_dzielo":
@@ -159,8 +161,9 @@ def zakres_skladek_dla(
     Pracownik podlega wszystkim pięciu (chorobowe jest obowiązkowe). Zleceniobiorca
     bez oświadczenia ma cztery obowiązkowe: emerytalne, rentowe, wypadkowe (art. 12
     ust. 1 u.s.u.s.) i zdrowotne; chorobowe zależy od oświadczenia (art. 6 ust. 1 pkt 4
-    u.s.u.s.). Student do 26 lat (art. 6 ust. 4) zostaje bez emerytalnego i rentowego,
-    a przez art. 12 ust. 1 także bez wypadkowego; zdrowotne zostaje. Powołanie
+    u.s.u.s.). Student do 26 lat (art. 6 ust. 4) nie podlega emerytalnemu, rentowemu ani wypadkowemu
+    (art. 12 ust. 1), a zdrowotne przepada razem z nim, bo art. 66 ust. 1 pkt 1 lit. e ustawy o świadczeniach
+    wymaga warunków do ubezpieczeń społecznych: zakres pusty, bez kodu tytułu i bez zgłoszenia. Powołanie
     z wynagrodzeniem podlega tylko zdrowotnemu: art. 66 ust. 1 pkt 35a ustawy o świadczeniach
     opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461). Ustawa o systemie ubezpieczeń społecznych
     (t.j. Dz.U. 2026 poz. 1474) nie wymienia członka zarządu w art. 6 ust. 1 ani w art. 8."""
@@ -170,7 +173,9 @@ def zakres_skladek_dla(
         # Zbieg z etatem (art. 9 ust. 1a u.s.u.s.) zostawia zlecenie tylko przy zdrowotnej, o ile
         # podstawa z etatu za miesiąc nie jest niższa od minimalnego wynagrodzenia. Ten warunek
         # sprawdza się w każdej pozycji listy, a nie w zakresie umowy.
-        if oswiadczenie in ("student_do_26", "zbieg_z_etatem"):
+        if oswiadczenie == "student_do_26":
+            return ()
+        if oswiadczenie == "zbieg_z_etatem":
             return ("zdrowotne",)
         bazowy = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
         return (*bazowy, "chorobowe") if dobrowolne_chorobowe else bazowy

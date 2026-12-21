@@ -876,7 +876,7 @@ def _zbierz_osoby(
                     kod="zus.dra_rca_brak_umowy",
                 )
             if pozycja.kod_tytulu is None and umowa.kod_tytulu is None:
-                # Umowa o dzieło bez tytułu ubezpieczenia: jej pozycja jest tylko w PIT-4R i PIT-11, nie w DRA ani RCA.
+                # Umowa bez tytułu ubezpieczenia (dzieło, zlecenie studenta do 26 lat): jej pozycja jest tylko w PIT-4R i PIT-11, nie w DRA ani RCA.
                 continue
             if pozycja.kod_tytulu is None:
                 raise NieprawidloweDaneError(
@@ -1206,7 +1206,7 @@ def _dane_platnika(
         # wypłaty bez kodu tytułu, więc zbiór pusty znaczy: same wypłaty bez tytułu.
         raise NieprawidloweDaneError(
             f"Zatwierdzone listy z wypłatą w {okres} mają tylko wypłaty bez tytułu do ubezpieczeń "
-            "(umowa o dzieło: art. 6 ust. 1 ustawy o systemie ubezpieczeń społecznych jej nie wymienia), "
+            "(umowa o dzieło: art. 6 ust. 1, a zlecenie studenta do 26 lat: art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych), "
             "więc DRA z tych list nie powstaje.",
             kod="zus.dra_rca_bez_tytulu",
         )

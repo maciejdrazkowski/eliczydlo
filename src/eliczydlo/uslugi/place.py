@@ -324,13 +324,13 @@ def _sprawdz_pola_umowy(
             "Dobrowolne chorobowe dotyczy wyłącznie umowy zlecenia.", kod="place.zakres"
         )
 
-    oczekiwany_kod = kartoteka.kod_tytulu_dla(rodzaj, wynagradzany=wynagradzany)
+    oczekiwany_kod = kartoteka.kod_tytulu_dla(rodzaj, wynagradzany=wynagradzany, oswiadczenie=oswiadczenie)
     kod_zapisany: str | None
     if oczekiwany_kod is None:
         if kod_tytulu is not None and kod_tytulu.strip():
             raise NieprawidloweDaneError(
-                "Nieodpłatne powołanie nie ma kodu tytułu: taka osoba nie podlega "
-                "składkom u tego płatnika. Zostaw kod pusty.",
+                "Ta umowa nie ma kodu tytułu: nieodpłatne powołanie nie podlega składkom u tego płatnika, "
+                "a zlecenie studenta do 26 lat nie podlega ubezpieczeniom. Zostaw kod pusty.",
                 kod="place.kod",
             )
         kod_zapisany = None
@@ -399,8 +399,8 @@ def _sprawdz_oswiadczenie(
     oswiadczenie_data_tekst: str | None,
 ) -> date | None:
     """Oświadczenie o innym tytule. Bez oświadczenia zakres jest pełny. Student do 26 lat
-    wyłącza emerytalne, rentowe i wypadkowe tylko w całym okresie przed jego 26. urodzinami,
-    więc umowa bez daty końca albo sięgająca tych urodzin to odmowa, a nie zgadywanie."""
+    wyłącza wszystkie składki z tytułu zlecenia (bez kodu tytułu) tylko w całym okresie przed jego
+    26. urodzinami, więc umowa bez daty końca albo sięgająca tych urodzin to odmowa, a nie zgadywanie."""
     if oswiadczenie is None:
         if oswiadczenie_data_tekst is not None and oswiadczenie_data_tekst.strip():
             raise NieprawidloweDaneError(
@@ -1945,6 +1945,20 @@ def _licz_pozycje(
     # Znacznik FEP z kartoteki osoby (art. 36 ust. 1 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
     fep_aktywny = place_fep.aktywny_w_miesiacu(place_fep.odczytaj(conn, umowa.ubezpieczony_id), ostatni)
 
+    # Kolejna lista tej samej osoby w tym samym miesiącu wypłaty dostaje sumy wcześniejszych pozycji: KUP stały,
+    # pomniejszenie z art. 31b i podstawę oraz składkę FP. Pozycje sprzed migracji 0268 nie mają zapisanego KUP ani
+    # pomniejszenia, więc ich wykorzystania nie da się odtworzyć: program zatrzymuje się, zamiast zgadywać.
+    suma_miesiaca = lista_plac.sumy_miesiaca_osoby(
+        conn, umowa.ubezpieczony_id, miesiac=data_wyplaty.strftime("%Y-%m")
+    )
+    if suma_miesiaca.legacy:
+        raise NieprawidloweDaneError(
+            f"Osoba ma pozycje z wypłatami w {data_wyplaty:%Y-%m} sprzed migracji 0268, bez zapisanego KUP "
+            "i pomniejszenia z art. 31b. Program nie zgaduje, ile z nich już wykorzystano, więc nowej listy "
+            "za ten miesiąc nie policzy. Rozlicz ten miesiąc poza programem albo zgłoś to właścicielowi.",
+            kod="place.miesiac",
+        )
+
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
         return obliczenia.wylicz(
             brutto=przychod,
@@ -1973,6 +1987,10 @@ def _licz_pozycje(
             minimum_za_okres=minimum,
             fep_aktywny=fep_aktywny,
             art_41=umowa.rodzaj != "umowa_o_prace",
+            kup_staly_przed=suma_miesiaca.kup_staly,
+            pomniejszenie_przed=suma_miesiaca.pomniejszenie_pit2,
+            fp_podstawa_przed=suma_miesiaca.podstawa,
+            fp_przed=suma_miesiaca.fp_fs,
         )
 
     wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
@@ -2188,7 +2206,7 @@ def dodaj_pozycje_listy_plac(
         samochod_odplatnosc=samochod_odplatnosc,
         ppk_przychod=ppk_przychod,
     )
-    kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
+    kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -3516,11 +3534,15 @@ def _sprawdz_nieobecnosci_przed_zatwierdzeniem(
 
 
 def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
-    """Umowa o dzieło nie ma tytułu ubezpieczenia (art. 6 ust. 1 u.s.u.s. jej nie wymienia). Art. 8 ust. 2a
-    robi wyjątek dla dzieła z własnym pracodawcą: kartoteka odmawia go przy zapisie, gdy osoba ma u tego
+    """Umowa bez kodu tytułu, bo nie ma tytułu ubezpieczenia: umowa o dzieło (art. 6 ust. 1 u.s.u.s. jej nie
+    wymienia) i zlecenie studenta do 26 lat (art. 6 ust. 4 u.s.u.s.: bez emerytalnego, rentowego i wypadkowego,
+    a zdrowotne tylko przy spełnionych warunkach z art. 66 ust. 1 pkt 1 lit. e ustawy o świadczeniach).
+    Art. 8 ust. 2a robi wyjątek dla dzieła z własnym pracodawcą: kartoteka odmawia go przy zapisie, gdy osoba ma u tego
     płatnika umowę o pracę, a lista odmawia, gdy wykonawca wskazał własnego pracodawcę
-    (`dzielo_na_rzecz_pracodawcy`). Jej pozycja idzie do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny
+    (`dzielo_na_rzecz_pracodawcy`). Ich pozycje idą do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny
     rodzaj bez kodu to odmowa."""
+    if umowa.rodzaj == "umowa_zlecenia":
+        return umowa.oswiadczenie == "student_do_26"
     return umowa.rodzaj == "umowa_o_dzielo"
 
 

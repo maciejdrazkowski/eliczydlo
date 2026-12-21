@@ -66,6 +66,10 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "ppk_przychod",
 )
 
+#: Kwoty pozycji zapisywane przy pozycji dla kolejnych list tej samej osoby w miesiącu wypłaty (`sumy_miesiaca_osoby`).
+#: Nie są w `KWOTY_POZYCJI`: pozycje sprzed migracji 0268 mają je puste (NULL), a odczyt kwot zamienia każdą na `Decimal`.
+KWOTY_MIESIECZNE: tuple[str, ...] = ("kup_staly", "pomniejszenie_pit2")
+
 _KOLUMNY_POZYCJI = (
     "id",
     "lista_plac_id",
@@ -239,9 +243,10 @@ def wstaw_pozycje(
     `godziny` to wejście pozycji, zapisane z dwoma miejscami po przecinku.
     Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
     kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”."""
-    kolumny = ", ".join(KWOTY_POZYCJI)
-    placeholdery = ", ".join("?" for _ in KWOTY_POZYCJI)
-    wartosci = [str(kwoty[nazwa]) for nazwa in KWOTY_POZYCJI]
+    nazwy = (*KWOTY_POZYCJI, *KWOTY_MIESIECZNE)
+    kolumny = ", ".join(nazwy)
+    placeholdery = ", ".join("?" for _ in nazwy)
+    wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
         f"data_rachunku, godziny, dni_przepracowane) VALUES (?, ?, {placeholdery}, ?, ?, ?)",
@@ -369,6 +374,37 @@ def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int,
     ).fetchall()
     # Suma w Pythonie z Decimal, jak w `suma_roku_wyplaty_osoby`: SUM() w SQLite gubi grosze.
     return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
+@dataclass(frozen=True)
+class SumyMiesiacaOsoby:
+    """Suma pozycji jednej osoby za miesiąc wypłaty we WSZYSTKICH listach tego miesiąca, roboczych i zatwierdzonych:
+    druga lista w miesiącu musi widzieć KUP i pomniejszenie, które zużyła pierwsza. `legacy` to pozycje sprzed
+    migracji 0268 bez zapisanego KUP albo pomniejszenia: ile z nich wykorzystano, nie da się odtworzyć."""
+
+    podstawa: Decimal
+    fp_fs: Decimal
+    kup_staly: Decimal
+    pomniejszenie_pit2: Decimal
+    legacy: bool
+
+
+def sumy_miesiaca_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, miesiac: str) -> SumyMiesiacaOsoby:
+    """Sumy pozycji osoby z wypłatami w `miesiac` (RRRR-MM). Ten sam klucz miesiąca co DRA (`_listy_dra`): miesiąc wypłaty."""
+    wiersze = conn.execute(
+        "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2 "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ?",
+        (miesiac, ubezpieczony_id),
+    ).fetchall()
+    return SumyMiesiacaOsoby(
+        podstawa=sum((Decimal(w[0]) for w in wiersze), Decimal(0)),
+        fp_fs=sum((Decimal(w[1]) for w in wiersze), Decimal(0)),
+        kup_staly=sum((Decimal(w[2]) for w in wiersze if w[2] is not None), Decimal(0)),
+        pomniejszenie_pit2=sum((Decimal(w[3]) for w in wiersze if w[3] is not None), Decimal(0)),
+        legacy=any(w[2] is None or w[3] is None for w in wiersze),
+    )
 
 
 def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:

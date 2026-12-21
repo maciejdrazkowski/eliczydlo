@@ -317,7 +317,7 @@ def test_korekta_okresu_w_dra_to_odmowa(klient, konto, csrf_sesji, ustawienia):
     assert liczba_dziennika(ustawienia, "stopa_wypadkowa_skorygowana") == 0
 
 
-def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienniku(
+def test_student_do_26_z_oswiadczeniem_bez_kodu_i_zakresu_bez_pesel_w_dzienniku(
     klient, konto, csrf_sesji, ustawienia
 ):
     odp = _umowa(
@@ -325,7 +325,7 @@ def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienni
         csrf_sesji,
         pesel=PESEL_STUDENTKA,
         rodzaj="umowa_zlecenia",
-        kod_tytulu="041100",
+        kod_tytulu="brak",
         kup="procent20",
         obowiazuje_od="2026-01-01",
         obowiazuje_do="2026-06-30",
@@ -333,7 +333,9 @@ def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienni
         oswiadczenie_data="2026-01-01",
     )
     assert "Zapisano umowę" in odp.text, odp.text
-    assert wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_umowy") == [("zdrowotne",)]
+    # Student do 26 lat na zleceniu: bez kodu tytułu i bez składek, zdrowotne też.
+    assert wiersze(ustawienia, "SELECT kod_tytulu FROM umowa_placowa") == [(None,)]
+    assert wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_umowy") == []
     # PESEL studentki (ten, który poszedł do formularza) nie wraca ani na stronę, ani do dziennika.
     assert PESEL_STUDENTKA not in odp.text
     assert PESEL_STUDENTKA not in str(wiersze(ustawienia, "SELECT * FROM dziennik_zdarzen"))

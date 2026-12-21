@@ -372,9 +372,8 @@ def test_kup_dla_powolania_listuje_usluga():
 
 
 def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
-    # Zlecenie bez obowiązku E/R (studentka do 26 lat, art. 6 ust. 4 i art. 12
-    # ust. 1 u.s.u.s., t.j. Dz.U. 2026 poz. 1474): podstawa E/R nie istnieje,
-    # więc FGŚP = 0,00 mimo dodatniego brutto. Podstawa FGŚP są wypłaty
+    # Zlecenie studentki do 26 lat (art. 6 ust. 4 u.s.u.s., t.j. Dz.U. 2026 poz. 1474) nie podlega ubezpieczeniom,
+    # więc nie ma kodu tytułu, zdrowotnej (zakres pusty) ani podstawy E/R: FGŚP = 0,00 mimo dodatniego brutto. Podstawa FGŚP są wypłaty
     # będące podstawą E/R — art. 29 ust. 1 ustawy o ochronie roszczeń
     # pracowniczych (t.j. Dz.U. 2026 poz. 186), a
     # „pracownikiem" tej ustawy jest osoba z zlecenia tylko jeżeli podlega
@@ -384,7 +383,7 @@ def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
-        od="2026-10-01", do="2031-06-14", kup="procent20",
+        od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
         oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
     )
     _stopa(cfg, conn, kontekst)
@@ -396,7 +395,121 @@ def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     kwoty = _kwoty(conn, pozycja_id)
     assert kwoty["podstawa_spoeczna"] == "0.00"
     assert (kwoty["fp_fs"], kwoty["fgsp"]) == ("0.00", "0.00")
-    assert kwoty["zdrowotna"] == "135.00"
+    assert kwoty["zdrowotna"] == "0.00"
+    assert kwoty["kod_tytulu"] is None
+
+
+def test_druga_lista_tego_samego_miesiaca_nie_powtarza_kup(tmp_path, conn, kontekst):
+    # Ta sama umowa o pracę w dwóch listach jednego miesiąca wypłaty (pensja, potem premia). Ręcznie:
+    # pensja 6000: składki 585,60 + 90,00 + 147,00 = 822,60; KUP 250; podstawa PIT 6000 − 822,60 − 250 = 4927,40 → 4927.
+    # premia 2000 w drugiej liście: KUP 0 (miesięczny KUP wziął już pensja), składki 195,20 + 30,00 + 49,00 = 274,20,
+    # podstawa PIT 2000 − 274,20 = 1725,80 → 1726, zaliczka 12 % = 207,12 → 207.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    pensja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11a/2026"),
+        umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    premia = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
+        umowa_id=umowa_id, brutto_tekst="2000",
+    )
+    kwoty_pensji = _kwoty(conn, pensja)
+    kwoty_premii = _kwoty(conn, premia)
+    assert Decimal(kwoty_pensji["kup"]) == Decimal("250")
+    assert Decimal(kwoty_premii["kup"]) == Decimal("0")
+    assert Decimal(kwoty_premii["zaliczka"]) == Decimal("207")
+    kup_staly = dict(conn.execute(
+        "SELECT id, kup_staly FROM pozycja_listy_plac WHERE id IN (?, ?)", (pensja, premia)
+    ).fetchall())
+    assert Decimal(kup_staly[pensja]) == Decimal("250")
+    assert Decimal(kup_staly[premia]) == Decimal("0")
+
+
+def test_pomniejszenie_art_31b_raz_w_miesiacu_przy_dwoch_listach(tmp_path, conn, kontekst):
+    # PIT-2 jednego płatnika: pomniejszenie 3600 / 12 = 300 zł miesięcznie (art. 31b ust. 1 ustawy o PIT). Pensja 6000
+    # ma zaliczkę 591 zł (12 % z 4927) i zużywa 300 zł: zaliczka 291. Premia 2000 w drugiej liście nie dostaje
+    # już pomniejszenia (300 − 300 = 0): zaliczka 207. Razem za miesiąc 498 zł = 591 + 207 − 300, nie 498 + 300.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pit2=True)
+    _stopa(cfg, conn, kontekst)
+    pensja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11a/2026"),
+        umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    premia = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
+        umowa_id=umowa_id, brutto_tekst="2000",
+    )
+    pom = dict(conn.execute(
+        "SELECT id, pomniejszenie_pit2 FROM pozycja_listy_plac WHERE id IN (?, ?)", (pensja, premia)
+    ).fetchall())
+    assert Decimal(pom[pensja]) == Decimal("300")
+    assert Decimal(pom[premia]) == Decimal("0")
+    assert Decimal(_kwoty(conn, pensja)["zaliczka"]) == Decimal("291")
+    assert Decimal(_kwoty(conn, premia)["zaliczka"]) == Decimal("207")
+
+
+def test_fp_od_sumy_miesiaca_dolicza_tylko_przyrost(tmp_path, conn, kontekst):
+    # Minimalne wynagrodzenie 2026: 4806 zł; FP 1,00 % + FS 1,45 % = 2,45 %. Pensja 4806: 4806 × 2,45 % = 117,747 → 117,75.
+    # Premia 1000 osobno jest poniżej progu i nie dawałaby FP wcale. W tym miesiącu suma 5806 × 2,45 % = 142,247 → 142,25,
+    # minus 117,75 już naliczone: 24,50 zł (1000 × 2,45 %).
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    pensja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11a/2026"),
+        umowa_id=umowa_id, brutto_tekst="4806",
+    )
+    premia = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11b/2026"),
+        umowa_id=umowa_id, brutto_tekst="1000",
+    )
+    assert _kwoty(conn, pensja)["fp_fs"] == "117.75"
+    assert _kwoty(conn, premia)["fp_fs"] == "24.50"
+
+
+def test_inny_miesiac_wyplaty_nie_dostaje_sum_poprzedniego(tmp_path, conn, kontekst):
+    # Ta sama umowa, ale druga lista ma wypłatę w styczniu następnego roku: to inny miesiąc wypłaty, więc KUP
+    # idzie w całości (250 zł), jak w pierwszej liście. Sumy liczą się tylko w obrębie miesiąca wypłaty.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11a/2026"),
+        umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    pozniej = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst,
+        lista_id=_lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2027-01-10", numer="11c/2026"),
+        umowa_id=umowa_id, brutto_tekst="2000",
+    )
+    assert Decimal(_kwoty(conn, pozniej)["kup"]) == Decimal("250")
+
+
+def test_pozycja_sprzed_0268_blokuje_kolejna_liste_tego_miesiaca(tmp_path, conn, kontekst):
+    # Pozycja bez zapisanego KUP i pomniejszenia (sprzed migracji 0268) nie mówi, ile z miesięcznej kwoty zużyła.
+    # Program nie zgaduje: nowa lista za ten miesiąc wypłaty jest odmową.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    pensja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=_lista(cfg, conn, kontekst, numer="11a/2026"),
+        umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    conn.execute(
+        "UPDATE pozycja_listy_plac SET kup_staly = NULL, pomniejszenie_pit2 = NULL WHERE id = ?", (pensja,)
+    )
+    lista_premia = _lista(cfg, conn, kontekst, numer="11b/2026")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_premia, umowa_id=umowa_id, brutto_tekst="2000",
+        )
+    assert blad.value.kod == "place.miesiac"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_premia,)
+    ).fetchone()[0] == 0
 
 
 def test_wydruk_ma_kwoty_identyczne_z_baza(tmp_path, conn, kontekst):

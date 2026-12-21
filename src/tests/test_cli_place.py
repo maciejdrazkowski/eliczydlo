@@ -114,22 +114,24 @@ def test_umowa_dodaj_zly_kod_odmawia_komunikatem(repo, monkeypatch, capsys):
     assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
 
 
-def test_student_z_oswiadczeniem_daje_zakres_zdrowotne(repo, monkeypatch):
+def test_student_z_oswiadczeniem_bez_kodu_i_zakresu(repo, monkeypatch):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
-        "--od", "2026-01-01", "--do", "2026-06-30", "--kod", "041100", "--kup", "procent20",
+        "--od", "2026-01-01", "--do", "2026-06-30", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "student_do_26", "--oswiadczenie-data", "2026-01-01",
     ) == 0
-    assert [tuple(w) for w in _zapytaj(repo, "SELECT skladka FROM zakres_skladek_umowy")] == [("zdrowotne",)]
+    # Student do 26 lat bez kodu tytułu i bez zakresu: w kartotece nie ma żadnego wiersza składki.
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT skladka FROM zakres_skladek_umowy")] == []
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT kod_tytulu FROM umowa_placowa")] == [(None,)]
 
 
 def test_student_bez_daty_konca_odmawia(repo, monkeypatch, capsys):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
-        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--od", "2026-01-01", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "student_do_26", "--oswiadczenie-data", "2026-01-01",
     ) == 1
