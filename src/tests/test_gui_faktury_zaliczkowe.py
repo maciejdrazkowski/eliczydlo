@@ -150,14 +150,17 @@ def _zgoda_w_dialogu(monkeypatch, zgoda: bool) -> list[dict]:
     return pokazane
 
 
-@pytest.mark.parametrize("tryb", ["vat", "zwolniony_113"])
+@pytest.mark.parametrize(("tryb", "stawka_pozycji"), [("vat", "23"), ("zwolniony_113", "zw")])
 def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
-    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch, tryb
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch, tryb, stawka_pozycji
 ):
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
     ekran._tryb_vat.setCurrentText(tryb)
+    # Zwolnienie z art. 113 wymaga stawki „zw” we wszystkich pozycjach, a formularz startuje z 23.
+    # Bez tego podgląd odmawia przed dialogiem i adapter nie dostaje wywołania.
+    ekran._pozycja_stawka.setText(stawka_pozycji)
     _zgoda_w_dialogu(monkeypatch, zgoda=True)
 
     zebrane: list[dict] = []
