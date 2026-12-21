@@ -1581,6 +1581,59 @@ def test_poprawa_podstawy_odmawia_gdy_miesiac_oplacony_skladkami_platnika(tmp_pa
     assert podstawa == "5652.00"
 
 
+def test_zmiana_podstawy_mzp_za_rok_z_rozliczonym_miesiacem_odmawia(tmp_path: Path):
+    """F04-1 (strażnik przy zapisie MZP): podstawa 2026 wpisana 2 465,76 zł, za luty 2026 opłacona składka.
+    Zmiana kwoty na 4 000,00 zł przeliczyłaby luty po cichu, więc odmowa i kwota zostaje 2 465,76 zł.
+    Pierwszy wpis na rok przechodzi, a rok bez rozliczonych miesięcy (2027) można zmienić."""
+    conn, uid = _baza(tmp_path)
+    podatki_ubezpieczenie.zapisz_podstawe_mzp(conn, ubezpieczony_id=uid, rok=2026, kwota=Decimal("2465.76"))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 3, 10),
+        okres="2026-02",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="rozliczone") as blad:
+        podatki_ubezpieczenie.zapisz_podstawe_mzp(conn, ubezpieczony_id=uid, rok=2026, kwota=Decimal("4000.00"))
+    assert blad.value.kod == "podatki.okres_rozliczony"
+    zostaje = podatki_ubezpieczenie.podstawa_mzp_roku(conn, ubezpieczony_id=uid, rok=2026)
+
+    podatki_ubezpieczenie.zapisz_podstawe_mzp(conn, ubezpieczony_id=uid, rok=2027, kwota=Decimal("3000.00"))
+    _, poprzednia = podatki_ubezpieczenie.zapisz_podstawe_mzp(
+        conn, ubezpieczony_id=uid, rok=2027, kwota=Decimal("3500.00")
+    )
+    conn.close()
+    assert zostaje == Decimal("2465.76")
+    assert poprzednia == Decimal("3000.00")
+
+
+def test_zamkniecie_okresu_przed_rozliczonym_miesiacem_odmawia(tmp_path: Path):
+    """F04-1 (strażnik przy zamknięciu): okres od 1.01.2025 z wpłatą za grudzień 2026. Zamknięcie na 31.12.2025
+    zostawiłoby grudzień 2026 poza okresem, a nowy okres przeliczyłby go po cichu. Odmowa, okres zostaje otwarty;
+    zamknięcie na 31.12.2026 przechodzi."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), podstawa="5652.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2027, 1, 10),
+        okres="2026-12",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknij na 2026-12-31") as blad:
+        podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2025, 12, 31))
+    assert blad.value.kod == "podatki.okres_rozliczony"
+    otwarty = conn.execute("SELECT obowiazuje_do FROM okres_ubezpieczenia WHERE id = ?", (okres,)).fetchone()[0]
+    assert otwarty is None
+
+    _, po = podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 12, 31))
+    conn.close()
+    assert po.obowiazuje_do == date(2026, 12, 31)
+
+
 def test_poprawa_podstawy_po_zamknieciu_zmienia_tylko_miesiace_od_nowego_okresu(tmp_path: Path):
     """F04-1: zamknięcie okresu na 31.01.2026 i nowy okres od 1.02.2026 z podstawą 6 019,80 zł.
     Styczeń zostaje przy 5 652,00 zł: 5 652,00 x 19,52 % = 1 103,27 zł. Luty z 6 019,80 zł:
