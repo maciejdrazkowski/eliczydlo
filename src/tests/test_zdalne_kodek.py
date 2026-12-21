@@ -403,9 +403,21 @@ def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
 
 def test_typy_wynikow_wszystkich_adapterow_z_list_zdalnych_sa_w_rejestrze():
     """Nie tylko ręczna lista `ADAPTERY_ZDALNE`: każdy zapis i odczyt serwera z
-    `klienci/zdalne.py` zwraca przez łącze typy, które kodek zna."""
-    nazwy = tuple(sorted(set(zdalne.ZAPISY) | set(zdalne.ODCZYTY_SERWERA)))
-    assert len(nazwy) > 60
+    `klienci/zdalne.py` zwraca przez łącze typy, które kodek zna.
+
+    Wyjątek: adapter z argumentem `LOKALNY_TYLKO` nigdy nie idzie łączem, bo wykonawca
+    odmawia przed jego wywołaniem, więc jego wynik nie jest częścią protokołu. Zbiór
+    wyjątków jest wyprowadzony z rodzaju argumentu i sprawdzany równością, żeby każde
+    nowe wyłączenie było świadome."""
+    wszystkie = tuple(sorted(set(zdalne.ZAPISY) | set(zdalne.ODCZYTY_SERWERA)))
+    assert len(wszystkie) > 60
+    lokalne = {
+        nazwa
+        for nazwa, opis in zdalne.ZAPISY.items()
+        if any(plik.rodzaj == zdalne.LOKALNY_TYLKO for plik in opis.pliki)
+    }
+    assert lokalne == {"zaloz_podmiot"}
+    nazwy = tuple(nazwa for nazwa in wszystkie if nazwa not in lokalne)
     dataclassy, inne = _osiagalne_typy(_adnotacje_adapterow(nazwy))
     brakujace = sorted(kodek.nazwa_typu(t) for t in dataclassy - set(kodek.klasy_danych()))
     assert not brakujace, f"Typy z adnotacji adapterów z list zdalnych bez wpisu w _DANE: {brakujace}"
