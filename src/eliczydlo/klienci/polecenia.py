@@ -3747,8 +3747,12 @@ def pobierz_dane_kwartalu_v7k(
     w deklaracji kwartalnej (miesięczne P_51 z `pobierz_dane_okresu_jpk`
     kłamałyby o treści pliku za miesiąc 3 kwartału). Odczyt, niczego nie
     zapisuje."""
+    # Zwrot z zapisanej deklaracji, nie z ekranu: potwierdzenie pokazuje to, co poszło do pliku.
     return jpk_zbierz_kwartal(
-        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+        conn,
+        okres,
+        korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+        zwrot_termin=uslugi_jpk.zwrot_zapisany_v7k(conn, okres),
     )
 
 

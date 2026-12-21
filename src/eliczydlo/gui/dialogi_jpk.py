@@ -102,6 +102,11 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
             )
             if dane.p_51_do_zaplaty:
                 skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
+            if dane.zwrot_termin is not None:
+                skutki += (
+                    f"\nZwrot nadwyżki na rachunek (P_54): "
+                    f"{formatuj_kwote(dane.p_54_zwrot)} zł"
+                )
             if dane.p_62_do_przeniesienia:
                 skutki += (
                     f"\nNadwyżka do przeniesienia (P_62): "

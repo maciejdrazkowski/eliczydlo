@@ -883,6 +883,17 @@ def generuj_v7m(
         )
 
 
+def zwrot_zapisany_v7k(conn: sqlite3.Connection, okres: str) -> str | None:
+    """Zwrot nadwyżki zapisany w deklaracji JPK_V7K za `okres` (`jpk_v7k_deklaracja`).
+
+    Potwierdzenie wysyłki liczy kwoty z tego samego zwrotu, który poszedł do pliku,
+    więc P_54 i P_62 na ekranie zgadzają się z plikiem. Brak wiersza albo plik bez zwrotu daje `None`."""
+    wiersz = conn.execute(
+        "SELECT zwrot_termin FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
+    ).fetchone()
+    return wiersz[0] if wiersz is not None else None
+
+
 def generuj_v7k(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
