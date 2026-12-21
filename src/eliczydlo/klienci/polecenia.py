@@ -2235,6 +2235,7 @@ def zapisz_raport_kasy(
     data_raportu: str,
     brutto: str,
     stawka: str,
+    potwierdz_druga_kase: bool = False,
 ) -> uslugi_rejestr_vat.WynikRaportuKasy:
     """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy`, okno i strona.
     `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go nie potrzebuje.
@@ -2245,7 +2246,16 @@ def zapisz_raport_kasy(
         data_raportu=data_raportu,
         brutto=brutto,
         stawka=stawka,
+        potwierdz_druga_kase=potwierdz_druga_kase,
     )
+
+
+def usun_raport_kasy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str
+) -> str:
+    """Usunięcie błędnego raportu kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy-usun`, okno i strona.
+    Zwraca numer usuniętego raportu."""
+    return uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst, dowod=dowod)
 
 
 def pomin_fakture_zakupu(

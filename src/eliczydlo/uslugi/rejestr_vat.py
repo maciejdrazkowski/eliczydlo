@@ -36,6 +36,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
 
 def _lata_w_rejestrze(conn: sqlite3.Connection, tabela: str) -> list[int]:
@@ -150,6 +151,7 @@ def zapisz_raport_kasy(
     data_raportu: str,
     brutto: str,
     stawka: str,
+    potwierdz_druga_kase: bool = False,
 ) -> WynikRaportuKasy:
     """Zapisuje raport dobowy z kasy (RO) w `rejestr_vat_raport_kasy` i liczy netto oraz VAT.
 
@@ -157,6 +159,9 @@ def zapisz_raport_kasy(
     z formularza. Pusta stawka i pusta kwota to odmowa, nie wartość domyślna (reguła 5).
     Gdy sprzedaż konsumentów w roku poprzednim przekroczyła próg zwolnienia, wynik niesie
     ostrzeżenie, bo zwolnienia z obowiązku kas na ten rok nie ma.
+
+    Ta sama data, stawka i kwota co wcześniejszy raport to odmowa, chyba że `potwierdz_druga_kase`
+    mówi, że to druga kasa z tą samą kwotą (wtedy wpis przechodzi jako kolejny RO).
 
     Odmowy: `rejestr_vat.raport_kasy` (dane), `NieprawidloweDaneError` (data, kwota)"""
     if not stawka.strip():
@@ -174,7 +179,9 @@ def zapisz_raport_kasy(
     with operacja(conn, kontekst):
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
-            rejestr_id, dowod = raport_kasy.zapisz(conn, raport)
+            rejestr_id, dowod = raport_kasy.zapisz(
+                conn, raport, potwierdzona_druga_kasa=potwierdz_druga_kase
+            )
             przekroczenie = raport_kasy.sprzedaz_poza_zwolnieniem(conn, dzien.year)
 
     uwaga = None
@@ -194,6 +201,30 @@ def zapisz_raport_kasy(
         podatek=raport.podatek,
         uwaga=uwaga,
     )
+
+
+def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str) -> str:
+    """Usuwa błędny raport kasy (RO) po numerze `RO/RRRR/NNNN`. Jedna funkcja dla CLI, okna i strony.
+
+    Odmawia, gdy numeru nie ma albo gdy miesiąc raportu jest zamknięty: raport z zamkniętego
+    miesiąca wszedł już do rozliczenia VAT, więc jego usunięcie zmieniłoby zamknięty rejestr.
+    Ślad zostaje w dzienniku zdarzeń. Zwraca numer usuniętego raportu."""
+    numer = dowod.strip()
+    if not numer:
+        raise NieprawidloweDaneError(
+            "Podaj numer raportu kasy do usunięcia, np. RO/2026/0003.", kod="rejestr_vat.raport_kasy"
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            okres = raport_kasy.okres_raportu(conn, numer)
+            if czy_miesiac_zamkniety(cfg, conn, okres):
+                raise NieprawidloweDaneError(
+                    f"Raport {numer} należy do miesiąca {okres}, a ten jest zamknięty. Jego usunięcie "
+                    "zmieniłoby rozliczony rejestr VAT, więc nic nie usunięto.",
+                    kod="rejestr_vat.raport_kasy_zamkniety",
+                )
+            raport_kasy.usun(conn, numer)
+    return numer
 
 
 def zapisz_dokument_wewnetrzny(

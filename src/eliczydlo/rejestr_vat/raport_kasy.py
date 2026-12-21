@@ -16,12 +16,14 @@ jest dolną granicą; ocena mówi wyłącznie o tym, co wpisano.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
@@ -89,29 +91,45 @@ def przygotuj(*, data_raportu: date, stawka: str, brutto: Decimal) -> RaportKasy
     )
 
 
-def zapisz(conn: sqlite3.Connection, raport: RaportKasy) -> tuple[int, str]:
+def zapisz(
+    conn: sqlite3.Connection, raport: RaportKasy, *, potwierdzona_druga_kasa: bool = False
+) -> tuple[int, str]:
     """Zapisuje raport i nadaje mu numer `RO/RRRR/NNNN` w roku raportu.
-    Zwraca (id wiersza, numer dokumentu)."""
+    Zwraca (id wiersza, numer dokumentu).
+
+    Ten sam dzień, stawka i kwota to albo ten sam raport wpisany drugi raz (JPK_V7M podwoiłby
+    sprzedaż), albo druga kasa z tą samą kwotą. Po danych nie da się ich odróżnić, więc zapis
+    przechodzi tylko po jawnym potwierdzeniu, że to druga kasa."""
     rok = raport.data_raportu.year
     with transakcja(conn):
-        # Ten sam dzień, stawka i kwota to ten sam raport wpisany drugi raz: JPK_V7M podwoiłby sprzedaż.
-        # Inna kwota tego samego dnia to druga kasa i przechodzi.
-        for dowod_istniejacy, brutto_istniejacy in conn.execute(
-            "SELECT dowod_sprzedazy, brutto FROM rejestr_vat_raport_kasy WHERE data_raportu = ? AND stawka = ?",
-            (raport.data_raportu.isoformat(), raport.stawka),
-        ).fetchall():
-            if Decimal(brutto_istniejacy) == raport.brutto:
-                raise _odmowa(
-                    f"Raport z {raport.data_raportu.isoformat()} na stawkę {raport.stawka} % z kwotą "
-                    f"{raport.brutto} zł już jest w rejestrze ({dowod_istniejacy}). Drugi zapis tego samego "
-                    "raportu podwoiłby sprzedaż w JPK_V7M."
-                )
-        # Numer z maksimum, a nie z liczby wierszy: po usunięciu raportu liczba wierszy da numer zajęty.
+        if not potwierdzona_druga_kasa:
+            for dowod_istniejacy, brutto_istniejacy in conn.execute(
+                "SELECT dowod_sprzedazy, brutto FROM rejestr_vat_raport_kasy WHERE data_raportu = ? AND stawka = ?",
+                (raport.data_raportu.isoformat(), raport.stawka),
+            ).fetchall():
+                if Decimal(brutto_istniejacy) == raport.brutto:
+                    raise _odmowa(
+                        f"Raport z {raport.data_raportu.isoformat()} na stawkę {raport.stawka} % z kwotą "
+                        f"{raport.brutto} zł już jest w rejestrze ({dowod_istniejacy}). Jeśli to ten sam "
+                        "raport wpisany drugi raz, nie wpisuj go: podwoiłby sprzedaż w JPK_V7M. Jeśli to "
+                        "druga kasa z tą samą kwotą, potwierdź to (`--potwierdzam-druga-kase`, w oknie pole "
+                        "potwierdzenia, na stronie zaznaczenie)."
+                    )
+        # Numer z maksimum z tabeli i z dziennika usunięć: numer usuniętego raportu nie wraca, bo
+        # raport mógł już trafić do deklaracji i kolejny raport nie może dostać jego numeru.
         numery = [
             int(dowod.rsplit("/", 1)[1])
             for (dowod,) in conn.execute(
                 "SELECT dowod_sprzedazy FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy LIKE ?",
                 (f"RO/{rok:04d}/%",),
+            ).fetchall()
+        ]
+        numery += [
+            int(json.loads(dane)["dowod"].rsplit("/", 1)[1])
+            for (dane,) in conn.execute(
+                "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy' "
+                "AND dane_przed LIKE ?",
+                (f'%"dowod": "RO/{rok:04d}/%',),
             ).fetchall()
         ]
         dowod = f"RO/{rok:04d}/{max(numery, default=0) + 1:04d}"
@@ -175,3 +193,43 @@ def sprzedaz_poza_zwolnieniem(conn: sqlite3.Connection, rok: int) -> Decimal | N
     poprzedni = sprzedaz_konsumentom(conn, rok - 1)
     prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, dzien)
     return poprzedni if poprzedni > prog else None
+
+
+def okres_raportu(conn: sqlite3.Connection, dowod: str) -> str:
+    """Miesiąc raportu o numerze `dowod` (`RO/RRRR/NNNN`), żeby sprawdzić zamknięcie przed usunięciem."""
+    wiersz = conn.execute(
+        "SELECT okres FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = ?", (dowod,)
+    ).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Nie ma raportu kasy o numerze {dowod}. Nic nie usunięto.")
+    return str(wiersz[0])
+
+
+def usun(conn: sqlite3.Connection, dowod: str) -> None:
+    """Usuwa raport RO o numerze `dowod`. Ślad w dzienniku zdarzeń zachowuje jego treść
+    (numer, dzień, stawkę i kwoty), więc po usunięciu zostaje wiadomo, co i kiedy zniknęło."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, okres, data_raportu, stawka, brutto, netto, podatek "
+            "FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = ?",
+            (dowod,),
+        ).fetchone()
+        if wiersz is None:
+            raise _odmowa(f"Nie ma raportu kasy o numerze {dowod}. Nic nie usunięto.")
+        rejestr_id, okres, data_raportu, stawka, brutto, netto, podatek = wiersz
+        conn.execute("DELETE FROM rejestr_vat_raport_kasy WHERE id = ?", (rejestr_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="usuniecie_raportu_kasy",
+            encja="rejestr_vat_raport_kasy",
+            encja_id=rejestr_id,
+            dane_przed={
+                "dowod": dowod,
+                "okres": okres,
+                "data_raportu": data_raportu,
+                "stawka": stawka,
+                "brutto": brutto,
+                "netto": netto,
+                "podatek": podatek,
+            },
+        )

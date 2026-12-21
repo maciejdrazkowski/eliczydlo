@@ -8550,6 +8550,7 @@ def _polecenie_rejestr_vat_raport_kasy(args: argparse.Namespace) -> int:
             data_raportu=args.data,
             brutto=args.brutto,
             stawka=args.stawka,
+            potwierdz_druga_kase=args.potwierdzam_druga_kase,
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
@@ -8557,6 +8558,28 @@ def _polecenie_rejestr_vat_raport_kasy(args: argparse.Namespace) -> int:
         return 1
 
     print(wynik.opis)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_raport_kasy_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        numer = uslugi_rejestr_vat.usun_raport_kasy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat raport-kasy-usun"),
+            dowod=args.numer,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń.")
     conn.close()
     return 0
 
@@ -17572,6 +17595,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     raport_kasy_parser.add_argument(
         "--stawka", required=True, choices=["23", "8", "5"], help="stawka VAT sprzedaży w raporcie"
     )
+    raport_kasy_parser.add_argument(
+        "--potwierdzam-druga-kase",
+        action="store_true",
+        help="to druga kasa z tą samą datą, stawką i kwotą; bez tej flagi taki raport to odmowa jako powtórka",
+    )
+    raport_kasy_usun_parser = rejestr_vat_sub.add_parser(
+        "raport-kasy-usun",
+        help="usuwa błędny raport kasy (RO) po numerze; ślad w dzienniku, zamknięty miesiąc odmawia",
+    )
+    raport_kasy_usun_parser.add_argument(
+        "numer", metavar="RO/RRRR/NNNN", help="numer raportu z rejestru VAT, np. RO/2026/0003"
+    )
     wewnetrzny_parser = rejestr_vat_sub.add_parser(
         "dokument-wewnetrzny",
         help="dowód WEW dla nieodpłatnego przekazania, użycia albo świadczenia (VAT należny bez faktury)",
@@ -20376,6 +20411,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_stawka_krajowa(args)
         if args.rejestr_vat_polecenie == "raport-kasy":
             return _polecenie_rejestr_vat_raport_kasy(args)
+        if args.rejestr_vat_polecenie == "raport-kasy-usun":
+            return _polecenie_rejestr_vat_raport_kasy_usun(args)
 
     # --- parytet z oknem ---
     # Bramy rodzaju księgi grup `kpir` i `podatki` biegną wyżej, w ich

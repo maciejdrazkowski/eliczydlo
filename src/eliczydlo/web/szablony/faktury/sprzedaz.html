@@ -44,9 +44,25 @@
       <option value="" selected>— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
     </select>
+    <label><input type="checkbox" name="potwierdz_druga_kase" value="tak"> To druga kasa z tą samą kwotą tego dnia i stawki (potwierdzam)</label>
     <button type="submit">Zapisz raport kasy</button>
   </form>
   <div id="wynik-raportu-kasy" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Usunięcie błędnego raportu kasy (RO)</h2>
+  <p>Usuwa raport z rejestru VAT. Zamknięty miesiąc odmawia, a ślad zostaje w dzienniku zdarzeń. Numer usuniętego raportu nie wraca do puli.</p>
+  <form method="post" action="/faktury-sprzedaz/raport-kasy/usun" hx-post="/faktury-sprzedaz/raport-kasy/usun" hx-target="#wynik-usuniecia-raportu-kasy">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun_raport_kasy }}">
+    <label for="rk_usun_numer">Numer raportu, np. RO/2026/0003</label>
+    <input type="text" id="rk_usun_numer" name="numer" required>
+    <label for="rk_usun_potwierdzenie">Wpisz ten sam numer, aby potwierdzić usunięcie</label>
+    <input type="text" id="rk_usun_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Usuń raport kasy</button>
+  </form>
+  <div id="wynik-usuniecia-raportu-kasy" aria-live="polite"></div>
 </section>
 
 <section>

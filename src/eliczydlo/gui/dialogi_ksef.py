@@ -818,9 +818,11 @@ class RaportKasyDialog(QDialog):
         self._brutto = QLineEdit()
         self._brutto.setPlaceholderText("suma brutto z raportu, w zł (z VAT)")
         self._stawka = _lista_wyboru(_wybor_stawek_vat(date.today()))
+        self._druga_kasa = QCheckBox("To druga kasa z tą samą kwotą tego dnia i stawki (potwierdzam)")
         formularz.addRow("Data raportu", self._data)
         formularz.addRow("Suma brutto z raportu", self._brutto)
         formularz.addRow("Stawka VAT", self._stawka)
+        formularz.addRow("", self._druga_kasa)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -838,6 +840,10 @@ class RaportKasyDialog(QDialog):
             "brutto": self._brutto.text(),
             "stawka": self._stawka.currentData(),
         }
+
+    def potwierdz_druga_kase(self) -> bool:
+        """Czy użytkownik potwierdził, że raport to druga kasa z tą samą kwotą tego dnia."""
+        return self._druga_kasa.isChecked()
 
 
 class ZakupZagranicznyDialog(QDialog):
