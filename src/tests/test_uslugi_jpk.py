@@ -962,3 +962,147 @@ def test_zamknij_probe_wymaga_nierozstrzygnietej_proby_i_zapisuje_dziennik(tmp_p
     ).fetchone()
     assert wpis is not None
     assert "jpk.bramka: 503" in wpis[0]
+
+
+# --- UPO i błędy bramki: JPK_V7K jak JPK_V7M (C205#1, C205#2, C205#4) ---
+
+
+def _upo_z_bramki(upo: bytes):
+    """Transport: wysyłka przechodzi, a UPO z odpowiedzi statusu to `upo`."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/Storage/Status/"):
+            return httpx.Response(
+                200,
+                json={
+                    "Code": 200,
+                    "Description": "Przyjęto",
+                    "Details": "",
+                    "Upo": upo.decode(),
+                },
+            )
+        return _mock_handler_sukces(request)
+
+    return obsluz
+
+
+def test_nazwy_upo_korekty_i_v7k_niosa_wlasny_znacznik():
+    assert uslugi_jpk.nazwa_upo("2026-08", "prod", korekta=True) == "JPK_V7M_2026-08_korekta-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-08", "test", korekta=True) == "JPK_V7M_2026-08_korekta-TEST-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-10", "test", rodzaj="JPK_V7K") == "JPK_V7K_2026-10-TEST-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-10", "prod", rodzaj="JPK_V7K") == "JPK_V7K_2026-10-UPO.xml"
+    assert uslugi_jpk.nazwa_xml_wysylki("2026-10", "test", rodzaj="JPK_V7K") == "JPK_V7K_2026-10-TEST.xml"
+
+
+def test_v7k_upo_produkcyjne_i_testowe_leza_obok_siebie(tmp_path, conn, kontekst):
+    """C205#1: wysyłka V7K na test nie nadpisuje UPO z prod za ten sam okres. Nazwa
+    niesie okres i środowisko, a zapis idzie przez `zapisz_wpis_z_plikiem`."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PROD</UPO>"))) as client:
+        prod = uslugi_jpk.wyslij_v7k_i_zapisz(
+            cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst
+        )
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>TEST</UPO>"))) as client:
+        testowa = uslugi_jpk.wyslij_v7k_i_zapisz(
+            cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+        )
+
+    assert prod.sciezka_upo.name == "JPK_V7K_2026-10-UPO.xml"
+    assert testowa.sciezka_upo.name == "JPK_V7K_2026-10-TEST-UPO.xml"
+    assert prod.sciezka_upo.read_bytes() == b"<UPO>PROD</UPO>"
+    assert testowa.sciezka_upo.read_bytes() == b"<UPO>TEST</UPO>"
+    wiersze = {
+        w[0]: w[1]
+        for w in conn.execute("SELECT srodowisko, sciezka_upo FROM jpk_v7k_wysylka").fetchall()
+    }
+    assert wiersze["prod"].endswith("JPK_V7K_2026-10-UPO.xml")
+    assert wiersze["test"].endswith("JPK_V7K_2026-10-TEST-UPO.xml")
+
+
+def test_v7k_blad_zapisu_upo_zostawia_bajty_w_kolejce(tmp_path, conn, kontekst, monkeypatch):
+    """C205#1: nieudany zapis pliku UPO nie gubi bajtów. Wpis jest w dzienniku,
+    a bajty czekają w `plik_oczekujacy` na `plik ponow`."""
+    from eliczydlo.core import plik_wyniku
+
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+    def _zepsuty_zapis(sciezka, bajty):
+        raise OSError("dysk pełny")
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", _zepsuty_zapis)
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PROD</UPO>"))) as client:
+        with pytest.raises(plik_wyniku.PlikWynikuError):
+            uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst
+            )
+
+    bajty = conn.execute("SELECT bajty FROM plik_oczekujacy").fetchone()[0]
+    assert bytes(bajty) == b"<UPO>PROD</UPO>"
+
+
+def test_upo_korekty_ma_osobna_nazwe_i_nie_zajmuje_upo_zlozenia(tmp_path, conn, kontekst):
+    """C205#2: korekta za ten sam okres (plik `_korekta`) dostaje UPO o własnej nazwie.
+    Wiersz złożenia pierwotnego dalej wskazuje swój plik, wiersz korekty swój."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWOTNE</UPO>"))) as client:
+        pierwotne = uslugi_jpk.wyslij_v7m_i_zapisz(
+            cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+        )
+
+    korekta_xml = tmp_path / "JPK_V7M_2026-08_korekta.xml"
+    korekta_xml.write_bytes(_PRZYKLAD_MF.read_bytes())
+    conn.execute(
+        "UPDATE jpk_v7m_deklaracja SET sciezka_xml = ? WHERE okres = ?", (str(korekta_xml), "2026-08")
+    )
+    conn.commit()
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
+        korekta = uslugi_jpk.wyslij_v7m_i_zapisz(
+            cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+        )
+
+    assert pierwotne.sciezka_upo.name == "JPK_V7M_2026-08-UPO.xml"
+    assert korekta.sciezka_upo.name == "JPK_V7M_2026-08_korekta-UPO.xml"
+    assert pierwotne.sciezka_upo.read_bytes() == b"<UPO>PIERWOTNE</UPO>"
+    assert korekta.sciezka_upo.read_bytes() == b"<UPO>KOREKTA</UPO>"
+    wiersze = conn.execute(
+        "SELECT sciezka_upo FROM jpk_v7m_wysylka ORDER BY id"
+    ).fetchall()
+    assert [w[0] for w in wiersze] == [str(pierwotne.sciezka_upo), str(korekta.sciezka_upo)]
+
+
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_wysylka_nie_nadpisuje_istniejacego_upo(tmp_path, conn, kontekst, rodzaj):
+    """Plik UPO leżący na miejscu nowego zapisu blokuje wysyłkę przed siecią i bez wiersza
+    próby. Istniejący plik zostaje bajt w bajt."""
+    cfg = _cfg(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True)
+    if rodzaj == "v7m":
+        _wstaw_deklaracje(conn, tmp_path, "2026-08")
+        plik = katalog / "JPK_V7M_2026-08-TEST-UPO.xml"
+        wyslij = lambda client: uslugi_jpk.wyslij_v7m_i_zapisz(  # noqa: E731
+            cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+        )
+    else:
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+        plik = katalog / "JPK_V7K_2026-10-TEST-UPO.xml"
+        wyslij = lambda client: uslugi_jpk.wyslij_v7k_i_zapisz(  # noqa: E731
+            cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+        )
+    plik.write_bytes(b"<UPO>STARE</UPO>")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as info:
+            wyslij(client)
+
+    assert info.value.kod == "jpk.upo_istnieje"
+    assert _proby(conn) == []
+    assert plik.read_bytes() == b"<UPO>STARE</UPO>"
+
