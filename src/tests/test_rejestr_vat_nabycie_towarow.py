@@ -134,7 +134,7 @@ def test_wnt_1000_eur_po_430_daje_k23_k24_i_naliczony(cfg_i_baza):
     # Należny z WNT równa się naliczonemu: saldo zero, bo towar idzie do działalności opodatkowanej.
     assert dane.podatek_nalezny == dane.podatek_naliczony == Decimal("989.00")
     wiersz = dane.sprzedaz[0]
-    assert (wiersz.kod_kraju_tin, wiersz.nr_kontrahenta, wiersz.bfk) == ("DE", "123456789", True)
+    assert (wiersz.kod_kraju_tin, wiersz.nr_kontrahenta, wiersz.znacznik) == ("DE", "123456789", "BFK")
     assert dane.zakup[0].nr_dostawcy == "123456789"
     assert dane.zakup[0].imp is False
 

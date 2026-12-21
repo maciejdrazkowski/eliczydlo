@@ -34,6 +34,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
@@ -304,6 +305,18 @@ def pouczenia(deklaracja: etree._Element) -> None:
     element(deklaracja, "Pouczenia", "1")
 
 
+def _znacznik_bez_ksef(znacznik: str | None, dowod: str) -> str:
+    """Element wyboru `OFF|BFK|DI` dla dowodu bez numeru KSeF. Brak znacznika to brak danych:
+    program nie zgaduje, czy dowód jest fakturą spoza KSeF, więc JPK nie powstaje."""
+    if znacznik is None:
+        raise NieprawidloweDaneError(
+            f"Dowód {dowod} nie ma numeru KSeF ani oznaczenia spoza KSeF (BFK, OFF albo DI), "
+            "więc JPK nie powstaje. Uzupełnij numer KSeF albo tryb dokumentu.",
+            kod="jpk.brak_znacznika_dowodu",
+        )
+    return znacznik
+
+
 def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
     w = etree.SubElement(parent, "SprzedazWiersz")
     element(w, "LpSprzedazy", str(wiersz.lp))
@@ -317,10 +330,8 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
         element(w, "DataSprzedazy", wiersz.data_sprzedazy)
     if wiersz.nr_ksef:
         element(w, "NrKSeF", wiersz.nr_ksef)
-    elif wiersz.bfk:
-        element(w, "BFK", "1")
     else:
-        element(w, "OFF", "1")
+        element(w, _znacznik_bez_ksef(wiersz.znacznik, wiersz.dowod_sprzedazy), "1")
     if wiersz.typ_dokumentu:
         element(w, "TypDokumentu", wiersz.typ_dokumentu)
     for kod in wiersz.gtu:
@@ -346,10 +357,8 @@ def wiersz_zakupu(parent: etree._Element, wiersz: WierszZakupu) -> None:
         element(w, "DataWplywu", wiersz.data_wplywu)
     if wiersz.nr_ksef:
         element(w, "NrKSeF", wiersz.nr_ksef)
-    elif wiersz.bfk:
-        element(w, "BFK", "1")
     else:
-        element(w, "OFF", "1")
+        element(w, _znacznik_bez_ksef(wiersz.znacznik, wiersz.dowod_zakupu), "1")
     if wiersz.dokument_zakupu:
         element(w, "DokumentZakupu", wiersz.dokument_zakupu)
     if wiersz.imp:

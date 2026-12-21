@@ -1,0 +1,142 @@
+"""Znacznik dowodu bez numeru KSeF w JPK_V7M (C029#2, C031#2): NrKSeF, OFF, BFK albo DI.
+
+Wcześniej generator znał tylko NrKSeF, BFK i OFF, więc RO, WEW i import towarów (art. 33a)
+szły jako BFK, a każda faktura offline bez numeru jako OFF. XSD mówi co innego: OFF to tylko
+faktura z art. 106nf ust. 1 (awaria), DI to dowód inny niż faktura, BFK to faktura spoza KSeF.
+
+Dane testowe są zmyślone. Każdy przypadek ma wartość policzoną ręcznie z reguły w werdykcie."""
+
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7m as jpk_v7m
+from tests.conftest import REPO_ROOT
+
+_XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
+_NUMER_KSEF = "1234567890-20260901-ABCDEF123456-A1"
+_WYBOR = {"NrKSeF", "OFF", "BFK", "DI"}
+
+
+@pytest.fixture(scope="module")
+def walidator() -> WalidatorXSD:
+    return WalidatorXSD(_XSD)
+
+
+def _sprzedaz(lp, dowod, znacznik, *, nr_ksef=None, typ=None):
+    return jpk_dane.WierszSprzedazy(
+        lp=lp,
+        nr_kontrahenta="BRAK",
+        nazwa_kontrahenta="Nabywca testowy",
+        dowod_sprzedazy=dowod,
+        data_wystawienia="2026-11-05",
+        data_sprzedazy=None,
+        nr_ksef=nr_ksef,
+        typ_dokumentu=typ,
+        gtu=(),
+        tp=False,
+        kwoty={"k_19": Decimal("1000.00"), "k_20": Decimal("230.00")},
+        znacznik=znacznik,
+    )
+
+
+def _zakup_papierowy() -> jpk_dane.WierszZakupu:
+    return jpk_dane.WierszZakupu(
+        lp=1,
+        nr_dostawcy=None,
+        nazwa_dostawcy="Dostawca papierowy",
+        dowod_zakupu="PAP/1",
+        data_zakupu="2026-11-04",
+        data_wplywu=None,
+        nr_ksef=None,
+        dokument_zakupu=None,
+        imp=False,
+        srodek_trwaly=False,
+        kwoty={"k_42": Decimal("500.00"), "k_43": Decimal("115.00")},
+        znacznik="BFK",
+    )
+
+
+def _dokument(sprzedaz, zakup=()) -> bytes:
+    dane = jpk_dane.DaneOkresuJPK(
+        okres="2026-11",
+        sprzedaz=tuple(sprzedaz),
+        zakup=tuple(zakup),
+        p_39_nadwyzka_z_poprzedniej=Decimal("0"),
+    )
+    return jpk_v7m.buduj_xml(
+        dane,
+        nip="1122003017",
+        imie="Jan",
+        nazwisko="Testowy",
+        data_urodzenia=date(1990, 1, 1),
+        email="eliczydlo@example.test",
+        kod_urzedu="0202",
+        data_wytworzenia=datetime(2026, 12, 1, 8, 0, 0),
+    )
+
+
+def _znaczniki(xml: bytes, wiersz: str) -> list[str]:
+    """Element wyboru (NrKSeF, OFF, BFK albo DI) każdego wiersza danego rodzaju, po kolei."""
+    wynik = []
+    for w in etree.fromstring(xml).iter():
+        if etree.QName(w).localname != wiersz:
+            continue
+        wybor = [etree.QName(c).localname for c in w if etree.QName(c).localname in _WYBOR]
+        assert len(wybor) == 1, f"wiersz {wiersz} ma {wybor}, a schema chce dokładnie jeden"
+        wynik.append(wybor[0])
+    return wynik
+
+
+@pytest.mark.parametrize(
+    ("nr_ksef", "off", "przypadek", "oczekiwany"),
+    [
+        (_NUMER_KSEF, 0, None, None),  # numer KSeF: zapisuje się NrKSeF, znacznik nie jest potrzebny
+        (_NUMER_KSEF, 1, "awaria", None),  # awaria, która po czasie dostała numer: nadal NrKSeF
+        (None, 1, "awaria", "OFF"),  # art. 106nf ust. 1
+        (None, 1, None, "DI"),  # offline24 bez przypadku
+        (None, 1, "niedostepnosc", "DI"),  # art. 106nh
+        (None, 1, "komunikat", "DI"),  # art. 106ng: decyzja z werdyktu, patrz raport
+        (None, 0, None, "BFK"),  # faktura spoza KSeF bez trybu offline
+    ],
+)
+def test_znacznik_sprzedazy_wedlug_trybu(nr_ksef, off, przypadek, oczekiwany):
+    wynik = jpk_dane.znacznik_sprzedazy(nr_ksef=nr_ksef, off=off, offline_przypadek=przypadek)
+    assert wynik == oczekiwany
+
+
+@pytest.mark.parametrize(("rodzaj", "oczekiwany"), [("WNT", "BFK"), ("IMP", "DI")])
+def test_znacznik_nabycia_import_towarow_to_di(rodzaj, oczekiwany):
+    assert jpk_dane.znacznik_nabycia(rodzaj) == oczekiwany
+
+
+def test_dokument_z_roznymi_dowodami_przechodzi_xsd(walidator):
+    """RO i WEW to DI, offline24 bez numeru to DI, awaria to OFF, numer KSeF to NrKSeF,
+    a zakup spoza KSeF to BFK. Cały plik ma przejść schemat MF."""
+    sprzedaz = [
+        _sprzedaz(1, "RO/2026/1", "DI", typ="RO"),
+        _sprzedaz(2, "WEW/2026/1", "DI", typ="WEW"),
+        _sprzedaz(3, "FV/2026/1", "DI"),
+        _sprzedaz(4, "FV/2026/2", "OFF"),
+        _sprzedaz(5, "FV/2026/3", None, nr_ksef=_NUMER_KSEF),
+    ]
+    xml = _dokument(sprzedaz, [_zakup_papierowy()])
+
+    assert walidator.waliduj(xml).ok is True
+    assert _znaczniki(xml, "SprzedazWiersz") == ["DI", "DI", "DI", "OFF", "NrKSeF"]
+    assert _znaczniki(xml, "ZakupWiersz") == ["BFK"]
+    typy = [w.findtext("{*}TypDokumentu") for w in etree.fromstring(xml).iter() if etree.QName(w).localname == "SprzedazWiersz"]
+    assert typy[:2] == ["RO", "WEW"]
+
+
+def test_wiersz_bez_numeru_i_bez_znacznika_odmawia_bez_pliku():
+    """Brak numeru KSeF i brak znacznika to brak danych. Generator nie zgaduje OFF ani BFK."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dokument([_sprzedaz(1, "FV/2026/9", None)])
+    assert blad.value.kod == "jpk.brak_znacznika_dowodu"
+    assert "FV/2026/9" in str(blad.value)

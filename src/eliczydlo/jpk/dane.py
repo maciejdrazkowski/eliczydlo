@@ -20,6 +20,7 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.faktury.model import prefiks_vat_ue
@@ -29,6 +30,9 @@ from eliczydlo.podatki import vat_kasowy
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
+
+#: Znacznik dowodu bez numeru KSeF w ewidencji: wybór `NrKSeF|OFF|BFK|DI` w schemacie JPK_V7M i V7K.
+ZnacznikDowodu = Literal["OFF", "BFK", "DI"]
 
 
 @dataclass(frozen=True)
@@ -85,10 +89,12 @@ class WierszSprzedazy:
     gtu: tuple[str, ...]
     tp: bool
     kwoty: dict[str, Decimal]  # {"k_19": Decimal, "k_20": Decimal, ...}
-    #: Import usług (migracja 0050): `KodKrajuNadaniaTIN` usługodawcy z UE i
-    #: oznaczenie BFK (faktura spoza KSeF zamiast numeru KSeF albo OFF).
+    #: Import usług (migracja 0050): `KodKrajuNadaniaTIN` usługodawcy z UE.
     kod_kraju_tin: str | None = None
-    bfk: bool = False
+    #: Znacznik dowodu bez numeru KSeF: OFF to faktura z art. 106nf, BFK faktura spoza KSeF,
+    #: DI dowód inny niż faktura. `None` tylko przy numerze KSeF; bez znacznika i bez numeru
+    #: generator odmawia, bo nie zgaduje.
+    znacznik: ZnacznikDowodu | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +111,8 @@ class WierszZakupu:
     srodek_trwaly: bool
     kwoty: dict[str, Decimal]  # {"k_42": Decimal, "k_43": Decimal} albo {"k_40":..., "k_41":...}
     kod_kraju_tin: str | None = None
-    bfk: bool = False
+    #: Znacznik dowodu bez numeru KSeF (patrz `WierszSprzedazy.znacznik`).
+    znacznik: ZnacznikDowodu | None = None
 
 
 @dataclass(frozen=True)
@@ -445,6 +452,26 @@ def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
     )
 
 
+def znacznik_sprzedazy(
+    *, nr_ksef: str | None, off: int, offline_przypadek: str | None
+) -> ZnacznikDowodu | None:
+    """Znacznik wiersza sprzedaży albo `None`, gdy faktura ma numer KSeF (wtedy zapisuje się
+    `NrKSeF`). `OFF` tylko dla awarii z art. 106nf ust. 1. Pozostałe faktury offline (offline24
+    bez przypadku, niedostępność z art. 106nh, komunikat z art. 106ng) to dowód inny niż
+    faktura (`DI`). Faktura spoza KSeF bez trybu offline to `BFK`."""
+    if nr_ksef:
+        return None
+    if off:
+        return "OFF" if offline_przypadek == "awaria" else "DI"
+    return "BFK"
+
+
+def znacznik_nabycia(rodzaj: str) -> ZnacznikDowodu:
+    """WNT to faktura dostawcy z UE (`BFK`). Import towarów (art. 33a) rozlicza się na zgłoszeniu
+    celnym, czyli dowodzie innym niż faktura (`DI`)."""
+    return "DI" if rodzaj == "IMP" else "BFK"
+
+
 def zbierz(
     conn: sqlite3.Connection,
     okres: str,
@@ -468,7 +495,7 @@ def zbierz(
     wiersze_sprzedaz = [
         (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
         for w in conn.execute(
-            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
+            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.offline_przypadek "
             "FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
             "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
@@ -500,6 +527,9 @@ def zbierz(
                 kod_kraju_tin=_kod_kraju_tin_sprzedaz(
                     w["nabywca_rodzaj_id"], w["nabywca_kod_kraju"]
                 ),
+                znacznik=znacznik_sprzedazy(
+                    nr_ksef=w["nr_ksef"], off=w["off"], offline_przypadek=w["offline_przypadek"]
+                ),
             )
         )
 
@@ -525,7 +555,7 @@ def zbierz(
                 tp=False,
                 kwoty=kwoty,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                bfk=True,
+                znacznik="BFK",
             )
         )
 
@@ -552,7 +582,7 @@ def zbierz(
                 gtu=(),
                 tp=False,
                 kwoty=kwoty,
-                bfk=True,
+                znacznik="DI",
             )
         )
 
@@ -579,7 +609,7 @@ def zbierz(
                 tp=False,
                 kwoty=kwoty_sprzedaz,
                 kod_kraju_tin=n.kod_kraju_tin,
-                bfk=True,
+                znacznik=znacznik_nabycia(n.rodzaj),
             )
         )
 
@@ -604,7 +634,7 @@ def zbierz(
                 gtu=(),
                 tp=False,
                 kwoty=kwoty,
-                bfk=True,
+                znacznik="DI",
             )
         )
 
@@ -653,7 +683,7 @@ def zbierz(
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                bfk=bool(w["bfk"]),
+                znacznik="BFK" if w["bfk"] else None,
             )
         )
 
@@ -674,7 +704,7 @@ def zbierz(
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty_czesci,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                bfk=bool(w["bfk"]),
+                znacznik="BFK" if w["bfk"] else None,
             )
         )
 
@@ -717,7 +747,7 @@ def zbierz(
                 srodek_trwaly=False,
                 kwoty={"k_42": n.netto_pln, "k_43": n.vat_do_odliczenia_pln},
                 kod_kraju_tin=n.kod_kraju_tin,
-                bfk=True,
+                znacznik=znacznik_nabycia(n.rodzaj),
             )
         )
 
