@@ -148,6 +148,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Faktura SME (zwolnienie w innym państwie UE, art. 113b ustawy o VAT) idzie w rejestrze VAT do K_11 (poza terytorium kraju), a nie do K_10, więc nie wchodzi do krajowego limitu 240 000 zł z art. 113. Krajowa odmowa i ostrzeżenia z art. 113 nie dotyczą takiej faktury; próg 100 000 euro pilnuje program.
+- Korekta, faktura podobna i wydruk faktury SME podają państwo i numer EX z P_19C, czyli tę samą podstawę co XML wysłany do KSeF. Wcześniej korekta i podobna gubiły zwolnienie SME, a wydruk pokazywał podstawę z art. 113 ust. 1.
+- Obrót SME w walucie innej niż PLN i EUR nie jest już liczony kursem NBP z faktury. Program odmawia, dopóki nie zna kursu EBC tej waluty z pierwszego dnia roku (art. 113a ust. 8 w zw. z art. 113b ust. 21 ustawy o VAT).
+- Numer EX zapisany w oknie zdalnym nie zgłasza już błędu po zapisie na serwerze.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
 - Nazwy zeznania rocznego i zaliczek w terminarzu, skrzynce i zaległościach idą z formy opodatkowania z profilu (`terminarz.model.opis_formy`): liniowy to PIT-36L, skala PIT-36 i „Zaliczka PIT (PIT-36)”, ryczałt to PIT-28 i „Ryczałt od przychodów ewidencjonowanych”. Brak profilu na 1 stycznia roku zeznania daje pozycję braku, a nie PIT-36L za domyślnie. Zeznanie roczne ma tekst „Zeznanie PIT-36L za 2027 i wpłata podatku z zeznania” (art. 45 ust. 1 i ust. 4 pkt 1 ustawy o PIT; art. 21 ust. 2 pkt 2 ustawy o ryczałcie).
