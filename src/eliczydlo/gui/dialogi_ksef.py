@@ -241,8 +241,8 @@ class ZaksiegujZakupDialog(QDialog):
         self._combo_kolumna.setCurrentIndex(3)  # domyślnie '15' — pozostałe wydatki
 
         self._combo_odliczenie = QComboBox()
-        for kod, etykieta in _ODLICZENIA_ZAKUPU:
-            self._combo_odliczenie.addItem(etykieta, kod)
+        for kod_prawa, etykieta in _ODLICZENIA_ZAKUPU:
+            self._combo_odliczenie.addItem(etykieta, kod_prawa)
 
         self._pole_proporcja = QLineEdit()
         self._pole_proporcja.setPlaceholderText("np. 86 (%) — tylko dla odliczenia częściowego")
