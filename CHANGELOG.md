@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Ekwiwalent za urlop: współczynnik zaokrąglony do grosza, jak publikowany (2026 r., pełny etat: 20,92), więc 6000 zł i 5 dni daje 1434,03 zł. Zaokrąglenie wymaga potwierdzenia z tekstem rozporządzenia urlopowego, którego nie ma w repozytorium.
 - Podstawa zasiłku i wynagrodzenia za czas choroby przy kontynuacji niezdolności (art. 36 ust. 1 i art. 43 ustawy zasiłkowej): podstawa przyjęta przy powstaniu niezdolności jest zapisywana przy nieobecności (migracja 0267) i dziedziczona przez kolejną niezdolność z przerwą krótszą niż miesiąc. Program nie liczy jej od nowa z listy bieżącego miesiąca. Przerwa 28-31 dni i kontynuacja bez zapisanej podstawy to odmowa.
 - Zasiłek macierzyński 311 z wnioskiem o wyrównanie do 100 % (art. 31 ust. 4 ustawy zasiłkowej): kwota miesięczna zostaje 81,5 % podstawy, a wyrównanie (18,5 %) zapisuje się osobno i tylko po pierwszym roku życia dziecka, gdy w tym roku nie wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia wpisu. Wyrównanie nie idzie do kwoty RSA ani DRA: sposob wypłaty czeka na decyzję właściciela (migracja 0267).
 - Zasiłek wypadkowy 314 na liście ZUS (RSA) liczy się za 31. dzień miesiąca, jak zasiłki z ubezpieczenia chorobowego: art. 7 ustawy wypadkowej stosuje odpowiednio przepisy ustawy zasiłkowej, w tym art. 11 ust. 4. Limit 30 dni blokował też 31 dni dla 311, 312, 313, 319 i 327 w bazie (migracja 0267).

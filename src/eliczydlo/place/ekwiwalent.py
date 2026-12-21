@@ -47,14 +47,17 @@ def dni_robocze_roku(rok: int) -> int:
 
 
 def wspolczynnik_ekwiwalentu(rok: int, wymiar_etatu: Decimal) -> Decimal:
-    """Współczynnik z § 19 ust. 2 i 3 dla roku `rok` i wymiaru etatu z kartoteki (ułamek z przedziału (0, 1])."""
+    """Współczynnik z § 19 ust. 2 i 3 dla roku `rok` i wymiaru etatu z kartoteki (ułamek z przedziału (0, 1]).
+
+    Zaokrąglony do grosza, jak publikowany współczynnik (2026 pełny etat: 20,92, nie 20,916…). Tekst rozporządzenia
+    nie jest w repozytorium, więc to zaokrąglenie wymaga potwierdzenia (DECYZJE w raporcie)."""
     if not Decimal(0) < wymiar_etatu <= Decimal(1):
         raise NieprawidloweDaneError(
             f"Wymiar etatu {wymiar_etatu} nie mieści się w przedziale (0, 1]: współczynnik nie do policzenia.",
             kod="place.wymiar",
         )
     dzielnik = rejestr_regul.wartosc(rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA, date(rok, 1, 1))
-    return Decimal(dni_robocze_roku(rok)) / dzielnik * wymiar_etatu
+    return (Decimal(dni_robocze_roku(rok)) / dzielnik * wymiar_etatu).quantize(GROSZ, rounding=ROUND_HALF_UP)
 
 
 def ekwiwalent_za_dni(podstawa_miesieczna: Decimal, wspolczynnik: Decimal, dni: int) -> Decimal:

@@ -3533,10 +3533,8 @@ def zapisz_ekwiwalent_urlopu_listy(
     licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
     wymiar = Decimal(licznik) / Decimal(mianownik)
     rok = int(lista.miesiac_naleznosci[:4])
-    # Kwota i zapis z tej samej, zaokrąglonej do 10 miejsc wartości współczynnika: wiersz odtwarza się z kolumn.
-    wspolczynnik_zapis = place_ekwiwalent.wspolczynnik_ekwiwalentu(rok, wymiar).quantize(
-        Decimal("0.0000000001"), rounding=ROUND_HALF_UP
-    )
+    # Kwota i zapis z tego samego, już zaokrąglonego do grosza współczynnika: wiersz odtwarza się z kolumn.
+    wspolczynnik_zapis = place_ekwiwalent.wspolczynnik_ekwiwalentu(rok, wymiar)
     kwota = place_ekwiwalent.ekwiwalent_za_dni(podstawa, wspolczynnik_zapis, dni)
     istniejacy = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     with operacja(conn, kontekst), transakcja(conn):

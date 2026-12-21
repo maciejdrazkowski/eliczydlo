@@ -228,7 +228,7 @@ def test_ewidencja_czasu_pracy_ze_strony_i_z_cli_to_ten_sam_wiersz(
 def test_ekwiwalent_urlopu_ze_strony_i_z_cli_to_ten_sam_wiersz(
     klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
-    """Parytet strony i CLI dla ekwiwalentu za urlop (art. 171 KP): 5 dni, podstawa 6000,00 → 1434,26."""
+    """Parytet strony i CLI dla ekwiwalentu za urlop (art. 171 KP): 5 dni, podstawa 6000,00 → 1434,03."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     kontekst = kontekst_testowy("parytet ekwiwalentu")
@@ -262,7 +262,7 @@ def test_ekwiwalent_urlopu_ze_strony_i_z_cli_to_ten_sam_wiersz(
     assert wiersze(
         ustawienia,
         "SELECT umowa_placowa_id, dni, kwota FROM ekwiwalent_urlopu_listy ORDER BY id",
-    ) == [(anna, 5, "1434.26"), (jan, 5, "1434.26")]
+    ) == [(anna, 5, "1434.03"), (jan, 5, "1434.03")]
 
 
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")

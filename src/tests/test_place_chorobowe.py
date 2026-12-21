@@ -70,11 +70,9 @@ def test_limit_dni_po_50_roku_zycia():
 
 def test_wspolczynnik_ekwiwalentu_2026_pelny_etat():
     # 2026: 261 dni od poniedziałku do piątku, minus 8 świąt w dni robocze (w tym Wigilia, dzień wolny od 2025 r.)
-    # i minus 2 święta w sobotę (15.08 i 26.12, art. 130 § 2 KP): 251. Wymiar 2008 godzin.
+    # i minus 2 święta w sobotę (15.08 i 26.12, art. 130 § 2 KP): 251. Wymiar 2008 godzin. 251 / 12 = 20,9166… -> 20,92.
     assert place_ekwiwalent.dni_robocze_roku(2026) == 251
-    assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001")) == (
-        D(251) / D(12)
-    ).quantize(D("0.0000000001"))
+    assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")) == D("20.92")
 
 
 def test_wspolczynnik_ekwiwalentu_2025_swieta_w_sobote_obnizaja_wymiar():
@@ -83,8 +81,8 @@ def test_wspolczynnik_ekwiwalentu_2025_swieta_w_sobote_obnizaja_wymiar():
 
 
 def test_wspolczynnik_ekwiwalentu_obniza_sie_przy_niepelnym_etacie():
-    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("0.5"))
-    assert wsp.quantize(D("0.0000000001")) == (D(251) / D(24)).quantize(D("0.0000000001"))
+    # 251 / 24 = 10,4583… -> 10,46.
+    assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("0.5")) == D("10.46")
 
 
 def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
@@ -94,18 +92,18 @@ def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
         place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1.5"))
 
 
-def test_ekwiwalent_podstawa_6000_za_5_dni_przy_wspolczynniku_251_na_12():
-    # Miesięczna podstawa 6000,00 / (251 / 12) za dzień × 5 dni = 30000 × 12 / 251 = 1434,2629 → 1434,26.
-    # Bez zaokrąglenia współczynnika do 20,92 (zob. DECYZJE w notatkach paczki).
-    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001"))
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("6000"), wsp, 5) == D("1434.26")
+def test_ekwiwalent_podstawa_6000_za_5_dni_przy_wspolczynniku_20_92():
+    # Miesięczna podstawa 6000,00 / 20,92 za dzień × 5 dni = 30000 / 20,92 = 1434,0344 → 1434,03 (wzorzec z W-K3 C051#1).
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("6000"), wsp, 5) == D("1434.03")
 
 
 def test_ekwiwalent_suma_12_miesiecy_dalaby_wynik_12_razy_za_wysoki():
-    # Gdyby program przyjmował sumę 12 miesięcy (72000) jako podstawę, wyszedłby 12-krotny ekwiwalent 17211,95.
-    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001"))
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17211.95")
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000") / 12, wsp, 5) == D("1434.26")
+    # Gdyby program przyjmował sumę 12 miesięcy (72000) jako podstawę, wyszedłby ekwiwalent 17208,41 (72000 × 5 / 20,92).
+    # Miesięczna podstawa 6000 daje 1434,03: 12-krotnie za wysoko.
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17208.41")
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000") / 12, wsp, 5) == D("1434.03")
 
 
 def test_termin_wyplaty_grudzien_2026_przesuniety_z_niedzieli_na_pietek():
@@ -275,17 +273,17 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
         dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
     )
 
-    # 2026: współczynnik 251 / 12 = 20,9166666667; 6000 × 5 / 20,9166666667 = 1434,26.
-    assert wynik.kwota == D("1434.26")
-    assert wynik.wspolczynnik == D("20.9166666667")
+    # 2026: współczynnik 251 / 12 = 20,9166… -> 20,92; 6000 × 5 / 20,92 = 1434,03.
+    assert wynik.kwota == D("1434.03")
+    assert wynik.wspolczynnik == D("20.92")
     assert conn.execute(
         "SELECT dni, podstawa_miesieczna, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
-    ).fetchone() == (5, "6000.00", "1434.26", "20.9166666667")
+    ).fetchone() == (5, "6000.00", "1434.03", "20.92")
 
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
     )
-    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7434.26"
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7434.03"
 
 
 def test_ekwiwalent_sprzed_poprawki_odmawia_pozycji(tmp_path, conn, kontekst):
@@ -365,11 +363,11 @@ def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, con
     )
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", suma_wynagrodzen_tekst="72000",
+        dni_tekst="5", podstawa_miesieczna_tekst="6000",
     )
     assert conn.execute(
         "SELECT godziny_przepracowane, godziny_wymiaru FROM ewidencja_czasu_pracy_listy"
     ).fetchone() == ("160.00", "160.00")
-    assert conn.execute("SELECT suma_wynagrodzen, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
-        "72000.00", "17075.10",
+    assert conn.execute("SELECT podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
+        "6000.00", "1434.03",
     )
