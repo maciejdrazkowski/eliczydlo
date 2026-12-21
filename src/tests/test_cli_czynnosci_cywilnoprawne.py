@@ -132,6 +132,21 @@ def test_pozyczka_od_osoby_z_i_grupy_konczy_sie_jedynka_bez_wpisu(repo, capsys):
     assert _liczba_wpisow(repo) == 0
 
 
+def test_pozyczka_wspolnika_konczy_sie_jedynka_bez_wpisu(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "1000",
+        "--pozyczkodawca", "wspolnik",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _liczba_wpisow(repo) == 0
+
+
 def test_lista_pokazuje_wpisane_czynnosci(repo, capsys):
     _uruchom(
         repo,

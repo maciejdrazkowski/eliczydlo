@@ -228,6 +228,42 @@ def test_pozyczkodawca_przy_zakupie_to_odmowa(jdg):
     assert _liczba(conn) == 0
 
 
+@pytest.mark.parametrize("wartosc", ["1000", "50000"])
+def test_pozyczka_wspolnika_spolki_cywilnej_to_odmowa_bez_wpisu(spolka_cywilna, wartosc):
+    # Zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC): 0,5 % od całej kwoty, bez progu 1000 zł.
+    # Program tej czynności nie wpisuje, więc nie może zapisać 0 zł bez terminu i pozycji.
+    cfg, conn = spolka_cywilna
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+            data=date(2027, 3, 10),
+            wartosc=wartosc,
+            pozyczkodawca="wspolnik",
+        )
+    assert blad.value.kod == "czynnosc.pozyczka_wspolnika"
+    assert "0,5 %" in str(blad.value)
+    assert "art. 9 pkt 10 lit. i" in str(blad.value)
+    assert _liczba(conn) == 0
+    assert uslugi_czynnosci.czynnosci(conn) == ()
+
+
+def test_pozyczka_wspolnika_w_jdg_to_odmowa(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+            data=date(2027, 3, 10),
+            wartosc="1000",
+            pozyczkodawca="wspolnik",
+        )
+    assert blad.value.kod == "czynnosc.pozyczka_wspolnika"
+    assert _liczba(conn) == 0
+
+
 @pytest.mark.parametrize("wartosc", ["0", "-5", "12,345", "tekst", ""])
 def test_zla_wartosc_to_odmowa_bez_wpisu(jdg, wartosc):
     cfg, conn = jdg

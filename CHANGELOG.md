@@ -148,6 +148,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Pożyczka od wspólnika spółki cywilnej nie jest już wpisywana jak zwykła pożyczka. Dotąd okno, strona i CLI liczyły ją zwolnieniem do 1000 zł albo pytały o I grupę, a PCC wychodził 0 zł bez terminu. To zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC): 0,5 % od całej kwoty, płacą wspólnicy solidarnie, PCC-3 w 14 dni. Program wybiera teraz „wspólnik spółki cywilnej” i odmawia z tym przepisem, zamiast wpisywać kwotę. Liczenie tej pożyczki w programie wymaga zmiany bazy i będzie osobną zmianą.
 - Podpowiedź reguły księgowania zakupu w oknie (Faktury zakupu, „Zaksięguj”) idzie przez tę samą usługę co strona i CLI, z normalizacją NIP sprzedawcy. Dotąd okno porównywało surowy napis NIP i gubiło regułę zapisaną z inną pisownią.
 - Okno startu (ekran awaryjny, „Dodaj podmiot”) zakłada podmiot tą samą usługą co `eliczydlo podmiot zaloz` (`uslugi.inicjacja.zaloz_podmiot`). Polecenie `podmiot zaloz` nie jest już opisane jako tylko wiersz poleceń.
 - Lista podmiotów przy przełączaniu okna czyta rejestr tego komputera (`uslugi.rejestr_podmiotow`); lista rejestru serwera idzie wyłącznie przez adapter `pobierz_podmioty_rejestru`, którego okno nie woła. Config podmiotu, który okno otwiera, wybiera adapter `pobierz_plik_configu_podmiotu`.

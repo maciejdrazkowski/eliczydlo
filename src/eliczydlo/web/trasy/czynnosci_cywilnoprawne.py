@@ -3,7 +3,7 @@ i pożyczka zaciągnięta przez JDG albo spółkę cywilną, z podatkiem i termi
 `gui/screens/czynnosci_cywilnoprawne.py`.
 
 Podatek i termin liczy usługa `uslugi.czynnosci_cywilnoprawne`, ta sama co okno i CLI. Odmowę
-(brak danej, pożyczka od osoby z I grupy, zła kwota) wydaje ta sama usługa.
+(brak danej, pożyczka od osoby z I grupy albo wspólnika, zła kwota) wydaje ta sama usługa.
 """
 
 from __future__ import annotations

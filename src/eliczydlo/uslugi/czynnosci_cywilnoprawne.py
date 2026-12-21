@@ -13,6 +13,10 @@ pozycji w skrzynce.
 Pożyczka od osoby z I grupy podatkowej jest odmową: jej zwolnienie zależy od kwoty wolnej
 i od rachunku bankowego (art. 9 pkt 10 lit. b i c), a program tego nie liczy. Zamiast zgadywać,
 wydaje odmowę z tym powodem.
+
+Pożyczka wspólnika spółki cywilnej nie jest umową pożyczki, tylko zmianą umowy spółki (art. 1 ust. 3 pkt 1
+ustawy o PCC): 0,5 % od całej kwoty, bez progu 1000 zł i bez zwolnienia z I grupy (zwolnienie z art. 9 pkt 10
+lit. i dotyczy tylko spółki kapitałowej). Program tej czynności nie wpisuje, więc odmawia z tym przepisem.
 """
 
 from __future__ import annotations
@@ -43,10 +47,12 @@ RODZAJE: dict[str, str] = {
 }
 
 #: Kto pożycza, tylko przy pożyczce zaciągniętej. `i_grupa` jest w wyborze, żeby odmowa
-#: mówiła wprost, dlaczego program takiej pożyczki nie liczy.
+#: mówiła wprost, dlaczego program takiej pożyczki nie liczy. `wspolnik` jest w wyborze, bo
+#: pożyczka wspólnika spółki cywilnej to zmiana umowy spółki: odmowa mówi, że program jej nie wpisuje.
 POZYCZKODAWCY: dict[str, str] = {
-    "inny": "osoba spoza I grupy podatkowej",
-    "i_grupa": "osoba z I grupy podatkowej",
+    "inny": "osoba niebędąca wspólnikiem, spoza I grupy podatkowej",
+    "i_grupa": "osoba niebędąca wspólnikiem, z I grupy podatkowej",
+    "wspolnik": "wspólnik spółki cywilnej (pożyczka zmienia umowę spółki)",
 }
 
 _NAZWA_W_TERMINIE: dict[str, str] = {
@@ -184,9 +190,18 @@ def _wymagaj_pozyczkodawcy(rodzaj: str, pozyczkodawca: str | None) -> None:
     if rodzaj == pcc.POZYCZKA_ZACIAGNIETA:
         if pozyczkodawca is None:
             raise NieprawidloweDaneError(
-                "Pożyczka zaciągnięta wymaga wskazania, kto pożycza: osoba spoza I grupy albo "
-                "z I grupy. Brak tej danej to odmowa, program nie zakłada wartości.",
+                "Pożyczka zaciągnięta wymaga wskazania, kto pożycza: wspólnik albo osoba niebędąca wspólnikiem "
+                "(spoza albo z I grupy podatkowej). Brak tej danej to odmowa, program nie zakłada wartości.",
                 kod="czynnosc.brak_pozyczkodawcy",
+            )
+        if pozyczkodawca == "wspolnik":
+            raise NieprawidloweDaneError(
+                "Pożyczka od wspólnika spółki cywilnej to zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC), "
+                "nie umowa pożyczki: 0,5 % od całej kwoty, bez progu 1000 zł i bez zwolnienia dla I grupy "
+                "(zwolnienie z art. 9 pkt 10 lit. i dotyczy tylko spółki kapitałowej). Płacą ją wspólnicy solidarnie, "
+                "PCC-3 w 14 dni. Program tej czynności jeszcze nie wpisuje, więc nie tworzy terminu ani pozycji; "
+                "podatek ustala doradca albo urząd. JDG nie ma wspólników.",
+                kod="czynnosc.pozyczka_wspolnika",
             )
         if pozyczkodawca == "i_grupa":
             raise NieprawidloweDaneError(

@@ -43,7 +43,7 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         self._etykieta = QLabel(
             "Program liczy PCC z reguł na dzień czynności. Zakup rzeczy ruchomych od osoby prywatnej "
             "płaci kupujący, pożyczkę zaciągniętą płaci biorący. Termin 14 dni przesuwa się na dzień "
-            "roboczy i trafia do skrzynki. Pożyczka od osoby z I grupy podatkowej nie jest liczona."
+            "roboczy i trafia do skrzynki. Pożyczka od osoby z I grupy podatkowej nie jest liczona, a od wspólnika spółki cywilnej nie jest wpisywana (zmiana umowy spółki)."
         )
         self._etykieta.setWordWrap(True)
 

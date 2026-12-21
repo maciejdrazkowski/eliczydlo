@@ -17231,6 +17231,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan.add_argument("--rok", type=int, required=True)
 
     # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
     czynnosci_parser = subparsers.add_parser(
         "czynnosci-cywilnoprawne",
         help="zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG albo spółkę cywilną: PCC i termin 14 dni",
@@ -17250,9 +17252,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cz_zapisz.add_argument(
         "--pozyczkodawca",
-        choices=("inny", "i_grupa"),
+        choices=tuple(uslugi_czynnosci.POZYCZKODAWCY),
         default=None,
-        help="tylko pożyczka zaciągnięta: inny (spoza I grupy) albo i_grupa (program takiej pożyczki nie liczy)",
+        help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (zmiana umowy spółki cywilnej: program jej nie wpisuje)",
     )
     czynnosci_sub.add_parser("lista", help="pokaż wpisane czynności z podatkiem")
 
