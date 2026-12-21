@@ -149,6 +149,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Spis z natury na dzień zakończenia społki cywilnej (`dzialalnosc spis`, okno i strona) przechodzi. Program odmawiał go z powodem, że społka nie płaci podatku dochodowego, a spis z natury przy rozwiązaniu społki ma obowiązek z art. 14 ust. 1 pkt 1 i ust. 5 ustawy o VAT. Datę zakończenia społki nadal wpisuje się do configu ręcznie.
+- Remanent końcowy na 31.12 nie zapisuje się, gdy działalność zakończyła się albo przekształciła w tym roku. Spis na dzień zakończenia (albo wpisu przekształcenia) jest wtedy jedynym remanentem końcowym roku i niesie VAT; odmowa wskazuje `dzialalnosc spis` albo `przeksztalcenie spis`.
 - Spis z natury na dzień zakończenia: wartość remanentu KPiR liczy tylko składniki z § 20 rozporządzenia DU/2025/1299 (zbiór `remanent` albo `oba`), więc wyposażenie ze stawką VAT nie zawyża remanentu ani dochodu. Podatek od spisu (P_33 JPK_V7M i V7K) obejmuje wszystkie składniki ze stawką, także wyposażenie spoza remanentu.
 - Faktura VAT RR w JPK_PKPiR: K_5A i K_5B to nazwa i adres rolnika, a nie firmy podatnika, także bez NIP-u rolnika. Oba wpisy (koszt z wystawienia i zwrot w koszcie) niosą NIP rolnika w kolumnie 5, gdy rolnik go ma, a opis nie mówi o imporcie usług. Migracja nie jest potrzebna.
 - Remanent roczny na dzień zakończenia działalności albo przekształcenia (okno, strona, `kpir remanent-koncowy`) odmawia przed zapisem i wskazuje `dzialalnosc spis` albo `przeksztalcenie spis`. Te drogi niosą stawki VAT składników spisu, więc spis z natury bez podatku od spisu nie może się zapisać cicho.
