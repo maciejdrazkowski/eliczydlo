@@ -2587,10 +2587,35 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
             )
         )
     for okres in _okresy_vat_z_zaleglascia(cfg, conn, dzisiaj):
-        if int(okres[:4]) < dzisiaj.year - 1:
-            continue
         udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
-        if udzial is None or udzial.procent is None or udzial.spelniony is not False:
+        if udzial is None:
+            continue
+        if udzial.p48_z_danych is not None:
+            # Zaległość z tego okresu zostaje, a udziału nie ma, bo deklaracja nie zgadza się z danymi. Pozycja może
+            # więc nie znika po cichu, tylko mówi, co zrobić.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"rachunek-vat-108c:{okres}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"VAT za {okres}: deklaracja nie zgadza się z danymi",
+                    zdanie=(
+                        f"Deklaracja za {okres} wykazuje podatek naliczony {formatuj_kwote(udzial.naliczony)} zł, a dane "
+                        f"programu {formatuj_kwote(udzial.p48_z_danych)} zł. Udziału zapłat MPP nie da się policzyć "
+                        "(art. 108c ust. 2 ustawy o VAT), więc wyłączenie z art. 56b Ordynacji podatkowej za ten okres "
+                        "nie jest ustalone."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=(
+                        "Wygeneruj JPK za ten okres ponownie albo złóż korektę deklaracji; po tym program policzy udział."
+                    ),
+                )
+            )
+            continue
+        if udzial.procent is None or udzial.spelniony is not False:
             continue
         pozycje.append(
             PozycjaSkrzynki(

@@ -811,6 +811,41 @@ def test_pozycja_skrzynki_108c_tylko_za_okres_z_zaleglym_vat_bez_zwrotu(conn_czy
     assert not conn_czynny.execute("SELECT 1 FROM jpk_v7m_deklaracja").fetchall()
 
 
+def test_pozycja_skrzynki_108c_niezgodna_deklaracja_nie_znika_po_cichu(conn_czynny, cfg):
+    # Zaległość jak w teście wyżej: VAT 460 - 230 = 230 zł za 2027-01. Deklaracja wykazuje P_48 = 230, a potem dopisano
+    # zakup 100 zł zwykłym przelewem: dane dają 130 + 230 = 330 zł naliczonego, więc udziału nie ma. Pozycja zostaje.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _deklaracja_v7m(conn_czynny, p_48="230")
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="100.00", data="2027-01-06", mpp=0)
+
+    po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+    pozycje = [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]
+    assert len(pozycje) == 1
+    assert "deklaracja nie zgadza się z danymi" in pozycje[0].tytul
+    assert "330,00 zł" in pozycje[0].zdanie
+    assert pozycje[0].waga == "Średni"
+
+
+def test_pozycja_skrzynki_108c_nie_znika_po_roku(conn_czynny, cfg):
+    # Ta sama zaległość za 2027-01 z udziałem poniżej 95 %: dwa lata później (2029) nadal jest w Skrzynce.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+
+    pozycje = [
+        p for p in skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2029, 3, 10))
+        if p.identyfikator == "rachunek-vat-108c:2027-01"
+    ]
+    assert len(pozycje) == 1
+    assert "0,00 %" in pozycje[0].zdanie
+
+
 def test_podglad_wygenerowanego_v7m_niesie_udzial_bez_zwrotu(conn_czynny, cfg):
     # Deklaracja za 2027-01 bez zwrotu: udział 95,00 % (950 z 1000 zł) idzie do podglądu pliku, a wynik progu
     # spełniony.
