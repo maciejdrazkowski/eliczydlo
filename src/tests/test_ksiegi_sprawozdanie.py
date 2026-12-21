@@ -39,6 +39,7 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_ksiegi_sprawozdanie_zal5 import cfg_spolki
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -152,7 +153,7 @@ def _pozycja(wiersze, oznaczenie: str) -> Decimal:
     return next(w.kwota for w in wiersze if w.pozycja == oznaczenie)
 
 
-def test_bilans_domyka_sie_i_pokazuje_wynik_z_rzis(spolka) -> None:
+def test_bilans_domyka_sie_i_pokazuje_wynik_z_rzis(spolka, tmp_path: Path) -> None:
     """SEDNO. Aktywa = pasywa, a wynik netto wchodzi do pasywów z
     rachunku zysków i strat, nie z salda konta.
 
@@ -167,7 +168,7 @@ def test_bilans_domyka_sie_i_pokazuje_wynik_z_rzis(spolka) -> None:
     bilansu i ten test czerwienieje. Zmierzone: mutacja
     wywala 5 testów, w tym wszystkie budujące realny bilans."""
     conn, okres_id = spolka
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
     sprawozdanie.sprawdz()
 
     assert sprawozdanie.zalacznik == "5"
@@ -198,7 +199,7 @@ def test_bilans_domyka_sie_i_pokazuje_wynik_z_rzis(spolka) -> None:
     assert sprawozdanie.wynik_z_sald == _WYNIK
 
 
-def test_sprawozdanie_jest_takie_samo_przed_zamknieciem_i_po_nim(spolka) -> None:
+def test_sprawozdanie_jest_takie_samo_przed_zamknieciem_i_po_nim(spolka, tmp_path: Path) -> None:
     """SEDNO ROZSTRZYGNIĘCIA o pomijaniu dekretu przeksięgowania wyniku.
 
     Przed zamknięciem wynik siedzi na kontach wynikowych, po zamknięciu
@@ -210,12 +211,12 @@ def test_sprawozdanie_jest_takie_samo_przed_zamknieciem_i_po_nim(spolka) -> None
     ten test — porównuje sprawozdania przed i po zamknięciu, więc łapie
     też rozjazd, którego pojedynczy odczyt by nie pokazał."""
     conn, okres_id = spolka
-    przed = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+    przed = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
 
     uslugi_ksiegi.zamknij_okres(
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
     )
-    po = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+    po = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
     po.sprawdz()
 
     assert po.aktywa == przed.aktywa
@@ -224,7 +225,7 @@ def test_sprawozdanie_jest_takie_samo_przed_zamknieciem_i_po_nim(spolka) -> None
     assert po.wynik_netto == przed.wynik_netto
 
 
-def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka) -> None:
+def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -> None:
     """Niekompletne mapowanie daje dokument, który wygląda poprawnie —
     dlatego brak pozycji jest odmową, nie pominięciem.
 
@@ -253,12 +254,12 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka) -> None:
         ],
     )
     with pytest.raises(KsiegiError) as blad:
-        uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "015" in str(blad.value)
 
 
-def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka) -> None:
+def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka, tmp_path: Path) -> None:
     """Załącznik nr 4 (mikro) nie ma w programie pliku mapowania —
     i program o tym MÓWI, zamiast policzyć sprawozdanie w wariancie,
     którego uchwała nie obejmuje."""
@@ -285,7 +286,7 @@ def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka) -> None:
         rachunek_przeplywow="pominiety",
     )
     with pytest.raises(KsiegiError) as exc:
-        uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2028)
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2028)
     assert exc.value.kod == "ksiegi.wariant_bez_mapowania"
 
     # …a sprawozdanie na dzień, w którym obowiązywała jeszcze polityka
@@ -293,7 +294,7 @@ def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka) -> None:
     # wersjonowania datą: okres liczy się regułami, które wtedy
     # obowiązywały.
     uslugi_ksiegi.sprawozdanie(
-        conn, okres_id=okres_id, na_dzien=date(2027, 6, 30)
+        cfg_spolki(tmp_path), conn, okres_id=okres_id, na_dzien=date(2027, 6, 30)
     ).sprawdz()
 
 
@@ -302,7 +303,7 @@ def test_wydruk_sprawozdania_ląduje_w_20_biezace(spolka, tmp_path: Path) -> Non
     deklaracje — nie do `dane/eksport/` obok zrzutów roboczych."""
     conn, okres_id = spolka
     cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
 
     plik = uslugi_ksiegi.eksportuj_sprawozdanie(
         cfg, conn, sprawozdanie, kontekst=kontekst_testowy(
@@ -371,7 +372,7 @@ def test_wydruk_sprawozdania_zostawia_slad_a_nadpisanie_jest_widoczne(
     inny."""
     conn, okres_id = spolka
     cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
 
     plik = uslugi_ksiegi.eksportuj_sprawozdanie(
         cfg, conn, sprawozdanie, kontekst=kontekst_testowy("wydruk pierwszy")

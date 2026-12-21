@@ -8197,7 +8197,7 @@ def pobierz_sprawozdanie(
     okres = _okres_ostatni(conn)
     if okres is None:
         return DaneSprawozdania("", "", "", "", (), (), (), "", "", "", "", True)
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres.id)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres.id)
     return DaneSprawozdania(
         okres_nazwa=sprawozdanie.okres.nazwa,
         na_dzien=sprawozdanie.na_dzien.isoformat(),
@@ -8240,7 +8240,7 @@ def eksportuj_sprawozdanie(
             "Nie ma żadnego okresu obrotowego, więc nie ma czego "
             "eksportować — okres zakłada polecenie `ksiegi okres otworz`."
         )
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres.id)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres.id)
     return uslugi_ksiegi.eksportuj_sprawozdanie(
         cfg, conn, sprawozdanie, kontekst=kontekst
     )
@@ -8338,7 +8338,7 @@ def pobierz_progi(
     if okres is None:
         return DaneProgowSprawozdania("", "", "", "", "", ())
     kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres.id, kurs_eur=kurs)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg, conn, okres_id=okres.id, kurs_eur=kurs)
     biezacy = ocena.biezacy
     rok_biezacy = (
         f"aktywa {formatuj_kwote(biezacy.aktywa)}, przychody {formatuj_kwote(biezacy.przychody)}, "

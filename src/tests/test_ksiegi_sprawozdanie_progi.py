@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,7 @@ from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Progi, kategoria_jednostki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
-from tests.test_ksiegi_sprawozdanie_zal5 import spolka  # noqa: F401  (fixture)
+from tests.test_ksiegi_sprawozdanie_zal5 import cfg_spolki, spolka  # noqa: F401  (fixture)
 
 #: Mikro: 2 000 000 zł aktywa, 4 000 000 zł przychody, 10 etatów.
 MIKRO = Progi(Decimal("2000000"), Decimal("4000000"), Decimal("10"))
@@ -93,9 +94,9 @@ def test_badanie_bez_roku_poprzedniego_nie_powstaje() -> None:
 # --- Usługi na księgach (spółka z fixtury: rok 2026 zamknięty, rok 2027 otwarty) ---
 
 
-def test_progi_jednostki_zapisuja_zatrudnienie_z_oswiadczenia(spolka) -> None:
+def test_progi_jednostki_zapisuja_zatrudnienie_z_oswiadczenia(spolka, tmp_path: Path) -> None:
     conn, okres_2026, _okres_2027 = spolka
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     assert ocena.kategoria == "mikro"
     assert ocena.zrodlo_zatrudnienia == "oswiadczenie"
     assert ocena.biezacy.zatrudnienie == Decimal("3")
@@ -103,10 +104,10 @@ def test_progi_jednostki_zapisuja_zatrudnienie_z_oswiadczenia(spolka) -> None:
     assert ocena.obowiazek_badania is False
 
 
-def test_brak_podpisu_to_pozycja_do_zrobienia_a_zapis_ja_zdejmuje(spolka) -> None:
+def test_brak_podpisu_to_pozycja_do_zrobienia_a_zapis_ja_zdejmuje(spolka, tmp_path: Path) -> None:
     conn, okres_2026, _okres_2027 = spolka
     kontekst = kontekst_testowy("podpis sprawozdania")
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     assert any("podpis sprawozdania: brak" in p for p in ocena.pozycje)
 
     uslugi_ksiegi.zapisz_podpis_i_badanie(
@@ -117,15 +118,15 @@ def test_brak_podpisu_to_pozycja_do_zrobienia_a_zapis_ja_zdejmuje(spolka) -> Non
         data_podpisu=date(2027, 3, 1),
         zarzad_jednoosobowy=True,
     )
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     assert ocena.pozycje == ()
 
 
-def test_brak_zatrudnienia_to_odmowa_a_nie_zero(spolka) -> None:
+def test_brak_zatrudnienia_to_odmowa_a_nie_zero(spolka, tmp_path: Path) -> None:
     conn, okres_2026, _okres_2027 = spolka
     conn.execute("DELETE FROM sprawozdanie_zatrudnienie WHERE okres_id = ?", (okres_2026,))
     with pytest.raises(KsiegiError) as blad:
-        uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+        uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     assert blad.value.kod == "ksiegi.brak_zatrudnienia"
 
 
@@ -142,22 +143,22 @@ def test_zatrudnienie_ujemne_odmawia_zapisu(spolka) -> None:
         )
 
 
-def test_badanie_bez_kursu_to_nie_ustalono_i_pozycja(spolka) -> None:
+def test_badanie_bez_kursu_to_nie_ustalono_i_pozycja(spolka, tmp_path: Path) -> None:
     conn, _okres_2026, okres_2027 = spolka
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert ocena.poprzedni is not None
     assert ocena.obowiazek_badania is None
     assert any("brak kursu NBP" in p for p in ocena.pozycje)
 
 
-def test_badanie_z_kursem_dla_malej_spolki_nie_powstaje(spolka) -> None:
+def test_badanie_z_kursem_dla_malej_spolki_nie_powstaje(spolka, tmp_path: Path) -> None:
     conn, _okres_2026, okres_2027 = spolka
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
     assert ocena.obowiazek_badania is False
     assert not any("badanie" in p for p in ocena.pozycje)
 
 
-def test_zalacznik_5_odmowa_gdy_spolka_ponad_progami(spolka, monkeypatch) -> None:
+def test_zalacznik_5_odmowa_gdy_spolka_ponad_progami(spolka, monkeypatch, tmp_path: Path) -> None:
     # Progi mikro i małej ustawione na 1 zł: księgi spółki (5 000 zł aktywów, 3 etaty)
     # przekraczają je tak, że spółka staje się „inna”, a załącznik nr 5 odmawia.
     prawdziwe = rejestr_regul.wartosc
@@ -170,12 +171,12 @@ def test_zalacznik_5_odmowa_gdy_spolka_ponad_progami(spolka, monkeypatch) -> Non
     monkeypatch.setattr(rejestr_regul, "wartosc", prog_jednostkowy)
     conn, okres_2026, _okres_2027 = spolka
     with pytest.raises(KsiegiError) as blad:
-        uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2026)
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     assert blad.value.kod == "ksiegi.zalacznik_ponad_progi"
 
 
-def test_zalacznik_5_dla_malej_spolki_daje_sprawozdanie(spolka) -> None:
+def test_zalacznik_5_dla_malej_spolki_daje_sprawozdanie(spolka, tmp_path: Path) -> None:
     conn, okres_2026, _okres_2027 = spolka
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2026)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
     assert sprawozdanie.zalacznik == "5"
 

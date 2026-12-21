@@ -623,7 +623,7 @@ def test_krok7_bilans_domyka_sie_aktywa_rowne_pasywom(
     wynik z sald kont wynikowych. Sumy wypisane w stałych ręcznie, żeby
     test nie liczył ich tym samym wzorem, którym liczy je kod."""
     przebieg = spolka_po_pelnym_obiegu
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(przebieg.conn, okres_id=przebieg.okres_id)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(przebieg.cfg, przebieg.conn, okres_id=przebieg.okres_id)
 
     sprawozdanie.sprawdz()
     assert sprawozdanie.zalacznik == "5"
@@ -721,7 +721,7 @@ def test_krok10_zamkniecie_okresu_przeksiegowuje_wynik_i_nie_rozbija_bilansu(
 
     uslugi_ksiegi.obroty_i_salda(przebieg.conn, okres_id=przebieg.okres_id).sprawdz()
     po_zamknieciu = uslugi_ksiegi.sprawozdanie(
-        przebieg.conn, okres_id=przebieg.okres_id
+        przebieg.cfg, przebieg.conn, okres_id=przebieg.okres_id
     )
     po_zamknieciu.sprawdz()
     assert po_zamknieciu.suma_aktywow == _SUMA_BILANSOWA

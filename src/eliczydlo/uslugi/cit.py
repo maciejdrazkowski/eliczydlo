@@ -702,19 +702,6 @@ def dochod_podatkowy(
     return podatki_cit.dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
 
 
-def poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
-    """Najwcześniejszy dzień, od którego spółka istnieje: wpis do KRS ze zdarzeń podmiotu albo
-    data rozpoczęcia z `[dzialalnosc]` configu. `None`, gdy nie ma żadnej z nich.
-
-    Najwcześniejszy ślad, bo o tym, czy był rok poprzedni, decyduje samo istnienie spółki: spółka
-    wpisana do KRS wcześniej niż zaczęła działać już wtedy istniała."""
-    dane = cfg.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
-    daty = [zdarzenie.data for zdarzenie in zdarzenia_podmiotu.odczytaj(conn, "wpis_krs")]
-    if isinstance(dane, date):
-        daty.append(dane)
-    return min(daty, default=None)
-
-
 def zaliczka(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int, miesiac: str
 ) -> Zaliczka:
@@ -724,7 +711,7 @@ def zaliczka(
         conn,
         okres=okres,
         miesiac=miesiac,
-        poczatek_dzialalnosci=poczatek_spolki(cfg, conn),
+        poczatek_dzialalnosci=zdarzenia_podmiotu.poczatek_spolki(cfg, conn),
     )
 
 
@@ -744,7 +731,7 @@ def ewidencja_roczna(
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     return podatki_cit.ewidencja_roczna(
-        conn, okres=okres, poczatek_dzialalnosci=poczatek_spolki(cfg, conn)
+        conn, okres=okres, poczatek_dzialalnosci=zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
     )
 
 

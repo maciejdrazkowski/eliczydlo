@@ -1743,6 +1743,7 @@ def _polecenie_ksiegi_progi(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     ocena = uslugi_ksiegi.progi_jednostki(
+        cfg,
         conn,
         okres_id=args.okres,
         kurs_eur=None if args.kurs_eur is None else Decimal(args.kurs_eur),
@@ -1874,6 +1875,7 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     sprawozdanie = uslugi_ksiegi.sprawozdanie(
+        cfg,
         conn,
         okres_id=args.okres,
         na_dzien=None if args.na_dzien is None else date.fromisoformat(args.na_dzien),

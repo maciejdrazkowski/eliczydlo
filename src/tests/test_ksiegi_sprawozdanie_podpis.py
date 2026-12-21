@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -17,7 +18,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
-from tests.test_ksiegi_sprawozdanie_zal5 import spolka  # noqa: F401  (fixture)
+from tests.test_ksiegi_sprawozdanie_zal5 import cfg_spolki, spolka  # noqa: F401  (fixture)
 
 
 def _pozycje_zarzadu(pozycje: tuple[str, ...]) -> list[str]:
@@ -46,31 +47,31 @@ def _podpis(conn, okres_id: int, **kwargs) -> None:
     )
 
 
-def test_bez_podpisu_pozycja_zarzadu_nie_powstaje_osobno(spolka) -> None:
+def test_bez_podpisu_pozycja_zarzadu_nie_powstaje_osobno(spolka, tmp_path: Path) -> None:
     # Brak podpisu ma własną pozycję; zarząd nie dokłada drugiej, bo nie ma czego opisać.
     conn, _okres_2026, okres_2027 = spolka
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert _pozycje_zarzadu(ocena.pozycje) == []
     assert any("brak osoby i daty podpisu" in p for p in ocena.pozycje)
 
 
-def test_podpis_bez_wielkosci_zarzadu_to_pozycja(spolka) -> None:
+def test_podpis_bez_wielkosci_zarzadu_to_pozycja(spolka, tmp_path: Path) -> None:
     conn, _okres_2026, okres_2027 = spolka
     _podpis(conn, okres_2027)
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert len(_pozycje_zarzadu(ocena.pozycje)) == 1
     assert "nie wpisano" in _pozycje_zarzadu(ocena.pozycje)[0]
 
 
-def test_zarzad_jednoosobowy_zamyka_pozycje(spolka) -> None:
+def test_zarzad_jednoosobowy_zamyka_pozycje(spolka, tmp_path: Path) -> None:
     conn, _okres_2026, okres_2027 = spolka
     _podpis(conn, okres_2027, zarzad_jednoosobowy=True)
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert _pozycje_zarzadu(ocena.pozycje) == []
     assert _czlonkowie_w_bazie(conn, okres_2027) == []
 
 
-def test_zarzad_wieloosobowy_z_oswiadczeniem_i_odmowa_zapisuje_obie_osoby(spolka) -> None:
+def test_zarzad_wieloosobowy_z_oswiadczeniem_i_odmowa_zapisuje_obie_osoby(spolka, tmp_path: Path) -> None:
     conn, _okres_2026, okres_2027 = spolka
     _podpis(
         conn,
@@ -80,7 +81,7 @@ def test_zarzad_wieloosobowy_z_oswiadczeniem_i_odmowa_zapisuje_obie_osoby(spolka
             uslugi_ksiegi.CzlonekZarzadu(nazwisko="Piotr Kowal", oswiadczenie="odmowa"),
         ),
     )
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert _pozycje_zarzadu(ocena.pozycje) == []
     assert _czlonkowie_w_bazie(conn, okres_2027) == [
         ("Anna Nowak", "oswiadczenie"),
@@ -88,10 +89,10 @@ def test_zarzad_wieloosobowy_z_oswiadczeniem_i_odmowa_zapisuje_obie_osoby(spolka
     ]
 
 
-def test_zarzad_wieloosobowy_bez_czlonkow_to_pozycja(spolka) -> None:
+def test_zarzad_wieloosobowy_bez_czlonkow_to_pozycja(spolka, tmp_path: Path) -> None:
     conn, _okres_2026, okres_2027 = spolka
     _podpis(conn, okres_2027, zarzad_jednoosobowy=False)
-    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     pozycje = _pozycje_zarzadu(ocena.pozycje)
     assert len(pozycje) == 1
     assert "wieloosobowy" in pozycje[0]

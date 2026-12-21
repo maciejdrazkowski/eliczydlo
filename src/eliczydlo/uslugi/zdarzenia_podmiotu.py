@@ -253,3 +253,16 @@ def pkd_potwierdzony(cfg: Konfiguracja, conn: sqlite3.Connection) -> bool:
         json.loads(str(wpis["dane_po"]))["pkd"] == pkd
         for wpis in dziennik.wpisy(conn, ENCJA_PKD)
     )
+
+
+def poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Najwcześniejszy dzień, od którego spółka istnieje: wpis do KRS ze zdarzeń podmiotu albo
+    data rozpoczęcia z `[dzialalnosc]` configu. `None`, gdy nie ma żadnej z nich.
+
+    Najwcześniejszy ślad, bo o tym, czy był rok poprzedni, decyduje samo istnienie spółki: spółka
+    wpisana do KRS wcześniej niż zaczęła działać już wtedy istniała."""
+    dane = cfg.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
+    daty = [zdarzenie.data for zdarzenie in odczytaj(conn, "wpis_krs")]
+    if isinstance(dane, date):
+        daty.append(dane)
+    return min(daty, default=None)
