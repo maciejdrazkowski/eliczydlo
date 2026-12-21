@@ -31,6 +31,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import (
     NIP_TESTOWY,
@@ -1790,3 +1791,54 @@ def test_plan_dostaje_entity_id_z_podmiotu_przez_trigger_0054(repo, capsys):
     assert podmiot
     assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
     assert _zapytaj(repo, "SELECT entity_id FROM plan_faktury")[0]["entity_id"] == podmiot
+
+
+def test_plan_podobnej_od_faktury_sme_niesie_panstwo_sme():
+    # Źródło SME (DE, EX z P_19C) przechodzi do planu: wystawienie z planu wtedy
+    # sprawdza zwolnienie SME na nowy dzień, a nie wystawia podstawy krajowej.
+    zrodlo = DaneFaktury(
+        numer="FV/2027/1",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
+        nabywca=Podmiot(nip=NIP_NABYWCY, nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        tryb_vat="zwolniony_113",
+        zwolnienie_sme_kraj="DE",
+        zwolnienie_sme_ex="PL123456EX",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("5000.00"), stawka_vat="zw"
+            ),
+        ),
+    )
+
+    pola = uslugi_kartoteka._plan_z_danych(
+        zrodlo, data_wystawienia=date(2027, 6, 1), data_sprzedazy=date(2027, 6, 1)
+    )
+
+    assert pola["zwolnienie_sme_kraj"] == "DE"
+    assert pola["tryb_vat"] == "zwolniony_113"
+
+
+def test_plan_podobnej_od_faktury_bez_sme_ma_pusty_kraj_sme():
+    zrodlo = DaneFaktury(
+        numer="FV/2027/2",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
+        nabywca=Podmiot(nip=NIP_NABYWCY, nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("100.00"), stawka_vat="zw"
+            ),
+        ),
+    )
+
+    pola = uslugi_kartoteka._plan_z_danych(
+        zrodlo, data_wystawienia=date(2027, 6, 1), data_sprzedazy=date(2027, 6, 1)
+    )
+
+    assert pola["zwolnienie_sme_kraj"] is None

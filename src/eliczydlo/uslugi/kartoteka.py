@@ -197,9 +197,10 @@ def _plan_z_danych(
     """Nagłówek planu w kształcie `PolaFaktury` z odtworzonej faktury
     źródłowej. Daty są NOWE (decyzja użytkownika); tryb VAT, pozycje i
     obaj kontrahenci z adresami przechodzą ze źródła bez zmian —
-    „podobna” kopiuje treść, nie daty. NIP i nazwa sprzedawcy nie są w
-    planie wcale, bo formularz zawsze bierze je z configu podmiotu przy
-    wystawieniu."""
+    „podobna” kopiuje treść, nie daty. Państwo zwolnienia SME też przechodzi ze źródła:
+    numer EX dopisuje wystawienie z planu, a bez państwa plan wystawiłby podstawę krajową.
+    NIP i nazwa sprzedawcy nie są w planie wcale, bo formularz zawsze bierze je z configu
+    podmiotu przy wystawieniu."""
     return {
         "data_wystawienia": data_wystawienia.isoformat(),
         "data_sprzedazy": data_sprzedazy.isoformat(),
@@ -210,6 +211,7 @@ def _plan_z_danych(
         "nabywca_adres_l1": dane.nabywca.adres_l1,
         "nabywca_adres_l2": dane.nabywca.adres_l2,
         "tryb_vat": dane.tryb_vat,
+        "zwolnienie_sme_kraj": dane.zwolnienie_sme_kraj,
         "usluga_budowlana": dane.usluga_budowlana,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
