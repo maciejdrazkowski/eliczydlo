@@ -286,6 +286,27 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7434.03"
 
 
+def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kontekst):
+    # Ekwiwalent sprzed poprawki (bez podstawy, liczony od sumy 12 miesięcy) z pozycją już na liście: zatwierdzenie
+    # odmawia, zanim kwota pójdzie do DRA i PIT. Lista zostaje robocza.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL")
+    with pytest.raises(NieprawidloweDaneError, match="sprzed poprawki") as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert blad.value.kod == "place.ekwiwalent"
+    assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
+
+
 def test_ekwiwalent_sprzed_poprawki_odmawia_pozycji(tmp_path, conn, kontekst):
     # Wiersz z migracji 0267 bez podstawy (liczony od sumy 12 miesięcy) nie wchodzi do brutto: program nie przelicza go sam.
     cfg = _cfg(tmp_path)

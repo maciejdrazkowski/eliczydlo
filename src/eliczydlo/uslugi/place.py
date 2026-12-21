@@ -3679,6 +3679,16 @@ def zatwierdz_liste_plac(
             "z wypłatami, nie pustkę.",
             kod="place.lista",
         )
+    for ekwiwalent in lista_plac.ekwiwalenty_listy(conn, lista_id):
+        # Wpis sprzed 0267 liczono od sumy 12 miesięcy, czyli 12 razy za wysoko: lista z nim nie idzie do DRA ani PIT.
+        if ekwiwalent.podstawa_miesieczna is None:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} ma ekwiwalent za urlop umowy nr {ekwiwalent.umowa_id} liczony od sumy "
+                "12 miesięcy, sprzed poprawki. Kwota jest 12 razy za wysoka, więc lista się nie zatwierdza. "
+                "Jeśli pozycji tej umowy na liście jeszcze nie ma, wpisz ekwiwalent ponownie z miesięczną podstawą. "
+                "Gdy pozycja jest, program nie ma jeszcze drogi do jej usunięcia ani przeliczenia: to wymaga decyzji.",
+                kod="place.ekwiwalent",
+            )
     _sprawdz_nieobecnosci_przed_zatwierdzeniem(conn, lista, pozycje)
     dnia = dzisiaj if dzisiaj is not None else date.today()
     for pozycja in pozycje:
