@@ -719,8 +719,8 @@ def _buduj_pit_o(
                 czesci = [o for o in wpisy if o.dziecko.odlicza == odlicza]
                 if czesci:
                     el(pe, nazwa_miesiecy, str(sum(o.dziecko.miesiace for o in czesci)))
-                    kwota = sum((o.kwota_roczna for o in czesci), _ZERO)
-                    el(pe, nazwa_kwoty, f"{kwota.quantize(_GROSZ):.2f}")
+                    suma_wiersza = sum((o.kwota_roczna for o in czesci), _ZERO)
+                    el(pe, nazwa_kwoty, f"{suma_wiersza.quantize(_GROSZ):.2f}")
             el(pe, "P_E11", "1")
     el(szcz, "P_57", kwota("P_57"))
     if "P_58" in pit_o.poz:
