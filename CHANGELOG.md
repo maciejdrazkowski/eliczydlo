@@ -218,6 +218,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmieniono
 
+- `dzialalnosc spis` i `przeksztalcenie spis` po zapisie wypisują każdą pozycję spisu z jej zbiorem (KPiR, VAT, KPiR i VAT), tym samym odczytem co okno i strona.
 - `kpir remanent` i `kpir remanent-koncowy` przyjmują pozycję w formacie `NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA` (cztery pola). Piąte pole, stawka VAT, odmawia: stawkę i zbiór podaje się w spisie z dnia zakończenia (`dzialalnosc spis`).
 - Pozycja spisu z natury na dzień zakończenia (okno, strona, `dzialalnosc spis`, `przeksztalcenie spis`) ma szósty człon `ZBIOR`: `remanent`, `spis_vat` albo `oba`. Stawka VAT jest tylko przy `spis_vat` i `oba`; przy składniku bez VAT wpisuje się `-`. Pozycja bez zbioru jest odrzucana, bo program nie zgaduje, do której księgi składnik należy. Migracja 0260 nadaje dotychczasowym pozycjom zbiór: bez stawki `remanent`, ze stawką `oba`. Pozycje spisu na 31.12 i remanent początkowy to zawsze `remanent` bez stawki.
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.

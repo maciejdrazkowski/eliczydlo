@@ -6995,6 +6995,15 @@ def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_pozycje_spisu(cfg, conn, remanent_id: int, opis: str) -> None:
+    """Pozycje zapisanego spisu z jego zbiorem. Ten sam odczyt co okno i strona (`klienci.polecenia`),
+    więc zbiór pisze się tak samo we wszystkich trzech klientach."""
+    from eliczydlo.klienci import polecenia
+
+    for p in polecenia.pobierz_pozycje_remanentu(cfg, conn, remanent_id, kontekst=_kontekst(cfg, opis)):
+        print(f"  {p.lp}. {p.nazwa}: {p.wartosc_tekst} zł, zbiór: {p.zbior_tekst}")
+
+
 def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
     """`dzialalnosc spis`: spis z natury na dzień zakończenia, każda pozycja z
     stawką VAT (art. 14 ust. 5 ustawy o VAT). Ta sama funkcja co okno i strona."""
@@ -7019,6 +7028,7 @@ def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
         f"Spis z natury na {wynik.dzien.isoformat()} zapisany: wartość "
         f"{formatuj_kwote(wynik.wartosc)} zł, podatek należny VAT {formatuj_kwote(wynik.podatek_vat)} zł."
     )
+    _wypisz_pozycje_spisu(cfg, conn, wynik.remanent_id, "dzialalnosc spis: odczyt pozycji")
     conn.close()
     return 0
 
@@ -7107,6 +7117,7 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
                 f"{formatuj_kwote(wynik_spisu.wartosc)} zł, podatek należny VAT "
                 f"{formatuj_kwote(wynik_spisu.podatek_vat)} zł."
             )
+            _wypisz_pozycje_spisu(cfg, conn, wynik_spisu.remanent_id, "przeksztalcenie spis: odczyt pozycji")
             return 0
         wiersze = uslugi_przeksztalcenie.wykaz(cfg, conn)
         print("lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
