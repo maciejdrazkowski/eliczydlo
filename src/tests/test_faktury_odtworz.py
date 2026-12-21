@@ -169,6 +169,59 @@ def test_round_trip_z_terminem_platnosci_i_bez():
     sprawdz_odtworzenie(odtworzone_bez_terminu, xml_bez_terminu)
     assert odtworzone_bez_terminu.termin_platnosci is None
 
+
+# Liczby ręcznie: faktura SME na 5 000,00 zł netto, zwolnienie w DE z numerem EX PL123456EX.
+# Nabywca z NIP, bo dane testowe są fikcyjne; kraj SME idzie wyłącznie z P_19C.
+_SME_SPRZEDAWCA = Podmiot(
+    nip="1122003017", nazwa="Testowa Sp.", adres_l1="ul. A 1", adres_l2="00-001 Warszawa"
+)
+_SME_NABYWCA = Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B")
+
+
+def _faktura_sme(**zmiany) -> DaneFaktury:
+    dane = dict(
+        numer="FV/2027/1",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SME_SPRZEDAWCA,
+        nabywca=_SME_NABYWCA,
+        tryb_vat="zwolniony_113",
+        zwolnienie_sme_kraj="DE",
+        zwolnienie_sme_ex="PL123456EX",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("5000.00"), stawka_vat="zw"
+            ),
+        ),
+    )
+    dane.update(zmiany)
+    return DaneFaktury(**dane)
+
+
+def test_round_trip_zwolnienie_sme_odtwarza_kraj_i_numer_ex_z_p_19c():
+    dane = _faktura_sme()
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+    # P_19C niesie podstawę, numer EX i państwo; bez P_19A (inna podstawa niż krajowa).
+    assert "numer EX PL123456EX, państwo DE".encode("utf-8") in xml
+    assert b"<P_19A>" not in xml
+
+    odtworzone = dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+
+    sprawdz_odtworzenie(odtworzone, xml)
+    assert odtworzone == dane
+    assert odtworzone.zwolnienie_sme_kraj == "DE"
+    assert odtworzone.zwolnienie_sme_ex == "PL123456EX"
+
+
+def test_p_19c_w_obcym_ksztalcie_odmawia_odtworzenia():
+    xml = buduj_fa3(_faktura_sme(), data_wytworzenia=_WYTWORZENIE)
+    uszkodzony = xml.replace(b"numer EX PL123456EX", b"numer EX 123")
+    assert uszkodzony != xml
+
+    with pytest.raises(ValueError, match="P_19C"):
+        dane_z_fa3(uszkodzony, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+
 def test_round_trip_pozycja_zalacznika_15_powyzej_progu_mpp_p18a_1():
     """Próg MPP: 15000 zł BRUTTO — pozycja poniżej testu wcześniej (kilka
     stawek) daje P_18A="1"; tu osobno sprawdzamy sam mechanizm P_18A="1"
