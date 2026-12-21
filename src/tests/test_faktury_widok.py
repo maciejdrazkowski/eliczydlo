@@ -20,6 +20,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.widok import faktury_roku, szkic_do_wznowienia
+from eliczydlo.oss.model import OssPozycja
 
 
 @pytest.fixture
@@ -169,3 +170,43 @@ def test_szkic_do_wznowienia_odtwarza_naglowek_i_pozycje_z_zalacznikiem_15(conn)
     assert pozycja.ilosc == Decimal("1")
     assert pozycja.cena_netto == Decimal("20000.00")
     assert pozycja.zalacznik_15 is True  # migracja 0011 — znacznik przetrwał zapis/odczyt
+
+
+def test_szkic_odtwarza_oznaczenie_oss_pozycji_wsto(conn):
+    """Przerwany szkic z pozycją WSTO wraca z oznaczeniem OSS: rodzaj, stawka państwa i źródło z zapisu.
+    Bez tego wznowiona faktura do konsumenta z UE wyszłaby po cichu jako poza OSS."""
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto', oss_stawka_panstwa = '19', "
+        "oss_zrodlo_stawki = 'DE: 19 %' WHERE faktura_id = ?",
+        (szkic.id,),
+    )
+    conn.commit()
+
+    (pozycja,) = szkic_do_wznowienia(conn, 2026).pozycje
+    assert pozycja.oss == OssPozycja("wsto", Decimal("19"), "DE: 19 %")
+
+
+def test_szkic_bez_rodzaju_oss_to_pozycja_poza_oss(conn):
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+
+    (pozycja,) = szkic_do_wznowienia(conn, 2026).pozycje
+    assert pozycja.oss is None
