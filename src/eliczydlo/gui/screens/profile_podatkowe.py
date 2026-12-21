@@ -57,7 +57,6 @@ byłoby cichym rozjazdem między kartoteką a obliczeniami."""
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
@@ -104,12 +103,14 @@ from eliczydlo.podatki.maly_podatnik import KursMalego
 from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.urzedy import WpisUrzedu
+from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.uslugi.podatki import (
     DaneProfiliPodatkowych,
     ProfilPodatkowy,
     WpisHistorii,
     wylaczenia_art113_z_tekstu,
 )
+from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
 from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_DANE = "profile_podatkowe_dane"
@@ -381,11 +382,6 @@ def _etykieta_urzedu(profil: ProfilPodatkowy) -> str:
 # Kafelek KPI współdzielony
 #: — była tu prywatna kopia, patrz `screens/kontrahenci.py` dla tego
 #: samego usunięcia i uzasadnienia.
-
-
-def _kwota_albo_brak(kwota: Decimal | None) -> str:
-    """Dochód z zeznania w zdaniu odczytu: brak wpisu zostaje nazwany, a nie zamieniony na zero."""
-    return "brak wpisu" if kwota is None else f"{kwota} zł"
 
 
 def _owin(uklad: QHBoxLayout) -> QWidget:
@@ -824,33 +820,16 @@ class EkranProfilePodatkowe(QWidget):
             )
         elif id_polecenia == _POL_KURS_ODCZYT:
             self._ustaw_zajety(False)
-            if wynik is None:
-                QMessageBox.information(self, "Kurs euro", f"Nie ma potwierdzonego kursu euro za {self._rok_odczytu} r.")
-            else:
-                assert isinstance(wynik, KursMalego)
-                QMessageBox.information(
-                    self,
-                    "Kurs euro",
-                    f"Kurs euro na {wynik.rok} r.: {wynik.kurs} zł (tabela {wynik.tabela}, "
-                    f"dzień kursu {wynik.dzien_kursu.isoformat()}).",
-                )
+            assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, KursMalego))
+            QMessageBox.information(self, "Kurs euro", zdanie_kursu(wynik, self._rok_odczytu))
         elif id_polecenia == _POL_PODSTAWA_ODCZYT:
             self._ustaw_zajety(False)
-            if wynik is None:
-                QMessageBox.information(
-                    self,
-                    "Podstawa zaliczek uproszczonych",
-                    f"Nie ma wpisanej podstawy za {self._rok_odczytu} r. Zaliczki uproszczone bez niej nie liczą się.",
-                )
-            else:
-                assert isinstance(wynik, PodstawaUproszczona)
-                QMessageBox.information(
-                    self,
-                    "Podstawa zaliczek uproszczonych",
-                    f"Podstawa za {wynik.rok_podatkowy} r.: dochód z zeznania za {wynik.rok_podatkowy - 1} r. "
-                    f"{_kwota_albo_brak(wynik.dochod_r1)}, za {wynik.rok_podatkowy - 2} r. "
-                    f"{_kwota_albo_brak(wynik.dochod_r2)}.",
-                )
+            assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, PodstawaUproszczona))
+            QMessageBox.information(
+                self,
+                "Podstawa zaliczek uproszczonych",
+                zdanie_podstawy(wynik, self._rok_odczytu),
+            )
 
     def _pokaz_dane(self, dane: DaneProfiliPodatkowych) -> None:
         self._dane = dane

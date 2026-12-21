@@ -11,8 +11,6 @@ Tor KPiR (spółka dostaje 404).
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
@@ -26,7 +24,9 @@ from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
+from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
 from eliczydlo.web.formaty import tekst
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.trasy.zadania import fragment_zadania
@@ -239,14 +239,9 @@ def kurs_odczyt(request: Request, rok: str = "") -> Response:
             kontekst=kon.kontekst(f"strona: odczyt kursu euro za {rok_podatkowy}"),
             rok=rok_podatkowy,
         )
-    if kurs_roku is None:
-        zdanie = f"Nie ma potwierdzonego kursu euro za {rok_podatkowy} r."
-    else:
-        zdanie = (
-            f"Kurs euro na {kurs_roku.rok} r.: {kurs_roku.kurs} zł (tabela {kurs_roku.tabela}, "
-            f"dzień kursu {kurs_roku.dzien_kursu.isoformat()})."
-        )
-    return _fragment_odczytu(request, "Kurs euro dla małego podatnika", zdanie)
+    return _fragment_odczytu(
+        request, "Kurs euro dla małego podatnika", zdanie_kursu(kurs_roku, rok_podatkowy)
+    )
 
 
 @router.get(f"{EKRAN.sciezka}/podstawa-odczyt")
@@ -263,15 +258,9 @@ def podstawa_odczyt(request: Request, rok: str = "") -> Response:
             kontekst=kon.kontekst(f"strona: odczyt podstawy zaliczek uproszczonych za {rok_podatkowy}"),
             rok=rok_podatkowy,
         )
-    if podstawa is None:
-        zdanie = f"Nie ma wpisanej podstawy za {rok_podatkowy} r. Zaliczki uproszczone bez niej nie liczą się."
-    else:
-        zdanie = (
-            f"Podstawa za {podstawa.rok_podatkowy} r.: dochód z zeznania za {podstawa.rok_podatkowy - 1} r. "
-            f"{_kwota_albo_brak(podstawa.dochod_r1)}, za {podstawa.rok_podatkowy - 2} r. "
-            f"{_kwota_albo_brak(podstawa.dochod_r2)}."
-        )
-    return _fragment_odczytu(request, "Podstawa zaliczek uproszczonych", zdanie)
+    return _fragment_odczytu(
+        request, "Podstawa zaliczek uproszczonych", zdanie_podstawy(podstawa, rok_podatkowy)
+    )
 
 
 @router.post(f"{EKRAN.sciezka}/dodaj")
@@ -329,11 +318,6 @@ def dodaj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )
-
-
-def _kwota_albo_brak(kwota: Decimal | None) -> str:
-    """Dochód z zeznania w zdaniu odczytu: brak wpisu zostaje nazwany, a nie zamieniony na zero."""
-    return "brak wpisu" if kwota is None else f"{kwota} zł"
 
 
 def _fragment_odczytu(request: Request, tytul: str, zdanie: str) -> Response:
