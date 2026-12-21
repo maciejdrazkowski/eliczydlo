@@ -2227,6 +2227,20 @@ def zapisz_dokument_wewnetrzny(
     )
 
 
+def anuluj_dokument_wewnetrzny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dowod: str,
+    powod: str,
+) -> str:
+    """Anulowanie dokumentu wewnętrznego VAT po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
+    `rejestr-vat dokument-wewnetrzny-anuluj`, okno i strona. `cfg` stoi pierwszy z tego samego powodu co
+    w `zapisz_dokument_wewnetrzny`. Odmowa (brak numeru, brak powodu, już anulowany) zostaje bez zmian w bazie."""
+    return uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(conn, kontekst=kontekst, dowod=dowod, powod=powod)
+
+
 def zapisz_raport_kasy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

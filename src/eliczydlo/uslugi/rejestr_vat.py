@@ -200,17 +200,20 @@ def anuluj_dokument_wewnetrzny(
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
-    rejestr_id: int,
+    dowod: str,
     powod: str,
 ) -> str:
-    """Anuluje dokument wewnętrzny (`wewnetrzny.anuluj`) w jednej transakcji z wpisem w dzienniku.
-    Zwraca numer `WEW/RRRR/NNNN`. Korekta to nowy dokument, nie edycja starego: numer zostaje
-    zajety, a JPK i suma prezentów pomijają anulowany wiersz.
+    """Anuluje dokument wewnętrzny o numerze `dowod` (`WEW/RRRR/NNNN`, tak jak go program podał przy
+    zapisie) w jednej transakcji z wpisem w dzienniku. Zwraca ten numer. Korekta to nowy dokument, nie
+    edycja starego: numer zostaje zajęty, a JPK i suma prezentów pomijają anulowany wiersz.
 
-    Odmowy: `rejestr_vat.dokument_wewnetrzny` (brak wpisu, brak powodu, już anulowany)."""
+    Identyfikatorem jest numer, a nie id wiersza: id jest wewnętrzne i nie pokazuje się użytkownikowi,
+    a numer jest unikalny w tabeli.
+
+    Odmowy: `NieprawidloweDaneError` (brak numeru, brak powodu, już anulowany)."""
     with operacja(conn, kontekst):
         with transakcja(conn):
-            return wewnetrzny.anuluj(conn, rejestr_id, powod)
+            return wewnetrzny.anuluj(conn, dowod, powod)
 
 
 def zapisz_dokument_wewnetrzny(

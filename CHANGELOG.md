@@ -5,7 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
-- Anulowanie dokumentu wewnętrznego WEW: `rejestr-vat dokument-wewnetrzny-anuluj --id N --powod TEKST`. Anulowany dokument zostaje z numerem, ale nie wchodzi do JPK ani do limitu prezentów. Poprawny dokument wystawia się od nowa. Migracja 0275.
+- Anulowanie dokumentu wewnętrznego WEW po numerze `WEW/RRRR/NNNN`: `rejestr-vat dokument-wewnetrzny-anuluj --numer WEW/RRRR/NNNN --powod TEKST`, w oknie Faktury zakupu (przycisk „Anuluj dokument wewnętrzny…”) i na stronie (formularz z potwierdzeniem `ANULUJ <numer>`). Anulowany dokument zostaje z numerem, ale nie wchodzi do JPK ani do limitu prezentów. Anulowanie zostaje w dzienniku zdarzeń z kwotami i powodem. Cofnięcia nie ma; poprawny dokument wystawia się od nowa. Migracja 0275.
 - Przekształcenie w spółkę na Skrzynce pracy, w bazie spółki: wpis daty do KRS w oknie (sekcja „Przekształcenie w spółkę”) i na stronie, ta sama usługa co `przeksztalcenie zapisz`. Na stronie zapis wymaga pisemnego potwierdzenia `ZAPISZ WPIS PRZEKSZTAŁCENIA`. Wariant JDG zostaje na Remanentach.
 - Lista okresów zawieszenia na Skrzynce pracy, dla CEIDG i KRS, z usuwaniem wybranego okresu. W oknie usunięcie idzie po pytaniu tak/nie, na stronie po pisemnym potwierdzeniu `USUŃ ZAWIESZENIE`. Ta sama usługa co `podatki zawieszenie usun`.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
@@ -151,10 +151,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Zasiłek chorobowy za cały miesiąc 31-dniowy zapisuje się w ZUS RSA (wcześniej odmowa z tracebackiem przy 31 dniach). Migracja 0275.
 - Import historii przyjmuje faktury bez NIP nabywcy (BrakID, konsument albo firma z UE). Wcześniej jedna taka faktura wycofywała całą partię. Migracja 0275.
-- Małżonek w zeznaniu PIT-36 z PESEL-em trafia do XML jako PESEL, a nie jako NIP, który XSD odrzuca. Migracja 0275.
-- To samo dziecko nie może wejść do zeznania PIT-36 dwa razy: drugi wpis odmawia i podaje numer pierwszego. Migracja 0275.
+- Małżonek w zeznaniu PIT-36 z PESEL-em trafia do XML jako PESEL, a nie jako NIP, który XSD odrzuca. Rodzaj identyfikatora ustala się po długości numeru (11 cyfr to PESEL, 10 to NIP). Wpis małżonka zapisany przed tą zmianą z numerem o innej długości trzeba wpisać ponownie. Migracja 0275.
+- To samo dziecko nie może wejść do zeznania PIT-36 dwa razy: drugi wpis odmawia i podaje numer pierwszego. Powtórki zapisane przed aktualizacją: identyczne scalają się do jednego wpisu (ślad w dzienniku zdarzeń), a różniące się zeznanie odrzuca z numerami wpisów do usunięcia. Baza z takimi wpisami otwiera się normalnie. Migracja 0275.
 - Wynagrodzenie w naturze można zdjąć: kwota 0 usuwa wpis i zostawia ślad w dzienniku, wcześniej pomyłkowa kwota była nieodwracalna.
-- Płaski układ sekretów sprzed podziału na podmioty nie jest już czytany przez żaden podmiot. Materiał (ksef-prod.p12, secrets.toml) przenosi się ręcznie do katalogu podmiotu, bo drugi podmiot mógł przejąć certyfikat pierwszego.
+- Płaski układ sekretów sprzed podziału na podmioty nie jest już czytany przez żaden podmiot. Materiał przenosi się ręcznie do katalogu podmiotu `{[sekrety] katalog}/{NIP}/` (certyfikaty `ksef-*.p12`, `ksef-offline-*.p12`, `secrets.toml`, `klucz-gus.txt`, pliki `*.wniosek.pem`). Gdy plik został w starym miejscu, program nie zgaduje: odmawia z pełną starą i nową ścieżką, a diagnostyka (Certyfikat) pokazuje to samo.
 
 
 - Zapłata na metodzie kasowej w oknie (Faktury sprzedaży i Faktury zakupu): odmowa usługi, na przykład za fakturę spoza metody kasowej, wraca do ekranu, który odblokowuje się po komunikacie, zamiast zostawać zajęty. Lista faktur zakupu odświeża się po zapisie zapłaty, tak jak lista faktur sprzedaży.

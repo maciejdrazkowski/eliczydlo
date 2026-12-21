@@ -8370,14 +8370,15 @@ def _polecenie_rejestr_vat_eksportuj_zakup(args: argparse.Namespace) -> int:
 
 def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        dowod = uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
+        dowod = polecenia.anuluj_dokument_wewnetrzny(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny-anuluj"),
-            rejestr_id=args.rejestr_id,
+            dowod=args.dowod,
             powod=args.powod,
         )
     except NieprawidloweDaneError as e:
@@ -17631,8 +17632,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="anuluje dokument WEW: zostaje z numerem, ale nie wchodzi do JPK ani do sumy prezentów",
     )
     anuluj_wewnetrzny_parser.add_argument(
-        "--id", dest="rejestr_id", required=True, type=int, metavar="ID",
-        help="numer wpisu z komunikatu dokument-wewnetrzny (id w rejestrze)",
+        "--numer", dest="dowod", required=True, metavar="WEW/RRRR/NNNN",
+        help="numer dokumentu z komunikatu dokument-wewnetrzny albo z listy w oknie",
     )
     anuluj_wewnetrzny_parser.add_argument("--powod", required=True, help="dlaczego dokument jest błędny")
 

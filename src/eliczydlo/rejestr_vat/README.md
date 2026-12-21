@@ -289,6 +289,13 @@ Każdy dokument dostaje numer `WEW/RRRR/NNNN` w roku zdarzenia, także gdy VAT n
 powstaje (prezent w wyłączeniu, brak prawa do odliczenia). Taki wiersz ma puste
 K_xx i powód w `powod_braku_vat`, a do JPK nie wchodzi.
 
+Anulowanie: `rejestr-vat dokument-wewnetrzny-anuluj --numer WEW/RRRR/NNNN --powod TEKST` (to samo
+w oknie Faktury zakupu i na stronie, z potwierdzeniem `ANULUJ <numer>`). Identyfikatorem jest numer,
+bo id wiersza nie pokazuje się użytkownikowi. Wiersz zostaje z numerem, wypada z JPK i z limitu prezentów,
+a zdarzenie idzie do dziennika z danymi przed (w tym kwoty K) i po. Cofnięcia nie ma; poprawny dokument
+wystawia się od nowa. Prezenty wpisane po anulowanym, których opodatkowanie zależało od jego kwoty,
+program nie przelicza.
+
 Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymagane;
 częściowe prawo do odliczenia (wyliczenie tej części nie jest w programie); prezent
 bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.

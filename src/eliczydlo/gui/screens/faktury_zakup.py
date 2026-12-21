@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -70,6 +71,7 @@ _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
+_POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
@@ -188,6 +190,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
+        self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
         # Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT).
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
@@ -223,6 +226,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_wewnetrzny)
+        pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_wystaw)
@@ -294,6 +298,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
+        self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
@@ -659,6 +664,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_WEWNETRZNY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
+        elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Anulowano", f"Anulowano {wynik}. Poprawny dokument wystaw od nowa.")
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -716,6 +724,7 @@ class EkranFakturyZakupu(QWidget):
             _POL_PROPOZYCJA_ODRZUC,
             _POL_KURS,
             _POL_ZAPLATA_KASOWA,
+            _POL_ANULUJ_WEWNETRZNY,
         ):
             self._ustaw_zajety(False)
         if id_polecenia in (_POL_PULL, _POL_ZAKSIEGUJ, _POL_ZADEKRETUJ, _POL_ZAGRANICZNY):
@@ -808,6 +817,7 @@ class EkranFakturyZakupu(QWidget):
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
+        self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
         self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
@@ -1256,6 +1266,39 @@ class EkranFakturyZakupu(QWidget):
 
     def _pokaz_wynik_wewnetrzny(self, wynik) -> None:
         QMessageBox.information(self, "Dokument wewnętrzny", wynik.opis)
+
+    def _anuluj_wewnetrzny(self) -> None:
+        """Anulowanie dokumentu WEW po numerze: ta sama funkcja co CLI i strona. Anulowanie nie ma
+        cofnięcia, więc pyta o numer, powód i potwierdzenie tak/nie przed wysłaniem."""
+        numer, ok = QInputDialog.getText(
+            self, "Anuluj dokument wewnętrzny", "Numer dokumentu (WEW/RRRR/NNNN):"
+        )
+        if not ok or not numer.strip():
+            return
+        powod, ok = QInputDialog.getText(
+            self, "Anuluj dokument wewnętrzny", "Dlaczego dokument jest błędny:"
+        )
+        if not ok or not powod.strip():
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Anuluj dokument wewnętrzny",
+            f"Anulować {numer.strip()}? Dokument zostaje z numerem, znika z JPK i z sumy prezentów. "
+            "Cofnięcia nie ma.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ANULUJ_WEWNETRZNY,
+            partial(
+                polecenia.anuluj_dokument_wewnetrzny,
+                dowod=numer.strip(),
+                powod=powod.strip(),
+            ),
+            opis=f"Anulowanie dokumentu wewnętrznego {numer.strip()}",
+        )
 
     def _pokaz_wynik_zagraniczny(self, wynik) -> None:
         QMessageBox.information(

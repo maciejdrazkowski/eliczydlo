@@ -239,4 +239,21 @@
   </form>
   <div id="wynik-wewnetrzny" aria-live="polite"></div>
 </section>
+
+<section>
+  <h2>Anulowanie dokumentu wewnętrznego</h2>
+  <p>Anulowany dokument zostaje z numerem, ale nie wchodzi do JPK ani do sumy prezentów. Cofnięcia nie ma: poprawny dokument wystaw od nowa powyżej. Numer bierz z komunikatu zapisu (WEW/RRRR/NNNN).</p>
+  <form method="post" action="/faktury-zakup/dokument-wewnetrzny/anuluj" hx-post="/faktury-zakup/dokument-wewnetrzny/anuluj" hx-target="#wynik-anulowanie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_anulowania_wewnetrznego }}">
+    <label for="a_numer">Numer dokumentu</label>
+    <input type="text" id="a_numer" name="dowod" placeholder="WEW/2026/0001" required>
+    <label for="a_powod">Dlaczego dokument jest błędny</label>
+    <input type="text" id="a_powod" name="powod" required>
+    <label for="a_potwierdzenie">Potwierdzenie: wpisz ANULUJ i numer dokumentu, np. ANULUJ WEW/2026/0001</label>
+    <input type="text" id="a_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Anuluj dokument</button>
+  </form>
+  <div id="wynik-anulowanie" aria-live="polite"></div>
+</section>
 {% endblock %}
