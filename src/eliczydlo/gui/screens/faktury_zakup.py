@@ -335,6 +335,7 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_REGULA_DODAJ, self._blad)
         router.zarejestruj(_POL_REGULA_USUN, self._blad)
         router.zarejestruj(_POL_PROPOZYCJA_ODRZUC, self._blad)
+        router.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
         router.zarejestruj(_POL_RR_ROLNIK, self._blad)
         router.zarejestruj(_POL_RR_WYSTAW, self._blad)
         router.zarejestruj(_POL_RR_ZAPLAC, self._blad)
@@ -749,6 +750,8 @@ class EkranFakturyZakupu(QWidget):
                 "Zapłata na metodzie kasowej",
                 "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń.",
             )
+            # Lista musi pokazać stan po zapisie, a nie sprzed niego.
+            self.odswiez()
         elif id_polecenia == _POL_RR_LISTA:
             self._pokaz_rr(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_RR_ROLNICY:
@@ -841,6 +844,7 @@ class EkranFakturyZakupu(QWidget):
             _POL_RR_WYSTAW,
             _POL_RR_ZAPLAC,
             _POL_RR_PDF,
+            _POL_ZAPLATA_KASOWA,
         ):
             self._ustaw_zajety(False)
         if id_polecenia in (_POL_PULL, _POL_ZAKSIEGUJ, _POL_ZADEKRETUJ, _POL_ZAGRANICZNY):
