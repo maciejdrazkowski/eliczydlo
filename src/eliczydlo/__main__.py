@@ -5876,8 +5876,8 @@ def _wypisz_zaliczki_nierozliczone(zaliczki) -> None:
 def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
     """`faktury wykonanie-zaliczki` — przychód z zaliczki, która pokryła całe zamówienie.
 
-    Program nie zna ceny zamówienia, więc właściciel oświadcza, że usługa została wykonana w tym dniu
-    i zaliczka pokryła ją w całości. Netto zaliczki wpada do KPiR w dniu wykonania (art. 14 ust. 1c PIT)."""
+    Cenę zamówienia program bierze z XML zaliczki; odmawia, gdy zaliczka jej nie pokrywa. Dzień wykonania
+    podaje właściciel. Netto zaliczki wpada do KPiR w dniu wykonania (art. 14 ust. 1c PIT)."""
     from eliczydlo.klienci import polecenia
 
     try:

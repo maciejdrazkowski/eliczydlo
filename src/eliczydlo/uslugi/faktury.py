@@ -1550,9 +1550,9 @@ def zaksieguj_wykonanie_zaliczki(
     wykonania usługi (art. 14 ust. 1c PIT), nie w dniu wpłaty. Faktura końcowa nie powstaje, bo zaliczka
     nie objęła tylko części zapłaty (art. 106f ust. 3 ustawy o VAT). Rejestr VAT zaliczki już istnieje.
 
-    Program nie zna ceny zamówienia, więc to, że zaliczka pokryła całość, deklaruje właściciel,
-    wykonując tę czynność. Odmowy padają przed zapisem: inna seria, zaliczka nie wysłana, już
-    rozliczona fakturą ROZ albo już ujtą w KPiR."""
+    Cenę zamówienia program bierze z pozycji zamówienia w XML zaliczki i odmawia, gdy zaliczka jej nie
+    pokrywa (brutto równe). Dzień wykonania deklaruje właściciel. Odmowy padają przed zapisem: inna seria,
+    zaliczka nie wysłana, już rozliczona fakturą ROZ albo już ujtą w KPiR."""
     _wymagaj_kpir(cfg)
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
