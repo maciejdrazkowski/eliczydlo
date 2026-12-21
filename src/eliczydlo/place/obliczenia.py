@@ -578,10 +578,12 @@ def wylicz(
         )
         if bez_zaliczki:
             pomniejszenie_pit2 = ZERO
-            zaliczka = ZERO
+            zaliczka = _zlote(ZERO)
         else:
             pomniejszenie_pit2 = min(pomniejszenie_dostepne, max(ZERO, zaliczka_przed))
-            zaliczka = zaliczka_przed - pomniejszenie_pit2
+            # Zaliczka idzie w pełnych złotych (art. 63 § 1 OP). Odjęcie pomniejszenia z kwotą w groszach
+            # zostawiłoby wykładnik groszy w zapisie (`291.00`), więc zaokrąglenie idzie po odjęciu.
+            zaliczka = _zlote(zaliczka_przed - pomniejszenie_pit2)
     # Netto to gotówka: natura nie jest wypłacana, więc odejmuje się ją od brutto. Wpłata PPK
     # uczestnika potrącana jest z wynagrodzenia po opodatkowaniu (art. 27 ust. 9 ustawy o PPK).
     netto = brutto - natura + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka - ppk_uczestnika

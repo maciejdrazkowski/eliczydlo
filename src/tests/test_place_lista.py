@@ -268,7 +268,7 @@ def test_zarzad_2000_zaliczka_zero_koszt_same_brutto(tmp_path, conn, kontekst):
     assert kwoty["podstawa_spoeczna"] == "0.00"
     assert kwoty["zdrowotna"] == "180.00"
     assert kwoty["podstawa_pit"] == "1750"
-    assert kwoty["zaliczka"] == "0.00"
+    assert kwoty["zaliczka"] == "0"  # zaliczka zawsze w pełnych złotych, także zero (art. 63 § 1 OP)
     assert kwoty["netto"] == "1820.00"
     assert (kwoty["fp_fs"], kwoty["fgsp"]) == ("0.00", "0.00")
     assert kwoty["koszt_pracodawcy"] == "2000.00"
