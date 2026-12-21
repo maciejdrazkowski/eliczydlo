@@ -1104,6 +1104,7 @@ def test_usun_nkup_z_odwroceniem_odmawia_wskazujac_korekte_odwracajaca(spolka_z_
     from eliczydlo.podatki import cit as podatki_cit
 
     cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
     _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="3000,00")
     _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="815,67")
     nkup_id, odwrocenie_id = conn.execute(
