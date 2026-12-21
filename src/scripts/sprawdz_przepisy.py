@@ -252,7 +252,7 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "odsetek za zwłokę",
         "rozporządzenie MF o naliczaniu odsetek za zwłokę, jego nowelizacje i teksty jednolite "
         "(stawka odsetek na wydruku zaliczki)",
-        frozenset({"DU/2015/2233", "DU/2020/728", "DU/2020/916", "DU/2021/703", "DU/2026/1228"}),
+        frozenset({"DU/2015/2233", "DU/2020/728", "DU/2020/916", "DU/2021/703", "DU/2026/1228", "DU/2026/1706"}),
     ),
     FrazaTytulow(
         "budżetowa na rok",
