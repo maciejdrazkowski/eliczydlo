@@ -342,6 +342,7 @@ def _zapisz_slad_srodowiska_cli(
     *,
     opis: str,
     conn: sqlite3.Connection,
+    dla_jpk: bool = False,
 ) -> None:
     """Ślad `ksef_srodowisko_jednorazowe` po UDANYM poleceniu, które
     jechało na jawnym `--srodowisko` odbiegającym od `config.toml`. Nazwa operacji jest osobna od `ksef_zmiana_srodowiska`
@@ -352,14 +353,23 @@ def _zapisz_slad_srodowiska_cli(
     Zapisuje na `conn` polecenia. Wcześniej `ksef pull` nie miał
     własnego połączenia i ta funkcja otwierała bazę gołym `db.polacz`,
     z pominięciem straży `klienci.sesja.otworz_baze`."""
-    if _zmiana_srodowiska_cli(cfg, args) is None:
+    if _zmiana_srodowiska_cli(cfg, args, dla_jpk=dla_jpk) is None:
         return
 
     from eliczydlo.uslugi.ustawienia import zapisz_srodowisko_jednorazowe
 
-    domyslne = cfg.ksef_srodowisko_domyslne
+    if dla_jpk:
+        # Ślad JPK ma własną operację: bramka e-Dokumenty MF to nie KSeF.
+        zapisz_srodowisko_jednorazowe(
+            conn,
+            cfg.jpk_srodowisko_domyslne,
+            args.srodowisko,
+            kontekst=_kontekst(cfg, opis),
+            operacja="jpk_srodowisko_jednorazowe",
+        )
+        return
     zapisz_srodowisko_jednorazowe(
-        conn, domyslne, args.srodowisko, kontekst=_kontekst(cfg, opis)
+        conn, cfg.ksef_srodowisko_domyslne, args.srodowisko, kontekst=_kontekst(cfg, opis)
     )
 
 
@@ -4605,14 +4615,14 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
 
     # Brama środowiska PRZED czymkolwiek, co dotyka e-bramki JPK — ta sama
-    # reguła i ten sam powód co w `_polecenie_jpk_wyslij` wyżej.
-    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
-    if kod_odmowy is not None:
-        conn.close()
-        return kod_odmowy
-
-    srodowisko = args.srodowisko or cfg.ksef_srodowisko_domyslne
+    # reguła i ten sam powód co w `_polecenie_jpk_wyslij` wyżej. Punktem
+    # odniesienia jest [jpk], nie [ksef]: bramka e-Dokumenty MF to nie KSeF.
     try:
+        kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args, dla_jpk=True)
+        if kod_odmowy is not None:
+            conn.close()
+            return kod_odmowy
+        srodowisko = args.srodowisko or uslugi_jpk.srodowisko_wysylki_jpk(cfg)
         wynik = uslugi_jpk.wyslij_v7k_i_zapisz(
             cfg,
             conn,
@@ -4636,7 +4646,7 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
         return 1
 
     _zapisz_slad_srodowiska_cli(
-        cfg, args, opis="jpk wyślij v7k — jednorazowe środowisko", conn=conn
+        cfg, args, opis="jpk wyślij v7k — jednorazowe środowisko", conn=conn, dla_jpk=True
     )
 
     print(
@@ -4645,6 +4655,8 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
     )
     if wynik.sciezka_upo:
         print(f"  UPO: {wynik.sciezka_upo}")
+    if wynik.srodowisko == "test":
+        print(f"  {uslugi_jpk.UWAGA_SRODOWISKO_TEST}")
     conn.close()
     return 0
 
@@ -17041,8 +17053,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "wymagane, gdy jawny --srodowisko odbiega od config.toml "
-            "[ksef].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie "
-            "następna faktura (P3, reguła 4)"
+            "[jpk].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie "
+            "następna wysyłka JPK (P3, reguła 4)"
         ),
     )
     jpk_wyslij_parser.add_argument(
@@ -17084,8 +17096,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "wymagane, gdy jawny --srodowisko odbiega od config.toml "
-            "[ksef].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie "
-            "następna faktura (P3, reguła 4)"
+            "[jpk].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie "
+            "następna wysyłka JPK (P3, reguła 4)"
         ),
     )
     jpk_wyslij_v7k_parser.add_argument(

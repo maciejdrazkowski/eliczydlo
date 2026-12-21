@@ -33,6 +33,7 @@ zaczął żądać potwierdzenia, zadanie nocne przestałoby działać co noc."""
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -49,7 +50,12 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
-def _repo(tmp_path: Path, *, srodowisko_domyslne: str) -> Path:
+def _repo(
+    tmp_path: Path, *, srodowisko_domyslne: str, jpk_srodowisko_domyslne: str | None = None
+) -> Path:
+    """`jpk_srodowisko_domyslne` ustawia [jpk] osobno od [ksef]; "brak" wycina klucz z configu."""
+    jpk = jpk_srodowisko_domyslne or srodowisko_domyslne
+    linia_jpk = "" if jpk == "brak" else f'srodowisko_domyslne = "{jpk}"\n'
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
         f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
@@ -60,7 +66,7 @@ def _repo(tmp_path: Path, *, srodowisko_domyslne: str) -> Path:
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
-        f'srodowisko_domyslne = "{srodowisko_domyslne}"\n'
+        f"{linia_jpk}"
         f'[ksef]\nsrodowisko_domyslne = "{srodowisko_domyslne}"\n',
         encoding="utf-8",
     )
@@ -385,3 +391,128 @@ def test_jpk_wyslij_bez_jawnego_srodowiska_nie_wymaga_flagi(repo, capsys, monkey
     assert kod == 0
     assert "OSTRZEŻENIE" not in capsys.readouterr().out
     assert _wiersz_dziennika(repo) is None
+
+
+# --- wysyłka JPK_V7K: bramka i środowisko z [jpk], nie z [ksef] (C033#6, C157#1, C205#3, C154#11)
+
+
+def _wiersz_operacji(repo: Path, operacja: str):
+    polaczenie = db.polacz(repo / "dane" / "k.db")
+    try:
+        return polaczenie.execute(
+            "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)
+        ).fetchone()
+    finally:
+        polaczenie.close()
+
+
+def _atrapa_v7k(wywolania: list[str]):
+    """Atrapa usługi V7K: zapisuje użyte środowisko, zero HTTP."""
+
+    def _atrapa(cfg, conn, okres, **kwargs):
+        wywolania.append(kwargs["srodowisko"])
+        return WynikWysylkiIZapisu(
+            okres=okres,
+            srodowisko=kwargs["srodowisko"],
+            wynik=WynikWysylkiJPK(
+                numer_referencyjny="REF-V7K",
+                status_kod=200,
+                status_opis="OK",
+                upo_ref=None,
+                upo_xml=None,
+            ),
+            status="wyslane",
+            sciezka_upo=None,
+        )
+
+    return _atrapa
+
+
+def test_jpk_v7k_bez_flagi_idzie_na_bramke_z_jpk_a_nie_ksef(tmp_path, capsys, monkeypatch):
+    """[ksef]=prod, [jpk]=test: wysyłka bez flagi idzie na bramkę testową z [jpk],
+    z uwagą o teście i bez śladu KSeF."""
+    repo = _repo(tmp_path, srodowisko_domyslne="prod", jpk_srodowisko_domyslne="test")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09")
+
+    assert kod == 0
+    assert wywolania == ["test"]
+    wydruk = capsys.readouterr().out
+    assert uslugi_jpk.UWAGA_SRODOWISKO_TEST in wydruk
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+
+
+def test_jpk_v7k_zmiana_do_testu_bez_potwierdzenia_odmawia_przed_wysylka(tmp_path, capsys, monkeypatch):
+    """[ksef]=test, [jpk]=prod, jawny `--srodowisko test` odbiega od [jpk]: bez
+    potwierdzenia odmowa i zero wywołań usługi (zero żądań HTTP)."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="prod")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09", "--srodowisko", "test")
+
+    assert kod == 1
+    assert wywolania == []
+    wydruk = capsys.readouterr().out
+    assert "ODMOWA" in wydruk
+    assert "prod -> test" in wydruk
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+
+
+def test_jpk_v7k_z_potwierdzeniem_zapisuje_slad_jpk_nie_ksef(tmp_path, capsys, monkeypatch):
+    """Ten sam bieg z `--potwierdzam-srodowisko` przechodzi, a ślad idzie pod operacją
+    JPK z parą [jpk]-punkt odniesienia -> użyte środowisko, nie pod operacją KSeF."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="prod")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(
+        repo,
+        "jpk",
+        "wyslij-v7k",
+        "--okres",
+        "2026-09",
+        "--srodowisko",
+        "test",
+        "--potwierdzam-srodowisko",
+    )
+
+    assert kod == 0
+    assert wywolania == ["test"]
+    assert uslugi_jpk.UWAGA_SRODOWISKO_TEST in capsys.readouterr().out
+    przed, po = _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe")
+    assert json.loads(przed) == {"srodowisko": "prod"}
+    assert json.loads(po) == {"srodowisko": "test"}
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+def test_jpk_v7k_prod_bez_flagi_przy_jpk_test_odmawia(tmp_path, capsys, monkeypatch):
+    """[jpk]=test, jawny `--srodowisko prod` bez potwierdzenia: odmowa przed usługą,
+    zero wywołań, brak śladu."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="test")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09", "--srodowisko", "prod")
+
+    assert kod == 1
+    assert wywolania == []
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+
+
+def test_jpk_v7k_brak_klucza_jpk_odmawia_przed_wysylka(tmp_path, capsys, monkeypatch):
+    """Brak `[jpk] srodowisko_domyslne` przy ustawionym `[ksef]`: program nie dziedziczy
+    [ksef] i odmawia z nazwą klucza, zanim cokolwiek wyjdzie."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="brak")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09")
+
+    assert kod == 1
+    assert wywolania == []
+    assert "srodowisko_domyslne" in capsys.readouterr().out
