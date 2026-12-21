@@ -175,7 +175,7 @@ def test_zaplata_przed_dostawa_przesuwa_okres_vat(cfg, conn):
         ({"stawka_vat": "7"}, "stawkę VAT"),
         ({"kwota_vat": "230,00"}, "polskim VAT"),
         ({"kraj_dostawcy": "PL", "nr_vat_dostawcy": "1234567890"}, "z Polski"),
-        ({"usluga_zwolniona": False}, "importu usług"),
+        ({"usluga_zwolniona": False}, "Przed 1.01.2027"),
         ({"vat_do_kosztow": True}, "importu usług"),
         ({"odliczenie": None}, "prawo do odliczenia"),
     ],
@@ -190,13 +190,49 @@ def test_brak_warunku_to_odmowa_bez_zapisu(cfg, conn, zmiana, fragment):
 
 
 @pytest.mark.parametrize("status", ["niezarejestrowany", "zwolniony"])
-def test_nabywca_bez_statusu_czynnego_to_odmowa(cfg, conn, monkeypatch, status):
+def test_nabywca_bez_statusu_czynnego_to_odmowa_z_obowiazkiem_vat_9m(cfg, conn, monkeypatch, status):
     # Status czyta kartoteka VAT (sprawdzona w `podatki.profil`), tu tylko wymuszamy wynik odczytu.
+    # Art. 17 ust. 1 pkt 5 lit. b obejmuje też zwolnionego z siedzibą w kraju: podatek jest należny,
+    # a program go nie deklaruje, więc odmowa ma wskazać VAT-9M, nie twierdzić, że przepis nie dotyczy nabywcy.
     monkeypatch.setattr(podatki_profil, "status_vat_biezacy", lambda cfg_, conn_, dzien: status)
 
-    with pytest.raises(NieprawidloweDaneError, match="czynnym podatnikiem VAT"):
+    with pytest.raises(NieprawidloweDaneError, match="art. 99 ust. 9") as blad:
         _dodaj(cfg, conn)
+    assert "art. 17 ust. 1 pkt 5 lit. b" in str(blad.value)
+    assert "nie dotyczy" not in str(blad.value)
     assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+
+def test_od_2027_zwolnienie_dostawcy_wylacza_art17(cfg, conn):
+    # Od 1.01.2027 art. 17 ust. 1k wyłącza pkt 5 dla dostawy zwolnionej u dostawcy: odmowa bez zapisu.
+    with pytest.raises(NieprawidloweDaneError, match="nie stosuje się"):
+        _dodaj(
+            cfg, conn,
+            data_wystawienia="2027-03-10", data_wykonania="2027-03-10", data_zaplaty="2027-03-20",
+            usluga_zwolniona=True,
+        )
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 0
+
+
+def test_od_2027_bez_odpowiedzi_o_zwolnieniu_to_odmowa(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="Od 1.01.2027 podaj"):
+        _dodaj(
+            cfg, conn,
+            data_wystawienia="2027-03-10", data_wykonania="2027-03-10", data_zaplaty="2027-03-20",
+            usluga_zwolniona=None,
+        )
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 0
+
+
+def test_od_2027_dostawa_niezwolniona_idzie_do_k31_k32(cfg, conn):
+    wynik = _dodaj(
+        cfg, conn,
+        data_wystawienia="2027-03-10", data_wykonania="2027-03-10", data_zaplaty="2027-03-20",
+        usluga_zwolniona=False,
+    )
+
+    assert wynik.okres_vat == "2027-03"
+    assert _rzad(conn, "SELECT k_31, k_32 FROM rejestr_vat_dostawa_art17") == [("10000.00", "2300.00")]
 
 
 def test_ta_sama_faktura_dwa_razy_to_odmowa(cfg, conn):

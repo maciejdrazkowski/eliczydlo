@@ -175,13 +175,17 @@ _KOD_ART17 = "rejestr_vat.zakup_towaru_art17"
 
 
 def _wymagaj_czynnego_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> None:
-    """Art. 17 ust. 1 pkt 5 dotyczy nabywcy będącego czynnym podatnikiem VAT. Status z kartoteki
-    na dzień obowiązku, tak jak w pozostałych odczytach statusu (`podatki.profil`)."""
+    """Program prowadzi zakup z art. 17 ust. 1 pkt 5 tylko dla nabywcy czynnego (rozliczenie w rejestrze VAT).
+    Ustawa nie zawęża jednak pkt 5 lit. b do czynnych: obejmuje każdego podatnika z siedzibą w kraju,
+    także zwolnionego (art. 113). Taki nabywca ma podatek należny, którego program nie deklaruje, więc
+    odmawia z prawdziwym powodem. Status z kartoteki na dzień obowiązku (`podatki.profil`)."""
     status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
     if status != "czynny":
         raise NieprawidloweDaneError(
-            f"Nabywca nie jest czynnym podatnikiem VAT (status {status} na {dzien.isoformat()}). "
-            "Dostawa z art. 17 ust. 1 pkt 5 dotyczy tylko nabywcy czynnego, więc nie zapisuj jej jako zakupu z odwrotnym obciążeniem.",
+            f"Nabywca ma status {status} na {dzien.isoformat()}. Art. 17 ust. 1 pkt 5 lit. b ustawy o VAT obejmuje "
+            "również podatnika zwolnionego z siedzibą w kraju, więc podatek z tej dostawy jest należny i nie "
+            "wynika z zakupu. Program nie prowadzi VAT-9M: rozlicz go poza programem w deklaracji VAT-9M do 25. "
+            "dnia następnego miesiąca (art. 99 ust. 9 ustawy o VAT). Nie zapisuj tej dostawy jako zwykłego zakupu.",
             kod=_KOD_ART17,
         )
 
@@ -229,10 +233,26 @@ def _dodaj_towar_art17(
     """Dostawa towaru z art. 17 ust. 1 pkt 5 jako faktura spoza KSeF: koszt w KPiR i wpisy po obu
     stronach rejestru w jednej transakcji, tak jak przy imporcie usług. Pola usługowe (zwolnienie
     u dostawcy, obcy VAT do kosztów) są odmową, a nie cichą zmianą znaczenia."""
-    if usluga_zwolniona is not None:
+    rok = towar_art17.dzien_obowiazku(data_wykonania, data_zaplaty).year
+    if rok >= 2027:
+        # Od 1.01.2027 art. 17 ust. 1k wyłącza pkt 4 i 5 dla dostawy zwolnionej u dostawcy (art. 43 ust. 1,
+        # art. 113a ust. 1), więc odpowiedź jest konieczna: bez niej program nie wie, czy dostawa jest objęta.
+        if usluga_zwolniona is None:
+            raise NieprawidloweDaneError(
+                "Od 1.01.2027 podaj, czy dostawca zastosował zwolnienie (art. 43 ust. 1 albo art. 113a ust. 1 "
+                "ustawy o VAT). Od tej odpowiedzi zależy, czy dostawa jest objęta art. 17 ust. 1 pkt 5 (ust. 1k).",
+                kod=_KOD_ART17,
+            )
+        if usluga_zwolniona:
+            raise NieprawidloweDaneError(
+                "Dostawa zwolniona u dostawcy (art. 43 ust. 1 albo art. 113a ust. 1): art. 17 ust. 1 pkt 5 się "
+                "nie stosuje (ust. 1k). Nie zapisuj jej jako zakupu z odwrotnym obciążeniem.",
+                kod=_KOD_ART17,
+            )
+    elif usluga_zwolniona is not None:
         raise NieprawidloweDaneError(
-            "Zwolnienie u dostawcy dotyczy importu usług (art. 17 ust. 1k), a dostawa towaru z art. 17 "
-            "ust. 1 pkt 5 go nie ma. Zostaw pole puste.",
+            "Przed 1.01.2027 zwolnienie u dostawcy nie wyłącza art. 17 ust. 1 pkt 5 (ust. 1k jeszcze nie działa). "
+            "Zostaw pole puste.",
             kod=_KOD_ART17,
         )
     if vat_do_kosztow is not None:
@@ -241,7 +261,6 @@ def _dodaj_towar_art17(
             "więc pole zostaw puste.",
             kod=_KOD_ART17,
         )
-    rok = towar_art17.dzien_obowiazku(data_wykonania, data_zaplaty).year
     prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
     zakup = towar_art17.przygotuj(
         numer_faktury=numer_faktury,
