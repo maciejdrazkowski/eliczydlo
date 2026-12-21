@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -911,3 +912,35 @@ def test_platnik_powyzej_20_zasilek_opiekunczy_312_jak_313_v01_v02(tmp_path, con
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.35"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "345.51"
     assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == D("43708.50")
+
+
+def _dwa_okna_rejestru(monkeypatch: pytest.MonkeyPatch, klucz: str, przed_2030: D, od_2030: D) -> None:
+    """Dwa okna dat jednego klucza: `przed_2030` do 31.12.2029 i `od_2030` od 1.01.2030."""
+    reguly = []
+    for regula in rejestr_regul.REGULY:
+        if regula.klucz == klucz:
+            reguly.append(replace(regula, obowiazuje_do=date(2029, 12, 31), wartosc=przed_2030))
+            reguly.append(replace(regula, obowiazuje_od=date(2030, 1, 1), wartosc=od_2030))
+        else:
+            reguly.append(regula)
+    monkeypatch.setattr(rejestr_regul, "REGULY", tuple(reguly))
+
+
+def test_liczba_miesiecy_podstawy_idzie_z_dnia_zdarzenia_nie_z_dnia_wpisu(monkeypatch):
+    # Art. 36 ust. 1 ustawy zasiłkowej: 12 miesięcy do 2029 r., 6 od 2030 r. Zdarzenie z marca 2031 r. ma 6 miesięcy
+    # przed sobą: od września 2030 do lutego 2031. Wpis z 2026 r. dałby 12 miesięcy.
+    _dwa_okna_rejestru(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, D("12"), D("6"))
+    miesiace = uslugi_place._miesiace_podstawy("2031-03", date(2031, 3, 1))
+    assert miesiace == ["2030-09", "2030-10", "2030-11", "2030-12", "2031-01", "2031-02"]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place._odpowiedzi_czasu_pracy(None, miesiace)
+    assert "za 6 miesięcy przed miesiącem niezdolności" in str(blad.value)
+
+
+def test_wiek_dziecka_w_odmowie_idzie_z_dnia_zdarzenia(monkeypatch):
+    # Art. 34 zdanie drugie ustawy zasiłkowej: wiek 2 lata do 2029 r., 3 lata od 2030 r. Zdarzenie z marca 2031 r.
+    # odmawia z „dziecko do 3 lat”, a wpis z 2026 r. dałby „do 2 lat”.
+    _dwa_okna_rejestru(monkeypatch, rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, D("2"), D("3"))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place._sprawdz_pola_kodu("312", "chore_dziecko_do_14", True, None, na_dzien=date(2031, 3, 1))
+    assert "dziecko do 3 lat" in str(blad.value)

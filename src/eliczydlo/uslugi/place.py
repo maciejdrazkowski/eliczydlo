@@ -2306,23 +2306,25 @@ def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, st
 _MIESIAC_RRRR_MM = re.compile(r"\d{4}-\d{2}")
 
 
-def _miesiace_podstawy(miesiac: str) -> list[str]:
-    """12 miesięcy kalendarzowych przed `miesiac`, od najstarszego (art. 36 ust. 1)."""
+def _miesiace_podstawy(miesiac: str, na_dzien: date) -> list[str]:
+    """Miesiące kalendarzowe przed `miesiac`, od najstarszego (art. 36 ust. 1). Liczbę miesięcy bierze się
+    z rejestru na `na_dzien` zdarzenia, a nie z dnia wpisu, tak samo jak zasiłek i komunikaty o odpowiedziach."""
+    liczba = int(rejestr_regul.wartosc(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, na_dzien))
     rok, miesiac_nr = int(miesiac[:4]), int(miesiac[5:7])
     wynik: list[str] = []
-    for wstecz in range(12, 0, -1):
+    for wstecz in range(liczba, 0, -1):
         rok_m, nr_m = divmod(rok * 12 + miesiac_nr - 1 - wstecz, 12)
         wynik.append(f"{rok_m:04d}-{nr_m + 1:02d}")
     return wynik
 
 
-def _wynagrodzenia_12_miesiecy(conn: sqlite3.Connection, umowa_id: int, miesiac: str) -> list[Decimal]:
-    """Wynagrodzenia z zatwierdzonych list za 12 miesięcy kalendarzowych przed `miesiac`
-    (art. 36 ust. 1), każde po odliczeniu składek (art. 3 pkt 3). Miesiąc bez pozycji tej umowy
-    daje zero. Które miesiące wchodzą do średniej, rozstrzyga `place.zasilki.podstawa_wymiaru`."""
+def _wynagrodzenia_podstawy(conn: sqlite3.Connection, umowa_id: int, miesiace: list[str]) -> list[Decimal]:
+    """Wynagrodzenia z zatwierdzonych list za miesiące podstawy `miesiace` (art. 36 ust. 1),
+    każde po odliczeniu składek (art. 3 pkt 3). Miesiąc bez pozycji tej umowy daje zero.
+    Które miesiące wchodzą do średniej, rozstrzyga `place.zasilki.podstawa_wymiaru`."""
     zatwierdzone = [lista for lista in lista_plac.lista_list(conn) if lista.status == STATUS_ZATWIERDZONA]
     wynik: list[Decimal] = []
-    for miesiac_m in _miesiace_podstawy(miesiac):
+    for miesiac_m in miesiace:
         suma = Decimal("0")
         for lista in zatwierdzone:
             if lista.miesiac_naleznosci != miesiac_m:
@@ -2347,7 +2349,7 @@ def _odpowiedzi_czasu_pracy(
     z art. 37 ust. 2 (0,00 albo więcej). Brak miesiąca z listy, miesiąc obcy, powtórzony, zły zapis albo
     ujemna kwota to odmowa."""
     if tekst is None or not tekst.strip():
-        miesiecy = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())
+        miesiecy = len(miesiace)
         raise NieprawidloweDaneError(
             f"Zasiłek z podstawy wymaga odpowiedzi za {miesiecy} miesięcy przed miesiącem niezdolności: "
             "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]. Brak odpowiedzi to odmowa.",
@@ -2414,12 +2416,12 @@ def _podstawa_zasilku(
             kod="place.wymiar",
         )
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
-    miesiace = _miesiace_podstawy(miesiac)
+    miesiace = _miesiace_podstawy(miesiac, na_dzien)
     odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, miesiace)
     return place_zasilki.podstawa_wymiaru(
         [
             place_zasilki.MiesiacPodstawy(m, w, odpowiedzi[m][0], odpowiedzi[m][1])
-            for m, w in zip(miesiace, _wynagrodzenia_12_miesiecy(conn, umowa_id, miesiac), strict=True)
+            for m, w in zip(miesiace, _wynagrodzenia_podstawy(conn, umowa_id, miesiace), strict=True)
         ],
         minimalne_wynagrodzenie=minimalne,
         # Wymiar zapisany w umowie jest zredukowany (`normalizuj_wymiar`), więc pełny etat to dokładnie "1/1".
@@ -2548,7 +2550,9 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
         raise NieprawidloweDaneError(
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
-    _sprawdz_pola_kodu(kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat)
+    _sprawdz_pola_kodu(
+        kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat, na_dzien=okres_od
+    )
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
     stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100, na_dzien=okres_od)
@@ -2707,6 +2711,8 @@ def _sprawdz_pola_kodu(
     rodzaj_opieki: str | None,
     inni_czlonkowie_moga_opiekowac: bool | None,
     dziecko_do_2_lat: bool | None,
+    *,
+    na_dzien: date,
 ) -> None:
     """Pola tylko zasiłku opiekuńczego (312): rodzaj z art. 32 ust. 1 i odmowa z art. 34.
 
@@ -2717,7 +2723,7 @@ def _sprawdz_pola_kodu(
     Program nie zgaduje, czyja to opieka, więc rodzaj i oświadczenie o innych członkach muszą być podane.
     Przy innym kodzie te pola są puste.
     """
-    wiek = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, date.today())
+    wiek = rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, na_dzien)
     if kod_swiadczenia == "312":
         if rodzaj_opieki not in place_zasilki.RODZAJE_OPIEKI:
             raise NieprawidloweDaneError(
