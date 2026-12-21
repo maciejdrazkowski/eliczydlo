@@ -243,6 +243,7 @@ class EkranOss(QWidget):
         self._przycisk_ioss_dodaj = QPushButton("Dodaj wpis")
         self._przycisk_ioss_dodaj.clicked.connect(self.dodaj_ioss_zestawienie)
         pasek_ioss_wpis = QHBoxLayout()
+        pole: QWidget
         for etykieta, pole in (
             ("Państwo", self._kraj_ioss),
             ("Stawka %", self._stawka_ioss),
