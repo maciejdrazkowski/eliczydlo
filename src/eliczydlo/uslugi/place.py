@@ -3421,8 +3421,9 @@ def zapisz_ekwiwalent_urlopu_listy(
     """Wpisuje ekwiwalent za niewykorzystany urlop na roboczej liście, przed pozycją tej umowy (art. 171 § 1 i 4).
 
     Program liczy kwotę z rozporządzenia urlopowego (`place.ekwiwalent`): współczynnik z § 19 dla roku listy
-    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Sumę miesięcznych wynagrodzeń z § 15-17 (§ 18 ust. 1 pkt 1)
-    podaje płatnik: nie sumę z 12 miesięcy, bo 12 miesięcy z § 17 służy tylko do uśrednienia składników. Kwota wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
+    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Sumę miesięcznych wynagrodzeń z § 15-17
+    (§ 18 ust. 1 pkt 1) podaje płatnik: nie sumę z 12 miesięcy, bo 12 miesięcy z § 17 służy tylko do
+    uśrednienia składników. Kwota wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
     Ponowny zapis poprawia wpis, dopóki lista jest robocza i nie ma pozycji tej umowy.
     """
     lista = _lista_robocza(conn, lista_id)
