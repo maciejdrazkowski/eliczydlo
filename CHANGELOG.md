@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Zakup towaru od podatnika bez siedziby w Polsce z odwrotnym obciążeniem (art. 17 ust. 1 pkt 5 ustawy o VAT): flaga przy fakturze spoza KSeF (`zakupy zagraniczne`, `kpir zaksieguj zakup-zagraniczny --towar-art17`, okno i strona). Dostawa idzie do rejestru VAT po obu stronach: K_31/K_32 (P_31/P_32 w JPK_V7M) i K_42/K_43 po prawie do odliczenia. Koszt KPiR to netto w złotych plus VAT nieodliczony. Stawkę 23, 8 albo 5 i oświadczenie dostawcy wpisuje właściciel; program ich nie sprawdza w urzędzie.
 - Przemieszczenie własnych towarów bez faktury: WDT z art. 13 ust. 3 (K_21, VAT-UE grupa 1), WNT z art. 11 ust. 1 (K_23/K_24, K_42/K_43 przy pełnym odliczeniu, VAT-UE grupa 2) i wyłączenie z art. 13 ust. 4 pkt 6-8 bez podatku, z ewidencją (`rejestr-vat przemieszczenie`, okno i strona; migracja 0243). WDT wlicza się do limitu zwolnienia od 1.01.2027 (art. 113 ust. 1a).
 - Magazyn call-off wysłany z Polski (art. 13h-13l): wysyłka z ewidencją (art. 109 ust. 11c), przejęcie w terminie 12 miesięcy, rozliczenie po terminie jako WDT z art. 13 ust. 3 dnia następnego, pozycja VAT-UE grupy 4 i pozycja skrzynki pracy po terminie (`rejestr-vat call-off`, okno i strona).
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.

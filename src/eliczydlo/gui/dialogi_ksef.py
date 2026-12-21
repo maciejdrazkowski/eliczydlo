@@ -682,6 +682,9 @@ class ParametryZakupuZagranicznego(TypedDict):
     vat_do_kosztow: bool | None
     odliczenie: str | None
     opis: str | None
+    towar_art17: bool
+    stawka_vat: str | None
+    oswiadczenie_art17: bool | None
 
 
 def _odliczenia_importu(dzis: date) -> tuple[tuple[str, str], ...]:
@@ -1085,6 +1088,16 @@ class ZakupZagranicznyDialog(QDialog):
         self._srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
         self._odliczenie = _combo_odliczenia_importu()
         self._opis = QLineEdit()
+        self._towar_art17 = QCheckBox("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
+        self._stawka = QComboBox()
+        self._stawka.addItem("— wybierz —", None)
+        for stawka in ("23", "8", "5"):
+            self._stawka.addItem(f"{stawka} %", stawka)
+        self._oswiadczenie = QCheckBox(
+            "Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), "
+            "bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest "
+            "gazem, energią ani bonem"
+        )
         formularz.addRow("Numer faktury:", self._numer)
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
@@ -1109,6 +1122,9 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
+        formularz.addRow("", self._towar_art17)
+        formularz.addRow("Stawka VAT dostawy towaru (art. 17):", self._stawka)
+        formularz.addRow("", self._oswiadczenie)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
@@ -1159,6 +1175,10 @@ class ZakupZagranicznyDialog(QDialog):
             "vat_do_kosztow": self._vat_do_kosztow.currentData(),
             "odliczenie": self._odliczenie.currentData(),
             "opis": self._opis.text().strip() or None,
+            "towar_art17": self._towar_art17.isChecked(),
+            "stawka_vat": self._stawka.currentData(),
+            # Brak zaznaczenia to brak oświadczenia, a nie odpowiedź „nie” (reguła 5).
+            "oswiadczenie_art17": self._oswiadczenie.isChecked() if self._towar_art17.isChecked() else None,
         }
 
     def kolumna_kosztu(self) -> str:

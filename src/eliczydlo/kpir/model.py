@@ -623,7 +623,10 @@ def zaksieguj_fakture_zakupu(
                 )
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
-        if poza_ksef and vat_nieodliczony != 0:
+        # Dostawa z art. 17 ust. 1 pkt 5 ma VAT z odwrotnego obciążenia: ten, którego nie wolno odliczyć,
+        # wchodzi do kosztu razem z netto, tak jak VAT nieodliczony z KSeF.
+        art17 = row["art17_dostawa"] == 1
+        if poza_ksef and vat_nieodliczony != 0 and not art17:
             raise KpirError(
                 "VAT do kosztu zakupu spoza KSeF idzie z `vat_obcy_do_kosztow`, "
                 "nie z `vat_nieodliczony`.",
@@ -712,7 +715,7 @@ def zaksieguj_fakture_zakupu(
                     f"(tabela {row['tabela_nbp']})"
                 )
             opis_zdarzenia = _opis_zakupu(
-                "Import usług — ",
+                "Zakup towaru, art. 17 ust. 1 pkt 5 VAT: " if art17 else "Import usług — ",
                 _nazwa_sprzedawcy(row),
                 f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}",
             )

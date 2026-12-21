@@ -393,6 +393,9 @@ def dodaj_zagraniczna(
     srodek_trwaly: str = Form(""),
     odliczenie: str = Form(""),
     opis: str = Form(""),
+    towar_art17: str = Form(""),
+    stawka_vat: str = Form(""),
+    oswiadczenie_art17: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
@@ -440,6 +443,10 @@ def dodaj_zagraniczna(
                 # Pusty wybór = zwykły zakup: formularz zagraniczny nie miał tego pola.
                 srodek_trwaly=srodek_trwaly.strip() == "tak",
                 odliczenie=odliczenie_napis,
+                # Pusta odpowiedź na dostawę towaru to brak oświadczenia, nie „nie” (reguła 5).
+                towar_art17=towar_art17.strip() == "tak",
+                stawka_vat=stawka_vat.strip() or None,
+                oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
             )
             return {
                 "wynik": (

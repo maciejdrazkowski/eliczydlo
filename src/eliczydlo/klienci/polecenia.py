@@ -2129,12 +2129,17 @@ def dodaj_zakup_zagraniczny(
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
     odliczenie: str | None = None,
+    towar_art17: bool = False,
+    stawka_vat: str | None = None,
+    oswiadczenie_art17: bool | None = None,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
     Kwoty i kurs idą jako napisy z formularza — parsuje je usługa.
     `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d), jak przy KSeF.
-    `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak)."""
+    `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak).
+    `towar_art17`: dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT
+    (art. 17 ust. 1 pkt 5); wtedy `stawka_vat` i `oswiadczenie_art17` są wymagane."""
     return uslugi_zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -2159,6 +2164,9 @@ def dodaj_zakup_zagraniczny(
         kolumna_kosztu=kolumna_kosztu,
         srodek_trwaly=srodek_trwaly,
         odliczenie=odliczenie,
+        towar_art17=towar_art17,
+        stawka_vat=stawka_vat,
+        oswiadczenie_art17=oswiadczenie_art17,
     )
 
 

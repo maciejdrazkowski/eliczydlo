@@ -317,6 +317,21 @@ przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabyw
 bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
 przysługuje. Suma liczy tylko to, co wpisano w programie.
 
+## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
+
+Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalności w Polsce, gdy nabywca jest czynnym podatnikiem VAT, rozlicza nabywca. Faktura jest zakupem spoza KSeF z flagą `art17_dostawa` (migracja 0245), a wiersze powstają po obu stronach ewidencji:
+
+- sprzedażowa (`rejestr_vat_dostawa_art17`): K_31 podstawa i K_32 podatek należny, w deklaracji P_31 i P_32 (wchodzą do P_37 i P_38);
+- zakupowa (`rejestr_vat_zakup`): K_42 i K_43 po prawie do odliczenia, a dla środka trwałego K_40 i K_41.
+
+Koszt w KPiR to netto w złotych, a VAT nieodliczony (przy `brak` cały podatek) idzie do kosztu razem z netto.
+
+Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
+
+Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
+
+Dostawa z art. 17 wchodzi do limitu zwolnienia z art. 99 ust. 7a jako zdarzenie z art. 99 ust. 7b pkt 3 (`podatki.profil`).
+
 ## Przemieszczenie towarów i magazyn call-off (`rejestr_vat/przemieszczenia.py`)
 
 Przemieszczenie własnego towaru do innego państwa UE nie ma faktury, więc jego dowodem
@@ -344,5 +359,5 @@ flagą 1; korekta VAT-UEK tej grupy jest odmową. Migracja 0243 przebudowuje
 `vat_ue_informacja_pozycja`, żeby CHECK przyjął grupę CO (wzór 0167).
 
 Limit zwolnienia (art. 113 ust. 1a) liczy WDT z przemieszczenia od 1.01.2027 (`uslugi.zwolnienie_vat`).
-Art. 17 ust. 1 pkt 5 (odwrotne obciążenie) nie jest tu zaimplementowany.
+Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).
 Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) z oznaczeniem MK. Zakup w walucie obcej na metodzie kasowej odmawia wpisu, bo kursu zapłaty program nie zna.

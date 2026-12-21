@@ -221,6 +221,23 @@ def test_zakup_zagraniczny_bez_wyboru_odliczenia_zwraca_none_do_uslugi(qtbot, wa
     assert dialog.parametry()["odliczenie"] == "proporcja-art90"
 
 
+def test_dialog_dostawy_art17_nie_zgaduje_stawki_ani_oswiadczenia(qtbot, watek_gotowy):
+    """Bez zaznaczenia art. 17 nie ma stawki i oświadczenia; zaznaczenie bez oświadczenia to `False`,
+    a nie „tak”, więc usługa odmówi, zamiast zapisać dostawę bez podstawy."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    assert dialog.parametry()["towar_art17"] is False
+    assert dialog.parametry()["stawka_vat"] is None
+    assert dialog.parametry()["oswiadczenie_art17"] is None
+    dialog._towar_art17.setChecked(True)
+    assert dialog.parametry()["oswiadczenie_art17"] is False
+    dialog._stawka.setCurrentIndex(dialog._stawka.findData("23"))
+    dialog._oswiadczenie.setChecked(True)
+    parametry = dialog.parametry()
+    assert (parametry["towar_art17"], parametry["stawka_vat"], parametry["oswiadczenie_art17"]) == (True, "23", True)
+
+
 def test_dialog_prawa_do_odliczenia_importu_bez_domyslnego_wyboru(qtbot):
     dialog = dialogi_ksef_modul.OdliczenieImportuDialog(_NUMER)
     qtbot.addWidget(dialog)

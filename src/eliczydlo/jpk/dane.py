@@ -219,12 +219,22 @@ class DaneOkresuJPK:
         return sum((w.kwoty.get("k_30", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
+    def k_31(self) -> Decimal:
+        return sum((w.kwoty.get("k_31", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
+
+    @property
+    def k_32(self) -> Decimal:
+        return sum((w.kwoty.get("k_32", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
+
+    @property
     def podatek_nalezny(self) -> Decimal:
         """SprzedazCtrl/PodatekNalezny — "suma kwot z K_16, K_18, K_20, K_24,
         K_26, K_28, K_30, K_32, K_33 i K_34 pomniejszona o kwotę z K_35, K_36 i
-        K_360" — u nas K_16+K_18+K_20+K_24+K_26+K_28+K_30 (WNT i import art. 33a,
-        import usług), reszta zawsze 0."""
-        return self.k_16 + self.k_18 + self.k_20 + self.k_24 + self.k_26 + self.k_28 + self.k_30
+        K_360" — u nas K_16+K_18+K_20+K_24+K_26+K_28+K_30+K_32 (WNT, import art. 33a,
+        import usług i dostawa z art. 17 ust. 1 pkt 5), reszta zawsze 0."""
+        return (
+            self.k_16 + self.k_18 + self.k_20 + self.k_24 + self.k_26 + self.k_28 + self.k_30 + self.k_32
+        )
 
     # --- Zakup ---
 
@@ -283,13 +293,14 @@ class DaneOkresuJPK:
         P_13, P_15, P_17, P_19, P_21, P_22, P_23, P_25, P_27, P_29, P_31"
         — u nas P_10(=k_10)+P_11(=k_11)+P_13(=k_13)+P_15(=k_15)+P_17(=k_17)
         +P_19(=k_19)+P_21(=k_21)+P_22(=k_22)+P_23(=k_23)+P_25(=k_25)+P_27(=k_27)
-        +P_29(=k_29) (import usług), reszta zawsze 0. Każde pole w pełnych złotych."""
+        +P_29(=k_29) (import usług) i P_31(=k_31) (dostawa z art. 17 ust. 1 pkt 5), reszta zawsze 0.
+        Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
                 for k in (
                     self.k_10, self.k_11, self.k_13, self.k_15, self.k_17, self.k_19,
-                    self.k_21, self.k_22, self.k_23, self.k_25, self.k_27, self.k_29,
+                    self.k_21, self.k_22, self.k_23, self.k_25, self.k_27, self.k_29, self.k_31,
                 )
             ),
             _ZERO,
@@ -300,12 +311,12 @@ class DaneOkresuJPK:
         """"Łączna wysokość podatku należnego. Suma kwot z P_16, P_18, P_20,
         [...] pomniejszona o kwotę z P_35, P_36 i P_360" — u nas suma
         P_16(=k_16)+P_18(=k_18)+P_20(=k_20)+P_24(=k_24)+P_26(=k_26)+P_28(=k_28)
-        +P_30(=k_30)+P_33, reszta zawsze 0. Każde pole w pełnych złotych."""
+        +P_30(=k_30)+P_32(=k_32)+P_33, reszta zawsze 0. Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
                 for k in (
-                    self.k_16, self.k_18, self.k_20, self.k_24, self.k_26, self.k_28, self.k_30,
+                    self.k_16, self.k_18, self.k_20, self.k_24, self.k_26, self.k_28, self.k_30, self.k_32,
                     self.p_33_spis_zaprzestania,
                 )
             ),
@@ -392,6 +403,7 @@ _KOLUMNY_SPRZEDAZ_K = (
     "k_21", "k_22",
 )
 _KOLUMNY_IMPORT_USLUG_K = ("k_27", "k_28", "k_29", "k_30")
+_KOLUMNY_ART17_K = ("k_31", "k_32")
 _KOLUMNY_WEWNETRZNE_K = ("k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
 _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
@@ -515,6 +527,32 @@ def zbierz(
     ).fetchall()
     for w in wiersze_import:
         kwoty = {k: _dec(w[k]) for k in _KOLUMNY_IMPORT_USLUG_K if w[k] is not None}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta=w["nr_kontrahenta"],
+                nazwa_kontrahenta=w["nazwa_kontrahenta"],
+                dowod_sprzedazy=w["dowod_sprzedazy"],
+                data_wystawienia=w["data_wystawienia"],
+                data_sprzedazy=w["data_sprzedazy"],
+                nr_ksef=None,
+                typ_dokumentu=None,
+                gtu=(),
+                tp=False,
+                kwoty=kwoty,
+                kod_kraju_tin=w["kod_kraju_tin"],
+                bfk=True,
+            )
+        )
+
+    # Dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5 ustawy o VAT):
+    # strona sprzedażowa to K_31/K_32 (P_31/P_32). Zakupowa jest w `rejestr_vat_zakup` jak każdy zakup.
+    wiersze_art17 = conn.execute(
+        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? ORDER BY faktura_zakupu_id",
+        (okres,),
+    ).fetchall()
+    for w in wiersze_art17:
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ART17_K if w[k] is not None}
         sprzedaz.append(
             WierszSprzedazy(
                 lp=len(sprzedaz) + 1,

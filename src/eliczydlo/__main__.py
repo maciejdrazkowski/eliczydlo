@@ -819,6 +819,9 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             kolumna_kosztu=args.kolumna,
             srodek_trwaly=args.srodek_trwaly,
             odliczenie=args.odliczenie,
+            towar_art17=args.towar_art17,
+            stawka_vat=args.stawka,
+            oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
         )
     except (
         ValueError,
@@ -837,8 +840,9 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
     print(f"  {wynik.opis_kosztu}")
     print(f"  {wynik.opis_vat}")
     if wynik.rejestr_import_id is not None:
+        tabela_sprzedazy = "rejestr_vat_dostawa_art17" if args.towar_art17 else "rejestr_vat_import_uslug"
         print(
-            f"  (rejestr_vat_import_uslug id={wynik.rejestr_import_id}, "
+            f"  ({tabela_sprzedazy} id={wynik.rejestr_import_id}, "
             f"rejestr_vat_zakup id={wynik.rejestr_zakup_id})"
         )
     _wypisz_eksport(wynik.eksport)
@@ -14225,6 +14229,29 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zagraniczny_parser.add_argument(
         "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
+    )
+    zagraniczny_parser.add_argument(
+        "--towar-art17",
+        action="store_true",
+        help=(
+            "dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5): "
+            "K_31/K_32 i K_42/K_43; wymaga --stawka i --oswiadczenie-art17, bez --usluga-zwolniona i --vat-do-kosztow"
+        ),
+    )
+    zagraniczny_parser.add_argument(
+        "--stawka",
+        default=None,
+        choices=["23", "8", "5"],
+        help="stawka VAT dostawy towaru z --towar-art17 (program nie zna klasyfikacji towaru)",
+    )
+    zagraniczny_parser.add_argument(
+        "--oswiadczenie-art17",
+        action="store_true",
+        help=(
+            "z --towar-art17: dostawca nie ma siedziby w Polsce (albo stałe miejsce nie uczestniczy w dostawie, "
+            "art. 17 ust. 1a), nie jest zarejestrowany jako podatnik VAT w Polsce, dostawa nie jest WDT ani "
+            "sprzedażą na odległość, towar nie jest gazem, energią ani bonem"
+        ),
     )
     zagraniczny_parser.add_argument(
         "--srodek-trwaly",

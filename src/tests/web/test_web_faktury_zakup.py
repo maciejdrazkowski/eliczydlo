@@ -25,6 +25,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.kursy import nbp
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksef.pull import WynikPull
@@ -335,6 +336,54 @@ def test_faktura_zagraniczna_zostawia_koszt_w_zlotych_i_vat_po_obu_stronach_jede
     assert wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = 'DA-0001'") == (
         "775.80",
         "178.43",
+    )
+
+
+@JDG
+def test_dostawa_towaru_art17_z_tego_samego_formularza_daje_k_31_k_32_i_k_42_k_43(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """10 000 zł netto × 23 % = 2 300 zł: należny w K_32 po stronie sprzedaży i naliczony w K_43 po stronie zakupu."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    # Dostawa z art. 17 ust. 1 pkt 5 wymaga nabywcy czynnego podatnika VAT.
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    dane = _dane_zagraniczne(
+        csrf_sesji,
+        numer_faktury="DE-0001",
+        nazwa_dostawcy="Dostawca Rhein GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_wystawienia="2026-10-05",
+        data_wykonania="2026-10-05",
+        data_zaplaty="2026-10-20",
+        waluta="PLN",
+        kwota_netto="10000,00",
+        kurs_nbp="",
+        tabela_nbp="",
+        kurs_vat="",
+        tabela_vat="",
+        towar_art17="tak",
+        stawka_vat="23",
+        oswiadczenie_art17="tak",
+    )
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT k_31, k_32 FROM rejestr_vat_dostawa_art17") == ("10000.00", "2300.00")
+    assert wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = 'DE-0001'") == (
+        "10000.00",
+        "2300.00",
     )
 
 
