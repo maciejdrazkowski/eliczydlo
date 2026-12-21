@@ -1,0 +1,82 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% block tytul %}OSS{% endblock %}
+{% block podtytul %}<p class="podtytul">Procedura OSS przy sprzedaży na odległość do konsumentów w innych państwach UE (art. 130a-130d ustawy o VAT). Program niczego nie wysyła.</p>{% endblock %}
+{% block tresc %}
+{% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+
+<section aria-labelledby="naglowek-stan">
+  <div class="karta-naglowek"><h2 id="naglowek-stan">Próg 10 000 euro i rejestracja</h2></div>
+  <p class="podtytul">Próg liczy się osobno za rok bieżący i poprzedni (art. 22a ust. 1 pkt 3 ustawy o VAT). Po przekroczeniu albo po zgłoszeniu sprzedaż WSTO i TBE idzie w kraju konsumenta.</p>
+  <form method="get" action="/oss">
+    <label for="dzien-oss">Stan na dzień (RRRR-MM-DD)</label>
+    <input type="text" id="dzien-oss" name="na_dzien" value="{{ dzien }}" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <button type="submit">Pokaż stan</button>
+  </form>
+  {% if stan %}<pre class="kod-blok" id="oss-stan">{{ stan }}</pre>{% endif %}
+</section>
+
+<section aria-labelledby="naglowek-rejestracja">
+  <div class="karta-naglowek"><h2 id="naglowek-rejestracja">Zgłoszenie do procedury</h2></div>
+  <p class="podtytul">Jedna rejestracja na podmiot. Zgłoszenie składa się w e-Urzędzie Skarbowym; program tylko zapisuje datę.</p>
+  <form method="post" action="/oss/rejestracja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rejestracja }}">
+    <label for="rejestracja-oss">Od dnia (RRRR-MM-DD)</label>
+    <input type="text" id="rejestracja-oss" name="data_rejestracji" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <button type="submit">Zarejestruj w OSS</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-kurs">
+  <div class="karta-naglowek"><h2 id="naglowek-kurs">Kurs EBC</h2></div>
+  <p class="podtytul">Kurs z ostatniego dnia kwartału (art. 130c ust. 7 ustawy o VAT) przelicza kwoty VIU-DO na euro. Brak kursu to odmowa deklaracji.</p>
+  <form method="post" action="/oss/kurs-ebc">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
+    <label for="dzien-kursu-oss">Dzień (RRRR-MM-DD)</label>
+    <input type="text" id="dzien-kursu-oss" name="dzien" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <label for="kurs-oss">Kurs (zł za euro)</label>
+    <input type="text" id="kurs-oss" name="kurs" inputmode="decimal" required>
+    <label for="zrodlo-kursu-oss">Źródło (np. adres publikacji EBC)</label>
+    <input type="text" id="zrodlo-kursu-oss" name="zrodlo" required>
+    <button type="submit">Zapisz kurs EBC</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-deklaracja">
+  <div class="karta-naglowek"><h2 id="naglowek-deklaracja">Deklaracja VIU-DO za kwartał</h2></div>
+  <p class="podtytul">Kwoty w euro do przepisania do e-formularza VIU-DO. Program niczego nie wysyła.</p>
+  <form method="get" action="/oss">
+    <input type="hidden" name="na_dzien" value="{{ dzien }}">
+    <label for="rok-oss">Rok (RRRR)</label>
+    <input type="text" id="rok-oss" name="rok" value="{{ rok }}" inputmode="numeric" required>
+    <label for="kwartal-oss">Kwartał</label>
+    <select id="kwartal-oss" name="kwartal">
+      {% for k in kwartaly %}<option value="{{ k }}"{% if k == kwartal %} selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select>
+    <button type="submit">Pokaż deklarację</button>
+  </form>
+  {% if deklaracja %}<pre class="kod-blok" id="oss-deklaracja">{{ deklaracja }}</pre>{% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zlozenie">
+  <div class="karta-naglowek"><h2 id="naglowek-zlozenie">Odnotowanie złożenia VIU-DO</h2></div>
+  <p class="podtytul">Wpis w rejestrze złożeń po złożeniu deklaracji w e-Urzędzie Skarbowym.</p>
+  <form method="post" action="/oss/zloz">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zloz }}">
+    <label for="rok-zlozenia-oss">Rok (RRRR)</label>
+    <input type="text" id="rok-zlozenia-oss" name="rok" inputmode="numeric" required>
+    <label for="kwartal-zlozenia-oss">Kwartał</label>
+    <select id="kwartal-zlozenia-oss" name="kwartal">
+      {% for k in kwartaly %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+    </select>
+    <label for="zlozono-oss">Data złożenia (RRRR-MM-DD)</label>
+    <input type="text" id="zlozono-oss" name="zlozono" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <label for="identyfikator-oss">Identyfikator z UPO (nieobowiązkowy)</label>
+    <input type="text" id="identyfikator-oss" name="identyfikator">
+    <button type="submit">Odnotuj złożenie</button>
+  </form>
+</section>
+{% endblock %}

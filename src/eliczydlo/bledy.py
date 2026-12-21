@@ -143,6 +143,11 @@ class VatUeError(BladProgramuError):
     zapisem pliku albo przed odnotowaniem złożenia (kody `vat_ue.*`)."""
 
 
+class OssError(BladProgramuError):
+    """Procedura OSS (art. 130a-130d ustawy o VAT): rejestracja, próg sprzedaży na odległość,
+    stawka państwa przy pozycji faktury i deklaracja VIU-DO (kody `oss.*`)."""
+
+
 class VatJpkError(BladProgramuError):
     """Rejestr VAT, JPK_V7M, JPK_PKPiR, JPK_ST i bramka JPK (kody z
     prefiksami `rejestr_vat.` i `jpk.`)."""
