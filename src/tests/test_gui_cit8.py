@@ -15,7 +15,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_cit8 import PanelCit8
+from eliczydlo.gui.dialogi_cit8 import _POL_ODLICZENIE, _POL_ODPOWIEDZ, _POL_STRATA, PanelCit8
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -72,7 +72,7 @@ def test_zapis_odpowiedzi_idzie_przez_watek_i_pokazuje_potwierdzenie(
     panel._rok.setValue(2026)
     panel._pole.setCurrentIndex(0)
     panel._wartosc.setCurrentIndex(1)  # nie
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODPOWIEDZ, timeout=10000):
         panel._zapisz_odpowiedz()
     assert panel._komunikat.text() == "Odpowiedź zapisana."
 
@@ -99,14 +99,14 @@ def test_strata_i_odliczenie_zapisuja_sie_przez_watek(qtbot, tmp_path, pomost_za
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)
     panel._kwota_straty.setText("100000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
         panel._zapisz_strate()
     assert panel._komunikat.text() == "Strata zapisana."
 
     panel._rok.setValue(2027)
     panel._strata_odliczenia.setValue(2026)
     panel._kwota_odliczenia.setText("50000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, timeout=10000):
         panel._zapisz_odliczenie()
     assert panel._komunikat.text() == "Odliczenie straty zapisane."
 
@@ -127,7 +127,7 @@ def test_zapis_straty_odswieza_tabele_strat_firmy(qtbot, tmp_path, pomost_zadan,
 
     panel._rok_straty.setValue(2026)
     panel._kwota_straty.setText("100000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
         panel._zapisz_strate()
 
     qtbot.waitUntil(lambda: panel._tabela_strat.rowCount() == 1, timeout=10000)
@@ -138,14 +138,14 @@ def test_drugie_jednorazowe_odmawia_bez_zapisu(qtbot, tmp_path, pomost_zadan, za
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)
     panel._kwota_straty.setText("12000000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
         panel._zapisz_strate()
 
     panel._rok.setValue(2027)
     panel._strata_odliczenia.setValue(2026)
     panel._kwota_odliczenia.setText("5000000,00")
     panel._jednorazowe.setChecked(True)
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, timeout=10000):
         panel._zapisz_odliczenie()
 
     panel._rok.setValue(2028)
@@ -166,7 +166,7 @@ def test_odliczenie_ponad_polowe_odmawia_bez_zapisu(qtbot, tmp_path, pomost_zada
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)
     panel._kwota_straty.setText("100000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
         panel._zapisz_strate()
 
     panel._rok.setValue(2027)
