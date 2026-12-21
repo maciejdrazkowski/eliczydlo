@@ -124,16 +124,42 @@ def test_tabela_rr_pokazuje_fakture_i_rolnika_z_listy(qtbot, watek_gotowy, pomos
     assert [rolnik.nazwa for rolnik in ekran._rolnicy] == ["Jan Kowalski"]
 
 
-def test_dialog_wystawienia_wybiera_rolnika_z_listy(qtbot, watek_gotowy, pomost_zadan):
+def _dodaj_drugiego_rolnika(cfg, sciezka_bazy) -> None:
+    """Drugi rolnik przez ten sam adapter co okno, żeby lista miała dwie pozycje."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        adaptery.dodaj_rolnika_rr(
+            cfg,
+            conn,
+            nazwa="Anna Nowak",
+            adres="Wieś 2, 00-002 Wieś",
+            pesel="80010112345",
+            nip=None,
+            rachunek=None,
+            data_oswiadczenia=date(2026, 1, 3),
+            wskazany_w_ksef=False,
+            kontekst=kontekst_testowy("okno RR: drugi rolnik"),
+        )
+    finally:
+        conn.close()
+
+
+def test_dialog_wystawienia_czeka_na_wybor_rolnika_z_listy(qtbot, watek_gotowy, pomost_zadan):
+    """Program nie wybiera dostawcy za użytkownika: bez wyboru nie ma pozycji, a OK jest wyłączone."""
     cfg, watek, sciezka_bazy = watek_gotowy
     _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    _dodaj_drugiego_rolnika(cfg, sciezka_bazy)
     ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    assert len(ekran._rolnicy) == 2
 
     dialog = WystawRRDialog(ekran._rolnicy)
     qtbot.addWidget(dialog)
 
-    assert dialog._rolnik.count() == 1
-    assert dialog._rolnik.currentData() == ekran._rolnicy[0].id
+    assert dialog._rolnik.count() == 2
+    assert dialog._rolnik.currentIndex() == -1
+    assert not dialog._ok.isEnabled()
+    dialog._rolnik.setCurrentIndex(1)
+    assert dialog._rolnik.currentData() == ekran._rolnicy[1].id
     assert dialog._ok.isEnabled()
 
 

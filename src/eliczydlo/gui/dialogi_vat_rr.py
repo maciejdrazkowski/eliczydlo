@@ -69,7 +69,8 @@ class RolnikRRDialog(QDialog):
 
 class WystawRRDialog(QDialog):
     """Wystawienie faktury VAT RR poza KSeF: rolnik z listy, dzień nabycia, produkt, ilość i cena netto.
-    Bez rolników na liście OK jest wyłączone: program nie wybiera rolnika za użytkownika."""
+    Dopóki użytkownik nie wybierze rolnika z listy (także gdy lista jest pusta), OK jest wyłączone:
+    program nie wybiera rolnika za użytkownika."""
 
     def __init__(self, rolnicy: Sequence[WierszRolnika], parent=None) -> None:
         super().__init__(parent)
@@ -77,6 +78,8 @@ class WystawRRDialog(QDialog):
         self._rolnik = QComboBox()
         for rolnik in rolnicy:
             self._rolnik.addItem(etykieta_rolnika(rolnik), rolnik.id)
+        # Bez domyślnego wyboru: QComboBox sam wybrałby pozycję 0, a program nie zgaduje dostawcy.
+        self._rolnik.setCurrentIndex(-1)
         self._data_nabycia = PoleDatyBezWartosciPoczatkowej()
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._produkt = QLineEdit()
@@ -98,7 +101,9 @@ class WystawRRDialog(QDialog):
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
-        self._ok.setEnabled(bool(rolnicy))
+        # OK dopiero po wyborze rolnika z listy (pusta lista też zostaje wyłączona).
+        self._ok.setEnabled(False)
+        self._rolnik.currentIndexChanged.connect(lambda indeks: self._ok.setEnabled(indeks >= 0))
         uklad = QVBoxLayout(self)
         if not rolnicy:
             uklad.addWidget(QLabel("Brak rolników ryczałtowych. Najpierw dodaj rolnika przyciskiem „Rolnik VAT RR”."))
