@@ -149,6 +149,21 @@ def test_wdt_wlicza_sie_do_limitu_zwolnienia_od_2027_nie_za_2026(cfg_i_baza):
     ]
 
 
+def test_wdt_z_grudnia_liczy_sie_w_roku_dokonania_nie_w_okresie_jpk(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    # WDT z 20.12.2026 ma okres JPK 2027-01 (obowiązek 15.01.2027), ale czynność wykonano w 2026 r.:
+    # limit art. 113 ust. 1a zaczyna się od 2027, więc 50 000 zł nie wchodzi do limitu 2027.
+    _wdt(conn, data="2026-12-20", wartosc="50000,00")
+    # WDT z 10.12.2027 ma okres 2028-01, ale wchodzi do limitu 2027 z dniem przemieszczenia.
+    _wdt(conn, data="2027-12-10", wartosc="30000,00")
+
+    assert uslugi_zwolnienie_vat._wiersze_roku(conn, 2026) == ()
+    assert [(w.dzien, w.netto) for w in uslugi_zwolnienie_vat._wiersze_roku(conn, 2027)] == [
+        (date(2027, 12, 10), Decimal("30000.00"))
+    ]
+    assert uslugi_zwolnienie_vat._wiersze_roku(conn, 2028) == ()
+
+
 # --- WNT z art. 11 ust. 1 -----------------------------------------------------------
 
 

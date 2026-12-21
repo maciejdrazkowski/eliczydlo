@@ -383,11 +383,13 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
             )
         )
     # Przemieszczenie własnego towaru do innego państwa UE (art. 13 ust. 3) wlicza się do wartości
-    # sprzedaży od 1.01.2027 (art. 113 ust. 1a). Dzień obowiązku to dzień przemieszczenia.
+    # sprzedaży od 1.01.2027 (art. 113 ust. 1a) w roku dokonania czynności, czyli według dnia przemieszczenia.
+    # Kolumna `okres` to miesiąc obowiązku JPK (15. dzień następnego miesiąca), więc WDT z grudnia
+    # wpada w styczniu następnego roku i nie może służyć do wyboru roku limitu.
     if rok >= ROK_PRZEMIESZCZENIA_W_LIMICIE:
         for przem in conn.execute(
             "SELECT id, dowod_sprzedazy, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie "
-            "WHERE rodzaj = 'wdt' AND okres LIKE ?",
+            "WHERE rodzaj = 'wdt' AND data_przemieszczenia LIKE ?",
             (f"{rok:04d}-%",),
         ).fetchall():
             wyniki.append(
