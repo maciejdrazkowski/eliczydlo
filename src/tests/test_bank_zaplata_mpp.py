@@ -28,6 +28,7 @@ from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -258,6 +259,45 @@ def test_srodek_trwaly_czesciowa_zaplata_podaje_udzial_zamiast_calosci(conn, cfg
     assert "50,00 %" in koszt[0].zdanie
     assert "100,00 %" not in koszt[0].zdanie
     assert "Z każdego następnego odpisu tej części nie zaliczaj do kosztów" in koszt[0].zdanie
+
+
+def test_zakup_nie_srodek_z_zerowym_kosztem_nie_mowi_o_odpisach(conn, cfg, tmp_path):
+    """Zakup oznaczony jako środek i potem decyzją „to nie środek”: flaga w rejestrze VAT zostaje, a KPiR ma zero,
+    bo księgowano go jako środek powyżej progu. Program nie może pisać o odpisach, których nie będzie, i nie zgaduje
+    kwoty, bo nie wie, gdzie jest koszt."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-NS", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
+    uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+        conn, kontekst=kontekst_testowy("test"), faktura_zakupu_id=faktura, uzasadnienie="towar do sprzedaży"
+    )
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert koszt[0].tytul.endswith("koszt do sprawdzenia")
+    assert "odpis" not in koszt[0].tytul
+    assert "odpis" not in koszt[0].zdanie
+    assert "nie podaje kwoty" in koszt[0].zdanie
+
+
+def test_srodek_bez_wpisu_w_kpir_pisze_o_odpisach_i_wydatku_jednorazowym(conn, tmp_path):
+    """Spółka prowadząca księgi: flaga środka jest w rejestrze VAT, a KPiR nie ma wpisu z faktury. Program nie wie,
+    czy koszt wszedł jednorazowo, czy przez odpisy, więc pisze o obu, podaje udział 100 % i nie podaje kwoty."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-SP", data="2026-12-20")
+    rv_model.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "czy koszt wszedł jednorazowo, czy przez odpisy" in koszt[0].zdanie
+    assert "100,00 %" in koszt[0].zdanie
+    assert "Z następnych odpisów i z wydatku, którego jeszcze nie zaliczono" in koszt[0].zdanie
+    assert "z dekretu" not in koszt[0].zdanie
+    assert "nie podaje kwoty korekty" in koszt[0].zdanie
 
 
 def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):

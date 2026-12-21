@@ -327,6 +327,26 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     return tuple(otwarte)
 
 
+def czy_zakup_srodkiem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy zakup jest środkiem trwałym albo WNiP. Rozstrzyga flaga `rejestr_vat_zakup.srodek_trwaly`, zapisywana
+    razem z dekretem albo wpisem KPiR. Zerowy koszt w KPiR nie rozstrzyga: zeruje go też środek powyżej progu,
+    a decyzja „to nie środek” (`zakup_nie_srodek`) flagi nie zmienia, więc ta funkcja ją odejmuje.
+    `zakupy_bez_przyjetego_srodka` stosuje tę samą regułę w zapytaniu zbiorczym."""
+    wynik = conn.execute(
+        """
+        SELECT EXISTS (
+                   SELECT 1 FROM rejestr_vat_zakup
+                    WHERE faktura_zakupu_id = ? AND srodek_trwaly = 1)
+           AND NOT EXISTS (
+                   SELECT 1 FROM dziennik_zdarzen d
+                    WHERE d.operacja = 'zakup_nie_srodek'
+                      AND d.encja = 'faktura_zakupu' AND d.encja_id = ?)
+        """,
+        (faktura_zakupu_id, faktura_zakupu_id),
+    ).fetchone()
+    return wynik[0] == 1
+
+
 def oznacz_zakup_jako_nie_srodek(
     conn: sqlite3.Connection,
     *,
