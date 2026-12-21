@@ -205,6 +205,8 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("KursNbp", "waluta"): "EUR",
     ("KursNbp", "tabela"): "172/A/NBP/2026",
     ("DaneFaktury", "waluta"): "PLN",
+    ("OssPozycja", "rodzaj"): "wsto",
+    ("OssPozycja", "stawka_panstwa"): Decimal("19"),
     ("DaneFaktury", "kurs"): None,
     ("DaneFaktury", "kurs_pit"): None,
     # Wybory przy wystawieniu: prawda bez np I, pośrednika albo zwolnienia odrzuca `__post_init__`.
