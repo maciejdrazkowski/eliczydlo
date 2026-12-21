@@ -3683,16 +3683,21 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
+    if wynik.dekret_id is not None:
+        print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.rozrachunek_id is not None:
         print(
             f"  rozrachunek z odbiorcą: id={wynik.rozrachunek_id} "
             f"(konto {wynik.konto_rozrachunkowe}, termin {termin.isoformat()})"
         )
-    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
 
     conn.close()
-    return 0
+    # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
+    return 1 if wynik.nie_dokonczono is not None else 0
 
 
 def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
@@ -4193,13 +4198,15 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         _wypisz_eksport(wynik.eksport)
     else:
         # Ksiegi spółki: każdy dekret korekty (storno i nowy) wypisany pozycja po pozycji.
-        for dekret_id in (wynik.dekret_id, *wynik.dekrety_dodatkowe):
+        for dekret_id in (d for d in (wynik.dekret_id, *wynik.dekrety_dodatkowe) if d is not None):
             print(f"  dekret {dekret_id}:")
             for pozycja in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id):
                 print(f"    {pozycja.strona} {pozycja.konto_numer} {pozycja.kwota:.2f}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     conn.close()
-    return 0
+    # Odmowa KPiR albo niedokończony zapis po wysyłce to nie sukces: kod wyjścia musi to pokazać.
+    niedokonczone = wynik.nie_dokonczono is not None or getattr(wynik, "odmowa_kpir", None) is not None
+    return 1 if niedokonczone else 0
 
 
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
@@ -11878,8 +11885,11 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
-        print(f"  dekret ksiąg rachunkowych: id={wynik.dekret_id}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        print(f"  dekret księgowań rachunkowych: id={wynik.dekret_id}")
+        if wynik.nie_dokonczono is not None:
+            print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         if wynik.rozrachunek_id is not None:
             print(f"  rozrachunek: id={wynik.rozrachunek_id}")
     print(f"  plan nr {args.plan} oznaczony `wystawiona`.")

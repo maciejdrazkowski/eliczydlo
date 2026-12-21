@@ -216,7 +216,7 @@ def _zapisz_odmowe_kpir(conn: sqlite3.Connection, operacja: str, faktura_id: int
     )
 
 
-def _nie_dokonczono_po_wysylce(
+def nie_dokonczono_po_wysylce(
     conn: sqlite3.Connection,
     *,
     faktura_id: int,
@@ -1021,7 +1021,7 @@ def wystaw_i_zaksieguj(
                 except Exception as blad_pdf:
                     sciezka_wynik = None
                     niedokonczone.append(
-                        _nie_dokonczono_po_wysylce(
+                        nie_dokonczono_po_wysylce(
                             conn,
                             faktura_id=wynik.faktura_id,
                             numer=wynik.numer,
@@ -1035,7 +1035,7 @@ def wystaw_i_zaksieguj(
                 eksport = eksportuj_po_zmianie(cfg, conn, int(wynik.numer.split("/")[1]))
             except Exception as blad_eksportu:
                 niedokonczone.append(
-                    _nie_dokonczono_po_wysylce(
+                    nie_dokonczono_po_wysylce(
                         conn,
                         faktura_id=wynik.faktura_id,
                         numer=wynik.numer,
@@ -1065,7 +1065,7 @@ def wystaw_i_zaksieguj(
                 kpir_wpis_id=None,
                 rejestr_vat_id=None,
                 eksport=[],
-                nie_dokonczono=_nie_dokonczono_po_wysylce(
+                nie_dokonczono=nie_dokonczono_po_wysylce(
                     conn,
                     faktura_id=wynik.faktura_id,
                     numer=wynik.numer,
@@ -1565,7 +1565,7 @@ def koryguj_i_zaksieguj(
             except Exception as blad_pdf:
                 sciezka_wynik = None
                 niedokonczone.append(
-                    _nie_dokonczono_po_wysylce(
+                    nie_dokonczono_po_wysylce(
                         conn,
                         faktura_id=wynik.faktura_id,
                         numer=wynik.numer,
@@ -1581,7 +1581,7 @@ def koryguj_i_zaksieguj(
                 eksport = [plik for rok in lata for plik in eksportuj_po_zmianie(cfg, conn, rok)]
             except Exception as blad_eksportu:
                 niedokonczone.append(
-                    _nie_dokonczono_po_wysylce(
+                    nie_dokonczono_po_wysylce(
                         conn,
                         faktura_id=wynik.faktura_id,
                         numer=wynik.numer,
@@ -1610,7 +1610,7 @@ def koryguj_i_zaksieguj(
                 kpir_wpis_id=None,
                 rejestr_vat_id=None,
                 eksport=[],
-                nie_dokonczono=_nie_dokonczono_po_wysylce(
+                nie_dokonczono=nie_dokonczono_po_wysylce(
                     conn,
                     faktura_id=wynik.faktura_id,
                     numer=wynik.numer,
