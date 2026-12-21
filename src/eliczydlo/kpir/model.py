@@ -58,15 +58,6 @@ STAWKI_VAT_SPISU = ("23", "8", "5", "0", "zw")
 #: który nie jest towarem remanentu (np. wyposażenie), a `oba` to składnik obu zbiorów.
 ZBIORY_SPISU = ("remanent", "spis_vat", "oba")
 
-#: Napisy zbiorów dla okna i strony: co składnik znaczy dla remanentu KPiR i dla VAT.
-_OPISY_ZBIOROW = {"remanent": "KPiR", "spis_vat": "VAT", "oba": "KPiR i VAT"}
-
-
-def opis_zbioru(zbior: str) -> str:
-    """Napis zbioru pozycji spisu dla okna i strony. Nieznany zbiór to błąd danych, nie domyślna wartość."""
-    return _OPISY_ZBIOROW[zbior]
-
-
 #: Długość pól K_5A i K_6 w JPK_PKPiR(3) (`TZnakowyJPK`, maxLength 256). Opis
 #: wpisu idzie do obu, więc skracana jest nazwa kontrahenta, a nie opis.
 MAKS_OPIS_KPIR = 256

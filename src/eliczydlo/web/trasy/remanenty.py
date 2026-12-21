@@ -31,7 +31,6 @@ from eliczydlo.klienci.formularze_remanentu import (
     SpisRemanentu,
     zbierz_spis,
 )
-from eliczydlo.kpir.model import opis_zbioru
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -348,7 +347,7 @@ def podglad(
                 "jm": p.jm,
                 "cena": kwota(p.cena_jednostkowa),
                 "wartosc": kwota(p.wartosc),
-                "zbior": opis_zbioru(p.zbior),
+                "zbior": polecenia.opis_zbioru(p.zbior),
             }
             for nr, p in enumerate(spis.pozycje, start=1)
         ]
