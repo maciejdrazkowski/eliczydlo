@@ -21,10 +21,11 @@ każda jest osobna:
   drobniejsza niż grosz odbija się o `ksiegi.model.na_grosze` —
   zaokrąglona rozbiłaby kotwicę, a rozbiłaby ją tak, że wszystkie
   liczby na wydruku dalej wyglądałyby rozsądnie.
-* **Wynik rachunkowy po zamknięciu okresu bierze się z PIECZĘCI.** Po
+* **Wynik rachunkowy po zamknięciu okresu liczy się z obrotów okresu.** Po
   przeksięgowaniu na 860 salda wynikowe są zerowe; funkcja czytająca
   wyłącznie salda zwracałaby ZERO — liczbę fałszywą, wyglądającą jak
-  spółka bez obrotów.
+  spółka bez obrotów. Dekret przeksięgowania jest pomijany, więc wynik nie
+  zmienia się przy zamknięciu.
 * **Stemple reguł PIT nie zmieniły się od dołożenia reguł CIT.**
   Zapadka na `ZAKRES_CIT`: nowa reguła wpuszczona do skrótu
   miesięcznego zmieniłaby stempel każdego zamknięcia miesiąca
@@ -659,15 +660,15 @@ def test_miesiace_zaliczek_kwartalnych_licza_sie_od_poczatku_okresu(spolka) -> N
 # ---------------------------------------------------------------------
 
 
-def test_wynik_rachunkowy_po_zamknieciu_bierze_sie_z_pieczeci(spolka) -> None:
+def test_wynik_rachunkowy_po_zamknieciu_rowna_sie_wynikowi_przed_zamknieciem(spolka) -> None:
     """PUŁAPKA, którą ten test przybija: zamknięcie przeksięgowuje konta
     wynikowe na 860 dekretem datowanym ostatnim dniem okresu, więc od
     tego dnia salda wynikowe są ZEROWE.
 
     Funkcja czytająca wyłącznie salda zwracałaby po zamknięciu zero —
     liczbę fałszywą, wyglądającą jak spółka bez obrotów, i podatek
-    wyszedłby zerowy. Dlatego po zamknięciu wynik bierze się z
-    PIECZĘCI."""
+    wyszedłby zerowy. Wynik liczy się z obrotów okresu z pominięciem
+    dekretu przeksięgowania, więc po zamknięciu wychodzi ta sama liczba."""
     cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
