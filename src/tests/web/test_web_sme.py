@@ -136,6 +136,30 @@ def test_informacja_kwartalna_pobiera_plik_z_eksportu(klient, konto, csrf_sesji,
     assert "brak sprzedaży w kwartale" in tekst
 
 
+def test_informacja_kwartalna_dwa_pobrania_tym_samym_tokenem_oddaja_wlasciwy_kwartal(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Klucz operacji niesie rok i kwartał: drugie pobranie innego kwartału tym samym tokenem oddaje plik tego
+    kwartału, a nie zapisany wynik pierwszego. Nowy token po pobraniu dokłada `ui.js`."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    pierwsze = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN, rok="2026", kwartal="1")
+    drugie = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN, rok="2026", kwartal="2")
+
+    assert pierwsze.status_code == 200 and drugie.status_code == 200
+    assert "sme-informacja-2026-kw2.txt" in drugie.headers["content-disposition"]
+    plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw2.txt"
+    assert drugie.content == plik.read_bytes()
+    assert drugie.content.decode("utf-8").startswith("Informacja kwartalna SME za 2. kwartał 2026 r.")
+    assert drugie.content != pierwsze.content
+
+
+def test_strona_sme_oddaje_formularz_informacji_z_data_nowy_token(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(ADRES)
+    assert strona.status_code == 200
+    assert 'action="/sme/informacja" data-nowy-token' in strona.text
+
+
 def test_informacja_bez_numeru_ex_odmawia_bez_pliku(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN + "i", rok="2026", kwartal="1")
     assert odp.status_code == 400
