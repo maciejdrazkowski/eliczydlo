@@ -448,5 +448,5 @@ def test_wiersz_12_to_wiersz_10_minus_wiersz_11_za_kazdy_miesiac():
     assert pola[134] == "4"  # wiersz 11, I
     assert pola[146] == "296"  # wiersz 12, I = 300 − 4
     assert pola[157] == "296"  # wiersz 12, XII
-    assert pola[182] == "300.00"  # część E w sumie zaliczek, bez pomniejszenia
+    assert pola[182] == "296.00"  # część E = wiersz 12 w grudniu: 300 − 4 (C075#1)
 

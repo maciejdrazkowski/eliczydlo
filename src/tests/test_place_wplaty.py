@@ -903,10 +903,13 @@ def test_jdg_zaksiegowana_wplata_nie_idzie_do_kosza_i_zapis_nie_dubluje_kol15(
 
     ponowny = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=str(kwota))
     assert ponowny.kpir_wpis_id is None
+    # Kolumna jest NOT NULL z domyślnym '0', więc filtr po kwocie niezerowej, nie po NULL.
+    # Wiersz remanentu początkowego (0 zł) nie jest kosztem zapisanym przez wpłatę.
     kol15_razem = [
         Decimal(r[0])
         for r in conn.execute(
-            "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE kol15_pozostale_wydatki IS NOT NULL"
+            "SELECT kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE CAST(kol15_pozostale_wydatki AS REAL) <> 0"
         ).fetchall()
     ]
     assert kol15_razem == [Decimal("1024.00")]
