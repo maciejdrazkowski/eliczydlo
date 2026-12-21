@@ -637,28 +637,44 @@ def _wymagaj_dzien_w_okresie(okres: OkresObrotowy, na_dzien: date) -> None:
         )
 
 
+#: Konto podatku dochodowego. Jest kontem wynikowym, więc wynik z ksiąg jest już po tym
+#: podatku. CIT liczy się od wyniku PRZED nim, a podatek nie jest kosztem uzyskania
+#: przychodu (art. 16 ust. 1 pkt 15 ustawy o CIT).
+KONTO_PODATEK_DOCHODOWY = "870"
+
+
+def _dekret_zamkniecia(conn: sqlite3.Connection, okres: OkresObrotowy) -> int | None:
+    """Dekret przeksięgowania wyniku okresu zamkniętego albo `None`.
+
+    Zamknięcie zdejmuje konta wynikowe tym dekretem, więc liczący wynik albo przychód
+    z obrotów musi go pominąć. Okres bez obrotów wynikowych nie ma dekretu i nie ma
+    czego pomijać."""
+    pieczec = ksiegi_zamkniecie.pieczec(conn, okres.id)
+    if pieczec is None or pieczec["dekret_wyniku_id"] is None:
+        return None
+    return int(pieczec["dekret_wyniku_id"])
+
+
 def wynik_rachunkowy(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> Decimal:
-    """Wynik finansowy okresu narastająco do dnia włącznie; dodatni = zysk.
+    """Wynik okresu przed CIT narastająco do dnia włącznie; dodatni = zysk.
 
-    DWA ŹRÓDŁA, i to nie jest nadmiarowość — to jest jedyny sposób, żeby
-    ta funkcja nie kłamała po zamknięciu okresu. Zamknięcie przeksięgowuje
-    konta wynikowe na 860 dekretem datowanym OSTATNIM DNIEM OKRESU
-    (`ksiegi.zamkniecie.przeksieguj_wynik`), więc od tego dnia salda
-    wynikowe są zerowe. Liczone z sald po zamknięciu dałyby wynik ZERO —
-    liczbę fałszywą, a wyglądającą jak spółka bez obrotów.
-
-    Dlatego: okres zamknięty i pytanie o jego ostatni dzień → wynik z
-    PIECZĘCI (`zamkniecie_okresu.wynik_finansowy`). Każdy inny przypadek
-    (okres otwarty, albo pytanie o dzień w środku okresu, przed dekretem
-    przeksięgowania) → z sald kont wynikowych."""
+    Liczony z obrotów OKRESU (od `okres.data_od`), a nie z sald kont. Salda zeruje
+    dekret zamknięcia, a obroty okresu zostają nienaruszone, więc wynik jest ten sam
+    przed zamknięciem i po nim. Dekret zamknięcia jest pomijany (`_dekret_zamkniecia`).
+    Obroty poprzednich okresów, także niezamkniętych, nie wchodzą do wyniku tego roku.
+    Konto `KONTO_PODATEK_DOCHODOWY` jest pomijane, bo jest podatkiem, a nie kosztem."""
     _wymagaj_dzien_w_okresie(okres, na_dzien)
-    pieczec = ksiegi_zamkniecie.pieczec(conn, okres.id)
-    if pieczec is not None and na_dzien >= okres.data_do:
-        return Decimal(str(pieczec["wynik_finansowy"]))
-    salda = ksiegi_zamkniecie.salda_wynikowe(conn, na_dzien=na_dzien)
-    return z_groszy(-sum(saldo for _, saldo in salda))
+    salda = ksiegi_zamkniecie.salda_wynikowe(
+        conn,
+        na_dzien=na_dzien,
+        od=okres.data_od,
+        pomin_dekret_id=_dekret_zamkniecia(conn, okres),
+    )
+    return z_groszy(
+        -sum(saldo for numer, saldo in salda if numer != KONTO_PODATEK_DOCHODOWY)
+    )
 
 
 def korekty_amortyzacji(
@@ -1043,12 +1059,15 @@ def limit_przychodow_zl(okres: OkresObrotowy, *, kurs: Decimal) -> Decimal:
 def przychod_narastajaco(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> Decimal:
-    """Przychód okresu narastająco do dnia włącznie (suma obrotów Ma na kontach
-    zespołu 7, `ksiegi.zamkniecie.przychody_ma_groszy`)."""
+    """Przychód okresu narastająco do dnia włącznie: obroty kont przychodowych
+    (`ksiegi.zamkniecie.przychody_groszy`) bez dekretu zamknięcia tego okresu."""
     _wymagaj_dzien_w_okresie(okres, na_dzien)
     return z_groszy(
-        ksiegi_zamkniecie.przychody_ma_groszy(
-            conn, od=okres.data_od, na_dzien=na_dzien
+        ksiegi_zamkniecie.przychody_groszy(
+            conn,
+            od=okres.data_od,
+            na_dzien=na_dzien,
+            pomin_dekret_id=_dekret_zamkniecia(conn, okres),
         )
     )
 
@@ -1577,6 +1596,7 @@ def zaliczka(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
             rok=okres.data_od.year,
+            od_miesiaca=f"{okres.data_od.year:04d}-{okres.data_od.month:02d}",
             do_miesiaca=miesiac,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
@@ -1689,6 +1709,7 @@ def ewidencja_roczna(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
             rok=okres.data_od.year,
+            od_miesiaca=f"{okres.data_od.year:04d}-{okres.data_od.month:02d}",
             do_miesiaca=ostatni,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(okres.data_do),

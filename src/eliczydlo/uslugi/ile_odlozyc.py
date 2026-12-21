@@ -647,7 +647,8 @@ def zestawienie_roczne(
     za cały rok (lata zamknięte); miesiące przyszłe nie są wliczane i
     `uwagi` mówi do kiedy liczone. Wpłacone zawsze czytane z ewidencji
     wpłat ZA miesiące roku (`podatki.wplaty`), niezależnie od daty
-    przelewu. Formy prawne rozstrzyga
+    przelewu. CIT spółki liczy się za jej rok obrotowy (okres, w którym leży
+    ostatni miesiąc zestawienia), a uwagi podają jego daty. Formy prawne rozstrzyga
     `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe` — jeden predykat,
     nie `cfg.rodzaj_ksiegi` (reguła twarda 6)."""
     dzis = dzisiaj if dzisiaj is not None else date.today()
@@ -751,6 +752,19 @@ def zestawienie_roczne(
         "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku "
         "(`podatki wplata`), bez odczytu mikrorachunku.",
     ]
+    if prowadzi_ksiegi:
+        # Ten sam okres, z którego `_cit_wiersz` bierze należne i zaliczki: rok
+        # obrotowy spółki, nie kalendarzowy. Bez tej uwagi wiersz CIT czytałby się
+        # jak suma roku kalendarzowego, a tak nie jest.
+        okres_obrotowy = _okres_obrotowy_miesiaca(conn, do_miesiaca)
+        if okres_obrotowy is not None:
+            uwagi.append(
+                "Wyjątek dla CIT spółki: zaliczki liczą się za rok obrotowy "
+                f"{okres_obrotowy.data_od:%d.%m.%Y}–{okres_obrotowy.data_do:%d.%m.%Y} "
+                f"(wpłaty ZA miesiące od początku tego okresu do {do_miesiaca}). "
+                "Wpłaty za miesiące spoza okresu, także z tego samego roku "
+                "kalendarzowego, się nie wliczają."
+            )
     if rok == dzis.year:
         uwagi.append(
             "Miesiąc bieżący jest niezamknięty — jego kwoty są szacunkiem "
