@@ -1120,9 +1120,9 @@ urzędu**.
 | **Składka zdrowotna za {w.miesiac}** | **{w.skladka_zdrowotna} zł** |
 | Kod tytułu ubezpieczenia | {podatki_ubezpieczenie.sformatuj_do_czytania(w.kod_tytulu_skladek)} (tryb rozstrzyga kartoteka: zbieg — wyłącznie zdrowotne, pełny ZUS albo ulga — wg kodu i zapisów) |
 
-Podstawą jest dochód miesiąca **poprzedzającego** ten, za który składka
-jest należna (art. 81 ust. 2c ustawy o świadczeniach opieki zdrowotnej) —
-dlatego w wierszu wyżej stoi {w.miesiac_podstawy_skladki}, a nie
+Podstawą jest dochód narastająco od początku roku do miesiąca **poprzedzającego**
+ten, za który składka jest należna (art. 81 ust. 2c ustawy o świadczeniach opieki
+zdrowotnej) — dlatego w wierszu wyżej stoi {w.miesiac_podstawy_skladki}, a nie
 {w.miesiac}. Dochód za {w.miesiac} ({w.dochod} zł) wejdzie do składki za
 miesiąc następny.
 
