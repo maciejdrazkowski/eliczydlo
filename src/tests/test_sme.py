@@ -477,3 +477,48 @@ def test_skrzynka_2026_utrata_gdy_obrot_2025_przekroczyl_100k(cfg, conn):
     utraty = [p for p in pozycje if p.identyfikator == "sme-utrata:2026"]
     assert len(utraty) == 1
     assert utraty[0].waga == "Wysoki"
+
+
+# --- skrzynka: informacje kwartalne na przełomie roku i po terminie ---------------------------
+
+
+def test_skrzynka_w_styczniu_pokazuje_informacje_za_iv_kwartal_roku_poprzedniego(cfg, conn):
+    """IV kwartał 2026 kończy się 31.12.2026; termin to 1.02.2027 (31.01.2027 to niedziela). 10.01.2027 pozycja
+    jest, choć rok w skrzynce to już 2027."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-11-05", netto="1000.00", kraj="DE", waluta="EUR")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2027, date(2027, 1, 10))
+
+    assert [p.identyfikator for p in pozycje] == ["sme-informacja:2026-K4"]
+    assert pozycje[0].termin == date(2027, 2, 1)
+    assert pozycje[0].waga == "Średni"
+
+
+def test_skrzynka_po_terminie_zostaje_jako_przeterminowana(cfg, conn):
+    """I kwartał 2026 miał termin 30.04.2026 (czwartek). 1.06.2026 pozycja zostaje z ostrzeżeniem, że termin
+    minął, a program nie wie, czy informację złożono."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 6, 1))
+
+    assert [p.identyfikator for p in pozycje] == ["sme-informacja:2026-K1"]
+    assert pozycje[0].termin == date(2026, 4, 30)
+    assert pozycje[0].waga == "Wysoki"
+    assert "Termin minął" in pozycje[0].zdanie
+
+
+def test_skrzynka_przekroczenie_z_grudnia_pokazuje_sie_w_styczniu(cfg, conn):
+    """Obrót 2026: 60 000,00 + 40 000,01 euro. Przekroczenie 28.12.2026 (poniedziałek). 15 dni roboczych:
+    29.12 (1), 30.12 (2), 31.12 (3), 4.01 (4), 5.01 (5), 7.01 (6), 8.01 (7), 11.01 (8), 12.01 (9), 13.01 (10),
+    14.01 (11), 15.01 (12), 18.01 (13), 19.01 (14), 20.01 (15). Wolne: 1.01 i 6.01.2027. Termin 20.01.2027."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="60000.00", kraj="DE", waluta="EUR")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-12-28", netto="40000.01", kraj="DE", waluta="EUR")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2027, date(2027, 1, 10))
+
+    przekroczenia = [p for p in pozycje if p.identyfikator == "sme-przekroczenie:2026"]
+    assert len(przekroczenia) == 1
+    assert przekroczenia[0].termin == date(2027, 1, 20)
+    assert przekroczenia[0].waga == "Wysoki"
