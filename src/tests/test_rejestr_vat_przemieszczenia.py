@@ -128,7 +128,8 @@ def test_wdt_jest_w_xml_vat_ue_i_przechodzi_xsd(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(conn)
 
-    wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-03", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
+    # WDT z 15.03.2027 ma obowiązek 15.04.2027 (art. 20 ust. 1), więc trafia do VAT-UE za kwiecień.
+    wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
 
     xml = wynik.sciezka_xml.read_bytes()
     assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok

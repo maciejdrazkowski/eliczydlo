@@ -59,7 +59,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
-from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
@@ -1348,6 +1348,8 @@ class EkranFakturyZakupu(QWidget):
             return
         numer = int(p["id"])
         dzien = p["data"]
+        # Zdarzenia zwracają różne typy (przejęcie nic, ustanie i rozliczenie krotkę), więc typ to wspólne polecenie.
+        wykonanie: Polecenie
         if p["rodzaj"] == "przejecie":
             wykonanie = partial(
                 polecenia.przejecie_call_off, call_off_id=numer, data=dzien, wartosc=p["wartosc"]
