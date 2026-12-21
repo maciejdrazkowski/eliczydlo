@@ -3900,14 +3900,18 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         )
     if wynik.odmowa_kpir is not None:
         print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.ostrzezenie_zapisu is not None:
         print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
 
     _wypisz_eksport(wynik.eksport)
 
     conn.close()
-    return 0
+    # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
+    return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
 
 
 def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
@@ -11866,9 +11870,12 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         )
         if wynik.odmowa_kpir is not None:
             print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
+        if wynik.nie_dokonczono is not None:
+            print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
         print(f"  dekret ksiąg rachunkowych: id={wynik.dekret_id}")

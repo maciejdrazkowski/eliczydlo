@@ -196,7 +196,10 @@ def _odmowa_kpir_po_wysylce(
             slad_dziennika=slad_dziennika,
         )
     return (
-        f"Faktura {numer} (id={faktura_id}) jest w KSeF, ale wpisu w KPiR nie ma: {blad}\n"
+        f"Faktura {numer}"
+        + (f" (numer KSeF {nr_ksef})" if nr_ksef else "")
+        + f" (id={faktura_id}) jest w KSeF, ale wpisu w KPiR nie ma: {blad}\n"
+        "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF.\n"
         "SKUTEK: rejestr VAT jest zasilony, przychód w KPiR nie. Gdy przyczyna zniknie, "
         f"domknij księgowanie: `faktury dokoncz-ksiegowanie --faktura {faktura_id}`."
     )
@@ -210,6 +213,37 @@ def _zapisz_odmowe_kpir(conn: sqlite3.Connection, operacja: str, faktura_id: int
         encja="faktura_sprzedazy",
         dane_przed={"faktura_id": faktura_id},
         dane_po={"powod": powod},
+    )
+
+
+def _nie_dokonczono_po_wysylce(
+    conn: sqlite3.Connection,
+    *,
+    faktura_id: int,
+    numer: str,
+    nr_ksef: str | None,
+    slad: str,
+    blad: Exception,
+) -> str:
+    """Zdanie dla właściciela, gdy faktura JEST w KSeF, a zapis po wysyłce padł wyjątkiem (rejestr VAT,
+    PDF, eksport, dekret spółki). Transakcja księgująca wycofała się w całości, więc przychód albo rejestr
+    mogą brakować; `dokoncz-ksiegowanie` dopisuje dokładnie to, czego brakuje. Ślad idzie do dziennika."""
+    powod = f"{type(blad).__name__}: {blad}"
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja=f"{slad}.nie_dokonczono",
+            encja="faktura_sprzedazy",
+            dane_przed={"faktura_id": faktura_id},
+            dane_po={"powod": powod, "nr_ksef": nr_ksef},
+        )
+    return (
+        f"Faktura {numer}"
+        + (f" (numer KSeF {nr_ksef})" if nr_ksef else "")
+        + f" JEST w KSeF, ale program nie dokończył zapisu po wysyłce: {powod}\n"
+        "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF.\n"
+        f"CO ZROBIĆ: `faktury dokoncz-ksiegowanie --faktura {faktura_id}` dopisze brakujący wpis KPiR, "
+        "rejestr VAT, PDF i eksport; sprawdza, czego brakuje."
     )
 
 
@@ -706,19 +740,24 @@ def odswiez_wizualizacje(
 @dataclass(frozen=True)
 class WynikWystawieniaIZaksiegowania:
     wystawienie: WynikWystawienia
-    dane: DaneFaktury
+    #: `None` tylko, gdy zapis po wysyłce padł zanim zbudowano dane (patrz `nie_dokonczono`).
+    dane: DaneFaktury | None
     #: `None`, gdy faktura offline bez numeru KSeF nie ma certyfikatu KOD II: PDF
     #: powstanie po dosłaniu (`odswiez_wizualizacje`).
     sciezka_pdf: Path | None
     #: `None` dla zaliczki (seria ZAL): zaliczka nie jest przychodem w KPiR.
     kpir_wpis_id: int | None
-    rejestr_vat_id: int
+    #: `None`, gdy zapis rejestru VAT nie doszedł do skutku (patrz `nie_dokonczono`).
+    rejestr_vat_id: int | None
     eksport: list[Path]
     #: Zdanie o zapisie przychodu po terminie (§ 11 ust. 2 rozporządzenia o KPiR). `None`, gdy
     #: termin nie minął albo wpisu KPiR nie ma (zaliczka).
     ostrzezenie_zapisu: str | None = None
     #: Pełny tekst odmowy wpisu KPiR po wysyłce do KSeF (rejestr VAT zapisany). `None`, gdy KPiR przyjął wpis.
     odmowa_kpir: str | None = None
+    #: Zdanie dla właściciela, gdy faktura jest w KSeF, a zapis po wysyłce padł wyjątkiem. `None`, gdy
+    #: zapis się dopełnił. Wtedy nie wolno wysyłać ponownie: numer KSeF jest już zajęty.
+    nie_dokonczono: str | None = None
 
 
 def sprawdz_przed_numerem(
@@ -875,96 +914,101 @@ def wystaw_i_zaksieguj(
             http=http,
         )
 
-        # `zbuduj_dane` jest wołane tu PONOWNIE (pierwsze wywołanie jest
-        # wewnątrz `faktury_wystaw.wystaw`, przed rezerwacją numeru) —
-        # wołający nie ma jak wpisać do niego rachunku bankowego, bo
-        # `wystaw` czyta go dopiero PO stronie bazy (
-        # `_rachunek_wlasny_domyslny`), żeby był DOKŁADNIE ten sam
-        # rachunek, co ten zapisany na fakturze. `replace` dokleja go
-        # do świeżo zbudowanych danych przed użyciem do PDF-u — inaczej
-        # wizualizacja pokazywałaby pustą linijkę mimo zapisanego wiersza.
-        #
-        # NIE duplikat `replace` z `faktury.wystaw.wystaw` — tamten
-        # doklejał do INNEJ instancji `DaneFaktury` (tej,
-        # z której powstaje XML), ta instancja jest świeża, bo
-        # `zbuduj_dane` wywołane tu po raz drugi nie widzi `wynik` i nie
-        # może sam wiedzieć, jaki rachunek `wystaw` rozwiązał. Usunięcie
-        # TEGO `replace` zostawiłoby PDF (i `WynikWystawieniaIZaksiegowania.
-        # dane`) bez rachunku mimo że baza i XML KSeF już go mają —
-        # zmierzone mutacją, patrz `test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw`
-        # w `tests/test_integracja_faktury_kpir.py`.
-        dane = replace(
-            zbuduj_dane(wynik.numer),
-            rachunek_iban=wynik.rachunek_iban,
-            rachunek_bank=wynik.rachunek_bank,
-        )
-
-        srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
-        kod_ii = _certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
-        sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
-        bez_pdf = wizualizacja.pdf_bez_kodu_ii(
-            offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
-        )
-
-        # Zapis ścieżki PDF, przychód w KPIR i rejestr VAT w JEDNEJ transakcji.
-        # Do były to trzy niezależne commity: awaria po drugim z nich
-        # zostawiała fakturę wysłaną do KSeF i zaksięgowaną w księdze, ale poza
-        # rejestrem VAT — czyli deklarację niezgodną z księgą, bez żadnego
-        # sygnału, że tak się stało.
-        with transakcja(conn):
-            dziennik.zapisz_probe(
-                conn,
-                operacja="faktura_zaksiegowanie",
-                encja="faktura_sprzedazy",
-                dane_przed={
-                    "faktura_id": wynik.faktura_id,
-                    "numer": wynik.numer,
-                    "nr_ksef": wynik.nr_ksef,
-                    "status_ksef": wynik.status,
-                },
-            )
-            conn.execute(
-                "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
-                (None if bez_pdf else str(sciezka_pdf), wynik.faktura_id),
+        dane: DaneFaktury | None = None
+        try:
+            # `zbuduj_dane` jest wołane tu PONOWNIE (pierwsze wywołanie jest
+            # wewnątrz `faktury_wystaw.wystaw`, przed rezerwacją numeru) —
+            # wołający nie ma jak wpisać do niego rachunku bankowego, bo
+            # `wystaw` czyta go dopiero PO stronie bazy (
+            # `_rachunek_wlasny_domyslny`), żeby był DOKŁADNIE ten sam
+            # rachunek, co ten zapisany na fakturze. `replace` dokleja go
+            # do świeżo zbudowanych danych przed użyciem do PDF-u — inaczej
+            # wizualizacja pokazywałaby pustą linijkę mimo zapisanego wiersza.
+            #
+            # NIE duplikat `replace` z `faktury.wystaw.wystaw` — tamten
+            # doklejał do INNEJ instancji `DaneFaktury` (tej,
+            # z której powstaje XML), ta instancja jest świeża, bo
+            # `zbuduj_dane` wywołane tu po raz drugi nie widzi `wynik` i nie
+            # może sam wiedzieć, jaki rachunek `wystaw` rozwiązał. Usunięcie
+            # TEGO `replace` zostawiłoby PDF (i `WynikWystawieniaIZaksiegowania.
+            # dane`) bez rachunku mimo że baza i XML KSeF już go mają —
+            # zmierzone mutacją, patrz `test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw`
+            # w `tests/test_integracja_faktury_kpir.py`.
+            dane = replace(
+                zbuduj_dane(wynik.numer),
+                rachunek_iban=wynik.rachunek_iban,
+                rachunek_bank=wynik.rachunek_bank,
             )
 
-            # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1 ustawy o PIT
-            # wyłącza wpłaty na poczet dostaw wykonanych w następnych okresach. Przychód
-            # wpisze faktura rozliczeniowa przy wykonaniu. Faktura do paragonu jest już w raporcie
-            # kasy (§ 12 ust. 3 rozporządzenia o KPiR), więc też nie idzie do KPiR.
-            kpir_wpis_id: int | None = None
-            odmowa_kpir: str | None = None
-            if seria != "ZAL" and not dane.faktura_do_paragonu:
-                try:
-                    kpir_wpis_id = zaksieguj_przychod_z_faktury(
-                        cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
-                    )
-                except (KpirError, FakturyError) as blad:
-                    # Faktura jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
-                    # KPiR w złotych: dla faktury w walucie to przychód po kursie art. 11a ustawy o PIT.
-                    odmowa_kpir = _odmowa_kpir_po_wysylce(
-                        blad,
-                        faktura_id=wynik.faktura_id,
-                        numer=wynik.numer,
-                        nr_ksef=wynik.nr_ksef,
-                        data_wystawienia=dane.data_wystawienia,
-                        nabywca_nip=dane.nabywca.nip,
-                        nabywca_nazwa=dane.nabywca.nazwa,
-                        netto=dane.netto_pln_kpir,
-                        slad_dziennika="faktura_zaksiegowanie",
-                    )
-                    _zapisz_odmowe_kpir(conn, "faktura_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
-
-            # Zasilenie rejestru VAT — czyta faktura_sprzedazy
-            # (właśnie zaktualizowaną wyżej), nie zależy od kpir_wpis.
-            rejestr_vat_id = rv_model.zasilanie_sprzedaz(
-                conn, wynik.faktura_id, gtu=gtu, tp=tp
+            srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+            kod_ii = _certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
+            sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+            bez_pdf = wizualizacja.pdf_bez_kodu_ii(
+                offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
             )
 
-            if not bez_pdf:
-                po_zatwierdzeniu(
+            # Zapis ścieżki PDF, przychód w KPIR i rejestr VAT w JEDNEJ transakcji.
+            # Do były to trzy niezależne commity: awaria po drugim z nich
+            # zostawiała fakturę wysłaną do KSeF i zaksięgowaną w księdze, ale poza
+            # rejestrem VAT — czyli deklarację niezgodną z księgą, bez żadnego
+            # sygnału, że tak się stało.
+            with transakcja(conn):
+                dziennik.zapisz_probe(
                     conn,
-                    lambda: wizualizacja.generuj_pdf(
+                    operacja="faktura_zaksiegowanie",
+                    encja="faktura_sprzedazy",
+                    dane_przed={
+                        "faktura_id": wynik.faktura_id,
+                        "numer": wynik.numer,
+                        "nr_ksef": wynik.nr_ksef,
+                        "status_ksef": wynik.status,
+                    },
+                )
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
+                    (None if bez_pdf else str(sciezka_pdf), wynik.faktura_id),
+                )
+
+                # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1 ustawy o PIT
+                # wyłącza wpłaty na poczet dostaw wykonanych w następnych okresach. Przychód
+                # wpisze faktura rozliczeniowa przy wykonaniu. Faktura do paragonu jest już w raporcie
+                # kasy (§ 12 ust. 3 rozporządzenia o KPiR), więc też nie idzie do KPiR.
+                kpir_wpis_id: int | None = None
+                odmowa_kpir: str | None = None
+                if seria != "ZAL" and not dane.faktura_do_paragonu:
+                    try:
+                        kpir_wpis_id = zaksieguj_przychod_z_faktury(
+                            cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
+                        )
+                    except (KpirError, FakturyError) as blad:
+                        # Faktura jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
+                        # KPiR w złotych: dla faktury w walucie to przychód po kursie art. 11a ustawy o PIT.
+                        odmowa_kpir = _odmowa_kpir_po_wysylce(
+                            blad,
+                            faktura_id=wynik.faktura_id,
+                            numer=wynik.numer,
+                            nr_ksef=wynik.nr_ksef,
+                            data_wystawienia=dane.data_wystawienia,
+                            nabywca_nip=dane.nabywca.nip,
+                            nabywca_nazwa=dane.nabywca.nazwa,
+                            netto=dane.netto_pln_kpir,
+                            slad_dziennika="faktura_zaksiegowanie",
+                        )
+                        _zapisz_odmowe_kpir(conn, "faktura_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
+
+                # Zasilenie rejestru VAT — czyta faktura_sprzedazy
+                # (właśnie zaktualizowaną wyżej), nie zależy od kpir_wpis.
+                rejestr_vat_id = rv_model.zasilanie_sprzedaz(
+                    conn, wynik.faktura_id, gtu=gtu, tp=tp
+                )
+
+            # Zapis jest zatwierdzony: błąd PDF albo eksportu nie cofa KPiR ani rejestru VAT.
+            # Wraca w `nie_dokonczono`, a zapisane pola zostają.
+            niedokonczone: list[str] = []
+            sciezka_wynik = None if bez_pdf else sciezka_pdf
+            if not bez_pdf:
+                try:
+                    wizualizacja.generuj_pdf(
                         dane,
                         wynik.sciezka_xml.read_bytes(),
                         srodowisko=srodowisko_pdf,
@@ -973,21 +1017,63 @@ def wystaw_i_zaksieguj(
                         marka=marka,
                         offline=tryb == "offline",
                         kod_ii=kod_ii,
-                    ),
+                    )
+                except Exception as blad_pdf:
+                    sciezka_wynik = None
+                    niedokonczone.append(
+                        _nie_dokonczono_po_wysylce(
+                            conn,
+                            faktura_id=wynik.faktura_id,
+                            numer=wynik.numer,
+                            nr_ksef=wynik.nr_ksef,
+                            slad="faktura_zaksiegowanie",
+                            blad=blad_pdf,
+                        )
+                    )
+            eksport: list[Path] = []
+            try:
+                eksport = eksportuj_po_zmianie(cfg, conn, int(wynik.numer.split("/")[1]))
+            except Exception as blad_eksportu:
+                niedokonczone.append(
+                    _nie_dokonczono_po_wysylce(
+                        conn,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        slad="faktura_zaksiegowanie",
+                        blad=blad_eksportu,
+                    )
                 )
 
-        eksport = eksportuj_po_zmianie(cfg, conn, int(wynik.numer.split("/")[1]))
-
-        return WynikWystawieniaIZaksiegowania(
-            wystawienie=wynik,
-            dane=dane,
-            sciezka_pdf=None if bez_pdf else sciezka_pdf,
-            kpir_wpis_id=kpir_wpis_id,
-            rejestr_vat_id=rejestr_vat_id,
-            eksport=eksport,
-            ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
-            odmowa_kpir=odmowa_kpir,
-        )
+            return WynikWystawieniaIZaksiegowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=sciezka_wynik,
+                kpir_wpis_id=kpir_wpis_id,
+                rejestr_vat_id=rejestr_vat_id,
+                eksport=eksport,
+                ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
+                odmowa_kpir=odmowa_kpir,
+                nie_dokonczono="\n\n".join(niedokonczone) or None,
+            )
+        except Exception as blad:
+            # Faktura jest już w KSeF (`wynik`): każdy błąd po wysyłce wraca wynikiem z numerem, nie wyjątkiem.
+            return WynikWystawieniaIZaksiegowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=None,
+                kpir_wpis_id=None,
+                rejestr_vat_id=None,
+                eksport=[],
+                nie_dokonczono=_nie_dokonczono_po_wysylce(
+                    conn,
+                    faktura_id=wynik.faktura_id,
+                    numer=wynik.numer,
+                    nr_ksef=wynik.nr_ksef,
+                    slad="faktura_zaksiegowanie",
+                    blad=blad,
+                ),
+            )
 
 
 @dataclass(frozen=True)
@@ -1393,98 +1479,146 @@ def koryguj_i_zaksieguj(
             zaliczki_ids=plan.zaliczki_ids,
             http=http,
         )
-        # Ten sam powód drugiego `replace` co w `wystaw_i_zaksieguj`.
-        dane = replace(
-            zbuduj_dane(wynik.numer),
-            rachunek_iban=wynik.rachunek_iban,
-            rachunek_bank=wynik.rachunek_bank,
-        )
-        srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
-        sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+        dane: DaneFaktury | None = None
+        try:
+            # Ten sam powód drugiego `replace` co w `wystaw_i_zaksieguj`.
+            dane = replace(
+                zbuduj_dane(wynik.numer),
+                rachunek_iban=wynik.rachunek_iban,
+                rachunek_bank=wynik.rachunek_bank,
+            )
+            srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+            sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
 
-        with transakcja(conn):
-            dziennik.zapisz_probe(
-                conn,
-                operacja="faktura_korygujaca_zaksiegowanie",
-                encja="faktura_sprzedazy",
-                dane_przed={
-                    "faktura_id": wynik.faktura_id,
-                    "numer": wynik.numer,
-                    "nr_ksef": wynik.nr_ksef,
-                    "status_ksef": wynik.status,
-                    "koryguje": numer_korygowanej,
-                },
-            )
-            conn.execute(
-                "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
-                (str(sciezka_pdf), wynik.faktura_id),
-            )
-            kpir_wpis_id: int | None = None
-            odmowa_kpir: str | None = None
-            try:
-                # Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 PIT), więc nie idzie do KPiR.
-                # Faktura do paragonu jest już w raporcie kasy (§ 12 ust. 3 rozporządzenia o KPiR).
-                if plan.rodzaj_korygowanej != "ZAL" and not plan.faktura_do_paragonu:
-                    kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, wynik.faktura_id)
-            except (KpirError, FakturyError) as blad:
-                # Korekta jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
-                odmowa_kpir = _odmowa_kpir_po_wysylce(
-                    blad,
-                    faktura_id=wynik.faktura_id,
-                    numer=wynik.numer,
-                    nr_ksef=wynik.nr_ksef,
-                    data_wystawienia=dane.data_wystawienia,
-                    nabywca_nip=dane.nabywca.nip,
-                    nabywca_nazwa=dane.nabywca.nazwa,
-                    netto=dane.netto,
-                    slad_dziennika="faktura_korygujaca_zaksiegowanie",
+            with transakcja(conn):
+                dziennik.zapisz_probe(
+                    conn,
+                    operacja="faktura_korygujaca_zaksiegowanie",
+                    encja="faktura_sprzedazy",
+                    dane_przed={
+                        "faktura_id": wynik.faktura_id,
+                        "numer": wynik.numer,
+                        "nr_ksef": wynik.nr_ksef,
+                        "status_ksef": wynik.status,
+                        "koryguje": numer_korygowanej,
+                    },
                 )
-                _zapisz_odmowe_kpir(conn, "faktura_korygujaca_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
-            # GTU i TP przechodzą z wiersza rejestru faktury korygowanej
-            # (`rejestr_vat.model._okres_i_oznaczenia_korekty`).
-            rejestr_vat_id = rv_model.zasilanie_sprzedaz(conn, wynik.faktura_id)
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_korygujaca_zaksiegowana",
-                encja="faktura_sprzedazy",
-                dane_po={
-                    "faktura_id": wynik.faktura_id,
-                    "numer": wynik.numer,
-                    "koryguje_fakture_id": plan.korygowana_id,
-                    "koryguje": numer_korygowanej,
-                    "typ_korekty": plan.typ_korekty,
-                    "przyczyna": dane.korekta.przyczyna if dane.korekta else None,
-                    "roznica_netto": str(dane.netto),
-                    "roznica_vat": str(dane.vat),
-                    "roznica_brutto": str(dane.brutto),
-                    "kpir_wpis_id": kpir_wpis_id,
-                    "rejestr_vat_id": rejestr_vat_id,
-                },
-            )
-            po_zatwierdzeniu(
-                conn,
-                lambda: wizualizacja.generuj_pdf(
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
+                    (str(sciezka_pdf), wynik.faktura_id),
+                )
+                kpir_wpis_id: int | None = None
+                odmowa_kpir: str | None = None
+                try:
+                    # Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 PIT), więc nie idzie do KPiR.
+                    # Faktura do paragonu jest już w raporcie kasy (§ 12 ust. 3 rozporządzenia o KPiR).
+                    if plan.rodzaj_korygowanej != "ZAL" and not plan.faktura_do_paragonu:
+                        kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, wynik.faktura_id)
+                except (KpirError, FakturyError) as blad:
+                    # Korekta jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
+                    odmowa_kpir = _odmowa_kpir_po_wysylce(
+                        blad,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        data_wystawienia=dane.data_wystawienia,
+                        nabywca_nip=dane.nabywca.nip,
+                        nabywca_nazwa=dane.nabywca.nazwa,
+                        netto=dane.netto,
+                        slad_dziennika="faktura_korygujaca_zaksiegowanie",
+                    )
+                    _zapisz_odmowe_kpir(conn, "faktura_korygujaca_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
+                # GTU i TP przechodzą z wiersza rejestru faktury korygowanej
+                # (`rejestr_vat.model._okres_i_oznaczenia_korekty`).
+                rejestr_vat_id = rv_model.zasilanie_sprzedaz(conn, wynik.faktura_id)
+                dziennik.zapisz(
+                    conn,
+                    operacja="faktura_korygujaca_zaksiegowana",
+                    encja="faktura_sprzedazy",
+                    dane_po={
+                        "faktura_id": wynik.faktura_id,
+                        "numer": wynik.numer,
+                        "koryguje_fakture_id": plan.korygowana_id,
+                        "koryguje": numer_korygowanej,
+                        "typ_korekty": plan.typ_korekty,
+                        "przyczyna": dane.korekta.przyczyna if dane.korekta else None,
+                        "roznica_netto": str(dane.netto),
+                        "roznica_vat": str(dane.vat),
+                        "roznica_brutto": str(dane.brutto),
+                        "kpir_wpis_id": kpir_wpis_id,
+                        "rejestr_vat_id": rejestr_vat_id,
+                    },
+                )
+            # Zapis jest zatwierdzony: błąd PDF albo eksportu nie cofa KPiR ani rejestru VAT.
+            # Wraca w `nie_dokonczono`, a zapisane pola zostają.
+            niedokonczone: list[str] = []
+            sciezka_wynik: Path | None = sciezka_pdf
+            try:
+                wizualizacja.generuj_pdf(
                     dane,
                     wynik.sciezka_xml.read_bytes(),
                     srodowisko=srodowisko_pdf,
                     nr_ksef=wynik.nr_ksef,
                     sciezka_wyjsciowa=sciezka_pdf,
                     marka=marka,
+                )
+            except Exception as blad_pdf:
+                sciezka_wynik = None
+                niedokonczone.append(
+                    _nie_dokonczono_po_wysylce(
+                        conn,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        slad="faktura_korygujaca_zaksiegowanie",
+                        blad=blad_pdf,
+                    )
+                )
+
+            lata = sorted({data_wystawienia.year, plan.rok_kpir})
+            eksport: list[Path] = []
+            try:
+                eksport = [plik for rok in lata for plik in eksportuj_po_zmianie(cfg, conn, rok)]
+            except Exception as blad_eksportu:
+                niedokonczone.append(
+                    _nie_dokonczono_po_wysylce(
+                        conn,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        slad="faktura_korygujaca_zaksiegowanie",
+                        blad=blad_eksportu,
+                    )
+                )
+            return WynikWystawieniaIZaksiegowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=sciezka_wynik,
+                kpir_wpis_id=kpir_wpis_id,
+                rejestr_vat_id=rejestr_vat_id,
+                eksport=eksport,
+                ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
+                odmowa_kpir=odmowa_kpir,
+                nie_dokonczono="\n\n".join(niedokonczone) or None,
+            )
+        except Exception as blad:
+            # Faktura jest już w KSeF (`wynik`): każdy błąd po wysyłce wraca wynikiem z numerem, nie wyjątkiem.
+            return WynikWystawieniaIZaksiegowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=None,
+                kpir_wpis_id=None,
+                rejestr_vat_id=None,
+                eksport=[],
+                nie_dokonczono=_nie_dokonczono_po_wysylce(
+                    conn,
+                    faktura_id=wynik.faktura_id,
+                    numer=wynik.numer,
+                    nr_ksef=wynik.nr_ksef,
+                    slad="faktura_korygujaca_zaksiegowanie",
+                    blad=blad,
                 ),
             )
-
-        lata = sorted({data_wystawienia.year, plan.rok_kpir})
-        eksport = [plik for rok in lata for plik in eksportuj_po_zmianie(cfg, conn, rok)]
-        return WynikWystawieniaIZaksiegowania(
-            wystawienie=wynik,
-            dane=dane,
-            sciezka_pdf=sciezka_pdf,
-            kpir_wpis_id=kpir_wpis_id,
-            rejestr_vat_id=rejestr_vat_id,
-            eksport=eksport,
-            ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
-            odmowa_kpir=odmowa_kpir,
-        )
 
 
 @dataclass(frozen=True)

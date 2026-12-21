@@ -296,6 +296,85 @@ def test_odmowa_kpir_po_wysylce_wraca_wynikiem_a_rejestr_vat_zostaje(conn, cfg, 
     assert braki[0].brak_kpir is True and braki[0].brak_rejestru_vat is False
 
 
+def _wysylki_faktur(zapytania: list[str]) -> list[str]:
+    """Wysyłki faktury do KSeF: `POST .../sessions/online/{ref}/invoices`, bez odczytów statusu."""
+    return [z for z in zapytania if z.startswith("POST") and z.endswith("/invoices")]
+
+
+def test_blad_eksportu_po_zatwierdzeniu_wraca_wynikiem_z_numerem_ksef(conn, cfg, monkeypatch, kontekst):
+    """Plik eksportu zablokowany (Excel) pada PO zatwierdzeniu zapisu. Faktura jest w KSeF i w KPiR, więc
+    wynik niesie numer KSeF i zakaz ponownej wysyłki zamiast wyjątku, który zachęca do drugiego kliknięcia."""
+
+    def zablokowany(*_a, **_kw):
+        raise PermissionError("plik eksportu otwarty w Excelu")
+
+    monkeypatch.setattr(uslugi_faktury, "eksportuj_po_zmianie", zablokowany)
+    zapytania: list[str] = []
+    with httpx.Client(transport=httpx.MockTransport(_rejestrator(zapytania))) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    assert len(_wysylki_faktur(zapytania)) == 1, "jedna wysyłka, bez ponowienia"
+    assert wynik.nie_dokonczono is not None
+    assert _KSEF_NUMBER in wynik.nie_dokonczono
+    assert "NIE WYSTAWIAJ" in wynik.nie_dokonczono
+    assert "dokoncz-ksiegowanie" in wynik.nie_dokonczono
+    assert "PermissionError" in wynik.nie_dokonczono
+    assert wynik.kpir_wpis_id is not None, "zapis zatwierdzony przed eksportem zostaje"
+    assert wynik.rejestr_vat_id is not None
+    assert wynik.eksport == []
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_zaksiegowanie.nie_dokonczono'"
+    ) == 1
+
+
+def test_blad_rejestru_vat_po_wysylce_cofa_zapis_a_dokoncz_domyka_sprawe(conn, cfg, monkeypatch, kontekst):
+    """Rejestr VAT pada w transakcji po wysyłce: KPiR wycofuje się razem z nim, wynik niesie numer KSeF
+    i opis. Komenda dokończenia dopisuje brakujące, a faktura znika z listy niezaksięgowanych."""
+
+    def wybuchnij(*_a, **_kw):
+        raise RuntimeError("symulacja awarii rejestru VAT po wysyłce")
+
+    monkeypatch.setattr("eliczydlo.rejestr_vat.model.zasilanie_sprzedaz", wybuchnij)
+    zapytania: list[str] = []
+    with httpx.Client(transport=httpx.MockTransport(_rejestrator(zapytania))) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    assert len(_wysylki_faktur(zapytania)) == 1
+    assert wynik.kpir_wpis_id is None and wynik.rejestr_vat_id is None
+    assert wynik.nie_dokonczono is not None and "symulacja awarii rejestru VAT" in wynik.nie_dokonczono
+    assert _KSEF_NUMBER in wynik.nie_dokonczono
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+
+    monkeypatch.undo()
+    faktura_id = wynik.wystawienie.faktura_id
+    domkniecie = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert domkniecie.kpir_wpis_id is not None
+    assert domkniecie.rejestr_vat_id is not None
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+    assert len(_wysylki_faktur(zapytania)) == 1, "dokończenie nie wysyła faktury drugi raz"
+
+
 def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, monkeypatch, kontekst):
     """Faktura w KSeF, miesiąc zamknięty. Odmowa dokończenia niesie komendę z `--faktura-id`,
     rejestr VAT jest zasilony mimo odmowy KPiR, a komenda z komunikatu domyka sprawę bez braków."""
