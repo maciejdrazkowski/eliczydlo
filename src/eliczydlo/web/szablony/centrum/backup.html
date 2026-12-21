@@ -76,10 +76,14 @@
     <div>
       <h3>Wyślij pliki do celów</h3>
       <p class="przytlumiony">Kopia plików (20_BIEZACE, dane/eksport) do aktywnych celów.</p>
-      {% call formularz("/centrum/backup/pliki", "wynik-plikow", tokeny.pliki, "Wyślij pliki") %}
-        <p class="pole"><label for="potwierdzenie-plikow">Aby potwierdzić, wpisz: <code>{{ fraza_pliki }}</code></label>
-        <input type="text" id="potwierdzenie-plikow" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
-      {% endcall %}
+      {% if powod_pliki %}
+        {{ komunikat("uwaga", powod_pliki) }}
+      {% else %}
+        {% call formularz("/centrum/backup/pliki", "wynik-plikow", tokeny.pliki, "Wyślij pliki") %}
+          <p class="pole"><label for="potwierdzenie-plikow">Aby potwierdzić, wpisz: <code>{{ fraza_pliki }}</code></label>
+          <input type="text" id="potwierdzenie-plikow" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+        {% endcall %}
+      {% endif %}
     </div>
   </div>
 </section>

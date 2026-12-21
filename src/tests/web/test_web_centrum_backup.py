@@ -6,21 +6,66 @@ MUTACJA-DOWOD: w `trasy/centrum_backup.py::wyslij_kopie`
 zamiana `str(sciezka)` w parametrach zadania na `zrzut` (surowe pole
 formularza) → czerwony `test_wysylka_sklada_sciezke_z_listy_kopii_a_nie_z_formularza`;
 usunięcie `potwierdz(potwierdzenie, FRAZA_WYSYLKA)` → czerwony
-`test_wysylka_bez_potwierdzenia_nie_zleca_zadania`. Po cofnięciu zielono."""
+`test_wysylka_bez_potwierdzenia_nie_zleca_zadania`. Usunięcie `if powod: raise`
+w `wyslij_pliki` trasy → czerwony `test_wysylka_plikow_bez_celu_pokazuje_powod_i_nie_zleca`.
+Po cofnięciu zielono."""
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
+from eliczydlo.core import config as core_config
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
+from eliczydlo.worker import petla
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/centrum/backup"
 KOLEJKA = "SELECT token_operacji, rodzaj, parametry, stan FROM kolejka_zadan ORDER BY id"
+
+#: Świeża inicjacja podmiotu zakłada jeden cel `chmura` nieaktywny, z
+#: `szyfrowanie_wymagane = true`; testy wysyłki plików włączają go w configu.
+LINIA_CELU_NIEAKTYWNEGO = "aktywny = false  # DO UZUPEŁNIENIA: włączyć po skonfigurowaniu remote'u crypt"
+
+
+@pytest.fixture
+def ustawienia(request, podmiot_web: Path, zegar) -> UstawieniaWeb:
+    """Config podmiotu wg `request.param` (pośrednio, `indirect`): `bez_celu` (domyślnie,
+    cel nieaktywny), `cel_z_szyfrowaniem` (cel aktywny, szyfrowany) albo `cel_bez_szyfrowania`."""
+    tryb = getattr(request, "param", "bez_celu")
+    if tryb != "bez_celu":
+        tekst = podmiot_web.read_text(encoding="utf-8")
+        assert tekst.count(LINIA_CELU_NIEAKTYWNEGO) == 1, "zmieniła się linia celu w szablonie inicjacji"
+        tekst = tekst.replace(LINIA_CELU_NIEAKTYWNEGO, "aktywny = true")
+        if tryb == "cel_bez_szyfrowania":
+            tekst = tekst.replace("szyfrowanie_wymagane = true", "szyfrowanie_wymagane = false")
+        podmiot_web.write_text(tekst, encoding="utf-8")
+    cfg = core_config.wczytaj(sciezka_config=podmiot_web)
+    return UstawieniaWeb(
+        cfg=cfg,
+        konta=ustawienia_kont(cfg),
+        klucz_totp=KLUCZ_TOTP,
+        klucz_sesji=KLUCZ_SESJI,
+        zegar=zegar,
+    )
+
+
+def _atrapa_adaptera_plikow(monkeypatch) -> list[object]:
+    """Podstawia `polecenia.wyslij_pliki_do_celow` (worker woła go po nazwie); zwraca listę wywołań."""
+    wolania: list[object] = []
+
+    def atrapa(cfg, conn, *, kontekst):
+        wolania.append(kontekst)
+        return ("gdrive:eliczydlo/biezace",)
+
+    monkeypatch.setattr(polecenia, "wyslij_pliki_do_celow", atrapa)
+    return wolania
 
 
 def _post(klient, csrf, akcja, token=TOKEN, **pola):
@@ -46,8 +91,11 @@ def test_widok_bez_kopii_pokazuje_pusty_stan_i_nie_uruchamia_rclone(klient, kont
     assert "Brak kopii lokalnych." in tekst
     assert "Ostatnie udane próbne odtworzenie nigdy" in tekst
     assert "nie podaje jej jako werdyktu" in tekst
-    for fraza in ("WYSLIJ KOPIE", "WYSLIJ PLIKI", "SPRAWDZ ODTWORZENIE"):
-        assert (fraza in tekst) is (fraza != "WYSLIJ KOPIE")  # wysyłka kopii dopiero gdy jest kopia
+    assert "SPRAWDZ ODTWORZENIE" in tekst
+    assert "WYSLIJ KOPIE" not in tekst  # wysyłka kopii dopiero gdy jest kopia
+    # Bez aktywnego celu wysyłka plików nie ma formularza, tylko powód.
+    assert "WYSLIJ PLIKI" not in tekst
+    assert "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać plików." in tekst
 
 
 @pokrywa_mutacje("zrob_kopie_zapasowa")
@@ -118,14 +166,58 @@ def test_wysylka_zrzutu_spoza_listy_jest_odmowiona(klient, konto, csrf_sesji, us
     assert wiersze(ustawienia, KOLEJKA) == []
 
 
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
 @pokrywa_mutacje("wyslij_pliki_do_celow")
-def test_wysylka_plikow_zleca_zadanie_bez_parametrow(klient, konto, csrf_sesji, ustawienia):
+def test_wysylka_plikow_z_potwierdzeniem_zleca_zadanie_i_woła_adapter(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    wolania = _atrapa_adaptera_plikow(monkeypatch)
     odp = _post(klient, csrf_sesji, "pliki", potwierdzenie="WYSLIJ PLIKI", sciezka="/etc", rclone_exe="x")
     assert odp.status_code == 200 and "backup_pliki" in odp.text
     zadania = wiersze(ustawienia, KOLEJKA)
-    assert [(z[1], json.loads(z[2])) for z in zadania] == [("backup_pliki", {})]
-    # Strona nie wysyła nic sama: zadanie czeka na workera.
-    assert zadania[0][3] == "oczekuje"
+    # Parametry zadania są puste: o zakresie decyduje adapter, nie pole formularza.
+    assert [(z[1], json.loads(z[2]), z[3]) for z in zadania] == [("backup_pliki", {}, "oczekuje")]
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    assert len(wolania) == 1
+
+
+@pokrywa_mutacje("wyslij_pliki_do_celow")
+def test_wysylka_plikow_bez_celu_pokazuje_powod_i_nie_zleca(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    wolania = _atrapa_adaptera_plikow(monkeypatch)
+    odp = _post(klient, csrf_sesji, "pliki", potwierdzenie="WYSLIJ PLIKI")
+    assert "Brak aktywnych celów backupu w config.toml" in odp.text
+    assert wiersze(ustawienia, KOLEJKA) == []
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is None and wolania == []
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_bez_szyfrowania"], indirect=True)
+@pokrywa_mutacje("wyslij_pliki_do_celow")
+def test_wysylka_plikow_bez_szyfrowania_pokazuje_powod_i_nie_zleca(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    wolania = _atrapa_adaptera_plikow(monkeypatch)
+    # Jinja escapuje apostrof, więc sprawdzamy fragment bez cudzysłowów wokół nazwy celu.
+    strona = tekst_widoczny(klient.get(URL).text)
+    assert "nie wymaga szyfrowania" in strona
+    assert "WYSLIJ PLIKI" not in strona
+    odp = _post(klient, csrf_sesji, "pliki", potwierdzenie="WYSLIJ PLIKI")
+    assert "nie wymaga szyfrowania" in odp.text
+    assert wiersze(ustawienia, KOLEJKA) == []
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is None and wolania == []
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
+@pokrywa_mutacje("wyslij_pliki_do_celow")
+def test_wysylka_plikow_bez_potwierdzenia_nie_woła_adaptera(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    wolania = _atrapa_adaptera_plikow(monkeypatch)
+    for numer, potwierdzenie in enumerate(("", "WYSLIJ KOPIE")):
+        odp = _post(klient, csrf_sesji, "pliki", token=TOKEN + str(numer), potwierdzenie=potwierdzenie)
+        assert "WYSLIJ PLIKI" in odp.text
+    assert wiersze(ustawienia, KOLEJKA) == []
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is None and wolania == []
 
 
 def test_strona_nie_zna_stanu_szyfrowania_wiec_nie_pokazuje_gotowosci(ustawienia, baza_ksiegowa):
