@@ -424,7 +424,7 @@ class UdzialMpp:
 def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> UdzialMpp | None:
     """Udział zapłat MPP w podatku naliczonym (art. 108c ust. 2 ustawy o VAT). Próg dotyczy każdej
     deklaracji, nie tylko zwrotu: okres miesięczny liczy się z JPK_V7M, kwartalny z JPK_V7K za ostatni miesiąc
-    kwartalu. Licznik i mianownik idą z tych samych danych i korekt co generator. Mianownik to P_48 deklaracji za
+    kwartału. Licznik i mianownik idą z tych samych danych i korekt co generator. Mianownik to P_48 deklaracji za
     okres, a gdy jej nie ma, podatek z danych. Gdy P_48 deklaracji różni się od danych, udziału się nie liczy
     (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK."""
     kwartalny = okres_kwartalny(conn, okres)
@@ -508,7 +508,7 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
     if udzial.p48_z_danych is not None:
         return (
             f"{prefiks}: dane okresu dają podatek naliczony {formatuj_kwote(udzial.p48_z_danych)} zł, a deklaracja za "
-            f"okres ma {formatuj_kwote(udzial.naliczony)} zł. Udziału nie liczyę, bo licznik i mianownik byłyby z różnych "
+            f"okres ma {formatuj_kwote(udzial.naliczony)} zł. Udziału nie liczę, bo licznik i mianownik byłyby z różnych "
             "faktur; wygeneruj JPK za okres ponownie albo złóż korektę."
         )
     if udzial.procent is None:

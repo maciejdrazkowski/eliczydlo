@@ -697,7 +697,7 @@ def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_
     assert nizszy.procent is None
     assert nizszy.spelniony is None
     assert nizszy.procent_najwyzej is None
-    assert "Udziału nie liczyę" in ur.opis_udzialu_108c(nizszy)
+    assert "Udziału nie liczę" in ur.opis_udzialu_108c(nizszy)
 
     # Kierunek 2: deklaracja wykazała 1000 zł, a potem dopisano fakturę zakupu 100 zł zwykłym przelewem. Dane dają
     # 1100 zł, mianownik zostaje z deklaracji, więc licznik z dopisanej faktury nie może podnieść udziału.
