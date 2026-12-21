@@ -177,8 +177,10 @@ wewnętrzny (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol.
 (koszt) do kol. 15. Wiersz `roznica_kursowa` (migracja 0133) wiąże pozycję z wpisem.
 
 Faktura w złotych nie ma różnicy i nic się nie zmienia. Zapłata przed wystawieniem faktury,
-kurs bez którego nie da się policzyć różnicy, zapłata częściowa i druga pozycja tej samej
-faktury są odmawiane przed zapisem. Automat `bank dopasuj` różnic nie liczy.
+kurs bez którego nie da się policzyć różnicy, zapłata częściowa z rachunku w walucie faktury
+i druga pozycja tej samej faktury są odmawiane przed zapisem. Zapłata z rachunku w złotych
+wymaga kwoty w walucie faktury (`kwota_waluty`); różnica liczy się z tej części (netto i
+netto_pln w tej samej proporcji), a bez kwoty program odmawia. Automat `bank dopasuj` różnic nie liczy.
 
 ## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
 

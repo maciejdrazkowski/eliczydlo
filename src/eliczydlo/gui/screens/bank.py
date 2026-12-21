@@ -338,6 +338,9 @@ class _DialogRozstrzygniecia(QDialog):
         self._pole_kurs = QLineEdit()
         self._pole_kurs.setPlaceholderText("np. 4,2500")
 
+        self._pole_kwota_waluty = QLineEdit()
+        self._pole_kwota_waluty.setPlaceholderText("np. 90,00")
+
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
         self._rb_mpp_tak = QRadioButton("Tak, w MPP")
         self._rb_mpp_nie = QRadioButton("Nie, zwykłym przelewem")
@@ -376,6 +379,12 @@ class _DialogRozstrzygniecia(QDialog):
         )
         wiersz_kurs.addWidget(self._pole_kurs)
 
+        wiersz_kwota = QHBoxLayout()
+        wiersz_kwota.addWidget(
+            QLabel("Kwota w walucie faktury, którą pokrywa przelew z rachunku w złotych (tylko przy fakturze w walucie obcej; puste przy złotych):")
+        )
+        wiersz_kwota.addWidget(self._pole_kwota_waluty)
+
         wiersz_mpp = QHBoxLayout()
         wiersz_mpp.addWidget(
             QLabel("Przy fakturze zakupu: zapłacono w MPP? (wymagane, gdy faktura podlega MPP i opis wyciągu tego nie mówi)")
@@ -395,6 +404,7 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addLayout(wiersz_sprzedaz)
         uklad.addLayout(wiersz_zakup)
         uklad.addLayout(wiersz_kurs)
+        uklad.addLayout(wiersz_kwota)
         uklad.addLayout(wiersz_mpp)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
@@ -425,6 +435,9 @@ class _DialogRozstrzygniecia(QDialog):
             QMessageBox.warning(self, "Brak wyboru", "Wybierz jedną z trzech opcji.")
             return
         self._kurs = None if self._rb_brak.isChecked() else (self._pole_kurs.text().strip() or None)
+        self._kwota_waluty = (
+            None if self._rb_brak.isChecked() else (self._pole_kwota_waluty.text().strip() or None)
+        )
         if self._wybor[0] == "zakup" and self._rb_mpp_tak.isChecked():
             self._mpp = True
         elif self._wybor[0] == "zakup" and self._rb_mpp_nie.isChecked():
@@ -439,6 +452,9 @@ class _DialogRozstrzygniecia(QDialog):
 
     def kurs(self) -> str | None:
         return self._kurs
+
+    def kwota_waluty(self) -> str | None:
+        return self._kwota_waluty
 
     def mpp(self) -> bool | None:
         return self._mpp
@@ -1445,4 +1461,5 @@ class EkranBank(QWidget):
                 typ=typ,
                 kurs_platnosci=dialog.kurs(),
                 zaplata_mpp=dialog.mpp(),
+                kwota_waluty=dialog.kwota_waluty(),
             )

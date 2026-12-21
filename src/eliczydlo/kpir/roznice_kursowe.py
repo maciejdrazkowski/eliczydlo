@@ -13,10 +13,11 @@ faktury daje kurs podany przez człowieka: kurs NBP z ostatniego dnia roboczego
 przed dniem zapłaty (art. 24c ust. 4), bo program nie zna kursu, po którym bank
 przeliczył wpływ.
 
-Program liczy różnicę tylko z zapłaty całej faktury. Zapłata częściowa wymagałaby
-rozdzielenia kosztu, którego program nie zna, więc przypisanie odmawia zamiast
-zgadywać. Zapłaty przed wystawieniem faktury też nie liczy: przypisanie zatrzymuje
-się do rozstrzygnięcia.
+Zapłata z rachunku w złotych może pokrywać część faktury: człowiek podaje kwotę w
+walucie faktury, jaką przelew pokrywa, a program liczy różnicę tylko z tej części
+(netto i netto_pln w tej samej proporcji). Zapłata częściowa z rachunku w walucie
+faktury jest odmawiana. Zapłaty przed wystawieniem faktury też nie liczy: przypisanie
+zatrzymuje się do rozstrzygnięcia.
 """
 
 from __future__ import annotations
@@ -97,6 +98,7 @@ def zaksieguj_pare(
     data_platnosci: date,
     waluta_rachunku: str | None,
     kurs_platnosci: Decimal | None,
+    kwota_waluty: Decimal | None,
 ) -> None:
     """Liczy różnicę kursową dla pary i wpisuje ją do KPiR w miesiącu zapłaty albo
     wpływu. Faktura w złotych nie ma różnicy: wtedy nic się nie liczy i nic się nie
@@ -106,6 +108,9 @@ def zaksieguj_pare(
     `waluta_rachunku` to waluta rachunku z kartoteki, `None` gdy jej brak.
     `kurs_platnosci` to kurs NBP z dnia przed zapłatą; podaje się go tylko przy
     rachunku w walucie faktury.
+    `kwota_waluty` to część faktury w jej walucie, jaką pokrywa przelew z rachunku
+    w złotych. Wymagana przy takim rachunku, bo program nie zgaduje, czy przelew
+    zamyka całą fakturę. Przy rachunku w walucie faktury podaje się ją zawsze pustą.
     """
     faktura = _wczytaj_fakture(conn, typ, faktura_id)
     if faktura.waluta == _PLN:
@@ -172,9 +177,29 @@ def zaksieguj_pare(
                 "wynika z kwoty. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_kurs_zbedny",
             )
+        if kwota_waluty is None:
+            raise BankError(
+                f"Zapłata z rachunku w złotych za fakturę w walucie {faktura.waluta} wymaga kwoty w tej "
+                "walucie, którą przelew pokrywa (`--kwota-waluty`). Program nie zgaduje, czy przelew "
+                "zamyka całą fakturę. Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_brak_kwoty_waluty",
+            )
+        if kwota_waluty <= 0 or kwota_waluty > faktura.brutto:
+            raise BankError(
+                f"Kwota {kwota_waluty} {faktura.waluta} nie mieści się w fakturze {faktura.numer} "
+                f"({faktura.brutto} {faktura.waluta}). Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_kwota_waluty_poza_zakresem",
+            )
         wartosc_platnosci = _zaokr(faktura.netto * kwota_abs / faktura.brutto)
         kurs_zapisany = None
+        kwota_pokryta = kwota_waluty
     elif waluta_rachunku == faktura.waluta:
+        if kwota_waluty is not None:
+            raise BankError(
+                "Kwotę w walucie faktury podaje się tylko przy rachunku w złotych. Przy rachunku w walucie "
+                "faktury kwota pozycji wyciągu już ją niesie. Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_kwota_waluty_zbedna",
+            )
         if kurs_platnosci is None or kurs_platnosci <= 0:
             raise BankError(
                 f"Zapłata z rachunku w walucie {faktura.waluta} wymaga kursu NBP z ostatniego dnia "
@@ -191,6 +216,7 @@ def zaksieguj_pare(
             )
         wartosc_platnosci = _zaokr(faktura.netto * kurs_platnosci)
         kurs_zapisany = kurs_platnosci
+        kwota_pokryta = faktura.brutto
     else:
         raise BankError(
             f"Rachunek w walucie {waluta_rachunku} a faktura w walucie {faktura.waluta}: program nie "
@@ -198,7 +224,8 @@ def zaksieguj_pare(
             kod="bank.roznica_waluta_rachunku",
         )
 
-    roznica = wartosc_platnosci - faktura.netto_pln
+    netto_pln_czesci = _zaokr(faktura.netto_pln * kwota_pokryta / faktura.brutto)
+    roznica = wartosc_platnosci - netto_pln_czesci
     if typ == "zakup":
         # Zapłacono w złotych więcej niż wynosi koszt po kursie NBP: koszt (art. 24c ust. 3 pkt 2).
         koszt = max(roznica, Decimal("0"))
@@ -229,7 +256,7 @@ def zaksieguj_pare(
             faktura_id if typ == "zakup" else None,
             faktura_id if typ == "sprzedaz" else None,
             data_platnosci.isoformat(),
-            str(faktura.netto_pln),
+            str(netto_pln_czesci),
             str(wartosc_platnosci),
             None if kurs_zapisany is None else str(kurs_zapisany),
             wpis_id,

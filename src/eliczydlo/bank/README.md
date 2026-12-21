@@ -287,13 +287,13 @@ python -m eliczydlo bank dopasuj
     listę do ręcznego przejrzenia z uzasadnieniem każdego wiersza
     (`Kandydat.powod` albo "brak propozycji").
 
-python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--mpp tak|nie]
+python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
     drukuje eksport zregenerowany). `--kurs` to kurs NBP z ostatniego dnia
     roboczego przed zapłatą, potrzebny tylko przy rachunku w walucie faktury
-    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--brak-dopasowania` zapisuje, że żaden
+    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--kwota-waluty` przy zapłacie z rachunku w złotych za fakturę w walucie obcej to część faktury w jej walucie, którą pokrywa przelew (cała kwota faktury, gdy przelew ją zamyka); bez niej odmowa. `--brak-dopasowania` zapisuje, że żaden
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
     `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie

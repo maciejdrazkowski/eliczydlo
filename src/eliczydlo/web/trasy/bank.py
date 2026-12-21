@@ -285,6 +285,7 @@ def rozstrzygnij(
     wybor: str = Form(""),
     faktura_id: str = Form(""),
     kurs: str = Form(""),
+    kwota_waluty: str = Form(""),
     mpp: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
@@ -324,6 +325,7 @@ def rozstrzygnij(
                 ),
                 kurs_platnosci=kurs.strip() or None,
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
+                kwota_waluty=kwota_waluty.strip() or None,
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 

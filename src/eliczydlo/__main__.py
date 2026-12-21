@@ -8314,6 +8314,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, powod),
             kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
+            kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -17322,6 +17323,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "kurs NBP z ostatniego dnia roboczego przed zapłatą; tylko przy rachunku w walucie faktury "
             "(art. 24c ust. 4 ustawy o PIT), przy zapłacie w złotych kurs wynika z kwoty"
+        ),
+    )
+    bank_rozstrzygnij_parser.add_argument(
+        "--kwota-waluty",
+        default=None,
+        metavar="KWOTA",
+        help=(
+            "przy rachunku w złotych za fakturę w walucie obcej: ile w walucie faktury pokrywa przelew "
+            "(cała kwota faktury, gdy przelew ją zamyka); bez wartości domyślnej"
         ),
     )
     bank_rozstrzygnij_parser.add_argument(
