@@ -265,9 +265,33 @@ def test_stawka_krajowa_zapisuje_stawke_dla_faktury(klient, konto, zegar, ustawi
     )
     assert f"Stawka krajowa 8 zapisana dla faktury {faktura_id}." in odp.text
     wiersz = baza_ksiegowa.execute(
-        "SELECT stawka_vat FROM stawka_krajowa_wywozu WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+        "SELECT s.stawka_vat FROM stawka_krajowa_pozycji s "
+        "JOIN pozycja_faktury_sprzedazy p ON p.id = s.pozycja_faktury_id WHERE p.faktura_id = ?",
+        (faktura_id,),
     ).fetchone()
     assert wiersz[0] == "8"
+
+
+@pokrywa_mutacje("zapisz_stawke_krajowa_ue")
+def test_stawka_krajowa_z_pola_pozycji_zapisuje_stawke_tej_pozycji(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    pozycja_id = baza_ksiegowa.execute(
+        "SELECT id FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_id,)
+    ).fetchone()[0]
+    odp = klient.post(
+        "/vat-ue/stawka-krajowa",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "faktura_id": str(faktura_id),
+            "stawka": "",
+            "stawki_pozycji": f"{pozycja_id}=5",
+        },
+    )
+    assert f"Stawki krajowe zapisane dla pozycji faktury {faktura_id}." in odp.text
+    wiersze = baza_ksiegowa.execute("SELECT pozycja_faktury_id, stawka_vat FROM stawka_krajowa_pozycji").fetchall()
+    assert [tuple(w) for w in wiersze] == [(pozycja_id, "5")]
 
 
 @pokrywa_mutacje("zapisz_stawke_krajowa_ue")
@@ -278,7 +302,7 @@ def test_stawka_krajowa_bez_numeru_faktury_to_odmowa(klient, konto, zegar, ustaw
         data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": "abc", "stawka": "23"},
     )
     assert "Podaj numer id faktury sprzedaży" in odp.text
-    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_wywozu").fetchone()[0] == 0
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
 
 
 @pokrywa_mutacje("ustaw_odliczenie_nabycia_ue")

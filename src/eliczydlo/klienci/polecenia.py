@@ -10195,13 +10195,18 @@ def zapisz_stawke_krajowa_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     faktura_id: int,
-    stawka_vat: str,
+    stawka_vat: str | None = None,
     *,
+    stawki_pozycji: str | None = None,
     kontekst: Kontekst,
 ) -> None:
-    """Stawka krajowa dla dostawy WDT albo eksportu, która wypada ze stawką krajową."""
+    """Stawka krajowa dla dostawy WDT albo eksportu: skrót na całą fakturę albo `ID=STAWKA` na każdą pozycję."""
     uslugi_towary_ue.zapisz_stawke_krajowa(
-        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, stawka_vat=stawka_vat
+        conn,
+        kontekst=kontekst,
+        faktura_sprzedazy_id=faktura_id,
+        stawka_vat=stawka_vat,
+        stawki_pozycji=stawki_pozycji,
     )
 
 

@@ -32,10 +32,10 @@ przy przejściu z metody miesięcznej, V7M.
 
 JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M.
 
-Pozycja, której generator nie wykazał w pliku (WDT albo eksport, dla którego brakuje
+Dostawa, której generator nie wykazał w pliku (WDT albo eksport, dla którego brakuje
 stawki krajowej), nie znika po cichu: `jpk v7m`, `jpk v7k`, okno i strona
 wypisują ją razem z treścią odmowy (`DaneOkresuJPK.odmowy_pozycji`). Plik zapisuje się bez
-tej pozycji, bo reszta JPK powstaje. Strona nie daje pobrania, gdy są takie pozycje: pokazuje
+tej dostawy, bo reszta JPK powstaje. Strona nie daje pobrania, gdy są takie pozycje: pokazuje
 ścieżkę zapisanego pliku i pozycje.
 
 ## JPK_PKPIR(3) — `jpk.pkpir`

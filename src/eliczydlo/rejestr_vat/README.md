@@ -211,16 +211,22 @@ Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
 stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
 do NBP); bez nich dla waluty innej niż PLN odmowa.
 
-Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_wywozu`, migracja
-0146). Dostawa WDT albo eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
+Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
+0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Dostawa WDT albo
+eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
 25. dzień następnego miesiąca, przesunięty na dzień roboczy). Bez takiego dowodu dostawa
 idzie do okresu następnego: WDT przy okresie miesięcznym do kolejnego po następnym (art. 42
 ust. 12 pkt 2 ustawy o VAT), WDT przy okresie kwartalnym i eksport do następnego (art. 42 ust.
 12 pkt 1, art. 41 ust. 7). Tam dowód przed terminem tego okresu daje 0 %, a brak dowodu
 stawkę krajową (art. 41 ust. 7a). Stawki krajowej program nie zna, więc wpisuje ją człowiek
-(`rejestr-vat stawka-krajowa`). Bez wpisu pozycja nie wchodzi do JPK, a odmowa dotyczy tylko
-tej pozycji. JPK za okres powstaje zawsze.
+(`rejestr-vat stawka-krajowa`). Stawka jest na każdej pozycji `0 WDT` albo `0 EX` z osobna, bo zależy od
+towaru (art. 42 ust. 12 pkt 1 i 2 ustawy o VAT); pozycje innych stawek w tej samej fakturze jej nie dostają.
+Jedna stawka na całą fakturę (`--stawka`) to skrót, który wpisuje tę stawkę przy każdej takiej pozycji;
+`--pozycja ID=STAWKA` podaje stawkę dla każdej pozycji osobno. Brak stawki dla którejś pozycji wywozu
+odmawia zapisu całej faktury, a dostawa nie wchodzi do JPK, dopóki nie ma stawki dla każdej pozycji.
+JPK za okres powstaje zawsze. Kwoty krajowe liczą się per pozycja (VAT zaokrąglany na pozycji), a sumy idą
+do K_15-K_20 według stawki.
 
 WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):
 

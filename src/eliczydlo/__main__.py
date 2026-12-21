@@ -8531,6 +8531,7 @@ def _polecenie_rejestr_vat_stawka_krajowa(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"rejestr-vat stawka-krajowa faktura {args.faktura}"),
             faktura_sprzedazy_id=args.faktura,
             stawka_vat=args.stawka,
+            stawki_pozycji=" ".join(args.pozycja) if args.pozycja else None,
         )
         print(f"Stawka krajowa {args.stawka} zapisana dla faktury id={args.faktura}.")
     finally:
@@ -17693,7 +17694,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     stawka_krajowa_parser.add_argument(
         "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży"
     )
-    stawka_krajowa_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
+    stawka_grupa = stawka_krajowa_parser.add_mutually_exclusive_group(required=True)
+    stawka_grupa.add_argument(
+        "--stawka", choices=["23", "8", "5"], help="ta sama stawka dla każdej pozycji 0 WDT albo 0 EX faktury"
+    )
+    stawka_grupa.add_argument(
+        "--pozycja",
+        action="append",
+        metavar="ID=STAWKA",
+        help="stawka jednej pozycji 0 WDT albo 0 EX, np. 12=23; powtórz dla każdej pozycji faktury",
+    )
 
     # --- kontrahenci ---
     kontrahenci_parser = subparsers.add_parser("kontrahenci", help="weryfikacja kontrahentów")

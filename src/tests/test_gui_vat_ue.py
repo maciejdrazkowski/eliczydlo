@@ -255,5 +255,7 @@ def test_stawka_krajowa_z_okna_zapisuje_wiersz(qtbot, tmp_path, watek_gotowy, po
 
     assert "Stawka krajowa zapisana" in ekran._wynik.toPlainText()
     assert _wiersze(
-        tmp_path / "test.db", "SELECT faktura_sprzedazy_id, stawka_vat FROM stawka_krajowa_wywozu"
+        tmp_path / "test.db",
+        "SELECT p.faktura_id, s.stawka_vat FROM stawka_krajowa_pozycji s "
+        "JOIN pozycja_faktury_sprzedazy p ON p.id = s.pozycja_faktury_id",
     ) == [(faktura_id, "8")]
