@@ -24,6 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -259,3 +260,40 @@ def test_dochod_roku_obrotowego_nie_zbiera_otwartego_roku_poprzedniego(
     biezacy = ksiegi_model.okres_po_id(conn, ids["2027/2028"])
     assert podatki_cit.dochod_podatkowy(conn, okres=poprzedni).dochod == Decimal("300000")
     assert podatki_cit.dochod_podatkowy(conn, okres=biezacy).dochod == Decimal("20000")
+
+
+def test_zaliczki_roku_obrotowego_nie_licza_wplat_poprzedniego_roku(spolka_rok_obrotowy) -> None:
+    """Sześć zaliczek za 01–06.2026 (po 10 000 zł) należy do roku sprzed 1 lipca 2026.
+    Zaliczka za lipiec 2026 przy przychodzie 100 000 zł: podatek 9 000 zł, zapłacono 0,
+    do zapłaty 9 000 zł. Po wpłacie 4 000 zł za lipiec: zapłacono 4 000, do zapłaty 5 000."""
+    cfg, conn, ids = spolka_rok_obrotowy
+    okres_id = ids["2026/2027"]
+    for miesiac in range(1, 7):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2026, miesiac, 20),
+            okres=f"2026-{miesiac:02d}",
+            kwota=Decimal("10000"),
+        )
+    _sprzedaz(conn, date(2026, 7, 15), Decimal("100000"))
+
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2026-07")
+    assert zaliczka.stawka == Decimal("0.09")
+    assert zaliczka.zaplacono == Decimal("0")
+    assert zaliczka.do_zaplaty == Decimal("9000")
+
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2026, 8, 20),
+        okres="2026-07",
+        kwota=Decimal("4000"),
+    )
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2026-07")
+    assert zaliczka.zaplacono == Decimal("4000")
+    assert zaliczka.do_zaplaty == Decimal("5000")
+
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert ewidencja.zaliczki_zaplacone == Decimal("4000")
+    assert ewidencja.do_zaplaty == Decimal("5000")

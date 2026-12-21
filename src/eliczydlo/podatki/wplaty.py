@@ -461,9 +461,14 @@ def suma_zaplacona_za_okresy_do(
     rok: int,
     do_miesiaca: str,
     do_dnia: date | None = None,
+    od_miesiaca: str | None = None,
 ) -> Decimal:
     """Suma wpłat ZA okresy od stycznia `rok` do `do_miesiaca` włącznie —
     niezależnie od tego, kiedy pieniądze wyszły z rachunku.
+
+    `od_miesiaca` (RRRR-MM) zastępuje styczeń `rok` jako początek, gdy okres
+    rozliczeniowy nie zaczyna się w styczniu (rok obrotowy spółki). Wtedy
+    `rok` jest tylko domyślnym początkiem i nic więcej nie wnosi.
 
     To NIE jest zamiennik `suma_zaplacona_do_miesiaca`, tylko odpowiedź na
     inne pytanie. Dwie reguły obowiązują naraz i mylenie ich kosztuje
@@ -488,8 +493,11 @@ def suma_zaplacona_za_okresy_do(
     `do_dnia` liczą się wszystkie wpłaty ZA te okresy."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(do_miesiaca)
+    poczatek = f"{rok:04d}-01" if od_miesiaca is None else od_miesiaca
+    if od_miesiaca is not None:
+        sprawdz_okres(od_miesiaca)
     zapytanie = "SELECT kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
-    parametry: list[str] = [rodzaj, f"{rok:04d}-01", do_miesiaca]
+    parametry: list[str] = [rodzaj, poczatek, do_miesiaca]
     if do_dnia is not None:
         zapytanie += " AND data_wplaty <= ?"
         parametry.append(do_dnia.isoformat())
