@@ -149,7 +149,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 
 - Podpowiedź reguły księgowania zakupu w oknie (Faktury zakupu, „Zaksięguj”) idzie przez tę samą usługę co strona i CLI, z normalizacją NIP sprzedawcy. Dotąd okno porównywało surowy napis NIP i gubiło regułę zapisaną z inną pisownią.
-- Okno startu (ekran awaryjny, „Dodaj podmiot”) zakłada podmiot tą samą usługą co `eliczydlo podmiot zaloz`, przez adapter w `klienci/polecenia.py`. Polecenie `podmiot zaloz` nie jest już opisane jako tylko wiersz poleceń.
+- Okno startu (ekran awaryjny, „Dodaj podmiot”) zakłada podmiot tą samą usługą co `eliczydlo podmiot zaloz` (`uslugi.inicjacja.zaloz_podmiot`). Polecenie `podmiot zaloz` nie jest już opisane jako tylko wiersz poleceń.
 - Lista podmiotów przy przełączaniu okna czyta rejestr przez adapter `pobierz_podmioty_rejestru`, tak jak strona. Config podmiotu, który okno otwiera, wybiera adapter `pobierz_plik_configu_podmiotu`.
 - Kafel „Format zapisu hasła .p12” w oknie Centrum diagnostyki pokazuje format zapisu (DPAPI, systemd-credentials), tak jak strona, zamiast zawsze „DPAPI”.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.

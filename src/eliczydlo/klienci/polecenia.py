@@ -222,7 +222,6 @@ from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
-from eliczydlo.uslugi import inicjacja as uslugi_inicjacja
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
@@ -9156,31 +9155,6 @@ def pobierz_plik_configu_podmiotu(entity_id: str, *, rejestr: Path | None = None
         if wpis.entity_id == entity_id:
             return wpis.plik_config
     return None
-
-
-def zaloz_podmiot(
-    katalog: Path,
-    *,
-    kontekst: Kontekst,
-    nip: str,
-    nazwa: str,
-    data_rozpoczecia: date,
-    forma_prawna: str | None,
-    sekrety_katalog: str = "sekrety",
-) -> uslugi_inicjacja.WynikZalozenia:
-    """Założenie podmiotu dla okna startu (`podmiot zaloz`). Woła tę samą usługę co wiersz
-    poleceń, `uslugi.inicjacja.zaloz_podmiot`. Nie idzie przez wątek roboczy, bo nowy podmiot nie
-    ma jeszcze bazy, której wątek by pilnował. `kontekst` niesie NIP zakładanego podmiotu i źródło
-    zlecenia, a usługa odmawia, gdy NIP się z nim nie zgadza."""
-    return uslugi_inicjacja.zaloz_podmiot(
-        katalog,
-        kontekst=kontekst,
-        nip=nip,
-        nazwa=nazwa,
-        data_rozpoczecia=data_rozpoczecia,
-        sekrety_katalog=sekrety_katalog,
-        forma_prawna=forma_prawna,
-    )
 
 
 def pobierz_stan_kopii_lokalny(

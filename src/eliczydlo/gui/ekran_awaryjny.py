@@ -45,7 +45,7 @@ from eliczydlo.bledy import (
 )
 from eliczydlo.core import kontekst as core_kontekst
 from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG
-from eliczydlo.gui import polecenia, powloka
+from eliczydlo.gui import powloka
 from eliczydlo.gui.logowanie import LOGGER_NAZWA
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
@@ -159,7 +159,7 @@ def _opis_wyniku_zalozenia(wynik: inicjacja.WynikZalozenia) -> str:
 
 
 class DialogNowegoPodmiotu(QDialog):
-    """Formularz do `klienci.polecenia.zaloz_podmiot`, tej samej usługi co
+    """Formularz do `uslugi.inicjacja.zaloz_podmiot`, tej samej usługi co
     `eliczydlo podmiot zaloz` (reguła 4: okno niczego nie liczy). Pola jak
     opcje polecenia i bez wartości domyślnych (reguła 5): forma prawna,
     NIP, nazwa i data rozpoczęcia są do wpisania, katalog jest wskazany
@@ -218,7 +218,7 @@ class DialogNowegoPodmiotu(QDialog):
             return
         try:
             nip = inicjacja.normalizuj_nip(self.nip.text())
-            wynik = polecenia.zaloz_podmiot(
+            wynik = inicjacja.zaloz_podmiot(
                 self.katalog,
                 kontekst=core_kontekst.Kontekst.nowy(
                     entity_id=nip, source="gui", reason="podmiot zaloz"
