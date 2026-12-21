@@ -110,9 +110,9 @@ def dzien_obowiazku(data_dostawy: str, data_zaplaty: str) -> date:
     )
 
 
-def _sprawdz_odliczenie(prawo: rv.PrawoDoOdliczenia | None, proporcja: Decimal | None) -> None:
+def _sprawdz_odliczenie(prawo: rv.PrawoDoOdliczenia | None, proporcja: Decimal | None) -> rv.PrawoDoOdliczenia:
     """Prawo do odliczenia wybiera człowiek przy zapisie (art. 86 ust. 1 i art. 90 ustawy o VAT).
-    Brak wyboru to odmowa, nie wartość domyślna."""
+    Brak wyboru to odmowa, nie wartość domyślna. Zwraca wybór zawężony do wartości, a nie `None`."""
     if prawo is None:
         raise NieprawidloweDaneError(
             "Wybierz prawo do odliczenia VAT z dostawy towaru art. 17 ust. 1 pkt 5: pełne, pojazd 50 % "
@@ -131,6 +131,7 @@ def _sprawdz_odliczenie(prawo: rv.PrawoDoOdliczenia | None, proporcja: Decimal |
             "Proporcja ma sens wyłącznie przy częściowym prawie do odliczenia.",
             kod="rejestr_vat.import_uslug_odliczenie",
         )
+    return prawo
 
 
 def przygotuj(
@@ -212,7 +213,7 @@ def przygotuj(
             "Podaj stawkę VAT dostawy towaru: 23, 8 albo 5. Program nie zna klasyfikacji towaru i nie zgaduje.",
             kod=_KOD,
         )
-    _sprawdz_odliczenie(prawo_do_odliczenia, proporcja_odliczenia)
+    prawo_do_odliczenia = _sprawdz_odliczenie(prawo_do_odliczenia, proporcja_odliczenia)
 
     tabela = (tabela_nbp or "").strip() or None
     tabela_v = (tabela_vat or "").strip() or None
