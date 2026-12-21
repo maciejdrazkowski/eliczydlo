@@ -444,3 +444,45 @@ def test_raport_kasy_bez_stawki_to_odmowa_i_brak_zapisu(klient, csrf_sesji, usta
 
     assert "Podaj stawkę" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
+
+
+@pokrywa_mutacje("usun_raport_kasy")
+@JDG
+def test_usuniecie_raportu_kasy_zdejmuje_wiersz_i_zostawia_slad(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Raport RO zapisany na stronie usuwa się po numerze wpisanym dwa razy. Skutek w bazie:
+    wiersz znika, a dziennik zdarzeń ma ślad usunięcia z numerem i kwotami."""
+    klient.post(
+        "/faktury-sprzedaz/raport-kasy",
+        data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"},
+    )
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 1
+
+    odp = klient.post(
+        "/faktury-sprzedaz/raport-kasy/usun",
+        data={**_podstawa(csrf_sesji), "numer": "RO/2026/0001", "potwierdzenie": "RO/2026/0001"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Usunięto raport RO/2026/0001" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 1
+
+
+@JDG
+def test_usuniecie_raportu_kasy_bez_zgodnego_potwierdzenia_to_odmowa(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    klient.post(
+        "/faktury-sprzedaz/raport-kasy",
+        data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"},
+    )
+
+    odp = klient.post(
+        "/faktury-sprzedaz/raport-kasy/usun",
+        data={**_podstawa(csrf_sesji), "numer": "RO/2026/0001", "potwierdzenie": "RO/2026/0002"},
+    )
+
+    assert odp.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 1
