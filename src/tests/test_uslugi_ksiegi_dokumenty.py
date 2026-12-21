@@ -364,6 +364,63 @@ def test_faktura_zakupu_dostaje_konto_kosztu_od_wolajacego(
 # ---------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("odliczenie", "proporcja", "koszt", "naliczony"),
+    [
+        ("pelne", None, Decimal("1000.00"), Decimal("230.00")),
+        ("czesciowe", Decimal("0.5"), Decimal("1115.00"), Decimal("115.00")),
+        ("brak", None, Decimal("1230.00"), Decimal("0")),
+    ],
+)
+def test_dekret_zakupu_z_odliczeniem_czesciowym_bilansuje_sie_a_nieodliczony_vat_jest_w_koszcie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    odliczenie: str,
+    proporcja: Decimal | None,
+    koszt: Decimal,
+    naliczony: Decimal,
+) -> None:
+    """Faktura: netto 1000,00, VAT 230,00, brutto 1230,00. Liczby policzone ręcznie.
+
+    VAT, którego nie odlicza się, jest częścią ceny nabycia (art. 28 ust. 2 UoR), więc idzie na
+    konto kosztu z netto. Przy `czesciowe` 0,5 odliczone 115,00 (230 × 0,5) zostaje na 222,
+    a nieodliczone 115,00 jest w koszcie: 1000 + 115 = 1115. Przy `brak` cały VAT jest w koszcie,
+    a 222 pozostaje zerem. Dekret zawsze bilansuje się do brutto 1230,00 po stronie dostawcy.
+    Rejestr VAT zakupu liczy tę samą kwotę do K_43, więc 222 i deklaracja się zgadzają."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        srodek_trwaly=False,
+    )
+
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    wn = sum((p.kwota for p in zapisy if p.strona == "Wn"), Decimal("0"))
+    ma = sum((p.kwota for p in zapisy if p.strona == "Ma"), Decimal("0"))
+    assert wn == ma == Decimal("1230.00")
+
+    kwoty = {(p.konto_numer, p.strona): p.kwota for p in zapisy}
+    assert kwoty[("402", "Wn")] == koszt
+    assert kwoty.get(("222", "Wn"), Decimal("0")) == naliczony
+    assert kwoty[(f"210.{_NIP_ODBIORCY}", "Ma")] == Decimal("1230.00")
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    if odliczenie == "brak":
+        assert wiersz["k_43"] is None
+    else:
+        assert Decimal(str(wiersz["k_43"])) == naliczony
+
+
 def test_zakup_daje_dekret_i_wiersz_rejestru_vat_jednym_wywolaniem(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

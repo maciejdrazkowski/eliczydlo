@@ -823,6 +823,9 @@ def zadekretuj_fakture_zakupu(
     wypadek" trafiłoby do księgi bez wiedzy właściciela i odwróciłoby się
     dopiero przy rachunku zysków i strat.
 
+    VAT, którego nie odlicza się (`rejestr_vat.model.vat_nieodliczony`), wchodzi do konta kosztu
+    razem z netto, a na 222 idzie tylko część odliczona. Dekret zawsze bilansuje się do brutto.
+
     `odliczenie`, `proporcja` i `srodek_trwaly` idą wprost do
     `rejestr_vat.model.zasilanie_zakup` i mają tam te same znaczenia, co
     w torze KPiR — ale WARTOŚCI DOMYŚLNEJ nie ma tu żadna z nich i to
@@ -888,6 +891,10 @@ def zadekretuj_fakture_zakupu(
         vat = kursy_nbp.przelicz_na_zlote(vat, kurs.kurs)
         brutto = netto + vat
         data_operacji = dzien_operacji
+    # VAT, którego program nie odlicza, jest częścią ceny nabycia (art. 28 ust. 2 UoR), więc idzie
+    # na konto kosztu razem z netto, a na 222 zostaje tylko część odliczana. Tę samą kwotę liczy
+    # rejestr VAT (K_43), więc 222 i deklaracja zgadzają się co do grosza. Brutto się nie zmienia.
+    nieodliczony = rv_model.vat_nieodliczony(vat, odliczenie, proporcja)
     podstawienia = dict(konta or {})
     podstawienia["koszt"] = konto_kosztu
     with operacja(conn, kontekst):
@@ -898,7 +905,9 @@ def zadekretuj_fakture_zakupu(
             wynik = ksiegi_dekretacja.zadekretuj(
                 conn,
                 wzor=ksiegi_dekretacja.schemat("zakup_krajowy"),
-                kwoty=KwotyDokumentu(netto=netto, vat=vat, brutto=brutto),
+                kwoty=KwotyDokumentu(
+                    netto=netto + nieodliczony, vat=vat - nieodliczony, brutto=brutto
+                ),
                 data_operacji=data_operacji,
                 data_zaksiegowania=data_wystawienia,
                 opis=f"Faktura zakupu {faktura['numer_faktury']}",
