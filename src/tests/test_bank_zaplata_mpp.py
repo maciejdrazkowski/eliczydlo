@@ -300,13 +300,16 @@ def test_srodek_bez_wpisu_w_kpir_pisze_o_odpisach_i_wydatku_jednorazowym(conn, t
     assert "nie podaje kwoty korekty" in koszt[0].zdanie
 
 
-def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
+@pytest.mark.parametrize("w_kpir", [True, False], ids=["z_wpisem_w_kpir", "bez_wpisu_w_kpir"])
+def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path, w_kpir):
     """Reprezentacja nie jest kosztem uzyskania przychodów (art. 23 ust. 1 pkt 23 ustawy o PIT), więc
-    płatność poza MPP nie ma czego wyłączać: brak pozycji kosztu, także bez wpisu w KPiR."""
+    płatność poza MPP nie ma czego wyłączać: brak pozycji kosztu, także bez wpisu w KPiR. Drugi
+    przypadek pilnuje, że warunek reprezentacji stoi przed gałęzią zerowego kosztu, a nie w niej."""
     faktura = _zakup(conn, tmp_path, numer="FZ-REP", data="2026-12-20")
     conn.execute("UPDATE faktura_zakupu SET reprezentacja = 1 WHERE id = ?", (faktura,))
     conn.commit()
-    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    if w_kpir:
+        _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     pozycja = _platnosc(conn, data="2027-01-05")
     _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
 
