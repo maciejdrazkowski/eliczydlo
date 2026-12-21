@@ -3432,9 +3432,9 @@ def _polecenie_podatki_zaliczka_uproszczona(args: argparse.Namespace) -> int:
         print(f"Brak wpisanej podstawy za {args.rok}.")
     else:
         print(
-            f"Dochód za {args.rok - 1}: "
+            f"Zeznanie złożone w {args.rok - 1} (za {args.rok - 2}): "
             f"{wpis.dochod_r1 if wpis.dochod_r1 is not None else 'brak wpisu'} zł; "
-            f"za {args.rok - 2}: "
+            f"złożone w {args.rok - 2} (za {args.rok - 3}): "
             f"{wpis.dochod_r2 if wpis.dochod_r2 is not None else 'brak wpisu'} zł."
         )
     conn.close()
@@ -15513,15 +15513,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="zaliczka_uproszczona_polecenie"
     )
     zu_zapisz = zaliczka_uproszczona_sub.add_parser(
-        "zapisz", help="zapisz dochód z zeznania za rok poprzedni i/lub za dwa lata wcześniej"
+        "zapisz", help="zapisz dochód z zeznania złożonego w roku R-1 (za R-2) i/lub w roku R-2 (za R-3)"
     )
     zu_zapisz.add_argument("--rok", type=int, required=True, metavar="RRRR")
     zu_zapisz.add_argument(
-        "--dochod-r1", default=None, metavar="KWOTA", help="dochód z zeznania za rok poprzedni"
+        "--dochod-r1", default=None, metavar="KWOTA", help="dochód z zeznania złożonego w roku R-1 (za rok R-2)"
     )
     zu_zapisz.add_argument(
         "--dochod-r2", default=None, metavar="KWOTA",
-        help="dochód z zeznania za rok poprzedzający o dwa lata",
+        help="dochód z zeznania złożonego w roku R-2 (za rok R-3)",
     )
     zu_pokaz = zaliczka_uproszczona_sub.add_parser("pokaz", help="wpisana podstawa i próg")
     zu_pokaz.add_argument("--rok", type=int, required=True, metavar="RRRR")

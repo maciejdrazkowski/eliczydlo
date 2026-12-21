@@ -210,6 +210,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Wspólne rozliczenie PIT-36: dochód małżonka do podstawy i ulgi liczy się po składkach na ubezpieczenia społeczne (art. 6 ust. 2 i art. 27f ust. 2a ustawy o PIT; poz. 209 i 211 wzoru). Nowe pole `--malzonek-skladki-spoleczne` w CLI, oknie i na stronie; zeznanie bez tej kwoty odmawia, a zapisane wcześniej dane małżonka trzeba uzupełnić.
 
+- Zaliczki uproszczone (art. 44 ust. 6b ustawy o PIT): podstawa to dochod z zeznania złożonego w roku poprzedzającym rok zaliczek, czyli za rok o dwa lata wcześniejszy. Gdy nie przekracza progu, bierze się zeznanie złożone dwa lata wcześniej (za rok o trzy lata wcześniejszy). Program pytał o zeznanie za rok poprzedni i za dwa lata wcześniej, więc zaliczki liczyły się z dochodu o rok za wczesnego. Komunikaty, okno, strona i CLI pokazują właściwe lata. Wpisane wcześniej podstawy zostały wyczyszczone (migracja 0253) i trzeba je wpisać ponownie.
+
 ### Zmieniono
 
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.

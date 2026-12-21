@@ -95,6 +95,29 @@ def test_uproszczone_stala_jedna_dwunasta_podatku_z_podstawy(conn):
     assert wynik.zaliczka_biezaca == Decimal("1900")
 
 
+def test_uproszczone_2027_liczy_z_zeznania_zlozonego_w_2026_czyli_za_2025(conn):
+    # Zaliczki 2027, liniowo: zeznanie złożone w 2026 to dowód za 2025 = 120 000 zł, 19 % × 120 000 / 12 = 1 900 zł.
+    # Dowód za 2026 (240 000 zł) w wyliczeniu nie wchodzi.
+    _profil(conn, zaliczki_sposob="uproszczone")
+    _remanent(conn, 2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=Decimal("240000"))
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+
+    assert wynik.zaliczka_biezaca == Decimal("1900")
+
+
+def test_uproszczone_2027_skala_daje_900_z_zeznania_za_2025(conn):
+    # Skala 2027: (120 000 × 12 % − 3 600) / 12 = 900 zł, dochodu za 2026 nie używa.
+    _profil(conn, zaliczki_sposob="uproszczone", forma_opodatkowania="skala")
+    _remanent(conn, 2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=Decimal("240000"))
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+
+    assert wynik.zaliczka_biezaca == Decimal("900")
+
+
 def test_uproszczone_bez_podstawy_odmawia_zamiast_zgadywac(conn):
     _profil(conn, zaliczki_sposob="uproszczone")
     _remanent(conn)

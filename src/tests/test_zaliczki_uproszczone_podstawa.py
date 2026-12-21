@@ -95,10 +95,10 @@ def test_cli_zapisuje_podstawe_i_odmawia_nieczytelnej_kwoty(tmp_path, capsys):
     polecenie = ["--config", plik, "podatki", "zaliczka-uproszczona"]
 
     assert main([*polecenie, "zapisz", "--rok", "2027", "--dochod-r1", "120000,00"]) == 0
-    assert "Dochód za 2026: 120000.00 zł; za 2025: brak wpisu zł." in capsys.readouterr().out
+    assert "Zeznanie złożone w 2026 (za 2025): 120000.00 zł; złożone w 2025 (za 2024): brak wpisu zł." in capsys.readouterr().out
 
     assert main([*polecenie, "zapisz", "--rok", "2027", "--dochod-r1", "sto tysięcy"]) == 1
     assert "BŁĄD" in capsys.readouterr().out
 
     assert main([*polecenie, "pokaz", "--rok", "2027"]) == 0
-    assert "Dochód za 2026: 120000.00 zł; za 2025: brak wpisu zł." in capsys.readouterr().out
+    assert "Zeznanie złożone w 2026 (za 2025): 120000.00 zł; złożone w 2025 (za 2024): brak wpisu zł." in capsys.readouterr().out

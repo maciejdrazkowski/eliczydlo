@@ -41,7 +41,8 @@ def zapisz_podstawe_uproszczona(
     dochod_r1: str | None,
     dochod_r2: str | None,
 ) -> PodstawaUproszczona:
-    """Zapisuje dochody z zeznań za rok `rok - 1` i `rok - 2` dla zaliczek uproszczonych roku `rok`.
+    """Zapisuje dochody z zeznań złożonych w roku `rok - 1` (za `rok - 2`) i w roku `rok - 2` (za `rok - 3`)
+    dla zaliczek uproszczonych roku `rok`.
 
     Kwoty przychodzą jako tekst z formularza albo wiersza poleceń. Bez żadnej z nich nic nie zostaje
     zapisane, a ujemna albo nieczytelna kwota odmawia przed zapisem."""

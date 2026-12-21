@@ -141,6 +141,30 @@ def test_podstawa_bez_zadnej_kwoty_nie_zostaje_zapisana(conn):
     assert podatki_zaliczki.podstawa(conn, 2026) is None
 
 
+def test_zaliczki_2027_pytaja_o_zeznanie_zlozone_w_2026_czyli_za_2025(conn):
+    # Art. 44 ust. 6b pkt 1: zeznanie złożone w roku 2026 to dowód za 2025. Komunikat nie może
+    # nazywać go zeznaniem za 2026.
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2027)
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_brak_podstawy"
+    assert "złożonego w 2026 (za 2025)" in str(blad.value)
+
+
+def test_r1_ponizej_progu_pyta_o_zeznanie_za_2024_nie_za_2025(conn):
+    # Zeznanie złożone w 2026 (za 2025) z dochodem 20 000 zł nie przekracza progu 30 000 zł, więc
+    # podstawą jest zeznanie złożone w 2025 (za 2024), a program pyta o nie właśnie o 2025.
+    podatki_zaliczki.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("20000"), dochod_r2=None)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2027)
+    assert blad.value.kod == "podatki.zaliczka_uproszczona_brak_podstawy"
+    assert "złożonego w 2025 (za 2024)" in str(blad.value)
+
+
+def test_r1_ponizej_progu_bierze_zeznanie_za_2024_2027(conn):
+    podatki_zaliczki.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("20000"), dochod_r2=Decimal("120000"))
+    assert podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2027) == Decimal("120000")
+
+
 def test_podstawa_ujemna_jest_odrzucana(conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         podatki_zaliczki.zapisz_podstawe(

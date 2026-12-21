@@ -7,10 +7,11 @@ więc istniejąca baza liczy tak samo.
 - Kwartalne (ust. 3g–3h): tylko mały podatnik albo podatnik rozpoczynający działalność
   (art. 22k ust. 11). Zaliczka wpada na koniec kwartału i płatna jest do 20. dnia miesiąca
   następującego po kwartale (ust. 6).
-- Uproszczone (ust. 6b–6j): zaliczki miesięczne w 1/12 podatku od dochodu z zeznania za
-  rok poprzedni, a gdy ten dochód nie przekracza progu, od dochodu sprzed dwóch lat. Nie
-  dotyczy podatnika, który podjął działalność w roku podatkowym albo w roku poprzedzającym
-  (ust. 6e). Dochód wpisuje podatnik, bo jest to dochód z zeznania, a nie z ewidencji.
+- Uproszczone (ust. 6b–6j): zaliczki miesięczne w 1/12 podatku od dochodu z zeznania złożonego
+  w roku poprzedzającym rok zaliczek (czyli za rok o dwa lata wcześniejszy). Gdy ten dochód nie
+  przekracza progu, bierze się zeznanie złożone w roku poprzedzającym o dwa lata (za rok o trzy lata
+  wcześniejszy). Nie dotyczy podatnika, który podjął działalność w roku podatkowym albo w roku
+  poprzedzającym (ust. 6e). Dochód wpisuje podatnik, bo jest to dochód z zeznania, a nie z ewidencji.
 """
 
 from __future__ import annotations
@@ -38,9 +39,11 @@ ENCJA_ROK = "rok_podatkowy"
 @dataclass(frozen=True)
 class PodstawaUproszczona:
     rok_podatkowy: int
-    #: Dochód z zeznania za rok poprzedni (art. 44 ust. 6b pkt 1). `None` = brak wpisu.
+    #: Dochód z zeznania złożonego w roku `rok - 1`, czyli za rok `rok - 2` (art. 44 ust. 6b pkt 1).
+    #: `None` = brak wpisu.
     dochod_r1: Decimal | None
-    #: Dochód z zeznania za rok poprzedzający o dwa lata (art. 44 ust. 6b pkt 2). `None` = brak wpisu.
+    #: Dochód z zeznania złożonego w roku `rok - 2`, czyli za rok `rok - 3` (art. 44 ust. 6b pkt 2).
+    #: `None` = brak wpisu.
     dochod_r2: Decimal | None
 
 
@@ -140,11 +143,15 @@ def zapisz_podstawe(
     ujemny dochód z zeznania oznaczałby stratę, której ta podstawa nie obsługuje."""
     if dochod_r1 is None and dochod_r2 is None:
         raise NieprawidloweDaneError(
-            "Podaj dochód z zeznania za rok poprzedni (--dochod-r1) albo za dwa lata wcześniej "
-            "(--dochod-r2). Bez żadnej kwoty nie ma podstawy zaliczek uproszczonych.",
+            f"Podaj dochód z zeznania złożonego w {rok - 1} (za {rok - 2}, --dochod-r1) albo z zeznania "
+            f"złożonego w {rok - 2} (za {rok - 3}, --dochod-r2). Bez żadnej kwoty nie ma podstawy zaliczek "
+            "uproszczonych.",
             kod="podatki.zaliczka_uproszczona_brak_kwoty",
         )
-    for nazwa, kwota in (("dochód za rok poprzedni", dochod_r1), ("dochód za dwa lata wcześniej", dochod_r2)):
+    for nazwa, kwota in (
+        (f"zeznanie złożone w {rok - 1} (za {rok - 2})", dochod_r1),
+        (f"zeznanie złożone w {rok - 2} (za {rok - 3})", dochod_r2),
+    ):
         if kwota is not None and kwota < 0:
             raise NieprawidloweDaneError(
                 f"Kwota „{nazwa}” jest ujemna ({kwota}). Podstawa zaliczek uproszczonych "
@@ -181,13 +188,14 @@ def zapisz_podstawe(
 def dochod_podstawy_uproszczonej(conn: sqlite3.Connection, rok: int) -> Decimal:
     """Dochód, od którego liczą się zaliczki uproszczone roku `rok` (art. 44 ust. 6b).
 
-    Pkt 1: dochód za rok poprzedni, gdy przekracza próg. Pkt 2: gdy nie przekracza, dochód za
-    dwa lata wcześniej, ale tylko jeśli ten przekracza próg. W pozostałym przypadku przepis
+    Pkt 1: dochód z zeznania złożonego w roku `rok - 1`, gdy przekracza próg. Pkt 2: gdy nie przekracza,
+    dochód z zeznania złożonego w roku `rok - 2`, ale tylko jeśli ten przekracza próg. W pozostałym przypadku przepis
     nie pozwala na zaliczki uproszczone i program odmawia."""
     wpis = podstawa(conn, rok)
     if wpis is None or wpis.dochod_r1 is None:
         raise PodatkiError(
-            f"Zaliczki uproszczone za {rok} wymagają dochodu z zeznania za {rok - 1}. Wpisz go "
+            f"Zaliczki uproszczone za {rok} wymagają dochodu z zeznania złożonego w {rok - 1} "
+            f"(za {rok - 2}). Wpisz go "
             f"poleceniem `podatki zaliczka-uproszczona zapisz --rok {rok} --dochod-r1 KWOTA`.",
             kod="podatki.zaliczka_uproszczona_brak_podstawy",
         )
@@ -196,15 +204,17 @@ def dochod_podstawy_uproszczonej(conn: sqlite3.Connection, rok: int) -> Decimal:
         return wpis.dochod_r1
     if wpis.dochod_r2 is None:
         raise PodatkiError(
-            f"Dochód za {rok - 1} nie przekracza progu {prog:.2f} zł, więc podstawą jest dochód "
-            f"za {rok - 2}. Wpisz go poleceniem `podatki zaliczka-uproszczona zapisz --rok {rok} "
+            f"Dochód z zeznania złożonego w {rok - 1} (za {rok - 2}) nie przekracza progu {prog:.2f} zł, "
+            f"więc podstawą jest dochód z zeznania złożonego w {rok - 2} (za {rok - 3}). Wpisz go poleceniem "
+            f"`podatki zaliczka-uproszczona zapisz --rok {rok} "
             "--dochod-r2 KWOTA`.",
             kod="podatki.zaliczka_uproszczona_brak_podstawy",
         )
     if wpis.dochod_r2 > prog:
         return wpis.dochod_r2
     raise PodatkiError(
-        f"Ani dochód za {rok - 1}, ani za {rok - 2} nie przekracza progu {prog:.2f} zł, więc "
+        f"Ani zeznanie złożone w {rok - 1} (za {rok - 2}), ani złożone w {rok - 2} (za {rok - 3}) nie "
+        f"przekracza progu {prog:.2f} zł, więc "
         f"zaliczki uproszczone za {rok} są niemożliwe (art. 44 ust. 6b pkt 2 ustawy o PIT).",
         kod="podatki.zaliczka_uproszczona_niemozliwa",
     )
