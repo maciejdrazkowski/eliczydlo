@@ -977,3 +977,16 @@ def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
     assert polecenia.pobierz_propozycje_regul_zakupu(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy()
     ) == ()
+
+
+@JDG
+def test_formularz_leasingu_na_fakturze_zakupu_nie_podaje_limitu_sprzed_2026(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Leasing i najem (pkt 47a) liczą lit. c z limitem 100 000 zł: samochodu nie ma w ewidencji podatnika,
+    # więc art. 30 ustawy z 2.12.2021 go nie obejmuje. Dopisek o 150 000 zł obiecywałby kwotę inną niż ta, którą liczy program.
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert 'name="leasing_kategoria"' in html
+    assert "(emisja CO2 od 50 g/km)" in html
+    assert "wprowadzony przed 1.01.2026" not in html

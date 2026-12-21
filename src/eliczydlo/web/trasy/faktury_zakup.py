@@ -580,7 +580,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "rok": str(rok or w.data_wystawienia[:4]),
             "tor_kpir": kpir,
             "tor_ksiegi": ksiegi_handlowe,
-            "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), ksiegi_handlowe),
+            "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), ksiegi_handlowe, dopisek_przed_2026=False),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "odliczenia": ODLICZENIA,
             "regula": None
