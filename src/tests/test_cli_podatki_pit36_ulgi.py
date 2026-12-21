@@ -38,6 +38,24 @@ def test_dziecko_zapisuje_wiersz_i_wpis_w_dzienniku_bez_danych_osoby(repo, capsy
     assert "Testowy" not in dane_po and "Jan" not in dane_po
 
 
+def test_flagi_dziecka_sa_w_tabeli_a_nie_w_dzienniku(repo, capsys):
+    # Samotne wychowywanie i orzeczenie to dane rodziny i niepełnosprawności dziecka: wiersz je ma, dziennik nie.
+    assert _uruchom(
+        repo, "podatki", "pit36-ulgi", "dodaj", "--rok", "2026", "--rodzaj", "dziecko",
+        "--imie", "Jan", "--nazwisko", "Testowy", "--data-urodzenia", "2015-05-01",
+        "--miesiace", "12", "--odlicza", "podatnik",
+        "--samotnie-wychowuje", "tak", "--ma-orzeczenie", "nie",
+    ) == 0
+
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT samotnie_wychowuje, ma_orzeczenie FROM zeznanie_pit36_dziecko")] == [
+        (1, 0)
+    ]
+    wpisy = _dziennik(repo, "ulga_pit36_dodana")
+    assert len(wpisy) == 1
+    dane_po = wpisy[0]["dane_po"]
+    assert "samotnie_wychowuje" not in dane_po and "ma_orzeczenie" not in dane_po
+
+
 def test_ikze_ponad_limit_odmawia_bez_wiersza(repo, capsys):
     """Limit wpłat na IKZE w 2026 to 16 956 zł (art. 26 ust. 1 pkt 2b). 16 000,00 zł + 957,01 zł
     = 16 957,01 zł: druga wpłata odmawia, nie zostaje jej wiersz i nie ma jej w dzienniku."""
