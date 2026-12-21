@@ -186,7 +186,9 @@ def podmiot1_osoba_niefizyczna(
     element(osoba, "Email", email)
 
 
-def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
+def _deklaracja(
+    root: etree._Element, dane: DaneOkresuJPK, uzasadnienie: str | None = None
+) -> None:
     deklaracja = etree.SubElement(root, "Deklaracja")
     naglowek = etree.SubElement(deklaracja, "Naglowek")
     kod = etree.SubElement(naglowek, "KodFormularzaDekl")
@@ -197,11 +199,13 @@ def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     kod.set("wersjaSchemy", "1-0E")
     element(naglowek, "WariantFormularzaDekl", "23")
 
-    pozycje_szczegolowe(deklaracja, dane)
+    pozycje_szczegolowe(deklaracja, dane, uzasadnienie=uzasadnienie)
     pouczenia(deklaracja)
 
 
-def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> None:
+def pozycje_szczegolowe(
+    deklaracja: etree._Element, kwoty: DaneOkresuJPK, *, uzasadnienie: str | None = None
+) -> None:
     """PozycjeSzczegolowe P_10..P_62 z kwot `DaneOkresuJPK` — dopisuje element
     do DOPISANEJ deklaracji. Tabela pozycji i kolejność pól są WSPÓLNE dla
     V7M i V7K (schemy różnią się tylko nagłówkiem deklaracji: VAT-7 (23) wobec
@@ -285,6 +289,10 @@ def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> Non
         element(pozycje, ZWROTY_NADWYZKI[kwoty.zwrot_termin], "1")
     if kwoty.p_62_do_przeniesienia:
         element(pozycje, "P_62", kwota_deklaracji(kwoty.p_62_do_przeniesienia))
+    # P_ORDZU to ostatni element sekwencji PozycjeSzczegolowe w schemie (po P_68 i P_69).
+    # Uzasadnienie korekty idzie tu, a nie tylko do bazy: urząd ma je dostać w pliku.
+    if uzasadnienie is not None:
+        element(pozycje, "P_ORDZU", uzasadnienie)
 
 
 def pouczenia(deklaracja: etree._Element) -> None:
@@ -381,6 +389,7 @@ def _zbuduj_dokument(
     kod_urzedu: str,
     wytworzenie: datetime,
     wpisz_podmiot1: Callable[[etree._Element], None],
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """Wszystko poza `Podmiot1` — czyli wszystko, co obu formom prawnym
     wychodzi identycznie.
@@ -399,7 +408,7 @@ def _zbuduj_dokument(
 
     naglowek_jpk(root, dane, kod_urzedu, wytworzenie)
     wpisz_podmiot1(root)
-    _deklaracja(root, dane)
+    _deklaracja(root, dane, uzasadnienie)
     ewidencja(root, dane)
 
     return do_bajtow(root)
@@ -415,6 +424,7 @@ def buduj_xml(
     email: str,
     kod_urzedu: str,
     data_wytworzenia: datetime | None = None,
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """Zwraca gotowe do walidacji/wysyłki bajty XML (UTF-8, z deklaracją)
     dla podatnika będącego OSOBĄ FIZYCZNĄ (`Podmiot1/OsobaFizyczna`).
@@ -436,6 +446,7 @@ def buduj_xml(
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
         lambda root: podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
+        uzasadnienie=uzasadnienie,
     )
 
 
@@ -447,6 +458,7 @@ def buduj_xml_osoba_niefizyczna(
     email: str,
     kod_urzedu: str,
     data_wytworzenia: datetime | None = None,
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """To samo co `buduj_xml`, ale dla podatnika niebędącego osobą
     fizyczną (spółka) — `Podmiot1/OsobaNiefizyczna`.
@@ -460,6 +472,7 @@ def buduj_xml_osoba_niefizyczna(
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
         lambda root: podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
+        uzasadnienie=uzasadnienie,
     )
 
 
@@ -583,7 +596,9 @@ def generuj(
             data_wytworzenia=wytworzenie.date(),
         )
 
-        xml_bytes = zbuduj(dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie)
+        xml_bytes = zbuduj(
+            dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie, uzasadnienie=tekst_uzasadnienia
+        )
 
         xsd_sciezka = cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd"
         WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml_bytes)
