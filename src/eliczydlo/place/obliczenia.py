@@ -67,6 +67,44 @@ def skladki_od_czesci_opodatkowanej(spoleczne: Decimal, *, brutto: Decimal, zwol
     return _grosz(spoleczne * udzial)
 
 
+#: Dzień, na który czyta się reguły PIT z 2021 r. (art. 83 ust. 2b ustawy o świadczeniach).
+DZIEN_PIT_2021 = date(2021, 12, 31)
+
+
+def zaliczka_art_83(
+    podstawa_pit: Decimal, *, art_41: bool, pit2: bool, dochod_narastajaco_przed: Decimal
+) -> Decimal:
+    """Zaliczka z art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT z 31.12.2021 od tej samej
+    podstawy, z której płatnik liczy zaliczkę dziś (`podstawa_pit`, po KUP i składkach społecznych).
+
+    Liczy ją ta jedna funkcja, z reguł PIT2021_* w rejestrze reguł (Dz.U. 2021 poz. 1128).
+    Zaliczka liczy się PRZED pomniejszeniem o składkę zdrowotną (art. 32 ust. 3b, art. 41 ust. 1a
+    ustawy o PIT w brzmieniu z 2021 r.). Tekst tego nie rozstrzyga wprost; wykładnia za tym wyborem:
+    odwrotna kolejność daje składkę zależną od niej samej i obniża ją także przy dochodach, przy których
+    zaliczka PIT jest wyższa niż składka. Wybór do potwierdzenia przez właściciela.
+
+    Pracownik (`art_41=False`, art. 32): 17 % do progu, nadwyżka 32 %. W miesiącach, w których zaliczka
+    idzie z pkt 1 i 2 ust. 1 (dochód narastająco przed miesiącem poniżej progu), odejmuje się 1/12 kwoty
+    zmniejszającej z art. 27 ust. 1b pkt 1, gdy pracownik złożył PIT-2 (art. 32 ust. 3). W pkt 3 nie.
+    Zlecenie (`art_41=True`, art. 41 ust. 1): najniższa stawka 17 % od całej podstawy, bez progu i bez 1/12,
+    bo art. 41 ust. 1b przywołuje z art. 32 tylko ust. 1f.
+    Wynik w pełnych złotych (art. 63 § 1 Ordynacji podatkowej).
+    """
+    if podstawa_pit <= ZERO:
+        return ZERO
+    stawka_pierwsza = rejestr_regul.wartosc(rejestr_regul.PIT2021_STAWKA_I, DZIEN_PIT_2021)
+    if art_41:
+        return _zlote(podstawa_pit * stawka_pierwsza)
+    stawka_druga = rejestr_regul.wartosc(rejestr_regul.PIT2021_STAWKA_II, DZIEN_PIT_2021)
+    prog = rejestr_regul.wartosc(rejestr_regul.PIT2021_PROG, DZIEN_PIT_2021)
+    kwota_roczna = rejestr_regul.wartosc(rejestr_regul.PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA, DZIEN_PIT_2021)
+    w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, prog - dochod_narastajaco_przed))
+    zaliczka = w_pierwszym_przedziale * stawka_pierwsza + (podstawa_pit - w_pierwszym_przedziale) * stawka_druga
+    if pit2 and dochod_narastajaco_przed < prog:
+        zaliczka -= _grosz(kwota_roczna / 12)
+    return max(ZERO, _zlote(zaliczka))
+
+
 def ppk_pracodawcy_kwota(
     stawki: Stawki,
     *,
@@ -356,6 +394,7 @@ def wylicz(
     ppk_przychod: Decimal,
     fep_aktywny: bool = False,
     art_41: bool = False,
+    obnizenie_art_83: bool = False,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -385,6 +424,10 @@ def wylicz(
     `art_41` to zlecenie, dzieło albo powołanie (art. 41 ust. 1 ustawy o PIT): cała podstawa idzie najniższą
     stawką skali (12%), bez progu z art. 32 ust. 2 i bez `dochod_narastajaco_przed`. Art. 32 dotyczy tylko
     umów o pracę.
+
+    `obnizenie_art_83` to umowa o pracę albo zlecenie bez ryczałtu, której składka zdrowotna nie wyższa
+    niż zaliczka z `zaliczka_art_83` (art. 83 ust. 1 ustawy o świadczeniach). Powołanie i dzieło go nie mają:
+    art. 83 ust. 1 i 2 obejmuje płatnika z art. 85 ust. 1–13, a powołanie bez umowy o pracę do niego nie należy.
 
     `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
     i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
@@ -462,6 +505,8 @@ def wylicz(
         raise ValueError("Przychód z praw autorskich musi mieścić się w brutto.")
     if autorskie and ryczalt:
         raise ValueError("KUP twórcy nie łączy się z ryczałtem 12%.")
+    if obnizenie_art_83 and ryczalt:
+        raise ValueError("Ryczałt 12% nie podlega obniżeniu składki z art. 83 ustawy o świadczeniach.")
 
     # Składki i KUP dzielą się między część z praw autorskich a resztę według przychodu:
     # składki przypadające na część autorską to proporcja składek E/R/C pozycji.
@@ -538,6 +583,16 @@ def wylicz(
         podstawa_pit = _zlote(
             przychod_opodatkowany + zasilek_opodatkowany + ppk_opodatkowany - spoleczne_pit - kwota_kup
         )
+        if obnizenie_art_83:
+            zdrowotna = min(
+                zdrowotna,
+                zaliczka_art_83(
+                    podstawa_pit,
+                    art_41=art_41,
+                    pit2=pit2,
+                    dochod_narastajaco_przed=dochod_narastajaco_przed,
+                ),
+            )
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
         # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także

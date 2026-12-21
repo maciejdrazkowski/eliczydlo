@@ -91,6 +91,11 @@ ZAKRES_INFORMACYJNY = "informacyjny"
 ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
+#: Reguła historyczna: kwota z przepisu sprzed kilku lat, z którego program czyta tylko jedną funkcję
+#: (art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT w brzmieniu z 31.12.2021). Poza stemplami
+#: miesiąca i roku oraz poza inwentarzem gotowości roku: przepis się nie zmienia, a brak wartości dla
+#: 2026 nie jest brakiem przepisu na 2026.
+ZAKRES_HISTORYCZNY = "historyczny"
 ZAKRES_CIT = "cit"
 #: Estoński CIT (ryczałt od dochodów spółek): osobny zakres, bo jego stawki nie wchodzą do stempla CIT.
 ZAKRES_CIT_ESTONSKI = "cit_estonski"
@@ -292,6 +297,15 @@ PIT_SKALA_STAWKA_I = "pit_skala_stawka_i"
 PIT_SKALA_STAWKA_II = "pit_skala_stawka_ii"
 PIT_SKALA_PROG = "pit_skala_prog"
 PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit_skala_kwota_zmniejszajaca_roczna"
+#: Skala PIT z 31.12.2021 (art. 27 ust. 1 w brzmieniu z obwieszczenia Marszałka Sejmu z 15.06.2021, Dz.U. 2021
+#: poz. 1128). Osobne klucze, bo 2022 r. zmienił skalę i ich okna nie mogą się zlewać. Czyta je tylko
+#: `zaliczka_art_83` w `place/obliczenia.py`.
+PIT2021_STAWKA_I = "pit2021_stawka_i"
+PIT2021_STAWKA_II = "pit2021_stawka_ii"
+PIT2021_PROG = "pit2021_prog"
+#: Kwota zmniejszająca podatek w zaliczkach (art. 27 ust. 1b pkt 1): 525,12 zł rocznie, czyli 1/12 miesięcznie
+#: z art. 32 ust. 3 dla pracownika z oświadczeniem PIT-2.
+PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit2021_kwota_zmniejszajaca_roczna"
 #: Koszty uzyskania przychodu na liście płac — stałe kwoty miesięczne
 #: (art. 22 ust. 2 ustawy o PIT: podstawowe 250 zł przy jednym stosunku
 #: pracy, podwyższone 300 zł przy dojeździe) i procent dla zlecenia
@@ -2044,6 +2058,68 @@ REGULY: tuple[Regula, ...] = (
     # Sprawdzone 09.12.2026 (PDF t.j. Dz.U. 2026 poz. 592, strony 108-109):
     # ust. 9 pkt 5 odsyła wynagrodzenie z art. 13 pkt 7 i 9 do kwoty
     # z ust. 2 pkt 1, więc powołanie ma koszt jak podstawowy.
+    Regula(
+        klucz=PIT2021_STAWKA_I,
+        wartosc=Decimal("0.17"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=date(2021, 12, 31),
+        zrodlo=(
+            "Pierwszy przedział skali PIT z 2021 r.: 17 % podstawy do 85 528 zł (art. 27 ust. 1 w obwieszczeniu "
+            "Marszałka Sejmu z 15.06.2021 r., Dz.U. 2021 poz. 1128). Stawka dla zaliczek od zlecenia z art. 41 ust. 1 "
+            "(najniższa stawka skali)."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1"),
+        ),
+        zakres=ZAKRES_HISTORYCZNY,
+    ),
+    Regula(
+        klucz=PIT2021_STAWKA_II,
+        wartosc=Decimal("0.32"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=date(2021, 12, 31),
+        zrodlo=(
+            "Drugi przedział skali PIT z 2021 r.: 32 % nadwyżki ponad 85 528 zł (art. 27 ust. 1, ten sam "
+            "obwieszczenie, Dz.U. 2021 poz. 1128). Zaliczka pracownika w miesiącu przekroczenia progu i po nim "
+            "(art. 32 ust. 1 pkt 2 i 3)."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1"),
+            Podstawa("DU/1991/350", "art. 32 ust. 1"),
+        ),
+        zakres=ZAKRES_HISTORYCZNY,
+    ),
+    Regula(
+        klucz=PIT2021_PROG,
+        wartosc=Decimal("85528"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=date(2021, 12, 31),
+        zrodlo=(
+            "Górna granica pierwszego przedziału skali PIT z 2021 r. (art. 27 ust. 1, Dz.U. 2021 poz. 1128). "
+            "Próg dochodu narastająco w roku, po którym zaliczka idzie 32 % (art. 32 ust. 1 pkt 2)."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1"),
+            Podstawa("DU/1991/350", "art. 32 ust. 1"),
+        ),
+        zakres=ZAKRES_HISTORYCZNY,
+    ),
+    Regula(
+        klucz=PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA,
+        wartosc=Decimal("525.12"),
+        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_do=date(2021, 12, 31),
+        zrodlo=(
+            "Kwota zmniejszająca podatek w zaliczkach z 2021 r.: 525 zł 12 gr rocznie (art. 27 ust. 1b pkt 1). "
+            "Pracownik z oświadczeniem PIT-2 ma zaliczkę pomniejszaną o 1/12 tej kwoty w miesiącach, w których "
+            "zaliczka idzie z pkt 1 i 2 art. 32 ust. 1 (art. 32 ust. 3). Zlecenie (art. 41) jej nie ma."
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1b pkt 1"),
+            Podstawa("DU/1991/350", "art. 32 ust. 3"),
+        ),
+        zakres=ZAKRES_HISTORYCZNY,
+    ),
     Regula(
         klucz=KUP_PODSTAWOWE,
         wartosc=Decimal("250.00"),
@@ -5245,6 +5321,10 @@ GDZIE_SZUKAC: dict[str, str] = {
         "(DU/2018/723): dni roboczych, bez sobót i dni wolnych; 7 dni do 9.11.2022, 14 dni od 10.11.2022 "
         "(art. 40 ustawy DU/2022/2185)"
     ),
+    PIT2021_STAWKA_I: "art. 27 ust. 1 ustawy o PIT w brzmieniu z 31.12.2021 (pierwszy przedział, 17 %)",
+    PIT2021_STAWKA_II: "art. 27 ust. 1 ustawy o PIT w brzmieniu z 31.12.2021 (drugi przedział, 32 %)",
+    PIT2021_PROG: "art. 27 ust. 1 ustawy o PIT w brzmieniu z 31.12.2021 (górna granica pierwszego przedziału)",
+    PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA: "art. 27 ust. 1b pkt 1 ustawy o PIT w brzmieniu z 31.12.2021 (525 zł 12 gr)",
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",
     PIT_SKALA_PROG: "art. 27 ust. 1 ustawy o PIT (próg skali)",
@@ -5833,7 +5913,7 @@ def _klucze_gotowosci() -> tuple[str, ...]:
     return tuple(
         k
         for k in klucze_regul()
-        if any(r.zakres != ZAKRES_WEZWANIA for r in REGULY if r.klucz == k)
+        if any(r.zakres not in (ZAKRES_WEZWANIA, ZAKRES_HISTORYCZNY) for r in REGULY if r.klucz == k)
     )
 
 

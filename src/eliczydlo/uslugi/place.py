@@ -1973,6 +1973,14 @@ def _licz_pozycje(
             minimum_za_okres=minimum,
             fep_aktywny=fep_aktywny,
             art_41=umowa.rodzaj != "umowa_o_prace",
+            # Art. 83 ust. 1 obejmuje umowę o pracę i zlecenie (nie ryczałt, nie powołanie bez umowy o pracę).
+            # Pozycja ze zwolnieniem z art. 21 ust. 1 pkt 148 albo 152–154 zostaje przy 9 %: ust. 2a tego
+            # przepisu nie jest wdrożony (decyzja właściciela, patrz notatki paczki).
+            obnizenie_art_83=(
+                umowa.rodzaj in ("umowa_o_prace", "umowa_zlecenia")
+                and not ryczalt
+                and not zwolniony + zwolniony_152
+            ),
         )
 
     wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
