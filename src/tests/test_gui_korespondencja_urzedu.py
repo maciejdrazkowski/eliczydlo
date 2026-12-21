@@ -1,8 +1,11 @@
-"""Okno „Korespondencja z urzędem”: listy wyboru zaczynają się od pozycji pustej, więc program nie zgaduje
-terminu ani podstawy. Prawdziwy dialog, mockowany jest wyłącznie `exec` (pętla modalna zawiesiłaby bieg).
-Zapis idzie przez tę samą funkcję co CLI i strona, a asercje czytają wiersz świeżym połączeniem."""
+"""Okno „Korespondencja z urzędem”: listy wyboru zaczynają się od pozycji „wybierz”, więc program nie zgaduje
+terminu ani podstawy, a OK nie przechodzi bez wyboru i wpisanych pól. Prawdziwy dialog, mockowany jest wyłącznie
+`exec` (pętla modalna zawiesiłaby bieg), a OK idzie przez prawdziwe `accept` z walidacją. Zapis idzie przez tę samą
+funkcję co CLI i strona, a asercje czytają wiersz świeżym połączeniem."""
 
 from __future__ import annotations
+
+import types
 
 import pytest
 
@@ -16,7 +19,9 @@ from eliczydlo.core import db
 from eliczydlo.gui.screens import korespondencja_urzedu as ekran_modul
 from eliczydlo.gui.screens.korespondencja_urzedu import EkranKorespondencjiUrzedu
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import oznacz_podmiot
+from eliczydlo.podatki import ordynacja as podatki_ordynacja
+from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 
 
@@ -48,8 +53,8 @@ def _z_dysku(sciezka_bazy, zapytanie: str) -> list[tuple]:
 
 
 def _zatwierdz_dialog(monkeypatch: pytest.MonkeyPatch, wartosci: dict[str, str]) -> None:
-    """Pola ustawia się tak, jak zrobiłby to użytkownik. Pole, którego nie ma w `wartosci`, zostaje
-    z wartością domyślną dialogu: to ona jest przedmiotem testu."""
+    """Pola ustawia się tak, jak zrobiłby to użytkownik, a OK idzie przez prawdziwe `accept` dialogu, więc
+    walidacja działa jak w programie. Pole, którego nie ma w `wartosci`, zostaje z wartością domyślną dialogu."""
 
     def _exec(self) -> QDialog.DialogCode:
         for nazwa, wartosc in wartosci.items():
@@ -58,9 +63,48 @@ def _zatwierdz_dialog(monkeypatch: pytest.MonkeyPatch, wartosci: dict[str, str])
                 pole.setCurrentIndex(pole.findData(wartosc))
             else:
                 pole.setText(wartosc)
-        return QDialog.DialogCode.Accepted
+        self.accept()
+        return QDialog.DialogCode.Accepted if self.result() else QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(ekran_modul._FormularzDialog, "exec", _exec)
+
+
+def _przechwyc_ostrzezenia(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Zamiast modalnego okna zbiera tekst, który użytkownik zobaczyłby po odrzuceniu OK."""
+    teksty: list[str] = []
+
+    def _warning(_rodzic, _tytul, tekst, *_args):
+        teksty.append(tekst)
+
+    monkeypatch.setattr(ekran_modul, "QMessageBox", types.SimpleNamespace(warning=_warning))
+    return teksty
+
+
+def _wniosek(sciezka_bazy) -> None:
+    """Wniosek złożony 15.01.2027 (termin wydania 15.04.2027), bez wydania i doręczenia."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ordynacja.zapisz_interpretacje(
+            conn, kontekst_testowy(), znak="DKIS-1", zakres="x", data_zlozenia="2027-01-15"
+        )
+    finally:
+        conn.close()
+
+
+def _wezwanie_i_odpowiedz(sciezka_bazy) -> int:
+    """Wezwanie z terminem i odpowiedź wysłana e-doręczeniem bez dowodu otrzymania. Zwraca id odpowiedzi."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wezwanie = uslugi_ordynacja.zapisz_pismo_organu(
+            conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd testowy", znak="WEZ.1",
+            sposob="bezposrednio", data_zdarzenia="2027-03-10", termin_rodzaj="dni", termin_liczba=7,
+        )
+        return uslugi_ordynacja.zapisz_pismo_organu(
+            conn, kontekst_testowy(), kierunek="do_organu", organ="Urząd testowy", znak="ODP.1",
+            sposob="e_doreczenie", data_zdarzenia="2027-03-12", odpowiedz_na=wezwanie,
+        )
+    finally:
+        conn.close()
 
 
 def test_pismo_bez_terminu_z_okna_zapisuje_pismo_bez_terminu(
@@ -69,10 +113,10 @@ def test_pismo_bez_terminu_z_okna_zapisuje_pismo_bez_terminu(
     cfg, watek, sciezka_bazy = watek_gotowy
     ekran = EkranKorespondencjiUrzedu(cfg, watek)
     qtbot.addWidget(ekran)
-    # Lista „Termin do wykonania” zaczyna się od „bez terminu”: nie wybrano nic, więc termin jest pusty.
+    # „bez terminu” to zwykły wybór: program nie zakłada terminu, więc trzeba go wskazać. Liczba jest opcjonalna.
     _zatwierdz_dialog(monkeypatch, {
         "organ": "Urząd Skarbowy testowy", "znak": "WSO.1", "sposob": "bezposrednio",
-        "zdarzenie": "2027-03-10", "termin_liczba": "",
+        "zdarzenie": "2027-03-10", "termin_rodzaj": "", "termin_liczba": "",
     })
 
     with qtbot.waitSignal(
@@ -92,8 +136,8 @@ def test_schemat_promotora_z_okna_bez_podstawy_zapisuje_schemat(
     cfg, watek, sciezka_bazy = watek_gotowy
     ekran = EkranKorespondencjiUrzedu(cfg, watek)
     qtbot.addWidget(ekran)
-    # Rola domyślna to promotor, a podstawa korzystającego zostaje na pozycji „nie dotyczy”.
-    _zatwierdz_dialog(monkeypatch, {"zdarzenie": "2027-03-10"})
+    # Rola i podstawa to wybory: promotor wskazuje „nie dotyczy” dla podstawy, bo jej nie wpisuje.
+    _zatwierdz_dialog(monkeypatch, {"rola": "promotor", "podstawa": "", "zdarzenie": "2027-03-10"})
 
     with qtbot.waitSignal(
         pomost_zadan.wynik_gotowy,
@@ -106,6 +150,121 @@ def test_schemat_promotora_z_okna_bez_podstawy_zapisuje_schemat(
     assert _z_dysku(sciezka_bazy, "SELECT rola, podstawa, data_zdarzenia FROM mdr_informacja") == [
         ("promotor", None, "2027-03-10")
     ]
+
+
+def test_dowod_otrzymania_bez_wyboru_i_daty_nie_zapisuje_wiersza(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    odpowiedz = _wezwanie_i_odpowiedz(sciezka_bazy)
+    ekran = EkranKorespondencjiUrzedu(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: len(ekran._pisma) == 2, timeout=5000)
+    ostrzezenia = _przechwyc_ostrzezenia(monkeypatch)
+    dowod = f"SELECT dowod_otrzymania FROM pismo_organu WHERE id = {odpowiedz}"
+
+    # Samo OK: nie wybrano odpowiedzi i nie wpisano daty. Dialog nie przechodzi i dowód się nie zapisuje.
+    _zatwierdz_dialog(monkeypatch, {})
+    ekran._dowod_otrzymania()
+    assert ostrzezenia == [
+        "Uzupełnij: Odpowiedź wysłana e-doręczeniem; Data dowodu otrzymania (RRRR-MM-DD)."
+    ]
+    assert _z_dysku(sciezka_bazy, dowod) == [(None,)]
+
+    # Wybrana odpowiedź, bez daty: nadal nic nie zapisuje.
+    _zatwierdz_dialog(monkeypatch, {"wpis_id": str(odpowiedz)})
+    ekran._dowod_otrzymania()
+    assert ostrzezenia[-1] == "Uzupełnij: Data dowodu otrzymania (RRRR-MM-DD)."
+    assert _z_dysku(sciezka_bazy, dowod) == [(None,)]
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_dowod_otrzymania_z_wyborem_i_data_zapisuje_dowod(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    odpowiedz = _wezwanie_i_odpowiedz(sciezka_bazy)
+    ekran = EkranKorespondencjiUrzedu(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: len(ekran._pisma) == 2, timeout=5000)
+
+    # Odpowiedź wysłana 12.03.2027, dowód otrzymania 13.03.2027: dowód zachowuje termin (art. 12 § 6 pkt 1).
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_DOWOD_OTRZYMANIA,
+    ):
+        _zatwierdz_dialog(monkeypatch, {"wpis_id": str(odpowiedz), "data_dowodu": "2027-03-13"})
+        ekran._dowod_otrzymania()
+
+    assert len(zapadka_okien_bledu) == 0
+    assert _z_dysku(
+        sciezka_bazy, f"SELECT dowod_otrzymania FROM pismo_organu WHERE id = {odpowiedz}"
+    ) == [("2027-03-13",)]
+
+
+def test_wydanie_interpretacji_bez_wyboru_i_daty_nie_zapisuje_wiersza(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _wniosek(sciezka_bazy)
+    ekran = EkranKorespondencjiUrzedu(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: len(ekran._interpretacje) == 1, timeout=5000)
+    ostrzezenia = _przechwyc_ostrzezenia(monkeypatch)
+
+    _zatwierdz_dialog(monkeypatch, {})
+    ekran._wydanie_interpretacji()
+    assert ostrzezenia == [
+        "Uzupełnij: Wniosek; Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)."
+    ]
+    assert _z_dysku(sciezka_bazy, "SELECT data_wydania FROM interpretacja_indywidualna") == [(None,)]
+
+    _zatwierdz_dialog(monkeypatch, {"wpis_id": "1"})
+    ekran._wydanie_interpretacji()
+    assert ostrzezenia[-1] == "Uzupełnij: Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)."
+    assert _z_dysku(sciezka_bazy, "SELECT data_wydania FROM interpretacja_indywidualna") == [(None,)]
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_wydanie_interpretacji_z_wyborem_i_data_zapisuje_wydanie(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _wniosek(sciezka_bazy)
+    ekran = EkranKorespondencjiUrzedu(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: len(ekran._interpretacje) == 1, timeout=5000)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_WYDANIE_INTERPRETACJI,
+    ):
+        _zatwierdz_dialog(monkeypatch, {"wpis_id": "1", "data_wydania": "2027-04-10"})
+        ekran._wydanie_interpretacji()
+
+    assert len(zapadka_okien_bledu) == 0
+    assert _z_dysku(sciezka_bazy, "SELECT data_wydania FROM interpretacja_indywidualna") == [("2027-04-10",)]
+
+
+def test_wiersz_interpretacji_w_oknie_pokazuje_zamkniecie_a_nie_milczenie(watek_gotowy):
+    _cfg, _watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ordynacja.zapisz_interpretacje(
+            conn, kontekst_testowy(), znak="DKIS-1", zakres="x", data_zlozenia="2027-01-15"
+        )
+        uslugi_ordynacja.zamknij_wniosek(
+            conn, kontekst_testowy(), wpis_id=1, zamkniecie="bez_rozpatrzenia", data_zamkniecia="2027-02-01"
+        )
+        interpretacja = podatki_ordynacja.lista_interpretacji(conn)[0]
+    finally:
+        conn.close()
+    # Kolumny: Nr, Znak, Złożony, Termin wydania, Doręczona, Stan, Milcząca od, Ochrona do.
+    wiersz = EkranKorespondencjiUrzedu._wiersz_interpretacji(interpretacja)
+    assert wiersz[5] == "zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01"
+    assert wiersz[6] == "nie dotyczy"
 
 
 def test_rodzaj_szczegolne_w_oknie_opisuje_ppd1_jako_osobny_wzor(qtbot):

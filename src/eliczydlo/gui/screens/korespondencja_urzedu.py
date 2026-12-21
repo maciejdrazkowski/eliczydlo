@@ -7,7 +7,7 @@ i doręczenia liczy `podatki.ordynacja_terminy` w odczycie, więc ekran pokazuje
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import date
 
 from PySide6.QtWidgets import (
@@ -67,34 +67,42 @@ _ZAPISY = (
 _RODZAJE = tuple(podatki_ordynacja.RODZAJE_PELNOMOCNICTWA.items())
 _SPOSOBY_OD = tuple(podatki_ordynacja.SPOSOBY_OD_ORGANU.items())
 _SPOSOBY_DO = tuple(podatki_ordynacja.SPOSOBY_DO_ORGANU.items())
-# Pusta pozycja zamiast pierwszej podstawy: program nie zgaduje, a promotor nie wpisuje podstawy.
+# „nie dotyczy” to zwykły wybór: promotor go wskazuje, a program nie zgaduje podstawy.
 _PODSTAWY = ("", "nie dotyczy"), *tuple(podatki_ordynacja.PODSTAWY_KORZYSTAJACEGO.items())
 _ROLE = (("promotor", "Promotor"), ("korzystajacy", "Korzystający"))
 _ROZLICZENIA = (("roczne", "Roczne"), ("kwartalne", "Kwartalne"), ("miesieczne", "Miesięczne"))
 _TERMINY = (("", "bez terminu"), ("dni", "Dni"), ("miesiace", "Miesiące"))
-_ZAMKNIECIA = ("", "wybierz"), *tuple(podatki_ordynacja.ZAMKNIECIA_OPIS.items())
+_ZAMKNIECIA = tuple(podatki_ordynacja.ZAMKNIECIA_OPIS.items())
 
 
 class _FormularzDialog(QDialog):
-    """Pola jednego zapisu. Pole z listą opcji to wybór, bez listy to tekst; walidację robi usługa."""
+    """Pola jednego zapisu. Lista opcji zaczyna się od pozycji „wybierz”, więc nic nie jest wybrane z góry,
+    a OK nie przechodzi, dopóki nie wybrano. Pole tekstowe musi być wypełnione, chyba że jest w `opcjonalne`.
+    Wartości poprawia usługa; dialog pilnuje tylko tego, żeby użytkownik nie zatwierdził pustego pola."""
 
     def __init__(
         self,
         tytul: str,
         pola: Sequence[tuple[str, str, Sequence[tuple[str, str]] | None, str]],
         parent: QWidget | None = None,
+        *,
+        opcjonalne: Collection[str] = (),
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
         self._pola: dict[str, QComboBox | QLineEdit] = {}
+        self._etykiety: dict[str, str] = {}
+        self._opcjonalne = frozenset(opcjonalne)
         uklad = QFormLayout(self)
         for nazwa, etykieta, opcje, domyslna in pola:
+            self._etykiety[nazwa] = etykieta
             if opcje is None:
                 tekst = QLineEdit(domyslna)
                 self._pola[nazwa] = tekst
                 uklad.addRow(etykieta, tekst)
             else:
                 wybor = QComboBox()
+                wybor.addItem("wybierz", None)  # pozycja 0: nic nie jest wybrane z góry
                 for wartosc, opis in opcje:
                     wybor.addItem(opis, wartosc)
                 self._pola[nazwa] = wybor
@@ -105,6 +113,24 @@ class _FormularzDialog(QDialog):
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         uklad.addRow(przyciski)
+
+    def accept(self) -> None:
+        brak = self._brakujace()
+        if brak:
+            QMessageBox.warning(self, self.windowTitle(), "Uzupełnij: " + "; ".join(brak) + ".")
+            return
+        super().accept()
+
+    def _brakujace(self) -> list[str]:
+        brak: list[str] = []
+        for nazwa, pole in self._pola.items():
+            if isinstance(pole, QComboBox):
+                pusta = pole.currentIndex() == 0
+            else:
+                pusta = not pole.text().strip() and nazwa not in self._opcjonalne
+            if pusta:
+                brak.append(self._etykiety[nazwa])
+        return brak
 
     def wartosci(self) -> dict[str, str]:
         wynik: dict[str, str] = {}
@@ -164,7 +190,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             ("Nr", "Rodzaj", "Pełnomocnik", "Zakres", "Od", "Do albo odwołanie", "Numer CRPO", "Działa dziś")
         )
         self._tab_interpretacji = _tabela(
-            ("Nr", "Znak", "Złożony", "Termin wydania", "Doręczona", "Milcząca od (art. 14o)", "Ochrona do (art. 14m)")
+            ("Nr", "Znak", "Złożony", "Termin wydania", "Doręczona", "Stan", "Milcząca od (art. 14o)", "Ochrona do (art. 14m)")
         )
         self._tab_pism = _tabela(
             ("Nr", "Kierunek", "Organ", "Znak", "Sposób", "Zdarzenie", "Doręczenie", "Termin", "Termin zachowany", "Stan")
@@ -282,7 +308,8 @@ class EkranKorespondencjiUrzedu(QWidget):
         return [
             str(i.id), i.znak, i.data_zlozenia.isoformat(), i.termin_wydania.isoformat(),
             i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
-            i.milczaca_od.isoformat() if i.milczaca_od else "nie dotyczy",
+            podatki_ordynacja.opis_stanu_interpretacji(i),
+            podatki_ordynacja.opis_milczenia(i),
             i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
         ]
 
@@ -324,10 +351,10 @@ class EkranKorespondencjiUrzedu(QWidget):
             ("rodzaj", "Rodzaj", _RODZAJE, ""),
             ("pelnomocnik", "Pełnomocnik (imię i nazwisko albo firma)", None, ""),
             ("zakres", "Zakres spraw", None, ""),
-            ("data_od", "Od (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_od", "Od (RRRR-MM-DD)", None, ""),
             ("data_do", "Do (RRRR-MM-DD), gdy czasowe", None, ""),
             ("numer_crpo", "Numer CRPO, gdy już nadany", None, ""),
-        ], self))
+        ], self, opcjonalne=("data_do", "numer_crpo")))
         if w is None:
             return
         self._wyslij(
@@ -344,7 +371,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Odwołanie pełnomocnictwa", [
             ("wpis_id", "Pełnomocnictwo", opcje, ""),
-            ("data_odwolania", "Data odwołania (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_odwolania", "Data odwołania (RRRR-MM-DD)", None, ""),
         ], self))
         if w is None:
             return
@@ -357,7 +384,7 @@ class EkranKorespondencjiUrzedu(QWidget):
         w = self._potwierdz(_FormularzDialog("Wniosek o interpretację", [
             ("znak", "Znak sprawy", None, ""),
             ("zakres", "Zakres (stan faktyczny albo zdarzenie przyszłe)", None, ""),
-            ("data_zlozenia", "Data otrzymania wniosku (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_zlozenia", "Data otrzymania wniosku (RRRR-MM-DD)", None, ""),
             ("dni_wylaczone", "Dni wyłączone z art. 139 § 4 (0, gdy nie było)", None, "0"),
         ], self))
         if w is None:
@@ -365,7 +392,7 @@ class EkranKorespondencjiUrzedu(QWidget):
         self._wyslij(
             _POL_INTERPRETACJA, polecenia.zapisz_interpretacje, f"Wniosek {w['znak']}.",
             znak=w["znak"], zakres=w["zakres"], data_zlozenia=w["data_zlozenia"],
-            dni_wylaczone=int(w["dni_wylaczone"] or "0"),
+            dni_wylaczone=int(w["dni_wylaczone"]),
         )
 
     def _doreczenie_interpretacji(self) -> None:
@@ -375,7 +402,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Doręczenie interpretacji", [
             ("wpis_id", "Wniosek", opcje, ""),
-            ("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", None, date.today().isoformat()),
+            ("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", None, ""),
         ], self))
         if w is None:
             return
@@ -391,7 +418,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Zmiana interpretacji", [
             ("wpis_id", "Interpretacja", opcje, ""),
-            ("data_zmiany", "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_zmiany", "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (RRRR-MM-DD)", None, ""),
             ("rozliczenie", "Rozliczenie podatku", _ROZLICZENIA, ""),
         ], self))
         if w is None:
@@ -408,7 +435,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Wydanie interpretacji", [
             ("wpis_id", "Wniosek", opcje, ""),
-            ("data_wydania", "Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_wydania", "Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)", None, ""),
         ], self))
         if w is None:
             return
@@ -444,7 +471,7 @@ class EkranKorespondencjiUrzedu(QWidget):
         w = self._potwierdz(_FormularzDialog("Zamknięcie wniosku", [
             ("wpis_id", "Wniosek", opcje, ""),
             ("zamkniecie", "Zamknięcie", _ZAMKNIECIA, ""),
-            ("data_zamkniecia", "Data zamknięcia (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_zamkniecia", "Data zamknięcia (RRRR-MM-DD)", None, ""),
         ], self))
         if w is None:
             return
@@ -465,7 +492,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Dowód otrzymania", [
             ("wpis_id", "Odpowiedź wysłana e-doręczeniem", opcje, ""),
-            ("data_dowodu", "Data dowodu otrzymania (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_dowodu", "Data dowodu otrzymania (RRRR-MM-DD)", None, ""),
         ], self))
         if w is None:
             return
@@ -481,7 +508,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Unieważnienie wpisu", [
             ("wpis_id", "Pismo", opcje, ""),
-            ("data_uniewaznienia", "Data unieważnienia (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_uniewaznienia", "Data unieważnienia (RRRR-MM-DD)", None, ""),
             ("powod", "Powód, np. literówka w dacie awiza albo dwukrotny wpis", None, ""),
         ], self))
         if w is None:
@@ -501,7 +528,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Pismo załatwione", [
             ("wpis_id", "Pismo", opcje, ""),
-            ("data_zalatwienia", "Data załatwienia (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_zalatwienia", "Data załatwienia (RRRR-MM-DD)", None, ""),
             ("powod", "Powód, np. korekta deklaracji albo anulowanie przez organ", None, ""),
         ], self))
         if w is None:
@@ -516,12 +543,11 @@ class EkranKorespondencjiUrzedu(QWidget):
             ("organ", "Organ", None, ""),
             ("znak", "Znak pisma", None, ""),
             ("sposob", "Sposób doręczenia", _SPOSOBY_OD, ""),
-            ("zdarzenie", "Doręczenie, pierwsze awizo, wpłynięcie albo umieszczenie (RRRR-MM-DD)", None,
-             date.today().isoformat()),
+            ("zdarzenie", "Doręczenie, pierwsze awizo, wpłynięcie albo umieszczenie (RRRR-MM-DD)", None, ""),
             ("odebranie", "Podjęcie przed upływem okresu (RRRR-MM-DD), gdy było", None, ""),
             ("termin_rodzaj", "Termin do wykonania, jednostka", _TERMINY, ""),
             ("termin_liczba", "Liczba dni albo miesięcy", None, ""),
-        ], self))
+        ], self, opcjonalne=("odebranie", "termin_liczba")))
         if w is None:
             return
         liczba = int(w["termin_liczba"]) if w["termin_liczba"] else None
@@ -543,9 +569,9 @@ class EkranKorespondencjiUrzedu(QWidget):
             ("organ", "Organ", None, ""),
             ("znak", "Znak naszego pisma", None, ""),
             ("sposob", "Sposób wysłania", _SPOSOBY_DO, ""),
-            ("nadanie", "Data nadania albo wysłania (RRRR-MM-DD)", None, date.today().isoformat()),
-            ("dowod", "Dowód otrzymania przy wysłaniu elektronicznym (RRRR-MM-DD)", None, ""),
-        ], self))
+            ("nadanie", "Data nadania albo wysłania (RRRR-MM-DD)", None, ""),
+            ("dowod", "Dowód otrzymania przy wysyłaniu elektronicznym (RRRR-MM-DD)", None, ""),
+        ], self, opcjonalne=("dowod",)))
         if w is None:
             return
         self._wyslij(
@@ -566,7 +592,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Odebranie pisma", [
             ("wpis_id", "Pismo", opcje, ""),
-            ("data_odebrania", "Data odebrania (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_odebrania", "Data odebrania (RRRR-MM-DD)", None, ""),
         ], self))
         if w is None:
             return
@@ -578,7 +604,7 @@ class EkranKorespondencjiUrzedu(QWidget):
     def _dodaj_schemat(self) -> None:
         w = self._potwierdz(_FormularzDialog("Schemat podatkowy (MDR-1)", [
             ("rola", "Rola", _ROLE, ""),
-            ("zdarzenie", "Najwcześniejsze zdarzenie (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("zdarzenie", "Najwcześniejsze zdarzenie (RRRR-MM-DD)", None, ""),
             ("podstawa", "Podstawa korzystającego (art. 86c § 1), tylko korzystający", _PODSTAWY, ""),
         ], self))
         if w is None:
@@ -590,10 +616,10 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     def _dodaj_stosowanie(self) -> None:
         w = self._potwierdz(_FormularzDialog("Stosowanie schematu (MDR-3)", [
-            ("koniec_okresu", "Koniec roku podatkowego albo kalendarzowego (RRRR-MM-DD)", None, f"{date.today().year - 1}-12-31"),
+            ("koniec_okresu", "Koniec roku podatkowego albo kalendarzowego (RRRR-MM-DD)", None, ""),
             ("nsp", "Numer schematu podatkowego (NSP)", None, ""),
             ("korzysc", "Korzyść w zł, gdy wystąpiła", None, ""),
-        ], self))
+        ], self, opcjonalne=("korzysc",)))
         if w is None:
             return
         self._wyslij(
@@ -608,7 +634,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Przekazanie informacji MDR", [
             ("wpis_id", "Informacja", opcje, ""),
-            ("data_przekazania", "Data przekazania (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_przekazania", "Data przekazania (RRRR-MM-DD)", None, ""),
         ], self))
         if w is None:
             return

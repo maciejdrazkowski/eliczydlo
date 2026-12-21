@@ -132,8 +132,8 @@ def test_doreczenie_interpretacji_zapisuje_date(klient, konto, csrf_sesji, ustaw
 
 @pokrywa_mutacje("zapisz_zmiane_interpretacji")
 def test_zmiana_interpretacji_przed_milczeniem_odmawia(klient, konto, csrf_sesji, ustawienia):
-    # Termin 15.04.2027, milcząca od 16.04.2027. Zmiana 15.04 przed milczeniem jest odrzucana, a po nim przechodzi
-    # (test zmiany milczącej jest niżej).
+    # Termin 15.04.2027. Bez wydania i doręczenia milczenia program nie zakłada, więc zmiana 15.04 jest odrzucana.
+    # Po przyjęciu milczenia od 16.04.2027 zmiana przechodzi (test zmiany milczącej jest niżej).
     klient.post(
         f"{EKRAN}/interpretacja",
         data={
@@ -317,6 +317,33 @@ def test_milczaca_przyjeta_przed_terminem_odmawia_a_od_nastepnego_dnia_zapisuje(
 
 
 @pokrywa_mutacje("zamknij_wniosek")
+def test_zamkniecie_bez_rozpatrzenia_pokazuje_sie_w_tabeli_zamiast_milczenia(klient, konto, csrf_sesji, ustawienia):
+    # Wniosek 15.01.2027 bez wydania: strona mówi, że nie wiadomo, czy wydano, i nie zakłada milczenia.
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    przed = klient.get(EKRAN).text
+    assert "nie ustalono" in przed and "2027-04-16" not in przed
+    klient.post(
+        f"{EKRAN}/interpretacja/zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "zamkniecie": "bez_rozpatrzenia", "data_zamkniecia": "2027-02-01",
+        },
+    )
+    # Po zamknięciu tabela pokazuje stan zamknięcia, a milcząca od nie dotyczy (zamknięcie jest ostateczne).
+    po = klient.get(EKRAN).text
+    assert "zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01" in po
+    assert "nie ustalono" not in po and "2027-04-16" not in po
+
+
+def test_daty_w_formularzach_nie_sa_wpisane_z_gory(klient, konto, csrf_sesji, ustawienia):
+    # Program nie zgaduje daty: pola dat w formularzach zaczynają się puste, a przeglądarka wymaga ich wpisania.
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    strona = klient.get(EKRAN).text
+    for nazwa in ("data_zlozenia", "data_doreczenia", "data_wydania", "data_zamkniecia"):
+        assert f'name="{nazwa}" value=""' in strona
+
+
+@pokrywa_mutacje("zamknij_wniosek")
 def test_zamkniecie_bez_rozpatrzenia_zapisuje_powod_i_date(klient, konto, csrf_sesji, ustawienia):
     _wniosek_15_01_2027(klient, csrf_sesji)
     odp = klient.post(
@@ -351,9 +378,17 @@ def test_wydanie_w_terminie_zdejmuje_milczenie_ze_strony(klient, konto, csrf_ses
 
 @pokrywa_mutacje("zapisz_zmiane_interpretacji")
 def test_zmiana_milczacej_bez_doreczenia_zapisuje_ochrone_na_stronie(klient, konto, csrf_sesji, ustawienia):
-    # Interpretacja milcząca od 16.04.2027 (termin 15.04.2027). Zmiana 10.05.2027 przy rozliczeniu kwartalnym:
-    # ochrona do końca kwartału zmiany (30.06.2027) i kwartału następnego, czyli do 30.09.2027 (art. 14m § 2 pkt 2).
+    # Interpretacja milcząca od 16.04.2027 (termin 15.04.2027), przyjęta przez zamknięcie. Zmiana 10.05.2027
+    # przy rozliczeniu kwartalnym: ochrona do końca kwartału zmiany (30.06.2027) i kwartału następnego,
+    # czyli do 30.09.2027 (art. 14m § 2 pkt 2). Bez przyjęcia milczenia program nie zakłada go sam.
     _wniosek_15_01_2027(klient, csrf_sesji)
+    klient.post(
+        f"{EKRAN}/interpretacja/zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "zamkniecie": "przyjeta_milczaca", "data_zamkniecia": "2027-04-16",
+        },
+    )
     odp = klient.post(
         f"{EKRAN}/interpretacja/zmiana",
         data={

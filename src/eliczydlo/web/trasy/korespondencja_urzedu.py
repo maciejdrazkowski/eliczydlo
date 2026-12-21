@@ -39,6 +39,7 @@ KOLUMNY_INTERPRETACJI = (
     Kolumna("zlozenie", "Złożony"),
     Kolumna("termin", "Termin wydania"),
     Kolumna("doreczona", "Doręczona"),
+    Kolumna("stan", "Stan"),
     Kolumna("milczaca", "Milcząca od (art. 14o)"),
     Kolumna("ochrona", "Ochrona do (art. 14m)"),
 )
@@ -138,7 +139,8 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "zlozenie": i.data_zlozenia.isoformat(),
                 "termin": i.termin_wydania.isoformat(),
                 "doreczona": i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
-                "milczaca": i.milczaca_od.isoformat() if i.milczaca_od else "nie dotyczy",
+                "stan": podatki_ordynacja.opis_stanu_interpretacji(i),
+                "milczaca": podatki_ordynacja.opis_milczenia(i),
                 "ochrona": i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
             }
             for i in interpretacje
@@ -202,7 +204,6 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "role_mdr": ROLE_MDR,
                 "rozliczenia": ROZLICZENIA,
                 "zamkniecia": ZAMKNIECIA,
-                "dzisiaj": dzisiaj.isoformat(),
                 "token_pelnomocnictwo": operacje.nowy_token(),
                 "token_odwolanie": operacje.nowy_token(),
                 "token_interpretacja": operacje.nowy_token(),

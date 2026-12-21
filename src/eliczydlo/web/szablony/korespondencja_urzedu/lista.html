@@ -13,14 +13,14 @@
     {{ wybor("rodzaj", "Rodzaj", rodzaje_pelnomocnictw, pusta="wybierz", radio_do=0) }}
     {{ pole("pelnomocnik", "Pełnomocnik (imię i nazwisko albo firma)") }}
     {{ pole("zakres", "Zakres spraw") }}
-    {{ pole("data_od", "Od (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_od", "Od (RRRR-MM-DD)", "", typ="date") }}
     {{ pole("data_do", "Do (RRRR-MM-DD), gdy czasowe", "", wymagane=False, typ="date") }}
     {{ pole("numer_crpo", "Numer z CRPO, gdy już nadany", "", wymagane=False) }}
   {% endcall %}
   {% if opcje_pelnomocnictw %}
   {% call formularz("/korespondencja-urzedu/pelnomocnictwo/odwolaj", "wynik-odwolaj-pelnomocnictwo", token_odwolanie, "Odwołaj pełnomocnictwo") %}
     {{ wybor("wpis_id", "Pełnomocnictwo", opcje_pelnomocnictw, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_odwolania", "Data odwołania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_odwolania", "Data odwołania (RRRR-MM-DD)", "", typ="date") }}
   {% endcall %}
   {% endif %}
 </section>
@@ -31,21 +31,21 @@
   {% call formularz("/korespondencja-urzedu/interpretacja", "wynik-interpretacja", token_interpretacja, "Zapisz wniosek o interpretację") %}
     {{ pole("znak", "Znak sprawy") }}
     {{ pole("zakres", "Zakres (stan faktyczny albo zdarzenie przyszłe)") }}
-    {{ pole("data_zlozenia", "Data otrzymania wniosku (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_zlozenia", "Data otrzymania wniosku (RRRR-MM-DD)", "", typ="date") }}
     {{ pole("dni_wylaczone", "Dni wyłączone z art. 139 § 4 (0, gdy nie było)", "0", wymagane=False) }}
   {% endcall %}
   {% if opcje_interpretacji %}
   {% call formularz("/korespondencja-urzedu/interpretacja/doreczenie", "wynik-doreczenie-interpretacji", token_doreczenie_interpretacji, "Wpisz doręczenie interpretacji") %}
     {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", dzisiaj, typ="date") }}
+    {{ pole("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", "", typ="date") }}
   {% endcall %}
   {% call formularz("/korespondencja-urzedu/interpretacja/wydanie", "wynik-wydanie-interpretacji", token_wydanie, "Wpisz wydanie interpretacji") %}
     {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_wydania", "Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_wydania", "Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)", "", typ="date") }}
   {% endcall %}
   {% call formularz("/korespondencja-urzedu/interpretacja/zmiana", "wynik-zmiana-interpretacji", token_zmiana_interpretacji, "Wpisz zmianę interpretacji") %}
     {{ wybor("wpis_id", "Interpretacja", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_zmiany", "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_zmiany", "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (RRRR-MM-DD)", "", typ="date") }}
     {{ wybor("rozliczenie", "Rozliczenie podatku", rozliczenia, pusta="wybierz", radio_do=0) }}
   {% endcall %}
   {% call formularz("/korespondencja-urzedu/interpretacja/dni", "wynik-dni-wylaczone", token_dni_wylaczone, "Zapisz dni wyłączone") %}
@@ -55,7 +55,7 @@
   {% call formularz("/korespondencja-urzedu/interpretacja/zamknij", "wynik-zamknij-interpretacje", token_zamkniecie, "Zamknij wniosek") %}
     {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
     {{ wybor("zamkniecie", "Zamknięcie", zamkniecia, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_zamkniecia", "Data zamknięcia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_zamkniecia", "Data zamknięcia (RRRR-MM-DD)", "", typ="date") }}
   {% endcall %}
   {% endif %}
 </section>
@@ -67,7 +67,7 @@
     {{ pole("organ", "Organ") }}
     {{ pole("znak", "Znak pisma") }}
     {{ wybor("sposob", "Sposób doręczenia", sposoby_od_organu, pusta="wybierz", radio_do=0) }}
-    {{ pole("zdarzenie", "Zdarzenie: doręczenie, pierwsze awizo, wpłynięcie albo umieszczenie (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("zdarzenie", "Zdarzenie: doręczenie, pierwsze awizo, wpłynięcie albo umieszczenie (RRRR-MM-DD)", "", typ="date") }}
     {{ pole("odebranie", "Podjęcie przed upływem okresu (RRRR-MM-DD), gdy było", "", wymagane=False, typ="date") }}
     {{ wybor("termin_rodzaj", "Termin do wykonania, jednostka", rodzaje_terminu, pusta="bez terminu", radio_do=0, wymagane=False) }}
     {{ pole("termin_liczba", "Liczba dni albo miesięcy", "", wymagane=False) }}
@@ -78,33 +78,33 @@
     {{ pole("organ", "Organ") }}
     {{ pole("znak", "Znak naszego pisma") }}
     {{ wybor("sposob", "Sposób wysłania", sposoby_do_organu, pusta="wybierz", radio_do=0) }}
-    {{ pole("nadanie", "Data nadania albo wysłania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("nadanie", "Data nadania albo wysłania (RRRR-MM-DD)", "", typ="date") }}
     {{ pole("dowod", "Dowód otrzymania przy wysłaniu elektronicznym (RRRR-MM-DD)", "", wymagane=False, typ="date") }}
   {% endcall %}
   {% endif %}
   {% if opcje_do_odbioru %}
   {% call formularz("/korespondencja-urzedu/pismo/odbior", "wynik-odbior", token_odbior, "Wpisz odebranie pisma") %}
     {{ wybor("wpis_id", "Pismo", opcje_do_odbioru, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_odebrania", "Data odebrania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_odebrania", "Data odebrania (RRRR-MM-DD)", "", typ="date") }}
   {% endcall %}
   {% endif %}
   {% if opcje_dowod %}
   {% call formularz("/korespondencja-urzedu/pismo/dowod", "wynik-dowod", token_dowod, "Dopisz dowód otrzymania") %}
     {{ wybor("wpis_id", "Odpowiedź wysłana e-doręczeniem", opcje_dowod, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_dowodu", "Data dowodu otrzymania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_dowodu", "Data dowodu otrzymania (RRRR-MM-DD)", "", typ="date") }}
   {% endcall %}
   {% endif %}
   {% if opcje_uniewaznienia %}
   {% call formularz("/korespondencja-urzedu/pismo/uniewaznij", "wynik-uniewaznij", token_uniewaznienie, "Unieważnij wpis") %}
     {{ wybor("wpis_id", "Pismo", opcje_uniewaznienia, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_uniewaznienia", "Data unieważnienia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_uniewaznienia", "Data unieważnienia (RRRR-MM-DD)", "", typ="date") }}
     {{ pole("powod", "Powód, np. literówka w dacie awiza albo dwukrotny wpis", "") }}
   {% endcall %}
   {% endif %}
   {% if opcje_zalatwienia %}
   {% call formularz("/korespondencja-urzedu/pismo/zalatw", "wynik-zalatw", token_zalatwienie, "Oznacz jako załatwione") %}
     {{ wybor("wpis_id", "Pismo", opcje_zalatwienia, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_zalatwienia", "Data załatwienia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_zalatwienia", "Data załatwienia (RRRR-MM-DD)", "", typ="date") }}
     {{ pole("powod", "Powód, np. korekta deklaracji albo anulowanie przez organ", "") }}
   {% endcall %}
   {% endif %}
@@ -115,7 +115,7 @@
   {% if mdr %}{{ tabela(kolumny_mdr, mdr, "Brak informacji MDR.") }}{% else %}<p>Brak informacji MDR.</p>{% endif %}
   {% call formularz("/korespondencja-urzedu/mdr/schemat", "wynik-mdr-schemat", token_mdr_schemat, "Zapisz schemat (MDR-1)") %}
     {{ wybor("rola", "Rola", role_mdr, pusta="wybierz", radio_do=0) }}
-    {{ pole("zdarzenie", "Najwcześniejsze zdarzenie (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("zdarzenie", "Najwcześniejsze zdarzenie (RRRR-MM-DD)", "", typ="date") }}
     {{ wybor("podstawa", "Podstawa korzystającego (art. 86c § 1), tylko korzystający", podstawy_korzystajacego, pusta="nie dotyczy", radio_do=0, wymagane=False) }}
   {% endcall %}
   {% call formularz("/korespondencja-urzedu/mdr/stosowanie", "wynik-mdr-stosowanie", token_mdr_stosowanie, "Zapisz stosowanie (MDR-3)") %}
@@ -126,7 +126,7 @@
   {% if opcje_mdr %}
   {% call formularz("/korespondencja-urzedu/mdr/przekaz", "wynik-mdr-przekaz", token_mdr_przekaz, "Wpisz przekazanie informacji") %}
     {{ wybor("wpis_id", "Informacja", opcje_mdr, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_przekazania", "Data przekazania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("data_przekazania", "Data przekazania (RRRR-MM-DD)", "", typ="date") }}
   {% endcall %}
   {% endif %}
 </section>
