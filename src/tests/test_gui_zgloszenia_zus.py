@@ -18,11 +18,15 @@ import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QDialog, QMessageBox
 
+from eliczydlo.core import db
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import oznacz_podmiot
+from tests.test_gui_kartoteka_placowa import _DANE_UMOWY_Z_REZYGNACJA, _monkeypatch_dialog
 from tests.test_gui_kartoteka_placowa import PESEL_PRACOWNIKA
 from tests.test_gui_kartoteka_placowa import _cfg as _cfg_kartoteki
 from tests.test_gui_kartoteka_placowa import _zasiej_umowe_pracownika
@@ -146,9 +150,10 @@ def test_lista_osob_dodaje_umowy_z_kodem_tytulu(qtbot, tmp_path, pomost_zadan, z
     ekran = EkranKartotekaPlacowa(cfg, watek)
     qtbot.addWidget(ekran)
     panel = ekran.panel_zgloszenia_zus
-    qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
+    # Lista z ekranu może jeszcze wejść po tym teśćcie; czekamy, aż wejście, żeby ja nadpisać własną.
+    qtbot.waitUntil(lambda: not ekran._oczekiwane, timeout=10000)
 
-    panel._wypelnij_osoby(
+    panel.ustaw_osoby(
         [
             SimpleNamespace(id=7, imie="Anna", nazwisko="Testowa", kod_tytulu="011000"),
             SimpleNamespace(id=8, imie="Piotr", nazwisko="Bez", kod_tytulu=None),
@@ -219,3 +224,51 @@ def test_zpa_w_spolce_zapisuje_plik_platnika_i_wpis_dziennika(qtbot, tmp_path, p
     assert panel.ostatni_plik.sciezka == plik
     assert panel.ostatni_plik.sha256 == hashlib.sha256(plik.read_bytes()).hexdigest()
     assert [wpis["rodzaj"] for wpis in _dziennik_zgloszen(sciezka_bazy)] == ["ZPA"]
+
+
+def _kartoteka_bez_umowy(qtbot, tmp_path: Path, pomost_zadan, zamknij_watek, forma: str):
+    """Ekran „Osoby i umowy” bez żadnej osoby w kartotece, zbudowany PRZED dodaniem umowy."""
+    cfg = _cfg_kartoteki(tmp_path, forma)
+    cfg.dane_surowe["spolka"] = {"krs": KRS_TESTOWY}
+    sciezka_bazy = tmp_path / "test.db"
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    zamknij_watek.append(watek)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: not ekran._oczekiwane, timeout=10000)
+    return cfg, ekran, sciezka_bazy
+
+
+def _osoby_w_panelu(panel) -> list[str]:
+    return [panel._wybor_osoby.itemText(i) for i in range(panel._wybor_osoby.count())]
+
+
+@pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
+def test_umowa_dodana_na_zbudowanym_ekranie_trafia_do_listy_osob_panelu(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch, forma
+):
+    """Osoba dodana przyciskiem „+ Dodaj umowę” na ekranie, który już stoi, pojawia się w „Osoba” panelu ZUS
+    bez ponownego uruchomienia programu. Umowa jest dodawana po zbudowaniu ekranu, nie przed nim."""
+    _cfg, ekran, _sciezka = _kartoteka_bez_umowy(qtbot, tmp_path, pomost_zadan, zamknij_watek, forma)
+    panel = ekran.panel_zgloszenia_zus
+    assert not any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel))
+
+    _monkeypatch_dialog(
+        monkeypatch,
+        modul_ekranu._DodajUmoweDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        dane=_DANE_UMOWY_Z_REZYGNACJA,
+    )
+    ekran._dodaj_umowe()
+
+    qtbot.waitUntil(lambda: any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), timeout=10000)
+    assert [t for t in _osoby_w_panelu(panel) if "Anna Testowa" in t] == [
+        f"Anna Testowa, umowa nr {ekran._umowy[0].id}, kod 011000"
+    ]

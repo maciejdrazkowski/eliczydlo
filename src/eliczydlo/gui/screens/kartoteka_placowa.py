@@ -871,6 +871,8 @@ class EkranKartotekaPlacowa(QWidget):
                 self._tabela_umow.setItem(i, kolumna, QTableWidgetItem(tekst))
         self._kafelek_umow.ustaw(str(len(umowy)))
         self._kafelek_otwarte.ustaw(str(sum(1 for u in umowy if u.obowiazuje_do is None)))
+        # Panel zgłoszeń czyta osoby z tej samej listy: po dodaniu albo korekcie umowy na tym ekranie też się odświeża.
+        self.panel_zgloszenia_zus.ustaw_osoby(umowy)
         self._werdykt_umow.setText(
             ""
             if umowy
