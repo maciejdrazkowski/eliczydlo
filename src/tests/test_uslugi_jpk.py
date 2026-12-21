@@ -1237,3 +1237,38 @@ def test_druga_wysylka_produkcyjna_nadal_odmawia_bez_nadpisania(tmp_path, conn, 
     assert blad.value.kod == "jpk.upo_istnieje"
     assert pierwsza.sciezka_upo.read_bytes() == b"<UPO>PIERWSZE</UPO>"
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_generator_korekty_po_zlozeniu_bierze_wolny_numer(tmp_path, conn, kontekst, rodzaj):
+    """Po przyjętym złożeniu na prod generator zapisuje korektę do pierwszego wolnego pliku:
+    `_korekta`, a przy kolejnym generowaniu niewysłanej korekty `_korekta2`. Bajty pierwszej
+    korekty zostają bez zmian, bo generator (`sciezka_korekty`) nigdy jej nie nadpisuje."""
+    cfg = _cfg(tmp_path)
+    if rodzaj == "v7m":
+        okres, prefiks, tabela = "2026-08", "JPK_V7M", "jpk_v7m_deklaracja"
+        generuj, wyslij = uslugi_jpk.generuj_v7m, uslugi_jpk.wyslij_v7m_i_zapisz
+        _wstaw_deklaracje(conn, tmp_path, okres)
+    else:
+        okres, prefiks, tabela = "2026-10", "JPK_V7K", "jpk_v7k_deklaracja"
+        generuj, wyslij = uslugi_jpk.generuj_v7k, uslugi_jpk.wyslij_v7k_i_zapisz
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+        generuj(cfg, conn, okres, kontekst=kontekst)
+
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>ZLOZENIE</UPO>"))) as client:
+        wyslij(cfg, conn, okres, srodowisko="prod", client=client, kontekst=kontekst)
+
+    def sciezka_xml() -> Path:
+        wiersz = conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()
+        return Path(wiersz[0])
+
+    generuj(cfg, conn, okres, kontekst=kontekst)
+    pierwsza = sciezka_xml()
+    bajty_pierwszej = pierwsza.read_bytes()
+    generuj(cfg, conn, okres, kontekst=kontekst)
+    druga = sciezka_xml()
+
+    assert pierwsza.name == f"{prefiks}_{okres}_korekta.xml"
+    assert druga.name == f"{prefiks}_{okres}_korekta2.xml"
+    assert druga.exists()
+    assert pierwsza.read_bytes() == bajty_pierwszej
