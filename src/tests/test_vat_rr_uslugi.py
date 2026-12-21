@@ -222,6 +222,23 @@ def test_zwrot_rr_w_jpk_pkpir_ma_dane_rolnika_a_nie_firmy_i_nie_import_uslug(cfg
     assert wiersze[1].kol8_opis.startswith("Zwrot zryczałtowany")
 
 
+def test_faktura_rr_zaplacona_przed_0244_ma_dane_rolnika_w_pkpir(cfg, conn):
+    """Faktura zapłacona przed migracją 0244 ma tylko `faktura_zakupu_id`, a `faktura_zakupu_wystawienia_id`
+    jest pusta. Jej wpisy KPiR wiszą na tym samym id, więc JPK_PKPiR musi znaleźć rolnika i tak samo K_5A i K_5B."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+    conn.execute("UPDATE faktura_rr SET faktura_zakupu_wystawienia_id = NULL WHERE id = ?", (wynik.id,))
+    conn.commit()
+
+    wiersze = _wiersze_pkpir_rr(conn, cfg)
+
+    assert len(wiersze) == 2
+    for wiersz in wiersze:
+        assert wiersz.kol6_nazwa == "Jan Kowalski"
+        assert wiersz.kol7_adres == "Wieś 1, 00-001 Wieś"
+
+
 def test_przypadek_3_zaplata_po_dluzszym_czasie_z_tytulem_nadal_daje_odliczenie(cfg, conn):
     """Ustawa nie wprowadza terminu zapłaty w art. 116 ust. 6, więc 20 dni po wystawieniu nie odbiera
     prawa. Zwrot wchodzi w okresie zapłaty, czyli w maju. Koszt KPiR zostaje w kwietniu."""
