@@ -2568,10 +2568,12 @@ def _pozycje_rachunku_vat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozy
                 termin=wniosek.termin,
                 termin_tekst=wniosek.termin.strftime("%d.%m.%Y"),
                 zrodlo="VAT",
-                cel_nawigacji="VAT i JPK",
+                # Rejestr wniosków jest na samej Skrzynce, a nie na ekranie VAT i JPK, więc pozycja nie ma celu.
+                cel_nawigacji="",
                 naprawa=(
-                    "Zapisz postanowienie albo decyzję z dokumentu w rejestrze wniosków "
-                    "rachunku VAT. Program nie wie, czy urząd je wydał."
+                    "Na Skrzynce, w sekcji „Rachunek VAT” (okno: przycisk „Rachunek VAT…”, strona: ta sama "
+                    "sekcja na /skrzynka), zapisz postanowienie albo decyzję z dokumentu. "
+                    "Program nie wie, czy urząd je wydał."
                 ),
             )
         )
