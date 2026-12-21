@@ -1,4 +1,4 @@
-"""Zakończenie działalności JDG na ekranie Remanenty: data, spis z natury na ten dzień
+"""Zakończenie działalności na ekranie Remanenty: data, spis z natury na ten dzień
 ze stawką VAT i wykaz składników majątku (art. 24 ust. 3a ustawy o PIT).
 
 Każdy przycisk woła tę samą funkcję co `python -m eliczydlo dzialalnosc ...` i strona
@@ -162,8 +162,16 @@ class SekcjaZakonczenia(QGroupBox):
         )
         self._przycisk_spis.setEnabled(gotowe and ma_date)
         self._przycisk_spis.setToolTip("" if ma_date else "Najpierw zapisz datę zakończenia.")
-        self._przycisk_wykaz.setEnabled(gotowe and ma_date)
-        self._przycisk_wykaz.setToolTip("" if ma_date else "Wykaz liczy się na dzień zakończenia.")
+        # Wykaz (art. 24 ust. 3a ustawy o PIT) liczy się tylko dla podmiotu płacącego PIT; spisu to nie dotyczy.
+        placi_pit = stan is not None and stan.placi_pit
+        self._przycisk_wykaz.setEnabled(gotowe and ma_date and placi_pit)
+        if not ma_date:
+            tekst_wykazu = "Wykaz liczy się na dzień zakończenia."
+        elif not placi_pit:
+            tekst_wykazu = "Wykaz składników dotyczy podmiotu płacącego PIT (art. 24 ust. 3a ustawy o PIT)."
+        else:
+            tekst_wykazu = ""
+        self._przycisk_wykaz.setToolTip(tekst_wykazu)
 
     def _pokaz_stan(self, stan: StanZakonczenia) -> None:
         self._stan = stan

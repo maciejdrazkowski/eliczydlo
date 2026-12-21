@@ -31,7 +31,7 @@ ROK = 2026
 KONIEC = date(ROK, 12, 31)
 
 
-def _cfg(tmp_path, *, z_zakonczeniem: bool) -> Konfiguracja:
+def _cfg(tmp_path, *, z_zakonczeniem: bool, forma: str = "jdg") -> Konfiguracja:
     dzialalnosc: dict = {"data_rozpoczecia": date(ROK, 1, 1)}
     if z_zakonczeniem:
         dzialalnosc["data_zakonczenia"] = KONIEC
@@ -40,7 +40,7 @@ def _cfg(tmp_path, *, z_zakonczeniem: bool) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": forma},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
@@ -56,8 +56,8 @@ def uruchom_watek(qtbot, pomost_zadan):
     """Fabryka wątku bazy na świeżej bazie. Każdy wątek zatrzymuje się po teście."""
     watki: list[WatekBazy] = []
 
-    def fabryka(tmp_path, *, z_zakonczeniem: bool):
-        cfg, watek = _uruchom(qtbot, pomost_zadan, tmp_path, z_zakonczeniem=z_zakonczeniem)
+    def fabryka(tmp_path, *, z_zakonczeniem: bool, forma: str = "jdg"):
+        cfg, watek = _uruchom(qtbot, pomost_zadan, tmp_path, z_zakonczeniem=z_zakonczeniem, forma=forma)
         watki.append(watek)
         return cfg, watek
 
@@ -67,8 +67,8 @@ def uruchom_watek(qtbot, pomost_zadan):
         watek.wait()
 
 
-def _uruchom(qtbot, pomost_zadan, tmp_path, *, z_zakonczeniem: bool):
-    cfg = _cfg(tmp_path, z_zakonczeniem=z_zakonczeniem)
+def _uruchom(qtbot, pomost_zadan, tmp_path, *, z_zakonczeniem: bool, forma: str = "jdg"):
+    cfg = _cfg(tmp_path, z_zakonczeniem=z_zakonczeniem, forma=forma)
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
@@ -212,3 +212,51 @@ def test_zapis_spisu_zapisuje_remanent_koncowy_i_pokazuje_wartosc_i_vat(
     assert remanent[0] == KONIEC.isoformat()
     assert Decimal(remanent[1]) == Decimal("5000")
     assert stawki == ["23", "8"]
+
+
+def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    # Ręcznie: towar 1 000 zł przy VAT 23 % daje 230 zł; narzędzie 300 zł bez VAT wchodzi tylko do remanentu.
+    # Remanent 1 000 + 300 = 1 300 zł. Wykaz z art. 24 ust. 3a PIT dotyczy podmiotu płacącego PIT, więc
+    # dla spółki cywilnej przycisk jest wyłączony, a spis działa.
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True, forma="sp_cywilna")
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    finally:
+        conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    przyciski = _przyciski(ekran)
+    assert przyciski["spis"].isEnabled()
+    assert not przyciski["wykaz"].isEnabled()
+
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        ekran_zakonczenia._DialogSpisu,
+        "wiersze",
+        lambda self: ("Towar:1:szt:1000:23:oba", "Narzedzie:1:szt:300:-:remanent"),
+    )
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_ZAPISZ_SPIS):
+        ekran._zakonczenie._zapisz_spis()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == [
+        "Spis z natury na 2026-12-31 zapisany.\nWartość: 1300,00 zł. Podatek należny VAT: 230,00 zł."
+    ]
+
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        remanent = conn.execute("SELECT data, wartosc FROM remanent WHERE typ = 'koncowy'").fetchone()
+    finally:
+        conn.close()
+    assert remanent[0] == KONIEC.isoformat()
+    assert Decimal(remanent[1]) == Decimal("1300")
