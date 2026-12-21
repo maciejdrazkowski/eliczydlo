@@ -27,16 +27,20 @@ GROSZ = Decimal("0.01")
 
 
 def dni_robocze_roku(rok: int) -> int:
-    """Dni roku, które w przeciętnie pięciodniowym tygodniu pracy są dniami pracy: poniedziałek–piątek bez świąt.
+    """Dni roku, które w przeciętnie pięciodniowym tygodniu pracy są dniami pracy: poniedziałek–piątek bez świąt,
+    pomniejszone o święta przypadające w sobotę.
 
-    Odjęcie niedziel, świąt i dni wolnych z rozkładu pięciodniowego (soboty niebędące świętami) daje to samo,
-    co liczba dni poniedziałek–piątek pomniejszona o święta przypadające w te dni."""
+    Art. 130 § 2 KP: każde święto przypadające w innym dniu niż niedziela obniża wymiar czasu pracy o 8 godzin,
+    więc święto w sobotę obniża wymiar także przy pięciodniowym tygodniu. 2026: 261 dni pon.–pt., 8 świąt
+    w dni robocze i 2 w soboty (15.08, 26.12): 251 dni, czyli 2008 godzin."""
     swieta = swieta_ustawowe(rok)
     dzien = date(rok, 1, 1)
     liczba = 0
     while dzien.year == rok:
         if dzien.weekday() < 5 and dzien not in swieta:
             liczba += 1
+        elif dzien.weekday() == 5 and dzien in swieta:
+            liczba -= 1
         dzien += timedelta(days=1)
     return liczba
 

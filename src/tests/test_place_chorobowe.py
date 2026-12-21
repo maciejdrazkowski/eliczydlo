@@ -69,17 +69,22 @@ def test_limit_dni_po_50_roku_zycia():
 
 
 def test_wspolczynnik_ekwiwalentu_2026_pelny_etat():
-    # 2026: 261 dni od poniedziałku do piątku, minus 8 świąt przypadających w dni robocze (w tym Wigilia, dzień
-    # wolny od 2025 r.) = 253.
-    assert place_ekwiwalent.dni_robocze_roku(2026) == 253
+    # 2026: 261 dni od poniedziałku do piątku, minus 8 świąt w dni robocze (w tym Wigilia, dzień wolny od 2025 r.)
+    # i minus 2 święta w sobotę (15.08 i 26.12, art. 130 § 2 KP): 251. Wymiar 2008 godzin.
+    assert place_ekwiwalent.dni_robocze_roku(2026) == 251
     assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001")) == (
-        D(253) / D(12)
+        D(251) / D(12)
     ).quantize(D("0.0000000001"))
+
+
+def test_wspolczynnik_ekwiwalentu_2025_swieta_w_sobote_obnizaja_wymiar():
+    # 2025: 261 dni pon.–pt., 10 świąt w dni robocze (w tym 24.12, 26.12) i 2 w soboty (03.05, 01.11): 249.
+    assert place_ekwiwalent.dni_robocze_roku(2025) == 249
 
 
 def test_wspolczynnik_ekwiwalentu_obniza_sie_przy_niepelnym_etacie():
     wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("0.5"))
-    assert wsp.quantize(D("0.0000000001")) == (D(253) / D(24)).quantize(D("0.0000000001"))
+    assert wsp.quantize(D("0.0000000001")) == (D(251) / D(24)).quantize(D("0.0000000001"))
 
 
 def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
@@ -89,9 +94,10 @@ def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
         place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1.5"))
 
 
-def test_ekwiwalent_72000_za_5_dni_przy_wspolczynniku_253_na_12():
+def test_ekwiwalent_72000_za_5_dni_przy_wspolczynniku_251_na_12():
+    # 72000 × 5 / (251 / 12) = 4320000 / 251 = 17211,95. Ta suma nie jest podstawą (patrz test podstawy miesięcznej).
     wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001"))
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17075.10")
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17211.95")
 
 
 def test_termin_wyplaty_grudzien_2026_przesuniety_z_niedzieli_na_pietek():
