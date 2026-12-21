@@ -12,7 +12,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from collections.abc import Mapping
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import KpirError
 
@@ -56,10 +56,6 @@ _GRUPY_PRZYSPIESZONE = ("3", "4", "5", "6", "7", "8")
 #: grup 3–6 i 8: 25 000 zł i 50 000 zł (art. 22j ust. 1 pkt 1 lit. a i b).
 _PROG_UZYWANEGO_24M = Decimal("25000")
 _PROG_UZYWANEGO_36M = Decimal("50000")
-
-#: Zabezpieczenie przed pętlą planu; liczba miesięcy planu jest rzędu kilkudziesięciu.
-_MAKS_MIESIECY_PLANU = 1200
-
 
 #: Słownik `TNabycia` ze schemy `JPK_ST(1)` (G_6) — kody i ich znaczenie.
 #: Trzymany tutaj, przy ewidencji, a nie tylko w generatorze: to jest
@@ -495,50 +491,6 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
 
 
 # --- rozkłady odpisów (art. 22h, 22i, 22k) ---
-
-
-def _podziel_rok(total: Decimal, miesiace: int) -> list[Decimal]:
-    """Rozdziela kwotę roczną na miesiące roku: równo, z groszową resztą w ostatnim, żeby
-    suma odpisów roku była dokładnie równa kwocie roku."""
-    baza = (total / miesiace).quantize(_GROSZ, rounding=ROUND_DOWN)
-    return [baza] * (miesiace - 1) + [total - baza * (miesiace - 1)]
-
-
-def _rozklad_degresywny(
-    wartosc: Decimal, stawka: Decimal, rok: int, miesiac: int
-) -> list[tuple[str, Decimal]]:
-    """Odpisy degresywne (art. 22k ust. 1). Pierwszy rok podatkowy: stawka z Wykazu razy
-    współczynnik z rejestru (2,0). Kolejne lata: stawka od wartości pozostałej. Od roku,
-    w którym ta kwota jest niższa od liniowej z art. 22i ust. 1 (wartość początkowa razy
-    stawka, ta sama definicja co `odpis_miesieczny`), odpisy są liniowe do zrównania.
-    Przy tej definicji liniowa kwota jest stała, więc od drugiego roku odpisy idą liniowo.
-    Liniowa kwota liczona od wartości pozostałej przez pozostałe lata dawałaby inny przebieg;
-    program jej nie stosuje, bo nie jest to definicja z ustawy o PIT."""
-    wspolczynnik = rejestr_regul.wartosc(rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK, date(rok, 1, 1))
-    liniowa_roczna = wartosc * stawka
-    wynik: list[tuple[str, Decimal]] = []
-    pozostalo = wartosc
-    pierwszy_rok = True
-    liniowo = False
-    while pozostalo > 0:
-        miesiace = list(range(miesiac, 13))
-        n = len(miesiace)
-        if pierwszy_rok:
-            roczna = wartosc * stawka * wspolczynnik
-        elif liniowo or pozostalo * stawka < liniowa_roczna:
-            liniowo = True
-            roczna = liniowa_roczna
-        else:
-            roczna = pozostalo * stawka
-        total = min(pozostalo, (roczna * n / 12).quantize(_GROSZ, rounding=ROUND_HALF_UP))
-        for m, kwota in zip(miesiace, _podziel_rok(total, n)):
-            wynik.append((f"{rok:04d}-{m:02d}", kwota))
-        pozostalo -= total
-        rok, miesiac, pierwszy_rok = rok + 1, 1, False
-        if len(wynik) > _MAKS_MIESIECY_PLANU:
-            raise KpirError("Plan odpisów nie zbiega się w rozsądnym okresie.", kod="kpir.plan_niezbiezny")
-    return wynik
-
 
 
 def uzupelnij_dane_jpk_st(
@@ -1267,19 +1219,16 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
     else:
         pierwszy = miesiac_pierwszego_odpisu(data_przyjecia)
     rok, miesiac_nr = int(pierwszy[:4]), int(pierwszy[5:7])
-    if metoda == "jednorazowa":
-        rozklad = [(pierwszy, wartosc)]
-    elif metoda == "degresywna":
-        rozklad = _rozklad_degresywny(wartosc, stawka, rok, miesiac_nr)
-    else:
-        # Stawki zmienione na rok (art. 22i ust. 9) wchodzą w plan tylko tutaj.
-        rozklad = amortyzacja_stawki.rozklad_liniowy(
-            wartosc,
-            stawka,
-            amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id),
-            rok,
-            miesiac_nr,
-        )
+    # Stawki zmienione na rok (art. 22i ust. 9) wchodzą w plan tylko przy metodzie liniowej.
+    rozklad = amortyzacja_stawki.rozklad_metody(
+        metoda,
+        wartosc,
+        stawka,
+        amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id),
+        rok,
+        miesiac_nr,
+        rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+    )
 
     pozycje: list[PozycjaPlanuOdpisow] = []
     for miesiac_str, kwota_planowana in rozklad:

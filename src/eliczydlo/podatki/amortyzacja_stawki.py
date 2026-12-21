@@ -4,7 +4,8 @@ art. 16i ust. 9 ustawy o CIT, DU/2026/1585 art. 1 pkt 9 i art. 2 pkt 8).
 Stawka bazowa zostaje na `srodek_trwaly`, a wyjątki na konkretny rok leżą w
 `srodek_stawka_roku` (migracja 0126). Ten moduł jest wspólny dla toru KPiR i toru
 ksiąg rachunkowych, więc nie importuje żadnego z nich. Wykaz stawek po KŚT i terminy
-składa wołający; tu sprawdza się same reguły zmiany i liczy plan liniowy.
+składa wołający; tu sprawdza się same reguły zmiany i liczy plan odpisów: liniowy, degresywny
+i jednorazowy (`rozklad_metody`).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import dziennik as core_dziennik
@@ -93,6 +94,7 @@ def rozklad_liniowy(
     stawki_lat: Mapping[int, Decimal],
     rok: int,
     miesiac: int,
+    do_rozlozenia: Decimal | None = None,
 ) -> list[tuple[str, Decimal]]:
     """Plan liniowy od miesiąca `rok`-`miesiac`: pary (miesiąc 'RRRR-MM', kwota) aż do
     zrównania sumy z wartością początkową.
@@ -103,9 +105,16 @@ def rozklad_liniowy(
     rata liczy się z tej stawki, a grudniowa wyrównuje rok do odpisu rocznego
     `wartość × stawka roku × n / 12` (n to liczba miesięcy roku w planie). Dzięki temu
     odpis roku zmienionej stawki jest dokładnie tą kwotą, którą wynika z przepisu.
+
+    `do_rozlozenia` to kwota, którą trzeba jeszcze rozłożyć od tego miesiąca (po odpisach
+    już zaksięgowanych). Rata nadal liczy się od wartości początkowej, bo tak stanowi
+    stawka, a nie od reszty. Bez `stawki_lat`, bo to wyrównanie grudniowe zakłada pełną
+    wartość początkową.
     """
+    if do_rozlozenia is not None and stawki_lat:
+        raise ValueError("Rozkład od reszty nie łączy się ze zmianą stawki na rok.")
     wynik: list[tuple[str, Decimal]] = []
-    pozostalo = wartosc
+    pozostalo = wartosc if do_rozlozenia is None else do_rozlozenia
     rok_startu, miesiac_startu = rok, miesiac
     r, m = rok, miesiac
     while pozostalo > _ZERO:
@@ -131,6 +140,75 @@ def rozklad_liniowy(
         pozostalo -= kwota
         r, m = _nastepny_miesiac(r, m)
     return wynik
+
+
+def _podziel_rok(total: Decimal, miesiace: int) -> list[Decimal]:
+    """Rozdziela kwotę roczną na miesiące roku: równo, z groszową resztą w ostatnim, żeby
+    suma odpisów roku była dokładnie równa kwocie roku."""
+    baza = (total / miesiace).quantize(_GROSZ, rounding=ROUND_DOWN)
+    return [baza] * (miesiace - 1) + [total - baza * (miesiace - 1)]
+
+
+def rozklad_degresywny(
+    wartosc: Decimal, stawka: Decimal, rok: int, miesiac: int, klucz_wspolczynnika: str
+) -> list[tuple[str, Decimal]]:
+    """Odpisy degresywne (art. 22k ust. 1 ustawy o PIT albo art. 16k ust. 1 ustawy o CIT). Pierwszy rok podatkowy: stawka
+    razy współczynnik z rejestru (2,0) od wartości początkowej. Kolejne lata: ta sama
+    stawka razy współczynnik, ale od wartości pozostałej, czyli wartości początkowej
+    pomniejszonej o dotychczasowe odpisy. Gdy ta kwota spadnie poniżej odpisu liniowego
+    (wartość początkowa razy stawka, ta sama definicja co `odpis_miesieczny`), odpisy są
+    liniowe do zrównania. Ta sama funkcja liczy plan KPiR i plan podatkowy spółki; wołający
+    podaje klucz współczynnika swojego podatku."""
+    wspolczynnik = rejestr_regul.wartosc(klucz_wspolczynnika, date(rok, 1, 1))
+    liniowa_roczna = wartosc * stawka
+    wynik: list[tuple[str, Decimal]] = []
+    pozostalo = wartosc
+    pierwszy_rok = True
+    liniowo = False
+    while pozostalo > _ZERO:
+        miesiace = list(range(miesiac, 13))
+        n = len(miesiace)
+        if pierwszy_rok:
+            roczna = wartosc * stawka * wspolczynnik
+        elif liniowo or pozostalo * stawka * wspolczynnik < liniowa_roczna:
+            liniowo = True
+            roczna = liniowa_roczna
+        else:
+            roczna = pozostalo * stawka * wspolczynnik
+        total = min(pozostalo, (roczna * n / 12).quantize(_GROSZ, rounding=ROUND_HALF_UP))
+        for m, kwota in zip(miesiace, _podziel_rok(total, n)):
+            wynik.append((f"{rok:04d}-{m:02d}", kwota))
+        pozostalo -= total
+        rok, miesiac, pierwszy_rok = rok + 1, 1, False
+        if len(wynik) > MAKS_MIESIECY_PLANU:
+            raise PodatkiError(
+                "Plan odpisów nie zbiega się w rozsądnym okresie.", kod="podatki.plan_niezbiezny"
+            )
+    return wynik
+
+
+def rozklad_metody(
+    metoda: str,
+    wartosc: Decimal,
+    stawka: Decimal,
+    stawki_lat: Mapping[int, Decimal],
+    rok: int,
+    miesiac: int,
+    klucz_wspolczynnika: str,
+) -> list[tuple[str, Decimal]]:
+    """Plan odpisów podatkowych według metody z ewidencji, od miesiąca `rok`-`miesiac`.
+
+    Miesiąc pierwszego odpisu podaje wołający, bo dla jednorazowego jest inny niż dla
+    pozostałych metod. Jednorazowy odpis to jedna kwota: cała wartość początkowa w tym
+    miesiącu. Stawki zmienione na rok dotyczą tylko metody liniowej. `klucz_wspolczynnika`
+    wskazuje wołający, bo PIT (art. 22k) i CIT (art. 16k) mają osobne reguły współczynnika."""
+    if metoda == "liniowa":
+        return rozklad_liniowy(wartosc, stawka, stawki_lat, rok, miesiac)
+    if metoda == "degresywna":
+        return rozklad_degresywny(wartosc, stawka, rok, miesiac, klucz_wspolczynnika)
+    if metoda == "jednorazowa":
+        return [(f"{rok:04d}-{miesiac:02d}", wartosc)]
+    raise PodatkiError(f"Nieznana metoda amortyzacji {metoda!r}.", kod="podatki.metoda_nieznana")
 
 
 def _pierwszy_rok_zmiany() -> int:

@@ -86,6 +86,7 @@ a nie przechowywany.
 from __future__ import annotations
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+import calendar
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -98,6 +99,8 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.kpir import kst as kpir_kst
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.ksiegi.model import OkresObrotowy, na_grosze, z_groszy
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import cit8_odpowiedzi, cit_straty, rejestr_regul, wplaty
@@ -672,47 +675,99 @@ def wynik_rachunkowy(
     return z_groszy(-sum(saldo for _, saldo in salda))
 
 
+def _koszt_podatkowy_raty(
+    skladnik: sqlite3.Row, rata: ksiegi_amortyzacja.RataAmortyzacji
+) -> Decimal:
+    """Koszt podatkowy miesiąca, w którym nie ma raty bilansowej.
+
+    Samochód osobowy (KŚT 741) ma koszt po limicie z art. 16 ust. 1 pkt 4 ustawy o CIT, tak
+    jak przy księgowaniu odpisu: nadwyżka ponad limit nie jest kosztem także wtedy, gdy
+    odpis w ogóle nie trafił do ksiąg. Limit liczy się od wartości samochodu i na ostatni
+    dzień miesiąca, tak samo jak `uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`."""
+    if rata.kwota_podatkowa == 0 or not kpir_kst.jest_samochod_osobowy(skladnik["kst"]):
+        return rata.kwota_podatkowa
+    rok, miesiac = int(rata.miesiac[:4]), int(rata.miesiac[5:7])
+    dzien = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+    return kpir_srodki_trwale.koszt_samochodu(
+        rata.kwota_podatkowa,
+        Decimal(str(skladnik["wartosc_poczatkowa"])),
+        klucz_limitu_samochodu(skladnik["naped_samochodu"], skladnik["emisja_co2"]),
+        dzien,
+    )
+
+
 def korekty_amortyzacji(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> tuple[KorektaDochodu, ...]:
-    """Różnice między amortyzacją bilansową a podatkową, wyliczone z kartoteki składnika.
+    """Różnice między amortyzacją bilansową a podatkową — wyliczone.
 
-    Odpis podatkowy miesiąca jest kosztem, nawet gdy nie wszedł do ksiąg. Art. 15 ust. 6
-    ustawy o CIT zalicza do kosztów uzyskania przychodów odpisy dokonywane zgodnie z art.
-    16a–16m, a art. 16h ust. 1 pkt 1 każe je dokonywać od wartości początkowej, począwszy od
-    pierwszego miesiąca następującego po wprowadzeniu składnika do ewidencji, do końca
-    miesiąca zrównania. Program czyta ten harmonogram z planu
-    (`ksiegi.amortyzacja.plan_amortyzacji`), a nie z tabeli odpisów.
+    Korekta prostuje WYNIK RACHUNKOWY, a w wyniku rachunkowym siedzą odpisy,
+    które faktycznie weszły do ksiąg. Dlatego w każdym miesiącu odcinka liczy się
+    zaksięgowany odpis bilansowy albo zero, gdy rata bilansowa już nie istnieje (plan
+    bilansowy się skończył, a podatkowy trwa). Koszt podatkowy po końcu planu
+    bilansowego nie ma pokrycia w wyniku, więc trafia do korekty. Rata zaplanowana, lecz
+    niezaksięgowana, nie obniżyła wyniku o nic — więc nie ma czego prostować. Program nie podstawia jej za
+    księgowego: brak odpisu w księgach jest luką W KSIĘGACH, do
+    naprawienia poleceniem `ksiegi amortyzacja ksieguj`, a nie cichą
+    korektą podatkową, po której nikt by tej luki nie zobaczył.
 
-    Część bilansowa to odpisy ZAKSIĘGOWANE, bo tylko one są w wyniku rachunkowym. Dla każdego
-    miesiąca od początku okresu do dnia `na_dzien` włącznie: bilansowa (gdy zaksięgowana,
-    inaczej zero) minus podatkowa. Suma po składniku to jedna korekta za cały odcinek.
+    Znak bierze się z `RataAmortyzacji.roznica` (bilansowa − podatkowa):
+    nadwyżka bilansowa znaczy koszt w księgach większy niż podatkowy,
+    czyli dochód podatkowy WYŻSZY od wyniku rachunkowego. Przy polityce
+     (stawki równe) różnica jest zerem w każdym wierszu i lista
+    wychodzi pusta — to jest wynik pomiaru, a nie założenie kodu.
 
-    Taki rachunek nie zmienia dochodu przy księgowaniu ani przy stornie. Zaksięgowanie raty
-    podnosi koszt w wyniku o kwotę bilansową i zmniejsza korektę o tę samą kwotę, a storno
-    robi odwrotnie. Dochód zostaje, bo wynika z tego, co ustawa każe odliczyć, a nie z tego,
-    co akurat stoi w księgach. Dlatego ta funkcja nie czyta wiersza odpisu ani dekretu.
+    Zbierane po SKŁADNIKU, nie po miesiącu: jedna korekta na środek
+    trwały za cały odcinek, bo zestawienie dwunastu wierszy po kilka
+    groszy jest nieczytelne, a suma i tak jest tą samą liczbą.
 
-    Znak: bilansowa minus podatkowa. Ujemna korekta zmniejsza dochód, bo odpis podatkowy
-    przewyższa bilansowy.
-    """
+    Składnik bez stawki bilansowej z kosztem podatkowym w okresie zatrzymuje wyliczenie
+    (`podatki.cit_stawka_bilansowa_nieustalona`): bez stawki program nie wie, co jest w
+    księgach, więc nie zakłada zera i nie wypuszcza liczby bez tego składnika."""
     _wymagaj_dzien_w_okresie(okres, na_dzien)
     conn.row_factory = sqlite3.Row
     granica = f"{na_dzien.year:04d}-{na_dzien.month:02d}"
     od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
-    skladniki = conn.execute("SELECT id, nazwa FROM srodek_trwaly ORDER BY id").fetchall()
+    skladniki = conn.execute(
+        """
+        SELECT id, nazwa, kst, wartosc_poczatkowa, naped_samochodu, emisja_co2,
+               stawka_amortyzacji_bilansowa
+          FROM srodek_trwaly
+         ORDER BY id
+        """
+    ).fetchall()
 
     korekty: list[KorektaDochodu] = []
     for skladnik in skladniki:
-        plan = ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"]))
-        roznica_groszy = sum(
-            na_grosze(
-                (rata.kwota_bilansowa if rata.zaksiegowany else Decimal("0"))
-                - rata.kwota_podatkowa
-            )
-            for rata in plan
+        roznica_groszy = 0
+        raty = [
+            rata
+            for rata in ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"]))
             if od <= rata.miesiac <= granica
-        )
+        ]
+        if skladnik["stawka_amortyzacji_bilansowa"] is None:
+            if any(rata.kwota_podatkowa != 0 for rata in raty):
+                numer = int(skladnik["id"])
+                raise PodatkiError(
+                    f"Składnik {numer} („{skladnik['nazwa']}”) nie ma ustalonej stawki amortyzacji "
+                    "bilansowej, a w tym okresie ma koszt podatkowy. Bez stawki program nie wie, "
+                    "jaki odpis jest w księgach, więc nie zakłada zera i nie podstawia stawki "
+                    "podatkowej. "
+                    f"CO ZROBIĆ: wpisz stawkę poleceniem `ksiegi amortyzacja stawka --srodek {numer} "
+                    "--stawka STAWKA`, a odpisy zaksięguj poleceniem `ksiegi amortyzacja ksieguj "
+                    f"--srodek {numer} --miesiac RRRR-MM`.",
+                    kod="podatki.cit_stawka_bilansowa_nieustalona",
+                )
+            continue
+        for rata in raty:
+            if rata.zaksiegowany:
+                roznica_groszy += na_grosze(rata.roznica)
+            elif not rata.kwota_bilansowa:
+                # Brak raty bilansowej to brak odpisu w księgach, więc do dochodu wchodzi
+                # koszt podatkowy tego miesiąca. Rata zaplanowana, lecz niezaksięgowana, to luka
+                # w księgach i nie wchodzi tu wcale.
+                koszt = _koszt_podatkowy_raty(skladnik, rata)
+                roznica_groszy += na_grosze(rata.kwota_bilansowa - koszt)
         if roznica_groszy == 0:
             continue
         korekty.append(
@@ -725,9 +780,10 @@ def korekty_amortyzacji(
                     f"{skladnik['nazwa']} (składnik {int(skladnik['id'])})"
                 ),
                 podstawa_prawna=(
-                    "art. 15 ust. 6 i art. 16h ust. 1 pkt 1 ustawy o CIT — odpis podatkowy "
-                    "miesiąca jest kosztem wg stawki podatkowej, niezależnie od ksiąg; "
-                    "bilansowy liczy się tylko zaksięgowany"
+                    "art. 16a–16m ustawy o CIT — odpis amortyzacyjny "
+                    "stanowi koszt uzyskania przychodu w wysokości "
+                    "wynikającej ze stawki PODATKOWEJ; nadwyżka odpisu "
+                    "bilansowego kosztem podatkowym nie jest `[WIEDZA]`"
                 ),
                 roznica_id=None,
             )

@@ -217,9 +217,21 @@ def test_degresywna_plan_sumuje_sie_do_wartosci_poczatkowej(conn: sqlite3.Connec
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("100000.00")
-    # Po pierwszym roku odpisy są liniowe od wartości początkowej: 14 000 zł rocznie.
-    rok_2028 = [p for p in plan if p.miesiac.startswith("2028-")]
-    assert sum((p.kwota for p in rok_2028), Decimal("0")) == Decimal("14000.00")
+    # Art. 22k ust. 1: od drugiego roku stawka razy współczynnik 2 od wartości pozostałej
+    # (28% z 72 000 zł = 20 160 zł). Gdy ta kwota spadnie poniżej odpisu liniowego od
+    # wartości początkowej (14 000 zł), odpisy są liniowe do zrównania.
+    roczne = {
+        rok: sum((p.kwota for p in plan if p.miesiac.startswith(f"{rok}-")), Decimal("0"))
+        for rok in range(2027, 2033)
+    }
+    assert roczne == {
+        2027: Decimal("28000.00"),
+        2028: Decimal("20160.00"),
+        2029: Decimal("14515.20"),
+        2030: Decimal("14000.00"),
+        2031: Decimal("14000.00"),
+        2032: Decimal("9324.80"),
+    }
 
 
 def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):
