@@ -984,22 +984,20 @@ def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
 
 
 @JDG
-def test_szczegoly_domyslnie_z_przepisu_a_zwolniony_dostaje_brak(
+def test_szczegoly_nie_zaznaczaja_prawa_do_odliczenia(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """Formularz księgowania nie podsuwa `pelne`: domyślnie zaznaczone jest „z przepisu”.
-    Zwolniony, który wysyła formularz bez zmian, księguje `brak` (art. 88 ust. 4 ustawy o VAT
-    oraz art. 86 ust. 1), a nie jawne `pelne` od strony formularza."""
+    """Formularz księgowania nie podsuwa prawa do odliczenia: żadna opcja nie jest zaznaczona i nie ma
+    pustej opcji. Zwolniony nie dostaje więc `pelne` ani `brak` bez wyboru; jawny wybór `brak` księguje się
+    tak, jak wybrano."""
     oznacz_profil_vat(baza_ksiegowa, status_vat="zwolniony")
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
 
     tekst = klient.get("/faktury-zakup/1?rok=2026").text
-    zaznaczone = re.findall(r'name="odliczenie" value="([^"]*)" checked', tekst)
-    assert zaznaczone == [""]
+    assert not re.search(r'name="odliczenie" value="[^"]*" checked', tekst)
+    assert 'name="odliczenie" value="" ' not in tekst
 
-    odp = klient.post(
-        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie=zaznaczone[0])
-    )
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="brak"))
     assert odp.status_code == 200, odp.text
     assert wiersz(
         ustawienia, "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1"

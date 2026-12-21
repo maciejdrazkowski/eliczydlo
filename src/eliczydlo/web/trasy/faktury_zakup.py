@@ -96,8 +96,6 @@ ODLICZENIA = (
     ("czesciowe", "częściowe (proporcja)"),
     ("brak", "brak prawa do odliczenia"),
 )
-#: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak w CLI i oknie.
-ODLICZENIA_ZAKUPU = (("", "z przepisu (czynny: pełne, zwolniony: brak)"), *ODLICZENIA)
 _KODY_ODLICZEN = frozenset(k for k, _ in ODLICZENIA)
 _KODY_KOLUMN = frozenset(k for k, _ in KOLUMNY_KOSZTU)
 #: Prawo do odliczenia z importu usług: te same kody co w usłudze (`uslugi.prawo_odliczenia`).
@@ -585,7 +583,6 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), ksiegi_handlowe),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "odliczenia": ODLICZENIA,
-            "odliczenia_zakupu": ODLICZENIA_ZAKUPU,
             "regula": None
             if regula is None
             else {
@@ -620,13 +617,6 @@ def pobierz_xml(request: Request, faktura_id: int) -> Response:
         if w.zrodlo == "poza_ksef":
             raise HTTPException(status_code=404, detail="Faktura spoza KSeF nie ma pliku XML.")
         return odpowiedz_plikiem(Path(w.sciezka_xml), korzenie=dozwolone_korzenie(kon.cfg))
-
-
-def _odliczenie_zakupu(napis: str) -> str | None:
-    """Prawo przy księgowaniu zakupu. Pusty wybór to `None`: usługa ustala prawo z przepisu."""
-    if not napis.strip():
-        return None
-    return _odliczenie(napis)
 
 
 def _proporcja(odliczenie: str | None, napis: str) -> Any:
@@ -718,7 +708,7 @@ def zaksieguj(
     kolumna = kolumna_kosztu.strip()
     if kolumna not in _KODY_KOLUMN:
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
-    prawo = _odliczenie_zakupu(odliczenie)
+    prawo = _odliczenie(odliczenie)
     ulamek = _proporcja(prawo, proporcja)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
