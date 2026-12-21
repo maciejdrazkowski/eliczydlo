@@ -278,7 +278,7 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     assert wynik.wspolczynnik == D("20.92")
     assert conn.execute(
         "SELECT dni, podstawa_miesieczna, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
-    ).fetchone() == (5, "6000.00", "1434.03", "20.92")
+    ).fetchone() == (5, "6000.00", "1434.03", "20.9200000000")
 
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",

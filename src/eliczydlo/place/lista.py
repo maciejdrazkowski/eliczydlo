@@ -684,6 +684,15 @@ def ekwiwalenty_listy(conn: sqlite3.Connection, lista_id: int) -> list[Ekwiwalen
     return [_z_wiersza_ekwiwalentu(w) for w in wiersze]
 
 
+#: CHECK `wspolczynnik` w migracji 0267 wymaga dokładnie dziesięciu miejsc po przecinku, jak w 0153. Współczynnik
+#: liczony jest i publikowany do grosza (20,92), więc do bazy idzie z dopełnieniem zerami, a kwota z niego liczy się wcześniej.
+_MIEJSC_WSPOLCZYNNIKA = Decimal("0.0000000001")
+
+
+def _wspolczynnik_zapis(wspolczynnik: Decimal) -> str:
+    return format(wspolczynnik.quantize(_MIEJSC_WSPOLCZYNNIKA), "f")
+
+
 def wstaw_ekwiwalent(
     conn: sqlite3.Connection,
     *,
@@ -697,7 +706,7 @@ def wstaw_ekwiwalent(
     kursor = conn.execute(
         "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, podstawa_miesieczna, "
         "wspolczynnik, kwota) VALUES (?, ?, ?, ?, ?, ?)",
-        (lista_plac_id, umowa_id, dni, str(podstawa_miesieczna), str(wspolczynnik), str(kwota)),
+        (lista_plac_id, umowa_id, dni, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota)),
     )
     return wymagany_lastrowid(kursor)
 
@@ -713,7 +722,7 @@ def aktualizuj_ekwiwalent(
 ) -> None:
     conn.execute(
         "UPDATE ekwiwalent_urlopu_listy SET dni = ?, podstawa_miesieczna = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
-        (dni, str(podstawa_miesieczna), str(wspolczynnik), str(kwota), ekwiwalent_id),
+        (dni, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota), ekwiwalent_id),
     )
 
 
