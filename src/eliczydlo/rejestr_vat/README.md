@@ -225,8 +225,16 @@ towaru (art. 42 ust. 12 pkt 1 i 2 ustawy o VAT); pozycje innych stawek w tej sam
 Jedna stawka na całą fakturę (`--stawka`) to skrót, który wpisuje tę stawkę przy każdej takiej pozycji;
 `--pozycja ID=STAWKA` podaje stawkę dla każdej pozycji osobno. Brak stawki dla którejś pozycji wywozu
 odmawia zapisu całej faktury, a dostawa nie wchodzi do JPK, dopóki nie ma stawki dla każdej pozycji.
-JPK za okres powstaje zawsze. Kwoty krajowe liczą się per pozycja (VAT zaokrąglany na pozycji), a sumy idą
-do K_15-K_20 według stawki.
+Bez stawki i bez `--stawka` albo `--pozycja` polecenie tylko pokazuje listę pozycji faktury (id, nazwa,
+netto, stan stawki), tę samą co okno i strona; nic nie zapisuje.
+Stara stawka faktury z kilkoma pozycjami wywozu przechodzi na każdą z nich z flagą `do_potwierdzenia`
+(migracja 0285). Taka dostawa nie wchodzi do JPK i stoi w skrzynce jako „Stawka krajowa do potwierdzenia”,
+dopóki stawki nie wpiszesz; skrót `--stawka` z tą samą stawką ją potwierdza.
+Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
+rozliczeniowej (ROZ) wiersz niesie resztę po zaliczkach (art. 106f ust. 3 ustawy o VAT). Przy kilku stawkach
+kwota dzieli się proporcją netto pozycji w walucie faktury, reszta groszowa idzie do ostatniej stawki, a VAT
+liczy się raz na stawkę, do K_15-K_20. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
+K_19 = 600,00, K_20 = 138,00.
 
 WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):
 

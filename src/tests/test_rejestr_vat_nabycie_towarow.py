@@ -10,6 +10,7 @@ sprawdza), NIP testowy z conftest.
 
 from __future__ import annotations
 
+import shutil
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -485,6 +486,144 @@ def test_stawka_podana_dwa_razy_albo_wcale_odmawia(cfg_i_baza):
         )
     assert oba.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+
+
+def _ustaw_wiersz_k22(conn, faktura: int, kwota: str) -> None:
+    """Wiersz faktury rozliczeniowej (ROZ) niesie resztę po zaliczkach. Rejestr liczy ją z XML faktury; tu wpisuję
+    tę samą liczbę wprost, żeby test sprawdzał, co program robi z wierszem."""
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET k_22 = ? WHERE faktura_sprzedazy_id = ?", (kwota, faktura))
+    conn.commit()
+
+
+def test_roz_eksport_liczy_reszte_po_zaliczce_nie_cala_pozycje(cfg_i_baza):
+    # Eksport 1000 zł (jedna pozycja 0 EX), zaliczka 400 zł na stawce 0 (K_13), rozliczenie na resztę 600 zł.
+    # Wiersz rejestru ma K_22 = 600 zł. Dostawa bez dowodu idzie ze stawką 23 %: 600 x 23 % = 138 zł (K_19, K_20).
+    # Przed poprawką liczyła pełne 1000 zł: K_19 = 1000, K_20 = 230 (art. 106f ust. 3 ustawy o VAT).
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 5, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "1000.00"),))
+    _ustaw_wiersz_k22(conn, faktura, "600.00")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    dane = jpk_dane.zbierz(conn, "2026-10")
+    assert (dane.k_19, dane.k_20) == (Decimal("600.00"), Decimal("138.00"))
+
+
+def test_roz_dwie_stawki_dziela_reszte_proporcja_netto_grosz_w_ostatniej(cfg_i_baza):
+    # Dwie pozycje 0 EX: 100 zł na stawce 5 % i 200 zł na 23 %. Wiersz ROZ niesie resztę 100 zł.
+    # Podstawa 5 %: 100 x 100/300 = 33,33 zł (33,333... zaokrąglone w dół). Reszta 66,67 zł idzie na 23 %.
+    # VAT 5 %: 33,33 x 5 % = 1,6665 zł -> 1,67 zł. VAT 23 %: 66,67 x 23 % = 15,3341 zł -> 15,33 zł.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn,
+        6,
+        data="2026-09-15",
+        nabywca_nip="123456789",
+        kod="US",
+        pozycje=(("0 EX", "100.00"), ("0 EX", "200.00")),
+    )
+    _ustaw_wiersz_k22(conn, faktura, "100.00")
+    poz = _pozycje_id(conn, faktura)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"})
+    dane = jpk_dane.zbierz(conn, "2026-10")
+    assert (dane.k_15, dane.k_16) == (Decimal("33.33"), Decimal("1.67"))
+    assert (dane.k_19, dane.k_20) == (Decimal("66.67"), Decimal("15.33"))
+
+
+def test_lista_pozycji_wywozu_podaje_id_nazwe_i_netto_i_stan_stawki(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn,
+        7,
+        data="2026-09-15",
+        nabywca_nip="123456789",
+        kod="US",
+        pozycje=(("0 EX", "1000.00"), ("0 EX", "500.00")),
+    )
+    poz = _pozycje_id(conn, faktura)
+    tekst = nabycie.opis_pozycji_wywozu(conn, faktura)
+    assert f"id={poz[0]} | Dostawa | netto 1000.00 PLN | brak stawki" in tekst
+    assert f"id={poz[1]} | Dostawa | netto 500.00 PLN | brak stawki" in tekst
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"})
+    tekst = nabycie.opis_pozycji_wywozu(conn, faktura)
+    assert f"id={poz[0]} | Dostawa | netto 1000.00 PLN | stawka 5 %" in tekst
+    assert f"id={poz[1]} | Dostawa | netto 500.00 PLN | stawka 23 %" in tekst
+    assert "brak stawki" not in tekst
+
+
+def test_lista_pozycji_dla_faktury_bez_dostawy_odmawia(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 8, data="2026-09-15", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.opis_pozycji_wywozu(conn, faktura)
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_faktura"
+
+
+def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_baza):
+    # Stan po migracji 0285: stara jedna stawka 23 przeszła na dwie pozycje 0 EX z flagą do potwierdzenia.
+    # Dopóki właściciel jej nie potwierdzi, dostawa nie wchodzi do JPK i stoi w skrzynce. Dostawa 2 x 1000 zł
+    # na 23 %: po potwierdzeniu K_19 = 2000 zł, K_20 = 460 zł.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn,
+        9,
+        data="2026-09-15",
+        nabywca_nip="123456789",
+        kod="US",
+        pozycje=(("0 EX", "1000.00"), ("0 EX", "1000.00")),
+    )
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+
+    dane = jpk_dane.zbierz(conn, "2026-10")
+    assert dane.k_19 == Decimal("0")
+    assert len(dane.odmowy_pozycji) == 1
+    assert "nie potwierdzisz" in dane.odmowy_pozycji[0]
+    oczekuje = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
+    assert [p.termin for p in oczekuje] == [date(2026, 11, 25)]
+    assert "--stawka 23" in oczekuje[0].naprawa
+
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    dane = jpk_dane.zbierz(conn, "2026-10")
+    assert (dane.k_19, dane.k_20) == (Decimal("2000.00"), Decimal("460.00"))
+    assert dane.odmowy_pozycji == ()
+    assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
+
+
+def _bez_migracji_od_0285(_katalog, nazwy):
+    return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= 285]
+
+
+def test_migracja_0285_flaga_potwierdzenia_tylko_dla_faktury_z_kilkoma_pozycjami(tmp_path):
+    # Baza sprzed 0285: stara stawka z 0146 jest jedna na fakturę. Faktura A ma dwie pozycje wywozu, więc obie
+    # dostają stawkę 23 z flagą do potwierdzenia. Faktura B ma jedną pozycję, więc dostaje stawkę 8 bez flagi.
+    katalog = tmp_path / "migracje"
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_bez_migracji_od_0285)
+    conn = db.polacz(tmp_path / "stara.db")
+    try:
+        db.migruj(conn, katalog)
+        oznacz_podmiot(conn)
+        faktura_a = _faktura(
+            conn,
+            1,
+            data="2026-09-15",
+            nabywca_nip="123456789",
+            kod="US",
+            pozycje=(("0 EX", "1000.00"), ("0 EX", "1000.00")),
+        )
+        faktura_b = _faktura(conn, 2, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "500.00"),))
+        conn.execute("INSERT INTO stawka_krajowa_wywozu (faktura_sprzedazy_id, stawka_vat) VALUES (?, '23')", (faktura_a,))
+        conn.execute("INSERT INTO stawka_krajowa_wywozu (faktura_sprzedazy_id, stawka_vat) VALUES (?, '8')", (faktura_b,))
+        conn.commit()
+
+        db.migruj(conn)
+
+        wiersze = conn.execute(
+            "SELECT p.faktura_id, s.stawka_vat, s.do_potwierdzenia FROM stawka_krajowa_pozycji s "
+            "JOIN pozycja_faktury_sprzedazy p ON p.id = s.pozycja_faktury_id ORDER BY p.id"
+        ).fetchall()
+        assert [tuple(w) for w in wiersze] == [(faktura_a, "23", 1), (faktura_a, "23", 1), (faktura_b, "8", 0)]
+    finally:
+        conn.close()
 
 
 def test_parsuj_stawki_pozycji_przyjmuje_separatory_i_odmawia_zlego_zapisu():

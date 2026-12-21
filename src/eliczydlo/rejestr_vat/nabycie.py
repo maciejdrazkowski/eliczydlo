@@ -34,7 +34,7 @@ from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT, przelicz_na_pln
+from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import obowiazek_wdt, okres_miesieczny
@@ -592,24 +592,28 @@ def wywoz_do_okresu(
                 wiersze.append((w, {kolumna: Decimal(w[kolumna])}))
                 continue
             pozycje = _pozycje_wywozu(conn, w["faktura_sprzedazy_id"], rodzaj)
-            bez_stawki = [poz.id for poz in pozycje if poz.stawka_krajowa is None]
-            if bez_stawki:
+            bez_stawki = [poz for poz in pozycje if poz.stawka_krajowa is None]
+            do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
+            if bez_stawki or do_potwierdzenia:
                 odmowy.append(
-                    f"{_zdanie_brak_stawki(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki)} "
+                    f"{_zdanie_stawki(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki, do_potwierdzenia)} "
                     f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
                 )
                 continue
-            kurs = None if w["kurs_faktury"] is None else Decimal(w["kurs_faktury"])
-            wiersze.append((w, _kwoty_krajowe(pozycje, kurs)))
+            wiersze.append((w, _kwoty_krajowe(pozycje, Decimal(w[kolumna]))))
     return tuple(wiersze), tuple(odmowy)
 
 
 class _PozycjaWywozu(NamedTuple):
     id: int
     nazwa: str
+    #: Wartość netto w walucie faktury, tak jak na pozycji.
     netto: Decimal
+    waluta: str
     #: Stawka krajowa wpisana na pozycji, albo None, gdy jeszcze nie wpisano.
     stawka_krajowa: str | None
+    #: Stawka przeniesiona z jednej stawki faktury na kilka pozycji wywozu (migracja 0285), jeszcze niepotwierdzona.
+    do_potwierdzenia: bool
 
 
 #: Komenda, którą program podaje przy braku stawki krajowej; `{faktura}` to id faktury sprzedaży.
@@ -619,14 +623,36 @@ _KOMENDA_STAWKI = (
 )
 
 
+def rodzaj_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> RodzajDowodu:
+    """Czy faktura jest w rejestrze dostawą WDT (k_21) czy eksportem (k_22). Bez takiego wiersza odmowa."""
+    wiersz = conn.execute(
+        "SELECT k_21, k_22 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None or (wiersz[0] is None and wiersz[1] is None):
+        raise NieprawidloweDaneError(
+            f"Faktura id={faktura_sprzedazy_id} nie ma dostawy WDT ani eksportu w rejestrze VAT.",
+            kod="rejestr_vat.stawka_krajowa_faktura",
+        )
+    return "WDT" if wiersz[0] is not None else "EKS"
+
+
 def _pozycje_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int, rodzaj: str) -> list[_PozycjaWywozu]:
     """Pozycje faktury, które są dostawą ze stawką 0 % (`0 WDT` dla WDT, `0 EX` dla eksportu), z wpisaną
     stawką krajową. Tylko te pozycje dostają stawkę krajową; pozycje innych stawek w fakturze zostają."""
     return [
-        _PozycjaWywozu(id=r[0], nazwa=r[1], netto=Decimal(r[2]), stawka_krajowa=r[3])
+        _PozycjaWywozu(
+            id=r[0],
+            nazwa=r[1],
+            netto=Decimal(r[2]),
+            waluta=r[3],
+            stawka_krajowa=r[4],
+            do_potwierdzenia=bool(r[5]),
+        )
         for r in conn.execute(
-            "SELECT p.id, p.nazwa, p.wartosc_netto, s.stawka_vat "
+            "SELECT p.id, p.nazwa, p.wartosc_netto, f.waluta, s.stawka_vat, s.do_potwierdzenia "
             "FROM pozycja_faktury_sprzedazy p "
+            "JOIN faktura_sprzedazy f ON f.id = p.faktura_id "
             "LEFT JOIN stawka_krajowa_pozycji s ON s.pozycja_faktury_id = p.id "
             "WHERE p.faktura_id = ? AND p.stawka_vat = ? ORDER BY p.lp",
             (faktura_sprzedazy_id, _STAWKA_DOWODU[rodzaj]),
@@ -634,26 +660,104 @@ def _pozycje_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int, rodzaj:
     ]
 
 
-def _kwoty_krajowe(pozycje: list[_PozycjaWywozu], kurs: Decimal | None) -> dict[str, Decimal]:
-    """Podstawa i VAT ze stawką krajową. Każda pozycja liczy się osobno (VAT zaokrąglany na pozycji),
-    a kwoty sumują się per kolumna K. Faktura w walucie obcej przelicza pozycję kursem VAT z faktury."""
-    kwoty: dict[str, Decimal] = {}
+def _stan_stawki(poz: _PozycjaWywozu) -> str:
+    if poz.stawka_krajowa is None:
+        return "brak stawki"
+    if poz.do_potwierdzenia:
+        return f"stawka {poz.stawka_krajowa} % do potwierdzenia"
+    return f"stawka {poz.stawka_krajowa} %"
+
+
+def opis_pozycji_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str:
+    """Lista pozycji `0 WDT` albo `0 EX` faktury z id, nazwą, netto i stanem stawki: to samo w wierszu poleceń,
+    oknie i na stronie. Program nie wybiera stawki za użytkownika, więc lista tylko pokazuje, co wpisać."""
+    rodzaj = rodzaj_wywozu(conn, faktura_sprzedazy_id)
+    pozycje = _pozycje_wywozu(conn, faktura_sprzedazy_id, rodzaj)
+    if not pozycje:
+        raise NieprawidloweDaneError(
+            f"Faktura id={faktura_sprzedazy_id} nie ma pozycji {_STAWKA_DOWODU[rodzaj]}, do których wpisać stawkę.",
+            kod="rejestr_vat.stawka_krajowa_faktura",
+        )
+    wiersze = [
+        f"Pozycje {_STAWKA_DOWODU[rodzaj]} faktury id={faktura_sprzedazy_id} "
+        "(stawkę wpisz dla każdej pozycji albo jedną dla całej faktury):"
+    ]
+    wiersze.extend(
+        f"  id={poz.id} | {poz.nazwa} | netto {_zaokr(poz.netto)} {poz.waluta} | {_stan_stawki(poz)}"
+        for poz in pozycje
+    )
+    wiersze.append(
+        f"Wpisz: rejestr-vat stawka-krajowa --faktura {faktura_sprzedazy_id} --stawka 23|8|5 "
+        "albo --pozycja ID=23|8|5 dla każdej pozycji."
+    )
+    return "\n".join(wiersze)
+
+
+def _kwoty_krajowe(pozycje: list[_PozycjaWywozu], kwota_wiersza: Decimal) -> dict[str, Decimal]:
+    """Podstawa i VAT ze stawką krajową z kwoty wiersza rejestru (k_21 albo k_22, w złotych).
+
+    Wiersz już niesie kwotę do wykazania. Dla faktury rozliczeniowej (ROZ) to reszta po zaliczkach (art. 106f
+    ust. 3 ustawy o VAT), a nie pełna wartość pozycji. Kwotę rozdziela się na stawki proporcją netto pozycji
+    w walucie faktury; resztę groszową bierze ostatnia stawka. VAT liczy się raz na stawkę. Przy jednej stawce
+    podstawa to dokładnie kwota wiersza.
+    """
+    netto_na_stawke: dict[str, Decimal] = {}
     for poz in pozycje:
         assert poz.stawka_krajowa is not None
-        podstawa = _zaokr(poz.netto) if kurs is None else przelicz_na_pln(poz.netto, kurs)
-        kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[poz.stawka_krajowa]
-        podatek = _zaokr(podstawa * Decimal(poz.stawka_krajowa) / _STO)
-        kwoty[kol_podstawa] = kwoty.get(kol_podstawa, Decimal("0")) + podstawa
-        kwoty[kol_podatek] = kwoty.get(kol_podatek, Decimal("0")) + podatek
+        netto_na_stawke[poz.stawka_krajowa] = netto_na_stawke.get(poz.stawka_krajowa, Decimal("0")) + poz.netto
+    netto_razem = sum(netto_na_stawke.values(), Decimal("0"))
+    if netto_razem == 0 and kwota_wiersza != 0:
+        raise NieprawidloweDaneError(
+            f"Pozycje wywozu mają netto zero, a wiersz rejestru ma kwotę {kwota_wiersza}: nie wiadomo, na które "
+            "stawki ją rozdzielić.",
+            kod="rejestr_vat.wywoz_netto_zero",
+        )
+    kwoty: dict[str, Decimal] = {}
+    reszta = kwota_wiersza
+    stawki = list(netto_na_stawke)
+    for indeks, stawka in enumerate(stawki):
+        if indeks == len(stawki) - 1:
+            podstawa = reszta
+        else:
+            podstawa = _zaokr(kwota_wiersza * netto_na_stawke[stawka] / netto_razem) if netto_razem else Decimal("0")
+            reszta -= podstawa
+        kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
+        kwoty[kol_podstawa] = podstawa
+        kwoty[kol_podatek] = _zaokr(podstawa * Decimal(stawka) / _STO)
     return kwoty
 
 
-def _zdanie_brak_stawki(numer: str, rodzaj: str, okres: str, bez_stawki: list[int]) -> str:
-    ids = ", ".join(str(i) for i in bez_stawki)
+def _lista_pozycji(pozycje: list[_PozycjaWywozu]) -> str:
+    return "; ".join(f"id={p.id} ({p.nazwa}, netto {_zaokr(p.netto)} {p.waluta})" for p in pozycje)
+
+
+def _zdanie_brak_stawki(numer: str, rodzaj: str, okres: str, bez_stawki: list[_PozycjaWywozu]) -> str:
     return (
-        f"Faktura {numer} ({rodzaj}) idzie do JPK za {okres} ze stawką krajową, a stawki nie ma dla pozycji "
-        f"{ids}. Dostawa nie wchodzi do JPK, dopóki stawki nie wpiszesz."
+        f"Faktura {numer} ({rodzaj}) idzie do JPK za {okres} ze stawką krajową, a stawki nie ma dla pozycji: "
+        f"{_lista_pozycji(bez_stawki)}. Dostawa nie wchodzi do JPK, dopóki stawki nie wpiszesz."
     )
+
+
+def _zdanie_potwierdzenia(
+    numer: str, rodzaj: str, okres: str, do_potwierdzenia: list[_PozycjaWywozu]
+) -> str:
+    return (
+        f"Faktura {numer} ({rodzaj}) ma stawkę krajową przeniesioną z jednej stawki faktury na kilka pozycji: "
+        f"{_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do JPK za {okres}, dopóki jej nie potwierdzisz."
+    )
+
+
+def _zdanie_stawki(
+    numer: str,
+    rodzaj: str,
+    okres: str,
+    bez_stawki: list[_PozycjaWywozu],
+    do_potwierdzenia: list[_PozycjaWywozu],
+) -> str:
+    """Odmowa JPK dla dostawy, której stawka krajowa nie jest kompletna albo nie jest potwierdzona."""
+    if bez_stawki:
+        return _zdanie_brak_stawki(numer, rodzaj, okres, bez_stawki)
+    return _zdanie_potwierdzenia(numer, rodzaj, okres, do_potwierdzenia)
 
 
 @dataclass(frozen=True)
@@ -662,7 +766,8 @@ class BrakWywozu:
 
     faktura_sprzedazy_id: int
     #: 'brak_dowodu' (0 % jeszcze możliwe do terminu), 'korekta' (dowód po terminie),
-    #: 'brak_stawki' (JPK wykazuje ze stawką krajową, a stawki nie ma).
+    #: 'brak_stawki' (JPK wykazuje ze stawką krajową, a stawki nie ma), 'potwierdzenie_stawki' (stawka
+    #: przeniesiona przez migrację 0285 z jednej stawki faktury na kilka pozycji, jeszcze niepotwierdzona).
     rodzaj_pozycji: str
     termin: date | None
     komunikat: str
@@ -734,9 +839,13 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     f"korekta 0 % za {korekta} (wykonaj ręcznie)",
                 )
             )
-        bez_stawki = [poz.id for poz in _pozycje_wywozu(conn, fid, rodzaj) if poz.stawka_krajowa is None]
+        pozycje_stawki = _pozycje_wywozu(conn, fid, rodzaj)
+        bez_stawki = [poz for poz in pozycje_stawki if poz.stawka_krajowa is None]
+        do_potwierdzenia = [poz for poz in pozycje_stawki if poz.do_potwierdzenia]
         for wyk in wykazania_pozycji:
-            if not wyk.zerowa and bez_stawki:
+            if wyk.zerowa:
+                continue
+            if bez_stawki:
                 pozycje.append(
                     BrakWywozu(
                         fid,
@@ -744,6 +853,19 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         termin_deklaracji(wyk.okres),
                         _zdanie_brak_stawki(numer, rodzaj, wyk.okres, bez_stawki),
                         _KOMENDA_STAWKI.format(faktura=fid),
+                    )
+                )
+            elif do_potwierdzenia:
+                # Migracja 0285 przeniosła jedną stawkę na kilka pozycji; zapis skrótem `--stawka` zdejmuje flagę
+                # ze wszystkich pozycji faktury, więc to jedno polecenie potwierdza całą dostawę.
+                pozycje.append(
+                    BrakWywozu(
+                        fid,
+                        "potwierdzenie_stawki",
+                        termin_deklaracji(wyk.okres),
+                        _zdanie_potwierdzenia(numer, rodzaj, wyk.okres, do_potwierdzenia),
+                        f"rejestr-vat stawka-krajowa --faktura {fid} --stawka {do_potwierdzenia[0].stawka_krajowa} "
+                        "(potwierdza stawkę dla wszystkich pozycji faktury)",
                     )
                 )
     return tuple(pozycje)
@@ -773,16 +895,7 @@ def zapisz_stawke_krajowa(
             "Podaj jedno: stawkę dla całej faktury albo stawki każdej pozycji, nie oba naraz.",
             kod="rejestr_vat.stawka_krajowa_wejscie",
         )
-    wiersz = conn.execute(
-        "SELECT k_21, k_22 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
-        (faktura_sprzedazy_id,),
-    ).fetchone()
-    if wiersz is None or (wiersz[0] is None and wiersz[1] is None):
-        raise NieprawidloweDaneError(
-            f"Faktura id={faktura_sprzedazy_id} nie ma dostawy WDT ani eksportu w rejestrze VAT.",
-            kod="rejestr_vat.stawka_krajowa_faktura",
-        )
-    rodzaj = "WDT" if wiersz[0] is not None else "EKS"
+    rodzaj = rodzaj_wywozu(conn, faktura_sprzedazy_id)
     pozycje = _pozycje_wywozu(conn, faktura_sprzedazy_id, rodzaj)
     if not pozycje:
         raise NieprawidloweDaneError(
@@ -804,7 +917,7 @@ def zapisz_stawke_krajowa(
         if bez_stawki:
             # Art. 42 ust. 12 pkt 1 i 2 ustawy o VAT: stawka zależy od towaru, więc bez stawki dla każdej
             # pozycji dostawa nie wchodzi do JPK. Program nie wybiera stawki za część towarów.
-            lista = "; ".join(f"id={poz.id} ({poz.nazwa})" for poz in bez_stawki)
+            lista = _lista_pozycji(bez_stawki)
             raise NieprawidloweDaneError(
                 f"Pozycje bez stawki krajowej: {lista}. Faktura nie została zapisana: wpisz stawkę dla każdej "
                 "pozycji albo jedną dla całej faktury.",
@@ -815,7 +928,7 @@ def zapisz_stawke_krajowa(
         for poz_id, stawka in wybrane.items():
             conn.execute(
                 "INSERT INTO stawka_krajowa_pozycji (pozycja_faktury_id, stawka_vat) VALUES (?, ?) "
-                "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat",
+                "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat, do_potwierdzenia = 0",
                 (poz_id, stawka),
             )
 
