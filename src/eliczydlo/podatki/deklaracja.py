@@ -254,12 +254,48 @@ def sumy_wylaczone_ze_skladki(
     )
 
 
+def dochod_podstawy_skladki(
+    conn: sqlite3.Connection, miesiac: str, *, od_dzialalnosci: date | None = None
+) -> Decimal:
+    """Dochód ustalony ZA `miesiac` według art. 81 ust. 2c pkt 1-4 ustawy o świadczeniach
+    opieki zdrowotnej. Jedyna funkcja, która go liczy: z niej bierze podstawę składki miesiąca
+    następnego (`skladka_za_miesiac`), roczne rozliczenie składki (przez
+    `skladka_za_miesiac_wg_profilu`) i DRA.
+
+    Dochód jest narastający od początku roku kalendarzowego albo od rozpoczęcia działalności,
+    jeżeli przypada później. Pkt 3 to różnica przychodów i kosztów od początku okresu, pkt 2 i 4
+    odejmują składki społeczne z kartoteki za każdy miesiąc okresu, a pkt 4 odejmuje dochody
+    ustalone za miesiące poprzedzające. Miesiąc, którego wynik wychodzi ujemny, wnosi do sumy
+    dochodów 0: strata nie jest odejmowana drugi raz, bo już siedzi w sumie narastającej.
+    Przed rozpoczęciem działalności wynik to 0."""
+    poczatek = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    start = start_w_roku_docelowym(f"{poczatek.year:04d}-{poczatek.month:02d}", miesiac)
+    if start > miesiac:
+        return Decimal("0")
+    narastajaco = Decimal("0")
+    suma_dochodow = Decimal("0")
+    dochod = Decimal("0")
+    for m in _zakres_miesiecy(start, miesiac):
+        wylaczony_przychod, wylaczony_koszt = sumy_wylaczone_ze_skladki(conn, m)
+        skladki = podatki_skladki_spoleczne.odliczenie_miesiaca(conn, m).odliczenie_pit
+        narastajaco += obliczenia.dochod(
+            _suma_przychodu_miesiaca(conn, m) - wylaczony_przychod,
+            _suma_kosztow_miesiaca(conn, m) - wylaczony_koszt,
+            Decimal("0"),
+            Decimal("0"),
+            skladki,
+        )
+        dochod = max(Decimal("0"), narastajaco - suma_dochodow)
+        suma_dochodow += dochod
+    return dochod
+
+
 def _skladka_za_miesiac_ze_stawka(
     conn: sqlite3.Connection,
     miesiac: str,
     *,
-    skladki_spoleczne: Decimal,
     klucz_stawki: str,
+    od_dzialalnosci: date | None = None,
 ) -> tuple[str, Decimal, Decimal]:
     """Ciało wspólne `skladka_za_miesiac`/`skladka_za_miesiac_skala` — dwie
     formy opodatkowania liczą składkę zdrowotną tym samym wzorem (dochód
@@ -272,18 +308,8 @@ def _skladka_za_miesiac_ze_stawka(
     klucz odtworzyłby dokładnie ten tryb awarii, przed którym ten plik ma
     teraz chronić."""
     miesiac_podstawy = _miesiac_poprzedni(miesiac)
-    # Zbycie składników majątku wypada z podstawy składki, choć zostaje w
-    # dochodzie podatkowym — art. 81 ust. 2zd pkt 3, patrz
-    # `sumy_wylaczone_ze_skladki`.
-    wylaczony_przychod, wylaczony_koszt = sumy_wylaczone_ze_skladki(
-        conn, miesiac_podstawy
-    )
-    dochod_podstawy = obliczenia.dochod(
-        _suma_przychodu_miesiaca(conn, miesiac_podstawy) - wylaczony_przychod,
-        _suma_kosztow_miesiaca(conn, miesiac_podstawy) - wylaczony_koszt,
-        Decimal("0"),
-        Decimal("0"),
-        skladki_spoleczne,
+    dochod_podstawy = dochod_podstawy_skladki(
+        conn, miesiac_podstawy, od_dzialalnosci=od_dzialalnosci
     )
     pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
     skladka = obliczenia.skladka_zdrowotna_miesieczna(
@@ -300,7 +326,7 @@ def skladka_za_miesiac(
     conn: sqlite3.Connection,
     miesiac: str,
     *,
-    skladki_spoleczne: Decimal,
+    od_dzialalnosci: date | None = None,
 ) -> tuple[str, Decimal, Decimal]:
     """Składka zdrowotna należna ZA `miesiac` dla PODATKU LINIOWEGO
     (stawka 4,9% — `rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA`).
@@ -322,14 +348,14 @@ def skladka_za_miesiac(
     formie — to świadome, niezmienione od — zmieniło się tylko to,
     KTO ją woła bez pośrednika.
 
-    Podstawą jest dochód miesiąca bezpośrednio poprzedzającego (art. 81
-    ust. 2c), a stawka i minimum rozstrzygają się na dzień miesiąca, ZA
-    który składka jest należna — patrz docstring modułu."""
+    Podstawą jest dochód narastający ustalony za miesiąc bezpośrednio poprzedzający (art. 81
+    ust. 2c, patrz `dochod_podstawy_skladki`), a stawka i minimum rozstrzygają się na dzień
+    miesiąca, ZA który składka jest należna — patrz docstring modułu."""
     return _skladka_za_miesiac_ze_stawka(
         conn,
         miesiac,
-        skladki_spoleczne=skladki_spoleczne,
         klucz_stawki=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
+        od_dzialalnosci=od_dzialalnosci,
     )
 
 
@@ -337,7 +363,7 @@ def skladka_za_miesiac_skala(
     conn: sqlite3.Connection,
     miesiac: str,
     *,
-    skladki_spoleczne: Decimal,
+    od_dzialalnosci: date | None = None,
 ) -> tuple[str, Decimal, Decimal]:
     """Jak `skladka_za_miesiac`, ale stawką OGÓLNĄ 9%
     (`rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA`, art. 79 ust. 1
@@ -352,8 +378,8 @@ def skladka_za_miesiac_skala(
     return _skladka_za_miesiac_ze_stawka(
         conn,
         miesiac,
-        skladki_spoleczne=skladki_spoleczne,
         klucz_stawki=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+        od_dzialalnosci=od_dzialalnosci,
     )
 
 
@@ -470,11 +496,11 @@ def skladka_za_miesiac_wg_profilu(
         miesiac_podstawy, dochod_podstawy, skladka = miesiac, Decimal("0"), Decimal("0")
     elif forma == "skala":
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac_skala(
-            conn, miesiac, skladki_spoleczne=skladki_spoleczne
+            conn, miesiac, od_dzialalnosci=od_dzialalnosci
         )
     else:
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac(
-            conn, miesiac, skladki_spoleczne=skladki_spoleczne
+            conn, miesiac, od_dzialalnosci=od_dzialalnosci
         )
     stopa = rejestr_regul.wartosc(stopa_klucz, pierwszy_dzien)
     return SkladkaZaMiesiacWgProfilu(
@@ -740,11 +766,11 @@ def wylicz_narastajaco(
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = miesiac, Decimal("0"), Decimal("0")
         elif forma == "skala":
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac_skala(
-                conn, miesiac, skladki_spoleczne=skladki_spoleczne_miesiac
+                conn, miesiac, od_dzialalnosci=od_dzialalnosci
             )
         else:
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac(
-                conn, miesiac, skladki_spoleczne=skladki_spoleczne_miesiac
+                conn, miesiac, od_dzialalnosci=od_dzialalnosci
             )
 
         przychod_narastajaco += przychod

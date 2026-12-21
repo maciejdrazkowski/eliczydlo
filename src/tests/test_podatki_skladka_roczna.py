@@ -401,9 +401,7 @@ def test_skladki_miesieczne_uzywa_stawki_skala_gdy_profil_wskazuje_skale(
     assert sierpien.forma == "skala"
     assert sierpien.stopa == Decimal("0.09")
     # Kwota faktycznie inna niż dałoby 4,9% — nie tylko inna etykieta.
-    kwota_gdyby_liniowy = deklaracja.skladka_za_miesiac(
-        conn, "2026-08", skladki_spoleczne=Decimal("0")
-    )[2]
+    kwota_gdyby_liniowy = deklaracja.skladka_za_miesiac(conn, "2026-08")[2]
     assert sierpien.skladka != kwota_gdyby_liniowy
 
 

@@ -114,9 +114,7 @@ def test_zbycie_zapisuje_wylaczenie_z_podstawy_skladki(conn: sqlite3.Connection)
 def test_skladka_za_pazdziernik_nie_widzi_sprzedazy_srodka(conn: sqlite3.Connection):
     _srodek_ze_zbyciem(conn)
 
-    miesiac_podstawy, dochod_podstawy, skladka = deklaracja.skladka_za_miesiac(
-        conn, "2026-10", skladki_spoleczne=Decimal("0")
-    )
+    miesiac_podstawy, dochod_podstawy, skladka = deklaracja.skladka_za_miesiac(conn, "2026-10")
 
     # Ręcznie, gdyby wyłączenia NIE BYŁO: przychód września 120 000,00;
     # koszty września = odpis 100,00 + wartość niezamortyzowana 5 800,00 =
@@ -125,11 +123,12 @@ def test_skladka_za_pazdziernik_nie_widzi_sprzedazy_srodka(conn: sqlite3.Connect
     #
     # Z wyłączeniem (art. 81 ust. 2zd pkt 3): przychód 120 000,00 -
     # 120 000,00 = 0,00; koszty 5 900,00 - 5 800,00 = 100,00; dochód
-    # ujemny (-100,00), więc podstawa 0,00 -> obowiązuje minimum 432,54 zł.
+    # narastający ujemny (-100,00). Miesiąc ze stratą wnosi 0 do sumy
+    # dochodów, więc podstawa 0,00 -> obowiązuje minimum 432,54 zł.
     # Minus bierze się z odpisu września, który zostaje kosztem także po
     # wyłączeniu: wyłączeniu podlega wartość NIEZAMORTYZOWANA, nie odpis.
     assert miesiac_podstawy == "2026-09"
-    assert dochod_podstawy == Decimal("-100.00")
+    assert dochod_podstawy == Decimal("0")
     assert skladka == Decimal("432.54")
 
 def test_dochod_do_podatku_nadal_widzi_sprzedaz_srodka(conn: sqlite3.Connection):
@@ -345,9 +344,7 @@ def test_przychod_z_faktury_nie_jest_ksiegowany_drugi_raz(conn: sqlite3.Connecti
 
     # I tak samo jak przy sprzedaży bez faktury — składka października
     # nie widzi tej transakcji.
-    _, _, skladka = deklaracja.skladka_za_miesiac(
-        conn, "2026-10", skladki_spoleczne=Decimal("0")
-    )
+    _, _, skladka = deklaracja.skladka_za_miesiac(conn, "2026-10")
     assert skladka == Decimal("432.54")
 
 def _skladnik(conn: sqlite3.Connection, nazwa: str) -> int:

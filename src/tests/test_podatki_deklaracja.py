@@ -330,7 +330,9 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, dzien: int = 1
 
 def test_skladka_idzie_od_dochodu_miesiaca_poprzedniego(conn: sqlite3.Connection):
     """Art. 81 ust. 2c: podstawą składki za dany miesiąc jest dochód
-    miesiąca BEZPOŚREDNIO POPRZEDZAJĄCEGO.
+    narastający ustalony za miesiąc BEZPOŚREDNIO POPRZEDZAJĄCY.
+    Tu w każdym miesiącu przed wrześniem dochód wynosi 0, więc narastanie
+    niczego nie zmienia i test sprawdza sam przesunięcie o miesiąc.
 
     Kwoty dobrane tak, żeby obie reguły dawały różne liczby — przy dochodzie
     poniżej progu minimum (poniżej 8 827,35 zł) jedna i druga wychodzą na to
