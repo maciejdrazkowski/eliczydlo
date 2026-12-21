@@ -222,6 +222,7 @@ def test_trzy_osoby_sumy_dra_i_rca_jak_policzone_recznie(tmp_path, conn, konteks
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "885.57"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "156.00"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "3815.67"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:I/k:p1") == "3"  # sp. z o.o.: do 15. dnia, art. 47 ust. 1 pkt 3
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "3"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p3") == "1.67"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p6") == NAZWA
@@ -520,6 +521,7 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p8") == "JAN"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p9") == "1975-03-15"
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:II/k:p6", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:I/k:p1") == "6"  # JDG: do 20. dnia, art. 47 ust. 1 pkt 4
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "4876.67"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "285.47"
@@ -1320,6 +1322,7 @@ def test_v05_obejmuje_zasilki_wypadkowe_v03():
         producent="Test",
         symbol="TEST",
         wersja="0",
+        termin_przesylania="6",
         zasilki_z_ubezpieczenia_chorobowego=Decimal("345.16"),
         wynagrodzenie_od_zasilkow=Decimal("0.00"),
         zasilki_wypadkowe=Decimal("431.45"),
@@ -1343,6 +1346,7 @@ def test_zasilki_wieksze_niz_skladki_odmawiaja_bez_zwrotu_z_zus():
         producent="Test",
         symbol="TEST",
         wersja="0",
+        termin_przesylania="6",
         zasilki_z_ubezpieczenia_chorobowego=Decimal("100.00"),
         wynagrodzenie_od_zasilkow=Decimal("0.10"),
     )
@@ -1393,6 +1397,7 @@ def _dane_jdg_kwiecien(roczna: kedu_platnika.RocznaSkladkaWlasciciela | None) ->
         producent="Test",
         symbol="TEST",
         wersja="0",
+        termin_przesylania="6",
         zasilki_z_ubezpieczenia_chorobowego=Decimal("0.00"),
         wynagrodzenie_od_zasilkow=Decimal("0.00"),
     )

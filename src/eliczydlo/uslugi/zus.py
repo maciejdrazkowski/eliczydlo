@@ -112,6 +112,14 @@ def regula_dra_terminu(cfg: Konfiguracja) -> tuple[str, str]:
     return terminarz_model.REGULA_DRA
 
 
+def termin_przesylania(cfg: Konfiguracja) -> str:
+    """I.p1 DRA: 3 (do 15. dnia) dla płatnika z osobowością prawną, 6 (do 20. dnia) dla pozostałych.
+    Ta sama reguła co `regula_dra_terminu`, bo dzień terminu i kod I.p1 to jedna informacja."""
+    if regula_dra_terminu(cfg) == terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ:
+        return kedu.TERMIN_DO_15
+    return kedu.TERMIN_DO_20
+
+
 def termin_dra(cfg: Konfiguracja, okres: str) -> date:
     """Termin DRA za `okres` z reguły formy prawnej (art. 47 ust. 1 u.s.u.s.), po
     przesunięciu na dzień roboczy, tak jak w `terminarz`. Jedno miejsce: krok 6,
@@ -542,6 +550,7 @@ def _zbuduj_dra(
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
+        termin_przesylania=termin_przesylania(cfg),
         roczna=roczna,
         przychod_roku=przychod_roku,
         numer=numer,
@@ -1290,6 +1299,7 @@ def _dane_platnika(
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
+        termin_przesylania=termin_przesylania(cfg),
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,

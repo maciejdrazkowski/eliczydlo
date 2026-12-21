@@ -61,9 +61,18 @@ PLIK_XSD = "kedu_5_7.xsd"
 PRZESTRZEN_NAZW = "http://www.zus.pl/2026/KEDU_5_7"
 #: EWD 2.27, Tabela 1: „Dla bieżącej wersji KEDU przyjmuje stałą wartość 1”.
 WERSJA_SCHEMATU = "1"
-#: Termin przesyłania deklaracji (I.p1, pole słownikowe). Wartość z
-#: wydruku wzorcowego e-Płatnika i z `DRA.xml` ZUS.
-TERMIN_PRZESYLANIA = "6"
+#: Termin przesyłania deklaracji (I.p1, pole słownikowe; poradnik ZUS DRA, sekcja I): 3 to do 15. dnia
+#: następnego miesiąca (płatnik z osobowością prawną, art. 47 ust. 1 pkt 3 u.s.u.s.), 6 to do 20. dnia
+#: (pozostali płatnicy, pkt 4). Kod wybiera wołający z formy prawnej podmiotu.
+TERMIN_DO_15 = "3"
+TERMIN_DO_20 = "6"
+
+
+def sprawdz_termin_przesylania(termin: str) -> None:
+    if termin not in (TERMIN_DO_15, TERMIN_DO_20):
+        raise NieprawidloweDaneError(
+            f"Termin przesyłania {termin!r} nie jest kodem I.p1 (3 albo 6).", kod="zus.dra_kedu"
+        )
 #: Kod 05 10 (składki standardowe). Przy zbiegu tytułów z działalności
 #: idzie tylko zdrowotna; bez zbiegu składki społeczne są pełne.
 KOD_UBEZPIECZENIA_ZDROWOTNE = "0510"
@@ -197,6 +206,8 @@ class DaneDRA:
     producent: str
     symbol: str
     wersja: str
+    #: I.p1 (`TERMIN_DO_15` albo `TERMIN_DO_20`), wybierany z formy prawnej podmiotu.
+    termin_przesylania: str
     #: Składki społeczne z działalności (kod 05 70); dla 05 10 i 05 40
     #: wszystkie zerowe. Kwoty NALEŻNE za `okres` — blok IV DRA to
     #: „zestawienie należnych składek”. Przedsiębiorca finansuje własne
@@ -392,6 +403,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     `dane.dra_cz2` jest podane, z blokiem ZUSDRA2 (DRA cz. II, numer 02) w tym samym pliku.
     Zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8). Deterministyczny: te same
     dane dają te same bajty."""
+    sprawdz_termin_przesylania(dane.termin_przesylania)
     if not 1 <= dane.numer <= 99:
         raise NieprawidloweDaneError(
             f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
@@ -506,7 +518,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     dra = el(root, "ZUSDRA", id_dokumentu="1")
 
     blok_i = el(dra, "I")
-    el(blok_i, "p1", TERMIN_PRZESYLANIA)
+    el(blok_i, "p1", dane.termin_przesylania)
     identyfikator = el(blok_i, "p2")
     el(identyfikator, "p1", f"{dane.numer:02d}")
     el(identyfikator, "p2", dane.okres)

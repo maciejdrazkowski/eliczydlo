@@ -74,11 +74,11 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.zus.kedu import (
     PLIK_XSD,
     PRZESTRZEN_NAZW,
-    TERMIN_PRZESYLANIA,
     WERSJA_SCHEMATU,
     DaneDraCz2,
     RocznaSkladkaWlasciciela,
     _kwota,
+    sprawdz_termin_przesylania,
     zapisz_blok_cz2,
     zapisz_blok_rocznego,
 )
@@ -192,6 +192,8 @@ class DaneDraRca:
     producent: str
     symbol: str
     wersja: str
+    #: I.p1 (`TERMIN_DO_15` albo `TERMIN_DO_20`), wybierany z formy prawnej płatnika.
+    termin_przesylania: str
     #: DRA V.01: zasiłki chorobowe wypłacone przez płatnika za miesiąc należności (suma kwot ZUSRSA).
     zasilki_z_ubezpieczenia_chorobowego: Decimal
     #: DRA V.02: wynagrodzenie płatnika od tych zasiłków (`place.zasilki`); 0 bez zasiłków.
@@ -320,6 +322,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             kod="zus.dra_rca_cz2_bez_rca",
         )
 
+    sprawdz_termin_przesylania(dane.termin_przesylania)
     ub_em = _suma(o.emerytalne_ub for o in dane.osoby)
     ub_re = _suma(o.rentowe_ub for o in dane.osoby)
     ub_ch = _suma(o.chorobowe_ub for o in dane.osoby)
@@ -367,7 +370,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
 
     dra = el(root, "ZUSDRA", id_dokumentu="1")
     blok_i = el(dra, "I")
-    el(blok_i, "p1", TERMIN_PRZESYLANIA)
+    el(blok_i, "p1", dane.termin_przesylania)
     identyfikator = el(blok_i, "p2")
     el(identyfikator, "p1", "01")
     el(identyfikator, "p2", dane.okres)

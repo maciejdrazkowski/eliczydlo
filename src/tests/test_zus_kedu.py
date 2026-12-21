@@ -708,6 +708,7 @@ def _dane_dra(**zmiany) -> kedu.DaneDRA:
         producent="p",
         symbol="s",
         wersja="1",
+        termin_przesylania="6",
     )
     pola.update(zmiany)
     return kedu.DaneDRA(**pola)
