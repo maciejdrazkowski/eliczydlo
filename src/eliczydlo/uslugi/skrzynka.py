@@ -3471,12 +3471,15 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     # Informacja kwartalna za kwartał roku poprzedniego (IV kwartał wypada w styczniu) i za kwartały bieżącego
     # roku. Pokazuje się od końca kwartału do końca roku jej terminu, także gdy Skrzynka liczona jest za rok
     # kwartału (IV kwartał 2026 ma termin 1.02.2027 i w styczniu 2027 jest dalej do złożenia). Po terminie
-    # zostaje jako przeterminowana, do końca roku terminu.
+    # zostaje jako przeterminowana, do końca roku terminu. Informacja złożona i odnotowana przez człowieka
+    # (`sme zlozenie`) znika ze Skrzynki.
     for rok_kwartalu in (rok - 1, rok):
         for kwartal in (1, 2, 3, 4):
             koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)[1]
             termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
             if koniec < zw.od or koniec >= dzisiaj or termin_kw.year < rok:
+                continue
+            if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
                 continue
             przeterminowana = termin_kw < dzisiaj
             pozycje.append(

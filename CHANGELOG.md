@@ -148,6 +148,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Złożenie informacji kwartalnej SME odnotowujesz jednym poleceniem `sme zlozenie --rok --kwartal --data`, w oknie i na stronie (migracja 0288). Pozycja kwartału znika ze Skrzynki, a drugi wpis za ten sam kwartał program odmawia. Program nie wysyła informacji, wpis to oświadczenie człowieka.
 - Informacja kwartalna SME na stronie: drugie pobranie innego kwartału bez odświeżenia strony oddaje plik tego kwartału. Wcześniej dostawało plik pierwszego pobrania. Po pobraniu strona dostaje nowy token operacji.
 - Skrzynka SME liczona za 2026 r. pokazuje w styczniu 2027 r. informację kwartalną za IV kwartał 2026 r. (termin 1.02.2027). Wcześniej filtr po roku terminu ją chował.
 - Zwolnienie SME w 2026 r. nie wywraca już skrzynki: obrót UE roku poprzedniego jest porównywany z limitem roku bieżącego, tak jak przy odmowie faktury. Limit SME i termin 15 dni roboczych są w rejestrze reguł od 1.01.2025 (art. 10 ustawy z 8.11.2024, Dz.U. 2024 poz. 1721), więc faktury, skrzynka, strona, okno i `sme pokaz --rok 2025` liczą rok 2025 z limitem 100 000 euro. Przekroczenie z grudnia 2025 r. pokazuje się w skrzynce za 2026 r. z terminem 15 dni roboczych.

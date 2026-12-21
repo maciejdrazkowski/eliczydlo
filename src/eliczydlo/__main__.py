@@ -10237,6 +10237,20 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
             )
             print(f"Zapisano kurs euro EBC {args.kurs} na rok {args.rok} (dzień kursu {args.dzien}).")
             return 0
+        if args.sme_polecenie == "zlozenie":
+            polecenia.zapisz_zlozenie_informacji_sme(
+                cfg,
+                conn,
+                rok=args.rok,
+                kwartal=args.kwartal,
+                data_tekst=args.data,
+                kontekst=_kontekst(cfg, f"sme zlozenie {args.rok} {args.kwartal}"),
+            )
+            print(
+                f"Odnotowano złożenie informacji kwartalnej za {args.kwartal}. kwartał {args.rok} r. "
+                f"z dnia {args.data}."
+            )
+            return 0
         sciezka = polecenia.wydruk_informacji_sme(
             cfg,
             conn,
@@ -16309,6 +16323,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     sme_informacja_parser.add_argument("--rok", required=True, type=int)
     sme_informacja_parser.add_argument("--kwartal", required=True, type=int, choices=[1, 2, 3, 4])
+    sme_zlozenie_parser = sme_sub.add_parser(
+        "zlozenie", help="odnotuj złożenie informacji kwartalnej w e-Urzędzie Skarbowym (rok, kwartał, dzień)"
+    )
+    sme_zlozenie_parser.add_argument("--rok", required=True, type=int)
+    sme_zlozenie_parser.add_argument("--kwartal", required=True, type=int, choices=[1, 2, 3, 4])
+    sme_zlozenie_parser.add_argument("--data", required=True, help="dzień złożenia, RRRR-MM-DD")
 
     faktury_parser = subparsers.add_parser("faktury", help="faktury sprzedaży, FA(3), wysyłka KSeF")
     faktury_sub = faktury_parser.add_subparsers(dest="faktury_polecenie")

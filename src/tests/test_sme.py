@@ -506,6 +506,73 @@ def test_skrzynka_2026_pokazuje_przekroczenie_z_grudnia_2025(cfg, conn):
     assert przekroczenia[0].waga == "Wysoki"
 
 
+# --- złożenie informacji kwartalnej: wpis człowieka, odmowy i zniknięcie ze Skrzynki ------------------
+
+
+def test_zlozenie_informacji_zapisuje_wiersz_i_dziennik(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+
+    uslugi_sme.zapisz_zlozenie_informacji(
+        conn, rok=2026, kwartal=1, data_zlozenia=date(2026, 5, 4), kontekst=kontekst_testowy("test sme")
+    )
+
+    assert uslugi_sme.informacja_zlozona(conn, rok=2026, kwartal=1) == date(2026, 5, 4)
+    assert conn.execute("SELECT rok, kwartal, data_zlozenia FROM sme_informacja_zlozona").fetchall() == [
+        (2026, 1, "2026-05-04")
+    ]
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'sme_informacja_zlozona_zapisana'"
+    ).fetchone()[0] == 1
+
+
+def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="składa się po jego końcu \\(30.06.2026\\)"):
+        uslugi_sme.zapisz_zlozenie_informacji(
+            conn, rok=2026, kwartal=2, data_zlozenia=date(2026, 6, 29), kontekst=kontekst_testowy("test sme")
+        )
+    assert uslugi_sme.informacja_zlozona(conn, rok=2026, kwartal=2) is None
+
+
+def test_drugie_zlozenie_tego_samego_kwartalu_odmawia(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    uslugi_sme.zapisz_zlozenie_informacji(
+        conn, rok=2026, kwartal=1, data_zlozenia=date(2026, 5, 4), kontekst=kontekst_testowy("test sme")
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="już odnotowane z dnia 04.05.2026"):
+        uslugi_sme.zapisz_zlozenie_informacji(
+            conn, rok=2026, kwartal=1, data_zlozenia=date(2026, 5, 5), kontekst=kontekst_testowy("test sme")
+        )
+    assert uslugi_sme.informacja_zlozona(conn, rok=2026, kwartal=1) == date(2026, 5, 4)
+
+
+def test_zlozenie_bez_numeru_ex_i_zly_kwartal_odmawiaja(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="Brak numeru EX"):
+        uslugi_sme.zapisz_zlozenie_informacji(
+            conn, rok=2026, kwartal=1, data_zlozenia=date(2026, 5, 4), kontekst=kontekst_testowy("test sme")
+        )
+
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    with pytest.raises(NieprawidloweDaneError, match="Kwartał 5 nie istnieje"):
+        uslugi_sme.zapisz_zlozenie_informacji(
+            conn, rok=2026, kwartal=5, data_zlozenia=date(2026, 5, 4), kontekst=kontekst_testowy("test sme")
+        )
+
+
+def test_zlozona_informacja_znika_ze_skrzynki(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    przed = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 6, 1))
+    assert [p.identyfikator for p in przed] == ["sme-informacja:2026-K1"]
+
+    uslugi_sme.zapisz_zlozenie_informacji(
+        conn, rok=2026, kwartal=1, data_zlozenia=date(2026, 5, 4), kontekst=kontekst_testowy("test sme")
+    )
+
+    assert uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 6, 1)) == ()
+
+
 # --- skrzynka: informacje kwartalne na przełomie roku i po terminie ---------------------------
 
 

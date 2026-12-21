@@ -52,6 +52,7 @@ __all__ = [
     "Zwolnienie",
     "granice_kwartalu",
     "informacja_kwartalna",
+    "informacja_zlozona",
     "kurs_euro",
     "kurs_wpis",
     "kurs_z_tekstu",
@@ -65,6 +66,7 @@ __all__ = [
     "termin_przekroczenia",
     "zapisz_kurs_euro",
     "zapisz_wydruk_informacji",
+    "zapisz_zlozenie_informacji",
     "zapisz_zwolnienie",
     "zastosuj_zwolnienie",
     "zwolnienie",
@@ -330,6 +332,58 @@ def zapisz_kurs_euro(
                     "zrodlo": zrodlo.strip(),
                 },
             )
+
+def informacja_zlozona(conn: sqlite3.Connection, *, rok: int, kwartal: int) -> date | None:
+    """Dzień złożenia informacji kwartalnej roku i kwartału wpisany przez człowieka, albo `None`."""
+    wiersz = conn.execute(
+        "SELECT data_zlozenia FROM sme_informacja_zlozona WHERE rok = ? AND kwartal = ?", (rok, kwartal)
+    ).fetchone()
+    return None if wiersz is None else date.fromisoformat(wiersz[0])
+
+
+def zapisz_zlozenie_informacji(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+    data_zlozenia: date,
+    kontekst: Kontekst,
+) -> None:
+    """Odnotowuje, że informację kwartalną za `kwartal` roku `rok` złożono w e-Urzędzie Skarbowym dnia
+    `data_zlozenia`. Program jej nie wysyła, więc wpis jest oświadczeniem człowieka. Pozycja kwartału znika
+    ze Skrzynki. Informacja składa się po końcu kwartału, a wpisu jednego kwartału nie zmienia się."""
+    if kwartal not in (1, 2, 3, 4):
+        raise NieprawidloweDaneError(f"Kwartał {kwartal} nie istnieje: podaj 1, 2, 3 albo 4.")
+    if zwolnienie(conn) is None:
+        raise NieprawidloweDaneError(
+            "Brak numeru EX: informacja kwartalna dotyczy podatnika z numerem SME. CO ZROBIĆ: "
+            "wpisz numer EX poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`."
+        )
+    koniec = granice_kwartalu(rok, kwartal)[1]
+    if data_zlozenia < koniec:
+        raise NieprawidloweDaneError(
+            f"Informację za {kwartal}. kwartał {rok} r. składa się po jego końcu ({koniec.strftime('%d.%m.%Y')}), "
+            f"a podano {data_zlozenia.strftime('%d.%m.%Y')}."
+        )
+    zlozona = informacja_zlozona(conn, rok=rok, kwartal=kwartal)
+    if zlozona is not None:
+        raise NieprawidloweDaneError(
+            f"Złożenie informacji za {kwartal}. kwartał {rok} r. jest już odnotowane z dnia "
+            f"{zlozona.strftime('%d.%m.%Y')}. Program nie zmienia tego wpisu."
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO sme_informacja_zlozona (rok, kwartal, data_zlozenia) VALUES (?, ?, ?)",
+                (rok, kwartal, data_zlozenia.isoformat()),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="sme_informacja_zlozona_zapisana",
+                encja="sme_informacja_zlozona",
+                dane_po={"rok": rok, "kwartal": kwartal, "data_zlozenia": data_zlozenia.isoformat()},
+            )
+
 
 def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int) -> Path:
     """Zapisuje do katalogu eksportu treść informacji kwartalnej (art. 113b ust. 15) i zwraca jej

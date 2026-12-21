@@ -69,6 +69,7 @@ def sme(request: Request) -> Response:
             "token_zwolnienie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_informacja": operacje.nowy_token(),
+            "token_zlozenie": operacje.nowy_token(),
         },
     )
 
@@ -132,6 +133,41 @@ def zapisz_kurs(
         EKRAN,
         operacja="sme_kurs",
         tytul="Zapis kursu euro EBC",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zlozenie")
+def zapisz_zlozenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    kwartal: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        rok_liczba = _rok(rok)
+        kwartal_wybrany = int(wybor_z(kwartal, (k for k, _ in KWARTALY), "kwartał"))
+        uzupelnij({"data złożenia": data})
+        polecenia.zapisz_zlozenie_informacji_sme(
+            kon.cfg,
+            kon.conn,
+            rok=rok_liczba,
+            kwartal=kwartal_wybrany,
+            data_tekst=data,
+            kontekst=kon.kontekst(f"strona: złożenie informacji SME {rok_liczba} kw{kwartal_wybrany}"),
+        )
+        return (
+            f"Odnotowano złożenie informacji za {kwartal_wybrany}. kwartał {rok_liczba} r. z dnia {data.strip()}."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_zlozenie",
+        tytul="Złożenie informacji kwartalnej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

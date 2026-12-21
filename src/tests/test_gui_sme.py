@@ -84,6 +84,15 @@ def _zwolnienia(sciezka_bazy) -> list[tuple]:
         conn.close()
 
 
+def _zlozenia(sciezka_bazy) -> list[tuple]:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT rok, kwartal, data_zlozenia FROM sme_informacja_zlozona").fetchall()
+        return [tuple(w) for w in wiersze]
+    finally:
+        conn.close()
+
+
 # --- adaptery wprost (ta sama droga co okno) ---
 
 
@@ -190,3 +199,21 @@ def test_informacja_kwartalna_zapisuje_plik_i_pokazuje_sciezke(qtbot, watek_jdg,
     assert plik.is_file()
     assert f"Numer identyfikacyjny EX: {NUMER_EX}" in plik.read_text(encoding="utf-8")
     assert str(plik) in ekran._etykieta_plik.text()
+
+
+def test_zlozenie_informacji_z_ekranu_zapisuje_wiersz(qtbot, watek_jdg, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_jdg
+    _zasiej_zwolnienie(cfg, sciezka_bazy)
+    ekran = EkranSme(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: NUMER_EX in ekran._etykieta_profil.text(), timeout=5000)
+
+    ekran._rok.setValue(2026)
+    ekran._kwartal.setCurrentIndex(0)  # I kwartał
+    monkeypatch.setattr(_FormularzDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_FormularzDialog, "wartosci", lambda self: {"data_tekst": "2026-05-04"})
+    monkeypatch.setattr(ekran_sme.QMessageBox, "information", lambda *_: None)
+    ekran._odnotuj_zlozenie()
+    qtbot.waitUntil(lambda: _zlozenia(sciezka_bazy) != [], timeout=5000)
+
+    assert _zlozenia(sciezka_bazy) == [(2026, 1, "2026-05-04")]

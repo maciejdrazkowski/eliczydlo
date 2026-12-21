@@ -169,6 +169,37 @@ def test_informacja_bez_numeru_ex_odmawia_bez_pliku(klient, konto, csrf_sesji, u
     assert not (ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt").exists()
 
 
+@pokrywa_mutacje("zapisz_zlozenie_informacji_sme")
+def test_zlozenie_informacji_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
+
+    assert odp.status_code == 200
+    assert "Odnotowano złożenie informacji za 1. kwartał 2026 r. z dnia 2026-05-04." in odp.text
+    zapis = wiersze(ustawienia, "SELECT rok, kwartal, data_zlozenia FROM sme_informacja_zlozona")
+    assert zapis == [(2026, 1, "2026-05-04")]
+    assert liczba_dziennika(ustawienia, "sme_informacja_zlozona_zapisana") == 1
+
+
+def test_zlozenie_drugi_raz_tym_samym_tokenem_nie_dopisuje_wiersza(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
+    drugi = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-05")
+
+    assert drugi.status_code == 200
+    assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(1,)]
+
+
+def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN + "z", rok="2026", kwartal="2", data="2026-06-29")
+
+    assert "składa się po jego końcu" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(0,)]
+
+
 def test_formularz_faktury_ma_pole_sme_bez_wartosci_domyslnej(klient, konto, csrf_sesji):
     strona = klient.get("/faktury-sprzedaz/nowa")
     assert strona.status_code == 200

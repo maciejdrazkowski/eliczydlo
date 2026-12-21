@@ -79,4 +79,14 @@
     <button type="submit">Pobierz informację kwartalną</button>
   </form>
 </section>
+
+<section aria-labelledby="naglowek-zlozenie">
+  <div class="karta-naglowek"><h2 id="naglowek-zlozenie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Złożenie informacji kwartalnej</h2></div>
+  <p class="przytlumiony">Program nie wysyła informacji. Gdy złożysz ją w e-Urzędzie Skarbowym, zapisz dzień złożenia: pozycja kwartału znika ze Skrzynki.</p>
+  {% call formularz("/sme/zlozenie", "wynik-zlozenie", token_zlozenie, "Odnotuj złożenie") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=6, pusta="— wybierz —") }}
+    {{ pole("data", "Dzień złożenia", typ="date") }}
+  {% endcall %}
+</section>
 {% endblock %}

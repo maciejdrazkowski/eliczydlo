@@ -10610,6 +10610,26 @@ def wydruk_informacji_sme(
     return str(uslugi_sme.zapisz_wydruk_informacji(cfg, conn, rok=rok, kwartal=kwartal))
 
 
+def zapisz_zlozenie_informacji_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+    data_tekst: str,
+    kontekst: Kontekst,
+) -> None:
+    """Odnotowuje złożenie informacji kwartalnej SME (rok, kwartał i dzień złożenia RRRR-MM-DD). Okno, strona
+    i CLI wołają tę funkcję; po zapisie pozycja kwartału znika ze Skrzynki."""
+    uslugi_sme.zapisz_zlozenie_informacji(
+        conn,
+        rok=rok,
+        kwartal=kwartal,
+        data_zlozenia=_data_sme(data_tekst, "data złożenia"),
+        kontekst=kontekst,
+    )
+
+
 def wystaw_fakture_rr(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

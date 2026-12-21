@@ -418,6 +418,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_zwolnienie_sme": Wpis("sme", "5"),
     "zapisz_kurs_euro_sme": Wpis("sme", "5"),
     "wydruk_informacji_sme": Wpis("sme", "5"),
+    "zapisz_zlozenie_informacji_sme": Wpis("sme", "5"),
 }
 
 
