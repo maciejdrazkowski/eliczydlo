@@ -622,6 +622,7 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
         obowiazuje_od=date(2026, 7, 13),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
         zakres_skladek=("emerytalne", "zdrowotne"),
     )
     podatki_ubezpieczenie.zapisz_ulge(
