@@ -379,6 +379,22 @@ def test_szablon_z_zla_stawka_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypat
     assert _dziennik(sciezka_bazy, "szablon_cykliczny_dodany") == [(0,)]
 
 
+@pytest.mark.parametrize("ilosc", ["0", "-1"])
+def test_szablon_z_zerowa_lub_ujemna_ilascia_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypatch, ilosc):
+    cfg, watek, sciezka_bazy = przygotuj()
+    dialog = dialogi_modul.SzablonyCykliczneDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+
+    odmowy = _przechwyc_odmowy(monkeypatch)
+    _formularz_zaakceptowany(monkeypatch, {**_WARTOSCI_SZABLONU, "pozycja_ilosc": ilosc})
+    dialog._dodaj()
+
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "Pozycja 1 szablonu: Ilość pozycji musi być dodatnia." in odmowy[0]
+    assert _zapytanie(sciezka_bazy, "SELECT count(*) FROM szablon_cykliczny") == [(0,)]
+
+
 def test_formularz_szablonu_wymaga_wyboru_tp_i_uslugi_budowlanej(qtbot, monkeypatch):
     dialog = FormularzZapisu("Dodaj szablon", dialogi_modul._POLA_SZABLONU_CYKLICZNEGO)
     qtbot.addWidget(dialog)

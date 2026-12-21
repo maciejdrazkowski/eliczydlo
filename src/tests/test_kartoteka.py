@@ -259,6 +259,22 @@ def test_szablon_pozycje_wymagaja_ksztaltu_formularza(conn):
     assert [w["cena_netto"] for w in szablon.pozycje] == ["3000.00", "150,00"]
 
 
+@pytest.mark.parametrize("ilosc", ["0", "-1", "-0,5"])
+def test_szablon_odmawia_ilosci_zero_i_ujemnej_z_numerem_pozycji(conn, ilosc):
+    """Ilość 0 albo ujemna to odmowa usługi z numerem wiersza; szablon nie trafia do bazy."""
+    z_bledna_ilascia = {**_wiersz(nazwa="Media", cena="150,00"), "ilosc": ilosc}
+    with pytest.raises(ValueError, match="Pozycja 2 szablonu: Ilość pozycji musi być dodatnia"):
+        _szablon(conn, pozycje=(_wiersz(), z_bledna_ilascia))
+    assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 0
+
+
+def test_szablon_przyjmuje_ilosc_ulamkowa_dodatnia(conn):
+    sz_id = _szablon(conn, pozycje=({**_wiersz(), "ilosc": "0,5"},))
+    szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
+    assert szablon is not None
+    assert [w["ilosc"] for w in szablon.pozycje] == ["0,5"]
+
+
 def test_terminy_szablonu_krok_miesieczny_i_granica_do_dnia(conn):
     sz_id = _szablon(conn, co_ile_miesiecy=3)
     szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
@@ -1111,6 +1127,20 @@ def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
         "--co-ile-miesiecy", "1", "--dzien", "31", "--od", "2026-01-31",
     ) == 1
     capsys.readouterr()
+    # Ilość 0 i ujemna z kartoteki to odmowa usługi, a nie zapis szablonu (ta sama odmowa co w oknie i na stronie).
+    for ilosc in ("0", "-1"):
+        assert _uruchom(
+            repo, "faktury", "cykliczne", "dodaj", "--nazwa", f"Ilość {ilosc}",
+            "--nip", NIP_NABYWCY, "--nazwa-nabywcy", "Najemca Sp. z o.o.",
+            "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+            "--tryb-vat", "vat", "--miejsce", "Warszawa",
+            "--sprzedawca-adres-l1", "ul. Własna 1", "--sprzedawca-adres-l2", "00-001 Warszawa",
+            "--termin-dni", "7",
+            "--z-kartoteki", f"1:{ilosc}",
+            "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05",
+        ) == 1
+        assert "ODMOWA: Pozycja 1 szablonu: Ilość pozycji musi być dodatnia." in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT count(*) AS n FROM szablon_cykliczny")[0]["n"] == 1
 
     assert _uruchom(repo, "faktury", "cykliczne", "uruchom", "--do", "2026-03-31") == 0
     wydruk = capsys.readouterr().out

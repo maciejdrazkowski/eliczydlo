@@ -545,6 +545,20 @@ def test_szablon_na_stronie_zapisuje_ilosc_i_zalacznik_15_z_formularza(klient, c
     assert [(p["ilosc"], p["zalacznik_15"]) for p in pozycje] == [("2", True)]
 
 
+@pytest.mark.parametrize(("ilosc", "znacznik"), [("0", "z0"), ("-1", "zm")])
+def test_szablon_na_stronie_odmawia_ilosci_zero_i_ujemnej_bez_wiersza(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, ilosc, znacznik
+):
+    """Ilość 0 albo ujemna ze strony to odmowa usługi (400), ta sama co w oknie i CLI; wiersza nie ma."""
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "si" + znacznik, pozycja_ilosc=ilosc),
+    )
+    assert odp.status_code == 400, odp.text
+    assert "Ilość pozycji musi być dodatnia" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
+
+
 @pytest.mark.parametrize("pole", ["tp", "usluga_budowlana"])
 def test_szablon_na_stronie_bez_wyboru_tak_nie_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa, pole):
     """Pusty wybór TP albo usługi budowlanej to odmowa, nie cicha wartość „nie”."""

@@ -130,18 +130,17 @@ class PlanFaktury:
 
 
 def _pozycja_probna(
-    *, nazwa: str, jm: str, cena_netto: Decimal, stawka_vat: str, zalacznik_15: bool
+    *, nazwa: str, ilosc: Decimal, jm: str, cena_netto: Decimal, stawka_vat: str, zalacznik_15: bool
 ) -> PozycjaFaktury:
     """Definicja pozycji przepuszczona przez konstruktor pozycji faktury:
-    te same granice schematu FA(3) (dopuszczone stawki, nieujemna cena)
-    pilnuje JEDEN kod. Ilość 1 jest tylko do tego sprawdzenia — w kartotece
-    i w szablonie ilość przychodzi przy użyciu. `ValueError` konstruktora
-    (odzaistniała stawka, cena ujemna) zamienia się na odmowę z kodem
+    te same granice schematu FA(3) (dopuszczone stawki, ilość dodatnia,
+    nieujemna cena) pilnuje JEDEN kod. `ValueError` konstruktora (odzaistniała
+    stawka, ilość zero albo ujemna, cena ujemna) zamienia się na odmowę z kodem
     kartoteki, żeby każdy klient dostał ten sam kształt błędu."""
     try:
         return PozycjaFaktury(
             nazwa=nazwa,
-            ilosc=Decimal("1"),
+            ilosc=ilosc,
             jm=jm,
             cena_netto=cena_netto,
             stawka_vat=stawka_vat,
@@ -213,8 +212,14 @@ def dodaj_pozycje(
     nazwa_wzor = _napis("nazwa", nazwa, maks=512)
     jm_wzor = _napis("jednostka miary", jm, maks=256)
     cena = _kwota("cena netto", cena_netto)
+    # Kartoteka pozycji nie ma ilości; 1 to tylko próbka do sprawdzenia ceny i stawki.
     _pozycja_probna(
-        nazwa=nazwa_wzor, jm=jm_wzor, cena_netto=cena, stawka_vat=stawka_vat, zalacznik_15=zalacznik_15
+        nazwa=nazwa_wzor,
+        ilosc=Decimal("1"),
+        jm=jm_wzor,
+        cena_netto=cena,
+        stawka_vat=stawka_vat,
+        zalacznik_15=zalacznik_15,
     )
     cur = conn.execute(
         """
@@ -394,14 +399,21 @@ def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[
         _napis("nazwa pozycji", wiersz.get("nazwa"), maks=512)
         _napis("jednostka miary", wiersz.get("jm"), maks=256)
         cena = _kwota("cena netto", str(wiersz.get("cena_netto", "")))
-        _kwota("ilość", str(wiersz.get("ilosc", "")))
-        _pozycja_probna(
-            nazwa=str(wiersz.get("nazwa", "")).strip(),
-            jm=str(wiersz.get("jm", "")).strip(),
-            cena_netto=cena,
-            stawka_vat=str(wiersz.get("stawka_vat", "")),
-            zalacznik_15=bool(wiersz.get("zalacznik_15", False)),
-        )
+        ilosc = _kwota("ilość", str(wiersz.get("ilosc", "")))
+        try:
+            _pozycja_probna(
+                nazwa=str(wiersz.get("nazwa", "")).strip(),
+                ilosc=ilosc,
+                jm=str(wiersz.get("jm", "")).strip(),
+                cena_netto=cena,
+                stawka_vat=str(wiersz.get("stawka_vat", "")),
+                zalacznik_15=bool(wiersz.get("zalacznik_15", False)),
+            )
+        except NieprawidloweDaneError as e:
+            # Numer wiersza mówi, którą pozycję szablonu poprawić, gdy szablon ma ich kilka.
+            raise NieprawidloweDaneError(
+                f"Pozycja {numer} szablonu: {e}", kod="kartoteka.zle_dane"
+            ) from e
     return json.dumps(list(pozycje), ensure_ascii=False)
 
 
