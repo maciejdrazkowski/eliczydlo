@@ -195,6 +195,31 @@ def lancuch_odrzuconych(conn: sqlite3.Connection, odrzucona_id: int) -> list[int
     return wynik
 
 
+def sprawdz_date_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, data_sprzedazy: date) -> None:
+    """Zastępcza księguje sprzedaż w okresie sprzedaży odrzuconej: storno zdejmujące jej ujęcie wpada
+    w jej miesiąc, a nowe ujęcie zastępczej w miesiąc `data_sprzedazy`. Inna data to inna sprzedaż, a
+    program nie zgaduje, która jest właściwa, więc odmawia PRZED rezerwacją numeru."""
+    wiersz = conn.execute(
+        "SELECT numer, data_sprzedazy FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)
+    ).fetchone()
+    numer, dzien_odrzuconej = wiersz[0], wiersz[1]
+    if dzien_odrzuconej is None:
+        raise FakturyError(
+            f"Faktura odrzucona {numer} nie ma zapisanej daty sprzedaży, więc zastępczej nie ma z czym "
+            "porównać. Program nie zgaduje daty.",
+            kod="faktury.zastepcza_inna_data_sprzedazy",
+        )
+    if dzien_odrzuconej != data_sprzedazy.isoformat():
+        raise FakturyError(
+            f"Data sprzedaży zastępczej ({data_sprzedazy.isoformat()}) różni się od daty sprzedaży "
+            f"faktury odrzuconej {numer} ({dzien_odrzuconej}). Zastępcza księguje sprzedaż w okresie "
+            "odrzuconej, a zdjęcie jej ujęcia nie przenosi sprzedaży między okresami.\n"
+            f"CO ZROBIĆ: wystaw zastępczą z datą sprzedaży {dzien_odrzuconej} (w CLI: --data-sprzedazy "
+            f"{dzien_odrzuconej}).",
+            kod="faktury.zastepcza_inna_data_sprzedazy",
+        )
+
+
 def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None]:
     """Odczytuje JEDYNY dopuszczalny rachunek do wydrukowania na nowej
     fakturze: wiersz kartoteki `rachunek_bankowy`
@@ -478,6 +503,8 @@ def wystaw(
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
+    if zastepuje_fakture_id is not None:
+        sprawdz_date_zastepczej(conn, zastepuje_fakture_id, probe.data_sprzedazy)
     metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe)
     if metoda_kasowa and seria in ("ZAL", "ROZ"):
         raise FakturyError(

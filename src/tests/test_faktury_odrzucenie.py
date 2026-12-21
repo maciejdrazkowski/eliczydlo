@@ -458,6 +458,28 @@ def test_zastepcza_zdejmuje_ujecie_calego_lancucha_odrzuconych(conn, cfg, monkey
     rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
     assert rejestr == [trzecia.wystawienie.faktura_id]
 
+def test_zastepcza_z_inna_data_sprzedazy_odmawia_przed_numerem(conn, cfg, monkeypatch):
+    """Sprzedaż 25.08.2026, odrzucona offline. Zastępcza wystawiona 2.09.2026 z samą datą wystawienia
+    (domyślna w CLI) przeniosłaby sprzedaż do września: odmowa przed numerem, bez nowej faktury i bez KSeF."""
+    from dataclasses import replace
+
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    def _zbuduj_dane_wrzesniowe(numer: str) -> DaneFaktury:
+        return replace(_zbuduj_dane(numer), data_wystawienia=date(2026, 9, 2), data_sprzedazy=date(2026, 9, 2))
+
+    _podmien_wysylke(monkeypatch, [])
+    with pytest.raises(FakturyError, match="różni się od daty sprzedaży") as blad:
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane_wrzesniowe,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    assert "2026-08-25" in str(blad.value), "odmowa ma podać datę, którą trzeba wpisać"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == przed
+
 def test_zastepcza_odmawia_przed_numerem_gdy_miesiac_ujecia_zamkniety(conn, cfg, monkeypatch):
     """Zdjęcie ujęcia w zamkniętym miesiącu KPiR nie może się udać po wysyłce do KSeF,
     więc odmowa idzie PRZED rezerwacją numeru: żadnej nowej faktury, żadnego wywołania KSeF."""
