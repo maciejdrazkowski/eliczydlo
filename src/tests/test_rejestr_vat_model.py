@@ -117,33 +117,64 @@ def test_zasilanie_sprzedaz_wielostawkowa_rozbija_kwoty(conn):
     assert wiersz["k_18"] == "40.00"
     assert wiersz["k_10"] == "100.00"
 
-def test_zasilanie_sprzedaz_sme_idzie_do_k_11_a_nie_k_10(conn, tmp_path):
-    # Ręcznie: sprzedaż SME 5 000,00 zł netto, zwolnienie w DE (P_19C z numerem EX), VAT 0,00.
-    # W K_10 by stała w krajowym limicie art. 113; w K_11 (poza terytorium kraju) nie.
-    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("zw", "5000.00", "0.00"),))
+_KOLUMNY_K = (
+    "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20", "k_21", "k_22",
+)
+
+
+def zapisz_xml_sme(
+    conn: sqlite3.Connection, faktura_id: int, tmp_path, *, numer: str, dzien: date, kwota: str
+) -> None:
+    """XML FA(3) faktury ze zwolnieniem SME (P_19C z numerem EX i państwem DE) pod `sciezka_xml`, tak jak
+    po wystawieniu. Kraj nabywcy w bazie to DE, bo tak zapisuje się sprzedaż SME."""
     dane = DaneFaktury(
-        numer="FV/2026/1",
-        data_wystawienia=date(2026, 9, 5),
-        data_sprzedazy=date(2026, 9, 5),
+        numer=numer,
+        data_wystawienia=dzien,
+        data_sprzedazy=dzien,
         miejsce_wystawienia="Warszawa",
         sprzedawca=Podmiot(nip="1122003017", nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
         nabywca=Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
         tryb_vat="zwolniony_113",
         zwolnienie_sme_kraj="DE",
         zwolnienie_sme_ex="PL123456EX",
-        pozycje=(PozycjaFaktury(nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("5000.00"), stawka_vat="zw"),),
+        pozycje=(PozycjaFaktury(nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal(kwota), stawka_vat="zw"),),
     )
-    xml = tmp_path / "fv.xml"
+    xml = tmp_path / f"{numer.replace('/', '_')}.xml"
     xml.write_bytes(buduj_fa3(dane))
-    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(xml), faktura_id))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ?, nabywca_kod_kraju = 'DE' WHERE id = ?",
+        (str(xml), faktura_id),
+    )
     conn.commit()
+
+
+def test_zasilanie_sprzedaz_sme_nie_ma_zadnej_kolumny_k(conn, tmp_path):
+    # Ręcznie: sprzedaż SME 5 000,00 zł netto do DE, zwolnienie z P_19C, VAT 0,00. Sprzedaż poza terytorium
+    # kraju bez prawa do odliczenia (art. 86 ust. 8 pkt 1) nie ma kolumny JPK: ani K_10 (krajowa), ani K_11
+    # (z prawem), ani K_21 (WDT). Wiersz zostaje w rejestrze, bez kwot.
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("zw", "5000.00", "0.00"),))
+    zapisz_xml_sme(conn, faktura_id, tmp_path, numer="FV/2026/1", dzien=date(2026, 9, 5), kwota="5000.00")
 
     rv_id = rv.zasilanie_sprzedaz(conn, faktura_id)
 
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (rv_id,)).fetchone()
-    assert wiersz["k_11"] == "5000.00"
-    assert wiersz["k_10"] is None
+    assert wiersz["faktura_sprzedazy_id"] == faktura_id
+    for kolumna in _KOLUMNY_K:
+        assert wiersz[kolumna] is None, kolumna
+
+
+def test_zw_do_kraju_ue_bez_xml_odmawia_zamiast_k_10(conn):
+    # Bez XML nie wiadomo, czy to SME. Sprzedaż do DE bez P_19C nie może trafić do K_10 (krajowej).
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/3", pozycje=(("zw", "5000.00", "0.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(VatJpkError, match="XML"):
+        rv.zasilanie_sprzedaz(conn, faktura_id)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()[0] == 0
 
 
 def test_zasilanie_sprzedaz_idempotentne(conn):

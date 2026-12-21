@@ -108,7 +108,7 @@ wołający:
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
   poprzedniego. Z prawem: K_13 (0 %), K_15, K_17, K_19 (stawki), K_21 (WDT),
   K_22 (eksport). Bez prawa: K_10 (zw) i K_11 (niepodlegające). K_12 to „w tym”
-  z K_11 (stawka „np II”), więc nie wchodzi osobno do mianownika. Obrót poniżej
+  z K_11 (stawka „np II”), więc nie wchodzi osobno do mianownika. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K: wiersz zostaje bez kwot. Zw do nabywcy spoza Polski bez zapisanego XML odmawia zasilenia, bo nie wiadomo, czy to SME. Obrót poniżej
   30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
   do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
   tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu

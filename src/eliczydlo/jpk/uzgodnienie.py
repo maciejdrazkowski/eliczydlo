@@ -70,7 +70,7 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     ).fetchall()
     suma_kpir = sum((_dec(w["kol9_wartosc_sprzedanych_towarow"]) for w in wpisy_kpir), Decimal("0"))
 
-    faktury_w_rejestrze: dict[int, tuple[Decimal, str, Decimal]] = {}
+    faktury_w_rejestrze: dict[int, tuple[Decimal, str, Decimal, bool]] = {}
     for r in conn.execute(
         "SELECT r.faktura_sprzedazy_id, r.k_10, r.k_11, r.k_13, r.k_15, r.k_17, r.k_19, "
         "r.k_21, r.k_22, f.waluta, f.netto_pln_kpir "
@@ -80,8 +80,10 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         (okres,),
     ).fetchall():
         podstawa = sum((_dec(r[k]) for k in _KOLUMNY_PODSTAWY), Decimal("0"))
+        # Wiersz bez ani jednej kwoty K to sprzedaż zwolniona SME: poza JPK, ale w KPiR.
+        bez_kwot = all(r[k] is None for k in _KOLUMNY_PODSTAWY)
         faktury_w_rejestrze[r["faktura_sprzedazy_id"]] = (
-            podstawa, r["waluta"], _dec(r["netto_pln_kpir"]),
+            podstawa, r["waluta"], _dec(r["netto_pln_kpir"]), bez_kwot,
         )
     suma_jpk = sum((p for p, _, _ in faktury_w_rejestrze.values()), Decimal("0"))
 
@@ -111,11 +113,19 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         kpir_na_fakture[faktura_id] = kpir_na_fakture.get(faktura_id, Decimal("0")) + kwota
         faktury_dopasowane.add(faktura_id)
 
-    for faktura_id, (podstawa, waluta, pit) in faktury_w_rejestrze.items():
+    for faktura_id, (podstawa, waluta, pit, bez_kwot) in faktury_w_rejestrze.items():
         if faktura_id not in faktury_dopasowane:
             wyjasnienia.append(
                 f"rejestr_vat_sprzedaz faktura_sprzedazy_id={faktura_id}: {podstawa} zł — "
                 "BRAK odpowiadającego wpisu KPIR (kol.9) za ten okres."
+            )
+            continue
+        if bez_kwot:
+            kpir = kpir_na_fakture[faktura_id]
+            suma_wyjasniona += kpir
+            wyjasnienia.append(
+                f"faktura_sprzedazy_id={faktura_id}: KPiR {kpir} zł, bez kwot w JPK (zwolnienie SME poza "
+                "K_10, K_11 i K_21, art. 86 ust. 8 pkt 1 ustawy o VAT) — wyjaśnione."
             )
             continue
         if waluta == "PLN":
