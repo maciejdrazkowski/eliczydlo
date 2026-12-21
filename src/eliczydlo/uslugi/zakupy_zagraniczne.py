@@ -183,6 +183,32 @@ def _vat_nieodliczony_wg_prawa(podatek: Decimal, prawo: str | None, proporcja: s
     return podatek - (podatek * Decimal(proporcja)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _vat_zaksiegowany(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+    """VAT nieodliczony, który jest w koszcie KPiR tej faktury: kwota zapisana przy księgowaniu
+    (dziennik, `vat_nieodliczony`) minus korekty tej faktury po zmianie prawa do odliczenia.
+    Faktura zaksięgowana przed tą zmianą ma 0, bo wtedy VAT nie wchodził do kosztu. Program czyta więc
+    to, co faktycznie zaksięgowano, a nie to, co wynikałoby z dzisiejszego prawa do odliczenia."""
+    zapis = conn.execute(
+        "SELECT json_extract(dane_po, '$.vat_nieodliczony') FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksiegowanie_faktury_zakupu' AND encja = 'kpir_wpis' "
+        "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if zapis is None or zapis[0] is None:
+        raise NieprawidloweDaneError(
+            f"Brak zapisu księgowania faktury id={faktura_zakupu_id} z kwotą VAT nieodliczonego, więc nie wiadomo, "
+            "ile VAT jest w koszcie KPiR. Program tego nie zgaduje.",
+            kod="kpir.brak_zapisu_vat",
+        )
+    korekty = conn.execute(
+        "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
+        "WHERE operacja = 'korekta_kosztu_vat_po_utracie' AND encja = 'kpir_wpis' "
+        "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    return Decimal(zapis[0]) - sum((Decimal(kwota[0]) for kwota in korekty), Decimal("0"))
+
+
 def _korekta_kosztu_po_zmianie(
     conn: sqlite3.Connection, faktura_zakupu_id: int, prawo: str, proporcja: Decimal | None
 ) -> None:
@@ -190,25 +216,25 @@ def _korekta_kosztu_po_zmianie(
     (`kpir.model.zaksieguj_korekte_kosztu_vat`, ten sam mechanizm co korekta po utracie zwolnienia).
     VAT, który przestaje być odliczony, wchodzi do kosztu; VAT, który wraca do odliczenia, z kosztu schodzi.
     Wpis idzie w miesiącu zmiany. Zamknięty miesiąc odmawia komunikatem z `wymagaj_miesiac_otwarty`.
-    Zakup spoza KSeF bez wpisu KPiR nie ma czego korygować."""
+    Zakup spoza KSeF bez wpisu KPiR nie ma czego korygować. Ile VAT jest w koszcie, czyta się z zapisu
+    księgowania i poprzednich korekt tej faktury (`_vat_zaksiegowany`), a nie z dzisiejszego prawa."""
     wiersz = conn.execute(
-        "SELECT status_ksiegowania, prawo_do_odliczenia_importu, proporcja_odliczenia_importu, "
-        "podatek_import_pln, numer_faktury FROM faktura_zakupu WHERE id = ?",
+        "SELECT status_ksiegowania, podatek_import_pln, numer_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
-    if wiersz is None or wiersz[0] != "zaksiegowana" or wiersz[3] is None:
+    if wiersz is None or wiersz[0] != "zaksiegowana" or wiersz[1] is None:
         return
     srodek = conn.execute(
         "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if srodek is not None and srodek[0]:
         raise NieprawidloweDaneError(
-            f"Faktura {wiersz[4]} jest środkiem trwałym, a zmiana prawa do odliczenia po zaksięgowaniu zmienia "
+            f"Faktura {wiersz[2]} jest środkiem trwałym, a zmiana prawa do odliczenia po zaksięgowaniu zmienia "
             "jego wartość początkową. Program nie liczy takiej korekty: rozstrzyga ją się ręcznie.",
             kod="kpir.korekta_srodka_trwalego",
         )
-    podatek = Decimal(wiersz[3])
-    v_przed = _vat_nieodliczony_wg_prawa(podatek, wiersz[1], wiersz[2])
+    podatek = Decimal(wiersz[1])
+    v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id)
     v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
     # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
     zmiana = v_przed - v_po
@@ -223,8 +249,9 @@ def _korekta_kosztu_po_zmianie(
         miesiac=okres_miesieczny(dzis),
         data_zdarzenia=dzis,
         kwota_vat=zmiana,
+        faktura_zakupu_id=faktura_zakupu_id,
         opis=(
-            f"Korekta kosztu o VAT importu usług (zmiana prawa do odliczenia), faktura {wiersz[4]}: "
+            f"Korekta kosztu o VAT importu usług (zmiana prawa do odliczenia), faktura {wiersz[2]}: "
             f"{kierunek} o {kwota} zł"
         ),
     )

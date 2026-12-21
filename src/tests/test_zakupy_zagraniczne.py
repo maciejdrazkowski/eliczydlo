@@ -90,6 +90,20 @@ def walidator() -> WalidatorXSD:
     return WalidatorXSD(_XSD)
 
 
+class _DzisZamrozone(date):
+    """Dzisiaj ustalone na 20.12.2026: korekta kosztu idzie w miesiącu zmiany, a wynik testu nie może
+    zależeć od daty, w której bieg się odbywa (remanent zasiany jest tylko za 2026)."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 12, 20)
+
+
+@pytest.fixture(autouse=True)
+def _dzis_zamrozone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(zakupy_zagraniczne, "date", _DzisZamrozone)
+
+
 def _kontekst() -> Kontekst:
     return Kontekst.nowy(entity_id=NIP_TESTOWY, source="cli", reason="test: zakup zagraniczny")
 
@@ -689,6 +703,81 @@ def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
     assert (dane.k_29, dane.k_30, dane.k_42, dane.k_43) == (
         Decimal("10000.00"), Decimal("2300.00"), Decimal("10000.00"), Decimal("2300.00"),
     )
+
+
+def _zaksieguj_bez_vat_w_koszcie(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Księgowanie tak, jak działało przed tą poprawką: VAT nieodliczony nie wchodził do kosztu KPiR,
+    a w dzienniku stoi 0. Taka faktura ma ten sam stan co zapis sprzed zmiany."""
+    zaksieguj = kpir_model.zaksieguj_fakture_zakupu
+
+    def bez_vat(conn, faktura_zakupu_id, **kwargs):
+        kwargs["vat_nieodliczony"] = Decimal("0")
+        return zaksieguj(conn, faktura_zakupu_id, **kwargs)
+
+    monkeypatch.setattr(kpir_model, "zaksieguj_fakture_zakupu", bez_vat)
+
+
+def _wpisy_korekty_kosztu(conn: sqlite3.Connection) -> list[tuple[Decimal, Decimal]]:
+    """(kol. 10 przychod, kol. 15 koszt) wpisów korekty kosztu o VAT, w kolejności zapisu."""
+    return [
+        (Decimal(przychod), Decimal(koszt))
+        for przychod, koszt in conn.execute(
+            "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
+        ).fetchall()
+    ]
+
+
+def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, conn, monkeypatch):
+    # Zapis sprzed poprawki ma koszt netto 10 000 zł, bo VAT nieodliczony do KPiR nie wchodził. Zmiana na
+    # "pełne" nie zmienia zapisanego kosztu: nie ma czego zdjąć, więc nie ma korekty.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zaksieguj_bez_vat_w_koszcie(monkeypatch)
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="brak")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+
+    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+    assert _wpisy_korekty_kosztu(conn) == []
+
+
+def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg, conn, monkeypatch):
+    # Zapis sprzed poprawki: koszt 10 000 zł bez VAT. Zmiana z "pojazd-50" na "brak" dopisuje do kosztu
+    # cały VAT 2 300 zł (wynik 12 300 zł), a nie 2 300 - 1 150 = 1 150 zł: 1 150 zł nigdy nie weszło do kosztu.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zaksieguj_bez_vat_w_koszcie(monkeypatch)
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+    )
+
+    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("2300"))]
+
+
+def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg, conn):
+    # Zapis w tej gałęzi: "brak" daje koszt 12 300 zł (netto i cały VAT). Zmiana na "pełne" zdejmuje 2 300 zł,
+    # a powrót na "brak" dopisuje je z powrotem. Druga zmiana czyta VAT po pierwszej korekcie, nie zapis sprzed niej.
+    # W grudniu 2026 nie ma kosztów, więc zdjęty VAT idzie do przychodu (kol. 10), a dopisany do kosztu (kol. 15).
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="brak")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("2300"), Decimal("0"))]
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+    )
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("2300"), Decimal("0")), (Decimal("0"), Decimal("2300"))]
+    assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
 
 
 def _zasiej_stan_sprzed_0144(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:

@@ -885,13 +885,17 @@ def zaksieguj_korekte_kosztu_vat(
     data_zdarzenia: date,
     kwota_vat: Decimal,
     opis: str,
+    faktura_zakupu_id: int | None = None,
 ) -> WynikKorektyKosztuVat:
     """Korekta kosztu o VAT (objaśnienie 15 do rozporządzenia o KPiR). Dodatnia `kwota_vat`
     zmniejsza koszty miesiąca, ale nie poniżej zera: to, czego koszty miesiąca nie pokrywają, idzie
     do przychodu w kol. 10, tak jak przy korekcie kosztu (art. 22 ust. 7d ustawy o PIT). Ujemna
     `kwota_vat` zwiększa koszt o jej wartość bezwzględną, np. gdy VAT przestał być odliczony
     i wchodzi do kosztu (art. 23 ust. 1 pkt 43 lit. a ustawy o PIT). Ujemny koszt w KPiR jest
-    tylko tą korektą, nie zakupem."""
+    tylko tą korektą, nie zakupem.
+
+    `faktura_zakupu_id` wpisuje się w dzienniku: po nim czyta się, ile VAT z danej faktury jest
+    w koszcie po kolejnych zmianach prawa do odliczenia."""
     if kwota_vat == Decimal("0"):
         raise ValueError("Korekta kosztu o VAT nie może mieć zerowej kwoty.")
     zero = Decimal("0")
@@ -949,6 +953,7 @@ def zaksieguj_korekte_kosztu_vat(
                 "kwota_vat": _fmt(kwota_vat),
                 "redukcja": _fmt(redukcja),
                 "przychod": _fmt(przychod),
+                "faktura_zakupu_id": faktura_zakupu_id,
             },
         )
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
