@@ -274,21 +274,6 @@ def _termin_pit8ar(rok_wyplaty: int) -> date:
     return terminarz_model.przesun_na_dzien_roboczy(ustawowa)
 
 
-def wiersze_pit8ar_roku(conn: sqlite3.Connection, *, rok: int) -> dict[tuple[int, int], int]:
-    """Podatek z zapisanych odsetek (wiersz 14) i dywidend i zaliczek (wiersz 17) za `rok` w groszach,
-    według miesiąca wypłaty. PIT-8AR bierze te wiersze stąd, nie z ręcznego wpisu. Czysty odczyt."""
-    zapytania = (
-        (pit8ar.WIERSZ_ODSETEK, "SELECT data_wyplaty, pit_grosze FROM odsetki_wspolnika WHERE substr(data_wyplaty, 1, 4) = ?"),
-        (pit8ar.WIERSZ_DYWIDEND, "SELECT data_wyplaty, pit_grosze FROM dywidenda WHERE substr(data_wyplaty, 1, 4) = ?"),
-    )
-    wynik: dict[tuple[int, int], int] = {}
-    for wiersz, zapytanie in zapytania:
-        for data_wyplaty, pit in conn.execute(zapytanie, (f"{rok:04d}",)).fetchall():
-            klucz = (wiersz, int(str(data_wyplaty)[5:7]))
-            wynik[klucz] = wynik.get(klucz, 0) + int(pit)
-    return wynik
-
-
 def zapisz_dywidende(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

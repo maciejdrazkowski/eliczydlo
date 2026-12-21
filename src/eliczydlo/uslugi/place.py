@@ -5285,6 +5285,22 @@ def _podwojne_zrodlo_zapisane(rok: int, wiersz: int, miesiac: int) -> Nieprawidl
     )
 
 
+def zapisane_wiersze_pit8ar_roku(conn: sqlite3.Connection, *, rok: int) -> dict[tuple[int, int], int]:
+    """Podatek z zapisanych odsetek (wiersz 14) i dywidend i zaliczek (wiersz 17) za `rok` w groszach,
+    według miesiąca wypłaty. PIT-8AR bierze te wiersze stąd, nie z ręcznego wpisu. Czysty odczyt bez bramy
+    spółki: bez zapisów zwraca pusty słownik, więc nie odmawia nikomu."""
+    zapytania = (
+        (podatki_pit8ar.WIERSZ_ODSETEK, "SELECT data_wyplaty, pit_grosze FROM odsetki_wspolnika WHERE substr(data_wyplaty, 1, 4) = ?"),
+        (podatki_pit8ar.WIERSZ_DYWIDEND, "SELECT data_wyplaty, pit_grosze FROM dywidenda WHERE substr(data_wyplaty, 1, 4) = ?"),
+    )
+    wynik: dict[tuple[int, int], int] = {}
+    for wiersz, zapytanie in zapytania:
+        for data_wyplaty, pit in conn.execute(zapytanie, (f"{rok:04d}",)).fetchall():
+            klucz = (wiersz, int(str(data_wyplaty)[5:7]))
+            wynik[klucz] = wynik.get(klucz, 0) + int(pit)
+    return wynik
+
+
 def wpisz_przychod_pit8ar(
     conn: sqlite3.Connection,
     *,
@@ -5324,7 +5340,7 @@ def wpisz_przychod_pit8ar(
         )
     if wiersz == podatki_pit8ar.WIERSZ_ZLECEN and miesiac in _ryczalt_zlecen_miesiecy(conn, rok):
         raise _podwojne_zrodlo(rok, miesiac)
-    if (wiersz, miesiac) in uslugi_dywidenda.wiersze_pit8ar_roku(conn, rok=rok):
+    if (wiersz, miesiac) in zapisane_wiersze_pit8ar_roku(conn, rok=rok):
         raise _podwojne_zrodlo_zapisane(rok, wiersz, miesiac)
     with operacja(conn, kontekst), transakcja(conn):
         place_pit8ar.zapisz_przychod(conn, rok, wiersz, miesiac, kwota)
@@ -5354,7 +5370,7 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         )
     przychody = place_pit8ar.przychody_roku(conn, rok)
     ryczalt = _ryczalt_zlecen_miesiecy(conn, rok)
-    zapisane = uslugi_dywidenda.wiersze_pit8ar_roku(conn, rok=rok)
+    zapisane = zapisane_wiersze_pit8ar_roku(conn, rok=rok)
     if not przychody and not ryczalt and not zapisane:
         raise NieprawidloweDaneError(
             f"Nie wpisano przychodów PIT-8AR za {rok} r.: nie ma czego wykazać.", kod="place.pit8ar"
