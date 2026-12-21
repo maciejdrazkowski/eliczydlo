@@ -7,7 +7,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -542,8 +542,10 @@ def test_punkt_ciaglosci_nie_wybiega_poza_okno_gdy_kolejne_okno_padnie(cfg):
         raise AssertionError(request.url)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
+    # Zegar tego testu stoi na 2026-08-26 (autouse), więc od 2026-07-14 wypada jedno okno.
+    # Start od 2026-05-01 daje dwa okna: 85 dni i reszta.
     with pytest.raises(KsefError):
-        _pull(cfg, srodowisko="test", client=client)
+        _pull(cfg, srodowisko="test", client=client, od_daty=date(2026, 5, 1))
     assert len(zakresy) == 2, "test wymaga co najmniej dwóch okien (start 2026-07-14, limit 85 dni)"
 
     conn = db.polacz(cfg.sciezka("baza_danych"))

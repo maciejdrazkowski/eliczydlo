@@ -537,13 +537,16 @@ def test_odmowa_bez_tresci_ksef_zostawia_probe_otwarta(cfg, conn, kod_faktury):
         ).fetchone()[0] == 1
 
         przed = _liczba_faktur(conn)
-        with pytest.raises(FakturyError, match="nie 'odrzucona'"):
+        # Odmowa przychodzi od otwartej próby (`sprawdz_przed_numerem` → `odmow_gdy_otwarta`),
+        # zanim zastępcza sprawdzi status odrzuconej. Obie drogi kończą się odmową przed numerem.
+        with pytest.raises(KsefError) as blad:
             faktury_wystaw.wystaw(
                 cfg, conn, lambda numer: _fv(numer, nabywca=_POWIAZANY, netto="600.00",
                                             dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
                 rok=2026, nabywca_nip=_POWIAZANY.nip, tryb="online", srodowisko="test",
                 zastepuje_fakture_id=faktura_id, http=client,
             )
+        assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
     assert _liczba_faktur(conn) == przed
 
 def test_odmowa_drugiej_korekty_i_korekty_korekty(cfg, conn, ksef, fv2):
