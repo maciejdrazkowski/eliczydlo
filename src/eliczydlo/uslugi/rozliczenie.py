@@ -96,6 +96,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
@@ -1560,6 +1561,7 @@ def waliduj_gotowosc_miesiaca(
     zamknięcie i notatka „wbrew czemu" są w księdze razem, albo nie ma
     żadnego z nich. Gdyby pisała sama, byłaby operacją mutującą i ekran
     nie mógłby jej zawołać, żeby wyszarzyć przycisk."""
+    kpir_model.wymagaj_format_miesiaca(okres)
     blokujace = tuple(
         p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
     )

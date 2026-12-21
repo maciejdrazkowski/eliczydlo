@@ -71,6 +71,8 @@ class WynikGus:
     bo brak podmiotu jest odpowiedzią, a błąd nie jest odpowiedzią."""
 
     nip: str
+    #: Środowisko, z którego pochodzi wynik: `test` to dane testowe, nie rejestr.
+    srodowisko: str
     znaleziony: bool
     nazwa: str | None = None
     adres: str | None = None
@@ -206,7 +208,12 @@ def sprawdz(
             )
         )
         if sid is None or not sid.group(1):
-            return WynikGus(nip=czyste, znaleziony=False, blad="GUS nie otworzył sesji (odrzucony klucz?)")
+            return WynikGus(
+                nip=czyste,
+                srodowisko=srodowisko,
+                znaleziony=False,
+                blad="GUS nie otworzył sesji (odrzucony klucz?)",
+            )
         sesja = sid.group(1)
 
         # `pParametryWyszukiwania` jest złożonym typem DataContract:
@@ -246,28 +253,37 @@ def sprawdz(
             pass
 
         if raport is None:
-            return WynikGus(nip=czyste, znaleziony=False, blad="odpowiedź GUS bez wyniku wyszukiwania")
+            return WynikGus(
+                nip=czyste,
+                srodowisko=srodowisko,
+                znaleziony=False,
+                blad="odpowiedź GUS bez wyniku wyszukiwania",
+            )
         dane = _czytaj_dane(raport)
     except (httpx.HTTPError, ValueError, ET.ParseError) as exc:
-        return WynikGus(nip=znormalizuj_nip(nip), znaleziony=False, blad=str(exc))
+        return WynikGus(
+            nip=znormalizuj_nip(nip), srodowisko=srodowisko, znaleziony=False, blad=str(exc)
+        )
     finally:
         if wlasny_klient:
             http.close()
 
     if dane is None:
-        return WynikGus(nip=czyste, znaleziony=False)
+        return WynikGus(nip=czyste, srodowisko=srodowisko, znaleziony=False)
     if "ErrorCode" in dane:
         # Kod 4 to ODPOWIEDŹ rejestru („nie znaleziono podmiotu"), nie
         # awaria; pozostałe kody to nieudane zapytanie i idą do `blad`.
         if dane["ErrorCode"] == "4":
-            return WynikGus(nip=czyste, znaleziony=False)
+            return WynikGus(nip=czyste, srodowisko=srodowisko, znaleziony=False)
         return WynikGus(
             nip=czyste,
+            srodowisko=srodowisko,
             znaleziony=False,
             blad=dane.get("ErrorMessagePl") or f"błąd GUS {dane['ErrorCode']}",
         )
     return WynikGus(
         nip=czyste,
+        srodowisko=srodowisko,
         znaleziony=True,
         nazwa=dane.get("Nazwa") or None,
         adres=_adres_z_danych(dane),

@@ -33,6 +33,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KpirError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
@@ -377,6 +378,36 @@ def test_czysty_miesiac_zamyka_sie_normalnie(cfg, conn, kontekst):
 
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is True
     assert eksport
+
+# --- 0. zły format okresu nie dochodzi do pieczęci ----------------------
+
+@pytest.mark.parametrize("okres", ["2026-3", "2026-13", "2026/07", "2026-07 "])
+def test_brama_odmawia_zlego_formatu_okresu(cfg, conn, okres):
+    """`2026-3` przechodziło porównanie napisów: blokady nie widziały wpisów marca,
+    a pieczęć zapisywała się na miesiąc, którego nie ma."""
+    with pytest.raises(KpirError) as odmowa:
+        uslugi_rozliczenie.waliduj_gotowosc_miesiaca(cfg, conn, okres)
+
+    assert odmowa.value.kod == "kpir.miesiac_format"
+
+
+def test_zamkniecie_zlego_formatu_nie_pieczetuje(cfg, conn, kontekst):
+    with pytest.raises(KpirError) as odmowa:
+        uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, "2026-3", kontekst=kontekst)
+
+    assert odmowa.value.kod == "kpir.miesiac_format"
+    assert conn.execute("SELECT COUNT(*) FROM zamkniecie_miesiaca").fetchone()[0] == 0
+
+
+def test_pieczec_bez_bramki_odmawia_zlego_formatu(conn):
+    """`kpir.zamkniecie.zamknij_miesiac` wołany wprost (z pominięciem bramki) też
+    odmawia złego okresu i nie zostawia wiersza pieczęci."""
+    with pytest.raises(KpirError) as odmowa:
+        kpir_zamkniecie.zamknij_miesiac(conn, "2026-3")
+
+    assert odmowa.value.kod == "kpir.miesiac_format"
+    assert conn.execute("SELECT COUNT(*) FROM zamkniecie_miesiaca").fetchone()[0] == 0
+
 
 # --- 3. furtka: obejście z jawnym śladem --------------------------------
 

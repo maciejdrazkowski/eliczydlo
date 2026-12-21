@@ -493,6 +493,9 @@ def sprawdz_gus_i_zapisz_cache(
     biała lista (`sprawdz_i_zapisz_cache`), więc cache ma jedno źródło
     prawdy o tym, skąd wzięły się nazwa i adres.
 
+    Zapis dotyczy wyłącznie środowiska `prod`. Wynik ze środowiska testowego
+    jest tylko zwracany do wyświetlenia i nigdy nie nadpisuje danych kontrahenta.
+
     Status VAT w cache należy do białej listy, GUS go nie zna: przy
     nadpisaniu wpisu przechodzi dotychczasowy status, żeby sprawdzenie
     w REGONIE nie wymazało wiedzy z białej listy.
@@ -521,7 +524,9 @@ def sprawdz_gus_i_zapisz_cache(
     with operacja(conn, kontekst):
         wynik = gus.sprawdz(czysty, srodowisko=srodowisko, klucz=klucz, client=client)
 
-        if wynik.znaleziony and wynik.adres:
+        # Dane z rejestru testowego nie są prawdą o kontrahencie: zapis do cache
+        # (z którego JPK_PKPiR bierze K_5A i K_5B) wyłącznie dla produkcji.
+        if srodowisko == gus.SRODOWISKO_PROD and wynik.znaleziony and wynik.adres:
             poprzedni = kontrahenci_cache.pobierz(conn, czysty)
             kontrahenci_cache.zapisz(
                 conn,

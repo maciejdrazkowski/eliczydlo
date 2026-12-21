@@ -19,6 +19,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 _NIP_KONTRAHENTA = "1112223333"
@@ -110,24 +111,69 @@ def _bez_sieci(monkeypatch, transport: httpx.MockTransport) -> None:
     monkeypatch.setattr(httpx, "Client", fabryka)
 
 
-def test_gus_zapisuje_do_cache_wiersz_bazy(repo, capsys, monkeypatch):
+def _zasiej_cache(repo: Path) -> None:
+    """Baza z podmiotem i wierszem białej listy: status VAT i data sprawdzenia z 2026-01-10."""
+    polaczenie = db.polacz(repo / "dane" / "k.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kontrahenci_cache.zapisz(
+        polaczenie,
+        nip=_NIP_KONTRAHENTA,
+        nazwa="Firma A",
+        adres="ul. Prosta 1, 00-001 Warszawa",
+        status_vat="Czynny",
+    )
+    polaczenie.execute(
+        "UPDATE kontrahenci_cache SET data_zapisu = '2026-01-10' WHERE nip = ?", (_NIP_KONTRAHENTA,)
+    )
+    polaczenie.commit()
+    polaczenie.close()
+
+
+def _wiersz_cache(repo: Path) -> tuple | None:
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    polaczenie.row_factory = sqlite3.Row
+    wiersz = polaczenie.execute(
+        "SELECT nazwa, adres, status_vat, data_zapisu FROM kontrahenci_cache WHERE nip = ?",
+        (_NIP_KONTRAHENTA,),
+    ).fetchone()
+    polaczenie.close()
+    return None if wiersz is None else tuple(wiersz)
+
+
+def test_gus_testowe_nie_zmienia_wiersza_cache(repo, capsys, monkeypatch):
+    """Dane z środowiska testowego GUS nie nadpisują kontrahenta z białej listy."""
+    _zasiej_cache(repo)
+    przed = _wiersz_cache(repo)
     _bez_sieci(monkeypatch, _atrapa_gus(_NIP_KONTRAHENTA))
 
     assert _uruchom(repo, "kontrahenci", "sprawdz-gus", _NIP_KONTRAHENTA) == 0
 
     wyjscie = capsys.readouterr().out
     assert "Gmina Testowa" in wyjscie
-    assert "ul. Urzędowa 5, 00-002 Testowo" in wyjscie
-    assert "zapisano do cache" in wyjscie
+    assert "DANE TESTOWE GUS" in wyjscie
+    assert "zapisano do cache kontrahentów (kontrahenci_cache)" not in wyjscie
+    assert przed == ("Firma A", "ul. Prosta 1, 00-001 Warszawa", "Czynny", "2026-01-10")
+    assert _wiersz_cache(repo) == przed
 
-    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
-    polaczenie.row_factory = sqlite3.Row
-    wiersz = polaczenie.execute(
-        "SELECT nazwa, adres FROM kontrahenci_cache WHERE nip = ?", (_NIP_KONTRAHENTA,)
-    ).fetchone()
-    polaczenie.close()
-    assert wiersz is not None
-    assert wiersz["nazwa"] == "Gmina Testowa"
+
+def test_gus_prod_zapisuje_wiersz_cache(repo, capsys, monkeypatch):
+    _zasiej_cache(repo)
+    plik_klucza = repo / "sekrety" / NIP_TESTOWY / "klucz-gus.txt"
+    plik_klucza.parent.mkdir(parents=True)
+    plik_klucza.write_text("klucz-testowy-prod\n", encoding="utf-8")
+    _bez_sieci(monkeypatch, _atrapa_gus(_NIP_KONTRAHENTA))
+
+    assert (
+        _uruchom(repo, "kontrahenci", "sprawdz-gus", _NIP_KONTRAHENTA, "--srodowisko", "prod") == 0
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert "ul. Urzędowa 5, 00-002 Testowo" in wyjscie
+    assert "zapisano do cache kontrahentów (kontrahenci_cache)" in wyjscie
+    nazwa, adres, status_vat, _ = _wiersz_cache(repo)
+    assert (nazwa, adres) == ("Gmina Testowa", "ul. Urzędowa 5, 00-002 Testowo")
+    assert status_vat == "Czynny", "GUS nie zna statusu VAT i nie ma go prawa zgubić"
 
 
 def test_gus_awaria_sieci_konczy_sie_ostrzezeniem(repo, capsys, monkeypatch):

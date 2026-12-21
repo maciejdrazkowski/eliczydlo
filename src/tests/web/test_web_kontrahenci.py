@@ -316,6 +316,7 @@ def test_cala_droga_gus_i_vies_pokazuje_wynik_po_polsku(
 ):
     gus_wynik = WynikGus(
         nip="1122003046",
+        srodowisko="test",
         znaleziony=True,
         nazwa="FIRMA TESTOWA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ",
         adres="ul. Test-Krucza 12, 02-674 Warszawa",
@@ -330,6 +331,7 @@ def test_cala_droga_gus_i_vies_pokazuje_wynik_po_polsku(
     tekst = klient.get(f"/zadania/{TOKEN}").text
     assert "FIRMA TESTOWA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ" in tekst
     assert "011417295" in tekst and "ul. Test-Krucza 12, 02-674 Warszawa" in tekst
+    assert "DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów" in tekst
 
     vies_wynik = WynikVies(
         kod_panstwa="DE",
