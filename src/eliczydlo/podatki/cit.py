@@ -639,7 +639,8 @@ def _wymagaj_dzien_w_okresie(okres: OkresObrotowy, na_dzien: date) -> None:
 
 #: Konto podatku dochodowego. Jest kontem wynikowym, więc wynik z ksiąg jest już po tym
 #: podatku. CIT liczy się od wyniku PRZED nim, a podatek nie jest kosztem uzyskania
-#: przychodu (art. 16 ust. 1 pkt 15 ustawy o CIT).
+#: przychodu (art. 16 ust. 1 pkt 15 ustawy o CIT). Analityka tego konta (`870.x`) to ten
+#: sam podatek, więc wyłącza się ją po numerze syntetycznym, a nie po pełnym numerze.
 KONTO_PODATEK_DOCHODOWY = "870"
 
 
@@ -664,7 +665,7 @@ def wynik_rachunkowy(
     dekret zamknięcia, a obroty okresu zostają nienaruszone, więc wynik jest ten sam
     przed zamknięciem i po nim. Dekret zamknięcia jest pomijany (`_dekret_zamkniecia`).
     Obroty poprzednich okresów, także niezamkniętych, nie wchodzą do wyniku tego roku.
-    Konto `KONTO_PODATEK_DOCHODOWY` jest pomijane, bo jest podatkiem, a nie kosztem."""
+    Konto `KONTO_PODATEK_DOCHODOWY` i jego analityka są pomijane, bo to podatek, a nie koszt."""
     _wymagaj_dzien_w_okresie(okres, na_dzien)
     salda = ksiegi_zamkniecie.salda_wynikowe(
         conn,
@@ -673,7 +674,11 @@ def wynik_rachunkowy(
         pomin_dekret_id=_dekret_zamkniecia(conn, okres),
     )
     return z_groszy(
-        -sum(saldo for numer, saldo in salda if numer != KONTO_PODATEK_DOCHODOWY)
+        -sum(
+            saldo
+            for numer, saldo in salda
+            if ksiegi_model.konto_syntetyczne(numer) != KONTO_PODATEK_DOCHODOWY
+        )
     )
 
 
