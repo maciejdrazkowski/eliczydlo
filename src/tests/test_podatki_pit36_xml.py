@@ -561,6 +561,112 @@ def test_dziecko_rozdzielone_miesiacami_to_jedno_dziecko_w_p48(conn: sqlite3.Con
 
     assert _pit_o_pozycja(xml, "P_48") == "1"
     assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+    assert len(etree.fromstring(xml).findall(f".//{NS_PIT_O}P_E")) == 1
+
+
+_PESEL_PIERWSZEGO = "44051401458"
+_PESEL_DRUGIEGO = "02070803628"
+
+
+def test_dziecko_z_peselem_rozdzielone_daje_jeden_wiersz_p_e(conn: sqlite3.Connection):
+    # Dwa wpisy z tym samym PESEL-em to jedno dziecko. XSD wymaga unikalnego P_E1, więc jest jeden wiersz P_E,
+    # z sumą miesięcy 6 + 6 = 12 i kwotą 1 112,04 zł.
+    _rok_z_przychodem(conn, "50000.00")
+    dzieci = (
+        dataclasses.replace(_dziecko(id=1, miesiace=6), pesel=_PESEL_PIERWSZEGO),
+        dataclasses.replace(_dziecko(id=2, miesiace=6), pesel=_PESEL_PIERWSZEGO),
+    )
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=dzieci))
+
+    pe = etree.fromstring(xml).findall(f".//{NS_PIT_O}P_E")
+    assert len(pe) == 1
+    assert pe[0].findtext(f"{NS_PIT_O}P_E1") == _PESEL_PIERWSZEGO
+    assert pe[0].findtext(f"{NS_PIT_O}P_E5") == "12"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E7") == "1112.04"
+
+
+def test_podatnik_i_malzonek_dziela_dziecko_w_jednym_wierszu_p_e(conn: sqlite3.Connection):
+    # Jedno dziecko: 6 miesięcy u podatnika i 6 u małżonka, wspólne rozliczenie, dochód 90 000 zł (próg 112 000 zł).
+    # 92,67 × 6 = 556,02 zł na każdego. Jeden wiersz P_E niesie obie pary kolumn: P_E5/P_E7 i P_E6/P_E8.
+    _rok_z_przychodem(conn, "90000.00")
+    dzieci = (
+        _dziecko(id=1, miesiace=6),
+        _dziecko(id=2, miesiace=6, odlicza=pit36_ulgi.ODLICZA_MALZONEK),
+    )
+
+    xml = _xml_z_ulgami(conn, _malzonek(), _ulgi(dzieci=dzieci))
+
+    pe = etree.fromstring(xml).findall(f".//{NS_PIT_O}P_E")
+    assert len(pe) == 1
+    assert pe[0].findtext(f"{NS_PIT_O}P_E5") == "6"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E7") == "556.02"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E6") == "6"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E8") == "556.02"
+
+
+def test_dwa_rozne_pesele_to_dwoje_dzieci_bez_progu():
+    # Dwoje dzieci o tym samym imieniu, nazwisku i dacie, ale z różnym PESEL-em: to dwa dzieci po 12 miesięcy,
+    # 2 224,08 zł, bez progu (art. 27f ust. 2 pkt 2). Nie wolno ich skleić w jedno.
+    dzieci = (
+        dataclasses.replace(_dziecko(id=1), pesel=_PESEL_PIERWSZEGO),
+        dataclasses.replace(_dziecko(id=2), pesel=_PESEL_DRUGIEGO),
+    )
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        dzieci,
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("150000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("2224.08")
+
+
+def test_wpis_bez_peselu_pasujacy_do_dwojga_dzieci_odmawia():
+    # Wpis bez PESEL-u o tym samym imieniu, nazwisku i dacie co dwoje dzieci z różnymi PESEL-ami: nie wiadomo, którego dotyczy.
+    dzieci = (
+        dataclasses.replace(_dziecko(id=1, miesiace=6), pesel=_PESEL_PIERWSZEGO),
+        dataclasses.replace(_dziecko(id=2, miesiace=6), pesel=_PESEL_DRUGIEGO),
+        _dziecko(id=3, miesiace=6),
+    )
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            dzieci,
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("50000"),
+            dochod_malzonka=Decimal("0"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_wpisy_sprzeczne"
+
+
+def test_dziecko_urodzone_29_lutego_nie_wywraca_liczenia_miesiecy():
+    # Urodzone 29.02.2008: 18. urodziny wypadają 1.03.2026, więc małoletnie są styczeń i luty, czyli 2 miesiące.
+    # 92,67 × 2 = 185,34 zł. Wcześniej program przerywał się wyjątkiem ValueError.
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(data_urodzenia=date(2008, 2, 29), miesiace=2, ma_orzeczenie=True),),
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("50000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("185.34")
+
+
+def test_pojedynczy_wpis_za_duzo_miesiecy_mowi_o_pelnoletnosci():
+    # Urodzone 10.06.2008: 18 lat kończy 10.06.2026, więc 12 miesięcy to za dużo. Komunikat dotyczy pełnoletniości,
+    # a nie wpisów, bo jest jeden wpis i nie ma czego usuwać.
+    with pytest.raises(PodatkiError, match="art. 27f ust. 6") as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(data_urodzenia=date(2008, 6, 10)),),
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("50000"),
+            dochod_malzonka=Decimal("0"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_miesiace"
 
 
 def test_dwoje_dzieci_bez_progu_dochodu_150000_daje_2224_08():

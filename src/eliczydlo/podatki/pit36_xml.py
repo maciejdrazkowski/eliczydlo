@@ -698,8 +698,13 @@ def _buduj_pit_o(
         if "P_48B" in pit_o.poz:
             el(szcz, "P_48B", kwota("P_48B"))
             el(szcz, "P_51", kwota("P_51"))
+        # Jedno dziecko to jeden wiersz P_E: XSD wymaga unikalnego PESEL-u wśród P_E. Wpisy podziału
+        # miesięcy sumują się w kolumnach podatnika (P_E5, P_E7) i małżonka (P_E6, P_E8) tego wiersza.
+        wpisy_dzieci: dict[int, list[pit36_ulgi.DzieckoObliczone]] = {}
         for o in pit_o.dzieci:
-            dziecko = o.dziecko
+            wpisy_dzieci.setdefault(o.kolejnosc, []).append(o)
+        for wpisy in wpisy_dzieci.values():
+            dziecko = next((o.dziecko for o in wpisy if o.dziecko.pesel is not None), wpisy[0].dziecko)
             pe = el(szcz, "P_E", typ="G")
             if dziecko.pesel is not None:
                 el(pe, "P_E1", dziecko.pesel)
@@ -707,12 +712,15 @@ def _buduj_pit_o(
                 el(pe, "P_E2", dziecko.imie)
                 el(pe, "P_E3", dziecko.nazwisko)
                 el(pe, "P_E4", dziecko.data_urodzenia.isoformat())
-            if dziecko.odlicza == pit36_ulgi.ODLICZA_PODATNIK:
-                el(pe, "P_E5", str(dziecko.miesiace))
-                el(pe, "P_E7", f"{o.kwota_roczna.quantize(_GROSZ):.2f}")
-            else:
-                el(pe, "P_E6", str(dziecko.miesiace))
-                el(pe, "P_E8", f"{o.kwota_roczna.quantize(_GROSZ):.2f}")
+            for odlicza, nazwa_miesiecy, nazwa_kwoty in (
+                (pit36_ulgi.ODLICZA_PODATNIK, "P_E5", "P_E7"),
+                (pit36_ulgi.ODLICZA_MALZONEK, "P_E6", "P_E8"),
+            ):
+                czesci = [o for o in wpisy if o.dziecko.odlicza == odlicza]
+                if czesci:
+                    el(pe, nazwa_miesiecy, str(sum(o.dziecko.miesiace for o in czesci)))
+                    kwota = sum((o.kwota_roczna for o in czesci), _ZERO)
+                    el(pe, nazwa_kwoty, f"{kwota.quantize(_GROSZ):.2f}")
             el(pe, "P_E11", "1")
     el(szcz, "P_57", kwota("P_57"))
     if "P_58" in pit_o.poz:

@@ -385,7 +385,11 @@ def _limit_darowizn(dochod: Decimal, rok: int) -> Decimal:
 def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
     """Ile miesięcy roku dziecko było małoletnie: miesiąc liczy się, gdy 1. dnia miesiąca
     dziecko nie ma jeszcze 18 lat (art. 27f ust. 1 i 2)."""
-    dzien_18 = data_urodzenia.replace(year=data_urodzenia.year + 18)
+    try:
+        dzien_18 = data_urodzenia.replace(year=data_urodzenia.year + 18)
+    except ValueError:
+        # 29 lutego w roku bez 29 lutego: osiemnaste urodziny wypadają 1 marca.
+        dzien_18 = date(data_urodzenia.year + 18, 3, 1)
     return sum(1 for m in range(1, 13) if date(rok, m, 1) < dzien_18)
 
 
@@ -407,10 +411,17 @@ def _grupy_dzieci(dzieci: Sequence[Dziecko], rok: int) -> list[list[Dziecko]]:
     Sprzeczne wpisy to odmowa, a nie wybór: program nie zgaduje, który jest prawdziwy."""
     grupy: list[list[Dziecko]] = []
     for dziecko in sorted(dzieci, key=lambda d: (d.data_urodzenia, d.id)):
-        for grupa in grupy:
-            if _ten_sam_czlowiek(grupa[0], dziecko):
-                grupa.append(dziecko)
-                break
+        pasujace = [grupa for grupa in grupy if any(_ten_sam_czlowiek(c, dziecko) for c in grupa)]
+        if len(pasujace) > 1:
+            ids = ", ".join(str(c.id) for grupa in pasujace for c in grupa if c.id)
+            raise PodatkiError(
+                f"Wpis dziecka (id {dziecko.id or 'nowy'}) pasuje do kilku dzieci (id {ids}), a bez PESEL-u "
+                "program nie wie, którego dotyczy. Program nie zgaduje: wpisz PESEL w tych wpisach "
+                "i popraw je poleceniem `podatki pit36-ulgi usun` oraz `dodaj`.",
+                kod="podatki.ulga_dziecko_wpisy_sprzeczne",
+            )
+        if pasujace:
+            pasujace[0].append(dziecko)
         else:
             grupy.append([dziecko])
     for grupa in grupy:
@@ -427,9 +438,17 @@ def _sprawdz_grupe(grupa: list[Dziecko], rok: int) -> None:
             f"{rok} --rodzaj dziecko --id N`, N z listy) i dodaj go ponownie.",
             kod="podatki.ulga_dziecko_wpisy_sprzeczne",
         )
+    if len({d.pesel for d in grupa if d.pesel}) > 1:
+        raise PodatkiError(
+            f"Wpisy tego samego dziecka (id {ids}) mają różne PESEL-e. Program nie zgaduje, który jest "
+            "prawdziwy: usuń jeden z wpisów (`podatki pit36-ulgi usun --rok "
+            f"{rok} --rodzaj dziecko --id N`, N z listy) i dodaj go ponownie.",
+            kod="podatki.ulga_dziecko_wpisy_sprzeczne",
+        )
     miesiace_razem = sum(d.miesiace for d in grupa)
     maks = _miesiace_maloletnosci(grupa[0].data_urodzenia, rok)
-    if miesiace_razem > maks:
+    # Pojedynczy wpis sprawdza ulga_na_dzieci z osobnym komunikatem o pełnoletności, więc tu tylko sumy wpisów.
+    if len(grupa) > 1 and miesiace_razem > maks:
         raise PodatkiError(
             f"Wpisy tego samego dziecka (id {ids}) dają razem {miesiace_razem} miesięcy ulgi w {rok}, "
             f"a dziecko było małoletnie {maks} miesięcy. Ulga liczy się od dziecka, nie od wpisu "
