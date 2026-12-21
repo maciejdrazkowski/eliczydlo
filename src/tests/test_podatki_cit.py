@@ -81,9 +81,11 @@ _RATA_PODATKOWA = Decimal("200.00")
 _RATA_BILANSOWA = Decimal("300.00")
 _MIESIACE_ODPISOW = ("2027-04", "2027-05", "2027-06")
 _AMORTYZACJA_BILANSOWA = _RATA_BILANSOWA * len(_MIESIACE_ODPISOW)  # 900,00
-_ROZNICA_AMORTYZACJI = (
-    _RATA_BILANSOWA - _RATA_PODATKOWA
-) * len(_MIESIACE_ODPISOW)  # 300,00
+#: Rok 2027 ma dwanaście rat podatkowych po 200,00 zł; zaksięgowane są tylko trzy bilansowe
+#: po 300,00 zł. Odpis podatkowy każdego miesiąca jest kosztem, więc korekta za rok to
+#: 900,00 − 12 × 200,00 = −1 500,00 zł: dziewięć niezaksięgowanych rat obniża dochód.
+_RATY_PODATKOWE_ROKU = _RATA_PODATKOWA * 12  # 2 400,00
+_ROZNICA_AMORTYZACJI = _AMORTYZACJA_BILANSOWA - _RATY_PODATKOWE_ROKU  # −1 500,00
 
 #: 10 000 − 2 000 − 500 + 300 − 900 = 6 900,00
 _WYNIK_RACHUNKOWY = (
@@ -93,12 +95,12 @@ _WYNIK_RACHUNKOWY = (
     + _PRZYCHOD_NIEPODATKOWY
     - _AMORTYZACJA_BILANSOWA
 )
-#: +500 − 300 + 300 = +500,00
+#: +500 − 300 − 1 500 = −1 300,00
 _SUMA_KOREKT = _NKUP - _PRZYCHOD_NIEPODATKOWY + _ROZNICA_AMORTYZACJI
-#: 6 900 + 500 = 7 400,00
+#: 6 900 − 1 300 = 5 600,00; to samo z widoku podatkowego: 10 000 − 2 000 − 2 400
 _DOCHOD_PODATKOWY = _WYNIK_RACHUNKOWY + _SUMA_KOREKT
-#: 7 400 × 9% = 666,00 zł
-_PODATEK_9 = Decimal("666.00")
+#: 5 600 × 9% = 504,00 zł
+_PODATEK_9 = Decimal("504.00")
 
 
 def _ustal_polityke(conn: sqlite3.Connection) -> None:
@@ -381,11 +383,10 @@ def test_roznica_amortyzacyjna_bierze_sie_z_kartoteki_a_nie_z_wpisu(spolka) -> N
 
     assert len(amortyzacyjne) == 1
     korekta = amortyzacyjne[0]
-    assert korekta.kwota == _ROZNICA_AMORTYZACJI
-    assert korekta.kierunek == "zwieksza", (
-        "amortyzacja bilansowa jest wyższa od podatkowej, więc w księgach "
-        "siedzi koszt większy niż podatkowy — dochód podatkowy musi być "
-        "WYŻSZY od wyniku rachunkowego"
+    assert korekta.kwota == -_ROZNICA_AMORTYZACJI, "korekta to wartość bezwzględna: 1 500,00 zł"
+    assert korekta.kierunek == "zmniejsza", (
+        "odpisów podatkowych roku (12 × 200,00 zł) jest więcej niż zaksięgowanych bilansowych "
+        "(3 × 300,00 zł), więc dochód podatkowy musi być NIŻSZY od wyniku rachunkowego"
     )
     assert korekta.roznica_id is None
     assert uslugi_cit.roznice(conn, okres_id=okres_id) == [], (
@@ -395,31 +396,61 @@ def test_roznica_amortyzacyjna_bierze_sie_z_kartoteki_a_nie_z_wpisu(spolka) -> N
     assert str(srodek_id) in korekta.opis
 
 
-def test_rata_niezaksiegowana_nie_daje_korekty(spolka) -> None:
-    """Odpis zaplanowany, lecz niezaksięgowany, nie obniżył wyniku
-    rachunkowego o nic — więc nie ma czego prostować.
+def test_rata_niezaksiegowana_obniza_dochod_o_odpis_podatkowy(spolka) -> None:
+    """Odpis zaplanowany, lecz niezaksięgowany, nie stoi w wyniku rachunkowym, a jego koszt
+    podatkowy mu się należy (art. 15 ust. 6 i art. 16h ust. 1 pkt 1 ustawy o CIT). Korekta
+    odejmuje więc ratę podatkową także za miesiące bez wpisu w księgach.
 
-    Program NIE podstawia go za księgowego: brak odpisu w księgach jest
-    luką W KSIĘGACH, a cicha korekta podatkowa sprawiłaby, że nikt tej
-    luki nigdy nie zobaczy. Plan ma dwanaście rat roku 2027, w księgach
-    są trzy — korekta ma odpowiadać trzem."""
+    Liczba ręczna: trzy zaksięgowane raty dają (300 − 200) × 3 = +300,00 zł, dziewięć
+    niezaksięgowanych daje −200 × 9 = −1 800,00 zł; razem −1 500,00 zł."""
     cfg, conn, okres_id, srodek_id = spolka
     plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
     raty_2027 = [r for r in plan if r.miesiac.startswith("2027")]
     zaksiegowane = [r for r in raty_2027 if r.zaksiegowany]
 
     assert len(zaksiegowane) == len(_MIESIACE_ODPISOW)
-    assert len(raty_2027) > len(zaksiegowane), (
-        "scenariusz ma mieć raty NIEzaksięgowane — inaczej ten test niczego "
-        "nie odróżnia"
-    )
+    assert len(raty_2027) == 12, "scenariusz ma dwanaście rat roku 2027"
 
     korekty = podatki_cit.korekty_amortyzacji(
         conn,
         okres=uslugi_cit.okres_po_id(conn, okres_id),
         na_dzien=_KONIEC,
     )
-    assert korekty[0].kwota == _ROZNICA_AMORTYZACJI
+    assert len(korekty) == 1
+    assert korekty[0].kwota == -_ROZNICA_AMORTYZACJI
+    assert korekty[0].kierunek == "zmniejsza"
+
+
+def test_ksiegowanie_i_storno_odpisu_nie_zmieniaja_dochodu(spolka) -> None:
+    """Dochód podatkowy nie zależy od tego, czy miesiąc jest w księgach.
+
+    Zaksięgowanie raty lipca podnosi koszt w wyniku rachunkowym o 300,00 zł i zmniejsza korektę
+    o tę samą kwotę (bilansowa 300 zł zamiast zera, podatkowa 200 zł już w korekcie). Storno
+    robi to samo w drugą stronę. Dochód przed, po księgowaniu i po stornie: 5 600,00 zł.
+    """
+    cfg, conn, okres_id, srodek_id = spolka
+    przed = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+
+    wpis = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis lipca"),
+        srodek_trwaly_id=srodek_id,
+        miesiac="2027-07",
+    )
+    po_ksiegowaniu = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    assert po_ksiegowaniu.wynik_rachunkowy == przed.wynik_rachunkowy - Decimal("300.00")
+    assert po_ksiegowaniu.dochod == przed.dochod == _DOCHOD_PODATKOWY
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lipca"),
+        dekret_id=wpis.dekret_id,
+        data_zaksiegowania=date(2027, 7, 31),
+        opis="storno odpisu lipca",
+    )
+    po_stornie = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    assert po_stornie.wynik_rachunkowy == przed.wynik_rachunkowy
+    assert po_stornie.dochod == _DOCHOD_PODATKOWY
 
 
 # ---------------------------------------------------------------------
@@ -544,9 +575,9 @@ def test_zaliczka_liczy_dziewiec_procent_i_zaokragla_do_pelnych_zlotych(
     assert wynik.stawka == Decimal("0.09")
     assert wynik.status_podatnika == "maly"
     assert wynik.dochod.dochod == _DOCHOD_PODATKOWY
-    assert wynik.podstawa == Decimal("7400")
+    assert wynik.podstawa == Decimal("5600")
     assert wynik.podatek_narastajaco == _PODATEK_9
-    # Podatek 666 zł nie przekracza progu 1000 zł z art. 25 ust. 18 (różnica narastająco
+    # Podatek 504 zł nie przekracza progu 1000 zł z art. 25 ust. 18 (różnica narastająco
     # bez wpłat), więc zaliczka do wpłaty wynosi zero. Zaokrąglenie podatku nie zmienia się.
     assert wynik.do_zaplaty == Decimal("0")
 
@@ -791,11 +822,11 @@ def test_ewidencja_roczna_wypisuje_kazda_korekte_osobnym_wierszem(spolka) -> Non
     wiersze = {p: (t, k) for p, t, k in uslugi_cit.wiersze_ewidencji(ewidencja)}
 
     assert wiersze["WYNIK_RACHUNKOWY"][1] == "6900.00"
-    assert wiersze["SUMA_KOREKT"][1] == "500.00"
-    assert wiersze["DOCHOD"][1] == "7400.00"
-    assert wiersze["PODSTAWA"][1] == "7400.00"
-    assert wiersze["PODATEK"][1] == "666.00"
-    assert wiersze["DO_ZAPLATY"][1] == "666.00"
+    assert wiersze["SUMA_KOREKT"][1] == "-1300.00"
+    assert wiersze["DOCHOD"][1] == "5600.00"
+    assert wiersze["PODSTAWA"][1] == "5600.00"
+    assert wiersze["PODATEK"][1] == "504.00"
+    assert wiersze["DO_ZAPLATY"][1] == "504.00"
     assert wiersze["NADPLATA"][1] == "0.00"
 
     korekty = [p for p in wiersze if p.startswith("KOREKTA_")]
@@ -844,7 +875,7 @@ def test_wydruk_lezy_w_20_biezace(spolka) -> None:
     assert sciezka.parent.parent.name == "2027"
     tresc = sciezka.read_text(encoding="utf-8")
     assert tresc.startswith("pozycja,tytul,kwota\n")
-    assert "7400.00" in tresc
+    assert "5600.00" in tresc
 
 
 # ---------------------------------------------------------------------

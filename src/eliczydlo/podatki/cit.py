@@ -675,51 +675,43 @@ def wynik_rachunkowy(
 def korekty_amortyzacji(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> tuple[KorektaDochodu, ...]:
-    """Różnice między amortyzacją bilansową a podatkową — wyliczone.
+    """Różnice między amortyzacją bilansową a podatkową, wyliczone z kartoteki składnika.
 
-    LICZĄ SIĘ WYŁĄCZNIE ODPISY ZAKSIĘGOWANE, i to jest rozstrzygnięcie,
-    nie ograniczenie implementacji. Korekta prostuje WYNIK RACHUNKOWY, a
-    w wyniku rachunkowym siedzą tylko odpisy, które faktycznie weszły do
-    ksiąg. Rata zaplanowana, lecz niezaksięgowana, nie obniżyła wyniku o
-    nic — więc nie ma czego prostować. Program nie podstawia jej za
-    księgowego: brak odpisu w księgach jest luką W KSIĘGACH, do
-    naprawienia poleceniem `ksiegi amortyzacja ksieguj`, a nie cichą
-    korektą podatkową, po której nikt by tej luki nie zobaczył.
+    Odpis podatkowy miesiąca jest kosztem, nawet gdy nie wszedł do ksiąg. Art. 15 ust. 6
+    ustawy o CIT zalicza do kosztów uzyskania przychodów odpisy dokonywane zgodnie z art.
+    16a–16m, a art. 16h ust. 1 pkt 1 każe je dokonywać od wartości początkowej, począwszy od
+    pierwszego miesiąca następującego po wprowadzeniu składnika do ewidencji, do końca
+    miesiąca zrównania. Program czyta ten harmonogram z planu
+    (`ksiegi.amortyzacja.plan_amortyzacji`), a nie z tabeli odpisów.
 
-    Znak bierze się z `RataAmortyzacji.roznica` (bilansowa − podatkowa):
-    nadwyżka bilansowa znaczy koszt w księgach większy niż podatkowy,
-    czyli dochód podatkowy WYŻSZY od wyniku rachunkowego. Przy polityce
-     (stawki równe) różnica jest zerem w każdym wierszu i lista
-    wychodzi pusta — to jest wynik pomiaru, a nie założenie kodu.
+    Część bilansowa to odpisy ZAKSIĘGOWANE, bo tylko one są w wyniku rachunkowym. Dla każdego
+    miesiąca od początku okresu do dnia `na_dzien` włącznie: bilansowa (gdy zaksięgowana,
+    inaczej zero) minus podatkowa. Suma po składniku to jedna korekta za cały odcinek.
 
-    Zbierane po SKŁADNIKU, nie po miesiącu: jedna korekta na środek
-    trwały za cały odcinek, bo zestawienie dwunastu wierszy po kilka
-    groszy jest nieczytelne, a suma i tak jest tą samą liczbą."""
+    Taki rachunek nie zmienia dochodu przy księgowaniu ani przy stornie. Zaksięgowanie raty
+    podnosi koszt w wyniku o kwotę bilansową i zmniejsza korektę o tę samą kwotę, a storno
+    robi odwrotnie. Dochód zostaje, bo wynika z tego, co ustawa każe odliczyć, a nie z tego,
+    co akurat stoi w księgach. Dlatego ta funkcja nie czyta wiersza odpisu ani dekretu.
+
+    Znak: bilansowa minus podatkowa. Ujemna korekta zmniejsza dochód, bo odpis podatkowy
+    przewyższa bilansowy.
+    """
     _wymagaj_dzien_w_okresie(okres, na_dzien)
     conn.row_factory = sqlite3.Row
     granica = f"{na_dzien.year:04d}-{na_dzien.month:02d}"
     od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
-    skladniki = conn.execute(
-        """
-        SELECT DISTINCT o.srodek_trwaly_id AS id, s.nazwa AS nazwa
-          FROM odpis_amortyzacyjny AS o
-          JOIN srodek_trwaly AS s ON s.id = o.srodek_trwaly_id
-         WHERE o.dekret_id IS NOT NULL
-           AND o.miesiac >= ? AND o.miesiac <= ?
-         ORDER BY o.srodek_trwaly_id
-        """,
-        (od, granica),
-    ).fetchall()
+    skladniki = conn.execute("SELECT id, nazwa FROM srodek_trwaly ORDER BY id").fetchall()
 
     korekty: list[KorektaDochodu] = []
     for skladnik in skladniki:
         plan = ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"]))
         roznica_groszy = sum(
-            na_grosze(rata.roznica)
+            na_grosze(
+                (rata.kwota_bilansowa if rata.zaksiegowany else Decimal("0"))
+                - rata.kwota_podatkowa
+            )
             for rata in plan
-            if rata.zaksiegowany
-            and rata.dekret_id is not None
-            and od <= rata.miesiac <= granica
+            if od <= rata.miesiac <= granica
         )
         if roznica_groszy == 0:
             continue
@@ -733,10 +725,9 @@ def korekty_amortyzacji(
                     f"{skladnik['nazwa']} (składnik {int(skladnik['id'])})"
                 ),
                 podstawa_prawna=(
-                    "art. 16a–16m ustawy o CIT — odpis amortyzacyjny "
-                    "stanowi koszt uzyskania przychodu w wysokości "
-                    "wynikającej ze stawki PODATKOWEJ; nadwyżka odpisu "
-                    "bilansowego kosztem podatkowym nie jest `[WIEDZA]`"
+                    "art. 15 ust. 6 i art. 16h ust. 1 pkt 1 ustawy o CIT — odpis podatkowy "
+                    "miesiąca jest kosztem wg stawki podatkowej, niezależnie od ksiąg; "
+                    "bilansowy liczy się tylko zaksięgowany"
                 ),
                 roznica_id=None,
             )
