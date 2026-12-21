@@ -432,6 +432,12 @@ def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
     pusty z powodem (`brak_obrotu`), a numer EX i kurs są widoczne, żeby człowiek wiedział, co wpisać."""
     wpis = kurs_wpis(conn, rok)
     limit = limit_roku_znany(rok)
+    brak_limitu: str | None = None
+    if limit is None:
+        brak_limitu = (
+            f"Rejestr reguł nie ma limitu obrotu UE na {rok} r. (art. 113a i 113b ustawy o VAT), "
+            "więc obrót roku nie jest porównywany z limitem."
+        )
     obrot: Decimal | None
     przekroczenie_roku: Przekroczenie | None
     brak: str | None
@@ -450,9 +456,7 @@ def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
         kurs_dzien=None if wpis is None else wpis[1],
         kurs_zrodlo=None if wpis is None else wpis[2],
         limit=limit,
-        brak_limitu=None
-        if limit is not None
-        else f"Rejestr reguł nie ma limitu obrotu UE na {rok} r. (art. 113a i 113b ustawy o VAT), więc obrót roku nie jest porównywany z limitem.",
+        brak_limitu=brak_limitu,
         obrot=obrot,
         brak_obrotu=brak,
         przekroczenie=przekroczenie_roku,
