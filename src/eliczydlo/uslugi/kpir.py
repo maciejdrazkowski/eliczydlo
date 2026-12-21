@@ -344,7 +344,7 @@ def czy_zakup_srodkiem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool
         """,
         (faktura_zakupu_id, faktura_zakupu_id),
     ).fetchone()
-    return wynik[0] == 1
+    return int(wynik[0]) == 1
 
 
 def oznacz_zakup_jako_nie_srodek(
