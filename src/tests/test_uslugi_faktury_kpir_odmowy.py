@@ -438,8 +438,10 @@ def test_wykonanie_zaliczki_czesciowej_odmawia_a_rozliczenie_wnosi_netto_raz(con
 
 
 def test_rozliczenie_po_wykonaniu_zaliczki_odmawia_przed_numerem(conn, cfg, kontekst):
-    """Zaliczka 12 300,00 zł pokryła całe zamówienie 10 000,00 zł netto i wykonanie już ujmuje jej netto w KPiR.
-    ROZ z tą zaliczką odmawia przed numerem i przed wysyłką, bo wniosłaby pełne netto drugi raz."""
+    """Zaliczka 12 300,00 zł pokryła całe zamówienie 10 000,00 zł netto, więc wykonanie ujęło jej netto w KPiR.
+    Po odjęciu zaliczki zostaje zero do zapłaty. ROZ odmawia już przy zbudowaniu danych (`podsumuj_rozliczenie`),
+    czyli przed numerem i przed wysyłką. Strażnik „ma już przychód w KPiR” stoi za nią, ale wykonanie wymaga
+    pełnego pokrycia zamówienia, więc przy pełnej zaliczce nie jest osiągalny tą drogą."""
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         zal = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,
@@ -462,7 +464,7 @@ def test_rozliczenie_po_wykonaniu_zaliczki_odmawia_przed_numerem(conn, cfg, kont
 
     zapytania: list[str] = []
     with httpx.Client(transport=httpx.MockTransport(_rejestrator(zapytania))) as client:
-        with pytest.raises(FakturyError, match="ma już przychód w KPiR"):
+        with pytest.raises(ValueError, match="nic nie zostaje do zapłaty"):
             uslugi_faktury.wystaw_i_zaksieguj(
                 cfg,
                 conn,
@@ -477,8 +479,12 @@ def test_rozliczenie_po_wykonaniu_zaliczki_odmawia_przed_numerem(conn, cfg, kont
                 zaliczki_ids=(zal_id,),
             )
 
-    assert zapytania == []
+    assert zapytania == [], "odmowa przed wysyłką: atrapa KSeF nie dostaje żadnego wywołania"
     assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'") == 0
+    assert _liczba(
+        conn,
+        f"SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = {zal_id}",
+    ) == 1, "przychód z zaliczki wpisany raz, przez wykonanie"
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
 
 
