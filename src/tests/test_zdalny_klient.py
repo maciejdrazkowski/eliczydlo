@@ -106,7 +106,7 @@ if tryb == "zawieszenie_przed_wyslaniem":
     sys.exit(255)
 
 err.write("Authenticated to " + host + " ([127.0.0.1]:22) using \\"publickey\\".\\n")
-if tryb != "bez_wiersza_sending": err.write("debug1: Sending command: " + polecenie + "\\n")
+if tryb != "zerwanie_bez_wiersza_sending": err.write("debug1: Sending command: " + polecenie + "\\n")
 err.flush()
 dane = sys.stdin.buffer.read()
 with open(os.environ["FAKE_SSH_ZADANIE"], "wb") as f:
@@ -372,8 +372,9 @@ def test_limit_czasu_przed_wyslaniem_daje_polaczenie_zdalne_error(st: Stanowisko
 
 
 def test_zerwanie_po_uwierzytelnieniu_bez_wiersza_sending_daje_wynik_nierozstrzygniety(st: Stanowisko) -> None:
-    """Linii „Sending command” może nie być (klient z masterem multipleksowania jej nie loguje),
-    ale po uwierzytelnieniu polecenie mogło wyjść: zerwany zapis to wynik nierozstrzygnięty."""
+    """Linii „Sending command” może nie być (klient z masterem multipleksowania jej nie loguje).
+    Dowodem zostaje wiersz „Authenticated to” z `ssh -v`, bo po uwierzytelnieniu polecenie mogło
+    wyjść: zerwany zapis to wynik nierozstrzygnięty."""
     command_id = str(uuid.uuid4())
     with pytest.raises(WynikNierozstrzygniety) as e:
         st.zapisz_srodowisko(st.klient("zerwanie_bez_wiersza_sending"), command_id=command_id)
