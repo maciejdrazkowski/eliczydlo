@@ -112,8 +112,9 @@ class DanePodatnikaP36:
 @dataclass(frozen=True)
 class DaneMalzonkaP36:
     """Małżonek we wspólnym rozliczeniu: dane identyfikacyjne i dochód ze
-    stosunku pracy (PIT-11). Adres małżonka jest taki sam jak podatnika
-    (poz. 6 = 2), więc w zeznaniu go nie ma."""
+    stosunku pracy (PIT-11) oraz składki na ubezpieczenia społeczne, które
+    pomniejszają dochód przed podstawą (poz. 209 i 211). Adres małżonka jest taki sam jak
+    podatnika (poz. 6 = 2), więc w zeznaniu go nie ma."""
 
     nip: str
     imie: str
@@ -122,6 +123,8 @@ class DaneMalzonkaP36:
     przychod: Decimal
     koszty: Decimal
     zaliczka_pobrana: Decimal
+    #: `None` = składek nie wpisano; program ich nie zgaduje, więc zeznanie odmawia.
+    skladki_spoleczne: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -257,13 +260,29 @@ def wylicz(
     dochod_podatnika = dochod_po_skladkach - odliczenia_od_dochodu
 
     if malzonek is not None:
-        dochod_malzonka = malzonek.przychod - malzonek.koszty
+        skladki_malzonka = malzonek.skladki_spoleczne
+        if skladki_malzonka is None:
+            raise _odmowa(
+                f"Brak składek na ubezpieczenia społeczne małżonka za {rok}. Dochód małżonka do "
+                "podstawy i ulgi liczy się po składkach (poz. 209 i 211), a program ich nie zgaduje. "
+                "Wpisz je poleceniem `podatki pit36-dane ustaw` z `--malzonek-skladki-spoleczne` "
+                "(razem z pozostałymi danymi małżonka)."
+            )
+        dochod_malzonka_przed = malzonek.przychod - malzonek.koszty
+        if skladki_malzonka > dochod_malzonka_przed:
+            raise _odmowa(
+                "Składki małżonka są większe od jego dochodu przed składkami, a generator nie obsługuje "
+                "straty małżonka (poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            )
+        dochod_malzonka = dochod_malzonka_przed - skladki_malzonka
         zaliczka_malzonka = _whole_zaliczka(malzonek.zaliczka_pobrana)
         sposob = 2
         podstawa = dochod_podatnika + dochod_malzonka
         podstawa_pelna = obliczenia.podstawa_skali(podstawa / 2)
     else:
         dochod_malzonka = _ZERO
+        dochod_malzonka_przed = _ZERO
+        skladki_malzonka = _ZERO
         zaliczka_malzonka = _ZERO
         sposob = 1
         podstawa = dochod_podatnika
@@ -339,12 +358,14 @@ def wylicz(
         poz |= {
             "P_139": malzonek.przychod,
             "P_140": malzonek.koszty,
-            "P_141": dochod_malzonka,
+            "P_141": dochod_malzonka_przed,
             "P_143": zaliczka_malzonka,
             "P_197": malzonek.przychod,
             "P_198": malzonek.koszty,
-            "P_199": dochod_malzonka,
+            "P_199": dochod_malzonka_przed,
             "P_200": zaliczka_malzonka,
+            "P_209": skladki_malzonka,
+            "P_211": dochod_malzonka,
             "P_291": dochod_malzonka,
         }
     # Wybór jednej z dwóch pozycji (wzór: P_308 albo P_309, P_433 albo P_435, P_434, P_436).

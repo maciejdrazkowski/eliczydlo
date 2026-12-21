@@ -129,6 +129,7 @@ _POLA_MALZONKA: tuple[tuple[str, str], ...] = (
     ("malzonek_przychod", "Przychód małżonka ze stosunku pracy (zł)"),
     ("malzonek_koszty", "Koszty uzyskania małżonka (zł)"),
     ("malzonek_zaliczka", "Zaliczka pobrana przez płatnika małżonka (zł, pełne złote)"),
+    ("malzonek_skladki_spoleczne", "Składki na ubezpieczenia społeczne małżonka (zł, z groszami)"),
 )
 
 

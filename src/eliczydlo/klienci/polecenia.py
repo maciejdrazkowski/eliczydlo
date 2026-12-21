@@ -9506,6 +9506,7 @@ def zapisz_dane_pit36(
     malzonek_przychod: str = "",
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
+    malzonek_skladki_spoleczne: str = "",
 ) -> None:
     """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
     i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
@@ -9528,6 +9529,7 @@ def zapisz_dane_pit36(
         malzonek_przychod=malzonek_przychod,
         malzonek_koszty=malzonek_koszty,
         malzonek_zaliczka=malzonek_zaliczka,
+        malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
     )
 
 

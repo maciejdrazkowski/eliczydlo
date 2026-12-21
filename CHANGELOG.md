@@ -208,6 +208,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Ulga na dzieci (art. 27f ust. 2 ustawy o PIT): próg dochodu 112 000 zł (małżonkowie) albo 56 000 zł (bez małżonka) stosuje się tylko przy jednym dziecku. Przy dwóch i więcej dzieciach ulga nie ma progu, więc dochody powyżej progu jej już nie wyłączają. Przy jednym dziecku program pyta o samotne wychowywanie (art. 6 ust. 4c, opcja `--samotnie-wychowuje`) i o orzeczenie (art. 26 ust. 7d, opcja `--ma-orzeczenie`) tylko wtedy, gdy od nich zależy próg, i bez tych danych odmawia zeznania z komunikatem, co wpisać.
 
+- Wspólne rozliczenie PIT-36: dochód małżonka do podstawy i ulgi liczy się po składkach na ubezpieczenia społeczne (art. 6 ust. 2 i art. 27f ust. 2a ustawy o PIT; poz. 209 i 211 wzoru). Nowe pole `--malzonek-skladki-spoleczne` w CLI, oknie i na stronie; zeznanie bez tej kwoty odmawia, a zapisane wcześniej dane małżonka trzeba uzupełnić.
+
 ### Zmieniono
 
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.

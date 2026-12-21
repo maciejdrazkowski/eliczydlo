@@ -30,7 +30,8 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
     wiersz = conn.execute(
         "SELECT wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, ulica, nr_domu, nr_lokalu, "
         "malzonek_nip, malzonek_imie, malzonek_nazwisko, malzonek_data_urodzenia, "
-        "malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl "
+        "malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl, "
+        "malzonek_skladki_spoleczne_grosze "
         "FROM zeznanie_pit36_dane WHERE rok = ?",
         (rok,),
     ).fetchone()
@@ -60,6 +61,7 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
             przychod=(Decimal(wiersz[12]) / 100).quantize(_GROSZ),
             koszty=(Decimal(wiersz[13]) / 100).quantize(_GROSZ),
             zaliczka_pobrana=Decimal(wiersz[14]),
+            skladki_spoleczne=None if wiersz[15] is None else (Decimal(wiersz[15]) / 100).quantize(_GROSZ),
         )
     return DanePitZeznania(adres=adres, malzonek=malzonek)
 
@@ -71,8 +73,9 @@ def zapisz(conn: sqlite3.Connection, rok: int, dane: DanePitZeznania) -> None:
     conn.execute(
         "INSERT INTO zeznanie_pit36_dane (rok, wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, "
         "ulica, nr_domu, nr_lokalu, malzonek_nip, malzonek_imie, malzonek_nazwisko, "
-        "malzonek_data_urodzenia, malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "malzonek_data_urodzenia, malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl, "
+        "malzonek_skladki_spoleczne_grosze) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (rok) DO UPDATE SET "
         "wojewodztwo = excluded.wojewodztwo, powiat = excluded.powiat, gmina = excluded.gmina, "
         "miejscowosc = excluded.miejscowosc, kod_pocztowy = excluded.kod_pocztowy, "
@@ -83,6 +86,7 @@ def zapisz(conn: sqlite3.Connection, rok: int, dane: DanePitZeznania) -> None:
         "malzonek_przychod_grosze = excluded.malzonek_przychod_grosze, "
         "malzonek_koszty_grosze = excluded.malzonek_koszty_grosze, "
         "malzonek_zaliczka_zl = excluded.malzonek_zaliczka_zl, "
+        "malzonek_skladki_spoleczne_grosze = excluded.malzonek_skladki_spoleczne_grosze, "
         "wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
         (
             rok,
@@ -101,5 +105,8 @@ def zapisz(conn: sqlite3.Connection, rok: int, dane: DanePitZeznania) -> None:
             int((m.przychod / _GROSZ).to_integral_value()) if m else None,
             int((m.koszty / _GROSZ).to_integral_value()) if m else None,
             int(m.zaliczka_pobrana) if m else None,
+            int((m.skladki_spoleczne / _GROSZ).to_integral_value())
+            if m and m.skladki_spoleczne is not None
+            else None,
         ),
     )

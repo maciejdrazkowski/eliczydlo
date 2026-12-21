@@ -7402,6 +7402,7 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             malzonek_przychod=args.malzonek_przychod or "",
             malzonek_koszty=args.malzonek_koszty or "",
             malzonek_zaliczka=args.malzonek_zaliczka or "",
+            malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
@@ -15960,7 +15961,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument("--malzonek-data-urodzenia", default=None, help="RRRR-MM-DD")
     pit36_dane_parser.add_argument("--malzonek-przychod", default=None, help="przychód ze stosunku pracy, zł")
     pit36_dane_parser.add_argument("--malzonek-koszty", default=None, help="koszty uzyskania, zł (0 gdy brak)")
-    pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł (PIT-11)")
+    pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł, (PIT-11)")
+    pit36_dane_parser.add_argument(
+        "--malzonek-skladki-spoleczne", default=None,
+        help="składki na ubezpieczenia społeczne małżonka za rok, zł z groszami (poz. 209)",
+    )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
     pit36_ulgi_parser = podatki_sub.add_parser(

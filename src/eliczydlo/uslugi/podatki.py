@@ -3778,12 +3778,13 @@ def zapisz_dane_pit36_z_napisow(
     malzonek_przychod: str = "",
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
+    malzonek_skladki_spoleczne: str = "",
 ) -> None:
     """Dane zeznania PIT-36 z napisów formularza: okno, strona i CLI
     `podatki pit36-dane ustaw` wołają tę samą funkcję.
 
     Adres: pola poza ulicą i numerem lokalu są wymagane, pusty to odmowa z ich
-    nazwami. Małżonek: albo wszystkie siedem pól, albo żadne (rozliczenie
+    nazwami. Małżonek: albo wszystkie osiem pól, albo żadne (rozliczenie
     indywidualne). Część pól to odmowa, bo pozycje wspólnego rozliczenia nie
     mają wtedy pełnych danych. Kwoty przechodzą przez `parsuj_kwote`; grosze
     w zaliczce odrzuca `zapisz_dane_pit36`."""
@@ -3809,13 +3810,14 @@ def zapisz_dane_pit36_z_napisow(
         malzonek_przychod,
         malzonek_koszty,
         malzonek_zaliczka,
+        malzonek_skladki_spoleczne,
     )
     malzonek: pit36_xml.DaneMalzonkaP36 | None = None
     if any(pole.strip() for pole in pola_malzonka):
         if not all(pole.strip() for pole in pola_malzonka):
             raise NieprawidloweDaneError(
                 "Dane małżonka są w komplecie (NIP, imię, nazwisko, data urodzenia, przychód, "
-                "koszty, zaliczka pobrana) albo wcale. Brakuje części pól.",
+                "koszty, zaliczka pobrana, składki społeczne) albo wcale. Brakuje części pól.",
                 kod="podatki.pit36_malzonek_niepelny",
             )
         try:
@@ -3834,6 +3836,7 @@ def zapisz_dane_pit36_z_napisow(
             przychod=parsuj_kwote(malzonek_przychod),
             koszty=parsuj_kwote(malzonek_koszty),
             zaliczka_pobrana=parsuj_kwote(malzonek_zaliczka),
+            skladki_spoleczne=parsuj_kwote(malzonek_skladki_spoleczne),
         )
     adres = pit36_xml.AdresPolski(
         wojewodztwo=wojewodztwo.strip(),
@@ -3864,7 +3867,8 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
         m = dane.malzonek
         linie.append(
             f"Małżonek: NIP {m.nip}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
-            f"zaliczka pobrana {m.zaliczka_pobrana} zł"
+            f"zaliczka pobrana {m.zaliczka_pobrana} zł, składki społeczne "
+            f"{'brak wpisu' if m.skladki_spoleczne is None else str(m.skladki_spoleczne) + ' zł'}"
         )
     return "\n".join(linie)
 

@@ -126,7 +126,9 @@ def _podatnik() -> pit36_xml.DanePodatnikaP36:
     )
 
 
-def _malzonek(przychod: str = "0", koszty: str = "0") -> pit36_xml.DaneMalzonkaP36:
+def _malzonek(
+    przychod: str = "0", koszty: str = "0", skladki: str | None = "0"
+) -> pit36_xml.DaneMalzonkaP36:
     return pit36_xml.DaneMalzonkaP36(
         nip=NIP_MALZONKA,
         imie="Anna",
@@ -135,6 +137,7 @@ def _malzonek(przychod: str = "0", koszty: str = "0") -> pit36_xml.DaneMalzonkaP
         przychod=Decimal(przychod),
         koszty=Decimal(koszty),
         zaliczka_pobrana=Decimal("0"),
+        skladki_spoleczne=None if skladki is None else Decimal(skladki),
     )
 
 
@@ -518,6 +521,52 @@ def test_troje_dzieci_bez_progu_daje_4224_12():
     )
 
     assert ulga.przysluguje_podatnik == Decimal("4224.12")
+
+
+def test_skladki_malzonka_w_poz_209_211_i_291_podstawa_po_skladkach(conn: sqlite3.Connection):
+    # Małżonek: przychód 80 000 zł, koszty 3 000 zł, składki 10 968 zł. Dochód przed składkami 77 000 zł,
+    # po składkach 66 032 zł. Podstawa 60 000 + 66 032 = 126 032 zł. Podatek wspólny:
+    # 2 × (0,12 × 63 016 − 3 600) = 7 923,84 zł, w XML 7 924 zł (poz. 306).
+    _rok_z_przychodem(conn, "60000.00")
+
+    xml = _xml(conn, _malzonek(przychod="80000.00", koszty="3000.00", skladki="10968.00"))
+
+    assert _pozycja(xml, "P_199") == "77000.00"
+    assert _pozycja(xml, "P_209") == "10968.00"
+    assert _pozycja(xml, "P_211") == "66032.00"
+    assert _pozycja(xml, "P_291") == "66032.00"
+    assert _pozycja(xml, "P_292") == "126032.00"
+    assert _pozycja(xml, "P_306") == "7924"
+
+
+def test_malzonek_bez_skladek_odmawia_zamiast_zgadywac(conn: sqlite3.Connection):
+    _rok_z_przychodem(conn, "60000.00")
+
+    with pytest.raises(PodatkiError, match="Brak składek") as blad:
+        _xml(conn, _malzonek(przychod="80000.00", koszty="3000.00", skladki=None))
+    assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
+
+
+def test_skladki_malzonka_wieksze_od_dochodu_odmawiaja_jak_strata_malzonka(conn: sqlite3.Connection):
+    # Przychód 10 000 zł i składki 10 968 zł: dochodu przed składkami nie wystarcza, to strata małżonka.
+    _rok_z_przychodem(conn, "60000.00")
+
+    with pytest.raises(PodatkiError, match="straty małżonka"):
+        _xml(conn, _malzonek(przychod="10000.00", koszty="0", skladki="10968.00"))
+
+
+def test_skladki_malzonka_pomniejszaja_dochod_do_progu_ulgi(conn: sqlite3.Connection):
+    # Podatnik 50 000 zł, małżonek 70 000 zł przychodu, składki 10 000 zł: po składkach małżonek 60 000 zł,
+    # razem 110 000 zł ≤ 112 000 zł, więc ulga 92,67 × 12 = 1 112,04 zł (art. 27f ust. 2a). Bez odjęcia składek byłoby 120 000 zł.
+    _rok_z_przychodem(conn, "50000.00")
+
+    xml = _xml_z_ulgami(
+        conn,
+        _malzonek(przychod="70000.00", koszty="0", skladki="10000.00"),
+        _ulgi(dzieci=(_dziecko(),)),
+    )
+
+    assert _pozycja(xml, "P_302") == "1112.04"
 
 
 def test_internet_tylko_w_roku_pierwszym_i_kolejnym_do_760_zl():
