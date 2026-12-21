@@ -1,23 +1,33 @@
-"""Obniżenie składki zdrowotnej do zaliczki z art. 83 ust. 1 i 2b ustawy o świadczeniach.
+"""Obniżenie składki zdrowotnej do zaliczki z art. 83 ust. 1, 2a i 2b ustawy o świadczeniach.
 
 Zaliczka hipotetyczna to zaliczka PIT z 31.12.2021 (art. 27 ust. 1 i 1b, art. 32 ust. 1 i 3, art. 41 ust. 1
-ustawy o PIT, Dz.U. 2021 poz. 1128). Zaokrąglenie do pełnych złotych z art. 63 § 1 Ordynacji podatkowej.
-Wszystkie oczekiwane kwoty policzone ręcznie; dane fikcyjne, PESEL z poprawną cyfrą kontrolną.
+ustawy o PIT, Dz.U. 2021 poz. 1128). Kwota z art. 83 ust. 2b zostaje w groszach; podstawa zaliczki
+w pełnych złotych. Wszystkie oczekiwane kwoty policzone ręcznie; dane fikcyjne, PESEL-e z poprawną cyfrą
+kontrolną.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import kartoteka, obliczenia
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 MIESIAC = date(2026, 11, 1)
 STAWKI = obliczenia.Stawki.z_rejestru(MIESIAC)
-PESEL_MEZCZYZNA = "90010100009"  # 1990-01-01
+PESEL_MEZCZYZNA = "90010100009"  # 1990-01-01: powyżej 26 lat, bez zwolnienia z pkt 148
+PESEL_MLODY = "05261500209"  # 2005-06-15: w 2027 r. 22 lata, zwolnienie z art. 21 ust. 1 pkt 148
+PESEL_ZARZAD = "78030500007"  # 1978-03-05, powołanie bez umowy o pracę
 ZAKRES_ETAT = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
 ZAKRES_ZLECENIE = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
 STOPA = Decimal("0.0167")
@@ -44,20 +54,22 @@ def _wylicz(**zmiany):
     return obliczenia.wylicz(**argumenty)
 
 
-def test_etat_700_z_pit2_skladka_obnizona_do_zaliczki_16_zl():
-    # Składki społeczne: 9,76 % + 1,5 % + 2,45 % z 700 = 95,97. Podstawa zdrowotnej 700 − 95,97 = 604,03,
-    # 9 % = 54,36. Podstawa PIT 604,03 → 604 (art. 63 § 1 OP) − KUP 250 = 354.
-    # Zaliczka 2021 (pracownik, art. 32 ust. 1 pkt 1): 17 % × 354 = 60,18; PIT-2 odejmuje 1/12 z 525,12 = 43,76
-    # (art. 32 ust. 3), 60,18 − 43,76 = 16,42 → 16 zł po zaokrągleniu do złotych (art. 63 § 1).
-    # Składka = min(54,36; 16) = 16,00.
+# Etat 700 zł, PIT-2, KUP 250 zł, 1990 r. Składki społeczne 9,76 % + 1,5 % + 2,45 % z 700 = 95,97.
+# Podstawa zdrowotnej 700 − 95,97 = 604,03; 9 % = 54,36.
+# Zaliczka z art. 83 ust. 2b: podstawa 700 − 95,97 − 250 = 354,03 → 354 zł; 17 % × 354 = 60,18;
+# 1/12 z 525,12 = 43,76 (art. 27 ust. 1b pkt 1, art. 32 ust. 3); 60,18 − 43,76 = 16,42 zł, bez zaokrąglania.
+# Składka = min(54,36; 16,42) = 16,42.
+
+
+def test_etat_700_z_pit2_skladka_obnizona_do_zaliczki_16_42():
     w = _wylicz()
     assert w.podstawa_zdrowotnej == Decimal("604.03")
     assert w.podstawa_pit == Decimal("354")
-    assert w.zdrowotna == Decimal("16.00")
+    assert w.zdrowotna == Decimal("16.42")
 
 
-def test_etat_700_bez_pit2_zaliczka_60_zl_nie_obniza_skladki():
-    # Bez PIT-2 nie ma 1/12: zaliczka 17 % × 354 = 60,18 → 60. Składka 54,36 jest niższa, więc zostaje.
+def test_etat_700_bez_pit2_zaliczka_60_18_nie_obniza_skladki():
+    # Bez PIT-2 nie ma 1/12: 17 % × 354 = 60,18 > 54,36, więc składka zostaje 54,36.
     w = _wylicz(pit2=False)
     assert w.zdrowotna == Decimal("54.36")
 
@@ -70,18 +82,33 @@ def test_etat_700_bez_obnizenia_zostaje_dziewiec_procent():
 
 def test_dochod_ponad_prog_skali_nie_pomniejsza_zaliczki_i_nie_obniza_skladki():
     # Dochód narastająco przed miesiącem 90 000 zł przekracza próg 85 528 zł: cała podstawa 354 zł idzie 32 %
-    # (art. 32 ust. 1 pkt 3), bez 1/12. 354 × 32 % = 113,28 → 113 zł > 54,36, więc składka zostaje 54,36.
+    # (art. 32 ust. 1 pkt 3), bez 1/12. 354 × 32 % = 113,28 > 54,36, więc składka zostaje 54,36.
     w = _wylicz(dochod_narastajaco_przed=Decimal("90000"))
     assert w.zdrowotna == Decimal("54.36")
 
 
+def test_zasilek_platnika_nie_podnosi_limitu_z_art_83():
+    # Zasiłek chorobowy 1000 zł od płatnika nie jest w podstawie składki zdrowotnej (zdrowotna 54,36) i nie jest
+    # w podstawie zaliczki z art. 83 ust. 2b. Podstawa zaliczki zostaje 354 zł, więc składka 16,42 zł.
+    # Przed poprawką podstawa wynosiła 1354 zł, zaliczka 186 zł i składka zostawała 54,36 zł.
+    w = _wylicz(zasilek_platnika=Decimal("1000"))
+    assert w.zdrowotna == Decimal("16.42")
+
+
+def test_przychod_ppk_nie_podnosi_limitu_z_art_83():
+    # Przychód PPK 15 zł od pracodawcy nie jest w podstawie składki zdrowotnej ani w zaliczce z art. 83 ust. 2b:
+    # podstawa 354 zł, składka 16,42 zł. Przed poprawką podstawa wynosiła 369 zł, zaliczka 18,97 zł.
+    w = _wylicz(ppk_przychod=Decimal("15"))
+    assert w.zdrowotna == Decimal("16.42")
+
+
 def test_zaliczka_art_83_w_miesiacu_przekroczenia_progu_nadal_ma_1_12():
-    # Miesiąc przekroczenia (art. 32 ust. 1 pkt 2): przed miesiącem 84 528 zł, w miesiącu 1000 zł.
-    # 528 × 17 % = 89,76; 472 × 32 % = 151,04; razem 240,80; minus 1/12 (43,76) = 197,04 → 197 zł.
+    # Miesiąc przekroczenia (art. 32 ust. 1 pkt 2): przed miesiącem 85 000 zł, w miesiącu 1000 zł.
+    # Próg 85 528: 528 zł po 17 % = 89,76; 472 zł po 32 % = 151,04; razem 240,80; minus 1/12 (43,76) = 197,04.
     wynik = obliczenia.zaliczka_art_83(
-        Decimal("1000"), art_41=False, pit2=True, dochod_narastajaco_przed=Decimal("84528")
+        Decimal("1000"), art_41=False, pit2=True, dochod_narastajaco_przed=Decimal("85000")
     )
-    assert wynik == Decimal("197")
+    assert wynik == Decimal("197.04")
 
 
 def test_zaliczka_art_83_bez_pit2_17_procent_bez_pomniejszenia():
@@ -89,23 +116,23 @@ def test_zaliczka_art_83_bez_pit2_17_procent_bez_pomniejszenia():
     wynik = obliczenia.zaliczka_art_83(
         Decimal("1000"), art_41=False, pit2=False, dochod_narastajaco_przed=Decimal("0")
     )
-    assert wynik == Decimal("170")
+    assert wynik == Decimal("170.00")
 
 
 def test_zlecenie_art_41_17_procent_bez_progu_i_bez_1_12():
     # Art. 41 ust. 1 (zlecenie) i ust. 1b (tylko art. 32 ust. 1f): 17 % od całej podstawy, bez 1/12.
-    # Podstawa 250: 17 % = 42,50 → 43 zł (art. 63 § 1: 50 gr i więcej w górę). Nie 0 zł.
+    # Podstawa 250: 17 % = 42,50 zł, w groszach (bez zaokrąglenia do złotych).
     wynik = obliczenia.zaliczka_art_83(
         Decimal("250"), art_41=True, pit2=True, dochod_narastajaco_przed=Decimal("0")
     )
-    assert wynik == Decimal("43")
+    assert wynik == Decimal("42.50")
 
 
 def test_zlecenie_z_kup_20_procent_nie_zmienia_skladki_9_procent():
     # Zlecenie 700 z E/R: składki 9,76 % + 1,5 % = 78,82. Podstawa zdrowotnej 621,18, 9 % = 55,91.
     # KUP 20 % z (700 − 78,82) = 124,24. Podstawa PIT 700 − 78,82 − 124,24 = 496,94 → 497.
-    # Zaliczka 17 % × 497 = 84,49 → 84 zł. 84 > 55,91, więc składka zostaje 55,91.
-    w = _wylicz(zakres=ZAKRES_ZLECENIE, kup="procent20", pit2=False, obnizenie_art_83=True)
+    # Zaliczka 17 % × 497 = 84,49 > 55,91, więc składka zostaje 55,91.
+    w = _wylicz(zakres=ZAKRES_ZLECENIE, kup="procent20", pit2=False, obnizenie_art_83=True, art_41=True)
     assert w.podstawa_zdrowotnej == Decimal("621.18")
     assert w.zdrowotna == Decimal("55.91")
 
@@ -116,9 +143,159 @@ def test_ryczalt_nie_podlega_obnizeniu_z_art_83():
         _wylicz(ryczalt=True, zakres=ZAKRES_ZLECENIE, kup="brak", pit2=False)
 
 
+def test_ust_2a_pelne_zwolnienie_obniza_do_zaliczki_bez_zwolnienia():
+    # Zwolnienie z art. 21 ust. 1 pkt 148 całego etatu 700 zł. Składka od części wolnej: 9 % × (700 − 95,97)
+    # = 54,36 > 16,42, więc składka obliczona za miesiąc obniża się do 16,42 zł (art. 83 ust. 2a).
+    # Ust. 1 z zaliczką od części opodatkowanej (zero) tu nie działa, bo dałby składkę zero.
+    w = _wylicz(zwolniony=Decimal("700"))
+    assert w.zdrowotna == Decimal("16.42")
+
+
+def test_ust_2a_czesciowe_zwolnienie_powyzej_limitu_obniza_skladke():
+    # Zwolnienie 300 zł z 700 zł. Składki społeczne przypadające na część wolną: 95,97 × 300/700 = 41,13.
+    # Składka od części wolnej: (300 − 41,13) × 9 % = 23,30 > 16,42, więc składka obniża się do 16,42 zł.
+    w = _wylicz(zwolniony=Decimal("300"))
+    assert w.zdrowotna == Decimal("16.42")
+
+
+def test_ust_2a_czesciowe_zwolnienie_ponizej_limitu_zostawia_dziewiec_procent():
+    # Zwolnienie 50 zł: składka od części wolnej (50 − 6,85) × 9 % = 3,88 nie przekracza 16,42 zł, więc
+    # ust. 2a nie obniża składki. Składka zostaje 9 % × 604,03 = 54,36. Decyzja właściciela: ust. 1 z zaliczką
+    # od części opodatkowanej w takim przypadku nie działa (patrz raport).
+    w = _wylicz(zwolniony=Decimal("50"))
+    assert w.zdrowotna == Decimal("54.36")
+
+
 def test_regula_2021_kwota_zmniejszajaca_i_brak_jej_w_2026():
     assert rejestr_regul.wartosc(rejestr_regul.PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA, date(2021, 12, 31)) == Decimal(
         "525.12"
     )
     assert rejestr_regul.wartosc(rejestr_regul.PIT2021_PROG, date(2021, 12, 31)) == Decimal("85528")
     assert not rejestr_regul.obowiazuje_klucz(rejestr_regul.PIT2021_PROG, date(2026, 1, 1))
+
+
+# --- Podłączenie w usłudze (listy płac 2027): rodzaj umowy, zwolnienie. ---
+
+MIESIAC_LISTY = "2027-11"
+DATA_WYPLATY = "2027-12-10"
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa JDG", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2027, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "zus": {"platnik_pobiera_wynagrodzenie": False},
+        },
+    )
+    conn = db.polacz(tmp_path / "jdg.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def rejestr_2027(monkeypatch):
+    """Dokłada do rejestru stawki FP, FS i FGŚP od 1.01.2027 (wartości z 2026, tylko na potrzeby testu)."""
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
+
+
+def _umowa(cfg, conn, *, pesel: str, rodzaj: str, kod_tytulu: str, kup: str, wymiar_etatu, pit2: bool,
+           zarzad_inny_platnik=None) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj=rodzaj,
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=kod_tytulu,
+        kup=kup,
+        pit2=pit2,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=wymiar_etatu,
+        zarzad_inny_platnik=zarzad_inny_platnik,
+    )
+
+
+def _stopa(cfg, conn) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("stopa wypadkowa"),
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+def _zdrowotna_pozycji(cfg, conn, *, umowa_id: int, brutto: str) -> Decimal:
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=MIESIAC_LISTY,
+        data_wyplaty_tekst=DATA_WYPLATY,
+        numer_tekst="11/2027",
+    )
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst=brutto,
+    )
+    (zdrowotna,) = conn.execute("SELECT zdrowotna FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()
+    return Decimal(zdrowotna)
+
+
+def test_usluga_umowa_o_prace_etat_700_pit2_obniza_do_16_42(jdg, rejestr_2027):
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa_id = _umowa(
+        cfg, conn, pesel=PESEL_MEZCZYZNA, rodzaj="umowa_o_prace", kod_tytulu="011000", kup="podstawowe",
+        wymiar_etatu="1/1", pit2=True,
+    )
+    assert _zdrowotna_pozycji(cfg, conn, umowa_id=umowa_id, brutto="700") == Decimal("16.42")
+
+
+def test_usluga_umowa_o_prace_zwolniona_do_26_lat_obniza_do_16_42(jdg, rejestr_2027):
+    # Zwolnienie z pkt 148 całego etatu: przed ust. 2a składka zostawała 54,36 zł przy zwolnieniu.
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa_id = _umowa(
+        cfg, conn, pesel=PESEL_MLODY, rodzaj="umowa_o_prace", kod_tytulu="011000", kup="podstawowe",
+        wymiar_etatu="1/1", pit2=True,
+    )
+    assert _zdrowotna_pozycji(cfg, conn, umowa_id=umowa_id, brutto="700") == Decimal("16.42")
+
+
+def test_usluga_powolanie_bez_umowy_o_prace_zostaje_przy_9_procent(jdg, rejestr_2027):
+    # Art. 83 ust. 1 obejmuje płatnika z art. 85 ust. 1–13; powołanie bez umowy o pracę do niego nie należy.
+    # Brak obniżenia: 9 % × 500 = 45,00 zł.
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa_id = _umowa(
+        cfg, conn, pesel=PESEL_ZARZAD, rodzaj="powolanie", kod_tytulu="225000", kup="podstawowe",
+        wymiar_etatu=None, pit2=True, zarzad_inny_platnik=False,
+    )
+    assert _zdrowotna_pozycji(cfg, conn, umowa_id=umowa_id, brutto="500") == Decimal("45.00")

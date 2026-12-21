@@ -88,13 +88,14 @@ def zaliczka_art_83(
     zmniejszającej z art. 27 ust. 1b pkt 1, gdy pracownik złożył PIT-2 (art. 32 ust. 3). W pkt 3 nie.
     Zlecenie (`art_41=True`, art. 41 ust. 1): najniższa stawka 17 % od całej podstawy, bez progu i bez 1/12,
     bo art. 41 ust. 1b przywołuje z art. 32 tylko ust. 1f.
-    Wynik w pełnych złotych (art. 63 § 1 Ordynacji podatkowej).
+    Wynik do grosza, nie do złotych: kwota z art. 83 ust. 2b to limit składki, a nie podatek do zapłaty,
+    więc składka obniżona tą kwotą zostaje w groszach. Podstawa (`podstawa_pit`) jest już w pełnych złotych.
     """
     if podstawa_pit <= ZERO:
         return ZERO
     stawka_pierwsza = rejestr_regul.wartosc(rejestr_regul.PIT2021_STAWKA_I, DZIEN_PIT_2021)
     if art_41:
-        return _zlote(podstawa_pit * stawka_pierwsza)
+        return _grosz(podstawa_pit * stawka_pierwsza)
     stawka_druga = rejestr_regul.wartosc(rejestr_regul.PIT2021_STAWKA_II, DZIEN_PIT_2021)
     prog = rejestr_regul.wartosc(rejestr_regul.PIT2021_PROG, DZIEN_PIT_2021)
     kwota_roczna = rejestr_regul.wartosc(rejestr_regul.PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA, DZIEN_PIT_2021)
@@ -102,7 +103,7 @@ def zaliczka_art_83(
     zaliczka = w_pierwszym_przedziale * stawka_pierwsza + (podstawa_pit - w_pierwszym_przedziale) * stawka_druga
     if pit2 and dochod_narastajaco_przed < prog:
         zaliczka -= _grosz(kwota_roczna / 12)
-    return max(ZERO, _zlote(zaliczka))
+    return max(ZERO, _grosz(zaliczka))
 
 
 def ppk_pracodawcy_kwota(
@@ -426,8 +427,10 @@ def wylicz(
     umów o pracę.
 
     `obnizenie_art_83` to umowa o pracę albo zlecenie bez ryczałtu, której składka zdrowotna nie wyższa
-    niż zaliczka z `zaliczka_art_83` (art. 83 ust. 1 ustawy o świadczeniach). Powołanie i dzieło go nie mają:
-    art. 83 ust. 1 i 2 obejmuje płatnika z art. 85 ust. 1–13, a powołanie bez umowy o pracę do niego nie należy.
+    niż zaliczka z `zaliczka_art_83` (art. 83 ust. 1 ustawy o świadczeniach). Gdy część przychodu jest zwolniona
+    z art. 21 ust. 1 pkt 148 albo 152–154, działa ust. 2a: składka od części wolnej, wyższa od zaliczki bez
+    zwolnienia, obniża się do tej zaliczki. Powołanie i dzieło go nie mają: art. 83 ust. 1 i 2 obejmuje płatnika
+    z art. 85 ust. 1–13, a powołanie bez umowy o pracę do niego nie należy.
 
     `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
     i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
@@ -568,6 +571,9 @@ def wylicz(
         # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą
         # składek, których podstawę wymiaru stanowi przychód zwolniony). Część opodatkowaną
         # obciążają w proporcji przychodu opodatkowanego do brutto.
+        # Pełna kwota KUP, zanim część zwolniona ją zmniejszy: ust. 2a art. 83 liczy zaliczkę tak, jakby
+        # zwolnienia nie było.
+        kwota_kup_pelna = kwota_kup
         if zwolniony_z_wynagrodzenia:
             udzial = przychod_opodatkowany / brutto
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
@@ -583,16 +589,36 @@ def wylicz(
         podstawa_pit = _zlote(
             przychod_opodatkowany + zasilek_opodatkowany + ppk_opodatkowany - spoleczne_pit - kwota_kup
         )
-        if obnizenie_art_83:
+        if obnizenie_art_83 and not zwolniony_z_wynagrodzenia:
+            # Art. 83 ust. 1 ustawy o świadczeniach: limit to zaliczka z podstawy, z której składka zdrowotna
+            # jest liczona. Zasiłek płatnika i przychód PPK nie są w tej podstawie (art. 81 ust. 6 u.ś.o.z.),
+            # więc nie mogą podnosić limitu.
             zdrowotna = min(
                 zdrowotna,
                 zaliczka_art_83(
-                    podstawa_pit,
+                    _zlote(przychod_opodatkowany - spoleczne_pit - kwota_kup),
                     art_41=art_41,
                     pit2=pit2,
                     dochod_narastajaco_przed=dochod_narastajaco_przed,
                 ),
             )
+        elif obnizenie_art_83:
+            # Art. 83 ust. 2a ustawy o świadczeniach: składka od przychodu wolnego (art. 21 ust. 1 pkt 148
+            # i 152–154 ustawy o PIT) jest porównywana z zaliczką liczoną tak, jakby zwolnienia nie było:
+            # pełne składki i KUP. Gdy składka od części wolnej jest wyższa, składkę za miesiąc obniża się do
+            # tej kwoty. Ust. 1 z zaliczką od części opodatkowanej tu nie działa: przy całym zwolnieniu ta
+            # zaliczka wynosi zero, a składkę w takim przypadku liczy się z art. 79 i 81 (art. 83 ust. 3 pkt 1).
+            kwota_bez_zwolnienia = zaliczka_art_83(
+                _zlote(brutto - spoleczne_u - kwota_kup_pelna),
+                art_41=art_41,
+                pit2=pit2,
+                dochod_narastajaco_przed=dochod_narastajaco_przed,
+            )
+            skladka_od_czesci_wolnej = _grosz(
+                (zwolniony_z_wynagrodzenia - (spoleczne_u - spoleczne_pit)) * stawki.stawka_zdrowotnej
+            )
+            if skladka_od_czesci_wolnej > kwota_bez_zwolnienia:
+                zdrowotna = min(zdrowotna, kwota_bez_zwolnienia)
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
         # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także
