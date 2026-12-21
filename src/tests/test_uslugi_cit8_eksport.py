@@ -233,3 +233,39 @@ def test_eksport_z_odliczeniem_straty_z_2025_przechodzi_xsd_z_zalacznikiem(spolk
     assert _pozycja(xml, "P_109") == "15000.00"
     assert _pozycja(xml, "P_113") == "15000.00"
     assert _pozycja(xml, "P_146") == "2250.00"
+
+
+class _DzisPoKoncuRoku(date):
+    """Eksport bierze „dziś” z `date.today()`; strata z roku zapisuje się dopiero po końcu okresu."""
+
+    @classmethod
+    def today(cls) -> _DzisPoKoncuRoku:
+        return cls(2027, 1, 5)
+
+
+def test_eksport_po_koncu_roku_zapisuje_strate_w_tabeli_strat(spolka_2026, monkeypatch):
+    """Liczby ręcznie: sprzedaż netto 100 000 zł, koszty 60 000 zł + 100 000 zł, dochód −60 000 zł.
+
+    Eksport 5.01.2027 r. zapisuje stratę 60 000 zł (6 000 000 gr) jako `zamkniety_rok`, bo okres 2026
+    się skończył."""
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("koszt dodatkowy"),
+        data_operacji=date(2026, 5, 5),
+        data_zaksiegowania=date(2026, 5, 5),
+        opis="Koszt usługi obcej netto 100 000 zł",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=Decimal("100000.00")),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("100000.00")),
+        ],
+    )
+    monkeypatch.setattr(uslugi_cit8, "date", _DzisPoKoncuRoku)
+
+    wynik = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    assert wynik.dochod == Decimal("-60000.00")
+    assert conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall() == [
+        (2026, 6000000, "zamkniety_rok")
+    ]
