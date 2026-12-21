@@ -46,7 +46,6 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-import re
 from datetime import date
 
 import pytest
@@ -60,6 +59,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import KontekstPowloki, WatekBazy
 from tests.test_odbior_spolki_end_to_end import (
     PrzebiegCli,
+    terminy_z_wydruku_skrzynki,
     zbuduj_spolke_przez_wiersz_polecen,
 )
 
@@ -219,7 +219,7 @@ def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
     interpretacjami".
 
     Porównywane są DATY, nie napisy: Pulpit pisze je w ISO, Skrzynka w
-    `DD.MM.RRRR`, więc równość napisów nie dałaby się zapisać, a równość
+    `DD.MM.RRRR` albo etykietą „Dziś”/„Jutro” (przeliczaną na dzień wydruku), więc równość napisów nie dałaby się zapisać, a równość
     długości list przechodziłaby dla dwóch różnych terminów."""
     dane = _dane_pulpitu(qtbot, pomost_zadan, spolka_po_obiegu)
 
@@ -234,14 +234,7 @@ def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
         for i in range(ekran._lista_terminy.count())
     }
     skrzynka = spolka_po_obiegu.ogniwo("rozliczenie skrzynka").wyjscie
-    terminy_skrzynki = {
-        date(int(r), int(m), int(d))
-        for d, m, r in re.findall(
-            r"^    termin:  (\d{2})\.(\d{2})\.(\d{4})\s*$",
-            skrzynka,
-            flags=re.MULTILINE,
-        )
-    }
+    terminy_skrzynki = terminy_z_wydruku_skrzynki(skrzynka, spolka_po_obiegu.dzis)
 
     assert terminy_okna, "Pulpit spółki w oknie nie pokazał ani jednego terminu"
     assert terminy_okna == terminy_skrzynki, (
