@@ -149,7 +149,7 @@ def oplata_interpretacji_do(zlozenie: date) -> date:
 
 def koniec_ochrony_interpretacji(data_zmiany: date, rozliczenie: str) -> date:
     """Art. 14m § 2 Ordynacji: zwolnienie po zmianie interpretacji obejmuje okres do końca roku,
-    kwartału albo miesiąca, w którym zmieniono interpretację. Dla kwartału i miesiąca także
+    kwartału albo miesiąca, w którym doręczono zmienioną interpretację, stwierdzono jej wygaśnięcie albo doręczono organowi odpis orzeczenia. Dla kwartału i miesiąca także
     następny kwartał albo miesiąc."""
     if rozliczenie == "roczne":
         return date(data_zmiany.year, 12, 31)

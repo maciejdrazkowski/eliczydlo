@@ -131,7 +131,7 @@ def test_oplata_interpretacji_7_dni_od_zlozenia_art_14f():
 @pytest.mark.parametrize(
     ("zmiana", "rozliczenie", "oczekiwany"),
     [
-        # art. 14m § 2 pkt 1: koniec roku podatkowego, w którym zmieniono.
+        # art. 14m § 2 pkt 1: koniec roku podatkowego, w którym doręczono zmienioną interpretację.
         (date(2027, 5, 10), "roczne", date(2027, 12, 31)),
         # pkt 2: koniec kwartału (30.06.2027) i kwartał następny (30.09.2027).
         (date(2027, 5, 10), "kwartalne", date(2027, 9, 30)),

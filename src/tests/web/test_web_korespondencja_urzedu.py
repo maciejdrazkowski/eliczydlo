@@ -234,3 +234,21 @@ def test_przekazanie_mdr_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
     )
     assert odp.status_code == 200
     assert wiersze(ustawienia, "SELECT przekazano FROM mdr_informacja") == [("2027-04-20",)]
+
+
+def test_zmiana_interpretacji_pyta_o_doreczenie_zgodnie_z_art_14m(klient, konto, csrf_sesji):
+    # Art. 14m § 2 pkt 2 liczy ochronę od doręczenia zmienionej interpretacji, a nie od daty zmiany.
+    klient.post(
+        f"{EKRAN}/interpretacja",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "znak": "DKIS-1",
+            "zakres": "VAT", "data_zlozenia": "2027-01-15", "dni_wylaczone": "0",
+        },
+    )
+    odp = klient.get(EKRAN)
+    assert odp.status_code == 200
+    assert (
+        "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi "
+        "odpisu orzeczenia (RRRR-MM-DD)"
+    ) in odp.text
+    assert "Data zmiany, wygaśnięcia" not in odp.text

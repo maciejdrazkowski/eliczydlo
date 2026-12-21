@@ -106,3 +106,15 @@ def test_schemat_promotora_z_okna_bez_podstawy_zapisuje_schemat(
     assert _z_dysku(sciezka_bazy, "SELECT rola, podstawa, data_zdarzenia FROM mdr_informacja") == [
         ("promotor", None, "2027-03-10")
     ]
+
+
+def test_rodzaj_szczegolne_w_oknie_opisuje_ppd1_jako_osobny_wzor(qtbot):
+    # DU/2026/1275 ma osobne druki: PPS-1 (pełnomocnictwo szczególne) i PPD-1 (do doręczeń).
+    # Opis rodzaju nie może przypisywać pełnomocnictwa do doręczeń do PPS-1.
+    dialog = ekran_modul._FormularzDialog("Pełnomocnictwo", [("rodzaj", "Rodzaj", ekran_modul._RODZAJE, "")])
+    qtbot.addWidget(dialog)
+    combo = dialog._pola["rodzaj"]
+    assert isinstance(combo, QComboBox)
+    opis = combo.itemText(combo.findData("szczegolne"))
+    assert opis.startswith("pełnomocnictwo szczególne (PPS-1, DU/2026/1275)")
+    assert "do doręczeń osobny wzór PPD-1" in opis
