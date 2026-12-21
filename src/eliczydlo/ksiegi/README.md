@@ -87,6 +87,8 @@ przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo 
   strona (`web/trasy/ksiegi_dziennik.py`) i wiersz poleceń (`ksiegi dekret ksieguj|storno`, `ksiegi bilans-otwarcia`,
   `ksiegi amortyzacja stawka`) wołają `klienci/polecenia.py`, a te przechodzą przez `uslugi/ksiegi.py`.
 - Storno nie edytuje dekretu: zapisuje nowy dekret z kwotami ujemnymi po tych samych stronach. Dekret
-  niezbilansowany dostaje odmowę przed zapisem. Bilans otwarcia przyjmuje tylko pierwszy okres spółki.
+  niezbilansowany dostaje odmowę przed zapisem. Storno zostawia też wiersz rejestru VAT zakupu, a
+  ponowne zadekretowanie po stornie może go poprawić (`rejestr_vat/README.md`). Bilans otwarcia przyjmuje
+  tylko pierwszy okres spółki.
 - Stawka amortyzacji bilansowej nie jest stawką podatkową. Program nie podstawia jednej za drugą.
 
