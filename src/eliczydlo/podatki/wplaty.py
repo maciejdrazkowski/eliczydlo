@@ -95,6 +95,10 @@ RODZAJ_DOPLATA_Z_ZEZNANIA = "doplata_z_zeznania"
 #: więc liczy się dzień wpłaty; okres to miesiąc, za który składka się należy.
 #: Migracja 0135.
 RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA = "skladki_spoleczne_wlasciciela"
+#: Zaliczka na podatek ryczałtowy (art. 21 ust. 1 i 1a ustawy o zryczałtowanym podatku dochodowym),
+#: wpłacona na mikrorachunek. Okres to miesiąc, za który zaliczka się należy: wpłata kwartalna to jeden
+#: wpis na dowolny miesiąc kwartału, a PIT-28 sumuje kwartał do poz. 241, 244, 247 i 250. Migracja 0252.
+RODZAJ_ZALICZKA_RYCZALTU = "zaliczka_ryczaltu"
 
 RODZAJE = (
     RODZAJ_SKLADKA_ZDROWOTNA,
@@ -105,6 +109,7 @@ RODZAJE = (
     RODZAJ_ZALICZKA_PIT4,
     RODZAJ_DOPLATA_Z_ZEZNANIA,
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+    RODZAJ_ZALICZKA_RYCZALTU,
 )
 
 #: Rodzaje należące do TORU PIT — czyli te, o które w ogóle może
@@ -141,6 +146,7 @@ NAZWY_RODZAJOW = {
     RODZAJ_ZALICZKA_CIT: "zaliczka CIT (mikrorachunek)",
     RODZAJ_SKLADKI_ZUS_PLATNIKA: "składki ZUS płatnika (DRA, rachunek składkowy)",
     RODZAJ_ZALICZKA_PIT4: "zaliczka PIT-4 (mikrorachunek)",
+    RODZAJ_ZALICZKA_RYCZALTU: "zaliczka ryczałtu (mikrorachunek)",
     RODZAJ_DOPLATA_Z_ZEZNANIA: "dopłata z zeznania (mikrorachunek)",
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA: "składki społeczne właściciela (ZUS, rachunek składkowy)",
 }

@@ -1140,6 +1140,8 @@ class Pit28Ryczaltu:
     przychod_pkt_4: Decimal
     #: Zaliczka za każdy miesiąc w groszach (art. 21 ust. 1), przed zaokrągleniem do pełnych złotych.
     zaliczki_miesieczne: tuple[Decimal, ...]
+    #: Zaliczki WPŁACONE za każdy miesiąc roku z wpłat rodzaju `zaliczka_ryczaltu` (PIT-28 poz. 236 to ich suma).
+    wplacone_zaliczki_miesieczne: tuple[Decimal, ...]
 
 
 KOD_PIT28_XML_NAJEM = "ryczalt.pit28_xml_najem"
@@ -1152,6 +1154,15 @@ def _miesiace_ryczaltu(conn: sqlite3.Connection, rok: int) -> list[str]:
     więc tylko za nie kontroluje się zapłatę."""
     miesiace = [f"{rok:04d}-{m:02d}" for m in range(1, 13)]
     return [m for m in miesiace if podatki_deklaracja.forma_w_okresie(conn, m) == _FORMA_RYCZALT]
+
+
+def _wplacone_zaliczki_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, ...]:
+    """Zaliczki ryczałtu WPŁACONE za każdy miesiąc roku (per okres, nie per dzień przelewu, art. 21 ust. 1).
+    Brak wpłat to zera, a nie wyliczenie: PIT-28 poz. 236 pokazuje tylko to, co zapłacono."""
+    wplacone = podatki_wplaty.sumy_po_okresach(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
+    )
+    return tuple(wplacone.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(1, 13))
 
 
 def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
@@ -1194,6 +1205,7 @@ def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
         przychod_wg_stawki=wg_stawki,
         przychod_pkt_4=pkt_4,
         zaliczki_miesieczne=tuple(z.zaliczka for z in zaliczki),
+        wplacone_zaliczki_miesieczne=_wplacone_zaliczki_roku(conn, rok),
     )
 
 
@@ -1333,7 +1345,7 @@ def _zeznanie_pit28_xml_zapisz(
             przychody=dane.przychod_wg_stawki,
             odliczenie_zdrowotnej=dane.odliczenie_zdrowotnej_roku,
             skladki_spoleczne=dane.skladki_spoleczne_roku,
-            zaliczki=dane.zaliczki_miesieczne,
+            zaliczki=dane.wplacone_zaliczki_miesieczne,
             kwartalnie=sposoby == {"kwartalna"},
         )
     )

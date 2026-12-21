@@ -97,7 +97,8 @@ class DanePit28:
     odliczenie_zdrowotnej: Decimal
     #: Składki na ubezpieczenie społeczne zapłacone w roku za okresy na ryczałcie (art. 11 ust. 1), w groszach.
     skladki_spoleczne: Decimal
-    #: Zaliczki za styczeń do grudnia (art. 21 ust. 1), w groszach.
+    #: Zaliczki WPŁACONE za styczeń do grudnia (sekcja „Wpłacony ryczałt” w XSD), w groszach; P_236 to ich suma.
+    #: Wyliczone zaliczki (art. 21 ust. 1) zostają w wydruku, nie w zeznaniu.
     zaliczki: Sequence[Decimal]
     #: Wpłaty kwartalne (art. 21 ust. 1a): zaliczka za kwartał przypada na trzeci miesiąc kwartału.
     kwartalnie: bool

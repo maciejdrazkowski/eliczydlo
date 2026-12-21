@@ -861,7 +861,7 @@ def _obliczenie_xml(wynik: uslugi_ryczalt.Pit28Ryczaltu) -> pit28_xml.Obliczenie
             przychody=wynik.przychod_wg_stawki,
             odliczenie_zdrowotnej=wynik.odliczenie_zdrowotnej_roku,
             skladki_spoleczne=wynik.skladki_spoleczne_roku,
-            zaliczki=wynik.zaliczki_miesieczne,
+            zaliczki=wynik.wplacone_zaliczki_miesieczne,
             kwartalnie=False,
         )
     )
@@ -898,7 +898,11 @@ def test_grudzien_bez_przychodu_nie_traci_odliczenia_rocznego(baza):
     assert obl.poz["P_105"] == Decimal("2500.00")
     assert obl.poz["P_202"] == Decimal("86041")
     assert obl.ryczalt_nalezny == Decimal("10325")
-    assert obl.nadplata == Decimal("2599")
+    # Brak wpłat ryczałtu: poz. 236 = 0, więc cały należny ryczałt idzie do zapłaty, a nadpłaty nie ma.
+    # Przed poprawką zaliczki wyliczone 12 924 zł były pokazane jako zapłacone i dały nadpłatę 2 599 zł.
+    assert obl.poz["P_236"] == Decimal("0")
+    assert obl.do_zaplaty == Decimal("10325")
+    assert obl.nadplata == Decimal("0")
 
 
 def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
@@ -925,6 +929,29 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
         assert _obliczenie_xml(wynik).ryczalt_nalezny == Decimal("11561")
     finally:
         conn.close()
+
+
+def test_poz_236_to_wplaty_ryczaltu_a_nie_wyliczone_zaliczki(baza):
+    # Przychód 100 000 zł na 12 %, bez odliczeń: bez wpłat P_232 = 12 000, P_236 = 0, P_237 = 12 000 zł.
+    # Po wpłacie 10 000 zł za marzec P_236 = 10 000 zł, P_237 = 2 000 zł (C072#2, C203#1, C204#1).
+    _cfg, conn = baza
+    zasiej_zus_wlasciciela(conn, rok=2026)
+    _dodaj(conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    obl = _obliczenie_xml(uslugi_ryczalt.pit28_roczny(conn, rok=2026))
+    assert (obl.poz["P_232"], obl.poz["P_236"], obl.poz["P_237"]) == (
+        Decimal("12000"),
+        Decimal("0"),
+        Decimal("12000"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("10000"),
+    )
+    obl = _obliczenie_xml(uslugi_ryczalt.pit28_roczny(conn, rok=2026))
+    assert (obl.poz["P_236"], obl.poz["P_237"]) == (Decimal("10000"), Decimal("2000"))
 
 
 def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
