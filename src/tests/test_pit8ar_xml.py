@@ -496,3 +496,38 @@ def test_reczny_wpis_wiersza_17_w_miesiacu_z_dywidenda_odmawia(tmp_path, conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wpisz(conn, 17, 7, "5.00", rok=2027)
     assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
+
+
+def test_reczny_wpis_przed_odsetkami_blokuje_budowe_a_usuniecie_go_odblokowuje(tmp_path, conn):
+    # Wpis ręczny 100 zł w wierszu 14 w marcu, potem zapis odsetek 1 234,56 zł za ten sam miesiąc. Ręcznie:
+    # 1 234,56 zł × 19 % = 234,5664 zł, w górę do grosza: 234,57 zł (art. 63 § 1a OP).
+    cfg = _cfg(tmp_path)
+    _wpisz(conn, 14, 3, "100.00", rok=ROK_LISTY)
+    _odsetki(cfg, conn, kwota="1234.56", data_wyplaty=date(2026, 3, 10))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
+    assert f"place pit8ar usun --rok {ROK_LISTY} --wiersz 14 --miesiac 3" in str(blad.value)
+
+    uslugi_place.usun_przychod_pit8ar(
+        conn, kontekst=kontekst_testowy("usuniecie"), rok=ROK_LISTY, wiersz=14, miesiac=3
+    )
+    assert uslugi_place.przychody_pit8ar(conn, ROK_LISTY) == {}
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit8ar_przychod_usuniecie'"
+    ).fetchone()[0] == 1
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert _pola(xml)[168] == "234.57"
+
+
+def test_usuniecie_bez_recznego_wpisu_odmawia_i_nic_nie_zapisuje(tmp_path, conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.usun_przychod_pit8ar(
+            conn, kontekst=kontekst_testowy("usuniecie"), rok=ROK_LISTY, wiersz=14, miesiac=3
+        )
+    assert blad.value.kod == "place.pit8ar_brak_wpisu"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit8ar_przychod_usuniecie'"
+    ).fetchone()[0] == 0

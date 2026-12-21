@@ -5775,6 +5775,20 @@ def wpisz_przychod_pit8ar(
     )
 
 
+def usun_przychod_pit8ar(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+) -> None:
+    """„Usuń wpis PIT-8AR”: kasuje ręczny wpis za wiersz i miesiąc. Ta sama usługa co CLI
+    `place pit8ar usun`; `cfg` jest tu tylko dla jednolitego kształtu adapterów."""
+    uslugi_place.usun_przychod_pit8ar(conn, kontekst=kontekst, rok=rok, wiersz=wiersz, miesiac=miesiac)
+
+
 def przychody_pit8ar(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
 ) -> dict[tuple[int, int], Decimal]:

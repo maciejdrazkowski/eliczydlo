@@ -144,6 +144,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "wiersze_pit11": wiersze_pit11,
             "token_zapisz": operacje.nowy_token(),
             "token_wpisz_pit8ar": operacje.nowy_token(),
+            "token_usun_pit8ar": operacje.nowy_token(),
             "token_zapisz_pit8ar": operacje.nowy_token(),
             "token_pobierz_pit8ar": operacje.nowy_token(),
             "token_pobierz": operacje.nowy_token(),
@@ -234,6 +235,41 @@ def wpisz_pit8ar(
         request,
         EKRAN,
         operacja="deklaracje_pit8ar_wpisz",
+        tytul="PIT-8AR",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit8ar/usun")
+def usun_pit8ar(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    wiersz: str = Form(""),
+    miesiac: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_i = _rok(rok)
+        wiersz_i = _liczba(wiersz, "wiersz")
+        miesiac_i = _liczba(miesiac, "miesiąc")
+        polecenia.usun_przychod_pit8ar(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie PIT-8AR za {rok_i}, wiersz {wiersz_i}"),
+            rok=rok_i,
+            wiersz=wiersz_i,
+            miesiac=miesiac_i,
+        )
+        return Wynik(
+            linie=(f"Usunięto ręczny wpis PIT-8AR za {rok_i} r.: wiersz {wiersz_i}, miesiąc {miesiac_i}.",)
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit8ar_usun",
         tytul="PIT-8AR",
         token=token_operacji,
         wykonaj=wykonaj,

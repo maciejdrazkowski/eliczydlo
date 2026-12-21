@@ -512,6 +512,30 @@ def test_wpis_pit8ar_w_oknie_zapisuje_kwote_w_bazie(qtbot, watek, monkeypatch):
     assert [tuple(w) for w in wpisy] == [(17, 3, "126.32")]
 
 
+def test_usun_pit8ar_w_oknie_kasuje_reczny_wpis(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    wpisy = iter([("17", True), ("3", True), ("126,32", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(wpisy))
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    usuniecia = iter([("17", True), ("3", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(usuniecia))
+    ekran._usun_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    assert "Ręczny wpis PIT-8AR usunięty" in ekran._werdykt_pit8ar.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        pozostale = conn.execute("SELECT count(*) FROM pit8ar_przychod").fetchone()[0]
+    finally:
+        conn.close()
+    assert pozostale == 0
+
+
 class _DzisiajPoKoncuRoku(date):
     @classmethod
     def today(cls) -> date:

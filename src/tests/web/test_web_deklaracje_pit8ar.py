@@ -54,6 +54,19 @@ def test_wpis_pit8ar_wiersz_bez_stawki_to_odmowa_bez_wiersza(klient, konto, csrf
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
 
 
+@pokrywa_mutacje("usun_przychod_pit8ar")
+def test_usun_pit8ar_kasuje_reczny_wpis_w_bazie(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(1,)]
+
+    odp = _post(
+        klient, csrf_sesji, "/pit8ar/usun", token=TOKEN + "usun", rok="2025", wiersz="17", miesiac="3"
+    )
+
+    assert "Usunięto ręczny wpis PIT-8AR za 2025 r.: wiersz 17, miesiąc 3." in tekst_widoczny(odp.text), odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+
+
 def _zatwierdzona_lista_zlecenia(ustawienia, conn) -> None:
     """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście z ryczałtem: źródło wiersza 6."""
     cfg = ustawienia.cfg

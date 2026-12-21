@@ -12756,6 +12756,31 @@ def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit8ar_usun(args: argparse.Namespace) -> int:
+    """`place pit8ar usun --rok RRRR --wiersz N --miesiac M` — kasuje ręczny wpis przychodu, tak jak przycisk
+    „Usuń wpis PIT-8AR” w oknie i na stronie. Odmowa, gdy wpisu nie ma."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.usun_przychod_pit8ar(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pit8ar usun"),
+            rok=args.rok,
+            wiersz=args.wiersz,
+            miesiac=args.miesiac,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto ręczny wpis PIT-8AR za {args.rok} r.: wiersz {args.wiersz}, miesiąc {args.miesiac}.")
+    return 0
+
+
 def _polecenie_place_pit8ar_zapisz(args: argparse.Namespace) -> int:
     """`place pit8ar zapisz --rok RRRR` — XML PIT-8AR w katalogu programu (`biezace/<rok>/pit8ar/`),
     tak jak przycisk „Zapisz PIT-8AR” w oknie i na stronie."""
@@ -18809,6 +18834,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pokaz", help="pokazuje wpisane przychody PIT-8AR za rok (wiersz, miesiąc, kwota)"
     )
     place_pit8ar_pokaz.add_argument("--rok", type=int, required=True)
+    place_pit8ar_usun = place_pit8ar_sub.add_parser(
+        "usun", help="kasuje ręczny wpis przychodu za wiersz i miesiąc (zapis odsetek albo dywidendy zostaje)"
+    )
+    place_pit8ar_usun.add_argument("--rok", type=int, required=True)
+    place_pit8ar_usun.add_argument("--wiersz", type=int, required=True, help="wiersz wzoru, jak przy `wpisz`")
+    place_pit8ar_usun.add_argument("--miesiac", type=int, required=True, help="miesiąc wypłaty, 1-12")
     place_wplata_parser = place_sub.add_parser(
         "wplata", help="wpłata składek płatnika na rachunek składkowy ZUS za DRA"
     )
@@ -20570,6 +20601,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit8ar_wpisz(args)
         if args.place_pit8ar_polecenie == "zbuduj":
             return _polecenie_place_pit8ar_zbuduj(args)
+        if args.place_pit8ar_polecenie == "usun":
+            return _polecenie_place_pit8ar_usun(args)
         if args.place_pit8ar_polecenie == "pokaz":
             return _polecenie_place_pit8ar_pokaz(args)
         if args.place_pit8ar_polecenie == "zapisz":

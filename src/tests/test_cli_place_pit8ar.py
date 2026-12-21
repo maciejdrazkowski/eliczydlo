@@ -113,6 +113,32 @@ def test_cli_pokaz_wypisuje_wpisane_kwoty(tmp_path: Path, capsys) -> None:
     assert "wiersz 17, miesiąc 3: 126,32 zł" in capsys.readouterr().out
 
 
+def test_cli_usun_kasuje_reczny_wpis_i_odmawia_bez_wpisu(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    assert main(
+        [
+            "--config", str(plik), "place", "pit8ar", "wpisz",
+            "--rok", "2025", "--wiersz", "17", "--miesiac", "3", "--kwota", "126,32",
+        ]
+    ) == 0
+    capsys.readouterr()
+
+    kod = main(["--config", str(plik), "place", "pit8ar", "usun", "--rok", "2025", "--wiersz", "17", "--miesiac", "3"])
+
+    assert kod == 0
+    assert "Usunięto ręczny wpis PIT-8AR za 2025 r.: wiersz 17, miesiąc 3." in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert uslugi_place.przychody_pit8ar(conn, 2025) == {}
+    finally:
+        conn.close()
+
+    kod = main(["--config", str(plik), "place", "pit8ar", "usun", "--rok", "2025", "--wiersz", "17", "--miesiac", "3"])
+
+    assert kod == 1
+    assert "ODMOWA: Nie ma ręcznego wpisu wiersza 17" in capsys.readouterr().out
+
+
 def test_cli_wpisz_odmawia_wiersz_bez_stawki(tmp_path: Path, capsys) -> None:
     plik = _config_spolka(tmp_path)
 

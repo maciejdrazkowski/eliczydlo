@@ -26,6 +26,13 @@ def zapisz_przychod(
     )
 
 
+def usun_przychod(conn: sqlite3.Connection, rok: int, wiersz: int, miesiac: int) -> None:
+    """Kasuje wpis za wiersz i miesiac. Brak wpisu to nic; usługa sprawdza, że wpis jest, zanim wywoła."""
+    conn.execute(
+        "DELETE FROM pit8ar_przychod WHERE rok = ? AND wiersz = ? AND miesiac = ?", (rok, wiersz, miesiac)
+    )
+
+
 def przychody_roku(conn: sqlite3.Connection, rok: int) -> dict[tuple[int, int], Decimal]:
     """Kwoty przychodu za rok według pary (wiersz, miesiąc); pusty słownik, gdy nic nie wpisano."""
     wiersze = conn.execute(
@@ -70,4 +77,4 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     ]
 
 
-__all__ = ["PozycjaWyplaty", "pozycje_zatwierdzone_roku", "przychody_roku", "zapisz_przychod"]
+__all__ = ["PozycjaWyplaty", "pozycje_zatwierdzone_roku", "przychody_roku", "usun_przychod", "zapisz_przychod"]

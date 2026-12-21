@@ -5276,13 +5276,27 @@ def _podwojne_zrodlo(rok: int, miesiac: int) -> NieprawidloweDaneError:
     )
 
 
-def _podwojne_zrodlo_zapisane(rok: int, wiersz: int, miesiac: int) -> NieprawidloweDaneError:
+def _podwojne_zrodlo_zapisane(rok: int, wiersz: int, miesiac: int, *, reczny: bool) -> NieprawidloweDaneError:
+    """`reczny=True`: wpis ręczny już jest w bazie, więc odmowa wskazuje, co usunąć. `reczny=False`: wpisu
+    jeszcze nie ma, kwotę daje zapis; jeśli wpis już był, też wskazuje usunięcie."""
     zrodlo = "odsetki od pożyczki wspólnika" if wiersz == podatki_pit8ar.WIERSZ_ODSETEK else "dywidendy i zaliczki"
-    return NieprawidloweDaneError(
-        f"Za miesiąc {miesiac:02d}.{rok} r. są zapisane {zrodlo} w wierszu {wiersz} PIT-8AR. Ręczny wpis tego "
-        "wiersza byłby drugim źródłem tej samej kwoty.",
-        kod="place.pit8ar_podwojne_zrodlo",
+    polecenie = (
+        f"`place pit8ar usun --rok {rok} --wiersz {wiersz} --miesiac {miesiac}` "
+        "(w oknie i na stronie: „Usuń wpis PIT-8AR”)"
     )
+    if reczny:
+        tresc = (
+            f"Za miesiąc {miesiac:02d}.{rok} r. są zapisane {zrodlo} w wierszu {wiersz} PIT-8AR, a obok nich "
+            "jest ręczny wpis tego wiersza. Ręczny wpis byłby drugim źródłem tej samej kwoty. "
+            f"Usuń go: {polecenie}."
+        )
+    else:
+        tresc = (
+            f"Za miesiąc {miesiac:02d}.{rok} r. są zapisane {zrodlo} w wierszu {wiersz} PIT-8AR, więc kwotę "
+            "daje zapis i ręcznego wpisu tego wiersza nie dopisuje się. Jeśli ręczny wpis już jest, "
+            f"usuń go: {polecenie}."
+        )
+    return NieprawidloweDaneError(tresc, kod="place.pit8ar_podwojne_zrodlo")
 
 
 def zapisane_wiersze_pit8ar_roku(conn: sqlite3.Connection, *, rok: int) -> dict[tuple[int, int], int]:
@@ -5341,7 +5355,7 @@ def wpisz_przychod_pit8ar(
     if wiersz == podatki_pit8ar.WIERSZ_ZLECEN and miesiac in _ryczalt_zlecen_miesiecy(conn, rok):
         raise _podwojne_zrodlo(rok, miesiac)
     if (wiersz, miesiac) in zapisane_wiersze_pit8ar_roku(conn, rok=rok):
-        raise _podwojne_zrodlo_zapisane(rok, wiersz, miesiac)
+        raise _podwojne_zrodlo_zapisane(rok, wiersz, miesiac, reczny=False)
     with operacja(conn, kontekst), transakcja(conn):
         place_pit8ar.zapisz_przychod(conn, rok, wiersz, miesiac, kwota)
         dziennik.zapisz(
@@ -5349,6 +5363,33 @@ def wpisz_przychod_pit8ar(
             operacja="pit8ar_przychod",
             encja="pit8ar",
             dane_po={"rok": rok, "wiersz": wiersz, "miesiac": miesiac, "kwota": f"{kwota:.2f}"},
+        )
+
+
+def usun_przychod_pit8ar(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+) -> None:
+    """Kasuje ręczny wpis przychodu PIT-8AR za wiersz i miesiąc: odwrotność `wpisz_przychod_pit8ar`. Wpis z
+    zapisu odsetek albo dywidendy nie jest ręczny i tę drogą się nie kasuje. Odmowa, gdy ręcznego wpisu nie ma.
+    Po usunięciu PIT-8AR bierze tę kwotę z zapisu, jeśli zapis jest."""
+    kwota = place_pit8ar.przychody_roku(conn, rok).get((wiersz, miesiac))
+    if kwota is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma ręcznego wpisu wiersza {wiersz} za miesiąc {miesiac:02d}.{rok} r. do usunięcia.",
+            kod="place.pit8ar_brak_wpisu",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_pit8ar.usun_przychod(conn, rok, wiersz, miesiac)
+        dziennik.zapisz(
+            conn,
+            operacja="pit8ar_przychod_usuniecie",
+            encja="pit8ar",
+            dane_przed={"rok": rok, "wiersz": wiersz, "miesiac": miesiac, "kwota": f"{kwota:.2f}"},
         )
 
 
@@ -5385,7 +5426,7 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         if wiersz == podatki_pit8ar.WIERSZ_ZLECEN and miesiac in ryczalt:
             raise _podwojne_zrodlo(rok, miesiac)
         if (wiersz, miesiac) in zapisane:
-            raise _podwojne_zrodlo_zapisane(rok, wiersz, miesiac)
+            raise _podwojne_zrodlo_zapisane(rok, wiersz, miesiac, reczny=True)
         klucz = (
             rejestr_regul.RYCZALT_ZLECENIA_STAWKA
             if wiersz == podatki_pit8ar.WIERSZ_ZLECEN
