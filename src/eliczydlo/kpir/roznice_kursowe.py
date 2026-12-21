@@ -8,16 +8,21 @@ Wzór (art. 24c ust. 2 i 3): część netto faktury w walucie wyceniona kursem N
 z dnia powstania kosztu albo przychodu (`netto_pln` faktury zakupu,
 `netto_pln_kpir` faktury sprzedaży) porównana z tą samą częścią wyceniona kursem
 dnia zapłaty albo wpływu. Zapłata w złotych daje kurs wynikający z kwoty
-(zapłata w złotych podzielona przez brutto faktury w walucie). Rachunek w walucie
-faktury daje kurs podany przez człowieka: kurs NBP z ostatniego dnia roboczego
-przed dniem zapłaty (art. 24c ust. 4), bo program nie zna kursu, po którym bank
-przeliczył wpływ.
+(zapłata w złotych podzielona przez część brutto faktury w walucie). Rachunek w
+walucie faktury daje kurs podany przez człowieka: kurs NBP z ostatniego dnia
+roboczego przed dniem zapłaty (art. 24c ust. 4), bo program nie zna kursu, po
+którym bank przeliczył wpływ.
 
 Zapłata z rachunku w złotych może pokrywać część faktury: człowiek podaje kwotę w
 walucie faktury, jaką przelew pokrywa, a program liczy różnicę tylko z tej części
-(netto i netto_pln w tej samej proporcji). Zapłata częściowa z rachunku w walucie
-faktury jest odmawiana. Zapłaty przed wystawieniem faktury też nie liczy: przypisanie
-zatrzymuje się do rozstrzygnięcia.
+(netto i netto_pln w tej samej proporcji). Kolejne zapłaty z rachunku w złotych
+tej samej faktury liczą się tak samo, każda we własnym wierszu `roznica_kursowa`,
+dopóki ich kwoty w walucie faktury nie dojdą do brutto. Część netto po kursie NBP
+liczy się jako różnica między częścią pokrytą łącznie a tym, co wcześniej
+zaksięgowano, więc po pełnym pokryciu suma części daje `netto_pln` co do grosza.
+Zapłata z rachunku w walucie faktury musi pokrywać całą fakturę i nie łączy się z
+wcześniejszymi zapłatami. Zapłaty przed wystawieniem faktury też nie liczy:
+przypisanie zatrzymuje się do rozstrzygnięcia.
 """
 
 from __future__ import annotations
@@ -79,13 +84,17 @@ def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Fa
     )
 
 
-def _inna_pozycja_juz_przypisana(conn: sqlite3.Connection, typ: str, faktura_id: int, pozycja_id: int) -> int | None:
+def _rozliczone(conn: sqlite3.Connection, typ: str, faktura_id: int) -> tuple[Decimal, Decimal]:
+    """Co już pokryły zapłaty tej faktury: suma kwot w walucie faktury i suma części
+    netto po kursie NBP, obie z wierszy `roznica_kursowa`."""
     kolumna = "faktura_zakupu_id" if typ == "zakup" else "faktura_sprzedazy_id"
-    wiersz = conn.execute(
-        f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ?",
-        (faktura_id, pozycja_id),
-    ).fetchone()
-    return None if wiersz is None else wiersz[0]
+    wiersze = conn.execute(
+        f"SELECT kwota_waluty, wartosc_nbp_pln FROM roznica_kursowa WHERE {kolumna} = ?",
+        (faktura_id,),
+    ).fetchall()
+    pokryte = sum((Decimal(kwota) for kwota, _ in wiersze), Decimal("0"))
+    nbp = sum((Decimal(wartosc) for _, wartosc in wiersze), Decimal("0"))
+    return pokryte, nbp
 
 
 def zaksieguj_pare(
@@ -120,6 +129,12 @@ def zaksieguj_pare(
                 "różnicy nie ma, a kurs nie jest nikomu potrzebny. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_kurs_zbedny",
             )
+        if kwota_waluty is not None:
+            raise BankError(
+                "Kwotę w walucie faktury podaje się tylko przy fakturze w walucie obcej. Przy fakturze w "
+                "złotych różnicy nie ma, a kwota nie jest nikomu potrzebna. Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_kwota_waluty_zbedna",
+            )
         return
 
     if faktura.korekta:
@@ -127,14 +142,6 @@ def zaksieguj_pare(
             f"Faktura {faktura.numer} w walucie obcej jest korektą. Program nie liczy dla niej "
             "różnic kursowych. Przypisanie nie zostało zapisane.",
             kod="bank.roznica_korekta",
-        )
-    inna = _inna_pozycja_juz_przypisana(conn, typ, faktura_id, pozycja_id)
-    if inna is not None:
-        raise BankError(
-            f"Faktura {faktura.numer} ma już przypisaną inną pozycję wyciągu (id={inna}). Program "
-            "liczy różnicę kursową z jednej zapłaty całej faktury i zapłat częściowych nie "
-            "rozdziela. Przypisanie nie zostało zapisane.",
-            kod="bank.roznica_wiele_pozycji",
         )
     if data_platnosci < faktura.data_wystawienia:
         raise BankError(
@@ -169,6 +176,7 @@ def zaksieguj_pare(
             kod="bank.roznica_brak_waluty_rachunku",
         )
 
+    pokryte, nbp_wczesniej = _rozliczone(conn, typ, faktura_id)
     kwota_abs = abs(kwota)
     if waluta_rachunku == _PLN:
         if kurs_platnosci is not None:
@@ -184,10 +192,18 @@ def zaksieguj_pare(
                 "zamyka całą fakturę. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_brak_kwoty_waluty",
             )
-        if kwota_waluty <= 0 or kwota_waluty > faktura.brutto:
+        pozostalo = faktura.brutto - pokryte
+        if kwota_waluty <= 0 or kwota_waluty > pozostalo:
             raise BankError(
-                f"Kwota {kwota_waluty} {faktura.waluta} nie mieści się w fakturze {faktura.numer} "
-                f"({faktura.brutto} {faktura.waluta}). Przypisanie nie zostało zapisane.",
+                f"Kwota {kwota_waluty} {faktura.waluta} nie mieści się w tym, co zostało z faktury "
+                f"{faktura.numer}: {pozostalo} {faktura.waluta} z {faktura.brutto} {faktura.waluta} "
+                f"(wcześniejsze zapłaty pokryły {pokryte} {faktura.waluta}). Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_kwota_waluty_poza_zakresem",
+            )
+        if kwota_waluty != _zaokr(kwota_waluty):
+            raise BankError(
+                f"Kwota {kwota_waluty} {faktura.waluta} ma więcej niż dwa miejsca po przecinku. "
+                "Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_kwota_waluty_poza_zakresem",
             )
         wartosc_platnosci = _zaokr(faktura.netto * kwota_abs / faktura.brutto)
@@ -214,6 +230,13 @@ def zaksieguj_pare(
                 "faktury. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_zaplata_czesciowa",
             )
+        if pokryte > 0:
+            raise BankError(
+                f"Faktura {faktura.numer} ma już zapłaty z rachunku w złotych na {pokryte} {faktura.waluta}. "
+                "Zapłata z rachunku w walucie faktury musi pokrywać całą fakturę, więc nie da się jej "
+                "przypisać obok tamtych. Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_czesci_juz_zaplacone",
+            )
         wartosc_platnosci = _zaokr(faktura.netto * kurs_platnosci)
         kurs_zapisany = kurs_platnosci
         kwota_pokryta = faktura.brutto
@@ -224,7 +247,9 @@ def zaksieguj_pare(
             kod="bank.roznica_waluta_rachunku",
         )
 
-    netto_pln_czesci = _zaokr(faktura.netto_pln * kwota_pokryta / faktura.brutto)
+    # Część netto po kursie NBP za tę zapłatę: różnica między częścią pokrytą łącznie
+    # a tym, co już zaksięgowano, więc po pełnym pokryciu suma części równa się netto_pln.
+    netto_pln_czesci = _zaokr(faktura.netto_pln * (pokryte + kwota_pokryta) / faktura.brutto) - nbp_wczesniej
     roznica = wartosc_platnosci - netto_pln_czesci
     if typ == "zakup":
         # Zapłacono w złotych więcej niż wynosi koszt po kursie NBP: koszt (art. 24c ust. 3 pkt 2).
@@ -234,28 +259,31 @@ def zaksieguj_pare(
         # Wpłynęło mniej złotych niż przychód po kursie NBP: koszt (art. 24c ust. 3 pkt 1).
         koszt = max(-roznica, Decimal("0"))
         przychod = max(roznica, Decimal("0"))
-    if koszt == 0 and przychod == 0:
-        return
 
-    wpis_id = kpir_model.zaksieguj_roznice_kursowa(
-        conn,
-        rok=data_platnosci.year,
-        miesiac=data_platnosci.strftime("%Y-%m"),
-        data_zdarzenia=data_platnosci,
-        numer_dowodu=faktura.numer,
-        opis=f"Różnica kursowa art. 24c do faktury {faktura.numer}",
-        kol10=przychod,
-        kol15=koszt,
-    )
+    # Wiersz zostaje nawet przy zerowej różnicy, bo jego kwota w walucie zajmuje część faktury,
+    # a bez niego kolejna zapłata nie widziałaby, ile już pokryto.
+    wpis_id = None
+    if koszt != 0 or przychod != 0:
+        wpis_id = kpir_model.zaksieguj_roznice_kursowa(
+            conn,
+            rok=data_platnosci.year,
+            miesiac=data_platnosci.strftime("%Y-%m"),
+            data_zdarzenia=data_platnosci,
+            numer_dowodu=faktura.numer,
+            opis=f"Różnica kursowa art. 24c do faktury {faktura.numer}",
+            kol10=przychod,
+            kol15=koszt,
+        )
     conn.execute(
         "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, "
-        "data_platnosci, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "data_platnosci, kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             pozycja_id,
             faktura_id if typ == "zakup" else None,
             faktura_id if typ == "sprzedaz" else None,
             data_platnosci.isoformat(),
+            str(kwota_pokryta),
             str(netto_pln_czesci),
             str(wartosc_platnosci),
             None if kurs_zapisany is None else str(kurs_zapisany),

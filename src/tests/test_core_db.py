@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.core import db, dziennik
+from eliczydlo.kpir import model as kpir_model
+from tests.conftest import oznacz_podmiot
 
 
 @pytest.fixture
@@ -244,6 +248,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0239_vat_kasowy_zakup",
         "0244_vat_rr_koszt_przy_wystawieniu",
         "0245_oss",
+        "0280_roznica_kursowa_zaplaty_czesciowe",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -654,3 +659,55 @@ def test_migracja_0214_przebudowa_zachowuje_wiersze_i_dopuszcza_brak_nieruchomos
         conn.execute(
             "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, miesiac_oddania) VALUES (9, 13)"
         )
+
+
+def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_path):
+    """0280 zdejmuje UNIQUE z faktury w `roznica_kursowa` i dodaje `kwota_waluty`. Wiersz sprzed
+    migracji zachowuje pozycję i wpis KPiR, a kwotę w walucie dostaje brutto faktury, bo taki wiersz
+    powstał z zapłaty całej faktury. Po migracji druga zapłata tej samej faktury ma gdzie się zapisać."""
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja, _rachunek
+
+    katalog = tmp_path / "przed0280"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0280_roznica_kursowa_zaplaty_czesciowe":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0280.db")
+    db.migruj(conn, katalog=katalog)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    _rachunek(conn, "PL0", "PLN")
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12")
+    wpis_id = kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 12),
+        numer_dowodu="DA-0001",
+        opis="Różnica kursowa art. 24c do faktury DA-0001",
+        kol10=Decimal("0"),
+        kol15=Decimal("7.20"),
+    )
+    conn.execute(
+        "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
+        "wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, ?, NULL, '2026-10-12', '775.80', '783.00', NULL, ?)",
+        (pozycja_id, faktura_id, wpis_id),
+    )
+    conn.commit()
+
+    assert db.migruj(conn) == ["0280_roznica_kursowa_zaplaty_czesciowe"]
+
+    assert conn.execute("SELECT pozycja_id, kwota_waluty, kpir_wpis_id FROM roznica_kursowa").fetchall() == [
+        (pozycja_id, "180.00", wpis_id)
+    ]
+    druga_pozycja = _pozycja(conn, kwota="-391.50", data="2026-10-13")
+    conn.execute(
+        "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
+        "kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, ?, NULL, '2026-10-13', '90.00', '387.90', '391.50', NULL, NULL)",
+        (druga_pozycja, faktura_id),
+    )
+    assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()[0] == 2
+    conn.close()

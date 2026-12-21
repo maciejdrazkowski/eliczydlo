@@ -174,13 +174,22 @@ Przypisanie pozycji wyciągu do faktury w walucie obcej (`bank rozstrzygnij`, ok
 liczy różnicę między częścią netto faktury po kursie NBP z dnia powstania a tą samą częścią
 po kursie dnia zapłaty albo wpływu. Różnica wchodzi do KPiR w miesiącu zapłaty jako dowód
 wewnętrzny (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol. 10, ujemna
-(koszt) do kol. 15. Wiersz `roznica_kursowa` (migracja 0133) wiąże pozycję z wpisem.
+(koszt) do kol. 15. Wiersz `roznica_kursowa` (migracje 0133 i 0280) wiąże pozycję z wpisem.
 
-Faktura w złotych nie ma różnicy i nic się nie zmienia. Zapłata przed wystawieniem faktury,
-kurs bez którego nie da się policzyć różnicy, zapłata częściowa z rachunku w walucie faktury
-i druga pozycja tej samej faktury są odmawiane przed zapisem. Zapłata z rachunku w złotych
-wymaga kwoty w walucie faktury (`kwota_waluty`); różnica liczy się z tej części (netto i
-netto_pln w tej samej proporcji), a bez kwoty program odmawia. Automat `bank dopasuj` różnic nie liczy.
+Faktura w złotych nie ma różnicy i nic się nie zmienia, a kwota w walucie faktury przy niej
+jest odmową. Zapłata przed wystawieniem faktury, kurs bez którego nie da się policzyć różnicy,
+zapłata częściowa z rachunku w walucie faktury i taka zapłata po zapłatach w złotych są
+odmawiane przed zapisem. Zapłata z rachunku w złotych wymaga kwoty w walucie faktury
+(`kwota_waluty`); różnica liczy się z tej części (netto i netto_pln w tej samej proporcji),
+a bez kwoty program odmawia.
+
+Kolejne zapłaty z rachunku w złotych tej samej faktury liczą się tak samo, każda we własnym
+wierszu, dopóki ich kwoty nie dojdą do brutto; większa kwota niż to, co zostało, jest odmową.
+Część netto po kursie NBP to różnica między częścią pokrytą łącznie a tym, co już zaksięgowano,
+więc po pełnym pokryciu suma części równa się netto_pln co do grosza. Zapłata, której różnica
+wyszła zero, nie daje wpisu w KPiR, ale wiersz zostaje, bo zajmuje część faktury.
+
+Automat `bank dopasuj` różnic nie liczy.
 
 ## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
 

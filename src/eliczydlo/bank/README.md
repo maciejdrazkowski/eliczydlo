@@ -163,15 +163,16 @@ zapłaty, który podaje człowiek (`--kurs`, pole w oknie i na stronie):
 program nie zna kursu, po którym bank przeliczył wpływ. Dodatnia różnica
 przychodu idzie do KPiR kol. 10, ujemna (koszt) do kol. 15, w miesiącu
 zapłaty albo wpływu, jako dowód wewnętrzny. Wiersz `roznica_kursowa`
-(migracja 0133) wiąże pozycję z wpisem KPiR.
+(migracje 0133 i 0280) wiąże pozycję z wpisem KPiR; przy zerowej różnicy wpisu nie ma.
 
 Odmowy (nic nie zostaje zapisane): zapłata przed wystawieniem faktury
 (`bank.roznica_przed_faktura`, przypisanie zatrzymane do rozstrzygnięcia),
-korekta w walucie, druga pozycja tej samej faktury (zapłata częściowa nie
-ma rozdzielenia kosztu), faktura bez kursu w bazie, rachunek bez waluty w
-kartotece, rachunek w innej walucie niż faktura, zapłata w walucie faktury
-niepokrywająca całej faktury. Faktura w złotych nie ma różnicy: przypisuje
-się jak dawniej. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
+korekta w walucie, zapłata częściowa z rachunku w walucie faktury, taka zapłata
+po zapłatach w złotych (`bank.roznica_czesci_juz_zaplacone`), kwota z rachunku w złotych
+ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), faktura bez
+kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
+zapłata w walucie faktury niepokrywająca całej faktury. Faktura w złotych nie ma
+różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
 dopasowana automatycznie nie dostaje wpisu, a różnicę trzeba przypisać ręcznie.
 
 Warstwa usług: `uslugi.bank.zatwierdz_dopasowanie(...)` mutuje
