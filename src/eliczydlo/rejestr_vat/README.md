@@ -107,8 +107,11 @@ wołający:
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
   poprzedniego. Z prawem: K_13 (0 %), K_15, K_17, K_19 (stawki), K_21 (WDT),
-  K_22 (eksport). Bez prawa: K_10 (zw) i K_11 (niepodlegające). K_12 to „w tym”
-  z K_11 (stawka „np II”), więc nie wchodzi osobno do mianownika. Obrót poniżej
+  K_22 (eksport) i „np II” (K_12, art. 100 ust. 1 pkt 4, który jest też w K_11).
+  Bez prawa: K_10 (zw). „np I” to K_11 bez K_12: dawałoby prawo tylko przy
+  czynności opodatkowanej w kraju (art. 86 ust. 8 pkt 1), a tego program nie wie.
+  Bez zwolnień w roku wlicza się z prawem; przy zwolnieniach proporcji nie liczy
+  i odmawia z komunikatem. Obrót poniżej
   30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
   do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
   tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu

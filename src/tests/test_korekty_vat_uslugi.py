@@ -682,3 +682,54 @@ def test_proporcja_roku_liczy_nieodliczony_vat_z_zakupow_i_zdania(conn):
     assert wynik.nieodliczony_w_roku == Decimal("230.00")
     assert zdania[0].startswith("Proporcja za 2027: szacunkowa (art. 90 ust. 8)")
     assert zdania[-1] == "Nieodliczony VAT z zakupów roku 2027: 230.00 zł."
+
+
+def test_np_ii_z_prawem_nie_jest_liczona_dwa_razy_i_daje_50_procent(conn):
+    # 2026: świadczenia np II 100 000 zł (K_11 i K_12, art. 100 ust. 1 pkt 4) z prawem do odliczenia
+    # i zwolnione 100 000 zł (K_10) bez prawa. Proporcja 100 000 / 200 000 = 50 %. K_11 szło dotąd
+    # bez prawa, więc program liczył 0 %; K_12 nie może dodać się drugi raz.
+    faktura_np = _dodaj_fakture_sprzedazy(
+        conn, pozycje=(("np II", "100000.00", "0.00"),), data="2026-06-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_np)
+    faktura_zw = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("zw", "100000.00", "0.00"),), data="2026-07-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert wynik.obrot_z_prawem == Decimal("100000.00")
+    assert wynik.obrot_calkowity == Decimal("200000.00")
+    assert wynik.proporcja == Decimal("0.50")
+
+
+def test_np_i_przy_zwolnieniach_w_roku_odmawia_proporcji(conn):
+    # np I (K_11 bez K_12) obok zwolnionej sprzedaży: czy w kraju dałaby prawo, zależy od tego,
+    # czy w kraju byłaby zwolniona (art. 86 ust. 8 pkt 1). Program tego nie wie i nie zgaduje.
+    faktura_np = _dodaj_fakture_sprzedazy(
+        conn, pozycje=(("np I", "100000.00", "0.00"),), data="2026-06-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_np)
+    faktura_zw = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("zw", "100000.00", "0.00"),), data="2026-07-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.proporcja_roku(conn, 2027)
+    assert blad.value.kod == "korekty.np_bez_wskazania"
+
+
+def test_np_i_bez_zwolnien_w_roku_wlicza_sie_z_prawem(conn):
+    # Bez sprzedaży zwolnionej w roku każda czynność w kraju dałaby prawo, więc np I (100 000 zł)
+    # to 100 % obrotu z prawem (art. 86 ust. 8 pkt 1 w zestawieniu z art. 90 ust. 3).
+    faktura_np = _dodaj_fakture_sprzedazy(
+        conn, pozycje=(("np I", "100000.00", "0.00"),), data="2026-06-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_np)
+
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert wynik.obrot_z_prawem == Decimal("100000.00")
+    assert wynik.proporcja == Decimal("1")

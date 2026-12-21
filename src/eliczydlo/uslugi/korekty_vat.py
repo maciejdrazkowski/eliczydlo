@@ -258,10 +258,14 @@ def _suma_kolumn(wiersz: sqlite3.Row, kolumny: tuple[str, ...]) -> Decimal:
 def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
     """Obrót z prawem do odliczenia i obrót ogółem roku `rok` z rejestru sprzedaży, bez VAT.
 
-    Z prawem: sprzedaż opodatkowana 23, 8 i 5 % oraz 0 %, WDT (K_21) i eksport (K_22) (art. 90 ust. 3).
-    Bez prawa: zwolniona (K_10) i niepodlegająca (K_11). K_12 to „w tym” z K_11 (stawka „np II”,
-    rejestr_vat.model), więc nie wchodzi osobno. Wyłączenia z ust. 5 i 6 program nie zna,
-    więc wchodzą do obrotu w pełnej wysokości."""
+    Z prawem: sprzedaż opodatkowana 23, 8 i 5 % oraz 0 %, WDT (K_21), eksport (K_22) i świadczenia
+    „np II” (K_12, art. 100 ust. 1 pkt 4). Bez prawa: zwolniona (K_10). Wyłączenia z ust. 5 i 6
+    program nie zna, więc wchodzą do obrotu w pełnej wysokości.
+
+    „np I” zapisuje się w K_11 bez K_12. Dałoby prawo tylko wtedy, gdyby w kraju była to czynność
+    opodatkowana (art. 86 ust. 8 pkt 1), a tego program nie wie. Gdy w tym roku są też zwolnienia
+    (K_10), odmawia z komunikatem. Bez zwolnień każda czynność w kraju dawałaby prawo, więc np I
+    wlicza się z prawem."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT * FROM rejestr_vat_sprzedaz WHERE okres >= ? AND okres <= ?",
@@ -271,11 +275,22 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
         (_suma_kolumn(w, ("k_13", "k_15", "k_17", "k_19", "k_21", "k_22")) for w in wiersze),
         _ZERO,
     )
-    bez_prawa = sum(
-        (_suma_kolumn(w, ("k_10", "k_11")) for w in wiersze),
-        _ZERO,
-    )
-    return z_prawem, z_prawem + bez_prawa
+    np_ii = sum((_suma_kolumn(w, ("k_12",)) for w in wiersze), _ZERO)
+    np_wszystkie = sum((_suma_kolumn(w, ("k_11",)) for w in wiersze), _ZERO)
+    zwolnione = sum((_suma_kolumn(w, ("k_10",)) for w in wiersze), _ZERO)
+    np_i = np_wszystkie - np_ii
+    z_prawem += np_ii
+    if np_i != _ZERO:
+        if zwolnione != _ZERO:
+            raise NieprawidloweDaneError(
+                f"W {rok} r. jest sprzedaż poza krajem bez oznaczenia np II ({np_i} zł) obok sprzedaży "
+                "zwolnionej. Czy taka czynność dałaby prawo do odliczenia w kraju, zależy od tego, czy "
+                "w kraju byłaby zwolniona (art. 86 ust. 8 pkt 1 ustawy o VAT). Program tego nie wie, "
+                "więc proporcji nie liczy.",
+                kod="korekty.np_bez_wskazania",
+            )
+        z_prawem += np_i
+    return z_prawem, z_prawem + zwolnione
 
 
 def _vat_nieodliczony_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
