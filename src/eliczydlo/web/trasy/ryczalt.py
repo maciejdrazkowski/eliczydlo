@@ -156,6 +156,11 @@ def ryczalt(request: Request) -> Response:
         return _strona(request, kon)
 
 
+def _najem_z_formularza(wartosc: str) -> bool | None:
+    """`tak` albo `nie` z formularza; pusto to brak cechy, co punkt 4 odrzuci."""
+    return {"tak": True, "nie": False}.get(wartosc)
+
+
 @router.post("/ryczalt/przychod")
 def post_przychod(
     request: Request,
@@ -165,6 +170,7 @@ def post_przychod(
     dowod: str = Form(""),
     data_wpisu: str = Form(""),
     podmiot_powiazany: str = Form(""),
+    najem_prywatny: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Dopisanie przychodu do ewidencji (ta sama usługa co CLI `ryczalt przychod dodaj`)."""
@@ -181,6 +187,7 @@ def post_przychod(
                 numer_dowodu=dowod,
                 data_wpisu=_data_opcjonalna(data_wpisu),
                 podmiot_powiazany=podmiot_powiazany == "on",
+                najem_prywatny=_najem_z_formularza(najem_prywatny),
                 kontekst=kon.kontekst("strona: przychód ryczałtu"),
             )
             return {

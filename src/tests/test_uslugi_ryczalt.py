@@ -98,6 +98,7 @@ def _dodaj(
     data_uzyskania=date(2026, 3, 1),
     data_wpisu=None,
     dzisiaj=DZISIAJ,
+    najem_prywatny: bool | None = None,
 ):
     # Domyślnie wpis tego samego dnia co uzyskanie: data wpisu nie może być
     # wcześniejsza niż data uzyskania (`ryczalt.data_uzyskania_po_wpisie`).
@@ -110,6 +111,7 @@ def _dodaj(
         numer_dowodu=dowod,
         data_wpisu=data_uzyskania if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
+        najem_prywatny=najem_prywatny,
     )
 
 
@@ -931,11 +933,69 @@ def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
     # i 5 000 × 8,5 % = 425 zł od najmu bez odliczenia.
     _cfg, conn = baza
     _dodaj(conn, kwota="100", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    _dodaj(conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2))
+    _dodaj(
+        conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2), najem_prywatny=True
+    )
     _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
     assert wynik.odliczenie_zdrowotnej == Decimal("100.00")
     assert wynik.zaliczka == Decimal("425.00")
+
+
+def test_dzialalnosc_punktu_4_dostaje_odliczenie_a_najem_nie(baza):
+    # Noclegi (pkt 4 lit. c) to działalność, nie najem prywatny (art. 6 ust. 1a), więc wchodzą w odliczenie
+    # połowy składki (art. 11 ust. 1a). Ręcznie: składka 498,35 zł, odliczenie 249,18 zł, zaliczka
+    # (10 000 − 249,18) × 8,5 % = 828,82 zł. Przed poprawką odliczenia nie było, a zaliczka wynosiła 850,00 zł.
+    _cfg, conn = baza
+    _dodaj(
+        conn, kwota="10000", punkt="4", dowod="FV/noclegi", data_uzyskania=date(2026, 3, 2), najem_prywatny=False
+    )
+    _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
+    wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert wynik.odliczenie_zdrowotnej == Decimal("249.18")
+    assert wynik.zaliczka == Decimal("828.82")
+
+
+def test_punkt_4_bez_cechy_najmu_odmawia_przed_zapisem(baza):
+    _cfg, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(conn, kwota="1000", punkt="4", dowod="FV/x", data_uzyskania=date(2026, 3, 1))
+    assert blad.value.kod == "ryczalt.najem_brak_cechy"
+    with pytest.raises(NieprawidloweDaneError) as blad_innego:
+        _dodaj(conn, kwota="1000", punkt="2b", dowod="FV/y", data_uzyskania=date(2026, 3, 1), najem_prywatny=True)
+    assert blad_innego.value.kod == "ryczalt.najem_nie_dotyczy"
+
+
+def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza):
+    # Wpis punktu 4 bez cechy (sprzed migracji 0252) nie dostaje cichej wartości: zaliczka odmawia z nazwą
+    # polecenia, a po `ustaw_najem_prywatny` liczy się jak wpis z cechą.
+    _cfg, conn = baza
+    wpis = uslugi_ryczalt._wstaw_wiersz(
+        conn,
+        data_wpisu=date(2026, 3, 2),
+        data_uzyskania=date(2026, 3, 2),
+        numer_dowodu="FV/stary",
+        kwota=Decimal("10000"),
+        punkt="4",
+        stawka_procent="8.5",
+        korygowany_id=None,
+        podmiot_powiazany=False,
+        najem_prywatny=None,
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert blad.value.kod == "ryczalt.najem_nieustalony"
+    assert f"najem-ustaw --id {wpis} " in str(blad.value)
+    uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst_testowy(), id_wpisu=wpis, najem_prywatny=False
+    )
+    _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
+    assert uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03").odliczenie_zdrowotnej == Decimal("249.18")
+    with pytest.raises(NieprawidloweDaneError) as ponownie:
+        uslugi_ryczalt.ustaw_najem_prywatny(
+            conn, kontekst=kontekst_testowy(), id_wpisu=wpis, najem_prywatny=True
+        )
+    assert ponownie.value.kod == "ryczalt.najem_ustalony"
 
 
 def test_skladki_spoleczne_ida_do_zeznania_a_nie_do_zaliczek(baza):

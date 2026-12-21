@@ -83,6 +83,7 @@ def _dodaj_przychod(repo: Path, punkt: str, dowod: str) -> int:
         punkt,
         "--dowod",
         dowod,
+        *(["--najem-prywatny", "tak"] if punkt == "4" else []),
     )
 
 

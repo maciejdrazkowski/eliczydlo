@@ -23,6 +23,12 @@
     <label for="data-wpisu-przychodu">Data wpisu (puste znaczy dziś)</label>
     <input type="date" id="data-wpisu-przychodu" name="data_wpisu">
     <label><input type="checkbox" id="przychod-podmiot" name="podmiot_powiazany" value="on"> Przychód od podmiotu powiązanego (wymagane dla punktu 1b; dla punktu 4 od {{ pkt_4_powiazany_od }} stawka {{ pkt_4_powiazany_stawka }} % od nadwyżki progu)</label>
+    <label for="najem-przychodu">Najem prywatny (art. 6 ust. 1a): wymagane dla punktu 4</label>
+    <select id="najem-przychodu" name="najem_prywatny">
+      <option value="">wybierz dla punktu 4</option>
+      <option value="nie">nie, działalność (lit. b-g)</option>
+      <option value="tak">tak, najem prywatny</option>
+    </select>
     <button type="submit" id="przycisk-przychod">Dopisz przychód</button>
   </form>
 </section>

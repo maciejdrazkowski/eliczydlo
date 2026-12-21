@@ -11170,6 +11170,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             data_wpisu=data_wpisu,
             dzisiaj=dzisiaj,
             podmiot_powiazany=args.podmiot_powiazany,
+            najem_prywatny=None if args.najem_prywatny is None else args.najem_prywatny == "tak",
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -11180,6 +11181,27 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
         f"Zapisano wpis {wpis.id}: uzyskanie {wpis.data_uzyskania.isoformat()}, punkt {wpis.punkt}, "
         f"stawka {wpis.stawka_procent}%, kwota {wpis.kwota}, dowód {wpis.numer_dowodu}."
     )
+    return 0
+
+
+def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
+    """`ryczalt przychod najem-ustaw --id --najem tak|nie`: cecha najmu prywatnego wpisu punktu 4,
+    której program nie zna (wpis sprzed migracji 0252). Ta sama usługa co okno i strona
+    (`uslugi.ryczalt.ustaw_najem_prywatny`)."""
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ryczalt.ustaw_najem_prywatny(
+            conn,
+            kontekst=_kontekst(cfg, f"ryczalt: cecha najmu wpisu {args.id}"),
+            id_wpisu=args.id,
+            najem_prywatny=args.najem == "tak",
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Ustalono cechę najmu wpisu {args.id}: {args.najem}.")
     return 0
 
 
@@ -19443,8 +19465,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="przychód od podmiotu powiązanego (wymagany dla punktu 1b; dla punktu 4 od 1.01.2027 r.)",
     )
     ryczalt_dodaj.add_argument(
+        "--najem-prywatny",
+        choices=["tak", "nie"],
+        default=None,
+        help="dla punktu 4 wymagane: tak to najem prywatny (art. 6 ust. 1a), nie to działalność (lit. b-g)",
+    )
+    ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
     )
+    ryczalt_najem_ustaw = ryczalt_przychod_sub.add_parser(
+        "najem-ustaw",
+        help="ustal cechę najmu prywatnego wpisu punktu 4 sprzed migracji 0252 (cecha nieznana)",
+    )
+    ryczalt_najem_ustaw.add_argument("--id", required=True, type=int, help="numer wpisu punktu 4")
+    ryczalt_najem_ustaw.add_argument("--najem", required=True, choices=["tak", "nie"])
     ryczalt_skoryguj = ryczalt_przychod_sub.add_parser(
         "skoryguj", help="korekta wpisu: osobny wiersz z kwotą ujemną, wskazujący wpis pierwotny"
     )
@@ -20610,6 +20644,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_dodaj(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "skoryguj":
             return _polecenie_ryczalt_skoryguj(args)
+        if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "najem-ustaw":
+            return _polecenie_ryczalt_najem_ustaw(args)
         if args.ryczalt_polecenie == "ewidencja":
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":

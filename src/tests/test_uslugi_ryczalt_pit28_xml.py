@@ -103,7 +103,9 @@ def test_bez_adresu_odmawia_i_nie_zapisuje_pliku(tmp_path):
 def test_przychod_punktu_4_odmawia_zeznaniem_xml(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="1000", punkt="4", dowod="FV/n", data_uzyskania=date(2026, 3, 1))
+        _dodaj(
+            conn, kwota="1000", punkt="4", dowod="FV/n", data_uzyskania=date(2026, 3, 1), najem_prywatny=True
+        )
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         with pytest.raises(PodatkiError) as blad:
             uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))

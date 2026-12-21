@@ -106,6 +106,10 @@ class _PrzychodDialog(QDialog):
         self._dowod = QLineEdit()
         self._wpis_inny, self._data_wpisu = _pole_daty_wpisu()
         self._podmiot = QCheckBox("Przychód od podmiotu powiązanego (wymagane dla punktu 1b)")
+        self._najem = QComboBox()
+        self._najem.addItem("wybierz dla punktu 4", None)
+        self._najem.addItem("nie, działalność (lit. b-g)", False)
+        self._najem.addItem("tak, najem prywatny", True)
 
         formularz = QFormLayout()
         formularz.addRow("Data uzyskania przychodu", self._data)
@@ -114,6 +118,7 @@ class _PrzychodDialog(QDialog):
         formularz.addRow("Numer dowodu (np. faktury)", self._dowod)
         formularz.addRow(self._wpis_inny, self._data_wpisu)
         formularz.addRow(self._podmiot)
+        formularz.addRow("Najem prywatny (art. 6 ust. 1a): wymagane dla punktu 4", self._najem)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -142,6 +147,10 @@ class _PrzychodDialog(QDialog):
 
     def podmiot_powiazany(self) -> bool:
         return self._podmiot.isChecked()
+
+    def najem_prywatny(self) -> bool | None:
+        wartosc = self._najem.currentData()
+        return None if wartosc is None else bool(wartosc)
 
 
 class _MiesiacDialog(QDialog):
@@ -575,6 +584,7 @@ class EkranRyczalt(QWidget):
             numer_dowodu=dialog.dowod(),
             data_wpisu=dialog.data_wpisu(),
             podmiot_powiazany=dialog.podmiot_powiazany(),
+            najem_prywatny=dialog.najem_prywatny(),
         )
 
     def _zaliczka(self) -> None:
