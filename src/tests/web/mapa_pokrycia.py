@@ -156,6 +156,7 @@ MAPA: dict[str, Wpis] = {
     # --- etap: rozliczenie miesiąca i podatki miesięczne ---
     "zapisz_wplate": Wpis("podatki", "3"),
     "usun_wplate": Wpis("podatki", "3"),
+    "ustal_okres_wplaty_cit": Wpis("podatki", "3"),
     "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36": Wpis("podatki", "3"),

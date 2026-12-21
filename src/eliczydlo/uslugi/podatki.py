@@ -683,6 +683,11 @@ def ustal_okres_wplaty_cit(
             raise NieprawidloweDaneError(
                 f"Nie ma wpłaty o numerze {id_wplaty}, więc nie ma czego uzupełnić.", kod="podatki.wplata"
             )
+        # Walidacja i zapis najpierw: okres musi być jednym z okresów miesiąca, więc dopiero potem
+        # wolno go czytać w zeznaniu. Odmowa zeznania wyrzuca wyjątek i cofa ten zapis.
+        wplaty.ustal_okres_zaliczki_cit(
+            conn, id_wplaty=id_wplaty, okres_obrotowy_id=okres_obrotowy_id
+        )
         zeznanie = _zeznanie_obejmujace_wplate(
             conn,
             rodzaj=str(wiersz[0]),
@@ -697,9 +702,6 @@ def ustal_okres_wplaty_cit(
                 "CO ZROBIĆ: zmiana złożonego zeznania wymaga korekty poza programem.",
                 kod="podatki.wplata_zlozone_zeznanie",
             )
-        wplaty.ustal_okres_zaliczki_cit(
-            conn, id_wplaty=id_wplaty, okres_obrotowy_id=okres_obrotowy_id
-        )
         dziennik.zapisz(
             conn,
             operacja="wplata_okres_ustalony",

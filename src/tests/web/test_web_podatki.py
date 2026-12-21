@@ -283,6 +283,23 @@ def test_zapis_i_usuniecie_wplaty_zostawiaja_wiersz_i_wpis_w_dzienniku(klient, c
     assert "przelew testowy" not in klient.get(f"/podatki?okres={OKRES}&rok=2026").text
 
 
+@pokrywa_mutacje("ustal_okres_wplaty_cit")
+def test_okres_obrotowy_odmawia_wplaty_innej_niz_zaliczka_cit_i_nic_nie_zmienia(klient, csrf_sesji, baza_ksiegowa):
+    """Okres obrotowy wskazuje się tylko zaliczce CIT. Wpłata PIT dostaje odmowę zę wskazaniem, a wiersz
+    (`okres_obrotowy_id` pusty) i wpis w dzienniku zostają bez zmian."""
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji)).status_code == 200
+    (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
+
+    odp = klient.post(
+        "/podatki/wplata/okres",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "o", "id_wplaty": str(id_wplaty), "okres_obrotowy": "1"},
+    )
+    assert odp.status_code == 200
+    assert "tylko przy zaliczce CIT" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT okres_obrotowy_id FROM wplata") == [(None,)]
+    assert liczba_dziennika(baza_ksiegowa, "wplata_okres_ustalony") == 0
+
+
 def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_na_stronie_i_zostawia_wiersz(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     """Wpłata z dołączonym potwierdzeniem nie znika: strona odmawia z komunikatem o korekcie, a wiersz
     i wpis w dzienniku zostają. Ta sama bramka co CLI i okno, bo wszystkie wołają `usun_wplate`."""

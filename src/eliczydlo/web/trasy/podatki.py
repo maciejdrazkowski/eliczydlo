@@ -459,6 +459,9 @@ def zapisz_wplate(
     wraca jako komunikat, a ewidencja zostaje bez zmian."""
     if not rodzaj.strip():
         raise HTTPException(status_code=400, detail="Wybierz rodzaj wpłaty.")
+    if okres_obrotowy.strip() and not okres_obrotowy.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    okres_obrotowy_id = int(okres_obrotowy) if okres_obrotowy.strip() else None
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -472,7 +475,7 @@ def zapisz_wplate(
                 kwota_wplaty,
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
-                okres_obrotowy_id=int(okres_obrotowy) if okres_obrotowy.strip().isdigit() else None,
+                okres_obrotowy_id=okres_obrotowy_id,
             )
             zdanie = f" {wynik.zdanie}" if wynik.zdanie else ""
             return {"tekst": f"Zapisano wpłatę (wpis #{wynik.id}).{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
