@@ -1067,17 +1067,54 @@ def _sprzedaz_zle_dlugi(conn: sqlite3.Connection, okres: str) -> list[WierszSprz
             zaplacone = {k: sum((z.kwoty.get(k, _ZERO) for z in przed_zlozeniem), _ZERO) for k in ulga}
             minus = {k: -(ulga[k] - zaplacone[k]) for k in ulga if ulga[k] != zaplacone[k]}
             if minus:
-                wiersze.append(_wiersz_sprzedazy(conn, faktura_id, minus))
+                wiersze.append(
+                    _wiersz_sprzedazy(
+                        conn, faktura_id, minus, termin_platnosci=_termin_ulgi(conn, faktura_id)
+                    )
+                )
         for zdarzenie in po_zlozeniu:
             if zdarzenie.okres == okres:
-                wiersze.append(_wiersz_sprzedazy(conn, faktura_id, dict(zdarzenie.kwoty)))
+                wiersze.append(
+                    _wiersz_sprzedazy(
+                        conn,
+                        faktura_id,
+                        dict(zdarzenie.kwoty),
+                        data_zaplaty=zdarzenie.data.isoformat(),
+                    )
+                )
     return wiersze
 
 
+def _termin_ulgi(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str:
+    """Termin płatności z dokumentu faktury sprzedaży: `TerminPlatnosci` wiersza ulgi (art. 89a ust. 1).
+    Bez terminu w XML korekty nie da się wysłać, więc to odmowa, nie wartość domyślna."""
+    try:
+        termin = faktury_odtworz.termin_platnosci_z_xml(conn, faktura_sprzedazy_id)
+    except (ValueError, OSError) as blad:
+        raise NieprawidloweDaneError(
+            f"Nie da się odczytać terminu płatności faktury #{faktura_sprzedazy_id}: {blad}. Bez terminu "
+            "nie ma korekty w JPK (art. 89a ust. 1), a program nie zgaduje.",
+            kod="korekty.brak_terminu",
+        ) from blad
+    if termin is None:
+        raise NieprawidloweDaneError(
+            f"Faktura #{faktura_sprzedazy_id} nie ma terminu płatności w dokumencie: korekta w JPK wymaga "
+            "TerminPlatnosci (art. 89a ust. 1).",
+            kod="korekty.brak_terminu",
+        )
+    return termin.isoformat()
+
+
 def _wiersz_sprzedazy(
-    conn: sqlite3.Connection, faktura_sprzedazy_id: int, kwoty: dict[str, Decimal]
+    conn: sqlite3.Connection,
+    faktura_sprzedazy_id: int,
+    kwoty: dict[str, Decimal],
+    *,
+    termin_platnosci: str | None = None,
+    data_zaplaty: str | None = None,
 ) -> WierszSprzedazy:
-    """Wiersz ewidencji korekty: identyfikatory faktury z rejestru, kwoty korekty."""
+    """Wiersz ewidencji korekty: identyfikatory faktury z rejestru, kwoty korekty. `termin_platnosci`
+    to ulga art. 89a ust. 1, `data_zaplaty` to zwrot z zapłaty art. 89a ust. 4; wiersz ma co najwyżej jedno."""
     r = conn.execute(
         "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
         (faktura_sprzedazy_id,),
@@ -1094,6 +1131,8 @@ def _wiersz_sprzedazy(
         gtu=(),
         tp=False,
         kwoty=kwoty,
+        termin_platnosci=termin_platnosci,
+        data_zaplaty=data_zaplaty,
     )
 
 

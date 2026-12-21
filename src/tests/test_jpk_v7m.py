@@ -21,11 +21,13 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
-from tests.conftest import REPO_ROOT
+from eliczydlo.uslugi import korekty_vat
+from tests.conftest import REPO_ROOT, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
@@ -757,3 +759,79 @@ def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, wa
     assert b"<K_19>2000.00</K_19>" in kwiecien.xml_bytes
     assert b"<K_20>460.00</K_20>" in kwiecien.xml_bytes
     assert b"<DowodSprzedazy>ROZ/2026/1</DowodSprzedazy>" in kwiecien.xml_bytes
+
+
+def _ulga_na_fakture_sprzedazy(conn, monkeypatch):
+    # FV 1000 + 230 (brutto 1230), termin 2.02.2026, nabywca czynny. Ulga od 3.05.2026, zastosowana 10.05,
+    # więc okres ulgi to 2026-05 (art. 89a ust. 1 i 1a).
+    faktura = _dodaj_fakture_sprzedazy(conn, data="2026-01-29")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = '1230.00', "
+        "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
+        (faktura,),
+    )
+    conn.commit()
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+    korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+    return faktura
+
+
+def test_ulga_w_okresie_ulgi_ma_korekte_w_ewidencji_i_p68_p69_i_przechodzi_xsd(
+    conn, cfg, walidator, monkeypatch
+):
+    # Ulga 1000 + 230 w 05.2026 bez zapłaty: K_19 = -1000 i K_20 = -230 z KorektaPodstawyOpodt = 1 oraz
+    # TerminPlatnosci = 2026-02-02 (art. 89a ust. 1). Deklaracja: P_68 = -1000, P_69 = -230.
+    _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    sprzedaz, zakup = korekty_vat.wiersze_okresu(conn, "2026-05")
+
+    wynik = v7m.generuj(
+        conn,
+        cfg,
+        "2026-05",
+        korekty=jpk_dane.KorektyZakupu(sprzedaz=sprzedaz, zakup=zakup),
+        data_wytworzenia=datetime(2026, 6, 20, 8, 0, 0),
+    )
+
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    assert b"<KorektaPodstawyOpodt>1</KorektaPodstawyOpodt><TerminPlatnosci>2026-02-02</TerminPlatnosci>" in wynik.xml_bytes
+    assert b"<K_19>-1000.00</K_19>" in wynik.xml_bytes
+    assert b"<K_20>-230.00</K_20>" in wynik.xml_bytes
+    assert wynik.dane.p_68_korekta_podstawy == Decimal("-1000")
+    assert wynik.dane.p_69_korekta_podatku == Decimal("-230")
+    assert b"<P_68>-1000</P_68><P_69>-230</P_69>" in wynik.xml_bytes
+
+
+def test_zwrot_z_zaplaty_po_zlozeniu_ma_data_zaplaty_i_bez_p68_przechodzi_xsd(
+    conn, cfg, walidator, monkeypatch
+):
+    # JPK za 05 złożony 25.05.2026, zapłata 10.06.2026: w 06 plus 1000 + 230 z DataZaplaty (art. 89a ust. 4).
+    # Zwrot nie ma terminu, więc w deklaracji za 06 nie ma P_68 ani P_69.
+    faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-05', '2026-05-25T09:00:00', 'przyjete', 'recznie')"
+    )
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, "
+        "typ_zrodla, hash_pozycji, faktura_sprzedazy_id) VALUES ('PL', '2026-06-10', '1230.00', 'x', "
+        "'x', 'mt940', 'hash-jpk-zwrot-zaplata', ?)",
+        (faktura,),
+    )
+    conn.commit()
+    sprzedaz, zakup = korekty_vat.wiersze_okresu(conn, "2026-06")
+
+    wynik = v7m.generuj(
+        conn,
+        cfg,
+        "2026-06",
+        korekty=jpk_dane.KorektyZakupu(sprzedaz=sprzedaz, zakup=zakup),
+        data_wytworzenia=datetime(2026, 7, 20, 8, 0, 0),
+    )
+
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    assert b"<KorektaPodstawyOpodt>1</KorektaPodstawyOpodt><DataZaplaty>2026-06-10</DataZaplaty>" in wynik.xml_bytes
+    assert b"<K_19>1000.00</K_19>" in wynik.xml_bytes
+    assert b"<P_68>" not in wynik.xml_bytes

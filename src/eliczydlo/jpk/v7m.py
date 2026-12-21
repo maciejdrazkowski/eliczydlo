@@ -285,6 +285,11 @@ def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> Non
         element(pozycje, ZWROTY_NADWYZKI[kwoty.zwrot_termin], "1")
     if kwoty.p_62_do_przeniesienia:
         element(pozycje, "P_62", kwota_deklaracji(kwoty.p_62_do_przeniesienia))
+    # P_68 i P_69 (po P_67, przed P_ORDZU): korekta podstawy i podatku z ulgi art. 89a ust. 1. Schema
+    # trzyma oba razem, a w okresie bez ulgi ich nie ma.
+    if kwoty.korekty_89a_w_okresie:
+        element(pozycje, "P_68", kwota_deklaracji(kwoty.p_68_korekta_podstawy))
+        element(pozycje, "P_69", kwota_deklaracji(kwoty.p_69_korekta_podatku))
 
 
 def pouczenia(deklaracja: etree._Element) -> None:
@@ -319,6 +324,14 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
         element(w, f"GTU_{kod}", "1")
     if wiersz.tp:
         element(w, "TP", "1")
+    # Korekta art. 89a: znacznik, po nim termin (ulga) albo dzień zapłaty (zwrot). Kolejność jak w schemie,
+    # po sekwencji procedur, przed K_10.
+    if wiersz.termin_platnosci is not None:
+        element(w, "KorektaPodstawyOpodt", "1")
+        element(w, "TerminPlatnosci", wiersz.termin_platnosci)
+    elif wiersz.data_zaplaty is not None:
+        element(w, "KorektaPodstawyOpodt", "1")
+        element(w, "DataZaplaty", wiersz.data_zaplaty)
     for kolumna_k in _KOLEJNOSC_K_SPRZEDAZ:
         if kolumna_k in wiersz.kwoty:
             element(w, kolumna_k.upper(), str(wiersz.kwoty[kolumna_k]))
