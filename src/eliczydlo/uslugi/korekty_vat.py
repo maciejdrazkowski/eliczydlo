@@ -38,6 +38,7 @@ _GROSZ = Decimal("0.01")
 #: przeniesienie na następny okres (P_62). Okno i strona biorą stąd napisy wyboru.
 OPCJE_ZWROTU: tuple[tuple[str | None, str], ...] = (
     (None, "Bez zwrotu: nadwyżka do przeniesienia (P_62)"),
+    ("rozliczeniowy-40", "Zwrot na rachunek rozliczeniowy w 40 dni (P_560)"),
     ("rozliczeniowy-25", "Zwrot na rachunek rozliczeniowy w 25 dni (P_56)"),
     ("vat-25", "Zwrot na rachunek VAT w 25 dni (P_55)"),
     ("rozliczeniowy-180", "Zwrot na rachunek rozliczeniowy w 180 dni (P_58)"),

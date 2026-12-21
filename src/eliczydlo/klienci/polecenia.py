@@ -3775,7 +3775,7 @@ def generuj_jpk_v7m(
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> WynikGeneracji:
-    """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
+    """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-40`, `rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
     wybiera, gdzie idzie nadwyżka z P_53: zwrot na rachunek zamiast przeniesienia (P_62).
     `uzasadnienie` jest wymagane przy nadpłacie ponad próg z art. 81 § 2b OP, gdy JPK za
     okres jest już złożony. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""

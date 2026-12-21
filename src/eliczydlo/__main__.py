@@ -17019,11 +17019,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_v7m_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
     jpk_v7m_parser.add_argument(
         "--zwrot",
-        choices=["rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
+        choices=["rozliczeniowy-40", "rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
         default=None,
         help=(
-            "zwrot nadwyżki z P_53 zamiast przeniesienia: rozliczeniowy-25 (P_56), vat-25 (P_55), "
-            "rozliczeniowy-180 (P_58); bez opcji nadwyżka idzie do przeniesienia (P_62)"
+            "zwrot nadwyżki z P_53 zamiast przeniesienia: rozliczeniowy-40 (P_560), rozliczeniowy-25 (P_56), "
+            "vat-25 (P_55), rozliczeniowy-180 (P_58); bez opcji nadwyżka idzie do przeniesienia (P_62)"
         ),
     )
     jpk_v7m_parser.add_argument(

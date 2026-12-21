@@ -57,6 +57,7 @@ BRAK_KOREKT = KorektyZakupu()
 #: (art. 87 ust. 5a zdanie drugie, zwrot na wniosek z zabezpieczeniem) nie ma pola w schemie
 #: JPK_V7, więc nie jest tu wymieniony.
 ZWROTY_NADWYZKI: dict[str, str] = {
+    "rozliczeniowy-40": "P_560",
     "rozliczeniowy-25": "P_56",
     "vat-25": "P_55",
     "rozliczeniowy-180": "P_58",

@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Zwrot nadwyżki naliczonego na rachunek rozliczeniowy w 40 dni (art. 87 ust. 2 ustawy o VAT, pole P_560 w JPK_V7M i JPK_V7K) jest w oknie, na stronie i w `jpk v7m --zwrot rozliczeniowy-40`. Migracja 0276 przebudowuje tabele deklaracji JPK, żeby CHECK przyjął nowy termin. Zwrot w 25, 15 i 180 dni nadal nie sprawdza warunków z art. 87 ust. 6–6e; 15 dni nie jest w programie, bo wymaga danych o sprzedaży przez kasy.
 - Faktury zakupu spoza KSeF (import usług) nie niosą już sztucznego numeru `POZA-KSEF/…` w tytule przelewu, na liście „Do zapłaty” ani w przelewie zbiorczym; zapytania o identyfikatory zbiorcze KSeF pomijają je, więc jedna taka faktura nie przerywa sprawdzania faktur z KSeF; generowanie identyfikatora zbiorczego odmawia, gdy w zestawie jest faktura spoza KSeF.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
