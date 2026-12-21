@@ -100,7 +100,13 @@ def test_spolka_z_krs_2020_bez_roku_poprzedniego_odmawia_sprawozdania(tmp_path: 
         uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
 
     assert blad.value.kod == "ksiegi.brak_okresu_poprzedniego"
-    assert "2020-03-15" in str(blad.value)
+    tresc = str(blad.value)
+    assert "2020-03-15" in tresc
+    # Komunikat nie radzi zaksięgowania okresu z przeszłości ani poprawki configu, które niczego nie zmieniają.
+    assert "Zaksięguj" not in tresc
+    assert "popraw data_rozpoczecia" not in tresc
+    assert "Nie otwieraj okresu wcześniejszego niż polityka" in tresc
+    assert "ksiegi obroty --okres N --csv" in tresc
     conn.close()
 
 

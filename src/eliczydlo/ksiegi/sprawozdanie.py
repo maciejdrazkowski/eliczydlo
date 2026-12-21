@@ -805,9 +805,14 @@ def wymagaj_roku_poprzedniego(spr: Sprawozdanie, *, poczatek_spolki: date | None
         raise KsiegiError(
             f"Spółka istnieje od {poczatek_spolki.isoformat()}, a w księgach nie ma okresu poprzedniego "
             f"przed „{okres.nazwa}” ({okres.data_od.isoformat()}). Kolumna roku poprzedniego "
-            "(art. 46 ust. 1 i art. 47 ust. 1 ustawy o rachunkowości) nie może być zerowa, bo brakuje "
-            "danych. Zaksięguj okres, w którym spółka już działała, albo popraw "
-            "data_rozpoczecia w [dzialalnosc] configu, jeśli jest błędna.",
+            "(art. 46 ust. 1 i art. 47 ust. 1 ustawy o rachunkowości) nie może być zerowa, a program "
+            "nie ma danych roku poprzedniego, więc tego sprawozdania nie sporządzi. "
+            "Nie otwieraj okresu wcześniejszego niż polityka rachunkowości, żeby obejść tę odmowę: "
+            "okresu nie da się w programie usunąć, a kolejne sprawozdania mogą wyjść z zerami albo z błędnym bilansem. "
+            "Sprawozdanie za ten rok sporządź poza programem, z roku poprzedniego, według zatwierdzonego "
+            "sprawozdania za rok poprzedni. Dane bieżące są w `ksiegi obroty --okres N --csv`. "
+            "Data z KRS jest brana, gdy jest wcześniejsza niż data_rozpoczecia w [dzialalnosc] configu, "
+            "więc zmiana configu jej nie usuwa.",
             kod="ksiegi.brak_okresu_poprzedniego",
         )
 
