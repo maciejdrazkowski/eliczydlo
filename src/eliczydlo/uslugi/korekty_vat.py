@@ -132,16 +132,21 @@ def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlit
     return wiersz
 
 
-def _wartosc_poczatkowa(zakup: sqlite3.Row) -> Decimal:
-    """Wartość początkowa środka trwałego: netto plus VAT nieodliczony (art. 22g ust. 3 PIT).
+def _vat_zakupu_pln(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
+    """VAT zakupu w złotych (kurs VAT dla faktury w walucie). Kwoty w walucie obcej nie są złotymi."""
+    return rv.netto_i_vat_zakupu_pln(conn, zakup["faktura_zakupu_id"])[1]
+
+
+def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
+    """Wartość początkowa środka trwałego: netto plus VAT nieodliczony (art. 22g ust. 3 PIT), oba w złotych.
     To ją porównuje art. 91 ust. 7a z progiem 15 000 zł, a nie samo netto."""
-    vat = _zaokr(_dec(zakup["vat_faktury"]))
+    netto, vat = rv.netto_i_vat_zakupu_pln(conn, zakup["faktura_zakupu_id"])
     nieodliczony = rv.vat_nieodliczony(
         vat,
         zakup["prawo_do_odliczenia"],
         _dec(zakup["proporcja_odliczenia"]) if zakup["proporcja_odliczenia"] is not None else None,
     )
-    return _dec(zakup["netto_faktury"]) + nieodliczony
+    return netto + nieodliczony
 
 
 # --- Pojazd (art. 86a) ---
@@ -280,21 +285,20 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
 
 def _vat_nieodliczony_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     """VAT z zakupów roku `rok`, którego program nie odlicza (art. 90 ust. 10 pkt 1)."""
-    conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat AS vat_faktury "
-        "FROM rejestr_vat_zakup r JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "SELECT r.faktura_zakupu_id, r.prawo_do_odliczenia, r.proporcja_odliczenia "
+        "FROM rejestr_vat_zakup r "
         "WHERE r.okres >= ? AND r.okres <= ?",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     return sum(
         (
             rv.vat_nieodliczony(
-                _zaokr(_dec(w["vat_faktury"])),
-                w["prawo_do_odliczenia"],
-                _dec(w["proporcja_odliczenia"]) if w["proporcja_odliczenia"] is not None else None,
+                rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1],
+                prawo,
+                _dec(proporcja) if proporcja is not None else None,
             )
-            for w in wiersze
+            for faktura_id, prawo, proporcja in wiersze
         ),
         _ZERO,
     )
@@ -491,7 +495,7 @@ def zmiana_przeznaczenia(
                 "pozostałych towarów (art. 91 ust. 7b do 7d) nie jest tu liczona.",
                 kod="korekty.nie_srodek_trwaly",
             )
-        wartosc = _wartosc_poczatkowa(zakup)
+        wartosc = _wartosc_poczatkowa(conn, zakup)
         prog_korygowania = rejestr_regul.wartosc(
             rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
         )
@@ -668,13 +672,13 @@ def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: in
     if not zmiany:
         return {}
     dane = _dane_srodka(conn, faktura_zakupu_id)
-    wartosc = _wartosc_poczatkowa(zakup)
+    wartosc = _wartosc_poczatkowa(conn, zakup)
     prog_korygowania = rejestr_regul.wartosc(
         rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
     )
     if wartosc <= prog_korygowania:
         return _korekty_do_15000(conn, zakup, zmiany, dane)
-    vat = _zaokr(_dec(zakup["vat_faktury"]))
+    vat = _vat_zakupu_pln(conn, zakup)
     lata = _lata_korekty(dane)
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
@@ -740,7 +744,7 @@ def _korekty_do_15000(
             kod="korekty.brak_danych_srodka",
         )
     ostatni = _ostatni_okres_7c(conn, dane.rok_oddania, dane.miesiac_oddania)
-    vat = _zaokr(_dec(zakup["vat_faktury"]))
+    vat = _vat_zakupu_pln(conn, zakup)
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
     for zmiana in zmiany:

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from eliczydlo.bledy import VatJpkError
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -498,6 +498,51 @@ def kwoty_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[
         return netto, vat
     kurs = kurs_vat_zakupu(faktura)
     return przelicz_na_pln(netto, kurs), przelicz_na_pln(vat, kurs)
+
+
+def netto_i_vat_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
+    """(netto, VAT) faktury zakupu w złotych dla wartości środka trwałego i progów (art. 22g ust. 3
+    PIT, art. 91 ust. 7a ustawy o VAT). Netto idzie po kursie PIT (`netto_pln`), VAT po kursie VAT
+    (`kwoty_zakupu_pln`), tak jak koszt KPiR i rejestr. Faktura KSeF w PLN bez przeliczenia.
+    Import usług spoza KSeF: netto i podatek importu już w złotych. Brak kursu PIT to odmowa."""
+    wiersz = conn.execute(
+        "SELECT zrodlo, waluta, netto, vat, netto_pln, podatek_import_pln FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    zrodlo, waluta, netto, vat, netto_pln, podatek_importu = wiersz
+    if zrodlo == "poza_ksef":
+        if netto_pln is None:
+            raise VatJpkError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma netto w złotych (kurs NBP z dnia przed wystawieniem).",
+                kod="kpir.brak_kursu_nbp",
+            )
+        podatek = Decimal(str(podatek_importu)) if podatek_importu is not None else Decimal("0")
+        return Decimal(str(netto_pln)), podatek
+    if waluta == "PLN":
+        return Decimal(str(netto)), Decimal(str(vat))
+    if netto_pln is None:
+        raise VatJpkError(
+            f"Faktura KSeF {faktura_zakupu_id} w walucie {waluta} nie ma kursu NBP z dnia przed wystawieniem, "
+            "więc netto w złotych nie jest znane. Program nie zgaduje kursu.",
+            kod="kpir.brak_kursu_nbp",
+        )
+    _, vat_pln = kwoty_zakupu_pln(conn, faktura_zakupu_id)
+    return Decimal(str(netto_pln)), vat_pln
+
+
+def kurs_vat_brakuje(faktura: Mapping[str, object] | sqlite3.Row) -> bool:
+    """Czy faktura zakupu w walucie potrzebuje kursu VAT (art. 31a ustawy o VAT) i go nie ma.
+    Gdy dzień tabeli VAT to dzień tabeli PIT, kurs VAT to kurs PIT i nic nie brakuje. Gdy różni się,
+    kurs VAT musi być zapisany dla dnia obowiązku, który wyliczają daty faktury (zapłata go przesuwa)."""
+    wystawienie = date.fromisoformat(str(faktura["data_wystawienia"]))
+    wykonanie = date.fromisoformat(str(faktura["data_wykonania"] or faktura["data_wystawienia"]))
+    zaplata = date.fromisoformat(str(faktura["data_zaplaty"])) if faktura["data_zaplaty"] else None
+    dni = dni_kursu_vat_zakupu(wystawienie, wykonanie, zaplata)
+    if dni.dzien_tabeli_vat == dni.dzien_tabeli_pit:
+        return False
+    return faktura["kurs_vat"] is None or faktura["data_obowiazku"] != dni.obowiazek.isoformat()
 
 
 def zasilanie_zakup(

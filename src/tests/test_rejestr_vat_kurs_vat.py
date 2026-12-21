@@ -188,3 +188,37 @@ def test_uzupelnienie_dopisuje_kurs_vat_gdy_pit_jest_juz_w_fakturze(conn, monkey
     ).fetchone() == ("4,3000", "2026-09-01")
     rv_model.zasilanie_zakup(conn, fid, prawo_do_odliczenia="pelne")
     assert _wiersz_rejestru(conn, fid) == ("4300.00", "989.00")
+
+
+def test_wartosc_srodka_z_zakupu_w_eur_idzie_w_zlotych(conn):
+    # Netto 1000 EUR po kursie PIT 4,31 = 4310,00 zł; VAT 230 EUR po kursie VAT 4,30 = 989,00 zł;
+    # prawo „brak”: wartość początkowa 4310,00 + 989,00 = 5299,00 zł. Walutowe 1230 to był błąd (C197#1).
+    fid = _zakup_eur(
+        conn, nr="C197-3", data_wystawienia="2026-09-08", data_wykonania="2026-09-01",
+        kurs_nbp="4,3100", tabela_nbp="170/A/NBP/2026",
+        kurs_vat="4,3000", tabela_vat="168/A/NBP/2026", data_obowiazku="2026-09-01",
+    )
+    rv_model.zasilanie_zakup(conn, fid, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    assert uslugi_kpir.wartosc_zakupu_jako_srodka(conn, fid) == Decimal("5299.00")
+
+
+def test_flaga_kursu_w_widoku_czeka_na_kurs_vat_z_innego_dnia(conn):
+    # Kurs PIT 4,31 (dzień 07.09) jest w obu fakturach. Wykonanie 01.09 daje dzień tabeli VAT 31.08,
+    # więc bez zapisanego kursu VAT faktura czeka na uzupełnienie (okno i strona pokazują przycisk).
+    # Z kursem VAT dla dnia obowiązku 01.09 nic nie brakuje.
+    from eliczydlo.ksef import widok as ksef_widok
+
+    bez_vat = _zakup_eur(
+        conn, nr="C197-4", data_wystawienia="2026-09-08", data_wykonania="2026-09-01",
+        kurs_nbp="4,3100", tabela_nbp="170/A/NBP/2026",
+    )
+    z_vat = _zakup_eur(
+        conn, nr="C197-5", data_wystawienia="2026-09-08", data_wykonania="2026-09-01",
+        kurs_nbp="4,3100", tabela_nbp="170/A/NBP/2026",
+        kurs_vat="4,3000", tabela_vat="168/A/NBP/2026", data_obowiazku="2026-09-01",
+    )
+
+    potrzeby = {w.id: w.potrzebuje_kursu for w in ksef_widok.faktury_zakupu_roku(conn, 2026)}
+
+    assert potrzeby == {bez_vat: True, z_vat: False}

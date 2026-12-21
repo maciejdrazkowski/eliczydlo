@@ -289,7 +289,7 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     wiersze = conn.execute(
         """
         SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, f.data_wystawienia,
-               f.netto, f.vat, r.prawo_do_odliczenia, r.proporcja_odliczenia
+               r.prawo_do_odliczenia, r.proporcja_odliczenia
           FROM faktura_zakupu f
           JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
@@ -309,9 +309,10 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
         """
     ).fetchall()
     otwarte: list[ZakupSrodkaDoPrzyjecia] = []
-    for faktura_id, numer, sprzedawca, data_wystawienia, netto, vat, prawo, proporcja in wiersze:
-        wartosc = Decimal(netto) + rv_model.vat_nieodliczony(
-            Decimal(vat),
+    for faktura_id, numer, sprzedawca, data_wystawienia, prawo, proporcja in wiersze:
+        netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_id)
+        wartosc = netto + rv_model.vat_nieodliczony(
+            vat,
             prawo,
             Decimal(proporcja) if proporcja is not None else None,
         )
@@ -1378,10 +1379,9 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
     niższa nie."""
     wiersz = conn.execute(
         """
-        SELECT f.netto, f.vat, r.prawo_do_odliczenia, r.proporcja_odliczenia
-          FROM faktura_zakupu f
-          JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
-         WHERE f.id = ? AND r.srodek_trwaly = 1
+        SELECT r.prawo_do_odliczenia, r.proporcja_odliczenia
+          FROM rejestr_vat_zakup r
+         WHERE r.faktura_zakupu_id = ? AND r.srodek_trwaly = 1
         """,
         (faktura_zakupu_id,),
     ).fetchone()
@@ -1391,9 +1391,10 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
             "w rejestrze VAT, więc nie ma do czego przypisać środka.",
             kod="kpir.srodek_bez_faktury",
         )
-    netto, vat, prawo, proporcja = wiersz
-    return Decimal(netto) + rv_model.vat_nieodliczony(
-        Decimal(vat), prawo, Decimal(proporcja) if proporcja is not None else None
+    prawo, proporcja = wiersz
+    netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
+    return netto + rv_model.vat_nieodliczony(
+        vat, prawo, Decimal(proporcja) if proporcja is not None else None
     )
 
 
