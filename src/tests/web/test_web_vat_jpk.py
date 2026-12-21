@@ -622,6 +622,36 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
     assert "Content-Disposition" not in odp.headers
 
 
+def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie
+):
+    """Pole `zwrot_termin` na stronie idzie do generatora JPK_V7K: zwrot wybrany na stronie zostaje
+    w zapisanej deklaracji kwartalnej (wiersz `jpk_v7k_deklaracja`), jak w oknie i w CLI. Profil kwartalny,
+    bo JPK_V7K za miesięczny profil jest odmawiany (art. 99 ust. 3 ustawy o VAT)."""
+    csrf = zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    odp = klient.post(
+        "/vat-jpk/generuj-v7k",
+        data=_dane(csrf, okres="2026-09", zwrot_termin="rozliczeniowy-25"),
+    )
+
+    assert odp.status_code < 400, odp.text[:300]
+    zapisany = baza_ksiegowa.execute(
+        "SELECT zwrot_termin FROM jpk_v7k_deklaracja WHERE okres = '2026-09'"
+    ).fetchone()
+    assert zapisany[0] == "rozliczeniowy-25"
+
+
 @pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
 def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     klient, konto, zegar, ustawienia, baza_ksiegowa
