@@ -381,6 +381,39 @@ def _zwolnij_miesiac_odpisu(conn: sqlite3.Connection, dekret_id: int) -> None:
         )
 
 
+def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu odpisu zdejmuje nkup z limitu samochodu, który ten dekret wywołał.
+
+    Nkup z limitu (`uslugi.ksiegi._ujmij_nkup_z_limitu_odpisu`) wskazuje dekret odpisu i tylko
+    ten dekret. Po stornie nie ma odpisu, który by go uzasadniał, a zostawiony wiersz dopisałby
+    drugi nkup przy ponownym zaksięgowaniu miesiąca. Wiersz znika w tej samej transakcji, ślad
+    zostaje w dzienniku zdarzeń. Zamknięty okres nie dojdzie tu do DELETE: wyzwalacz migracji
+    0037 i wyzwalacz dekretu odmawiają wcześniej.
+    """
+    wiersze = conn.execute(
+        "SELECT id, okres_id, data_ujecia, kwota_grosze, opis, podstawa_prawna "
+        "FROM roznica_podatkowa WHERE dekret_id = ? AND rodzaj = 'nkup'",
+        (dekret_id,),
+    ).fetchall()
+    for roznica_id, okres_id, data_ujecia, kwota_grosze, opis, podstawa_prawna in wiersze:
+        conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="usuniecie_roznicy_podatkowej",
+            encja="roznica_podatkowa",
+            encja_id=roznica_id,
+            dane_przed={
+                "okres_id": okres_id,
+                "data_ujecia": data_ujecia,
+                "rodzaj": "nkup",
+                "kwota": str((Decimal(kwota_grosze) / 100).quantize(Decimal("0.01"))),
+                "opis": opis,
+                "podstawa_prawna": podstawa_prawna,
+                "dekret_id": dekret_id,
+            },
+        )
+
+
 def stornuj_czerwonym(
     conn: sqlite3.Connection,
     *,
@@ -450,6 +483,7 @@ def stornuj_czerwonym(
             "UPDATE dekret SET status = 'stornowany' WHERE id = ?", (dekret_id,)
         )
         _zwolnij_miesiac_odpisu(conn, dekret_id)
+        _zwolnij_nkup_z_limitu(conn, dekret_id)
         core_dziennik.zapisz(
             conn,
             operacja="storno_czerwone",

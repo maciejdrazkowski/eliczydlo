@@ -25,6 +25,7 @@ _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
 _PRZYJECIE = date(2027, 1, 15)
 _KST_SERWER = "491"
+_KST_SAMOCHOD_OSOBOWY = "741"
 _LUTY = "2027-02"
 _MARZEC = "2027-03"
 _KWOTA_RATY = Decimal("200.00")
@@ -161,3 +162,71 @@ def test_storno_nie_rusza_odpisu_innego_miesiaca(spolka) -> None:
         "SELECT miesiac, dekret_id, kwota FROM odpis_amortyzacyjny ORDER BY miesiac"
     ).fetchall()
     assert [(w[0], w[1], Decimal(w[2])) for w in wiersze] == [(_MARZEC, marzec.dekret_id, _KWOTA_RATY)]
+
+
+def _samochod_ponad_limit(conn: sqlite3.Connection) -> int:
+    """Elektryk 300 000 zł, stawka 20 %: rata 300 000 × 0,20 / 12 = 5 000,00 zł.
+
+    Limit kategorii a to 225 000 zł, udział 225 000 / 300 000 = 0,75: koszt 3 750,00 zł,
+    nkup 1 250,00 zł. Stawka bilansowa równa podatkowej to dane testu."""
+    cur = conn.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa,
+            stawka_amortyzacji_roczna, rodzaj_skladnika
+        ) VALUES (?, ?, ?, ?, ?, 'srodek_trwaly')
+        """,
+        ("Samochód testowy", _KST_SAMOCHOD_OSOBOWY, _PRZYJECIE.isoformat(), "300000", "0.20"),
+    )
+    conn.commit()
+    srodek_id = int(cur.lastrowid or 0)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bilansowa"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.20"),
+    )
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn,
+        kontekst=kontekst_testowy("dane samochodu"),
+        srodek_trwaly_id=srodek_id,
+        emisja_co2=None,
+        naped="elektryczny",
+    )
+    return srodek_id
+
+
+def _nkupy_z_limitu(conn: sqlite3.Connection) -> list[tuple[int, int]]:
+    """(dekret_id, kwota w groszach) nkupów z limitu odpisu, w kolejności wpisania."""
+    return [
+        (int(w[0]), int(w[1]))
+        for w in conn.execute(
+            "SELECT dekret_id, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup' ORDER BY id"
+        ).fetchall()
+    ]
+
+
+def test_storno_odpisu_samochodu_zdejmuje_nkup_a_ponowne_ksiegowanie_daje_jeden(spolka) -> None:
+    """Nkup 1 250,00 zł z limitu wisi na dekrecie odpisu. Po stornie nie może zostać (koszt
+    i odpis zniknęły), a ponowne zaksięgowanie miesiąca ma dać dokładnie jeden nkup, nie dwa."""
+    conn = spolka
+    srodek_id = _samochod_ponad_limit(conn)
+    pierwszy = _odpis(conn, srodek_id, _LUTY)
+    assert pierwszy.kwota == Decimal("5000.00")
+    assert _nkupy_z_limitu(conn) == [(pierwszy.dekret_id, 125000)]
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu samochodu"),
+        dekret_id=pierwszy.dekret_id,
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu samochodu",
+    )
+    assert _nkupy_z_limitu(conn) == []
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_roznicy_podatkowej'"
+    ) == 1
+
+    ponownie = _odpis(conn, srodek_id, _LUTY)
+    assert _nkupy_z_limitu(conn) == [(ponownie.dekret_id, 125000)]
+    assert _liczba(conn, "SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE miesiac = ?", _LUTY) == 1
