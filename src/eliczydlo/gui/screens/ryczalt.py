@@ -54,6 +54,7 @@ from eliczydlo.uslugi.ryczalt import (
     ZaliczkaKwartalnaRyczaltu,
     ZaliczkaRyczaltu,
     ZeznaniePit28Xml,
+    etykieta_najmu,
     punkty_do_wyboru,
     tekst_pit28,
     tekst_zeznania_pit28,
@@ -63,6 +64,7 @@ _POL_LISTA = "ryczalt_ewidencja"
 _POL_DODAJ = "ryczalt_dodaj_przychod"
 _POL_JPK = "ryczalt_jpk_ewp"
 _POL_KORYGUJ = "ryczalt_korekta"
+_POL_NAJEM = "ryczalt_najem_ustaw"
 _POL_ZALICZKA = "ryczalt_zaliczka"
 _POL_ZDROWOTNA = "ryczalt_zdrowotna"
 _POL_ROCZNA = "ryczalt_zdrowotna_roczna"
@@ -75,6 +77,7 @@ _KOLUMNY = (
     "Data uzyskania",
     "Wpisano",
     "Punkt",
+    "Najem (art. 6 ust. 1a)",
     "Stawka",
     "Kwota",
     "Numer dowodu",
@@ -277,6 +280,42 @@ class _KwartalnaDialog(QDialog):
         return self._kurs.text().strip()
 
 
+class _NajemDialog(QDialog):
+    """Cecha najmu starego wpisu punktu 4: nr z kolumny „Nr” i odpowiedź tak albo nie, bez wartości domyślnej."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Cecha najmu wpisu punktu 4")
+
+        self._nr = QLineEdit()
+        self._nr.setPlaceholderText("np. 12")
+        self._najem = QComboBox()
+        self._najem.addItem("wybierz", None)
+        self._najem.addItem("nie, działalność (lit. b-g)", False)
+        self._najem.addItem("tak, najem prywatny", True)
+
+        formularz = QFormLayout()
+        formularz.addRow("Nr wpisu punktu 4 (kolumna Nr)", self._nr)
+        formularz.addRow("Najem prywatny (art. 6 ust. 1a)", self._najem)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def nr(self) -> str:
+        return self._nr.text().strip()
+
+    def najem_prywatny(self) -> bool | None:
+        wartosc = self._najem.currentData()
+        return None if wartosc is None else bool(wartosc)
+
+
 class _KorektaDialog(QDialog):
     """Korekta wpisu: nr wpisu z kolumny „Nr”, kwota dodatnia (program zapisze ją ze znakiem minus)."""
 
@@ -468,6 +507,8 @@ class EkranRyczalt(QWidget):
         self._przycisk_przychod.clicked.connect(self._dopisz_przychod)
         self._przycisk_korekta = QPushButton("Skoryguj wpis…")
         self._przycisk_korekta.clicked.connect(self._skoryguj)
+        self._przycisk_najem = QPushButton("Cecha najmu wpisu…")
+        self._przycisk_najem.clicked.connect(self._najem)
         self._przycisk_jpk = QPushButton("JPK_EWP(4)…")
         self._przycisk_jpk.clicked.connect(self._jpk_ewp)
         self._przycisk_zaliczka = QPushButton("Zaliczka za miesiąc…")
@@ -486,6 +527,7 @@ class EkranRyczalt(QWidget):
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_przychod)
         pasek_akcji.addWidget(self._przycisk_korekta)
+        pasek_akcji.addWidget(self._przycisk_najem)
         pasek_akcji.addWidget(self._przycisk_jpk)
         pasek_akcji.addWidget(self._przycisk_zaliczka)
         pasek_akcji.addWidget(self._przycisk_zdrowotna)
@@ -521,6 +563,7 @@ class EkranRyczalt(QWidget):
             _POL_LISTA,
             _POL_DODAJ,
             _POL_KORYGUJ,
+            _POL_NAJEM,
             _POL_JPK,
             _POL_ZALICZKA,
             _POL_ZDROWOTNA,
@@ -555,6 +598,7 @@ class EkranRyczalt(QWidget):
                 w.data_uzyskania.isoformat(),
                 w.data_wpisu.isoformat(),
                 w.punkt,
+                etykieta_najmu(w),
                 f"{w.stawka_procent} %",
                 formatuj_kwote(w.kwota),
                 w.numer_dowodu,
@@ -688,6 +732,28 @@ class EkranRyczalt(QWidget):
             data_wpisu=dialog.data_wpisu(),
         )
 
+    def _najem(self) -> None:
+        dialog = _NajemDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            nr = int(dialog.nr())
+        except ValueError:
+            QMessageBox.warning(self, "Cecha najmu", "Nr wpisu musi być liczbą z kolumny „Nr”.")
+            return
+        najem = dialog.najem_prywatny()
+        if najem is None:
+            QMessageBox.warning(self, "Cecha najmu", "Wybierz, czy to najem prywatny, czy działalność.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_NAJEM,
+            polecenia.ustaw_najem_prywatny_ryczalt,
+            id_wpisu=nr,
+            najem_prywatny=najem,
+        )
+
     def _jpk_ewp(self) -> None:
         dialog = _OkresJpkDialog(self._rok, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -730,6 +796,16 @@ class EkranRyczalt(QWidget):
                 f"{formatuj_kwote(-korekta.kwota)}.",
             )
             self.odswiez()
+        elif id_polecenia == _POL_NAJEM:
+            wpis_najem: PrzychodRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Cecha najmu ustalona",
+                f"Wpis nr {wpis_najem.id} (punkt {wpis_najem.punkt}): {etykieta_najmu(wpis_najem)}. "
+                "Od tej cechy zależy odliczenie składki, zaliczka i próg składki zdrowotnej.",
+            )
+            self.odswiez()
         elif id_polecenia == _POL_JPK:
             plik: WynikJpkEwp = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
@@ -768,6 +844,7 @@ class EkranRyczalt(QWidget):
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_przychod.setEnabled(not zajety)
         self._przycisk_korekta.setEnabled(not zajety)
+        self._przycisk_najem.setEnabled(not zajety)
         self._przycisk_jpk.setEnabled(not zajety)
         self._przycisk_zaliczka.setEnabled(not zajety)
         self._przycisk_zdrowotna.setEnabled(not zajety)

@@ -19,7 +19,7 @@ import json
 import os
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -489,12 +489,22 @@ def skoryguj_przychod(
     )
 
 
+def etykieta_najmu(wpis: PrzychodRyczaltu) -> str:
+    """Kolumna cechy najmu w liście wpisów okna i strony. Cechę ma tylko punkt 4 (art. 6 ust. 1a);
+    wpis punktu 4 sprzed migracji 0252 pokazuje "nieustalona", bo program jej nie zna i nie zgaduje."""
+    if wpis.punkt != podatki_ryczalt.PUNKT_PROGOWY:
+        return ""
+    if wpis.najem_prywatny is None:
+        return "nieustalona"
+    return "najem prywatny" if wpis.najem_prywatny else "działalność"
+
+
 def ustaw_najem_prywatny(
     conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int, najem_prywatny: bool
-) -> None:
+) -> PrzychodRyczaltu:
     """Ustala cechę najmu prywatnego wpisu punktu 4 sprzed migracji 0252, której program nie zna.
     Wpis z ustaloną cechą nie zmienia się: odmawia, gdy cecha już jest, i gdy wpis ma inny punkt.
-    Zmiana cechy zapisanego wpisu to sprawa księgi, nie edycji."""
+    Zmiana cechy zapisanego wpisu to sprawa księgi, nie edycji. Zwraca wpis po zapisie."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             wpis = _wpis_o_id(conn, id_wpisu)
@@ -522,6 +532,7 @@ def ustaw_najem_prywatny(
                 encja_id=id_wpisu,
                 dane_po={"najem_prywatny": "tak" if najem_prywatny else "nie"},
             )
+            return replace(wpis, najem_prywatny=najem_prywatny)
 
 
 def _wiersze(conn: sqlite3.Connection, od: date, do: date) -> tuple[PrzychodRyczaltu, ...]:

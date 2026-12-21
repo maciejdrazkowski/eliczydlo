@@ -158,6 +158,34 @@ def test_korekta_ponad_wpis_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksie
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
 
 
+@pokrywa_mutacje("ustaw_najem_prywatny_ryczalt")
+def test_cecha_najmu_starego_wpisu_ustalana_na_stronie_i_widoczna_na_liscie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    uslugi_ryczalt.dodaj_przychod(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("1000"),
+        punkt="4",
+        numer_dowodu="FV/N/1",
+        data_wpisu=date(2026, 3, 2),
+        dzisiaj=date(2027, 1, 10),
+        najem_prywatny=True,
+    )
+    # Wpis sprzed migracji 0252 nie ma cechy, a lista musi to pokazać, zamiast udawać „tak” albo „nie”.
+    baza_ksiegowa.execute("UPDATE ryczalt_przychod SET najem_prywatny = NULL")
+    assert "nieustalona" in klient.get("/ryczalt").text
+    odp = klient.post(
+        "/ryczalt/najem",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nr": "1", "najem_prywatny": "nie"},
+    )
+    assert odp.status_code == 200
+    assert "Ustalono cechę najmu wpisu nr 1: działalność." in odp.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod WHERE najem_prywatny = 0") == 1
+    assert "nieustalona" not in klient.get("/ryczalt").text
+
+
 def test_jpk_pierwsze_zlozenie_okres_czesciowy_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
     odp = klient.post(
         "/ryczalt/jpk-ewp",

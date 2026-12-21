@@ -31,6 +31,7 @@ _KOLUMNY = [
     ekrany.Kolumna("data", "Data uzyskania"),
     ekrany.Kolumna("wpis", "Wpisano"),
     ekrany.Kolumna("punkt", "Punkt"),
+    ekrany.Kolumna("najem", "Najem (art. 6 ust. 1a)"),
     ekrany.Kolumna("stawka", "Stawka"),
     ekrany.Kolumna("kwota", "Kwota", liczba=True),
     ekrany.Kolumna("dowod", "Numer dowodu"),
@@ -44,6 +45,7 @@ def _wiersz(w: Any) -> dict[str, str]:
         "data": w.data_uzyskania.isoformat(),
         "wpis": w.data_wpisu.isoformat(),
         "punkt": w.punkt,
+        "najem": uslugi_ryczalt.etykieta_najmu(w),
         "stawka": f"{w.stawka_procent} %",
         "kwota": formaty.kwota(w.kwota),
         "dowod": w.numer_dowodu,
@@ -89,6 +91,7 @@ def _strona(
     *,
     wynik_przychodu: dict[str, Any] | None = None,
     wynik_korekty: dict[str, Any] | None = None,
+    wynik_najem: dict[str, Any] | None = None,
     wynik_jpk: dict[str, Any] | None = None,
     wynik_zaliczki: dict[str, Any] | None = None,
     wynik_zdrowotnej: dict[str, Any] | None = None,
@@ -117,6 +120,7 @@ def _strona(
         "punkty": [{"wartosc": p, "etykieta": e} for p, e in uslugi_ryczalt.punkty_do_wyboru()],
         "token_przychod": operacje.nowy_token(),
         "token_korekta": operacje.nowy_token(),
+        "token_najem": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
         "token_zaliczka": operacje.nowy_token(),
         "token_zdrowotna": operacje.nowy_token(),
@@ -133,6 +137,8 @@ def _strona(
         kontekst["wynik_przychodu"] = wynik_przychodu
     if wynik_korekty is not None:
         kontekst["wynik_korekty"] = wynik_korekty
+    if wynik_najem is not None:
+        kontekst["wynik_najem"] = wynik_najem
     if wynik_jpk is not None:
         kontekst["wynik_jpk"] = wynik_jpk
     if wynik_zaliczki is not None:
@@ -239,6 +245,43 @@ def post_korekta(
             request,
             kon,
             wynik_korekty=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/najem")
+def post_najem(
+    request: Request,
+    nr: str = Form(""),
+    najem_prywatny: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cecha najmu wpisu punktu 4 sprzed migracji 0252 (ta sama usługa co CLI `ryczalt przychod najem-ustaw`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            najem = _najem_z_formularza(najem_prywatny)
+            if najem is None:
+                raise NieprawidloweDaneError(
+                    "Wybierz, czy to najem prywatny, czy działalność.", kod="ryczalt.najem_brak_cechy"
+                )
+            wpis = polecenia.ustaw_najem_prywatny_ryczalt(
+                kon.cfg,
+                kon.conn,
+                id_wpisu=_nr_wpisu(nr),
+                najem_prywatny=najem,
+                kontekst=kon.kontekst("strona: cecha najmu wpisu ryczałtu"),
+            )
+            return {
+                "tekst": f"Ustalono cechę najmu wpisu nr {wpis.id}: {uslugi_ryczalt.etykieta_najmu(wpis)}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_najem", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_najem=_widok_wyniku(wynik, stan),
             status=409 if stan == "w_toku" else 200,
         )
 

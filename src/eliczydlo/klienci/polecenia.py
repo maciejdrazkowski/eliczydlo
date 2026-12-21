@@ -10310,6 +10310,21 @@ def skoryguj_przychod_ryczalt(
     )
 
 
+def ustaw_najem_prywatny_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    id_wpisu: int,
+    najem_prywatny: bool,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.PrzychodRyczaltu:
+    """Cecha najmu prywatnego wpisu punktu 4 sprzed migracji 0252, której program nie zna. Okno, strona
+    i CLI `ryczalt przychod najem-ustaw` wołają tę samą usługę."""
+    return uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst, id_wpisu=id_wpisu, najem_prywatny=najem_prywatny
+    )
+
+
 def zaliczka_ryczalt_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

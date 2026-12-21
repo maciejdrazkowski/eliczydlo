@@ -11186,17 +11186,18 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
 
 def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
     """`ryczalt przychod najem-ustaw --id --najem tak|nie`: cecha najmu prywatnego wpisu punktu 4,
-    której program nie zna (wpis sprzed migracji 0252). Ta sama usługa co okno i strona
-    (`uslugi.ryczalt.ustaw_najem_prywatny`)."""
-    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+    której program nie zna (wpis sprzed migracji 0252). Ta sama funkcja co okno i strona
+    (adapter `klienci.polecenia.ustaw_najem_prywatny_ryczalt`)."""
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_ryczalt.ustaw_najem_prywatny(
+        polecenia.ustaw_najem_prywatny_ryczalt(
+            cfg,
             conn,
-            kontekst=_kontekst(cfg, f"ryczalt: cecha najmu wpisu {args.id}"),
             id_wpisu=args.id,
             najem_prywatny=args.najem == "tak",
+            kontekst=_kontekst(cfg, f"ryczalt: cecha najmu wpisu {args.id}"),
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")

@@ -63,6 +63,25 @@
   </form>
 </section>
 
+<section aria-labelledby="naglowek-najem">
+  <div class="karta-naglowek"><h2 id="naglowek-najem">Cecha najmu wpisu punktu 4</h2></div>
+  <p class="przytlumiony">Wpis punktu 4 sprzed migracji 0252 nie ma cechy najmu prywatnego, a bez niej program nie liczy zaliczki, składki zdrowotnej ani DRA. Podaj nr z kolumny „Nr” i odpowiedź: program nie zgaduje.</p>
+  {% if wynik_najem %}{{ komunikat("blad" if wynik_najem.blad else "ok", wynik_najem.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/najem">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_najem }}">
+    <label for="najem-nr">Nr wpisu punktu 4</label>
+    <input type="text" id="najem-nr" name="nr" required inputmode="numeric" autocomplete="off">
+    <label for="najem-cecha">Najem prywatny (art. 6 ust. 1a)</label>
+    <select id="najem-cecha" name="najem_prywatny" required>
+      <option value="">wybierz</option>
+      <option value="nie">nie, działalność (lit. b-g)</option>
+      <option value="tak">tak, najem prywatny</option>
+    </select>
+    <button type="submit" id="przycisk-najem">Ustal cechę najmu</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-jpk">
   <div class="karta-naglowek"><h2 id="naglowek-jpk">JPK_EWP(4) za okres</h2></div>
   <p class="przytlumiony">Plik powstaje lokalnie w katalogu bieżących plików i przed zapisem przechodzi walidację wobec schematu MF. Okres bez wpisów jest odmową: schemat nie przyjmuje pustego pliku.</p>
