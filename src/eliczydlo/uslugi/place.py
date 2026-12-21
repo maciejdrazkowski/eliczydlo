@@ -4680,7 +4680,8 @@ def zbuduj_pit4r(
             if umowa.rodzaj == "umowa_o_prace":
                 etat[miesiac] += pozycja.zaliczka
                 osoby[miesiac].add(umowa.ubezpieczony_id)
-            else:
+            elif not lista_plac.czy_ryczalt(umowa.rodzaj, pozycja.brutto, lista.miesiac_naleznosci):
+                # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
                 zlecenia[miesiac] += pozycja.zaliczka
 
     miesiace: list[pit4r.MiesiacPit4R] = []

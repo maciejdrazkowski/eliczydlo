@@ -103,6 +103,7 @@ from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, stawki, wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
@@ -3016,6 +3017,7 @@ def _z_platnikiem(
     „Do zapłaty razem” i „zostaje” liczą należne, zapłacone i zostało tak samo jak dla
     pozostałych pozycji. Suma bazowa jest `None` tylko wtedy, gdy któryś jej składnik
     jest nieznany, więc nieznana kwota płatnika też daje „—”, nigdy zero."""
+    bazowe = replace(bazowe, informacje=(*bazowe.informacje, *_informacja_ryczaltu(conn, okres)))
     platnik = _zobowiazania_platnika(cfg, conn, okres, dzisiaj)
     if not platnik:
         return bazowe
@@ -3047,6 +3049,23 @@ def _z_platnikiem(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
+    )
+
+
+def _informacja_ryczaltu(conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    """Zlecenia z ryczałtem 12 % za wypłaty `okres` jako zdanie informacyjne. Kwota idzie tą samą regułą
+    co PIT-8AR (`podatki.pit8ar.wiersz_pit8ar`), więc płatność i deklaracja nie rozjadą się. Zdanie nie wchodzi
+    do sum: wpłata ryczałtu nie ma rodzaju w ewidencji wpłat, a zaliczka PIT-4 go nie obejmuje."""
+    przychod = place_lista.ryczalt_po_miesiacu_wyplaty(conn).get(okres)
+    if przychod is None:
+        return ()
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    stawka = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_STAWKA, date(rok, miesiac, 1))
+    podatek = podatki_pit8ar.wiersz_pit8ar(przychod, stawka).podatek
+    return (
+        f"Zlecenia z ryczałtem 12 % za wypłaty {okres} (art. 30 ust. 1 pkt 5a ustawy o PIT): przychód "
+        f"{formatuj_kwote(przychod)} zł, podatek {formatuj_kwote(podatek)} zł. Wykazuje się w PIT-8AR, "
+        "nie w PIT-4 ani PIT-4R, i nie wchodzi do sumy tej płatności.",
     )
 
 
@@ -3118,9 +3137,9 @@ def _zobowiazanie_dra(
     okres: str,
     dzisiaj: date | None,
 ) -> ZobowiazanieDoZaplaty:
-    """Składki płatnika (DRA) za wypłaty `okres`: należne IX.02 z list, ta sama kwota co
-    plik KEDU i zaległość (`uslugi.zus.kwota_dra_do_zaplaty`), termin z
-    `uslugi.zus.termin_dra`. Gdy listy nie dają się zestawić, kwota jest nieznana, a
+    """Składki płatnika (DRA) za wypłaty `okres`: należne IX.02 z list bez składki zdrowotnej
+    właściciela JDG, która ma własną pozycję (`uslugi.zus.kwota_dra_do_zaplaty`, ta sama kwota co
+    wpłata i zaległość), termin z `uslugi.zus.termin_dra`. Gdy listy nie dają się zestawić, kwota jest nieznana, a
     pozycja nie dostaje terminu ani przelewu: zero byłoby twierdzeniem, że nic nie jest
     należne."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.

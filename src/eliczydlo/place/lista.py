@@ -18,6 +18,8 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.place import obliczenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz.model import termin_wplat_ppk
 
 STATUS_ROBOCZY = "roboczy"
@@ -405,23 +407,55 @@ def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac
     )
 
 
+def czy_ryczalt(rodzaj: str, brutto: Decimal, miesiac_naleznosci: str) -> bool:
+    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT), a nie zaliczką PIT-4. Próg
+    bierze się z rejestru na pierwszy dzień miesiąca należności, tak jak przy liczeniu pozycji."""
+    prog = rejestr_regul.wartosc(
+        rejestr_regul.RYCZALT_ZLECENIA_PROG, date.fromisoformat(miesiac_naleznosci + "-01")
+    )
+    return obliczenia.czy_ryczalt_zlecenia(rodzaj, brutto, prog)
+
+
 def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Suma zaliczek PIT z ZATWIERDZONYCH list za każdy miesiąc wypłaty ('RRRR-MM'),
     tylko miesiące, w których ta suma jest dodatnia.
 
     Zaliczka pobrana przy wypłacie w miesiącu M przekazywana jest do 20. dnia miesiąca
     M+1 (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT), więc klucz to miesiąc
-    `data_wyplaty`, nie `miesiac_naleznosci`. Suma w Pythonie: SUM() w SQLite
-    zamienia teksty na liczby binarne."""
+    `data_wyplaty`, nie `miesiac_naleznosci`. Pozycje z ryczałtem 12 % są pominięte:
+    ich kwota jest podatkiem zryczałtowanym wykazywanym w PIT-8AR (art. 42 ust. 1a), a nie
+    zaliczką PIT-4. Suma w Pythonie: SUM() w SQLite zamienia teksty na liczby binarne."""
     wiersze = conn.execute(
-        "SELECT l.data_wyplaty, p.zaliczka "
+        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.rodzaj, p.brutto, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE l.status = 'zatwierdzona'"
     ).fetchall()
     sumy: dict[str, Decimal] = {}
-    for data_wyplaty, zaliczka in wiersze:
+    for data_wyplaty, miesiac_naleznosci, rodzaj, brutto, zaliczka in wiersze:
+        if czy_ryczalt(rodzaj, Decimal(brutto), miesiac_naleznosci):
+            continue
         okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
+    return {okres: suma for okres, suma in sumy.items() if suma > 0}
+
+
+def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
+    """Przychód (brutto) pozycji z ryczałtem 12 % z ZATWIERDZONYCH list za każdy miesiąc wypłaty
+    ('RRRR-MM'), tylko miesiące z dodatnią sumą. Podatek liczy PIT-8AR, nie ta funkcja."""
+    wiersze = conn.execute(
+        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.rodzaj, p.brutto "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE l.status = 'zatwierdzona'"
+    ).fetchall()
+    sumy: dict[str, Decimal] = {}
+    for data_wyplaty, miesiac_naleznosci, rodzaj, brutto in wiersze:
+        przychod = Decimal(brutto)
+        if not czy_ryczalt(rodzaj, przychod, miesiac_naleznosci):
+            continue
+        okres = str(data_wyplaty)[:7]
+        sumy[okres] = sumy.get(okres, Decimal(0)) + przychod
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
 
