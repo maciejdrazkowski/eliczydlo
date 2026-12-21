@@ -5,9 +5,16 @@
 -- (wykaz MF, część II, Lp. 4) do 20. dnia miesiąca następującego po wypłacie (art. 42 ust. 1).
 -- Okres to miesiąc wypłaty RRRR-MM, jak przy `zaliczka_pit4`.
 --
--- CHECK zawiera wszystkie rodzaje z migracji 0135. Tabela jest przebudowywana od zera (ta sama
--- procedura co 0084, 0112 i 0135), więc wartość dopisana wcześniej musi zostać w definicji, inaczej
--- przebudowa by ją odrzuciła. Istniejące wpłaty przechodzą z tymi samymi `id` i kolumnami.
+-- CHECK zawiera wszystkie rodzaje z migracji 0135 i z migracji 0252 (`zaliczka_ryczaltu`, zaliczka
+-- na ryczałt art. 21 ust. 1 ustawy o zryczałtowanym podatku), plus `zaliczka_pit8ar`. Tabela jest
+-- przebudowywana od zera (ta sama procedura co 0084, 0112, 0135 i 0252), więc wartość dopisana wcześniej
+-- musi zostać w definicji, inaczej przebudowa by ją odrzuciła i zapis wpłaty ryczałtu padłby na CHECK.
+-- Istniejące wpłaty przechodzą z tymi samymi `id` i kolumnami, także z powiązaniami z dekretem,
+-- wpisem KPiR, dokumentem i pozycją wyciągu.
+--
+-- Kolejność: 0252 < 0284 < 0287. Migracja 0287 dodaje `okres_obrotowy_id` ALTER-em do tabeli, którą ta
+-- przebudowa już zostawia, więc musi trafić po niej. Gdyby 0287 była zastosowana przed 0284, DROP TABLE
+-- tej migracji zabrałby kolumnę razem z danymi; wydanie ma je więc zawsze w tej kolejności.
 --
 -- `DROP TABLE` zabiera indeksy i wyzwalacze razem z tabelą, więc wszystkie są odtwarzane.
 
@@ -20,7 +27,7 @@ CREATE TABLE wplata_nowa (
     rodzaj TEXT NOT NULL CHECK (rodzaj IN (
         'skladka_zdrowotna', 'zaliczka_pit', 'vat', 'zaliczka_cit',
         'skladki_zus_platnika', 'zaliczka_pit4', 'doplata_z_zeznania',
-        'skladki_spoleczne_wlasciciela', 'zaliczka_pit8ar'
+        'skladki_spoleczne_wlasciciela', 'zaliczka_ryczaltu', 'zaliczka_pit8ar'
     )),
     data_wplaty TEXT NOT NULL CHECK (length(data_wplaty) = 10),
     okres TEXT NOT NULL CHECK (length(okres) = 7),
