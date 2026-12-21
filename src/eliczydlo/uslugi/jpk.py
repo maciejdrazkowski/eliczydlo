@@ -394,15 +394,38 @@ _PLIK_NIEAKTUALNY = (
 )
 
 
+def zwrot_zapisany_v7m(conn: sqlite3.Connection, okres: str) -> str | None:
+    """Zwrot nadwyżki zapisany w deklaracji JPK_V7M za `okres` (`jpk_v7m_deklaracja`). Potwierdzenie
+    wysyłki i kontrola zgodności liczą z tego samego zwrotu, który poszedł do pliku. Brak wiersza albo
+    plik bez zwrotu daje `None`."""
+    wiersz = conn.execute(
+        "SELECT zwrot_termin FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    zwrot: str | None = wiersz[0]
+    return zwrot
+
+
+def zwrot_zapisany_v7k(conn: sqlite3.Connection, okres: str) -> str | None:
+    """Zwrot nadwyżki zapisany w deklaracji JPK_V7K za `okres` (`jpk_v7k_deklaracja`). Ten sam zwrot
+    idzie do potwierdzenia i do pliku, więc P_54 i P_62 na ekranie zgadzają się z plikiem."""
+    wiersz = conn.execute(
+        "SELECT zwrot_termin FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    zwrot: str | None = wiersz[0]
+    return zwrot
+
+
 def _wymagaj_zgodnosci_pliku_v7m(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Plik JPK_V7M na dysku ma być tym, który dałby obecny stan rejestrów. Sprzedaż dopisana po
     generowaniu wyszłaby do urzędu w starej deklaracji (C119#1). Odmowa stoi PRZED wierszem próby:
     nic nie wyszło, więc nie zostaje ślad blokujący kolejne podejście."""
-    zwrot = conn.execute(
-        "SELECT zwrot_termin FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
-    ).fetchone()[0]
+    zwrot = zwrot_zapisany_v7m(conn, okres)
     oczekiwany = jpk_v7m.xml_okresu(
         conn,
         cfg,
@@ -421,9 +444,7 @@ def _wymagaj_zgodnosci_pliku_v7k(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Odpowiednik `_wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
-    zwrot = conn.execute(
-        "SELECT zwrot_termin FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
-    ).fetchone()[0]
+    zwrot = zwrot_zapisany_v7k(conn, okres)
     oczekiwany = jpk_v7k.xml_kwartalu(
         conn,
         cfg,

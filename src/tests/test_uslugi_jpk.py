@@ -26,7 +26,7 @@ from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
@@ -1026,3 +1026,30 @@ def test_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, ko
     assert blad.value.kod == "jpk.plik_nieaktualny"
     assert "Wygeneruj JPK_V7M za 2026-08" in str(blad.value)
     assert _proby(conn) == []
+
+
+def test_potwierdzenie_v7k_niesie_zwrot_z_zapisanej_deklaracji(tmp_path, conn, kontekst):
+    """Potwierdzenie JPK_V7K (`polecenia.pobierz_dane_kwartalu_v7k`) czyta zwrot zapisany przy generowaniu,
+    więc P_54 = 920 i brak P_62, jak w pliku (C119#1). Sprzedaż 230 VAT, zakup 1150 VAT: P_53 = 920."""
+    from eliczydlo.klienci import polecenia
+
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+        ),
+    )
+    rv.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10"),
+        prawo_do_odliczenia="pelne",
+    )
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, zwrot_termin="rozliczeniowy-25")
+
+    dane = polecenia.pobierz_dane_kwartalu_v7k(cfg, conn, "2026-12", kontekst=kontekst)
+
+    assert dane.kwartal_dane.zwrot_termin == "rozliczeniowy-25"
+    assert dane.kwartal_dane.p_54_zwrot == Decimal("920")
+    assert dane.kwartal_dane.p_62_do_przeniesienia == Decimal("0")

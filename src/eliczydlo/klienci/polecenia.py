@@ -3789,11 +3789,13 @@ def pobierz_dane_okresu_jpk(
     """Rejestry VAT sprzedaży/zakupu + sumy P_37-P_62 za `okres` — czyta
     `jpk.dane.zbierz`, ten sam wywoływany
     wewnątrz `jpk.v7m.generuj`, więc to, co ekran pokazuje jako
-    "rejestr", jest DOKŁADNIE tym, co pójdzie do wygenerowanego JPK_V7M."""
+    "rejestr", jest DOKŁADNIE tym, co pójdzie do wygenerowanego JPK_V7M.
+    Zwrot idzie z zapisanej deklaracji, nie z ekranu: potwierdzenie pokazuje P_54 tam, gdzie plik go niesie (C119#1)."""
     return jpk_zbierz(
         conn,
         okres,
         korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
+        zwrot_termin=uslugi_jpk.zwrot_zapisany_v7m(conn, okres),
     )
 
 
@@ -3807,7 +3809,10 @@ def pobierz_dane_kwartalu_v7k(
     kłamałyby o treści pliku za miesiąc 3 kwartału). Odczyt, niczego nie
     zapisuje."""
     return jpk_zbierz_kwartal(
-        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+        conn,
+        okres,
+        korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+        zwrot_termin=uslugi_jpk.zwrot_zapisany_v7k(conn, okres),
     )
 
 
