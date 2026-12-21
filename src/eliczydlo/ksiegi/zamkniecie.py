@@ -169,6 +169,19 @@ def salda_wynikowe(
     return [(str(w["numer"]), int(w["saldo_g"])) for w in wiersze]
 
 
+def _typy_kont(conn: sqlite3.Connection, numery: set[str]) -> dict[str, str]:
+    """Typ salda kont o podanych numerach z planu. `konto.numer` jest unikalny."""
+    if not numery:
+        return {}
+    conn.row_factory = sqlite3.Row
+    znaki = ", ".join("?" for _ in numery)
+    wiersze = conn.execute(
+        f"SELECT numer, typ_salda FROM konto WHERE numer IN ({znaki})",
+        tuple(numery),
+    ).fetchall()
+    return {str(w["numer"]): str(w["typ_salda"]) for w in wiersze}
+
+
 def przychody_groszy(
     conn: sqlite3.Connection,
     *,
@@ -179,31 +192,60 @@ def przychody_groszy(
     """Przychód okresu w groszach: obroty kont przychodowych od `od` do `na_dzien`
     włącznie.
 
-    Przychodowe to konta zespołu 7 o saldzie Ma (700, 701, 750, 760). Koszty tego
+    Przychodowe to konta zespołu 7 o saldzie Ma (700, 701, 750, 760). Typ salda bierze
+    się z konta SYNTETYCZNEGO, a nie z konta, na którym stoi zapis: analityka 700.1 jest
+    przychodem tak jak 700, bo plan nie dziedziczy typu salda po syntetyce. Koszty tego
     zespołu (730, 755, 765) mają saldo Wn i do przychodu nie wchodzą, także wtedy,
-    gdy trafią na nie obroty Ma (storno kosztu). Storno przychodu (Wn na koncie
-    przychodowym) zmniejsza przychód. Dekret przeksięgowania wyniku zamkniętego okresu
+    gdy trafią na nie obroty Ma (storno kosztu). Konto syntetyczne z typem „dwustronne”
+    i obrotami odmawia, bo program nie wie, czy jego obroty Ma są przychodem. Storno
+    przychodu (Wn na koncie przychodowym) zmniejsza przychód. Dekret przeksięgowania wyniku zamkniętego okresu
     zdejmuje konta zespołu 7 po obu stronach, więc `pomin_dekret_id` go wyłącza:
     bez tego zamknięcie zawyżałoby przychód o koszty."""
     filtr, parametry = _filtr_obrotow_wynikowych(
         od=od, na_dzien=na_dzien, pomin_dekret_id=pomin_dekret_id
     )
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
+    wiersze = conn.execute(
         f"""
-        SELECT COALESCE(SUM(CASE z.strona WHEN 'Ma' THEN z.kwota_grosze
+        SELECT z.konto_numer AS numer, k.nazwa AS nazwa,
+               COALESCE(SUM(CASE z.strona WHEN 'Ma' THEN z.kwota_grosze
                                           ELSE -z.kwota_grosze END), 0) AS suma_g
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
           JOIN konto AS k ON k.numer = z.konto_numer
          WHERE k.rodzaj = 'wynikowe'
-           AND k.typ_salda = 'Ma'
            AND z.konto_numer LIKE '7%'
            AND {filtr}
+         GROUP BY z.konto_numer
         """,
         parametry,
-    ).fetchone()
-    return int(wiersz["suma_g"])
+    ).fetchall()
+    typy = _typy_kont(
+        conn, {model.konto_syntetyczne(str(w["numer"])) for w in wiersze}
+    )
+    suma = 0
+    for w in wiersze:
+        numer = str(w["numer"])
+        syntetyczne = model.konto_syntetyczne(numer)
+        typ = typy.get(syntetyczne)
+        if typ is None:
+            raise KsiegiError(
+                f"W planie kont nie ma konta syntetycznego „{syntetyczne}” dla konta „{numer}”.",
+                kod="ksiegi.konto_nieznane",
+            )
+        if typ == "Wn":
+            continue
+        if typ == "dwustronne":
+            raise KsiegiError(
+                f"Konto „{numer}” ({w['nazwa']}) należy do konta „{syntetyczne}” z typem "
+                "salda „dwustronne”. Program nie wie, czy jego obroty Ma są przychodem, "
+                "więc odmawia zamiast je pominąć. Program nie zmienia typu salda istniejącego "
+                "konta, więc obroty tego konta trzeba przenieść na konto o typie Ma (przychód) "
+                "albo Wn (koszt), a potem policzyć CIT ponownie.",
+                kod="ksiegi.przychod_konto_dwustronne",
+            )
+        suma += int(w["suma_g"])
+    return suma
 
 
 def _saldo_konta_groszy(

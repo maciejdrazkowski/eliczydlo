@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -279,6 +280,73 @@ def test_zamkniecie_nie_zawyza_przychodu_kosztami_zespolu_7(spolka_2027) -> None
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     assert ewidencja.stawka == Decimal("0.09")
     assert ewidencja.podatek_nalezny == Decimal("630000")
+
+
+def test_analityka_przychodu_bierze_typ_salda_z_konta_syntetycznego(spolka_2027) -> None:
+    """Konto 700 ma saldo Ma. Jego analityka 700.1 ma w planie typ „dwustronne”, ale typ
+    salda bierze się z konta syntetycznego, więc obroty 700.1 są przychodem. Przychód
+    8 000 000 zł na 700 i 1 000 000 zł na 700.1 to 9 000 000 zł, powyżej limitu
+    8 553 000 zł: stawka 19 %, podatek 9 000 000 × 19 % = 1 710 000 zł. Gdyby analityka
+    wypadła z przychodu, wyszłoby 8 000 000 zł, stawka 9 % i podatek 720 000 zł."""
+    cfg, conn, okres_id = spolka_2027
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst_testowy("analityka przychodu"),
+        numer="700.1",
+        nazwa="Usługi dla klienta testowego",
+        rodzaj="wynikowe",
+        typ_salda="dwustronne",
+        obowiazuje_od=_START_2027,
+    )
+    _sprzedaz(conn, date(2027, 3, 1), Decimal("8000000"))
+    _zaksieguj(
+        conn,
+        date(2027, 3, 15),
+        "Sprzedaż na analityce testowa",
+        [
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("1000000")),
+            PozycjaDekretu(konto_numer="700.1", strona="Ma", kwota=Decimal("1000000")),
+        ],
+    )
+
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=_KONIEC_2027) == Decimal(
+        "9000000"
+    )
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert ewidencja.stawka == Decimal("0.19")
+    assert ewidencja.podatek_nalezny == Decimal("1710000")
+
+
+def test_przychod_odmawia_przy_koncie_zespolu_7_dwustronnym(spolka_2027) -> None:
+    """Konto 705 zespołu 7 z typem „dwustronne” i obrotem Ma 500 zł: program nie wie,
+    czy ten obrót jest przychodem, więc odmawia z numerem i nazwą konta zamiast go pominąć."""
+    _cfg, conn, okres_id = spolka_2027
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst_testowy("konto przychodowe dwustronne"),
+        numer="705",
+        nazwa="Inne przychody testowe",
+        rodzaj="wynikowe",
+        typ_salda="dwustronne",
+        obowiazuje_od=_START_2027,
+    )
+    _zaksieguj(
+        conn,
+        date(2027, 3, 1),
+        "Przychód na koncie 705",
+        [
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("500")),
+            PozycjaDekretu(konto_numer="705", strona="Ma", kwota=Decimal("500")),
+        ],
+    )
+
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    with pytest.raises(KsiegiError) as blad:
+        podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=_KONIEC_2027)
+    assert blad.value.kod == "ksiegi.przychod_konto_dwustronne"
+    assert "705" in str(blad.value)
+    assert "Inne przychody testowe" in str(blad.value)
 
 
 def test_dochod_roku_obrotowego_nie_zbiera_otwartego_roku_poprzedniego(
