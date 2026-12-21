@@ -7,7 +7,7 @@ ust. 21). Z tego program liczy:
 - roczny obrót na terytorium UE z faktur sprzedaży: nabywcom z Polski i z państw UE, w euro.
   Limit 100 000 euro w poprzednim i w bieżącym roku (art. 113a ust. 1 pkt 1, na który odsyła
   art. 113b ust. 1). Kraj nabywcy przesądza o miejscu świadczenia, bo faktura niesie kraj
-  nabywcy, a nie miejsce czynności. Złotówki przelicza się kursem euro EBC roku sprzedaży,
+  nabywcy, a nie miejsce czynności. Złotówki przelicza się kursem euro EBC roku sprzedaży; inna waluta bez kursu EBC tej waluty to odmowa,
 - odmowę faktury ze zwolnieniem SME, gdy brakuje numeru EX, państwa nie ma na liście, numer
   jeszcze nie obowiązuje albo sprzedaż przekracza limit od dnia tej sprzedaży (art. 113a ust. 7),
 - informację kwartalną (art. 113b ust. 14 i 15) i termin jej złożenia.
@@ -330,17 +330,20 @@ def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok
     return sciezka
 
 
-def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, netto: Decimal, netto_pln: Decimal | None) -> Decimal:
-    """Wartość netto faktury w euro. Waluta euro idzie wprost, złotówki i inne waluty przez kurs
-    euro EBC roku sprzedaży (art. 113a ust. 8 w zw. z art. 113b ust. 21 ustawy o VAT)."""
+def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, netto: Decimal) -> Decimal:
+    """Wartość netto faktury w euro. Waluta euro idzie wprost, złotówki przez kurs euro EBC roku
+    sprzedaży (art. 113a ust. 8 w zw. z art. 113b ust. 21 ustawy o VAT). Inna waluta wymaga kursu
+    EBC tej waluty z pierwszego dnia roku, którego program nie przechowuje. Nie przelicza jej kursem
+    NBP z faktury: to byłoby przybliżenie, a ustawa wskazuje kurs EBC."""
     if waluta == "EUR":
         return netto.quantize(_GROSZ, ROUND_HALF_UP)
-    pln = netto if waluta == "PLN" else netto_pln
-    if pln is None:
+    if waluta != "PLN":
         raise NieprawidloweDaneError(
-            f"Faktura {numer} w walucie {waluta} nie ma wartości w złotych, więc nie da się jej policzyć "
-            "w euro do limitu SME."
+            f"Faktura {numer} w walucie {waluta} nie wchodzi do obrotu SME: limit liczy się kursem EBC "
+            f"{waluta}/EUR z pierwszego dnia roku {dzien.year} (art. 113a ust. 8 w zw. z art. 113b ust. 21), "
+            "a program takiego kursu nie ma. Dopóki go nie ma, obrót UE tego roku nie da się policzyć."
         )
+    pln = netto
     kurs = kurs_euro(conn, dzien.year)
     if kurs is None:
         raise NieprawidloweDaneError(
@@ -357,14 +360,14 @@ def _sprzedaz_w_przedziale(conn: sqlite3.Connection, od: date, do: date) -> tupl
     w kolejności dnia sprzedaży i numeru wewnętrznego. Kwoty w euro."""
     wiersze = conn.execute(
         "SELECT id, numer, COALESCE(data_sprzedazy, data_wystawienia), nabywca_kod_kraju, waluta, "
-        "netto, netto_pln_kpir FROM faktura_sprzedazy "
+        "netto FROM faktura_sprzedazy "
         "WHERE status NOT IN ('robocza', 'odrzucona') "
         "AND COALESCE(data_sprzedazy, data_wystawienia) BETWEEN ? AND ? "
         "ORDER BY COALESCE(data_sprzedazy, data_wystawienia), id",
         (od.isoformat(), do.isoformat()),
     ).fetchall()
     wynik: list[SprzedazUE] = []
-    for faktura_id, numer, dzien_tekst, kraj, waluta, netto, netto_pln in wiersze:
+    for faktura_id, numer, dzien_tekst, kraj, waluta, netto in wiersze:
         if kraj not in _KRAJE_OBROTU_UE:
             continue
         if netto is None:
@@ -382,7 +385,6 @@ def _sprzedaz_w_przedziale(conn: sqlite3.Connection, od: date, do: date) -> tupl
                     dzien=dzien,
                     waluta=waluta,
                     netto=Decimal(netto),
-                    netto_pln=None if netto_pln is None else Decimal(netto_pln),
                 ),
             )
         )
@@ -533,7 +535,7 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
             kod="sme.limit_roku_poprzedniego",
         )
     netto = podsumuj_pozycje(dane.pozycje, dzien).netto
-    wartosc = _eur(conn, numer=numer, dzien=dzien, waluta=dane.waluta, netto=netto, netto_pln=None)
+    wartosc = _eur(conn, numer=numer, dzien=dzien, waluta=dane.waluta, netto=netto)
     przed = _suma(s for s in _rok(conn, dzien.year) if s.dzien <= dzien)
     if przed + wartosc > limit:
         raise FakturyError(

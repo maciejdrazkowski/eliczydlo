@@ -114,6 +114,7 @@ def _faktura_sme(numer: str, *, dzien: date, netto: str, kraj: str = "DE", walut
         sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa firma", adres_l1="ul. A 1", adres_l2="00-001 A"),
         nabywca=Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
         tryb_vat="zwolniony_113",
+        waluta=waluta,
         zwolnienie_sme_kraj=kraj,
         pozycje=(
             PozycjaFaktury(
@@ -423,3 +424,37 @@ def test_stan_roku_przekroczenie_podaje_sprzedaz_i_termin(cfg, conn):
     assert opis is not None
     assert "Limit przekroczony sprzedażą FV/2026/2 z 11.06.2026 (DE)" in opis
     assert "do 02.07.2026 (art. 113b ust. 17)" in opis
+
+
+# --- waluta inna niż PLN i EUR: odmowa z komunikatem, a nie przeliczenie kursem NBP -------------
+
+
+def test_faktura_sek_w_obrocie_ue_blokuje_obrot_bez_kursu_ebc(cfg, conn):
+    # Program nie zna kursu EBC SEK/EUR, więc obrót UE roku nie da się policzyć. Brak wartości
+    # zamiast liczby: zaniemyślenie tu zaniżyłoby obrót, a przybliżenie kursem NBP nie jest kursem ustawy.
+    _kurs_roku(cfg, conn, 2026)
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="1000.00", kraj="DE", waluta="SEK")
+
+    with pytest.raises(NieprawidloweDaneError, match="SEK"):
+        uslugi_sme.suma_roku(conn, 2026)
+    stan = uslugi_sme.stan_roku(conn, 2026)
+    assert stan.obrot is None
+    assert stan.brak_obrotu is not None and "SEK" in stan.brak_obrotu
+
+
+def test_faktura_w_walucie_obcej_dla_nabywcy_spoza_ue_nie_blokuje_obrotu(cfg, conn):
+    # Sprzedaż do kraju spoza UE nie wchodzi do obrotu SME, więc jej waluta nie ma znaczenia.
+    _kurs_roku(cfg, conn, 2026)
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="1000.00", kraj="CH", waluta="SEK")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("0.00")
+
+
+def test_faktura_sme_w_sek_odmawia_bez_kursu_ebc(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+
+    with pytest.raises(NieprawidloweDaneError, match="SEK"):
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/2", dzien=date(2026, 12, 10), netto="5000.00", waluta="SEK"), "FV/2026/2"
+        )
