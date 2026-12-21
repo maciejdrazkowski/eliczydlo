@@ -142,7 +142,7 @@ def test_odmawia_okresu_nie_bedacego_miesiacem_ani_rokiem(
 def test_odmawia_daty_zlozenia_spoza_formatu(
     conn: sqlite3.Connection, zla_data: str
 ) -> None:
-    with pytest.raises(NieprawidloweDaneError, match="YYYY-MM-DD"):
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM-DD"):
         model.zapisz(
             conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono=zla_data
         )
