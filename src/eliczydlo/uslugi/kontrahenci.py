@@ -202,7 +202,8 @@ def faktury_wymagajace_sprawdzenia(
         wiersze = conn.execute(
             """
             SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
-                   f.brutto, f.data_wystawienia, f.nr_ksef
+                   f.brutto, f.data_wystawienia,
+                   CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef
             FROM faktura_zakupu AS f
             WHERE CAST(f.brutto AS REAL) > ?
               AND NOT EXISTS (

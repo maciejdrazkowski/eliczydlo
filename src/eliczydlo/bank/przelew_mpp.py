@@ -81,7 +81,8 @@ def komunikat_mpp_dla_faktury(
     zwykłym przelewem). BankError, gdy P_18A nie da się ustalić albo faktury
     nie ma: komunikat bez pewnego P_18A byłby zgadywaniem."""
     wiersz = conn.execute(
-        "SELECT numer_faktury, sprzedawca_nip, nr_ksef, vat, brutto, sciezka_xml "
+        "SELECT numer_faktury, sprzedawca_nip, "
+        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, vat, brutto, sciezka_xml "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()

@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Faktury zakupu spoza KSeF (import usług) nie niosą już sztucznego numeru `POZA-KSEF/…` w tytule przelewu, na liście „Do zapłaty” ani w przelewie zbiorczym; zapytania o identyfikatory zbiorcze KSeF pomijają je, więc jedna taka faktura nie przerywa sprawdzania faktur z KSeF; generowanie identyfikatora zbiorczego odmawia, gdy w zestawie jest faktura spoza KSeF.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
 - Nazwy zeznania rocznego i zaliczek w terminarzu, skrzynce i zaległościach idą z formy opodatkowania z profilu (`terminarz.model.opis_formy`): liniowy to PIT-36L, skala PIT-36 i „Zaliczka PIT (PIT-36)”, ryczałt to PIT-28 i „Ryczałt od przychodów ewidencjonowanych”. Brak profilu na 1 stycznia roku zeznania daje pozycję braku, a nie PIT-36L za domyślnie. Zeznanie roczne ma tekst „Zeznanie PIT-36L za 2027 i wpłata podatku z zeznania” (art. 45 ust. 1 i ust. 4 pkt 1 ustawy o PIT; art. 21 ust. 2 pkt 2 ustawy o ryczałcie).

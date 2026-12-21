@@ -39,3 +39,37 @@ def test_pozycja_powyzej_progu_niesie_tytul_z_numerem_ksef(conn):
     assert "KSEF-DUZA" in pozycje[0].tytul_przelewu
     assert pozycje[0].komunikat_mpp is not None
     assert pozycje[0].komunikat_mpp.startswith("komunikat MPP nie powstaje:")
+
+
+def _faktura_spoza_ksef(conn, *, numer: str, brutto: str) -> None:
+    # Wzór z `rejestr_vat.import_uslug.zapisz_fakture` (migracja 0050): sztuczny numer
+    # POZA-KSEF w `nr_ksef`, brak NIP dostawcy i pusty XML. Numer nie jest numerem KSeF.
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            zrodlo, kraj_dostawcy, dostawca_nr_vat, netto_pln
+        ) VALUES (?, ?, NULL, 'Dostawca Alfa Ireland, Limited', '1122003017',
+                  '2026-12-01', '2026-12-01', '2026-12-01', '2026-12-01', ?, '0.00', ?,
+                  'PLN', '', 'poza_ksef', 'IE', 'IE1234567FA', ?)
+        """,
+        (f"POZA-KSEF/IE1234567FA/{numer}", numer, brutto, brutto, brutto),
+    )
+    conn.commit()
+
+
+def test_faktury_spoza_ksef_nie_niosa_sztucznego_numeru_ani_tytulu_zbiorczego(conn):
+    # Dwie faktury spoza KSeF od jednego dostawcy, każda powyżej progu. Numer POZA-KSEF nie jest
+    # numerem KSeF: nie trafia do tytułu przelewu ani do przelewu zbiorczego (art. 108g ustawy o VAT).
+    _faktura_spoza_ksef(conn, numer="FV 1", brutto="20000.00")
+    _faktura_spoza_ksef(conn, numer="FV 2", brutto="20000.00")
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+
+    assert len(pozycje) == 2
+    for pozycja in pozycje:
+        assert pozycja.faktura.nr_ksef is None
+        assert pozycja.tytul_przelewu is None
+        assert pozycja.przelew_zbiorczy is None

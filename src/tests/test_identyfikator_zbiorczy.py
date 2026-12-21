@@ -384,3 +384,50 @@ def test_blad_api_nie_zostawia_wiersza_ani_wpisu_w_dzienniku(conn, bez_logowania
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_identyfikator_zbiorczy_wygenerowany'"
     ).fetchone()[0]
     assert wpisy == 0
+
+
+def _zasiej_spoza_ksef(conn, numer: str, data: str = "2027-03-01") -> str:
+    """Faktura spoza KSeF (migracja 0050): sztuczny numer w `nr_ksef`, bez NIP, bez XML."""
+    nr = f"POZA-KSEF/IE1234567FA/{numer}"
+    _zasiej(conn, nr)
+    conn.execute(
+        "UPDATE faktura_zakupu SET zrodlo = 'poza_ksef', sprzedawca_nip = NULL, "
+        "data_wystawienia = ?, sciezka_xml = '' WHERE nr_ksef = ?",
+        (data, nr),
+    )
+    conn.commit()
+    return nr
+
+
+def test_faktura_spoza_ksef_nie_jest_pytana_o_identyfikator(conn):
+    # Faktura spoza KSeF jest wcześniejsza od faktur z KSeF, więc bez filtra szłaby pierwsza.
+    nr_poza = _zasiej_spoza_ksef(conn, "FV 1")
+    numery = _trzy_faktury(conn)
+    zapytania: list[str] = []
+    handler = _api(
+        identyfikatory={nr: [IDENTYFIKATOR] for nr in numery},
+        czlonkowie={IDENTYFIKATOR: numery},
+        zapytania=zapytania,
+    )
+
+    wynik = _uzupelnij(conn, handler)
+
+    assert wynik.bledy == []
+    assert wynik.sprawdzone == 3
+    assert not [z for z in zapytania if "POZA-KSEF" in z]
+    zbiorcze = conn.execute(
+        "SELECT zbiorcze_sprawdzono FROM faktura_zakupu WHERE nr_ksef = ?", (nr_poza,)
+    ).fetchone()[0]
+    assert zbiorcze is None
+
+
+def test_faktura_spoza_ksef_odmawia_przed_wywolaniem_api(conn, bez_logowania):
+    _zasiej(conn, "KSEF-1", NIP_DOSTAWCY)
+    _zasiej_spoza_ksef(conn, "FV 2")
+    zapytania: list[str] = []
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _generuj(conn, _id_faktur(conn), _api_generowania([], zapytania))
+
+    assert blad.value.kod == "ksef.zbiorcze_spoza_ksef"
+    assert zapytania == []
