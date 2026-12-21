@@ -21,12 +21,14 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from eliczydlo.bledy import OknoError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import pliki_zdalne
+from eliczydlo.gui.screens import bank as bank_modul
+from eliczydlo.gui.screens.bank import EkranBank, _ImportCsvDialog
 from eliczydlo.gui.screens import centrum_backup as backup_modul
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
@@ -47,6 +49,14 @@ from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
 ROK = 2026
 PDF = b"%PDF-1.4 faktura testowa"
+WYCIAG_MT940 = Path(__file__).resolve().parent / "fixtures" / "wyciag_syntetyczny_20.sta"
+WYCIAG_CSV = (
+    "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+    "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+    "2026-09-01;2026-09-01;Zaplata FV/2026/1;1230,00;11230,00;"
+    "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF001\n"
+).encode("utf-8")
+RACHUNEK_WLASNY_CSV = "PL27114020040000300201355387"
 
 
 def _cfg(tmp_path: Path) -> Konfiguracja:
@@ -473,3 +483,64 @@ def test_zmiana_srodowiska_w_ustawieniach_idzie_zdalnie_a_laptop_nic_nie_zapamie
     assert StanAplikacji(
         rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=okno.cfg.firma_nip
     ).ksef_srodowisko == "test"
+
+
+def test_import_mt940_z_okna_zdalnego_idzie_bajtami_i_zostawia_kopie_na_serwerze(
+    qtbot, okno, laptop, monkeypatch
+):
+    """Wyciąg MT940 z dysku laptopa idzie na serwer jako bajty (`importuj_mt940_z_bajtow`), bez ścieżki
+    laptopa w wywołaniu. Dwadzieścia pozycji trafia do bazy serwera, a oryginał zostaje w `biezace/bank/wyciagi`."""
+    plik = laptop / WYCIAG_MT940.name
+    plik.write_bytes(WYCIAG_MT940.read_bytes())
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(plik), "Wyciąg MT940 (*.mt940 *.sta)")
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: pokazane.append(tekst))
+    ekran = EkranBank(okno.cfg, okno.watek)
+    qtbot.addWidget(ekran)
+
+    with okno.pomost.czekaj_na(qtbot, bank_modul._POL_IMPORT_MT940, timeout=60000):
+        ekran._importuj_mt940()
+    qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
+
+    assert "Zaimportowane: 20" in pokazane[0]
+    zapisy = [w for w in okno.lacze.wywolania if w[1] == "importuj_mt940_z_bajtow"]
+    assert len(zapisy) == 1 and zapisy[0][2] == (plik.name, plik.read_bytes())
+    _nie_ma_sciezki_laptopa(okno, laptop)
+    assert (okno.tmp / "biezace" / "bank" / "wyciagi" / plik.name).is_file()
+    conn = db.polacz(okno.tmp / "test.db")
+    try:
+        assert conn.execute("SELECT count(*) FROM wyciag_pozycja WHERE typ_zrodla = 'mt940'").fetchone()[0] == 20
+    finally:
+        conn.close()
+
+
+def test_import_csv_z_okna_zdalnego_idzie_bajtami_z_rachunkiem(qtbot, okno, laptop, monkeypatch):
+    """Wyciąg CSV z laptopa idzie bajtami do `importuj_csv_wyciagu_z_bajtow` z numerem rachunku z dialogu.
+    Zdalnie nie ma ścieżki laptopa w wywołaniu, a pozycja trafia do bazy serwera."""
+    plik = laptop / "wyciag.csv"
+    plik.write_bytes(WYCIAG_CSV)
+    pokazane: list[str] = []
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(plik), "Wyciąg CSV (*.csv)"))
+    monkeypatch.setattr(_ImportCsvDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_ImportCsvDialog, "rachunek", lambda self: RACHUNEK_WLASNY_CSV)
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: pokazane.append(tekst))
+    ekran = EkranBank(okno.cfg, okno.watek)
+    qtbot.addWidget(ekran)
+
+    with okno.pomost.czekaj_na(qtbot, bank_modul._POL_IMPORT_CSV, timeout=60000):
+        ekran._importuj_csv()
+    qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
+
+    assert "Zaimportowane: 1" in pokazane[0]
+    zapisy = [w for w in okno.lacze.wywolania if w[1] == "importuj_csv_wyciagu_z_bajtow"]
+    assert len(zapisy) == 1
+    assert zapisy[0][2] == (plik.name, WYCIAG_CSV)
+    assert zapisy[0][3] == {"rachunek_wlasny": RACHUNEK_WLASNY_CSV}
+    _nie_ma_sciezki_laptopa(okno, laptop)
+    conn = db.polacz(okno.tmp / "test.db")
+    try:
+        assert conn.execute("SELECT count(*) FROM wyciag_pozycja WHERE typ_zrodla = 'csv'").fetchone()[0] == 1
+    finally:
+        conn.close()

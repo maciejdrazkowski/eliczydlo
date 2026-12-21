@@ -13,7 +13,7 @@ jawny podział nazw adapterów `klienci/polecenia.py` na trzy listy:
   plikowych (bajty zamiast ścieżki laptopa).
 
 Funkcja spoza list to odmowa w oknie, nigdy wykonanie lokalne. Adapter, którego
-argumentu nie da się przesłać (`Callable`), nie jest na żadnej liście i ma
+argumentu nie da się przesłać (`Callable`, ścieżka z dysku laptopa), nie jest na żadnej liście i ma
 zdalny odpowiednik w `ZASTEPOWANE_ZDALNIE`.
 
 Moduł jest samymi danymi: nie koduje argumentów ani wyników i poza odmową
@@ -585,14 +585,6 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
     ),
-    # Wyciąg CSV z dysku laptopa: plik idzie bajtami, zdalnie woła się zastępca z nazwą i zawartością.
-    "importuj_csv_wyciagu": OpisZapisu(
-        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "importuj_csv_wyciagu_z_bajtow"),),
-    ),
-    # Wyciąg MT940 z dysku laptopa: tak jak CSV, zdalnie woła się zastępca z nazwą i zawartością.
-    "importuj_mt940_wyciagu": OpisZapisu(
-        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "importuj_mt940_z_bajtow"),),
-    ),
     "dodaj_umowe": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "dodaj_umowe_z_bajtow"),),
     ),
@@ -651,6 +643,9 @@ ZASTEPOWANE_ZDALNIE: Mapping[str, str] = MappingProxyType(
         "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
         # Korekta: `pozycje` i `kwota_zaplaty` to typy domenowe, zdalnie idą napisy (ta sama droga).
         "koryguj_fakture": "koryguj_fakture_z_formularza",
+        # Wyciągi z dysku laptopa: ścieżki nie przejdą przez łącze, zdalnie idzie plik jako bajty do zastępcy z tą samą usługą.
+        "importuj_csv_wyciagu": "importuj_csv_wyciagu_z_bajtow",
+        "importuj_mt940_wyciagu": "importuj_mt940_z_bajtow",
     }
 )
 

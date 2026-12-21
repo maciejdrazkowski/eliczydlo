@@ -1367,13 +1367,30 @@ class EkranBank(QWidget):
         )
 
     def _importuj_csv(self) -> None:
-        """Wyciąg CSV z dysku tego komputera: ta sama usługa co `bank import-csv` i strona
-        (`polecenia.importuj_csv_wyciagu`; zdalne okno wysyła plik bajtami)."""
+        """Wyciąg CSV z dysku tego komputera: ta sama usługa co `bank import-csv` i strona.
+        W trybie zdalnym plik idzie bajtami do `importuj_csv_wyciagu_z_bajtow`, tak jak podgląd JPK
+        w `vat_jpk`: ścieżka laptopa nie dojdzie do serwera."""
         sciezka, _ = QFileDialog.getOpenFileName(self, "Wybierz wyciąg CSV", "", "Wyciąg CSV (*.csv)")
         if not sciezka:
             return
         dialog = _ImportCsvDialog(Path(sciezka).name, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        opis = f"Import wyciągu CSV {Path(sciezka).name}."
+        if self._watek.tryb_zdalny:
+            bajty = self._czytaj_wyciag(sciezka)
+            if bajty is None:
+                return
+            self._ustaw_zajety(True)
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_IMPORT_CSV,
+                polecenia.importuj_csv_wyciagu_z_bajtow,
+                Path(sciezka).name,
+                bajty,
+                rachunek_wlasny=dialog.rachunek(),
+                opis=opis,
+            )
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1382,17 +1399,32 @@ class EkranBank(QWidget):
             polecenia.importuj_csv_wyciagu,
             Path(sciezka),
             rachunek_wlasny=dialog.rachunek(),
-            opis=f"Import wyciągu CSV {Path(sciezka).name}.",
+            opis=opis,
         )
 
     def _importuj_mt940(self) -> None:
-        """Wyciąg MT940 z dysku tego komputera: ta sama usługa co `bank import-mt940` i strona
-        (`polecenia.importuj_mt940_wyciagu`; zdalne okno wysyła plik bajtami). Rachunku nie pyta,
+        """Wyciąg MT940 z dysku tego komputera: ta sama usługa co `bank import-mt940` i strona.
+        W trybie zdalnym plik idzie bajtami do `importuj_mt940_z_bajtow`. Rachunku nie pyta,
         bo MT940 niesie go w nagłówku."""
         sciezka, _ = QFileDialog.getOpenFileName(
             self, "Wybierz wyciąg MT940", "", "Wyciąg MT940 (*.mt940 *.sta)"
         )
         if not sciezka:
+            return
+        opis = f"Import wyciągu MT940 {Path(sciezka).name}."
+        if self._watek.tryb_zdalny:
+            bajty = self._czytaj_wyciag(sciezka)
+            if bajty is None:
+                return
+            self._ustaw_zajety(True)
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_IMPORT_MT940,
+                polecenia.importuj_mt940_z_bajtow,
+                Path(sciezka).name,
+                bajty,
+                opis=opis,
+            )
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1400,8 +1432,16 @@ class EkranBank(QWidget):
             _POL_IMPORT_MT940,
             polecenia.importuj_mt940_wyciagu,
             Path(sciezka),
-            opis=f"Import wyciągu MT940 {Path(sciezka).name}.",
+            opis=opis,
         )
+
+    def _czytaj_wyciag(self, sciezka: str) -> bytes | None:
+        """Bajty wyciągu z dysku laptopa do wysyłki zdalnej. Brak odczytu to komunikat, nie wysyłka."""
+        try:
+            return Path(sciezka).read_bytes()
+        except OSError as blad:
+            QMessageBox.warning(self, "Nie da się odczytać pliku", str(blad))
+            return None
 
     def _pokaz_wynik_importu(self, wynik: WynikImportu) -> None:
         tresc = (
