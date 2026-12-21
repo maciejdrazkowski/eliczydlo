@@ -335,6 +335,17 @@ class DaneEwidencjiWplat:
     rodzaje: tuple[tuple[str, str], ...]
 
 
+def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy w `rok` obowiązywał profil z formą ryczałtu (choćby część roku)."""
+    poczatek, koniec = date(rok, 1, 1), date(rok, 12, 31)
+    return any(
+        p.forma_opodatkowania == "ryczalt"
+        and p.obowiazuje_od <= koniec
+        and (p.obowiazuje_do is None or p.obowiazuje_do >= poczatek)
+        for p in podatki_profil.lista(conn)
+    )
+
+
 def dane_ewidencji_wplat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, rodzaj: str | None = None
 ) -> DaneEwidencjiWplat:
@@ -359,9 +370,14 @@ def dane_ewidencji_wplat(
     # tabela `wplata` jest jedna dla obu torów i tak ma zostać.
     # Składki społeczne właściciela są w tym zbiorze, a nie w `RODZAJE_TORU_PIT`,
     # bo ten drugi to krok zaliczki miesiąca (patrz `wplaty.RODZAJE_EWIDENCJI_PIT`).
-    rodzaje_do_podsumowania = (
-        (rodzaj,) if rodzaj is not None else wplaty.RODZAJE_EWIDENCJI_PIT
-    )
+    if rodzaj is not None:
+        rodzaje_do_podsumowania = (rodzaj,)
+    elif _ryczalt_w_roku(conn, rok):
+        # Zaliczka ryczałtu (PIT-28 poz. 236) jest wpłatą tylko dla roku na ryczałcie; w innym roku
+        # lista wyboru jej nie oferuje, żeby przedsiębiorca na skali nie zapisał wpłaty bez znaczenia.
+        rodzaje_do_podsumowania = (wplaty.RODZAJ_ZALICZKA_RYCZALTU, *wplaty.RODZAJE_EWIDENCJI_PIT)
+    else:
+        rodzaje_do_podsumowania = wplaty.RODZAJE_EWIDENCJI_PIT
 
     czesci = []
     for r in rodzaje_do_podsumowania:

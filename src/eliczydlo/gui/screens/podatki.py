@@ -1414,7 +1414,14 @@ class EkranPodatki(QWidget):
         self._etykieta_platnosci_puste.setText(_ZDANIE_PLATNOSCI_NIEAKTUALNE)
 
     def _pokaz_ewidencje_wplat(self, dane) -> None:
-        if self._wybor_rodzaju_wplaty.count() == 0:
+        # Lista rodzajów zależy od roku (zaliczka ryczałtu tylko w roku na ryczałcie), więc przebudowuje
+        # się, gdy zestaw kodów się zmienił. Gdy się nie zmienił, zostaje wybór podatnika.
+        kody_wyboru = [kod for kod, _nazwa in dane.rodzaje]
+        kody_w_oknie = [
+            self._wybor_rodzaju_wplaty.itemData(i) for i in range(self._wybor_rodzaju_wplaty.count())
+        ]
+        if kody_w_oknie != kody_wyboru:
+            self._wybor_rodzaju_wplaty.clear()
             for kod, nazwa in dane.rodzaje:
                 self._wybor_rodzaju_wplaty.addItem(nazwa, kod)
 

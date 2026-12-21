@@ -1170,9 +1170,32 @@ def _miesiace_ryczaltu(conn: sqlite3.Connection, rok: int) -> list[str]:
     return [m for m in miesiace if podatki_deklaracja.forma_w_okresie(conn, m) == _FORMA_RYCZALT]
 
 
+def _zaliczki_pit_na_ryczalcie(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+    """Okresy roku na ryczałcie, za które wpłacono zaliczkę PIT-36L. PIT-28 poz. 236 ich nie bierze,
+    więc bez odmowy kwota znikniełaby z zeznania bez śladu."""
+    pit = podatki_wplaty.sumy_po_okresach(conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT, rok=rok)
+    okresy = []
+    for okres in sorted(pit):
+        if pit[okres] == 0:
+            continue
+        profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, int(okres[5:7]), 1))
+        if profil is not None and profil.forma_opodatkowania == _FORMA_RYCZALT:
+            okresy.append(okres)
+    return tuple(okresy)
+
+
 def _wplacone_zaliczki_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, ...]:
     """Zaliczki ryczałtu WPŁACONE za każdy miesiąc roku (per okres, nie per dzień przelewu, art. 21 ust. 1).
-    Brak wpłat to zera, a nie wyliczenie: PIT-28 poz. 236 pokazuje tylko to, co zapłacono."""
+    Brak wpłat to zera, a nie wyliczenie: PIT-28 poz. 236 pokazuje tylko to, co zapłacono. Wpłata zaliczki
+    PIT-36L za miesiąc na ryczałcie odmawia: program nie zgaduje, czy to błąd rodzaju, czy inna forma."""
+    na_ryczalcie = _zaliczki_pit_na_ryczalcie(conn, rok)
+    if na_ryczalcie:
+        raise PodatkiError(
+            f"Wpłaty zaliczki PIT-36L za miesiące na ryczałcie w {rok} r.: {', '.join(na_ryczalcie)}. "
+            "PIT-28 bierze tylko wpłaty zaliczki ryczałtu, więc te kwoty byłyby pominięte. "
+            "CO ZROBIĆ: usuń te wpłaty w oknie Podatki (ewidencja wpłat) i zapisz je jako zaliczkę ryczałtu.",
+            kod="ryczalt.wplata_pit_na_ryczalcie",
+        )
     wplacone = podatki_wplaty.sumy_po_okresach(
         conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
     )
