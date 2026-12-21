@@ -220,10 +220,11 @@ def test_nieczynny_bez_odliczenia_koszt_to_caly_brutto(conn, cfg, tmp_path):
     assert "24600,00" in koszt[0].zdanie
 
 
-def test_srodek_trwaly_powyzej_progu_daje_pozycje_bez_kwoty(conn, cfg, tmp_path):
-    """Środek trwały powyżej progu: KPiR ma w kolumnach 12-15 zero, bo koszt idzie przez odpisy. Zerowy
-    koszt nie może kasować pozycji po cichu, bo płatność poza MPP wyłącza też część odpisów. Program
-    odpisów nie liczy, więc pozycja nie podaje kwoty."""
+def test_srodek_trwaly_powyzej_progu_zmniejsza_odpisy_i_obejmuje_nastepne(conn, cfg, tmp_path):
+    """Środek trwały powyżej progu: KPiR ma w kolumnach 12-15 zero, bo koszt idzie przez odpisy. Płatność
+    24 600,00 zł poza MPP za fakturę 24 600,00 zł brutto to udział 100 %. Odpisy już zaliczone zmniejsza się
+    o ten udział w miesiącu płatności, a z każdego następnego odpisu tej części nie zalicza się do kosztów
+    (art. 22p ust. 1 pkt 3 i ust. 3 pkt 1 PIT). Program odpisów nie liczy, więc nie podaje ich kwot."""
     faktura = _zakup(conn, tmp_path, numer="FZ-SR", data="2026-12-20")
     _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
     pozycja = _platnosc(conn, data="2027-01-05")
@@ -233,10 +234,30 @@ def test_srodek_trwaly_powyzej_progu_daje_pozycje_bez_kwoty(conn, cfg, tmp_path)
 
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert "odpis" in koszt[0].tytul
-    assert "nie podaje kwoty" in koszt[0].zdanie
+    assert "100,00 %" in koszt[0].zdanie
+    assert "nie podaje ich kwot" in koszt[0].zdanie
+    assert "Z każdego następnego odpisu tej części nie zaliczaj do kosztów" in koszt[0].zdanie
+    assert "Korekta idzie" not in koszt[0].zdanie
     assert "art. 22p ust. 3 pkt 1" in koszt[0].zdanie
     assert "pozycji z załącznika nr 15" in koszt[0].zdanie
-    assert "01.2027" in koszt[0].zdanie
+    assert "w miesiącu 01.2027" in koszt[0].zdanie
+    assert "01.2027" in koszt[0].naprawa
+
+
+def test_srodek_trwaly_czesciowa_zaplata_podaje_udzial_zamiast_calosci(conn, cfg, tmp_path):
+    """Środek powyżej progu, zapłata 12 300,00 zł poza MPP za fakturę 24 600,00 zł brutto: udział 50 %, więc
+    połowa każdego odpisu nie jest kosztem. Stara pozycja nie podawała udziału wcale."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-SR2", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "50,00 %" in koszt[0].zdanie
+    assert "100,00 %" not in koszt[0].zdanie
+    assert "Z każdego następnego odpisu tej części nie zaliczaj do kosztów" in koszt[0].zdanie
 
 
 def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
