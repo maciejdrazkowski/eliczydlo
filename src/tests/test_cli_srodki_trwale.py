@@ -27,6 +27,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -484,3 +485,35 @@ def test_jednorazowy_limit_50_000_euro_po_kursie_nbp_w_cli(repo, capsys, monkeyp
     wyjscie = capsys.readouterr().out
     # Suma 120 000 + 110 000 = 230 000 zł > 219 000 zł.
     assert "BŁĄD" in wyjscie and "219000" in wyjscie
+
+
+@pytest.mark.parametrize("grupa", _SCIEZKI_GRUPY)
+def test_wpisy_zbycia_podaja_id_dla_przychod_z_wpisu(repo, capsys, grupa):
+    # Ręcznie: faktura sprzedaży FV/2026/4 za 3 000,00 zł netto, zaksięgowana w sierpniu 2026 z
+    # numerem faktury z programu (`zrodlo_id`). Lista pokazuje ją z przychodem 3 000,00 zł do
+    # wyłączenia, a id z listy to wartość dla `zbycie --przychod-z-wpisu`.
+    _remanent(repo)
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wpis = kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac="2026-08",
+            data_zdarzenia=date(2026, 8, 20),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1234567890",
+            nazwa_kontrahenta="Nabywca sp. z o.o.",
+            opis="Faktura FV/2026/4",
+            kwota_netto=Decimal("3000"),
+            nip_pracodawcow=[],
+            zrodlo_id=4,
+        )
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    assert _uruchom(repo, *grupa, "wpisy-zbycia") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert f"[{wpis}] 2026-08  bez numeru  Faktura FV/2026/4" in wyjscie
+    assert "dostępne 3000,00 zł" in wyjscie

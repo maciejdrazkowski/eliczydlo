@@ -123,6 +123,13 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "kolumny": _KOLUMNY,
         "wiersze": wiersze,
         "wybor": [{"id": str(s.id), "etykieta": f"{s.nazwa} ({s.kst}), przyjęty {s.data_przyjecia}"} for s in srodki],
+        "wpisy_faktur": [
+            {
+                "id": str(w.id),
+                "etykieta": f"{w.miesiac} · {w.dowod or 'bez numeru'} · {w.opis} · dostępne {kwota(w.dostepny)} zł",
+            }
+            for w in polecenia.pobierz_wpisy_faktur_do_zbycia(kon.cfg, kon.conn, kontekst=kontekst)
+        ],
         "faktury": polecenia.faktury_zakupu_do_przyjecia_srodka(
             kon.cfg, kon.conn, kontekst=kontekst
         ),
@@ -440,6 +447,7 @@ def zbadz_skladnik(
     przyczyna: str = Form(""),
     dokument: str = Form(""),
     przychod: str = Form(""),
+    wpis_kpir: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
     srodek = _id(id)
@@ -452,6 +460,7 @@ def zbadz_skladnik(
         raise HTTPException(status_code=400, detail="Podaj dokument zbycia.")
     data = _data(data_zbycia, "Data zbycia")
     kwota_przychodu = _kwota(przychod, "Przychód ze zbycia")
+    wpis_faktury = _id(wpis_kpir)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -464,6 +473,7 @@ def zbadz_skladnik(
                 przyczyna=przyczyna,
                 dokument=dokument.strip(),
                 przychod=kwota_przychodu,
+                przychod_z_kpir_wpisu_id=wpis_faktury,
             )
             return {
                 "tekst": f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "

@@ -50,6 +50,7 @@ from eliczydlo.kpir.srodki_trwale import (
     SPOSOBY_NABYCIA,
     PozycjaPlanuOdpisow,
     WierszSrodkaTrwalego,
+    WpisFakturyDoZbycia,
 )
 from eliczydlo.podatki import rejestr_regul
 
@@ -349,12 +350,10 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
     """Formularz zbycia składnika majątku — NIEODWRACALNE:
     `kpir.srodki_trwale.zbadz_skladnik` nie zna cofania
     (`KpirError` z kodem `kpir.zbycie_niemozliwe`, gdy `srodek['data_zbycia']` już jest
-    ustawione). Pole `Przychód` dotyczy WYŁĄCZNIE sprzedaży bez faktury
-    z tego programu — powiązanie z istniejącym wpisem faktury
-    (`przychod_z_kpir_wpisu_id`) jest świadomie poza zakresem tej wersji
-    formularza; zbycie udokumentowane fakturą z programu idzie dziś
-    wyłącznie przez CLI, dokładnie tak jak wcześniej szła CAŁA ta
-    operacja.
+    ustawione). Sprzedaż udokumentowaną fakturą z programu wskazuje się wpisem KPiR
+    z listy (`przychod_z_kpir_wpisu_id`): przychód bierze się z tego wpisu. Pole
+    `Przychód` jest dla sprzedaży bez faktury z programu; odpłatne zbycie bez wpisu i bez
+    kwoty `kpir.zbycie_bez_przychodu` odmawia.
 
     Podklasa `dialogi.OknoPotwierdzenia` — to JEDYNE miejsce czerwonego
     przycisku w programie (`test_gui_komponenty
@@ -363,16 +362,20 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
     wstawiany do JUŻ zbudowanego układu rodzica, między bannerem a rzędem
     przycisków."""
 
-    def __init__(self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        srodek: WierszSrodkaTrwalego,
+        wpisy_faktur: tuple[WpisFakturyDoZbycia, ...],
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(
             parent,
             f"Zbycie składnika — {srodek.nazwa}",
             skutki=(
                 f"Zbycie składnika „{srodek.nazwa}” jest NIEODWRACALNE. Amortyzacja "
                 "kończy się z miesiącem zbycia, a ewidencja nie zna cofania. "
-                "Przychód wpisz tylko, gdy sprzedaż NIE jest już zaksięgowana "
-                "fakturą z tego programu — w przeciwnym razie policzyłbyś przychód "
-                "podwójnie."
+                "Jeśli sprzedaż jest już zaksięgowana fakturą z tego programu, wybierz tę fakturę "
+                "z listy, żeby przychód nie został policzony podwójnie."
             ),
             napis_potwierdzenia="Zbądź składnik",
         )
@@ -387,6 +390,15 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         self._pole_dokument = QLineEdit()
         self._pole_dokument.setPlaceholderText("np. Faktura sprzedaży nr 12/2026")
 
+        self._wpis_faktury = QComboBox()
+        self._wpis_faktury.addItem("Bez faktury z programu (przychód wpisz niżej)", None)
+        for wpis in wpisy_faktur:
+            numer = wpis.dowod or "bez numeru"
+            self._wpis_faktury.addItem(
+                f"{wpis.miesiac} · {numer} · {wpis.opis} · dostępne {formatuj_kwote(wpis.dostepny)} zł",
+                wpis.id,
+            )
+
         self._pole_przychod = QLineEdit()
         self._pole_przychod.setPlaceholderText("0,00")
         self._pole_przychod.setText("0,00")
@@ -395,6 +407,7 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         formularz.addRow("Data zbycia:", self._data_zbycia)
         formularz.addRow("Przyczyna:", self._przyczyna)
         formularz.addRow("Dokument:", self._pole_dokument)
+        formularz.addRow("Faktura z KPiR:", self._wpis_faktury)
         formularz.addRow("Przychód ze zbycia:", self._pole_przychod)
         # `OknoPotwierdzenia.__init__` układa: nagłówek(0), podtytuł(1),
         # banner(2), rozpychacz(3), przyciski(4) — formularz wchodzi
@@ -409,6 +422,10 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
 
     def dokument(self) -> str:
         return self._pole_dokument.text().strip()
+
+    def wpis_kpir_id(self) -> int | None:
+        """Id wpisu KPiR faktury z listy; `None` przy sprzedaży bez faktury z programu."""
+        return self._wpis_faktury.currentData()
 
     def przychod(self):
         """`Decimal` gotowy z `core.kwoty.parsuj_kwote` — patrz

@@ -9355,6 +9355,8 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
         return _polecenie_srodek_odpis(args)
     if args.srodek_polecenie == "zmien-stawke":
         return _polecenie_kpir_srodek_zmien_stawke(args)
+    if args.srodek_polecenie == "wpisy-zbycia":
+        return _polecenie_kpir_srodek_wpisy_zbycia(args)
     if args.srodek_polecenie == "zbycie":
         return _polecenie_kpir_srodek_trwaly_zbycie(args)
     if args.srodek_polecenie == "eksportuj":
@@ -9362,6 +9364,28 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
     if args.srodek_polecenie == "nie-srodek":
         return _polecenie_kpir_srodek_nie_srodek(args)
     return None
+
+
+def _polecenie_kpir_srodek_wpisy_zbycia(args: argparse.Namespace) -> int:
+    """`srodki-trwale wpisy-zbycia` — te same wpisy, które okno i strona podają przy zbyciu
+    sprzedaży z faktury. Id wpisu idzie do `zbycie --przychod-z-wpisu`."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+
+    _cfg, conn = _otworz_baze(args)
+    wpisy = kpir_srodki_trwale.wpisy_faktur_do_zbycia(conn)
+    conn.close()
+
+    if not wpisy:
+        print("Brak wpisów faktur sprzedaży z przychodem do wskazania przy zbyciu.")
+        return 0
+    for w in wpisy:
+        print(f"[{w.id}] {w.miesiac}  {w.dowod or 'bez numeru'}  {w.opis}")
+        print(
+            f"      przychód {formatuj_kwote(w.przychod)} zł, "
+            f"dostępne {formatuj_kwote(w.dostepny)} zł"
+        )
+    return 0
 
 
 def _polecenie_kpir_srodek_zmien_stawke(args: argparse.Namespace) -> int:
@@ -9874,8 +9898,16 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         metavar="ID",
         help=(
             "id wpisu KPiR faktury, która już zaksięgowała ten przychód — "
-            "musi być z tego samego miesiąca co zbycie. Bez `--przychod` "
-            "wyłączana jest cała kwota tego wpisu"
+            "musi być z tego samego miesiąca co zbycie. Lista id: `srodki-trwale wpisy-zbycia`. "
+            "Bez `--przychod` wyłączana jest cała kwota tego wpisu"
+        ),
+    )
+
+    srodek_sub.add_parser(
+        "wpisy-zbycia",
+        help=(
+            "wpisy KPiR faktur sprzedaży z przychodem, którego jeszcze nie wyłączono z podstawy "
+            "składki; id podaje się w `zbycie --przychod-z-wpisu`"
         ),
     )
 

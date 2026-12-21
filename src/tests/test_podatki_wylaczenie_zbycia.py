@@ -944,3 +944,103 @@ def test_tak_faktura_zaliczkowa_odmawia_bo_jej_termin_ma_inna_regule(conn: sqlit
 
     assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
     assert "faktura zaliczkowa" in str(blad.value)
+
+
+def test_zbycie_z_faktury_wybranej_z_listy_wylacza_przychod_i_koszt_z_podstawy(conn: sqlite3.Connection):
+    # Ręcznie, wrzesień 2026: przychód bez faktury z programu 20 000,00 (kol. 10), faktura sprzedaży
+    # środka 50 000,00 netto zaksięgowana wpisem faktury (kol. 11). Środek przyjęty 15.09.2026: pierwszy
+    # odpis za październik, więc do zbycia 20.09.2026 nie ma rat, a wartość niezamortyzowana to cała
+    # wartość początkowa 40 000,00.
+    # Zbycie z tą fakturą: −50 000,00 przychodu (wpis faktury), +40 000,00 kosztu, nic nowego w kol. 10.
+    # Podstawa = 20 000,00 + 50 000,00 − 50 000,00 − (40 000,00 − 40 000,00) = 20 000,00, czyli
+    # 4,9 % = 980,00 zł. Bez wskazania faktury przychód 0 zostawiał podstawę 70 000,00.
+    _przychod(conn, "2026-09", date(2026, 9, 10), "20000", "Usługi wrześniowe")
+    faktura = _sprzedaz_z_faktury(conn, date(2026, 9, 20), "50000", 7)
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    wynik = srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="Faktura FV/2026/7",
+        przychod_z_kpir_wpisu_id=faktura,
+    )
+
+    assert wynik.wartosc_niezamortyzowana == Decimal("40000")
+    przychod, koszt, wpis = conn.execute(
+        "SELECT przychod, koszt, kpir_wpis_id FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?",
+        (srodek_id,),
+    ).fetchone()
+    assert (Decimal(przychod), Decimal(koszt), wpis) == (Decimal("50000"), Decimal("40000"), faktura)
+    kol10 = conn.execute("SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()[0]
+    assert Decimal(kol10) == 0
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("20000.00")
+
+
+def test_odplatne_zbycie_bez_kwoty_i_bez_faktury_odmawia(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_id,
+            data_zbycia=date(2026, 9, 20),
+            przyczyna="S",
+            dokument="Umowa sprzedaży",
+            przychod=Decimal("0"),
+        )
+
+    assert blad.value.kod == "kpir.zbycie_bez_przychodu"
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+    assert conn.execute("SELECT count(*) FROM wylaczenie_ze_skladki").fetchone()[0] == 0
+    # Inne przyczyny nie wyceniają przychodu ze zbycia, więc zero jest tam poprawne.
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="K",
+        dokument="Protokół kradzieży",
+        przychod=Decimal("0"),
+    )
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] == "2026-09-20"
+
+
+def test_lista_wpisow_faktur_do_zbycia_pomija_wylaczone_i_wpisy_bez_faktury(conn: sqlite3.Connection):
+    pelny = _sprzedaz_z_faktury(conn, date(2026, 9, 2), "20000", 8)
+    czesc = _sprzedaz_z_faktury(conn, date(2026, 8, 3), "30000", 9)
+    _przychod(conn, "2026-09", date(2026, 9, 5), "1000", "Usługi bez faktury z programu")
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 1),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 2),
+        przyczyna="S",
+        dokument="Faktura FV/2026/8",
+        przychod_z_kpir_wpisu_id=pelny,
+    )
+
+    wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
+
+    assert [(w.id, w.dostepny) for w in wpisy] == [(czesc, Decimal("30000"))]

@@ -19,6 +19,8 @@ zmienia się tylko to, jaki ślad nazywa jego komunikat
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtWidgets import (
 
     QDialog,
@@ -72,6 +74,7 @@ _POL_NIE_SRODEK = "srodki_trwale_nie_srodek"
 _POL_LISTA_DO_NIE_SRODEK = "srodki_trwale_lista_do_nie_srodek"
 _POL_ZAKSIEGUJ_ODPIS = "srodki_trwale_zaksieguj_odpis"
 _POL_ZBADZ = "srodki_trwale_zbadz"
+_POL_LISTA_WPISOW_ZBYCIA = "srodki_trwale_wpisy_faktur_do_zbycia"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
 _POL_ZMIEN_STAWKE = "srodki_trwale_zmien_stawke"
 _POL_SAMOCHOD = "srodki_trwale_samochod"
@@ -144,6 +147,9 @@ class EkranSrodkiTrwale(QWidget):
         self._kontekst = PowlokaEkranu(
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
+        #: Składnik, którego dotyczy zbycie w toku: lista wpisów faktur przychodzi
+        #: z wątku osobno, a dialog potrzebuje tego samego wiersza co na starcie.
+        self._wiersz_zbycia: Any = None
 
         # `naglowek_ekranu` zamiast `<h2>`.
         self._naglowek = naglowek_ekranu("Środki trwałe")
@@ -388,6 +394,8 @@ class EkranSrodkiTrwale(QWidget):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
             self.odswiez()
+        elif id_polecenia == _POL_LISTA_WPISOW_ZBYCIA:
+            self._pokaz_dialog_zbycia(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZBADZ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_zbycia(wynik)  # type: ignore[arg-type]
@@ -443,6 +451,7 @@ class EkranSrodkiTrwale(QWidget):
             _POL_PLAN,
             _POL_PRZYJMIJ,
             _POL_ZAKSIEGUJ_ODPIS,
+            _POL_LISTA_WPISOW_ZBYCIA,
             _POL_ZBADZ,
             _POL_JPK_ST,
             _POL_ZMIEN_STAWKE,
@@ -647,7 +656,21 @@ class EkranSrodkiTrwale(QWidget):
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or wiersz.data_zbycia is not None:
             return
-        dialog = ZbadzSkladnikDialog(wiersz, parent=self)
+        # Dwa kroki, jak przy przyjęciu: najpierw wpisy faktur z wątku, potem dialog.
+        self._wiersz_zbycia = wiersz
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_WPISOW_ZBYCIA,
+            polecenia.pobierz_wpisy_faktur_do_zbycia,
+        )
+
+    def _pokaz_dialog_zbycia(self, wpisy_faktur) -> None:
+        wiersz = self._wiersz_zbycia
+        self._ustaw_zajety(False)
+        if wiersz is None:
+            return
+        dialog = ZbadzSkladnikDialog(wiersz, wpisy_faktur, parent=self)
         if dialog.exec() != ZbadzSkladnikDialog.DialogCode.Accepted:
             return
         if not dialog.dokument():
@@ -669,6 +692,7 @@ class EkranSrodkiTrwale(QWidget):
             przyczyna=dialog.przyczyna(),
             dokument=dialog.dokument(),
             przychod=przychod,
+            przychod_z_kpir_wpisu_id=dialog.wpis_kpir_id(),
             opis=f"Zbycie składnika majątku (id {wiersz.id}): {wiersz.nazwa}.",
         )
 
