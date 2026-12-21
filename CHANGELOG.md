@@ -154,6 +154,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Wydruk PDF faktury VAT RR na stronie zakupów pokazuje stan z bazy: drugi wydruk po zapłacie nie oddaje już pliku sprzed zapłaty.
+- Terminy VAT-26 nie obejmują pojazdu z przewozem 10 osób, nawet gdy ma ewidencję przebiegu (art. 86a ust. 3 pkt 1 lit. b i ust. 12). Pusta lista terminów mówi, kiedy pojazd termin ma, zamiast „Brak wpisanych pojazdów”, bo wpisany pojazd może go nie mieć.
+- Strona zakupów: nagłówek nieopłaconej faktury mówi „Zapłać fakturę” (była literówka).
 - Zapłata na metodzie kasowej w oknie (Faktury sprzedaży i Faktury zakupu): odmowa usługi, na przykład za fakturę spoza metody kasowej, wraca do ekranu, który odblokowuje się po komunikacie, zamiast zostawać zajęty. Lista faktur zakupu odświeża się po zapisie zapłaty, tak jak lista faktur sprzedaży.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
@@ -222,7 +225,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Zmieniono
 
 - Faktura VAT RR: rolnik nie jest wybierany za użytkownika. Okno wystawienia pokazuje listę bez zaznaczonej pozycji, a OK włącza się po wyborze rolnika.
-- Zapłata faktury VAT RR idzie z zaznaczonej faktury w tabeli, a nie z pola id wpisywanego ręcznie. Tytuł przelewu z numerem i datą faktury jest podpowiedzią, którą można poprawić; przycisk zapłaty działa tylko dla nieopłaconej faktury.
+- Zapłata faktury VAT RR idzie z zaznaczonej faktury w tabeli, a nie z pola id wpisywanego ręcznie. Tytuł przelewu zostaje pusty: numer i data faktury są podpowiedzią do przepisania z wyciągu, bo tytuł zapisuje fakt zapłaty i przesądza o odliczeniu zwrotu. Przy gotówce rachunek i tytuł są wyłączone. Przycisk zapłaty działa tylko dla nieopłaconej faktury.
 - Strona zakupów: przy nieopłaconej fakturze RR jest formularz zapłaty (dzień, forma, rachunek, tytuł przelewu z podpowiedzią), a w tabeli kolumna „Odliczenie” pokazuje tak albo nie z powodem.
 
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.
