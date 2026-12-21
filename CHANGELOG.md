@@ -210,6 +210,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Cytaty przepisów w komunikatach i opisach zgodne z tekstem ustaw: próg skali zaliczek płatnika (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT), opis grupy składek 05 11 wg załącznika nr 24 pkt I.1 rozporządzenia DU/2026/518, a stanowisko o Funduszu Pracy bez zgadywanego terminu ustawy budżetowej (art. 219 ust. 4 Konstytucji RP).
 
 - Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
+- Płace, KUP 250 zł miesięcznie liczy się osobno dla każdego tytułu: stosunek pracy i powołanie (art. 22 ust. 2 pkt 1 i ust. 9 pkt 5 ustawy o PIT). Kto ma etat i powołanie w jednym miesiącu, nie traci KUP z jednej z tych umów.
+- Płace, porzucona robocza lista nie zabiera już KUP ani pomniejszenia kolejnym listom tego miesiąca. W sumach miesiąca są listy zatwierdzone i lista, która właśnie się liczy. Zatwierdzenie odmawia, gdy inna robocza lista tego miesiąca ma pozycję tej samej osoby: obie liczyły KUP bez siebie.
+- Płace, usuwanie roboczych list: `place lista pozycja-usun --id` i `place lista usun --lista`, przyciski w oknie przy liście i pozycjach, sekcje na stronie przy liście roboczej. Zatwierdzonej listy program nie usuwa. Lista z nieobecnościami najpierw usuwa nieobecności.
+- Płace, zaliczka zawsze w pełnych złotych (art. 63 § 1 OP), także po pomniejszeniu z art. 31b: zapis pozycji nie pokazuje groszy.
+- Płace, blokada miesiąca przez pozycję sprzed migracji 0268 dotyczy tylko PIT-2, którego pomniejszenia nie zapisano. Zlecenie, dzieło i umowa bez PIT-2 liczyą się dalej, a stały KUP starej pozycji wynika z zapisanych kolumn.
+- Płace, zatwierdzenie listy z pozycją studenta do 26 lat policzoną przed migracją 0268 (ze składką zdrowotną) odmawia i każe usunąć pozycję i dodać ją ponownie. Dotychczas przechodziła ze starą składką.
 
 ### Zmieniono
 
