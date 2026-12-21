@@ -54,6 +54,11 @@ _KOLUMNY_STAWKI: dict[str, tuple[tuple[str, ...], str | None]] = {
     "np II": (("k_11", "k_12"), None),
 }
 
+#: Sprzedaż zwolniona w innym państwie UE (SME, art. 113b ust. 1) nie jest sprzedażą na terytorium
+#: kraju (art. 2 pkt 22 ustawy o VAT), więc zamiast K_10 idzie do K_11 (poza terytorium kraju).
+#: Dzięki temu nie wchodzi do krajowego limitu z art. 113 ani do K_10 w JPK.
+_KOLUMNY_ZW_SME: tuple[str, ...] = ("k_11",)
+
 # Kody GTU z ust. 3 rozporządzenia MF z 15.10.2019 (JPK_V7M, pola
 #: GTU_01–GTU_13) ze skróconym opisem dla kreatora faktury.
 OPISY_GTU: dict[str, str] = {
@@ -193,9 +198,17 @@ def zasilanie_sprzedaz(
         # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i
         # `vat_pln_per_stawka` (art. 106e ust. 11 ustawy o VAT).
         kurs = None if faktura["kurs_nbp"] is None else _dec(faktura["kurs_nbp"])
+        # Zwolnienie SME idzie z P_19C w XML faktury, nie z samej stawki „zw”: zwykłe zwolnienie
+        # krajowe zostaje w K_10.
+        zw_sme = (
+            any(p["stawka_vat"] == "zw" for p in pozycje)
+            and faktury_odtworz.zwolnienie_sme_z_bazy(conn, faktura_sprzedazy_id) is not None
+        )
         wartosci_kolumn_dec: dict[str, Decimal] = {}
         for stawka, (netto, vat) in sumy.items():
             kol_podstawy, kol_podatek = _KOLUMNY_STAWKI[stawka]
+            if zw_sme and stawka == "zw":
+                kol_podstawy = _KOLUMNY_ZW_SME
             podstawa = _zaokr(netto) if kurs is None else przelicz_na_pln(netto, kurs)
             for kol_podstawa in kol_podstawy:
                 wartosci_kolumn_dec[kol_podstawa] = (

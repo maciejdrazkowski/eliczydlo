@@ -1006,6 +1006,20 @@ def test_ostrzezenie_nie_pada_przy_rowno_limitowi(conn, tmp_path: Path):
     )
 
 
+def test_faktura_sme_nie_podlega_odmowie_z_art_113(conn, tmp_path: Path):
+    # Ręcznie: sprzedaż krajowa 200 000,00 zł + 40 001,00 zł = 240 001,00 zł > 240 000,00 zł, czyli to samo
+    # co odmowa w teście wyżej. Faktura SME (art. 113b ust. 1) nie ma limitu z art. 113: jedyny próg to
+    # 100 000 euro, który pilnuje `uslugi.sme`, więc krajowa odmowa i ostrzeżenia się nie pojawiają.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-08-20")
+    sme = _faktura_do_ostrzezenia(date(2026, 9, 15), "40001.00")
+    sme.zwolnienie_sme_kraj = "DE"
+    cfg = _cfg(tmp_path)
+
+    assert zwolnienie_vat.odmowa_zw_po_przekroczeniu(cfg, conn, sme) is None
+    assert zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, sme) == ()
+
+
 def test_faktura_zwolniona_po_utracie_bez_vat_r_jest_odmowana(conn, tmp_path: Path):
     _profil_zwolniony(conn)
     _sprzedaz_przed_i_po_15_wrzesnia(conn)

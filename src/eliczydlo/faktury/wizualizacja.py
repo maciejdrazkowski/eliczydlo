@@ -52,6 +52,7 @@ from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.faktury.model import (
 
+    PODSTAWA_ZWOLNIENIA_SME,
     STAWKI_DOPUSZCZONE,
     TEKST_ADNOTACJI_POSREDNIKA,
     TEKST_STWIERDZENIA_POSREDNIKA,
@@ -690,11 +691,16 @@ class _Uklad:
         if d.tryb_vat == "zwolniony_113":
             y -= 1.5 * mm
             c.setFillColor(_SZARY)
-            podstawa = "art. 113 ust. 9" if d.zwolnienie_ust_9 else "art. 113 ust. 1"
-            y = self._akapit(
-                c, _LEWY, y, f"Sprzedaż zwolniona z VAT na podstawie {podstawa} ustawy o VAT.",
-                _POCHYLA, 8.5, szer, 4 * mm,
-            )
+            if d.zwolnienie_sme_kraj is not None:
+                # Ta sama podstawa, numer EX i państwo co w P_19C: wydruk nie może mówić czegoś innego niż XML wysłany do KSeF.
+                tekst_zwolnienia = (
+                    f"Sprzedaż zwolniona z VAT na podstawie {PODSTAWA_ZWOLNIENIA_SME}, "
+                    f"numer EX {d.zwolnienie_sme_ex}, państwo {d.zwolnienie_sme_kraj}."
+                )
+            else:
+                podstawa = "art. 113 ust. 9" if d.zwolnienie_ust_9 else "art. 113 ust. 1"
+                tekst_zwolnienia = f"Sprzedaż zwolniona z VAT na podstawie {podstawa} ustawy o VAT."
+            y = self._akapit(c, _LEWY, y, tekst_zwolnienia, _POCHYLA, 8.5, szer, 4 * mm)
         return y
 
     @staticmethod

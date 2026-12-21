@@ -703,7 +703,8 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
     skorygować z VAT i złożyć VAT-R, a nie „wystaw z VAT przed wysyłką". Faktura z VAT
     nie dostaje ostrzeżeń z tej funkcji. Brak stawek roku i nieustalony status są
     napisane wprost. Ostrzeżenia nie blokują wystawienia."""
-    if dane.tryb_vat != "zwolniony_113":
+    if dane.tryb_vat != "zwolniony_113" or dane.zwolnienie_sme_kraj is not None:
+        # Faktura SME nie podlega limitowi krajowemu z art. 113 (zob. `odmowa_zw_po_przekroczeniu`).
         return ()
     dzien = _dzien_obowiazku_faktury(dane)
     if utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year) is not None:
@@ -735,6 +736,11 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
     Dokument już wystawiony program nie przelicza. Brak stawek roku i nieustalony status to
     ostrzeżenia (`ostrzezenia_dla_faktury`), nie odmowa."""
     if dane.tryb_vat != "zwolniony_113":
+        return None
+    # Zwolnienie SME (art. 113b ust. 1) nie zależy od limitu krajowego z art. 113: jedynym progiem
+    # jest 100 000 euro, który pilnuje `uslugi.sme.zastosuj_zwolnienie`. Krajowa odmowa dokładałaby
+    # drugi próg, którego ustawa dla tego zwolnienia nie zna (art. 113b ust. 1).
+    if dane.zwolnienie_sme_kraj is not None:
         return None
     dzien = _dzien_obowiazku_faktury(dane)
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)

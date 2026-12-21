@@ -53,6 +53,7 @@ zadaniem."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -68,6 +69,7 @@ from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
     RodzajIdentyfikatora,
     KLUCZ_NR_VAT_UE_OSTATNIEGO,
+    PODSTAWA_ZWOLNIENIA_SME,
     PODSTAWA_ZWOLNIENIA_UST_9,
     STAWKI_ZALICZKI,
     TYPY_KOREKTY,
@@ -123,6 +125,26 @@ def _kod_stawki_z_linii(kod: str) -> str:
     jaki `TStawkaPodatku` dopuszcza dla 0% krajowego) wraca do `"0"`,
     reszta kodów wraca bez zmian."""
     return "0" if kod == "0 KR" else kod
+
+
+#: P_19C to jedno zdanie: podstawa, numer EX i państwo (`faktury.fa3.buduj_fa3`). Program
+#: wpisuje je z tych samych pól co odtworzenie, więc dopasowanie jest pełne, bez luzu.
+_RE_P_19C = re.compile(
+    rf"{re.escape(PODSTAWA_ZWOLNIENIA_SME)}, numer EX (?P<ex>PL[A-Z0-9]+EX), "
+    r"państwo (?P<kraj>[A-Z]{2})"
+)
+
+
+def _zwolnienie_sme_z_fa(zwolnienie: etree._Element) -> tuple[str, str] | None:
+    """Państwo i numer EX zwolnienia SME (art. 113b ust. 1) z P_19C. Brak P_19C to `None`,
+    a P_19C w innym kształcie to `ValueError`: program nie odtwarza po cichu XML, którego nie wystawił."""
+    element = zwolnienie.find("f:P_19C", _NS)
+    if element is None:
+        return None
+    dopasowanie = _RE_P_19C.fullmatch(element.text or "")
+    if dopasowanie is None:
+        raise ValueError(f"XML FA(3): P_19C {element.text!r} nie ma postaci zwolnienia SME.")
+    return dopasowanie.group("kraj"), dopasowanie.group("ex")
 
 
 def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
@@ -332,7 +354,10 @@ def dane_z_fa3(
         _tekst(opis, "f:Klucz"): _tekst(opis, "f:Wartosc")
         for opis in fa.findall("f:DodatkowyOpis", _NS)
     }
-    podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" else None
+    # Zwolnienie SME idzie w P_19C zamiast P_19A (fa3 nie pisze P_19A dla SME), więc podstawę
+    # z P_19A czyta się tylko wtedy, gdy P_19C nie ma.
+    sme = _zwolnienie_sme_z_fa(zwolnienie)
+    podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" and sme is None else None
     return DaneFaktury(
         numer=_tekst(fa, "f:P_2"),
         data_wystawienia=data_wystawienia,
@@ -353,6 +378,8 @@ def dane_z_fa3(
         vat_ue_posrednik=vat_ue_posrednik,
         vat_ue_ostatni=opisy.get(KLUCZ_NR_VAT_UE_OSTATNIEGO) if vat_ue_posrednik else None,
         zwolnienie_ust_9=podstawa == PODSTAWA_ZWOLNIENIA_UST_9,
+        zwolnienie_sme_kraj=sme[0] if sme is not None else None,
+        zwolnienie_sme_ex=sme[1] if sme is not None else None,
     )
 
 
@@ -436,6 +463,23 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
         rozliczone_zaliczki=zaliczki_rozliczane,
     )
+
+
+def zwolnienie_sme_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, str] | None:
+    """Państwo i numer EX zwolnienia SME z P_19C XML-u faktury, albo `None`, gdy faktura takiego
+    zwolnienia nie niesie. Czyta ten sam dokument, który poszedł do KSeF, więc baza nie potrzebuje
+    osobnej kolumny. Faktura bez zapisanego XML-u nie ma P_19C do odczytu, więc wynik to `None`."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or not wiersz[0]:
+        return None
+    sciezka = Path(wiersz[0])
+    if not sciezka.is_file():
+        return None
+    root = etree.fromstring(sciezka.read_bytes())
+    zwolnienie = root.find("f:Fa/f:Adnotacje/f:Zwolnienie", _NS)
+    if zwolnienie is None:
+        return None
+    return _zwolnienie_sme_z_fa(zwolnienie)
 
 
 def termin_platnosci_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | None:
