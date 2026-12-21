@@ -327,9 +327,9 @@ def test_dywidenda_10000_i_zlecenie_w_tym_samym_miesiacu_daja_razem_1924(tmp_pat
     assert pola[podatki_pit8ar.pole_wiersza(36, 11)] == "1924"
 
 
-def test_stawka_13_w_rejestrze_daje_wiersz_6_26_zl(tmp_path, conn, monkeypatch):
-    # Przy stawce 13 % zamiast 12 %: 200 zł × 13 % = 26 zł. Budowa czyta stawkę z rejestru w chwili
-    # zbudowania, więc działa też dla listy zatwierdzonej wcześniej (lista miała 24 zł).
+def test_zmiana_stawki_po_zatwierdzeniu_nie_zmienia_wiersza_6_bo_podatek_juz_pobrano(tmp_path, conn, monkeypatch):
+    # Lista pobrała 24 zł (200 zł × 12 %) przy wypłacie. Stawka 13 % w rejestrze później nie zmienia
+    # tego, co płatnik pobrał, więc wiersz 6 zostaje 24 zł (art. 42 ust. 1 ustawy o PIT: kwoty pobranych zaliczek).
     cfg = _cfg(tmp_path)
     kontekst = kontekst_testowy()
     umowa_id = _zlecenie(cfg, conn, kontekst)
@@ -339,10 +339,11 @@ def test_stawka_13_w_rejestrze_daje_wiersz_6_26_zl(tmp_path, conn, monkeypatch):
 
     xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
 
-    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "26"
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
 
 
-def test_brak_stawki_ryczaltu_odmawia_z_kodem_gdy_sa_listy(tmp_path, conn, monkeypatch):
+def test_brak_stawki_ryczaltu_nie_blokuje_wiersza_6_gdy_lista_ma_pobrany_podatek(tmp_path, conn, monkeypatch):
+    # Wiersz 6 bierze podatek zapisany na zatwierdzonej liście, więc nie potrzebuje stawki w chwili budowy.
     cfg = _cfg(tmp_path)
     kontekst = kontekst_testowy()
     umowa_id = _zlecenie(cfg, conn, kontekst)
@@ -350,9 +351,9 @@ def test_brak_stawki_ryczaltu_odmawia_z_kodem_gdy_sa_listy(tmp_path, conn, monke
                         numer="11/2026")
     _podmien_regule(monkeypatch, rejestr_regul.RYCZALT_ZLECENIA_STAWKA, None)
 
-    with pytest.raises(PodatkiError) as blad:
-        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
-    assert blad.value.kod == "podatki.brak_reguly"
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
 
 
 def test_brak_stawki_ryczaltu_nie_blokuje_bazy_bez_list(tmp_path, conn, monkeypatch):

@@ -459,6 +459,27 @@ def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
 
+def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
+    """Podatek 12 % z zleceń i dzieł pobrany na ZATWIERDZONYCH listach za każdy miesiąc wypłaty
+    ('RRRR-MM'), tylko miesiące z dodatnią sumą. To suma zaliczek pozycji z ryczałtem, które lista
+    policzyła i pobrała przy wypłacie (każda zaokrąglona do pełnych złotych), a nie 12 % od sumy
+    przychodu: płatnik przekazuje kwoty pobranych zaliczek (art. 42 ust. 1 ustawy o PIT), więc wiersz 6
+    PIT-8AR, płatność i zaległość pokazują to samo co lista."""
+    wiersze = conn.execute(
+        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.rodzaj, p.brutto, p.zaliczka "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE l.status = 'zatwierdzona'"
+    ).fetchall()
+    sumy: dict[str, Decimal] = {}
+    for data_wyplaty, miesiac_naleznosci, rodzaj, brutto, zaliczka in wiersze:
+        if not czy_ryczalt(rodzaj, Decimal(brutto), miesiac_naleznosci):
+            continue
+        okres = str(data_wyplaty)[:7]
+        sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
+    return {okres: suma for okres, suma in sumy.items() if suma > 0}
+
+
 def wplaty_ppk_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Suma wpłat PPK (pracodawcy i uczestnika) z ZATWIERDZONYCH list za każdy miesiąc wypłaty
     ('RRRR-MM'), tylko miesiące z dodatnią sumą. Wpłaty oblicza się i pobiera w terminie wypłaty

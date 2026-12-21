@@ -68,7 +68,6 @@ from eliczydlo.podatki import (
 )
 from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
-from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1306,18 +1305,10 @@ def rozstrzygnij_odbiorce_urzedu_skarbowego(
 
 
 def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, Decimal]:
-    """Zryczałtowany podatek 12 % z zleceń i dzieł do progu za każdy miesiąc wypłaty ('RRRR-MM'),
-    tylko miesiące z dodatnim podatkiem. To ta sama kwota co wiersz 6 PIT-8AR: podatek miesiąca
-    liczy się z sumy przychodu i stawki z miesiąca wypłaty, jak w `uslugi.place`, więc płatność
-    i deklaracja nie rozjadą się."""
-    wynik: dict[str, Decimal] = {}
-    for okres, przychod in place_lista.ryczalt_po_miesiacu_wyplaty(conn).items():
-        rok, miesiac = int(okres[:4]), int(okres[5:7])
-        stawka = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_STAWKA, date(rok, miesiac, 1))
-        podatek = podatki_pit8ar.wiersz_pit8ar(przychod, stawka).podatek
-        if podatek > 0:
-            wynik[okres] = podatek
-    return wynik
+    """Zryczałtowany podatek 12 % z zleceń i dzieł za każdy miesiąc wypłaty ('RRRR-MM'), tylko
+    miesiące z dodatnim podatkiem. To suma podatku pobranego na listach (`place.lista`), czyli ta sama
+    kwota co wiersz 6 PIT-8AR, płatność i zaległość: nie 12 % od sumy przychodu zaokrąglone raz."""
+    return place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
 
 
 def odbiorca_urzedu_skarbowego(

@@ -5327,8 +5327,8 @@ def wpisz_przychod_pit8ar(
 def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
     """Plik PIT-8AR za `rok`: wiersz 6 z zatwierdzonych list, wiersze 14-17 z wpisanych przychodów.
 
-    Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze przychód z zatwierdzonych list z ryczałtem,
-    pozostałe wiersze z wpisów. Podatek wiersza liczy się z stawki z rejestru reguł obowiązującej
+    Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze podatek pobrany na zatwierdzonych listach z ryczałtem,
+    pozostałe wiersze z wpisów. Podatek wierszy 14-17 liczy się z stawki z rejestru reguł obowiązującej
     w miesiącu wypłaty i zaokrągla do złotego, a wynagrodzenie płatnika z tego samego miesiąca.
     Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok), nie ma żadnego
     wpisu ani listy za rok, wpis wiersza 6 i lista z ryczałtem za ten sam miesiąc się powtarzają, albo
@@ -5361,10 +5361,11 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         )
         stawka = rejestr_regul.wartosc(klucz, date(rok, miesiac, 1))
         podatki[wiersz][miesiac - 1] = int(podatki_pit8ar.wiersz_pit8ar(kwota, stawka).podatek)
-    for miesiac, przychod in ryczalt.items():
-        stawka = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_STAWKA, date(rok, miesiac, 1))
+    podatek_ryczaltu = lista_plac.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
+    for miesiac in ryczalt:
+        # Wiersz 6 to podatek pobrany na listach za miesiąc (suma zaliczek pozycji), nie 12 % od sumy przychodu.
         podatki[podatki_pit8ar.WIERSZ_ZLECEN][miesiac - 1] = int(
-            podatki_pit8ar.wiersz_pit8ar(przychod, stawka).podatek
+            podatek_ryczaltu.get(f"{rok}-{miesiac:02d}", Decimal(0))
         )
     wynagrodzenia = [
         _wynagrodzenie_platnika(

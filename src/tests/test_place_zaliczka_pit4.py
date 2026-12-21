@@ -532,6 +532,55 @@ def _pit8ar_terminy(cfg, conn, dzisiaj: date):
     return [t for t in skrzynka.terminy_podmiotu(cfg, conn, dzisiaj) if "(PIT-8AR, art. 30 ust. 1 pkt 5a" in t.opis]
 
 
+PESEL_ZLECENIUSZ_DRUGI = "86060600002"  # 1986-06-06, suma kontrolna zgodna
+
+
+def _zleceniobiorca_drugi(cfg, conn, kontekst) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ_DRUGI,
+        imie="Beata",
+        nazwisko="Testowa",
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        zarzad_inny_platnik=None,
+        pit2=False,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+    )
+
+
+# Dwa zlecenia w jednym miesiącu: lista pobiera 12 % z każdej pozycji osobno, zaokrąglone do złotego.
+# 105 zł: 12,60 → 13 zł, razem 26 zł. 103 zł: 12,36 → 12 zł, razem 24 zł. 12 % od sumy (210 zł i 206 zł)
+# dałoby 25,20 → 25 zł i 24,72 → 25 zł, czyli kwotę inną niż pobrana z list.
+@pytest.mark.parametrize("brutto, pobrano", [("105,00", Decimal("26")), ("103,00", Decimal("24"))])
+def test_pit8ar_to_suma_podatku_pobranego_na_listach_nie_12_procent_od_sumy(spolka, brutto, pobrano):
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    umowy["zlecenie_drugi"] = _zleceniobiorca_drugi(cfg, conn, kontekst)
+    _lista(
+        cfg,
+        conn,
+        kontekst,
+        umowy,
+        miesiac="2026-11",
+        wyplata="2026-12-10",
+        pozycje=(("zlecenie", brutto), ("zlecenie_drugi", brutto)),
+    )
+    assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": pobrano}
+    assert uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn) == {"2026-12": pobrano}
+    pit8ar = _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 15)), podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR)
+    assert pit8ar.kwota == pobrano
+    assert pit8ar.zaplacono == Decimal("0")
+
+
 def test_ryczalt_zlecenia_jest_w_podatku_ryczaltu_a_nie_w_zaliczce_pit4(spolka):
     cfg, conn = spolka
     _lista_ryczaltu(cfg, conn)
