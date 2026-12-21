@@ -73,9 +73,10 @@ def test_kalendarz_odmawia_zly_zakres_bez_pliku_i_wpisu(klient, csrf_sesji, usta
 
 
 @TORY
-def test_kalendarz_powtorka_tokenu_oddaje_ten_sam_plik(klient, csrf_sesji):
-    """`plik_po_operacji` pamięta wynik pod tokenem: drugi POST z tym samym
-    tokenem nie liczy od nowa (powtórka), lecz oddaje pierwszy plik."""
+def test_kalendarz_powtorka_tokenu_buduje_plik_od_nowa(klient, csrf_sesji, ustawienia):
+    """`plik_po_operacji` nie pamięta wyniku pod tokenem: drugi POST z tym samym
+    tokenem buduje plik od nowa. Bez zmiany danych to ten sam bajt, a każde pobranie
+    zostawia wpis `kalendarz_zapisany` w dzienniku, bo usługa zapisuje go przy każdym wywołaniu."""
     token = _token(klient)
     dane = {
         "csrf": csrf_sesji,
@@ -89,3 +90,4 @@ def test_kalendarz_powtorka_tokenu_oddaje_ten_sam_plik(klient, csrf_sesji):
     assert pierwszy.status_code == 200
     assert drugi.status_code == 200
     assert drugi.content == pierwszy.content
+    assert liczba_dziennika(ustawienia, "kalendarz_zapisany") == 2

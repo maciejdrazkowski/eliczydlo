@@ -300,7 +300,6 @@ def kalendarz(
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="skrzynka_kalendarz",
         tytul="Eksport kalendarza",
         token=token_operacji,
         wykonaj=wykonaj,

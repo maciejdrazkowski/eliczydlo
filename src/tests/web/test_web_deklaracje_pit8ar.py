@@ -12,17 +12,25 @@ from datetime import date
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy
+from tests.test_pit8ar_xml import _pola
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
+TOKEN_WPISU_KWIECIEN = "token-wpisu-kwiecien-0123456789"
 
 
 class _DzisiajPrzedKoncemRoku(date):
     @classmethod
     def today(cls) -> date:
         return date(2026, 12, 9)
+
+
+class _DzisiajPoKoncuRoku2025(date):
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 1, 15)
 
 
 def _post(klient, csrf, sciezka, token=TOKEN, **pola):
@@ -113,3 +121,28 @@ def test_pobranie_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
     assert "komunikat-blad" in odp.text, odp.text
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_pit8ar")
+def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwotami(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    # Wiersz 14, marzec: 1 000,00 zł to 190 zł (19 %). Wiersz 14, kwiecień: 500,00 zł to 95 zł.
+    # Razem podatek 285 zł. Drugie pobranie tym samym tokenem ma oba miesiące, a nie stary plik.
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
+    pierwszy = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+    _post(
+        klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN_WPISU_KWIECIEN,
+        rok="2025", wiersz="14", miesiac="4", kwota="500,00",
+    )
+    drugi = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert drugi.status_code == 200, drugi.text
+    assert _pola(pierwszy.content)[168] == "190"
+    assert _pola(drugi.content)[168] == "190"  # wiersz 14, marzec
+    assert _pola(drugi.content)[169] == "95"  # wiersz 14, kwiecień
+    assert drugi.content != pierwszy.content
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(2,)]
+    assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 2

@@ -234,7 +234,6 @@ def xml(request: Request, token_operacji: str = Form(""), kurs_eur: str = Form("
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="sprawozdanie_xml",
         tytul="e-Sprawozdanie XML",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -252,7 +251,6 @@ def eksport(request: Request, token_operacji: str = Form("")) -> Response:
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="sprawozdanie_eksport",
         tytul="Wydruk sprawozdania",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -284,7 +282,6 @@ def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> R
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="dokumentacja_polityki",
         tytul="Dokumentacja polityki",
         token=token_operacji,
         wykonaj=wykonaj,
