@@ -120,6 +120,20 @@ def test_strata_i_odliczenie_zapisuja_sie_przez_watek(qtbot, tmp_path, pomost_za
         conn.close()
 
 
+def test_zapis_straty_odswieza_tabele_strat_firmy(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Tabela pokazuje straty całej firmy z tej samej funkcji co CLI; po zapisie straty odczyt odświeża się sam.
+    _cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    assert panel._tabela_strat.rowCount() == 0
+
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_strate()
+
+    qtbot.waitUntil(lambda: panel._tabela_strat.rowCount() == 1, timeout=10000)
+    assert panel._tabela_strat.item(0, 0).text() == "2026"
+
+
 def test_drugie_jednorazowe_odmawia_bez_zapisu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)

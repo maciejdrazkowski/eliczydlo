@@ -25,6 +25,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import korekty_vat
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
@@ -348,3 +349,47 @@ def test_udzial_pojazdu_i_prog_korekty_w_panelu_z_rejestru(
     assert panel._zmiana_miesiac.placeholderText() == "MM, tylko do 16 000 zł bez ewidencji"
     etykiety = [etykieta.text() for etykieta in panel.findChildren(QLabel)]
     assert "Miesiąc oddania (do 16 000 zł, bez ewidencji):" in etykiety
+
+
+def test_terminy_vat26_bez_pojazdow_mowi_brak_terminow(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Ta sama usługa co CLI `korekty-vat vat26`: pusta ewidencja to zdanie, nie pusty ekran.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._przycisk_terminy.click()
+
+    qtbot.waitUntil(lambda: panel._wynik.text() != "", timeout=5000)
+    assert panel._wynik.text() == "Brak wpisanych pojazdów: nie ma terminów VAT-26."
+    assert panel._przycisk_terminy.isEnabled()
+
+
+def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Pojazd wpisany usługą przed otwarciem panelu: wiersz terminu VAT-26 z datą i numerem faktury.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+        korekty_vat.wejscie_pojazdu(
+            conn,
+            faktura_zakupu_id=faktura,
+            udzial_procent=50,
+            ewidencja_przebiegu=False,
+            przewoz_10_osob=False,
+            srodek_trwaly=False,
+            kontekst=kontekst_testowy("panel VAT-26: pojazd"),
+        )
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._przycisk_terminy.click()
+
+    qtbot.waitUntil(lambda: panel._wynik.text() != "", timeout=5000)
+    assert "2027-02-25  VAT-26 za zakup" in panel._wynik.text()
+    assert f"(faktura #{faktura})" in panel._wynik.text()

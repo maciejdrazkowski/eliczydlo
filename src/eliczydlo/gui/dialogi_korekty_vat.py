@@ -28,6 +28,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi.korekty_vat import zdanie_terminu_vat26
 
 _MIEJSCE = "korekty_vat"
 _POL_POJAZD = "pojazd"
@@ -35,6 +36,7 @@ _POL_ZMIANA = "zmiana"
 _POL_ULGA = "ulga"
 _POL_PROPORCJA = "proporcja"
 _POL_HARMONOGRAM = "harmonogram"
+_POL_TERMINY = "terminy"
 
 
 def _udzialy(dzis: date) -> tuple[tuple[int, str], ...]:
@@ -125,6 +127,8 @@ class PanelKorektVat(QGroupBox):
         self._harmonogram_faktura.setPlaceholderText("numer faktury zakupu")
         self._przycisk_harmonogram = QPushButton("Pokaż harmonogram K_44")
         self._przycisk_harmonogram.setObjectName("korekty_harmonogram_pokaz")
+        self._przycisk_terminy = QPushButton("Pokaż terminy VAT-26 pojazdów")
+        self._przycisk_terminy.setObjectName("korekty_terminy_pokaz")
 
         self._wynik = QLabel()
         self._wynik.setObjectName("korekty_wynik")
@@ -193,6 +197,10 @@ class PanelKorektVat(QGroupBox):
         uklad.addLayout(uklad_ulga)
         uklad.addLayout(uklad_proporcja)
         uklad.addLayout(uklad_harmonogram)
+        uklad_terminy = QHBoxLayout()
+        uklad_terminy.addWidget(self._przycisk_terminy)
+        uklad_terminy.addStretch()
+        uklad.addLayout(uklad_terminy)
         uklad.addWidget(self._wynik)
 
         self._przycisk_pojazd.clicked.connect(self._zapisz_pojazd)
@@ -200,8 +208,9 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_ulga.clicked.connect(self._zastosuj_ulge)
         self._przycisk_proporcja.clicked.connect(self._pokaz_proporcje)
         self._przycisk_harmonogram.clicked.connect(self._pokaz_harmonogram)
+        self._przycisk_terminy.clicked.connect(self._pokaz_terminy)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for pole in (_POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM):
+        for pole in (_POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
     # --- wysyłka: każdy przycisk wola adapter `klienci.polecenia` ---
@@ -265,6 +274,11 @@ class PanelKorektVat(QGroupBox):
             opis="Proporcja art. 90 za rok",
         )
 
+    def _pokaz_terminy(self) -> None:
+        # Terminy VAT-26 wpisanych pojazdów: odczyt, ta sama usługa co CLI `korekty-vat vat26` i strona.
+        self._przycisk_terminy.setEnabled(False)
+        self._kontekst.wyslij(self._watek, self._id(_POL_TERMINY), polecenia.terminy_vat26_pojazdow)
+
     def _pokaz_harmonogram(self) -> None:
         faktura = self._numer(self._harmonogram_faktura.text(), "Numer faktury zakupu")
         if faktura is None:
@@ -298,6 +312,12 @@ class PanelKorektVat(QGroupBox):
         elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
+        elif pole == _POL_TERMINY:
+            terminy = tuple(wynik)  # type: ignore[arg-type]
+            self._wynik.setText(
+                "\n".join(zdanie_terminu_vat26(termin) for termin in terminy)
+                or "Brak wpisanych pojazdów: nie ma terminów VAT-26."
+            )
         else:
             self._wynik.setText(f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {wynik}.")
 
@@ -317,6 +337,8 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_proporcja.setEnabled(True)
         elif pole == _POL_HARMONOGRAM:
             self._przycisk_harmonogram.setEnabled(True)
+        elif pole == _POL_TERMINY:
+            self._przycisk_terminy.setEnabled(True)
         else:
             self._przycisk_ulga.setEnabled(True)
 

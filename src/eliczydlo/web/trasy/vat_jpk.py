@@ -30,7 +30,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
-from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
+from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, zdanie_terminu_vat26
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -504,6 +504,23 @@ def korekty_harmonogram(request: Request, faktura_zakupu: str = "") -> Response:
             kontekst=kon.kontekst(f"strona: harmonogram K_44, faktura zakupu {faktura}"),
         )
     return _fragment_odczytu(request, f"Harmonogram K_44, faktura zakupu {faktura}", zdania)
+
+
+@router.get("/vat-jpk/korekty/terminy-vat26")
+def korekty_terminy_vat26(request: Request) -> Response:
+    """Terminy VAT-26 wpisanych pojazdów (art. 86a ust. 12). Ta sama usługa co CLI `korekty-vat vat26` i okno."""
+    with otworz(request, EKRAN) as kon:
+        terminy = polecenia.terminy_vat26_pojazdow(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: terminy VAT-26 pojazdów"),
+        )
+    zdania = tuple(zdanie_terminu_vat26(termin) for termin in terminy)
+    return _fragment_odczytu(
+        request,
+        "Terminy VAT-26 pojazdów",
+        zdania or ("Brak wpisanych pojazdów: nie ma terminów VAT-26.",),
+    )
 
 
 @router.post("/vat-jpk/korekty/pojazd")

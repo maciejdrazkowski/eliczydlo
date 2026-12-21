@@ -226,6 +226,11 @@ def wejscie_pojazdu(
         )
 
 
+def zdanie_terminu_vat26(termin: TerminVat26) -> str:
+    """Wiersz terminu VAT-26 do wydruku. Ta sama treść w wierszu poleceń, oknie i na stronie."""
+    return f"{termin.termin.isoformat()}  VAT-26 za zakup {termin.dowod} (faktura #{termin.faktura_zakupu_id})"
+
+
 def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     """Terminy VAT-26 dla wpisanych pojazdów: 25. dzień miesiąca po pierwszym wydatku,
     a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`)."""

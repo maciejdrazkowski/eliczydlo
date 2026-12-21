@@ -47,14 +47,12 @@ do przejrzenia — nie woła ponownie „Dopasuj automatycznie" tylko po to,
 
 ## Import wyciągów
 
-Import wyciągów (MT940/CSV, `uslugi.bank.importuj_*_i_eksportuj`) NIE
-wchodzi w ten ekran — to osobna zdolność (wczytanie NOWYCH danych), nie
-rozwiązanie problemu, który krok 2 zgłasza (`bank_nierozliczona_
-pozycja`, którego `rozwiazanie` mówi „bank dopasuj", nie „zaimportuj
-wyciąg"). Gotowe do użycia w usłudze; naturalny następny krok, gdyby
-ekran „Bank" miał trafić do nawigacji głównej (poza samym procesem
-rozliczenia); nie zbudowany tutaj, żeby nie rozdmuchać zakresu
-tego ekranu."""
+Wczytanie NOWYCH danych, a nie rozwiązanie pozycji z kroku 2 (`bank_nierozliczona_
+pozycja` mówi „bank dopasuj", nie „zaimportuj wyciąg"). Pasek nad tabelą
+nierozliczonych ma dwa przyciski: „Importuj wyciąg CSV…" (`polecenia.importuj_csv_wyciagu`,
+numer rachunku wpisuje człowiek) i „Importuj wyciąg MT940…" (`polecenia.importuj_mt940_wyciagu`,
+rachunek jest w nagłówku pliku). W trybie zdalnym plik idzie bajtami, a serwer zapisuje
+kopię oryginału tak jak strona."""
 
 from __future__ import annotations
 
@@ -124,6 +122,7 @@ _POL_REGULY = "bank_reguly"
 _POL_REGULA_DODAJ = "bank_regula_dodaj"
 _POL_REGULA_USUN = "bank_regula_usun"
 _POL_IMPORT_CSV = "bank_import_csv"
+_POL_IMPORT_MT940 = "bank_import_mt940"
 _POL_EKSPORT_WYCIAGOW = "bank_eksport_wyciagow"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
@@ -561,6 +560,8 @@ class EkranBank(QWidget):
         self._przycisk_domknij.setVisible(self._ksiegi_handlowe)
         self._przycisk_import_csv = QPushButton("Importuj wyciąg CSV…")
         self._przycisk_import_csv.clicked.connect(self._importuj_csv)
+        self._przycisk_import_mt940 = QPushButton("Importuj wyciąg MT940…")
+        self._przycisk_import_mt940.clicked.connect(self._importuj_mt940)
         self._etykieta_nierozliczone = QLabel()
         self._etykieta_nierozliczone.setWordWrap(True)
 
@@ -571,6 +572,7 @@ class EkranBank(QWidget):
         pasek_nierozliczone.addWidget(self._przycisk_dopasuj)
         pasek_nierozliczone.addWidget(self._przycisk_domknij)
         pasek_nierozliczone.addWidget(self._przycisk_import_csv)
+        pasek_nierozliczone.addWidget(self._przycisk_import_mt940)
         pasek_nierozliczone.addStretch()
         karta_nierozliczone.uklad.addLayout(pasek_nierozliczone)
 
@@ -770,6 +772,7 @@ class EkranBank(QWidget):
             _POL_REGULA_DODAJ,
             _POL_REGULA_USUN,
             _POL_IMPORT_CSV,
+            _POL_IMPORT_MT940,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -926,7 +929,7 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_REGULA_USUN:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu usunięta.")
-        elif id_polecenia == _POL_IMPORT_CSV:
+        elif id_polecenia in (_POL_IMPORT_CSV, _POL_IMPORT_MT940):
             self._ustaw_zajety(False)
             self._pokaz_wynik_importu(wynik)  # type: ignore[arg-type]
             self._pokaz()
@@ -1329,6 +1332,7 @@ class EkranBank(QWidget):
         self._przycisk_dopasuj.setEnabled(not zajety)
         self._przycisk_domknij.setEnabled(not zajety)
         self._przycisk_import_csv.setEnabled(not zajety)
+        self._przycisk_import_mt940.setEnabled(not zajety)
         self._przycisk_dodaj_regule.setEnabled(not zajety)
         if zajety:
             self._przycisk_rozstrzygnij.setEnabled(False)
@@ -1379,6 +1383,24 @@ class EkranBank(QWidget):
             Path(sciezka),
             rachunek_wlasny=dialog.rachunek(),
             opis=f"Import wyciągu CSV {Path(sciezka).name}.",
+        )
+
+    def _importuj_mt940(self) -> None:
+        """Wyciąg MT940 z dysku tego komputera: ta sama usługa co `bank import-mt940` i strona
+        (`polecenia.importuj_mt940_wyciagu`; zdalne okno wysyła plik bajtami). Rachunku nie pyta,
+        bo MT940 niesie go w nagłówku."""
+        sciezka, _ = QFileDialog.getOpenFileName(
+            self, "Wybierz wyciąg MT940", "", "Wyciąg MT940 (*.mt940 *.sta)"
+        )
+        if not sciezka:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IMPORT_MT940,
+            polecenia.importuj_mt940_wyciagu,
+            Path(sciezka),
+            opis=f"Import wyciągu MT940 {Path(sciezka).name}.",
         )
 
     def _pokaz_wynik_importu(self, wynik: WynikImportu) -> None:

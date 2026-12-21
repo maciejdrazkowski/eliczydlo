@@ -76,3 +76,55 @@ def test_okno_zapisuje_podstawe_zaliczek_przez_watek_z_cfg(
         ).fetchone(),
     )
     assert tuple(wiersz) == (2027, "120000.00", None)
+
+
+def test_okno_pokazuje_zapisany_kurs_i_brak_kursu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Odczyt kursu idzie przez wątek tą samą funkcją co CLI `maly-podatnik kurs pokaz`; brak wpisu to zdanie.
+    ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: pokazane.append(a[2]))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2027, True))
+    monkeypatch.setattr(
+        nbp,
+        "kurs_dnia",
+        lambda waluta, dzien, client=None: WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        ),
+    )
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KURS, timeout=5000):
+        ekran._potwierdz_kurs()
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KURS_ODCZYT, timeout=5000):
+        ekran._pokaz_kurs()
+    assert "Kurs euro na 2027 r.: 4.3770 zł (tabela 193/A/NBP/2026" in pokazane[-1]
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2028, True))
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KURS_ODCZYT, timeout=5000):
+        ekran._pokaz_kurs()
+    assert pokazane[-1] == "Nie ma potwierdzonego kursu euro za 2028 r."
+
+
+def test_okno_pokazuje_zapisana_podstawe_i_brak_podstawy(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: pokazane.append(a[2]))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2027, True))
+    odpowiedzi = iter([("120000,00", True), ("", True)])
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODSTAWA, timeout=5000):
+        ekran._zapisz_podstawe()
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODSTAWA_ODCZYT, timeout=5000):
+        ekran._pokaz_podstawe()
+    assert (
+        "Podstawa za 2027 r.: dochód z zeznania za 2026 r. 120000.00 zł, za 2025 r. brak wpisu." in pokazane[-1]
+    )
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2029, True))
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODSTAWA_ODCZYT, timeout=5000):
+        ekran._pokaz_podstawe()
+    assert pokazane[-1].startswith("Nie ma wpisanej podstawy za 2029 r.")

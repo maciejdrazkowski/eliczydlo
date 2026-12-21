@@ -5,6 +5,8 @@ Dialogi tylko zbierają tekst z formularza. Walidacja, zapis i księgowanie są 
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.uslugi.vat_rr import WierszRolnika, etykieta_rolnika
 
 
 class RolnikRRDialog(QDialog):
@@ -65,14 +68,15 @@ class RolnikRRDialog(QDialog):
 
 
 class WystawRRDialog(QDialog):
-    """Wystawienie faktury VAT RR poza KSeF: rolnik, dzień nabycia, produkt, ilość i cena netto."""
+    """Wystawienie faktury VAT RR poza KSeF: rolnik z listy, dzień nabycia, produkt, ilość i cena netto.
+    Bez rolników na liście OK jest wyłączone: program nie wybiera rolnika za użytkownika."""
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, rolnicy: Sequence[WierszRolnika], parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Wystaw fakturę VAT RR")
-        self._rolnik_id = QSpinBox()
-        self._rolnik_id.setMinimum(1)
-        self._rolnik_id.setMaximum(2_147_483_647)
+        self._rolnik = QComboBox()
+        for rolnik in rolnicy:
+            self._rolnik.addItem(etykieta_rolnika(rolnik), rolnik.id)
         self._data_nabycia = PoleDatyBezWartosciPoczatkowej()
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._produkt = QLineEdit()
@@ -82,7 +86,7 @@ class WystawRRDialog(QDialog):
         self._zwiazane = QCheckBox("Nabycie związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1)")
         self._zwiazane.setChecked(True)
         formularz = QFormLayout()
-        formularz.addRow("Rolnik (id z listy):", self._rolnik_id)
+        formularz.addRow("Rolnik:", self._rolnik)
         formularz.addRow("Dzień nabycia:", self._data_nabycia)
         formularz.addRow("Data wystawienia (najpóźniej 7. dnia):", self._data_wystawienia)
         formularz.addRow("Produkt rolny:", self._produkt)
@@ -93,7 +97,11 @@ class WystawRRDialog(QDialog):
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        self._ok.setEnabled(bool(rolnicy))
         uklad = QVBoxLayout(self)
+        if not rolnicy:
+            uklad.addWidget(QLabel("Brak rolników ryczałtowych. Najpierw dodaj rolnika przyciskiem „Rolnik VAT RR”."))
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
 
@@ -101,7 +109,7 @@ class WystawRRDialog(QDialog):
         """Argumenty `klienci.polecenia.wystaw_fakture_rr` bez kontekstu. Daty są
         obowiązkowe: brak wyboru to brak daty, a program jej nie zgaduje."""
         return {
-            "rolnik_id": self._rolnik_id.value(),
+            "rolnik_id": int(self._rolnik.currentData()),
             "data_nabycia": self._data_nabycia.wartosc,
             "data_wystawienia": self._data_wystawienia.wartosc,
             "produkt": self._produkt.text(),

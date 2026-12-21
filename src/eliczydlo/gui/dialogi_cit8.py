@@ -7,6 +7,7 @@ odmowę. Straty z lat ubiegłych (wpis i odliczenie) idą tymi samymi funkcjami 
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -19,7 +20,10 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QHeaderView,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
 )
 
@@ -27,6 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.pliki_zdalne import opis_pliku
+from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.cit8 import Cit8Wynik
 
@@ -38,6 +43,9 @@ _POL_ODCZYT = "cit8_odczyt"
 _POL_PLIK = "cit8_plik"
 _POL_STRATA = "cit8_strata"
 _POL_ODLICZENIE = "cit8_odliczenie"
+_POL_STRATY_ODCZYT = "cit8_straty_odczyt"
+
+_KOLUMNY_STRAT = ("Rok powstania", "Kwota", "Źródło", "Odliczenia")
 
 _ZDANIE_PUSTE = "Wybierz rok zeznania, potem pytanie i odpowiedź."
 
@@ -93,6 +101,12 @@ class PanelCit8(QGroupBox):
         )
         self._przycisk_odliczenie = QPushButton("Zapisz odliczenie za rok zeznania")
 
+        self._tabela_strat = QTableWidget(0, len(_KOLUMNY_STRAT))
+        self._tabela_strat.setHorizontalHeaderLabels(_KOLUMNY_STRAT)
+        self._tabela_strat.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        zastosuj_wyglad_tabeli(self._tabela_strat)
+        self._tabela_strat.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+
         self._komunikat = QLabel(_ZDANIE_PUSTE)
         self._odczyt = QPlainTextEdit()
         self._odczyt.setReadOnly(True)
@@ -134,6 +148,8 @@ class PanelCit8(QGroupBox):
         uklad.addLayout(uklad_przyciski)
         uklad.addLayout(uklad_strata)
         uklad.addLayout(uklad_odliczenie)
+        uklad.addWidget(QLabel("Straty z lat ubiegłych (art. 7 ust. 5):"))
+        uklad.addWidget(self._tabela_strat)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._odczyt)
         uklad.addWidget(self._wydruk)
@@ -144,7 +160,14 @@ class PanelCit8(QGroupBox):
         self._przycisk_strata.clicked.connect(self._zapisz_strate)
         self._przycisk_odliczenie.clicked.connect(self._zapisz_odliczenie)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for id_polecenia in (_POL_ODPOWIEDZ, _POL_ODCZYT, _POL_PLIK, _POL_STRATA, _POL_ODLICZENIE):
+        for id_polecenia in (
+            _POL_ODPOWIEDZ,
+            _POL_ODCZYT,
+            _POL_PLIK,
+            _POL_STRATA,
+            _POL_ODLICZENIE,
+            _POL_STRATY_ODCZYT,
+        ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
 
     def _rok_zeznania(self) -> int | None:
@@ -223,13 +246,31 @@ class PanelCit8(QGroupBox):
             opis=f"Odliczenie straty CIT z {rok_powstania} za {rok}",
         )
 
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802 (nazwa Qt)
+        # Straty czyta się przy każdym pokazaniu: panel powstaje przed wpięciem w okno (kontekst
+        # powłoki wiąże się dopiero z wpiętym ekranem), a odczyt jest lokalny i tani.
+        super().showEvent(zdarzenie)
+        self._odswiez_straty()
+
+    def _odswiez_straty(self) -> None:
+        """Straty z lat ubiegłych całej firmy: ta sama funkcja co CLI `cit cit8 straty` i strona."""
+        self._kontekst.wyslij(self._watek, _POL_STRATY_ODCZYT, polecenia.wiersze_strat_cit8)
+
+    def _wypelnij_straty(self, wiersze: Sequence[Sequence[str]]) -> None:
+        self._tabela_strat.setRowCount(len(wiersze))
+        for wiersz, strata in enumerate(wiersze):
+            for kolumna, tekst in enumerate(strata):
+                self._tabela_strat.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_ODPOWIEDZ, _POL_ODCZYT, _POL_PLIK, _POL_STRATA, _POL_ODLICZENIE):
+        if id_polecenia not in (_POL_ODPOWIEDZ, _POL_ODCZYT, _POL_PLIK, _POL_STRATA, _POL_ODLICZENIE, _POL_STRATY_ODCZYT):
             return
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._przycisk_plik.setEnabled(True)
-        if id_polecenia == _POL_ODPOWIEDZ:
+        if id_polecenia == _POL_STRATY_ODCZYT:
+            self._wypelnij_straty(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ODPOWIEDZ:
             self._komunikat.setText("Odpowiedź zapisana.")
         elif id_polecenia == _POL_ODCZYT:
             assert isinstance(wynik, dict)
@@ -239,8 +280,10 @@ class PanelCit8(QGroupBox):
             )
         elif id_polecenia == _POL_STRATA:
             self._komunikat.setText("Strata zapisana.")
+            self._odswiez_straty()
         elif id_polecenia == _POL_ODLICZENIE:
             self._komunikat.setText("Odliczenie straty zapisane.")
+            self._odswiez_straty()
         else:
             assert isinstance(wynik, Cit8Wynik)
             self._komunikat.setText("Plik zapisany i zwalidowany schematem XSD. Plik do urzędu wysyła właściciel sam.")
@@ -261,3 +304,4 @@ class PanelCit8(QGroupBox):
         self._kwota_straty.clear()
         self._kwota_odliczenia.clear()
         self._przycisk_plik.setEnabled(True)
+        self._odswiez_straty()

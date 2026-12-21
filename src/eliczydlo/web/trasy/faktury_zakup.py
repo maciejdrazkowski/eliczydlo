@@ -39,11 +39,13 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.vat_rr import etykieta_rolnika
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
     Ekran,
     Kolumna,
+    KontekstEkranu,
     dostepny,
     lata_do_wyboru,
     otworz,
@@ -62,7 +64,7 @@ from eliczydlo.web.komponenty import (
     w_miesiacu,
     zakladki_miesiecy,
 )
-from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem, odpowiedz_wyniku_pliku
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
@@ -220,6 +222,10 @@ def faktury_zakup(request: Request) -> Response:
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
             "propozycje_regul": [_wiersz_propozycji_reguly(p) for p in propozycje_regul],
             "token_regula": operacje.nowy_token(),
+            "rr_faktury": _rr_faktury(kon, rok) if kpir else [],
+            "rr_rolnicy": _rr_rolnicy(kon) if kpir else [],
+            "token_rr_rolnik": operacje.nowy_token(),
+            "token_rr_wystaw": operacje.nowy_token(),
             "tak_nie": _TAK_NIE,
             "odliczenia": ODLICZENIA,
         },
@@ -734,6 +740,56 @@ def zaksieguj(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaksieguj", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)
+
+
+def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
+    """Faktury VAT RR roku do tabeli; każdy wiersz ma swój token, bo PDF to osobna operacja."""
+    faktury = polecenia.lista_faktur_rr(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("strona: faktury VAT RR"), rok=rok
+    )
+    return [
+        {
+            "id": faktura.id,
+            "numer": faktura.numer,
+            "data_wystawienia": faktura.data_wystawienia,
+            "rolnik_nazwa": faktura.rolnik_nazwa,
+            "wartosc_netto": faktura.wartosc_netto,
+            "kwota_zwrotu": faktura.kwota_zwrotu,
+            "wartosc_brutto": faktura.wartosc_brutto,
+            "data_zaplaty": faktura.data_zaplaty,
+            "token_pdf": operacje.nowy_token(),
+        }
+        for faktura in faktury
+    ]
+
+
+def _rr_rolnicy(kon: KontekstEkranu) -> list[dict[str, Any]]:
+    """Rolnicy do wyboru w formularzu wystawienia: ta sama lista co okno."""
+    rolnicy = polecenia.lista_rolnikow_rr(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: rolnicy VAT RR"))
+    return [{"id": rolnik.id, "etykieta": etykieta_rolnika(rolnik)} for rolnik in rolnicy]
+
+
+@router.post("/faktury-zakup/rr/pdf")
+def rr_pdf(request: Request, token_operacji: str = Form(""), faktura_rr_id: str = Form("")) -> Response:
+    """Wydruk faktury VAT RR do `20_BIEZACE/<rok>/vat-rr/` i pobranie pliku. Ta sama usluga co CLI `rr pdf`."""
+    try:
+        numer_rr = int(faktura_rr_id)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Podaj numer faktury VAT RR.") from blad
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
+
+        def wykonaj() -> dict[str, str]:
+            sciezka = polecenia.pdf_faktury_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wydruk faktury VAT RR id {numer_rr}"),
+                faktura_rr_id=numer_rr,
+            )
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "rr_pdf", token_operacji, wykonaj)
+    return odpowiedz_wyniku_pliku(request, wynik, stan, "Wydruk faktury VAT RR", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/faktury-zakup/rr/rolnik")

@@ -11,6 +11,8 @@ Tor KPiR (spółka dostaje 404).
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
@@ -26,6 +28,7 @@ from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
 from eliczydlo.web.formaty import tekst
+from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
@@ -222,6 +225,55 @@ def historia(request: Request, profil_id: int) -> Response:
     return fragment_historii(request, wpisy, "Brak wpisów historii dla tego profilu.")
 
 
+@router.get(f"{EKRAN.sciezka}/kurs-odczyt")
+def kurs_odczyt(request: Request, rok: str = "") -> Response:
+    """Zapisany kurs euro za rok: czysty odczyt, ta sama funkcja co okno. Bez wpisu to zdanie, nie zero."""
+    try:
+        rok_podatkowy = _rok_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    with otworz(request, EKRAN) as kon:
+        kurs_roku = polecenia.kurs_malego_podatnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odczyt kursu euro za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+    if kurs_roku is None:
+        zdanie = f"Nie ma potwierdzonego kursu euro za {rok_podatkowy} r."
+    else:
+        zdanie = (
+            f"Kurs euro na {kurs_roku.rok} r.: {kurs_roku.kurs} zł (tabela {kurs_roku.tabela}, "
+            f"dzień kursu {kurs_roku.dzien_kursu.isoformat()})."
+        )
+    return _fragment_odczytu(request, "Kurs euro dla małego podatnika", zdanie)
+
+
+@router.get(f"{EKRAN.sciezka}/podstawa-odczyt")
+def podstawa_odczyt(request: Request, rok: str = "") -> Response:
+    """Wpisana podstawa zaliczek uproszczonych za rok: czysty odczyt, ta sama funkcja co okno."""
+    try:
+        rok_podatkowy = _rok_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    with otworz(request, EKRAN) as kon:
+        podstawa = polecenia.podstawa_zaliczek_uproszczonych(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odczyt podstawy zaliczek uproszczonych za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+    if podstawa is None:
+        zdanie = f"Nie ma wpisanej podstawy za {rok_podatkowy} r. Zaliczki uproszczone bez niej nie liczą się."
+    else:
+        zdanie = (
+            f"Podstawa za {podstawa.rok_podatkowy} r.: dochód z zeznania za {podstawa.rok_podatkowy - 1} r. "
+            f"{_kwota_albo_brak(podstawa.dochod_r1)}, za {podstawa.rok_podatkowy - 2} r. "
+            f"{_kwota_albo_brak(podstawa.dochod_r2)}."
+        )
+    return _fragment_odczytu(request, "Podstawa zaliczek uproszczonych", zdanie)
+
+
 @router.post(f"{EKRAN.sciezka}/dodaj")
 def dodaj(
     request: Request,
@@ -276,6 +328,20 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+    )
+
+
+def _kwota_albo_brak(kwota: Decimal | None) -> str:
+    """Dochód z zeznania w zdaniu odczytu: brak wpisu zostaje nazwany, a nie zamieniony na zero."""
+    return "brak wpisu" if kwota is None else f"{kwota} zł"
+
+
+def _fragment_odczytu(request: Request, tytul: str, zdanie: str) -> Response:
+    """Zdanie odczytu w fragmencie, którym strona pokazuje wyniki kartotek."""
+    return SZABLONY.TemplateResponse(
+        request,
+        "kartoteki/_wynik.html",
+        {"tytul": tytul, "linie": [zdanie], "blok": "", "blad": "", "powtorka": False, "odswiez": ""},
     )
 
 

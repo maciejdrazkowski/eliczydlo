@@ -131,6 +131,8 @@ MAPA: dict[str, Wpis] = {
     "ustaw_zwiazek_zakupu": Wpis("vat_jpk", "4"),
     "cofnij_zwiazek_zakupu": Wpis("vat_jpk", "4"),
     "odrzuc_propozycje_reguly": Wpis("faktury_zakup", "2"),
+    # Wydruk PDF faktury VAT RR: okno (Faktury zakupu) i strona wołają tę samą usługę co CLI `rr pdf`.
+    "pdf_faktury_rr": Wpis("faktury_zakup", "2"),
     "wyslij_fakture_email": Wpis("faktury_sprzedaz", "2"),
     "zbuduj_teke_ksiegowa": Wpis("dokumenty", "2"),
     "zadekretuj_fakture_zakupu": Wpis("faktury_zakup", "2"),
@@ -188,7 +190,8 @@ MAPA: dict[str, Wpis] = {
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
     "dopasuj_wyciag_i_eksportuj": Wpis("bank", "3"),
-    "importuj_mt940_i_eksportuj": Wpis("bank", "3"),
+    "importuj_mt940_wyciagu": Wpis("bank", "3"),
+    "importuj_mt940_z_bajtow": Wpis("bank", "3"),
     # CSV z dysku (wiersz poleceń i okno) i z bajtów (strona, okno zdalne): ta sama usługa.
     "importuj_csv_wyciagu": Wpis("bank", "3"),
     "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
@@ -421,6 +424,7 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     # heurystyka sięga dwóch poziomów w głąb, a zapis pliku jest na trzecim.
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
     "drukuj_ksiege": "zapis PDF w 20_BIEZACE przez `kpir_wydruk.zbuduj_pdf`; heurystyka nie widzi zapisu w bibliotece PDF",
+    "pdf_faktury_rr": "zapis PDF faktury VAT RR w 20_BIEZACE/<rok>/vat-rr przez bibliotekę PDF; heurystyka nie widzi zapisu",
 }
 
 #: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest

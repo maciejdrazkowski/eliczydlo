@@ -2251,6 +2251,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
     `uslugi.korekty_vat`, tę samą co okno i strona (reguła 4 AGENTS.md)."""
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
     from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -2305,11 +2306,13 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
             ):
                 print(zdanie)
         elif polecenie == "vat26":
-            terminy = polecenia.terminy_vat26_pojazdow(cfg, conn)
+            terminy = polecenia.terminy_vat26_pojazdow(
+                cfg, conn, kontekst=_kontekst(cfg, "korekty-vat: terminy VAT-26")
+            )
             if not terminy:
                 print("Brak wpisanych pojazdów: nie ma terminów VAT-26.")
             for t in terminy:
-                print(f"{t.termin.isoformat()}  VAT-26 za zakup {t.dowod} (faktura #{t.faktura_zakupu_id})")
+                print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
         else:
             print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, vat26.")
             return 2
@@ -8152,7 +8155,6 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.klienci import polecenia as klienci_polecenia
-    from eliczydlo.uslugi import bank as uslugi_bank
 
     sciezka_pliku = Path(args.plik)
     if not sciezka_pliku.is_file():
@@ -8169,9 +8171,7 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     )
     try:
         if args.bank_polecenie == "import-mt940":
-            wynik = uslugi_bank.importuj_mt940_i_eksportuj(
-                cfg, conn, sciezka_pliku, kontekst=kontekst
-            )
+            wynik = klienci_polecenia.importuj_mt940_wyciagu(cfg, conn, sciezka_pliku, kontekst=kontekst)
         else:
             wynik = klienci_polecenia.importuj_csv_wyciagu(
                 cfg,
@@ -11016,7 +11016,9 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     print(f"Zwrot {zaplata.zwrot_w_kpir} zł wpisany do KPiR w miesiącu wystawienia (wpis {zaplata.zwrot_kpir_wpis_id}).")
                 return 0
             if args.rr_polecenie == "lista":
-                wiersze = uslugi_vat_rr.lista(conn, args.rok)
+                wiersze = adaptery.lista_faktur_rr(
+                    cfg, conn, kontekst=_kontekst(cfg, "rr: lista faktur"), rok=args.rok
+                )
                 if not wiersze:
                     print("Brak faktur VAT RR.")
                     return 0
@@ -11035,7 +11037,12 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     )
                 return 0
             if args.rr_polecenie == "pdf":
-                sciezka = uslugi_vat_rr.pdf(cfg, conn, faktura_rr_id=args.id)
+                sciezka = adaptery.pdf_faktury_rr(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"rr: wydruk faktury {args.id}"),
+                    faktura_rr_id=args.id,
+                )
                 print(f"Zapisano wydruk: {sciezka}")
                 return 0
         finally:
@@ -11050,8 +11057,23 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
 def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 
+    if args.rr_rolnik_polecenie == "lista":
+        from eliczydlo.klienci import polecenia
+
+        cfg, conn = _otworz_baze(args)
+        try:
+            rolnicy = polecenia.lista_rolnikow_rr(cfg, conn, kontekst=_kontekst(cfg, "rr: lista rolników"))
+        finally:
+            conn.close()
+        if not rolnicy:
+            print("Brak rolników ryczałtowych: dodaj ich przez `rr rolnik dodaj`.")
+            return 0
+        for rolnik in rolnicy:
+            identyfikator = f"NIP {rolnik.nip}" if rolnik.nip else ("PESEL" if rolnik.pesel_podany else "bez NIP i PESEL")
+            print(f"{rolnik.id}\t{rolnik.nazwa}\t{identyfikator}")
+        return 0
     if args.rr_rolnik_polecenie != "dodaj":
-        print("BŁĄD: podaj podpolecenie: rr rolnik dodaj.")
+        print("BŁĄD: podaj podpolecenie: rr rolnik dodaj albo rr rolnik lista.")
         return 1
     try:
         data_oswiadczenia = date.fromisoformat(args.data_oswiadczenia)
@@ -19292,6 +19314,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="rolnik wskazał nabywcę w KSeF: faktura RR idzie wtedy wyłącznie przez KSeF",
     )
+    rr_rolnik_sub.add_parser("lista", help="rolnicy ryczałtowi z numerami do `rr wystaw --rolnik`")
     rr_wystaw = rr_sub.add_parser("wystaw", help="wystaw fakturę VAT RR poza KSeF (bez księgowania)")
     rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
     rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
@@ -20501,7 +20524,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         odmowa = _brama_ksiege_kpir(args)
         if odmowa is not None:
             return odmowa
-        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie == "dodaj":
+        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie in ("dodaj", "lista"):
             return _polecenie_rr(args)
         if args.rr_polecenie in ("wystaw", "zaplac", "lista", "pdf"):
             return _polecenie_rr(args)

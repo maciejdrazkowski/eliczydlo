@@ -14,7 +14,7 @@
   </form>
   {% endif %}
   <details class="sekcja" id="korekty-odczyt">
-    <summary>Proporcja art. 90 i harmonogram K_44 (odczyt)</summary>
+    <summary>Proporcja art. 90, harmonogram K_44 i terminy VAT-26 (odczyt)</summary>
     <form method="get" action="/vat-jpk/korekty/proporcja" hx-get="/vat-jpk/korekty/proporcja" hx-target="#wynik-korekty-proporcja">
       {{ pole("rok", "Rok proporcji", wartosc=rok, tryb="numeric", prefiks="korekty-proporcja-") }}
       <button type="submit">Pokaż proporcję</button>
@@ -25,6 +25,10 @@
       <button type="submit">Pokaż harmonogram K_44</button>
     </form>
     <div id="wynik-korekty-harmonogram" aria-live="polite"></div>
+    <form method="get" action="/vat-jpk/korekty/terminy-vat26" hx-get="/vat-jpk/korekty/terminy-vat26" hx-target="#wynik-korekty-terminy">
+      <button type="submit">Pokaż terminy VAT-26 pojazdów</button>
+    </form>
+    <div id="wynik-korekty-terminy" aria-live="polite"></div>
   </details>
   <details class="sekcja" id="korekty-pojazd">
     <summary>Pojazd z zakupu (art. 86a)</summary>

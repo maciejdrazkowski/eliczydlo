@@ -151,3 +151,66 @@ def test_zaplata_rr_z_niepoprawnym_numerem_to_400(klient, csrf_sesji, ustawienia
     )
     assert odpowiedz.status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+def _wystaw_rr_2027(klient, csrf_sesji, ustawienia) -> None:
+    """Rolnik i faktura RR/2027/0001 przez trasę wystawienia, tak jak w teście wyżej."""
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        polaczenie.execute(
+            "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
+            "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/wystaw",
+        data={
+            **_podstawa(csrf_sesji),
+            "rolnik_id": "1",
+            "data_nabycia": "2027-04-15",
+            "data_wystawienia": "2027-04-15",
+            "produkt": "Pszenica konsumpcyjna",
+            "jednostka": "t",
+            "ilosc": "10",
+            "cena": "1000,00",
+            "zwiazane_z_dostawa": "tak",
+        },
+    )
+    assert odpowiedz.status_code == 200
+
+
+@pokrywa_mutacje("pdf_faktury_rr")
+def test_pdf_faktury_rr_z_tabeli_zapisuje_plik_i_oddaje_go(klient, csrf_sesji, ustawienia):
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/pdf",
+        data={**_podstawa(csrf_sesji, TOKEN + "p"), "faktura_rr_id": "1"},
+    )
+
+    assert odpowiedz.status_code == 200
+    assert odpowiedz.headers["content-type"].startswith("application/pdf")
+    wydruk = (ustawienia.cfg.sciezka("biezace") / "2027" / "vat-rr" / "RR_2027_0001.pdf").read_bytes()
+    assert wydruk.startswith(b"%PDF")
+
+
+def test_pdf_faktury_rr_z_zlym_numerem_to_400(klient, csrf_sesji, ustawienia):
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/pdf",
+        data={**_podstawa(csrf_sesji, TOKEN + "q"), "faktura_rr_id": "nie-liczba"},
+    )
+
+    assert odpowiedz.status_code == 400
+
+
+def test_strona_zakupu_pokazuje_fakture_rr_i_rolnika_z_listy(klient, csrf_sesji, ustawienia):
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+
+    assert "RR/2027/0001" in tekst
+    assert 'name="faktura_rr_id" value="1"' in tekst
+    assert '<option value="1">1: Jan Kowalski</option>' in tekst

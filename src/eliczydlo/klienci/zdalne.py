@@ -97,6 +97,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dane_okresu_jpk",
         "pobierz_zakupy_przed_utrata",
         "terminy_vat26_pojazdow",
+        "lista_faktur_rr",
+        "lista_rolnikow_rr",
         "zdania_harmonogramu_vat",
         "zdania_proporcji_vat",
         "pobierz_informacje_vat_ue",
@@ -286,6 +288,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaplac_rate_decyzji",
     "dodaj_zakup_zagraniczny",
     "dodaj_rolnika_rr",
+    "pdf_faktury_rr",
     "wystaw_fakture_rr",
     "zaplac_fakture_rr",
     "odlicz_strate_cit8",
@@ -307,7 +310,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "generuj_jpk_st",
     "generuj_jpk_v7k",
     "generuj_jpk_v7m",
-    "importuj_mt940_i_eksportuj",
+    "importuj_mt940_z_bajtow",
     "korekta_vat_po_utracie",
     "odlicz_strate",
     "odnotuj_pit4r_z_bajtow",
@@ -579,6 +582,10 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Wyciąg CSV z dysku laptopa: plik idzie bajtami, zdalnie woła się zastępca z nazwą i zawartością.
     "importuj_csv_wyciagu": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "importuj_csv_wyciagu_z_bajtow"),),
+    ),
+    # Wyciąg MT940 z dysku laptopa: tak jak CSV, zdalnie woła się zastępca z nazwą i zawartością.
+    "importuj_mt940_wyciagu": OpisZapisu(
+        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "importuj_mt940_z_bajtow"),),
     ),
     "dodaj_umowe": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "dodaj_umowe_z_bajtow"),),

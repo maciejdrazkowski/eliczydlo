@@ -276,6 +276,8 @@ python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     istnieje jeden, syntetyczny (patrz sekcja o formacie CSV wyżej).
     To samo robi okno Bank („Importuj wyciąg CSV…”) i strona Bank („Wgraj wyciąg CSV”):
     wszystkie trzy wołają jedną usługę (`uslugi.bank.importuj_csv_i_eksportuj`).
+    Wyciąg MT940 ma ten sam układ: `bank import-mt940`, okno Bank („Importuj wyciąg MT940…”) i strona
+    Bank („Wgraj wyciąg MT940”) idą przez `uslugi.bank.importuj_mt940_i_eksportuj`.
 
 python -m eliczydlo bank rachunek ustaw-walute --id ID --waluta KOD
     Ustawia walutę rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje).

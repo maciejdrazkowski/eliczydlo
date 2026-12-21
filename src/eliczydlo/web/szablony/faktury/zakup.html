@@ -239,4 +239,96 @@
   </form>
   <div id="wynik-wewnetrzny" aria-live="polite"></div>
 </section>
+
+{% if tor_kpir %}
+<section id="faktury-rr" aria-labelledby="naglowek-rr">
+  <h2 id="naglowek-rr">Faktury VAT RR (rolnik ryczałtowy)</h2>
+  <p>Faktury wystawione poza KSeF (art. 116 ustawy o VAT) za rok {{ rok }}. Wydruk PDF zapisuje się w katalogu roku, tak samo jak polecenie rr pdf.</p>
+  {% if rr_faktury %}
+  <table>
+    <thead><tr><th>Numer</th><th>Wystawiona</th><th>Rolnik</th><th>Netto</th><th>Zwrot</th><th>Brutto</th><th>Zapłata</th><th></th></tr></thead>
+    <tbody>
+    {% for f in rr_faktury %}
+      <tr>
+        <td>{{ f.numer }}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
+        <td>{{ f.wartosc_netto }}</td><td>{{ f.kwota_zwrotu }}</td><td>{{ f.wartosc_brutto }}</td>
+        <td>{{ f.data_zaplaty or "nieopłacona" }}</td>
+        <td>
+          <form method="post" action="/faktury-zakup/rr/pdf">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="token_operacji" value="{{ f.token_pdf }}">
+            <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+            <button type="submit">Pobierz PDF</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="pusty-stan">Brak faktur VAT RR w tym roku.</p>
+  {% endif %}
+
+  <h3>Wystaw fakturę VAT RR</h3>
+  {% if rr_rolnicy %}
+  <form method="post" action="/faktury-zakup/rr/wystaw" hx-post="/faktury-zakup/rr/wystaw" hx-target="#wynik-rr-wystaw">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rr_wystaw }}">
+    <label for="rr_rolnik">Rolnik (z listy)</label>
+    <select id="rr_rolnik" name="rolnik_id" required>
+      <option value="" selected>wybierz rolnika</option>
+      {% for r in rr_rolnicy %}<option value="{{ r.id }}">{{ r.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="rr_nabycie">Dzień nabycia</label>
+    <input type="date" id="rr_nabycie" name="data_nabycia" required>
+    <label for="rr_wystawienie">Data wystawienia (najpóźniej 7. dnia)</label>
+    <input type="date" id="rr_wystawienie" name="data_wystawienia" required>
+    <label for="rr_produkt">Produkt rolny</label>
+    <input type="text" id="rr_produkt" name="produkt" required>
+    <label for="rr_jednostka">Jednostka miary</label>
+    <input type="text" id="rr_jednostka" name="jednostka" required>
+    <label for="rr_ilosc">Ilość</label>
+    <input type="text" id="rr_ilosc" name="ilosc" inputmode="decimal" required>
+    <label for="rr_cena">Cena jednostkowa netto (bez zwrotu)</label>
+    <input type="text" id="rr_cena" name="cena" inputmode="decimal" required>
+    <label for="rr_zwiazane">Nabycie związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1)</label>
+    <select id="rr_zwiazane" name="zwiazane_z_dostawa" required>
+      <option value="" selected>wybierz</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <button type="submit">Wystaw fakturę VAT RR</button>
+  </form>
+  {% else %}
+  <p class="przytlumiony">Brak rolników ryczałtowych. Najpierw dodaj rolnika poniżej.</p>
+  {% endif %}
+  <div id="wynik-rr-wystaw" aria-live="polite"></div>
+
+  <h3>Dodaj rolnika ryczałtowego</h3>
+  <form method="post" action="/faktury-zakup/rr/rolnik" hx-post="/faktury-zakup/rr/rolnik" hx-target="#wynik-rr-rolnik">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rr_rolnik }}">
+    <label for="rr_r_nazwa">Imię i nazwisko albo nazwa rolnika</label>
+    <input type="text" id="rr_r_nazwa" name="nazwa" required>
+    <label for="rr_r_adres">Adres zamieszkania rolnika</label>
+    <input type="text" id="rr_r_adres" name="adres" required>
+    <label for="rr_r_pesel">PESEL (11 cyfr, zamiast NIP)</label>
+    <input type="text" id="rr_r_pesel" name="pesel" inputmode="numeric">
+    <label for="rr_r_nip">NIP (10 cyfr, zamiast PESEL)</label>
+    <input type="text" id="rr_r_nip" name="nip" inputmode="numeric">
+    <label for="rr_r_rachunek">Numer NRB rolnika (26 cyfr, bez niego zwrot nie wchodzi do odliczenia)</label>
+    <input type="text" id="rr_r_rachunek" name="rachunek">
+    <label for="rr_r_oswiadczenie">Data oświadczenia rolnika (art. 116 ust. 3)</label>
+    <input type="date" id="rr_r_oswiadczenie" name="data_oswiadczenia" required>
+    <label for="rr_r_ksef">Rolnik wskazał nabywcę w KSeF</label>
+    <select id="rr_r_ksef" name="wskazany_w_ksef" required>
+      <option value="" selected>wybierz</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <button type="submit">Zapisz rolnika</button>
+  </form>
+  <div id="wynik-rr-rolnik" aria-live="polite"></div>
+</section>
+{% endif %}
 {% endblock %}
