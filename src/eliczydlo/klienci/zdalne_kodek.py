@@ -122,6 +122,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.jpk.dane:DaneOkresuJPK",
     "eliczydlo.jpk.dane:WierszSprzedazy",
     "eliczydlo.jpk.dane:WierszZakupu",
+    "eliczydlo.jpk.dane:ZaplataMpp",
     "eliczydlo.jpk.kr_pd:DaneKrPd",
     "eliczydlo.jpk.kr_pd:DekretKr",
     "eliczydlo.jpk.kr_pd:Podmiot",
