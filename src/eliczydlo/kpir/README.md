@@ -229,6 +229,9 @@ pkt 4 lit. a–c (`kategoria_samochodu`). Bez kategorii odpis miesięczny jest o
 (`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
 limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
 (225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
+Samochód wprowadzony do ewidencji przed 1.01.2026 ma w lit. c dotychczasowe 150 000 zł (art. 30 ustawy
+z 2.12.2021, Dz.U. 2021 poz. 2269): klucz wybiera `srodki_trwale.klucz_limitu_kategorii` po dacie
+przyjęcia z ewidencji, nie po miesiącu odpisu.
 
 Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
 

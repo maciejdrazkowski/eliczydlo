@@ -48,6 +48,17 @@ KATEGORIE_SAMOCHODU = {
     "c": rejestr_regul.SAMOCHOD_LIMIT_KAT_C,
 }
 
+
+def klucz_limitu_kategorii(kategoria: str, data_przyjecia: date) -> str:
+    """Klucz limitu z art. 23 ust. 1 pkt 4 dla kategorii i daty wprowadzenia samochodu do ewidencji.
+
+    Art. 30 ustawy z 2.12.2021 zostawia przepisy dotychczasowe dla pojazdów wprowadzonych przed
+    1.01.2026, więc lit. c ma tam 150 000 zł, a nie 100 000 zł. Limit idzie za datą wprowadzenia,
+    a nie za miesiącem odpisu, bo ta data o przepisie decyduje na cały czas amortyzacji."""
+    if kategoria == "c" and data_przyjecia < rejestr_regul.NOWE_LIMITY_SAMOCHODU_OD:
+        return rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026
+    return KATEGORIE_SAMOCHODU[kategoria]
+
 #: Grupy KŚT, dla których działają metody przyspieszone (art. 22k ust. 1 i 7): grupy 3–6 i 8
 #: oraz środki transportu (grupa 7), z wyłączeniem samochodów osobowych.
 _GRUPY_PRZYSPIESZONE = ("3", "4", "5", "6", "7", "8")
@@ -491,7 +502,9 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
                 kod="kpir.samochod_bez_kategorii",
             )
         return kwota
-    return koszt_samochodu(kwota, wartosc, KATEGORIE_SAMOCHODU[kategoria], na_dzien)
+    data_przyjecia = date.fromisoformat(srodek["data_przyjecia"])
+    klucz = klucz_limitu_kategorii(kategoria, data_przyjecia)
+    return koszt_samochodu(kwota, wartosc, klucz, na_dzien)
 
 
 # --- rozkłady odpisów (art. 22h, 22i, 22k) ---

@@ -120,6 +120,35 @@ def test_samochod_kategoria_c_ksiegowany_z_limitem(conn: sqlite3.Connection):
     assert Decimal(odpis["kwota"]) == Decimal("3333.33")
 
 
+@pytest.mark.parametrize(
+    ("data_przyjecia", "koszt_w_kpir"),
+    [
+        # Przyjęty przed 1.01.2026: lit. c ma dotychczasowe 150 000 zł (art. 30 ustawy z 2.12.2021).
+        # Odpis sierpniowy 200 000 × 20 % / 12 = 3 333,33 zł, udział 150 000 / 200 000 = 0,75,
+        # koszt 3 333,33 × 0,75 = 2 499,9975 → 2 500,00 zł.
+        (date(2025, 12, 31), Decimal("2500.00")),
+        # Przyjęty 1.01.2026: 100 000 zł, udział 0,5, koszt 3 333,33 × 0,5 = 1 666,665 → 1 666,67 zł.
+        (date(2026, 1, 1), Decimal("1666.67")),
+    ],
+)
+def test_limit_lit_c_zalezy_od_daty_przyjecia_do_ewidencji(
+    conn: sqlite3.Connection, data_przyjecia: date, koszt_w_kpir: Decimal
+):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Samochód",
+        "741",
+        data_przyjecia,
+        Decimal("200000"),
+        Decimal("0.20"),
+        kategoria_samochodu="c",
+    )
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == koszt_w_kpir
+
+
 def test_samochod_kategoria_tylko_dla_samochodu(conn: sqlite3.Connection):
     with pytest.raises(ValueError):
         srodki_trwale.przyjmij_srodek_trwaly(

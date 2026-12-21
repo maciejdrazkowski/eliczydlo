@@ -206,6 +206,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
 
+- Limit odpisu samochodu osobowego z lit. c (emisja od 50 g/km) zależy od daty wprowadzenia do ewidencji, nie od miesiąca odpisu: samochód wprowadzony przed 1.01.2026 ma dotychczasowe 150 000 zł (art. 30 ustawy z 2.12.2021, Dz.U. 2021 poz. 2269), a nie 100 000 zł. Dotyczy KPiR (PIT) i odpisu w księgach spółki (CIT). Przykład: spalinowy samochód 140 000 zł z emisją 120 g/km, przyjęty w 2025: odpis 28 000 zł rocznie idzie do kosztów w całości; dotychczas 20 000 zł i 8 000 zł nadwyżki (nkup). Leasing (pkt 47a PIT, pkt 49a CIT) nadal liczy lit. c z limitem 100 000 zł, bo program nie zna daty wprowadzenia samochodu przy opłacie leasingu.
+
 ### Zmieniono
 
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.
