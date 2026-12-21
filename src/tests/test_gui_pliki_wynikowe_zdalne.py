@@ -33,7 +33,9 @@ from eliczydlo.gui.screens import sprawozdanie as sprawozdanie_modul
 from eliczydlo.gui.screens import vat_jpk as vat_jpk_modul
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
+from eliczydlo.gui.screens import sme as sme_modul
 from eliczydlo.gui.screens.rozliczenie_roczne import EkranRozliczenieRoczne
+from eliczydlo.gui.screens.sme import EkranSme
 from eliczydlo.gui.screens.sprawozdanie import EkranSprawozdanie
 from eliczydlo.gui.screens.srodki_trwale import EkranSrodkiTrwale
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
@@ -385,3 +387,20 @@ def test_pdf_odswiezony_po_rozstrzygnieciu_proby_ma_przycisk_pobrania(qtbot, okn
         )
     )
     assert dialog._panel_pdf.isHidden()
+
+
+# --- Zwolnienie SME: informacja kwartalna --------------------------------------
+
+
+def test_informacja_kwartalna_sme_ma_przycisk_pobrania(qtbot, okno, otwarte):
+    """Informacja za I kwartał zapisana na serwerze: okno pokazuje nazwę pliku i daje go pobrać."""
+    tresc = "Informacja kwartalna SME za 1. kwartał 2026 r.\n".encode("utf-8")
+    plik = _plik_serwera(okno, "2026", "eksport", "sme-informacja-2026-kw1.txt", tresc=tresc)
+    ekran = _ekran(qtbot, EkranSme, okno, ze_stanem=False)
+    assert ekran._panel_plikow.isHidden()
+
+    ekran._wynik_gotowy(sme_modul._SME_INFORMACJA, plik)
+
+    assert "sme-informacja-2026-kw1.txt (na serwerze)" in ekran._etykieta_plik.text()
+    assert str(plik) not in ekran._etykieta_plik.text()
+    _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_plikow, plik, tresc)

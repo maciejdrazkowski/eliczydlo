@@ -119,13 +119,17 @@ def test_zapis_kursu_zapisuje_wiersz_i_nie_nadpisuje_roku(klient, konto, csrf_se
 
 
 @pokrywa_mutacje("wydruk_informacji_sme")
-def test_informacja_kwartalna_zapisuje_plik_w_eksporcie(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_informacja_kwartalna_pobiera_plik_z_eksportu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     odp = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN, rok="2026", kwartal="1")
-    assert odp.status_code == 200 and "Informacja kwartalna SME zapisana w pliku" in odp.text
+    assert odp.status_code == 200
+    assert odp.headers["content-disposition"].startswith("attachment")
+    assert "sme-informacja-2026-kw1.txt" in odp.headers["content-disposition"]
 
+    # Pobrana treść to dokładnie plik zapisany w katalogu eksportu, a nie ścieżka na serwerze.
     plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt"
-    tekst = plik.read_text(encoding="utf-8")
+    assert odp.content == plik.read_bytes()
+    tekst = odp.content.decode("utf-8")
     assert f"Numer identyfikacyjny EX: {NUMER_EX}" in tekst
     # Koniec kwietnia 2026 (czwartek) to ostatni dzień terminu za I kwartał (art. 113b ust. 14 pkt 1).
     assert "Termin złożenia: 30.04.2026" in tekst
@@ -134,7 +138,9 @@ def test_informacja_kwartalna_zapisuje_plik_w_eksporcie(klient, konto, csrf_sesj
 
 def test_informacja_bez_numeru_ex_odmawia_bez_pliku(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN + "i", rok="2026", kwartal="1")
-    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert odp.status_code == 400
+    assert "Brak numeru EX" in odp.text
+    assert "content-disposition" not in odp.headers
     assert "Brak numeru EX" in odp.text
     assert not (ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt").exists()
 

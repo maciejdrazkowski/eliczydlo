@@ -1,20 +1,24 @@
 """Zwolnienie SME (art. 113b ustawy o VAT) na stronie — odpowiednik `gui/screens/sme.py`.
 
 Odczyt: `polecenia.pobierz_zwolnienie_sme` i `polecenia.pobierz_stan_sme` (te same funkcje co CLI
-`sme pokaz` i okno). Zapisy: numer EX z państwami, kurs EBC roku i informacja kwartalna do pliku,
-każdy jako operacja z jednorazowym tokenem (`uruchom`), a odmowa usługi wraca komunikatem. Strona
-układa napisy z formularza, a kwoty formatuje `formaty`; nie liczy.
+`sme pokaz` i okno). Zapisy: numer EX z państwami i kurs EBC roku, każdy jako operacja z jednorazowym
+tokenem (`uruchom`), a odmowa usługi wraca komunikatem. Informacja kwartalna wraca jako plik do pobrania
+(`odpowiedz_wyniku_pliku`), ta sama treść co w katalogu eksportu. Strona układa napisy z formularza,
+a kwoty formatuje `formaty`; nie liczy.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import formaty, operacje
-from eliczydlo.web.akcje import Wynik, uruchom, uzupelnij, wybor_z
+from eliczydlo.web.akcje import uruchom, uzupelnij, wybor_z
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 
 router = APIRouter()
 EKRAN = Ekran(klucz="sme", sciezka="/sme")
@@ -141,24 +145,20 @@ def informacja_kwartalna(
     rok: str = Form(""),
     kwartal: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> Wynik:
-        rok_liczba = _rok(rok)
-        kwartal_wybrany = int(wybor_z(kwartal, (k for k, _ in KWARTALY), "kwartał"))
-        sciezka = polecenia.wydruk_informacji_sme(
-            kon.cfg,
-            kon.conn,
-            rok=rok_liczba,
-            kwartal=kwartal_wybrany,
-            kontekst=kon.kontekst(f"strona: informacja kwartalna SME {rok_liczba} kw{kwartal_wybrany}"),
-        )
-        return Wynik(linie=(f"Informacja kwartalna SME zapisana w pliku: {sciezka}",))
+    """Informacja kwartalna SME jako plik do pobrania: ta sama usługa co okno i `sme informacja`."""
+    with otworz(request, EKRAN) as kon:
 
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="sme_informacja",
-        tytul="Informacja kwartalna SME",
-        token=token_operacji,
-        wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
-    )
+        def wykonaj() -> dict[str, Any]:
+            rok_liczba = _rok(rok)
+            kwartal_wybrany = int(wybor_z(kwartal, (k for k, _ in KWARTALY), "kwartał"))
+            sciezka = polecenia.wydruk_informacji_sme(
+                kon.cfg,
+                kon.conn,
+                rok=rok_liczba,
+                kwartal=kwartal_wybrany,
+                kontekst=kon.kontekst(f"strona: informacja kwartalna SME {rok_liczba} kw{kwartal_wybrany}"),
+            )
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sme_informacja", token_operacji, wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, stan, "Informacja kwartalna SME", dozwolone_korzenie(kon.cfg))

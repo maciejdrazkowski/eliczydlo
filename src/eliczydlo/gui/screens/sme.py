@@ -29,6 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import sme as uslugi_sme
@@ -125,6 +126,8 @@ class EkranSme(QWidget):
         self._przycisk_informacja.clicked.connect(self._zapisz_informacje)
         self._etykieta_plik = QLabel("")
         self._etykieta_plik.setWordWrap(True)
+        # W trybie zdalnym plik leży na serwerze: panel pobiera go i otwiera, jak w innych ekranach.
+        self._panel_plikow = PanelPlikowSerwera(watek, self, nazwa_rodzaju="informacja kwartalna SME")
 
         karta_rok = Karta("Rok")
         karta_rok.dodaj(self._rok)
@@ -145,6 +148,7 @@ class EkranSme(QWidget):
         karta_informacja.dodaj(self._kwartal)
         karta_informacja.dodaj(self._przycisk_informacja)
         karta_informacja.dodaj(self._etykieta_plik)
+        karta_informacja.dodaj(self._panel_plikow)
 
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
@@ -182,6 +186,7 @@ class EkranSme(QWidget):
         self._etykieta_obrot.setText("")
         self._etykieta_przekroczenie.setText("")
         self._etykieta_plik.setText("")
+        self._panel_plikow.wyczysc()
         self._ustaw_zajety(False)
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -197,7 +202,8 @@ class EkranSme(QWidget):
             QMessageBox.information(self, "Kurs zapisany", f"Zapisano kurs euro EBC na rok {self._rok.value()}.")
             self.odswiez()
         elif id_polecenia == _SME_INFORMACJA:
-            self._etykieta_plik.setText(f"Zapisano w pliku: {wynik}")
+            self._etykieta_plik.setText(f"Zapisano w pliku: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}")
+            self._panel_plikow.ustaw_pliki([str(wynik)])
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
