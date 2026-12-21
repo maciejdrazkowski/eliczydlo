@@ -31,6 +31,7 @@ import pytest
 
 from eliczydlo.bledy import (
     KonfiguracjaError,
+    KpirError,
     OknoError,
     WynikNierozstrzygniety,
 )
@@ -574,9 +575,9 @@ def test_potwierdzenie_idzie_tylko_gdy_wywolujacy_poda_je_jawnie(st: Stanowisko)
     assert e.value.kod == KOD_BRAK_POTWIERDZENIA
     assert st.zadanie_wyslane()["potwierdzenie"] is False
 
-    # Z potwierdzeniem serwer doszedł do adaptera (zły miesiąc daje ValueError),
+    # Z potwierdzeniem serwer doszedł do adaptera (zły miesiąc daje KpirError),
     # a nie zatrzymał się na bramce potwierdzenia.
-    with pytest.raises(ValueError):
+    with pytest.raises(KpirError):
         klient.wykonaj(NIP_TESTOWY, "zamknij_miesiac", ("zly",), powod="t", wersja_kopii=wersja, potwierdzenie=True)
     assert st.zadanie_wyslane()["potwierdzenie"] is True
 
@@ -611,11 +612,11 @@ def test_rozjazd_wersji_to_odmowa_serwera_z_kodem(st: Stanowisko, monkeypatch: p
 
 
 def test_wyjatek_adaptera_z_rejestru_kodeka_wraca_jako_ta_sama_klasa(st: Stanowisko) -> None:
-    with pytest.raises(ValueError, match="invalid literal") as e:
+    with pytest.raises(KpirError, match="Miesiąc 'zly' nie ma postaci RRRR-MM") as e:
         st.klient().wykonaj(
             NIP_TESTOWY, "zamknij_miesiac", ("zly",), powod="t", wersja_kopii=st.znacznik(), potwierdzenie=True
         )
-    assert type(e.value) is ValueError
+    assert type(e.value) is KpirError
 
 
 def test_wyjatek_adaptera_spoza_rejestru_wraca_jako_odmowa_zdalna_z_typem_i_trescia(st: Stanowisko) -> None:
