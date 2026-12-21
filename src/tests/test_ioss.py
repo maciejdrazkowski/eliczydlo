@@ -355,7 +355,8 @@ def test_ioss_np_i_wchodzi_do_rejestru_vat_jako_k_11(cfg_i_baza):
     faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2027/1'").fetchone()[0]
     rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
     (k_11,) = conn.execute("SELECT k_11 FROM rejestr_vat_sprzedaz").fetchone()
-    assert Decimal(k_11) == Decimal("120.00")
+    # Rejestr VAT jest w złotych: 120 euro x kurs NBP 4,25 = 510,00 zł (art. 31a ust. 1 ustawy o VAT).
+    assert Decimal(k_11) == Decimal("510.00")
 
 
 # --- wiersz poleceń (CLI) ----------------------------------------------------------------------
