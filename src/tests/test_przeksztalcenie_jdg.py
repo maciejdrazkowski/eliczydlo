@@ -151,6 +151,28 @@ def test_spis_na_dzien_wpisu_liczy_wartosc_i_podatek_vat(tmp_path, conn: sqlite3
     assert wiersz[0] == "2027-07-01"
 
 
+def test_remanent_roczny_na_dzien_wpisu_odmawia_przed_zapisem(tmp_path, conn: sqlite3.Connection):
+    """Dzień wpisu przekształcenia to dzień spisu z natury z VAT (art. 14 ust. 5 ustawy o VAT). Remanent roczny
+    na ten dzień bez stawek nie może go zastąpić, więc odmawia przed zapisem."""
+    cfg = _cfg(tmp_path)
+    _remanent_poczatkowy(conn)
+    for miesiac in range(1, 7):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"2027-{miesiac:02d}")
+    _zapisz_wpis(cfg, conn)
+
+    with pytest.raises(ValueError, match="przeksztalcenie spis"):
+        uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            rok=2027,
+            data_spisu=WPIS,
+            wartosc=Decimal("4000"),
+            pozycje=[kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "remanent")],
+        )
+    assert not kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
+
+
 def test_kpir_po_dniu_przed_wpisem_nie_przyjmuje_wpisu(tmp_path, conn: sqlite3.Connection):
     cfg = _cfg(tmp_path)
     _zapisz_wpis(cfg, conn)

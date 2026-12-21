@@ -3530,13 +3530,14 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
 
     pozycje = []
     for wpis in wpisy:
-        czesci = wpis.split(":", 4)
-        if len(czesci) not in (4, 5):
+        czesci = wpis.split(":")
+        if len(czesci) != 4:
             raise ValueError(
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA[:STAWKA_VAT]' (nazwa nie może zawierać ':')."
+                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA' (nazwa nie może zawierać ':'). Stawkę VAT i zbiór "
+                "podaje się tylko w spisie z dnia zakończenia działalności (`dzialalnosc spis`)."
             )
-        nazwa, ilosc_str, jm, cena_str, *stawka = czesci
+        nazwa, ilosc_str, jm, cena_str = czesci
         try:
             ilosc = Decimal(ilosc_str)
             cena_jednostkowa = Decimal(cena_str)
@@ -3551,7 +3552,6 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
                 jm=jm,
                 cena_jednostkowa=cena_jednostkowa,
                 zbior="remanent",
-                stawka_vat=stawka[0] if stawka else None,
             )
         )
     return pozycje

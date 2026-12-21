@@ -257,7 +257,7 @@ def zapisz_spis_na_dzien(
         data_spisu=koniec,
         wartosc=wartosc,
         pozycje=list(pozycje),
-        dzien_zakonczenia=koniec,
+        ze_spisu_zakonczenia=True,
     )
     return WynikSpisu(
         remanent_id=wynik.remanent_id,

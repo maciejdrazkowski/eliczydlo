@@ -95,10 +95,11 @@ def zapisz_remanent_koncowy(
     *,
     pierwszy_rok_dzialalnosci: int | None = None,
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
-    dzien_zakonczenia: date | None = None,
+    dni_spisu_zakonczenia: frozenset[date] = frozenset(),
+    ze_spisu_zakonczenia: bool = False,
 ) -> int:
     """Zapisuje remanent końcowy roku podatkowego: na 31.12 albo, gdy działalność
-    zakończyła się w tym roku, na dzień zakończenia (`dzien_zakonczenia` z configu).
+    zakończyła się w tym roku, na dzień zakończenia.
     Podstawa spisu na dzień zakończenia: § 20 ust. 1 rozporządzenia DU/2025/1299, art. 24
     ust. 3a ustawy o PIT oraz art. 14 ust. 5 ustawy o VAT, więc każda pozycja takiego spisu ma zbiór, a składniki spisu VAT stawkę. Spis na
     31.12 stawki nie niesie. Zwraca id wiersza `remanent` (w odróżnieniu od
@@ -121,10 +122,21 @@ def zapisz_remanent_koncowy(
     `pozycje` (wymagane — patrz `kpir.model.zapisz_remanent_
     poczatkowy` dla pełnego wyjaśnienia): muszą sumować się do
     `wartosc`, którą i tylko którą dalej czyta `dochod_roczny`, pieczęć
-    roku i JPK_PKPiR P_2."""
-    # Dzień zakończenia sprawdzany pierwszy: gdy działalność kończy się 31.12, spis na ten dzień
-    # to spis zakończenia (ze stawką VAT), a nie zwykły spis roczny.
-    if dzien_zakonczenia is not None and data_spisu == dzien_zakonczenia and data_spisu.year == rok:
+    roku i JPK_PKPiR P_2.
+
+    `dni_spisu_zakonczenia` to dni, na które spis z natury idzie drogą spisu zakończenia albo
+    przekształcenia (koniec działalności z configu i wpis przekształcenia). Na taki dzień remanent
+    roczny jest odmową przed zapisem: tylko `ze_spisu_zakonczenia=True` (`dzialalnosc spis`,
+    `przeksztalcenie spis`) niesie stawki VAT składników spisu. Bez tego remanent roczny na ten dzień
+    zapisywałby spis bez podatku od spisu (art. 14 ust. 5 ustawy o VAT)."""
+    # Dzień spisu zakończenia sprawdzany pierwszy: na ten dzień obowiązuje tylko droga spisu z pozycjami.
+    if data_spisu in dni_spisu_zakonczenia and data_spisu.year == rok:
+        if not ze_spisu_zakonczenia:
+            raise ValueError(
+                f"Spis na dzień {data_spisu.isoformat()} (zakończenie albo przekształcenie działalności) "
+                "sporządza się przez `dzialalnosc spis` albo `przeksztalcenie spis`, a nie jako remanent "
+                "roczny: tylko ta droga niesie stawki VAT składników spisu (art. 14 ust. 5 ustawy o VAT)."
+            )
         if pozycje is None:
             raise ValueError(
                 "Spis z dnia zakończenia działalności wymaga pozycji, a każda ma zbiór (remanent, spis_vat "
