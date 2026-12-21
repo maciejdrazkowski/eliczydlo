@@ -15298,7 +15298,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_zmiana.add_argument("--faktura-zakup", type=int, required=True)
     kv_zmiana.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     kv_zmiana.add_argument("--prawo", choices=["pelne", "czesciowe", "brak"], required=True)
-    kv_zmiana.add_argument("--proporcja", default=None, metavar="0.5")
+    kv_zmiana.add_argument(
+        "--proporcja",
+        default=None,
+        metavar="PROCENT",
+        help="udział odliczenia w procentach, np. 50 albo 50%%; ułamek bez znaku %% (0,5) program odmawia",
+    )
     kv_zmiana.add_argument(
         "--rok-oddania",
         default=None,

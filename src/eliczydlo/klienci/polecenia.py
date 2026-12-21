@@ -95,7 +95,14 @@ from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoP
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, liczba_dziesietna, parsuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import (
+    formatuj_kwote,
+    formatuj_procent,
+    liczba_dziesietna,
+    parsuj_kwote,
+    parsuj_procent,
+    parsuj_proporcje_procent,
+)
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
@@ -3843,7 +3850,7 @@ def zmiana_przeznaczenia_vat(
             f"Data zmiany musi mieć postać RRRR-MM-DD, jest {data_zmiany_tekst!r}.",
             kod="korekty.data_zmiany_zla",
         ) from blad
-    proporcja = parsuj_procent(proporcja_tekst) if proporcja_tekst.strip() else None
+    proporcja = parsuj_proporcje_procent(proporcja_tekst) if proporcja_tekst.strip() else None
     rok_oddania: int | None = None
     if rok_oddania_tekst.strip():
         try:
