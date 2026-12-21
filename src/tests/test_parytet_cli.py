@@ -107,6 +107,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "dzień kursu VAT przed pobraniem kursu. CLI nie potrzebuje tej funkcji: zakup zagraniczny "
         "odmawia bez kursu VAT i podaje w komunikacie ten sam dzień, a `kurs nbp --data` przyjmuje go od użytkownika."
     ),
+    ("eliczydlo.uslugi.jpk", "zwrot_zapisany_v7k"): (
+        "odczyt zwrotu zapisanego w deklaracji JPK_V7K za okres (potwierdzenie wysyłki w oknie i na stronie: "
+        "wiersz P_54); tylko SELECT. CLI `jpk v7k generuj --zwrot` wypisuje P_54 z wyniku generacji, "
+        "który zapisuje ten sam zwrot do deklaracji."
+    ),
     ("eliczydlo.uslugi.place", "wiersze_pit11"): (
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
