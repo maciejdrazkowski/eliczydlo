@@ -225,7 +225,8 @@ def test_srodek_trwaly_powyzej_progu_zmniejsza_odpisy_i_obejmuje_nastepne(conn, 
     """Środek trwały powyżej progu: KPiR ma w kolumnach 12-15 zero, bo koszt idzie przez odpisy. Płatność
     24 600,00 zł poza MPP za fakturę 24 600,00 zł brutto to udział 100 %. Odpisy już zaliczone zmniejsza się
     o ten udział w miesiącu płatności, a z każdego następnego odpisu tej części nie zalicza się do kosztów
-    (art. 22p ust. 1 pkt 3 i ust. 3 pkt 1 PIT). Program odpisów nie liczy, więc nie podaje ich kwot."""
+    (art. 22p ust. 1 pkt 3 i ust. 3 pkt 1 PIT). Program księguje odpisy w pełnej kwocie, tej części sam nie wyłącza
+    i nie podaje ich kwot."""
     faktura = _zakup(conn, tmp_path, numer="FZ-SR", data="2026-12-20")
     _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
     pozycja = _platnosc(conn, data="2027-01-05")
@@ -237,6 +238,8 @@ def test_srodek_trwaly_powyzej_progu_zmniejsza_odpisy_i_obejmuje_nastepne(conn, 
     assert "odpis" in koszt[0].tytul
     assert "100,00 %" in koszt[0].zdanie
     assert "nie podaje ich kwot" in koszt[0].zdanie
+    assert "Program księguje odpisy w pełnej kwocie" in koszt[0].zdanie
+    assert "nie liczy odpisów" not in koszt[0].zdanie
     assert "Z każdego następnego odpisu tej części nie zaliczaj do kosztów" in koszt[0].zdanie
     assert "Korekta idzie" not in koszt[0].zdanie
     assert "art. 22p ust. 3 pkt 1" in koszt[0].zdanie

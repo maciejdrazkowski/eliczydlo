@@ -2604,8 +2604,8 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     "a program jej nie wylicza. "
                     f"Odpisy już zaliczone do kosztów zmniejsz o tę część w miesiącu "
                     f"{miesiac}, a gdy nie można, zwiększ przychody (art. 22p ust. 2 pkt 2 PIT, art. 15d ust. 2 pkt 2 CIT). "
-                    "Z każdego następnego odpisu tej części nie zaliczaj do kosztów. Program nie liczy odpisów, "
-                    "więc nie podaje ich kwot."
+                    "Z każdego następnego odpisu tej części nie zaliczaj do kosztów. Program księguje odpisy w pełnej kwocie, "
+                    "tej części sam nie wyłącza i nie podaje ich kwot."
                 )
                 naprawa_koszt = (
                     f"Zmniejsz odpisy już zaliczone o {udzial} części odpisu przypadającej na wartość z tej faktury "
