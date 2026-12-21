@@ -80,4 +80,4 @@ Wzory VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E wraz z zależnościami leżą
 w `core/schematy_xsd/` — źródło, daty pobrania i powody obecności opisuje
 README tamże. WNT (Grupa2) idzie z rejestru nabyć (`rejestr_vat/nabycie.py`),
 P_Nd zawsze 1 (program nie prowadzi trójstronnych nabyć). Poza zakresem modułu:
-call-off stock (Grupa4) — rejestru tych transakcji program nie prowadzi.
+call-off stock (Grupa4) — ten moduł nie prowadzi rejestru wysyłek. Pozycje grupy 4 (wysyłka z flagą 1, powrót z flagą 2) czyta `vat_ue.dane` z `rejestr_vat_call_off` i zdarzeń wysyłki.

@@ -39,6 +39,7 @@ from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.vat_ue.model import (
+    FLAGA_CO_POWROT,
     FLAGA_POSREDNIK,
     FLAGA_USLUGA,
     FLAGA_ZWYKLA,
@@ -151,6 +152,16 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         (okres,),
     ).fetchall():
         _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA), Decimal(1))
+
+    # Powrót towaru z magazynu call-off (art. 13l ust. 2) to osobna pozycja grupy 4 z P_Cd = 2 za miesiąc
+    # powrotu (art. 100 ust. 3 pkt 2): wysyłka zamknięta bez WDT nie zostawia po sobie pozycji wysyłki.
+    for kraj, nr_nabywcy in conn.execute(
+        "SELECT c.kraj, c.nr_vat_nabywcy FROM rejestr_vat_call_off_zdarzenie z "
+        "JOIN rejestr_vat_call_off c ON c.id = z.call_off_id "
+        "WHERE z.rodzaj = 'powrot' AND substr(z.data, 1, 7) = ? ORDER BY z.id",
+        (okres,),
+    ).fetchall():
+        _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT), Decimal(1))
 
     ostrzezenia: list[str] = []
     pozycje: dict[Klucz, int] = {}

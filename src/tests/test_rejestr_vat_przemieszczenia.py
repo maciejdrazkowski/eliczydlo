@@ -566,6 +566,24 @@ def test_wysylka_za_styczen_2027_jest_w_vat_ue_grupa4_bez_kwoty(cfg_i_baza):
     assert b"<P_Cd>1</P_Cd>" in xml
 
 
+def test_powrot_towaru_jest_w_vat_ue_grupa4_z_p_cd_2_w_miesiacu_powrotu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(conn)  # wysyłka 10.01.2027
+    uslugi_rejestr_vat.powrot_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15")
+
+    # Sierpień: powrót to pozycja grupy 4 z P_Cd = 2 (art. 100 ust. 3 pkt 2). Wysyłka zostaje w styczniu z P_Cd = 1.
+    assert vat_dane.zbierz(conn, "2027-08").pozycje == {("CO", "DE", "987654321", 2): 1}
+    assert vat_dane.zbierz(conn, "2027-01").pozycje == {("CO", "DE", "987654321", 1): 1}
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-08", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
+    assert b"<P_Cd>2</P_Cd>" in xml
+    assert b"<P_Cd>1</P_Cd>" not in xml
+    # Migracja 0290 pozwala zapisać flagę 2 przy grupie CO w tabeli informacji.
+    assert ("CO", 2) in conn.execute("SELECT grupa, flaga FROM vat_ue_informacja_pozycja").fetchall()
+
+
 def test_przejecie_w_terminie_zamyka_wysylke_i_blokuje_rozliczenie(cfg_i_baza):
     cfg, conn = cfg_i_baza
     id_wysylki = _wysylka(conn, data_wysylki="2027-02-01", data_wprowadzenia="2027-02-01")
