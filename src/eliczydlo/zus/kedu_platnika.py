@@ -43,8 +43,11 @@ Pola pomijane i dlaczego:
 
 * blok X i XI (deklaracja dochodu i forma opodatkowania) — dotyczą osoby
   opłacającej składki wyłącznie za siebie, a płatnik spółki takiej nie ma;
-* RCA III.D, III.E oraz pola budżetu i PFRON — program ich nie liczy,
+* RCA III.D oraz pola budżetu i PFRON — program ich nie liczy,
   a XSD ich nie wymaga (minOccurs=0);
+* RCA III.E (forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami, poradnik ZUS RCA)
+  jest wpisywane dla właściciela: skala p1–p4, liniowy p5–p8, ryczałt p12–p17 (układ jak w bloku XI DRA,
+  EWD 2.27, przychód narastająco w p13);
 * RCA III.F (roczne rozliczenie składki zdrowotnej) tylko u właściciela JDG z pracownikami
   w kwietniu: poradnik ZUS DRA, „w ZUS RCA (blok III.F), jeżeli opłacasz składki za inne osoby”.
   Dopłata z tego rozliczenia wchodzi do VI.02 i IX.02 (ten sam blok poradnika: „Wysokość dopłaty
@@ -74,17 +77,33 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.zus.kedu import (
     PLIK_XSD,
     PRZESTRZEN_NAZW,
-    TERMIN_PRZESYLANIA,
     WERSJA_SCHEMATU,
     DaneDraCz2,
     RocznaSkladkaWlasciciela,
     _kwota,
+    sprawdz_termin_przesylania,
     zapisz_blok_cz2,
     zapisz_blok_rocznego,
 )
 
 _ZERO = Decimal("0.00")
 _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+@dataclass(frozen=True)
+class ZdrowotnaWlascicielaRca:
+    """RCA III.E (t_ZDR) właściciela JDG z pracownikami: forma opodatkowania obowiązująca w miesiącu,
+    podstawa i składka na ubezpieczenie zdrowotne (poradnik ZUS RCA, III.E). Skala i liniowy niosą dochód
+    miesiąca poprzedzającego; ryczałt nie ma dochodu, niesie przychód narastająco w roku."""
+
+    #: 'skala', 'liniowy' albo 'ryczalt'.
+    forma: str
+    #: Dochód miesiąca poprzedzającego (skala p2, liniowy p6); None przy ryczałcie.
+    dochod: Decimal | None
+    podstawa: Decimal
+    skladka: Decimal
+    #: Przychód narastająco w roku do końca okresu (ryczałt p13); None przy skali i liniowym.
+    przychod: Decimal | None = None
+
 
 @dataclass(frozen=True)
 class OsobaRca:
@@ -127,6 +146,8 @@ class OsobaRca:
     wypadkowe_ub: Decimal = _ZERO
     #: III.F: roczne rozliczenie składki zdrowotnej. Tylko właściciel JDG w kwietniu; dla pozostałych None.
     roczna: RocznaSkladkaWlasciciela | None = None
+    #: III.E: forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami; None dla pracownika.
+    zdrowotna_e: ZdrowotnaWlascicielaRca | None = None
 
     def skladki_spoleczne(self) -> Decimal:
         """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
@@ -192,11 +213,20 @@ class DaneDraRca:
     producent: str
     symbol: str
     wersja: str
+    #: I.p1 (`TERMIN_DO_15` albo `TERMIN_DO_20`), wybierany z formy prawnej płatnika.
+    termin_przesylania: str
     #: DRA V.01: zasiłki chorobowe wypłacone przez płatnika za miesiąc należności (suma kwot ZUSRSA).
     zasilki_z_ubezpieczenia_chorobowego: Decimal
     #: DRA V.02: wynagrodzenie płatnika od tych zasiłków (`place.zasilki`); 0 bez zasiłków.
     wynagrodzenie_od_zasilkow: Decimal
     #: DRA V.03: zasiłki wypadkowe (314) wypłacone przez płatnika; 0 bez zasiłków wypadkowych.
+    #: VIII.03: składka na FEP za okres (suma z zatwierdzonych pozycji); wchodzi do IX.02. Zero bez pracowników z FEP.
+    fep: Decimal
+    #: VIII.01: liczba pracowników (osob), za których płatnik opłaca składkę na FEP.
+    liczba_pracownikow_fep: int
+    #: VIII.02: liczba stanowisk pracy w szczególnych warunkach albo o szczególnym charakterze (art. 46 ust. 4 pkt 6c
+    #: u.s.u.s.). Program jej nie zna: podaje ją człowiek przy budowie pliku, a przy pracownikach z FEP bez niej `buduj_xml` odmawia.
+    liczba_stanowisk_fep: int | None = None
     zasilki_wypadkowe: Decimal = Decimal("0")
     #: Nieobecności z zatwierdzonych list za okres; pusta krotka = brak ZUSRSA w pliku.
     nieobecnosci: tuple[NieobecnoscRsa, ...] = ()
@@ -230,22 +260,26 @@ def _kontrola_sum(root: etree._Element) -> None:
     vi_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p2")
     vi_07 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p7")
     vii_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VII/k:p3")
+    viii_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VIII/k:p3")
     ix_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")
     v_01 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p1")
     v_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p2")
     v_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p3")
     v_05 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p5")
     rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
-    # VI.02 = składka zdrowotna z III.C p4 plus dopłata z rocznego rozliczenia (III.F p19).
-    rca_zdr = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") + _suma_wezlow(
-        root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p19"
+    # VI.02 = składka zdrowotna z III.C p4 plus dopłata z rocznego rozliczenia: III.F p19 przy liniowym,
+    # p11 przy skali (w bloku jest jedna forma, więc jedna z tych pól).
+    rca_zdr = (
+        _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4")
+        + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p19")
+        + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p11")
     )
     if (
         rca_29 != iv_37
         or rca_zdr != vi_02
         or vi_07 != vi_02
         or v_05 != v_01 + v_02 + v_03
-        or ix_02 != iv_37 + vi_07 + vii_03 - v_05
+        or ix_02 != iv_37 + vi_07 + vii_03 + viii_03 - v_05
     ):
         raise NieprawidloweDaneError(
             f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł, "
@@ -272,7 +306,7 @@ def zdrowotna_do_przekazania(dane: DaneDraRca) -> Decimal:
 
 def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
     """Kwota należna z DRA płatnika, pole IX.02: składki społeczne (ubezpieczonego
-    i płatnika), zdrowotna i FP+FS+FGŚP, pomniejszone o V.05 (art. 46 ust. 2 u.s.u.s.).
+    i płatnika), zdrowotna, FP+FS+FGŚP i FEP, pomniejszone o V.05 (art. 46 ust. 2 u.s.u.s.).
     Ta sama suma, którą wpisuje `buduj_xml`, więc zaległość wpłaty i plik nie rozjadą się.
     Ujemny wynik to zasiłki większe niż składki: zwrot z ZUS (IX.01) nie jest obsługiwany, więc odmowa."""
     spoleczne = _suma(
@@ -286,15 +320,58 @@ def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
         for o in dane.osoby
     )
     zdrowotna = zdrowotna_do_przekazania(dane)
-    wynik = spoleczne + zdrowotna + dane.fp_fs + dane.fgsp - suma_v05(dane)
+    wynik = spoleczne + zdrowotna + dane.fp_fs + dane.fgsp + dane.fep - suma_v05(dane)
     if wynik < 0:
         raise NieprawidloweDaneError(
             f"Zasiłki wypłacone przez płatnika ({suma_v05(dane)} zł w V.05) przewyższają należne składki "
-            f"({spoleczne + zdrowotna + dane.fp_fs + dane.fgsp} zł). Zwrot z ZUS (IX.01) nie jest "
+            f"({spoleczne + zdrowotna + dane.fp_fs + dane.fgsp + dane.fep} zł). Zwrot z ZUS (IX.01) nie jest "
             "obsługiwany: plik nie powstał.",
             kod="zus.dra_rca_zasilki_nadwyzka",
         )
     return wynik
+
+
+def _zapisz_blok_e(blok_e: etree._Element, zdr: ZdrowotnaWlascicielaRca) -> None:
+    """Pola III.E (t_ZDR) w kolejności XSD. Skala: p1 (flaga), p2 dochód, p3 podstawa, p4 składka; liniowy: p5
+    (flaga), p6 dochód, p7 podstawa, p8 składka. Ryczałt, ten sam układ co blok XI DRA (EWD 2.27): p12 (flaga),
+    p13 przychód narastająco, p14 „false” (składka od przychodów bieżącego roku, nie poprzedniego), p16 podstawa,
+    p17 składka. Forma jest jedna, więc zapisuje się jedna grupa."""
+    przychod = zdr.przychod
+    if zdr.forma == "ryczalt":
+        if przychod is None or zdr.dochod is not None:
+            raise NieprawidloweDaneError(
+                "III.E ryczałtu niesie przychód narastająco i nie ma dochodu.", kod="zus.dra_kedu"
+            )
+        etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p12").text = "true"
+        etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p13").text = _kwota("III.E przychód", przychod)
+        etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p14").text = "false"
+        etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p16").text = _kwota("III.E podstawa", zdr.podstawa)
+        etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p17").text = _kwota("III.E składka", zdr.skladka)
+        return
+    dochod = zdr.dochod
+    if przychod is not None or dochod is None:
+        raise NieprawidloweDaneError(
+            f"III.E formy {zdr.forma!r} niesie dochód miesiąca poprzedzającego, a nie przychód.",
+            kod="zus.dra_kedu",
+        )
+    if zdr.forma == "skala":
+        pierwsze = 1
+    elif zdr.forma == "liniowy":
+        pierwsze = 5
+    else:
+        raise NieprawidloweDaneError(
+            f"Forma {zdr.forma!r} w III.E RCA nie jest obsługiwana.", kod="zus.dra_kedu"
+        )
+    etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p{pierwsze}").text = "true"
+    for nr, (nazwa, kwota) in enumerate(
+        (
+            ("dochod", dochod),
+            ("podstawa", zdr.podstawa),
+            ("składka", zdr.skladka),
+        ),
+        start=pierwsze + 1,
+    ):
+        etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p{nr}").text = _kwota(f"III.E {nazwa}", kwota)
 
 
 def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
@@ -320,6 +397,27 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             kod="zus.dra_rca_cz2_bez_rca",
         )
 
+    if (dane.fep > _ZERO) != (dane.liczba_pracownikow_fep > 0):
+        raise NieprawidloweDaneError(
+            "Składka FEP i liczba pracowników z FEP idą razem: albo jest składka bez osób, albo osoby bez składki.",
+            kod="zus.dra_rca_fep",
+        )
+    if dane.liczba_pracownikow_fep > 0 and dane.liczba_stanowisk_fep is None:
+        raise NieprawidloweDaneError(
+            f"Za wypłaty w {dane.okres} są pracownicy z FEP (VIII.01: {dane.liczba_pracownikow_fep}), a DRA wymaga "
+            "liczby stanowisk pracy w szczególnych warunkach albo o szczególnym charakterze (VIII.02, art. 46 ust. 4 "
+            "pkt 6c u.s.u.s.). Program jej nie zna i nie zgaduje: podaj ją w polu „Stanowiska FEP (VIII.02)” przy "
+            "DRA i RCA płatnika w oknie albo na stronie, a w wierszu poleceń `zus dra-rca-kedu --stanowiska-fep N`. "
+            "Plik nie powstał.",
+            kod="zus.dra_rca_stanowiska_fep",
+        )
+    if dane.liczba_pracownikow_fep == 0 and dane.liczba_stanowisk_fep is not None:
+        raise NieprawidloweDaneError(
+            "Liczba stanowisk FEP (VIII.02) jest podana, a w wypłatach nie ma pracowników z FEP. Podaj ją tylko przy "
+            "pracownikach z FEP; bez nich pole zostaje puste. Plik nie powstał.",
+            kod="zus.dra_rca_stanowiska_fep",
+        )
+    sprawdz_termin_przesylania(dane.termin_przesylania)
     ub_em = _suma(o.emerytalne_ub for o in dane.osoby)
     ub_re = _suma(o.rentowe_ub for o in dane.osoby)
     ub_ch = _suma(o.chorobowe_ub for o in dane.osoby)
@@ -367,7 +465,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
 
     dra = el(root, "ZUSDRA", id_dokumentu="1")
     blok_i = el(dra, "I")
-    el(blok_i, "p1", TERMIN_PRZESYLANIA)
+    el(blok_i, "p1", dane.termin_przesylania)
     identyfikator = el(blok_i, "p2")
     el(identyfikator, "p1", "01")
     el(identyfikator, "p2", dane.okres)
@@ -431,10 +529,12 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     el(blok_vii, "p2", _kwota("VII.02", dane.fgsp))
     el(blok_vii, "p3", _kwota("VII.03", fp_fgsp))
 
+    # VIII (poradnik ZUS DRA, VIII): p1 liczba pracowników z FEP, p2 liczba stanowisk w szczególnych warunkach,
+    # p3 suma składek (do IX.02). Stanowiska podaje człowiek (sprawdza to wyżej); bez pracowników z FEP p1 i p2 to zero.
     blok_viii = el(dra, "VIII")
-    el(blok_viii, "p1", "0")
-    el(blok_viii, "p2", "0")
-    el(blok_viii, "p3", _kwota("VIII.03", _ZERO))
+    el(blok_viii, "p1", str(dane.liczba_pracownikow_fep))
+    el(blok_viii, "p2", str(dane.liczba_stanowisk_fep or 0))
+    el(blok_viii, "p3", _kwota("VIII.03", dane.fep))
 
     blok_ix = el(dra, "IX")
     el(blok_ix, "p1", _kwota("IX.01", _ZERO))
@@ -494,6 +594,9 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             zdrowotna_osoby = el(blok, "C")
             el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
             el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
+
+            if osoba.zdrowotna_e is not None:
+                _zapisz_blok_e(el(blok, "E"), osoba.zdrowotna_e)
 
             if osoba.roczna is not None:
                 zapisz_blok_rocznego(el(blok, "F"), osoba.roczna, oznaczenie="III.F")

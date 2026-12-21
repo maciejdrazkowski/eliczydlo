@@ -7614,7 +7614,9 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, args.okres, dzis=date.today())
+        wynik = uslugi_zus.dra_rca_kedu_platnika(
+            cfg, conn, args.okres, dzis=date.today(), stanowiska_fep_tekst=args.stanowiska_fep or ""
+        )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -18110,6 +18112,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "list płac jako plik KEDU 5.7; program nie wysyła",
     )
     zus_dra_rca_kedu_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    zus_dra_rca_kedu_parser.add_argument(
+        "--stanowiska-fep",
+        metavar="N",
+        help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP",
+    )
     zus_dra_rca_zlozenie_parser = zus_sub.add_parser(
         "dra-rca-kedu-zlozenie",
         help="odnotowanie złożenia DRA płatnika z osobami zgłoszonymi i ujęcie wynagrodzenia "

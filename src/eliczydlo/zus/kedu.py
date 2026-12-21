@@ -61,9 +61,18 @@ PLIK_XSD = "kedu_5_7.xsd"
 PRZESTRZEN_NAZW = "http://www.zus.pl/2026/KEDU_5_7"
 #: EWD 2.27, Tabela 1: „Dla bieżącej wersji KEDU przyjmuje stałą wartość 1”.
 WERSJA_SCHEMATU = "1"
-#: Termin przesyłania deklaracji (I.p1, pole słownikowe). Wartość z
-#: wydruku wzorcowego e-Płatnika i z `DRA.xml` ZUS.
-TERMIN_PRZESYLANIA = "6"
+#: Termin przesyłania deklaracji (I.p1, pole słownikowe; poradnik ZUS DRA, sekcja I): 3 to do 15. dnia
+#: następnego miesiąca (płatnik z osobowością prawną, art. 47 ust. 1 pkt 3 u.s.u.s.), 6 to do 20. dnia
+#: (pozostali płatnicy, pkt 4). Kod wybiera wołający z formy prawnej podmiotu.
+TERMIN_DO_15 = "3"
+TERMIN_DO_20 = "6"
+
+
+def sprawdz_termin_przesylania(termin: str) -> None:
+    if termin not in (TERMIN_DO_15, TERMIN_DO_20):
+        raise NieprawidloweDaneError(
+            f"Termin przesyłania {termin!r} nie jest kodem I.p1 (3 albo 6).", kod="zus.dra_kedu"
+        )
 #: Kod 05 10 (składki standardowe). Przy zbiegu tytułów z działalności
 #: idzie tylko zdrowotna; bez zbiegu składki społeczne są pełne.
 KOD_UBEZPIECZENIA_ZDROWOTNE = "0510"
@@ -109,6 +118,8 @@ class RocznaSkladkaWlasciciela:
     suma_miesiecznych: Decimal
     #: p15: właściciel świadomie doliczył zbycie do podstawy (art. 81 ust. 2ze u.ś.o.z.).
     zbycie_wliczone: bool
+    #: Forma opodatkowania roku: 'skala' albo 'liniowy'. Blok XII (i III.F) ma osobne pola dla każdej formy.
+    forma: str
 
     @property
     def doplata(self) -> Decimal:
@@ -127,26 +138,49 @@ def zapisz_blok_rocznego(blok: etree._Element, roczna: RocznaSkladkaWlasciciela,
     """Pola bloku rocznego (p1–p29 typu `t_RRSR`) w kolejności XSD, do elementu `blok`: `III.F` w RCA
     albo `XII` w DRA. Wypełnia się tylko jedna para: dopłata (p19, p28) albo zwrot (p20, p29), bo
     poradnik ZUS DRA (przypis 18) każe podać wyłącznie jedną kwotę: „do dopłaty (p. 28) albo do zwrotu
-    (p. 29)”. Forma jedna, liniowy, więc łączna kwota równa kwocie z formy (p. 19 = p. 28, p. 20 = p. 29)."""
+    (p. 29)”. Forma jedna, więc łączna kwota równa kwocie z formy: skala (p. 11 = p. 28, p. 12 = p. 29), liniowy
+    (p. 19 = p. 28, p. 20 = p. 29)."""
     ns = PRZESTRZEN_NAZW
 
     def el(nazwa: str, tekst: str) -> None:
         etree.SubElement(blok, f"{{{ns}}}{nazwa}").text = tekst
 
     el("p1", str(roczna.rok))
-    el("p13", "true")
-    el("p14", _kwota(f"{oznaczenie} p14", roczna.dochod))
-    if roczna.zbycie_wliczone:
-        el("p15", "true")
-    el("p16", _kwota(f"{oznaczenie} p16", roczna.podstawa))
-    el("p17", _kwota(f"{oznaczenie} p17", roczna.skladka_roczna))
-    el("p18", _kwota(f"{oznaczenie} p18", roczna.suma_miesiecznych))
-    if roczna.doplata > 0:
-        el("p19", _kwota(f"{oznaczenie} p19", roczna.doplata))
-        el("p28", _kwota(f"{oznaczenie} p28", roczna.doplata))
-    if roczna.zwrot > 0:
-        el("p20", _kwota(f"{oznaczenie} p20", roczna.zwrot))
-        el("p29", _kwota(f"{oznaczenie} p29", roczna.zwrot))
+    if roczna.forma == "skala":
+        # Skala: p4 forma, p5 dochód, p6 zbycie, p8 podstawa, p9 składka, p10 suma miesięcznych,
+        # p11 dopłata (p. 09 – p. 10) albo p12 zwrot (p. 10 – p. 09). p7 (należny podatek) wypełnia się
+        # tylko przy obniżeniu składki do zaliczki (przypis 15 poradnika), więc zostaje puste.
+        el("p4", "true")
+        el("p5", _kwota(f"{oznaczenie} p5", roczna.dochod))
+        if roczna.zbycie_wliczone:
+            el("p6", "true")
+        el("p8", _kwota(f"{oznaczenie} p8", roczna.podstawa))
+        el("p9", _kwota(f"{oznaczenie} p9", roczna.skladka_roczna))
+        el("p10", _kwota(f"{oznaczenie} p10", roczna.suma_miesiecznych))
+        if roczna.doplata > 0:
+            el("p11", _kwota(f"{oznaczenie} p11", roczna.doplata))
+            el("p28", _kwota(f"{oznaczenie} p28", roczna.doplata))
+        if roczna.zwrot > 0:
+            el("p12", _kwota(f"{oznaczenie} p12", roczna.zwrot))
+            el("p29", _kwota(f"{oznaczenie} p29", roczna.zwrot))
+    elif roczna.forma == "liniowy":
+        el("p13", "true")
+        el("p14", _kwota(f"{oznaczenie} p14", roczna.dochod))
+        if roczna.zbycie_wliczone:
+            el("p15", "true")
+        el("p16", _kwota(f"{oznaczenie} p16", roczna.podstawa))
+        el("p17", _kwota(f"{oznaczenie} p17", roczna.skladka_roczna))
+        el("p18", _kwota(f"{oznaczenie} p18", roczna.suma_miesiecznych))
+        if roczna.doplata > 0:
+            el("p19", _kwota(f"{oznaczenie} p19", roczna.doplata))
+            el("p28", _kwota(f"{oznaczenie} p28", roczna.doplata))
+        if roczna.zwrot > 0:
+            el("p20", _kwota(f"{oznaczenie} p20", roczna.zwrot))
+            el("p29", _kwota(f"{oznaczenie} p29", roczna.zwrot))
+    else:
+        raise NieprawidloweDaneError(
+            f"Forma {roczna.forma!r} w rocznym rozliczeniu składki nie jest obsługiwana.", kod="zus.dra_kedu"
+        )
 
 
 @dataclass(frozen=True)
@@ -197,6 +231,8 @@ class DaneDRA:
     producent: str
     symbol: str
     wersja: str
+    #: I.p1 (`TERMIN_DO_15` albo `TERMIN_DO_20`), wybierany z formy prawnej podmiotu.
+    termin_przesylania: str
     #: Składki społeczne z działalności (kod 05 70); dla 05 10 i 05 40
     #: wszystkie zerowe. Kwoty NALEŻNE za `okres` — blok IV DRA to
     #: „zestawienie należnych składek”. Przedsiębiorca finansuje własne
@@ -392,6 +428,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     `dane.dra_cz2` jest podane, z blokiem ZUSDRA2 (DRA cz. II, numer 02) w tym samym pliku.
     Zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8). Deterministyczny: te same
     dane dają te same bajty."""
+    sprawdz_termin_przesylania(dane.termin_przesylania)
     if not 1 <= dane.numer <= 99:
         raise NieprawidloweDaneError(
             f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
@@ -506,7 +543,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     dra = el(root, "ZUSDRA", id_dokumentu="1")
 
     blok_i = el(dra, "I")
-    el(blok_i, "p1", TERMIN_PRZESYLANIA)
+    el(blok_i, "p1", dane.termin_przesylania)
     identyfikator = el(blok_i, "p2")
     el(identyfikator, "p1", f"{dane.numer:02d}")
     el(identyfikator, "p2", dane.okres)

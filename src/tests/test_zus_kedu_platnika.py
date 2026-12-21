@@ -55,6 +55,8 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
+from tests.test_uslugi_ryczalt import _dodaj
+from tests.test_zus_kedu import _wpis_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -222,6 +224,7 @@ def test_trzy_osoby_sumy_dra_i_rca_jak_policzone_recznie(tmp_path, conn, konteks
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "885.57"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "156.00"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "3815.67"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:I/k:p1") == "3"  # sp. z o.o.: do 15. dnia, art. 47 ust. 1 pkt 3
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "3"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p3") == "1.67"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p6") == NAZWA
@@ -520,6 +523,7 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p8") == "JAN"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p9") == "1975-03-15"
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:II/k:p6", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:I/k:p1") == "6"  # JDG: do 20. dnia, art. 47 ust. 1 pkt 4
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "4876.67"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "285.47"
@@ -560,6 +564,152 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
 
     # Te same dane dają te same bajty.
     assert uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).sha256 == wynik.sha256
+
+
+def test_jdg_z_pracownikiem_blok_iii_e_wlasciciela_a_pracownik_bez(tmp_path, conn, kontekst):
+    # Werdykt C087#2: RCA właściciela JDG z pracownikami niesie III.E (forma, dochód, podstawa, składka), a blok
+    # pracownika go nie ma. Dochód bez wpisów KPiR to 0 − 1788,29 zł, więc podstawa to minimum 4806,00 zł, a składka
+    # to 9 % tej płacy minimalnej: 432,54 zł (art. 79a ust. 1 pkt 1 u.ś.o.z. przy liniowym). Kwotę od księgi
+    # sprawdzają testy `test_iii_e_*_z_ksiegi_*` poniżej.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    xml = etree.fromstring(uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p5") == "true"
+    assert wlasciciel.xpath("k:E/k:p1", namespaces=NS) == []
+    assert _pole(wlasciciel, "k:E/k:p6") is not None  # dochód miesiąca poprzedzającego
+    assert _pole(wlasciciel, "k:E/k:p7") == _pole(wlasciciel, "k:C/k:p1") == "4806.00"
+    assert _pole(wlasciciel, "k:E/k:p8") == _pole(wlasciciel, "k:C/k:p4") == "432.54"
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert anna.xpath("k:E", namespaces=NS) == []
+
+
+def _profil_skala(conn: sqlite3.Connection) -> None:
+    """Profil skali od 1.01.2025, jak `_profil_liniowy`: składka właściciela idzie stawką 9 %."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+
+
+def _profil_ryczalt(conn: sqlite3.Connection) -> None:
+    """Profil ryczałtu od 1.01.2025, jak `_profil_liniowy`; przychody wpisuje `_dodaj` (ewidencja ryczałtu)."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+
+
+def _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, przychod_listopad: str) -> Konfiguracja:
+    """JDG z pracownicą Anną (6000 zł, zatwierdzona lista) i przychodem KPiR za listopad 2026. Dochód właściciela
+    za grudzień to `przychod_listopad` − 0 − 1788,29 (składki społeczne z kartoteki, jak w `_wlasciciel_jdg`)."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    _wpis_kpir(conn, "2026-11", przychod_listopad, "0.00")
+    return cfg
+
+
+def test_iii_e_liniowy_z_ksiegi_dochod_10000_daje_skladke_490(tmp_path, conn, kontekst):
+    # Ręcznie: przychód listopada 11 788,29 zł, koszty 0, składki społeczne właściciela 1 788,29 zł, więc dochód
+    # 10 000,00 zł. Liniowy: 4,9 % × 10 000,00 = 490,00 zł (art. 79a ust. 1 u.ś.o.z.), powyżej minimum 432,54 zł.
+    # III.E p6 = p7 = 10 000,00, p8 = 490,00 = III.C p4. VI.07 = 490,00 + 465,97; IX.02 = 3686,69 + 955,97 + 291,47 = 4934,13 zł.
+    _profil_liniowy(conn)
+    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "11788.29")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    xml = etree.fromstring(wynik.xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p5") == "true"
+    assert _pole(wlasciciel, "k:E/k:p6") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p7") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p8") == "490.00"
+    assert _pole(wlasciciel, "k:C/k:p4") == "490.00"
+    assert wynik.do_zaplaty == Decimal("4934.13")
+
+
+def test_iii_e_skala_z_ksiegi_dochod_10000_daje_skladke_900(tmp_path, conn, kontekst):
+    # Ten sam dochod 10 000,00 zł na skali: 9 % × 10 000,00 = 900,00 zł (art. 79 ust. 1 u.ś.o.z.). III.E p2 dochód,
+    # p3 podstawa, p4 składka; VI.07 = 900,00 + 465,97; IX.02 = 3686,69 + 1365,97 + 291,47 = 5344,13 zł.
+    _profil_skala(conn)
+    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "11788.29")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    xml = etree.fromstring(wynik.xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p1") == "true"
+    assert _pole(wlasciciel, "k:E/k:p2") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p3") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p4") == "900.00"
+    assert wlasciciel.xpath("k:E/k:p5", namespaces=NS) == []
+    assert _pole(wlasciciel, "k:C/k:p4") == "900.00"
+    assert wynik.do_zaplaty == Decimal("5344.13")
+
+
+def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path, conn, kontekst):
+    # Werdykt G-F03-1 (krytyczna): właściciel na ryczałcie z pracownicą dostawał odmowę bez pliku. Ręcznie:
+    # przychód 10 000,00 zł w ewidencji (marzec 2026, punkt 2b) to próg niski: podstawa 60 % przeciętnego wynagrodzenia
+    # 9 228,64 zł = 5 537,18 zł (jak w test_zus_dra_ryczalt), składka 9 % = 498,35 zł. III.E: p12 true, p13 przychód
+    # 10 000,00, p14 false, p16 podstawa 5 537,18, p17 składka 498,35. VI.07 = 498,35 + 465,97; IX.02 = 3686,69 + 964,32 + 291,47.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _profil_ryczalt(conn)
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    xml = etree.fromstring(wynik.xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p12") == "true"
+    assert _pole(wlasciciel, "k:E/k:p13") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p14") == "false"
+    assert _pole(wlasciciel, "k:E/k:p16") == "5537.18"
+    assert _pole(wlasciciel, "k:E/k:p17") == "498.35"
+    assert _pole(wlasciciel, "k:C/k:p4") == "498.35"
+    for pole in ("p1", "p2", "p3", "p5", "p6", "p7", "p8"):
+        assert wlasciciel.xpath(f"k:E/k:{pole}", namespaces=NS) == []
+    assert wynik.do_zaplaty == Decimal("4942.48")
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("4942.48")
+
+
+def test_cli_stanowiska_fep_zly_format_odmawia_przed_listami(tmp_path, capsys):
+    # `--stanowiska-fep` idzie do tej samej usługi co okno i strona: zły zapis odmawia, zanim program sięgnie po listy.
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa spółka VIII",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+
+    kod = main(
+        ["--config", str(wynik.plik_config), "zus", "dra-rca-kedu", "--okres", "2026-12", "--stanowiska-fep", "1,5"]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD: Liczba stanowisk FEP (VIII.02) to liczba całkowita od 1 w górę" in wyjscie
+    assert "Plik DRA płatnika NIE powstał." in wyjscie
 
 
 def test_jdg_stara_dra_wlasciciela_odmawia_przy_osobach(tmp_path, conn, kontekst):
@@ -1320,6 +1470,9 @@ def test_v05_obejmuje_zasilki_wypadkowe_v03():
         producent="Test",
         symbol="TEST",
         wersja="0",
+        termin_przesylania="6",
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
         zasilki_z_ubezpieczenia_chorobowego=Decimal("345.16"),
         wynagrodzenie_od_zasilkow=Decimal("0.00"),
         zasilki_wypadkowe=Decimal("431.45"),
@@ -1343,6 +1496,9 @@ def test_zasilki_wieksze_niz_skladki_odmawiaja_bez_zwrotu_z_zus():
         producent="Test",
         symbol="TEST",
         wersja="0",
+        termin_przesylania="6",
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
         zasilki_z_ubezpieczenia_chorobowego=Decimal("100.00"),
         wynagrodzenie_od_zasilkow=Decimal("0.10"),
     )
@@ -1393,6 +1549,9 @@ def _dane_jdg_kwiecien(roczna: kedu_platnika.RocznaSkladkaWlasciciela | None) ->
         producent="Test",
         symbol="TEST",
         wersja="0",
+        termin_przesylania="6",
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
         zasilki_z_ubezpieczenia_chorobowego=Decimal("0.00"),
         wynagrodzenie_od_zasilkow=Decimal("0.00"),
     )
@@ -1409,6 +1568,7 @@ def test_kwiecien_jdg_iii_f_przechodzi_xsd_i_sumy_policzone_recznie():
         skladka_roczna=Decimal("2940.00"),
         suma_miesiecznych=Decimal("2000.00"),
         zbycie_wliczone=False,
+        forma="liniowy",
     )
     dane = _dane_jdg_kwiecien(roczna)
     xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
@@ -1433,6 +1593,37 @@ def test_kwiecien_jdg_iii_f_przechodzi_xsd_i_sumy_policzone_recznie():
     assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") == "432.54"  # składka za miesiąc, bez dopłaty
 
 
+def test_skala_kwiecien_iii_f_z_doplata_skali_i_vi_02_powiekszony():
+    # Forma skali (werdykt C086#1): roczna podstawa 120 000,00, składka 9 % = 10 800,00, suma miesięcznych
+    # 10 000,00, dopłata 800,00. III.F: p4 forma skali, p5 dochód, p8 podstawa, p9 składka, p10 suma, p11 dopłata,
+    # p28 łączna dopłata; bez p13 (pole liniowego). VI.02 = 432,54 + 800,00 = 1232,54;
+    # IX.02 = 1788,29 + 1232,54 + 138,47 = 3159,30.
+    roczna = kedu_platnika.RocznaSkladkaWlasciciela(
+        rok=2025,
+        dochod=Decimal("120000.00"),
+        podstawa=Decimal("120000.00"),
+        skladka_roczna=Decimal("10800.00"),
+        suma_miesiecznych=Decimal("10000.00"),
+        zbycie_wliczone=False,
+        forma="skala",
+    )
+    dane = _dane_jdg_kwiecien(roczna)
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p4") == "true"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p5") == "120000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p8") == "120000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p9") == "10800.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p10") == "10000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p11") == "800.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p28") == "800.00"
+    for pole in ("p13", "p14", "p17", "p18", "p19", "p20", "p29"):
+        assert xml.xpath(f"/k:KEDU/k:ZUSRCA/k:III/k:F/k:{pole}", namespaces=NS) == [], pole
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") == "432.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "1232.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "3159.30"
+
+
 def test_zwrot_rocznego_rozliczenia_idzie_do_iii_f_p20_p29():
     # Suma miesięcznych 5190,00 > składka roczna 2940,00: nadpłata 2250,00 w bloku III.F (p20, p29), bez p19 i p28.
     # Poradnik ZUS DRA (przypis 18): jedna kwota, do zwrotu (p. 29). Przypis 8: ZUS zalicza nadpłatę z urzędu, więc
@@ -1444,6 +1635,7 @@ def test_zwrot_rocznego_rozliczenia_idzie_do_iii_f_p20_p29():
         skladka_roczna=Decimal("2940.00"),
         suma_miesiecznych=Decimal("5190.00"),
         zbycie_wliczone=False,
+        forma="liniowy",
     )
     dane = _dane_jdg_kwiecien(roczna)
     xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
@@ -1561,6 +1753,7 @@ def _rozliczenie_2025_doplata() -> skladka_roczna.RozliczenieRoczneSkladki:
         miesiecy_podlegania_w_roku_skladkowym=12,
         skladka_roczna_wariant_zus=Decimal("3779.46"),
         wersja_regul="test",
+        forma_roku="liniowy",
     )
 
 

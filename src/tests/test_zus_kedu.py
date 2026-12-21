@@ -291,6 +291,7 @@ def test_xii_doplata_wchodzi_do_vi_i_ix_a_wykazana_jest_w_xii():
         skladka_roczna=Decimal("2940.00"),
         suma_miesiecznych=Decimal("2000.00"),
         zbycie_wliczone=False,
+        forma="liniowy",
     )
     xml = etree.fromstring(
         kedu.buduj_xml(_dane_dra(okres="2026-04", roczna=roczna), katalog_xsd=XSD_DIR)
@@ -708,9 +709,43 @@ def _dane_dra(**zmiany) -> kedu.DaneDRA:
         producent="p",
         symbol="s",
         wersja="1",
+        termin_przesylania="6",
     )
     pola.update(zmiany)
     return kedu.DaneDRA(**pola)
+
+
+def test_skala_kwiecien_xii_z_doplata_skali_w_dra_wlasciciela():
+    # Werdykt C086#1: skala, roczna podstawa 120 000,00, składka 9 % = 10 800,00, suma miesięcznych 10 000,00,
+    # dopłata 800,00. XII: p4 forma skali, p5 dochód, p8 podstawa, p9 składka, p10 suma, p11 dopłata, p28 łączna
+    # dopłata; bez p13 (pole liniowego). VI.02 = 432,54 + 800,00 = 1232,54, a IX.02 równa VI.07.
+    roczna = RocznaSkladkaWlasciciela(
+        rok=2025,
+        dochod=Decimal("120000.00"),
+        podstawa=Decimal("120000.00"),
+        skladka_roczna=Decimal("10800.00"),
+        suma_miesiecznych=Decimal("10000.00"),
+        zbycie_wliczone=False,
+        forma="skala",
+    )
+    xml = etree.fromstring(
+        kedu.buduj_xml(
+            _dane_dra(okres="2026-04", roczna=roczna, forma="skala", dochod_podstawy=Decimal("4806.00")),
+            katalog_xsd=XSD_DIR,
+        )
+    )
+
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p4") == "true"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p5") == "120000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p8") == "120000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p9") == "10800.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p10") == "10000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p11") == "800.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p28") == "800.00"
+    for pole in ("p13", "p14", "p16", "p17", "p18", "p19", "p20", "p29"):
+        assert xml.xpath(f"/k:KEDU/k:ZUSDRA/k:XII/k:{pole}", namespaces=NS) == [], pole
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "1232.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "1232.54"
 
 
 def test_niezgodny_z_xsd_odmowa():

@@ -12,7 +12,7 @@ import hashlib
 import os
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -114,6 +114,14 @@ def regula_dra_terminu(cfg: Konfiguracja) -> tuple[str, str]:
     if cfg.forma_prawna == "sp_zoo":
         return terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ
     return terminarz_model.REGULA_DRA
+
+
+def termin_przesylania(cfg: Konfiguracja) -> str:
+    """I.p1 DRA: 3 (do 15. dnia) dla płatnika z osobowością prawną, 6 (do 20. dnia) dla pozostałych.
+    Ta sama reguła co `regula_dra_terminu`, bo dzień terminu i kod I.p1 to jedna informacja."""
+    if regula_dra_terminu(cfg) == terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ:
+        return kedu.TERMIN_DO_15
+    return kedu.TERMIN_DO_20
 
 
 def termin_dra(cfg: Konfiguracja, okres: str) -> date:
@@ -546,6 +554,7 @@ def _zbuduj_dra(
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
+        termin_przesylania=termin_przesylania(cfg),
         roczna=roczna,
         przychod_roku=przychod_roku,
         numer=numer,
@@ -786,9 +795,13 @@ class PlikDraRcaKedu:
     zdrowotna: Decimal
     #: VII.03: FP i FS łącznie z FGŚP.
     fp_fs_fgsp: Decimal
-    #: Składka na FEP z zatwierdzonych list za wypłaty w okresie. Schemat DRA nie ma pola na FEP, więc kwota nie
-    #: wchodzi do IX.02 i trzeba ją przepisać do deklaracji ręcznie (art. 36 ust. 4 ustawy o emeryturach pomostowych).
-    fep_do_przepisania: Decimal
+    #: VIII.03: składka na FEP z zatwierdzonych list za wypłaty w okresie (art. 36 ust. 1 ustawy o emeryturach
+    #: pomostowych); wchodzi do IX.02.
+    fep: Decimal
+    #: VIII.01: liczba pracowników, za których płatnik opłaca składkę na FEP.
+    liczba_pracownikow_fep: int
+    #: VIII.02: liczba stanowisk w szczególnych warunkach albo o szczególnym charakterze, podana przy budowie pliku.
+    liczba_stanowisk_fep: int | None
     #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
     zasilki_do_potracenia: Decimal
     #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
@@ -826,6 +839,8 @@ class _ZbiorOsoby:
     zdrowotna: Decimal = _ZERO
     #: Roczne rozliczenie składki zdrowotnej właściciela (III.F), tylko w kwietniu.
     roczna: kedu.RocznaSkladkaWlasciciela | None = None
+    #: III.E: forma i składka zdrowotna właściciela JDG z pracownikami; None dla pracowników.
+    zdrowotna_e: kedu_platnika.ZdrowotnaWlascicielaRca | None = None
 
 
 def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
@@ -937,7 +952,7 @@ def _platnik_jdg(
     minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
-    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(
+    wynik, podstawa, przychod = _zdrowotna_wlasciciela(
         conn, okres, tryb, minimalna, cfg.data_rozpoczecia
     )
     if tryb.budzet_suma != 0:
@@ -966,11 +981,33 @@ def _platnik_jdg(
         wypadkowe_ub=tryb.wypadkowe,
         podstawa_zdrowotna=podstawa,
         zdrowotna=wynik.skladka,
+        zdrowotna_e=_blok_e_wlasciciela(wynik, podstawa, przychod),
     )
     if okres.endswith("-04"):
         wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
     return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2
+
+
+def _blok_e_wlasciciela(
+    wynik: deklaracja.SkladkaZaMiesiacWgProfilu, podstawa: Decimal, przychod: Decimal | None
+) -> kedu_platnika.ZdrowotnaWlascicielaRca:
+    """III.E RCA właściciela. Skala i liniowy niosą dochód miesiąca poprzedzającego, ryczałt przychód
+    narastająco: ta sama liczba, którą nosi blok XI DRA (`_zdrowotna_ryczalt`), bo to ten sam rok i ta sama ewidencja."""
+    if wynik.forma == "ryczalt":
+        return kedu_platnika.ZdrowotnaWlascicielaRca(
+            forma=wynik.forma,
+            dochod=None,
+            podstawa=podstawa,
+            skladka=wynik.skladka,
+            przychod=przychod,
+        )
+    return kedu_platnika.ZdrowotnaWlascicielaRca(
+        forma=wynik.forma,
+        dochod=kedu.dochod_do_bloku_xi(wynik.dochod_podstawy),
+        podstawa=podstawa,
+        skladka=wynik.skladka,
+    )
 
 
 def _roczne_rozliczenie_wlasciciela(
@@ -1002,6 +1039,7 @@ def _roczne_rozliczenie_wlasciciela(
         skladka_roczna=rozliczenie.skladka_roczna,
         suma_miesiecznych=rozliczenie.suma_skladek_naleznych,
         zbycie_wliczone=rozliczenie.zbycie_wliczone,
+        forma=rozliczenie.forma_roku,
     )
 
 
@@ -1246,6 +1284,7 @@ def _dane_platnika(
             podstawa_zdrowotna=z.podstawa_zdrowotna,
             zdrowotna=z.zdrowotna,
             roczna=z.roczna,
+            zdrowotna_e=z.zdrowotna_e,
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )
@@ -1280,6 +1319,7 @@ def _dane_platnika(
         (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "314"),
         Decimal("0"),
     )
+    fep_suma, fep_liczba = _fep_zatwierdzonych(conn, okres)
     return kedu_platnika.DaneDraRca(
         okres=okres,
         nip=cfg.firma_nip,
@@ -1294,6 +1334,9 @@ def _dane_platnika(
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
+        termin_przesylania=termin_przesylania(cfg),
+        fep=fep_suma,
+        liczba_pracownikow_fep=fep_liczba,
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
@@ -1311,8 +1354,22 @@ def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
     return kedu_platnika.kwota_do_zaplaty(_dane_platnika(cfg, conn, okres, dzis))
 
 
+def liczba_stanowisk_fep_z_tekstu(tekst: str) -> int | None:
+    """VIII.02 z pola formularza albo opcji wiersza poleceń: pusty tekst to brak wartości, a liczba całkowita od 1
+    to wartość. Każdy inny tekst odmawia: program nie zaokrągla i nie zgaduje liczby stanowisk."""
+    czysty = tekst.strip()
+    if czysty == "":
+        return None
+    if not re.fullmatch(r"[0-9]+", czysty) or int(czysty) < 1:
+        raise NieprawidloweDaneError(
+            "Liczba stanowisk FEP (VIII.02) to liczba całkowita od 1 w górę, bez znaków i ułamków.",
+            kod="zus.dra_rca_stanowiska_format",
+        )
+    return int(czysty)
+
+
 def dra_rca_kedu_platnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, stanowiska_fep_tekst: str = ""
 ) -> PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
     zatwierdzonych list): ZUSDRA z sumami, ZUSRCA z blokiem III na każdą parę osoba + kod
@@ -1326,13 +1383,15 @@ def dra_rca_kedu_platnika(
     `dra_kedu`; wcześniejszy plik tego okresu dostaje `….nieaktualny`."""
     kedu.sprawdz_format_okresu(okres)
     sciezka = sciezka_pliku_platnika(cfg, okres)
+    # Poza `try`: zły tekst VIII.02 nie może oznaczyć istniejącego pliku jako nieaktualnego.
+    stanowiska = liczba_stanowisk_fep_z_tekstu(stanowiska_fep_tekst)
     try:
         # Przed listami: spółka albo JDG bez osób zgłoszonych nie ma czego składać,
         # a odmowa ma powód z predykatu, nie „brak listy”.
         wymog = wymog_dra_rca(conn, okres)
         if not wymog.wymagana:
             raise NieprawidloweDaneError(wymog.zdanie, kod="zus.dra_rca_brak_osob")
-        dane = _dane_platnika(cfg, conn, okres, dzis)
+        dane = replace(_dane_platnika(cfg, conn, okres, dzis), liczba_stanowisk_fep=stanowiska)
         xml = kedu_platnika.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
         skrot = hashlib.sha256(xml).hexdigest()
         _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_rca_kedu")
@@ -1346,7 +1405,9 @@ def dra_rca_kedu_platnika(
         okres=okres,
         sciezka=sciezka,
         sha256=skrot,
-        fep_do_przepisania=_fep_zatwierdzonych(conn, okres),
+        fep=dane.fep,
+        liczba_pracownikow_fep=dane.liczba_pracownikow_fep,
+        liczba_stanowisk_fep=dane.liczba_stanowisk_fep,
         xml=xml,
         liczba_osob=len({o.pesel for o in dane.osoby}),
         skladki_spoleczne=skladki,
@@ -1376,7 +1437,8 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"Nadpłata z rocznego rozliczenia (III.F p20): {wynik.zwrot_roczny:.2f} zł, nie pomniejsza VI.07 ani IX.02 "
             "(ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
-            f"FEP do przepisania do DRA (schemat nie ma pola, poza IX.02): {wynik.fep_do_przepisania:.2f} zł",
+            f"FEP (VIII.01: {wynik.liczba_pracownikow_fep} pracowników; VIII.02, liczba stanowisk: "
+            f"{wynik.liczba_stanowisk_fep or 0}; VIII.03, w IX.02): {wynik.fep:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
@@ -1387,17 +1449,26 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
     )
 
 
-def _fep_zatwierdzonych(conn: sqlite3.Connection, okres: str) -> Decimal:
-    """Suma FEP z pozycji zatwierdzonych list z wypłatą w `okres`. Liczy się po zatwierdzeniu, tak jak sumy DRA."""
-    return sum(
-        (
-            pozycja.fep
-            for lista in place_lista.lista_list(conn)
-            if lista.data_wyplaty.strftime("%Y-%m") == okres and lista.status == place_lista.STATUS_ZATWIERDZONA
-            for pozycja in place_lista.pozycje_listy(conn, lista.id)
-        ),
-        Decimal("0"),
-    )
+def _fep_zatwierdzonych(conn: sqlite3.Connection, okres: str) -> tuple[Decimal, int]:
+    """Suma FEP (VIII.03) i liczba pracowników z FEP (VIII.01) z pozycji zatwierdzonych list z wypłatą w `okres`.
+    Liczy się po zatwierdzeniu, tak jak sumy DRA. Pracownik to PESEL z kartoteki, nie pozycja listy: osoba z dwiema
+    pozycjami liczy się raz."""
+    suma = Decimal("0")
+    pesele: set[str] = set()
+    for lista in place_lista.lista_list(conn):
+        if lista.data_wyplaty.strftime("%Y-%m") != okres or lista.status != place_lista.STATUS_ZATWIERDZONA:
+            continue
+        for pozycja in place_lista.pozycje_listy(conn, lista.id):
+            if pozycja.fep == Decimal("0"):
+                continue
+            umowa = place_kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+            if umowa is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja {pozycja.id} wskazuje nieistniejącą umowę.", kod="zus.dra_rca_brak_umowy"
+                )
+            suma += pozycja.fep
+            pesele.add(place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id))
+    return suma, len(pesele)
 
 
 def _sprawdz_nie_zmienia_zlozonej(
