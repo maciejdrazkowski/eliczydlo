@@ -64,6 +64,17 @@ def test_strona_vat_ue_pokazuje_okres_i_wszystkie_formularze(klient, konto, zega
     assert 'action="/vat-ue/dowod-wdt"' in odp.text
 
 
+def test_strona_pokazuje_pozycje_wywozu_faktury_do_wpisu_stawki(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    pozycja_id = baza_ksiegowa.execute(
+        "SELECT id FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_id,)
+    ).fetchone()[0]
+    odp = klient.get(f"/vat-ue?okres=2026-09&faktura={faktura_id}")
+    assert odp.status_code == 200
+    assert f"id={pozycja_id} | Usługa | netto 1000.00 PLN | brak stawki" in odp.text
+
+
 @pokrywa_mutacje("zapisz_vat_ue")
 def test_generuj_bez_transakcji_nie_zapisuje_informacji(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)

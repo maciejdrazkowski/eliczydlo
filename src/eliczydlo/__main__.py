@@ -8526,6 +8526,11 @@ def _polecenie_rejestr_vat_stawka_krajowa(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        if args.stawka is None and not args.pozycja:
+            # Bez stawki nic nie zapisujemy: lista pozycji pokazuje, którą stawkę wpisać i przy której pozycji.
+            print(uslugi_towary_ue.lista_pozycji_wywozu(conn, faktura_sprzedazy_id=args.faktura))
+            print("Nic nie zapisano: wpisz --stawka albo --pozycja ID=STAWKA dla każdej pozycji z listy.")
+            return 1
         uslugi_towary_ue.zapisz_stawke_krajowa(
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat stawka-krajowa faktura {args.faktura}"),
@@ -8533,9 +8538,12 @@ def _polecenie_rejestr_vat_stawka_krajowa(args: argparse.Namespace) -> int:
             stawka_vat=args.stawka,
             stawki_pozycji=" ".join(args.pozycja) if args.pozycja else None,
         )
-        print(f"Stawka krajowa {args.stawka} zapisana dla faktury id={args.faktura}.")
     finally:
         conn.close()
+    if args.pozycja:
+        print(f"Stawki krajowe zapisane dla pozycji faktury id={args.faktura}.")
+    else:
+        print(f"Stawka krajowa {args.stawka} zapisana dla faktury id={args.faktura}.")
     return 0
 
 
@@ -17694,7 +17702,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     stawka_krajowa_parser.add_argument(
         "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży"
     )
-    stawka_grupa = stawka_krajowa_parser.add_mutually_exclusive_group(required=True)
+    # Bez obu opcji polecenie tylko pokazuje pozycje faktury (id, nazwa, netto), zapisu nie ma.
+    stawka_grupa = stawka_krajowa_parser.add_mutually_exclusive_group(required=False)
     stawka_grupa.add_argument(
         "--stawka", choices=["23", "8", "5"], help="ta sama stawka dla każdej pozycji 0 WDT albo 0 EX faktury"
     )

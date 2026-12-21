@@ -7,11 +7,39 @@ w komentarzach testów (1000 EUR x 4,30 = 4300,00 zł, VAT 23 % = 989,00 zł).
 from __future__ import annotations
 
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from eliczydlo.core import db
+from tests.conftest import oznacz_podmiot
 from tests.test_cli_rejestr_vat_eksportuj import _uruchom, repo  # noqa: F401  (fixture)
+from tests.test_rejestr_vat_nabycie_towarow import _faktura
+
+
+def _eksport_z_dwiema_pozycjami(repo: Path) -> tuple[int, int, int]:
+    # Faktura eksportu w bazie z konfiguracji: pozycje 1000 PLN i 500 PLN, obie na 0 EX.
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        oznacz_podmiot(conn)
+        faktura = _faktura(
+            conn,
+            1,
+            data="2026-09-15",
+            nabywca_nip="123456789",
+            kod="US",
+            pozycje=(("0 EX", "1000.00"), ("0 EX", "500.00")),
+        )
+        p1, p2 = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp", (faktura,)
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+    return faktura, p1, p2
 
 
 def test_nabycie_wnt_z_wiersza_polecen_zapisuje_wiersz_i_pokazuje_kwoty(repo, capsys):
@@ -151,6 +179,29 @@ def test_dowod_wdt_dla_nieistniejacej_faktury_odmawia(repo, capsys):
     ]
     assert _uruchom(repo, *argv) == 1
     assert capsys.readouterr().out.startswith("BŁĄD: ")
+
+
+def test_stawka_krajowa_na_pozycje_nie_drukuje_none_i_mowi_o_pozycjach(repo, capsys):
+    faktura, p1, p2 = _eksport_z_dwiema_pozycjami(repo)
+    argv = ["rejestr-vat", "stawka-krajowa", "--faktura", str(faktura), "--pozycja", f"{p1}=23", "--pozycja", f"{p2}=5"]
+    assert _uruchom(repo, *argv) == 0
+    wyjscie = capsys.readouterr().out
+    assert f"Stawki krajowe zapisane dla pozycji faktury id={faktura}." in wyjscie
+    assert "None" not in wyjscie
+
+
+def test_stawka_krajowa_bez_stawki_pokazuje_pozycje_i_nic_nie_zapisuje(repo, capsys):
+    faktura, p1, p2 = _eksport_z_dwiema_pozycjami(repo)
+    assert _uruchom(repo, "rejestr-vat", "stawka-krajowa", "--faktura", str(faktura)) == 1
+    wyjscie = capsys.readouterr().out
+    assert f"id={p1} | Dostawa | netto 1000.00 PLN | brak stawki" in wyjscie
+    assert f"id={p2} | Dostawa | netto 500.00 PLN | brak stawki" in wyjscie
+    assert "Nic nie zapisano" in wyjscie
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_stawka_krajowa_dla_nieistniejacej_faktury_odmawia(repo, capsys):

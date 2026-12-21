@@ -15,7 +15,7 @@ from datetime import date
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import VatUeError
+from eliczydlo.bledy import NieprawidloweDaneError, VatUeError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web import operacje
@@ -45,14 +45,32 @@ def _widok_wpisow(kon: KontekstEkranu, okres: str) -> list[dict[str, str]]:
     ]
 
 
+def _pozycje_wywozu(kon: KontekstEkranu, faktura: str) -> list[str]:
+    """Lista pozycji 0 WDT albo 0 EX faktury do wpisu stawki krajowej, ta sama co w oknie i CLI."""
+    if not faktura:
+        return []
+    if not faktura.isdigit():
+        return ["Podaj numer id faktury sprzedaży (liczbę), żeby pokazać jej pozycje."]
+    try:
+        tekst = polecenia.pozycje_wywozu_ue(
+            kon.cfg, kon.conn, int(faktura), kontekst=kon.kontekst("vat-ue: pozycje faktury")
+        )
+    except NieprawidloweDaneError as blad:
+        return [str(blad)]
+    return tekst.splitlines()
+
+
 @router.get(EKRAN.sciezka)
-def vat_ue(request: Request, okres: str = "") -> Response:
+def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
         napis = okres_z_napisu(okres, _poprzedni_miesiac(kon.teraz.date()))
+        faktura_pozycje = faktura.strip()
         kontekst = {
             "okres": napis,
             "rodzaje": RODZAJE,
             "wpisy": _widok_wpisow(kon, napis),
+            "faktura_pozycje": faktura_pozycje,
+            "pozycje_wywozu": _pozycje_wywozu(kon, faktura_pozycje),
             "csrf": kon.csrf,
             "token_generuj": operacje.nowy_token(),
             "token_odnotuj": operacje.nowy_token(),

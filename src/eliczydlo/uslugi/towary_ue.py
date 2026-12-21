@@ -155,6 +155,12 @@ def zapisz_dowod(
         )
 
 
+def lista_pozycji_wywozu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
+    """Pozycje `0 WDT` albo `0 EX` faktury z id, nazwą, netto i stanem stawki krajowej. Tylko odczyt; ta sama
+    lista w wierszu poleceń, oknie i na stronie, bo stawkę wpisuje się przy konkretnej pozycji."""
+    return rv_nabycie.opis_pozycji_wywozu(conn, faktura_sprzedazy_id)
+
+
 def zapisz_stawke_krajowa(
     conn: sqlite3.Connection,
     *,

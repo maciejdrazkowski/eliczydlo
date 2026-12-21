@@ -10191,6 +10191,13 @@ def zapisz_dowod_wdt_ue(
     )
 
 
+def pozycje_wywozu_ue(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
+) -> str:
+    """Lista pozycji 0 WDT albo 0 EX faktury do wpisu stawki krajowej. Tylko odczyt."""
+    return uslugi_towary_ue.lista_pozycji_wywozu(conn, faktura_sprzedazy_id=faktura_id)
+
+
 def zapisz_stawke_krajowa_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
