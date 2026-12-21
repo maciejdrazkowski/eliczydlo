@@ -10078,6 +10078,86 @@ def stan_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kont
     return "\n".join(linie)
 
 
+def zarejestruj_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    numer_im: str,
+    data_zgloszenia: str,
+    posrednik_numer_im: str | None,
+    kontekst: Kontekst,
+) -> None:
+    """Zgłoszenie IOSS (art. 138e ustawy o VAT). Ta sama funkcja co `oss ioss-zgloszenie`."""
+    uslugi_oss.zarejestruj_ioss(
+        conn,
+        kontekst=kontekst,
+        numer_im=numer_im,
+        data_zgloszenia=_data_oss(data_zgloszenia, "data_zgloszenia"),
+        posrednik_numer_im=posrednik_numer_im,
+    )
+
+
+def zloz_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: int,
+    zlozono: str,
+    identyfikator: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła."""
+    return uslugi_oss.zloz_deklaracje_ioss(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        miesiac=miesiac,
+        zlozono=_data_oss(zlozono, "zlozono"),
+        identyfikator=identyfikator,
+    )
+
+
+def wydruk_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
+) -> str:
+    """Kwoty IOSS za miesiąc do przepisania do VIOSS-DO, tekstem. Tylko odczyt."""
+    dekl = uslugi_oss.deklaracja_ioss(conn, rok, miesiac)
+    termin = terminarz_model.termin_ioss(rok, miesiac).data
+    return uslugi_oss.wydruk_deklaracji_ioss(dekl, cfg.firma_nip, termin)
+
+
+def ewidencja_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> str:
+    """Ewidencja transakcji IOSS za rok (art. 138h), tekstem. Tylko odczyt."""
+    return uslugi_oss.wydruk_ewidencji_ioss(uslugi_oss.ewidencja_ioss(conn, rok), rok)
+
+
+def stan_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kontekst: Kontekst
+) -> str:
+    """Zgłoszenie IOSS i próg przesyłki na rok dnia, tekstem. Tylko odczyt."""
+    dzien = _data_oss(na_dzien, "na_dzien")
+    zgloszenie, prog = uslugi_oss.stan_ioss(conn, dzien)
+    if zgloszenie is None:
+        linia_zgloszenia = "Zgłoszenie IOSS: brak"
+    else:
+        linia_zgloszenia = (
+            f"Zgłoszenie IOSS: numer IM {zgloszenie.numer_im}, od {zgloszenie.data_zgloszenia.isoformat()}"
+        )
+        if zgloszenie.posrednik_numer_im is not None:
+            linia_zgloszenia += f", pośrednik {zgloszenie.posrednik_numer_im}"
+    if prog is None:
+        linia_progu = (
+            f"Próg IOSS na {dzien.year}: brak kursu EBC z {dzien.year - 1}-10-01 (pierwszy dzień roboczy "
+            "października), wpisz go poleceniem `oss kurs-ebc`"
+        )
+    else:
+        linia_progu = f"Próg IOSS na {dzien.year}: {prog} zł (150 euro, kurs EBC z października {dzien.year - 1})"
+    return "\n".join([linia_zgloszenia, linia_progu])
+
+
 def zapisz_wnt_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

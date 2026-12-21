@@ -116,6 +116,8 @@ ETYKIETY_RODZAJOW_OSS = {
     "wsto": "WSTO (wysyłka towarów)",
     "tbe": "TBE (usługi telekomunikacyjne, nadawcze i elektroniczne)",
     "poza_oss": "poza OSS (rozliczenie w Polsce)",
+    "ioss": "IOSS (przesyłka do 150 euro, procedura importu)",
+    "ioss_akcyza": "IOSS: wyrób akcyzowy (odmowa, poza procedurą)",
 }
 
 

@@ -104,6 +104,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
         "stan_oss",
         "wydruk_viu_do",
+        "stan_ioss",
+        "wydruk_ioss",
+        "ewidencja_ioss",
         "pobierz_dane_pit36l_roczny",
         "pokaz_ulgi_pit36",
         "lista_decyzji_organu",
@@ -466,6 +469,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zarejestruj_oss",
     "ustaw_kurs_ebc_oss",
     "zloz_viu_do",
+    "zarejestruj_ioss",
+    "zloz_ioss",
     "zapisz_zaplate_bez_rachunku",
     "zapisz_zawiadomienie_zaw_nr",
     "zapisz_wnt_ue",

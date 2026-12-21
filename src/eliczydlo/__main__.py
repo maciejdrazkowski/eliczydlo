@@ -7746,8 +7746,51 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss zloz {args.rok}-K{args.kwartal}"),
             )
             print(f"Złożenie VIU-DO odnotowane: wpis rejestru złożeń id={id_wpisu}.")
+        elif args.oss_polecenie == "ioss-stan":
+            na_dzien = args.na_dzien or date.today().isoformat()
+            print(polecenia.stan_ioss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss ioss-stan {na_dzien}")))
+        elif args.oss_polecenie == "ioss-zgloszenie":
+            polecenia.zarejestruj_ioss(
+                cfg,
+                conn,
+                numer_im=args.numer_im,
+                data_zgloszenia=args.data,
+                posrednik_numer_im=args.posrednik,
+                kontekst=_kontekst(cfg, f"oss ioss-zgloszenie {args.data}"),
+            )
+            print(f"IOSS: zgłoszenie z numerem IM {args.numer_im.strip().upper()} od {args.data} zapisane.")
+        elif args.oss_polecenie == "ioss-deklaracja":
+            print(
+                polecenia.wydruk_ioss(
+                    cfg,
+                    conn,
+                    rok=args.rok,
+                    miesiac=args.miesiac,
+                    kontekst=_kontekst(cfg, f"oss ioss-deklaracja {args.rok}-{args.miesiac:02d}"),
+                )
+            )
+        elif args.oss_polecenie == "ioss-zloz":
+            id_wpisu = polecenia.zloz_ioss(
+                cfg,
+                conn,
+                rok=args.rok,
+                miesiac=args.miesiac,
+                zlozono=args.zlozono,
+                identyfikator=args.identyfikator,
+                kontekst=_kontekst(cfg, f"oss ioss-zloz {args.rok}-{args.miesiac:02d}"),
+            )
+            print(f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={id_wpisu}.")
+        elif args.oss_polecenie == "ioss-ewidencja":
+            print(
+                polecenia.ewidencja_ioss(
+                    cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"oss ioss-ewidencja {args.rok}")
+                )
+            )
         else:
-            print("BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, deklaracja albo zloz.")
+            print(
+                "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, deklaracja, zloz, "
+                "ioss-stan, ioss-zgloszenie, ioss-deklaracja, ioss-zloz albo ioss-ewidencja."
+            )
             return 2
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -17933,6 +17976,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_zloz_parser.add_argument("--kwartal", type=int, required=True, choices=[1, 2, 3, 4])
     oss_zloz_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
     oss_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
+    oss_ioss_stan_parser = oss_sub.add_parser(
+        "ioss-stan", help="zgłoszenie IOSS i próg przesyłki 150 euro na rok dnia"
+    )
+    oss_ioss_stan_parser.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD", help="domyślnie dziś")
+    oss_ioss_zgloszenie_parser = oss_sub.add_parser(
+        "ioss-zgloszenie", help="zgłoszenie IOSS: numer IM i dzień (art. 138e ustawy o VAT)"
+    )
+    oss_ioss_zgloszenie_parser.add_argument("--numer-im", required=True, metavar="IMxxxyyyyyyz")
+    oss_ioss_zgloszenie_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    oss_ioss_zgloszenie_parser.add_argument(
+        "--posrednik", default=None, metavar="NUMER", help="numer identyfikacyjny pośrednika, jeśli jest (art. 138b ust. 1 pkt 2)"
+    )
+    oss_ioss_deklaracja_parser = oss_sub.add_parser(
+        "ioss-deklaracja", help="kwoty IOSS za miesiąc do przepisania do VIOSS-DO (art. 138g)"
+    )
+    oss_ioss_deklaracja_parser.add_argument("--rok", type=int, required=True)
+    oss_ioss_deklaracja_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
+    oss_ioss_zloz_parser = oss_sub.add_parser(
+        "ioss-zloz", help="odnotuj złożenie VIOSS-DO za miesiąc (wpis w rejestrze złożeń)"
+    )
+    oss_ioss_zloz_parser.add_argument("--rok", type=int, required=True)
+    oss_ioss_zloz_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
+    oss_ioss_zloz_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
+    oss_ioss_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
+    oss_ioss_ewidencja_parser = oss_sub.add_parser(
+        "ioss-ewidencja", help="transakcje IOSS w roku, każda z numerem faktury (art. 138h)"
+    )
+    oss_ioss_ewidencja_parser.add_argument("--rok", type=int, required=True)
 
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",

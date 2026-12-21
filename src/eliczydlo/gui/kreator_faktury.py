@@ -158,7 +158,7 @@ _KOLUMNY_POZYCJI = (
     _INDEKS_OSS_ZRODLO,
 ) = range(9)
 #: Rodzaje sprzedaży OSS w kolejności listy rozwijanej; pierwszy wpis to brak oznaczenia (pusty napis).
-_RODZAJE_OSS_OKNA = ("", "wsto", "tbe", "poza_oss")
+_RODZAJE_OSS_OKNA = ("", "wsto", "tbe", "poza_oss", "ioss", "ioss_akcyza")
 
 
 class _OpakowanieZaznaczenia(QWidget):
