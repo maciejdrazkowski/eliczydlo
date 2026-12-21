@@ -28,17 +28,17 @@ from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.kpir.stan import StanKsiegi
 from eliczydlo.uslugi.pulpit import DanePulpitu
-from tests.conftest import NIP_TESTOWY
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
 ROK = 2026
 
 
-def _cfg(tmp_path: Path) -> Konfiguracja:
+def _cfg(tmp_path: Path, forma_prawna: str = "jdg", nip: str = NIP_TESTOWY) -> Konfiguracja:
     dane = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
-        "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+        "firma": {"nazwa": "Testowa Firma", "nip": nip, "forma_prawna": forma_prawna},
         "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
         "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 13)},
         "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
@@ -54,12 +54,13 @@ class Serwer:
     """Baza testu jako serwer; każdy `uruchom` to nowy start okna na tej
     samej kopii, jak kolejne uruchomienia programu na laptopie."""
 
-    def __init__(self, qtbot: Any, tmp_path: Path) -> None:
+    def __init__(self, qtbot: Any, tmp_path: Path, forma_prawna: str = "jdg", nip: str = NIP_TESTOWY) -> None:
         self.qtbot = qtbot
-        self.cfg = _cfg(tmp_path)
+        self.cfg = _cfg(tmp_path, forma_prawna, nip)
         self.sciezka_bazy = tmp_path / "test.db"
         conn = db.polacz(self.sciezka_bazy)
         db.migruj(conn)
+        oznacz_podmiot(conn, nip=nip)
         conn.close()
         self.watki: list[WatekZdalnyTestowy] = []
 
@@ -86,6 +87,14 @@ class Serwer:
 @pytest.fixture
 def serwer(qtbot, tmp_path):
     s = Serwer(qtbot, tmp_path)
+    yield s
+    for watek in list(s.watki):
+        s.zatrzymaj(watek)
+
+
+@pytest.fixture
+def serwer_spolki(qtbot, tmp_path):
+    s = Serwer(qtbot, tmp_path, forma_prawna="sp_zoo", nip=NIP_TESTOWY_SPOLKA)
     yield s
     for watek in list(s.watki):
         s.zatrzymaj(watek)
@@ -263,6 +272,30 @@ def test_start_bez_sieci_nie_pokazuje_okien_bledu_a_ekrany_serwera_mowia_ze_wyma
     okno._ekran_centrum_backup._przycisk_kopia.click()
     serwer.qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=60000)
     assert zapadka_okien_bledu[0].tytul == "okno.tylko_do_odczytu"
+
+
+def test_start_bez_sieci_w_bazie_spolki_sekcja_przeksztalcenia_mowi_ze_wymaga_polaczenia(
+    serwer_spolki: Serwer, zapadka_okien_bledu
+):
+    """Skrzynka bazy spółki czyta stan przekształcenia z serwera. Start bez sieci ma dać stan w sekcji,
+    a nie okno błędu, także przy kolejnym „Pokaż” (`EkranSkrzynka.odswiez`)."""
+    serwer = serwer_spolki
+    serwer.zatrzymaj(serwer.uruchom())
+    watek = serwer.uruchom(rozlaczone=True)
+    proby = _licz_proby_lacza(watek)
+    okno = serwer.okno(watek)
+    skrzynka = okno._ekran_skrzynka
+    sekcja = skrzynka._przeksztalcenie
+    serwer.qtbot.waitUntil(lambda: not sekcja._banner_polaczenia.isHidden(), timeout=60000)
+    assert "jest na serwerze" in sekcja._opis.text()
+    assert not sekcja._przycisk_zapisz.isEnabled()
+    assert list(zapadka_okien_bledu) == [] and zapadka_okien_bledu.statyczne == []
+    assert proby == []
+
+    skrzynka.odswiez()
+    serwer.qtbot.waitUntil(lambda: not skrzynka._zajety, timeout=60000)
+    assert not sekcja._banner_polaczenia.isHidden()
+    assert list(zapadka_okien_bledu) == [] and zapadka_okien_bledu.statyczne == []
 
 
 def test_po_odzyskaniu_polaczenia_odswiez_kopie_zdejmuje_stan_bez_polaczenia(serwer: Serwer, zapadka_okien_bledu):

@@ -159,6 +159,10 @@ baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
 - Sukcesja praw i obowiązków (art. 93a § 4 Ordynacji podatkowej) i tytuł wspólnika to komunikat;
   program nie przenosi zobowiązań i nie ustala tytułu ubezpieczenia.
 
+Okno i strona zapisują wpis tą samą funkcją co CLI (`klienci.polecenia.zapisz_przeksztalcenia`). W bazie
+JDG sekcja jest na ekranie Remanenty, razem z wykazem i spisem; w bazie spółki na Skrzynce pracy, w sekcji
+„Przekształcenie w spółkę”. Druga data to odmowa w każdym kliencie.
+
 - Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
   albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
 - Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027
