@@ -131,7 +131,9 @@ def test_doreczenie_interpretacji_zapisuje_date(klient, konto, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("zapisz_zmiane_interpretacji")
-def test_zmiana_interpretacji_bez_doreczenia_odmawia(klient, konto, csrf_sesji, ustawienia):
+def test_zmiana_interpretacji_przed_milczeniem_odmawia(klient, konto, csrf_sesji, ustawienia):
+    # Termin 15.04.2027, milcząca od 16.04.2027. Zmiana 15.04 przed milczeniem jest odrzucana, a po nim przechodzi
+    # (test zmiany milczącej jest niżej).
     klient.post(
         f"{EKRAN}/interpretacja",
         data={
@@ -143,7 +145,7 @@ def test_zmiana_interpretacji_bez_doreczenia_odmawia(klient, konto, csrf_sesji, 
         f"{EKRAN}/interpretacja/zmiana",
         data={
             "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
-            "data_zmiany": "2027-05-10", "rozliczenie": "kwartalne",
+            "data_zmiany": "2027-04-15", "rozliczenie": "kwartalne",
         },
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
