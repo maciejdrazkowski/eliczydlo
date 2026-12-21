@@ -57,6 +57,7 @@ def sme(request: Request) -> Response:
             "kurs_dzien": "" if stan.kurs_dzien is None else stan.kurs_dzien.isoformat(),
             "kurs_zrodlo": stan.kurs_zrodlo or "",
             "limit": formaty.euro(stan.limit),
+            "brak_limitu": stan.brak_limitu or "",
             "obrot": formaty.euro(stan.obrot),
             "brak_obrotu": stan.brak_obrotu or "",
             "przekroczenie": stan.opis_przekroczenia() or "",

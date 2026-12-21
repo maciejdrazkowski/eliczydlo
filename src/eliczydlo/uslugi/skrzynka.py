@@ -3405,7 +3405,10 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     if zw is None:
         return ()
     pozycje: list[PozycjaSkrzynki] = []
-    if uslugi_sme.suma_roku(conn, rok - 1) > uslugi_sme.limit_roku(rok - 1):
+    # Limit roku bieżącego, tak jak w `zastosuj_zwolnienie`: obrót roku poprzedniego wobec niego. Rok bez
+    # limitu w rejestrze nie ma tej pozycji, bo nie ma czego porównać.
+    limit = uslugi_sme.limit_roku_znany(rok)
+    if limit is not None and uslugi_sme.suma_roku(conn, rok - 1) > limit:
         pozycje.append(
             PozycjaSkrzynki(
                 identyfikator=f"sme-utrata:{rok}",
@@ -3413,7 +3416,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                 waga="Wysoki",
                 tytul=f"Zwolnienie SME nie przysługuje w {rok} r.",
                 zdanie=(
-                    f"Obrót UE w {rok - 1} r. przekroczył limit 100 000 euro, a zwolnienie "
+                    f"Obrót UE w {rok - 1} r. przekroczył limit {formatuj_kwote(limit)} euro, a zwolnienie "
                     "z art. 113b ustawy o VAT wymaga, by nie przekroczył go ani poprzedni, ani bieżący rok. "
                     "Faktury ze zwolnieniem SME tego roku program nie wystawi."
                 ),

@@ -10195,7 +10195,10 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 stan = polecenia.pobierz_stan_sme(
                     cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"sme pokaz {args.rok}")
                 )
-                print(f"Limit obrotu UE w {args.rok}: {formatuj_kwote(stan.limit)} euro")
+                if stan.limit is None:
+                    print(f"Limit obrotu UE w {args.rok}: brak w rejestrze. {stan.brak_limitu}")
+                else:
+                    print(f"Limit obrotu UE w {args.rok}: {formatuj_kwote(stan.limit)} euro")
                 if stan.kurs_tekst is None or stan.kurs_dzien is None or stan.kurs_zrodlo is None:
                     print(f"Kurs euro EBC na rok {args.rok}: brak, wpisz go poleceniem `sme kurs`.")
                 else:

@@ -231,7 +231,9 @@ class EkranSme(QWidget):
             obrot = f"Obrót UE w roku: nie da się policzyć. {stan.brak_obrotu or ''}"
         else:
             obrot = f"Obrót UE w roku: {formatuj_kwote(stan.obrot)} euro"
-        self._etykieta_obrot.setText(f"Limit obrotu UE: {formatuj_kwote(stan.limit)} euro\n{obrot}")
+        limit = "brak w rejestrze reguł" if stan.limit is None else f"{formatuj_kwote(stan.limit)} euro"
+        powod = "" if stan.brak_limitu is None else f"\n{stan.brak_limitu}"
+        self._etykieta_obrot.setText(f"Limit obrotu UE: {limit}\n{obrot}{powod}")
         self._etykieta_przekroczenie.setText(stan.opis_przekroczenia() or "")
 
     def _wpisz_zwolnienie(self) -> None:

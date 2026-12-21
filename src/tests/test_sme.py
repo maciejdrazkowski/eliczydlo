@@ -423,3 +423,57 @@ def test_stan_roku_przekroczenie_podaje_sprzedaz_i_termin(cfg, conn):
     assert opis is not None
     assert "Limit przekroczony sprzedażą FV/2026/2 z 11.06.2026 (DE)" in opis
     assert "do 02.07.2026 (art. 113b ust. 17)" in opis
+
+
+def test_stan_roku_2025_nie_pada_bez_limitu_i_przyjmuje_kurs(cfg, conn):
+    """Rejestr nie ma limitu na 2025 r. Stan roku ma się wyświetlić: bez kursu podaje powód, a po wpisaniu
+    kursu liczy obrót. 4250,00 zł : 4,2500 = 1000,00 euro. Limitu nie pokazuje jako zera."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2025/1", dzien="2025-06-10", netto="4250.00", kraj="DE", waluta="PLN")
+
+    stan = uslugi_sme.stan_roku(conn, 2025)
+
+    assert stan.limit is None
+    assert stan.brak_limitu is not None
+    assert stan.obrot is None
+    assert stan.brak_obrotu is not None and "Brak kursu euro EBC na rok 2025" in stan.brak_obrotu
+    assert stan.przekroczenie is None
+
+    _kurs_roku(cfg, conn, 2025)
+    stan = uslugi_sme.stan_roku(conn, 2025)
+
+    assert stan.limit is None
+    assert stan.obrot == Decimal("1000.00")
+    assert stan.brak_obrotu is None
+
+
+def test_stan_roku_2026_ma_limit_i_brak_powodu(cfg, conn):
+    stan = uslugi_sme.stan_roku(conn, 2026)
+
+    assert stan.limit == Decimal("100000")
+    assert stan.brak_limitu is None
+
+
+# --- skrzynka w 2026 r.: obrót roku poprzedniego wobec limitu roku bieżącego ----------------------
+
+
+def test_skrzynka_2026_nie_pada_gdy_rok_poprzedni_jest_pod_limitem(cfg, conn):
+    """Przed poprawką `limit_roku(2025)` rzucało wyjątek i źdne źródło SME nie działało w 2026 r.
+    Obrót 2025 = 1000,00 euro, poniżej 100 000 euro: żadnej pozycji, a skrzynka nie pada."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2025/1", dzien="2025-06-10", netto="1000.00", kraj="DE", waluta="EUR")
+
+    assert uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 3, 2)) == ()
+
+
+def test_skrzynka_2026_utrata_gdy_obrot_2025_przekroczyl_100k(cfg, conn):
+    """Obrót 2025 = 100 000,01 euro, więcej niż limit 100 000 euro roku 2026 (art. 113a ust. 1 pkt 1):
+    zwolnienie SME nie przysługuje w 2026 r. i skrzynka to pokazuje."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2025/1", dzien="2025-11-01", netto="100000.01", kraj="DE", waluta="EUR")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 3, 2))
+
+    utraty = [p for p in pozycje if p.identyfikator == "sme-utrata:2026"]
+    assert len(utraty) == 1
+    assert utraty[0].waga == "Wysoki"

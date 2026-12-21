@@ -60,9 +60,10 @@
 <section aria-labelledby="naglowek-obrot">
   <div class="karta-naglowek"><h2 id="naglowek-obrot"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Obrót UE wobec limitu, rok {{ rok }}</h2></div>
   <dl>
-    <dt>Limit obrotu UE</dt><dd>{{ limit }}</dd>
+    <dt>Limit obrotu UE</dt><dd>{{ limit if limit else "brak w rejestrze reguł" }}</dd>
     <dt>Obrót UE w roku</dt><dd>{{ obrot if obrot else "—" }}</dd>
   </dl>
+  {% if brak_limitu %}{{ komunikat("uwaga", brak_limitu) }}{% endif %}
   {% if brak_obrotu %}{{ komunikat("uwaga", brak_obrotu) }}{% endif %}
   {% if przekroczenie %}{{ komunikat("blad", przekroczenie) }}{% endif %}
 </section>

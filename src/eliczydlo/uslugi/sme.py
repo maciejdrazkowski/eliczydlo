@@ -56,6 +56,7 @@ __all__ = [
     "kurs_wpis",
     "kurs_z_tekstu",
     "limit_roku",
+    "limit_roku_znany",
     "przekroczenie",
     "stan_roku",
     "suma_roku",
@@ -91,6 +92,14 @@ def limit_roku(rok: int) -> Decimal:
     return rejestr_regul.wartosc(rejestr_regul.SME_LIMIT_OBROTU_UE, date(rok, 1, 1))
 
 
+def limit_roku_znany(rok: int) -> Decimal | None:
+    """Limit obrotu UE roku albo `None`, gdy rejestr reguł nie ma reguły na ten rok. Brak reguły to nie
+    zero: nie wolno go porównywać z obrotem. Rejestr zna limit od 2026 r., więc za 2025 r. wynik to `None`."""
+    if not rejestr_regul.obowiazuje_klucz(rejestr_regul.SME_LIMIT_OBROTU_UE, date(rok, 1, 1)):
+        return None
+    return limit_roku(rok)
+
+
 @dataclass(frozen=True)
 class Zwolnienie:
     """Numer EX podmiotu i państwa, w których z niego korzysta."""
@@ -105,14 +114,16 @@ class StanRoku:
     """Stan zwolnienia SME roku dla ekranu: numer EX, kurs EBC z jego źródłem, obrót UE wobec limitu.
 
     `obrot` jest `None`, gdy nie da się go policzyć (np. faktura w walucie obcej bez kursu). Powód
-    jest w `brak_obrotu`, żeby ekran pokazał przyczynę zamiast zera."""
+    jest w `brak_obrotu`, żeby ekran pokazał przyczynę zamiast zera. `limit` jest `None`, gdy rejestr
+    nie ma limitu na ten rok; powód jest w `brak_limitu`, a obrót nie jest wtedy porównywany z niczym."""
 
     rok: int
     zwolnienie: Zwolnienie | None
     kurs: Decimal | None
     kurs_dzien: date | None
     kurs_zrodlo: str | None
-    limit: Decimal
+    limit: Decimal | None
+    brak_limitu: str | None
     obrot: Decimal | None
     brak_obrotu: str | None
     przekroczenie: Przekroczenie | None
@@ -404,8 +415,10 @@ def suma_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
 
 def przekroczenie(conn: sqlite3.Connection, rok: int) -> Przekroczenie | None:
     """Pierwsza sprzedaż roku, po której narastający obrót przekracza limit. Równość z limitem
-    nie przekracza go (art. 113a ust. 1 pkt 1: „nie przekroczył”)."""
-    limit = limit_roku(rok)
+    nie przekracza go (art. 113a ust. 1 pkt 1: „nie przekroczył”). Roku bez limitu w rejestrze nie bada."""
+    limit = limit_roku_znany(rok)
+    if limit is None:
+        return None
     suma = _ZERO
     for sprzedaz in _rok(conn, rok):
         suma += sprzedaz.eur
@@ -418,6 +431,7 @@ def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
     """Stan zwolnienia SME roku. Brak danych do policzenia obrotu nie przerywa odczytu: obrót zostaje
     pusty z powodem (`brak_obrotu`), a numer EX i kurs są widoczne, żeby człowiek wiedział, co wpisać."""
     wpis = kurs_wpis(conn, rok)
+    limit = limit_roku_znany(rok)
     obrot: Decimal | None
     przekroczenie_roku: Przekroczenie | None
     brak: str | None
@@ -435,7 +449,10 @@ def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
         kurs=None if wpis is None else wpis[0],
         kurs_dzien=None if wpis is None else wpis[1],
         kurs_zrodlo=None if wpis is None else wpis[2],
-        limit=limit_roku(rok),
+        limit=limit,
+        brak_limitu=None
+        if limit is not None
+        else f"Rejestr reguł nie ma limitu obrotu UE na {rok} r. (art. 113a i 113b ustawy o VAT), więc obrót roku nie jest porównywany z limitem.",
         obrot=obrot,
         brak_obrotu=brak,
         przekroczenie=przekroczenie_roku,
