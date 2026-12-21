@@ -319,7 +319,7 @@ przysługuje. Suma liczy tylko to, co wpisano w programie.
 
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
 
-Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalności w Polsce, gdy nabywca jest czynnym podatnikiem VAT, rozlicza nabywca. Faktura jest zakupem spoza KSeF z flagą `art17_dostawa` (migracja 0245), a wiersze powstają po obu stronach ewidencji:
+Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalności w Polsce, gdy nabywca jest czynnym podatnikiem VAT, rozlicza nabywca. Faktura jest zakupem spoza KSeF z flagą `art17_dostawa` (migracja 0248), a wiersze powstają po obu stronach ewidencji:
 
 - sprzedażowa (`rejestr_vat_dostawa_art17`): K_31 podstawa i K_32 podatek należny, w deklaracji P_31 i P_32 (wchodzą do P_37 i P_38);
 - zakupowa (`rejestr_vat_zakup`): K_42 i K_43 po prawie do odliczenia, a dla środka trwałego K_40 i K_41.

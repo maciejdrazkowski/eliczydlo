@@ -1,6 +1,6 @@
 """Dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5 ustawy
 o VAT): zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalności
-w Polsce, gdy nabywca jest czynnym podatnikiem VAT (migracja 0245).
+w Polsce, gdy nabywca jest czynnym podatnikiem VAT (migracja 0248).
 
 Faktura takiego zakupu jest fakturą spoza KSeF (`zrodlo = 'poza_ksef'`) z flagą
 `art17_dostawa` i stawką `art17_stawka`. Wiersze po obu stronach ewidencji JPK_V7M:

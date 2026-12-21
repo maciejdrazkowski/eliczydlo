@@ -1,4 +1,4 @@
--- Migracja 0245: dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5
+-- Migracja 0248: dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5
 -- ustawy o VAT). Zakup od podatnika bez siedziby i stałego miejsca prowadzenia działalności
 -- w Polsce to faktura spoza KSeF (`zrodlo = 'poza_ksef'`), a VAT należny i naliczony wchodzą
 -- do JPK_V7M po obu stronach rejestru.
