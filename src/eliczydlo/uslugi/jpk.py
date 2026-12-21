@@ -85,7 +85,7 @@ def nazwa_xml_wysylki(okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M") -
 
 
 def nazwa_upo(
-    okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M", sufiks_korekty: str = ""
+    okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M", sufiks_korekty: str = "", numer: int = 1
 ) -> str:
     """Nazwa pliku UPO wysyłki. Testowe UPO niesie znacznik `-TEST-`, więc nie da się
     go pomylić z potwierdzeniem złożenia, a nie nadpisze UPO produkcyjnego za ten
@@ -93,7 +93,14 @@ def nazwa_upo(
     więc każda korekta tego okresu ma własne UPO i nie zajmuje miejsca UPO złożenia
     pierwotnego ani UPO poprzedniej korekty."""
     jpk_bramka.sprawdz_srodowisko(srodowisko)
-    znacznik = "" if srodowisko == "prod" else "-TEST"
+    if numer > 1 and srodowisko == "prod":
+        raise ValueError("numer UPO większy niż 1 dotyczy tylko wysyłki testowej")
+    # Numer >1 to kolejna testowa wysyłka tego okresu. Nazwa nadal niesie `-TEST-`, więc
+    # `przenies_stare_upo_testowe` jej nie rusza.
+    if srodowisko == "prod":
+        znacznik = ""
+    else:
+        znacznik = "-TEST" if numer == 1 else f"-TEST-{numer}"
     return f"{rodzaj}_{okres}{sufiks_korekty}{znacznik}-UPO.xml"
 
 
@@ -121,37 +128,52 @@ def _straz_pliku_upo(
     sciezka_xml: Path,
     *,
     rodzaj: str,
-) -> None:
+) -> str:
     """Odmowa wysyłki, zanim cokolwiek wyjdzie, gdy zapis UPO trafiłby w plik, który już
     istnieje, albo w plik wskazany przez wiersz tego samego okresu z INNEGO środowiska.
     UPO istniejącego pliku nie nadpisuje się nigdy: to dowód tego, co wróciło z bramki,
-    a wysyłki nie da się cofnąć. Odmowa nie zostawia śladu w tabeli prób."""
-    nazwa = nazwa_upo(okres, srodowisko, rodzaj=rodzaj, sufiks_korekty=_sufiks_korekty(sciezka_xml))
+    a wysyłki nie da się cofnąć. Odmowa nie zostawia śladu w tabeli prób.
+
+    Zwraca nazwę pliku UPO, na który zapisze się wysyłka. Testowa wysyłka tego samego okresu,
+    która już zapisała UPO (wiersz wskazuje plik), dostaje kolejny numer, a poprzednie UPO zostaje
+    bajt w bajt. Plik bez wiersza jest osierocony: nie wiadomo, czy wysyłka doszła, więc odmowa."""
     katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
-    if (katalog / nazwa).exists():
-        raise VatJpkError(
-            f"Plik UPO {nazwa} już istnieje w {katalog}. Wysyłka nie poszła i żaden plik "
-            "nie zostanie nadpisany. To UPO poprzedniej wysyłki tego okresu: sprawdź, czy "
-            "tamta wysyłka doszła, zanim cokolwiek zrobisz.",
-            kod="jpk.upo_istnieje",
-        )
-    # `sciezka_upo` zapisana jest bezwzględnie; dopasowanie po nazwie pliku nie zależy od
-    # tego, jaką postać napisu ta ścieżka miała w chwili zapisu.
     tabela = _TABELA_WYSYLKI_PO_RODZAJU[rodzaj]
-    cudzy = conn.execute(
-        f"SELECT srodowisko FROM {tabela} "
-        "WHERE okres = ? AND srodowisko <> ? AND sciezka_upo IS NOT NULL "
-        "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
-        (okres, srodowisko, nazwa, nazwa),
-    ).fetchone()
-    if cudzy is not None:
-        raise VatJpkError(
-            f"Plik UPO {nazwa} jest już wskazany przez wysyłkę na bramkę "
-            f"{cudzy[0]} za {okres}. Zapis UPO dla {srodowisko} nadpisałby to potwierdzenie "
-            "i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz jpk_v7m_wysylka i plik "
-            "oraz wykonaj `jpk przenies-upo` (przeniesienie starego UPO testowego).",
-            kod="jpk.upo_kolizja_srodowisk",
-        )
+    sufiks = _sufiks_korekty(sciezka_xml)
+    numer = 1
+    while True:
+        nazwa = nazwa_upo(okres, srodowisko, rodzaj=rodzaj, sufiks_korekty=sufiks, numer=numer)
+        # `sciezka_upo` zapisana jest bezwzględnie; dopasowanie po nazwie pliku nie zależy od
+        # tego, jaką postać napisu ta ścieżka miała w chwili zapisu.
+        cudzy = conn.execute(
+            f"SELECT srodowisko FROM {tabela} "
+            "WHERE okres = ? AND srodowisko <> ? AND sciezka_upo IS NOT NULL "
+            "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+            (okres, srodowisko, nazwa, nazwa),
+        ).fetchone()
+        if cudzy is not None:
+            raise VatJpkError(
+                f"Plik UPO {nazwa} jest już wskazany przez wysyłkę na bramkę "
+                f"{cudzy[0]} za {okres}. Zapis UPO dla {srodowisko} nadpisałby to potwierdzenie "
+                "i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz jpk_v7m_wysylka i plik "
+                "oraz wykonaj `jpk przenies-upo` (przeniesienie starego UPO testowego).",
+                kod="jpk.upo_kolizja_srodowisk",
+            )
+        zapisany = conn.execute(
+            f"SELECT 1 FROM {tabela} WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
+            "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+            (okres, srodowisko, nazwa, nazwa),
+        ).fetchone() is not None
+        if not zapisany and not (katalog / nazwa).exists():
+            return nazwa
+        if srodowisko == "prod" or not zapisany:
+            raise VatJpkError(
+                f"Plik UPO {nazwa} już istnieje w {katalog}. Wysyłka nie poszła i żaden plik "
+                "nie zostanie nadpisany. To UPO poprzedniej wysyłki tego okresu albo plik, którego "
+                "rejestr wysyłek nie zna: sprawdź, czy tamta wysyłka doszła, zanim cokolwiek zrobisz.",
+                kod="jpk.upo_istnieje",
+            )
+        numer += 1
 
 
 @dataclass(frozen=True)
@@ -547,7 +569,7 @@ def wyslij_v7m_i_zapisz(
             # jej warunkiem).
             base_url = cfg.jpk_bramka_base_url(srodowisko)
             jpk_bramka.sprawdz_srodowisko(srodowisko)
-            _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7M")
+            nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7M")
 
             # Odmowa trybu autoryzacji niedostępnego dla tej formy prawnej
             # — w tym samym miejscu i z tego samego powodu, co
@@ -663,9 +685,7 @@ def wyslij_v7m_i_zapisz(
         upo_xml = wynik.upo_xml
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
-            sciezka_upo = katalog / nazwa_upo(
-                okres, srodowisko, sufiks_korekty=_sufiks_korekty(sciezka_xml)
-            )
+            sciezka_upo = katalog / nazwa_upo_wysylki
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
@@ -772,7 +792,7 @@ def wyslij_v7k_i_zapisz(
             jpk_bramka.sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
             jpk_szyfrowanie.certyfikat_mf(srodowisko)
 
-            _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7K")
+            nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7K")
 
             wiszaca = nierozstrzygnieta_proba(
                 conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k"
@@ -848,9 +868,7 @@ def wyslij_v7k_i_zapisz(
         upo_xml = wynik.upo_xml
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
-            sciezka_upo = katalog / nazwa_upo(
-                okres, srodowisko, rodzaj="JPK_V7K", sufiks_korekty=_sufiks_korekty(sciezka_xml)
-            )
+            sciezka_upo = katalog / nazwa_upo_wysylki
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):

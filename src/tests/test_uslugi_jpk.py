@@ -1187,3 +1187,53 @@ def test_v7k_bledy_bramki_rozstrzygaja_probe_jak_w_v7m(
         "SELECT COUNT(*) FROM jpk_v7k_wysylka WHERE status = 'odrzucone'"
     ).fetchone()[0]
     assert odrzucone == (1 if wiersz_odrzucenia else 0)
+
+
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_druga_i_trzecia_wysylka_testowa_dostaja_kolejny_numer_upo(tmp_path, conn, kontekst, rodzaj):
+    """Złożenie pierwotne wysłane na test kilka razy za ten sam okres. Pierwsze UPO zostaje bajt
+    w bajt, kolejne idą do `-TEST-2-UPO.xml` i `-TEST-3-UPO.xml`, a każdy wiersz wskazuje swój plik.
+    Wcześniej druga wysyłka testowa odmawiała, bo jej nazwa UPO była ta sama co pierwsza."""
+    cfg = _cfg(tmp_path)
+    if rodzaj == "v7m":
+        okres, prefiks, tabela = "2026-08", "JPK_V7M", "jpk_v7m_wysylka"
+        _wstaw_deklaracje(conn, tmp_path, okres)
+        wyslij = uslugi_jpk.wyslij_v7m_i_zapisz
+    else:
+        okres, prefiks, tabela = "2026-10", "JPK_V7K", "jpk_v7k_wysylka"
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+        uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst)
+        wyslij = uslugi_jpk.wyslij_v7k_i_zapisz
+
+    upo_wysylek = [b"<UPO>PIERWSZE</UPO>", b"<UPO>DRUGIE</UPO>", b"<UPO>TRZECIE</UPO>"]
+    wyniki = []
+    for upo in upo_wysylek:
+        with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(upo))) as client:
+            wyniki.append(wyslij(cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst))
+
+    nazwy = [f"{prefiks}_{okres}{znacznik}-UPO.xml" for znacznik in ("-TEST", "-TEST-2", "-TEST-3")]
+    assert [w.sciezka_upo.name for w in wyniki] == nazwy
+    assert [w.sciezka_upo.read_bytes() for w in wyniki] == upo_wysylek
+    wiersze = conn.execute(f"SELECT sciezka_upo FROM {tabela} ORDER BY id").fetchall()
+    assert [Path(w[0]).name for w in wiersze] == nazwy
+
+
+def test_druga_wysylka_produkcyjna_nadal_odmawia_bez_nadpisania(tmp_path, conn, kontekst):
+    """UPO złożenia na prod jest jedno za okres. Ponowna wysyłka na prod odmawia przed siecią
+    i nie rusza pierwszego UPO: numerowanie dotyczy tylko bramki testowej."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWSZE</UPO>"))) as client:
+        pierwsza = uslugi_jpk.wyslij_v7m_i_zapisz(
+            cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.upo_istnieje"
+    assert pierwsza.sciezka_upo.read_bytes() == b"<UPO>PIERWSZE</UPO>"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
