@@ -364,3 +364,81 @@ def test_zmiana_milczacej_bez_doreczenia_zapisuje_ochrone_na_stronie(klient, kon
         ("2027-05-10", "kwartalne")
     ]
     assert "2027-09-30" in klient.get(EKRAN).text
+
+
+def _wezwanie_z_terminem(klient, csrf_sesji) -> None:
+    # Pismo doręczone 10.03.2027 z terminem 7 dni: termin odpowiedzi 17.03.2027.
+    klient.post(f"{EKRAN}/pismo", data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **_PISMO})
+
+
+@pokrywa_mutacje("dopisz_dowod_otrzymania")
+def test_dowod_otrzymania_dopisany_po_wyslaniu_zostaje_w_wierszu(klient, konto, csrf_sesji, ustawienia):
+    # Odpowiedź e-doręczeniem nadana 12.03.2027, dowód otrzymania przyszedł 13.03. Dowód dopisuje się
+    # później, bo przychodzi po wysłaniu (art. 12 § 6 pkt 1).
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    klient.post(
+        f"{EKRAN}/pismo/odpowiedz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "odpowiedz_na": "1", "organ": "Urząd",
+            "znak": "nasz", "sposob": "e_doreczenie", "nadanie": "2027-03-12", "dowod": "",
+        },
+    )
+    assert wiersze(ustawienia, "SELECT dowod_otrzymania FROM pismo_organu WHERE id = 2") == [(None,)]
+    odp = klient.post(
+        f"{EKRAN}/pismo/dowod",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "2", "data_dowodu": "2027-03-13"},
+    )
+    assert odp.status_code == 200 and "Dopisano dowód otrzymania do pisma nr 2." in odp.text
+    assert wiersze(ustawienia, "SELECT dowod_otrzymania FROM pismo_organu WHERE id = 2") == [("2027-03-13",)]
+
+
+@pokrywa_mutacje("uniewaznij_pismo")
+def test_uniewaznienie_zostawia_wpis_z_powodem_i_odmawia_drugi_raz(klient, konto, csrf_sesji, ustawienia):
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/pismo/uniewaznij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_uniewaznienia": "2027-03-11", "powod": "literówka w dacie awiza",
+        },
+    )
+    assert odp.status_code == 200 and "Unieważniono wpis nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT uniewazniono, powod_uniewazniania FROM pismo_organu") == [
+        ("2027-03-11", "literówka w dacie awiza")
+    ]
+    assert "unieważnione 2027-03-11" in klient.get(EKRAN).text
+    odp = klient.post(
+        f"{EKRAN}/pismo/uniewaznij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_uniewaznienia": "2027-03-12", "powod": "ponownie",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT uniewazniono FROM pismo_organu") == [("2027-03-11",)]
+
+
+@pokrywa_mutacje("zalatw_pismo")
+def test_zalatwienie_bez_odpowiedzi_zapisuje_powod_i_odmawia_drugi_raz(klient, konto, csrf_sesji, ustawienia):
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/pismo/zalatw",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_zalatwienia": "2027-03-12", "powod": "korekta deklaracji VAT-7",
+        },
+    )
+    assert odp.status_code == 200 and "Oznaczono jako załatwione pismo nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT zalatwione, powod_zalatwienia FROM pismo_organu") == [
+        ("2027-03-12", "korekta deklaracji VAT-7")
+    ]
+    assert "załatwione 2027-03-12" in klient.get(EKRAN).text
+    odp = klient.post(
+        f"{EKRAN}/pismo/zalatw",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_zalatwienia": "2027-03-13", "powod": "ponownie",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT zalatwione FROM pismo_organu") == [("2027-03-12",)]

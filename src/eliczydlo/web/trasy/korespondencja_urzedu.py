@@ -52,6 +52,7 @@ KOLUMNY_PISM = (
     Kolumna("doreczenie", "Doręczenie"),
     Kolumna("termin", "Termin"),
     Kolumna("zachowany", "Termin zachowany"),
+    Kolumna("stan", "Stan"),
 )
 KOLUMNY_MDR = (
     Kolumna("id", "Nr"),
@@ -85,6 +86,14 @@ def _liczba(tekst: str, nazwa: str, kod: str) -> int:
         return int(tekst.strip())
     except ValueError:
         raise NieprawidloweDaneError(f"„{tekst}” nie jest liczbą ({nazwa}), wpisz np. 0.", kod=kod) from None
+
+
+def _stan_pisma(w: podatki_ordynacja.Pismo) -> str:
+    if w.uniewazniono is not None:
+        return f"unieważnione {w.uniewazniono.isoformat()}"
+    if w.zalatwione is not None:
+        return f"załatwione {w.zalatwione.isoformat()}"
+    return "otwarte"
 
 
 def _aktywne(p: podatki_ordynacja.Pelnomocnictwo, dzisiaj: date) -> bool:
@@ -145,6 +154,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "doreczenie": w.doreczenie.isoformat() if w.doreczenie else "—",
                 "termin": w.termin_koniec.isoformat() if w.termin_koniec else "bez terminu",
                 "zachowany": {True: "tak", False: "nie", None: "—"}[w.zachowany],
+                "stan": _stan_pisma(w),
             }
             for w in pisma
         ]
@@ -201,6 +211,20 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "token_dni_wylaczone": operacje.nowy_token(),
                 "token_wydanie": operacje.nowy_token(),
                 "token_zamkniecie": operacje.nowy_token(),
+                "token_dowod": operacje.nowy_token(),
+                "token_uniewaznienie": operacje.nowy_token(),
+                "token_zalatwienie": operacje.nowy_token(),
+                "opcje_dowod": _opcje([
+                    (w.id, f"{w.id}: {w.znak}, wysłano {w.data_zdarzenia.isoformat()}")
+                    for w in pisma
+                    if w.kierunek == "do_organu" and w.sposob == "e_doreczenie"
+                    and w.dowod_otrzymania is None and w.uniewazniono is None
+                ]),
+                "opcje_uniewaznienia": _opcje([(w.id, f"{w.id}: {w.znak}") for w in pisma if w.uniewazniono is None]),
+                "opcje_zalatwienia": _opcje([
+                    (w.id, f"{w.id}: {w.znak}")
+                    for w in pisma if w.uniewazniono is None and w.zalatwione is None
+                ]),
                 "token_pismo": operacje.nowy_token(),
                 "token_odpowiedz": operacje.nowy_token(),
                 "token_odbior": operacje.nowy_token(),
@@ -375,6 +399,62 @@ def zamknij_wniosek(
         return f"Zamknięto wniosek o interpretację nr {wpis_id}."
 
     return _uruchom_zapis(request, token_operacji, "interpretacja_zamknij", "Zamknięcie wniosku", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pismo/dowod")
+def dopisz_dowod(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_dowodu: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data dowodu": data_dowodu})
+        polecenia.dopisz_dowod_otrzymania(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: dowód otrzymania {wpis_id}"),
+            wpis_id=wpis_id, data_dowodu=data_dowodu,
+        )
+        return f"Dopisano dowód otrzymania do pisma nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pismo_dowod", "Dowód otrzymania", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pismo/uniewaznij")
+def uniewaznij_pismo(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_uniewaznienia: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data unieważnienia": data_uniewaznienia, "powód": powod})
+        polecenia.uniewaznij_pismo(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: unieważnienie pisma {wpis_id}"),
+            wpis_id=wpis_id, data_uniewaznienia=data_uniewaznienia, powod=powod,
+        )
+        return f"Unieważniono wpis nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pismo_uniewaznij", "Unieważnienie wpisu", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pismo/zalatw")
+def zalatw_pismo(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_zalatwienia: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data załatwienia": data_zalatwienia, "powód": powod})
+        polecenia.zalatw_pismo(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: załatwienie pisma {wpis_id}"),
+            wpis_id=wpis_id, data_zalatwienia=data_zalatwienia, powod=powod,
+        )
+        return f"Oznaczono jako załatwione pismo nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "pismo_zalatw", "Oznaczenie pisma jako załatwionego", wykonaj)
 
 
 @router.post(f"{EKRAN.sciezka}/pismo")

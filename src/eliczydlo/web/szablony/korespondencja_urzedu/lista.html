@@ -88,6 +88,26 @@
     {{ pole("data_odebrania", "Data odebrania (RRRR-MM-DD)", dzisiaj, typ="date") }}
   {% endcall %}
   {% endif %}
+  {% if opcje_dowod %}
+  {% call formularz("/korespondencja-urzedu/pismo/dowod", "wynik-dowod", token_dowod, "Dopisz dowód otrzymania") %}
+    {{ wybor("wpis_id", "Odpowiedź wysłana e-doręczeniem", opcje_dowod, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_dowodu", "Data dowodu otrzymania (RRRR-MM-DD)", dzisiaj, typ="date") }}
+  {% endcall %}
+  {% endif %}
+  {% if opcje_uniewaznienia %}
+  {% call formularz("/korespondencja-urzedu/pismo/uniewaznij", "wynik-uniewaznij", token_uniewaznienie, "Unieważnij wpis") %}
+    {{ wybor("wpis_id", "Pismo", opcje_uniewaznienia, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_uniewaznienia", "Data unieważnienia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("powod", "Powód, np. literówka w dacie awiza albo dwukrotny wpis", "") }}
+  {% endcall %}
+  {% endif %}
+  {% if opcje_zalatwienia %}
+  {% call formularz("/korespondencja-urzedu/pismo/zalatw", "wynik-zalatw", token_zalatwienie, "Oznacz jako załatwione") %}
+    {{ wybor("wpis_id", "Pismo", opcje_zalatwienia, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_zalatwienia", "Data załatwienia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+    {{ pole("powod", "Powód, np. korekta deklaracji albo anulowanie przez organ", "") }}
+  {% endcall %}
+  {% endif %}
 </section>
 
 <section aria-labelledby="naglowek-mdr">

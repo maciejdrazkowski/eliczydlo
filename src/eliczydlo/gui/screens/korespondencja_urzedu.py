@@ -52,13 +52,16 @@ _POL_MDR_PRZEKAZ = "korespondencja_mdr_przekaz"
 _POL_DNI_WYLACZONE = "korespondencja_dni_wylaczone"
 _POL_ZAMKNIECIE_WNIOSKU = "korespondencja_zamkniecie_wniosku"
 _POL_WYDANIE_INTERPRETACJI = "korespondencja_wydanie_interpretacji"
+_POL_DOWOD_OTRZYMANIA = "korespondencja_dowod_otrzymania"
+_POL_UNIEWAZNIJ = "korespondencja_uniewaznij"
+_POL_ZALATW = "korespondencja_zalatw"
 
 _ODCZYTY = (_POL_PELNOMOCNICTWA, _POL_INTERPRETACJE, _POL_PISMA, _POL_MDR)
 _ZAPISY = (
     _POL_PELNOMOCNICTWO, _POL_ODWOLAJ_PELNOMOCNICTWO, _POL_INTERPRETACJA, _POL_DORECZENIE_INTERPRETACJI,
     _POL_ZMIANA_INTERPRETACJI, _POL_PISMO, _POL_ODPOWIEDZ, _POL_ODBIOR, _POL_MDR_SCHEMAT,
     _POL_MDR_STOSOWANIE, _POL_MDR_PRZEKAZ, _POL_DNI_WYLACZONE, _POL_ZAMKNIECIE_WNIOSKU,
-    _POL_WYDANIE_INTERPRETACJI,
+    _POL_WYDANIE_INTERPRETACJI, _POL_DOWOD_OTRZYMANIA, _POL_UNIEWAZNIJ, _POL_ZALATW,
 )
 
 _RODZAJE = tuple(podatki_ordynacja.RODZAJE_PELNOMOCNICTWA.items())
@@ -131,6 +134,14 @@ def _opcje(pary: Sequence[tuple[int, str]]) -> tuple[tuple[str, str], ...]:
     return tuple((str(id_), etykieta) for id_, etykieta in pary)
 
 
+def _stan_pisma(w: podatki_ordynacja.Pismo) -> str:
+    if w.uniewazniono is not None:
+        return f"unieważnione {w.uniewazniono.isoformat()}"
+    if w.zalatwione is not None:
+        return f"załatwione {w.zalatwione.isoformat()}"
+    return "otwarte"
+
+
 class EkranKorespondencjiUrzedu(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -156,7 +167,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             ("Nr", "Znak", "Złożony", "Termin wydania", "Doręczona", "Milcząca od (art. 14o)", "Ochrona do (art. 14m)")
         )
         self._tab_pism = _tabela(
-            ("Nr", "Kierunek", "Organ", "Znak", "Sposób", "Zdarzenie", "Doręczenie", "Termin", "Termin zachowany")
+            ("Nr", "Kierunek", "Organ", "Znak", "Sposób", "Zdarzenie", "Doręczenie", "Termin", "Termin zachowany", "Stan")
         )
         self._tab_mdr = _tabela(("Nr", "Rodzaj", "Rola albo rok", "NSP", "Termin", "Przekazano"))
 
@@ -181,6 +192,9 @@ class EkranKorespondencjiUrzedu(QWidget):
                 ("+ Pismo od organu", self._dodaj_pismo),
                 ("Odpowiedz na wezwanie…", self._odpowiedz_na_pismo),
                 ("Wpisz odebranie…", self._odbior_pisma),
+                ("Dopisz dowód…", self._dowod_otrzymania),
+                ("Unieważnij wpis…", self._uniewaznij_pismo),
+                ("Oznacz załatwione…", self._zalatw_pismo),
             ],
         ))
         glowny.addWidget(self._sekcja(
@@ -280,7 +294,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             str(w.id), "od organu" if w.kierunek == "od_organu" else "do organu", w.organ, w.znak,
             sposoby[w.sposob], w.data_zdarzenia.isoformat(),
             w.doreczenie.isoformat() if w.doreczenie else "—",
-            w.termin_koniec.isoformat() if w.termin_koniec else "bez terminu", zachowany,
+            w.termin_koniec.isoformat() if w.termin_koniec else "bez terminu", zachowany, _stan_pisma(w),
         ]
 
     @staticmethod
@@ -437,6 +451,64 @@ class EkranKorespondencjiUrzedu(QWidget):
         self._wyslij(
             _POL_ZAMKNIECIE_WNIOSKU, polecenia.zamknij_wniosek, "Zamknięcie wniosku.",
             wpis_id=int(w["wpis_id"]), zamkniecie=w["zamkniecie"], data_zamkniecia=w["data_zamkniecia"],
+        )
+
+    def _dowod_otrzymania(self) -> None:
+        opcje = _opcje([
+            (p.id, f"{p.id}: {p.znak}, wysłano {p.data_zdarzenia.isoformat()}")
+            for p in self._pisma
+            if p.kierunek == "do_organu" and p.sposob == "e_doreczenie"
+            and p.dowod_otrzymania is None and p.uniewazniono is None
+        ])
+        if not opcje:
+            self._brak("Nie ma odpowiedzi wysłanych e-doręczeniem bez dowodu otrzymania.")
+            return
+        w = self._potwierdz(_FormularzDialog("Dowód otrzymania", [
+            ("wpis_id", "Odpowiedź wysłana e-doręczeniem", opcje, ""),
+            ("data_dowodu", "Data dowodu otrzymania (RRRR-MM-DD)", None, date.today().isoformat()),
+        ], self))
+        if w is None:
+            return
+        self._wyslij(
+            _POL_DOWOD_OTRZYMANIA, polecenia.dopisz_dowod_otrzymania, "Dowód otrzymania.",
+            wpis_id=int(w["wpis_id"]), data_dowodu=w["data_dowodu"],
+        )
+
+    def _uniewaznij_pismo(self) -> None:
+        opcje = _opcje([(p.id, f"{p.id}: {p.znak}") for p in self._pisma if p.uniewazniono is None])
+        if not opcje:
+            self._brak("Nie ma wpisów do unieważnienia.")
+            return
+        w = self._potwierdz(_FormularzDialog("Unieważnienie wpisu", [
+            ("wpis_id", "Pismo", opcje, ""),
+            ("data_uniewaznienia", "Data unieważnienia (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("powod", "Powód, np. literówka w dacie awiza albo dwukrotny wpis", None, ""),
+        ], self))
+        if w is None:
+            return
+        self._wyslij(
+            _POL_UNIEWAZNIJ, polecenia.uniewaznij_pismo, "Unieważnienie wpisu.",
+            wpis_id=int(w["wpis_id"]), data_uniewaznienia=w["data_uniewaznienia"], powod=w["powod"],
+        )
+
+    def _zalatw_pismo(self) -> None:
+        opcje = _opcje([
+            (p.id, f"{p.id}: {p.znak}")
+            for p in self._pisma if p.uniewazniono is None and p.zalatwione is None
+        ])
+        if not opcje:
+            self._brak("Nie ma pism do oznaczenia jako załatwione.")
+            return
+        w = self._potwierdz(_FormularzDialog("Pismo załatwione", [
+            ("wpis_id", "Pismo", opcje, ""),
+            ("data_zalatwienia", "Data załatwienia (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("powod", "Powód, np. korekta deklaracji albo anulowanie przez organ", None, ""),
+        ], self))
+        if w is None:
+            return
+        self._wyslij(
+            _POL_ZALATW, polecenia.zalatw_pismo, "Pismo załatwione.",
+            wpis_id=int(w["wpis_id"]), data_zalatwienia=w["data_zalatwienia"], powod=w["powod"],
         )
 
     def _dodaj_pismo(self) -> None:
