@@ -46,6 +46,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import (
 
@@ -662,8 +663,10 @@ def _zeznanie_obejmujace_wplate(
 
 
 def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
-    """Odmawia usunięcia albo cofnięcia wpłaty z dołączonym potwierdzeniem przelewu, wchodzącej
-    do złożonego zeznania rocznego albo zaksięgowanej (dekret albo wpis KPiR).
+    """Odmawia usunięcia wpłaty z dołączonym potwierdzeniem przelewu, wchodzącej do złożonego
+    zeznania rocznego, z wpisem KPiR albo będącej ratą okresu, którego inna rata ma wpis KPiR.
+    Wpłatę z dekretem zapłaty odmowa nie obejmuje: jej usunięcie idzie razem z storno dekretu
+    (`_stornuj_dekret_wplaty`).
 
     Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem
     księgi. Potwierdzenie to dowód zapłaty. Wpłata z nim nie znika z rejestru, bo sprawdza się
@@ -692,17 +695,67 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
             "poza programem.",
             kod="podatki.wplata_zlozone_zeznanie",
         )
-    if wplata.dekret_id is not None or wplata.kpir_wpis_id is not None:
-        # Wpis KPiR albo dekret zostałby bez wpłaty, a ponowny zapis księgowałby koszt drugi raz.
-        gdzie = "dekret zapłaty" if wplata.dekret_id is not None else "wpis KPiR kol. 15"
+    if wplata.kpir_wpis_id is not None:
+        # KPiR się dopisuje, nie usuwa: program nie ma storna wpisu KPiR. Bez wpłaty wpis zostałby
+        # bez śladu zapłaty, a ponowny zapis księgowałby koszt drugi raz.
         raise NieprawidloweDaneError(
-            f"Wpłata {wplata.id} ({wplata.rodzaj}) jest zaksięgowana: ma {gdzie}. Program nie usuwa "
-            "ani nie cofa wpłaty zaksięgowanej, bo księga zostałaby bez wpłaty, a ponowny zapis "
-            "księgowałby koszt drugi raz.\n"
-            "CO ZROBIĆ: wpłata zostaje w rejestrze jako ślad zapłaty. Błędny zapis w księdze "
-            "poprawia się stornem dekretu albo w KPiR poza tą wpłatą.",
-            kod="podatki.wplata_zaksiegowana",
+            f"Wpłata {wplata.id} ({wplata.rodzaj}) ma wpis KPiR kol. 15 (#{wplata.kpir_wpis_id}). "
+            "Program nie ma storna wpisu KPiR, więc nie usuwa ani nie cofa tej wpłaty.\n"
+            "CO ZROBIĆ: wpłata zostaje w rejestrze jako ślad zapłaty. Korektę wpisu KPiR robi się "
+            "poza programem.",
+            kod="podatki.wplata_wpis_kpir",
         )
+    rata = next(
+        (
+            w
+            for w in wplaty.lista(conn)
+            if w.id != wplata.id
+            and w.rodzaj == wplata.rodzaj
+            and w.okres == wplata.okres
+            and w.kpir_wpis_id is not None
+        ),
+        None,
+    )
+    if rata is not None:
+        # Usunięcie raty zostawiłoby w KPiR pełny koszt przy niepełnej zapłacie (art. 22 ust. 6bb PIT).
+        raise NieprawidloweDaneError(
+            f"Wpłata {wplata.id} ({wplata.rodzaj}) jest ratą okresu {wplata.okres}, a wpłata {rata.id} "
+            f"tego okresu ma wpis KPiR kol. 15 (#{rata.kpir_wpis_id}), który liczy całą należność. "
+            "Usunięcie raty zostawiłoby pełny koszt w KPiR przy niepełnej zapłacie.\n"
+            "CO ZROBIĆ: wpłata zostaje w rejestrze. Wpis KPiR okresu zostaje, więc raty nie usuwa się osobno.",
+            kod="podatki.wplata_rata_okresu_z_wpisem",
+        )
+
+
+def _stornuj_dekret_wplaty(cfg: Konfiguracja, conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
+    """Storno czerwone dekretu zapłaty wpłaty; wołający robi to w tej samej transakcji co usunięcie
+    wiersza. Storno dziedziczy datę operacji po dekrecie, więc zamknięty miesiąc dekretu zamyka
+    też storno: wtedy odmowa, a nie wyjątek z bazy."""
+    dekret_id = wplata.dekret_id
+    wiersz = conn.execute(
+        "SELECT data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
+    ).fetchone() if dekret_id is not None else None
+    if dekret_id is None or wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Wpłata {wplata.id} wskazuje dekret, którego nie ma w księgach. Program nie usuwa "
+            "wpłaty bez ustalenia, co z nim zrobić.",
+            kod="podatki.wplata_dekret_brak",
+        )
+    data = date.fromisoformat(str(wiersz[0]))
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, data.strftime("%Y-%m")):
+        raise NieprawidloweDaneError(
+            f"Wpłata {wplata.id} jest zaksięgowana dekretem #{dekret_id} z {data:%d.%m.%Y}, a jej "
+            "miesiąc jest zamknięty. Storno nie powstaje w zamkniętym okresie.\n"
+            "CO ZROBIĆ: wpłata zostaje w rejestrze. Cofnięcie jest możliwe po otwarciu okresu albo "
+            "korektą poza programem.",
+            kod="podatki.wplata_okres_zamkniety",
+        )
+    ksiegi_dziennik.stornuj_czerwonym(
+        conn,
+        dekret_id=dekret_id,
+        data_zaksiegowania=data,
+        opis=f"Storno wpłaty {wplata.id} (cofnięcie błędnie wpisanej wpłaty)",
+    )
 
 
 def usun_wplate(
@@ -739,6 +792,10 @@ def usun_wplate(
             )
         if istniejaca is not None:
             _sprawdz_usuniecie_wplaty(conn, istniejaca)
+            if istniejaca.dekret_id is not None:
+                # Cofnięcie w jednej transakcji: storno dekretu zapłaty, potem usunięcie wiersza
+                # wpłaty, czyli zdjęcie powiązania. Odmowa w zamkniętym okresie przerywa całość.
+                _stornuj_dekret_wplaty(cfg, conn, istniejaca)
         wplaty.usun(conn, id_wplaty)
         dziennik.zapisz(
             conn,
