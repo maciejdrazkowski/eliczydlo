@@ -98,6 +98,10 @@ class WynikDosylkiFaktury:
     #: `status == 'odrzucona'`. `None` w każdym innym przypadku, także
     #: gdy KSeF odrzucił, ale nie podał powodu (patrz `wyslij.py`).
     powod_odrzucenia: str | None = None
+    #: Powód pominięcia faktury z partii (`status == 'pominieta'`): jej środowisko nie jest
+    #: zapisane albo nie zgadza się z wybranym. Taka faktura nie idzie do KSeF w tym przebiegu
+    #: i zostaje offline, a reszta partii idzie dalej. Dalej jest `None`.
+    powod_pominiecia: str | None = None
     #: Ostrzeżenia o stanie sekretu KSeF użytego przy CAŁEJ partii dosyłki
     #: — np. hasło do `.p12` jawnym tekstem. `uwierzytelnij`
     #: w `dosylka` niżej biegnie RAZ, przed pętlą po fakturach, więc
@@ -156,24 +160,24 @@ def _odmow_gdy_ma_juz_numer(wiersz: sqlite3.Row) -> None:
         "poleceniem, zanim ponowisz dosyłkę.", kod="ksef.numer_ksef_juz_nadany")
 
 
-def _odmow_gdy_srodowisko_inne(wiersz: sqlite3.Row, srodowisko: str) -> None:
-    """Straż PRZED uwierzytelnieniem: faktura offline idzie tylko do środowiska, w którym
-    została wystawiona. Wysłanie do innego (np. testowego zamiast produkcyjnego) to zły wpis
-    w KSeF, a brak zapisanego środowiska (wiersz sprzed migracji 0277) to pytanie do właściciela,
-    nie zgadywanie."""
+def _powod_pominiecia_srodowiska(wiersz: sqlite3.Row, srodowisko: str) -> str | None:
+    """Straż PER FAKTURA, PRZED uwierzytelnieniem: faktura offline idzie tylko do środowiska, w którym
+    została wystawiona. Wiersz bez zapisanego środowiska (sprzed migracji 0277) albo z innym niż
+    wybrane nie wchodzi do tej partii i zostaje na liście z powodem. Jeden taki wiersz nie zatrzymuje
+    reszty: zablokowany byłby cały tryb offline, a środowiska program nie zgaduje."""
     zapisane = wiersz["srodowisko_offline"]
     if zapisane is None:
-        raise KsefError(
-            f"Faktura {wiersz['numer']} (id={wiersz['id']}) ma status 'offline' bez zapisanego "
-            "środowiska KSeF (wystawiona przed migracją 0277). Dosyłka nie zgaduje, dokąd ją "
-            "wysłać. CO ZROBIĆ: ustal, w którym środowisku została wystawiona, i zapisz to świadomie.",
-            kod="ksef.dosylka")
+        return (
+            f"Faktura {wiersz['numer']} (id={wiersz['id']}) nie ma zapisanego środowiska KSeF "
+            "(wystawiona przed migracją 0277). Dosyłka nie zgaduje, dokąd ją wysłać. "
+            "CO ZROBIĆ: ustal, w którym środowisku została wystawiona, i zapisz to poleceniem "
+            f"`ksef srodowisko-offline --faktura-id {wiersz['id']} --srodowisko test|prod`.")
     if zapisane != srodowisko:
-        raise KsefError(
+        return (
             f"Faktura {wiersz['numer']} (id={wiersz['id']}) została wystawiona offline w środowisku "
-            f"'{zapisane}', a dosyłka ma iść do '{srodowisko}'. Dosyłka nie wysyła do innego "
-            f"środowiska niż zapisane. CO ZROBIĆ: uruchom dosyłkę ze środowiskiem '{zapisane}'.",
-            kod="ksef.dosylka")
+            f"'{zapisane}', a ta dosyłka idzie do '{srodowisko}'. Dosyłka nie wysyła do innego "
+            f"środowiska niż zapisane. CO ZROBIĆ: uruchom dosyłkę ze środowiskiem '{zapisane}'.")
+    return None
 
 
 def dosylka(
@@ -228,20 +232,32 @@ def dosylka(
 
     # Straż PRZED uwierzytelnieniem i przed pierwszą wysyłką, dla CAŁEJ
     # partii naraz. Sprawdzenie per fakturę w środku pętli zostawiałoby
-    # część faktur wysłaną, zanim odmowa dotarłaby do wołającego — a
-    # jedna zablokowana faktura ma zatrzymać przebieg, nie zostać po
-    # cichu pominięta.
+    # część faktur wysłaną, zanim odmowa dotarłaby do wołającego. Odmowa
+    # całej partii dotyczy wyłącznie otwartej próby i konfliktu numeru KSeF; środowisko
+    # dotyczy pojedynczej faktury, więc jej wiersz jest pomijany z powodem.
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
+    do_wyslania: list[sqlite3.Row] = []
+    pominiete: list[WynikDosylkiFaktury] = []
     for wiersz in wiersze:
         odmow_gdy_otwarta(conn, wiersz["id"], wiersz["numer"])
         _odmow_gdy_ma_juz_numer(wiersz)
-        _odmow_gdy_srodowisko_inne(wiersz, srodowisko)
+        powod = _powod_pominiecia_srodowiska(wiersz, srodowisko)
+        if powod is None:
+            do_wyslania.append(wiersz)
+        else:
+            pominiete.append(WynikDosylkiFaktury(
+                faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=None,
+                status="pominieta", powod_pominiecia=powod,
+            ))
+    if not do_wyslania:
+        # Bez uwierzytelnienia i bez żadnego żądania: partia została w całości pominięta.
+        return pominiete
 
     sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
     base_url = cfg.ksef_base_url(srodowisko)
 
     wyniki: list[WynikDosylkiFaktury] = []
-    for wiersz in wiersze:
+    for wiersz in do_wyslania:
         sciezka_xml = Path(wiersz["sciezka_xml"])
         if not sciezka_xml.is_file():
             raise KsefError(
@@ -405,4 +421,45 @@ def dosylka(
         )
         if po_fakturze is not None:
             po_fakturze(wyniki[-1])
-    return wyniki
+    return wyniki + pominiete
+
+
+def ustaw_srodowisko_offline(conn: sqlite3.Connection, faktura_id: int, srodowisko: str) -> str:
+    """Zapisuje środowisko KSeF faktury offline, która go nie ma (wiersz sprzed migracji 0277).
+
+    Program nie zgaduje środowiska: podaje je człowiek, a dosyłka potem wysyła tylko tam. Zapisane
+    środowisko nie zmienia się później, bo to ono decyduje, dokąd dosyłka pójdzie. Zapis idzie do
+    dziennika. Tylko dla status 'offline': faktura już wysłana albo przyjęta nie czeka na dosyłkę."""
+    if srodowisko not in ("test", "prod"):
+        raise KsefError(
+            f"Środowisko musi być test albo prod, podano {srodowisko!r}.", kod="ksef.dosylka")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT numer, status, srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise KsefError(f"Faktura o id={faktura_id} nie istnieje.", kod="ksef.dosylka")
+    if wiersz["status"] != "offline":
+        raise KsefError(
+            f"Faktura {wiersz['numer']} ma status {wiersz['status']!r}, a środowisko zapisuje się "
+            "tylko dla faktur czekających na dosyłkę (status 'offline').", kod="ksef.dosylka")
+    zapisane = wiersz["srodowisko_offline"]
+    if zapisane is not None:
+        raise KsefError(
+            f"Faktura {wiersz['numer']} ma już zapisane środowisko '{zapisane}'. Program go nie zmienia, "
+            "bo od niego zależy, dokąd dosyłka pójdzie.", kod="ksef.dosylka")
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE faktura_sprzedazy SET srodowisko_offline = ?, "
+            "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE id = ? AND srodowisko_offline IS NULL",
+            (srodowisko, faktura_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_srodowisko_offline_ustawione",
+            encja="faktura_sprzedazy",
+            encja_id=faktura_id,
+            dane_po={"faktura_id": faktura_id, "numer": wiersz["numer"], "srodowisko": srodowisko},
+        )
+    return srodowisko

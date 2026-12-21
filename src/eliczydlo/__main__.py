@@ -5439,6 +5439,32 @@ def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksef_srodowisko_offline(args: argparse.Namespace) -> int:
+    """`ksef srodowisko-offline` — zapis środowiska KSeF faktury offline, która go nie ma (wiersz sprzed
+    migracji 0277). Ta sama funkcja co okno i strona: `klienci.polecenia.ustaw_srodowisko_offline`."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        srodowisko = klienci_polecenia.ustaw_srodowisko_offline(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksef srodowisko offline"),
+            faktura_id=args.faktura_id,
+            srodowisko=args.srodowisko,
+        )
+    except KsefError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(
+        f"Zapisano środowisko {srodowisko} dla faktury id={args.faktura_id}. "
+        "Dosyłka wyśle ją tylko do tego środowiska."
+    )
+    return 0
+
+
 def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     """`ksef dosylka` — dosłanie faktur wystawionych w trybie offline24
 . Kompozycja (uzupełnienie kolumny 3 +
@@ -5483,6 +5509,9 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
 
     for pozycja in pozycje:
         wynik = pozycja.dosylka
+        if wynik.status == "pominieta":
+            print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
+            continue
         print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
         if wynik.powod_odrzucenia:
             print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
@@ -13777,6 +13806,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "proby",
         help="wypisz przerwane wysyłki do KSeF, które blokują swoje faktury",
     )
+    srodowisko_offline_parser = ksef_sub.add_parser(
+        "srodowisko-offline",
+        help=(
+            "zapisz środowisko KSeF faktury offline, która go nie ma (wystawiona przed migracją 0277); "
+            "dosyłka nie zgaduje środowiska"
+        ),
+    )
+    srodowisko_offline_parser.add_argument(
+        "--faktura-id",
+        type=int,
+        required=True,
+        metavar="ID",
+        help="id faktury offline bez zapisanego środowiska (podaje go `ksef dosylka` przy pominiętej fakturze)",
+    )
+    srodowisko_offline_parser.add_argument(
+        "--srodowisko",
+        required=True,
+        choices=["test", "prod"],
+        help="środowisko, w którym faktura została wystawiona offline (program nie zgaduje)",
+    )
 
     rozstrzygnij_parser = ksef_sub.add_parser(
         "rozstrzygnij",
@@ -19609,6 +19658,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "pull":
         return _polecenie_ksef_pull(args)
+
+    if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "srodowisko-offline":
+        return _polecenie_ksef_srodowisko_offline(args)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "dosylka":
         return _polecenie_ksef_dosylka(args)

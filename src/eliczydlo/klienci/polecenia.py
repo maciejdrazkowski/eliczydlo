@@ -1904,6 +1904,21 @@ def zadeklaruj_przypadek_offline(
     )
 
 
+def ustaw_srodowisko_offline(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    srodowisko: str,
+) -> str:
+    """Środowisko KSeF faktury offline, której brakuje (wiersz sprzed migracji 0277): ta sama funkcja co
+    `ksef srodowisko-offline` w wierszu poleceń. Program nie zgaduje środowiska, więc podaje je człowiek."""
+    return uslugi_ksef.ustaw_srodowisko_offline(
+        conn, kontekst=kontekst, faktura_id=faktura_id, srodowisko=srodowisko
+    )
+
+
 # --- KSeF: wniosek o certyfikat (wejście bez pliku .p12 z aplikacji web) ---
 
 

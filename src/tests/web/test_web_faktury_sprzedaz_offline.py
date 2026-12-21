@@ -27,6 +27,8 @@ from tests.web.pomocnicze_miesiaca import wiersze
 TOKEN_DOSYLKA = "token-dosylka-0123456789abcdef"
 TOKEN_PRZYPADEK = "token-przypadek-0123456789abcdef"
 TOKEN_PRZYPADEK_ODMOWA = "token-przypadek-odmowa-0123456789abcdef"
+TOKEN_SRODOWISKO = "token-srodowisko-0123456789abcdef"
+TOKEN_SRODOWISKO_ODMOWA = "token-srodowisko-odmowa-0123456789abcdef"
 _NABYWCA_NIP = "1111111111"
 _NR_KSEF = "WEB-OFFLINE-KSEF-0001"
 
@@ -210,3 +212,41 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_offline_przypadek'",
     ) == [(0,)]
+
+
+@pokrywa_mutacje("ustaw_srodowisko_offline")
+def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wiersz sprzed migracji 0277 nie ma środowiska: strona zapisuje je i dokłada wpis do dziennika."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET srodowisko_offline = NULL WHERE id = ?", (faktura_id,))
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+    )
+    assert odp.status_code == 200
+    assert "zapisano środowisko prod" in tekst_widoczny(odp.text)
+    assert wiersze(
+        baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("prod",)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'",
+    ) == [(1,)]
+
+
+@pokrywa_mutacje("ustaw_srodowisko_offline")
+def test_zapisanego_srodowiska_strona_nie_zmienia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Faktura ma już środowisko 'test' (zapisane przy wystawieniu): odmowa wraca 409 i nic nie zmienia."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO_ODMOWA, "srodowisko": "prod"},
+    )
+    assert odp.status_code == 409
+    assert "nie zmienia" in tekst_widoczny(odp.text)
+    assert wiersze(
+        baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("test",)]

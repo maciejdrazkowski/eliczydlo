@@ -623,7 +623,8 @@ def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monk
 
 def test_dosylka_nie_wysyla_offline_do_innego_srodowiska(conn, cfg):
     """Faktura wystawiona offline na produkcji nie może pójść do środowiska domyślnego (test).
-    Dosyłka odmawia przed uwierzytelnieniem, bez jednego żądania do KSeF, a faktura zostaje offline."""
+    Dosyłka pomija taką fakturę z powodem, przed uwierzytelnieniem i bez jednego żądania do KSeF,
+    a faktura zostaje offline."""
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
         faktury_wystaw.wystaw(
             cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
@@ -634,9 +635,10 @@ def test_dosylka_nie_wysyla_offline_do_innego_srodowiska(conn, cfg):
         raise AssertionError(f"dosyłka nie może wysyłać żądań: {request.url}")
 
     with httpx.Client(transport=httpx.MockTransport(bez_zadan)) as client:
-        with pytest.raises(KsefError, match="środowisku 'prod'"):
-            ksef_dosylka.dosylka(cfg, conn, http=client)
+        wyniki = ksef_dosylka.dosylka(cfg, conn, http=client)
 
+    assert [w.status for w in wyniki] == ["pominieta"]
+    assert "'prod'" in (wyniki[0].powod_pominiecia or "")
     status = conn.execute("SELECT status FROM faktura_sprzedazy").fetchone()[0]
     assert status == "offline"
 
@@ -700,3 +702,89 @@ def test_dosylka_po_429_na_wyslaniu_faktury_zostawia_probe_otwarta(conn, cfg, mo
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_ponowienie'"
     ).fetchone()[0] == 0
+
+def _offline_bez_srodowiska(conn, cfg) -> int:
+    """Faktura offline sprzed migracji 0277: wystawiona, a potem kolumna środowiska wyzerowana."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+    conn.execute("UPDATE faktura_sprzedazy SET srodowisko_offline = NULL WHERE id = ?", (wynik.faktura_id,))
+    conn.commit()
+    return wynik.faktura_id
+
+def test_wiersz_bez_srodowiska_nie_zatrzymuje_partii(conn, cfg, monkeypatch):
+    """Partia: faktura bez zapisanego środowiska (pierwsza) i faktura z 'test' (druga). Dawniej jedna
+    pierwsza zatrzymywała CAŁĄ partię, także drugą, której nic nie brakuje. Teraz druga idzie do KSeF,
+    a pierwsza zostaje offline z powodem i poleceniem, które środowisko zapisać.
+
+    Ręcznie: jedna wysyłka (druga faktura), jeden wynik 'przyjeta', jeden 'pominieta'."""
+    bez_srodowiska = _offline_bez_srodowiska(conn, cfg)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        z_srodowiskiem = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        ).faktura_id
+
+    wyslane = []
+
+    def _wyslij(base_url, sesja, xml, client=None, conn=None):
+        wyslane.append(xml)
+        return _WynikPrzyjetyDosylka()
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wyslane) == 1, "do KSeF idzie tylko faktura z pasującym środowiskiem"
+    assert [(w.faktura_id, w.status) for w in wyniki] == [(z_srodowiskiem, "przyjeta"), (bez_srodowiska, "pominieta")]
+    pominieta = wyniki[1]
+    assert "nie ma zapisanego środowiska" in pominieta.powod_pominiecia
+    assert f"--faktura-id {bez_srodowiska}" in pominieta.powod_pominiecia
+    assert conn.execute(
+        "SELECT status FROM faktura_sprzedazy WHERE id = ?", (bez_srodowiska,)
+    ).fetchone()[0] == "offline"
+
+def test_ustaw_srodowisko_offline_pozwala_wyslac_wiersz_sprzed_migracji(conn, cfg, monkeypatch):
+    """Po zapisaniu środowiska ('test') faktura sprzed migracji idzie w zwykłej dosyłce, a zapis trafia do dziennika."""
+    faktura_id = _offline_bez_srodowiska(conn, cfg)
+    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "test") == "test"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
+    ).fetchone()[0] == 1
+
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjetyDosylka()
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert [(w.faktura_id, w.status) for w in wyniki] == [(faktura_id, "przyjeta")]
+
+def test_ustaw_srodowisko_offline_nie_zmienia_zapisanego(conn, cfg):
+    """Zapisane środowisko decyduje, dokąd idzie dosyłka, więc nie da się go przepisać poleceniem."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        faktura_id = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", srodowisko="prod", http=klient_wystawienia,
+        ).faktura_id
+
+    with pytest.raises(KsefError, match="ma już zapisane środowisko 'prod'") as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "test")
+    assert blad.value.kod == "ksef.dosylka"
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "prod"
+
+def test_ustaw_srodowisko_offline_odmawia_bez_statusu_offline_i_zlego_srodowiska(conn, cfg):
+    faktura_id = _offline_bez_srodowiska(conn, cfg)
+    with pytest.raises(KsefError, match="musi być test albo prod"):
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "dev")
+
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    with pytest.raises(KsefError, match="tylko dla faktur czekających na dosyłkę"):
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "test")
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] is None

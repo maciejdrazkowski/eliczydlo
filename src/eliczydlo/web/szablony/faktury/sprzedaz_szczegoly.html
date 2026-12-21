@@ -49,6 +49,22 @@
     <button type="submit">Zapisz przypadek</button>
   </form>
 </section>
+<section>
+  <h3>Środowisko KSeF</h3>
+  <p class="przytlumiony">Dosyłka wysyła fakturę offline tylko do środowiska, w którym ją wystawiono. Faktura sprzed migracji 0277 go nie ma, więc wybierz je tu. Program nie zgaduje, a zapisanego środowiska nie zmienia.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/srodowisko-offline" hx-post="/faktury-sprzedaz/{{ f.id }}/srodowisko-offline" hx-target="#wynik-srodowiska">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_srodowisko }}">
+    <label for="srodowisko-offline">Środowisko, w którym wystawiono fakturę</label>
+    <select id="srodowisko-offline" name="srodowisko" required>
+      <option value="" selected disabled>wybierz</option>
+      <option value="test">test</option>
+      <option value="prod">prod</option>
+    </select>
+    <button type="submit">Zapisz środowisko</button>
+  </form>
+  <div id="wynik-srodowiska" aria-live="polite"></div>
+</section>
 {% endif %}
 {% if f.braki %}
 <section>

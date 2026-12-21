@@ -159,9 +159,21 @@ def dosylka_i_eksportuj(
                 )
             )
 
-        ksef_dosylka.dosylka(
+        wyniki = ksef_dosylka.dosylka(
             cfg, conn, srodowisko=srodowisko, http=http, po_fakturze=po_fakturze
         )
+        # Faktury pominięte w partii (środowisko nie pasuje albo nie jest zapisane) nie dochodzą do
+        # `po_fakturze`, a wołający ma je zobaczyć z powodem: dostają pozycję bez kolumny 3 i eksportu.
+        for wynik in wyniki:
+            if wynik.status == "pominieta":
+                pozycje.append(WynikDosylkiPozycji(
+                    dosylka=wynik,
+                    kpir_wpis_id=None,
+                    brak_wpisu_kpir=False,
+                    kolumna_juz_wypelniona=None,
+                    uzupelniono_teraz=False,
+                    eksport=[],
+                ))
         return pozycje
 
 
@@ -306,6 +318,19 @@ def termin_dosylki_faktury(conn: sqlite3.Connection, faktura_id: int) -> date | 
     if wiersz[1] != "offline" or wiersz[2] is not None:
         return None
     return ksef_dosylka.termin_dosylki_offline24(date.fromisoformat(str(wiersz[0])))
+
+
+def ustaw_srodowisko_offline(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    srodowisko: str,
+) -> str:
+    """Jedno wejście dla CLI, okna i strony (reguła 4) do zapisu środowiska faktury offline,
+    której go brakuje (wiersz sprzed migracji 0277). Zasada w `ksef.dosylka.ustaw_srodowisko_offline`."""
+    with operacja(conn, kontekst):
+        return ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, srodowisko)
 
 
 def zadeklaruj_przypadek_offline(
