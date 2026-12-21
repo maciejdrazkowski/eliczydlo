@@ -22,13 +22,15 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
+from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.rejestr_vat import model as rv
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
 _UPO_BYTES = b"<UPO>tresc-testowa</UPO>"
-_PRZYKLAD_MF = Path(__file__).resolve().parent / "golden" / "jpk_v7m3_przyklad-mf.xml"
 
 
 def _cfg(
@@ -92,19 +94,14 @@ def conn(tmp_path):
 
 
 def _wstaw_deklaracje(conn: sqlite3.Connection, tmp_path: Path, okres: str) -> Path:
-    """Wiersz deklaracji wskazuje PRZYKŁAD MF — kompozycja waliduje plik
-    wobec schemy JPK_V7M(3) przed wysyłką, więc `b"<JPK/>"` nie doszłoby
-    do bramki (i nie ma prawa dojść)."""
-    sciezka_xml = tmp_path / f"JPK_V7M_{okres}.xml"
-    sciezka_xml.write_bytes(_PRZYKLAD_MF.read_bytes())
-    conn.execute(
-        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
-        "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
-        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) VALUES (?, ?, '0', '0', '0', '0', '0', '0')",
-        (okres, str(sciezka_xml)),
-    )
-    conn.commit()
-    return sciezka_xml
+    """Deklaracja powstaje tak jak w programie: `jpk.v7m.generuj` na pustych rejestrach.
+    Wysyłka porównuje plik z bieżącymi danymi (C119#1), więc podstawiony przykład MF
+    odmawiałby zgodności; walidację wobec schemy zapewnia generator."""
+    jpk_v7m.generuj(conn, _cfg(tmp_path), okres)
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
+    ).fetchone()
+    return Path(wiersz[0])
 
 
 def _odpowiedz_init() -> httpx.Response:
@@ -962,3 +959,43 @@ def test_zamknij_probe_wymaga_nierozstrzygnietej_proby_i_zapisuje_dziennik(tmp_p
     ).fetchone()
     assert wpis is not None
     assert "jpk.bramka: 503" in wpis[0]
+
+
+# --- C119#1: plik na dysku ma odpowiadać obecnym danym ------------------------
+
+
+def test_plik_zgodny_z_danymi_przechodzi_kontrole_zgodnosci(tmp_path, conn):
+    """Plik świeżo wygenerowany z tych samych danych daje bajt w bajt ten sam XML po odtworzeniu."""
+    cfg = _cfg(tmp_path)
+    sciezka = _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-08", sciezka.read_bytes())
+
+
+def test_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, kontekst):
+    """Faktura dopisana po wygenerowaniu JPK nie może wyjść w starej deklaracji. Odmowa stoi
+    przed wierszem próby i przed bramką, a komunikat każe wygenerować JPK od nowa."""
+    cfg = _cfg(tmp_path)
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+        ),
+    )
+    jpk_v7m.generuj(conn, cfg, "2026-08")
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/2", data="2026-08-06", pozycje=(("23", "2000.00", "460.00"),)
+        ),
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.plik_nieaktualny"
+    assert "Wygeneruj JPK_V7M za 2026-08" in str(blad.value)
+    assert _proby(conn) == []

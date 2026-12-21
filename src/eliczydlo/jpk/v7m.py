@@ -27,7 +27,7 @@ import calendar
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -471,6 +471,69 @@ class WynikGeneracji:
     xml_bytes: bytes
 
 
+def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
+    """Budowniczy XML dla formy prawnej z configu: osoba fizyczna (JDG) albo spółka.
+    Odczyty `cfg` idą w kolejności, której pilnują testy braków konfiguracji: forma prawna pierwsza,
+    potem pola podatnika albo spółki. Rozgałęzienie po formie prawnej jest w programie w tym jednym miejscu."""
+    forma_prawna = cfg.forma_prawna
+    nip = cfg.firma_nip
+    if forma_prawna == "jdg":
+        return partial(
+            buduj_xml,
+            nip=nip,
+            imie=cfg.podatnik_imie,
+            nazwisko=cfg.podatnik_nazwisko,
+            data_urodzenia=cfg.podatnik_data_urodzenia,
+            email=cfg.podatnik_email,
+        )
+    return partial(
+        buduj_xml_osoba_niefizyczna,
+        nip=nip,
+        pelna_nazwa=cfg.firma_nazwa,
+        email=cfg.spolka_email,
+    )
+
+
+def kod_urzedu_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, data_wytworzenia: date) -> str:
+    """Kod urzędu za miesiąc `okres` z profilu podatkowego na dzień wytworzenia (wspólne dla V7M i V7K)."""
+    rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
+    return podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=date(rok_okresu, miesiac_okresu, 1),
+        ostatni_dzien_okresu=date(
+            rok_okresu, miesiac_okresu, calendar.monthrange(rok_okresu, miesiac_okresu)[1]
+        ),
+        data_wytworzenia=data_wytworzenia,
+    )
+
+
+def czas_wytworzenia_z_pliku(xml_bytes: bytes) -> datetime:
+    """Moment z `DataWytworzeniaJPK` pliku jako czas lokalny programu, czyli jak `zegar.teraz()`
+    przy generowaniu. Zapis ma sekundy i końcówkę `Z`, więc ten sam moment daje ten sam nagłówek."""
+    tekst = etree.fromstring(xml_bytes).find(".//{*}DataWytworzeniaJPK").text
+    return datetime.strptime(tekst, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).astimezone()
+
+
+def xml_okresu(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    okres: str,
+    *,
+    korekty: jpk_dane.KorektyZakupu,
+    data_wytworzenia: datetime,
+    zwrot_termin: str | None,
+) -> bytes:
+    """Bajty JPK_V7M, jakie `generuj` zapisałby z obecnych danych, bez zapisu pliku i wiersza.
+    Wysyłka porównuje nimi plik na dysku, żeby nie wysłać deklaracji sprzed zmiany ewidencji (C119#1)."""
+    dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
+    return budowniczy_xml(cfg)(
+        dane,
+        kod_urzedu=kod_urzedu_okresu(cfg, conn, okres, data_wytworzenia.date()),
+        data_wytworzenia=data_wytworzenia,
+    )
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -520,8 +583,6 @@ def generuj(
             na_dzien=wytworzenie.date(),
         )
 
-        rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
-
         # Kolejność walidacji configu jest umowna, ale ŚWIADOMA: najpierw
         # tanie odczyty właściwości `cfg` (bez I/O, mogą podnieść
         # `KonfiguracjaError`), dopiero potem `kod_urzedu_dla_okresu`,
@@ -548,40 +609,8 @@ def generuj(
         # kotwicą zewnętrzną, a nie preferencją autora. Właściciel
         # uzupełniający config idzie wtedy tą samą trasą, którą czyta
         # generator.
-        forma_prawna = cfg.forma_prawna
-        nip = cfg.firma_nip
-
-        # `partial` zamiast dwóch `if`-ów (jeden na odczyty, drugi na
-        # budowę) — odczyty `cfg` MUSZĄ zostać przed `kod_urzedu_dla_
-        # okresu`, a budowa XML-a musi być po nim. Rozgałęzienie po formie
-        # prawnej jest dzięki temu w programie dokładnie raz.
-        zbuduj: Callable[..., bytes]
-        if forma_prawna == "jdg":
-            zbuduj = partial(
-                buduj_xml,
-                nip=nip,
-                imie=cfg.podatnik_imie,
-                nazwisko=cfg.podatnik_nazwisko,
-                data_urodzenia=cfg.podatnik_data_urodzenia,
-                email=cfg.podatnik_email,
-            )
-        else:
-            zbuduj = partial(
-                buduj_xml_osoba_niefizyczna,
-                nip=nip,
-                pelna_nazwa=cfg.firma_nazwa,
-                email=cfg.spolka_email,
-            )
-
-        kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
-            cfg,
-            conn,
-            pierwszy_dzien_okresu=date(rok_okresu, miesiac_okresu, 1),
-            ostatni_dzien_okresu=date(
-                rok_okresu, miesiac_okresu, calendar.monthrange(rok_okresu, miesiac_okresu)[1]
-            ),
-            data_wytworzenia=wytworzenie.date(),
-        )
+        zbuduj = budowniczy_xml(cfg)
+        kod_urzedu = kod_urzedu_okresu(cfg, conn, okres, wytworzenie.date())
 
         xml_bytes = zbuduj(dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie)
 

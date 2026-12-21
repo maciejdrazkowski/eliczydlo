@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
-from eliczydlo.jpk.dane import DaneOkresuJPK
+from eliczydlo.jpk.dane import ZWROTY_NADWYZKI, DaneOkresuJPK
 from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST
 
 #: (kod, etykieta) — tryby `jpk.bramka.TrybAutoryzacji`. Na dziś jeden:
@@ -102,7 +102,14 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
             )
             if dane.p_51_do_zaplaty:
                 skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
-            if dane.p_62_do_przeniesienia:
+            if dane.zwrot_termin is not None and dane.p_54_zwrot:
+                # Nadwyżka zwracana idzie w P_54, a P_62 zostaje zerem. Pokazanie P_62 obok
+                # byłoby zdaniem o treści pliku, której nie ma (C119#1).
+                skutki += (
+                    f"\nZwrot nadwyżki (P_54): {formatuj_kwote(dane.p_54_zwrot)} zł, "
+                    f"wskazany w polu {ZWROTY_NADWYZKI[dane.zwrot_termin]}"
+                )
+            elif dane.p_62_do_przeniesienia:
                 skutki += (
                     f"\nNadwyżka do przeniesienia (P_62): "
                     f"{formatuj_kwote(dane.p_62_do_przeniesienia)} zł"

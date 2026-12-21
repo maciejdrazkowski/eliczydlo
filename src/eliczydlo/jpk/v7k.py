@@ -26,7 +26,6 @@ przez `po_zatwierdzeniu`, czyli dopiero po commicie."""
 
 from __future__ import annotations
 
-import calendar
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -245,6 +244,47 @@ class WynikGeneracjiV7K:
     ostrzezenie: str = ""
 
 
+def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
+    """Budowniczy JPK_V7K dla formy prawnej z configu (osoba fizyczna albo spółka). Kolejność odczytów
+    `cfg` jak w `v7m.budowniczy_xml`: forma prawna pierwsza."""
+    forma_prawna = cfg.forma_prawna
+    nip = cfg.firma_nip
+    if forma_prawna == "jdg":
+        return partial(
+            buduj_xml,
+            nip=nip,
+            imie=cfg.podatnik_imie,
+            nazwisko=cfg.podatnik_nazwisko,
+            data_urodzenia=cfg.podatnik_data_urodzenia,
+            email=cfg.podatnik_email,
+        )
+    return partial(
+        buduj_xml_osoba_niefizyczna,
+        nip=nip,
+        pelna_nazwa=cfg.firma_nazwa,
+        email=cfg.spolka_email,
+    )
+
+
+def xml_kwartalu(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    okres: str,
+    *,
+    korekty: dict[str, jpk_dane.KorektyZakupu] | None,
+    data_wytworzenia: datetime,
+    zwrot_termin: str | None,
+) -> bytes:
+    """Bajty JPK_V7K, jakie `generuj` zapisałby z obecnych danych, bez zapisu pliku i wiersza.
+    Odpowiednik `v7m.xml_okresu` dla kwartalnej deklaracji; wysyłka tym porównuje plik na dysku."""
+    dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
+    return budowniczy_xml(cfg)(
+        dane,
+        kod_urzedu=v7m.kod_urzedu_okresu(cfg, conn, okres, data_wytworzenia.date()),
+        data_wytworzenia=data_wytworzenia,
+    )
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -289,41 +329,11 @@ def generuj(
             na_dzien=wytworzenie.date(),
         )
 
-        rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
-
         # Kolejność odczytów configu i `kod_urzedu_dla_okresu` przeniesiona z
         # `jpk.v7m.generuj` bez zmian (świadoma kolejność zgłaszania braków
         # konfiguracji; rozgałęzienie po formie prawnej raz w programie).
-        forma_prawna = cfg.forma_prawna
-        nip = cfg.firma_nip
-
-        zbuduj: Callable[..., bytes]
-        if forma_prawna == "jdg":
-            zbuduj = partial(
-                buduj_xml,
-                nip=nip,
-                imie=cfg.podatnik_imie,
-                nazwisko=cfg.podatnik_nazwisko,
-                data_urodzenia=cfg.podatnik_data_urodzenia,
-                email=cfg.podatnik_email,
-            )
-        else:
-            zbuduj = partial(
-                buduj_xml_osoba_niefizyczna,
-                nip=nip,
-                pelna_nazwa=cfg.firma_nazwa,
-                email=cfg.spolka_email,
-            )
-
-        kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
-            cfg,
-            conn,
-            pierwszy_dzien_okresu=date(rok_okresu, miesiac_okresu, 1),
-            ostatni_dzien_okresu=date(
-                rok_okresu, miesiac_okresu, calendar.monthrange(rok_okresu, miesiac_okresu)[1]
-            ),
-            data_wytworzenia=wytworzenie.date(),
-        )
+        zbuduj = budowniczy_xml(cfg)
+        kod_urzedu = v7m.kod_urzedu_okresu(cfg, conn, okres, wytworzenie.date())
 
         xml_bytes = zbuduj(dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie)
 
