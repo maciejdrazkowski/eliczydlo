@@ -156,8 +156,9 @@ def test_wpis_czlonka_rozdziela_na_dwukropku_ostatnim(spolka) -> None:
     assert blad.value.kod == "ksiegi.czlonek_format"
 
 
-def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka) -> None:
+def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka, tmp_path: Path) -> None:
     # Okno i strona przekazują tekst; ten sam zapis co CLI, a pozycja zarządu znika.
+    # Progi czytają datę powstania spółki z configu, więc klient dostaje prawdziwy config, nie None.
     conn, _okres_2026, okres_2027 = spolka
     polecenia.zapisz_podpis(
         None,
@@ -172,7 +173,7 @@ def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka) -> None:
         ("Anna Nowak", "oswiadczenie"),
         ("Piotr Kowal", "odmowa"),
     ]
-    dane = polecenia.pobierz_progi(None, conn, kontekst=kontekst_testowy("okno"))
+    dane = polecenia.pobierz_progi(cfg_spolki(tmp_path), conn, kontekst=kontekst_testowy("okno"))
     assert _pozycje_zarzadu(dane.pozycje) == []
 
 
