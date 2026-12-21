@@ -278,7 +278,11 @@ def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict
     """Wiersze JPK z zakupu na metodzie kasowej za `okres`: pary (dane wiersza rejestru zakupu,
     kwoty K części). Odliczenie powstaje w okresie zapłaty, więc okres części to miesiąc zapłaty.
 
-    Zapłaty przekraczające brutto faktury to błąd danych: nadpłaty nie ma w tej metodzie."""
+    Zapłaty przekraczające brutto faktury to błąd danych: nadpłaty nie ma w tej metodzie.
+
+    Korekta zakupu z ujemnym brutto nie ma zapłat, które by ją rozkładały. Jej kwoty (ujemne)
+    idą w całości w okresie, w którym korekta trafiła do rejestru (okres wiersza), bo to wtedy
+    pomniejsza się odliczenie. Korekta ze zapłatami, których nikt nie rozkłada, to odmowa."""
     wynik: list[tuple[dict, dict]] = []
     wiersze = _wiersze(
         conn,
@@ -291,6 +295,18 @@ def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict
         kolumna_netto, kolumna_vat = ("k_40", "k_41") if wiersz["srodek_trwaly"] else ("k_42", "k_43")
         kwoty = {kolumna_netto: Decimal(wiersz[kolumna_netto]), kolumna_vat: Decimal(wiersz[kolumna_vat])}
         zaplaty = zaplaty_zakupu(conn, wiersz["faktura_zakupu_id"])
+        if brutto < 0:
+            if zaplaty:
+                raise NieprawidloweDaneError(
+                    f"Korekta zakupu {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}) "
+                    "ma zapłaty, a metoda kasowa ich dla korekty nie rozkłada. Usuń zapłaty korekty "
+                    "albo zaksięguj ją bez metody kasowej.",
+                    kod="podatki.vat_kasowy_korekta_zaplata",
+                )
+            kwoty_korekty = {k: v for k, v in kwoty.items() if v != 0}
+            if wiersz["okres"] == okres and kwoty_korekty:
+                wynik.append((wiersz, kwoty_korekty))
+            continue
         if sum((kwota for _, kwota in zaplaty), Decimal("0")) > brutto:
             raise NieprawidloweDaneError(
                 f"Zakup {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}): zapłaty "
