@@ -554,13 +554,33 @@ def test_rozpoczynajacy_za_inny_rok_odmawia(conn):
     assert blad.value.kod == "podatki.estonski_rozpoczynajacy"
 
 
-def test_status_roku_zapisany_drugi_raz_odmawia_bez_zmiany(conn):
-    """Zmiana stawki po wpisie przepisałaby podatek, który już powstał, więc drugi zapis za ten sam rok odmawia."""
+def test_nieuzyty_status_roku_zmienia_sie_a_uzyty_nie(conn):
+    """Zapisany status za rok zmienia się, dopóki nic z niego nie policzono (wpis w dzienniku ma oba statusy).
+    Po pozycji ryczałtu za ten rok zmiana odmawia i zostawia status bez zmian."""
     _ryczalt(conn)
+    _status_roku(conn, 2027, "pozostaly")
+    assert uslugi_estonski.status_roku(conn, 2027) == "pozostaly"
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'estonski.status_roku_zmiana'"
+    ) == 1
+
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
+        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
+    )
     with pytest.raises(PodatkiError) as blad:
-        _status_roku(conn, 2027, "pozostaly")
-    assert blad.value.kod == "podatki.estonski_status_istnieje"
-    assert uslugi_estonski.status_roku(conn, 2027) == "maly"
+        _status_roku(conn, 2027, "maly")
+    assert blad.value.kod == "podatki.estonski_status_uzyty"
+    assert uslugi_estonski.status_roku(conn, 2027) == "pozostaly"
+
+
+def test_brak_wyboru_stawki_odmawia_z_nazwa_pola(conn):
+    _ryczalt(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _status_roku(conn, 2028, None)
+    assert blad.value.kod == "estonski.status_brak_stawki"
+    assert "Status stawki za rok" in str(blad.value)
+    assert uslugi_estonski.status_roku(conn, 2028) is None
 
 
 def test_status_roku_poza_ryczaltem_odmawia(conn):

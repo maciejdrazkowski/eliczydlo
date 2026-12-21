@@ -183,18 +183,34 @@ def wymagany_status_roku(conn: sqlite3.Connection, rok: int) -> str:
     return status
 
 
-def _wpisz_status_roku(conn: sqlite3.Connection, rok: int, status_stawki: str) -> None:
-    """Wiersz statusu za rok. Drugi zapis za ten sam rok odmawia: zmiana stawki po wpisie przepisałaby
-    podatek, który już powstał (tak jak przy dywidendzie i pozycji ryczałtu)."""
-    if status_roku(conn, rok) is not None:
+def _wymagaj_nieuzytego_statusu(conn: sqlite3.Connection, rok: int) -> None:
+    """Zapisany status za rok zmienia się tylko, dopóki nic z niego nie policzono. Pozycja ryczałtu za ten rok
+    i CIT-8E za ten rok liczą się z tego statusu, więc zmiana po nich przepisałaby podatek, który już powstał."""
+    if pozycje(conn, rok=rok):
         raise PodatkiError(
-            f"Status stawki za {rok} rok już jest zapisany. Zmiana po wpisie przepisałaby podatek, który już "
-            "powstał, więc program jej nie robi.",
-            kod="podatki.estonski_status_istnieje",
+            f"Status stawki za {rok} rok nie zmieni się: są za ten rok pozycje ryczałtu policzone z tego statusu, "
+            "a zmiana przepisałaby podatek, który już powstał.",
+            kod="podatki.estonski_status_uzyty",
         )
-    conn.execute(
-        "INSERT INTO estonski_status_roku (rok, status_stawki) VALUES (?, ?)", (rok, status_stawki)
-    )
+    cit8e = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = ? AND encja_id = ?", (ENCJA_CIT8E, rok)
+    ).fetchone()[0]
+    if cit8e:
+        raise PodatkiError(
+            f"Status stawki za {rok} rok nie zmieni się: CIT-8E za ten rok już został wygenerowany z tego statusu.",
+            kod="podatki.estonski_status_uzyty",
+        )
+
+
+def _wpisz_status_roku(conn: sqlite3.Connection, rok: int, status_stawki: str) -> str | None:
+    """Wiersz statusu za rok: nowy albo zmiana zapisanego, który nic jeszcze nie użył. Zwraca poprzedni status
+    (`None` przy pierwszym zapisie), żeby dziennik pokazał, co się zmieniło."""
+    poprzedni = status_roku(conn, rok)
+    if poprzedni is None:
+        conn.execute("INSERT INTO estonski_status_roku (rok, status_stawki) VALUES (?, ?)", (rok, status_stawki))
+    else:
+        conn.execute("UPDATE estonski_status_roku SET status_stawki = ? WHERE rok = ?", (status_stawki, rok))
+    return poprzedni
 
 
 def _wymagaj_zgodnego_ryczaltu(conn: sqlite3.Connection, rok: int, status_stawki: str) -> None:
@@ -211,8 +227,10 @@ def _wymagaj_zgodnego_ryczaltu(conn: sqlite3.Connection, rok: int, status_stawki
     if niezgodne:
         raise PodatkiError(
             f"Status „{podatki_estonski.ETYKIETY_STATUSU[status_stawki]}” za {rok} rok nie zgadza się z "
-            f"zapisanymi pozycjami ryczałtu: {'; '.join(niezgodne)}. Program nie przelicza zapisanych pozycji. "
-            "Potwierdź status, który dał zapisany ryczałt.",
+            f"zapisanymi pozycjami ryczałtu: {'; '.join(niezgodne)}. Pozycje mogły powstać z błędnej stawki, "
+            "więc zgodność z nimi nie dowodzi, że status jest prawdziwy. Nie potwierdzaj statusu, dopóki nie "
+            "ustalisz stawki z danych spółki (art. 28o ust. 1 ustawy o CIT). Program nie przelicza ani nie usuwa "
+            "zapisanych pozycji, bo od nich mogły pójść wpłaty: jeśli pozycje są błędne, ich korekta jest poza programem.",
             kod="podatki.estonski_status_niezgodny_z_pozycjami",
         )
 
@@ -222,26 +240,38 @@ def zapisz_status_roku(
     *,
     kontekst: Kontekst,
     rok: int,
-    status_stawki: str,
+    status_stawki: str | None,
     data_rozpoczecia: date | None,
 ) -> StatusRoku:
     """Potwierdza stawkę ryczałtu za rok podatkowy, w którym spółka jest w ryczałcie.
 
-    Odmowa, gdy rok nie leży w ryczałcie (kartoteka CIT i ZAW-RD), status nie pasuje do roku ("rozpoczynający"
-    tylko w roku rozpoczęcia), albo status za ten rok już jest zapisany."""
-    podatki_estonski.sprawdz_status_roku(status_stawki, rok, data_rozpoczecia)
+    Brak wyboru (`None` albo puste pole) to odmowa z nazwą pola: stawki nie zgaduje się. Odmowa też, gdy
+    rok nie leży w ryczałcie (kartoteka CIT i ZAW-RD), status nie pasuje do roku ("rozpoczynający" tylko w roku
+    rozpoczęcia), albo status za ten rok już został użyty. Zapisany, a nieużyty status wolno zmienić: wpis
+    w dzienniku ma poprzedni i nowy status."""
+    if status_stawki is None or not status_stawki.strip():
+        raise NieprawidloweDaneError(
+            f"Nie wybrano stawki za {rok} rok. Wybierz pole „Status stawki za rok”: mały podatnik albo "
+            "rozpoczynający 10 %, pozostały 20 %. Program nie zgaduje stawki.",
+            kod="estonski.status_brak_stawki",
+        )
+    status = status_stawki.strip()
+    podatki_estonski.sprawdz_status_roku(status, rok, data_rozpoczecia)
     _wymagaj_ryczalt(conn, date(rok, 12, 31))
-    _wymagaj_zgodnego_ryczaltu(conn, rok, status_stawki)
+    if status_roku(conn, rok) is not None:
+        _wymagaj_nieuzytego_statusu(conn, rok)
+    _wymagaj_zgodnego_ryczaltu(conn, rok, status)
     with operacja(conn, kontekst), transakcja(conn):
-        _wpisz_status_roku(conn, rok, status_stawki)
+        poprzedni = _wpisz_status_roku(conn, rok, status)
         dziennik.zapisz(
             conn,
-            "estonski.status_roku",
+            "estonski.status_roku" if poprzedni is None else "estonski.status_roku_zmiana",
             ENCJA_STATUS_ROKU,
-            dane_po={"rok": rok, "status_stawki": status_stawki},
+            dane_przed=None if poprzedni is None else {"rok": rok, "status_stawki": poprzedni},
+            dane_po={"rok": rok, "status_stawki": status},
             encja_id=rok,
         )
-    return StatusRoku(rok=rok, status_stawki=status_stawki)
+    return StatusRoku(rok=rok, status_stawki=status)
 
 
 def zapisz_oswiadczenia(

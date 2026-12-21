@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Status stawki za rok w estońskim CIT nie ma stawki wybranej z góry: w oknie, na stronie i w `estonski status` wybór jest obowiązkowy, a brak wyboru odmawia z nazwą pola. Zapisany status za rok zmienia się, dopóki nic z niego nie policzono (pozycja ryczałtu, CIT-8E); potem zmiana odmawia i zostawia status bez zmian. Odmowa „status niezgodny z pozycjami” nie każe już potwierdzać statusu: pozycje mogły powstać z błędnej stawki, a ich korekta jest poza programem.
+- Okno zdalne (kopia z serwera) zapisuje status stawki za rok bez błędnej odmowy po zapisie: wynik `StatusRoku` jest w rejestrze kodeka.
 - Potwierdzenie stawki ryczałtu za rok w oknie i na stronie estońskiego CIT: pole „Status stawki za rok” obok roku, ta sama usługa co `estonski status`. Od drugiego roku ryczałtu stawkę potwierdza się tu, bez wiersza poleceń.
 - Usunięcie ręcznego wpisu PIT-8AR za wiersz i miesiąc: `place pit8ar usun`, przycisk „Usuń wpis PIT-8AR” w oknie i formularz na stronie. Kasuje tylko wpis ręczny, zapis odsetek albo dywidendy zostaje. Odmowa „podwójnego źródła” wskazuje to polecenie.
 - Przekształcenie w spółkę na Skrzynce pracy, w bazie spółki: wpis daty do KRS w oknie (sekcja „Przekształcenie w spółkę”) i na stronie, ta sama usługa co `przeksztalcenie zapisz`. Na stronie zapis wymaga pisemnego potwierdzenia `ZAPISZ WPIS PRZEKSZTAŁCENIA`. Wariant JDG zostaje na Remanentach.

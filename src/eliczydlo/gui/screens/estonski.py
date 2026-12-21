@@ -95,7 +95,9 @@ class EkranEstonski(QWidget):
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._stawka.addItem(nazwa, userData=kod)
         self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
+        # Bez domyślnego wyboru: pusta pozycja to brak stawki, a usługa odmawia z nazwą pola.
         self._status_roku = QComboBox()
+        self._status_roku.addItem("— wybierz status —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._status_roku.addItem(nazwa, userData=kod)
         self._przycisk_status = QPushButton("Zapisz status stawki za rok")

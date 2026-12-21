@@ -204,23 +204,38 @@ def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(qtbot, dwa_podmiot
         watek.wait()
 
 
-def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+def test_status_roku_bez_domyslnej_stawki(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Formularz statusu nie ma wybranej stawki z góry: pierwsza pozycja to brak wyboru, a usługa odmawia.
     dwa = dwa_podmioty_jdg_i_spolka
     _przygotuj(dwa.spolka, zawiadomienie=True)
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
-        ekran._rok.setValue(2027)
+        assert ekran._status_roku.currentIndex() == 0
+        assert ekran._status_roku.currentData() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # 2027 ma już status z przygotowania (nic z niego nie policzono), więc klik za 2028 zapisuje nowy wiersz.
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._rok.setValue(2028)
         ekran._status_roku.setCurrentIndex(ekran._status_roku.findData("pozostaly"))
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STATUS, timeout=10000):
             ekran._przycisk_status.click()
 
         conn = db.polacz(dwa.spolka.sciezka_bazy)
         try:
-            statusy = conn.execute("SELECT rok, status_stawki FROM estonski_status_roku").fetchall()
+            statusy = conn.execute("SELECT rok, status_stawki FROM estonski_status_roku ORDER BY rok").fetchall()
         finally:
             conn.close()
-        assert (2027, "pozostaly") in [tuple(s) for s in statusy]
+        assert [tuple(s) for s in statusy] == [(2026, "maly"), (2027, "maly"), (2028, "pozostaly")]
     finally:
         watek.zatrzymaj()
         watek.wait()

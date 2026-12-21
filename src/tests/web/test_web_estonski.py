@@ -174,6 +174,24 @@ def test_status_roku_z_formularza_zapisuje_stawke_i_przepuszcza_pozycje(
 
 
 @SPOLKA
+@pokrywa_mutacje("zapisz_status_roku_estonski")
+def test_status_roku_bez_wyboru_stawki_odmawia_z_nazwa_pola_i_nic_nie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/status",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "bez", "rok": "2027", "stawka": ""},
+    )
+
+    assert "Nie wybrano stawki za 2027 rok" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_status_roku WHERE rok = 2027") == 0
+
+
+@SPOLKA
 @pokrywa_mutacje("dodaj_podstawe_estonski")
 def test_pozycja_podstawy_liczy_ryczalt_i_zostaje_w_bazie(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna

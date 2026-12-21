@@ -26,6 +26,7 @@
     {{ pole("rok", "Rok, za który potwierdzasz stawkę", rok, typ="number") }}
     <p class="pole"><label for="status-stawka">Status stawki za ten rok</label>
     <select id="status-stawka" name="stawka" required>
+      <option value="" selected disabled>— wybierz status —</option>
       {% for kod, nazwa in statusy %}
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}

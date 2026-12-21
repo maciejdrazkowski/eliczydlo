@@ -6045,7 +6045,7 @@ def zapisz_status_roku_estonski(
     *,
     kontekst: Kontekst,
     rok: int,
-    status_stawki: str,
+    status_stawki: str | None,
 ) -> uslugi_estonski.StatusRoku:
     """Potwierdzenie stawki ryczałtu za rok („estonski status”): ta sama usługa co CLI i co formularz na
     oknie i stronie. Data rozpoczęcia idzie z konfiguracji, żeby „rozpoczynający” sprawdzał się tu, a nie w kliencie."""
