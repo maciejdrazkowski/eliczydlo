@@ -725,7 +725,11 @@ class EkranRemanenty(QWidget):
         pozycje = dialog.pozycje()
         wartosc = dialog.wartosc()
         potwierdzenie = ekran_zamkniecia._PotwierdzRemanentDialog(
-            f"Zapisz remanent początkowy {dane.rok}", pozycje, wartosc, parent=self
+            f"Zapisz remanent początkowy {dane.rok}",
+            pozycje,
+            wartosc,
+            parent=self,
+            data_spisu=dialog.data_spisu(),
         )
         if potwierdzenie.exec() != QDialog.DialogCode.Accepted:
             return

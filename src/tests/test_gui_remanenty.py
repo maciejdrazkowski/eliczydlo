@@ -29,12 +29,14 @@ import sqlite3
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QDialog, QLabel, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import remanenty as ekran_remanenty
+from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -158,6 +160,47 @@ def _zbuduj_ekran(qtbot, cfg, watek) -> EkranRemanenty:
 def _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
     with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_LISTA):
         ekran._pokaz()
+
+
+# --- potwierdzenie zapisu remanentu początkowego -----------------------
+
+
+def test_potwierdzenie_remanentu_poczatkowego_pokazuje_date_spisu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Zapis remanentu początkowego jest nieodwracalny, a data spisu wchodzi do KPiR jako miesiąc
+    pozycji nr 1. Potwierdzenie na ekranie Remanenty ma ją pokazać przed zapisem, jak potwierdzenie
+    w zamknięciu roku. Spis z 31.12 roku poprzedniego (§ 20 ust. 2 rozporządzenia) dla roku 2026
+    to „Data spisu: 31.12.2025.”. Potwierdzenie zostaje odrzucone, więc nic nie idzie do bazy.
+
+    MUTACJA-DOWOD: usunięcie `data_spisu=` przy `_PotwierdzRemanentDialog` w
+    `_nowy_remanent_poczatkowy` — etykieta „Data spisu:” znika z potwierdzenia.
+    """
+    cfg, watek, _ = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+    assert ekran._przycisk_nowy_poczatkowy.isEnabled()
+
+    def formularz_spis_pusty_z_data_spisu(self):
+        self._data_spisu.setDate(QDate(ROK - 1, 12, 31))
+        self._pole_spis_pusty.setChecked(True)
+        self._sprobuj_zatwierdzic()
+        return QDialog.DialogCode.Accepted
+
+    potwierdzenia: list[QDialog] = []
+
+    def potwierdzenie_odrzucone(self):
+        potwierdzenia.append(self)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ekran_zamkniecia._RemanentPoczatkowyDialog, "exec", formularz_spis_pusty_z_data_spisu)
+    monkeypatch.setattr(ekran_zamkniecia._PotwierdzRemanentDialog, "exec", potwierdzenie_odrzucone)
+
+    ekran._przycisk_nowy_poczatkowy.click()
+
+    assert len(potwierdzenia) == 1
+    teksty = [etykieta.text() for etykieta in potwierdzenia[0].findChildren(QLabel)]
+    assert any("Data spisu: 31.12.2025." in tekst for tekst in teksty), teksty
 
 
 # --- stan 3: pusty pierwotny -------------------------------------------
