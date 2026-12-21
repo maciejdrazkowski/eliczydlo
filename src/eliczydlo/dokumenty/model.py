@@ -258,7 +258,8 @@ def zapomnij_o_encji(
         raise ValueError(f"zapomnij_o_encji obsługuje tylko fakturę sprzedaży, nie {encja_typ!r}")
     przechowywanie.sprawdz_fakture_sprzedazy(conn, faktura_id=encja_id, na_dzien=na_dzien)
     conn.execute(
-        "DELETE FROM dokument WHERE encja_typ = ? AND encja_id = ? AND nr_ksef IS NULL",
+        "DELETE FROM dokument WHERE encja_typ = ? AND encja_id = ? AND nr_ksef IS NULL "
+        "AND zrodlo = 'wystawienie'",
         (encja_typ, encja_id),
     )
 

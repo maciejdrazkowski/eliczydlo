@@ -84,6 +84,28 @@ def _opis(dokument: Dokument) -> str:
     return ", ".join(czesci)
 
 
+def _sprawdz_zapis_daty(data: str) -> None:
+    """Data dokumentu ma zapis RRRR-MM-DD i istnieje w kalendarzu. Inny zapis
+    wypada z dopasowania okresu (`data[:7]`), więc dokument znika z kontroli."""
+    if not _ZAPIS_DATY.fullmatch(data):
+        raise ValueError(f"Data dokumentu {data!r} nie ma zapisu RRRR-MM-DD.")
+    try:
+        date.fromisoformat(data)
+    except ValueError as blad:
+        raise ValueError(f"Data dokumentu {data!r} nie istnieje w kalendarzu.") from blad
+
+
+def _nip_w_zapisie(nip: str | None) -> str | None:
+    """NIP bez spacji, myślników i przedrostka PL. Ten sam kontrahent z KSeF
+    (same cyfry) i z maila (z myślnikami) ma wpaść do jednego porównania duplikatu."""
+    if nip is None:
+        return None
+    czysty = re.sub(r"[\s-]", "", nip).upper()
+    if czysty.startswith("PL"):
+        czysty = czysty[2:]
+    return czysty or None
+
+
 def zarejestruj_plik(
     conn: sqlite3.Connection,
     sciezka: Path,
@@ -108,6 +130,9 @@ def zarejestruj_plik(
     księgowego."""
     if not sciezka.is_file():
         raise FileNotFoundError(f"Nie ma pliku {sciezka}")
+    if data_dokumentu is not None:
+        _sprawdz_zapis_daty(data_dokumentu)
+    kontrahent_nip = _nip_w_zapisie(kontrahent_nip)
 
     bajty = sciezka.read_bytes()
     hash_pliku = model.skrot(bajty)

@@ -6140,6 +6140,9 @@ def _polecenie_dokumenty_dodaj(args: argparse.Namespace) -> int:
     except FileNotFoundError as e:
         print(f"BŁĄD: {e}")
         return 1
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     finally:
         conn.close()
 
