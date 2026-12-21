@@ -554,6 +554,17 @@ def usun_roznice(conn: sqlite3.Connection, roznica_id: int) -> None:
     Brak wiersza o tym `id` jest błędem, nie cichym powodzeniem —
     inaczej literówka w numerze wyglądałaby jak udane usunięcie."""
     with transakcja(conn):
+        # Nkup z odwróceniem nie usuwa się: klucz obcy `odwrocenie_nkup.nkup_roznica_id` blokuje
+        # DELETE. Odmowa wskazuje korektę odwracającą, którą trzeba usunąć najpierw.
+        odwrocenie = conn.execute(
+            "SELECT roznica_id FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
+        ).fetchone()
+        if odwrocenie is not None:
+            raise PodatkiError(
+                f"Korekta {roznica_id} ma odwrócenie: korekta odwracająca nr {odwrocenie[0]}. "
+                f"Najpierw usuń korektę nr {odwrocenie[0]}, potem tę — nic nie usunięto.",
+                kod="podatki.roznica_ma_odwrocenie",
+            )
         kursor = conn.execute(
             "DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,)
         )

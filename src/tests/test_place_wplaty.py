@@ -1096,3 +1096,24 @@ def test_plik_bez_v02_odmowa_cofa_zlozenie(spolka):
     assert blad.value.kod == "place.wynagrodzenie_plik"
     assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM wynagrodzenie_platnika_dra") == 0
+
+
+def test_usun_nkup_z_odwroceniem_odmawia_wskazujac_korekte_odwracajaca(spolka_z_lista):
+    """Nkup, który ma odwrócenie, nie usuwa się. Odmowa wskazuje korektę odwracającą, którą
+    trzeba usunąć pierwszą; bez tego DELETE rzucał surowym IntegrityError (klucz obcy)."""
+    from eliczydlo.podatki import cit as podatki_cit
+
+    cfg, conn = spolka_z_lista
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="3000,00")
+    _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="815,67")
+    nkup_id, odwrocenie_id = conn.execute(
+        "SELECT nkup_roznica_id, roznica_id FROM odwrocenie_nkup"
+    ).fetchone()
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.usun_roznice(conn, nkup_id)
+
+    assert blad.value.kod == "podatki.roznica_ma_odwrocenie"
+    assert f"nr {odwrocenie_id}" in str(blad.value)
+    assert _liczba(conn, f"SELECT COUNT(*) FROM nkup_dra WHERE roznica_id = {nkup_id}") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 1
