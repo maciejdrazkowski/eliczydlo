@@ -238,7 +238,10 @@ def test_ioss_dla_nabywcy_z_polski_odmowa_z_wlasnym_komunikatem(cfg_i_baza):
     _kurs_pazdziernika(conn)
     # Pozycja ze stawką krajową: `np I` dla nabywcy z Polski model faktury odrzuca wcześniej (osobny test).
     with pytest.raises(OssError) as blad:
-        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="100", kod_nabywcy="PL", stawka_vat="23"))
+        # Faktura w złotych ze stawką 23 %: w euro model odrzuca stawkę krajową wcześniej niż program.
+        sprzedaz.sprawdz_sprzedaz(
+            conn, _dane_ioss(cena="100", kod_nabywcy="PL", stawka_vat="23", waluta="PLN", kurs=None)
+        )
     assert blad.value.kod == "ioss.konsument_pl"
 
 
