@@ -150,6 +150,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Potwierdzenie braku sprzedaży IOSS można cofnąć (`oss ioss-brak-sprzedazy-cofnij`, okno, strona), zapis idzie do dziennika. Cofnięcie odmawia, gdy VIOSS-DO za miesiąc jest już odnotowana.
+- Potwierdzenie braku sprzedaży IOSS liczy dzień z zegara programu, a nie z wpisanej daty: potwierdzić można dopiero po końcu miesiąca (ostatni dzień miesiąca to jeszcze ten miesiąc, art. 138f ustawy o VAT) i nie później niż dziś.
+- Formularz zestawienia IOSS w oknie i na stronie oraz pomoc `oss ioss-zestawienie-dodaj` mówi, że wpisuje się tylko przesyłki do 150 euro każda, bez wyrobów akcyzowych. Program nie sprawdza tego progu z sumy miesięcznej.
+- Zestawienie miesięczne IOSS przyjmuje Polskę jako państwo konsumpcji: sprzedaż importowana do konsumenta w Polsce wpisuje się z krajem PL i trafia do VIOSS-DO.
+- Wpis zestawienia w złotych bez kursu EBC w tabeli programu daje odmowę `oss.brak_kursu_ebc` w deklaracji, zamiast cichego pominięcia porównania z EBC.
 - Deklaracja VIOSS-DO nie wychodzi już zerowa z samego braku faktur IOSS, których program nie wystawia: miesiąc bez wpisu zestawienia i bez potwierdzenia braku sprzedaży to odmowa z komunikatem (`ioss.brak_zestawienia`). Opisy IOSS w oknie i na stronie mówią, że faktur IOSS program nie wystawia, a próg 150 euro dla faktury w euro porównuje się z kwotą w euro, bez kursu. Skrzynka pracy wskazuje miesiąc bez zestawienia albo potwierdzenia braku sprzedaży.
 - Termin deklaracji VIU-DO i VIOSS-DO nie przesuwa się na dzień roboczy, gdy ostatni dzień przypada na sobotę albo dzień ustawowo wolny: art. 130c ust. 3 i art. 138g ust. 3 ustawy o VAT mówią, że termin upływa również wtedy. Pozycje w Skrzynce i wydruki podają dzień ustawowy.
 - Próg 150 euro dla faktury IOSS w euro porównuje netto wprost z 150 euro, bez kursu NBP i EBC. Faktura w złotych dalej porównuje z progiem w złotych z kursu EBC.
