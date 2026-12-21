@@ -585,8 +585,8 @@ def test_podstawa_z_etatu_ze_strony_zapisuje_okno_i_dziennik(klient, konto, csrf
     naglowek = ["Osoba", "Miesiąc od", "Miesiąc do", "Kwota za miesiąc (zł)"]
     tabele_podstaw = [t for t in tabele(strona) if t and t[0] == naglowek]
     assert len(tabele_podstaw) == 1, "tabela „Podstawa z etatu” z nagłówkiem nie istnieje"
-    wiersze = tabele_podstaw[0][1:]
-    assert len(wiersze) == 1 and wiersze[0][1:] == ["2027-01", "nadal", formatuj_kwote(Decimal("4950.00"))]
+    wiersze_tabeli = tabele_podstaw[0][1:]
+    assert len(wiersze_tabeli) == 1 and wiersze_tabeli[0][1:] == ["2027-01", "nadal", formatuj_kwote(Decimal("4950.00"))]
 
 
 @pokrywa_mutacje("zapisz_podstawe_etatu")
