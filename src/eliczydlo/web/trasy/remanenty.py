@@ -96,17 +96,19 @@ def _liczba_wierszy(napis: str | None) -> int:
 
 
 def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
-    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu).
-    Czyta wyłącznie gotowe odczyty `polecenia`; zapis idzie osobnymi trasami."""
+    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu i podmiot płaci PIT:
+    wykaz z art. 24 ust. 3a ustawy o PIT nie dotyczy spółki cywilnej). Czyta wyłącznie gotowe odczyty
+    `polecenia`; zapis idzie osobnymi trasami."""
     stan = polecenia.pobierz_stan_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
     wykaz = (
         polecenia.pobierz_wykaz_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
-        if stan.data_zakonczenia is not None
+        if stan.data_zakonczenia is not None and stan.placi_pit
         else ()
     )
     return {
         "data": stan.data_zakonczenia.isoformat() if stan.data_zakonczenia is not None else "",
         "konsekwencje": list(stan.konsekwencje),
+        "placi_pit": stan.placi_pit,
         "kolumny_wykazu": _KOLUMNY_WYKAZU,
         "wykaz": [
             {

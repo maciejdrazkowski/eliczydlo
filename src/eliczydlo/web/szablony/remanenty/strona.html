@@ -36,8 +36,10 @@
   {% if zakonczenie.data %}
   <p>Działalność kończy się {{ zakonczenie.data }}. Z tej daty wynika:</p>
   <ul>{% for zdanie in zakonczenie.konsekwencje %}<li>{{ zdanie }}</li>{% endfor %}</ul>
+  {% if zakonczenie.placi_pit %}
   <h3>Wykaz składników majątku (art. 24 ust. 3a ustawy o PIT)</h3>
   {{ tabela(zakonczenie.kolumny_wykazu, zakonczenie.wykaz, "Brak składników majątku na dzień zakończenia.", "wykaz-zakonczenia") }}
+  {% endif %}
   {% else %}
   <p class="przytlumiony">Działalność trwa. Zapis daty zapisuje ją w dzienniku zdarzeń i zwraca blok do wklejenia do config.toml. Program nie zmienia configu sam.</p>
   {% endif %}
