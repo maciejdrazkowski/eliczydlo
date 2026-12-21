@@ -239,7 +239,13 @@ def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf
     )
     odp_zapisu = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "udzial": "100",
+            "przebieg": "tak",
+        },
     )
     assert odp_zapisu.status_code == 200
 
@@ -248,6 +254,23 @@ def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf
     assert odp.status_code == 200
     assert "2027-02-25  VAT-26 za zakup" in odp.text
     assert f"(faktura #{faktura})" in odp.text
+
+
+def test_terminy_vat26_na_stronie_nie_pokazuja_pojazdu_z_udzialem_50_procent(klient, csrf_sesji, baza_ksiegowa):
+    # Auto w użytku mieszanym (50 %, bez ewidencji) nie ma obowiązku VAT-26 (art. 86a ust. 12): strona nie pokazuje terminu.
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    odp_zapisu = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+    )
+    assert odp_zapisu.status_code == 200
+
+    odp = klient.get("/vat-jpk/korekty/terminy-vat26")
+
+    assert odp.status_code == 200
+    assert "VAT-26 za zakup" not in odp.text
 
 
 def test_harmonogram_k44_na_stronie_po_zmianie_przeznaczenia(klient, csrf_sesji, baza_ksiegowa):

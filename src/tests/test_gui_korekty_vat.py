@@ -367,6 +367,7 @@ def test_terminy_vat26_bez_pojazdow_mowi_brak_terminow(qtbot, tmp_path, pomost_z
 
 def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Pojazd wpisany usługą przed otwarciem panelu: wiersz terminu VAT-26 z datą i numerem faktury.
+    # Termin ma tylko pojazd wyłącznie do działalności z ewidencją (art. 86a ust. 12), stąd 100 % z ewidencją.
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = db.polacz(sciezka_bazy)
     try:
@@ -376,8 +377,8 @@ def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost
         korekty_vat.wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
-            udzial_procent=50,
-            ewidencja_przebiegu=False,
+            udzial_procent=100,
+            ewidencja_przebiegu=True,
             przewoz_10_osob=False,
             srodek_trwaly=False,
             kontekst=kontekst_testowy("panel VAT-26: pojazd"),

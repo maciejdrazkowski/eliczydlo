@@ -232,12 +232,15 @@ def zdanie_terminu_vat26(termin: TerminVat26) -> str:
 
 
 def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
-    """Terminy VAT-26 dla wpisanych pojazdów: 25. dzień miesiąca po pierwszym wydatku,
-    a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`)."""
+    """Terminy VAT-26 dla pojazdów z obowiązkiem informacji: 25. dzień miesiąca po pierwszym wydatku,
+    a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd
+    wykorzystywany wyłącznie do działalności (udział 100 %) z ewidencją przebiegu (art. 86a ust. 12 ustawy o VAT).
+    Pojazd z 50 % albo z przewozem 10 osób bez ewidencji nie ma terminu."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT p.faktura_zakupu_id, r.data_zakupu, r.dowod_zakupu, r.okres "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
+        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 "
         "ORDER BY r.data_zakupu, p.faktura_zakupu_id"
     ).fetchall()
     wynik: list[TerminVat26] = []
