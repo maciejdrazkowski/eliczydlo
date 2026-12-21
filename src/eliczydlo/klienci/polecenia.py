@@ -5381,7 +5381,7 @@ def zapisz_ekwiwalent_urlopu_listy(
     lista_id: int,
     umowa_id: int,
     dni_tekst: str,
-    suma_wynagrodzen_tekst: str,
+    podstawa_miesieczna_tekst: str,
 ) -> uslugi_place.WynikEkwiwalentu:
     """Ekwiwalent za niewykorzystany urlop na roboczej liście (art. 171 Kodeksu pracy): ta sama funkcja co CLI
     `place lista ekwiwalent`. Okno i strona przekazują napisy z formularza."""
@@ -5392,7 +5392,7 @@ def zapisz_ekwiwalent_urlopu_listy(
         lista_id=lista_id,
         umowa_id=umowa_id,
         dni_tekst=dni_tekst,
-        suma_wynagrodzen_tekst=suma_wynagrodzen_tekst,
+        podstawa_miesieczna_tekst=podstawa_miesieczna_tekst,
     )
 
 

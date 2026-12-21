@@ -159,10 +159,11 @@ def test_odmowa_liczby_dni_poza_przedzialem(dni):
 
 
 def test_dni_zasilkowe_okresu_w_miesiacu_art_11_ust_4_i_5():
-    # 2026-11-02..04 to trzy dni. Pełny 31-dniowy październik to 31 dni dla 313 (art. 11 ust. 4), a 30 dla 314.
+    # 2026-11-02..04 to trzy dni. Pełny 31-dniowy październik to 31 dni dla 313 (art. 11 ust. 4) i dla 314
+    # (art. 7 ustawy wypadkowej przez art. 11 ust. 4 ustawy zasiłkowej). Miesiąc 30-dniowy dla 314 nie jest limitem.
     assert z.liczba_dni_zasilkowych(date(2026, 11, 2), date(2026, 11, 4), maks_dni=31) == 3
     assert z.liczba_dni_zasilkowych(date(2026, 10, 1), date(2026, 10, 31), maks_dni=z.maks_dni_w_miesiacu("313", na_dzien=NA_DZIEN)) == 31
-    assert z.liczba_dni_zasilkowych(date(2026, 10, 1), date(2026, 10, 31), maks_dni=z.maks_dni_w_miesiacu("314", na_dzien=NA_DZIEN)) == 30
+    assert z.liczba_dni_zasilkowych(date(2026, 10, 1), date(2026, 10, 31), maks_dni=z.maks_dni_w_miesiacu("314", na_dzien=NA_DZIEN)) == 31
     assert z.liczba_dni_zasilkowych(date(2026, 10, 31), date(2026, 10, 31), maks_dni=31) == 1
 
 

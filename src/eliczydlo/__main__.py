@@ -13015,7 +13015,7 @@ def _polecenie_place_lista_ekwiwalent(args: argparse.Namespace) -> int:
             lista_id=args.lista,
             umowa_id=args.umowa,
             dni_tekst=args.dni,
-            suma_wynagrodzen_tekst=args.suma_wynagrodzen,
+            podstawa_miesieczna_tekst=args.podstawa_miesieczna,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -19060,10 +19060,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument("--umowa", type=int, required=True)
     place_lista_ekwiwalent.add_argument("--dni", required=True, metavar="N", help="niewykorzystane dni urlopu")
     place_lista_ekwiwalent.add_argument(
-        "--suma-wynagrodzen", required=True, metavar="KWOTA",
+        "--podstawa-miesieczna", required=True, metavar="KWOTA",
         help=(
-            "suma miesięcznych wynagrodzeń z § 15-17 rozporządzenia urlopowego (§ 18 ust. 1 pkt 1), "
-            "np. 6000,00"
+            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa, "
+            "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16) i średnia miesięczna składników "
+            "za okresy dłuższe z 12 poprzednich miesięcy (§ 17); nie suma wypłat z kilku miesięcy; bez nagród "
+            "i wynagrodzeń jednorazowych z § 6 (wyłącza je płatnik, § 14); np. 6000,00"
         ),
     )
     place_lista_nieobecnosc_usun = place_lista_sub.add_parser(

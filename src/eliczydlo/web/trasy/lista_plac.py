@@ -351,12 +351,12 @@ def zapisz_ekwiwalent(
     lista_id: str = Form(""),
     umowa_id: str = Form(""),
     dni: str = Form(""),
-    suma_wynagrodzen: str = Form(""),
+    podstawa_miesieczna: str = Form(""),
 ) -> Response:
     """Ekwiwalent za niewykorzystany urlop na liście: ta sama funkcja co CLI `place lista ekwiwalent`."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"umowa": umowa_id, "dni urlopu": dni, "suma wynagrodzeń": suma_wynagrodzen})
+        uzupelnij({"umowa": umowa_id, "dni urlopu": dni, "miesięczna podstawa": podstawa_miesieczna})
         lid = _id(lista_id, "lista płac")
         wynik = polecenia.zapisz_ekwiwalent_urlopu_listy(
             kon.cfg,
@@ -365,7 +365,7 @@ def zapisz_ekwiwalent(
             lista_id=lid,
             umowa_id=_id(umowa_id, "umowa"),
             dni_tekst=dni.strip(),
-            suma_wynagrodzen_tekst=suma_wynagrodzen.strip(),
+            podstawa_miesieczna_tekst=podstawa_miesieczna.strip(),
         )
         return f"Zapisano ekwiwalent nr {wynik.id} na liście nr {lid}: {wynik.dni} dni."
 

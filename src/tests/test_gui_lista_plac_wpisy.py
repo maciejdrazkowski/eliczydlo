@@ -67,20 +67,26 @@ def test_dialog_ekwiwalentu_zbiera_pola_uslugi(qtbot):
     dialog = ekran_lista._DodajEkwiwalentDialog(())
     qtbot.addWidget(dialog)
     dialog._dni.setText("5")
-    dialog._suma.setText("6000,00")
+    dialog._podstawa.setText("6000,00")
     assert dialog.dane() == {
         "umowa_id": None,
         "dni_tekst": "5",
-        "suma_wynagrodzen_tekst": "6000,00",
+        "podstawa_miesieczna_tekst": "6000,00",
     }
 
 
-def test_dialog_ekwiwalentu_podpowiada_sume_miesieczna_bez_liczby_miesiecy(qtbot):
-    """Pole sumy chce sumy miesięcznej z § 15-17 (§ 18 ust. 1 pkt 1), a nie sumy z 12 miesięcy."""
+def test_dialog_ekwiwalentu_podpowiada_skladniki_i_miesiace_podstawy(qtbot):
+    """Podpowiedz mówi, co zsumować na miesięczną podstawę (§ 15-17): stałe z miesiąca nabycia prawa,
+    średnia zmiennych z 3 miesięcy (§ 16) i średnia z 12 miesięcy dla okresów dłuższych (§ 17), bez sumy wypłat i bez § 6."""
     dialog = ekran_lista._DodajEkwiwalentDialog(())
     qtbot.addWidget(dialog)
-    assert dialog._suma.placeholderText() == "np. 6000,00, suma miesięcznych wynagrodzeń (§ 15-17)"
-    assert "12" not in dialog._suma.placeholderText()
+    assert dialog._podstawa.placeholderText() == "np. 6000,00"
+    tekst = dialog._podpowiedz.text()
+    assert "stałe składniki z miesiąca nabycia prawa" in tekst
+    assert "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16)" in tekst
+    assert "średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17)" in tekst
+    assert "Nie wpisuj sumy wypłat z kilku miesięcy" in tekst
+    assert "§ 6" in tekst
 
 
 def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
@@ -90,5 +96,5 @@ def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     dialog._dni.setText("5")
     dialog._sprobuj_zaakceptowac()
     assert len(wywolania) == 1
-    assert "suma wynagrodzeń" in wywolania[0][-1]
+    assert "miesięczna podstawa" in wywolania[0][-1]
     assert dialog.result() == 0

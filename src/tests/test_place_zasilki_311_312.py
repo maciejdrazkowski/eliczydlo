@@ -38,6 +38,7 @@ from tests.test_zus_kedu_platnika import (
     _osoba,
     _pole,
     _platnik_21_osob_z_dwunastoma_listami,
+    _stopa_od_2025,
     _zasilek,
 )
 
@@ -803,6 +804,231 @@ def test_313_przyczyna_ciaza_100_procent(tmp_path, conn, kontekst):
         "1438.17",
         "ciaza",
     )
+
+
+def test_314_grudzien_31_dni_zapisuje_sie_art_7_ustawy_wypadkowej(tmp_path, conn, kontekst):
+    # Art. 7 ustawy wypadkowej: wysokość i wypłata 314 jak w ustawie zasiłkowej, więc 31. dzień miesiąca to dzień
+    # zasiłkowy (art. 11 ust. 4). Podstawa 4314,50 (12 list po 5000,00 brutto, listopad 2026 zatwierdzony przed grudniem).
+    # 100 %: 4314,50 × 31 / 30 = 4458,3167 → 4458,32. Limit 30 dni przed poprawką dałby 4314,50.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="314",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-31",
+        ),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "4458.32")
+
+
+def test_311_wyrownanie_po_pierwszym_roku_zycia_osobno_nie_w_kwocie_miesiecznej(tmp_path, conn, kontekst):
+    # Poród 20.10.2025: pierwszy rok życia kończy się 20.10.2026. Listopad 2026, 30 dni, art. 30a: 81,5 % z podstawy
+    # 4314,50 to 4314,50 × 30 × 0,815 / 30 = 3516,3175 → 3516,32. Wyrównanie do 100 % (art. 31 ust. 4) to 18,5 %:
+    # 4314,50 × 0,185 = 798,1825 → 798,18, zapisane w osobnej kolumnie, nie w kwocie.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-10-20",
+            wniosek_30a_data_tekst="2025-10-25",
+            wyrownanie_do_100=True,
+        ),
+    )
+    assert conn.execute("SELECT kwota, wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa").fetchone() == (
+        "3516.32",
+        "798.18",
+    )
+
+
+def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # Poród 1.06.2026: pierwszy rok kończy się 1.06.2027, a zasiłek jest w listopadzie 2026. Wyrównanie wcześniej odmawia.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="po pierwszym roku życia dziecka"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0],
+                kod_swiadczenia="311",
+                wariant_wniosku="art_30a",
+                okres_od_tekst="2026-11-01",
+                okres_do_tekst="2026-11-30",
+                data_porodu_tekst="2026-06-01",
+                wniosek_30a_data_tekst="2026-06-10",
+                wyrownanie_do_100=True,
+            ),
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_311_wyrownanie_odmawia_gdy_w_pierwszym_roku_bylo_319(tmp_path, conn, kontekst):
+    # Art. 31 ust. 4: wyrównanie wymaga, by w pierwszym roku życia nie wykorzystano ani jednego dnia zasiłku za urlop
+    # rodzicielski (319). Wiersz 319 z marca 2026 (poród 20.10.2025) to wykorzystanie, więc wyrównania nie ma.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
+        "VALUES (?, '2026-03', '319', '2026-03-01', '2026-03-10')",
+        (umowy[0],),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="wykorzystano zasiłek za urlop rodzicielski"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0],
+                kod_swiadczenia="311",
+                wariant_wniosku="art_30a",
+                okres_od_tekst="2026-11-01",
+                okres_do_tekst="2026-11-30",
+                data_porodu_tekst="2025-10-20",
+                wniosek_30a_data_tekst="2025-10-25",
+                wyrownanie_do_100=True,
+            ),
+        )
+    # Jedyny wiersz to ręcznie wpisane 319; odmowa nie dodała zasiłku 311.
+    assert _liczba_zasilkow(conn) == 1
+
+
+def test_313_kontynuacja_niezdolnosci_dziedziczy_podstawe_art_43(tmp_path, conn, kontekst):
+    # Art. 36 ust. 1 i art. 43: podstawa 4314,50 (12 list po 5000,00 brutto, okno przed listopadem 2026) jest przyjęta
+    # przy powstaniu niezdolności. Przerwa 0 dni: grudzień dziedziczy 4314,50 i nie liczy nowej z okna bez listopada 2026,
+    # którego lista nie ma. Ręcznie: 4314,50 × 10 × 0,80 / 30 = 1150,53; 4314,50 × 19 × 0,80 / 30 = 2186,01;
+    # 4314,50 × 31 × 0,80 / 30 = 3566,65.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-11")
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-12", okres_do_tekst="2026-11-30")
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0], miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
+        ),
+    )
+    assert conn.execute(
+        "SELECT miesiac_naleznosci, liczba_dni, kwota, podstawa_wymiaru FROM nieobecnosc_zus_rsa ORDER BY id"
+    ).fetchall() == [("2026-11", 10, "1150.53", "4314.50"), ("2026-11", 19, "2186.01", "4314.50"), ("2026-12", 31, "3566.65", "4314.50")]
+
+
+def _platnik_21_z_listami(cfg, conn, kontekst, brutto_po_miesiacu: dict[str, str]) -> list[int]:
+    """21 pracowników od 1.01.2025 i zatwierdzone listy. Pierwszy ma brutto z `brutto_po_miesiacu`, reszta bez pozycji."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowy = [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01") for nr in range(1, 22)]
+    for miesiac, brutto in brutto_po_miesiacu.items():
+        _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowy[0], brutto)])
+    return umowy
+
+
+def test_314_stycznia_31_dni_przy_podstawie_6000_daje_6200(tmp_path, conn, kontekst):
+    # W-K3 C052#1: 314 za 1-31.01.2026 przy podstawie 6000,00: 6000 × 31 × 1,00 / 30 = 6200,00 (art. 7 ustawy wypadkowej,
+    # art. 11 ust. 4 ustawy zasiłkowej). Brutto 6953,30 po składkach (9,76 % + 1,5 % + 2,45 %) daje 6000,00: 6953,30 − 678,64 −
+    # 104,30 − 170,36 = 6000,00.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_listami(cfg, conn, kontekst, {f"2025-{m:02d}": "6953.30" for m in range(1, 13)})
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="314",
+            miesiac_naleznosci="2026-01",
+            okres_od_tekst="2026-01-01",
+            okres_do_tekst="2026-01-31",
+        ),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "6200.00")
+
+
+def test_313_kontynuacja_z_pazdziernika_2026_dziedziczy_podstawe_5500(tmp_path, conn, kontekst):
+    # W-K3 C052#4: niezdolność od 20.10.2026. Podstawa z X 2025 – IX 2026: X-XI 2025 po 3476,65 brutto = 3000,00 po
+    # składkach, pozostałe 10 miesięcy po 6953,30 brutto = 6000,00. Średnia (2 × 3000 + 10 × 6000) / 12 = 5500,00.
+    # Październik 12 dni: 5500 × 12 × 0,8 / 30 = 1760,00. Listopad 30 dni: 4400,00. Grudzień 31 dni, przerwa 0 dni
+    # (art. 43): 5500 × 31 × 0,8 / 30 = 4546,67 z podstawą dziedziczoną, nie z okna bez października.
+    cfg = _cfg(tmp_path)
+    miesiace = {"2025-10": "3476.65", "2025-11": "3476.65"}
+    miesiace.update({m: "6953.30" for m in (
+        "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09",
+    )})
+    umowy = _platnik_21_z_listami(cfg, conn, kontekst, miesiace)
+    for miesiac, od, do in (
+        ("2026-10", "2026-10-20", "2026-10-31"),
+        ("2026-11", "2026-11-01", "2026-11-30"),
+        ("2026-12", "2026-12-01", "2026-12-31"),
+    ):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], miesiac_naleznosci=miesiac, okres_od_tekst=od, okres_do_tekst=do),
+        )
+    assert conn.execute(
+        "SELECT miesiac_naleznosci, liczba_dni, kwota, podstawa_wymiaru FROM nieobecnosc_zus_rsa ORDER BY id"
+    ).fetchall() == [
+        ("2026-10", 12, "1760.00", "5500.00"),
+        ("2026-11", 30, "4400.00", "5500.00"),
+        ("2026-12", 31, "4546.67", "5500.00"),
+    ]
+
+
+def test_313_przerwa_na_granicy_miesiaca_odmawia_art_43(tmp_path, conn, kontekst):
+    # Przerwa 30 dni (11.11 → 12.12) mieści się w 28-31 dniach: czy jest krótsza niż miesiąc, zależy od miesiąca,
+    # więc program odmawia zamiast zgadywać podstawę.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-11")
+    )
+    with pytest.raises(NieprawidloweDaneError, match="art. 43"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0], miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-12", okres_do_tekst="2026-12-31"
+            ),
+        )
+    assert _liczba_zasilkow(conn) == 1
+
+
+def test_313_kontynuacja_bez_zapisanej_podstawy_odmawia(tmp_path, conn, kontekst):
+    # Wpis sprzed 0267 nie ma podstawy. Program nie zgaduje, że kontynuacja ma tę samą podstawę: odmowa.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, "
+        "liczba_dni, kwota, przyczyna_100) VALUES (?, '2026-11', '313', '2026-11-02', '2026-11-11', 10, '1150.53', 'brak')",
+        (umowy[0],),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="podstawa nie jest zapisana"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], okres_od_tekst="2026-11-12", okres_do_tekst="2026-11-30")
+        )
+    assert _liczba_zasilkow(conn) == 1
 
 
 def test_313_przyczyna_brak_80_procent(tmp_path, conn, kontekst):
