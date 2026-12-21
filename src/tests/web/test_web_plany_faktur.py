@@ -20,6 +20,8 @@ from datetime import date
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from eliczydlo.core.config import Konfiguracja
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -490,6 +492,9 @@ def _dane_szablonu(csrf: str, token: str, **zmiany) -> dict:
         "nabywca_adres_l1": "ul. Najemcy 2",
         "nabywca_adres_l2": "00-002 Warszawa",
         "tryb_vat": "zwolniony_113",
+        "gtu": "",
+        "tp": "nie",
+        "usluga_budowlana": "nie",
         "miejsce_wystawienia": "Warszawa",
         "sprzedawca_adres_l1": "ul. Własna 1",
         "sprzedawca_adres_l2": "00-001 Warszawa",
@@ -498,6 +503,7 @@ def _dane_szablonu(csrf: str, token: str, **zmiany) -> dict:
         "dzien_wystawienia": "5",
         "od": "2026-01-05",
         "pozycja_nazwa": "Najem biura",
+        "pozycja_ilosc": "1",
         "pozycja_jm": "mies",
         "pozycja_cena_netto": "3000.00",
         "pozycja_stawka_vat": "zw",
@@ -515,6 +521,53 @@ def test_dodanie_szablonu_cyklicznego_na_stronie_zapisuje_szablon(klient, csrf_s
         ("Najem biura", 1, 5)
     ]
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_dodany'") == 1
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_szablon_na_stronie_zapisuje_gtu_tp_i_usluge_budowlana_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona pyta o GTU, TP i usługę budowlaną jak okno; wartości z formularza trafiają do szablonu."""
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "sg", gtu="12", tp="tak", usluga_budowlana="nie"),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT gtu, tp, usluga_budowlana FROM szablon_cykliczny") == [("12", 1, 0)]
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_szablon_na_stronie_zapisuje_ilosc_i_zalacznik_15_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "si", pozycja_ilosc="2", pozycja_zalacznik_15="1"),
+    )
+    assert odp.status_code == 200, odp.text
+    pozycje = json.loads(wiersze(ustawienia, "SELECT pozycje FROM szablon_cykliczny")[0][0])
+    assert [(p["ilosc"], p["zalacznik_15"]) for p in pozycje] == [("2", True)]
+
+
+@pytest.mark.parametrize(("ilosc", "znacznik"), [("0", "z0"), ("-1", "zm")])
+def test_szablon_na_stronie_odmawia_ilosci_zero_i_ujemnej_bez_wiersza(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, ilosc, znacznik
+):
+    """Ilość 0 albo ujemna ze strony to odmowa usługi (400), ta sama co w oknie i CLI; wiersza nie ma."""
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "si" + znacznik, pozycja_ilosc=ilosc),
+    )
+    assert odp.status_code == 400, odp.text
+    assert "Ilość pozycji musi być dodatnia" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
+
+
+@pytest.mark.parametrize("pole", ["tp", "usluga_budowlana"])
+def test_szablon_na_stronie_bez_wyboru_tak_nie_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa, pole):
+    """Pusty wybór TP albo usługi budowlanej to odmowa, nie cicha wartość „nie”."""
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(csrf_sesji, TOKEN + "st" + pole, **{pole: ""}),
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
 
 
 def test_szablon_bez_nazwy_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa):

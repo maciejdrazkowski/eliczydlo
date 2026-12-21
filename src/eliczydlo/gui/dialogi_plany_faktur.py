@@ -14,6 +14,7 @@ czytają lokalną kopię okna zdalnego tak samo jak bazę lokalną."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -36,8 +37,11 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
@@ -578,5 +582,489 @@ class PlanyFakturDialog(QDialog):
             self._przycisk_cykliczne.setEnabled(True)
         if id_polecenia == _POL_PRZED_WYSTAWIENIEM:
             self._oczekujace_wystawienie = None
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+
+# Kartoteka pozycji i szablony cykliczne to dwa okna z przycisków obok planów faktur. Pola wpisuje
+# człowiek, bez wartości domyślnych, a zapisy idą tymi samymi usługami co `pozycje ...` i
+# `faktury cykliczne ...` oraz strona.
+_POL_KARTOTEKA_LISTA = "kartoteka_pozycji_lista"
+_POL_KARTOTEKA_DODAJ = "kartoteka_pozycji_dodaj"
+_POL_KARTOTEKA_CENA = "kartoteka_pozycji_cena"
+_POL_KARTOTEKA_STAN = "kartoteka_pozycji_stan"
+_POL_SZABLONY_LISTA = "szablony_cykliczne_lista"
+_POL_SZABLONY_DODAJ = "szablony_cykliczne_dodaj"
+_POL_SZABLONY_ZATRZYMAJ = "szablony_cykliczne_zatrzymaj"
+_POL_SZABLONY_WZNOW = "szablony_cykliczne_wznow"
+
+_WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
+_WYBORY_STAWEK: tuple[tuple[str, str], ...] = tuple((stawka, stawka) for stawka in STAWKI_DOPUSZCZONE)
+_WYBORY_TRYBU_VAT: tuple[tuple[str, str], ...] = (("vat", "vat"), ("zwolniony_113", "zwolniony_113"))
+
+_NAGLOWKI_KARTOTEKI = ("Nr", "Nazwa", "JM", "Cena netto", "Stawka VAT", "Załącznik 15", "Stan")
+_POLA_POZYCJI_KARTOTEKI = (
+    Pole("nazwa", "Nazwa", "np. Usługa programistyczna"),
+    Pole("jm", "Jednostka miary", "np. szt, godz"),
+    Pole("cena_netto", "Cena netto", "np. 150,00"),
+    Pole("stawka_vat", "Stawka VAT", wybory=_WYBORY_STAWEK),
+    Pole("zalacznik_15", "Załącznik 15", wybory=_WYBORY_TAK_NIE),
+)
+_POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
+
+_NAGLOWKI_SZABLONOW = ("Nr", "Nazwa", "Nabywca", "NIP nabywcy", "Co ile mies.", "Dzień", "Od", "Stan")
+_POLA_SZABLONU_CYKLICZNEGO = (
+    Pole("nazwa", "Nazwa szablonu", "np. Abonament miesięczny"),
+    Pole("nabywca_nip", "NIP nabywcy", "bez myślników"),
+    Pole("nabywca_nazwa", "Nazwa nabywcy"),
+    Pole("nabywca_adres_l1", "Adres nabywcy, linia 1"),
+    Pole("nabywca_adres_l2", "Adres nabywcy, linia 2", "kod i miejscowość"),
+    Pole("tryb_vat", "Tryb VAT", wybory=_WYBORY_TRYBU_VAT),
+    # GTU, TP i usługa budowlana idą do planu i do rejestru VAT; nie są wartościami domyślnymi.
+    # Pola tak/nie bez zaznaczenia są wymagane, więc program nie zakłada „nie” za człowieka.
+    Pole("gtu", "Kody GTU", "np. 12 albo 12,13; puste: bez GTU", opcjonalne=True),
+    Pole("tp", "Nabywca jest podmiotem powiązanym (TP)", wybory=_WYBORY_TAK_NIE),
+    Pole("usluga_budowlana", "Usługa budowlana lub budowlano-montażowa", wybory=_WYBORY_TAK_NIE),
+    Pole("miejsce_wystawienia", "Miejsce wystawienia"),
+    Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
+    Pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2", "kod i miejscowość"),
+    Pole("co_ile_miesiecy", "Co ile miesięcy", "np. 1"),
+    Pole("dzien_wystawienia", "Dzień wystawienia", "np. 10"),
+    Pole("od", "Pierwszy termin", "RRRR-MM-DD"),
+    Pole("termin_platnosci_dni", "Termin płatności (dni)", "puste: faktura bez terminu", opcjonalne=True),
+    Pole("pozycja_nazwa", "Pozycja: nazwa"),
+    Pole("pozycja_ilosc", "Pozycja: ilość", "np. 1"),
+    Pole("pozycja_jm", "Pozycja: jednostka miary", "np. szt"),
+    Pole("pozycja_cena_netto", "Pozycja: cena netto", "np. 500,00"),
+    Pole("pozycja_stawka_vat", "Pozycja: stawka VAT", wybory=_WYBORY_STAWEK),
+    Pole("pozycja_zalacznik_15", "Pozycja: załącznik 15", wybory=_WYBORY_TAK_NIE),
+)
+
+
+def _liczba_calkowita(tekst: str, pole: str) -> int:
+    try:
+        return int(tekst)
+    except ValueError:
+        raise ValueError(f"Pole „{pole}” ma być liczbą całkowitą.") from None
+
+
+def _data_rrrr_mm_dd(tekst: str, pole: str) -> date:
+    try:
+        return date.fromisoformat(tekst)
+    except ValueError:
+        raise ValueError(f"Pole „{pole}” ma postać RRRR-MM-DD.") from None
+
+
+class KartotekaPozycjiDialog(QDialog):
+    """Kartoteka pozycji faktury sprzedaży: definicje z ceną netto, które przy wystawianiu wpisuje
+    się na fakturę. Dodanie, zmiana ceny i wycofanie to te same usługi co `pozycje dodaj|cena|
+    aktywuj|dezaktywuj`. Wycofana pozycja nie zmienia wystawionych faktur."""
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
+        self._pozycje: tuple[Any, ...] = ()
+        self._zajety = False
+
+        self.setWindowTitle("Kartoteka pozycji faktur")
+        self.resize(900, 460)
+
+        self._tabela = QTableWidget(0, len(_NAGLOWKI_KARTOTEKI))
+        self._tabela.setHorizontalHeaderLabels(_NAGLOWKI_KARTOTEKI)
+        powloka.zastosuj_wyglad_tabeli(self._tabela)
+        self._przycisk_dodaj = QPushButton("Dodaj pozycję…")
+        self._przycisk_dodaj.clicked.connect(self._dodaj)
+        self._przycisk_cena = QPushButton("Zmień cenę…")
+        self._przycisk_cena.clicked.connect(self._zmien_cene)
+        self._przycisk_stan = QPushButton("Wycofaj z użycia")
+        self._przycisk_stan.clicked.connect(self._zmien_stan)
+        self._przycisk_odswiez = QPushButton("Odśwież")
+        self._przycisk_odswiez.clicked.connect(self.odswiez)
+        przycisk_zamknij = QPushButton("Zamknij")
+        przycisk_zamknij.clicked.connect(self.reject)
+        self._etykieta = QLabel()
+        self._etykieta.setWordWrap(True)
+
+        pasek = QHBoxLayout()
+        for przycisk in (self._przycisk_dodaj, self._przycisk_cena, self._przycisk_stan):
+            pasek.addWidget(przycisk)
+        pasek.addStretch()
+        for przycisk in (self._przycisk_odswiez, przycisk_zamknij):
+            pasek.addWidget(przycisk)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._tabela)
+        uklad.addWidget(self._etykieta)
+        uklad.addLayout(pasek)
+
+        self._zaslona = powloka.NakladkaZajetosci(self)
+        self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        for id_polecenia in (
+            _POL_KARTOTEKA_LISTA,
+            _POL_KARTOTEKA_DODAJ,
+            _POL_KARTOTEKA_CENA,
+            _POL_KARTOTEKA_STAN,
+        ):
+            self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
+        # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
+        self.finished.connect(self._wyrejestruj_bledy)
+        self._selekcja_zmieniona()
+        self.odswiez()
+
+    def _wyrejestruj_bledy(self) -> None:
+        router = self._watek.router_bledow
+        for id_polecenia in (
+            _POL_KARTOTEKA_LISTA,
+            _POL_KARTOTEKA_DODAJ,
+            _POL_KARTOTEKA_CENA,
+            _POL_KARTOTEKA_STAN,
+        ):
+            router.wyrejestruj(id_polecenia)
+
+    def odswiez(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_KARTOTEKA_LISTA, polecenia.lista_pozycji_kartoteki)
+
+    def _pokaz(self, pozycje) -> None:
+        self._pozycje = tuple(pozycje)
+        self._tabela.setRowCount(len(self._pozycje))
+        for wiersz, pozycja in enumerate(self._pozycje):
+            wartosci = (
+                str(pozycja.id),
+                pozycja.nazwa,
+                pozycja.jm,
+                formatuj_kwote(pozycja.cena_netto),
+                pozycja.stawka_vat,
+                "tak" if pozycja.zalacznik_15 else "nie",
+                "aktywna" if pozycja.aktywna else "wycofana",
+            )
+            for kolumna, tekst in enumerate(wartosci):
+                self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        if self._pozycje:
+            self._etykieta.setText(f"Pozycji w kartotece: {len(self._pozycje)}.")
+        else:
+            self._etykieta.setText("Kartoteka jest pusta. Dodaj pozycję przyciskiem na dole okna.")
+        self._selekcja_zmieniona()
+
+    def _zaznaczona_pozycja(self):
+        indeksy = self._tabela.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._pozycje[wiersz] if wiersz < len(self._pozycje) else None
+
+    def _selekcja_zmieniona(self) -> None:
+        pozycja = self._zaznaczona_pozycja()
+        zaznaczona = pozycja is not None and not self._zajety
+        self._przycisk_cena.setEnabled(zaznaczona)
+        self._przycisk_stan.setEnabled(zaznaczona)
+        wycofana = pozycja is not None and not pozycja.aktywna
+        self._przycisk_stan.setText("Przywróć do użycia" if wycofana else "Wycofaj z użycia")
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
+        self._przycisk_dodaj.setEnabled(not zajety)
+        self._przycisk_odswiez.setEnabled(not zajety)
+        self._selekcja_zmieniona()
+        if zajety:
+            self._zaslona.pokaz("Zapisywanie…")
+        else:
+            self._zaslona.ukryj()
+
+    def _wyslij(
+        self, id_polecenia: str, polecenie: Callable[..., Any], *args: Any, opis: str, **wartosci: Any
+    ) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, id_polecenia, polecenie, *args, opis=opis, **wartosci)
+
+    def _dodaj(self) -> None:
+        dialog = FormularzZapisu("Dodaj pozycję kartoteki", _POLA_POZYCJI_KARTOTEKI, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wartosci = dialog.wartosci()
+        self._wyslij(
+            _POL_KARTOTEKA_DODAJ,
+            polecenia.dodaj_pozycje_kartoteki,
+            opis=f"Dodanie pozycji kartoteki: {wartosci['nazwa']}.",
+            nazwa=wartosci["nazwa"],
+            jm=wartosci["jm"],
+            cena_netto=wartosci["cena_netto"],
+            stawka_vat=wartosci["stawka_vat"],
+            zalacznik_15=wartosci["zalacznik_15"] == "tak",
+        )
+
+    def _zmien_cene(self) -> None:
+        pozycja = self._zaznaczona_pozycja()
+        if pozycja is None:
+            return
+        dialog = FormularzZapisu(f"Zmień cenę pozycji nr {pozycja.id}", _POLA_CENY_POZYCJI, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij(
+            _POL_KARTOTEKA_CENA,
+            polecenia.ustaw_cene_pozycji_kartoteki,
+            pozycja.id,
+            dialog.wartosci()["cena_netto"],
+            opis=f"Zmiana ceny pozycji kartoteki nr {pozycja.id}.",
+        )
+
+    def _zmien_stan(self) -> None:
+        pozycja = self._zaznaczona_pozycja()
+        if pozycja is None:
+            return
+        self._wyslij(
+            _POL_KARTOTEKA_STAN,
+            polecenia.zmien_stan_pozycji_kartoteki,
+            pozycja.id,
+            aktywna=not pozycja.aktywna,
+            opis=f"Zmiana stanu pozycji kartoteki nr {pozycja.id}.",
+        )
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_KARTOTEKA_LISTA:
+            self._pokaz(wynik)
+            return
+        self._ustaw_zajety(False)
+        if id_polecenia == _POL_KARTOTEKA_DODAJ:
+            QMessageBox.information(self, "Kartoteka pozycji", f"Pozycja nr {wynik} dodana do kartoteki.")
+        elif id_polecenia == _POL_KARTOTEKA_CENA:
+            QMessageBox.information(
+                self,
+                "Kartoteka pozycji",
+                f"Cena pozycji nr {wynik.id} ustawiona na {formatuj_kwote(wynik.cena_netto)} zł netto.",
+            )
+        elif id_polecenia == _POL_KARTOTEKA_STAN:
+            stan = "aktywna" if wynik.aktywna else "wycofana z użycia"
+            QMessageBox.information(self, "Kartoteka pozycji", f"Pozycja nr {wynik.id} jest {stan}.")
+        self.odswiez()
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+
+class SzablonyCykliczneDialog(QDialog):
+    """Szablony faktur powtarzanych co stały rytm miesięczny. Zatrzymanie zostawia zapis szablonu,
+    nowe plany z niego przestają powstawać. Plany przygotowuje „Plany do zatwierdzenia”; nic nie
+    idzie do KSeF bez osobnego wystawienia."""
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
+        self._szablony: tuple[Any, ...] = ()
+        self._zajety = False
+
+        self.setWindowTitle("Szablony faktur cyklicznych")
+        self.resize(980, 460)
+
+        self._tabela = QTableWidget(0, len(_NAGLOWKI_SZABLONOW))
+        self._tabela.setHorizontalHeaderLabels(_NAGLOWKI_SZABLONOW)
+        powloka.zastosuj_wyglad_tabeli(self._tabela)
+        self._przycisk_dodaj = QPushButton("Dodaj szablon…")
+        self._przycisk_dodaj.clicked.connect(self._dodaj)
+        self._przycisk_zatrzymaj = QPushButton("Zatrzymaj")
+        self._przycisk_zatrzymaj.clicked.connect(self._zatrzymaj)
+        self._przycisk_wznow = QPushButton("Wznów")
+        self._przycisk_wznow.clicked.connect(self._wznow)
+        self._przycisk_odswiez = QPushButton("Odśwież")
+        self._przycisk_odswiez.clicked.connect(self.odswiez)
+        przycisk_zamknij = QPushButton("Zamknij")
+        przycisk_zamknij.clicked.connect(self.reject)
+        self._etykieta = QLabel()
+        self._etykieta.setWordWrap(True)
+
+        pasek = QHBoxLayout()
+        for przycisk in (self._przycisk_dodaj, self._przycisk_zatrzymaj, self._przycisk_wznow):
+            pasek.addWidget(przycisk)
+        pasek.addStretch()
+        for przycisk in (self._przycisk_odswiez, przycisk_zamknij):
+            pasek.addWidget(przycisk)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._tabela)
+        uklad.addWidget(self._etykieta)
+        uklad.addLayout(pasek)
+
+        self._zaslona = powloka.NakladkaZajetosci(self)
+        self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        for id_polecenia in (
+            _POL_SZABLONY_LISTA,
+            _POL_SZABLONY_DODAJ,
+            _POL_SZABLONY_ZATRZYMAJ,
+            _POL_SZABLONY_WZNOW,
+        ):
+            self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
+        # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
+        self.finished.connect(self._wyrejestruj_bledy)
+        self._selekcja_zmieniona()
+        self.odswiez()
+
+    def _wyrejestruj_bledy(self) -> None:
+        router = self._watek.router_bledow
+        for id_polecenia in (
+            _POL_SZABLONY_LISTA,
+            _POL_SZABLONY_DODAJ,
+            _POL_SZABLONY_ZATRZYMAJ,
+            _POL_SZABLONY_WZNOW,
+        ):
+            router.wyrejestruj(id_polecenia)
+
+    def odswiez(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_SZABLONY_LISTA, polecenia.lista_szablonow_cyklicznych)
+
+    def _pokaz(self, szablony) -> None:
+        self._szablony = tuple(szablony)
+        self._tabela.setRowCount(len(self._szablony))
+        for wiersz, szablon in enumerate(self._szablony):
+            wartosci = (
+                str(szablon.id),
+                szablon.nazwa,
+                szablon.nabywca_nazwa,
+                szablon.nabywca_nip,
+                str(szablon.co_ile_miesiecy),
+                str(szablon.dzien_wystawienia),
+                szablon.od.isoformat(),
+                "aktywny" if szablon.aktywny else "zatrzymany",
+            )
+            for kolumna, tekst in enumerate(wartosci):
+                self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        if self._szablony:
+            self._etykieta.setText(f"Szablonów: {len(self._szablony)}.")
+        else:
+            self._etykieta.setText("Brak szablonów faktur cyklicznych. Dodaj szablon przyciskiem na dole okna.")
+        self._selekcja_zmieniona()
+
+    def _zaznaczony_szablon(self):
+        indeksy = self._tabela.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._szablony[wiersz] if wiersz < len(self._szablony) else None
+
+    def _selekcja_zmieniona(self) -> None:
+        szablon = self._zaznaczony_szablon()
+        wolny = not self._zajety
+        self._przycisk_zatrzymaj.setEnabled(wolny and szablon is not None and szablon.aktywny)
+        self._przycisk_wznow.setEnabled(wolny and szablon is not None and not szablon.aktywny)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
+        self._przycisk_dodaj.setEnabled(not zajety)
+        self._przycisk_odswiez.setEnabled(not zajety)
+        self._selekcja_zmieniona()
+        if zajety:
+            self._zaslona.pokaz("Zapisywanie…")
+        else:
+            self._zaslona.ukryj()
+
+    def _wyslij(
+        self, id_polecenia: str, polecenie: Callable[..., Any], *args: Any, opis: str, **wartosci: Any
+    ) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, id_polecenia, polecenie, *args, opis=opis, **wartosci)
+
+    def _dodaj(self) -> None:
+        dialog = FormularzZapisu("Dodaj szablon faktury cyklicznej", _POLA_SZABLONU_CYKLICZNEGO, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        w = dialog.wartosci()
+        try:
+            termin = (
+                _liczba_calkowita(w["termin_platnosci_dni"], "Termin płatności (dni)")
+                if w["termin_platnosci_dni"]
+                else None
+            )
+            co_ile = _liczba_calkowita(w["co_ile_miesiecy"], "Co ile miesięcy")
+            dzien = _liczba_calkowita(w["dzien_wystawienia"], "Dzień wystawienia")
+            od = _data_rrrr_mm_dd(w["od"], "Pierwszy termin")
+        except ValueError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+        pozycja = {
+            "nazwa": w["pozycja_nazwa"],
+            "ilosc": w["pozycja_ilosc"],
+            "jm": w["pozycja_jm"],
+            "cena_netto": w["pozycja_cena_netto"],
+            "stawka_vat": w["pozycja_stawka_vat"],
+            "zalacznik_15": w["pozycja_zalacznik_15"] == "tak",
+        }
+        self._wyslij(
+            _POL_SZABLONY_DODAJ,
+            polecenia.dodaj_szablon_cykliczny,
+            opis=f"Dodanie szablonu cyklicznego: {w['nazwa']}.",
+            nazwa=w["nazwa"],
+            nabywca_nip=w["nabywca_nip"],
+            nabywca_nazwa=w["nabywca_nazwa"],
+            nabywca_adres_l1=w["nabywca_adres_l1"],
+            nabywca_adres_l2=w["nabywca_adres_l2"],
+            tryb_vat=w["tryb_vat"],
+            miejsce_wystawienia=w["miejsce_wystawienia"],
+            sprzedawca_adres_l1=w["sprzedawca_adres_l1"],
+            sprzedawca_adres_l2=w["sprzedawca_adres_l2"],
+            termin_platnosci_dni=termin,
+            pozycje=[pozycja],
+            co_ile_miesiecy=co_ile,
+            dzien_wystawienia=dzien,
+            od=od,
+            gtu=w["gtu"],
+            tp=w["tp"] == "tak",
+            usluga_budowlana=w["usluga_budowlana"] == "tak",
+        )
+
+    def _zatrzymaj(self) -> None:
+        szablon = self._zaznaczony_szablon()
+        if szablon is None:
+            return
+        self._wyslij(
+            _POL_SZABLONY_ZATRZYMAJ,
+            polecenia.zatrzymaj_szablon_cykliczny,
+            szablon.id,
+            opis=f"Zatrzymanie szablonu cyklicznego nr {szablon.id}.",
+        )
+
+    def _wznow(self) -> None:
+        szablon = self._zaznaczony_szablon()
+        if szablon is None:
+            return
+        self._wyslij(
+            _POL_SZABLONY_WZNOW,
+            polecenia.wznow_szablon_cykliczny,
+            szablon.id,
+            opis=f"Wznowienie szablonu cyklicznego nr {szablon.id}.",
+        )
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_SZABLONY_LISTA:
+            self._pokaz(wynik)
+            return
+        self._ustaw_zajety(False)
+        if id_polecenia == _POL_SZABLONY_DODAJ:
+            QMessageBox.information(self, "Szablon cykliczny", f"Zapisano szablon cykliczny nr {wynik}.")
+        elif id_polecenia == _POL_SZABLONY_ZATRZYMAJ:
+            QMessageBox.information(
+                self,
+                "Szablon cykliczny",
+                f"Szablon nr {wynik.id} ({wynik.nazwa}) zatrzymany. Nowe plany z niego nie powstaną.",
+            )
+        elif id_polecenia == _POL_SZABLONY_WZNOW:
+            QMessageBox.information(
+                self, "Szablon cykliczny", f"Szablon nr {wynik.id} ({wynik.nazwa}) wznowiony."
+            )
+        self.odswiez()
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)

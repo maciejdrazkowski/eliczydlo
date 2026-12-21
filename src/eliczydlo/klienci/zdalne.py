@@ -51,11 +51,14 @@ RodzajArgumentuPlikowego = Literal[
 class ArgumentPlikowy:
     """Parametr adaptera, który w oknie jest ścieżką, a przez łącze nie może
     przejść jako ścieżka laptopa. `zastepca` to nazwa adaptera na `ZAPISY`
-    (tylko dla rodzajów z bajtami)."""
+    (tylko dla rodzajów z bajtami). `nazwa_parametr` to parametr zastępcy, pod
+    którym idzie nazwa pliku; domyślnie `nazwa`, a `dodaj_umowe_z_bajtow` ma
+    `nazwa_pliku`, bo `nazwa` tam to nazwa umowy."""
 
     parametr: str
     rodzaj: RodzajArgumentuPlikowego
     zastepca: str | None = None
+    nazwa_parametr: str = "nazwa"
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,10 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "dzien_obowiazku_importu",
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "lista_umow",
+        "lista_pozycji_kartoteki",
+        "lista_szablonow_cyklicznych",
+        "lista_wyposazenia",
         "stan_stop_wypadkowych",
         "pobierz_wykaz_zakonczenia",
         "odpowiedzi_cit8",
@@ -587,8 +594,13 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
     ),
+    # Skan umowy z laptopa idzie bajtami do `dodaj_umowe_z_bajtow`; umowa bez skanu to `None` na tym parametrze.
     "dodaj_umowe": OpisZapisu(
-        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "dodaj_umowe_z_bajtow"),),
+        pliki=(
+            ArgumentPlikowy(
+                "plik", BAJTY_ZASTEPUJA_WYWOLANIE, "dodaj_umowe_z_bajtow", nazwa_parametr="nazwa_pliku"
+            ),
+        ),
     ),
     # Kopie zapasowe: katalog próby wybiera serwer, zrzut pochodzi z odczytu serwera.
     "testuj_odtworzenie_kopii": OpisZapisu(pliki=(ArgumentPlikowy("katalog_probny", WYBIERA_SERWER),)),

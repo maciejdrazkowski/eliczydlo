@@ -49,6 +49,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (
     ZakupNieSrodekDialog,
     ZaksiegujOdpisDialog,
     ZbadzSkladnikDialog,
+    WyposazenieDialog,
     ZmienStawkeDialog,
 )
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
@@ -183,6 +184,11 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_plan.setEnabled(False)
         self._przycisk_eksport = QPushButton("Eksportuj ewidencję")
         self._przycisk_eksport.clicked.connect(self._eksportuj_ewidencje)
+        self._przycisk_wyposazenie = QPushButton("Wyposażenie…")
+        self._przycisk_wyposazenie.setToolTip(
+            "Ewidencja wyposażenia: lista pozycji i dopisanie nowej. Każde pole wpisuje się ęręcznie."
+        )
+        self._przycisk_wyposazenie.clicked.connect(self._otworz_wyposazenie)
         self._przycisk_zaksieguj = QPushButton("Zaksięguj odpis")
         self._przycisk_zaksieguj.setEnabled(False)
         self._przycisk_stawka = QPushButton("Stawka na rok…")
@@ -210,6 +216,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_jpk_st)
         pasek.addWidget(self._przycisk_nie_srodek)
         pasek.addWidget(self._przycisk_eksport)
+        pasek.addWidget(self._przycisk_wyposazenie)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -551,6 +558,11 @@ class EkranSrodkiTrwale(QWidget):
             uzywany=dialog.uzywany(),
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
         )
+
+    def _otworz_wyposazenie(self) -> None:
+        dialog = WyposazenieDialog(self._cfg, self._watek, parent=self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _pokaz_plan(self) -> None:
         wiersz = self._zaznaczony_wiersz()

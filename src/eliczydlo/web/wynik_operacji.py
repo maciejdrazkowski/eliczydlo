@@ -45,6 +45,15 @@ def data_iso(napis: str, pole: str) -> str:
         ) from None
 
 
+def tak_nie(napis: str, pole: str) -> bool:
+    """Wybór „tak” albo „nie” z formularza, bez wartości domyślnej, albo 400 z nazwą pola. Pusty
+    wybór to odmowa, nie „nie”: program nie zakłada za człowieka ani TP, ani usługi budowlanej."""
+    wartosc = napis.strip()
+    if wartosc not in ("tak", "nie"):
+        raise HTTPException(status_code=400, detail=f"Pole „{pole}” ma wartość tak albo nie.")
+    return wartosc == "tak"
+
+
 def okres_z_napisu(napis: str | None, domyslny: str) -> str:
     """Miesiąc `RRRR-MM` z zapytania albo pola; brak = `domyslny`. Zły zapis
     to 400, nie zgadywanie."""

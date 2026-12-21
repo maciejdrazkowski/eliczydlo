@@ -73,12 +73,17 @@ daje im osobne, działające panele zamiast tylko je nazwać:
    `mozliwe_duplikaty_okresu` — niespójność
    między dwiema sekcjami TEGO ekranu, nie naprawione tutaj drugim
    zapytaniem: `stan.kroki[0].problemy` ma zostać jedynym źródłem
-   prawdy o bramce, nawet gdy dziś jest niedokładne."""
+   prawdy o bramce, nawet gdy dziś jest niedokładne.
+
+Czwarta sekcja, poza okresem: rejestr umów i polis. Nie zależy od "Pokaż", bo umowa obowiązuje
+ponad miesiącami. Okno dodaje i zamyka umowę tymi samymi adapterami co `umowy dodaj` i `umowy zamknij`;
+zamknięcie idzie po numerze z listy, a skan jest opcjonalny."""
 
 from __future__ import annotations
 
 from datetime import date
 import re
+from pathlib import Path
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
@@ -86,6 +91,7 @@ from PySide6.QtWidgets import (
     QDateEdit,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -102,8 +108,10 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.dokumenty.model import Dokument
+from eliczydlo.dokumenty.umowy import RODZAJE as RODZAJE_UMOW
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -113,6 +121,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
@@ -125,10 +134,31 @@ _POL_POROWNAJ = "dokumenty_porownaj"
 _POL_OZNACZ_DUP = "dokumenty_oznacz_duplikat"
 _POL_OZNACZ_NIE_DUP = "dokumenty_oznacz_nie_duplikat"
 _POL_TEKA = "dokumenty_teka"
+_POL_UMOWY = "dokumenty_umowy"
+_POL_UMOWA_DODAJ = "dokumenty_umowa_dodaj"
+_POL_UMOWA_ZAMKNIJ = "dokumenty_umowa_zamknij"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_LEZACE = ("Stan", "Rodzaj", "Numer", "Kontrahent NIP", "Data dokumentu")
 _KOLUMNY_DUPLIKATY = ("Dokument A", "Dokument B", "Kontrahent / numer", "Powód")
+_KOLUMNY_UMOW = ("Id", "Rodzaj", "Nazwa", "Kontrahent", "Numer", "Wygasa", "Stan")
+_WYBORY_RODZAJU_UMOWY: tuple[tuple[str, str], ...] = tuple((rodzaj, rodzaj) for rodzaj in RODZAJE_UMOW)
+_WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
+_POLA_UMOWY = (
+    Pole("rodzaj", "Rodzaj", wybory=_WYBORY_RODZAJU_UMOWY),
+    Pole("nazwa", "Nazwa", "czego dotyczy, np. OC działalności"),
+    Pole("bezterminowa", "Bezterminowa", wybory=_WYBORY_TAK_NIE),
+    Pole(
+        "wygasa",
+        "Ostatni dzień obowiązywania",
+        "RRRR-MM-DD, puste wyłącznie przy umowie bezterminowej",
+        opcjonalne=True,
+    ),
+    Pole("kontrahent", "Kontrahent", opcjonalne=True),
+    Pole("numer", "Numer", opcjonalne=True),
+    Pole("uwagi", "Uwagi", opcjonalne=True),
+)
+_FILTR_SKANU = "Skan (*.pdf *.jpg *.jpeg *.png *.tif *.tiff)"
 
 #: Cztery typy, które wolno wiązać ręcznie (wartość zapisywana, etykieta
 #: w oknie „Powiąż…"). CHECK migracji 0047 zna też `wplata` i `umowa`, ale
@@ -279,6 +309,34 @@ class _PotwierdzDuplikatDialog(QDialog):
         uklad.addWidget(przyciski)
 
 
+class _DodajUmoweDialog(FormularzZapisu):
+    """Umowa albo polisa: pola rejestru i opcjonalny skan z dysku. Usługa dostaje ścieżkę, a zdalne
+    okno wysyła skan bajtami (`zdalne.ArgumentPlikowy` przy `dodaj_umowe`)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Dodaj umowę albo polisę", _POLA_UMOWY, parent)
+        self._plik: Path | None = None
+        self._etykieta_skanu = QLabel("Skan: brak")
+        przycisk_skanu = QPushButton("Wybierz skan…")
+        przycisk_skanu.clicked.connect(self._wybierz_skan)
+        wiersz_skanu = QHBoxLayout()
+        wiersz_skanu.addWidget(self._etykieta_skanu)
+        wiersz_skanu.addWidget(przycisk_skanu)
+        uklad = self.layout()
+        assert isinstance(uklad, QVBoxLayout)
+        # Skan wchodzi przed rzędem przycisków, który dokłada `FormularzZapisu`.
+        uklad.insertLayout(uklad.count() - 1, wiersz_skanu)
+
+    def plik(self) -> Path | None:
+        return self._plik
+
+    def _wybierz_skan(self) -> None:
+        sciezka, _ = QFileDialog.getOpenFileName(self, "Skan umowy albo polisy", "", _FILTR_SKANU)
+        if sciezka:
+            self._plik = Path(sciezka)
+            self._etykieta_skanu.setText(f"Skan: {self._plik.name}")
+
+
 class EkranDokumenty(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -403,6 +461,35 @@ class EkranDokumenty(QWidget):
         pasek_duplikaty.addStretch()
         karta_duplikaty.uklad.addLayout(pasek_duplikaty)
 
+        # --- rejestr umów i polis: poza okresem, czytany przy pierwszym pokazaniu ekranu ---
+        self._umowy: tuple = ()
+        self._umowy_wczytane = False
+        self._tabela_umow = QTableWidget(0, len(_KOLUMNY_UMOW))
+        self._tabela_umow.setHorizontalHeaderLabels(_KOLUMNY_UMOW)
+        zastosuj_wyglad_tabeli(self._tabela_umow)
+        self._przycisk_umowa_dodaj = QPushButton("Dodaj umowę…")
+        self._przycisk_umowa_dodaj.clicked.connect(self._dodaj_umowe)
+        self._przycisk_umowa_zamknij = QPushButton("Zamknij umowę…")
+        self._przycisk_umowa_zamknij.setEnabled(False)
+        self._przycisk_umowa_zamknij.clicked.connect(self._zamknij_umowe)
+        self._przycisk_umowy_odswiez = QPushButton("Odśwież umowy")
+        self._przycisk_umowy_odswiez.clicked.connect(self._odswiez_umowy)
+        self._etykieta_umow = QLabel()
+        self._etykieta_umow.setWordWrap(True)
+        self._tabela_umow.selectionModel().selectionChanged.connect(
+            self._selekcja_umow_zmieniona
+        )
+
+        karta_umowy = Karta("Rejestr umów i polis (nie tylko ten okres)")
+        karta_umowy.dodaj(self._tabela_umow)
+        karta_umowy.dodaj(self._etykieta_umow)
+        pasek_umowy = QHBoxLayout()
+        pasek_umowy.addWidget(self._przycisk_umowa_dodaj)
+        pasek_umowy.addWidget(self._przycisk_umowa_zamknij)
+        pasek_umowy.addStretch()
+        pasek_umowy.addWidget(self._przycisk_umowy_odswiez)
+        karta_umowy.uklad.addLayout(pasek_umowy)
+
         # --- stan 3: pusto, dopóki właściciel nie poda okresu i nie
         # kliknie „Pokaż" — wzorzec
         # 1:1 z `platnosci_miesiaca.py`, jedynym ekranem, który już
@@ -427,6 +514,7 @@ class EkranDokumenty(QWidget):
         uklad.addWidget(karta_bramka)
         uklad.addWidget(karta_lezace)
         uklad.addWidget(karta_duplikaty)
+        uklad.addWidget(karta_umowy)
 
         # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
         # opisana przy `NakladkaZajetosci` w `powloka.py`.
@@ -444,6 +532,9 @@ class EkranDokumenty(QWidget):
             _POL_OZNACZ_DUP,
             _POL_OZNACZ_NIE_DUP,
             _POL_TEKA,
+            _POL_UMOWY,
+            _POL_UMOWA_DODAJ,
+            _POL_UMOWA_ZAMKNIJ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -490,6 +581,10 @@ class EkranDokumenty(QWidget):
         self._tabela_problemow.setRowCount(0)
         self._tabela_lezace.setRowCount(0)
         self._tabela_duplikaty.setRowCount(0)
+        self._tabela_umow.setRowCount(0)
+        self._umowy = ()
+        self._umowy_wczytane = False
+        self._etykieta_umow.setText("")
         self._werdykt.setText("")
         self._etykieta_lezace.setText("")
         self._etykieta_duplikaty.setText("")
@@ -531,6 +626,16 @@ class EkranDokumenty(QWidget):
         elif id_polecenia == _POL_TEKA:
             self._ustaw_zajety(False)
             self._pokaz_wynik_teki(wynik)
+        elif id_polecenia == _POL_UMOWY:
+            self._pokaz_umowy(wynik)
+        elif id_polecenia == _POL_UMOWA_DODAJ:
+            self._ustaw_zajety(False)
+            self._pokaz_dodanie_umowy(wynik)
+            self._odswiez_umowy()
+        elif id_polecenia == _POL_UMOWA_ZAMKNIJ:
+            self._ustaw_zajety(False)
+            self._pokaz_zamkniecie_umowy(wynik)
+            self._odswiez_umowy()
 
     def _pokaz_stan(self, stan: StanRozliczenia) -> None:
         self._stan = stan
@@ -690,6 +795,12 @@ class EkranDokumenty(QWidget):
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_teka.setEnabled(not zajety)
+        self._przycisk_umowa_dodaj.setEnabled(not zajety)
+        self._przycisk_umowy_odswiez.setEnabled(not zajety)
+        if zajety:
+            self._przycisk_umowa_zamknij.setEnabled(False)
+        else:
+            self._selekcja_umow_zmieniona()
         if zajety:
             self._przycisk_ustaw_date.setEnabled(False)
             self._przycisk_powiaz.setEnabled(False)
@@ -814,6 +925,113 @@ class EkranDokumenty(QWidget):
             opis=f"Teka dla księgowej za {okres}.",
             rok=int(dopasowanie.group(1)),
             miesiac=int(dopasowanie.group(2)),
+        )
+
+    # --- rejestr umów i polis ---
+
+    def showEvent(self, zdarzenie) -> None:
+        super().showEvent(zdarzenie)
+        if not self._umowy_wczytane:
+            self._odswiez_umowy()
+
+    def _odswiez_umowy(self) -> None:
+        self._umowy_wczytane = True
+        self._kontekst.wyslij(self._watek, _POL_UMOWY, polecenia.lista_umow)
+
+    def _pokaz_umowy(self, umowy) -> None:
+        self._umowy = tuple(umowy)
+        self._tabela_umow.setRowCount(len(self._umowy))
+        for wiersz, umowa in enumerate(self._umowy):
+            wartosci = (
+                str(umowa.id),
+                umowa.rodzaj,
+                umowa.nazwa,
+                umowa.kontrahent or "",
+                umowa.numer or "",
+                umowa.data_wygasniecia.isoformat() if umowa.data_wygasniecia else "bezterminowa",
+                f"zamknięta od {umowa.zamknieta_dnia.isoformat()}" if umowa.zamknieta_dnia else "otwarta",
+            )
+            for kolumna, tekst in enumerate(wartosci):
+                self._tabela_umow.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        if self._umowy:
+            self._etykieta_umow.setText(f"Umów i polis w rejestrze: {len(self._umowy)}.")
+        else:
+            self._etykieta_umow.setText(
+                "Rejestr umów i polis jest pusty. Dodaj umowę albo polisę przyciskiem poniżej."
+            )
+        self._selekcja_umow_zmieniona()
+
+    def _zaznaczona_umowa(self):
+        indeksy = self._tabela_umow.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._umowy[wiersz] if wiersz < len(self._umowy) else None
+
+    def _selekcja_umow_zmieniona(self) -> None:
+        umowa = self._zaznaczona_umowa()
+        self._przycisk_umowa_zamknij.setEnabled(umowa is not None and umowa.zamknieta_dnia is None)
+
+    def _dodaj_umowe(self) -> None:
+        dialog = _DodajUmoweDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wartosci = dialog.wartosci()
+        plik = dialog.plik()
+        # Zdalnie skan idzie bajtami (`PlikZLaptopa`, wątek zamienia go na `dodaj_umowe_z_bajtow`).
+        # Wątek lokalny dostaje zwykłą ścieżkę. Brak skanu to `None`, bez żadnego pliku.
+        plik_do_wyslania: Path | PlikZLaptopa | None = plik
+        if plik is not None and self._watek.tryb_zdalny:
+            plik_do_wyslania = PlikZLaptopa(plik)
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_UMOWA_DODAJ,
+            polecenia.dodaj_umowe,
+            opis=f"Dodanie umowy albo polisy: {wartosci['nazwa']}.",
+            rodzaj=wartosci["rodzaj"],
+            nazwa=wartosci["nazwa"],
+            data_wygasniecia_tekst=wartosci["wygasa"] or None,
+            bezterminowa=wartosci["bezterminowa"] == "tak",
+            kontrahent=wartosci["kontrahent"] or None,
+            numer=wartosci["numer"] or None,
+            uwagi=wartosci["uwagi"] or None,
+            plik=plik_do_wyslania,
+        )
+
+    def _zamknij_umowe(self) -> None:
+        umowa = self._zaznaczona_umowa()
+        if umowa is None or umowa.zamknieta_dnia is not None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zamknąć umowę?",
+            f"Umowa nr {umowa.id} ({umowa.nazwa}) zostanie zamknięta z dzisiejszym dniem. "
+            "Skrzynka przestanie o niej przypominać. Zamknąć?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_UMOWA_ZAMKNIJ,
+            polecenia.zamknij_umowe,
+            umowa.id,
+            dzisiaj=date.today(),
+            opis=f"Zamknięcie umowy nr {umowa.id}.",
+        )
+
+    def _pokaz_dodanie_umowy(self, wynik) -> None:
+        tresc = f"Zapisano umowę nr {wynik.umowa_id}."
+        if wynik.dokument_id is not None:
+            tresc += f" Skan w rejestrze dokumentów: nr {wynik.dokument_id}."
+        if wynik.ostrzezenia:
+            tresc += "\n" + "\n".join(wynik.ostrzezenia)
+        QMessageBox.information(self, "Rejestr umów i polis", tresc)
+
+    def _pokaz_zamkniecie_umowy(self, wynik) -> None:
+        QMessageBox.information(
+            self, "Rejestr umów i polis", f"Zamknięto umowę nr {wynik.id} ({wynik.nazwa})."
         )
 
     def _pokaz_wynik_teki(self, wynik) -> None:

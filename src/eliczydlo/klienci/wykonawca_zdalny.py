@@ -661,10 +661,14 @@ def _zwiaz_argumenty(
         raise OdmowaWykonawcyError(KOD_ARGUMENTY, f"Argumenty nie pasują do „{nazwa}”: {blad}") from blad
     for parametr, plik in pliki.items():
         if plik.rodzaj == zdalne.BAJTY_ZASTEPUJA_WYWOLANIE:
-            raise OdmowaWykonawcyError(
-                KOD_ARGUMENTY,
-                f"„{nazwa}” bierze ścieżkę z laptopa; zdalnie wołaj „{plik.zastepca}” z bajtami pliku.",
-            )
+            # Okno zamienia `PlikZLaptopa` na zastępcę z bajtami, więc ścieżka z laptopa tu nie dochodzi.
+            # `None` to brak pliku (np. umowa bez skanu): adapter przyjmuje go jako domyślne.
+            if wiazanie.arguments.get(parametr) is not None:
+                raise OdmowaWykonawcyError(
+                    KOD_ARGUMENTY,
+                    f"„{nazwa}” bierze ścieżkę z laptopa; zdalnie wołaj „{plik.zastepca}” z bajtami pliku.",
+                )
+            continue
         if plik.rodzaj == zdalne.WYBIERA_SERWER:
             if parametr in wiazanie.arguments:
                 raise OdmowaWykonawcyError(KOD_ARGUMENTY, f"Argument „{parametr}” wybiera serwer; okno go nie przesyła.")
