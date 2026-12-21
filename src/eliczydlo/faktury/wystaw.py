@@ -178,6 +178,23 @@ def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
             "oznaczałaby dwa przychody z jednej sprzedaży.", kod="faktury.wystaw_faktury")
 
 
+def lancuch_odrzuconych(conn: sqlite3.Connection, odrzucona_id: int) -> list[int]:
+    """`odrzucona_id` i wszystkie faktury, które ona zastępowała, idąc w górę `zastepuje_fakture_id`.
+
+    Zastępcza za zastępczą odrzuconą (F3 za F2, a F2 za F1) musi zdjąć ujęcie także F1. F2 była
+    odrzucona online, więc nigdy nie została zaksięgowana i sama nie ma czego zdjąć. Wspólne dla toru
+    JDG (`uslugi.faktury`) i spółki (`uslugi.ksiegi_dokumenty`)."""
+    wynik: list[int] = []
+    biezaca: int | None = odrzucona_id
+    while biezaca is not None:
+        wynik.append(biezaca)
+        wiersz = conn.execute(
+            "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (biezaca,)
+        ).fetchone()
+        biezaca = None if wiersz is None else wiersz[0]
+    return wynik
+
+
 def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None]:
     """Odczytuje JEDYNY dopuszczalny rachunek do wydrukowania na nowej
     fakturze: wiersz kartoteki `rachunek_bankowy`

@@ -45,6 +45,7 @@ from eliczydlo.bledy import (
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -1378,6 +1379,39 @@ def test_zastepcza_spolki_zdejmuje_ujecie_odrzuconej_offline(
 
     okres = uslugi_ksiegi.okresy(conn)[0]
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def test_zastepcza_spolki_zdejmuje_ujecie_calego_lancucha_odrzuconych(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """F1 offline odrzucona przez dosyłkę, zadekretowana: 1000,00 zl w przychodzie 700. F2 zastępuje F1
+    i dostaje odmowę online, więc nie ma dekretu ani wiersza rejestru VAT (symulowane wystawieniem bez
+    dekretacji). F3 zastępuje F2 i jest zadekretowana. Dekret F1 musi zostać stornowany, bo inaczej
+    przychód 700 wyniesie 2000,00 zł i dwa wiersze w rejestrze VAT.
+
+    MUTACJA-DOWOD: bez przejścia po łańcuchu w `_zdejmij_ujecie_odrzuconej` saldo wyniesie 2000,00 zł."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    pierwsza = _wystaw_offline_fv(cfg, conn, numer="FV/2027/1")
+    pierwsza_id = pierwsza.wystawienie.faktura_id
+    _odrzuc_w_bazie(conn, pierwsza_id)
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+
+    druga = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane,
+        rok=2027, nabywca_nip=_NIP_ODBIORCY, tryb="offline", offline_przypadek="niedostepnosc",
+        srodowisko="test", zastepuje_fakture_id=pierwsza_id,
+    )
+    _odrzuc_w_bazie(conn, druga.faktura_id)
+
+    trzecia = _wystaw_offline_fv(cfg, conn, numer="FV/2027/3", zastepuje_fakture_id=druga.faktura_id)
+
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+    wiersze = conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()
+    assert [int(w[0]) for w in wiersze] == [trzecia.wystawienie.faktura_id]
 
 
 def test_zastepcza_spolki_odmawia_przed_numerem_gdy_okres_odrzuconej_zamkniety(

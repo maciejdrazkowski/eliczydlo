@@ -1132,6 +1132,13 @@ def _zadekretuj_fakture(
 
 
 def _sprawdz_zdjecie_ujecia_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+    """Odmowa PRZED rezerwacją numeru zastępczej dla odrzuconej i całego łańcucha jej poprzedników
+    (`faktury_wystaw.lancuch_odrzuconych`): każdy z nich ma mieć ujęcie, którego nie wolno odkładać."""
+    for id_odrzuconej in faktury_wystaw.lancuch_odrzuconych(conn, odrzucona_id):
+        _sprawdz_zdjecie_ujecia_jednej(conn, id_odrzuconej)
+
+
+def _sprawdz_zdjecie_ujecia_jednej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
     """Odmowa PRZED rezerwacją numeru zastępczej: zdjęcia ujęcia odrzuconej nie wolno odkładać
     na czas po wysyłce do KSeF, bo wtedy odmowa nie ma czym się zakończyć. Te same warunki co
     storno w korekcie: otwarty okres dekretu, rozrachunek nierozliczony, brak dekretu
@@ -1177,6 +1184,20 @@ def _sprawdz_zdjecie_ujecia_odrzuconej(conn: sqlite3.Connection, odrzucona_id: i
 
 
 def _zdejmij_ujecie_odrzuconej(
+    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str
+) -> None:
+    """Zdejmuje ujęcie odrzuconej i całego łańcucha jej poprzedników. Każdy poprzednik zdejmowany
+    jest z numerem faktury, która go zastąpiła (odrzucona przez KSeF, zastępcza odrzucona online)."""
+    zastepujacy = numer_zastepczej
+    for id_odrzuconej in faktury_wystaw.lancuch_odrzuconych(conn, odrzucona_id):
+        numer = conn.execute(
+            "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (id_odrzuconej,)
+        ).fetchone()[0]
+        _zdejmij_ujecie_jednej(conn, id_odrzuconej, numer_zastepczej=zastepujacy)
+        zastepujacy = numer
+
+
+def _zdejmij_ujecie_jednej(
     conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str
 ) -> None:
     """Storno czerwone dekretu odrzuconej (w okresie jej operacji, z domknięciem rozrachunku)

@@ -425,6 +425,39 @@ def test_zastepcza_zdejmuje_ujecie_odrzuconej_offline(conn, cfg, monkeypatch):
     rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
     assert rejestr == [zastepcza.wystawienie.faktura_id]
 
+def test_zastepcza_zdejmuje_ujecie_calego_lancucha_odrzuconych(conn, cfg, monkeypatch):
+    """F1 offline odrzucona przez dosyłkę: 100,00 zł netto i 23,00 zł VAT w KPiR i rejestrze.
+    F2 zastępuje F1 online i też dostaje odmowę (450), więc nie jest księgowana i nie ma
+    czego zdjąć. F3 zastępuje F2 i zostaje przyjęta. Ujęcie F1 musi zniknąć, bo inaczej sprzedaż
+    wejdzie dwa razy. Ręcznie: KPiR 100,00 zł netto (bez zdjęcia F1 wyszłoby 200,00 zł) i jeden
+    wiersz rejestru VAT z F3."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony()])
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError):
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    druga_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'").fetchone()[0]
+
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+    trzecia = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=druga_id,
+    )
+
+    kol9 = [Decimal(str(r[0])) for r in conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()]
+    assert sum(kol9) == Decimal("100.00")
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [trzecia.wystawienie.faktura_id]
+
 def test_zastepcza_odmawia_przed_numerem_gdy_miesiac_ujecia_zamkniety(conn, cfg, monkeypatch):
     """Zdjęcie ujęcia w zamkniętym miesiącu KPiR nie może się udać po wysyłce do KSeF,
     więc odmowa idzie PRZED rezerwacją numeru: żadnej nowej faktury, żadnego wywołania KSeF."""
