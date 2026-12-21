@@ -4026,12 +4026,10 @@ REGULY: tuple[Regula, ...] = (
             "150 000 zł dla samochodu osobowego spalinowego wprowadzonego do ewidencji przed 1.01.2026. "
             "Art. 30 tej ustawy: do pojazdów wprowadzonych do ewidencji przed wejściem w życie nowego art. 23 "
             "ust. 1 pkt 4 i 47a stosuje się przepisy dotychczasowe; zmiany od 1.01.2026 (art. 41 pkt 4). "
-            "Stosuje się do odpisów samochodu wprowadzonego do ewidencji przed 1.01.2026; wybór po dacie wprowadzenia, nie po miesiącu odpisu. Leasing (pkt 47a) tego klucza nie wybiera."
+            "Stosuje się do odpisów samochodu wprowadzonego do ewidencji przed 1.01.2026; wybór po dacie wprowadzenia, nie po miesiącu odpisu. "
+            "Leasing operacyjny i najem (pkt 47a) tego klucza nie wybierają: ich samochód nie jest w ewidencji podatnika, a art. 30 obejmuje tylko pojazdy wprowadzone do ewidencji."
         ),
-        podstawy=(
-            Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. c"),
-            Podstawa("DU/2021/2269", "art. 30"),
-        ),
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. c"),),
     ),
     Regula(
         klucz=SAMOCHOD_LIMIT_UBEZPIECZENIE,
@@ -4098,13 +4096,10 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT w brzmieniu sprzed nowelizacji Dz.U. 2021 poz. 2269: "
             "150 000 zł dla samochodu osobowego spalinowego wprowadzonego do ewidencji przed 1.01.2026 "
-            "(art. 30 tej ustawy, zmiany od 1.01.2026 wg art. 41 pkt 4). Stosuje się do odpisów samochodu wprowadzonego do ewidencji przed 1.01.2026; leasing (pkt 49a) tego klucza nie wybiera."
+            "(art. 30 tej ustawy, zmiany od 1.01.2026 wg art. 41 pkt 4). Stosuje się do odpisów samochodu wprowadzonego do ewidencji przed 1.01.2026; leasing i najem (pkt 49a) tego klucza nie wybierają, bo ich samochód nie jest w ewidencji podatnika."
         ),
         zakres=ZAKRES_CIT,
-        podstawy=(
-            Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. c"),
-            Podstawa("DU/2021/2269", "art. 30"),
-        ),
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. c"),),
     ),
     Regula(
         klucz=CIT_SAMOCHOD_UDZIAL_WYLACZONY_51,
