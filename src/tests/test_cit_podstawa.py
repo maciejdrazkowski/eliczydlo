@@ -28,6 +28,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
@@ -244,6 +245,47 @@ def test_zamkniecie_nie_zawyza_przychodu_kosztami_zespolu_7(spolka_2027) -> None
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     assert ewidencja.stawka == Decimal("0.09")
     assert ewidencja.podatek_nalezny == Decimal("630000")
+
+
+@pytest.mark.parametrize("wynik_starego_okresu", ["strata", "zysk"])
+def test_zaliczka_likwidacji_nie_bierze_wyniku_okresu_otwartego_przed_otwarciem(
+    spolka_2027, wynik_starego_okresu: str
+) -> None:
+    """Otwarcie likwidacji 30.09.2027 skraca okres 2027 do 29.09.2027 i zostawia go otwartym, więc
+    jego wynik nie może wejść do zaliczki okresu likwidacji. Strata 100 000 zł (koszt 730, 10.03.2027)
+    albo zysk 100 000 zł (sprzedaż 700, 10.03.2027) zostaje w okresie 2027. Od 30.09 zysk 20 000 zł
+    (sprzedaż 5.10.2027) to cały dochód okresu likwidacji: podatek 20 000 × 9 % = 1 800 zł.
+    Narastająco od początku ksiąg dałoby dochód -80 000 zł (zaliczka 0) albo 120 000 zł (podatek 10 800 zł)."""
+    cfg, conn, okres_id = spolka_2027
+    if wynik_starego_okresu == "strata":
+        _koszt(conn, date(2027, 3, 10), Decimal("100000"))
+        wynik_oczekiwany = Decimal("-100000")
+    else:
+        _sprzedaz(conn, date(2027, 3, 10), Decimal("100000"))
+        wynik_oczekiwany = Decimal("100000")
+
+    uslugi_likwidacja.otworz(
+        cfg,
+        conn,
+        kontekst_testowy("otwarcie likwidacji"),
+        data_tekst="2027-09-30",
+        podstawa="uchwała nr 2/2027 Zgromadzenia Wspólników",
+        dzis=date(2027, 9, 30),
+    )
+    stary = ksiegi_model.okres_po_id(conn, okres_id)
+    assert stary.status == "otwarty"
+    assert stary.data_do == date(2027, 9, 29)
+    assert podatki_cit.wynik_rachunkowy(conn, okres=stary, na_dzien=stary.data_do) == wynik_oczekiwany
+
+    likwidacja_id = uslugi_likwidacja.stan(conn).okres_id
+    _sprzedaz(conn, date(2027, 10, 5), Decimal("20000"))
+    potwierdz_stawke_cit_testowo(conn, okres_id=likwidacja_id)
+
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja_id, miesiac="2027-10")
+    assert zaliczka.dochod.dochod == Decimal("20000")
+    assert zaliczka.stawka == Decimal("0.09")
+    assert zaliczka.podatek_narastajaco == Decimal("1800")
+    assert zaliczka.zaplacono == Decimal("0")
 
 
 def test_dochod_roku_obrotowego_nie_zbiera_otwartego_roku_poprzedniego(
