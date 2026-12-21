@@ -875,3 +875,49 @@ def test_dopasowanie_wyciagu_pokazuje_uwage_108g_zakupu(klient, csrf_sesji, usta
     assert odp.status_code == 200
     assert "art. 108g" in odp.text
     assert "tytuł: Za fakturę FZ/1; nr KSeF KSEF-A" in odp.text
+
+
+def test_rozstrzygniecie_zaplaty_z_rachunku_pln_bierze_kwote_waluty_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pole `kwota_waluty` formularza idzie do usługi: zapłata z rachunku w złotych za fakturę w euro bez
+    kwoty w walucie faktury to odmowa z komunikatem i bez przypisania; z 90,00 przypisanie i wpis różnicy
+    z tej części, 391,50 - 387,90 = 3,60 zł kosztu."""
+    from eliczydlo.bank import model as bank_model
+    from eliczydlo.kpir import model as kpir_model
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna
+
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL9', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+    faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa)
+    pozycja_id = bank_model.importuj(
+        baza_ksiegowa,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL9",
+                data_waluty="2026-10-12",
+                kwota=Decimal("-391.50"),
+                opis="zaplata DA-0001",
+                zrodlo_pliku="test.sta",
+                typ_zrodla="mt940",
+            )
+        ],
+    ).zaimportowane[0]
+    dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "wybor": "zakup", "faktura_id": str(faktura_id)}
+
+    bez_kwoty = klient.post("/bank/rozstrzygnij", data={**dane, "kwota_waluty": "", "token_operacji": TOKEN + "k1"})
+
+    assert "wymaga kwoty" in bez_kwoty.text
+    assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    z_kwota = klient.post("/bank/rozstrzygnij", data={**dane, "kwota_waluty": "90,00", "token_operacji": TOKEN + "k2"})
+
+    assert z_kwota.status_code == 200 and "dopasowana" in z_kwota.text
+    assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "90.00"
+    kol15 = baza_ksiegowa.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0]
+    assert Decimal(kol15) == Decimal("3.60")

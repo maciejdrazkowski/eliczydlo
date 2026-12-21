@@ -245,3 +245,55 @@ def test_rozstrzygnij_mpp_przy_fakturze_sprzedazy_odmawia(repo, capsys):
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
     assert _wiersz_pozycji(repo, pozycja_id)["faktura_sprzedazy_id"] is None
+
+
+def test_rozstrzygnij_zaplata_z_rachunku_pln_bierze_kwote_waluty_z_cli(repo, capsys):
+    """`--kwota-waluty` idzie do usługi. Bez niej zapłata z rachunku w złotych za fakturę w euro jest
+    odmową. Z `90,00` pokrywa 90 z 180 EUR: koszt NBP tej części 775,80 x 90 / 180 = 387,90 zł, zapłata
+    391,50 zł, koszt 391,50 - 387,90 = 3,60 zł."""
+    from eliczydlo.kpir import model as kpir_model
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja
+
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
+        conn.commit()
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+        faktura_id = _faktura_zakupu_zagraniczna(conn)
+        pozycja_id = _pozycja(conn, kwota="-391.50", data="2026-10-12", rachunek=_IBAN)
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-zakup", str(faktura_id))
+
+    assert kod == 1
+    assert "--kwota-waluty" in capsys.readouterr().out
+    assert _wiersz_pozycji(repo, pozycja_id)["faktura_zakupu_id"] is None
+
+    kod = _uruchom(
+        repo,
+        "bank",
+        "rozstrzygnij",
+        "--pozycja",
+        str(pozycja_id),
+        "--faktura-zakup",
+        str(faktura_id),
+        "--kwota-waluty",
+        "90,00",
+    )
+
+    assert kod == 0
+    assert _wiersz_pozycji(repo, pozycja_id)["faktura_zakupu_id"] == faktura_id
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        kwota = conn.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
+        wpisy = conn.execute(
+            "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert kwota == ("90.00",)
+    assert [Decimal(w[0]) for w in wpisy] == [Decimal("3.60")]

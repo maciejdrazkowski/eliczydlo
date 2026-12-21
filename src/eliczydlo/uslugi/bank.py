@@ -204,6 +204,7 @@ def zatwierdz_dopasowanie(
     kontekst: Kontekst,
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
+    kwota_waluty: Decimal | None = None,
 ) -> list[Path]:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -226,6 +227,7 @@ def zatwierdz_dopasowanie(
             typ=typ,
             kurs_platnosci=kurs_platnosci,
             zaplata_mpp=zaplata_mpp,
+            kwota_waluty=kwota_waluty,
         )
         return eksportuj_wyciagi(cfg, conn)
 

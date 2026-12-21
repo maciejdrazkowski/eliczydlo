@@ -896,6 +896,7 @@ def zatwierdz_dopasowanie(
     typ: str,
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
+    kwota_waluty: Decimal | None = None,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -948,6 +949,7 @@ def zatwierdz_dopasowanie(
             data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
             waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
             kurs_platnosci=kurs_platnosci,
+            kwota_waluty=kwota_waluty,
         )
         dziennik.zapisz(
             conn,

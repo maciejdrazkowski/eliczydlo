@@ -1102,6 +1102,57 @@ def test_rozstrzygniecie_z_kursem_z_ekranu_przekazuje_kurs_do_uslugi(qtbot, tmp_
         watek.wait()
 
 
+def test_rozstrzygniecie_z_kwota_waluty_z_ekranu_przekazuje_kwote_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Pole kwoty w walucie faktury z okna idzie do `polecenia.zatwierdz_dopasowanie` jako tekst
+    `kwota_waluty`. Zapłata z rachunku w złotych bez tej kwoty jest odmową usługi, więc okno ma ją
+    przekazać, a nie zgubić. Okno działa tu prawdziwie (`_sprobuj_zaakceptowac` czyta pole), podmieniony
+    jest tylko modalny `exec`, który wypełnia pola zamiast właściciela."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("-391.50"), opis="przelew z rachunku w złotych"
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+        return []
+
+    def _wypelnij_i_zaakceptuj(self) -> QDialog.DialogCode:
+        self._rb_zakup.setChecked(True)
+        self._pole_zakup.setText("1")
+        self._rb_mpp_nie.setChecked(True)
+        self._pole_kwota_waluty.setText("90,00")
+        self._sprobuj_zaakceptowac()
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(gui_polecenia, "zatwierdz_dopasowanie", _zapamietaj)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(_DialogRozstrzygniecia, "exec", _wypelnij_i_zaakceptuj)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozstrzygnij()
+
+        qtbot.waitUntil(lambda: przekazane.get("kwota_waluty") == "90,00", timeout=5000)
+        assert przekazane["typ"] == "zakup"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Odpowiedź „tak/nie” o MPP z okna idzie do `polecenia.zatwierdz_dopasowanie` jako `zaplata_mpp`.
     Bez wybranej odpowiedzi okno przekazuje `None`, a nie wartość domyślną: to usługa decyduje, czy brak

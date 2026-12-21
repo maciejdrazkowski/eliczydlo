@@ -163,15 +163,16 @@ zapłaty, który podaje człowiek (`--kurs`, pole w oknie i na stronie):
 program nie zna kursu, po którym bank przeliczył wpływ. Dodatnia różnica
 przychodu idzie do KPiR kol. 10, ujemna (koszt) do kol. 15, w miesiącu
 zapłaty albo wpływu, jako dowód wewnętrzny. Wiersz `roznica_kursowa`
-(migracja 0133) wiąże pozycję z wpisem KPiR.
+(migracje 0133 i 0280) wiąże pozycję z wpisem KPiR; przy zerowej różnicy wpisu nie ma.
 
 Odmowy (nic nie zostaje zapisane): zapłata przed wystawieniem faktury
 (`bank.roznica_przed_faktura`, przypisanie zatrzymane do rozstrzygnięcia),
-korekta w walucie, druga pozycja tej samej faktury (zapłata częściowa nie
-ma rozdzielenia kosztu), faktura bez kursu w bazie, rachunek bez waluty w
-kartotece, rachunek w innej walucie niż faktura, zapłata w walucie faktury
-niepokrywająca całej faktury. Faktura w złotych nie ma różnicy: przypisuje
-się jak dawniej. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
+korekta w walucie, zapłata częściowa z rachunku w walucie faktury, taka zapłata
+po zapłatach w złotych (`bank.roznica_czesci_juz_zaplacone`), kwota z rachunku w złotych
+ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), faktura bez
+kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
+zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; automat zapisuje taką parę bez wiersza). Faktura w złotych nie ma
+różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
 dopasowana automatycznie nie dostaje wpisu, a różnicę trzeba przypisać ręcznie.
 
 Warstwa usług: `uslugi.bank.zatwierdz_dopasowanie(...)` mutuje
@@ -289,13 +290,13 @@ python -m eliczydlo bank dopasuj
     listę do ręcznego przejrzenia z uzasadnieniem każdego wiersza
     (`Kandydat.powod` albo "brak propozycji").
 
-python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--mpp tak|nie]
+python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
     drukuje eksport zregenerowany). `--kurs` to kurs NBP z ostatniego dnia
     roboczego przed zapłatą, potrzebny tylko przy rachunku w walucie faktury
-    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--brak-dopasowania` zapisuje, że żaden
+    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--kwota-waluty` przy zapłacie z rachunku w złotych za fakturę w walucie obcej to część faktury w jej walucie, którą pokrywa przelew (cała kwota faktury, gdy przelew ją zamyka); bez niej odmowa. `--brak-dopasowania` zapisuje, że żaden
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
     `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
