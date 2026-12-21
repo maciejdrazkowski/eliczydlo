@@ -74,7 +74,7 @@ from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dekretacja
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu
-from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.podatki import amortyzacja_stawki, rejestr_regul
 
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
@@ -348,6 +348,7 @@ def plan_amortyzacji(
             amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id),
             int(pierwszy_podatkowy[:4]),
             int(pierwszy_podatkowy[5:7]),
+            rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK_CIT,
         )
     )
 

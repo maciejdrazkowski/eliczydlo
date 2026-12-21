@@ -35,7 +35,7 @@ from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.podatki import cit as podatki_cit
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, PodatkiError
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -689,8 +689,8 @@ def test_koszt_podatkowy_po_koncu_planu_bilansowego_trafia_do_korekty(spolka) ->
     """W trzecim roku bilansowa 50% (24 raty po 500 zł) już się skończyła, a podatkowa 20%
     (60 rat po 200 zł) trwa. Korekta za 2029 zmniejsza dochód o 12 × 200 = 2 400 zł.
 
-    Wystarczy jeden zaksięgowany odpis, żeby składnik był w księgach. Raty z 2027 i 2028
-    poza tym jednym nie są zaksięgowane i nie wchodzą do korekty za 2029.
+    Składnik wchodzi do korekty bez względu na to, ile odpisów zaksięgowano: po końcu planu
+    bilansowego w księgach nie ma odpisu za żaden miesiąc. Raty 2027 i 2028 nie należą do 2029.
     """
     conn, _ = spolka
     srodek_id = _przyjmij_skladnik(
@@ -733,3 +733,46 @@ def test_koszt_podatkowy_po_koncu_planu_bilansowego_trafia_do_korekty(spolka) ->
     assert len(korekty) == 1
     assert korekty[0].kwota == Decimal("2400.00")
     assert korekty[0].kierunek == "zmniejsza"
+
+
+def test_plan_podatkowy_degresywny_sprzed_2026_liczy_sie_wspolczynnikiem_2(spolka) -> None:
+    """Degresywna spółki z przyjęciem w 2025 r. liczy się współczynnikiem 2,0 z art. 16k ust. 1 CIT.
+
+    100 000 zł, stawka 14%, przyjęcie 2025-05-10, pierwsza rata 2025-06, siedem rat w 2025.
+    2025: 100 000 × 14% × 2 = 28 000 zł rocznie, za siedem miesięcy 16 333,33 zł.
+    2026: od pozostałych 83 666,67 zł, 83 666,67 × 28% = 23 426,67 zł.
+    2027: od pozostałych 60 240,00 zł, 60 240,00 × 28% = 16 867,20 zł.
+    Reguła współczynnika zaczynała się w 2026, więc przed poprawką ten plan odmawiał.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(2025, 5, 10),
+        wartosc=Decimal("100000"),
+        stawka_podatkowa=Decimal("0.14"),
+        metoda="degresywna",
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+
+    assert _suma_roku(plan, "2025", "kwota_podatkowa") == Decimal("16333.33")
+    assert _suma_roku(plan, "2026", "kwota_podatkowa") == Decimal("23426.67")
+    assert _suma_roku(plan, "2027", "kwota_podatkowa") == Decimal("16867.20")
+
+
+def test_degresywna_sprzed_2000_odmawia_zamiast_zgadywac(spolka) -> None:
+    """Współczynnika za lata przed 2000 r. program nie zna (sprawdzono tylko od 2000 r.),
+    więc plan odmawia `podatki.brak_reguly` zamiast liczyć nieznanym współczynnikiem."""
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(1999, 5, 10),
+        wartosc=Decimal("100000"),
+        stawka_podatkowa=Decimal("0.14"),
+        metoda="degresywna",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    assert blad.value.kod == "podatki.brak_reguly"
+

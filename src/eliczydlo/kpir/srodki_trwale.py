@@ -1227,6 +1227,7 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
         amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id),
         rok,
         miesiac_nr,
+        rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
     )
 
     pozycje: list[PozycjaPlanuOdpisow] = []

@@ -150,15 +150,16 @@ def _podziel_rok(total: Decimal, miesiace: int) -> list[Decimal]:
 
 
 def rozklad_degresywny(
-    wartosc: Decimal, stawka: Decimal, rok: int, miesiac: int
+    wartosc: Decimal, stawka: Decimal, rok: int, miesiac: int, klucz_wspolczynnika: str
 ) -> list[tuple[str, Decimal]]:
-    """Odpisy degresywne (art. 22k ust. 1 ustawy o PIT). Pierwszy rok podatkowy: stawka
+    """Odpisy degresywne (art. 22k ust. 1 ustawy o PIT albo art. 16k ust. 1 ustawy o CIT). Pierwszy rok podatkowy: stawka
     razy współczynnik z rejestru (2,0) od wartości początkowej. Kolejne lata: ta sama
     stawka razy współczynnik, ale od wartości pozostałej, czyli wartości początkowej
     pomniejszonej o dotychczasowe odpisy. Gdy ta kwota spadnie poniżej odpisu liniowego
     (wartość początkowa razy stawka, ta sama definicja co `odpis_miesieczny`), odpisy są
-    liniowe do zrównania. Ta sama funkcja liczy plan KPiR i plan podatkowy spółki."""
-    wspolczynnik = rejestr_regul.wartosc(rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK, date(rok, 1, 1))
+    liniowe do zrównania. Ta sama funkcja liczy plan KPiR i plan podatkowy spółki; wołający
+    podaje klucz współczynnika swojego podatku."""
+    wspolczynnik = rejestr_regul.wartosc(klucz_wspolczynnika, date(rok, 1, 1))
     liniowa_roczna = wartosc * stawka
     wynik: list[tuple[str, Decimal]] = []
     pozostalo = wartosc
@@ -193,16 +194,18 @@ def rozklad_metody(
     stawki_lat: Mapping[int, Decimal],
     rok: int,
     miesiac: int,
+    klucz_wspolczynnika: str,
 ) -> list[tuple[str, Decimal]]:
     """Plan odpisów podatkowych według metody z ewidencji, od miesiąca `rok`-`miesiac`.
 
     Miesiąc pierwszego odpisu podaje wołający, bo dla jednorazowego jest inny niż dla
     pozostałych metod. Jednorazowy odpis to jedna kwota: cała wartość początkowa w tym
-    miesiącu. Stawki zmienione na rok dotyczą tylko metody liniowej."""
+    miesiącu. Stawki zmienione na rok dotyczą tylko metody liniowej. `klucz_wspolczynnika`
+    wskazuje wołający, bo PIT (art. 22k) i CIT (art. 16k) mają osobne reguły współczynnika."""
     if metoda == "liniowa":
         return rozklad_liniowy(wartosc, stawka, stawki_lat, rok, miesiac)
     if metoda == "degresywna":
-        return rozklad_degresywny(wartosc, stawka, rok, miesiac)
+        return rozklad_degresywny(wartosc, stawka, rok, miesiac, klucz_wspolczynnika)
     if metoda == "jednorazowa":
         return [(f"{rok:04d}-{miesiac:02d}", wartosc)]
     raise PodatkiError(f"Nieznana metoda amortyzacji {metoda!r}.", kod="podatki.metoda_nieznana")
