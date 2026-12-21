@@ -1052,3 +1052,58 @@ def test_lista_wpisow_zbycia_pomija_wylaczone_i_pokazuje_przychody_reczne(conn: 
     ]
     assert wpisy[0].zrodlo == "wpis ręczny"
     assert wpisy[1].zrodlo == "faktura z programu"
+
+
+def test_korekta_z_tego_miesiaca_pomniejsza_dostepny_i_straz_zbycia(conn: sqlite3.Connection):
+    # Faktura 50 000,00 netto września 2026 i jej korekta −5 000,00 w tym samym miesiącu (osobny
+    # wpis KPiR z ujemną kwotą). Do wyłączenia zostaje 50 000,00 − 5 000,00 = 45 000,00. Obok
+    # sprzedaż ręczna 20 000,00, której korekta nie dotyczy.
+    faktura = _sprzedaz_z_faktury(conn, date(2026, 9, 10), "50000", 10)
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+        "data_sprzedazy, usluga_budowlana, koryguje_fakture_id, typ_korekty) "
+        "VALUES (11, 'FK/2026/11', 2026, 11, 'FK', '2026-09-12', '2026-09-10', 0, 10, 2)"
+    )
+    _sprzedaz_z_faktury(conn, date(2026, 9, 12), "-5000", 11)
+    reczny = _przychod(conn, "2026-09", date(2026, 9, 5), "20000", "Usługi wrześniowe")
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
+
+    # Korekta sama (−5 000,00) nie jest na liście: nie ma czego wyłączać.
+    assert {w.id: w.dostepny for w in wpisy} == {faktura: Decimal("45000"), reczny: Decimal("20000")}
+
+    # Ponad 45 000,00 odmawia: straż liczy przychód wpisu po korekcie, a nie 50 000,00.
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_id,
+            data_zbycia=date(2026, 9, 20),
+            przyczyna="S",
+            dokument="Faktura FV/2026/10",
+            przychod=Decimal("50000"),
+            przychod_z_kpir_wpisu_id=faktura,
+        )
+    assert blad.value.kod == "kpir.zbycie_niemozliwe"
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+
+    # Bez kwoty (0,00 = cały wpis) wyłączane jest to, co zostało po korekcie: 45 000,00.
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="Faktura FV/2026/10",
+        przychod_z_kpir_wpisu_id=faktura,
+    )
+    przychod = conn.execute(
+        "SELECT przychod FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0]
+    assert Decimal(przychod) == Decimal("45000")

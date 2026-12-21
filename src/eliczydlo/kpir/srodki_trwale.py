@@ -802,6 +802,23 @@ class WpisFakturyDoZbycia:
         return "wpis ręczny" if self.reczny else "faktura z programu"
 
 
+def _przychod_po_korektach(
+    conn: sqlite3.Connection, zrodlo_id: int | None, miesiac: str, kol11: Decimal
+) -> Decimal:
+    """Kol. 11 wpisu faktury pomniejszona o kol. 11 jej korekt z tego miesiąca. Korekta ma
+    własny wpis KPiR (`zrodlo_id` = id korekty), z ujemną kwotą, gdy zmniejsza przychód,
+    więc bez tego faktura pierwotna pokazywałaby pełną kwotę. Wpis ręczny korekt nie ma."""
+    if zrodlo_id is None:
+        return kol11
+    korekty = conn.execute(
+        "SELECT w.kol11_razem_przychod FROM kpir_wpis AS w "
+        "JOIN faktura_sprzedazy AS k ON k.id = w.zrodlo_id "
+        "WHERE w.zrodlo_typ = 'faktura_sprzedazy' AND k.koryguje_fakture_id = ? AND w.miesiac = ?",
+        (zrodlo_id, miesiac),
+    ).fetchall()
+    return kol11 + sum((Decimal(w[0]) for w in korekty), Decimal("0"))
+
+
 def wpisy_faktur_do_zbycia(conn: sqlite3.Connection) -> tuple[WpisFakturyDoZbycia, ...]:
     """Wpisy faktur sprzedaży z programu, z których coś jeszcze można wyłączyć z podstawy
     składki, od najnowszego miesiąca. Na liście są też przychody wpisane ręcznie (`zrodlo_id`
@@ -816,7 +833,7 @@ def wpisy_faktur_do_zbycia(conn: sqlite3.Connection) -> tuple[WpisFakturyDoZbyci
         "SELECT id, miesiac, zrodlo_id, kol4_nr_dowodu, kol8_opis, kol11_razem_przychod FROM kpir_wpis "
         "WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY miesiac DESC, id DESC"
     ).fetchall():
-        przychod = Decimal(kol11)
+        przychod = _przychod_po_korektach(conn, zrodlo_id, miesiac, Decimal(kol11))
         dostepny = przychod - wylaczone.get(wpis_id, Decimal("0"))
         if dostepny > 0:
             wynik.append(
@@ -876,7 +893,8 @@ def zbadz_skladnik(
     Przy `przychod_z_kpir_wpisu_id` wolno podać RÓWNIEŻ `przychod` — jako
     część wpisu przypadającą na ten składnik. Faktura bywa i za sprzedany
     sprzęt, i za usługę; bywa też za dwa składniki naraz. Bez podania
-    kwoty wyłączana jest cała kolumna 11 wpisu, a suma wyłączeń
+    kwoty wyłączana jest cała kolumna 11 wpisu (po korektach tej faktury z tego
+    miesiąca), a suma wyłączeń
     przypisanych do jednego wpisu nigdy nie może jej przekroczyć."""
     if przyczyna not in PRZYCZYNY_ZBYCIA:
         opis = ", ".join(PRZYCZYNY_ZBYCIA)
@@ -967,7 +985,7 @@ def zbadz_skladnik(
 
         if przychod_z_kpir_wpisu_id is not None:
             wpis_przychodu = conn.execute(
-                "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE id = ?",
+                "SELECT miesiac, zrodlo_id, kol11_razem_przychod FROM kpir_wpis WHERE id = ?",
                 (przychod_z_kpir_wpisu_id,),
             ).fetchone()
             if wpis_przychodu is None:
@@ -979,7 +997,12 @@ def zbadz_skladnik(
                     f"{wpis_przychodu['miesiac']}, a zbycie z {miesiac}. Wyłączenie "
                     "z podstawy składki musi trafić w ten sam miesiąc co przychód, "
                     "który wyłącza.", kod="kpir.zbycie_niemozliwe")
-            kol11 = Decimal(wpis_przychodu["kol11_razem_przychod"])
+            kol11 = _przychod_po_korektach(
+                conn,
+                wpis_przychodu["zrodlo_id"],
+                wpis_przychodu["miesiac"],
+                Decimal(wpis_przychodu["kol11_razem_przychod"]),
+            )
             # Kwota wyłączana może być MNIEJSZA niż cały wpis: jedna faktura
             # bywa i za sprzedany sprzęt, i za usługę, a bywa też za dwa
             # składniki naraz. Bez tego rozróżnienia dwa zbycia z jednej
