@@ -13,7 +13,6 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import NIP_TESTOWY
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
@@ -82,7 +81,8 @@ def _przygotuj_firme(repo: Path) -> None:
 
 
 def _zasil_sprzedaz_ue(repo: Path, netto: str) -> None:
-    """Jedna faktura sprzedaży do DE w euro: obrót UE roku bez kursu, bo euro idzie wprost."""
+    """Jedna faktura sprzedaży do DE w euro: obrót UE roku bez kursu, bo euro idzie wprost.
+    Rejestru VAT nie zasilam: obrotowi SME nie jest potrzebny, a zw do DE bez XML rejestr odmawia."""
     conn = db.polacz(repo / "dane" / "k.db")
     try:
         db.migruj(conn)
@@ -94,7 +94,6 @@ def _zasil_sprzedaz_ue(repo: Path, netto: str) -> None:
             (netto, faktura_id),
         )
         conn.commit()
-        rv.zasilanie_sprzedaz(conn, faktura_id)
     finally:
         conn.close()
 
