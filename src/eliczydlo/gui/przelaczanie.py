@@ -47,7 +47,7 @@ zamiast dopisania mu drugiego trybu daje trzy rzeczy za darmo:
 Nie zakłada podmiotów (to `uslugi.inicjacja.zaloz_podmiot`, wołane z
 wiersza poleceń — patrz `screens/centrum_podmioty.py`, decyzja) i nie
 wymyśla, gdzie stoją ich katalogi: listę bierze z rejestru
-(`uslugi.rejestr_podmiotow`), a ścieżki z wpisów rejestru. Decyzja 
+(`klienci.polecenia.pobierz_podmioty_rejestru`), a ścieżki z wpisów rejestru. Decyzja 
 macierzy („gdzie stoją katalogi podmiotów") zostaje otwarta i ten moduł
 jej nie przesądza.
 """
@@ -66,6 +66,7 @@ from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny, utworz_watek
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.uslugi import rejestr_podmiotow
 
@@ -136,13 +137,13 @@ def pozycje_podmiotow(
     prawdą jest „nie umiem odczytać, ile masz" — to jest różnica między
     odpowiedzią a przemilczeniem."""
     try:
-        wpisy = rejestr_podmiotow.wczytaj(rejestr)
+        podmioty = klienci_polecenia.pobierz_podmioty_rejestru(cfg, rejestr=rejestr)
     except RejestrError as e:
         return (_pozycja_otwartej(cfg, sam_jeden=True),), (
             f"Nie udało się odczytać rejestru podmiotów — lista w nagłówku "
             f"pokazuje tylko otwartą firmę. {e}"
         )
-    return _pozycje(cfg, ((w.entity_id, w.nazwa) for w in wpisy)), ""
+    return _pozycje(cfg, ((p.entity_id, p.nazwa) for p in podmioty)), ""
 
 
 def pozycje_podmiotow_serwera(
@@ -337,7 +338,9 @@ class PrzelacznikPodmiotu(QObject):
         if isinstance(self._watek, WatekZdalny):
             return self._config_zdalny(entity_id, self._watek)
         try:
-            wpisy = rejestr_podmiotow.wczytaj(self._rejestr)
+            plik_configu = klienci_polecenia.pobierz_plik_configu_podmiotu(
+                entity_id, rejestr=self._rejestr
+            )
         except RejestrError as e:
             raise OknoError(
                 f"Nie udało się odczytać rejestru podmiotów, więc nie wiadomo, "
@@ -346,8 +349,7 @@ class PrzelacznikPodmiotu(QObject):
                 f"{self._cfg.firma_nip}. {e}", kod="okno.przelaczenie"
             ) from e
 
-        wpis = next((w for w in wpisy if w.entity_id == entity_id), None)
-        if wpis is None:
+        if plik_configu is None:
             raise OknoError(
                 f"Podmiotu {entity_id} nie ma w rejestrze podmiotów "
                 f"({rejestr_podmiotow.sciezka_rejestru() if self._rejestr is None else self._rejestr}).\n"
@@ -358,18 +360,18 @@ class PrzelacznikPodmiotu(QObject):
             )
 
         try:
-            nowy_cfg = core_config.wczytaj(sciezka_config=wpis.plik_config)
+            nowy_cfg = core_config.wczytaj(sciezka_config=plik_configu)
         except KonfiguracjaError as e:
             raise OknoError(
                 f"Rejestr wskazuje dla podmiotu {entity_id} plik "
-                f"{wpis.plik_config}, którego nie da się wczytać.\n"
+                f"{plik_configu}, którego nie da się wczytać.\n"
                 f"PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
                 f"{self._cfg.firma_nip}. {e}", kod="okno.przelaczenie"
             ) from e
 
         if nowy_cfg.firma_nip != entity_id:
             raise OknoError(
-                f"Rejestr zapisał {wpis.plik_config} jako podmiot {entity_id}, "
+                f"Rejestr zapisał {plik_configu} jako podmiot {entity_id}, "
                 f"a ten plik opisuje podmiot {nowy_cfg.firma_nip}.\n"
                 "PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
                 f"{self._cfg.firma_nip}.\n"

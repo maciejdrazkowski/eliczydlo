@@ -17,10 +17,6 @@ TYLKO_CLI: dict[str, str] = {
         "serwis: ponawia zapis plików, których wpis jest w dzienniku, a plik na dysku "
         "nie powstał (zamknięty w Excelu, brak miejsca); odzyskiwanie po awarii"
     ),
-    "podmiot zaloz": (
-        "procedura startu nowego podmiotu; wypisuje listę czynności właściciela wobec "
-        "urzędów i Harmonogramu, a nie wykonuje ich"
-    ),
     "podmiot zarejestruj": (
         "serwis: dopisuje do rejestru podmiot założony przed wprowadzeniem rejestru; "
         "jednorazowe uzupełnienie instalacji"

@@ -1,6 +1,9 @@
-"""Czynności cywilnoprawne JDG (PCC): zakup rzeczy ruchomych od osoby prywatnej i pożyczka
-zaciągnięta. Człowiek wpisuje datę czynności, wartość i kto pożycza; program liczy podatek
-w `podatki.pcc` z reguł na dzień czynności.
+"""Czynności cywilnoprawne JDG i spółki cywilnej (PCC): zakup rzeczy ruchomych od osoby prywatnej
+i pożyczka zaciągnięta. Człowiek wpisuje datę czynności, wartość i kto pożycza; program liczy podatek
+w `podatki.pcc` z reguł na dzień czynności. Obie formy prowadzą KPiR i obie czynności podlegają
+temu samemu podatkowi (art. 1 ust. 1 pkt 1 ustawy o PCC), więc bramą jest rodzaj księgi KPiR.
+Umowa spółki cywilnej (art. 1 ust. 1 pkt 1 lit. k) nie jest tu wpisywana: jej podatek płacą
+wspólnicy solidarnie (art. 4 pkt 9 i art. 5 ust. 2), a program nie dzieli kwot na wspólników.
 
 Termin zapłaty i deklaracji to 14 dni od czynności (art. 10 ust. 1 ustawy o PCC), przesuwany
 na dzień roboczy (art. 12 OP), więc wchodzi do terminów podmiotu jako termin przesuwany.
@@ -98,7 +101,7 @@ def zapisz(
     """Wpisuje czynność i zwraca ją z podatkiem policzonym na dzień czynności. Odmowa przed
     zapisem, gdy brakuje danej, której przepis wymaga, albo gdy przepis tej czynności nie
     obejmuje tego programu."""
-    _wymagaj_jdg(cfg)
+    _wymagaj_kpir(cfg)
     if rodzaj not in RODZAJE:
         raise NieprawidloweDaneError(
             f"Nieznany rodzaj czynności {rodzaj!r}. Dozwolone: {', '.join(RODZAJE)}.",
@@ -168,12 +171,12 @@ def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return wynik
 
 
-def _wymagaj_jdg(cfg: Konfiguracja) -> None:
+def _wymagaj_kpir(cfg: Konfiguracja) -> None:
     if prowadzi_ksiegi_handlowe(cfg):
         raise KsiegiError(
-            "Czynności cywilnoprawne w tym programie są wpisywane dla JDG. Spółka ma swój tor "
-            "(umowa spółki w zdarzeniach podmiotu).",
-            kod="czynnosc.tylko_jdg",
+            "Czynności cywilnoprawne w tym programie są wpisywane dla JDG i spółki cywilnej (obie "
+            "prowadzą KPiR). Spółka z o.o. ma swój tor (umowa spółki w zdarzeniach podmiotu).",
+            kod="czynnosc.tylko_kpir",
         )
 
 
@@ -199,6 +202,6 @@ def _wymagaj_pozyczkodawcy(rodzaj: str, pozyczkodawca: str | None) -> None:
             )
     elif pozyczkodawca is not None:
         raise NieprawidloweDaneError(
-            "Pole pożyczkodawcy dotyczy tylko pożyczki zaciągniętej przez JDG.",
+            "Pole pożyczkodawcy dotyczy tylko pożyczki zaciągniętej przez JDG albo spółkę cywilną.",
             kod="czynnosc.pozyczkodawca_nie_dotyczy",
         )

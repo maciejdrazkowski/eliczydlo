@@ -37,6 +37,15 @@ def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
 
 
+def _ustaw_forme_spolki_cywilnej(repo: Path) -> None:
+    konfig = repo / "config.toml"
+    tekst = konfig.read_text(encoding="utf-8")
+    konfig.write_text(
+        tekst.replace('nazwa = "Testowa"\n', 'nazwa = "Testowa"\nforma_prawna = "sp_cywilna"\n', 1),
+        encoding="utf-8",
+    )
+
+
 def _liczba_wpisow(repo: Path) -> int:
     baza = repo / "dane" / "k.db"
     if not baza.exists():
@@ -49,6 +58,24 @@ def _liczba_wpisow(repo: Path) -> int:
 
 
 def test_zakup_3500_wypisuje_pcc_70_zl_i_termin_24_03_2027(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "PCC: 70 zł, zapłata do 24.03.2027" in wyjscie
+    assert _liczba_wpisow(repo) == 1
+
+
+def test_zakup_3500_w_spolce_cywilnej_wypisuje_pcc_jak_u_jdg(repo, capsys):
+    """Spółka cywilna prowadzi KPiR i płaci PCC od czynności jak JDG: ten sam wynik z wiersza poleceń."""
+    _ustaw_forme_spolki_cywilnej(repo)
+
     kod = _uruchom(
         repo,
         "czynnosci-cywilnoprawne", "zapisz",

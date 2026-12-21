@@ -19,8 +19,10 @@ podmiotu to założenie drugiej BAZY, nie drugiego wiersza w tej.
 
 Przycisk pokazuje procedurę `eliczydlo podmiot zaloz` z gotowym
 poleceniem do skopiowania, zamiast prowadzić ją w oknie (
-decyzja wariant węższy). Powód jest w tym, co ta procedura zwraca:
-`uslugi.inicjacja.zaloz_podmiot` kończy się LISTĄ CZYNNOŚCI WŁAŚCICIELA
+decyzja wariant węższy). Ekran awaryjny, który działa bez żadnego podmiotu, zakłada go
+w oknie tą samą funkcją adaptera. Powód jest w tym, co ta procedura zwraca:
+`uslugi.inicjacja.zaloz_podmiot` (tą samą usługą zakłada okno startu)
+kończy się LISTĄ CZYNNOŚCI WŁAŚCICIELA
 — wniosek o certyfikat KSeF, zaszyfrowanie hasła do p12, VAT-R,
 uzupełnienie pól, których program odmawia użyć, dopóki są puste. Okno
 modalne, które zakłada katalog i zamyka się z komunikatem „gotowe",

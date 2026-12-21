@@ -104,6 +104,36 @@ def test_podatki_lokalne_zapisz_wypisuje_raty_i_stan_je_pokazuje(repo, capsys):
     assert "rata 15.09.2027: 1234,56 zł" in stan
 
 
+def test_podatki_lokalne_w_spolce_cywilnej_zapisuja_sie_jak_u_jdg(repo, capsys):
+    """Spółka nieposiadająca osobowości prawnej jest podatnikiem podatków lokalnych (art. 3 ust. 1 i art. 9 ust. 1
+    ustawy o podatkach i opłatach lokalnych): wpis z wiersza poleceń przechodzi tak jak u JDG."""
+    konfig = repo / "config.toml"
+    konfig.write_text(
+        konfig.read_text(encoding="utf-8").replace(
+            'nazwa = "Testowa"\n', 'nazwa = "Testowa"\nforma_prawna = "sp_cywilna"\n', 1
+        ),
+        encoding="utf-8",
+    )
+
+    kod = _uruchom(
+        repo,
+        "podatki-lokalne",
+        "zapisz",
+        "--rok",
+        "2027",
+        "--podatek",
+        "nieruchomosci",
+        "--dokument",
+        "decyzja",
+        "--rata",
+        "15.05.2027;1234,56",
+    )
+
+    assert kod == 0
+    assert "rata 15.05.2027: 1234,56 zł" in capsys.readouterr().out
+    assert _liczba_wpisow(repo, "podatek_lokalny.zapisz_decyzje") == 1
+
+
 def test_podatki_lokalne_zapisz_bez_kwoty_konczy_sie_jedynka_i_nie_zapisuje(repo, capsys):
     kod = _uruchom(
         repo,

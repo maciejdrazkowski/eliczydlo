@@ -460,6 +460,40 @@ def test_przelaczenie_jdg_spolka_wymienia_nawigacje(qtbot, dwie_formy, pomost_za
         przelacznik.watek.wait()
 
 
+#: Spółka cywilna: NIP z poprawną sumą kontrolną, fikcyjny.
+NIP_CYWILNA = "5280043213"
+
+
+def test_podatki_lokalne_i_pcc_sa_w_oknie_spolki_cywilnej(qtbot, dwie_formy, pomost_zadan, tmp_path):
+    """Spółka nieposiadająca osobowości prawnej płaci podatki lokalne i PCC jak JDG (art. 3 ust. 1 i art. 9
+    ust. 1 ustawy o podatkach i opłatach lokalnych, art. 1 ust. 1 pkt 1 ustawy o PCC), więc oba ekrany są
+    w jej nawigacji. Spółka z o.o. ich nie ma."""
+    _jdg, spolka_zoo, rejestr = dwie_formy
+    cywilna = _zaloz(tmp_path / "firma-cywilna", NIP_CYWILNA, "Firma cywilna", rejestr, "sp_cywilna")
+
+    okno, watek = _okno(qtbot, pomost_zadan, cywilna)
+    try:
+        etykiety = _etykiety(okno)
+        assert "Podatki lokalne" in etykiety
+        assert "Czynności cywilnoprawne (PCC)" in etykiety
+        assert okno._ekran_podatki_lokalne is not None
+        assert okno._ekran_czynnosci_cywilnoprawne is not None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    okno_zoo, watek_zoo = _okno(qtbot, pomost_zadan, spolka_zoo)
+    try:
+        etykiety = _etykiety(okno_zoo)
+        assert "Podatki lokalne" not in etykiety
+        assert "Czynności cywilnoprawne (PCC)" not in etykiety
+        assert okno_zoo._ekran_podatki_lokalne is None
+        assert okno_zoo._ekran_czynnosci_cywilnoprawne is None
+    finally:
+        watek_zoo.zatrzymaj()
+        watek_zoo.wait()
+
+
 # --- zupełność dla OBU form, bez budowania okna ------------------------
 
 

@@ -1,6 +1,9 @@
-"""Podatki lokalne JDG: wpis decyzji albo deklaracji i jej rat.
+"""Podatki lokalne JDG i spółki cywilnej: wpis decyzji albo deklaracji i jej rat.
 
-Dotyczy podatku od nieruchomości i podatku od środków transportowych. Program nie liczy stawek
+Dotyczy podatku od nieruchomości i podatku od środków transportowych. Obie formy są ich
+podatnikami jako podmioty bez osobowości prawnej, w tym spółka nieposiadająca osobowości prawnej
+(art. 3 ust. 1 i art. 9 ust. 1 ustawy o podatkach i opłatach lokalnych), więc bramą jest rodzaj
+księgi KPiR, a nie forma. Spółka z o.o. ich jeszcze nie ma. Program nie liczy stawek
 i nie sprawdza górnych granic z obwieszczenia MF: kwoty rat i ich terminy wpisuje człowiek
 z decyzji gminy albo z deklaracji. Rata to termin przesuwany na dzień roboczy (art. 12 OP)
 i koszt, który pokazuje skrzynka pracy.
@@ -97,7 +100,7 @@ def zapisz_decyzje(
     """Wpisuje decyzję albo deklarację podatku za rok. Odmowa, gdy brakuje czegokolwiek
     z tego, co program musi znać: podatku z listy, rodzaju dokumentu, każdej kwoty raty
     i terminu w tym roku."""
-    _wymagaj_jdg(cfg)
+    _wymagaj_kpir(cfg)
     if not _ROK_OD <= rok <= _ROK_DO:
         raise NieprawidloweDaneError(
             f"Rok decyzji musi być w zakresie {_ROK_OD} do {_ROK_DO}.",
@@ -197,11 +200,12 @@ def braki(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Brak, ...]:
     return tuple(wynik)
 
 
-def _wymagaj_jdg(cfg: Konfiguracja) -> None:
+def _wymagaj_kpir(cfg: Konfiguracja) -> None:
     if prowadzi_ksiegi_handlowe(cfg):
         raise KsiegiError(
-            "Podatki lokalne w tym programie są wpisywane dla JDG. Spółka ich jeszcze nie ma.",
-            kod="podatek_lokalny.tylko_jdg",
+            "Podatki lokalne w tym programie są wpisywane dla JDG i spółki cywilnej (obie prowadzą "
+            "KPiR). Spółka z o.o. ich jeszcze nie ma.",
+            kod="podatek_lokalny.tylko_kpir",
         )
 
 

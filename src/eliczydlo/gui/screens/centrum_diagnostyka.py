@@ -331,7 +331,9 @@ class EkranCentrumDiagnostyka(QWidget):
             if sekrety.haslo_p12_zaszyfrowane is None:
                 self._kafel_haslo.setText("Format zapisu hasła .p12: brak wpisu.")
             elif sekrety.haslo_p12_zaszyfrowane:
-                self._kafel_haslo.setText("Format zapisu hasła .p12: zaszyfrowane (DPAPI).")
+                self._kafel_haslo.setText(
+                    f"Format zapisu hasła .p12: zaszyfrowane ({sekrety.haslo_p12_format})."
+                )
             else:
                 self._kafel_haslo.setText(
                     "Format zapisu hasła .p12: JAWNY TEKST — zaszyfruj poleceniem "

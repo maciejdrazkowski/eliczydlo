@@ -267,9 +267,14 @@ def test_menu_rozdziela_pit_jdg_od_wspolnikow_spolki_cywilnej(trzy_formy):
     Spółka cywilna prowadzi KPiR jak JDG, więc `KPiR` i `Remanenty` zostają jej obu."""
     menu = {forma: {p.etykieta for g in ekrany.menu_dla(trzy_formy[forma], "/", _rejestr_wszystkich()) for p in g.pozycje}
             for forma in ("jdg", "sp_cywilna", "sp_zoo")}
-    for etykieta in ("Podatki", "Ryczałt", "Podsumowanie", "Rozliczenie roczne", "PIT-11 i danina", "Podatki lokalne"):
+    for etykieta in ("Podatki", "Ryczałt", "Podsumowanie", "Rozliczenie roczne", "PIT-11 i danina"):
         assert etykieta in menu["jdg"], etykieta
         assert etykieta not in menu["sp_cywilna"], etykieta
+        assert etykieta not in menu["sp_zoo"], etykieta
+    # Podatki lokalne i PCC płaci spółka cywilna jak JDG (podatnik bez osobowości prawnej), więc są w obu menu.
+    for etykieta in ("Podatki lokalne", "Czynności cywilnoprawne (PCC)"):
+        assert etykieta in menu["jdg"], etykieta
+        assert etykieta in menu["sp_cywilna"], etykieta
         assert etykieta not in menu["sp_zoo"], etykieta
     assert "Wspólnicy spółki cywilnej" in menu["sp_cywilna"]
     assert "Wspólnicy spółki cywilnej" not in menu["jdg"]

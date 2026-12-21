@@ -1,5 +1,5 @@
 """Ekran „Czynności cywilnoprawne (PCC)”: zakup rzeczy ruchomych od osoby prywatnej i pożyczka
-zaciągnięta przez JDG, z podatkiem i terminem zapłaty.
+zaciągnięta przez JDG albo spółkę cywilną, z podatkiem i terminem zapłaty.
 
 Ekran niczego nie liczy: wpis i odmowy idą z adapterów `gui.polecenia`, ten sam co strona
 i CLI. Stawki i kwoty zwolnień są w rejestrze reguł, a termin 14 dni liczy skrzynka.

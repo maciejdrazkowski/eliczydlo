@@ -56,6 +56,13 @@ def spolka(tmp_path: Path):
     conn.close()
 
 
+@pytest.fixture
+def spolka_cywilna(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "sp_cywilna")
+    yield cfg, conn
+    conn.close()
+
+
 def _zapisz(cfg, conn, *, rodzaj: str, data: date, wartosc: str, pozyczkodawca: str | None = None):
     return uslugi_czynnosci.zapisz(
         cfg,
@@ -236,11 +243,23 @@ def test_nieznany_rodzaj_to_odmowa(jdg):
     assert blad.value.kod == "czynnosc.nieznany_rodzaj"
 
 
-def test_spolka_nie_wpisuje_czynnosci_jdg(spolka):
+def test_spolka_z_oo_nie_wpisuje_czynnosci_jdg(spolka):
     cfg, conn = spolka
     with pytest.raises(KsiegiError):
         _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
     assert _liczba(conn) == 0
+
+
+def test_spolka_cywilna_wpisuje_pcc_jak_jdg(spolka_cywilna):
+    """Spółka cywilna prowadzi KPiR i podlega PCC od czynności tak jak JDG (art. 1 ust. 1 pkt 1 ustawy o PCC).
+    Zakup ruchomości 3 500 zł: 2 % z 3 500 = 70 zł, zapłata 14 dni od 10.03.2027, czyli 24.03.2027."""
+    cfg, conn = spolka_cywilna
+
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+
+    assert _liczba(conn) == 1
+    assert czynnosc.podatek_zl == 70
+    assert czynnosc.termin == date(2027, 3, 24)
 
 
 def test_zapis_idzie_do_dziennika_z_wskazaniem_czynnosci(jdg):

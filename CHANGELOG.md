@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Podatki lokalne (decyzje i deklaracje z ratami, `podatki-lokalne`, ekran Podatki lokalne) i czynności cywilnoprawne PCC (`czynnosci-cywilnoprawne`, ekran Czynności cywilnoprawne (PCC)) są też dla spółki cywilnej. Spółka nieposiadająca osobowości prawnej płaci te podatki jak JDG (art. 3 ust. 1 i art. 9 ust. 1 ustawy o podatkach i opłatach lokalnych, art. 1 ust. 1 pkt 1 ustawy o PCC). Spółka z o.o. ich nadal nie ma.
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
 - Rejestr umów i polis (`umowy dodaj`, `umowy zamknij`) na stronie Dokumenty: umowa ze skanem (PDF albo obraz, do 1 MiB) trafia do rejestru dokumentów, zamknięcie po numerze przestaje przypominać o umowie w Skrzynce. Ta sama usługa co CLI.
 - Kartoteka pozycji na stronie Faktury sprzedaży: dodanie definicji, zmiana ceny, aktywacja i dezaktywacja (`pozycje dodaj|cena|aktywuj|dezaktywuj`). Wycofana pozycja nie zmienia wystawionych faktur.
@@ -144,6 +145,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Podpowiedź reguły księgowania zakupu w oknie (Faktury zakupu, „Zaksięguj”) idzie przez tę samą usługę co strona i CLI, z normalizacją NIP sprzedawcy. Dotąd okno porównywało surowy napis NIP i gubiło regułę zapisaną z inną pisownią.
+- Okno startu (ekran awaryjny, „Dodaj podmiot”) zakłada podmiot tą samą usługą co `eliczydlo podmiot zaloz`, przez adapter w `klienci/polecenia.py`. Polecenie `podmiot zaloz` nie jest już opisane jako tylko wiersz poleceń.
+- Lista podmiotów przy przełączaniu okna czyta rejestr przez adapter `pobierz_podmioty_rejestru`, tak jak strona. Config podmiotu, który okno otwiera, wybiera adapter `pobierz_plik_configu_podmiotu`.
+- Kafel „Format zapisu hasła .p12” w oknie Centrum diagnostyki pokazuje format zapisu (DPAPI, systemd-credentials), tak jak strona, zamiast zawsze „DPAPI”.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
 - Nazwy zeznania rocznego i zaliczek w terminarzu, skrzynce i zaległościach idą z formy opodatkowania z profilu (`terminarz.model.opis_formy`): liniowy to PIT-36L, skala PIT-36 i „Zaliczka PIT (PIT-36)”, ryczałt to PIT-28 i „Ryczałt od przychodów ewidencjonowanych”. Brak profilu na 1 stycznia roku zeznania daje pozycję braku, a nie PIT-36L za domyślnie. Zeznanie roczne ma tekst „Zeznanie PIT-36L za 2027 i wpłata podatku z zeznania” (art. 45 ust. 1 i ust. 4 pkt 1 ustawy o PIT; art. 21 ust. 2 pkt 2 ustawy o ryczałcie).

@@ -77,7 +77,9 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def _wstaw_fakture_zakupu(conn: sqlite3.Connection, *, netto: str, vat: str) -> None:
+def _wstaw_fakture_zakupu(
+    conn: sqlite3.Connection, *, netto: str, vat: str, sprzedawca_nip: str = _NIP_SPRZEDAWCY
+) -> None:
     brutto = str(Decimal(netto) + Decimal(vat))
     conn.execute(
         """
@@ -90,7 +92,7 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection, *, netto: str, vat: str) -> 
                   '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
                   ?, ?, ?, 'PLN', 'zakup.xml', 'ok')
         """,
-        (_NIP_SPRZEDAWCY, _NIP_FIRMY, netto, vat, brutto),
+        (sprzedawca_nip, _NIP_FIRMY, netto, vat, brutto),
     )
     conn.commit()
 
@@ -136,12 +138,44 @@ def test_zapisana_regula_wypelnia_pola_dialogu_ksiegowania(
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(ZaksiegujZakupDialog, "exec", _odrzuc)
-    ekran._zaksieguj()
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODPOWIEDZ_REGULY, timeout=5000):
+        ekran._zaksieguj()
 
     assert len(otwarte) == 1, "księgowanie ma otworzyć dokładnie jeden dialog"
     dialog = otwarte[0]
     assert dialog._combo_kolumna.currentData() == "13"
     assert dialog._combo_odliczenie.currentData() == "pelne"
+
+
+def test_podpowiedz_reguly_znajduje_regule_gdy_nip_sprzedawcy_ma_inna_pisownie(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Faktura z NIP sprzedawcy z myślnikami, reguła zapisana bez nich. Porównanie surowych napisów w oknie
+    gubiło taką regułę; podpowiedź z usługi normalizuje NIP i trafia do dialogu."""
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", sprzedawca_nip="111-222-33-44")
+    kpir_reguly.wstaw_regule(
+        watek.conn,
+        sprzedawca_nip=_NIP_SPRZEDAWCY,
+        kolumna_kosztu="13",
+        prawo_do_odliczenia="pelne",
+    )
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela.selectRow(0)
+
+    otwarte: list[ZaksiegujZakupDialog] = []
+
+    def _odrzuc(self) -> QDialog.DialogCode:
+        otwarte.append(self)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ZaksiegujZakupDialog, "exec", _odrzuc)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODPOWIEDZ_REGULY, timeout=5000):
+        ekran._zaksieguj()
+
+    assert len(otwarte) == 1
+    assert otwarte[0]._combo_kolumna.currentData() == "13"
+    assert otwarte[0]._combo_odliczenie.currentData() == "pelne"
 
 
 @pytest.mark.parametrize(
@@ -192,7 +226,9 @@ def test_okno_pokazuje_zdanie_o_koszcie_srodka_z_wyniku_uslugi(
         ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[-1])
     )
 
-    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAKSIEGUJ, timeout=10000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_PODPOWIEDZ_REGULY, ekran_modul._POL_ZAKSIEGUJ, timeout=10000
+    ):
         ekran._zaksieguj()
 
     assert len(komunikaty) == 1, "po udanym księgowaniu okno ma pokazać jeden komunikat"
@@ -230,7 +266,9 @@ def test_okno_leasingu_samochodu_przekazuje_limit_i_pokazuje_koszt_po_limicie(
         ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[-1])
     )
 
-    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAKSIEGUJ, timeout=10000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_PODPOWIEDZ_REGULY, ekran_modul._POL_ZAKSIEGUJ, timeout=10000
+    ):
         ekran._zaksieguj()
 
     assert len(komunikaty) == 1, "po udanym księgowaniu okno ma pokazać jeden komunikat"

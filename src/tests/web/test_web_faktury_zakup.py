@@ -889,6 +889,29 @@ def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 1
 
 
+@JDG
+def test_podpowiedz_reguly_na_szczegolach_trafia_mimo_innej_pisowni_nip(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura z NIP sprzedawcy z myślnikami dostaje podpowiedź reguły zapisanej bez nich: strona
+    normalizuje NIP w usłudze, tak jak okno. Ta sama usługa, więc okno i strona nie mogą się rozjechać."""
+    polecenia.dodaj_regule_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("reguła zakupu: podpowiedź"),
+        sprzedawca_nip="1112223344",
+        kolumna_kosztu="13",
+        prawo_do_odliczenia="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    wstaw_fakture_zakupu(baza_ksiegowa, sprzedawca_nip="111-222-33-44")
+
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+
+    assert "Reguła zakupu dla NIP 1112223344 podpowiada wartości poniżej" in html
+
+
 @pokrywa_mutacje("usun_regule_zakupu")
 @JDG
 def test_regula_usunieta_na_stronie_znika_i_zostawia_pelny_stan_w_dzienniku(

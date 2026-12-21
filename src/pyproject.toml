@@ -190,22 +190,21 @@ include = ["eliczydlo*"]
 # wnętrza pakietu, nie tylko dopisanie wzorca.
 #
 # README.md w pakiecie (sprawdza go
-# `sprawdz_manifest_wydania.py`): pakiet ma dziś DZIEWIĘĆ plików
-# `README.md` (bank, core, core/schematy_xsd, faktury, gui, jpk, ksef,
-# rejestr_vat, vat_ue). Sprawdzone grepem po całym `eliczydlo/**/*.py` — ŻADEN
+# `sprawdz_manifest_wydania.py`): pakiet ma dziś PIĘTNAŚCIE plików
+# `README.md` (bank, core, core/schematy_xsd, faktury, gui, jpk, kpir, ksef,
+# ksiegi, place, podatki, rejestr_vat, terminarz, vat_ue, zus). Sprawdzone grepem po całym `eliczydlo/**/*.py`, ŻADEN
 # kod nie czyta ŻADNEGO z nich w runtime (`open`/`.read_text()`/
 # `importlib.resources` — zero trafień). Każde odwołanie w źródłach to
 # komentarz albo docstring w stylu "patrz README.md" — wskazówka dla
 # programisty czytającego repo, nie coś, czego zainstalowany program
 # kiedykolwiek dotyka.
 #
-# Osiem z dziewięciu (bank, core, faktury, gui, jpk, ksef, rejestr_vat,
-# vat_ue) to
-# kołem. Właściciel programu nie ma powodu ich otwierać; deweloper i tak
+# Czternaście z piętnastu (wszystkie oprócz `core/schematy_xsd/README.md`)
+# jest poza kołem. Właściciel programu nie ma powodu ich otwierać; deweloper i tak
 # czyta je wprost z drzewa źródeł (`pip install -e .`), nie z zainstalowanego
 # pakietu.
 #
-# `core/schematy_xsd/README.md` jest inny i dlatego JEDYNY z ośmiu wchodzi
+# `core/schematy_xsd/README.md` jest inny i dlatego JEDYNY z piętnastu wchodzi
 # do koła. Dokumentuje udokumentowaną czynność WŁAŚCICIELA, nie dewelopera:
 # podstawienie nowszego schematu MF bez czekania na nową wersję programu —
 # dlatego `[sciezki] xsd` w
@@ -215,7 +214,7 @@ include = ["eliczydlo*"]
 # między plikami — bez tej instrukcji właściciel podmieniający plik ręcznie
 # w zainstalowanym pakiecie nie ma skąd tego wiedzieć. Wpis poniżej to
 # ścieżka DOSŁOWNA, nie wzorzec `*.md` — wzorzec wciągnąłby milcząco
-# wszystkie siedem pozostałych (i każdy README, który kiedyś powstanie
+# wszystkie czternaście pozostałych (i każdy README, który kiedyś powstanie
 # gdzie indziej w pakiecie z zupełnie innych powodów), dokładnie tak jak
 # `00*.sql` z docstringu `sprawdz_manifest_wydania.py` wciągnąłby migrację
 # o innym prefiksie.

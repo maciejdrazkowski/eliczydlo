@@ -1,5 +1,5 @@
 """Ekran „Czynności cywilnoprawne (PCC)” na stronie: zakup rzeczy ruchomych od osoby prywatnej
-i pożyczka zaciągnięta przez JDG, z podatkiem i terminem zapłaty. Odpowiednik
+i pożyczka zaciągnięta przez JDG albo spółkę cywilną, z podatkiem i terminem zapłaty. Odpowiednik
 `gui/screens/czynnosci_cywilnoprawne.py`.
 
 Podatek i termin liczy usługa `uslugi.czynnosci_cywilnoprawne`, ta sama co okno i CLI. Odmowę

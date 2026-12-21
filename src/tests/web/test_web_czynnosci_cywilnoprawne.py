@@ -6,6 +6,8 @@ a nie sam kod odpowiedzi. Odmowa nie zostawia wiersza.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -32,6 +34,17 @@ def test_ekran_pokazuje_formularz(klient, csrf_sesji):
 
     assert odp.status_code == 200
     assert "Wpisz czynność" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_spolka_cywilna_zakup_ma_pcc_jak_jdg(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    """Spółka cywilna płaci PCC od czynności jak JDG (art. 1 ust. 1 pkt 1 ustawy o PCC): ten sam wynik na stronie
+    i ten sam wiersz w bazie co u JDG."""
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+
+    assert odp.status_code == 200
+    assert "PCC 70 zł, zapłata do 24.03.2027." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 1
 
 
 @pokrywa_mutacje("zapisz_czynnosc_cywilnoprawna")

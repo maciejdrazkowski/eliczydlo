@@ -4398,7 +4398,7 @@ def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
 
 
 def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
-    """Wpis czynności cywilnoprawnej JDG; PCC i termin liczy usługa, nie CLI."""
+    """Wpis czynności cywilnoprawnej JDG albo spółki cywilnej; PCC i termin liczy usługa, nie CLI."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
@@ -17167,10 +17167,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
 
-    # --- czynności cywilnoprawne JDG (PCC z zakupu i pożyczki, wpisuje człowiek) ---
+    # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
     czynnosci_parser = subparsers.add_parser(
         "czynnosci-cywilnoprawne",
-        help="zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG: PCC i termin 14 dni",
+        help="zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG albo spółkę cywilną: PCC i termin 14 dni",
     )
     czynnosci_sub = czynnosci_parser.add_subparsers(dest="czynnosci_polecenie", required=True)
     cz_zapisz = czynnosci_sub.add_parser(

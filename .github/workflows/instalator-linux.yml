@@ -83,6 +83,10 @@ jobs:
       - name: Instalacja skryptem i test instalacji
         run: bash src/packaging/linux/test_instalatora.sh instaluj
 
+      - name: Manifest wydania (koło zawiera te pliki nie-kodowe, co dysk)
+        working-directory: src
+        run: python3.14 scripts/sprawdz_manifest_wydania.py
+
       - name: Instalacja bez katalogu pulpitu (skrót tylko w menu)
         run: bash src/packaging/linux/test_instalatora.sh bez-pulpitu
 

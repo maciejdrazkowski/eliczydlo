@@ -173,9 +173,9 @@ def test_anulowanie_wyboru_configu_nic_nie_emituje(qtbot, monkeypatch):
 def test_nowy_podmiot_woła_zaloz_podmiot_z_tymi_samymi_argumentami_co_cli(
     qtbot, tmp_path, monkeypatch
 ):
-    """Podmiana w miejscu usługi: okno i CLI dostają ten sam zestaw argumentów.
-    Różni się tylko koperta (źródło `gui` i `cli`); katalog sekretów zostaje
-    na wspólnym domyślniku usługi (`sekrety`), którego okno nie nadpisuje."""
+    """Podmiana w miejscu usługi: okno (przez adapter `klienci.polecenia`) i CLI dostają ten sam zestaw
+    argumentów. Różni się tylko koperta (źródło `gui` i `cli`). Katalog sekretów obie drogi przekazują
+    jawnie tym samym napisem, domyślnikiem usługi (`sekrety`)."""
     wolania: list[tuple[tuple, dict]] = []
 
     def podstawiona(*args, **kwargs):
@@ -206,9 +206,10 @@ def test_nowy_podmiot_woła_zaloz_podmiot_z_tymi_samymi_argumentami_co_cli(
     assert kw_cli["kontekst"].source == "cli"
     assert kw_gui["kontekst"].source == "gui"
     assert kw_gui["kontekst"].entity_id == NIP_NOWY
+    assert kw_cli["sekrety_katalog"] == kw_gui["sekrety_katalog"] == "sekrety"
     for kw in (kw_cli, kw_gui):
         kw.pop("kontekst")
-    kw_cli.pop("sekrety_katalog")
+        kw.pop("sekrety_katalog")
     assert kw_gui == kw_cli == {
         "nip": NIP_NOWY,
         "nazwa": NAZWA,
