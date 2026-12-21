@@ -52,6 +52,12 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
     )
     malzonek = None
     if wiersz[8] is not None:
+        if wiersz[15] not in ("nip", "pesel"):
+            raise PodatkiError(
+                f"Identyfikator małżonka w zeznaniu za {rok} nie ma rodzaju (NIP to 10 cyfr, PESEL 11). "
+                "Program nie zgaduje, który to jest: wpisz dane małżonka ponownie na ekranie Podatki (PIT-36).",
+                kod="podatki.pit36_malzonek_rodzaj",
+            )
         malzonek = DaneMalzonkaP36(
             identyfikator=wiersz[8],
             rodzaj_identyfikatora=wiersz[15],

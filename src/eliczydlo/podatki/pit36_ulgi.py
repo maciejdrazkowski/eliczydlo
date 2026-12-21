@@ -219,7 +219,8 @@ def dodaj_dziecko(
     nazwisko_tekst = _sprawdz_tekst(nazwisko, "nazwisko dziecka")
     data_tekst = _sprawdz_date(data_urodzenia, "data urodzenia dziecka").isoformat()
     # Dwa wpisy tego samego dziecka liczyłyby się jako dwoje (P_48 liczy wiersze), więc drugi odmawia.
-    # Ta sama reguła stoi w migracji 0275 jako indeks unikalny, tu daje czytelny komunikat z numerem wpisu.
+    # Baza nie ma indeksu unikalnego (migracja 0275 scala tylko identyczne wpisy), więc regułę pilnuje ten
+    # kod, a przy zeznaniu `ulga_na_dzieci` odmawia powtórek, które już w bazie zostały.
     powtorka = conn.execute(
         "SELECT id FROM zeznanie_pit36_dziecko WHERE rok = ? AND "
         "((imie = ? AND nazwisko = ? AND data_urodzenia = ?) OR (? IS NOT NULL AND pesel = ?)) LIMIT 1",
@@ -346,6 +347,19 @@ def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
     return sum(1 for m in range(1, 13) if date(rok, m, 1) < dzien_18)
 
 
+def _powtorki_dzieci(dzieci: Sequence[Dziecko]) -> tuple[tuple[Dziecko, Dziecko], ...]:
+    """Pary wpisów tego samego dziecka: ta sama osoba (imię, nazwisko, data urodzenia) albo ten
+    sam PESEL. Tak samo wyznacza powtórkę `dodaj_dziecko`."""
+    pary: list[tuple[Dziecko, Dziecko]] = []
+    for i, a in enumerate(dzieci):
+        for b in dzieci[i + 1 :]:
+            ta_sama_osoba = (a.imie, a.nazwisko, a.data_urodzenia) == (b.imie, b.nazwisko, b.data_urodzenia)
+            ten_sam_pesel = a.pesel is not None and a.pesel == b.pesel
+            if ta_sama_osoba or ten_sam_pesel:
+                pary.append((a, b))
+    return tuple(pary)
+
+
 def ulga_na_dzieci(
     dzieci: Sequence[Dziecko],
     *,
@@ -360,8 +374,19 @@ def ulga_na_dzieci(
     i drugie 92,67 zł, trzecie 166,67 zł, czwarte i kolejne 225 zł. Próg dochodu: 112 000 zł
     łącznie dla małżonków, 56 000 zł dla podatnika bez małżonka w zeznaniu; przekroczenie
     progu wyłącza ulgę w całości. Ulgę odlicza ten rodzic, który jest wpisany jako
-    `odlicza` (program nie dzieli kwoty między rodziców).
+    `odlicza` (program nie dzieli kwoty między rodziców). Powtórzony wpis tego samego dziecka
+    odmawia z numerami wpisów: P_48 liczy wiersze, a program nie wybiera, który wpis jest właściwy.
     """
+    powtorki = _powtorki_dzieci(dzieci)
+    if powtorki:
+        a, b = powtorki[0]
+        raise PodatkiError(
+            f"Dziecko {a.imie} {a.nazwisko} ({a.data_urodzenia.isoformat()}) jest w zeznaniu za {rok} "
+            f"dwa razy (wpisy nr {a.id} i nr {b.id}). Usuń jeden z nich, np. "
+            f"`podatki pit36-ulgi usun --rodzaj dziecko --rok {rok} --id {b.id}`, i dodaj dziecko "
+            "ponownie z poprawną liczbą miesięcy.",
+            kod="podatki.pit36_ulgi_dziecko_powtorzone",
+        )
     uprawnione = sorted((d for d in dzieci if d.miesiace > 0), key=lambda d: (d.data_urodzenia, d.id))
     for lp, dziecko in enumerate(uprawnione, start=1):
         max_miesiecy = _miesiace_maloletnosci(dziecko.data_urodzenia, rok)

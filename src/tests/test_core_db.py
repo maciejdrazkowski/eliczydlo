@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 
@@ -312,6 +313,76 @@ def test_migracja_0203_przebudowa_zachowuje_okresy_i_licznik_id(tmp_path):
         "trg_okres_zawieszenia_nakladanie_update",
         "trg_okres_zawieszenia_entity_id",
     }
+
+
+def _migracje_przed_0275(tmp_path):
+    """Katalog z migracjami bez 0275: baza w stanie sprzed poprawki, z danymi, na których 0275 działa."""
+    katalog = tmp_path / "przed0275"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0275_poprawki_recenzji_h02":
+            shutil.copy(plik, katalog / plik.name)
+    return katalog
+
+
+def test_migracja_0275_scala_identyczne_powtorki_dziecka_i_zostawia_rozne(tmp_path):
+    """Baza z powtórkami dziecka w PIT-36 otwiera się po 0275 (bez indeksu unikalnego, który by
+    wywracał start). Wpisy identyczne co do danych scalają się do najniższego id, a ślad idzie do
+    dziennika. Wpis różniący się liczbą miesięcy zostaje, bo o nim decyduje zeznanie."""
+    conn = db.polacz(tmp_path / "przed0275.db")
+    db.migruj(conn, katalog=_migracje_przed_0275(tmp_path))
+    for miesiace, odlicza in ((12, "podatnik"), (12, "podatnik"), (6, "malzonek")):
+        conn.execute(
+            "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza) "
+            "VALUES (2026, 'Jan', 'Testowy', '2015-05-01', NULL, ?, ?)",
+            (miesiace, odlicza),
+        )
+    conn.execute(
+        "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza) "
+        "VALUES (2026, 'Anna', 'Testowa', '2017-02-03', NULL, 12, 'podatnik')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT id, imie, miesiace, odlicza FROM zeznanie_pit36_dziecko ORDER BY id"
+    ).fetchall() == [(1, "Jan", 12, "podatnik"), (3, "Jan", 6, "malzonek"), (4, "Anna", 12, "podatnik")]
+    slad = conn.execute(
+        "SELECT encja, encja_id, dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'zeznanie_pit36.dziecko.scalenie_powtorki'"
+    ).fetchall()
+    assert len(slad) == 1
+    assert slad[0][:2] == ("zeznanie_pit36_dziecko", 1)
+    assert json.loads(slad[0][2]) == {"usuniete_id": [2]}
+    assert json.loads(slad[0][3]) == {"zachowany_id": 1}
+
+
+def test_migracja_0275_rodzaj_malzonka_wedlug_dlugosci_numeru(tmp_path):
+    """Stary wiersz z PESEL-em w polu NIP dostaje rodzaj 'pesel', nie 'nip' (XML odrzucałby 11 cyfr
+    jako NIP). Numer o innej długości zostaje bez rodzaju, bo program nie zgaduje."""
+    conn = db.polacz(tmp_path / "przed0275.db")
+    db.migruj(conn, katalog=_migracje_przed_0275(tmp_path))
+    for rok, identyfikator in ((2024, "1234567890"), (2025, "12345678901"), (2026, "123")):
+        conn.execute(
+            "INSERT INTO zeznanie_pit36_dane (rok, wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, "
+            "nr_domu, malzonek_nip, malzonek_imie, malzonek_nazwisko, malzonek_data_urodzenia, "
+            "malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl) "
+            "VALUES (?, 'mazowieckie', 'Testowy', 'Testowa', 'Testowo', '00-001', '1', ?, "
+            "'Adam', 'Testowy', '1980-01-02', 100000, 0, 1000)",
+            (rok, identyfikator),
+        )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT rok, malzonek_identyfikator, malzonek_rodzaj_identyfikatora FROM zeznanie_pit36_dane ORDER BY rok"
+    ).fetchall() == [
+        (2024, "1234567890", "nip"),
+        (2025, "12345678901", "pesel"),
+        (2026, "123", None),
+    ]
 
 
 def test_swieza_baza_ma_ppk_rezygnacje_po_przebudowie_0149(conn: sqlite3.Connection):

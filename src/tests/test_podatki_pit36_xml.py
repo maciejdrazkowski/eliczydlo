@@ -385,6 +385,30 @@ def test_to_samo_dziecko_drugi_raz_odmawia_i_wskazuje_wpis(conn: sqlite3.Connect
     assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_dziecko").fetchone()[0] == 1
 
 
+def test_powtorka_dziecka_z_bazy_odmawia_przy_zeznaniu_z_numerami_wpisow(conn: sqlite3.Connection):
+    # Po migracji 0275 powtórka, która różni się miesiącami, zostaje w bazie. P_48 liczy wiersze, więc
+    # zeznanie ma odmówić i podać numery obu wpisów oraz polecenie usunięcia, a nie policzy dwojga.
+    for miesiace in (6, 12):
+        conn.execute(
+            "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza) "
+            "VALUES (?, 'Jan', 'Testowy', '2015-05-01', NULL, ?, 'podatnik')",
+            (ROK, miesiace),
+        )
+    dzieci = pit36_ulgi.wczytaj(conn, ROK).dzieci
+
+    with pytest.raises(PodatkiError, match="dwa razy") as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            dzieci,
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("49000"),
+            dochod_malzonka=Decimal("0"),
+        )
+
+    assert "wpisy nr 1 i nr 2" in str(blad.value)
+    assert "--id 2" in str(blad.value)
+
+
 def test_dziecko_pelnoletnie_w_roku_odmawia_za_wiele_miesiecy(conn: sqlite3.Connection):
     # Urodzone 10.06.2008: 18 lat kończy 10.06.2026. Miesiące liczą się, gdy 1. dnia miesiąca
     # dziecko ma mniej niż 18 lat, czyli styczeń–czerwiec, 6 miesięcy. Dwanaście to błąd.
