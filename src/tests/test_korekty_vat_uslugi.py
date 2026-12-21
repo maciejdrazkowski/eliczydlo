@@ -800,3 +800,102 @@ def test_pojazd_do_15000_zl_zmieniony_po_12_miesiacach_nie_ma_korekty(conn):
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def _ulga_na_fakture_sprzedazy(conn, monkeypatch, *, brutto="1230.00"):
+    # FV 1000 + 230 (brutto 1230), termin 2.02.2026, nabywca czynny z wykazu. Ulga od 3.05.2026
+    # (90 dni), zastosowana 10.05.2026, więc okres ulgi to 2026-05 (art. 89a ust. 1 i 1a).
+    faktura = _dodaj_fakture_sprzedazy(conn, data="2026-01-29")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = ?, "
+        "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
+        (brutto, faktura),
+    )
+    conn.commit()
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+    okres = korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+    assert okres == "2026-05"
+    return faktura
+
+
+def _wplata_z_wyciagu(conn, faktura, data, kwota):
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, "
+        "typ_zrodla, hash_pozycji, faktura_sprzedazy_id) VALUES ('PL', ?, ?, 'x', 'x', 'mt940', ?, ?)",
+        (data, str(kwota), f"hash-ulga-{faktura}-{data}-{kwota}", faktura),
+    )
+    conn.commit()
+
+
+def _zlozenie_jpk(conn, okres, zlozono):
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie')",
+        (okres, zlozono),
+    )
+    conn.commit()
+
+
+def test_ulga_zaplata_przed_zlozeniem_jpk_znosi_minus_w_obu_okresach(conn, monkeypatch):
+    # Ulga w 05.2026, zapłata 20.05.2026, JPK za 05 złożony dopiero 25.06.2026. Zapłata do złożenia
+    # znosi ulgę (art. 89a ust. 3), więc ani 05, ani 06 nie ma wiersza ulgi.
+    faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    _wplata_z_wyciagu(conn, faktura, "2026-05-20", "1230.00")
+    _zlozenie_jpk(conn, "2026-05", "2026-06-25T09:00:00")
+
+    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+    sprzedaz_czerwiec, _ = korekty_vat.wiersze_okresu(conn, "2026-06")
+
+    assert sprzedaz_maj == ()
+    assert sprzedaz_czerwiec == ()
+
+
+def test_ulga_zaplata_po_zlozeniu_jpk_daje_plus_w_okresie_zaplaty(conn, monkeypatch):
+    # JPK za 05 złożony 25.05.2026, zapłata 10.06.2026. Ulga zostaje w 05 (-1000 i -230), a zapłata
+    # po złożeniu daje plus w 06 (art. 89a ust. 4).
+    faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    _zlozenie_jpk(conn, "2026-05", "2026-05-25T09:00:00")
+    _wplata_z_wyciagu(conn, faktura, "2026-06-10", "1230.00")
+
+    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+    sprzedaz_czerwiec, _ = korekty_vat.wiersze_okresu(conn, "2026-06")
+
+    assert len(sprzedaz_maj) == 1
+    assert sprzedaz_maj[0].kwoty == {"k_19": Decimal("-1000.00"), "k_20": Decimal("-230.00")}
+    assert len(sprzedaz_czerwiec) == 1
+    assert sprzedaz_czerwiec[0].kwoty == {"k_19": Decimal("1000.00"), "k_20": Decimal("230.00")}
+
+
+def test_ulga_czesciowa_zaplata_przed_zlozeniem_znosi_tylko_zaplacona_czesc(conn, monkeypatch):
+    # Zapłata 615 zł brutto przed złożeniem JPK (25.06.2026) i 615 zł po nim. Połowa brutto to połowa
+    # ulgi: minus w 05 to -500 i -115, a późniejsza połowa daje plus 500 i 115 w 07 (art. 89a ust. 3 i 4).
+    faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    _wplata_z_wyciagu(conn, faktura, "2026-05-20", "615.00")
+    _zlozenie_jpk(conn, "2026-05", "2026-06-25T09:00:00")
+    _wplata_z_wyciagu(conn, faktura, "2026-07-10", "615.00")
+
+    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+    sprzedaz_lipiec, _ = korekty_vat.wiersze_okresu(conn, "2026-07")
+
+    assert [w.kwoty for w in sprzedaz_maj] == [{"k_19": Decimal("-500.00"), "k_20": Decimal("-115.00")}]
+    assert [w.kwoty for w in sprzedaz_lipiec] == [{"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}]
+
+
+def test_ulga_zaplata_gotowka_przed_zlozeniem_jpk_znosi_minus(conn, monkeypatch):
+    # Zapłata gotówką (vat_kasowy_zaplata) przed złożeniem to zapłata jak z wyciągu (wspólne źródło
+    # zapłat sprzedaży): ulga się nie zapisuje w 05.
+    faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2026-05-20', '1230.00')",
+        (faktura,),
+    )
+    conn.commit()
+    _zlozenie_jpk(conn, "2026-05", "2026-06-25T09:00:00")
+
+    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+
+    assert sprzedaz_maj == ()

@@ -26,6 +26,7 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.jpk.dane import WierszSprzedazy, WierszZakupu
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi.wejscie import operacja
@@ -954,13 +955,10 @@ def zastosuj_ulge_zle_dlugi(
                 f"{(koniec_okna + timedelta(days=1)).isoformat()} (art. 89a ust. 1a).",
                 kod="korekty.za_wczesnie",
             )
-        if conn.execute(
-            "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? LIMIT 1",
-            (faktura_sprzedazy_id,),
-        ).fetchone() is not None:
+        if podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_sprzedazy_id):
             raise NieprawidloweDaneError(
-                f"Faktura #{faktura_sprzedazy_id} ma przypisaną zapłatę w dopasowaniach "
-                "bankowych: wierzytelność nie jest nieściągalna.",
+                f"Faktura #{faktura_sprzedazy_id} ma już zapłatę (z wyciągu albo wpisaną ręcznie): "
+                "wierzytelność nie jest nieściągalna.",
                 kod="korekty.zaplacona",
             )
         rok_wystawienia = int(faktura["data_wystawienia"][:4])
@@ -1028,26 +1026,50 @@ def _okres_dnia(dzien: date) -> str:
 
 
 def _sprzedaz_zle_dlugi(conn: sqlite3.Connection, okres: str) -> list[WierszSprzedazy]:
-    """Ulgi z tym okresem (kwoty ze znakiem minus) i zapłaty przyszłe po okresie ulgi (plus
-    w okresie zapłaty, art. 89a ust. 4). Zapłata w okresie ulgi nie zmienia podstawy."""
+    """Ulga z tym okresem (minus) i jej zwrot z zapłat po złożeniu JPK za ten okres (plus w okresie
+    zapłaty, art. 89a ust. 3 i 4).
+
+    Zapłata do dnia złożenia deklaracji za okres ulgi znosi ulgę w zapłaconej części, więc minus
+    to ulga pomniejszona o tę część. Data złożenia to rejestr złożeń (`_data_wyslania_jpk`); bez niej
+    każda zapłata jest przed złożeniem. Zapłata późniejsza daje plus w okresie zapłaty, w tej samej
+    części co ulga. Części liczy `rozloz_zakup`, więc minus i późniejsze plusy zamykają się co do grosza."""
     conn.row_factory = sqlite3.Row
     wiersze: list[WierszSprzedazy] = []
     ulgi = conn.execute(
-        "SELECT z.id, z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat, "
-        "(SELECT MIN(p.data_waluty) FROM wyciag_pozycja p "
-        " WHERE p.faktura_sprzedazy_id = z.faktura_sprzedazy_id) AS zaplata "
-        "FROM rejestr_vat_zle_dlugi z WHERE z.okres = ? OR z.okres < ? ORDER BY z.id",
-        (okres, okres),
+        "SELECT z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat "
+        "FROM rejestr_vat_zle_dlugi z WHERE z.okres <= ? ORDER BY z.id",
+        (okres,),
     ).fetchall()
     for u in ulgi:
+        faktura_id = u["faktura_sprzedazy_id"]
         kol_netto, kol_vat = next((k, v) for s, k, v in _STAWKI_SPRZEDAZY if s == u["stawka"])
+        ulga = {kol_netto: _dec(u["netto"]), kol_vat: _dec(u["vat"])}
+        brutto = _dec(
+            conn.execute("SELECT brutto FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+        )
+        zaplaty = podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id)
+        if sum((kwota for _, kwota in zaplaty), _ZERO) > brutto:
+            raise NieprawidloweDaneError(
+                f"Faktura #{faktura_id}: zapłaty przekraczają brutto {brutto} zł. Nadpłaty nie ma "
+                "w ulgach: sprawdź wpisane zapłaty.",
+                kod="korekty.zaplaty_ponad_brutto",
+            )
+        zdarzenia = podatki_vat_kasowy.rozloz_zakup(ulga, brutto, zaplaty)
+        data_zlozenia = _data_wyslania_jpk(conn, u["okres"])
+        przed_zlozeniem = [
+            z for z in zdarzenia if data_zlozenia is None or z.data <= data_zlozenia
+        ]
+        po_zlozeniu = [
+            z for z in zdarzenia if data_zlozenia is not None and z.data > data_zlozenia
+        ]
         if u["okres"] == okres:
-            kwoty = {kol_netto: -_dec(u["netto"]), kol_vat: -_dec(u["vat"])}
-        elif u["zaplata"] is not None and _okres_dnia(date.fromisoformat(u["zaplata"])) == okres:
-            kwoty = {kol_netto: _dec(u["netto"]), kol_vat: _dec(u["vat"])}
-        else:
-            continue
-        wiersze.append(_wiersz_sprzedazy(conn, u["faktura_sprzedazy_id"], kwoty))
+            zaplacone = {k: sum((z.kwoty.get(k, _ZERO) for z in przed_zlozeniem), _ZERO) for k in ulga}
+            minus = {k: -(ulga[k] - zaplacone[k]) for k in ulga if ulga[k] != zaplacone[k]}
+            if minus:
+                wiersze.append(_wiersz_sprzedazy(conn, faktura_id, minus))
+        for zdarzenie in po_zlozeniu:
+            if zdarzenie.okres == okres:
+                wiersze.append(_wiersz_sprzedazy(conn, faktura_id, dict(zdarzenie.kwoty)))
     return wiersze
 
 
