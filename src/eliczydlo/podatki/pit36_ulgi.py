@@ -16,8 +16,8 @@ Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
   Samotne wychowywanie i orzeczenie przy dziecku są potrzebne tylko wtedy, gdy od nich zależy
   próg; ich brak przy takim dochodzie to odmowa, a nie wartość domyślna.
 
-Dochód małżonka do progu to przychód minus koszty z PIT-11 wpisane w `podatki pit36-dane`.
-Składek małżonka program nie zna, więc przy progu jego dochód jest tylko tym, co wpisano.
+Dochód małżonka do progu to przychód minus koszty z PIT-11 minus składki na ubezpieczenia społeczne,
+wpisane w `podatki pit36-dane` (art. 27f ust. 2a).
 """
 
 from __future__ import annotations

@@ -292,7 +292,7 @@ def wylicz(
 
     # Ulga na dzieci (art. 27f ust. 1 i 8–10). Najpierw ogranicza podatek; nadwyżka to
     # dodatkowy zwrot, ale nie więcej niż składki (ust. 9). Przy wspólnym rozliczeniu limit
-    # liczy się z sumy składek obojga (ust. 10), a program składek małżonka nie zna.
+    # liczy się z sumy składek obojga (ust. 10), a program składek zdrowotnych małżonka nie zna.
     dzieci = pit36_ulgi.ulga_na_dzieci(
         ulgi.dzieci,
         rok=rok,
