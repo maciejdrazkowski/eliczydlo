@@ -229,6 +229,23 @@ def termin_pit4(okres: str) -> Termin:
     )
 
 
+def termin_pit8ar_zlecen(okres: str) -> Termin:
+    """Termin wpłaty zryczałtowanego podatku z zleceń 12 % (wiersz 6 PIT-8AR) pobranego przy wypłacie
+    w miesiącu `okres` ('RRRR-MM'): 20. dnia miesiąca następującego (art. 42 ust. 1 ustawy o PIT), z tym
+    samym dniem i przesunięciem na dzień roboczy co zaliczki PIT-4 (`termin_pit4`)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
+    ustawowa = date(rok_t, miesiac_t, _liczba_z_rejestru(rejestr_regul.PIT4_DZIEN_ZALICZKI, date(rok, miesiac, 1)))
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis=(
+            f"Zryczałtowany podatek z zleceń 12 % (PIT-8AR, art. 30 ust. 1 pkt 5a i art. 42 ust. 1 ustawy o PIT) "
+            f"za wypłaty {okres} — wpłata na mikrorachunek podatkowy"
+        ),
+        data_ustawowa=ustawowa,
+    )
+
+
 #: Wpłaty PPK (art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych, t.j. Dz.U. 2026
 #: poz. 192): do 15. dnia miesiąca następującego po miesiącu wypłaty, bo wpłaty oblicza się
 #: i pobiera w terminie wypłaty (art. 28 ust. 3). Dzień jest w rejestrze (`rejestr_regul.PPK_WPLATY_DZIEN`);

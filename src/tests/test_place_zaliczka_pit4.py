@@ -39,6 +39,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
@@ -503,3 +504,102 @@ def test_krok6_qr_niesie_te_sama_kwote_co_pozycja(spolka):
     assert wynik_dra.kwota == _KROK6_DRA_KWOTA
     assert wynik_dra.rachunek == _RACHUNEK_ZUS
     assert "|408567|" in wynik_dra.lancuch
+
+
+# --- zryczałtowany podatek z zlecenia do 200 zł (PIT-8AR) -------------------------------------
+#
+# Lista za 2026-11 wypłacona 2026-12-10: jedno zlecenie 200,00 zł (art. 30 ust. 1 pkt 5a ustawy o PIT,
+# ryczałt 12 %). Liczone ręcznie: 200,00 × 12 % = 24 zł. Termin 20.01.2027 (art. 42 ust. 1 ustawy o PIT),
+# bo 20.01.2027 to środa. Zaliczki PIT-4 z tej listy nie ma: ryczałt nie jest zaliczką.
+
+_RYCZALT_ZLECENIA = (("zlecenie", "200,00"),)
+_RYCZALT_PODATEK = Decimal("24")
+_RYCZALT_OBOWIAZEK = "PIT-8AR (zlecenia 12 %)"
+
+
+def _lista_ryczaltu(cfg, conn) -> None:
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_RYCZALT_ZLECENIA)
+
+
+def _pit8ar_zaleglosci(cfg, conn, dzisiaj: date):
+    pozycje = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj).pozycje
+    return [p for p in pozycje if p.obowiazek == _RYCZALT_OBOWIAZEK]
+
+
+def _pit8ar_terminy(cfg, conn, dzisiaj: date):
+    return [t for t in skrzynka.terminy_podmiotu(cfg, conn, dzisiaj) if "(PIT-8AR, art. 30 ust. 1 pkt 5a" in t.opis]
+
+
+def test_ryczalt_zlecenia_jest_w_podatku_ryczaltu_a_nie_w_zaliczce_pit4(spolka):
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {}
+    assert uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn) == {"2026-12": _RYCZALT_PODATEK}
+
+
+def test_krok6_ryczalt_zlecenia_to_osobne_zobowiazanie_pit8ar(spolka):
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    wynik = _krok6(cfg, conn, date(2027, 1, 15))
+    pit8ar = _pozycja_platnika(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR)
+    assert pit8ar.kwota == _RYCZALT_PODATEK
+    assert pit8ar.termin == "2027-01-20"
+    assert pit8ar.zaplacono == Decimal("0")
+    assert pit8ar.tytul_przelewu == f"PIT-8AR 26M12 / NIP {NIP_TESTOWY}"
+    assert [p for p in wynik.pozycje if p.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_PIT4] == []
+
+
+def test_termin_pit8ar_w_skrzynce_to_20_stycznia_z_listy(spolka):
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    terminy = _pit8ar_terminy(cfg, conn, date(2026, 12, 22))
+    assert [t.data for t in terminy] == [date(2027, 1, 20)]
+    assert "za wypłaty 2026-12" in terminy[0].opis
+
+
+def test_zaleglosc_pit8ar_po_terminie_i_wplata_ja_zmniejsza(spolka):
+    # 20.01.2027 jeszcze nie zaległość (art. 42 ust. 1: „do 20”). 21.01.2027 bez wpłaty: 24 zł.
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    assert _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 20)) == []
+    zal = _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 21))
+    assert len(zal) == 1
+    assert zal[0].brakuje == _RYCZALT_PODATEK
+    assert zal[0].termin == date(2027, 1, 20)
+
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal("10"),
+    )
+    assert _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 21))[0].brakuje == Decimal("14")
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        data_wplaty=date(2027, 1, 21),
+        okres="2026-12",
+        kwota=Decimal("14"),
+    )
+    assert _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 22)) == []
+
+
+def test_qr_pit8ar_niesie_24_zl_na_mikrorachunek_z_symbolem_pit8ar(spolka):
+    # Kwota 24,00 zł → "|2400|"; odbiorca mikrorachunek z NIP; symbol PIT-8AR z wykazu MF, okres 26M12.
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    wynik = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-12",
+        podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        kontekst=kontekst_testowy("qr"),
+        dzisiaj=date(2027, 1, 15),
+    )
+    assert wynik.kwota == _RYCZALT_PODATEK
+    assert wynik.rachunek == mikrorachunek.numer(NIP_TESTOWY)[2:]
+    assert wynik.tytul == f"PIT-8AR 26M12 / NIP {NIP_TESTOWY}"
+    assert "|2400|" in wynik.lancuch

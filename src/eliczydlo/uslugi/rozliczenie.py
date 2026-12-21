@@ -103,7 +103,6 @@ from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
-from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, stawki, wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
@@ -2996,11 +2995,13 @@ def _platnosci_miesiaca_spolki_cywilnej(
     )
 
 
-#: Zobowiązania płatnika z wypłat: zaliczka PIT-4 i składki ZUS (DRA). Dochodzą do
-#: krok 6 w każdej księdze, bo wypłata z zatwierdzonej listy to zaliczka pobrana przez
-#: płatnika niezależnie od rodzaju księgi (art. 42 ust. 1 ustawy o PIT).
+#: Zobowiązania płatnika z wypłat: zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR)
+#: i składki ZUS (DRA). Dochodzą do krok 6 w każdej księdze, bo wypłata z zatwierdzonej listy
+#: to zaliczka albo podatek pobrany przez płatnika niezależnie od rodzaju księgi (art. 42 ust. 1
+#: ustawy o PIT).
 RODZAJE_PLATNIKA: tuple[str, ...] = (
     wplaty.RODZAJ_ZALICZKA_PIT4,
+    wplaty.RODZAJ_ZALICZKA_PIT8AR,
     wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
 )
 
@@ -3017,7 +3018,6 @@ def _z_platnikiem(
     „Do zapłaty razem” i „zostaje” liczą należne, zapłacone i zostało tak samo jak dla
     pozostałych pozycji. Suma bazowa jest `None` tylko wtedy, gdy któryś jej składnik
     jest nieznany, więc nieznana kwota płatnika też daje „—”, nigdy zero."""
-    bazowe = replace(bazowe, informacje=(*bazowe.informacje, *_informacja_ryczaltu(conn, okres)))
     platnik = _zobowiazania_platnika(cfg, conn, okres, dzisiaj)
     if not platnik:
         return bazowe
@@ -3052,28 +3052,11 @@ def _z_platnikiem(
     )
 
 
-def _informacja_ryczaltu(conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
-    """Zlecenia z ryczałtem 12 % za wypłaty `okres` jako zdanie informacyjne. Kwota idzie tą samą regułą
-    co PIT-8AR (`podatki.pit8ar.wiersz_pit8ar`), więc płatność i deklaracja nie rozjadą się. Zdanie nie wchodzi
-    do sum: wpłata ryczałtu nie ma rodzaju w ewidencji wpłat, a zaliczka PIT-4 go nie obejmuje."""
-    przychod = place_lista.ryczalt_po_miesiacu_wyplaty(conn).get(okres)
-    if przychod is None:
-        return ()
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    stawka = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_STAWKA, date(rok, miesiac, 1))
-    podatek = podatki_pit8ar.wiersz_pit8ar(przychod, stawka).podatek
-    return (
-        f"Zlecenia z ryczałtem 12 % za wypłaty {okres} (art. 30 ust. 1 pkt 5a ustawy o PIT): przychód "
-        f"{formatuj_kwote(przychod)} zł, podatek {formatuj_kwote(podatek)} zł. Wykazuje się w PIT-8AR, "
-        "nie w PIT-4 ani PIT-4R, i nie wchodzi do sumy tej płatności.",
-    )
-
-
 def _zobowiazania_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
 ) -> tuple[ZobowiazanieDoZaplaty, ...]:
-    """Zaliczka PIT-4 i DRA za `okres` z zatwierdzonych list płac. Firma bez takiej listy
-    nie ma tych pozycji: nie ma wtedy czego płacić."""
+    """Zaliczka PIT-4, zryczałtowany podatek z zleceń (PIT-8AR) i DRA za `okres` z zatwierdzonych
+    list płac. Firma bez takiej listy nie ma tych pozycji: nie ma wtedy czego płacić."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -3081,6 +3064,9 @@ def _zobowiazania_platnika(
     zaliczka = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
     if zaliczka is not None:
         pozycje.append(_zobowiazanie_pit4(cfg, conn, okres, zaliczka, dzisiaj))
+    podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
+    if podatek_ryczaltu is not None:
+        pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
     if uslugi_zus.dra_za_okres(conn, okres):
         pozycje.append(_zobowiazanie_dra(cfg, conn, okres, dzisiaj))
     return tuple(pozycje)
@@ -3123,6 +3109,52 @@ def _zobowiazanie_pit4(
         rachunek=rachunek,
         tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
             podatki_mikrorachunek.SYMBOL_PIT4R, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+        ),
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status=_status_zobowiazania(nalezne, zaplacono),
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
+def _zobowiazanie_pit8ar(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    nalezne: Decimal,
+    dzisiaj: date | None,
+) -> ZobowiazanieDoZaplaty:
+    """Zryczałtowany podatek z zleceń 12 % pobrany przy wypłatach `okres` na mikrorachunek podatkowy
+    (art. 42 ust. 1 ustawy o PIT, symbol PIT-8AR). Kwota: wiersz 6 PIT-8AR z tej samej funkcji co deklaracja
+    (`uslugi.podatki.podatek_ryczaltu_zlecen_po_miesiacu`). Termin: `terminarz.model.termin_pit8ar_zlecen`,
+    ten sam co w skrzynce i zaległościach."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
+    pierwszy_dzien_okresu = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    ostatni_dzien_okresu = _granice_miesiaca(okres)[1]
+    try:
+        rachunek = podatki_mikrorachunek.numer_z_odstepami(cfg.firma_nip)
+    except NieprawidloweDaneError:
+        # Jak przy zaliczce PIT-4: pusty numer zamiast zepsutego, nigdy odwrotnie.
+        rachunek = ""
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT8AR, rok=rok
+    ).get(okres, Decimal("0"))
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        nazwa="Zryczałtowany podatek z zleceń 12 % (PIT-8AR)",
+        kwota_tekst=f"{formatuj_kwote(nalezne)} zł",
+        termin=terminarz_model.termin_pit8ar_zlecen(okres).data.isoformat(),
+        odbiorca=uslugi_podatki.odbiorca_urzedu_skarbowego(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=pierwszy_dzien_okresu,
+            ostatni_dzien_okresu=ostatni_dzien_okresu,
+            data_wytworzenia=dzien_wytworzenia,
+        ),
+        rachunek=rachunek,
+        tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_PIT8AR, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
         ),
         zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
         status=_status_zobowiazania(nalezne, zaplacono),
