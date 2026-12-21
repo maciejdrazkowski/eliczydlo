@@ -6,6 +6,7 @@ faktura z art. 106nf ust. 1 (awaria), DI to dowód inny niż faktura, BFK to fak
 
 Dane testowe są zmyślone. Każdy przypadek ma wartość policzoną ręcznie z reguły w werdykcie."""
 
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -50,7 +51,7 @@ def _sprzedaz(lp, dowod, znacznik, *, nr_ksef=None, typ=None):
 def _zakup_papierowy() -> jpk_dane.WierszZakupu:
     return jpk_dane.WierszZakupu(
         lp=1,
-        nr_dostawcy=None,
+        nr_dostawcy="5260000005",
         nazwa_dostawcy="Dostawca papierowy",
         dowod_zakupu="PAP/1",
         data_zakupu="2026-11-04",
@@ -142,6 +143,16 @@ def test_wiersz_bez_numeru_i_bez_znacznika_odmawia_bez_pliku():
         _dokument([_sprzedaz(1, "FV/2026/9", None)])
     assert blad.value.kod == "jpk.brak_znacznika_dowodu"
     assert "FV/2026/9" in str(blad.value)
+
+
+def test_zakup_bez_numeru_dostawcy_odmawia_bez_pliku():
+    """XSD wymaga NrDostawcy w ZakupWiersz. Brak numeru to brak danych: generator nie wpisuje
+    wypełniacza (ani pustego elementu), tylko odmawia z kodem."""
+    zakup = replace(_zakup_papierowy(), nr_dostawcy=None)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dokument([_sprzedaz(1, "FV/2026/9", "DI")], [zakup])
+    assert blad.value.kod == "jpk.brak_nr_dostawcy"
+    assert "PAP/1" in str(blad.value)
 
 
 @pytest.mark.parametrize(

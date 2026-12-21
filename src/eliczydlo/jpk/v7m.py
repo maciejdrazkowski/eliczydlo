@@ -344,12 +344,21 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
 
 
 def wiersz_zakupu(parent: etree._Element, wiersz: WierszZakupu) -> None:
+    # NrDostawcy jest wymagany w XSD (ZakupWiersz, bez minOccurs). Brak numeru to brak danych:
+    # program nie wpisuje wypełniacza w polu, które trafia do urzędu.
+    nr_dostawcy = (wiersz.nr_dostawcy or "").strip()
+    if not nr_dostawcy:
+        raise NieprawidloweDaneError(
+            f"Zakup {wiersz.dowod_zakupu} od {wiersz.nazwa_dostawcy} nie ma numeru dostawcy, "
+            "a schema JPK go wymaga (NrDostawcy). JPK nie powstaje: uzupełnij numer dostawcy "
+            "w danych tego dowodu zakupu.",
+            kod="jpk.brak_nr_dostawcy",
+        )
     w = etree.SubElement(parent, "ZakupWiersz")
     element(w, "LpZakupu", str(wiersz.lp))
     if wiersz.kod_kraju_tin:
         element(w, "KodKrajuNadaniaTIN", wiersz.kod_kraju_tin)
-    if wiersz.nr_dostawcy:
-        element(w, "NrDostawcy", wiersz.nr_dostawcy)
+    element(w, "NrDostawcy", nr_dostawcy)
     element(w, "NazwaDostawcy", wiersz.nazwa_dostawcy)
     element(w, "DowodZakupu", wiersz.dowod_zakupu)
     element(w, "DataZakupu", wiersz.data_zakupu)
