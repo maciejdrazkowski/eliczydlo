@@ -174,6 +174,23 @@ def test_pdf_faktury_jest_pobierany_raz_a_drugie_otwarcie_bierze_go_z_katalogu_p
     assert Path(otwarte[0]).name == "FV-1.pdf" and Path(otwarte[0]).read_bytes() == PDF
 
 
+def test_drugi_wydruk_faktury_rr_bierze_swiezy_plik_z_serwera(qtbot, okno, otwarte):
+    """Serwer zapisuje PDF faktury RR pod stałą nazwą `<rok>/vat-rr/<numer>.pdf`, więc po zapłacie drugi wydruk
+    ma otworzyć świeży plik. Kopia z katalogu podręcznego to wydruk sprzed zapłaty."""
+    pdf = _plik_serwera(okno, "2026", "vat-rr", "RR_2026_0001.pdf", tresc=PDF + b" przed zaplata")
+    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._otworz_plik_rr(str(pdf))
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=60000)
+
+    pdf.write_bytes(PDF + b" po zaplacie")
+    ekran._otworz_plik_rr(str(pdf))
+    qtbot.waitUntil(lambda: len(otwarte) == 2, timeout=60000)
+
+    assert okno.lacze.pobrania_plikow == [str(pdf)] * 2
+    assert Path(otwarte[1]).read_bytes().endswith(b" po zaplacie")
+
+
 def test_xml_faktury_zakupu_jest_otwierany_z_katalogu_podrecznego(qtbot, okno, otwarte):
     xml = _plik_serwera(okno, "2026", "ksef", "zakup.xml", tresc=b"<Faktura/>")
     ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
