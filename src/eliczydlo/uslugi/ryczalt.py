@@ -808,6 +808,9 @@ class SkladkaZdrowotnaRyczaltu:
     miesiac: str
     #: Przychody roku od 1 stycznia do końca miesiąca; od nich liczy się składka (art. 81 ust. 2f).
     przychod_narastajaco: Decimal
+    #: Podstawa progu: przychody z działalności bez najmu prywatnego, pomniejszone o składki społeczne
+    #: zapłacone (art. 81 ust. 2g). Od niej liczy się składka i idzie do DRA.
+    przychod_do_progu: Decimal
     #: Podstawa wymiaru (procent przeciętnego wynagrodzenia), nie dochod z działalności.
     podstawa: Decimal
     #: Stawka składki (9 %), z którą liczy się `skladka`.
@@ -820,6 +823,8 @@ class RozliczenieZdrowotnejRyczaltu:
     rok: int
     miesiace: int
     przychod_roku: Decimal
+    #: Podstawa progu roku, jak w `SkladkaZdrowotnaRyczaltu.przychod_do_progu`.
+    przychod_do_progu: Decimal
     skladka_roczna: Decimal
     #: Suma wpłat składki zdrowotnej, których dzień wpłaty mieści się w roku.
     zaplacona: Decimal
@@ -1053,20 +1058,41 @@ def zaliczka_kwartalna(
     )
 
 
+def przychod_do_progu(conn: sqlite3.Connection, *, do_miesiaca: str) -> Decimal:
+    """Podstawa progu składki zdrowotnej ryczałtu narastająco do `do_miesiaca` (RRRR-MM) włącznie:
+    przychody z działalności roku, bez najmu prywatnego (art. 6 ust. 1a), pomniejszone o składki
+    społeczne właściciela zapłacone do końca tego miesiąca za okresy na ryczałcie (art. 81 ust. 2g
+    ustawy o świadczeniach). To jedyna funkcja, która tu liczy: składkę miesięczną, roczną i DRA
+    biorą tę samą kwotę."""
+    rok, nr = _rok_i_miesiac(do_miesiaca)
+    wiersze = _wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr))
+    dzialalnosc, _najem = _podzial_najmu(wiersze)
+    skladki = podatki_wplaty.suma_zaplacona_do_miesiaca(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        rok=rok,
+        do_miesiaca=do_miesiaca,
+        forma="ryczalt",
+    )
+    return _suma_kwot(dzialalnosc) - skladki
+
+
 def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> SkladkaZdrowotnaRyczaltu:
-    """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od przychodów
-    narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""
+    """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od podstawy progu
+    (`przychod_do_progu`) narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""
     rok, nr = _rok_i_miesiac(miesiac)
     _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr)))
-    podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, przychod)
+    do_progu = przychod_do_progu(conn, do_miesiaca=miesiac)
+    podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, do_progu)
     stopa = podatki_ryczalt.stawka_zdrowotna_ryczalt(rok)
     return SkladkaZdrowotnaRyczaltu(
         miesiac=miesiac,
         przychod_narastajaco=przychod,
+        przychod_do_progu=do_progu,
         podstawa=podstawa,
         stopa=stopa,
-        skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, przychod),
+        skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, do_progu),
     )
 
 
@@ -1078,7 +1104,8 @@ def rozliczenie_zdrowotnej_roku(
     jej z ewidencji, więc podaje ją wołający. Czysty odczyt."""
     _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
-    skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, przychod)
+    do_progu = przychod_do_progu(conn, do_miesiaca=f"{rok}-12")
+    skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, do_progu)
     zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
         conn,
         rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -1090,6 +1117,7 @@ def rozliczenie_zdrowotnej_roku(
         rok=rok,
         miesiace=miesiace,
         przychod_roku=przychod,
+        przychod_do_progu=do_progu,
         skladka_roczna=skladka_roczna,
         zaplacona=zaplacona,
     )

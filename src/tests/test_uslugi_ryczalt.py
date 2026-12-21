@@ -942,6 +942,38 @@ def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
     assert wynik.zaliczka == Decimal("425.00")
 
 
+def test_prog_skladki_zdrowotnej_pomniejsza_przychod_o_skladki_spoleczne(baza):
+    # Art. 81 ust. 2g: przychody pomniejsza się o zapłacone składki społeczne. Przychód 65 000 zł, zapłacone
+    # składki społeczne 10 000 zł: podstawa progu 55 000 zł, a to poniżej 60 000 zł, więc 60 % przeciętnego
+    # wynagrodzenia i składka 9 % z 5 537,20 zł = 498,35 zł (przed zmianą 830,58 zł, z pełnego przychodu).
+    _cfg, conn = baza
+    _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 6, 20),
+        okres="2026-01",
+        kwota=Decimal("10000"),
+    )
+    wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-06")
+    assert wynik.przychod_narastajaco == Decimal("65000")
+    assert wynik.przychod_do_progu == Decimal("55000")
+    assert wynik.skladka == Decimal("498.35")
+
+
+def test_najem_prywatny_nie_wchodzi_do_progu_skladki_zdrowotnej(baza):
+    # Działalność 50 000 zł i najem prywatny 20 000 zł: próg liczy się z 50 000 zł (60 %), składka 498,35 zł,
+    # a nie z 70 000 zł (830,58 zł).
+    _cfg, conn = baza
+    _dodaj(conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+    _dodaj(
+        conn, kwota="20000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 1, 16), najem_prywatny=True
+    )
+    wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-06")
+    assert wynik.przychod_do_progu == Decimal("50000")
+    assert wynik.skladka == Decimal("498.35")
+
+
 def test_dzialalnosc_punktu_4_dostaje_odliczenie_a_najem_nie(baza):
     # Noclegi (pkt 4 lit. c) to działalność, nie najem prywatny (art. 6 ust. 1a), więc wchodzą w odliczenie
     # połowy składki (art. 11 ust. 1a). Ręcznie: składka 498,35 zł, odliczenie 249,18 zł, zaliczka

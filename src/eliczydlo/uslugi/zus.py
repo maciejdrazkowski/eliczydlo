@@ -301,7 +301,8 @@ def _zdrowotna_ryczalt(
 ) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal]:
     """Składka zdrowotna ryczałtu za `okres` z ewidencji (art. 81 ust. 2f): ta sama usługa co
     okno i strona, `uslugi.ryczalt.skladka_zdrowotna_miesiaca`. Zwraca wynik, podstawę wymiaru
-    (procent przeciętnego wynagrodzenia, nie dochód) i przychód narastająco w roku. W bloku XI DRA
+    (procent przeciętnego wynagrodzenia, nie dochód) i podstawę progu narastająco w roku (przychód bez
+    najmu prywatnego, pomniejszony o składki społeczne). W bloku XI DRA
     podstawa idzie do p16, przychód do p13, składka do p17 (forma ryczałtu nie ma wiersza dochodu,
     więc `dochod_podstawy` zostaje zerem)."""
     wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres)
@@ -315,7 +316,7 @@ def _zdrowotna_ryczalt(
             stopa_klucz=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         ),
         wynik.podstawa,
-        wynik.przychod_narastajaco,
+        wynik.przychod_do_progu,
     )
 
 
