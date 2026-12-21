@@ -163,6 +163,16 @@ def test_dialog_wystawienia_czeka_na_wybor_rolnika_z_listy(qtbot, watek_gotowy, 
     assert dialog._ok.isEnabled()
 
 
+def test_zaplata_rr_wymaga_zaznaczonej_nieoplaconej_faktury(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+
+    assert not ekran._przycisk_rr_zaplac.isEnabled()
+    ekran._tabela_rr.selectRow(0)
+    assert ekran._przycisk_rr_zaplac.isEnabled()
+
+
 def test_dialog_bez_rolnikow_nie_pozwala_wystawic(qtbot):
     dialog = WystawRRDialog(())
     qtbot.addWidget(dialog)

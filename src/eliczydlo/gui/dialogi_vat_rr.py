@@ -15,12 +15,11 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
-    QSpinBox,
     QVBoxLayout,
 )
 
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
-from eliczydlo.uslugi.vat_rr import WierszRolnika, etykieta_rolnika
+from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, etykieta_rolnika
 
 
 class RolnikRRDialog(QDialog):
@@ -126,28 +125,27 @@ class WystawRRDialog(QDialog):
 
 
 class ZaplataRRDialog(QDialog):
-    """Zapłata faktury VAT RR: numer faktury, dzień, forma, rachunek i tytuł przelewu z numerem i datą faktury."""
+    """Zapłata wybranej, nieopłaconej faktury VAT RR: dzień, forma, rachunek i tytuł przelewu. Tytuł
+    podpowiada się z numeru i daty faktury (art. 116 ust. 6 pkt 3 ustawy o VAT), a użytkownik może go poprawić."""
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, faktura: WierszRR, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Zapłata faktury VAT RR")
-        self._faktura_id = QSpinBox()
-        self._faktura_id.setMinimum(1)
-        self._faktura_id.setMaximum(2_147_483_647)
+        self._faktura_id = faktura.id
+        self._numer = QLabel(f"{faktura.numer} (id {faktura.id})")
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._forma = QComboBox()
         self._forma.addItem("przelew na rachunek rolnika", "przelew")
         self._forma.addItem("gotówka", "gotowka")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("26 cyfr NRB, tylko przy przelewie")
-        self._tytul = QLineEdit()
-        self._tytul.setPlaceholderText("numer i data faktury RR, np. Zapłata faktury VAT RR/2026/0001 z 20.12.2026")
+        self._tytul = QLineEdit(faktura.tytul_przelewu_podpowiedz or "")
         self._ostrzezenie = QLabel(
             "Gotówka nie spełnia art. 116 ust. 6 pkt 2: zwrot nie wejdzie do odliczenia, a zwrot pójdzie w koszt KPiR "
             "w miesiącu wystawienia. Przelew bez tytułu z numerem i datą faktury (pkt 3) też nie daje odliczenia."
         )
         formularz = QFormLayout()
-        formularz.addRow("Numer faktury RR (id z listy):", self._faktura_id)
+        formularz.addRow("Faktura VAT RR:", self._numer)
         formularz.addRow("Dzień zapłaty:", self._data_zaplaty)
         formularz.addRow("Forma zapłaty:", self._forma)
         formularz.addRow("Rachunek, na który zapłacono:", self._rachunek)
@@ -164,7 +162,7 @@ class ZaplataRRDialog(QDialog):
         """Argumenty `klienci.polecenia.zaplac_fakture_rr` bez kontekstu."""
         forma = str(self._forma.currentData())
         return {
-            "faktura_rr_id": self._faktura_id.value(),
+            "faktura_rr_id": self._faktura_id,
             "data_zaplaty": self._data_zaplaty.wartosc,
             "forma": forma,
             "rachunek": self._rachunek.text() or None,

@@ -966,7 +966,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_reprezentacja.setEnabled(wolny and niezaksiegowana)
         self._przycisk_cofnij_reprezentacje.setEnabled(wolny and niezaksiegowana)
         self._przycisk_regula_usun.setEnabled(wolny and self._zaznaczona_regula() is not None)
-        self._przycisk_rr_pdf.setEnabled(wolny and self._zaznaczony_rr() is not None)
+        faktura_rr = self._zaznaczony_rr()
+        self._przycisk_rr_pdf.setEnabled(wolny and faktura_rr is not None)
+        self._przycisk_rr_zaplac.setEnabled(wolny and faktura_rr is not None and faktura_rr.data_zaplaty is None)
         propozycja_wybrana = self._zaznaczona_propozycja() is not None
         self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
         self._przycisk_propozycja_odrzuc.setEnabled(wolny and propozycja_wybrana)
@@ -1139,11 +1141,15 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _zaplac_rr(self) -> None:
-        """Zapłata faktury VAT RR: dialog zbiera dzień, formę i rachunek, potem
-        `polecenia.zaplac_fakture_rr` księguje zakup, KPiR i rejestr VAT w jednej operacji."""
+        """Zapłata zaznaczonej, nieopłaconej faktury VAT RR: dialog zbiera dzień, formę i rachunek, a tytuł
+        przelewu podpowiada się z numeru i daty faktury. `polecenia.zaplac_fakture_rr` księguje zakup, KPiR
+        i rejestr VAT w jednej operacji. Id faktury idzie z zaznaczenia, nie z pola do wpisania."""
         from eliczydlo.gui.dialogi_vat_rr import ZaplataRRDialog
 
-        dialog = ZaplataRRDialog(parent=self)
+        faktura = self._zaznaczony_rr()
+        if faktura is None or faktura.data_zaplaty is not None:
+            return
+        dialog = ZaplataRRDialog(faktura, parent=self)
         if dialog.exec() != ZaplataRRDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
