@@ -21,9 +21,13 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
@@ -385,6 +389,58 @@ def test_kod_bez_odmowy_faktury_zostawia_probe_otwarta(kod):
             )
             is None
         )
+
+def _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch) -> int:
+    """Faktura offline ujęta w KPiR i rejestrze VAT, potem odrzucona przez dosyłkę."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    _podmien_wysylke(monkeypatch, [])
+    offline = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="offline", srodowisko="test",
+    )
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony()])
+    wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
+    assert [w.status for w in wyniki] == ["odrzucona"]
+    return offline.wystawienie.faktura_id
+
+def test_zastepcza_zdejmuje_ujecie_odrzuconej_offline(conn, cfg, monkeypatch):
+    """Faktura offline jest w KPiR i rejestrze VAT od wystawienia. Dosyłka ją odrzuca,
+    więc w KSeF jej nie ma, a zastępcza ma księgować tę samą sprzedaż raz: 100,00 zł netto,
+    nie dwa razy. Sprawdzane: saldo KPiR i jeden wiersz rejestru VAT, już pod zastępczą."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+    zastepcza = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    )
+
+    kol9 = [Decimal(str(r[0])) for r in conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()]
+    assert sum(kol9) == Decimal("100.00")
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [zastepcza.wystawienie.faktura_id]
+
+def test_zastepcza_odmawia_przed_numerem_gdy_miesiac_ujecia_zamkniety(conn, cfg, monkeypatch):
+    """Zdjęcie ujęcia w zamkniętym miesiącu KPiR nie może się udać po wysyłce do KSeF,
+    więc odmowa idzie PRZED rezerwacją numeru: żadnej nowej faktury, żadnego wywołania KSeF."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+    przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    _podmien_wysylke(monkeypatch, [])
+    with pytest.raises(FakturyError, match="zamkniętym miesiącu"):
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == przed
 
 def _repo_z_odrzucona(tmp_path: Path) -> Path:
     """Odrzucona faktura wprost w bazie — ten test sprawdza powłokę, nie

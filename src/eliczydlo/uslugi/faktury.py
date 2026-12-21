@@ -436,6 +436,9 @@ def dokoncz_ksiegowanie(
                 },
             )
 
+            if faktura.brak_kpir or faktura.brak_rejestru_vat:
+                _wycofaj_ujecie_odrzuconej(cfg, conn, faktura.faktura_id)
+
             if faktura.brak_kpir:
                 try:
                     # Faktura korygująca (seria FK) ma własny miesiąc i opis
@@ -730,6 +733,94 @@ def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None) -
     )
 
 
+def _sprawdz_zastapienie_przed_numerem(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+    """Odmowa PRZED rezerwacją numeru zastępczej, gdy ujęcia odrzuconej nie da się zdjąć:
+    miesiąc jej wpisu KPiR jest zamknięty albo JPK_V7M za okres jej wiersza rejestru jest
+    już wysłany. Po wysyłce do KSeF takiej odmowy nie ma czym odwrócić."""
+    for wiersz in conn.execute(
+        "SELECT DISTINCT miesiac FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (odrzucona_id,),
+    ).fetchall():
+        if kpir_model.czy_miesiac_zamkniety(conn, str(wiersz[0])):
+            raise FakturyError(
+                "Faktura odrzucona przez KSeF była ujęta w KPiR w zamkniętym miesiącu "
+                f"{wiersz[0]}. Zdjęcie jej ujęcia wymagałoby wpisu w tym miesiącu, a program go nie otwiera.\n"
+                "CO ZROBIĆ: nie wystawiaj zastępczej, dopóki miesiąc jest zamknięty, albo uzgodnij z biurem sposób ujęcia.",
+                kod="faktury.zastepcza_w_zamknietym_miesiacu",
+            )
+    okres = conn.execute(
+        "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (odrzucona_id,)
+    ).fetchone()
+    if okres is not None:
+        jpk = conn.execute(
+            "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
+            "AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') LIMIT 1",
+            (okres[0],),
+        ).fetchone()
+        if jpk is not None:
+            raise FakturyError(
+                f"JPK_V7M za {okres[0]} jest już wysłany (status {jpk[0]!r}), a zdjęcie ujęcia odrzuconej "
+                "faktury zmieniłoby ten okres. Wymagałoby to korekty JPK_V7M, której program nie robi.",
+                kod="faktury.zastepcza_po_wyslanym_jpk",
+            )
+
+
+def _wycofaj_ujecie_odrzuconej(cfg: Konfiguracja, conn: sqlite3.Connection, zastepcza_id: int) -> None:
+    """Zdejmuje z księgi sprzedaż faktury odrzuconej przez KSeF, którą zastępuje `zastepcza_id`.
+
+    Faktura offline jest w KPiR i w rejestrze VAT od wystawienia. Dosyłka ją odrzuca, więc
+    w KSeF jej nie ma, a zastępcza księgowałaby tę samą sprzedaż drugi raz. Tu: ujemny wpis
+    KPiR w miesiącu pierwotnego wpisu (saldo wpisów odrzuconej wychodzi zero) i usunięcie
+    jej wiersza rejestru VAT. Odrzucona online nie ma ujęcia, więc nic się nie dzieje.
+    Idempotentne: kolejne wywołanie nie widzi już salda ani wiersza."""
+    conn.row_factory = sqlite3.Row
+    odrzucona = conn.execute(
+        "SELECT id, numer, nabywca_kod_kraju, nabywca_nip, nabywca_nazwa, potwierdzono_9a "
+        "FROM faktura_sprzedazy WHERE id = (SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?)",
+        (zastepcza_id,),
+    ).fetchone()
+    if odrzucona is None:
+        return
+    numer_zastepczej = conn.execute(
+        "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zastepcza_id,)
+    ).fetchone()[0]
+    wpisy = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id",
+        (odrzucona["id"],),
+    ).fetchall()
+    if wpisy:
+        kol9 = sum((Decimal(str(w["kol9_wartosc_sprzedanych_towarow"])) for w in wpisy), Decimal("0"))
+        kol10 = sum((Decimal(str(w["kol10_pozostale_przychody"])) for w in wpisy), Decimal("0"))
+        if kol9 + kol10 != 0:
+            pierwszy = wpisy[0]
+            try:
+                kpir_model.zaksieguj_przychod(
+                    conn,
+                    rok=int(pierwszy["rok"]),
+                    miesiac=str(pierwszy["miesiac"]),
+                    data_zdarzenia=date.fromisoformat(str(pierwszy["data_zdarzenia"])),
+                    kraj_kontrahenta=odrzucona["nabywca_kod_kraju"],
+                    nip_kontrahenta=odrzucona["nabywca_nip"],
+                    nazwa_kontrahenta=odrzucona["nabywca_nazwa"],
+                    opis=f"Storno {odrzucona['numer']} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
+                    kwota_netto=-kol9,
+                    kol10_pozostale_przychody=-kol10,
+                    nip_pracodawcow=cfg.nip_pracodawcow,
+                    potwierdzono_9a=bool(odrzucona["potwierdzono_9a"]),
+                    zrodlo_id=odrzucona["id"],
+                )
+            except KpirError as zamkniety:
+                if zamkniety.kod != "kpir.miesiac_zamkniety":
+                    raise
+                raise FakturyError(
+                    f"Storno ujęcia {odrzucona['numer']} nie mieści się w zamkniętym miesiącu KPiR. "
+                    "CO ZROBIĆ: uzgodnij z biurem sposób ujęcia, zanim wystawisz zastępczą.",
+                    kod="faktury.w_zamknietym_miesiacu",
+                ) from zamkniety
+    rv_model.wycofaj_sprzedaz(conn, odrzucona["id"])
+
+
 def wystaw_i_zaksieguj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -764,6 +855,8 @@ def wystaw_i_zaksieguj(
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     with operacja(conn, kontekst):
+        if zastepuje_fakture_id is not None:
+            _sprawdz_zastapienie_przed_numerem(conn, zastepuje_fakture_id)
         wynik = faktury_wystaw.wystaw(
             cfg,
             conn,
@@ -832,6 +925,10 @@ def wystaw_i_zaksieguj(
                 "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
                 (None if bez_pdf else str(sciezka_pdf), wynik.faktura_id),
             )
+
+            # Zastępcza za fakturę odrzuconą przez KSeF zdejmuje najpierw jej ujęcie,
+            # żeby ta sama sprzedaż nie weszła do ksiąg dwa razy.
+            _wycofaj_ujecie_odrzuconej(cfg, conn, wynik.faktura_id)
 
             # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1
             # ustawy o PIT wyłącza wpłaty na poczet dostaw wykonanych w następnych
@@ -1395,7 +1492,8 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
     zastąpiła.
 
     Odrzucona faktura nie znika i nie da się jej odhaczyć: nie ma jej w
-    KSeF, nie ma jej w księdze, a jej numer został zużyty. Jedynym
+    KSeF, a jej numer został zużyty. Jeśli była offline, jej ujęcie w KPiR
+    i rejestrze VAT zdejmuje dopiero zastępcza. Jedynym
     domknięciem jest faktura zastępcza — i dopóki jej nie ma, ta lista ma
     o tym przypominać."""
     wiersze = conn.execute(
