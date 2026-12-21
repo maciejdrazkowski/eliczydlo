@@ -4021,7 +4021,7 @@ def podglad_jpk_wygenerowanego(
     """Podgląd i kontrola pliku JPK_V7M wygenerowanego za `okres` — z SAMEGO
     PLIKU, nie z bazy: widać, co naprawdę pójdzie do urzędu, łącznie z
     rozbieżnościami pól P_ wobec ewidencji."""
-    return uslugi_jpk.podglad_v7m_wygenerowanego(conn, okres)
+    return uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, okres)
 
 
 def generuj_jpk_kr_pd(
@@ -4221,7 +4221,7 @@ def podglad_jpk_v7k_wygenerowanego(
 ) -> PodgladJPK:
     """Podgląd JPK_V7K wygenerowanego przez program za `okres` — odpowiednik
     `podglad_jpk_wygenerowanego` wyżej, ścieżka z `jpk_v7k_deklaracja`."""
-    return uslugi_jpk.podglad_v7k_wygenerowanego(conn, okres)
+    return uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn, okres)
 
 
 def podglad_upo_wysylki(

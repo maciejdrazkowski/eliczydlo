@@ -1014,7 +1014,7 @@ def podglad_v7m_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladJ
     return jpk_podglad.przejrz_jpk(bajty, nazwa_pliku=nazwa_pliku)
 
 
-def podglad_v7m_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
+def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
     """Podgląd pliku wygenerowanego za `okres`: ścieżka pochodzi z wiersza
     `jpk_v7m_deklaracja`, nie od wołającego."""
     conn.row_factory = sqlite3.Row
@@ -1028,11 +1028,8 @@ def podglad_v7m_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podg
             kod="jpk.brak_wygenerowanego",
         )
     podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
-    if okres not in uslugi_rachunek_vat.okresy_ze_zwrotem_na_rachunek_vat(conn):
-        return podglad
-    # Przy zwrocie na rachunek VAT od progu 95 % z art. 108c ust. 2 zależy wyłączenie z art. 56b OP
-    # za ten okres, więc wynik idzie do podglądu razem z plikiem.
-    udzial = uslugi_rachunek_vat.udzial_mpp_okresu(conn, okres)
+    # Próg 95 % z art. 108c ust. 2 dotyczy każdej deklaracji, nie tylko zwrotu, więc udział idzie do podglądu zawsze.
+    udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
     return replace(podglad, udzial_108c=uslugi_rachunek_vat.opis_udzialu_108c(udzial))
 
 
@@ -1049,13 +1046,13 @@ def podglad_v7k_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladJ
     return jpk_podglad.przejrz_jpk(bajty, nazwa_pliku=nazwa_pliku)
 
 
-def podglad_v7k_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
+def podglad_v7k_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
     """Podgląd JPK_V7K wygenerowanego przez program za `okres`: ścieżka idzie
     z wiersza `jpk_v7k_deklaracja`, nie od wołającego (odpowiednik
     `podglad_v7m_wygenerowanego`)."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
-        "SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
+        "SELECT sciezka_xml, z_deklaracja FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
     ).fetchone()
     if wiersz is None:
         raise VatJpkError(
@@ -1063,7 +1060,12 @@ def podglad_v7k_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podg
             f"(„Generuj JPK_V7K” na ekranie VAT i JPK albo `jpk v7k --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
-    return podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
+    podglad = podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
+    if not wiersz["z_deklaracja"]:
+        # Plik za miesiąc 1 albo 2 kwartału nie niesie deklaracji, więc progu za ten okres nie pokazujemy.
+        return podglad
+    udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
+    return replace(podglad, udzial_108c=uslugi_rachunek_vat.opis_udzialu_108c(udzial))
 
 
 def podglad_upo_z_pliku(sciezka: Path) -> jpk_podglad.PodgladUPO:

@@ -286,6 +286,22 @@ class DaneOkresuJPK:
         )
 
     @property
+    def vat_naliczony_zaplacony_mpp_najwyzej(self) -> Decimal:
+        """Największy możliwy licznik udziału z art. 108c ust. 2: faktura z zapłatą bez oznaczenia MPP
+        liczy się całym K_41 i K_43, bo ta zapłata mogła być w MPP. Dolna granica to
+        `vat_naliczony_zaplacony_mpp`; różnica między nimi to VAT z zapłat bez znacznika."""
+        zaplaty = {z.faktura_zakupu_id: z for z in self.zaplacone_mpp}
+        bez = set(self.zakupy_bez_znacznika_mpp)
+        suma = _ZERO
+        for w in self.zakup:
+            vat = w.kwoty.get("k_41", _ZERO) + w.kwoty.get("k_43", _ZERO)
+            if w.faktura_zakupu_id in bez:
+                suma += vat
+            elif w.faktura_zakupu_id in zaplaty:
+                suma += zaplaty[w.faktura_zakupu_id].czesc_vat(vat)
+        return suma
+
+    @property
     def faktury_mpp_nierozstrzygniete(self) -> tuple[int, ...]:
         """Faktury zakupu okresu z zapłatą bez oznaczenia MPP. Ich udziału nie da się orzec."""
         bez = set(self.zakupy_bez_znacznika_mpp)

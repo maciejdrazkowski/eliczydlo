@@ -24,6 +24,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.rejestr_vat.nabycie import okres_kwartalny, termin_deklaracji
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -396,8 +397,10 @@ class UdzialMpp:
     okres: str
     #: Podatek naliczony z deklaracji (P_48) okresu.
     naliczony: Decimal
-    #: Część podatku naliczonego z faktur zapłaconych w MPP (K_41 i K_43 tych faktur).
+    #: Część podatku naliczonego z faktur zapłaconych w MPP (K_41 i K_43 tych faktur), zapłaty już oznaczone.
     z_mpp: Decimal
+    #: Największy możliwy licznik: zapłaty bez oznaczenia MPP liczone jak MPP. Równy `z_mpp`, gdy ich nie ma.
+    z_mpp_najwyzej: Decimal
     #: Udział w procentach, `None` gdy okres nie ma podatku naliczonego.
     procent: Decimal | None
     #: Czy spełniony próg z art. 108c ust. 2; `None` bez naliczonego albo dopóki są faktury bez znacznika MPP.
@@ -405,37 +408,63 @@ class UdzialMpp:
     #: Faktury zakupu okresu, których zapłata w banku nie ma oznaczenia MPP (`zaplata_mpp IS NULL`).
     nierozstrzygniete: tuple[int, ...] = ()
 
+    @property
+    def procent_najwyzej(self) -> Decimal | None:
+        """Udział przy najwyższym liczniku (wszystkie zapłaty bez znacznika jako MPP). `None` bez naliczonego."""
+        return podatki_rachunek_vat.udzial_mpp_procent(self.naliczony, self.z_mpp_najwyzej)
 
-def udzial_mpp_okresu(conn: sqlite3.Connection, okres: str) -> UdzialMpp | None:
-    """Udział zapłat MPP w podatku naliczonym okresu (art. 108c ust. 2 ustawy o VAT). Liczy z tych samych
-    danych co JPK (`jpk.dane.zbierz`). `None`, gdy okres nie ma danych, z których JPK da się zbudować."""
+
+def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> UdzialMpp | None:
+    """Udział zapłat MPP w podatku naliczonym (art. 108c ust. 2 ustawy o VAT). Próg dotyczy każdej
+    deklaracji, nie tylko zwrotu: okres miesięczny liczy się z JPK_V7M, kwartalny z JPK_V7K za ostatni miesiąc
+    kwartału. Licznik idzie z tych samych danych i korekt co generator. Mianownik to P_48 złożonej deklaracji,
+    a przed złożeniem liczy się z danych tej deklaracji. `None`, gdy okres nie ma danych do JPK."""
+    kwartalny = okres_kwartalny(conn, okres)
+    klucz = _ostatni_miesiac_kwartalu(okres) if kwartalny else okres
     try:
-        dane = jpk_dane.zbierz(conn, okres, zwrot_termin="vat-25")
+        if kwartalny:
+            dane = jpk_dane.zbierz_kwartal(
+                conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz)
+            ).kwartal_dane
+        else:
+            dane = jpk_dane.zbierz(conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz))
     except NieprawidloweDaneError:
         return None
-    naliczony = dane.p_48_podatek_naliczony
+    naliczony = _naliczony_deklaracji(conn, klucz, kwartalny, dane.p_48_podatek_naliczony)
     z_mpp = dane.vat_naliczony_zaplacony_mpp
+    z_mpp_najwyzej = dane.vat_naliczony_zaplacony_mpp_najwyzej
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     return UdzialMpp(
         okres=okres,
         naliczony=naliczony,
         z_mpp=z_mpp,
+        z_mpp_najwyzej=z_mpp_najwyzej,
         procent=podatki_rachunek_vat.udzial_mpp_procent(naliczony, z_mpp),
-        spelniony=(
-            None
-            if dane.faktury_mpp_nierozstrzygniete
-            else podatki_rachunek_vat.spelnia_prog_udzialu_mpp(naliczony, z_mpp, date(rok, miesiac, 1))
+        spelniony=podatki_rachunek_vat.ocen_prog_udzialu_mpp(
+            naliczony, z_mpp, z_mpp_najwyzej, date(rok, miesiac, 1)
         ),
         nierozstrzygniete=dane.faktury_mpp_nierozstrzygniete,
     )
 
 
-def okresy_ze_zwrotem_na_rachunek_vat(conn: sqlite3.Connection) -> tuple[str, ...]:
-    """Okresy, w których deklaracja wybrała zwrot nadwyżki na rachunek VAT (`vat-25`, P_55)."""
-    wiersze = conn.execute(
-        "SELECT okres FROM jpk_v7m_deklaracja WHERE zwrot_termin = 'vat-25' ORDER BY okres"
-    ).fetchall()
-    return tuple(w[0] for w in wiersze)
+def _ostatni_miesiac_kwartalu(okres: str) -> str:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return f"{rok:04d}-{3 * ((miesiac - 1) // 3 + 1):02d}"
+
+
+def _naliczony_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool, z_danych: Decimal) -> Decimal:
+    """P_48 złożonej deklaracji za `klucz`. Bez wiersza deklaracji (jeszcze nie powstała) to podatek z danych."""
+    if kwartalny:
+        wiersz = conn.execute(
+            "SELECT p_48_podatek_naliczony FROM jpk_v7k_deklaracja WHERE okres = ? AND z_deklaracja = 1", (klucz,)
+        ).fetchone()
+    else:
+        wiersz = conn.execute(
+            "SELECT p_48_podatek_naliczony FROM jpk_v7m_deklaracja WHERE okres = ?", (klucz,)
+        ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return z_danych
+    return Decimal(wiersz[0])
 
 
 def procent_tekst(procent: Decimal) -> str:
@@ -444,21 +473,24 @@ def procent_tekst(procent: Decimal) -> str:
 
 
 def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
-    """Zdanie do podglądu JPK_V7M przy zwrocie na rachunek VAT (art. 108c ust. 2): udział zapłat MPP w podatku
-    naliczonym i wynik progu 95 %. Liczby z tej samej usługi co skrzynka, więc okno, strona i CLI pokazują to samo."""
-    prefiks = "Zwrot na rachunek VAT (art. 108c ust. 2)"
+    """Zdanie do podglądu każdej deklaracji (V7M i V7K) o progu z art. 108c ust. 2: udział zapłat MPP w podatku
+    naliczonym i wynik progu 95 %. Próg nie zależy od zwrotu na rachunek VAT. Liczby z tej samej usługi co skrzynka, więc okno, strona i CLI pokazują to samo."""
+    prefiks = "Udział zapłat MPP (art. 108c ust. 2 ustawy o VAT)"
     if udzial is None:
         return f"{prefiks}: z danych okresu nie da się policzyć udziału zapłat MPP."
     if udzial.procent is None:
         return f"{prefiks}: okres bez podatku naliczonego, próg 95 % nie ma zastosowania."
     procent = procent_tekst(udzial.procent)
     naliczony = formatuj_kwote(udzial.naliczony)
-    if udzial.spelniony is None:
-        wynik = (
-            f"nie da się orzec o progu 95 %, bo {len(udzial.nierozstrzygniete)} faktur zakupu ma zapłatę bez "
-            "oznaczenia MPP w banku; oznacz zapłaty w banku, zanim uznasz wyłączenie z art. 56b za pewne"
+    gorna = udzial.procent_najwyzej
+    if udzial.spelniony is None and gorna is not None:
+        # Zapłaty bez oznaczenia mogłyby wejść w MPP, więc wynik to przedział: program nie zgaduje.
+        return (
+            f"{prefiks}: zapłaty MPP to od {procent} % do {procent_tekst(gorna)} % podatku naliczonego "
+            f"({naliczony} zł). Nie da się orzec o progu 95 %, bo {len(udzial.nierozstrzygniete)} faktur zakupu "
+            "ma zapłatę bez oznaczenia MPP w banku; oznacz zapłaty w banku, zanim uznasz wyłączenie z art. 56b za pewne."
         )
-    elif udzial.spelniony is True:
+    if udzial.spelniony is True:
         wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"
     else:
         wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"

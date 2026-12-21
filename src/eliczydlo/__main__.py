@@ -4769,7 +4769,7 @@ def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
         if args.plik:
             wynik = uslugi_jpk.podglad_v7m_z_pliku(Path(args.plik))
         elif args.okres:
-            wynik = uslugi_jpk.podglad_v7m_wygenerowanego(conn, args.okres)
+            wynik = uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, args.okres)
         else:
             print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
             return 1

@@ -47,16 +47,25 @@ def obnizenie(zobowiazanie: Decimal, stopa_procent: Decimal, dni: int, na_dzien:
     return surowe.quantize(_JEDEN_ZLOTY, rounding=ROUND_HALF_UP)
 
 
-def spelnia_prog_udzialu_mpp(naliczony: Decimal, z_mpp: Decimal, na_dzien: date) -> bool | None:
+def ocen_prog_udzialu_mpp(
+    naliczony: Decimal, z_mpp: Decimal, z_mpp_najwyzej: Decimal, na_dzien: date
+) -> bool | None:
     """Czy co najmniej 95 % podatku naliczonego pochodzi z faktur zapłaconych w MPP (art. 108c ust. 2).
 
-    `naliczony` to podatek naliczony z deklaracji, `z_mpp` to jego część z faktur zapłaconych w MPP.
-    Zero naliczonego daje `None`: udziału nie ma czego liczyć, więc program o warunku nie orzeka.
+    `naliczony` to podatek naliczony z deklaracji. `z_mpp` to część z zapłat już oznaczonych jako MPP
+    (dolna granica licznika), `z_mpp_najwyzej` to licznik, gdyby każda zapłata bez oznaczenia była MPP.
+    Wynik `True`, gdy już dolna granica sięga progu; `False`, gdy nawet górna nie sięga; `None`, gdy
+    wynik zależy od zapłat bez oznaczenia (wtedy program nie orzeka, nie zgaduje).
+    Zero naliczonego daje `None`: udziału nie ma czego liczyć.
     Porównanie idzie bez dzielenia, żeby próg nie zależał od zaokrąglenia procentu."""
     if naliczony == 0:
         return None
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_RACHUNEK_PROG_UDZIALU_MPP, na_dzien)
-    return z_mpp >= naliczony * prog
+    if z_mpp >= naliczony * prog:
+        return True
+    if z_mpp_najwyzej < naliczony * prog:
+        return False
+    return None
 
 
 def udzial_mpp_procent(naliczony: Decimal, z_mpp: Decimal) -> Decimal | None:

@@ -2546,11 +2546,20 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
 # --- źródło 9: rachunek VAT (art. 108b i 108c ustawy o VAT) ---------------
 
 
-def _pozycje_rachunku_vat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+def _okresy_vat_z_zaleglascia(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[str, ...]:
+    """Okresy, za które wpłata VAT jest po terminie i niezapłacona (zaległość `wpłata` z `uslugi.zaleglosci`).
+    Próg z art. 108c ust. 2 wpływa na zaległość, więc pozycja nie powstaje za okres bez niej."""
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    return tuple(
+        sorted({z.okres for z in wynik.pozycje if z.czego_brak == "wpłata" and z.obowiazek.startswith("VAT")})
+    )
+
+
+def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Wniosek o przekazanie środków z rachunku VAT bez postanowienia po terminie z art. 108b ust. 3
-    (60 dni od złożenia, pozycja od dnia terminu), oraz zwrot nadwyżki na rachunek VAT, w którym
-    udział zapłat MPP nie sięga 95 % podatku naliczonego (art. 108c ust. 2). Ten drugi warunek nie
-    blokuje zwrotu; mówi tylko, czy za ten okres działa wyłączenie art. 56b Ordynacji podatkowej."""
+    (60 dni od złożenia, pozycja od dnia terminu), oraz okres z zaległym VAT, w którym udział zapłat MPP
+    nie sięga 95 % podatku naliczonego (art. 108c ust. 2). Próg nie zależy od zwrotu na rachunek VAT, a pozycja
+    powstaje tylko za okres z zaległością. Próg mówi, czy za ten okres działa wyłączenie art. 56b OP."""
     pozycje: list[PozycjaSkrzynki] = []
     for wniosek in uslugi_rachunek_vat.otwarte_wnioski(conn, dzisiaj):
         pozycje.append(
@@ -2577,21 +2586,21 @@ def _pozycje_rachunku_vat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozy
                 ),
             )
         )
-    for okres in uslugi_rachunek_vat.okresy_ze_zwrotem_na_rachunek_vat(conn):
+    for okres in _okresy_vat_z_zaleglascia(cfg, conn, dzisiaj):
         if int(okres[:4]) < dzisiaj.year - 1:
             continue
-        udzial = uslugi_rachunek_vat.udzial_mpp_okresu(conn, okres)
+        udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
         if udzial is None or udzial.procent is None or udzial.spelniony is not False:
             continue
         pozycje.append(
             PozycjaSkrzynki(
-                identyfikator=f"rachunek-vat-zwrot-108c:{okres}",
+                identyfikator=f"rachunek-vat-108c:{okres}",
                 kategoria="Do decyzji",
                 waga="Średni",
-                tytul=f"Zwrot na rachunek VAT za {okres}: udział MPP poniżej 95 %",
+                tytul=f"VAT za {okres}: udział zapłat MPP poniżej 95 %",
                 zdanie=(
                     f"Zapłaty MPP to {uslugi_rachunek_vat.procent_tekst(udzial.procent)} % podatku naliczonego za {okres} (próg 95 %, art. 108c "
-                    "ust. 2 ustawy o VAT). Bez progu zaległość z tego okresu nie korzysta z wyłączenia "
+                    "ust. 2 ustawy o VAT). Zaległość VAT z tego okresu nie korzysta z wyłączenia "
                     "art. 56b Ordynacji podatkowej."
                 ),
                 termin=None,
@@ -4772,7 +4781,7 @@ def skrzynka_pracy(
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
-        ("Rachunek VAT", lambda: _pozycje_rachunku_vat(conn, dzisiaj)),
+        ("Rachunek VAT", lambda: _pozycje_rachunku_vat(cfg, conn, dzisiaj)),
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
