@@ -1216,6 +1216,15 @@ def test_platnik_powyzej_20_zasilek_v02_v05_i_ix02_w_dra(tmp_path, conn, konteks
         (umowy[0],),
     ).fetchone() == ("345.16",)
 
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p1") == "345.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.35"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "345.51"
+    assert wynik.zasilki_do_potracenia == Decimal("345.51")
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("43708.50")
+
 
 def test_zasilek_chorobowy_za_caly_grudzien_zapisuje_31_dni(tmp_path, conn, kontekst):
     # Ręcznie. Grudzień 2026 ma 31 dni, a zasiłek chorobowy liczy się za każdy dzień niezdolności,
@@ -1238,15 +1247,6 @@ def test_zasilek_chorobowy_za_caly_grudzien_zapisuje_31_dni(tmp_path, conn, kont
         ),
     )
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "3566.65")
-
-    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
-
-    xml = etree.fromstring(wynik.xml)
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p1") == "345.16"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.35"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "345.51"
-    assert wynik.zasilki_do_potracenia == Decimal("345.51")
-    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("43708.50")
 
 
 def test_v02_przelacznik_nie_pobiera_daje_zero_i_v05_bez_wynagrodzenia(tmp_path, conn, kontekst):
