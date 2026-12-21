@@ -110,16 +110,21 @@ def test_data_zakonczenia_przed_rozpoczeciem_to_odmowa_konfiguracji(tmp_path):
     assert blad.value.kod == "konfiguracja.data_zakonczenia"
 
 
-def test_spis_likwidacyjny_bez_stawki_vat_jest_odmowa(conn: sqlite3.Connection):
+def test_skladnik_spisu_vat_bez_stawki_jest_odmowa_a_skladnik_remanentu_bez_vat_przechodzi(conn: sqlite3.Connection):
+    """Stawki VAT wymaga tylko składnik spisu VAT (zbiór spis_vat albo oba). Towar tylko z remanentu
+    (bez odliczonego VAT) nie ma podatku należnego, więc jego brak stawki nie jest błędem."""
+    with pytest.raises(ValueError, match="musi mieć stawkę VAT"):
+        kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "oba")
+
     _zapisz_poczatkowy(conn)
     _zamknij_miesiace_do_zakonczenia(conn)
-
-    with pytest.raises(ValueError, match="wymaga stawki VAT"):
-        _spis_likwidacyjny(
-            conn,
-            [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "remanent")],
-            Decimal("4000"),
-        )
+    _spis_likwidacyjny(
+        conn,
+        [kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("4000"), "remanent")],
+        Decimal("4000"),
+    )
+    wartosc = conn.execute("SELECT wartosc FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()[0]
+    assert Decimal(wartosc) == Decimal("4000")
 
 
 def test_spis_na_31_12_nie_niesie_stawki_vat(conn: sqlite3.Connection):
