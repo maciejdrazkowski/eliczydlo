@@ -251,6 +251,18 @@ def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(con
     assert not [p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}"]
 
 
+def test_rachunek_w_walucie_obcej_nie_spelnia_art_108e(conn):
+    # Art. 108e: rachunek rozliczeniowy prowadzony w walucie polskiej. Rachunek w EUR go nie zastępuje.
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, 'EUR', 'recznie', 1, 0)",
+        (RACHUNEK_ROZLICZENIOWY,),
+    )
+    conn.commit()
+    assert ur.brak_wlasnego_rachunku(conn) is True
+
+
 # --- art. 108c ust. 2: wynik progu 95 % przy zwrocie na rachunek VAT ------------------------
 
 

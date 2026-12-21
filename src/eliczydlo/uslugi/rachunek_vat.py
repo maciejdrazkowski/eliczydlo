@@ -382,9 +382,10 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
 
 def brak_wlasnego_rachunku(conn: sqlite3.Connection) -> bool:
     """Czy podmiot nie ma aktywnego rachunku własnego w kartotece (migracja 0026). Rachunek
-    rozliczeniowy z art. 108e to rachunek bankowy prowadzony w związku z działalnością, a ten program
-    zna wyłącznie z kartoteki rachunków; konfiguracja nie ma osobnego pola na ten cel."""
+    rozliczeniowy z art. 108e to rachunek bankowy prowadzony w związku z działalnością, w złotych
+    (art. 108e: „prowadzone w walucie polskiej”), a ten program zna wyłącznie z kartoteki rachunków;
+    konfiguracja nie ma osobnego pola na ten cel."""
     wiersz = conn.execute(
-        "SELECT 1 FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 LIMIT 1"
+        "SELECT 1 FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND waluta = 'PLN' LIMIT 1"
     ).fetchone()
     return wiersz is None
