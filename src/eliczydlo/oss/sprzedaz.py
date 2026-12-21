@@ -285,12 +285,22 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
 def _wiersze_z_bazy(
     pozycje: list[tuple[str, str, str, str]], kurs_ebc: Decimal | None
 ) -> tuple[WierszDeklaracji, ...]:
-    """Pozycje (waluta, kraj, stawka, netto) zgrupowane per państwo i stawka; netto i VAT w euro,
-    zaokrąglone raz na grupę (art. 130c ust. 4 pkt 2 i art. 138g ust. 4 ustawy o VAT)."""
+    """VIU-DO: pozycje (waluta, kraj, stawka, netto) przeliczone jednym kursem EBC z końca kwartału."""
+    return _wiersze_w_euro(
+        [(waluta, kraj, stawka, netto, kurs_ebc) for waluta, kraj, stawka, netto in pozycje]
+    )
+
+
+def _wiersze_w_euro(
+    pozycje: list[tuple[str, str, str, str, Decimal | None]],
+) -> tuple[WierszDeklaracji, ...]:
+    """Pozycje (waluta, kraj, stawka, netto, kurs) zgrupowane per państwo i stawka; netto i VAT w euro,
+    zaokrąglone raz na grupę (art. 130c ust. 4 pkt 2 i art. 138g ust. 4 ustawy o VAT). Kurs liczy się
+    tylko dla złotych; w euro jest pomijany."""
     grupy: dict[tuple[str, Decimal], list[Decimal]] = {}
-    for waluta, kraj, stawka_txt, netto_txt in pozycje:
+    for waluta, kraj, stawka_txt, netto_txt, kurs in pozycje:
         stawka = Decimal(stawka_txt)
-        netto_eur = w_euro(Decimal(netto_txt), waluta, kurs_ebc)
+        netto_eur = w_euro(Decimal(netto_txt), waluta, kurs)
         grupa = grupy.setdefault((kraj, stawka), [Decimal("0"), Decimal("0")])
         grupa[0] += netto_eur
         grupa[1] += netto_eur * stawka / Decimal("100")
@@ -314,7 +324,7 @@ class DeklaracjaIoss:
     rok: int
     miesiac: int
     koniec: date
-    kurs_ebc_pln: Decimal | None
+    kurs_pln: Decimal | None
     wiersze: tuple[WierszDeklaracji, ...]
     vat_ogolem: Decimal
 
@@ -329,6 +339,80 @@ class WpisEwidencjiIoss:
     stawka_panstwa: str
     netto: Decimal
     waluta: str
+
+
+@dataclass(frozen=True)
+class ZestawienieIoss:
+    """Wpis zestawienia miesięcznego IOSS: sprzedaż z miesiąca w jednym państwie i stawce. Netto w walucie
+    wpisu; kurs złotego do euro tylko dla PLN."""
+
+    id: int
+    rok: int
+    miesiac: int
+    kraj: str
+    stawka_panstwa: Decimal
+    netto: Decimal
+    waluta: str
+    kurs_pln: Decimal | None
+
+
+_KOLUMNY_ZESTAWIENIA = "id, rok, miesiac, kraj, stawka_panstwa, netto, waluta, kurs_pln"
+
+
+def _zestawienie_z_wiersza(
+    wiersz: tuple[int, int, int, str, str, str, str, str | None],
+) -> ZestawienieIoss:
+    id_wpisu, rok, miesiac, kraj, stawka, netto, waluta, kurs = wiersz
+    return ZestawienieIoss(
+        id=id_wpisu,
+        rok=rok,
+        miesiac=miesiac,
+        kraj=kraj,
+        stawka_panstwa=Decimal(stawka),
+        netto=Decimal(netto),
+        waluta=waluta,
+        kurs_pln=None if kurs is None else Decimal(kurs),
+    )
+
+
+def zestawienia_ioss(conn: sqlite3.Connection, rok: int, miesiac: int | None = None) -> tuple[ZestawienieIoss, ...]:
+    """Wpisy zestawienia za rok albo za jeden miesiąc, w kolejności wprowadzenia."""
+    zapytanie = f"SELECT {_KOLUMNY_ZESTAWIENIA} FROM ioss_zestawienie WHERE rok = ?"
+    parametry: list[object] = [rok]
+    if miesiac is not None:
+        zapytanie += " AND miesiac = ?"
+        parametry.append(miesiac)
+    zapytanie += " ORDER BY miesiac, id"
+    return tuple(_zestawienie_z_wiersza(w) for w in conn.execute(zapytanie, parametry).fetchall())
+
+
+def wpis_zestawienia_ioss(conn: sqlite3.Connection, id_wpisu: int) -> ZestawienieIoss | None:
+    wiersz = conn.execute(
+        f"SELECT {_KOLUMNY_ZESTAWIENIA} FROM ioss_zestawienie WHERE id = ?", (id_wpisu,)
+    ).fetchone()
+    return None if wiersz is None else _zestawienie_z_wiersza(wiersz)
+
+
+def brak_sprzedazy_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> date | None:
+    """Dzień, w którym użytkownik potwierdził, że w miesiącu nie było sprzedaży IOSS; `None`, gdy nie potwierdzono."""
+    wiersz = conn.execute(
+        "SELECT potwierdzono FROM ioss_brak_sprzedazy WHERE rok = ? AND miesiac = ?", (rok, miesiac)
+    ).fetchone()
+    return None if wiersz is None else date.fromisoformat(wiersz[0])
+
+
+def sprzedaz_ioss_na_fakturach(conn: sqlite3.Connection, rok: int, miesiac: int) -> bool:
+    """Czy w miesiącu jest choć jedna faktura IOSS (ta sama reguła co w `deklaracja_ioss`)."""
+    koniec = koniec_miesiaca(rok, miesiac)
+    znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
+    wiersz = conn.execute(
+        "SELECT 1 FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        "WHERE p.oss_rodzaj = ? AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
+        f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ? LIMIT 1",
+        [RODZAJ_IOSS, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE, date(rok, miesiac, 1).isoformat(), koniec.isoformat()],
+    ).fetchone()
+    return wiersz is not None
 
 
 def zgloszenie_ioss(conn: sqlite3.Connection) -> ZgloszenieIoss | None:
@@ -453,13 +537,15 @@ def _sprawdz_ioss(
 
 
 def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> DeklaracjaIoss:
-    """Deklaracja IOSS za miesiąc: per państwo konsumpcji i stawka, netto i VAT w euro (art. 138g ust. 4).
-    Sprzedaż IOSS to pozycje z kodem `np I` i wpisaną stawką państwa. Kurs EBC z ostatniego dnia
-    miesiąca, a gdy go nie publikowano, z dnia następnego (art. 138g ust. 7)."""
+    """Deklaracja IOSS za miesiąc (art. 138g ust. 1-4): per państwo konsumpcji i stawka, netto i VAT
+    w euro. Liczy się sprzedaż z faktur IOSS (kod `np I` i wpisana stawka państwa) i zestawienie
+    miesięczne. Miesiąc bez wpisów i bez potwierdzenia braku sprzedaży to odmowa: brak wpisów nie jest
+    dowodem zera. Kurs złotego do euro jest jeden za miesiąc (art. 138g ust. 7), z ostatniego dnia
+    miesiąca albo z dnia następnego, gdy wtedy nie publikowano."""
     koniec = koniec_miesiaca(rok, miesiac)
     poczatek = date(rok, miesiac, 1)
     znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
-    wiersze_bazy = conn.execute(
+    faktury = conn.execute(
         "SELECT f.waluta, f.nabywca_kod_kraju, p.oss_stawka_panstwa, p.wartosc_netto "
         "FROM pozycja_faktury_sprzedazy AS p "
         "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
@@ -468,21 +554,64 @@ def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> Deklara
         [RODZAJ_IOSS, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
          poczatek.isoformat(), koniec.isoformat()],
     ).fetchall()
-    kurs_ebc = None
-    if any(waluta == "PLN" for waluta, *_ in wiersze_bazy):
-        kurs_ebc = kurs_ebc_na_koniec(conn, koniec)
-    wiersze = _wiersze_z_bazy(
-        [(waluta, kraj, stawka_txt, netto_txt) for waluta, kraj, stawka_txt, netto_txt in wiersze_bazy],
-        kurs_ebc,
+    zestawienie = zestawienia_ioss(conn, rok, miesiac)
+    if not faktury and not zestawienie and brak_sprzedazy_ioss(conn, rok, miesiac) is None:
+        raise OssError(
+            f"Brak wpisów IOSS za {miesiac:02d}.{rok}: wpisz sprzedaż zestawieniem "
+            "(`oss ioss-zestawienie-dodaj`), a gdy sprzedaży nie było, potwierdź to "
+            "(`oss ioss-brak-sprzedazy`). Program nie składa deklaracji zerowej bez jednego z nich.",
+            kod="ioss.brak_zestawienia",
+        )
+    kurs_faktur = (
+        kurs_ebc_na_koniec(conn, koniec) if any(waluta == "PLN" for waluta, *_ in faktury) else None
     )
+    pozycje: list[tuple[str, str, str, str, Decimal | None]] = [
+        (waluta, kraj, stawka, netto, kurs_faktur) for waluta, kraj, stawka, netto in faktury
+    ]
+    pozycje += [
+        (wpis.waluta, wpis.kraj, str(wpis.stawka_panstwa), str(wpis.netto), wpis.kurs_pln)
+        for wpis in zestawienie
+    ]
+    kurs = _kurs_miesiaca(conn, koniec, pozycje)
+    wiersze = _wiersze_w_euro(pozycje)
     return DeklaracjaIoss(
         rok=rok,
         miesiac=miesiac,
         koniec=koniec,
-        kurs_ebc_pln=kurs_ebc,
+        kurs_pln=kurs,
         wiersze=wiersze,
         vat_ogolem=sum((w.vat_eur for w in wiersze), Decimal("0")),
     )
+
+
+def _kurs_miesiaca(
+    conn: sqlite3.Connection,
+    koniec: date,
+    pozycje: list[tuple[str, str, str, str, Decimal | None]],
+) -> Decimal | None:
+    """Jeden kurs złotego do euro za miesiąc. Różne kursy w jednej deklaracji to odmowa, a kurs z wpisów
+    musi zgadzać się z kursem EBC, jeśli program go ma (art. 138g ust. 7 ustawy o VAT)."""
+    kursy = {kurs for waluta, _kraj, _stawka, _netto, kurs in pozycje if waluta == "PLN" and kurs is not None}
+    if len(kursy) > 1:
+        raise OssError(
+            f"Wpisy IOSS za {koniec.month:02d}.{koniec.year} mają różne kursy złotego: "
+            f"{', '.join(sorted(str(k) for k in kursy))}. Kurs do deklaracji jest jeden, z ostatniego dnia "
+            "miesiąca (art. 138g ust. 7): popraw wpisy.",
+            kod="ioss.kurs_niespojny",
+        )
+    if not kursy:
+        return None
+    (kurs,) = kursy
+    ebc = _kurs_ebc_z_dnia(conn, koniec)
+    if ebc is None:
+        ebc = _kurs_ebc_z_dnia(conn, koniec + timedelta(days=1))
+    if ebc is not None and ebc != kurs:
+        raise OssError(
+            f"Kurs {kurs} zł za euro we wpisach IOSS nie zgadza się z kursem EBC {ebc} zapisanym "
+            f"w programie dla {koniec.isoformat()} (lub dnia następnego). Popraw wpis albo tabelę kursów.",
+            kod="ioss.kurs_nie_zgadza_sie_z_ebc",
+        )
+    return kurs
 
 
 def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[WpisEwidencjiIoss, ...]:

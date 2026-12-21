@@ -7780,6 +7780,45 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss ioss-zloz {args.rok}-{args.miesiac:02d}"),
             )
             print(f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={id_wpisu}.")
+        elif args.oss_polecenie == "ioss-zestawienie-dodaj":
+            id_wpisu = polecenia.zapisz_zestawienie_ioss(
+                cfg,
+                conn,
+                rok=args.rok,
+                miesiac=args.miesiac,
+                kraj=args.kraj,
+                stawka_panstwa=args.stawka,
+                netto=args.netto,
+                waluta=args.waluta,
+                kurs_pln=args.kurs,
+                kontekst=_kontekst(cfg, f"oss ioss-zestawienie-dodaj {args.rok}-{args.miesiac:02d}"),
+            )
+            print(f"Zestawienie IOSS: wpis nr {id_wpisu} za {args.miesiac:02d}.{args.rok} zapisany.")
+        elif args.oss_polecenie == "ioss-zestawienie-lista":
+            print(
+                polecenia.lista_zestawienia_ioss(
+                    cfg,
+                    conn,
+                    rok=args.rok,
+                    miesiac=args.miesiac,
+                    kontekst=_kontekst(cfg, f"oss ioss-zestawienie-lista {args.rok}-{args.miesiac:02d}"),
+                )
+            )
+        elif args.oss_polecenie == "ioss-zestawienie-usun":
+            polecenia.usun_zestawienie_ioss(
+                cfg, conn, id_wpisu=args.id, kontekst=_kontekst(cfg, f"oss ioss-zestawienie-usun {args.id}")
+            )
+            print(f"Zestawienie IOSS: wpis nr {args.id} usunięty.")
+        elif args.oss_polecenie == "ioss-brak-sprzedazy":
+            polecenia.potwierdz_brak_sprzedazy_ioss(
+                cfg,
+                conn,
+                rok=args.rok,
+                miesiac=args.miesiac,
+                potwierdzono=args.potwierdzono,
+                kontekst=_kontekst(cfg, f"oss ioss-brak-sprzedazy {args.rok}-{args.miesiac:02d}"),
+            )
+            print(f"Brak sprzedaży IOSS za {args.miesiac:02d}.{args.rok} potwierdzony {args.potwierdzono}.")
         elif args.oss_polecenie == "ioss-ewidencja":
             print(
                 polecenia.ewidencja_ioss(
@@ -7789,7 +7828,8 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
         else:
             print(
                 "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, deklaracja, zloz, "
-                "ioss-stan, ioss-zgloszenie, ioss-deklaracja, ioss-zloz albo ioss-ewidencja."
+                "ioss-stan, ioss-zgloszenie, ioss-deklaracja, ioss-zloz, ioss-ewidencja, ioss-zestawienie-dodaj, "
+                "ioss-zestawienie-lista, ioss-zestawienie-usun albo ioss-brak-sprzedazy."
             )
             return 2
     except (ValueError, RuntimeError) as e:
@@ -18004,6 +18044,42 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ioss-ewidencja", help="zestawienie transakcji IOSS w roku z numerem faktury (nie ewidencja z art. 138h: brakuje pól)"
     )
     oss_ioss_ewidencja_parser.add_argument("--rok", type=int, required=True)
+    oss_ioss_zestawienie_dodaj_parser = oss_sub.add_parser(
+        "ioss-zestawienie-dodaj",
+        help="sprzedaż IOSS w zestawieniu miesięcznym: państwo, stawka, netto w walucie, kurs (dla PLN)",
+    )
+    oss_ioss_zestawienie_dodaj_parser.add_argument("--rok", type=int, required=True)
+    oss_ioss_zestawienie_dodaj_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
+    oss_ioss_zestawienie_dodaj_parser.add_argument(
+        "--kraj", required=True, metavar="KOD", help="państwo konsumpcji UE inne niż PL, np. DE"
+    )
+    oss_ioss_zestawienie_dodaj_parser.add_argument(
+        "--stawka", required=True, metavar="PROCENT", help="stawka VAT tego państwa, np. 19"
+    )
+    oss_ioss_zestawienie_dodaj_parser.add_argument(
+        "--netto", required=True, metavar="KWOTA", help="netto w walucie wpisu, np. 120,50"
+    )
+    oss_ioss_zestawienie_dodaj_parser.add_argument("--waluta", required=True, choices=["EUR", "PLN"])
+    oss_ioss_zestawienie_dodaj_parser.add_argument(
+        "--kurs", default=None, metavar="ZL_ZA_EURO",
+        help="tylko dla PLN: kurs EBC z ostatniego dnia miesiąca, zł za euro (art. 138g ust. 7 ustawy o VAT)",
+    )
+    oss_ioss_zestawienie_lista_parser = oss_sub.add_parser(
+        "ioss-zestawienie-lista", help="wpisy zestawienia IOSS za miesiąc, z numerami do usunięcia"
+    )
+    oss_ioss_zestawienie_lista_parser.add_argument("--rok", type=int, required=True)
+    oss_ioss_zestawienie_lista_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
+    oss_ioss_zestawienie_usun_parser = oss_sub.add_parser(
+        "ioss-zestawienie-usun", help="usuwa wpis zestawienia IOSS (numer z ioss-zestawienie-lista)"
+    )
+    oss_ioss_zestawienie_usun_parser.add_argument("--id", type=int, required=True)
+    oss_ioss_brak_sprzedazy_parser = oss_sub.add_parser(
+        "ioss-brak-sprzedazy",
+        help="potwierdza, że w miesiącu nie było sprzedaży IOSS (dopiero po jego końcu i bez wpisów)",
+    )
+    oss_ioss_brak_sprzedazy_parser.add_argument("--rok", type=int, required=True)
+    oss_ioss_brak_sprzedazy_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
+    oss_ioss_brak_sprzedazy_parser.add_argument("--potwierdzono", required=True, metavar="RRRR-MM-DD")
 
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",

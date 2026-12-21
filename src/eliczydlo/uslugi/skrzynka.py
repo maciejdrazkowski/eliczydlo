@@ -4002,25 +4002,45 @@ def _pozycje_ioss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
         if uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres=okres):
             continue
         termin = terminarz_model.termin_ioss(rok, miesiac).data
+        brak_wpisow = (
+            not oss_sprzedaz.zestawienia_ioss(conn, rok, miesiac)
+            and not oss_sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac)
+            and oss_sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is None
+        )
+        if brak_wpisow:
+            # Bez wpisu i bez potwierdzenia program nie składa deklaracji zerowej, więc pozycja mówi, czego brakuje.
+            zdanie = (
+                f"Za {miesiac:02d}.{rok} nie ma zestawienia sprzedaży IOSS ani potwierdzenia, że jej nie było. "
+                "Program nie składa deklaracji zerowej bez jednego z nich (art. 138g ust. 1 ustawy o VAT)."
+            )
+            naprawa = (
+                f"sprzedaż: python -m eliczydlo oss ioss-zestawienie-dodaj --rok {rok} --miesiac {miesiac} "
+                "--kraj KOD --stawka S --netto N --waluta EUR; "
+                f"brak sprzedaży: python -m eliczydlo oss ioss-brak-sprzedazy --rok {rok} --miesiac {miesiac} "
+                "--potwierdzono RRRR-MM-DD"
+            )
+        else:
+            zdanie = (
+                f"Deklaracja IOSS za {miesiac:02d}.{rok} nie jest odnotowana jako złożona "
+                "(art. 138g ust. 2 ustawy o VAT)."
+            )
+            naprawa = (
+                f"python -m eliczydlo oss ioss-deklaracja --rok {rok} --miesiac {miesiac}; "
+                f"po złożeniu: python -m eliczydlo oss ioss-zloz --rok {rok} --miesiac {miesiac} "
+                "--zlozono RRRR-MM-DD"
+            )
         pozycje.append(
             PozycjaSkrzynki(
                 identyfikator=f"ioss:{okres}",
                 kategoria="Do zatwierdzenia",
                 waga="Wysoki",
                 tytul=f"IOSS za {miesiac:02d}.{rok} nie złożony",
-                zdanie=(
-                    f"Deklaracja IOSS za {miesiac:02d}.{rok} nie jest odnotowana jako złożona "
-                    "(art. 138g ust. 2 ustawy o VAT)."
-                ),
+                zdanie=zdanie,
                 termin=termin,
                 termin_tekst=_termin_tekst(termin, dzisiaj),
                 zrodlo="OSS",
                 cel_nawigacji="VAT i JPK",
-                naprawa=(
-                    f"python -m eliczydlo oss ioss-deklaracja --rok {rok} --miesiac {miesiac}; "
-                    f"po złożeniu: python -m eliczydlo oss ioss-zloz --rok {rok} --miesiac {miesiac} "
-                    "--zlozono RRRR-MM-DD"
-                ),
+                naprawa=naprawa,
             )
         )
     return tuple(pozycje)

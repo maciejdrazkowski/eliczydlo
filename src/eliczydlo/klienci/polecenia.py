@@ -10118,6 +10118,71 @@ def zloz_ioss(
     )
 
 
+def zapisz_zestawienie_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: int,
+    kraj: str,
+    stawka_panstwa: str,
+    netto: str,
+    waluta: str,
+    kurs_pln: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Wpis zestawienia miesięcznego IOSS. Ta sama funkcja co `oss ioss-zestawienie-dodaj`. Nic nie wysyła."""
+    return uslugi_oss.zapisz_zestawienie_ioss(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        miesiac=miesiac,
+        kraj=kraj,
+        stawka_panstwa=stawka_panstwa,
+        netto=netto,
+        waluta=waluta,
+        kurs_pln=kurs_pln,
+    )
+
+
+def usun_zestawienie_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+) -> None:
+    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`."""
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu)
+
+
+def potwierdz_brak_sprzedazy_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: int,
+    potwierdzono: str,
+    kontekst: Kontekst,
+) -> None:
+    """Potwierdzenie, że w miesiącu nie było sprzedaży IOSS. Ta sama funkcja co `oss ioss-brak-sprzedazy`."""
+    uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        miesiac=miesiac,
+        potwierdzono=_data_oss(potwierdzono, "potwierdzono"),
+    )
+
+
+def lista_zestawienia_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
+) -> str:
+    """Wpisy zestawienia miesięcznego IOSS za miesiąc, z numerami do usunięcia, tekstem. Tylko odczyt."""
+    return uslugi_oss.wydruk_zestawienia_ioss(
+        uslugi_oss.zestawienia_ioss(conn, rok, miesiac),
+        rok,
+        miesiac,
+        uslugi_oss.brak_sprzedazy_ioss(conn, rok, miesiac),
+    )
+
+
 def wydruk_ioss(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
 ) -> str:
@@ -10130,8 +10195,10 @@ def wydruk_ioss(
 def ewidencja_ioss(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
 ) -> str:
-    """Ewidencja transakcji IOSS za rok (art. 138h), tekstem. Tylko odczyt."""
-    return uslugi_oss.wydruk_ewidencji_ioss(uslugi_oss.ewidencja_ioss(conn, rok), rok)
+    """Zestawienie IOSS za rok: faktury i wpisy zestawienia miesięcznego, tekstem. Tylko odczyt."""
+    return uslugi_oss.wydruk_ewidencji_ioss(
+        uslugi_oss.ewidencja_ioss(conn, rok), uslugi_oss.zestawienia_ioss(conn, rok), rok
+    )
 
 
 def stan_ioss(

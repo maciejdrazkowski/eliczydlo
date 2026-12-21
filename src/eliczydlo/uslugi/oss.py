@@ -16,8 +16,9 @@ from decimal import Decimal, InvalidOperation
 from eliczydlo.bledy import NieprawidloweDaneError, OssError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
-from eliczydlo.oss.model import czy_numer_im, zaokr
+from eliczydlo.oss.model import czy_numer_im, koniec_miesiaca, zaokr
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -201,12 +202,13 @@ def wydruk_deklaracji_ioss(dekl: sprzedaz.DeklaracjaIoss, nip: str, termin: date
         f"Termin złożenia: {termin.isoformat()} (koniec miesiąca następującego po miesiącu, "
         "art. 138g ust. 2 ustawy o VAT).",
     ]
-    if dekl.kurs_ebc_pln is not None:
-        linie.append(
-            f"Kurs EBC z {dekl.koniec.isoformat()}: {dekl.kurs_ebc_pln} zł za euro (art. 138g ust. 7)."
-        )
+    if dekl.kurs_pln is not None:
+        linie.append(f"Kurs złotego do euro: {dekl.kurs_pln} zł za euro (art. 138g ust. 7).")
     if not dekl.wiersze:
-        linie.append("Brak sprzedaży w procedurze importu IOSS w tym miesiącu: deklaracja zerowa.")
+        linie.append(
+            "Brak sprzedaży w procedurze importu IOSS w tym miesiącu, potwierdzony przez podatnika: "
+            "deklaracja zerowa."
+        )
     for wiersz in dekl.wiersze:
         linie.append(
             f"  {wiersz.kraj}, stawka {wiersz.stawka}%: netto {wiersz.netto_eur} EUR, "
@@ -234,22 +236,213 @@ def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[sprzedaz.WpisEwi
     return sprzedaz.ewidencja_ioss(conn, rok)
 
 
-def wydruk_ewidencji_ioss(wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...], rok: int) -> str:
-    """Zestawienie IOSS za rok, tekstem: jedna linia na transakcję. To nie jest ewidencja z art. 138h
-    ust. 1 ustawy o VAT: ta wymaga pól z art. 63c ust. 2 rozporządzenia 282/2011, których program nie prowadzi."""
+def wydruk_ewidencji_ioss(
+    wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...],
+    zestawienia: tuple[sprzedaz.ZestawienieIoss, ...],
+    rok: int,
+) -> str:
+    """Zestawienie IOSS za rok, tekstem: jedna linia na fakture i jedna na wpis zestawienia miesięcznego.
+    To nie jest ewidencja z art. 138h ust. 1 ustawy o VAT: ta wymaga pól z art. 63c ust. 2 rozporządzenia
+    282/2011, których program nie prowadzi."""
     linie = [
-        f"Zestawienie IOSS za {rok} (pomocnicze, nie ewidencja z art. 138h; kwoty w walucie faktury, netto)."
+        f"Zestawienie IOSS za {rok} (pomocnicze, nie ewidencja z art. 138h; kwoty w walucie wpisu, netto)."
     ]
-    if not wpisy:
+    if not wpisy and not zestawienia:
         linie.append("Brak transakcji IOSS w tym roku.")
     for wpis in wpisy:
         linie.append(
             f"{wpis.data_sprzedazy.isoformat()} {wpis.numer_faktury} {wpis.kraj}, "
             f"stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}"
         )
+    for wpis in zestawienia:
+        kurs = "" if wpis.kurs_pln is None else f", kurs {wpis.kurs_pln} zł za euro"
+        linie.append(
+            f"zestawienie {wpis.miesiac:02d}.{rok}, {wpis.kraj}, stawka {wpis.stawka_panstwa}%: "
+            f"netto {wpis.netto} {wpis.waluta}{kurs}"
+        )
     linie.append(
         "Do ewidencji z art. 138h brakuje w tym zestawieniu: opisu, ilości towaru i kwoty VAT w walucie, "
         "dat i kwot płatności oraz numeru zamówienia (art. 63c ust. 2 rozporządzenia 282/2011). "
         "Ewidencję prowadzi się poza programem."
     )
+    return "\n".join(linie)
+
+
+def _sprawdz_miesiac(rok: int, miesiac: int) -> None:
+    if not 1 <= miesiac <= 12:
+        raise OssError(f"Miesiąc to 1-12, nie {miesiac}.", kod="ioss.miesiac")
+    if not 2000 <= rok <= 2999:
+        raise OssError(f"Rok to liczba z zakresu 2000-2999, nie {rok}.", kod="ioss.rok")
+
+
+def _dziesietna(napis: str, pole: str) -> Decimal:
+    """Liczba z formularza, z przecinkiem albo kropką. Zły zapis to odmowa z nazwą pola, bez wartości domyślnej."""
+    try:
+        wartosc = Decimal(napis.strip().replace(",", "."))
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(f"{pole}: podaj liczbę, np. 19 albo 120,50.") from blad
+    if not wartosc.is_finite():
+        raise NieprawidloweDaneError(f"{pole}: podaj liczbę skończoną.")
+    return wartosc
+
+
+def _sprawdz_okres_zapisu(conn: sqlite3.Connection, rok: int, miesiac: int) -> None:
+    """Wpis zestawienia i potwierdzenie braku sprzedaży wymagają zgłoszenia IOSS, miesiąca nie przed
+    zgłoszeniem i VIOSS-DO za ten miesiąc niezłożonej."""
+    zgloszenie = sprzedaz.zgloszenie_ioss(conn)
+    if zgloszenie is None:
+        raise OssError(
+            "Brak zgłoszenia IOSS: sprzedaż w procedurze importu nie wchodzi bez numeru IM "
+            "(art. 138e ustawy o VAT). Zgłoś IOSS poleceniem `oss ioss-zgloszenie`.",
+            kod="ioss.brak_zgloszenia",
+        )
+    if koniec_miesiaca(rok, miesiac) < zgloszenie.data_zgloszenia:
+        raise OssError(
+            f"Miesiąc {miesiac:02d}.{rok} kończy się przed zgłoszeniem IOSS od "
+            f"{zgloszenie.data_zgloszenia.isoformat()}: numer IM wtedy nie obowiązywał.",
+            kod="ioss.przed_zgloszeniem",
+        )
+    if uslugi_zlozenia.czy_zlozono(
+        conn, kanal="inny", rodzaj=RODZAJ_ZLOZENIA_IOSS, okres=f"{rok:04d}-{miesiac:02d}"
+    ):
+        raise OssError(
+            f"VIOSS-DO za {miesiac:02d}.{rok} jest już odnotowana jako złożona: zmiana wpisów tego "
+            "miesiąca wymaga korekty poza programem.",
+            kod="ioss.okres_zlozony",
+        )
+
+
+def zapisz_zestawienie_ioss(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    miesiac: int,
+    kraj: str,
+    stawka_panstwa: str,
+    netto: str,
+    waluta: str,
+    kurs_pln: str | None,
+) -> int:
+    """Wpis zestawienia miesięcznego IOSS: państwo konsumpcji, stawka tego państwa, netto w walucie
+    i kurs złotego do euro (tylko dla PLN, art. 138g ust. 7 ustawy o VAT). Zwraca id wpisu. Każde pole
+    jest wymagane albo odrzucane; program nie przyjmuje wartości domyślnych."""
+    _sprawdz_miesiac(rok, miesiac)
+    kraj_nr = kraj.strip().upper()
+    if kraj_nr == "PL" or kraj_nr not in KRAJE_UE:
+        raise OssError("Państwo konsumpcji to państwo UE inne niż Polska, np. DE.", kod="ioss.kraj")
+    stawka = _dziesietna(stawka_panstwa, "stawka_panstwa")
+    if not Decimal("0") < stawka <= Decimal("100"):
+        raise OssError("Stawka państwa to procent większy od zera i nie większy od 100.", kod="ioss.stawka")
+    kwota = _dziesietna(netto, "netto")
+    if kwota <= 0 or kwota != zaokr(kwota):
+        raise OssError(
+            "Netto to kwota większa od zera, z co najwyżej dwoma miejscami po przecinku.",
+            kod="ioss.netto",
+        )
+    waluta_nr = waluta.strip().upper()
+    if waluta_nr not in ("EUR", "PLN"):
+        raise OssError(f"Zestawienie IOSS przyjmuje euro albo złote, nie {waluta_nr!r}.", kod="ioss.waluta")
+    kurs: Decimal | None = None
+    if waluta_nr == "PLN":
+        if not (kurs_pln or "").strip():
+            raise OssError(
+                "Sprzedaż w złotych wymaga kursu złotego do euro (art. 138g ust. 7 ustawy o VAT).",
+                kod="ioss.kurs",
+            )
+        kurs = _dziesietna(kurs_pln or "", "kurs_pln")
+        if kurs <= 0:
+            raise OssError("Kurs złotego do euro to liczba dodatnia.", kod="ioss.kurs")
+    elif (kurs_pln or "").strip():
+        raise OssError(
+            "Przy sprzedaży w euro kursu się nie podaje: kwota jest już w euro.", kod="ioss.kurs_zbedny"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        _sprawdz_okres_zapisu(conn, rok, miesiac)
+        if sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is not None:
+            raise OssError(
+                f"Za {miesiac:02d}.{rok} potwierdzono brak sprzedaży IOSS, więc wpis sprzedaży się z tym nie zgadza.",
+                kod="ioss.potwierdzony_brak",
+            )
+        cursor = conn.execute(
+            "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta, kurs_pln) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (rok, miesiac, kraj_nr, str(stawka), str(kwota), waluta_nr, None if kurs is None else str(kurs)),
+        )
+        id_wpisu = cursor.lastrowid
+        if id_wpisu is None:
+            raise RuntimeError("Baza nie zwróciła numeru wpisu zestawienia IOSS.")
+        return id_wpisu
+
+
+def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int) -> None:
+    """Usuwa wpis zestawienia IOSS. Za miesiąc ze złożonym VIOSS-DO wpisy się nie usuwa."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wpis = sprzedaz.wpis_zestawienia_ioss(conn, id_wpisu)
+        if wpis is None:
+            raise OssError(f"Brak wpisu zestawienia IOSS o numerze {id_wpisu}.", kod="ioss.brak_wpisu")
+        _sprawdz_okres_zapisu(conn, wpis.rok, wpis.miesiac)
+        conn.execute("DELETE FROM ioss_zestawienie WHERE id = ?", (id_wpisu,))
+
+
+def potwierdz_brak_sprzedazy_ioss(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, miesiac: int, potwierdzono: date
+) -> None:
+    """Potwierdza, że w miesiącu nie było sprzedaży IOSS. Dopiero po końcu miesiąca i tylko bez wpisów
+    zestawienia. Tylko wtedy program składa deklarację zerową."""
+    _sprawdz_miesiac(rok, miesiac)
+    koniec = koniec_miesiaca(rok, miesiac)
+    if potwierdzono < koniec:
+        raise OssError(
+            f"Brak sprzedaży można potwierdzić dopiero po końcu miesiąca ({koniec.isoformat()}).",
+            kod="ioss.za_wczesnie",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        _sprawdz_okres_zapisu(conn, rok, miesiac)
+        if sprzedaz.zestawienia_ioss(conn, rok, miesiac) or sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac):
+            raise OssError(
+                f"Za {miesiac:02d}.{rok} są wpisy IOSS (zestawienie albo faktury), więc sprzedaż była. "
+                "Brak sprzedaży nie da się potwierdzić.",
+                kod="ioss.sa_wpisy",
+            )
+        if sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is not None:
+            raise OssError(
+                f"Brak sprzedaży za {miesiac:02d}.{rok} jest już potwierdzony.", kod="ioss.juz_potwierdzony"
+            )
+        conn.execute(
+            "INSERT INTO ioss_brak_sprzedazy (rok, miesiac, potwierdzono) VALUES (?, ?, ?)",
+            (rok, miesiac, potwierdzono.isoformat()),
+        )
+
+
+def zestawienia_ioss(
+    conn: sqlite3.Connection, rok: int, miesiac: int | None = None
+) -> tuple[sprzedaz.ZestawienieIoss, ...]:
+    return sprzedaz.zestawienia_ioss(conn, rok, miesiac)
+
+
+def brak_sprzedazy_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> date | None:
+    return sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac)
+
+
+def wydruk_zestawienia_ioss(
+    wpisy: tuple[sprzedaz.ZestawienieIoss, ...],
+    rok: int,
+    miesiac: int,
+    potwierdzono: date | None,
+) -> str:
+    """Wpisy zestawienia miesięcznego IOSS, tekstem, z numerami do usunięcia. Kwoty netto w walucie wpisu."""
+    linie = [f"Zestawienie miesięczne IOSS za {miesiac:02d}.{rok}, kwoty netto w walucie wpisu."]
+    if not wpisy:
+        if potwierdzono is None:
+            linie.append(
+                "Brak wpisów i brak potwierdzenia braku sprzedaży: deklaracji za ten miesiąc program nie składa."
+            )
+        else:
+            linie.append(f"Brak sprzedaży IOSS potwierdzony {potwierdzono.isoformat()}.")
+    for wpis in wpisy:
+        kurs = "" if wpis.kurs_pln is None else f", kurs {wpis.kurs_pln} zł za euro"
+        linie.append(
+            f"  nr {wpis.id}: {wpis.kraj}, stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}{kurs}"
+        )
     return "\n".join(linie)

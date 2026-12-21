@@ -209,3 +209,37 @@ def test_deklaracja_ioss_w_oknie_pokazuje_kwoty_za_marzec(qtbot, watek_oss, pomo
     tekst = ekran._wynik.toPlainText()
     assert "Termin złożenia: 2027-04-30" in tekst
     assert "DE, stawka 19%: netto 120.00 EUR, VAT 22.80 EUR" in tekst
+
+
+def _zgloszenie_ioss_w_bazie(sciezka_bazy) -> None:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute(
+            "INSERT INTO ioss_rejestracja (id, numer_im, data_zgloszenia) VALUES (1, 'IM123456789K', '2026-12-01')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, pomost_zadan):
+    from eliczydlo.gui.screens.oss import _POL_IOSS_ZESTAWIENIE_DODAJ, _POL_IOSS_ZESTAWIENIE_LISTA
+
+    cfg, watek, sciezka_bazy = watek_oss
+    _zgloszenie_ioss_w_bazie(sciezka_bazy)
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_ioss.setText("2027")
+    ekran._miesiac_ioss.setCurrentIndex(2)  # marzec
+    ekran._kraj_ioss.setText("DE")
+    ekran._stawka_ioss.setText("19")
+    ekran._netto_ioss.setText("120,00")
+    ekran._waluta_ioss.setCurrentIndex(0)  # EUR
+    with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_ZESTAWIENIE_DODAJ, timeout=5000):
+        ekran.dodaj_ioss_zestawienie()
+    assert "Zestawienie IOSS: wpis nr 1 zapisany." in ekran._wynik.toPlainText()
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_ZESTAWIENIE_LISTA, timeout=5000):
+        ekran.pokaz_ioss_zestawienie()
+    assert "  nr 1: DE, stawka 19%: netto 120.00 EUR" in ekran._wynik.toPlainText()

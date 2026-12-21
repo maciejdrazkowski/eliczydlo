@@ -85,3 +85,52 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
+
+-- Zestawienie miesięczne sprzedaży IOSS. Program nie wystawia faktury IOSS (odmowa w `oss.sprzedaz`),
+-- więc sprzedaż wpisuje się tu z miesiąca: państwo konsumpcji, stawka tego państwa, netto w walucie
+-- wpisu i kurs złotego do euro (tylko dla PLN; ten sam kurs dla całego miesiąca, art. 138g ust. 7
+-- ustawy o VAT). Wpis nie niesie numeru faktury ani dnia sprzedaży, więc nie jest ewidencją z art. 138h.
+-- Kwoty są tekstem liczby dziesiętnej, jak w pozostałych tabelach OSS.
+CREATE TABLE IF NOT EXISTS ioss_zestawienie (
+    id INTEGER PRIMARY KEY,
+    rok INTEGER NOT NULL CHECK (rok BETWEEN 2000 AND 2999),
+    miesiac INTEGER NOT NULL CHECK (miesiac BETWEEN 1 AND 12),
+    kraj TEXT NOT NULL CHECK (length(kraj) = 2 AND kraj = upper(kraj) AND kraj <> 'PL'),
+    stawka_panstwa TEXT NOT NULL
+        CHECK (CAST(stawka_panstwa AS REAL) > 0 AND CAST(stawka_panstwa AS REAL) <= 100),
+    netto TEXT NOT NULL CHECK (CAST(netto AS REAL) > 0),
+    waluta TEXT NOT NULL CHECK (waluta IN ('EUR', 'PLN')),
+    kurs_pln TEXT CHECK (
+        (waluta = 'PLN' AND kurs_pln IS NOT NULL AND CAST(kurs_pln AS REAL) > 0)
+        OR (waluta = 'EUR' AND kurs_pln IS NULL)
+    ),
+    entity_id TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_ioss_zestawienie_entity_id
+AFTER INSERT ON ioss_zestawienie
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE ioss_zestawienie
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
+-- Potwierdzenie, że w miesiącu nie było sprzedaży IOSS. Bez wpisu zestawienia i bez tego potwierdzenia
+-- program nie składa deklaracji zerowej: brak wpisu to brak wiedzy, a nie zero.
+CREATE TABLE IF NOT EXISTS ioss_brak_sprzedazy (
+    rok INTEGER NOT NULL CHECK (rok BETWEEN 2000 AND 2999),
+    miesiac INTEGER NOT NULL CHECK (miesiac BETWEEN 1 AND 12),
+    potwierdzono TEXT NOT NULL CHECK (date(potwierdzono) IS potwierdzono),
+    entity_id TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (rok, miesiac)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_ioss_brak_sprzedazy_entity_id
+AFTER INSERT ON ioss_brak_sprzedazy
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE ioss_brak_sprzedazy
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
