@@ -83,7 +83,7 @@ def _ekran(qtbot, cfg, watek) -> EkranRemanenty:
 
 
 def _czekaj_na_stan(qtbot, pomost_zadan, ekran) -> None:
-    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_PRZ_STAN):
+    with pomost_zadan.czekaj_na(qtbot, ekran._przeksztalcenie._id(ekran_zakonczenia._POL_PRZ_STAN)):
         ekran._przeksztalcenie.odswiez()
 
 
@@ -121,7 +121,7 @@ def test_wykaz_bez_skladnikow_mowi_zdaniem(qtbot, tmp_path, pomost_zadan, urucho
     komunikaty: list[str] = []
     monkeypatch.setattr(QMessageBox, "information", lambda self, tytul, tekst, *a: komunikaty.append(tekst))
 
-    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_PRZ_WYKAZ):
+    with pomost_zadan.czekaj_na(qtbot, ekran._przeksztalcenie._id(ekran_zakonczenia._POL_PRZ_WYKAZ)):
         ekran._przeksztalcenie._pokaz_wykaz()
 
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
@@ -146,7 +146,7 @@ def test_zapis_wpisu_z_ekranu_wpisuje_date_do_bazy_i_dziennika(qtbot, tmp_path, 
     _czekaj_na_stan(qtbot, pomost_zadan, ekran)
     _potwierdz_dialogi(monkeypatch, data_wpisu=WPIS)
 
-    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_PRZ_ZAPISZ):
+    with pomost_zadan.czekaj_na(qtbot, ekran._przeksztalcenie._id(ekran_zakonczenia._POL_PRZ_ZAPISZ)):
         ekran._przeksztalcenie._zapisz_wpis()
 
     conn = db.polacz(tmp_path / "test.db")
@@ -166,7 +166,7 @@ def test_spis_z_ekranu_zapisuje_remanent_koncowy_na_dzien_wpisu(qtbot, tmp_path,
     _czekaj_na_stan(qtbot, pomost_zadan, ekran)
     _potwierdz_dialogi(monkeypatch, wiersze=("Towar:1:szt:4000:23",), pusty=False)
 
-    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_PRZ_SPIS):
+    with pomost_zadan.czekaj_na(qtbot, ekran._przeksztalcenie._id(ekran_zakonczenia._POL_PRZ_SPIS)):
         ekran._przeksztalcenie._zapisz_spis()
 
     conn = db.polacz(tmp_path / "test.db")
