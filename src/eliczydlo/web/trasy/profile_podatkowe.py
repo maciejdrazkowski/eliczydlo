@@ -24,8 +24,11 @@ from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
+from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
 from eliczydlo.web.formaty import tekst
+from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
@@ -222,6 +225,44 @@ def historia(request: Request, profil_id: int) -> Response:
     return fragment_historii(request, wpisy, "Brak wpisów historii dla tego profilu.")
 
 
+@router.get(f"{EKRAN.sciezka}/kurs-odczyt")
+def kurs_odczyt(request: Request, rok: str = "") -> Response:
+    """Zapisany kurs euro za rok: czysty odczyt, ta sama funkcja co okno. Bez wpisu to zdanie, nie zero."""
+    try:
+        rok_podatkowy = _rok_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    with otworz(request, EKRAN) as kon:
+        kurs_roku = polecenia.kurs_malego_podatnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odczyt kursu euro za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+    return _fragment_odczytu(
+        request, "Kurs euro dla małego podatnika", zdanie_kursu(kurs_roku, rok_podatkowy)
+    )
+
+
+@router.get(f"{EKRAN.sciezka}/podstawa-odczyt")
+def podstawa_odczyt(request: Request, rok: str = "") -> Response:
+    """Wpisana podstawa zaliczek uproszczonych za rok: czysty odczyt, ta sama funkcja co okno."""
+    try:
+        rok_podatkowy = _rok_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    with otworz(request, EKRAN) as kon:
+        podstawa = polecenia.podstawa_zaliczek_uproszczonych(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odczyt podstawy zaliczek uproszczonych za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+    return _fragment_odczytu(
+        request, "Podstawa zaliczek uproszczonych", zdanie_podstawy(podstawa, rok_podatkowy)
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/dodaj")
 def dodaj(
     request: Request,
@@ -276,6 +317,15 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+    )
+
+
+def _fragment_odczytu(request: Request, tytul: str, zdanie: str) -> Response:
+    """Zdanie odczytu w fragmencie, którym strona pokazuje wyniki kartotek."""
+    return SZABLONY.TemplateResponse(
+        request,
+        "kartoteki/_wynik.html",
+        {"tytul": tytul, "linie": [zdanie], "blok": "", "blad": "", "powtorka": False, "odswiez": ""},
     )
 
 

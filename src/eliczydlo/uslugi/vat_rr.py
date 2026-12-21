@@ -92,6 +92,21 @@ class WierszRR:
     tytul_przelewu_podpowiedz: str | None
 
 
+@dataclass(frozen=True)
+class WierszRolnika:
+    """Rolnik ryczałtowy do wyboru przy fakturze VAT RR. PESEL nie wychodzi z listy, tylko to, czy jest wpisany."""
+
+    id: int
+    nazwa: str
+    nip: str | None
+    pesel_podany: bool
+
+
+def etykieta_rolnika(rolnik: WierszRolnika) -> str:
+    """Pozycja listy rolników: numer i nazwa, a przy NIP-ie także NIP. Okno i strona pokazują ten sam napis."""
+    return f"{rolnik.id}: {rolnik.nazwa}" + (f", NIP {rolnik.nip}" if rolnik.nip else "")
+
+
 def _dziesietna(tekst: str, pole: str) -> Decimal:
     czysty = tekst.strip()
     if not _DZIESIETNA.match(czysty):
@@ -604,6 +619,14 @@ def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
             )
         )
     return wiersze
+
+
+def lista_rolnikow(conn: sqlite3.Connection) -> list[WierszRolnika]:
+    """Rolnicy ryczałtowi wg nazwy: lista do wyboru w oknie i na stronie przy fakturze VAT RR."""
+    return [
+        WierszRolnika(id=int(w[0]), nazwa=str(w[1]), nip=w[2] or None, pesel_podany=bool(w[3]))
+        for w in conn.execute("SELECT id, nazwa, nip, pesel FROM rolnik_ryczaltowy ORDER BY nazwa, id").fetchall()
+    ]
 
 
 def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> Path:

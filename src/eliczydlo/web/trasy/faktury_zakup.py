@@ -39,11 +39,13 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.vat_rr import etykieta_rolnika
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
     Ekran,
     Kolumna,
+    KontekstEkranu,
     dostepny,
     lata_do_wyboru,
     otworz,
@@ -62,7 +64,7 @@ from eliczydlo.web.komponenty import (
     w_miesiacu,
     zakladki_miesiecy,
 )
-from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem, odpowiedz_wyniku_pliku
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
@@ -195,6 +197,9 @@ def faktury_zakup(request: Request) -> Response:
             if kpir
             else ()
         )
+        # Odczyty RR idą przed wyjściem z `with`: `otworz` zamyka połączenie na jego końcu.
+        rr_faktury = _rr_faktury(kon, rok) if kpir else []
+        rr_rolnicy = _rr_rolnicy(kon) if kpir else []
     return strona_ekranu(
         request,
         kon,
@@ -220,6 +225,10 @@ def faktury_zakup(request: Request) -> Response:
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
             "propozycje_regul": [_wiersz_propozycji_reguly(p) for p in propozycje_regul],
             "token_regula": operacje.nowy_token(),
+            "rr_faktury": rr_faktury,
+            "rr_rolnicy": rr_rolnicy,
+            "token_rr_rolnik": operacje.nowy_token(),
+            "token_rr_wystaw": operacje.nowy_token(),
             "tak_nie": _TAK_NIE,
             "odliczenia": ODLICZENIA,
         },
@@ -638,6 +647,13 @@ def _odliczenie(napis: str) -> str:
     return wartosc
 
 
+def _odmowa_formularza(request: Request, tytul: str, powod: str) -> Response:
+    """Zły zapis pola RR odrzuca się przed `operacje.jednorazowo`, więc token zostaje wolny i poprawka
+    z tej samej strony się uda. Powód idzie fragmentem ze statusem 400, bo cel formularza pokazuje
+    odmowy (`data-pokaz-odmowe`), a surowy JSON z `detail` by tam nie był czytelny."""
+    return odpowiedz_operacji(request, tytul, {"blad": powod}, "wykonano")
+
+
 def _tak_nie(napis: str, pole: str) -> bool:
     wartosc = napis.strip()
     if wartosc not in ("tak", "nie"):
@@ -736,6 +752,62 @@ def zaksieguj(
     return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)
 
 
+def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
+    """Faktury VAT RR roku do tabeli. Każdy wiersz ma token zapłaty, a wydruk PDF tokenu nie ma: liczy się z bieżącego
+    stanu, więc po zapłacie pokazuje zapłatę. Tytuł przelewu i odliczenie idą z usługi, jak w CLI `rr lista`."""
+    faktury = polecenia.lista_faktur_rr(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("strona: faktury VAT RR"), rok=rok
+    )
+    return [
+        {
+            "id": faktura.id,
+            "numer": faktura.numer,
+            "data_wystawienia": faktura.data_wystawienia,
+            "rolnik_nazwa": faktura.rolnik_nazwa,
+            "wartosc_netto": faktura.wartosc_netto,
+            "kwota_zwrotu": faktura.kwota_zwrotu,
+            "wartosc_brutto": faktura.wartosc_brutto,
+            "data_zaplaty": faktura.data_zaplaty,
+            "ma_prawo_odliczenia": faktura.ma_prawo_odliczenia,
+            "powod_odliczenia": faktura.powod_odliczenia,
+            "tytul_przelewu_podpowiedz": faktura.tytul_przelewu_podpowiedz,
+            "token_zaplac": operacje.nowy_token(),
+        }
+        for faktura in faktury
+    ]
+
+
+def _rr_rolnicy(kon: KontekstEkranu) -> list[dict[str, Any]]:
+    """Rolnicy do wyboru w formularzu wystawienia: ta sama lista co okno."""
+    rolnicy = polecenia.lista_rolnikow_rr(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: rolnicy VAT RR"))
+    return [{"id": rolnik.id, "etykieta": etykieta_rolnika(rolnik)} for rolnik in rolnicy]
+
+
+@router.post("/faktury-zakup/rr/pdf")
+def rr_pdf(request: Request, faktura_rr_id: str = Form("")) -> Response:
+    """Wydruk faktury VAT RR do `20_BIEZACE/<rok>/vat-rr/` i pobranie pliku. Ta sama usluga co CLI `rr pdf`.
+    Bez tokenu operacji: powtórka z zapisanym wynikiem oddawałaby plik sprzed zapłaty. Wydruk jest odczytem,
+    który nadpisuje ten sam plik, więc ponowne wygenerowanie nie zmienia skutku w bazie."""
+    try:
+        numer_rr = int(faktura_rr_id)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Podaj numer faktury VAT RR.") from blad
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
+
+        def wykonaj() -> dict[str, str]:
+            sciezka = polecenia.pdf_faktury_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wydruk faktury VAT RR id {numer_rr}"),
+                faktura_rr_id=numer_rr,
+            )
+            return {"plik": str(sciezka)}
+
+        wynik = operacje.wykonaj_bez_tokenu("rr_pdf", wykonaj)
+    return odpowiedz_wyniku_pliku(request, wynik, "wykonano", "Wydruk faktury VAT RR", dozwolone_korzenie(kon.cfg))
+
+
 @router.post("/faktury-zakup/rr/rolnik")
 def rr_dodaj_rolnika(
     request: Request,
@@ -749,7 +821,11 @@ def rr_dodaj_rolnika(
     wskazany_w_ksef: str = Form(""),
 ) -> Response:
     """Rolnik ryczałtowy do faktur VAT RR (art. 116 ustawy o VAT). Ta sama usługa co CLI `rr rolnik dodaj`."""
-    data = _data_formularza(data_oswiadczenia, "Data oświadczenia rolnika")
+    try:
+        data = _data_formularza(data_oswiadczenia, "Data oświadczenia rolnika")
+        wskazany = _tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Rolnik VAT RR", str(blad.detail))
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
 
@@ -764,11 +840,13 @@ def rr_dodaj_rolnika(
                 nip=nip or None,
                 rachunek=rachunek or None,
                 data_oswiadczenia=data,
-                wskazany_w_ksef=_tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF"),
+                wskazany_w_ksef=wskazany,
             )
             return {"wynik": f"Zapisano rolnika {rolnik_id}: {nazwa}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rr_rolnik", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_rolnik", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Rolnik VAT RR", wynik, stan)
 
 
@@ -786,12 +864,16 @@ def rr_wystaw(
     zwiazane_z_dostawa: str = Form(""),
 ) -> Response:
     """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
-    nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
-    wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
+    try:
+        nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
+        wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
+        zwiazane = _tak_nie(zwiazane_z_dostawa, "nabycie związane z dostawą")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Wystawienie faktury VAT RR", str(blad.detail))
     try:
         rolnik = int(rolnik_id)
-    except ValueError as blad:
-        raise HTTPException(status_code=400, detail="Podaj numer rolnika z listy.") from blad
+    except ValueError:
+        return _odmowa_formularza(request, "Wystawienie faktury VAT RR", "Podaj numer rolnika z listy.")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
 
@@ -807,11 +889,13 @@ def rr_wystaw(
                 jednostka=jednostka,
                 ilosc=ilosc,
                 cena=cena,
-                zwiazane_z_dostawa=_tak_nie(zwiazane_z_dostawa, "nabycie związane z dostawą"),
+                zwiazane_z_dostawa=zwiazane,
             )
             return {"wynik": f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rr_wystaw", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_wystaw", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Wystawienie faktury VAT RR", wynik, stan)
 
 
@@ -827,11 +911,14 @@ def rr_zaplac(
 ) -> Response:
     """Zapłata faktury VAT RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
     Ta sama usługa co CLI `rr zaplac`."""
-    dzien = _data_formularza(data_zaplaty, "Dzień zapłaty")
+    try:
+        dzien = _data_formularza(data_zaplaty, "Dzień zapłaty")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Zapłata faktury VAT RR", str(blad.detail))
     try:
         numer_rr = int(faktura_rr_id)
-    except ValueError as blad:
-        raise HTTPException(status_code=400, detail="Podaj numer faktury VAT RR.") from blad
+    except ValueError:
+        return _odmowa_formularza(request, "Zapłata faktury VAT RR", "Podaj numer faktury VAT RR.")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Zapłata faktury VAT RR")
 
@@ -851,7 +938,9 @@ def rr_zaplac(
             )
             return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rr_zaplac", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zapłata faktury VAT RR", wynik, stan)
 
 

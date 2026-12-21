@@ -216,7 +216,7 @@ def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
         )
         assert zaplata.ma_prawo_odliczenia
         assert zaplata.zwrot_w_kpir is None
-        assert adaptery.lista_faktur_rr(cfg, baza, rok=2027)[0].numer == "RR/2027/0001"
+        assert adaptery.lista_faktur_rr(cfg, baza, rok=2027, kontekst=_kontekst())[0].numer == "RR/2027/0001"
     finally:
         baza.close()
 
@@ -264,6 +264,15 @@ def test_adapter_zaplaty_bez_tytulu_zwrot_w_kpir(sciezka):
         assert zaplata.zwrot_w_kpir == Decimal("700.00")
     finally:
         baza.close()
+
+
+def test_cli_rolnik_lista_pokazuje_numer_i_nazwe(sciezka, capsys):
+    # `rr rolnik lista` to ta sama usługa co lista rolników w oknie i na stronie; numer idzie do `rr wystaw --rolnik`.
+    rolnik_id = _rolnik_cli(sciezka)
+    capsys.readouterr()
+
+    assert _cli(sciezka, "rr", "rolnik", "lista") == 0
+    assert capsys.readouterr().out == f"{rolnik_id}\tJan Kowalski\tPESEL\n"
 
 
 def _baza_otwarta(sciezka):

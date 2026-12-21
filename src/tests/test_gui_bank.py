@@ -25,6 +25,7 @@ pytestmark = pytest.mark.gui
 
 import sqlite3
 from datetime import date
+from pathlib import Path
 
 import pytest
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
@@ -47,6 +48,7 @@ OKRES = f"{ROK}-01"
 NRS_CYFRY = "61109010140000071219812874"
 #: Rachunek własny, na który idzie wyciąg CSV bez kolumny z numerem rachunku.
 RACHUNEK_WLASNY_CSV = "PL27114020040000300201355387"
+FIXTURE_MT940 = Path(__file__).resolve().parent / "fixtures" / "wyciag_syntetyczny_20.sta"
 CSV_WYCIAG = (
     "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
     "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
@@ -214,6 +216,28 @@ def test_import_csv_z_ekranu_mutuje_i_pokazuje_wynik(qtbot, watek_gotowy, pomost
 
     conn = db.polacz(sciezka_bazy)
     assert conn.execute("SELECT count(*) FROM wyciag_pozycja WHERE typ_zrodla = 'csv'").fetchone()[0] == 1
+    conn.close()
+
+
+def test_import_mt940_z_ekranu_mutuje_i_pokazuje_wynik(qtbot, watek_gotowy, monkeypatch):
+    """Import wyciągu MT940 z ekranu Bank: plik z dysku, bez pytania o rachunek (MT940 niesie go w nagłówku :25:),
+    ta sama usługa co `bank import-mt940` i strona. Dwadzieścia pozycji syntetycznego wyciągu trafia do bazy."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *args, **kwargs: (str(FIXTURE_MT940), "Wyciąg MT940 (*.mt940 *.sta)"),
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: pokazane.append(tekst))
+
+    ekran = EkranBank(cfg, watek)
+    ekran._importuj_mt940()
+    qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
+    assert "Zaimportowane: 20" in pokazane[0]
+
+    conn = db.polacz(sciezka_bazy)
+    assert conn.execute("SELECT count(*) FROM wyciag_pozycja WHERE typ_zrodla = 'mt940'").fetchone()[0] == 20
     conn.close()
 
 

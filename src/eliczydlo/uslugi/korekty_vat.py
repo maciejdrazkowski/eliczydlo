@@ -226,13 +226,31 @@ def wejscie_pojazdu(
         )
 
 
+def zdanie_terminu_vat26(termin: TerminVat26) -> str:
+    """Wiersz terminu VAT-26 do wydruku. Ta sama treść w wierszu poleceń, oknie i na stronie."""
+    return f"{termin.termin.isoformat()}  VAT-26 za zakup {termin.dowod} (faktura #{termin.faktura_zakupu_id})"
+
+
+#: Zdanie dla pustej listy terminów. Pusta lista nie znaczy, że nie ma pojazdów: pojazd z 50 %, bez ewidencji
+#: albo z przewozem 10 osób jest wpisany i terminu nie ma. Zdanie jest prawdziwe w obu przypadkach, więc klienci
+#: nie muszą pytać bazy o liczbę pojazdów.
+ZDANIE_BRAKU_TERMINOW_VAT26 = (
+    "Nie ma terminów VAT-26. Termin ma tylko pojazd wyłącznie do działalności z ewidencją przebiegu "
+    "(art. 86a ust. 12 ustawy o VAT). Pojazd z udziałem 50 % albo z przewozem 10 osób takiego terminu nie ma."
+)
+
+
 def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
-    """Terminy VAT-26 dla wpisanych pojazdów: 25. dzień miesiąca po pierwszym wydatku,
-    a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`)."""
+    """Terminy VAT-26 dla pojazdów z obowiązkiem informacji: 25. dzień miesiąca po pierwszym wydatku,
+    a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd
+    wykorzystywany wyłącznie do działalności (udział 100 %) z ewidencją przebiegu i bez przewozu 10 osób
+    (art. 86a ust. 3 pkt 1 lit. b i ust. 12 ustawy o VAT). Pojazd z 50 %, bez ewidencji albo z przewozem 10 osób
+    nie ma terminu."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT p.faktura_zakupu_id, r.data_zakupu, r.dowod_zakupu, r.okres "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
+        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
         "ORDER BY r.data_zakupu, p.faktura_zakupu_id"
     ).fetchall()
     wynik: list[TerminVat26] = []

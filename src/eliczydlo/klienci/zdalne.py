@@ -13,7 +13,7 @@ jawny podział nazw adapterów `klienci/polecenia.py` na trzy listy:
   plikowych (bajty zamiast ścieżki laptopa).
 
 Funkcja spoza list to odmowa w oknie, nigdy wykonanie lokalne. Adapter, którego
-argumentu nie da się przesłać (`Callable`), nie jest na żadnej liście i ma
+argumentu nie da się przesłać (`Callable`, ścieżka z dysku laptopa), nie jest na żadnej liście i ma
 zdalny odpowiednik w `ZASTEPOWANE_ZDALNIE`.
 
 Moduł jest samymi danymi: nie koduje argumentów ani wyników i poza odmową
@@ -97,6 +97,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dane_okresu_jpk",
         "pobierz_zakupy_przed_utrata",
         "terminy_vat26_pojazdow",
+        "lista_faktur_rr",
+        "lista_rolnikow_rr",
         "zdania_harmonogramu_vat",
         "zdania_proporcji_vat",
         "pobierz_informacje_vat_ue",
@@ -291,6 +293,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaplac_rate_decyzji",
     "dodaj_zakup_zagraniczny",
     "dodaj_rolnika_rr",
+    "pdf_faktury_rr",
     "wystaw_fakture_rr",
     "zaplac_fakture_rr",
     "odlicz_strate_cit8",
@@ -312,7 +315,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "generuj_jpk_st",
     "generuj_jpk_v7k",
     "generuj_jpk_v7m",
-    "importuj_mt940_i_eksportuj",
+    "importuj_mt940_z_bajtow",
     "korekta_vat_po_utracie",
     "odlicz_strate",
     "odnotuj_pit4r_z_bajtow",
@@ -584,10 +587,6 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
     ),
-    # Wyciąg CSV z dysku laptopa: plik idzie bajtami, zdalnie woła się zastępca z nazwą i zawartością.
-    "importuj_csv_wyciagu": OpisZapisu(
-        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "importuj_csv_wyciagu_z_bajtow"),),
-    ),
     "dodaj_umowe": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "dodaj_umowe_z_bajtow"),),
     ),
@@ -646,6 +645,9 @@ ZASTEPOWANE_ZDALNIE: Mapping[str, str] = MappingProxyType(
         "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
         # Korekta: `pozycje` i `kwota_zaplaty` to typy domenowe, zdalnie idą napisy (ta sama droga).
         "koryguj_fakture": "koryguj_fakture_z_formularza",
+        # Wyciągi z dysku laptopa: ścieżki nie przejdą przez łącze, zdalnie idzie plik jako bajty do zastępcy z tą samą usługą.
+        "importuj_csv_wyciagu": "importuj_csv_wyciagu_z_bajtow",
+        "importuj_mt940_wyciagu": "importuj_mt940_z_bajtow",
     }
 )
 

@@ -103,12 +103,14 @@ from eliczydlo.podatki.maly_podatnik import KursMalego
 from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.urzedy import WpisUrzedu
+from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.uslugi.podatki import (
     DaneProfiliPodatkowych,
     ProfilPodatkowy,
     WpisHistorii,
     wylaczenia_art113_z_tekstu,
 )
+from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
 from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_DANE = "profile_podatkowe_dane"
@@ -120,6 +122,8 @@ _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 _POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
 _POL_KURS = "profile_podatkowe_kurs_malego"
 _POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
+_POL_KURS_ODCZYT = "profile_podatkowe_kurs_odczyt"
+_POL_PODSTAWA_ODCZYT = "profile_podatkowe_podstawa_odczyt"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_POSTEPOWANIA = "profile_podatkowe_postepowania"
 _POL_POSTEPOWANIE = "profile_podatkowe_postepowanie"
@@ -482,6 +486,8 @@ class EkranProfilePodatkowe(QWidget):
         )
         self._dane: DaneProfiliPodatkowych | None = None
         self._postepowania: tuple = ()
+        #: Rok ostatniego odczytu kursu albo podstawy: komunikat o braku wpisu musi podać, za który rok.
+        self._rok_odczytu: int | None = None
 
         self._naglowek = naglowek_ekranu("Kartoteki — Profile podatkowe")
 
@@ -584,6 +590,10 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_kurs.clicked.connect(self._potwierdz_kurs)
         self._przycisk_podstawa = QPushButton("Podstawa zaliczek uproszczonych…")
         self._przycisk_podstawa.clicked.connect(self._zapisz_podstawe)
+        self._przycisk_kurs_odczyt = QPushButton("Pokaż kurs euro…")
+        self._przycisk_kurs_odczyt.clicked.connect(self._pokaz_kurs)
+        self._przycisk_podstawa_odczyt = QPushButton("Pokaż podstawę zaliczek…")
+        self._przycisk_podstawa_odczyt.clicked.connect(self._pokaz_podstawe)
         self._przycisk_kasowe_zawieszenia = QPushButton("Metoda kasowa okresu…")
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
@@ -597,6 +607,8 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_zawieszenie)
         pasek_akcji.addWidget(self._przycisk_kurs)
         pasek_akcji.addWidget(self._przycisk_podstawa)
+        pasek_akcji.addWidget(self._przycisk_kurs_odczyt)
+        pasek_akcji.addWidget(self._przycisk_podstawa_odczyt)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
         pasek_akcji.addStretch()
 
@@ -705,6 +717,8 @@ class EkranProfilePodatkowe(QWidget):
             _POL_POSTEPOWANIE,
             _POL_ZAKONCZ_POSTEPOWANIE,
             _POL_DORECZENIE_POSTEPOWANIA,
+            _POL_KURS_ODCZYT,
+            _POL_PODSTAWA_ODCZYT,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -803,6 +817,18 @@ class EkranProfilePodatkowe(QWidget):
                 self,
                 "Podstawa zaliczek uproszczonych",
                 f"Zapisano podstawę zaliczek uproszczonych za {wynik.rok_podatkowy} r.",
+            )
+        elif id_polecenia == _POL_KURS_ODCZYT:
+            self._ustaw_zajety(False)
+            assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, KursMalego))
+            QMessageBox.information(self, "Kurs euro", zdanie_kursu(wynik, self._rok_odczytu))
+        elif id_polecenia == _POL_PODSTAWA_ODCZYT:
+            self._ustaw_zajety(False)
+            assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, PodstawaUproszczona))
+            QMessageBox.information(
+                self,
+                "Podstawa zaliczek uproszczonych",
+                zdanie_podstawy(wynik, self._rok_odczytu),
             )
 
     def _pokaz_dane(self, dane: DaneProfiliPodatkowych) -> None:
@@ -960,6 +986,8 @@ class EkranProfilePodatkowe(QWidget):
         )
         self._przycisk_kurs.setEnabled(not zajety)
         self._przycisk_podstawa.setEnabled(not zajety)
+        self._przycisk_kurs_odczyt.setEnabled(not zajety)
+        self._przycisk_podstawa_odczyt.setEnabled(not zajety)
         self._przycisk_kasowe_zawieszenia.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -1279,6 +1307,30 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.potwierdz_kurs_malego_podatnika,
             opis=f"Kurs euro dla małego podatnika na {rok}.",
             rok=rok,
+        )
+
+    def _pokaz_kurs(self) -> None:
+        # Odczyt zapisanego kursu: czysty odczyt bez sieci, ta sama funkcja co CLI `maly-podatnik` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Kurs euro małego podatnika", "Rok podatkowy:", date.today().year, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._rok_odczytu = rok
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_KURS_ODCZYT, polecenia.kurs_malego_podatnika, rok=rok)
+
+    def _pokaz_podstawe(self) -> None:
+        # Odczyt wpisanej podstawy zaliczek uproszczonych; ta sama funkcja co CLI i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Podstawa zaliczek uproszczonych", "Rok podatkowy:", date.today().year, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._rok_odczytu = rok
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_PODSTAWA_ODCZYT, polecenia.podstawa_zaliczek_uproszczonych, rok=rok
         )
 
     def _zapisz_podstawe(self) -> None:

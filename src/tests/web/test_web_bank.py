@@ -321,7 +321,7 @@ def test_upload_csv_bez_rachunku_odmawia_i_nie_zostawia_kopii(klient, csrf_sesji
     assert _wyciagi(ustawienia) == []
 
 
-@pokrywa_mutacje("importuj_mt940_i_eksportuj")
+@pokrywa_mutacje("importuj_mt940_z_bajtow", "importuj_mt940_wyciagu")
 def test_upload_mt940_importuje_pozycje_zapisuje_kopie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     tresc = FIXTURE_20.read_bytes()
     odp = _wgraj(klient, csrf_sesji, "wyciag wrzesien.sta", tresc)

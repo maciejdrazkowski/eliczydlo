@@ -1,0 +1,243 @@
+"""Faktury VAT RR na ekranie Faktury zakupu: tabela faktur, wybór rolnika z listy w dialogu
+wystawienia i wydruk PDF zaznaczonej faktury. Okno czyta i drukuje tymi samymi adapterami co CLI
+(`rr lista`, `rr pdf`) i strona; test zakłada rolnika i fakturę przez adaptery, a asercje czytają
+tabelę okna i plik PDF na dysku."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtWidgets import QDialog
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.gui.dialogi_vat_rr import WystawRRDialog, ZaplataRRDialog
+from eliczydlo.gui.screens import faktury_zakup as ekran_modul
+from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import polecenia as adaptery
+from eliczydlo.kpir import model as kpir_model
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7m import _zapisz_config
+
+RACHUNEK_ROLNIKA = "10203040506070809010111213"
+
+
+def _zapisz_config_z_adresem(tmp_path: Path) -> Path:
+    """Config jak w `_zapisz_config`, z adresem siedziby firmy. Wydruk faktury RR wpisuje ją jako nabywcę
+    (`cfg.firma_adres`), a program nie zgaduje brakującego adresu, więc bez tego pola wydruk odmawia."""
+    plik = _zapisz_config(tmp_path)
+    tekst = plik.read_text(encoding="utf-8")
+    plik.write_text(
+        tekst.replace('forma_prawna = "jdg"\n', 'forma_prawna = "jdg"\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1),
+        encoding="utf-8",
+    )
+    return plik
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config_z_adresem(tmp_path))
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    kpir_model.zapisz_remanent_poczatkowy(conn_setup, rok=2026, data_spisu=date(2026, 1, 4), wartosc=Decimal("0"))
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _zaloz_rolnika_i_fakture(cfg, sciezka_bazy) -> int:
+    """Rolnik i faktura VAT RR za 2026 przez te same adaptery co okno. Zwraca id faktury."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        rolnik_id = adaptery.dodaj_rolnika_rr(
+            cfg,
+            conn,
+            nazwa="Jan Kowalski",
+            adres="Wieś 1, 00-001 Wieś",
+            pesel="44051401458",
+            nip=None,
+            rachunek=RACHUNEK_ROLNIKA,
+            data_oswiadczenia=date(2026, 1, 2),
+            wskazany_w_ksef=False,
+            kontekst=kontekst_testowy("okno RR: rolnik"),
+        )
+        wystawiona = adaptery.wystaw_fakture_rr(
+            cfg,
+            conn,
+            rolnik_id=rolnik_id,
+            data_nabycia=date(2026, 4, 15),
+            data_wystawienia=date(2026, 4, 15),
+            produkt="Pszenica",
+            jednostka="t",
+            ilosc="10",
+            cena="1000,00",
+            zwiazane_z_dostawa=True,
+            kontekst=kontekst_testowy("okno RR: faktura"),
+        )
+        return wystawiona.id
+    finally:
+        conn.close()
+
+
+def _ekran(qtbot, cfg, watek, pomost_zadan):
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_RR_LISTA,
+        ekran_modul._POL_RR_ROLNICY,
+        timeout=5000,
+    ):
+        ekran.odswiez()
+    return ekran
+
+
+def test_tabela_rr_pokazuje_fakture_i_rolnika_z_listy(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+
+    assert ekran._tabela_rr.rowCount() == 1
+    assert ekran._tabela_rr.item(0, 0).text() == "RR/2026/0001"
+    assert ekran._tabela_rr.item(0, 2).text() == "Jan Kowalski"
+    assert [rolnik.nazwa for rolnik in ekran._rolnicy] == ["Jan Kowalski"]
+
+
+def _dodaj_drugiego_rolnika(cfg, sciezka_bazy) -> None:
+    """Drugi rolnik przez ten sam adapter co okno, żeby lista miała dwie pozycje."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        adaptery.dodaj_rolnika_rr(
+            cfg,
+            conn,
+            nazwa="Anna Nowak",
+            adres="Wieś 2, 00-002 Wieś",
+            pesel="80010112345",
+            nip=None,
+            rachunek=None,
+            data_oswiadczenia=date(2026, 1, 3),
+            wskazany_w_ksef=False,
+            kontekst=kontekst_testowy("okno RR: drugi rolnik"),
+        )
+    finally:
+        conn.close()
+
+
+def test_dialog_wystawienia_czeka_na_wybor_rolnika_z_listy(qtbot, watek_gotowy, pomost_zadan):
+    """Program nie wybiera dostawcy za użytkownika: bez wyboru nie ma pozycji, a OK jest wyłączone."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    _dodaj_drugiego_rolnika(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    assert len(ekran._rolnicy) == 2
+
+    dialog = WystawRRDialog(ekran._rolnicy)
+    qtbot.addWidget(dialog)
+
+    assert dialog._rolnik.count() == 2
+    assert dialog._rolnik.currentIndex() == -1
+    assert not dialog._ok.isEnabled()
+    dialog._rolnik.setCurrentIndex(1)
+    assert dialog._rolnik.currentData() == ekran._rolnicy[1].id
+    assert dialog._ok.isEnabled()
+
+
+def test_zaplata_rr_wymaga_zaznaczonej_nieoplaconej_faktury(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+
+    assert not ekran._przycisk_rr_zaplac.isEnabled()
+    ekran._tabela_rr.selectRow(0)
+    assert ekran._przycisk_rr_zaplac.isEnabled()
+
+
+def test_dialog_bez_rolnikow_nie_pozwala_wystawic(qtbot):
+    dialog = WystawRRDialog(())
+    qtbot.addWidget(dialog)
+
+    assert dialog._rolnik.count() == 0
+    assert not dialog._ok.isEnabled()
+
+
+def test_wydruk_pdf_zaznaczonej_faktury_otwiera_plik_z_katalogu_roku(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    otwarte: list[str] = []
+
+    class _Otwieracz:
+        @staticmethod
+        def openUrl(url) -> bool:
+            otwarte.append(url.toLocalFile())
+            return True
+
+    monkeypatch.setattr(ekran_modul, "QDesktopServices", _Otwieracz)
+
+    assert not ekran._przycisk_rr_pdf.isEnabled()
+    ekran._tabela_rr.selectRow(0)
+    assert ekran._przycisk_rr_pdf.isEnabled()
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_PDF, timeout=10000):
+        ekran._przycisk_rr_pdf.click()
+
+    assert len(otwarte) == 1
+    sciezka = Path(otwarte[0])
+    assert sciezka == cfg.sciezka("biezace") / "2026" / "vat-rr" / "RR_2026_0001.pdf"
+    assert sciezka.is_file()
+    assert ekran._przycisk_rr_pdf.isEnabled()
+
+
+def test_odmowa_zaplaty_rr_zdejmuje_zaslone_i_odblokowuje_ekran(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # Zapłata z dniem 2026-04-01 przed wystawieniem 2026-04-15 to odmowa domeny (`rr.zaplata_przed_wystawieniem`).
+    # Zasłona „Wczytywanie danych…” ma zejść po odmowie, a wiersz z przyciskiem PDF ma znów działać.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    faktura_id = _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+    monkeypatch.setattr(ZaplataRRDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        ZaplataRRDialog,
+        "parametry",
+        lambda self: {
+            "faktura_rr_id": faktura_id,
+            "data_zaplaty": date(2026, 4, 1),
+            "forma": "przelew",
+            "rachunek": RACHUNEK_ROLNIKA,
+            "tytul_przelewu": "Zapłata faktury VAT RR/2026/0001 z 15.04.2026",
+        },
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_rr_zaplac.click()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert not ekran._zajety
+    assert ekran._zaslona.isHidden()
+    ekran._tabela_rr.selectRow(0)
+    assert ekran._przycisk_rr_pdf.isEnabled()

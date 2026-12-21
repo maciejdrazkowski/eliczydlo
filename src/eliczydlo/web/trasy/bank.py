@@ -14,7 +14,7 @@ Upload MT940: limit 1 MiB po stronie aplikacji (`EKRAN.limity_wgrywania`,
 middleware `limity.LimitTresci` odcina za duże żądanie przed rozebraniem
 formularza, `wgrywanie.wczytaj_plik` pilnuje go drugi raz), Caddy 2 MiB
 na tej trasie. Plik nie jest wykonywany ani czytany ze ścieżki od
-użytkownika: bajty idą do adaptera `importuj_mt940_i_eksportuj`, który
+użytkownika: bajty idą do adaptera `importuj_mt940_z_bajtow`, który
 sam decyduje, gdzie leży kopia oryginału.
 """
 
@@ -368,7 +368,7 @@ async def wgraj_mt940(
         okres_widoku = okres_z_napisu(okres or None, okres_ekranu(request, kon.teraz))
 
         def wykonaj() -> dict[str, Any]:
-            wynik, sciezka = polecenia.importuj_mt940_i_eksportuj(
+            wynik = polecenia.importuj_mt940_z_bajtow(
                 kon.cfg,
                 kon.conn,
                 nazwa,
@@ -377,7 +377,7 @@ async def wgraj_mt940(
             )
             return {
                 "tekst": (
-                    f"Wyciąg {sciezka.name}: {wynik.liczba_pozycji} pozycji w pliku, "
+                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
                     f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
                 )
             }

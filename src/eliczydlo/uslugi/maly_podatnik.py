@@ -53,3 +53,13 @@ def potwierdz_kurs(
 def kurs_potwierdzony(conn: sqlite3.Connection, *, rok: int) -> KursMalego | None:
     """Ostatni potwierdzony kurs roku `rok` albo `None`. Czysty odczyt."""
     return podatki_maly.kurs_potwierdzony(conn, rok)
+
+
+def zdanie_kursu(kurs: KursMalego | None, rok: int) -> str:
+    """Odczyt kursu zdaniem: ta sama treść w oknie i na stronie. Brak wpisu to zdanie, a nie zero."""
+    if kurs is None:
+        return f"Nie ma potwierdzonego kursu euro za {rok} r."
+    return (
+        f"Kurs euro na {kurs.rok} r.: {kurs.kurs} zł (tabela {kurs.tabela}, "
+        f"dzień kursu {kurs.dzien_kursu.isoformat()})."
+    )

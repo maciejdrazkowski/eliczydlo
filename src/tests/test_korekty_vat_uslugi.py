@@ -549,14 +549,15 @@ def test_vat26_w_lutym_2027_i_przesuniecie_z_soboty(conn):
 
 
 def test_pojazd_w_rejestrze_ma_terminarz_vat26(conn):
+    # Art. 86a ust. 12: termin ma pojazd wyłącznie do działalności, z ewidencją przebiegu (udział 100 %).
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        udzial_procent=50,
-        ewidencja_przebiegu=False,
+        udzial_procent=100,
+        ewidencja_przebiegu=True,
         przewoz_10_osob=False,
         srodek_trwaly=False,
         kontekst=kontekst_testowy(),
@@ -565,6 +566,44 @@ def test_pojazd_w_rejestrze_ma_terminarz_vat26(conn):
     terminy = korekty_vat.terminy_vat26(conn)
 
     assert [(t.faktura_zakupu_id, t.termin) for t in terminy] == [(faktura, date(2027, 2, 25))]
+
+
+def test_pojazd_bez_obowiazku_vat26_nie_ma_terminu(conn):
+    # Udział 50 %, przewóz 10 osób bez ewidencji i przewóz 10 osób z ewidencją to pojazdy bez obowiązku
+    # informacji z art. 86a ust. 12 (przewóz 10 osób to art. 86a ust. 3 pkt 1 lit. b, poza regułą ust. 1), więc
+    # terminarz ich nie pokazuje. Pojazd wyłącznie do działalności z ewidencją (100 %) w tym samym rejestrze ma termin.
+    z_polowa = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000001-A1", netto="1000.00", vat="230.00", data="2027-01-04"
+    )
+    z_przewozem = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000002-A1", netto="2000.00", vat="460.00", data="2027-01-04"
+    )
+    z_ewidencja = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000003-A1", netto="3000.00", vat="690.00", data="2027-01-04"
+    )
+    z_przewozem_i_ewidencja = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000004-A1", netto="4000.00", vat="920.00", data="2027-01-04"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=z_polowa, udzial_procent=50, ewidencja_przebiegu=False,
+        przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=z_przewozem, udzial_procent=100, ewidencja_przebiegu=False,
+        przewoz_10_osob=True, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=z_ewidencja, udzial_procent=100, ewidencja_przebiegu=True,
+        przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=z_przewozem_i_ewidencja, udzial_procent=100, ewidencja_przebiegu=True,
+        przewoz_10_osob=True, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    terminy = korekty_vat.terminy_vat26(conn)
+
+    assert [(t.faktura_zakupu_id, t.termin) for t in terminy] == [(z_ewidencja, date(2027, 2, 25))]
 
 
 def test_proporcja_art90_ust4_zaokragla_w_gore_do_procenta():

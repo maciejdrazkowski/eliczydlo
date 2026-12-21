@@ -318,6 +318,8 @@ def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
         "wystaw_fakture": "wystaw_fakture_z_formularza",
         "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
         "koryguj_fakture": "koryguj_fakture_z_formularza",
+        "importuj_csv_wyciagu": "importuj_csv_wyciagu_z_bajtow",
+        "importuj_mt940_wyciagu": "importuj_mt940_z_bajtow",
     }
     assert "wystaw_fakture_z_formularza" in ZAPISY
     assert "wystaw_zaliczke_z_formularza" in ZAPISY
@@ -444,6 +446,13 @@ def test_funkcja_spoza_list_to_odmowa():
 def test_adapter_z_callable_to_odmowa_ze_wskazaniem_odpowiednika():
     with pytest.raises(OknoError, match="wystaw_fakture_z_formularza"):
         rodzaj_wywolania("wystaw_fakture")
+
+
+def test_wyciag_z_dysku_laptopa_przez_lacze_wskazuje_zastepce_z_bajtami():
+    with pytest.raises(OknoError, match="importuj_mt940_z_bajtow"):
+        rodzaj_wywolania("importuj_mt940_wyciagu")
+    with pytest.raises(OknoError, match="importuj_csv_wyciagu_z_bajtow"):
+        rodzaj_wywolania("importuj_csv_wyciagu")
 
 
 def test_listy_sa_niezmienne():

@@ -312,6 +312,45 @@ def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto,
     assert wiersze(ustawienia, "SELECT id FROM kolejka_zadan") == []
 
 
+def test_odczyt_podstawy_i_kursu_na_stronie(klient, konto, csrf_sesji, ustawienia):
+    # Odczyty tych samych funkcji co CLI `maly-podatnik kurs pokaz` i `podatki zaliczka-uproszczona pokaz`.
+    zapis = klient.post(
+        "/profile-podatkowe/zaliczka-uproszczona",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "r",
+            "rok": "2027",
+            "dochod_r1": "120000,00",
+            "dochod_r2": "",
+        },
+    )
+    assert zapis.status_code == 200
+
+    podstawa = klient.get("/profile-podatkowe/podstawa-odczyt", params={"rok": "2027"})
+    assert podstawa.status_code == 200
+    assert (
+        "Podstawa za 2027 r.: dochód z zeznania za 2026 r. 120000.00 zł, za 2025 r. brak wpisu." in podstawa.text
+    )
+
+    kurs = klient.get("/profile-podatkowe/kurs-odczyt", params={"rok": "2027"})
+    assert kurs.status_code == 200
+    assert "Nie ma potwierdzonego kursu euro za 2027 r." in kurs.text
+
+
+def test_odczyt_kursu_i_podstawy_z_nieczytelnym_rokiem_to_400(klient, konto, csrf_sesji):
+    assert klient.get("/profile-podatkowe/kurs-odczyt", params={"rok": "dwa"}).status_code == 400
+    assert klient.get("/profile-podatkowe/podstawa-odczyt", params={"rok": "dwa"}).status_code == 400
+
+
+def test_strona_profili_ma_cele_odmowy_dla_odczytow_kursu_i_podstawy(klient, konto, csrf_sesji):
+    """Pusty albo zły rok daje 400 z fragmentem powodu. Cel bez `data-pokaz-odmowe` go nie pokazuje,
+    bo htmx domyślnie nie podmienia odpowiedzi 4xx."""
+    tekst = klient.get("/profile-podatkowe").text
+
+    assert 'id="wynik-kurs-odczyt" aria-live="polite" data-pokaz-odmowe' in tekst
+    assert 'id="wynik-podstawa-odczyt" aria-live="polite" data-pokaz-odmowe' in tekst
+
+
 @pokrywa_mutacje("zapisz_podstawe_zaliczek_uproszczonych")
 def test_podstawa_uproszczona_zapisuje_dochod_i_odmawia_nieczytelnej_kwoty(
     klient, konto, csrf_sesji, ustawienia

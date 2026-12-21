@@ -66,7 +66,7 @@ def test_proporcja_bez_obrotu_w_roku_poprzednim_to_szacunek(jdg, capsys):
 def test_vat26_bez_pojazdow_mowi_wprost(jdg, capsys):
     assert _korekty(jdg, "vat26") == 0
 
-    assert "Brak wpisanych pojazdów: nie ma terminów VAT-26." in capsys.readouterr().out
+    assert "Nie ma terminów VAT-26." in capsys.readouterr().out
 
 
 def test_pojazd_na_nieistniejacym_zakupie_to_odmowa_kod_1(jdg, capsys):

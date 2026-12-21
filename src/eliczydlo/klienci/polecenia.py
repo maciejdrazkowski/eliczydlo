@@ -3913,9 +3913,10 @@ def zdania_harmonogramu_vat(
 
 
 def terminy_vat26_pojazdow(
-    cfg: Konfiguracja, conn: sqlite3.Connection
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_korekty_vat.TerminVat26, ...]:
-    """Terminy VAT-26 wpisanych pojazdów. Odczyt, ta sama usługa co CLI `korekty-vat vat26`."""
+    """Terminy VAT-26 wpisanych pojazdów. Odczyt, ta sama usługa co CLI `korekty-vat vat26`, okno i strona."""
+    del cfg, kontekst
     return uslugi_korekty_vat.terminy_vat26(conn)
 
 
@@ -4918,17 +4919,30 @@ def domknij_rozrachunki_z_wyciagu(
     )
 
 
-def importuj_mt940_i_eksportuj(
+def importuj_mt940_wyciagu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plik: Path,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_bank.WynikImportu:
+    """Import wyciągu MT940 z pliku na tym komputerze: wiersz poleceń `bank import-mt940`
+    i okno pracujące lokalnie. Plik zostaje w miejscu, jak przy CSV z wiersza poleceń.
+    Strona i zdalne okno idą przez `importuj_mt940_z_bajtow`, która kopiuje bajty."""
+    return uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, plik, kontekst=kontekst)
+
+
+def importuj_mt940_z_bajtow(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     nazwa_pliku: str,
     tresc: bytes,
     *,
     kontekst: Kontekst,
-) -> tuple[uslugi_bank.WynikImportu, Path]:
-    """Import wyciągu MT940 przysłanego przez stronę: bajty z
-    uploadu, nie ścieżka z dysku użytkownika. Ta sama usługa co CLI
-    `bank import-mt940` (`uslugi.bank.importuj_mt940_i_eksportuj`).
+) -> uslugi_bank.WynikImportu:
+    """Import wyciągu MT940 przysłanego przez stronę albo okno zdalne: bajty, nie ścieżka
+    z dysku użytkownika. Ta sama usługa co CLI `bank import-mt940`
+    (`uslugi.bank.importuj_mt940_i_eksportuj`).
 
     Oryginał zostaje w `20_BIEZACE/bank/wyciagi/` (na serwerze to jedyna
     kopia wyciągu, poza telefonem właściciela, a `20_BIEZACE` jest objęte
@@ -4940,11 +4954,10 @@ def importuj_mt940_i_eksportuj(
     zostaje wyciąg, którego nie ma w bazie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
     try:
-        wynik = uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst)
+        return importuj_mt940_wyciagu(cfg, conn, sciezka, kontekst=kontekst)
     except BaseException:
         sciezka.unlink(missing_ok=True)
         raise
-    return wynik, sciezka
 
 
 def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
@@ -10620,10 +10633,25 @@ def dodaj_rolnika_rr(
     )
 
 
-def lista_faktur_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int | None = None) -> list[uslugi_vat_rr.WierszRR]:
-    del cfg
+def lista_faktur_rr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int | None = None
+) -> list[uslugi_vat_rr.WierszRR]:
+    """Faktury VAT RR do tabeli w oknie i na stronie, najnowsze pierwsze. Odczyt, ta sama usługa co CLI `rr lista`."""
+    del cfg, kontekst
     return uslugi_vat_rr.lista(conn, rok)
 
 
-def pdf_faktury_rr(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> Path:
+def lista_rolnikow_rr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_vat_rr.WierszRolnika]:
+    """Rolnicy ryczałtowi do wyboru przy fakturze VAT RR w oknie i na stronie. Odczyt."""
+    del cfg, kontekst
+    return uslugi_vat_rr.lista_rolnikow(conn)
+
+
+def pdf_faktury_rr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_rr_id: int
+) -> Path:
+    """Wydruk faktury VAT RR do `20_BIEZACE/<rok>/vat-rr/`. Ta sama usługa co CLI `rr pdf`."""
+    del kontekst
     return uslugi_vat_rr.pdf(cfg, conn, faktura_rr_id=faktura_rr_id)

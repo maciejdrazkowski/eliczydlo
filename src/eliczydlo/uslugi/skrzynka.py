@@ -4164,8 +4164,8 @@ def _pozycje_korekt_nabywcy(
 
 
 def _terminy_vat26(conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Termin VAT-26 za każdy wpisany pojazd (art. 86a ust. 12): 25. dzień miesiąca po
-    pierwszym wydatku, przesunięty na dzień roboczy, a nie później niż wysłanie JPK."""
+    """Termin VAT-26 za każdy pojazd z obowiązkiem informacji (art. 86a ust. 12): 25. dzień miesiąca po
+    pierwszym wydatku, przesunięty na dzień roboczy, a nie później niż wysyłanie JPK."""
     return [
         (
             t.termin,

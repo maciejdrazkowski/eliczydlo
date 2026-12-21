@@ -59,6 +59,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, WynikRR, WynikZaplatyRR
 
 _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
@@ -74,6 +75,9 @@ _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
 _POL_RR_ZAPLAC = "faktury_zakupu_rr_zaplac"
+_POL_RR_LISTA = "faktury_zakupu_rr_lista"
+_POL_RR_ROLNICY = "faktury_zakupu_rr_rolnicy"
+_POL_RR_PDF = "faktury_zakupu_rr_pdf"
 _POL_REGULY = "faktury_zakupu_reguly"
 _POL_PROPOZYCJE_REGUL = "faktury_zakupu_propozycje_regul"
 _POL_REGULA_DODAJ = "faktury_zakupu_regula_dodaj"
@@ -87,6 +91,7 @@ _POL_PROPOZYCJA_ODRZUC = "faktury_zakupu_propozycja_odrzuc"
 _ETYKIETA_POMIN = "Nie księguję"
 _KOLUMNY_REGUL = ("NIP sprzedawcy", "Podpowiedź")
 _KOLUMNY_PROPOZYCJI_REGUL = ("Sprzedawca", "NIP", "Powtarzająca się decyzja", "Decyzji")
+_KOLUMNY_RR = ("Numer", "Wystawiona", "Rolnik", "Netto", "Zwrot", "Brutto", "Zapłata")
 
 
 _ETYKIETA_COFNIJ = "Jednak księguję"
@@ -145,6 +150,9 @@ class EkranFakturyZakupu(QWidget):
         #: REGUL`, nigdy z domysłu.
         self._reguly: tuple[RegulaZakupu, ...] = ()
         self._propozycje_regul: tuple[PropozycjaReguly, ...] = ()
+        #: Faktury VAT RR i rolnicy ostatniego `odswiez` (tabela RR, wybór rolnika w dialogu wystawienia).
+        self._wiersze_rr: tuple[WierszRR, ...] = ()
+        self._rolnicy: tuple[WierszRolnika, ...] = ()
         self._zajety = False
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
@@ -281,6 +289,10 @@ class EkranFakturyZakupu(QWidget):
         # „Zaksięguj do KPIR".
         self._panel_regul.setVisible(not self._ksiegi_handlowe)
         uklad.addWidget(self._panel_regul)
+        self._panel_rr = self._buduj_panel_rr()
+        # Faktury VAT RR to ewidencja toru KPiR (art. 116 ustawy o VAT); spółka jej nie prowadzi.
+        self._panel_rr.setVisible(not self._ksiegi_handlowe)
+        uklad.addWidget(self._panel_rr)
         self._odswiez_widocznosc_stanow()
 
         # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
@@ -324,6 +336,41 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_REGULA_USUN, self._blad)
         router.zarejestruj(_POL_PROPOZYCJA_ODRZUC, self._blad)
         router.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
+        router.zarejestruj(_POL_RR_ROLNIK, self._blad)
+        router.zarejestruj(_POL_RR_WYSTAW, self._blad)
+        router.zarejestruj(_POL_RR_ZAPLAC, self._blad)
+        router.zarejestruj(_POL_RR_LISTA, self._blad)
+        router.zarejestruj(_POL_RR_ROLNICY, self._blad)
+        router.zarejestruj(_POL_RR_PDF, self._blad)
+
+    def _buduj_panel_rr(self) -> QWidget:
+        """Faktury VAT RR z ewidencji: tabela i wydruk PDF zaznaczonej faktury.
+        Listę czyta ta sama usługa co CLI `rr lista` i strona; PDF to `rr pdf`."""
+        tytul = QLabel("Faktury VAT RR")
+        self._tabela_rr = QTableWidget(0, len(_KOLUMNY_RR))
+        self._tabela_rr.setHorizontalHeaderLabels(_KOLUMNY_RR)
+        self._tabela_rr.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_rr.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_rr.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        zastosuj_wyglad_tabeli(self._tabela_rr)
+        naglowek_rr = self._tabela_rr.horizontalHeader()
+        naglowek_rr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self._tabela_rr.selectionModel().selectionChanged.connect(self._ustaw_stan_przyciskow)
+
+        self._przycisk_rr_pdf = QPushButton("Otwórz PDF faktury RR")
+        self._przycisk_rr_pdf.setEnabled(False)
+        self._przycisk_rr_pdf.clicked.connect(self._otworz_pdf_rr)
+        pasek_rr = QHBoxLayout()
+        pasek_rr.addWidget(self._przycisk_rr_pdf)
+        pasek_rr.addStretch()
+
+        panel = QWidget()
+        uklad_panelu = QVBoxLayout(panel)
+        uklad_panelu.setContentsMargins(0, 0, 0, 0)
+        uklad_panelu.addWidget(tytul)
+        uklad_panelu.addWidget(self._tabela_rr)
+        uklad_panelu.addLayout(pasek_rr)
+        return panel
 
     def _buduj_panel_regul(self) -> QWidget:
         """Panel reguł księgowania zakupu (migracja 0061): tabela reguł
@@ -397,6 +444,52 @@ class EkranFakturyZakupu(QWidget):
         wyjasnienie.setWordWrap(True)
         uklad_panelu.addWidget(wyjasnienie)
         return panel
+
+    def _zaznaczony_rr(self) -> WierszRR | None:
+        indeksy = self._tabela_rr.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._wiersze_rr):
+            return None
+        return self._wiersze_rr[indeksy[0].row()]
+
+    def _pokaz_rr(self, wiersze: tuple[WierszRR, ...]) -> None:
+        self._wiersze_rr = tuple(wiersze)
+        self._tabela_rr.setRowCount(len(self._wiersze_rr))
+        for wiersz, faktura in enumerate(self._wiersze_rr):
+            kolumny = (
+                faktura.numer,
+                faktura.data_wystawienia,
+                faktura.rolnik_nazwa,
+                faktura.wartosc_netto,
+                faktura.kwota_zwrotu,
+                faktura.wartosc_brutto,
+                faktura.data_zaplaty or "nieopłacona",
+            )
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_rr.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._ustaw_stan_przyciskow()
+
+    def _otworz_pdf_rr(self) -> None:
+        """Wydruk zaznaczonej faktury RR przez `polecenia.pdf_faktury_rr` (ta sama usługa co `rr pdf`)."""
+        faktura = self._zaznaczony_rr()
+        if faktura is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_PDF,
+            polecenia.pdf_faktury_rr,
+            faktura_rr_id=faktura.id,
+            opis=f"Wydruk faktury VAT RR {faktura.numer}.",
+        )
+
+    def _otworz_plik_rr(self, sciezka: str) -> None:
+        # Serwer zapisuje wydruk pod stałą nazwą przy każdym wydruku, więc kopia z katalogu podręcznego
+        # mogłaby być sprzed zapłaty. Okno zdalne zawsze pobiera plik od nowa.
+        if self._pobieracz is not None:
+            self._pobieracz.otworz(sciezka, nazwa_rodzaju="PDF", swiezo=True)
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(sciezka)):
+            QMessageBox.warning(self, "Nie udało się otworzyć PDF", f"Ścieżka: {sciezka}")
 
     def _zaznaczona_regula(self) -> RegulaZakupu | None:
         indeksy = self._tabela_regul.selectionModel().selectedRows()
@@ -544,6 +637,8 @@ class EkranFakturyZakupu(QWidget):
             # Reguły i propozycje to odczyty toru KPiR; spółka ich nie ma,
             # więc nie zleca się nawet odczytu (na pustej tabeli spółka
             # zobaczyłaby błędne „brak reguł" zamiast braku panelu).
+            self._kontekst.wyslij(self._watek, _POL_RR_LISTA, polecenia.lista_faktur_rr, rok=rok)
+            self._kontekst.wyslij(self._watek, _POL_RR_ROLNICY, polecenia.lista_rolnikow_rr)
             self._kontekst.wyslij(self._watek, _POL_REGULY, polecenia.pobierz_reguly_zakupu)
             self._kontekst.wyslij(
                 self._watek, _POL_PROPOZYCJE_REGUL, polecenia.pobierz_propozycje_regul_zakupu
@@ -563,6 +658,7 @@ class EkranFakturyZakupu(QWidget):
         pozornie (to ten sam KSeF), ale nie ma powodu ciągnąć transparentu
         poprzedniego podmiotu na nowy."""
         self._model.ustaw_wiersze(())
+        self._pokaz_rr(())
         self._lista_pusta = False
         self._wyczysc_siec_niedostepna()
         # `_wyczysc_siec_niedostepna` powyżej odświeża widoczność TYLKO
@@ -656,6 +752,35 @@ class EkranFakturyZakupu(QWidget):
             )
             # Lista musi pokazać stan po zapisie, a nie sprzed niego.
             self.odswiez()
+        elif id_polecenia == _POL_RR_LISTA:
+            self._pokaz_rr(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_RR_ROLNICY:
+            self._rolnicy = tuple(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_RR_ROLNIK:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Rolnik zapisany",
+                f"Zapisano rolnika ryczałtowego id={wynik}. Wybierz go z listy przy wystawieniu faktury VAT RR.",
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_RR_WYSTAW:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikRR)
+            QMessageBox.information(
+                self,
+                "Faktura VAT RR wystawiona",
+                f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id}). Bez zapłaty nie ma księgowania.",
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_RR_ZAPLAC:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikZaplatyRR)
+            QMessageBox.information(self, "Faktura VAT RR zapłacona", f"Zapłacono fakturę VAT RR {wynik.numer}.")
+            self.odswiez()
+        elif id_polecenia == _POL_RR_PDF:
+            self._ustaw_zajety(False)
+            self._otworz_plik_rr(str(wynik))
         elif id_polecenia == _POL_WEWNETRZNY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
@@ -715,6 +840,10 @@ class EkranFakturyZakupu(QWidget):
             _POL_REGULA_USUN,
             _POL_PROPOZYCJA_ODRZUC,
             _POL_KURS,
+            _POL_RR_ROLNIK,
+            _POL_RR_WYSTAW,
+            _POL_RR_ZAPLAC,
+            _POL_RR_PDF,
             _POL_ZAPLATA_KASOWA,
         ):
             self._ustaw_zajety(False)
@@ -841,6 +970,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_reprezentacja.setEnabled(wolny and niezaksiegowana)
         self._przycisk_cofnij_reprezentacje.setEnabled(wolny and niezaksiegowana)
         self._przycisk_regula_usun.setEnabled(wolny and self._zaznaczona_regula() is not None)
+        faktura_rr = self._zaznaczony_rr()
+        self._przycisk_rr_pdf.setEnabled(wolny and faktura_rr is not None)
+        self._przycisk_rr_zaplac.setEnabled(wolny and faktura_rr is not None and faktura_rr.data_zaplaty is None)
         propozycja_wybrana = self._zaznaczona_propozycja() is not None
         self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
         self._przycisk_propozycja_odrzuc.setEnabled(wolny and propozycja_wybrana)
@@ -1000,7 +1132,7 @@ class EkranFakturyZakupu(QWidget):
         `polecenia.wystaw_fakture_rr`. Bez zapłaty nie ma księgowania; ono idzie z `_zaplac_rr`."""
         from eliczydlo.gui.dialogi_vat_rr import WystawRRDialog
 
-        dialog = WystawRRDialog(parent=self)
+        dialog = WystawRRDialog(self._rolnicy, parent=self)
         if dialog.exec() != WystawRRDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -1013,11 +1145,15 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _zaplac_rr(self) -> None:
-        """Zapłata faktury VAT RR: dialog zbiera dzień, formę i rachunek, potem
-        `polecenia.zaplac_fakture_rr` księguje zakup, KPiR i rejestr VAT w jednej operacji."""
+        """Zapłata zaznaczonej, nieopłaconej faktury VAT RR: dialog zbiera dzień, formę i rachunek, a tytuł
+        przelewu podpowiada się z numeru i daty faktury. `polecenia.zaplac_fakture_rr` księguje zakup, KPiR
+        i rejestr VAT w jednej operacji. Id faktury idzie z zaznaczenia, nie z pola do wpisania."""
         from eliczydlo.gui.dialogi_vat_rr import ZaplataRRDialog
 
-        dialog = ZaplataRRDialog(parent=self)
+        faktura = self._zaznaczony_rr()
+        if faktura is None or faktura.data_zaplaty is not None:
+            return
+        dialog = ZaplataRRDialog(faktura, parent=self)
         if dialog.exec() != ZaplataRRDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)

@@ -54,3 +54,18 @@ def zapisz_podstawe_uproszczona(
 def podstawa_uproszczona(conn: sqlite3.Connection, *, rok: int) -> PodstawaUproszczona | None:
     """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
     return podatki_zaliczki.podstawa(conn, rok)
+
+
+def zdanie_podstawy(podstawa: PodstawaUproszczona | None, rok: int) -> str:
+    """Odczyt podstawy zdaniem: ta sama treść w oknie i na stronie. Brak dochodu to nazwany brak wpisu, a nie zero."""
+    if podstawa is None:
+        return f"Nie ma wpisanej podstawy za {rok} r. Zaliczki uproszczone bez niej nie liczą się."
+    return (
+        f"Podstawa za {podstawa.rok_podatkowy} r.: dochód z zeznania za {podstawa.rok_podatkowy - 1} r. "
+        f"{_kwota_albo_brak(podstawa.dochod_r1)}, za {podstawa.rok_podatkowy - 2} r. "
+        f"{_kwota_albo_brak(podstawa.dochod_r2)}."
+    )
+
+
+def _kwota_albo_brak(kwota: Decimal | None) -> str:
+    return "brak wpisu" if kwota is None else f"{kwota} zł"
