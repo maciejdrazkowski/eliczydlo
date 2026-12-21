@@ -297,3 +297,69 @@ def test_zaliczki_roku_obrotowego_nie_licza_wplat_poprzedniego_roku(spolka_rok_o
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     assert ewidencja.zaliczki_zaplacone == Decimal("4000")
     assert ewidencja.do_zaplaty == Decimal("5000")
+
+
+def test_podatek_na_870_nie_obniza_dochodu_roku_obrotowego(spolka_rok_obrotowy) -> None:
+    """Ta sama reguła w roku 01.07.2026–30.06.2027: zysk 100 000 zł, podatek 9 000 zł na 870."""
+    cfg, conn, ids = spolka_rok_obrotowy
+    okres_id = ids["2026/2027"]
+    _sprzedaz(conn, date(2026, 8, 10), Decimal("100000"))
+    _podatek_cit(conn, date(2026, 8, 28), Decimal("9000"))
+
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.wynik_rachunkowy(conn, okres=okres, na_dzien=okres.data_do) == Decimal(
+        "100000"
+    )
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2026-09")
+    assert zaliczka.stawka == Decimal("0.09")
+    assert zaliczka.podatek_narastajaco == Decimal("9000")
+
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2026/2027"), okres_id=okres_id
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.wynik_rachunkowy(conn, okres=okres, na_dzien=okres.data_do) == Decimal(
+        "100000"
+    )
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert ewidencja.podatek_nalezny == Decimal("9000")
+
+
+def test_druga_zaliczka_po_zaksiegowaniu_na_870_nie_maleje_w_roku_obrotowym(
+    spolka_rok_obrotowy,
+) -> None:
+    cfg, conn, ids = spolka_rok_obrotowy
+    okres_id = ids["2026/2027"]
+    _sprzedaz(conn, date(2026, 8, 10), Decimal("100000"))
+    pierwsza = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2026-08")
+    assert pierwsza.podatek_narastajaco == Decimal("9000")
+
+    _podatek_cit(conn, date(2026, 8, 28), Decimal("9000"))
+    druga = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2026-09")
+    assert druga.podatek_narastajaco == Decimal("9000")
+
+
+def test_zamkniecie_nie_zawyza_przychodu_roku_obrotowego(spolka_rok_obrotowy) -> None:
+    """Ta sama liczba co w roku 2027, w roku 01.07.2026–30.06.2027: przychód 8 000 000 zł
+    po stornie, stawka 9 %, podatek (8 000 000 − 1 000 000) × 9 % = 630 000 zł."""
+    cfg, conn, ids = spolka_rok_obrotowy
+    okres_id = ids["2026/2027"]
+    _sprzedaz(conn, date(2026, 8, 1), Decimal("9000000"))
+    _storno_sprzedazy(conn, date(2026, 8, 15), Decimal("1000000"))
+    _koszt(conn, date(2026, 9, 1), Decimal("1000000"))
+
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=okres.data_do) == Decimal(
+        "8000000"
+    )
+
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2026/2027"), okres_id=okres_id
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=okres.data_do) == Decimal(
+        "8000000"
+    )
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert ewidencja.stawka == Decimal("0.09")
+    assert ewidencja.podatek_nalezny == Decimal("630000")
