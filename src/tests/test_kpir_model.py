@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KpirError
 from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.core import stop_9a
@@ -248,6 +249,90 @@ def test_ksiegowanie_przychodu_na_zwyklego_kontrahenta_nie_wymaga_potwierdzenia(
         potwierdzono_9a=False,
     )
     assert wpis_id is not None
+
+# --- Miesiąc KPiR: RRRR-MM z dwucyfrową liczbą miesięcy (C154#1) ---
+
+def _liczba_wpisow(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+
+
+@pytest.mark.parametrize("miesiac", ["2026-3", "2026-13", "2026-00", "2026/03", "26-03", "2026-03 "])
+def test_przychod_ze_zlym_miesiacem_nie_wchodzi_do_kpir(conn: sqlite3.Connection, miesiac: str):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    przed = _liczba_wpisow(conn)
+    with pytest.raises(KpirError) as blad:
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac=miesiac,
+            data_zdarzenia=date(2026, 3, 20),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="9998887766",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Usługa",
+            kwota_netto=Decimal("10000"),
+            nip_pracodawcow=[],
+        )
+    assert blad.value.kod == "kpir.miesiac_format"
+    assert _liczba_wpisow(conn) == przed
+
+
+def test_przychod_z_poprawnym_miesiacem_sumuje_sie_w_tym_miesiacu(conn: sqlite3.Connection):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-03",
+        data_zdarzenia=date(2026, 3, 20),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9998887766",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Usługa",
+        kwota_netto=Decimal("10000"),
+        nip_pracodawcow=[],
+    )
+    assert kpir_model.suma_przychodu(conn, "2026-03") == Decimal("10000")
+
+
+def test_przychod_z_miesiacem_z_innego_roku_odmawia(conn: sqlite3.Connection):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    przed = _liczba_wpisow(conn)
+    with pytest.raises(KpirError) as blad:
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac="2025-12",
+            data_zdarzenia=date(2025, 12, 20),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="9998887766",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Usługa",
+            kwota_netto=Decimal("10000"),
+            nip_pracodawcow=[],
+        )
+    assert blad.value.kod == "kpir.miesiac_inny_rok"
+    assert _liczba_wpisow(conn) == przed
+
+
+def test_zakup_ze_zlym_miesiacem_nie_wchodzi_do_kpir(conn: sqlite3.Connection):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    faktura = _wstaw_fakture_zakupu(
+        conn, nr_ksef="ZK-M1", sprzedawca_nazwa="Dostawca M", netto=1000.00
+    )
+    przed = _liczba_wpisow(conn)
+    with pytest.raises(KpirError) as blad:
+        kpir_model.zaksieguj_fakture_zakupu(conn, faktura, miesiac="2026-3", kolumna_kosztu="15")
+    assert blad.value.kod == "kpir.miesiac_format"
+    assert _liczba_wpisow(conn) == przed
+
 
 # --- Sumy do wyliczenia dochodu (syntetyczny miesiąc) ---
 

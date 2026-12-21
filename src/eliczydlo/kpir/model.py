@@ -14,6 +14,7 @@ węzłem grafu zależności dla obu.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -221,7 +222,21 @@ def czy_miesiac_zamkniety(conn: sqlite3.Connection, miesiac: str) -> bool:
     return row is not None
 
 
+#: Miesiąc wpisu KPiR to RRRR-MM z dwucyfrowym numerem 01-12. Zapytania czytające
+#: KPiR porównują miesiąc jako napis, więc `2026-3` albo `2026-13` nie może wejść do bazy.
+_MIESIAC_KPIR = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def wymagaj_format_miesiaca(miesiac: str) -> None:
+    if not _MIESIAC_KPIR.fullmatch(miesiac):
+        raise KpirError(
+            f"Miesiąc {miesiac!r} nie ma postaci RRRR-MM (np. 2026-03, miesiąc 01-12).",
+            kod="kpir.miesiac_format",
+        )
+
+
 def wymagaj_miesiac_otwarty(conn: sqlite3.Connection, miesiac: str) -> None:
+    wymagaj_format_miesiaca(miesiac)
     if czy_miesiac_zamkniety(conn, miesiac):
         raise KpirError(
             f"Miesiąc {miesiac} jest zamknięty — nie można dopisać nowego "
@@ -600,6 +615,7 @@ def zaksieguj_fakture_zakupu(
 
         korekta = row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU
         # Korekta ma wpis w roku miesiąca otrzymania, nie w roku wystawienia korekty.
+        wymagaj_format_miesiaca(miesiac)
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
@@ -971,6 +987,12 @@ def zaksieguj_przychod(
     ZABLOKOWANE (wyjątek, żaden wiersz nie powstaje). Potwierdzenie jest
     odnotowywane w dzienniku zdarzeń.
     """
+    wymagaj_format_miesiaca(miesiac)
+    if int(miesiac[:4]) != rok:
+        raise KpirError(
+            f"Przychód z roku {rok} nie może wejść w miesiąc {miesiac}: rok i miesiąc muszą się zgadzać.",
+            kod="kpir.miesiac_inny_rok",
+        )
     # Art. 9a dotyczy kontrahentów krajowych (NIP). Numer VAT UE albo inny identyfikator
     # zagranicznego kontrahenta nie jest NIP-em, więc nie wolno go porównywać z NIP-ami.
     if kraj_kontrahenta == "PL":
