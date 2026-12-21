@@ -12,7 +12,7 @@ import hashlib
 import os
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -796,6 +796,8 @@ class PlikDraRcaKedu:
     fep: Decimal
     #: VIII.01: liczba pracowników, za których płatnik opłaca składkę na FEP.
     liczba_pracownikow_fep: int
+    #: VIII.02: liczba stanowisk w szczególnych warunkach albo o szczególnym charakterze, podana przy budowie pliku.
+    liczba_stanowisk_fep: int | None
     #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
     zasilki_do_potracenia: Decimal
     #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
@@ -946,7 +948,7 @@ def _platnik_jdg(
     minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
-    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(
+    wynik, podstawa, przychod = _zdrowotna_wlasciciela(
         conn, okres, tryb, minimalna, cfg.data_rozpoczecia
     )
     if tryb.budzet_suma != 0:
@@ -954,12 +956,6 @@ def _platnik_jdg(
             f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). "
             "Blok właściciela w RCA płatnika nie ma kolumny budżetu, więc program "
             "nie zbuduje tego zestawienia.", kod="zus.dra_kedu"
-        )
-    if wynik.forma == "ryczalt":
-        raise NieprawidloweDaneError(
-            f"Za {okres} właściciel ma ryczałt, a blok III.E RCA (forma, dochód i składka dla celów wyliczenia "
-            "składki zdrowotnej) nie ma pola dla ryczałtu. Plik z pracownikami nie powstaje.",
-            kod="zus.rca_wlasciciel_ryczalt",
         )
     tozsamosc = kedu_platnika.PlatnikOsoba(
         pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
@@ -981,17 +977,33 @@ def _platnik_jdg(
         wypadkowe_ub=tryb.wypadkowe,
         podstawa_zdrowotna=podstawa,
         zdrowotna=wynik.skladka,
-        zdrowotna_e=kedu_platnika.ZdrowotnaWlascicielaRca(
-            forma=wynik.forma,
-            dochod=kedu.dochod_do_bloku_xi(wynik.dochod_podstawy),
-            podstawa=podstawa,
-            skladka=wynik.skladka,
-        ),
+        zdrowotna_e=_blok_e_wlasciciela(wynik, podstawa, przychod),
     )
     if okres.endswith("-04"):
         wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
     return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2
+
+
+def _blok_e_wlasciciela(
+    wynik: deklaracja.SkladkaZaMiesiacWgProfilu, podstawa: Decimal, przychod: Decimal | None
+) -> kedu_platnika.ZdrowotnaWlascicielaRca:
+    """III.E RCA właściciela. Skala i liniowy niosą dochód miesiąca poprzedzającego, ryczałt przychód
+    narastająco: ta sama liczba, którą nosi blok XI DRA (`_zdrowotna_ryczalt`), bo to ten sam rok i ta sama ewidencja."""
+    if wynik.forma == "ryczalt":
+        return kedu_platnika.ZdrowotnaWlascicielaRca(
+            forma=wynik.forma,
+            dochod=None,
+            podstawa=podstawa,
+            skladka=wynik.skladka,
+            przychod=przychod,
+        )
+    return kedu_platnika.ZdrowotnaWlascicielaRca(
+        forma=wynik.forma,
+        dochod=kedu.dochod_do_bloku_xi(wynik.dochod_podstawy),
+        podstawa=podstawa,
+        skladka=wynik.skladka,
+    )
 
 
 def _roczne_rozliczenie_wlasciciela(
@@ -1338,8 +1350,22 @@ def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
     return kedu_platnika.kwota_do_zaplaty(_dane_platnika(cfg, conn, okres, dzis))
 
 
+def liczba_stanowisk_fep_z_tekstu(tekst: str) -> int | None:
+    """VIII.02 z pola formularza albo opcji wiersza poleceń: pusty tekst to brak wartości, a liczba całkowita od 1
+    to wartość. Każdy inny tekst odmawia: program nie zaokrągla i nie zgaduje liczby stanowisk."""
+    czysty = tekst.strip()
+    if czysty == "":
+        return None
+    if not re.fullmatch(r"[0-9]+", czysty) or int(czysty) < 1:
+        raise NieprawidloweDaneError(
+            "Liczba stanowisk FEP (VIII.02) to liczba całkowita od 1 w górę, bez znaków i ułamków.",
+            kod="zus.dra_rca_stanowiska_format",
+        )
+    return int(czysty)
+
+
 def dra_rca_kedu_platnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, stanowiska_fep_tekst: str = ""
 ) -> PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
     zatwierdzonych list): ZUSDRA z sumami, ZUSRCA z blokiem III na każdą parę osoba + kod
@@ -1353,13 +1379,15 @@ def dra_rca_kedu_platnika(
     `dra_kedu`; wcześniejszy plik tego okresu dostaje `….nieaktualny`."""
     kedu.sprawdz_format_okresu(okres)
     sciezka = sciezka_pliku_platnika(cfg, okres)
+    # Poza `try`: zły tekst VIII.02 nie może oznaczyć istniejącego pliku jako nieaktualnego.
+    stanowiska = liczba_stanowisk_fep_z_tekstu(stanowiska_fep_tekst)
     try:
         # Przed listami: spółka albo JDG bez osób zgłoszonych nie ma czego składać,
         # a odmowa ma powód z predykatu, nie „brak listy”.
         wymog = wymog_dra_rca(conn, okres)
         if not wymog.wymagana:
             raise NieprawidloweDaneError(wymog.zdanie, kod="zus.dra_rca_brak_osob")
-        dane = _dane_platnika(cfg, conn, okres, dzis)
+        dane = replace(_dane_platnika(cfg, conn, okres, dzis), liczba_stanowisk_fep=stanowiska)
         xml = kedu_platnika.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
         skrot = hashlib.sha256(xml).hexdigest()
         _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_rca_kedu")
@@ -1375,6 +1403,7 @@ def dra_rca_kedu_platnika(
         sha256=skrot,
         fep=dane.fep,
         liczba_pracownikow_fep=dane.liczba_pracownikow_fep,
+        liczba_stanowisk_fep=dane.liczba_stanowisk_fep,
         xml=xml,
         liczba_osob=len({o.pesel for o in dane.osoby}),
         skladki_spoleczne=skladki,
@@ -1404,7 +1433,8 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"Nadpłata z rocznego rozliczenia (III.F p20): {wynik.zwrot_roczny:.2f} zł, nie pomniejsza VI.07 ani IX.02 "
             "(ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
-            f"FEP (VIII.01: {wynik.liczba_pracownikow_fep} pracowników, VIII.03, w IX.02): {wynik.fep:.2f} zł",
+            f"FEP (VIII.01: {wynik.liczba_pracownikow_fep} pracowników; VIII.02, liczba stanowisk: "
+            f"{wynik.liczba_stanowisk_fep or 0}; VIII.03, w IX.02): {wynik.fep:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),

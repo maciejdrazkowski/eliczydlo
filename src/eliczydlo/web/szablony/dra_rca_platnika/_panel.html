@@ -9,7 +9,7 @@
   {% else %}
     <p>{{ dra_rca.zdanie }}</p>
     {% if dra_rca.wymagana %}
-      {{ przycisk_pobrania("/dra-rca-platnika/plik", dra_rca.token_pliku, "Plik DRA i RCA płatnika za " ~ miesiac, [("okres", miesiac)]) }}
+      {{ przycisk_pobrania("/dra-rca-platnika/plik", dra_rca.token_pliku, "Plik DRA i RCA płatnika za " ~ miesiac, [("okres", miesiac)], [("stanowiska_fep", "Stanowiska FEP (VIII.02): liczba, wymagana, gdy są pracownicy z FEP; pusta, gdy nie ma")]) }}
       <p class="przytlumiony">Program zapisuje plik KEDU 5.7 z osobami zgłoszonymi (ZUSDRA, a ZUSRCA i ZUSRSA, gdy są osoby i nieobecności) z zatwierdzonych list płac i pokazuje wydruk kontrolny. Program nie wysyła pliku.</p>
     {% endif %}
   {% endif %}

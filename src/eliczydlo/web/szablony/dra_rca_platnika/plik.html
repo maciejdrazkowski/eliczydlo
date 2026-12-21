@@ -17,7 +17,7 @@
     </dl>
     <h3>Wydruk kontrolny</h3>
     <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
-    {{ przycisk_pobrania("/dra-rca-platnika/pobierz", token_pobrania, "Pobierz plik KEDU", [("okres", okres), ("sha256", sha256)]) }}
+    {{ przycisk_pobrania("/dra-rca-platnika/pobierz", token_pobrania, "Pobierz plik KEDU", [("okres", okres), ("sha256", sha256), ("stanowiska_fep", stanowiska_fep)]) }}
     <h3>Odnotuj złożenie</h3>
     <p>Po imporcie tego pliku do ePłatnika i wysyłce do ZUS zapisz złożenie w rejestrze. Program sprawdzi, że plik na dysku ma SHA-256 z wydruku powyżej.</p>
     <form method="post" action="/dra-rca-platnika/odnotuj" hx-post="/dra-rca-platnika/odnotuj" hx-target="#wynik-odnotowania-dra-rca">

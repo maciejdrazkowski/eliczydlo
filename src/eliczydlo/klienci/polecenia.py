@@ -9858,13 +9858,21 @@ def wymog_dra_rca_platnika(
 
 
 def zapisz_dra_rca_kedu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    stanowiska_fep_tekst: str = "",
 ) -> uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres`: ta sama funkcja co CLI
     `zus dra-rca-kedu --okres`. Zapisuje plik w `20_BIEZACE/<rok>/zus/`, waliduje XSD
-    i niczego nie wysyła. Odmowa (brak osób, brak zatwierdzonej listy, zła stopa)
-    wychodzi wyjątkiem bez pliku."""
-    return uslugi_zus.dra_rca_kedu_platnika(cfg, conn, okres, dzis=date.today())
+    i niczego nie wysyła. Odmowa (brak osób, brak zatwierdzonej listy, zła stopa,
+    brak VIII.02 przy pracownikach z FEP) wychodzi wyjątkiem bez pliku. `stanowiska_fep_tekst`
+    to pole VIII.02 z formularza albo okna, pusty tekst to brak wartości."""
+    return uslugi_zus.dra_rca_kedu_platnika(
+        cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst
+    )
 
 
 def wydruk_kontrolny_dra_rca_kedu(wynik: uslugi_zus.PlikDraRcaKedu) -> str:

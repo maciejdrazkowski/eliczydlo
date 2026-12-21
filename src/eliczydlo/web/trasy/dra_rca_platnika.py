@@ -131,10 +131,13 @@ def _strona_pliku(
     wynik: Any = None,
     blad: str = "",
     status: int = 200,
+    stanowiska_fep: str = "",
 ) -> Response:
     kontekst: dict[str, Any] = {
         "okres": okres,
         "blad": blad,
+        # VIII.02 wraca do formularza pobrania, bo ponowne zbudowanie pliku musi dać te same bajty.
+        "stanowiska_fep": stanowiska_fep,
         "wydruk": polecenia.wydruk_kontrolny_dra_rca_kedu(wynik) if wynik is not None else "",
         "sciezka": str(wynik.sciezka) if wynik is not None else "",
         "sha256": wynik.sha256 if wynik is not None else "",
@@ -147,18 +150,27 @@ def _strona_pliku(
 
 
 @router.post(f"{EKRAN.sciezka}/plik")
-def plik_dra_rca(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
+def plik_dra_rca(
+    request: Request,
+    okres: str = Form(""),
+    stanowiska_fep: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
     okres_rca = okres_formularza(okres)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
             wynik = polecenia.zapisz_dra_rca_kedu(
-                kon.cfg, kon.conn, okres_rca, kontekst=kon.kontekst(f"strona: plik DRA i RCA płatnika za {okres_rca}")
+                kon.cfg,
+                kon.conn,
+                okres_rca,
+                kontekst=kon.kontekst(f"strona: plik DRA i RCA płatnika za {okres_rca}"),
+                stanowiska_fep_tekst=stanowiska_fep,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA, polecenie_cli="zus dra-rca-kedu")
-            return _strona_pliku(request, kon, okres_rca, blad=odmowa, status=409)
-        return _strona_pliku(request, kon, okres_rca, wynik=wynik)
+            return _strona_pliku(request, kon, okres_rca, blad=odmowa, status=409, stanowiska_fep=stanowiska_fep)
+        return _strona_pliku(request, kon, okres_rca, wynik=wynik, stanowiska_fep=stanowiska_fep)
 
 
 @router.post(f"{EKRAN.sciezka}/pobierz")
@@ -166,6 +178,7 @@ def pobierz_dra_rca(
     request: Request,
     okres: str = Form(""),
     sha256: str = Form(""),
+    stanowiska_fep: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Oddaje plik DRA i RCA zapisany na nowo tą samą funkcją; inny SHA-256 niż
@@ -177,11 +190,15 @@ def pobierz_dra_rca(
     with otworz(request, EKRAN) as kon:
         try:
             wynik = polecenia.zapisz_dra_rca_kedu(
-                kon.cfg, kon.conn, okres_rca, kontekst=kon.kontekst(f"strona: pobranie pliku DRA i RCA za {okres_rca}")
+                kon.cfg,
+                kon.conn,
+                okres_rca,
+                kontekst=kon.kontekst(f"strona: pobranie pliku DRA i RCA za {okres_rca}"),
+                stanowiska_fep_tekst=stanowiska_fep,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA, polecenie_cli="zus dra-rca-kedu")
-            return _strona_pliku(request, kon, okres_rca, blad=odmowa, status=409)
+            return _strona_pliku(request, kon, okres_rca, blad=odmowa, status=409, stanowiska_fep=stanowiska_fep)
         if wynik.sha256 != sha256:
             return _strona_pliku(
                 request,
@@ -193,6 +210,7 @@ def pobierz_dra_rca(
                     "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
                 ),
                 status=409,
+                stanowiska_fep=stanowiska_fep,
             )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 

@@ -100,9 +100,17 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wymogu = QPushButton("Sprawdź wymóg DRA i RCA")
         self._przycisk_wymogu.setObjectName("dra_rca_wymog_przycisk")
 
+        self._pole_stanowisk = QLineEdit()
+        self._pole_stanowisk.setObjectName("dra_rca_stanowiska_fep")
+        self._pole_stanowisk.setToolTip(
+            "VIII.02: liczba stanowisk w szczególnych warunkach. Wymagana, gdy są pracownicy z FEP; pusta, gdy nie ma."
+        )
+
         uklad_okresu = QHBoxLayout()
         uklad_okresu.addWidget(QLabel("Miesiąc (RRRR-MM):"))
         uklad_okresu.addWidget(self._pole_okres)
+        uklad_okresu.addWidget(QLabel("Stanowiska FEP (VIII.02):"))
+        uklad_okresu.addWidget(self._pole_stanowisk)
         uklad_okresu.addWidget(self._przycisk_wymogu)
         uklad_okresu.addStretch()
 
@@ -528,7 +536,12 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_odnotuj.setEnabled(False)
         self._wynik_odnotowania.clear()
         self._kontekst.wyslij(
-            self._watek, self._id(_POL_PLIK), polecenia.zapisz_dra_rca_kedu, okres, opis=f"Plik DRA i RCA płatnika za {okres}"
+            self._watek,
+            self._id(_POL_PLIK),
+            polecenia.zapisz_dra_rca_kedu,
+            okres,
+            stanowiska_fep_tekst=self._pole_stanowisk.text(),
+            opis=f"Plik DRA i RCA płatnika za {okres}",
         )
 
     def _odnotuj(self) -> None:

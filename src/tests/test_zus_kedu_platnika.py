@@ -55,6 +55,8 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
+from tests.test_uslugi_ryczalt import _dodaj
+from tests.test_zus_kedu import _wpis_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -566,8 +568,9 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
 
 def test_jdg_z_pracownikiem_blok_iii_e_wlasciciela_a_pracownik_bez(tmp_path, conn, kontekst):
     # Werdykt C087#2: RCA właściciela JDG z pracownikami niesie III.E (forma, dochód, podstawa, składka), a blok
-    # pracownika go nie ma. Składka zdrowotna to 9 % podstawy także przy liniowym (4806,00 × 9 % = 432,54, jak w III.C),
-    # bo 4,9 % dotyczy tylko rocznego rozliczenia.
+    # pracownika go nie ma. Dochód bez wpisów KPiR to 0 − 1788,29 zł, więc podstawa to minimum 4806,00 zł, a składka
+    # to 9 % tej płacy minimalnej: 432,54 zł (art. 79a ust. 1 pkt 1 u.ś.o.z. przy liniowym). Kwotę od księgi
+    # sprawdzają testy `test_iii_e_*_z_ksiegi_*` poniżej.
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
@@ -585,31 +588,128 @@ def test_jdg_z_pracownikiem_blok_iii_e_wlasciciela_a_pracownik_bez(tmp_path, con
     assert anna.xpath("k:E", namespaces=NS) == []
 
 
-def test_blok_iii_e_zapisuje_forme_dochod_podstawe_i_skladke_wlasciciela():
-    # Werdykt C087#2: liniowy, dochód listopada 10 000,00, podstawa 10 000,00. Składka 9 % × 10 000,00 = 900,00.
-    # Werdykt podał 490,00 (4,9 %), a ta stawka dotyczy tylko rocznego rozliczenia.
-    import dataclasses
-
-    dane = _dane_jdg_kwiecien(None)
-    wlasciciel = dataclasses.replace(
-        dane.osoby[0],
-        zdrowotna_e=kedu_platnika.ZdrowotnaWlascicielaRca(
-            forma="liniowy",
-            dochod=Decimal("10000.00"),
-            podstawa=Decimal("10000.00"),
-            skladka=Decimal("900.00"),
-        ),
-    )
-    xml = etree.fromstring(
-        kedu_platnika.buduj_xml(dataclasses.replace(dane, osoby=(wlasciciel,)), katalog_xsd=KATALOG_XSD)
+def _profil_skala(conn: sqlite3.Connection) -> None:
+    """Profil skali od 1.01.2025, jak `_profil_liniowy`: składka właściciela idzie stawką 9 %."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
     )
 
-    blok = _blok_rca(xml, PESEL_WLASCICIEL)
-    assert _pole(blok, "k:E/k:p5") == "true"
-    assert _pole(blok, "k:E/k:p6") == "10000.00"
-    assert _pole(blok, "k:E/k:p7") == "10000.00"
-    assert _pole(blok, "k:E/k:p8") == "900.00"
-    assert blok.xpath("k:E/k:p1", namespaces=NS) == []
+
+def _profil_ryczalt(conn: sqlite3.Connection) -> None:
+    """Profil ryczałtu od 1.01.2025, jak `_profil_liniowy`; przychody wpisuje `_dodaj` (ewidencja ryczałtu)."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+
+
+def _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, przychod_listopad: str) -> Konfiguracja:
+    """JDG z pracownicą Anną (6000 zł, zatwierdzona lista) i przychodem KPiR za listopad 2026. Dochód właściciela
+    za grudzień to `przychod_listopad` − 0 − 1788,29 (składki społeczne z kartoteki, jak w `_wlasciciel_jdg`)."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    _wpis_kpir(conn, "2026-11", przychod_listopad, "0.00")
+    return cfg
+
+
+def test_iii_e_liniowy_z_ksiegi_dochod_10000_daje_skladke_490(tmp_path, conn, kontekst):
+    # Ręcznie: przychód listopada 11 788,29 zł, koszty 0, składki społeczne właściciela 1 788,29 zł, więc dochód
+    # 10 000,00 zł. Liniowy: 4,9 % × 10 000,00 = 490,00 zł (art. 79a ust. 1 u.ś.o.z.), powyżej minimum 432,54 zł.
+    # III.E p6 = p7 = 10 000,00, p8 = 490,00 = III.C p4. VI.07 = 490,00 + 465,97; IX.02 = 3686,69 + 955,97 + 291,47 = 4934,13 zł.
+    _profil_liniowy(conn)
+    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "11788.29")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    xml = etree.fromstring(wynik.xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p5") == "true"
+    assert _pole(wlasciciel, "k:E/k:p6") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p7") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p8") == "490.00"
+    assert _pole(wlasciciel, "k:C/k:p4") == "490.00"
+    assert wynik.do_zaplaty == Decimal("4934.13")
+
+
+def test_iii_e_skala_z_ksiegi_dochod_10000_daje_skladke_900(tmp_path, conn, kontekst):
+    # Ten sam dochod 10 000,00 zł na skali: 9 % × 10 000,00 = 900,00 zł (art. 79 ust. 1 u.ś.o.z.). III.E p2 dochód,
+    # p3 podstawa, p4 składka; VI.07 = 900,00 + 465,97; IX.02 = 3686,69 + 1365,97 + 291,47 = 5344,13 zł.
+    _profil_skala(conn)
+    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "11788.29")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    xml = etree.fromstring(wynik.xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p1") == "true"
+    assert _pole(wlasciciel, "k:E/k:p2") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p3") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p4") == "900.00"
+    assert wlasciciel.xpath("k:E/k:p5", namespaces=NS) == []
+    assert _pole(wlasciciel, "k:C/k:p4") == "900.00"
+    assert wynik.do_zaplaty == Decimal("5344.13")
+
+
+def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path, conn, kontekst):
+    # Werdykt G-F03-1 (krytyczna): właściciel na ryczałcie z pracownicą dostawał odmowę bez pliku. Ręcznie:
+    # przychód 10 000,00 zł w ewidencji (marzec 2026, punkt 2b) to próg niski: podstawa 60 % przeciętnego wynagrodzenia
+    # 9 228,64 zł = 5 537,18 zł (jak w test_zus_dra_ryczalt), składka 9 % = 498,35 zł. III.E: p12 true, p13 przychód
+    # 10 000,00, p14 false, p16 podstawa 5 537,18, p17 składka 498,35. VI.07 = 498,35 + 465,97; IX.02 = 3686,69 + 964,32 + 291,47.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _profil_ryczalt(conn)
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    xml = etree.fromstring(wynik.xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p12") == "true"
+    assert _pole(wlasciciel, "k:E/k:p13") == "10000.00"
+    assert _pole(wlasciciel, "k:E/k:p14") == "false"
+    assert _pole(wlasciciel, "k:E/k:p16") == "5537.18"
+    assert _pole(wlasciciel, "k:E/k:p17") == "498.35"
+    assert _pole(wlasciciel, "k:C/k:p4") == "498.35"
+    for pole in ("p1", "p2", "p3", "p5", "p6", "p7", "p8"):
+        assert wlasciciel.xpath(f"k:E/k:{pole}", namespaces=NS) == []
+    assert wynik.do_zaplaty == Decimal("4942.48")
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("4942.48")
+
+
+def test_cli_stanowiska_fep_zly_format_odmawia_przed_listami(tmp_path, capsys):
+    # `--stanowiska-fep` idzie do tej samej usługi co okno i strona: zły zapis odmawia, zanim program sięgnie po listy.
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa spółka VIII",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+
+    kod = main(
+        ["--config", str(wynik.plik_config), "zus", "dra-rca-kedu", "--okres", "2026-12", "--stanowiska-fep", "1,5"]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD: Liczba stanowisk FEP (VIII.02) to liczba całkowita od 1 w górę" in wyjscie
+    assert "Plik DRA płatnika NIE powstał." in wyjscie
 
 
 def test_jdg_stara_dra_wlasciciela_odmawia_przy_osobach(tmp_path, conn, kontekst):

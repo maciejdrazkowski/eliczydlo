@@ -52,13 +52,14 @@ def test_fep_od_8000_zl_jest_120_zl_na_liscie_i_do_przepisania_do_dra(tmp_path, 
     assert _fep_pozycji(conn, pozycja_id) == "120.00"
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
-    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS, stanowiska_fep_tekst="1")
     xml = etree.fromstring(wynik.xml)
     assert wynik.fep == Decimal("120.00")
     assert wynik.liczba_pracownikow_fep == 1
     assert _tekst(xml, "k:ZUSDRA/k:VIII/k:p1") == "1"
     assert _tekst(xml, "k:ZUSDRA/k:VIII/k:p3") == "120.00"
-    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:VIII/k:p2", namespaces=NS) == []  # stanowisk program nie zna
+    assert _tekst(xml, "k:ZUSDRA/k:VIII/k:p2") == "1"  # VIII.02 podane przy budowie pliku, nie wyliczone
+    assert wynik.liczba_stanowisk_fep == 1
     # IX.02 = IV.37 + VI.07 + VII.03 + VIII.03 - V.05 z zapisanego pliku: to samo, co kwota do zapłaty z DRA.
     ix_02 = Decimal(_tekst(xml, "k:ZUSDRA/k:IX/k:p2"))
     skladki = (
@@ -72,6 +73,47 @@ def test_fep_od_8000_zl_jest_120_zl_na_liscie_i_do_przepisania_do_dra(tmp_path, 
     assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == ix_02
     assert "FEP (VIII.01" in uslugi_zus.opis_wyniku_platnika(wynik)
     assert "120.00 zł" in uslugi_zus.opis_wyniku_platnika(wynik)
+    assert "VIII.02, liczba stanowisk: 1" in uslugi_zus.opis_wyniku_platnika(wynik)
+
+
+def test_fep_bez_stanowisk_odmawia_pliku_z_miejscem_wpisu(tmp_path, conn, kontekst):
+    # VIII.02 (art. 46 ust. 4 pkt 6c u.s.u.s.): przy pracowniku z FEP program nie zgaduje liczby stanowisk. Bez niej
+    # odmowa bez pliku, z podaniem, gdzie ją wpisać. Pusty tekst to brak wartości, a 0, ułamek i tekst to odmowa formatu.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        od_dnia_tekst="2026-11-15",
+        podstawa="praca w warunkach szczególnych, wpis kadrowy z 15.11.2026",
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_stanowiska_fep"
+    assert "VIII.02" in str(blad.value)
+    assert "--stanowiska-fep" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+    for zly in ("0", "1,5", "-1", "abc"):
+        with pytest.raises(NieprawidloweDaneError) as zly_blad:
+            uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS, stanowiska_fep_tekst=zly)
+        assert zly_blad.value.kod == "zus.dra_rca_stanowiska_format"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+    # Pieniądze nie zależą od VIII.02: zaległość liczy tę samą kwotę, co plik z liczbą stanowisk.
+    kwota = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS)
+    assert kwota == uslugi_zus.dra_rca_kedu_platnika(
+        cfg, conn, "2026-12", dzis=DZIS, stanowiska_fep_tekst="1"
+    ).do_zaplaty
 
 
 NS = {"k": PRZESTRZEN_NAZW}
