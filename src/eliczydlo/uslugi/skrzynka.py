@@ -49,7 +49,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Stawki na nowy rok | `podatki.stawki` (`gotowosc_roku` dla osoby fizycznej, `braki_roku` dla spółki) | od 1 grudnia: osoba fizyczna dostaje brak modułu `stawki_{rok}` albo reguł PIT, składki zdrowotnej i ZUS na rok następny; spółka dostaje brak reguły CIT albo limitu zwolnienia z VAT w rejestrze, z aktami, z których wartość wziąć |
 | Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
-| KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
+| KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
 | ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, nieprzesuwalne; znika po odnotowaniu złożonego pliku ZUA tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko 30 % podatku od 1.01.2027 i korekta kosztu wg daty wystawienia faktury |
@@ -91,6 +91,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import obowiazek_mpp
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
@@ -1515,8 +1516,19 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     offline24 i wejście kar wchodzą też na Pulpit — inaczej ekrany
     rozjeżdżają się co do tego, kiedy kończą się terminy (ogniwo 9
     odbioru porównuje daty obu ekranów). Daty nieprzesuwane, bo pozycje
-    pokazują je bez przesunięcia na dzień roboczy."""
-    if dzisiaj.month != 12 or dzisiaj.year != ROK_ZMIAN_KSEF:
+    pokazują je bez przesunięcia na dzień roboczy. Kary z art. 106ni wchodzą
+    1.01.2028, więc ich termin jest w grudniu 2027, nie w pakiecie grudnia 2026."""
+    if dzisiaj.month != 12:
+        return ()
+    if dzisiaj.year == uslugi_kontrole.KSEF_KARY_OD.year - 1:
+        return (
+            terminarz_model.Termin(
+                uslugi_kontrole.KSEF_KARY_OD,
+                "Kary za faktury poza KSeF (art. 106ni ustawy o VAT)",
+                uslugi_kontrole.KSEF_KARY_OD,
+            ),
+        )
+    if dzisiaj.year != ROK_ZMIAN_KSEF:
         return ()
     termin_roku = date(ROK_ZMIAN_KSEF, 12, 31)
     nowy_rok = date(ROK_ZMIAN_KSEF + 1, 1, 1)
@@ -1525,11 +1537,6 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
             termin_roku,
             "Koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT)",
             termin_roku,
-        ),
-        terminarz_model.Termin(
-            nowy_rok,
-            "Kary za faktury poza KSeF (art. 106ni ustawy o VAT)",
-            nowy_rok,
         ),
         terminarz_model.Termin(
             nowy_rok,
@@ -1930,7 +1937,7 @@ def _pozycje_offline_niedoslane(
       (art. 106ne ust. 1 i 4 ustawy o VAT), którego program nie czyta,
       więc zamiast zgadywać datę (reguła twarda 5) program prosi o nią;
       obowiązek jest OTWARTY i przemilczony groziłby karą do 100 %
-      podatku (art. 106ni ust. 1 pkt 3, od 1.01.2027), a przy
+      podatku (art. 106ni ust. 1 pkt 3, od 1.01.2028), a przy
       niedostępności po zakończeniu zostaje tylko następny dzień
       roboczy (art. 106nh ust. 2);
     - z datą zakończenia (i offline24, która ma termin od daty
@@ -1991,7 +1998,7 @@ def _pozycje_offline_niedoslane(
                         "obowiązek dosyłki istnieje i nie minął; za "
                         "niedosłanie grozi kara do 100 % podatku "
                         "(art. 106ni ust. 1 pkt 3 ustawy o VAT, od "
-                        "1.01.2027)."
+                        f"{uslugi_kontrole.KSEF_KARY_OD.strftime('%d.%m.%Y')})."
                     ),
                     termin=None,
                     termin_tekst="",
@@ -2036,7 +2043,8 @@ def _pozycje_offline_niedoslane(
                 zdanie=(
                     f"Faktura {numer} do dziś nie ma numeru KSeF, a jej "
                     f"termin dosyłki — {podstawa} — upłynął "
-                    f"{termin.strftime('%d.%m.%Y')}; od 1.01.2027 grozi "
+                    f"{termin.strftime('%d.%m.%Y')}; od "
+                    f"{uslugi_kontrole.KSEF_KARY_OD.strftime('%d.%m.%Y')} grozi "
                     "za to kara z art. 106ni ust. 1 ustawy o VAT."
                 ),
                 termin=termin,
@@ -2473,6 +2481,35 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 # --- źródło 8: zapłata za fakturę zakupu poza MPP -------------------------
 
 
+def _koszt_zaksiegowany_z_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
+    """Koszt, który KPiR zaksięgował z faktury zakupu: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
+    faktury. Korekta zakupu ma własny wpis pod własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy
+    program nie zna kosztu i nie podaje kwoty."""
+    wiersze = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    if not wiersze:
+        return None
+    return sum((Decimal(kwota or "0") for wiersz in wiersze for kwota in wiersz), Decimal("0"))
+
+
+def _kwota_z_waluty(kwota: Decimal, waluta: str) -> str:
+    """Kwota w walucie faktury. Złotówki oznacza się „zł”, obce waluty kodem ISO."""
+    return f"{formatuj_kwote(kwota)} {'zł' if waluta == 'PLN' else waluta}"
+
+
+def _powod_braku_kwoty_waluty(waluta_rachunku: str | None, waluta_faktury: str) -> str | None:
+    """Proporcja zapłaty do brutto ma sens tylko, gdy płatność i brutto są w tej samej walucie. Kursu
+    płatności program nie zna, więc przy różnych walutach nie przelicza i nie podaje kwoty. `None` = waluty zgodne."""
+    if waluta_rachunku is None:
+        return "waluta rachunku nie jest znana w kartotece, więc nie wiadomo, w jakiej walucie jest zapłata"
+    if waluta_rachunku != waluta_faktury:
+        return f"zapłata jest w walucie rachunku ({waluta_rachunku}), a faktura w {waluta_faktury}"
+    return None
+
+
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
@@ -2483,7 +2520,8 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     pozycje: list[PozycjaSkrzynki] = []
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
-        "f.brutto, f.sciezka_xml FROM wyciag_pozycja AS p "
+        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
+        "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
         "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
     ).fetchall()
@@ -2527,27 +2565,89 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             rejestr_regul.obowiazuje_klucz(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia)
             and rejestr_regul.wartosc(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia) == 1
         ):
-            koszt = min(vat, zaplata)
+            if wiersz["reprezentacja"]:
+                # Reprezentacja nie jest kosztem uzyskania przychodów (art. 23 ust. 1 pkt 23 ustawy o PIT),
+                # więc płatność poza MPP nie ma czego wyłączać.
+                continue
+            koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
+            miesiac = f"{platnosc.month:02d}.{platnosc.year}"
+            brutto = Decimal(wiersz["brutto"])
+            if koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0:
+                # KPiR zeruje koszt zakupu tylko dla środka trwałego albo WNiP powyżej progu (kpir/model.py),
+                # bo reprezentację odrzucono wyżej. Koszt idzie wtedy przez odpisy, których program nie liczy.
+                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: część odpisów do wyłączenia"
+                opis_kwoty = (
+                    "Faktura jest w KPiR jako środek trwały albo WNiP powyżej progu, więc jej koszt idzie przez "
+                    "odpisy amortyzacyjne, a nie przez kolumny 12–15. Program nie liczy odpisów, więc nie podaje kwoty. "
+                    "Przepisy stosuje się odpowiednio do środka trwałego albo WNiP (art. 22p ust. 3 pkt 1 ustawy o PIT, "
+                    "art. 15d ust. 3 pkt 1 ustawy o CIT)."
+                )
+                naprawa_koszt = (
+                    f"Zmniejsz odpisy od tej faktury o część przypadającą na płatność poza MPP, w miesiącu {miesiac}. "
+                    "Program tej korekty nie księguje sam."
+                )
+            elif koszt_zaksiegowany is None:
+                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
+                opis_kwoty = (
+                    "Program nie zna kosztu zaksięgowanego z tej faktury: czyta go tylko z KPiR, a wpisu tam nie ma. "
+                    "Spółka prowadząca księgi nie ma KPiR, więc jej koszt trzeba wziąć z dekretu w księgach. "
+                    "Program nie podaje kwoty korekty."
+                )
+                naprawa_koszt = (
+                    f"Zmniejsz koszt zaksięgowany z tej faktury o część zapłaconą poza MPP w miesiącu {miesiac}. "
+                    "Program tej korekty nie księguje sam."
+                )
+            else:
+                powod_braku_kwoty = _powod_braku_kwoty_waluty(
+                    waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
+                )
+                if powod_braku_kwoty is not None:
+                    tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
+                    opis_kwoty = (
+                        f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, ale "
+                        f"{powod_braku_kwoty}. Program nie przelicza płatności na walutę faktury, więc nie podaje "
+                        "kwoty korekty."
+                    )
+                    naprawa_koszt = (
+                        f"Zmniejsz koszt zaksięgowany z tej faktury o część zapłaconą poza MPP w miesiącu {miesiac}. "
+                        "Program tej korekty nie księguje sam."
+                    )
+                else:
+                    waluta = wiersz["waluta"]
+                    czesc = koszt_zaksiegowany * min(zaplata, brutto) / brutto
+                    tytul_koszt = (
+                        f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia o {formatuj_kwote(czesc)} zł"
+                    )
+                    opis_kwoty = (
+                        f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
+                        f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata, brutto), waluta)} z "
+                        f"{_kwota_z_waluty(brutto, waluta)} brutto, więc wyłączona część kosztu to "
+                        f"{formatuj_kwote(czesc)} zł. Koszt nie obejmuje korekt zakupu, które program księguje osobno."
+                    )
+                    naprawa_koszt = (
+                        f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(czesc)} zł w miesiącu {miesiac}. "
+                        "Program tej korekty nie księguje sam."
+                    )
+            zdanie_koszt = (
+                f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów część kosztu "
+                "zaksięgowanego z tej faktury (art. 22p ust. 1 pkt 3 ustawy o PIT albo art. 15d ust. 1 pkt 3 "
+                "ustawy o CIT), w tej części, w jakiej płatność została dokonana z pominięciem MPP. "
+                f"{opis_kwoty} Korekta idzie w miesiącu zapłaty {miesiac}. "
+                "Wyłączenie dotyczy tylko kosztu pozycji z załącznika nr 15 do ustawy o VAT (art. 108a ust. 1a): "
+                "gdy faktura ma też pozycje spoza niego, program ich kosztu nie rozdziela."
+            )
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"zaplata-poza-mpp-koszt:{wiersz['id']}",
                     kategoria="Do decyzji",
                     waga="Średni",
-                    tytul=f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia",
-                    zdanie=(
-                        f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów "
-                        f"{formatuj_kwote(koszt)} zł, czyli część z kwoty podatku (art. 22p ust. 1 pkt 3 ustawy "
-                        "o PIT albo art. 15d ust. 1 pkt 3 ustawy o CIT). Korekta idzie w miesiącu zapłaty "
-                        f"{platnosc.month:02d}.{platnosc.year}."
-                    ),
+                    tytul=tytul_koszt,
+                    zdanie=zdanie_koszt,
                     termin=None,
                     termin_tekst="",
                     zrodlo="Bank",
                     cel_nawigacji="Bank",
-                    naprawa=(
-                        f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(koszt)} zł w miesiącu "
-                        f"{platnosc.month:02d}.{platnosc.year}. Program tej korekty nie księguje sam."
-                    ),
+                    naprawa=naprawa_koszt,
                 )
             )
     return tuple(pozycje)
@@ -3561,25 +3661,58 @@ def _pozycje_limitu_vat(
 #: o podatkach na 2027 r.; roku 2027 program jeszcze nie zna (stawki mają
 #: własne źródło wyżej). Stała zamiast `dzisiaj.year + 1` w kilku miejscach,
 #: bo każda z tych kontrolek jest o KONKRETNE zmiany prawa 2027, nie o
-#: „kolejny rok": w grudniu 2027 mają już być cicho.
+#: „kolejny rok": w grudniu 2027 mają już być cicho. Wyjątkiem są kary z
+#: art. 106ni, które wchodzą 1.01.2028 i są pokazane w grudniu 2027
+#: (`_pozycja_kar_ksef`).
 ROK_ZMIAN_KSEF = 2026
 
 #: Dzień odczytu źródeł dla zdania o karach KSeF — stała, nie dzisiejsza
 #: data: pozycja twierdzi „sprawdzono wtedy", więc data musi być DNEM
 #: rzeczywistego sprawdzenia, a nie dniem otwarcia okna.
-USLUGI_KONTROLE_SPRAWDZONO = date(2026, 12, 6)
+USLUGI_KONTROLE_SPRAWDZONO = date(2026, 12, 21)
+
+
+def _pozycja_kar_ksef(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Kary za faktury poza KSeF (art. 106ni ustawy o VAT) wchodzą 1.01.2028
+    (`uslugi_kontrole.KSEF_KARY_OD`), więc pozycja jest w grudniu 2027."""
+    kary = uslugi_kontrole.stan_prawny_kar_ksef(
+        sprawdzono=USLUGI_KONTROLE_SPRAWDZONO
+    )
+    data_tekst = uslugi_kontrole.KSEF_KARY_OD.strftime("%d.%m.%Y")
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:kary-ksef:{kary.termin.year}",
+            kategoria="Terminy",
+            waga="Średni",
+            tytul=f"Kary za faktury poza KSeF od {data_tekst} r. — sprawdź stan prawny",
+            zdanie=kary.zdanie,
+            termin=kary.termin,
+            termin_tekst=_termin_tekst(kary.termin, dzisiaj),
+            zrodlo="KSeF od 2027",
+            cel_nawigacji="",
+            naprawa=(
+                f"Sprawdź Dz.U. przed {data_tekst} r., czy kary z art. 106ni "
+                "ustawy o VAT weszły w życie w tym terminie; program "
+                "nowelizacji nie śledzi."
+            ),
+        ),
+    )
 
 
 def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """Trzy kontrolki pakietu „1.01.2027" (grudzień 2026): koniec wyjątku
-    faktur poza KSeF, stan prawny kar z art. 106ni ustawy o VAT i numer
-    KSeF w tytule przelewu.
+    """Dwie kontrolki pakietu „1.01.2027" (grudzień 2026): koniec wyjątku
+    faktur poza KSeF i numer KSeF w tytule przelewu. Stan prawny kar z
+    art. 106ni ustawy o VAT (wejście 1.01.2028) jest w `_pozycja_kar_ksef`,
+    w grudniu 2027.
 
-    Wszystkie trzy mają termin, wszystkie trzy cytują potwierdzone
-    numery przepisów (art. 145m, 106ni i 108g ustawy o VAT, Dz.U. 2026
-    poz. 1263) i wszystkie trzy każą sprawdzić Dz.U. przed datą:
-    program nowelizacji nie śledzi (reguła twarda 5)."""
-    if dzisiaj.month != 12 or dzisiaj.year != ROK_ZMIAN_KSEF:
+    Obie mają termin, obie cytują potwierdzone numery przepisów (art. 145m
+    i 108g ustawy o VAT, Dz.U. 2026 poz. 1263) i obie każą sprawdzić Dz.U.
+    przed datą: program nowelizacji nie śledzi (reguła twarda 5)."""
+    if dzisiaj.month != 12:
+        return ()
+    if dzisiaj.year == uslugi_kontrole.KSEF_KARY_OD.year - 1:
+        return _pozycja_kar_ksef(dzisiaj)
+    if dzisiaj.year != ROK_ZMIAN_KSEF:
         return ()
     pozycje: list[PozycjaSkrzynki] = []
     termin_roku = date(dzisiaj.year, 12, 31)
@@ -3622,29 +3755,6 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
             naprawa=(
                 "Faktury wystawiaj przez KSeF online; niedosłane offline24 "
                 "domyka polecenie python -m eliczydlo ksef dosylka."
-            ),
-        )
-    )
-
-    # Kontrola 6: stan prawny kar.
-    kary = uslugi_kontrole.stan_prawny_kar_ksef(
-        sprawdzono=USLUGI_KONTROLE_SPRAWDZONO
-    )
-    pozycje.append(
-        PozycjaSkrzynki(
-            identyfikator=f"kontrola:kary-ksef:{kary.termin.year}",
-            kategoria="Terminy",
-            waga="Średni",
-            tytul="Kary za faktury poza KSeF od 1.01.2027 r. — sprawdź stan prawny",
-            zdanie=kary.zdanie,
-            termin=kary.termin,
-            termin_tekst=_termin_tekst(kary.termin, dzisiaj),
-            zrodlo="KSeF od 2027",
-            cel_nawigacji="",
-            naprawa=(
-                "Sprawdź Dz.U. przed 1.01.2027 r., czy kary z art. 106ni "
-                "ustawy o VAT weszły w życie w tym terminie; program "
-                "nowelizacji nie śledzi."
             ),
         )
     )

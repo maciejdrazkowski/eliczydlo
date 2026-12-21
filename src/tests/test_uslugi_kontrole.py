@@ -229,19 +229,20 @@ def test_faktury_offline24_nie_sumuja_faktur_ustrukturyzowanych(
 def test_stan_prawny_kar_ksef_nie_ukrywa_niewiedzy():
     stan = kontrole.stan_prawny_kar_ksef(sprawdzono=date(2026, 12, 6))
 
-    assert stan.termin == date(2027, 1, 1)
+    assert stan.termin == date(2028, 1, 1)
+    assert "01.01.2028" in stan.zdanie
     assert "06.12.2026" in stan.zdanie
     assert "art. 106ni" in stan.zdanie
     # Zakres kary z art. 106ni ust. 1 w brzmieniu przepisu: dwa warianty
     # ZAMENNE (podatek wykazany albo należność ogółem), nie kumulacja.
     assert "100% kwoty podatku wykazanego" in stan.zdanie
     assert "18,7% kwoty należności ogółem" in stan.zdanie
-    # Data wejścia w życie: przypis 23 t.j. (Dz.U. 2026 poz. 1263) oraz
-    # art. 23 pkt 4 ustawy z 16.06.2023 r. w brzmieniu z Dz.U. 2025
-    # poz. 1203 — Dz.U. 2023 poz. 1598 to INNY akt niż t.j. VAT.
-    assert "przypis 23" in stan.zdanie
+    # Data wejścia w życie: art. 23 pkt 5 ustawy z 16.06.2023 r. (Dz.U. 2023
+    # poz. 1598) w brzmieniu z art. 2 pkt 2 lit. b ustawy z 6.11.2026 r.
+    # (Dz.U. 2026 poz. 1745). Przypis 23 t.j. VAT nie jest już źródłem daty.
+    assert "przypis 23" not in stan.zdanie
     assert "Dz.U. 2023 poz. 1598" in stan.zdanie
-    assert "Dz.U. 2025 poz. 1203" in stan.zdanie
+    assert "Dz.U. 2026 poz. 1745" in stan.zdanie
     # Zdanie wprost każe nie ufać programowi: nowelizacji program nie
     # śledzi, więc nie może brzmieć jak pewnik.
     assert "nie śledzi" in stan.zdanie
@@ -597,7 +598,7 @@ def test_pakiet_ksef_2027_w_grudniu_z_licznikami_offline24(
     identyfikatory = _identyfikatory(wynik)
 
     assert "kontrola:offline24-koniec:2026" in identyfikatory
-    assert "kontrola:kary-ksef:2027" in identyfikatory
+    assert "kontrola:kary-ksef:2028" not in identyfikatory
     assert "kontrola:ksef-w-tytule-przelewu:2027" in identyfikatory
     pozycja = next(
         p for p in wynik.pozycje if p.identyfikator == "kontrola:offline24-koniec:2026"
@@ -620,9 +621,9 @@ def test_pakiet_ksef_2027_w_grudniu_z_licznikami_offline24(
     # Zdanie o fakturach dla osób fizycznych nie ma podstawy w akcie
     # (Dz.U. 2026 poz. 1263 o nich nie mówi w tym kontekście).
     assert "osób fizycznych" not in pozycja.zdanie
-    # Zmiany KSeF nie dotyczą księgowości przyszłych lat: trzy pozycje to
+    # Zmiany KSeF nie dotyczą księgowości przyszłych lat: dwie pozycje to
     # kontrolki pakietu grudnia 2026, reszta pozycji to Terminy cykliczne.
-    assert sum(1 for p in wynik.pozycje if p.zrodlo == "KSeF od 2027") == 3
+    assert sum(1 for p in wynik.pozycje if p.zrodlo == "KSeF od 2027") == 2
 
 
 def test_pakiet_ksef_2027_nie_twierdzi_o_przekroczeniu_limitu_145m(
@@ -683,7 +684,7 @@ def test_pakiet_ksef_2027_daty_bez_kopii_z_terminarza(
     assert daty_ksef == {date(2026, 12, 31), date(2027, 1, 1)}
 
 
-def test_pakiet_ksef_2027_poza_grudniem_i_po_2026_nie_istnieje(
+def test_pakiet_ksef_poza_grudniem_nie_istnieje_kary_sa_w_grudniu_2027(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
     oznacz_profil_vat(conn)
@@ -696,7 +697,33 @@ def test_pakiet_ksef_2027_poza_grudniem_i_po_2026_nie_istnieje(
         cfg_jdg, conn, dzisiaj=date(2027, 12, 10)
     )
     assert "kontrola:offline24-koniec:2027" not in _identyfikatory(wynik_2027)
-    assert "kontrola:kary-ksef:2028" not in _identyfikatory(wynik_2027)
+    assert "kontrola:kary-ksef:2028" in _identyfikatory(wynik_2027)
+
+
+def test_kary_ksef_od_2028_sa_w_grudniu_2027_a_nie_w_pakiecie_2026(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Art. 106ni ust. 1–3 i 5–7 wchodzi 1.01.2028 (Dz.U. 2026 poz. 1745), więc
+    pozycja kar jest dopiero w grudniu 2027. W grudniu 2026 nie ma jej ani na
+    Skrzynce, ani na Pulpicie (`terminy_podmiotu`)."""
+    wynik_2026 = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+    assert "kontrola:kary-ksef:2028" not in _identyfikatory(wynik_2026)
+    assert not any(p.termin == date(2028, 1, 1) for p in wynik_2026.pozycje)
+    assert not any(
+        "Kary za faktury poza KSeF" in t.opis
+        for t in skrzynka.terminy_podmiotu(cfg_jdg, conn, GRUDZIEN_2026)
+    )
+
+    wynik_2027 = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=date(2027, 12, 10))
+    pozycja = next(
+        p for p in wynik_2027.pozycje if p.identyfikator == "kontrola:kary-ksef:2028"
+    )
+    assert pozycja.termin == date(2028, 1, 1)
+    assert "01.01.2028" in pozycja.tytul
+    assert any(
+        "Kary za faktury poza KSeF" in t.opis and t.data == date(2028, 1, 1)
+        for t in skrzynka.terminy_podmiotu(cfg_jdg, conn, date(2027, 12, 10))
+    )
 
 
 def test_biala_lista_faktura_powyzej_progu_daje_pozycje(
