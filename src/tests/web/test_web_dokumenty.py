@@ -304,6 +304,8 @@ def test_umowa_ze_skanem_zapisuje_wiersz_i_dokument_w_rejestrze(klient, csrf_ses
         "2027-06-30",
     )
     assert _liczba(ustawienia, "SELECT count(*) FROM dokument WHERE encja_typ = 'umowa'") == 1
+    # Kopia nosi nazwe, ktora wyslala przegladarka: `<sha16>-oc-2026.pdf`, a nie nazwe pliku tymczasowego.
+    assert _wiersz(ustawienia, "SELECT sciezka FROM dokument WHERE encja_typ = 'umowa'")[0].endswith("-oc-2026.pdf")
     assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_zapisana'") == 1
 
 

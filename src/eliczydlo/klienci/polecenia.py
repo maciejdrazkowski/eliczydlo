@@ -55,7 +55,6 @@ from __future__ import annotations
 from typing import Any
 
 import hashlib
-import os
 import re
 import sqlite3
 import tempfile
@@ -7318,17 +7317,20 @@ def dodaj_umowe_z_bajtow(
     uwagi: str | None = None,
 ) -> uslugi_umowy.WynikDodania:
     """Strona i okno nie maja sciezki na dysku: skan przychodzi bajtami. Bajty ida do pliku
-    tymczasowego, ktory usluga kopiuje do `dane/zalaczniki/` (`zarejestruj_kopie`); tymczasowy
-    plik znika zawsze, takze przy odmowie, wiec na dysku nie zostaje cos, czego nie ma w rejestrze.
+    tymczasowego o nazwie z `nazwa_pliku`, ktory usluga kopiuje do `dane/zalaczniki/`
+    (`zarejestruj_kopie`); tymczasowy plik znika zawsze, takze przy odmowie, wiec na dysku nie
+    zostaje cos, czego nie ma w rejestrze.
     Umowa bez skanu idzie przez `dodaj_umowe` bez pliku."""
     if not zawartosc:
         raise NieprawidloweDaneError("Plik umowy jest pusty.", kod="umowy.nieprawidlowa")
-    rozszerzenie = Path(nazwa_pliku).suffix
-    fd, tymczasowy = tempfile.mkstemp(suffix=rozszerzenie)
-    sciezka = Path(tymczasowy)
-    try:
-        with os.fdopen(fd, "wb") as plik:
-            plik.write(zawartosc)
+    # Nazwa pliku z laptopa trafia do rejestru dokumentow jako `<sha16>-<nazwa>`, wiec plik
+    # tymczasowy nosi te sama nazwe. Katalog tymczasowy znika razem z plikiem, takze przy odmowie.
+    czysta = Path(nazwa_pliku.replace("\\", "/")).name
+    if not czysta or czysta in {".", ".."}:
+        raise NieprawidloweDaneError("Skan umowy bez nazwy pliku.", kod="umowy.nieprawidlowa")
+    with tempfile.TemporaryDirectory() as katalog:
+        sciezka = Path(katalog) / czysta
+        sciezka.write_bytes(zawartosc)
         return dodaj_umowe(
             cfg,
             conn,
@@ -7342,8 +7344,6 @@ def dodaj_umowe_z_bajtow(
             plik=sciezka,
             uwagi=uwagi,
         )
-    finally:
-        sciezka.unlink(missing_ok=True)
 
 
 def dodaj_szablon_cykliczny(
