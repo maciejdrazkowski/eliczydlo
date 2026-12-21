@@ -220,7 +220,7 @@ def _dane_ioss(
     )
 
 
-def test_przesylka_120_euro_do_de_przechodzi_przed_numerem(cfg_i_baza):
+def test_przesylka_120_euro_do_de_przechodzi_progi_i_odmawia_wystawienia(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     _kurs_pazdziernika(conn)
@@ -240,7 +240,7 @@ def test_ioss_dla_nabywcy_z_polski_odmowa_z_wlasnym_komunikatem(cfg_i_baza):
     assert blad.value.kod == "ioss.konsument_pl"
 
 
-def test_przesylka_150_euro_przechodzi_nawet_gdy_kurs_nbp_daje_powyzej_630_zl(cfg_i_baza):
+def test_przesylka_150_euro_przechodzi_prog_nawet_gdy_kurs_nbp_daje_powyzej_630_zl(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     # 150 euro to dokładnie próg (nie przekracza 150 euro). Kurs NBP 4,40 daje 660 zł, ale próg jest w euro.
