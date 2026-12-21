@@ -619,7 +619,8 @@ def _opis_pfron_strona(wplata: WplataPfron) -> str:
         return f"Brak obowiązku wpłaty: {wplata.powod_braku}."
     return (
         f"Wpłata za {wplata.okres}: {wplata.kwota} zł. "
-        f"Etaty zatrudnienia {wplata.etaty_zatrudnienia}, wyłączone {wplata.wylaczone_etaty}, osób niepełnosprawnych "
+        f"Etaty zatrudnienia {wplata.etaty_zatrudnienia}, wyłączone {wplata.wylaczone_etaty} "
+        f"(z nich z orzeczeniem {wplata.wylaczone_z_orzeczeniem}), osób niepełnosprawnych "
         f"{wplata.etaty_niepelnosprawnych}, brakujące do 6 % {wplata.brakujace_etaty}."
     )
 
@@ -703,6 +704,7 @@ def zestawienie_pfron_strona(
     token_operacji: str = Form(""),
     okres: str = Form(""),
     wylaczone_etaty: str = Form(""),
+    wylaczone_z_orzeczeniem: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         # Pole wyłączeń nie jest wymagane: poniżej progu brak liczby nie zmienia wyniku, a od progu
@@ -714,6 +716,7 @@ def zestawienie_pfron_strona(
             okres.strip(),
             kontekst=kon.kontekst("strona: zestawienie PFRON"),
             etaty_wylaczone=wylaczone_etaty,
+            etaty_wylaczone_z_orzeczeniem=wylaczone_z_orzeczeniem,
         )
         return _opis_pfron_strona(wplata)
 

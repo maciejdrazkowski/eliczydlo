@@ -13256,7 +13256,12 @@ def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
 
     _cfg, conn = _otworz_baze(args)
     try:
-        wplata = uslugi_place.zestawienie_pfron(conn, args.okres, etaty_wylaczone=args.wylaczone_etaty)
+        wplata = uslugi_place.zestawienie_pfron(
+            conn,
+            args.okres,
+            etaty_wylaczone=args.wylaczone_etaty,
+            etaty_wylaczone_z_orzeczeniem=args.wylaczone_z_orzeczeniem,
+        )
     except NieprawidloweDaneError as blad:
         print(f"ODMOWA: {blad}")
         return 1
@@ -13268,6 +13273,7 @@ def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
     print(f"Wpłata na PFRON za {wplata.okres}")
     print(f"Etaty zatrudnienia (stan przed wyłączeniami): {wplata.etaty_zatrudnienia}")
     print(f"Etaty osób wyłączonych ze stanu (art. 21 ust. 5): {wplata.wylaczone_etaty}")
+    print(f"  z tego osób z orzeczeniem na urlopie bezpłatnym: {wplata.wylaczone_z_orzeczeniem}")
     print(f"Etaty osób niepełnosprawnych: {wplata.etaty_niepelnosprawnych}")
     if not wplata.obowiazek:
         print(f"Brak obowiązku wpłaty: {wplata.powod_braku}")
@@ -18953,6 +18959,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5 ustawy o rehabilitacji), np. 0 albo 1,5; "
             "przy stanie od progu wymagane"
+        ),
+    )
+    place_pfron_zestawienie.add_argument(
+        "--wylaczone-z-orzeczeniem",
+        metavar="ETATY",
+        help=(
+            "z wyłączonych etatów te osoby z orzeczeniem na urlopie bezpłatnym (art. 21 ust. 5); ich też nie ma "
+            "w liczniku niepełnosprawnych; przy wyłączeniach od progu wymagane (0, gdy takich nie było)"
         ),
     )
     place_ift1r_parser = place_sub.add_parser(

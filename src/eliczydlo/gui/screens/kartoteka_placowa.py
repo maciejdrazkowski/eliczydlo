@@ -604,7 +604,8 @@ class _OkresDialog(QDialog):
 
 class _PfronZestawienieDialog(QDialog):
     """Miesiąc i etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5). Puste pole wyłączeń nie jest zerem:
-    przy stanie od progu usługa odmawia i pyta, zamiast liczyć wpłatę."""
+    przy stanie od progu usługa odmawia i pyta, zamiast liczyć wpłatę. Osoby z orzeczeniem wyłączone z tych
+    etatów podaje się w osobnym polu, bo wychodzą też z licznika niepełnosprawnych."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -613,6 +614,8 @@ class _PfronZestawienieDialog(QDialog):
         self._okres.setPlaceholderText("RRRR-MM")
         self._wylaczone = QLineEdit()
         self._wylaczone.setPlaceholderText("0, gdy nikogo nie wyłączono")
+        self._z_orzeczeniem = QLineEdit()
+        self._z_orzeczeniem.setPlaceholderText("0, gdy wyłączonych z orzeczeniem nie było")
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -623,6 +626,7 @@ class _PfronZestawienieDialog(QDialog):
         uklad = QFormLayout(self)
         uklad.addRow("Miesiąc:", self._okres)
         uklad.addRow("Etaty osób wyłączonych za miesiąc (art. 21 ust. 5):", self._wylaczone)
+        uklad.addRow("z tego osób z orzeczeniem na urlopie bezpłatnym:", self._z_orzeczeniem)
         uklad.addRow(przyciski)
 
     def _sprobuj_zaakceptowac(self) -> None:
@@ -637,6 +641,9 @@ class _PfronZestawienieDialog(QDialog):
     def wylaczone(self) -> str:
         return self._wylaczone.text().strip()
 
+    def z_orzeczeniem(self) -> str:
+        return self._z_orzeczeniem.text().strip()
+
 
 def _opis_pfron(wplata: WplataPfron) -> str:
     """Zestawienie PFRON do przepisania do DEK-I-0. Tekst z wyniku usługi, bez liczenia."""
@@ -644,7 +651,8 @@ def _opis_pfron(wplata: WplataPfron) -> str:
         return f"Brak obowiązku wpłaty: {wplata.powod_braku}"
     return (
         f"Wpłata za {wplata.okres}: {wplata.kwota} zł\n"
-        f"Etaty zatrudnienia: {wplata.etaty_zatrudnienia}, niepełnosprawnych: {wplata.etaty_niepelnosprawnych}, "
+        f"Etaty zatrudnienia przed wyłączeniami: {wplata.etaty_zatrudnienia}, wyłączone: {wplata.wylaczone_etaty} "
+        f"(z nich z orzeczeniem: {wplata.wylaczone_z_orzeczeniem}), niepełnosprawnych: {wplata.etaty_niepelnosprawnych}, "
         f"brakujące do 6 %: {wplata.brakujace_etaty}\n"
         f"Przeciętne wynagrodzenie: {wplata.przecietne_wynagrodzenie} zł"
     )
@@ -1287,6 +1295,7 @@ class EkranKartotekaPlacowa(QWidget):
             polecenia.zestawienie_pfron,
             dialog.okres(),
             etaty_wylaczone=dialog.wylaczone(),
+            etaty_wylaczone_z_orzeczeniem=dialog.z_orzeczeniem(),
             opis="Zestawienie wpłaty na PFRON.",
         )
 

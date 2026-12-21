@@ -5297,10 +5297,17 @@ def zestawienie_pfron(
     *,
     kontekst: Kontekst,
     etaty_wylaczone: str | None,
+    etaty_wylaczone_z_orzeczeniem: str | None,
 ) -> uslugi_place.WplataPfron:
     """Wpłata na PFRON za miesiąc do przepisania do DEK-I-0: tylko odczyt. `etaty_wylaczone` to liczba etatów
-    osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5), tekst z pola okna, strony albo CLI."""
-    return uslugi_place.zestawienie_pfron(conn, okres, etaty_wylaczone=etaty_wylaczone)
+    osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5), `etaty_wylaczone_z_orzeczeniem` to z nich też
+    osoby z orzeczeniem; oba teksty z pola okna, strony albo CLI."""
+    return uslugi_place.zestawienie_pfron(
+        conn,
+        okres,
+        etaty_wylaczone=etaty_wylaczone,
+        etaty_wylaczone_z_orzeczeniem=etaty_wylaczone_z_orzeczeniem,
+    )
 
 
 def zestawienie_zfss(

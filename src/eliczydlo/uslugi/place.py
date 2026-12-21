@@ -5621,23 +5621,77 @@ def ustaw_zfss_dobrowolny(
 
 
 def zestawienie_pfron(
-    conn: sqlite3.Connection, okres: str, *, etaty_wylaczone: str | None
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    etaty_wylaczone: str | None,
+    etaty_wylaczone_z_orzeczeniem: str | None,
 ) -> place_pfron.WplataPfron:
     """Wpłata na PFRON za `okres` (RRRR-MM) z etatów kartoteki. Tylko odczyt: zestawienie do przepisania
     do DEK-I-0, bez pliku, bo program nie ma schematu tej deklaracji.
 
     Etaty osób wyłączonych ze stanu (art. 21 ust. 5 ustawy o rehabilitacji: urlopy bezpłatne, wychowawcze,
     rodzicielskie i inne z listy) kartoteka nie zna, więc podaje je człowiek za miesiąc, np. „2” albo „0,5”.
-    Gdy stan bez wyłączeń sięga progu, a liczby nie ma, odmowa z pytaniem: program nie liczy wpłaty na zgadywanie."""
+    Gdy stan bez wyłączeń sięga progu, a liczby nie ma, odmowa z pytaniem: program nie liczy wpłaty na zgadywanie.
+
+    Osoby z orzeczeniem wyjęte z tych etatów podaje się osobno (`etaty_wylaczone_z_orzeczeniem`): wychodzą też
+    z licznika niepełnosprawnych, więc bez tej liczby wpłaty nie ma jak policzyć."""
     pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
     zatrudnienie = kartoteka.etaty_w_okresie(conn, pierwszy, ostatni)
+    niepelnosprawni = kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni)
+    wylaczone = _etaty_wylaczone(okres, etaty_wylaczone, zatrudnienie, pierwszy)
     return place_pfron.oblicz(
         okres=okres,
         etaty_zatrudnienia=zatrudnienie,
-        etaty_niepelnosprawnych=kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni),
+        etaty_niepelnosprawnych=niepelnosprawni,
         dzien=pierwszy,
-        wylaczone_etaty=_etaty_wylaczone(okres, etaty_wylaczone, zatrudnienie, pierwszy),
+        wylaczone_etaty=wylaczone,
+        wylaczone_z_orzeczeniem=_etaty_wylaczone_z_orzeczeniem(
+            okres, etaty_wylaczone_z_orzeczeniem, zatrudnienie, wylaczone, niepelnosprawni, pierwszy
+        ),
     )
+
+
+def _etaty_wylaczone_z_orzeczeniem(
+    okres: str,
+    tekst: str | None,
+    zatrudnienie: Decimal,
+    wylaczone: Decimal,
+    niepelnosprawni: Decimal,
+    dzien: date,
+) -> Decimal:
+    """Ile z wyłączonych etatów to osoby z orzeczeniem na urlopie bezpłatnym. Tekst, gdy jest, sprawdza się
+    wobec wyłączonych i licznika niepełnosprawnych. Pusty tekst to zero tylko wtedy, gdy nikogo nie wyłączono
+    albo po wyłączeniach stan i tak jest poniżej progu. W pozostałych wypadkach to odmowa z pytaniem."""
+    skutek = place_pfron.wylaczenia_maja_skutek(zatrudnienie, wylaczone, dzien)
+    if tekst is None or not tekst.strip():
+        if wylaczone == 0 or not skutek:
+            return Decimal("0")
+        raise NieprawidloweDaneError(
+            f"Za {okres} wyłączono {wylaczone} etatów, a program nie wie, ile z nich to osoby z orzeczeniem. "
+            "Podaj tę liczbę w polu „z orzeczeniem” (art. 21 ust. 5 ustawy o rehabilitacji), gdy takich nie było, podaj 0.",
+            kod="place.pfron_wylaczenia",
+        )
+    try:
+        wartosc = Decimal(tekst.strip().replace(",", "."))
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(
+            f"Liczba etatów osób z orzeczeniem {tekst.strip()!r} nie jest liczbą: podaj np. 0, 1 albo 0,5.",
+            kod="place.pfron_wylaczenia",
+        ) from blad
+    if not wartosc.is_finite() or wartosc < 0 or wartosc > wylaczone:
+        raise NieprawidloweDaneError(
+            f"Etatów osób z orzeczeniem nie może być mniej niż 0 ani więcej niż wyłączonych {wylaczone} "
+            f"(podano {tekst.strip()}).",
+            kod="place.pfron_wylaczenia",
+        )
+    if wartosc > niepelnosprawni:
+        raise NieprawidloweDaneError(
+            f"Etatów osób z orzeczeniem nie może być więcej niż osob niepełnosprawnych {niepelnosprawni} "
+            f"(podano {tekst.strip()}).",
+            kod="place.pfron_wylaczenia",
+        )
+    return wartosc
 
 
 def _etaty_wylaczone(okres: str, tekst: str | None, zatrudnienie: Decimal, dzien: date) -> Decimal:

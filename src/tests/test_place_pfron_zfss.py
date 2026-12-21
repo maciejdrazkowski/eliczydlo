@@ -174,7 +174,7 @@ def test_zestawienie_pfron_30_etatow_z_kartoteki(tmp_path, conn, kontekst):
         podstawa="orzeczenie testowe nr 1",
     )
 
-    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0")
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
 
     assert wynik.etaty_zatrudnienia == Decimal("30")
     assert wynik.etaty_niepelnosprawnych == Decimal("1")
@@ -185,7 +185,7 @@ def test_zestawienie_pfron_24_etaty_bez_obowiazku(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="sp_zoo")
     for nr in range(1, 25):
         _pracownik(cfg, conn, kontekst, nr)
-    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0")
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
     assert wynik.obowiazek is False
 
 
@@ -196,7 +196,7 @@ def test_pfron_od_progu_bez_liczby_wylaczen_pyta_zamiast_liczyc(tmp_path, conn, 
     _zatrudnij(cfg, conn, kontekst, 30)
     for brak in (None, "", "   "):
         with pytest.raises(NieprawidloweDaneError) as blad:
-            uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone=brak)
+            uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone=brak, etaty_wylaczone_z_orzeczeniem=None)
         assert blad.value.kod == "place.pfron_wylaczenia"
         assert "art. 21 ust. 5" in str(blad.value)
 
@@ -208,12 +208,12 @@ def test_pfron_wylaczone_etaty_obnizaja_stan_pod_prog(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _zatrudnij(cfg, conn, kontekst, 26)
 
-    po_wylaczeniu = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="2")
+    po_wylaczeniu = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="2", etaty_wylaczone_z_orzeczeniem=None)
     assert po_wylaczeniu.etaty_zatrudnienia == Decimal("26")
     assert po_wylaczeniu.wylaczone_etaty == Decimal("2")
     assert po_wylaczeniu.obowiazek is False
 
-    bez_wylaczen = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0,0")
+    bez_wylaczen = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0,0", etaty_wylaczone_z_orzeczeniem=None)
     assert bez_wylaczen.obowiazek is True
     assert bez_wylaczen.brakujace_etaty == Decimal("1.56")
 
@@ -223,7 +223,75 @@ def test_pfron_wylaczone_etaty_poza_zakresem_to_odmowa(tmp_path, conn, kontekst)
     _zatrudnij(cfg, conn, kontekst, 26)
     for zle in ("-1", "27", "dwa", "NaN"):
         with pytest.raises(NieprawidloweDaneError) as blad:
-            uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone=zle)
+            uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone=zle, etaty_wylaczone_z_orzeczeniem=None)
+        assert blad.value.kod == "place.pfron_wylaczenia"
+
+
+def test_pfron_osoby_z_orzeczeniem_wychodza_z_licznika_recznie(tmp_path, conn, kontekst):
+    """31 etatów w grudniu; dwie osoby z orzeczeniem (nr 1 i 2). Za grudzień wyłączono 2 etaty: osobę z orzeczeniem
+    na urlopie bezpłatnym przez cały miesiąc (1) i pełnosprawną na wychowawczym (1). Z wyłączonych z orzeczeniem: 1.
+    Ręcznie: stan 31 - 2 = 29, do wskaźnika 29 x 6 % = 1,74; licznik niepełnosprawnych 2 - 1 = 1, brakuje 0,74;
+    wpłata 9317,01 x 40,65 % = 3787,364565, x 0,74 = 2802,649778, czyli 2802,65 zł. Gdyby obie osoby z orzeczeniem
+    zostały w liczniku, 2 >= 1,74 i wpłaty by nie było: to właśnie ten przypadek, który podział naprawia."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 31)
+    for nr in (1, 2):
+        uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            pesel_tekst=_pesel_nr(nr),
+            stopien_tekst="umiarkowany",
+            od_tekst="2026-01-01",
+            do_tekst=None,
+            podstawa=f"orzeczenie testowe nr {nr}",
+        )
+
+    wynik = uslugi_place.zestawienie_pfron(
+        conn, "2026-12", etaty_wylaczone="2", etaty_wylaczone_z_orzeczeniem="1"
+    )
+
+    assert wynik.etaty_zatrudnienia == Decimal("31")
+    assert wynik.wylaczone_etaty == Decimal("2")
+    assert wynik.wylaczone_z_orzeczeniem == Decimal("1")
+    assert wynik.obowiazek is True
+    assert wynik.brakujace_etaty == Decimal("0.74")
+    assert wynik.kwota == Decimal("2802.65")
+
+
+def test_pfron_wylaczenia_bez_liczby_osob_z_orzeczeniem_pytaja(tmp_path, conn, kontekst):
+    """Wyłączono etaty, a nie wiadomo, ile z nich to osoby z orzeczeniem: odmowa z pytaniem, nie zero."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 31)
+    for brak in (None, "", "  "):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.zestawienie_pfron(
+                conn, "2026-12", etaty_wylaczone="2", etaty_wylaczone_z_orzeczeniem=brak
+            )
+        assert blad.value.kod == "place.pfron_wylaczenia"
+        assert "z orzeczeniem" in str(blad.value)
+
+
+def test_pfron_osob_z_orzeczeniem_nie_wiecej_niz_wylaczonych_ani_niepelnosprawnych(tmp_path, conn, kontekst):
+    """Z orzeczeniem nie może być więcej niż wyłączonych (3 > 2) ani niż osób niepełnosprawnych w stanie
+    (2 > 1, bo jedna osoba z orzeczeniem w grudniu)."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 31)
+    uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        stopien_tekst="umiarkowany",
+        od_tekst="2026-01-01",
+        do_tekst=None,
+        podstawa="orzeczenie testowe nr 1",
+    )
+    for zle in ("3", "2"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.zestawienie_pfron(
+                conn, "2026-12", etaty_wylaczone="2", etaty_wylaczone_z_orzeczeniem=zle
+            )
         assert blad.value.kod == "place.pfron_wylaczenia"
 
 
@@ -493,7 +561,7 @@ def test_pfron_umowa_od_31_grudnia_liczy_sie_jeden_dzien(tmp_path, conn, konteks
         _pracownik(cfg, conn, kontekst, nr)
     _umowa_w_okresie(cfg, conn, kontekst, 25, od="2026-12-31", do=None)
 
-    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0")
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
 
     assert wynik.etaty_zatrudnienia == Decimal(745) / Decimal(31)  # 24 x 31 dni + 1 dzień, przez 31 dni
     assert wynik.obowiazek is False
