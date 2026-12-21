@@ -500,6 +500,8 @@ def zmiana_przeznaczenia(
     _waliduj_prawo(prawo_do_odliczenia, proporcja)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
+        if _jest_pojazdem(conn, faktura_zakupu_id):
+            return _zapisz_zmiane_pojazdu(conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja)
         if not zakup["srodek_trwaly"]:
             raise NieprawidloweDaneError(
                 "Zmiana przeznaczenia z art. 91 ust. 7a dotyczy środków trwałych. Korekta "
@@ -664,13 +666,116 @@ def zmiana_przeznaczenia(
         return int(cur.lastrowid or 0)
 
 
+def _jest_pojazdem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy faktura zakupu ma wpis pojazdu (`rejestr_vat_pojazd`): wtedy korekta idzie z art. 90b."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        is not None
+    )
+
+
+def _zapisz_zmiane_pojazdu(
+    conn: sqlite3.Connection,
+    zakup: sqlite3.Row,
+    data_zmiany: date,
+    prawo_do_odliczenia: str,
+    proporcja: Decimal | None,
+) -> int:
+    """Zapisuje zmianę wykorzystania pojazdu (art. 90b). Pojazd wraca do pełnego odliczenia albo
+    do braku odliczenia, bo przy częściowym odliczeniu korekta zależy od proporcji z art. 90 ust. 5,
+    której program nie liczy. Zwraca id wiersza zmiany."""
+    if prawo_do_odliczenia == "czesciowe":
+        raise NieprawidloweDaneError(
+            "Pojazd po zmianie ma mieć pełne albo żadne odliczenie. Częściowe odliczenie z pojazdu "
+            "(art. 90b ust. 5) wymaga proporcji z art. 90, a program jej nie liczy.",
+            kod="korekty.pojazd_czesciowe",
+        )
+    if data_zmiany < date.fromisoformat(zakup["data_zakupu"]):
+        raise NieprawidloweDaneError(
+            "Data zmiany nie może być wcześniejsza niż data zakupu.",
+            kod="korekty.data_zmiany_przed_zakupem",
+        )
+    ostatni = conn.execute(
+        "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia "
+        "FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ? "
+        "ORDER BY data_zmiany DESC, id DESC LIMIT 1",
+        (zakup["faktura_zakupu_id"],),
+    ).fetchone()
+    if ostatni is not None and data_zmiany < date.fromisoformat(ostatni["data_zmiany"]):
+        raise NieprawidloweDaneError(
+            f"Poprzednia zmiana przeznaczenia jest z {ostatni['data_zmiany']}. Zmiany "
+            "wpisuje się w kolejności dat.",
+            kod="korekty.zmiana_nie_po_kolei",
+        )
+    obecny = (
+        (ostatni["prawo_do_odliczenia"], ostatni["proporcja_odliczenia"])
+        if ostatni is not None
+        else (zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
+    )
+    if _udzial_prawa(*obecny) == _udzial_prawa(prawo_do_odliczenia, proporcja):
+        raise NieprawidloweDaneError(
+            "Prawo do odliczenia po zmianie jest takie samo jak przed nią: nie ma czego "
+            "korygować.",
+            kod="korekty.zmiana_bez_zmiany",
+        )
+    cur = conn.execute(
+        "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, "
+        "prawo_do_odliczenia, proporcja_odliczenia) VALUES (?, ?, ?, ?)",
+        (
+            zakup["faktura_zakupu_id"],
+            data_zmiany.isoformat(),
+            prawo_do_odliczenia,
+            None,
+        ),
+    )
+    return int(cur.lastrowid or 0)
+
+
+def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, Decimal]:
+    """K_44 z art. 90b: zmiana wykorzystania pojazdu w ciągu 60 miesięcy od miesiąca nabycia.
+    Korekta to różnica udziału VAT (np. 50 % na 100 %) razy VAT faktury, w kwocie proporcjonalnej
+    do pozostałego okresu korekty (ust. 4): `pozostalo / 60`. Pojazd o wartości początkowej do 15 000 zł
+    koryguje się tylko przy zmianie w ciągu 12 miesięcy od miesiąca nabycia (ust. 6). Klucz to miesiąc
+    zmiany `RRRR-MM`, bo korekta idzie w deklaracji za ten okres."""
+    m0 = date.fromisoformat(zakup["data_zakupu"])
+    okres_korekty = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU, m0)
+    prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
+    okres_ust6 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_POJAZDU_UST6, m0)
+    maly = _wartosc_poczatkowa(zakup) <= prog
+    vat = _zaokr(_dec(zakup["vat_faktury"]))
+    udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
+    zmiany = conn.execute(
+        "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia "
+        "FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ? ORDER BY data_zmiany, id",
+        (zakup["faktura_zakupu_id"],),
+    ).fetchall()
+    kwoty: dict[str, Decimal] = {}
+    for zmiana in zmiany:
+        nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
+        dzien = date.fromisoformat(zmiana["data_zmiany"])
+        miesiace = (dzien.year - m0.year) * 12 + (dzien.month - m0.month)
+        pozostalo = int(okres_korekty) - miesiace
+        w_oknie = not maly or miesiace < int(okres_ust6)
+        if pozostalo > 0 and w_oknie and nowy != udzial:
+            kwota = _zaokr(vat * (nowy - udzial) * Decimal(pozostalo) / Decimal(int(okres_korekty)))
+            if kwota != _ZERO:
+                klucz = _okres_dnia(dzien)
+                kwoty[klucz] = kwoty.get(klucz, _ZERO) + kwota
+        udzial = nowy
+    return kwoty
+
+
 def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: int) -> dict[str, Decimal]:
     """Kwoty K_44 z zmian przeznaczenia tej faktury. Wartość powyżej 15 000 zł: klucz `RRRR-01`
     (pierwszy okres roku następnego, art. 91 ust. 3), a każda zmiana koryguje różnicę udziału
     względem poprzedniego stanu, rozłożoną na lata okresu korekty. Wartość do 15 000 zł: klucz to
     miesiąc zmiany `RRRR-MM`, bo korekta jest jednorazowa w deklaracji za ten okres (art. 91 ust. 7c).
-    Brak danych środka to odmowa."""
+    Pojazd liczy się z art. 90b (`_korekty_pojazdu`). Brak danych środka to odmowa."""
     zakup = _zakup_z_rejestru(conn, faktura_zakupu_id) if _ma_wpis(conn, faktura_zakupu_id) else None
+    if zakup is not None and _jest_pojazdem(conn, faktura_zakupu_id):
+        return _korekty_pojazdu(conn, zakup)
     if zakup is None or not zakup["srodek_trwaly"]:
         return {}
     conn.row_factory = sqlite3.Row

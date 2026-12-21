@@ -473,6 +473,9 @@ VAT_PROG_NIEODLICZONEGO_UST10 = "vat_prog_nieodliczonego_ust10"
 VAT_PROG_OBROTU_UST8 = "vat_prog_obrotu_ust8"
 VAT_UDZIAL_POJAZDU_MIESZANEGO = "vat_udzial_pojazdu_mieszanego"
 VAT_PROG_KORYGOWANIA_SRODKA = "vat_prog_korygowania_srodka"
+VAT_MIESIECY_KOREKTY_POJAZDU = "vat_miesiecy_korekty_pojazdu"
+VAT_PROG_POJAZDU_UST6 = "vat_prog_pojazdu_ust6"
+VAT_MIESIECY_POJAZDU_UST6 = "vat_miesiecy_pojazdu_ust6"
 VAT_DNI_ULGI_ZLE_DLUGI = "vat_dni_ulgi_zle_dlugi"
 VAT_DZIEN_DEKLARACJI = "vat_dzien_deklaracji"
 VAT_DNI_FAKTURY_BUDOWLANEJ = "vat_dni_faktury_budowlanej"
@@ -3223,6 +3226,48 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 91 ust. 7a"),
         ),
     ),
+    # Art. 90b ust. 1 i 4: korekta pojazdu w ciągu 60 miesięcy od miesiąca nabycia, proporcjonalnie do
+    # pozostałego okresu korekty.
+    Regula(
+        klucz=VAT_MIESIECY_KOREKTY_POJAZDU,
+        wartosc=Decimal("60"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 90b ust. 1 i 4 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): 60 miesięcy od miesiąca, "
+            "w którym pojazd nabyto, sprowadzono albo oddano do używania."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 90b ust. 1"),
+            Podstawa("DU/2004/535", "art. 90b ust. 4"),
+        ),
+    ),
+    # Art. 90b ust. 6: pojazd o wartości początkowej do 15 000 zł koryguje się tylko przy zmianie w ciągu 12 miesięcy.
+    Regula(
+        klucz=VAT_PROG_POJAZDU_UST6,
+        wartosc=Decimal("15000"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 90b ust. 6 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): próg wartości początkowej "
+            "pojazdu, do którego korekta wymaga zmiany w ciągu 12 miesięcy."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(Podstawa("DU/2004/535", "art. 90b ust. 6"),),
+    ),
+    Regula(
+        klucz=VAT_MIESIECY_POJAZDU_UST6,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 90b ust. 6 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): 12 miesięcy od miesiąca "
+            "nabycia dla pojazdu do 15 000 zł."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(Podstawa("DU/2004/535", "art. 90b ust. 6"),),
+    ),
     # Terminy VAT: zakres TERMINY, poza stemplem miesiąca i poza stemplem CIT.
     Regula(
         klucz=VAT_DNI_ULGI_ZLE_DLUGI,
@@ -5477,6 +5522,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     VAT_PROG_OBROTU_UST8: "art. 90 ust. 8 ustawy o VAT (obrót poprzedniego roku poniżej 30 000 zł)",
     VAT_UDZIAL_POJAZDU_MIESZANEGO: "art. 86a ust. 1 ustawy o VAT (50 % VAT z pojazdu używanego poza działalnością)",
     VAT_PROG_KORYGOWANIA_SRODKA: "art. 91 ust. 2 i 7a ustawy o VAT (wartość początkowa powyżej 15 000 zł)",
+    VAT_MIESIECY_KOREKTY_POJAZDU: "art. 90b ust. 1 i 4 ustawy o VAT (60 miesięcy korekty pojazdu)",
+    VAT_PROG_POJAZDU_UST6: "art. 90b ust. 6 ustawy o VAT (pojazd do 15 000 zł: korekta tylko przy zmianie w 12 miesiącach)",
+    VAT_MIESIECY_POJAZDU_UST6: "art. 90b ust. 6 ustawy o VAT (12 miesięcy dla pojazdu do 15 000 zł)",
     VAT_DNI_ULGI_ZLE_DLUGI: "art. 89a ust. 1a ustawy o VAT (90 dni od terminu płatności)",
     VAT_DZIEN_DEKLARACJI: "art. 103 ust. 1 i 2 ustawy o VAT (25. dzień miesiąca następującego po okresie)",
     VAT_DNI_FAKTURY_BUDOWLANEJ: "art. 106i ust. 3 pkt 1 ustawy o VAT (30 dni od wykonania usługi budowlanej)",

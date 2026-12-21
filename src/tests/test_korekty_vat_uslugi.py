@@ -733,3 +733,70 @@ def test_np_i_bez_zwolnien_w_roku_wlicza_sie_z_prawem(conn):
 
     assert wynik.obrot_z_prawem == Decimal("100000.00")
     assert wynik.proporcja == Decimal("1")
+
+
+def test_pojazd_zmiana_na_pelne_daje_jedna_korekte_90b_w_miesiacu_zmiany(conn):
+    # Nabycie 01.2025, VAT 23 000 zł, pojazd 50 %: odliczone 11 500 zł. Zmiana na wyłącznie firmowy
+    # w 06.2026: różnica udziału to 50 % z 23 000 zł = 11 500 zł. Od nabycia do końca 60 miesięcy
+    # zostaje 43 miesiące (06.2026-12.2029), więc 11 500 * 43 / 60 = 8 241,67 zł (art. 90b ust. 1 pkt 2
+    # i ust. 4). Jedno K_44 w 2026-06, bez rat z art. 91 (jednej piątej co rok).
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("8241.67")}
+
+
+def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn):
+    # Pojazd 10 000 zł netto, VAT 2 300 zł, 50 % odliczone (1 150 zł). Wartość początkowa to
+    # 10 000 + 1 150 nieodliczone = 11 150 zł, czyli do 15 000 zł (art. 90b ust. 6). Zmiana w 12.2025,
+    # 11 miesięcy od nabycia, w oknie: 1 150 * 49 / 60 = 939,17 zł w 2025-12.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="10000.00", vat="2300.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2025, 12, 10), prawo="pelne")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2025-12": Decimal("939.17")}
+
+
+def test_pojazd_do_15000_zl_zmieniony_po_12_miesiacach_nie_ma_korekty(conn):
+    # Ten sam pojazd, zmiana w 03.2026, czyli 14 miesięcy od nabycia: art. 90b ust. 6 nie przewiduje
+    # korekty. Zmiana zapisuje się w rejestrze, ale K_44 nie ma.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="10000.00", vat="2300.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 3, 10), prawo="pelne")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
