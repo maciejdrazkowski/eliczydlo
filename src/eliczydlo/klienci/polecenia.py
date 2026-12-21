@@ -6453,6 +6453,22 @@ def odnotuj_zlozenie(
     )
 
 
+def zmien_status_zlozenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    id_wpisu: int,
+    status: str,
+    kontekst: Kontekst,
+) -> None:
+    """Zmiana stanu odnotowanego złożenia (np. `odrzucone` po decyzji urzędu).
+
+    Ta sama funkcja co `zlozenia status` w wierszu poleceń: wpis zostaje w rejestrze,
+    a zmiana idzie do dziennika zdarzeń w tej samej transakcji."""
+    del cfg
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst, id_wpisu=id_wpisu, status=status)
+
+
 def pobierz_platnosci_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> uslugi_rozliczenie.PlatnosciMiesiaca:

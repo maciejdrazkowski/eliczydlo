@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Zmiana statusu złożenia (np. na „odrzucone” po decyzji urzędu) w oknie i na stronie, w rejestrze złożeń na ekranie Wysyłki. To ta sama usługa co `zlozenia status`. Na stronie zmiana wymaga pisemnego potwierdzenia `ZMIEŃ STATUS ZŁOŻENIA <okres>`. Wpis zostaje w rejestrze, a zmiana idzie do dziennika zdarzeń.
 - Przekształcenie w spółkę na Skrzynce pracy, w bazie spółki: wpis daty do KRS w oknie (sekcja „Przekształcenie w spółkę”) i na stronie, ta sama usługa co `przeksztalcenie zapisz`. Na stronie zapis wymaga pisemnego potwierdzenia `ZAPISZ WPIS PRZEKSZTAŁCENIA`. Wariant JDG zostaje na Remanentach.
 - Lista okresów zawieszenia na Skrzynce pracy, dla CEIDG i KRS, z usuwaniem wybranego okresu. W oknie usunięcie idzie po pytaniu tak/nie, na stronie po pisemnym potwierdzeniu `USUŃ ZAWIESZENIE`. Ta sama usługa co `podatki zawieszenie usun`.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.

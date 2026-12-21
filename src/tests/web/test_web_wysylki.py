@@ -17,7 +17,7 @@ import re
 import pytest
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.web.trasy.wysylki_miesiaca import ETYKIETY_ETAPOW
+from eliczydlo.web.trasy.wysylki_miesiaca import ETYKIETY_ETAPOW, fraza_zmiany_statusu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, wiersze
 
@@ -37,6 +37,18 @@ POLA = {
 
 def _dane(csrf: str, **nadpisania: str) -> dict[str, str]:
     return {"csrf": csrf, "token_operacji": TOKEN, "potwierdzenie": FRAZA, **POLA, **nadpisania}
+
+
+def _dane_statusu(csrf: str, *, id_wpisu: str, status: str = "odrzucone", **nadpisania: str) -> dict[str, str]:
+    return {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "okres_ekranu": OKRES,
+        "potwierdzenie": fraza_zmiany_statusu(OKRES),
+        "id_wpisu": id_wpisu,
+        "status": status,
+        **nadpisania,
+    }
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
@@ -145,4 +157,42 @@ def test_odmowa_domeny_wraca_jako_komunikat_bez_wiersza(klient, csrf_sesji, baza
 def test_odnotowanie_pit36l_z_okresem_miesiaca_wraca_jako_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
     odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, rodzaj="PIT-36L", okres="2027-04"))
     assert odp.status_code == 200 and "PIT-36L wymaga okresu RRRR" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+@pokrywa_mutacje("zmien_status_zlozenia")
+def test_zmiana_statusu_zostawia_wiersz_zapisuje_dziennik_i_jest_jednorazowa(klient, csrf_sesji, baza_ksiegowa):
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    assert f"#{zlozenie_id}: ZUS DRA" in tekst_strony(klient.get(f"/wysylki?okres={OKRES}"))
+
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
+    dane = _dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id))
+    pierwszy = klient.post("/wysylki/status", data=dane)
+    drugi = klient.post("/wysylki/status", data=dane)
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert f"Zmieniono status złożenia #{zlozenie_id} na odrzucone" in pierwszy.text
+    assert "nie została wykonana drugi raz" in drugi.text
+    # Wiersz zostaje w rejestrze, zmienia się tylko stan; zmiana idzie do dziennika raz.
+    assert wiersze(baza_ksiegowa, "SELECT count(*), max(status) FROM zlozenie") == [(1, "odrzucone")]
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1
+
+
+def test_zmiana_statusu_bez_frazy_albo_zlego_pola_to_400_i_nie_zuzywa_tokenu(klient, csrf_sesji, baza_ksiegowa):
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    dane = _dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id))
+    assert klient.post("/wysylki/status", data={**dane, "potwierdzenie": "zmien"}).status_code == 400
+    assert klient.post("/wysylki/status", data={**dane, "status": "ok"}).status_code == 400
+    assert klient.post("/wysylki/status", data={**dane, "id_wpisu": "abc"}).status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT status FROM zlozenie") == [("przyjete",)]
+    # Token nie został zużyty odmowami: ten sam token działa z poprawną frazą.
+    assert klient.post("/wysylki/status", data=dane).status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT status FROM zlozenie") == [("odrzucone",)]
+
+
+def test_zmiana_statusu_nieistniejacego_wpisu_wraca_jako_odmowa_bez_zmian(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post("/wysylki/status", data=_dane_statusu(csrf_sesji, id_wpisu="999"))
+    assert odp.status_code == 200 and "Nie ma wpisu złożenia o numerze 999" in odp.text
+    assert "NieprawidloweDaneError" not in odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]

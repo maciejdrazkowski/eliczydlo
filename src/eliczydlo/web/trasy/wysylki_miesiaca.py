@@ -11,6 +11,10 @@ wysyłek (JPK_V7M, KSeF), rejestr dokumentów złożonych POZA programem
 nie da się go cofnąć, więc wymaga pisemnego potwierdzenia
 (`ekrany.sprawdz_potwierdzenie`) i tokenu operacji. Źródło wpisu to
 zawsze „ręcznie” (ustala je adapter).
+
+`zmien_status_zlozenia` (`POST /wysylki/status`) zmienia tylko stan wpisu, który
+zostaje w rejestrze. Idzie tą samą funkcją co `zlozenia status` i przycisk w oknie,
+z własną frazą potwierdzenia i tokenem.
 """
 
 from __future__ import annotations
@@ -59,6 +63,11 @@ def fraza_odnotowania(okres: str) -> str:
     return f"ODNOTUJ ZŁOŻENIE {okres}"
 
 
+def fraza_zmiany_statusu(okres: str) -> str:
+    """Fraza pisemnego potwierdzenia zmiany stanu złożenia, z okresu widocznego na stronie."""
+    return f"ZMIEŃ STATUS ZŁOŻENIA {okres}"
+
+
 def _albo_nic(wartosc: str) -> str | None:
     oczyszczona = wartosc.strip()
     return oczyszczona or None
@@ -98,6 +107,7 @@ def wysylki(request: Request) -> Response:
             "cele_blokad": [],
             "podpowiedzi_rodzaju": PODPOWIEDZI_RODZAJU,
             "fraza": fraza_odnotowania(okres),
+            "fraza_statusu": fraza_zmiany_statusu(okres),
             "token": operacje.nowy_token(),
         }
         if stan is not None:
@@ -138,6 +148,7 @@ def wysylki(request: Request) -> Response:
         if zlozenia is not None:
             kontekst["zlozenia"] = [
                 {
+                    "id": z.id,
                     "zlozono": z.zlozono,
                     "rodzaj": z.rodzaj,
                     "okres": z.okres or "bez okresu",
@@ -203,4 +214,42 @@ def odnotuj_zlozenie(
             return {"tekst": f"Odnotowano złożenie {rodzaj.strip()} (wpis #{id_wpisu} w rejestrze złożeń)."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_odnotuj", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
+
+
+@router.post("/wysylki/status")
+def zmien_status_zlozenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_ekranu_pole: str = Form("", alias="okres_ekranu"),
+    potwierdzenie: str = Form(""),
+    id_wpisu: str = Form(""),
+    status: str = Form(""),
+) -> Response:
+    """Zmiana stanu odnotowanego złożenia. Kształt pól i potwierdzenie sprawdzane PRZED
+    zużyciem tokenu (400); numer wpisu i status odmawia usługa, z treścią odmowy."""
+    okres_widoku = okres_z_napisu(okres_ekranu_pole or None, "")
+    if not okres_widoku:
+        raise HTTPException(status_code=400, detail="Brak okresu widoku.")
+    oczyszczony = id_wpisu.strip()
+    if not oczyszczony.isdigit():
+        raise HTTPException(status_code=400, detail="Wskaż złożenie z listy.")
+    if status not in STATUSY:
+        raise HTTPException(status_code=400, detail=f"Zły status: wybierz jeden z {', '.join(STATUSY)}.")
+    sprawdz_potwierdzenie(potwierdzenie, fraza_zmiany_statusu(okres_widoku))
+    operacje.sprawdz_token(token_operacji)
+    numer = int(oczyszczony)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zmien_status_zlozenia(
+                kon.cfg,
+                kon.conn,
+                id_wpisu=numer,
+                status=status,
+                kontekst=kon.kontekst(f"strona: zmiana statusu złożenia #{numer} na {status}"),
+            )
+            return {"tekst": f"Zmieniono status złożenia #{numer} na {status}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_zmien_status", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)

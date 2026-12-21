@@ -202,6 +202,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_regule_bankowa": Wpis("bank", "3"),
     "usun_regule_bankowa": Wpis("bank", "3"),
     "odnotuj_zlozenie": Wpis("wysylki_miesiaca", "3"),
+    "zmien_status_zlozenia": Wpis("wysylki_miesiaca", "3"),
     "domknij_miesiac": Wpis("zamkniecie_krok7", "3"),
     # --- etap: zamknięcia, rok, środki trwałe, VAT/JPK ---
     "zamknij_miesiac": Wpis("zamkniecia", "4"),

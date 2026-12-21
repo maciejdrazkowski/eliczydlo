@@ -320,6 +320,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odnotuj_zlozenie_dra_kedu",
     "odnotuj_zlozenie_dra_rca_kedu",
     "odnotuj_zlozenie_vat_ue",
+    "zmien_status_zlozenia",
     "odrzuc_propozycje_bankowa",
     "odrzuc_propozycje_reguly",
     "oznacz_bez_dopasowania",
