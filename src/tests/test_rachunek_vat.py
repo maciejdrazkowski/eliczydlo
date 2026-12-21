@@ -18,8 +18,9 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
-from eliczydlo.jpk import v7m
+from eliczydlo.jpk import v7k, v7m
 from eliczydlo.jpk.podglad import PodgladJPK
+from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rachunek_vat as pr
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -287,18 +288,20 @@ def test_naleznosc_po_obnizeniu_odejmuje_s_i_nie_schodzi_ponizej_zera(conn, cfg,
     assert jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("50")) == Decimal("0")
 
 
-def test_kwartalnik_wpis_ma_koniec_kwartalu_i_termin_od_jego_konca(conn, cfg, kontekst):
-    conn.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
-    conn.commit()
+def test_kwartalnik_wpis_ma_koniec_kwartalu_i_termin_od_jego_konca(conn_czynny, cfg, kontekst):
+    # Metoda kwartalna liczy się tylko z dni czynnych. Fixture `conn` ma profil niezarejestrowany, więc metody nie
+    # da się ustalić i wpis szedł jak miesięczny (termin 25.02.2027); dlatego test jest na profilu czynnym.
+    conn_czynny.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
+    conn_czynny.commit()
     # Za I kwartał wpisany jako 2027-01, zapłata 15.04.2027. Termin: 25.04.2027 to niedziela, więc 26.04.2027.
     # n = 11 dni (16.04-26.04). 10 000 x 5,75 % x 11 / 360 = 17,57 zł -> 18 zł.
-    _obnizenie(conn, cfg, kontekst, okres="2027-01", zobowiazanie="10000", data_zaplaty="2027-04-15")
-    [wpis] = ur.obnizenia(conn)
+    _obnizenie(conn_czynny, cfg, kontekst, okres="2027-01", zobowiazanie="10000", data_zaplaty="2027-04-15")
+    [wpis] = ur.obnizenia(conn_czynny)
     assert wpis.okres == "2027-03"
     assert wpis.termin == date(2027, 4, 26)
     assert wpis.dni == 11
     assert wpis.obnizenie == Decimal("18")
-    assert jpk_dane.zbierz_kwartal(conn, "2027-03").kwartal_dane.obnizenie_108d is True
+    assert jpk_dane.zbierz_kwartal(conn_czynny, "2027-03").kwartal_dane.obnizenie_108d is True
 
 
 def test_wniosek_sprzed_wejscia_art_108b_jest_odmawiany(conn, cfg, kontekst):
@@ -497,20 +500,24 @@ def conn_czynny(tmp_path: Path):
 
 def _zakup_z_platnoscia(conn, *, nr: int, vat: str, data: str, mpp: int | None) -> int:
     """Faktura zakupu netto 1000 zł z VAT `vat`, zapłacona przelewem z wyciągu. `mpp` to znacznik z
-    wyciągu: 1 (MPP), 0 (zwykły przelew), None (bez oznaczenia). Wyciąg zapisuje wydatek ujemnie."""
+    wyciągu: 1 (MPP), 0 (zwykły przelew), None (bez oznaczenia). Wyciąg zapisuje wydatek ujemnie. Przelew MPP
+    niesie podpole `/VAT/` z kwotą VAT, tak jak komunikat banku; bez niego zapłata nie rozstrzyga progu."""
     faktura = _dodaj_fakture_zakupu(
         conn,
-        nr_ksef=f"9999999999-20270104-{nr:06d}-A1",
+        # NIP dostawcy z poprawną sumą kontrolną (inny niż firmy testowej) i pełny numer KSeF: XSD wymaga 12 znaków
+        # szesnastkowych w dwóch blokach po 6 i 2 znaki kontrolne.
+        nr_ksef=f"1234563218-20270104-{nr:06d}-{nr:06d}-A1",
         netto="1000.00",
         vat=vat,
         data=data,
         przyjecie_ksef=data,
     )
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    opis = f"Zapłata /VAT/{vat}" if mpp == 1 else "Zapłata"
     conn.execute(
         "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
-        "hash_pozycji, faktura_zakupu_id, zaplata_mpp) VALUES (?, ?, ?, 'Zapłata', 'test.csv', 'csv', ?, ?, ?)",
-        (RACHUNEK_VAT, data, f"-{vat}", f"hash-zakup-{nr}", faktura, mpp),
+        "hash_pozycji, faktura_zakupu_id, zaplata_mpp) VALUES (?, ?, ?, ?, 'test.csv', 'csv', ?, ?, ?)",
+        (RACHUNEK_VAT, data, f"-{vat}", opis, f"hash-zakup-{nr}", faktura, mpp),
     )
     conn.commit()
     return faktura
@@ -529,7 +536,9 @@ def test_udzial_na_bazie_granica_95_procent(conn_czynny, cfg):
     assert udzial.spelniony is True
 
     # 949 zł z 1000 zł: 94,90 %, próg nie spełniony.
-    conn_czynny.execute("UPDATE wyciag_pozycja SET kwota = '-949.00' WHERE hash_pozycji = 'hash-zakup-1'")
+    conn_czynny.execute(
+        "UPDATE wyciag_pozycja SET kwota = '-949.00', opis = 'Zapłata /VAT/949.00' WHERE hash_pozycji = 'hash-zakup-1'"
+    )
     conn_czynny.execute("UPDATE faktura_zakupu SET vat = '949.00' WHERE nr_ksef LIKE '%000001-A1'")
     conn_czynny.execute("UPDATE rejestr_vat_zakup SET k_43 = '949.00' WHERE faktura_zakupu_id = 1")
     conn_czynny.execute("UPDATE rejestr_vat_zakup SET k_43 = '51.00' WHERE faktura_zakupu_id = 2")
@@ -577,25 +586,120 @@ def test_zaplata_bez_znacznika_nie_moze_podniesc_udzialu_ponad_prog(conn_czynny,
     assert udzial.spelniony is False
 
 
-def test_mianownik_to_p48_zlozonej_deklaracji(conn_czynny, cfg):
-    # Przed złożeniem mianownik to podatek z danych: 1000 zł. Po złożeniu liczy się P_48 złożonej
-    # deklaracji (1200 zł, po korekcie wykonanej po wygenerowaniu pliku): 950 / 1200 = 79,17 %, próg nie spełniony.
-    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
-    _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-01-05", mpp=0)
-    przed = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
-    assert przed.naliczony == Decimal("1000")
-    assert przed.spelniony is True
-
-    conn_czynny.execute(
+def _deklaracja_v7m(conn, *, p_48: str) -> None:
+    conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
         "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
-        "VALUES ('2027-01', 'JPK_V7M_2027-01.xml', '0', '0', '1200', '0', '0', '0')"
+        "VALUES ('2027-01', 'JPK_V7M_2027-01.xml', '0', '0', ?, '0', '0', '0')",
+        (p_48,),
+    )
+    conn.commit()
+
+
+def test_mianownik_to_p48_deklaracji_gdy_zgadza_sie_z_danymi(conn_czynny, cfg):
+    # Naliczony 1000 zł = 950 zł (MPP) + 50 zł (zwykły przelew). Deklaracja za 2027-01 wykazuje P_48 = 1000 zł,
+    # czyli tyle co dane: mianownik z deklaracji, licznik z tych samych faktur. 950 / 1000 = 95,00 %, próg spełniony.
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-01-05", mpp=0)
+    _deklaracja_v7m(conn_czynny, p_48="1000")
+    udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+    assert udzial is not None
+    assert udzial.naliczony == Decimal("1000")
+    assert udzial.z_mpp == Decimal("950")
+    assert udzial.procent == Decimal("95.00")
+    assert udzial.spelniony is True
+    assert udzial.p48_z_danych is None
+
+
+def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_czynny, cfg):
+    # Kierunek 1: deklaracja wykazuje P_48 = 1200 zł, a dane dają 1000 zł (950 zł MPP). 950 / 1200 = 79,17 % byłoby
+    # z innego zbioru niż licznik, więc program nie orzeka i podaje, co zrobić.
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-01-05", mpp=0)
+    _deklaracja_v7m(conn_czynny, p_48="1200")
+    nizszy = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+    assert nizszy.naliczony == Decimal("1200")
+    assert nizszy.p48_z_danych == Decimal("1000")
+    assert nizszy.procent is None
+    assert nizszy.spelniony is None
+    assert nizszy.procent_najwyzej is None
+    assert "Udziału nie liczyę" in ur.opis_udzialu_108c(nizszy)
+
+    # Kierunek 2: deklaracja wykazała 1000 zł, a potem dopisano fakturę zakupu 100 zł zwykłym przelewem. Dane dają
+    # 1100 zł, mianownik zostaje z deklaracji, więc licznik z dopisanej faktury nie może podnieść udziału.
+    conn_czynny.execute("DELETE FROM jpk_v7m_deklaracja WHERE okres = '2027-01'")
+    conn_czynny.commit()
+    _deklaracja_v7m(conn_czynny, p_48="1000")
+    _zakup_z_platnoscia(conn_czynny, nr=3, vat="100.00", data="2027-01-06", mpp=0)
+    dopisana = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+    assert dopisana.naliczony == Decimal("1000")
+    assert dopisana.p48_z_danych == Decimal("1100")
+    assert dopisana.spelniony is None
+    assert dopisana.procent is None
+
+
+def test_zaplata_czesciowa_liczy_vat_z_komunikatu_a_nie_kwote_przelewu(conn_czynny, cfg):
+    # Faktura z VAT 2300 zł. Rata 6150 zł w MPP z /VAT/1150,00 i druga rata 6150 zł zwykłym przelewem. Licznik to
+    # VAT z komunikatu: 1150 zł, a nie 6150 zł brutto. 1150 / 2300 = 50,00 %, próg niespełniony (gdyby brutto
+    # liczyło się jako VAT, wyszłoby 100 %).
+    fid = _zakup_z_platnoscia(conn_czynny, nr=1, vat="2300.00", data="2027-01-04", mpp=1)
+    conn_czynny.execute(
+        "UPDATE wyciag_pozycja SET kwota = '-6150.00', opis = 'Zapłata /VAT/1150,00' WHERE hash_pozycji = 'hash-zakup-1'"
+    )
+    conn_czynny.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id, zaplata_mpp) VALUES (?, '2027-02-10', '-6150.00', 'Zapłata druga rata', "
+        "'test.csv', 'csv', 'hash-zakup-1-druga', ?, 0)",
+        (RACHUNEK_VAT, fid),
     )
     conn_czynny.commit()
-    po = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
-    assert po.naliczony == Decimal("1200")
-    assert po.procent == Decimal("79.17")
-    assert po.spelniony is False
+    udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+    assert udzial is not None
+    assert udzial.naliczony == Decimal("2300")
+    assert udzial.z_mpp == Decimal("1150")
+    assert udzial.z_mpp_najwyzej == Decimal("1150")
+    assert udzial.procent == Decimal("50.00")
+    assert udzial.spelniony is False
+
+
+def test_zaplata_mpp_bez_kwoty_vat_w_opisie_nie_rozstrzyga_progu(conn_czynny, cfg):
+    # Naliczony 950 zł, zapłata oznaczona MPP, ale bez podpola /VAT/: nie wiadomo, ile VAT poszło w MPP. Dolna
+    # granica to 0 zł (0 %), górna to cały VAT faktury (100 %), więc wynik zależy od kwoty: program nie orzeka.
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
+    conn_czynny.execute("UPDATE wyciag_pozycja SET opis = 'Zapłata' WHERE hash_pozycji = 'hash-zakup-1'")
+    conn_czynny.commit()
+    udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+    assert udzial is not None
+    assert udzial.z_mpp == Decimal("0")
+    assert udzial.z_mpp_najwyzej == Decimal("950")
+    assert udzial.nierozstrzygniete == (1,)
+    assert udzial.spelniony is None
+
+
+def test_podglad_v7k_niesie_udzial_tylko_za_miesiac_z_deklaracja(conn_czynny, cfg):
+    # Kwartalnik: udział za I kwartał liczy się z kwartału. Luty: 950 zł MPP, marzec: 50 zł zwykłym przelewem,
+    # razem 1000 zł naliczonego, 95,00 %, próg spełniony. Plik za marzec niesie deklarację i udział, za styczeń nie.
+    conn_czynny.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
+    conn_czynny.commit()
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-02-10", mpp=1)
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-03-04", mpp=0)
+    v7k.generuj(conn_czynny, cfg, "2027-01", data_wytworzenia=datetime(2027, 4, 20, 8, 0, 0))
+    v7k.generuj(conn_czynny, cfg, "2027-03", data_wytworzenia=datetime(2027, 4, 20, 8, 0, 0))
+
+    za_marzec = uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn_czynny, "2027-03")
+    assert za_marzec.udzial_108c is not None
+    assert "95,00 %" in za_marzec.udzial_108c
+    assert "próg 95 % spełniony" in za_marzec.udzial_108c
+
+    za_styczen = uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn_czynny, "2027-01")
+    assert za_styczen.udzial_108c is None
+
+
+def test_adapter_usuwa_wpis_obnizenia_z_bazy(conn, cfg, kontekst):
+    _obnizenie(conn, cfg, kontekst)
+    [wpis] = ur.obnizenia(conn)
+    polecenia.usun_obnizenie_zobowiazania_vat(cfg, conn, obnizenie_id=wpis.id, kontekst=kontekst)
+    assert ur.obnizenia(conn) == ()
 
 
 def test_kwartalnik_udzial_liczy_sie_z_kwartalu_bez_zwrotu(conn_czynny, cfg):
