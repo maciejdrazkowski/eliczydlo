@@ -680,11 +680,20 @@ def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
     polaczenie = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(polaczenie, katalog)
-        polaczenie.execute("PRAGMA foreign_keys = OFF")
+        # Wiersz nieobecności wskazuje na umowę, więc umowa (z osobą) musi istnieć przy kluczach obcych włączonych.
+        osoba_id = polaczenie.execute(
+            "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Anna', 'Testowa', '90010112332', 'pracownik')"
+        ).lastrowid
+        umowa_id = polaczenie.execute(
+            "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
+            "VALUES (?, 'umowa_o_prace', '2026-01-01', '011000', 'podstawowe', 0, 'nie_uczestniczy')",
+            (osoba_id,),
+        ).lastrowid
         polaczenie.execute(
             "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, "
             "okres_od, okres_do, rodzaj_opieki) "
-            "VALUES (1, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne')"
+            "VALUES (?, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne')",
+            (umowa_id,),
         )
         db.migruj(polaczenie)
         assert polaczenie.execute("SELECT rodzaj_opieki FROM nieobecnosc_zus_rsa").fetchone() == (
