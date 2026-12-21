@@ -20,11 +20,13 @@ Magazyn call-off wysłany z Polski (art. 13h–13l): wysyłka jest ewidencjonowa
 - `przejecie` (art. 13i): nabywca przejął towar w terminie 12 miesięcy, całość albo część
   wartości. WDT z art. 13 ust. 1 wykazuje faktura sprzedaży, a program zmniejsza tylko
   pozostałą wartość wysyłki.
-- `powrot` (art. 13l ust. 2): towar wrócił do Polski i jest zarejestrowany w ewidencji.
-  Zamyka pozostałą wartość wysyłki bez WDT.
-- `ustanie` (art. 13k): warunki przestały być spełnione przed terminem (zbycie innemu
-  podmiotowi, dalsza wysyłka, utrata, kradzież, zniszczenie). WDT z art. 13 ust. 3 powstaje
-  dnia zdarzenia, za pozostałą wartość.
+- `powrot` (art. 13l ust. 2): towar (całość albo część wartości) wrócił do Polski i jest
+  zarejestrowany w ewidencji. Zmniejsza pozostałą wartość wysyłki bez WDT.
+- `ustanie` (art. 13k): warunki przestały być spełnione przed terminem dla towaru (całości
+  albo części wartości): zbycie innemu podmiotowi, dalsza wysyłka, utrata, kradzież, zniszczenie.
+  WDT z art. 13 ust. 3 powstaje dnia zdarzenia, za tę część. Reszta wysyłki zostaje otwarta.
+
+Wysyłka jest zamknięta dopiero, gdy pozostała wartość spadnie do zera.
 
 Po terminie bez przejęcia, powrotu i ustania `rozlicz` (art. 13l ust. 1) wpisuje WDT z art. 13
 ust. 3 dnia następnego po terminie.
@@ -391,12 +393,12 @@ class WierszCallOff:
     data_wprowadzenia: date
     termin: date
     wartosc: Decimal
-    #: Suma przejęć częściowych (art. 13i) z tabeli zdarzeń.
+    #: Suma przejęć (art. 13i) z tabeli zdarzeń.
     przejete: Decimal
-    #: Data powrotu towaru (art. 13l ust. 2), `None` dopóki go nie ma.
-    powrot: date | None
-    #: Id przemieszczenia, które zamknęło wysyłkę (ustanie art. 13k albo rozliczenie art. 13l).
-    przemieszczenie_id: int | None
+    #: Suma powrotów towaru do Polski (art. 13l ust. 2) z tabeli zdarzeń.
+    zwrocone: Decimal
+    #: Suma WDT z art. 13 ust. 3 wpisanych z tej wysyłki: ustanie (art. 13k) i rozliczenie (art. 13l).
+    wdt: Decimal
 
     @property
     def konwersja(self) -> date:
@@ -404,19 +406,18 @@ class WierszCallOff:
 
     @property
     def pozostalo(self) -> Decimal:
-        return self.wartosc - self.przejete
+        return self.wartosc - self.przejete - self.zwrocone - self.wdt
 
     @property
     def zamknieta(self) -> bool:
-        """Wysyłka nie wymaga już WDT z art. 13 ust. 3: przejęta w całości, wróciła albo ma WDT."""
-        return self.powrot is not None or self.przemieszczenie_id is not None or self.pozostalo <= 0
+        """Wysyłka nie wymaga już WDT z art. 13 ust. 3: cała wartość przejęta, wróciła albo ma WDT."""
+        return self.pozostalo <= 0
 
 
 _SQL_WIERSZ = """
 SELECT c.id, c.nazwa_nabywcy, c.nr_vat_nabywcy, c.kraj, c.nr_vat_wlasny, c.data_wysylki,
-       c.data_wprowadzenia, c.termin_przejecia, c.wartosc, p.id
+       c.data_wprowadzenia, c.termin_przejecia, c.wartosc
 FROM rejestr_vat_call_off c
-LEFT JOIN rejestr_vat_przemieszczenie p ON p.call_off_id = c.id
 """
 
 
@@ -430,9 +431,21 @@ def _zdarzenia(conn: sqlite3.Connection) -> dict[int, list[tuple[str, date, Deci
     return wynik
 
 
-def _wiersz_call_off(wiersz: tuple, zdarzenia: list[tuple[str, date, Decimal]]) -> WierszCallOff:
-    powrot = next((d for rodzaj, d, _ in zdarzenia if rodzaj == "powrot"), None)
+def _wdt_z_wysylek(conn: sqlite3.Connection) -> dict[int, Decimal]:
+    """Suma WDT z art. 13 ust. 3 wpisanych z każdej wysyłki (ustanie i rozliczenie). Częściowe ustanie
+    zostawia resztę wysyłki otwartą, więc WDT jest sumą, a nie znacznikiem zamknięcia."""
+    wynik: dict[int, Decimal] = {}
+    for call_off_id, wartosc in conn.execute(
+        "SELECT call_off_id, wartosc FROM rejestr_vat_przemieszczenie WHERE call_off_id IS NOT NULL"
+    ).fetchall():
+        klucz = int(call_off_id)
+        wynik[klucz] = wynik.get(klucz, Decimal("0")) + Decimal(wartosc)
+    return wynik
+
+
+def _wiersz_call_off(wiersz: tuple, zdarzenia: list[tuple[str, date, Decimal]], wdt: Decimal) -> WierszCallOff:
     przejete = sum((w for rodzaj, _, w in zdarzenia if rodzaj == "przejecie"), Decimal("0"))
+    zwrocone = sum((w for rodzaj, _, w in zdarzenia if rodzaj == "powrot"), Decimal("0"))
     return WierszCallOff(
         id=int(wiersz[0]),
         nazwa_nabywcy=wiersz[1],
@@ -444,8 +457,8 @@ def _wiersz_call_off(wiersz: tuple, zdarzenia: list[tuple[str, date, Decimal]]) 
         termin=date.fromisoformat(wiersz[7]),
         wartosc=Decimal(wiersz[8]),
         przejete=przejete,
-        powrot=powrot,
-        przemieszczenie_id=None if wiersz[9] is None else int(wiersz[9]),
+        zwrocone=zwrocone,
+        wdt=wdt,
     )
 
 
@@ -453,27 +466,25 @@ def wiersz_call_off(conn: sqlite3.Connection, call_off_id: int) -> WierszCallOff
     wiersz = conn.execute(_SQL_WIERSZ + " WHERE c.id = ?", (call_off_id,)).fetchone()
     if wiersz is None:
         raise _odmowa(f"Brak wysyłki call-off o numerze {call_off_id}.")
-    return _wiersz_call_off(wiersz, _zdarzenia(conn).get(call_off_id, []))
+    return _wiersz_call_off(
+        wiersz, _zdarzenia(conn).get(call_off_id, []), _wdt_z_wysylek(conn).get(call_off_id, Decimal("0"))
+    )
 
 
 def wiersze_call_off(conn: sqlite3.Connection) -> tuple[WierszCallOff, ...]:
     zdarzenia = _zdarzenia(conn)
+    wdt = _wdt_z_wysylek(conn)
     return tuple(
-        _wiersz_call_off(w, zdarzenia.get(int(w[0]), []))
+        _wiersz_call_off(w, zdarzenia.get(int(w[0]), []), wdt.get(int(w[0]), Decimal("0")))
         for w in conn.execute(_SQL_WIERSZ + " ORDER BY c.id").fetchall()
     )
 
 
 def _otwarta(wysylka: WierszCallOff) -> None:
-    if not wysylka.zamknieta:
-        return
-    if wysylka.powrot is not None:
-        powod = f"towar wrócił {wysylka.powrot.isoformat()}"
-    elif wysylka.przemieszczenie_id is not None:
-        powod = "ma WDT z przemieszczenia"
-    else:
-        powod = "przejęto całą wartość"
-    raise _odmowa(f"Wysyłka {wysylka.id} jest już zamknięta: {powod}.")
+    if wysylka.zamknieta:
+        raise _odmowa(
+            f"Wysyłka {wysylka.id} jest już zamknięta: cała wartość została przejęta, wróciła albo ma WDT."
+        )
 
 
 def przejecie(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc: Decimal | None = None) -> None:
@@ -502,9 +513,24 @@ def przejecie(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc
     )
 
 
-def powrot(conn: sqlite3.Connection, *, call_off_id: int, data: date) -> None:
-    """Towar wrócił do Polski i jest zarejestrowany w ewidencji (art. 13l ust. 2): wysyłka zamknięta bez WDT.
-    Powrót dotyczy pozostałej wartości i musi nastąpić w terminie 12 miesięcy."""
+def _kwota_zdarzenia(wysylka: WierszCallOff, wartosc: Decimal | None, zdarzenie: str) -> Decimal:
+    """Część wartości wysyłki, której dotyczy zdarzenie. Brak wartości to cała pozostała wartość."""
+    if wartosc is None:
+        return wysylka.pozostalo
+    kwota = _zaokr(wartosc)
+    if kwota <= 0:
+        raise _odmowa(f"Część towaru przy zdarzeniu „{zdarzenie}” musi mieć wartość większą od zera.")
+    if kwota > wysylka.pozostalo:
+        raise _odmowa(
+            f"Część towaru przy zdarzeniu „{zdarzenie}” ({kwota} zł) przekracza wartość pozostałą "
+            f"w wysyłce {wysylka.id} ({wysylka.pozostalo} zł)."
+        )
+    return kwota
+
+
+def powrot(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc: Decimal | None = None) -> None:
+    """Towar (całość albo część wartości) wrócił do Polski i jest zarejestrowany w ewidencji (art. 13l ust. 2):
+    zmniejsza pozostałą wartość bez WDT. Reszta wysyłki zostaje otwarta. Powrót musi być w terminie 12 miesięcy."""
     wysylka = wiersz_call_off(conn, call_off_id)
     _otwarta(wysylka)
     if data < wysylka.data_wprowadzenia or data > wysylka.termin:
@@ -512,15 +538,18 @@ def powrot(conn: sqlite3.Connection, *, call_off_id: int, data: date) -> None:
             f"Powrót towaru musi być w terminie od {wysylka.data_wprowadzenia.isoformat()} do "
             f"{wysylka.termin.isoformat()}."
         )
+    kwota = _kwota_zdarzenia(wysylka, wartosc, "powrot")
     conn.execute(
         "INSERT INTO rejestr_vat_call_off_zdarzenie (call_off_id, rodzaj, data, wartosc) VALUES (?, 'powrot', ?, ?)",
-        (call_off_id, data.isoformat(), str(wysylka.pozostalo)),
+        (call_off_id, data.isoformat(), str(kwota)),
     )
 
 
-def ustanie_warunkow(conn: sqlite3.Connection, *, call_off_id: int, data: date, powod: str) -> tuple[int, str]:
-    """Warunki call-off przestały być spełnione przed terminem (art. 13k): WDT z art. 13 ust. 3 powstaje
-    dnia zdarzenia, za pozostałą wartość. Zwraca (id przemieszczenia, numer WEW)."""
+def ustanie_warunkow(
+    conn: sqlite3.Connection, *, call_off_id: int, data: date, powod: str, wartosc: Decimal | None = None
+) -> tuple[int, str]:
+    """Warunki call-off przestały być spełnione przed terminem dla części towaru (art. 13k): WDT z art. 13 ust. 3
+    powstaje dnia zdarzenia, za tę część. Reszta wysyłki zostaje otwarta. Zwraca (id przemieszczenia, numer WEW)."""
     if powod not in POWODY_USTANIA:
         raise _odmowa(f"Powód {powod!r} nie jest znany. Dopuszczone: {', '.join(POWODY_USTANIA)}.")
     wysylka = wiersz_call_off(conn, call_off_id)
@@ -530,17 +559,18 @@ def ustanie_warunkow(conn: sqlite3.Connection, *, call_off_id: int, data: date, 
             f"Zdarzenie z art. 13k musi być w terminie od {wysylka.data_wprowadzenia.isoformat()} do "
             f"{wysylka.termin.isoformat()}. Po terminie WDT wykazuje się konwersją (art. 13l)."
         )
+    kwota = _kwota_zdarzenia(wysylka, wartosc, "ustanie")
     dokument = DokumentPrzemieszczenia(
         rodzaj="wdt",
         podstawa=f"art. 13 ust. 3 (art. 13k ust. 1, {POWODY_USTANIA[powod]})",
         data=data,
         kraj=wysylka.kraj,
         nr_vat_ue=wysylka.nr_vat_wlasny,
-        wartosc=wysylka.pozostalo,
+        wartosc=kwota,
         stawka=None,
         prawo_do_odliczenia=None,
         data_powrotu=None,
-        kwoty={"k_21": wysylka.pozostalo},
+        kwoty={"k_21": kwota},
     )
     return zapisz(conn, dokument, call_off_id=call_off_id)
 

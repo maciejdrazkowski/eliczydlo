@@ -352,7 +352,7 @@ def test_powrot_zamyka_wysylke_bez_wdt(cfg_i_baza):
 
     wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
     assert wiersz.zamknieta
-    assert wiersz.powrot == date(2027, 8, 15)
+    assert wiersz.zwrocone == Decimal("15000.00")
     # Po powrocie termin nie daje WDT: rozliczenie odmawia, a JPK za luty 2028 nic nie zalega.
     with pytest.raises(NieprawidloweDaneError, match="zamknięta"):
         uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-03-01")
@@ -367,6 +367,86 @@ def test_powrot_po_terminie_jest_odmowa(cfg_i_baza):
     with pytest.raises(NieprawidloweDaneError, match="Powrót towaru musi być w terminie"):
         uslugi_rejestr_vat.powrot_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2028-01-11")
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta is False
+
+
+def test_czesciowy_powrot_zostawia_reszte_wysylki_otwarta(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(conn)  # 15 000 zł
+
+    uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15", wartosc="4000,00"
+    )
+
+    wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
+    assert (wiersz.zwrocone, wiersz.pozostalo, wiersz.zamknieta) == (
+        Decimal("4000.00"),
+        Decimal("11000.00"),
+        False,
+    )
+    assert [w.id for w in rv_przemieszczenia.otwarte(conn)] == [id_wysylki]
+    # Reszta 11 000 zł po terminie jest WDT z art. 13 ust. 3, a nie cała wysyłka 15 000 zł.
+    uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    assert dane.zbierz(conn, "2028-02").k_21 == Decimal("11000.00")
+
+
+def test_powrot_i_ustanie_nie_przekrocza_pozostalej_wartosci(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(conn)  # 15 000 zł
+
+    with pytest.raises(NieprawidloweDaneError, match="przekracza"):
+        uslugi_rejestr_vat.powrot_call_off(
+            conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15", wartosc="15000,01"
+        )
+    with pytest.raises(NieprawidloweDaneError, match="przekracza"):
+        uslugi_rejestr_vat.ustanie_call_off(
+            conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata", wartosc="15000,01"
+        )
+    with pytest.raises(NieprawidloweDaneError, match="większą od zera"):
+        uslugi_rejestr_vat.powrot_call_off(
+            conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15", wartosc="0"
+        )
+    # Odmowy nie zapisują ani zdarzenia, ani WDT.
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).pozostalo == Decimal("15000.00")
+
+
+def test_czesciowe_ustanie_daje_wdt_za_czesc_a_reszta_wraca(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(conn)  # 15 000 zł
+
+    _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata", wartosc="1000,00"
+    )
+
+    assert dowod == "WEW/2027/0001"
+    # WDT za utracone 1 000 zł, obowiązek 15.10.2027, więc okres 2027-10.
+    assert dane.zbierz(conn, "2027-10").k_21 == Decimal("1000.00")
+    wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
+    assert (wiersz.wdt, wiersz.pozostalo, wiersz.zamknieta) == (Decimal("1000.00"), Decimal("14000.00"), False)
+
+    # Reszta 14 000 zł wraca w terminie: bez WDT, a wysyłka się zamyka.
+    uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-02", wartosc="14000,00"
+    )
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
+    assert rv_przemieszczenia.zaleglosci(conn, "2028-02") == ()
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
+
+
+def test_po_czesciowym_ustaniu_rozliczenie_bierze_tylko_reszte(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(conn)  # 15 000 zł
+
+    uslugi_rejestr_vat.ustanie_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="zbycie", wartosc="1000,00"
+    )
+    uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+
+    # Dwa WDT z jednej wysyłki: 1 000 zł za ustanie w październiku 2027 i 14 000 zł za resztę w lutym 2028.
+    assert dane.zbierz(conn, "2027-10").k_21 == Decimal("1000.00")
+    assert dane.zbierz(conn, "2028-02").k_21 == Decimal("14000.00")
+    wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
+    assert (wiersz.wdt, wiersz.pozostalo, wiersz.zamknieta) == (Decimal("15000.00"), Decimal("0.00"), True)
 
 
 def test_ustanie_warunkow_daje_wdt_dnia_zdarzenia_i_zamyka_wysylke(cfg_i_baza):
@@ -567,6 +647,23 @@ def test_cli_call_off_lista_pokazuje_otwarta_wysylke_i_pusta_po_rozliczeniu(repo
     capsys.readouterr()
     assert main(argumenty + ["lista"]) == 0
     assert capsys.readouterr().out == "Brak otwartych wysyłek call-off.\n"
+
+
+def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+    capsys.readouterr()
+
+    # Złoty przypadek: wróciło 4 000 zł z 15 000 zł. Wysyłka zostaje na liście z pozostałą kwotą 11 000 zł.
+    assert main(argumenty + ["powrot", "--id", "1", "--data", "2027-08-15", "--wartosc", "4000,00"]) == 0
+    capsys.readouterr()
+    assert main(argumenty + ["lista"]) == 0
+    assert capsys.readouterr().out == (
+        "id=1 nabywca=Muster GmbH DE987654321 wartosc=15000.00 pozostalo=11000.00 "
+        "termin=2028-01-10 konwersja=2028-01-11\n"
+    )
 
 
 def test_cli_przemieszczenie_wdt_zapisuje_wiersz(repo):

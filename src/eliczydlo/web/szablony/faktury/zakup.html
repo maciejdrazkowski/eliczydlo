@@ -359,6 +359,8 @@
     <input type="text" id="cw_id" name="call_off_id" inputmode="numeric" required>
     <label for="cw_data">Dzień powrotu do Polski</label>
     <input type="date" id="cw_data" name="data" required>
+    <label for="cw_wartosc">Część wartości, która wróciła, w zł (puste: cała pozostała wartość)</label>
+    <input type="text" id="cw_wartosc" name="wartosc" inputmode="decimal">
     <button type="submit">Zapisz powrót towaru</button>
   </form>
   <form method="post" action="/faktury-zakup/call-off/ustanie" hx-post="/faktury-zakup/call-off/ustanie" hx-target="#wynik-call-off-akcja">
@@ -370,6 +372,8 @@
     <input type="date" id="cu_data" name="data" required>
     <label for="cu_powod">Powód (zbycie, dalsza-wysylka, utrata)</label>
     <input type="text" id="cu_powod" name="powod" required>
+    <label for="cu_wartosc">Część towaru, której dotyczy, w zł (puste: cała pozostała wartość)</label>
+    <input type="text" id="cu_wartosc" name="wartosc" inputmode="decimal">
     <button type="submit">Zapisz ustanie warunków (WDT)</button>
   </form>
   <form method="post" action="/faktury-zakup/call-off/rozlicz" hx-post="/faktury-zakup/call-off/rozlicz" hx-target="#wynik-call-off-akcja">

@@ -11,6 +11,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zakup towaru od nabywcy zwolnionego z siedzibą w kraju (art. 17 ust. 1 pkt 5 lit. b) odmawia z obowiązkiem VAT-9M poza programem (art. 99 ust. 9), zamiast twierdzić, że przepis go nie dotyczy. Od 1.01.2027 dostawa zwolniona u dostawcy (art. 17 ust. 1k) jest odmową, a odpowiedź o zwolnieniu wymagana.
 - Opisy punktów art. 13 ust. 4 w oknie są z tekstu ustawy (pkt 6 to wycena i prace, pkt 8 to czasowe używanie do 24 miesięcy).
 - Wydruk kontrolny VAT-UE pokazuje pozycję call-off (grupa 4) bez kwoty w złotych.
+- Powrót towaru i ustanie warunków call-off mogą dotyczyć części wartości wysyłki (art. 13l ust. 2 i art. 13k ust. 4): kwota w polu „Część wartości” (okno, strona, `rejestr-vat call-off powrot|ustanie --wartosc`), a pusta to cała pozostała wartość. WDT z ustania idzie za tę część, a reszta wysyłki zostaje otwarta do przejęcia, powrotu, ustania albo rozliczenia po terminie.
 
 ### Dodano
 - Zakup towaru od podatnika bez siedziby w Polsce z odwrotnym obciążeniem (art. 17 ust. 1 pkt 5 ustawy o VAT): flaga przy fakturze spoza KSeF (`zakupy zagraniczne`, `kpir zaksieguj zakup-zagraniczny --towar-art17`, okno i strona). Dostawa idzie do rejestru VAT po obu stronach: K_31/K_32 (P_31/P_32 w JPK_V7M) i K_42/K_43 po prawie do odliczenia. Koszt KPiR to netto w złotych plus VAT nieodliczony. Stawkę 23, 8 albo 5 i oświadczenie dostawcy wpisuje właściciel; program ich nie sprawdza w urzędzie.

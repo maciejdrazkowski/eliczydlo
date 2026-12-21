@@ -722,6 +722,61 @@ def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
 
 
 @JDG
+def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot-czesc").status_code == 200
+
+    # Częściowy powrót 4 000 zł z 15 000 zł: zapisuje się kwota z pola, bez WDT.
+    czesc = klient.post(
+        "/faktury-zakup/call-off/powrot",
+        data={
+            **_podstawa(csrf_sesji, "token-call-off-powrot-czesc"),
+            "call_off_id": "1", "data": "2027-08-15", "wartosc": "4000,00",
+        },
+    )
+    assert czesc.status_code == 200, czesc.text
+    assert wiersz(ustawienia, "SELECT rodzaj, data, wartosc FROM rejestr_vat_call_off_zdarzenie") == (
+        "powrot",
+        "2027-08-15",
+        "4000.00",
+    )
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+    # Pole puste to cała pozostała wartość: 11 000 zł zamyka wysyłkę.
+    reszta = klient.post(
+        "/faktury-zakup/call-off/powrot",
+        data={**_podstawa(csrf_sesji, "token-call-off-powrot-reszta"), "call_off_id": "1", "data": "2027-08-15"},
+    )
+    assert reszta.status_code == 200, reszta.text
+    assert wiersz(ustawienia, "SELECT wartosc FROM rejestr_vat_call_off_zdarzenie ORDER BY id DESC LIMIT 1") == (
+        "11000.00",
+    )
+
+
+@JDG
+def test_call_off_ustanie_czesciowe_daje_wdt_tylko_za_czesc(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie-czesc").status_code == 200
+
+    czesc = klient.post(
+        "/faktury-zakup/call-off/ustanie",
+        data={
+            **_podstawa(csrf_sesji, "token-call-off-ustanie-czesc"),
+            "call_off_id": "1", "data": "2027-09-01", "powod": "utrata", "wartosc": "1000,00",
+        },
+    )
+    assert czesc.status_code == 200, czesc.text
+    # WDT tylko za utracone 1 000 zł; reszta 14 000 zł zostaje w wysyłce i nie jest WDT.
+    assert wiersz(ustawienia, "SELECT rodzaj, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie") == (
+        "wdt",
+        "2027-09-01",
+        "1000.00",
+    )
+
+
+@JDG
 def test_strona_pokazuje_opisy_punktow_z_ustawy_i_liste_otwartych_wysylek(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):

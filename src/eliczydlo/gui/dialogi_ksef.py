@@ -884,8 +884,8 @@ class CallOffZdarzenieDialog(QDialog):
         uklad = QVBoxLayout(self)
         uklad.addWidget(
             QLabel(
-                "Numer wysyłki podaje lista otwartych wysyłek. Przejęcie może być częściowe; "
-                "powrót i ustanie zamykają pozostałą wartość."
+                "Numer wysyłki podaje lista otwartych wysyłek. Przejęcie, powrót i ustanie mogą dotyczyć "
+                "części wartości; reszta wysyłki zostaje otwarta."
             )
         )
         formularz = QFormLayout()
@@ -903,7 +903,7 @@ class CallOffZdarzenieDialog(QDialog):
         formularz.addRow("Dzień zdarzenia", self._data)
         self._wartosc = QLineEdit()
         self._wartosc.setPlaceholderText("puste: cała pozostała wartość")
-        formularz.addRow("Wartość przejęcia w zł (tylko przejęcie)", self._wartosc)
+        formularz.addRow("Część wartości w zł (przejęcie, powrót, ustanie)", self._wartosc)
         self._powod = QComboBox()
         self._powod.addItem("— wybierz —", "")
         self._powod.addItem("zbycie innemu podmiotowi (art. 13k ust. 2)", "zbycie")

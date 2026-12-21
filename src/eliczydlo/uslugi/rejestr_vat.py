@@ -394,29 +394,41 @@ def przejecie_call_off(
     """Nabywca przejął towar z magazynu call-off (art. 13i), całość albo część: pusta wartość to pozostała
     cała. Przejęcie zmniejsza pozostałą wartość wysyłki; gdy przejęto wszystko, wysyłka jest zamknięta."""
     dzien = _data_przemieszczenia(data, "Data przejęcia")
-    kwota = None if not (wartosc or "").strip() else parsuj_kwote(wartosc)
+    kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
             rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
 
 
-def powrot_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str) -> None:
-    """Towar z magazynu call-off wrócił do Polski i jest w ewidencji (art. 13l ust. 2): wysyłka zamknięta bez WDT."""
+def _kwota_czesci(wartosc: str) -> Decimal | None:
+    """Pusta kwota to cała pozostała wartość wysyłki, tak jak przy przejęciu."""
+    return None if not (wartosc or "").strip() else parsuj_kwote(wartosc)
+
+
+def powrot_call_off(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, wartosc: str = ""
+) -> None:
+    """Towar z magazynu call-off (cały albo część) wrócił do Polski i jest w ewidencji (art. 13l ust. 2):
+    zmniejsza pozostałą wartość bez WDT; reszta wysyłki zostaje otwarta."""
     dzien = _data_przemieszczenia(data, "Data powrotu")
+    kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            rv_przemieszczenia.powrot(conn, call_off_id=call_off_id, data=dzien)
+            rv_przemieszczenia.powrot(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
 
 
 def ustanie_call_off(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, powod: str
+    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, powod: str, wartosc: str = ""
 ) -> tuple[int, str]:
-    """Warunki call-off przestały być spełnione przed terminem (art. 13k): WDT dnia zdarzenia za pozostałą
-    wartość. Zwraca (id przemieszczenia, numer WEW)."""
+    """Warunki call-off przestały być spełnione przed terminem dla części towaru (art. 13k): WDT dnia
+    zdarzenia za tę część. Zwraca (id przemieszczenia, numer WEW)."""
     dzien = _data_przemieszczenia(data, "Data zdarzenia")
+    kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            return rv_przemieszczenia.ustanie_warunkow(conn, call_off_id=call_off_id, data=dzien, powod=powod)
+            return rv_przemieszczenia.ustanie_warunkow(
+                conn, call_off_id=call_off_id, data=dzien, powod=powod, wartosc=kwota
+            )
 
 
 def rozlicz_call_off(

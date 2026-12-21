@@ -10097,10 +10097,19 @@ def przejecie_call_off(
 
 
 def powrot_call_off(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    data: str,
+    wartosc: str = "",
 ) -> None:
-    """Towar z magazynu wrócił do Polski: ta sama funkcja co `rejestr-vat call-off powrot` i strona."""
-    uslugi_rejestr_vat.powrot_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, data=data)
+    """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
+    i strona."""
+    uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
+    )
 
 
 def ustanie_call_off(
@@ -10111,10 +10120,12 @@ def ustanie_call_off(
     call_off_id: int,
     data: str,
     powod: str,
+    wartosc: str = "",
 ) -> tuple[int, str]:
-    """Warunki call-off ustały przed terminem (art. 13k): ta sama funkcja co `rejestr-vat call-off ustanie`."""
+    """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
+    `rejestr-vat call-off ustanie`."""
     return uslugi_rejestr_vat.ustanie_call_off(
-        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod
+        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
     )
 
 

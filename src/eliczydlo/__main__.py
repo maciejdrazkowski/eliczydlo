@@ -8530,7 +8530,11 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_rejestr_vat.powrot_call_off(
-            conn, kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"), call_off_id=args.id, data=args.data
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"),
+            call_off_id=args.id,
+            data=args.data,
+            wartosc=args.wartosc,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -8555,6 +8559,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
             call_off_id=args.id,
             data=args.data,
             powod=args.powod,
+            wartosc=args.wartosc,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -17891,11 +17896,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     call_off_powrot.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
     call_off_powrot.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień powrotu do Polski")
+    call_off_powrot.add_argument(
+        "--wartosc", default="", metavar="KWOTA", help="część wartości, która wróciła; pusta to cała pozostała wartość"
+    )
     call_off_ustanie = call_off_sub.add_parser(
         "ustanie", help="warunki przestały być spełnione przed terminem: WDT dnia zdarzenia (art. 13k)"
     )
     call_off_ustanie.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
     call_off_ustanie.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zdarzenia")
+    call_off_ustanie.add_argument(
+        "--wartosc", default="", metavar="KWOTA", help="część towaru, której zdarzenie dotyczy; pusta to cała pozostała wartość"
+    )
     call_off_ustanie.add_argument(
         "--powod",
         required=True,

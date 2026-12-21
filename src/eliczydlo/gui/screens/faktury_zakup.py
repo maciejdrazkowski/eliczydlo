@@ -1355,10 +1355,12 @@ class EkranFakturyZakupu(QWidget):
                 polecenia.przejecie_call_off, call_off_id=numer, data=dzien, wartosc=p["wartosc"]
             )
         elif p["rodzaj"] == "powrot":
-            wykonanie = partial(polecenia.powrot_call_off, call_off_id=numer, data=dzien)
+            wykonanie = partial(
+                polecenia.powrot_call_off, call_off_id=numer, data=dzien, wartosc=p["wartosc"]
+            )
         elif p["rodzaj"] == "ustanie":
             wykonanie = partial(
-                polecenia.ustanie_call_off, call_off_id=numer, data=dzien, powod=p["powod"]
+                polecenia.ustanie_call_off, call_off_id=numer, data=dzien, powod=p["powod"], wartosc=p["wartosc"]
             )
         elif p["rodzaj"] == "rozlicz":
             wykonanie = partial(polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien)

@@ -662,8 +662,10 @@ def powrot_call_off(
     token_operacji: str = Form(""),
     call_off_id: str = Form(""),
     data: str = Form(""),
+    wartosc: str = Form(""),
 ) -> Response:
-    """Towar wrócił do Polski i jest w ewidencji (art. 13l ust. 2): ta sama funkcja co `rejestr-vat call-off powrot`."""
+    """Towar (cały albo częściowo) wrócił do Polski i jest w ewidencji (art. 13l ust. 2): ta sama funkcja co
+    `rejestr-vat call-off powrot`."""
     numer = _id_call_off(call_off_id)
     with otworz(request, EKRAN) as kon:
 
@@ -674,6 +676,7 @@ def powrot_call_off(
                 kontekst=kon.kontekst("strona: call-off powrot"),
                 call_off_id=numer,
                 data=data.strip(),
+                wartosc=wartosc.strip(),
             )
             return {"wynik": f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT."}
 
@@ -688,8 +691,10 @@ def ustanie_call_off(
     call_off_id: str = Form(""),
     data: str = Form(""),
     powod: str = Form(""),
+    wartosc: str = Form(""),
 ) -> Response:
-    """Warunki call-off przestały być spełnione przed terminem (art. 13k): ta sama funkcja co `rejestr-vat call-off ustanie`."""
+    """Warunki call-off przestały być spełnione przed terminem dla całego albo części towaru (art. 13k):
+    ta sama funkcja co `rejestr-vat call-off ustanie`."""
     numer = _id_call_off(call_off_id)
     with otworz(request, EKRAN) as kon:
 
@@ -701,6 +706,7 @@ def ustanie_call_off(
                 call_off_id=numer,
                 data=data.strip(),
                 powod=powod.strip(),
+                wartosc=wartosc.strip(),
             )
             return {"wynik": f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
