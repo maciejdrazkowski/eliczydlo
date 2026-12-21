@@ -315,6 +315,7 @@ class _DialogRozstrzygniecia(QDialog):
         self.setWindowTitle(f"Rozstrzygnij pozycję wyciągu #{wiersz.pozycja_id}")
         self._wybor: tuple[str, int | None] | None = None
         self._kurs: str | None = None
+        self._kwota_waluty: str | None = None
         self._mpp: bool | None = None
 
         opis = QLabel(f"{formatuj_kwote(wiersz.kwota)} zł — {wiersz.opis}")
