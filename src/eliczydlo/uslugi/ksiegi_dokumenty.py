@@ -901,6 +901,8 @@ def zadekretuj_fakture_zakupu(
         dokument_id = _dowod_faktury(
             conn, encja_typ="faktura_zakupu", encja_id=faktura_id
         )
+        # Dekret po stornie: wiersz rejestru VAT tej faktury wolno poprawić ponownym zadekretowaniem.
+        po_stornie = ksiegi_dekretacja.ma_stornowany_dekret(conn, dokument_id)
         with transakcja(conn):
             wynik = ksiegi_dekretacja.zadekretuj(
                 conn,
@@ -936,6 +938,7 @@ def zadekretuj_fakture_zakupu(
                 proporcja=proporcja,
                 srodek_trwaly=srodek_trwaly,
                 kwoty_pln=None if kurs is None else (netto, vat),
+                po_stornie=po_stornie,
             )
     return WynikDekretacjiZakupu(
         faktura_id=faktura_id,

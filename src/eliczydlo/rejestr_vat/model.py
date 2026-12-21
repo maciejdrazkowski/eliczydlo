@@ -20,6 +20,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
+from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -27,6 +28,7 @@ from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
+from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 DokumentZakupu = Literal["MK", "VAT_RR", "WEW"]
 PrawoDoOdliczenia = Literal["pelne", "czesciowe", "brak"]
@@ -416,21 +418,169 @@ def _odmow_przy_sprzecznym_wierszu(
         None if wiersz["proporcja_odliczenia"] is None else Decimal(str(wiersz["proporcja_odliczenia"]))
     )
     srodek_w_wierszu = bool(wiersz["srodek_trwaly"])
-    if (
-        wiersz["prawo_do_odliczenia"] == prawo_do_odliczenia
-        and proporcja_w_wierszu == proporcja
-        and srodek_w_wierszu == srodek_trwaly
-    ):
-        return
     raise VatJpkError(
         f"Faktura zakupu id={faktura_zakupu_id} ma już wiersz rejestru VAT zakupu: prawo "
         f"{wiersz['prawo_do_odliczenia']!r}, proporcja "
         f"{'brak' if proporcja_w_wierszu is None else proporcja_w_wierszu}, środek trwały "
         f"{'tak' if srodek_w_wierszu else 'nie'}. Podano: prawo {prawo_do_odliczenia!r}, proporcja "
         f"{'brak' if proporcja is None else proporcja}, środek trwały "
-        f"{'tak' if srodek_trwaly else 'nie'}. Program nie nadpisuje wiersza rejestru, więc "
-        "nie zapisuje ani dekretu, ani wiersza.",
+        "{'tak' if srodek_trwaly else 'nie'}. Program nie nadpisuje wiersza rejestru, więc "
+        "nie zapisuje ani dekretu, ani wiersza. Gdy dekret tej faktury jest czynny, stornuj go "
+        "(`ksiegi dekret storno`) i zadekretuj ponownie: wiersz zmieni się wtedy sam, o ile nie ma "
+        "wpisu KPiR, środka trwałego, korekty przeznaczenia ani złożonego JPK za okres wiersza.",
         kod="rejestr_vat.sprzeczny_wiersz",
+    )
+
+
+def _wiersz_zgodny(
+    wiersz: sqlite3.Row,
+    prawo_do_odliczenia: PrawoDoOdliczenia,
+    proporcja: Decimal | None,
+    srodek_trwaly: bool,
+) -> bool:
+    proporcja_w_wierszu = (
+        None if wiersz["proporcja_odliczenia"] is None else Decimal(str(wiersz["proporcja_odliczenia"]))
+    )
+    return (
+        wiersz["prawo_do_odliczenia"] == prawo_do_odliczenia
+        and proporcja_w_wierszu == proporcja
+        and bool(wiersz["srodek_trwaly"]) == srodek_trwaly
+    )
+
+
+def _faktura_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row:
+    faktura = conn.execute("SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    if faktura is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    return faktura
+
+
+def _kwoty_pln_wiersza(
+    faktura: sqlite3.Row, kwoty_pln: tuple[Decimal, Decimal] | None
+) -> tuple[Decimal, Decimal]:
+    """Netto i VAT w złotych, z których liczy się wiersz. `faktura_zakupu.netto/vat` to TEXT (Decimal)
+    od migracji 0009; zaokrąglenie do grosza zostaje jako zabezpieczenie granicy modułu."""
+    if kwoty_pln is None:
+        return _zaokr(_dec(faktura["netto"])), _zaokr(_dec(faktura["vat"]))
+    return _zaokr(kwoty_pln[0]), _zaokr(kwoty_pln[1])
+
+
+def _kolumny_kwot(
+    netto: Decimal, vat: Decimal, prawo_do_odliczenia: PrawoDoOdliczenia, proporcja: Decimal | None
+) -> tuple[Decimal | None, Decimal | None]:
+    """Wartości K_xx (netto, VAT) dla prawa i proporcji. `brak` zostawia pustą parę, `czesciowe`
+    mnoży wyłącznie VAT, netto idzie w pełnej wysokości."""
+    if prawo_do_odliczenia == "brak":
+        return None, None
+    if prawo_do_odliczenia == "pelne":
+        return netto, vat
+    assert proporcja is not None
+    return netto, _zaokr(vat * proporcja)
+
+
+def _jpk_zlozony_od(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy złożono JPK, który już zawiera ten wiersz: JPK_V7M za jego miesiąc albo późniejszy
+    (późniejszy ważny przy metodzie kasowej, bo zapłata idzie w jego okresie), albo JPK_V7K za
+    kwartał wiersza albo późniejszy. Odrzucone złożenie nie liczy się (dokument wrócił)."""
+    rok, miesiac = (int(czesc) for czesc in okres.split("-"))
+    poczatek_kwartalu = f"{rok}-{miesiac - (miesiac - 1) % 3:02d}"
+    wiersz = conn.execute(
+        "SELECT 1 FROM v_zlozenie WHERE status <> 'odrzucone' AND "
+        f"((({WARUNEK_JPK}) AND okres >= ?) OR (({WARUNEK_JPK_V7K}) AND okres >= ?)) LIMIT 1",
+        (okres, poczatek_kwartalu),
+    ).fetchone()
+    return wiersz is not None
+
+
+def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row, okres: str) -> None:
+    """Wiersz, którego nie wolno poprawić po stornie: JPK już poszedł, faktura jest w KPiR, ma środek
+    trwały w ewidencji, korektę przeznaczenia albo wiersz pojazdu. Każdy z tych przypadków ma własny
+    zapis, którego program nie przelicza, więc zmiana prawa tutaj rozjechałaby go po cichu."""
+    id_faktury = faktura["id"]
+    numer = faktura["numer_faktury"]
+    if _jpk_zlozony_od(conn, okres):
+        powod = f"za okres {okres} (albo jego kwartał) złożono już JPK"
+    elif conn.execute("SELECT 1 FROM kpir_wpis WHERE faktura_zakupu_id = ? LIMIT 1", (id_faktury,)).fetchone():
+        powod = "faktura ma wpis w KPiR"
+    elif conn.execute("SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (id_faktury,)).fetchone():
+        powod = "faktura jest w ewidencji środków trwałych"
+    elif conn.execute(
+        "SELECT 1 FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ? LIMIT 1", (id_faktury,)
+    ).fetchone():
+        powod = "do faktury jest zapisana zmiana przeznaczenia"
+    elif conn.execute("SELECT 1 FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ? LIMIT 1", (id_faktury,)).fetchone():
+        powod = "faktura ma wiersz pojazdu z udziałem odliczenia"
+    else:
+        return
+    raise VatJpkError(
+        f"Faktury {numer} nie wolno poprawić w wierszu rejestru VAT: {powod}. Program nie zmienia tego "
+        "wiersza, bo ma osobny zapis, którego nie przelicza. Korekta idzie poza programem.",
+        kod="rejestr_vat.wiersz_nie_do_poprawy",
+    )
+
+
+def _popraw_wiersz_po_stornie(
+    conn: sqlite3.Connection,
+    *,
+    wiersz: sqlite3.Row,
+    faktura: sqlite3.Row,
+    prawo_do_odliczenia: PrawoDoOdliczenia,
+    proporcja: Decimal | None,
+    srodek_trwaly: bool,
+    kwoty_pln: tuple[Decimal, Decimal] | None,
+) -> None:
+    """Nowe prawo, proporcja i znacznik środka trwałego w wierszu zakupu, którego dekret stornowano.
+
+    Storno zostawia wiersz, bo JPK może już pójść, więc jedyną drogą jest ponowne zadekretowanie:
+    ta sama faktura, z poprawnym prawem. Okres, data wpływu i metoda kasowa wiersza zostają. Pary
+    K_40/K_41 i K_42/K_43 są wzajemnie wyłączne, więc druga para idzie na puste, inaczej VAT był by
+    w K_41 i K_43 naraz. Zmiana zostawia ślad w dzienniku z wartościami przed i po."""
+    _odmow_jesli_wiersz_zamkniety(conn, faktura, wiersz["okres"])
+    netto, vat = _kwoty_pln_wiersza(faktura, kwoty_pln)
+    k_netto, k_vat = _kolumny_kwot(netto, vat, prawo_do_odliczenia, proporcja)
+    kol_netto, kol_vat = ("k_40", "k_41") if srodek_trwaly else ("k_42", "k_43")
+    kolumny: dict[str, str | None] = {"k_40": None, "k_41": None, "k_42": None, "k_43": None}
+    kolumny[kol_netto] = None if k_netto is None else str(k_netto)
+    kolumny[kol_vat] = None if k_vat is None else str(k_vat)
+    proporcja_tekst = None if proporcja is None else str(proporcja)
+    przed = {
+        "prawo_do_odliczenia": wiersz["prawo_do_odliczenia"],
+        "proporcja_odliczenia": wiersz["proporcja_odliczenia"],
+        "srodek_trwaly": bool(wiersz["srodek_trwaly"]),
+        "k_40": wiersz["k_40"],
+        "k_41": wiersz["k_41"],
+        "k_42": wiersz["k_42"],
+        "k_43": wiersz["k_43"],
+    }
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
+        "srodek_trwaly = ?, k_40 = ?, k_41 = ?, k_42 = ?, k_43 = ? WHERE id = ?",
+        (
+            prawo_do_odliczenia,
+            proporcja_tekst,
+            1 if srodek_trwaly else 0,
+            kolumny["k_40"],
+            kolumny["k_41"],
+            kolumny["k_42"],
+            kolumny["k_43"],
+            wiersz["id"],
+        ),
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="rejestr_vat_zakup_popraw_odliczenie",
+        encja="rejestr_vat_zakup",
+        encja_id=wiersz["id"],
+        dane_przed=przed,
+        dane_po={
+            "prawo_do_odliczenia": prawo_do_odliczenia,
+            "proporcja_odliczenia": proporcja_tekst,
+            "srodek_trwaly": srodek_trwaly,
+            "k_40": kolumny["k_40"],
+            "k_41": kolumny["k_41"],
+            "k_42": kolumny["k_42"],
+            "k_43": kolumny["k_43"],
+        },
     )
 
 
@@ -444,8 +594,13 @@ def zasilanie_zakup(
     dokument_zakupu: DokumentZakupu | None = None,
     imp: bool = False,
     kwoty_pln: tuple[Decimal, Decimal] | None = None,
+    po_stornie: bool = False,
 ) -> int | None:
     """Zasila `rejestr_vat_zakup` z jednej faktury zakupu.
+
+    `po_stornie=True` podaje wołający, który wie, że dekret tej faktury został stornowany i zadekretowany
+    na nowo (`ksiegi.zadekretuj_fakture_zakupu`). Wtedy sprzeczny wiersz się poprawia, zamiast odmawiać,
+    patrz `_popraw_wiersz_po_stornie`. Bez tej flagi sprzeczność to odmowa, także dla KPiR i korekt.
 
     `prawo_do_odliczenia`:
     - `'pelne'` — cała kwota VAT trafia do K_41 (środek trwały) albo
@@ -470,7 +625,8 @@ def zasilanie_zakup(
 
     Idempotentne: ponowne wywołanie dla tej samej faktury z tym samym prawem, proporcją
     i znacznikiem środka trwałego zwraca id już istniejącego wiersza. Sprzeczne argumenty to
-    `VatJpkError` przed jakimkolwiek zapisem (wiersz rejestru nie zmienia się bez śladu).
+    `VatJpkError` przed jakimkolwiek zapisem, chyba że `po_stornie`; wtedy wiersz się poprawia
+    i zostawia ślad w dzienniku.
 
     Walidacja argumentów (`prawo_do_odliczenia`/`proporcja`) zostaje PRZED
     transakcją — jej wynik nie zależy od stanu bazy, więc nie ma po co
@@ -482,21 +638,28 @@ def zasilanie_zakup(
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         istniejacy = conn.execute(
-            "SELECT id, prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly "
-            "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if istniejacy is not None:
-            _odmow_przy_sprzecznym_wierszu(
-                istniejacy, faktura_zakupu_id, prawo_do_odliczenia, proporcja, srodek_trwaly
+            if _wiersz_zgodny(istniejacy, prawo_do_odliczenia, proporcja, srodek_trwaly):
+                return istniejacy["id"]
+            if not po_stornie:
+                _odmow_przy_sprzecznym_wierszu(
+                    istniejacy, faktura_zakupu_id, prawo_do_odliczenia, proporcja, srodek_trwaly
+                )
+            _popraw_wiersz_po_stornie(
+                conn,
+                wiersz=istniejacy,
+                faktura=_faktura_zakupu(conn, faktura_zakupu_id),
+                prawo_do_odliczenia=prawo_do_odliczenia,
+                proporcja=proporcja,
+                srodek_trwaly=srodek_trwaly,
+                kwoty_pln=kwoty_pln,
             )
             return istniejacy["id"]
 
-        faktura = conn.execute(
-            "SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-        ).fetchone()
-        if faktura is None:
-            raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+        faktura = _faktura_zakupu(conn, faktura_zakupu_id)
         if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
 
@@ -504,25 +667,8 @@ def zasilanie_zakup(
         # wcześniej były REAL, co przeciekałoby jako "1000.0" zamiast "1000.00"
         # do kolumn K_xx tego modułu. Zaokrąglenie do grosza zostaje jako
         # zabezpieczenie granicy modułu, nie jako obejście typu kolumny.
-        if kwoty_pln is None:
-            netto = _zaokr(_dec(faktura["netto"]))
-            vat = _zaokr(_dec(faktura["vat"]))
-        else:
-            netto = _zaokr(kwoty_pln[0])
-            vat = _zaokr(kwoty_pln[1])
-
-        k_netto: Decimal | None
-        k_vat: Decimal | None
-        if prawo_do_odliczenia == "brak":
-            k_netto = None
-            k_vat = None
-        elif prawo_do_odliczenia == "pelne":
-            k_netto = netto
-            k_vat = vat
-        else:  # 'czesciowe'
-            assert proporcja is not None
-            k_netto = netto
-            k_vat = _zaokr(vat * proporcja)
+        netto, vat = _kwoty_pln_wiersza(faktura, kwoty_pln)
+        k_netto, k_vat = _kolumny_kwot(netto, vat, prawo_do_odliczenia, proporcja)
 
         kol_netto, kol_vat = ("k_40", "k_41") if srodek_trwaly else ("k_42", "k_43")
 
