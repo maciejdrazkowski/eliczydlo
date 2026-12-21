@@ -663,8 +663,8 @@ def test_migracja_0214_przebudowa_zachowuje_wiersze_i_dopuszcza_brak_nieruchomos
 
 def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_path):
     """0280 zdejmuje UNIQUE z faktury w `roznica_kursowa` i dodaje `kwota_waluty`. Wiersz sprzed
-    migracji zachowuje pozycję i wpis KPiR, a kwotę w walucie dostaje brutto faktury, bo taki wiersz
-    powstał z zapłaty całej faktury. Po migracji druga zapłata tej samej faktury ma gdzie się zapisać."""
+    migracji zachowuje pozycję i wpis KPiR, a kwotę w walucie dostaje brutto faktury (zakładając zapłatę
+    całej faktury, co migracja zostawia do sprawdzenia). Po migracji druga zapłata tej samej faktury ma gdzie się zapisać."""
     from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja, _rachunek
 
     katalog = tmp_path / "przed0280"

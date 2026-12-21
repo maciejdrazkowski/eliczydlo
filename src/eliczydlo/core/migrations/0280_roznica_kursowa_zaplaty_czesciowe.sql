@@ -9,9 +9,14 @@
 -- ani policzyć części netto następnej zapłaty.
 --
 -- Nowa kolumna `kwota_waluty` to część brutto faktury w jej walucie, pokryta tą pozycją.
--- Wiersze sprzed tej migracji pochodzą z zapłat, które program przyjmował tylko jako
--- zapłatę całej faktury (rachunek w walucie faktury wymaga jej w całości; rachunek w złotych
--- przed tą zmianą liczył różnicę z całej faktury), więc dostają brutto faktury.
+-- Wiersze sprzed tej migracji dostają brutto faktury jako kwotę w walucie. To zakłada zapłatę
+-- całej faktury, a nie zawsze jest prawdą: rachunek w walucie faktury wymagał całej faktury,
+-- ale rachunek w złotych przed tą zmianą nie sprawdzał kwoty w walucie i liczył różnicę z całej
+-- faktury, więc częściowy przelew z tamtego czasu mógł zostać zapisany jako pełna zapłata.
+-- Migracja tego nie wykrywa i nie przelicza różnic. Takie wiersze trzeba sprawdzić ręcznie.
+-- Zapłaty sprzed tej gałęzi z zerową różnicą nie mają wiersza (main wtedy go nie zapisywał),
+-- a migracja ich nie uzupełnia. Przypisanie takiej pozycji odmawia kolejnych zapłat tej faktury
+-- (`bank.roznica_inna_pozycja_bez_wiersza`), dopóki nikt nie ustali, ile pokryła.
 --
 -- `kpir_wpis_id` przestaje być wymagany: gdy zapłata wypadnie co do grosza po kursie NBP,
 -- różnicy nie ma i wpisu KPiR nie ma, ale jej kwota w walucie nadal zajmuje część faktury,
