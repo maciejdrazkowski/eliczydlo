@@ -15,6 +15,7 @@ P_18A czyta się z dokumentu XML, więc każdy test zapisuje minimalny dokument 
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -129,6 +130,12 @@ def _znacznik(conn, pozycja_id: int) -> int | None:
     return conn.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]
 
 
+def _kwota_w_tekscie(tekst: str, kwota: str) -> bool:
+    """Czy kwota stoi w tekście jako cała liczba. Podciąg nie wystarcza: "4600,00" jest też w "24600,00"
+    (brutto faktury), więc bez granic liczby asercja „kwoty nie ma” padałaby na poprawnym zdaniu."""
+    return re.search(rf"(?<!\d){re.escape(kwota)}(?!\d)", tekst) is not None
+
+
 def test_zwykly_przelew_zal15_powyzej_progu_daje_sankcje_1380_i_koszt_nie_wraca_w_2027(conn, tmp_path):
     """Przypadek 1 z zlecenia: faktura z 4.01.2027, zapłata zwykłym przelewem 5.01.2027. Sankcja
     z art. 108a ust. 7 to 30 % z 4 600,00 zł. Koszt nie jest wyłączony: od 1.01.2027 art. 22p ust. 1
@@ -159,7 +166,7 @@ def test_zwykly_przelew_faktura_sprzed_2027_dodaje_koszt_w_miesiacu_zaplaty(conn
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert "20000,00" in koszt[0].tytul
     assert "20000,00" in koszt[0].zdanie
-    assert "4600,00" not in koszt[0].zdanie
+    assert not _kwota_w_tekscie(koszt[0].zdanie, "4600,00")
     assert "01.2027" in koszt[0].zdanie
 
 
@@ -190,8 +197,8 @@ def test_koszt_czesciowej_zaplaty_liczy_czesc_kosztu_zaksiegowanego(conn, cfg, t
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert "10000,00" in koszt[0].tytul
     assert "10000,00" in koszt[0].zdanie
-    assert "4600,00" not in koszt[0].tytul
-    assert "4600,00" not in koszt[0].zdanie
+    assert not _kwota_w_tekscie(koszt[0].tytul, "4600,00")
+    assert not _kwota_w_tekscie(koszt[0].zdanie, "4600,00")
 
 
 def test_nieczynny_bez_odliczenia_koszt_to_caly_brutto(conn, cfg, tmp_path):
