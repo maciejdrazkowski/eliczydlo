@@ -468,7 +468,8 @@ def zbierz(
     wiersze_sprzedaz = [
         (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
         for w in conn.execute(
-            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
+            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, "
+            "COALESCE(f.nr_ksef, w.nr_ksef) AS nr_ksef_jpk "
             "FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
             "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
@@ -492,7 +493,9 @@ def zbierz(
                 dowod_sprzedazy=w["dowod_sprzedazy"],
                 data_wystawienia=w["data_wystawienia"],
                 data_sprzedazy=w["data_sprzedazy"],
-                nr_ksef=w["nr_ksef"],
+                # Numer z dosyłki (faktura) wygrywa z migawką z chwili zasilenia: bez tego
+                # faktura offline dosłana później wychodzi w JPK jako OFF.
+                nr_ksef=w["nr_ksef_jpk"],
                 typ_dokumentu=w["typ_dokumentu"],
                 gtu=gtu,
                 tp=bool(w["tp"]),
