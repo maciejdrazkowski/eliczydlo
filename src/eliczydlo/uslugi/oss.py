@@ -330,8 +330,10 @@ def zapisz_zestawienie_ioss(
     jest wymagane albo odrzucane; program nie przyjmuje wartości domyślnych."""
     _sprawdz_miesiac(rok, miesiac)
     kraj_nr = kraj.strip().upper()
-    if kraj_nr == "PL" or kraj_nr not in KRAJE_UE:
-        raise OssError("Państwo konsumpcji to państwo UE inne niż Polska, np. DE.", kod="ioss.kraj")
+    if kraj_nr not in KRAJE_UE:
+        # Procedura importu obejmuje też konsumenta w Polsce (art. 138b ust. 2 ustawy o VAT), więc PL jest wężem
+        # zestawienia tak jak każde inne państwo UE. Wpisy zestawienia nie idą do JPK, nie ma podwójnego ujmowania.
+        raise OssError("Państwo konsumpcji to państwo UE, np. DE albo PL.", kod="ioss.kraj")
     stawka = _dziesietna(stawka_panstwa, "stawka_panstwa")
     if not Decimal("0") < stawka <= Decimal("100"):
         raise OssError("Stawka państwa to procent większy od zera i nie większy od 100.", kod="ioss.stawka")

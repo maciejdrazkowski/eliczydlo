@@ -705,7 +705,6 @@ def test_rozne_kursy_w_jednym_miesiacu_to_odmowa(cfg_i_baza):
 @pytest.mark.parametrize(
     ("wpis", "kod"),
     [
-        ({"kraj": "PL"}, "ioss.kraj"),
         ({"kraj": "US"}, "ioss.kraj"),
         ({"stawka": "0"}, "ioss.stawka"),
         ({"netto": "0"}, "ioss.netto"),
@@ -722,6 +721,21 @@ def test_wpis_zestawienia_odmowa_przed_zapisem(cfg_i_baza, wpis, kod):
         _zestawienie(conn, **wpis)
     assert blad.value.kod == kod
     assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+
+
+def test_zestawienie_importu_do_polski_wchodzi_do_deklaracji(cfg_i_baza):
+    # Procedura importu obejmuje konsumenta w Polsce (art. 138b ust. 2): wpis PL idzie w VIOSS-DO, nie na fakturze krajowej.
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _zestawienie(conn, kraj="DE", stawka="19", netto="3000.00")
+    _zestawienie(conn, kraj="PL", stawka="23", netto="5000.00")
+    dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    # DE: 3000 EUR x 19 % = 570,00 EUR VAT. PL: 5000 EUR x 23 % = 1150,00 EUR VAT. Liczone ręcznie.
+    assert dekl.wiersze == (
+        sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("3000.00"), Decimal("570.00")),
+        sprzedaz.WierszDeklaracji("PL", Decimal("23"), Decimal("5000.00"), Decimal("1150.00")),
+    )
+    assert dekl.vat_ogolem == Decimal("1720.00")
 
 
 def test_wpis_zestawienia_zla_liczba_to_nieprawidlowe_dane(cfg_i_baza):

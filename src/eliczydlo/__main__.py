@@ -18060,7 +18060,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_ioss_zestawienie_dodaj_parser.add_argument("--rok", type=int, required=True)
     oss_ioss_zestawienie_dodaj_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
     oss_ioss_zestawienie_dodaj_parser.add_argument(
-        "--kraj", required=True, metavar="KOD", help="państwo konsumpcji UE inne niż PL, np. DE"
+        "--kraj", required=True, metavar="KOD",
+        help="państwo konsumpcji UE, np. DE; PL przy sprzedaży importowanej do konsumenta w Polsce"
     )
     oss_ioss_zestawienie_dodaj_parser.add_argument(
         "--stawka", required=True, metavar="PROCENT", help="stawka VAT tego państwa, np. 19"

@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS ioss_zestawienie (
     id INTEGER PRIMARY KEY,
     rok INTEGER NOT NULL CHECK (rok BETWEEN 2000 AND 2999),
     miesiac INTEGER NOT NULL CHECK (miesiac BETWEEN 1 AND 12),
-    kraj TEXT NOT NULL CHECK (length(kraj) = 2 AND kraj = upper(kraj) AND kraj <> 'PL'),
+    kraj TEXT NOT NULL CHECK (length(kraj) = 2 AND kraj = upper(kraj)),
     stawka_panstwa TEXT NOT NULL
         CHECK (CAST(stawka_panstwa AS REAL) > 0 AND CAST(stawka_panstwa AS REAL) <= 100),
     netto TEXT NOT NULL CHECK (CAST(netto AS REAL) > 0),
