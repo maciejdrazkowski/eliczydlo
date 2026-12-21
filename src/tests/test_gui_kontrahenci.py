@@ -1148,9 +1148,9 @@ def test_dodaj_kontrahenta_z_ekranu_zapisuje_do_cache_i_dziennika(qtbot, watek_g
     assert wpisy == [("1112223344", "Ręczny Kontrahent")]
 
 
-def test_sprawdz_gus_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
-    """DOWÓD ZAPISU: kontrahent z raportu GUS trafia do `kontrahenci_cache`
-    (ta sama lista co wyniki białej listy), czytany świeżym połączeniem."""
+def test_sprawdz_gus_testowy_nie_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    """DOWÓD BRAKU ZAPISU: okno domyślnie działa na środowisku testowym GUS, więc
+    wynik nie trafia do `kontrahenci_cache`, czytany świeżym połączeniem."""
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
     ekran = EkranKontrahenci(cfg, watek)
@@ -1159,14 +1159,12 @@ def test_sprawdz_gus_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zad
     _sprawdz_gus_z_mockiem(qtbot, pomost_zadan, monkeypatch, ekran, czekaj_na="kontrahenci_sprawdz_gus")
 
     rekord = _z_dysku(sciezka_bazy, lambda c: kontrahenci_cache.pobierz(c, _NIP_GUS))
-    assert rekord is not None
-    assert rekord.nazwa == "FIRMA TESTOWA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ"
-    assert rekord.adres == "ul. Test-Krucza 12, 02-674 Warszawa"
+    assert rekord is None
 
 
-def test_sprawdz_gus_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    """DOWÓD ODŚWIEŻENIA WIDOKU: lista startuje niepusta, po sprawdzeniu ma
-    dodatkowy wiersz z NIP-em z raportu GUS."""
+def test_sprawdz_gus_testowy_nie_zmienia_listy(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """DOWÓD: lista startuje z jednym kontrahentem; po sprawdzeniu w środowisku
+    testowym nie przybywa wiersz z NIP-em z raportu GUS."""
     cfg, watek = watek_gotowy
     kontrahenci_cache.zapisz(
         watek.conn,
@@ -1190,9 +1188,9 @@ def test_sprawdz_gus_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypat
 
     _sprawdz_gus_z_mockiem(qtbot, pomost_zadan, monkeypatch, ekran)
 
-    assert ekran._model.rowCount() == 2
+    assert ekran._model.rowCount() == 1
     nipy = {ekran._model.wiersz(i).nip for i in range(ekran._model.rowCount())}
-    assert _NIP_GUS in nipy
+    assert _NIP_GUS not in nipy
 
 
 def test_sprawdz_vies_pokazuje_wynik_i_zostawia_dowod_w_dzienniku(

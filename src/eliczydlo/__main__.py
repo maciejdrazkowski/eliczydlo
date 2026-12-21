@@ -5170,9 +5170,10 @@ def _polecenie_kurs_nbp(
 def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
     """`kontrahenci sprawdz-gus {nip}` — sprawdza kontrahenta w REGON (BIR1)
     i, gdy podmiot jest znaleziony z adresem, zapisuje go do
-    `kontrahenci_cache`, jak `kontrahenci sprawdz` (biała lista).
-    Środowisko testowe GUS ma klucz publiczny; produkcyjne czyta klucz
-    użytkownika z sekretów i bez niego odmawia."""
+    `kontrahenci_cache`, jak `kontrahenci sprawdz` (biała lista), TYLKO
+    dla `--srodowisko prod`. Środowisko testowe GUS ma klucz publiczny i
+    daje dane testowe: wynik jest wyświetlany, a cache zostaje bez zmian.
+    Produkcyjne czyta klucz użytkownika z sekretów i bez niego odmawia."""
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     cfg, conn = _otworz_baze(args)
@@ -5197,6 +5198,8 @@ def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
     print(f"  REGON: {wynik.regon or '-'}")
     if wynik.blad:
         print(f"  OSTRZEŻENIE: nie udało się sprawdzić: {wynik.blad}")
+    elif args.srodowisko == "test":
+        print("  DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów (zapis tylko z --srodowisko prod).")
     elif wynik.znaleziony and wynik.adres:
         print("  zapisano do cache kontrahentów (kontrahenci_cache).")
     return 0
@@ -17820,7 +17823,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--srodowisko",
         default="test",
         choices=["test", "prod"],
-        help="prod czyta klucz użytkownika GUS z sekretów (domyślnie test)",
+        help="test: dane testowe, tylko wyświetlane, bez zapisu do cache; prod: klucz użytkownika z sekretów, zapis do cache (domyślnie test)",
     )
 
     vies_parser = kontrahenci_sub.add_parser(

@@ -109,7 +109,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
 from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikWeryfikacji
-from eliczydlo.kontrahenci.gus import SRODOWISKA, WynikGus
+from eliczydlo.kontrahenci.gus import SRODOWISKA, SRODOWISKO_TEST, WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
@@ -777,10 +777,12 @@ class EkranKontrahenci(QWidget):
             )
         else:
             tresc = f"NIP {wynik.nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."
+        if wynik.srodowisko == SRODOWISKO_TEST:
+            tresc += "\nDane testowe: nic nie zapisano do cache kontrahentów."
         QMessageBox.information(
             self,
             "Wynik sprawdzenia w GUS",
-            f"Środowisko: {self._srodowisko_gus.currentText()}.\n{tresc}",
+            f"Środowisko: {wynik.srodowisko}.\n{tresc}",
         )
 
     def _pokaz_wynik_vies(self, wynik: WynikVies) -> None:

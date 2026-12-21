@@ -52,6 +52,13 @@ def _koperta_odp(cialo: str) -> str:
     return _KOPERTA_ODP.format(cialo=cialo)
 
 
+def _klucz_prod(tmp_path: Path) -> None:
+    """Klucz użytkownika GUS w katalogu sekretów podmiotu: bez niego prod odmawia."""
+    plik = tmp_path / "sekrety" / NIP_TESTOWY / "klucz-gus.txt"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text("klucz-testowy-prod\n", encoding="utf-8")
+
+
 def _atrapa_gus(nip: str, znaleziony: bool = True) -> httpx.Client:
     """Atrapa BIR1 z pełnymi kopertami SOAP, jak w prawdziwej usłudze."""
 
@@ -78,13 +85,15 @@ def _atrapa_gus(nip: str, znaleziony: bool = True) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_gus_zapisuje_nazwe_i_adres_do_cache(conn, cfg, kontekst):
+def test_gus_prod_zapisuje_nazwe_i_adres_do_cache(conn, cfg, kontekst, tmp_path):
+    _klucz_prod(tmp_path)
     with _atrapa_gus("1112223333") as client:
         wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
-            cfg, conn, "1112223333", kontekst=kontekst, client=client
+            cfg, conn, "1112223333", srodowisko="prod", kontekst=kontekst, client=client
         )
 
     assert wynik.znaleziony is True
+    assert wynik.srodowisko == "prod"
     assert wynik.nazwa == "Gmina Testowa"
     assert wynik.adres == "ul. Urzędowa 5, 00-002 Testowo"
     rekord = kontrahenci_cache.pobierz(conn, "1112223333")
@@ -93,14 +102,15 @@ def test_gus_zapisuje_nazwe_i_adres_do_cache(conn, cfg, kontekst):
     assert rekord.status_vat is None
 
 
-def test_gus_nie_wymazuje_statusu_vat_z_bialej_listy(conn, cfg, kontekst):
+def test_gus_nie_wymazuje_statusu_vat_z_bialej_listy(conn, cfg, kontekst, tmp_path):
+    _klucz_prod(tmp_path)
     kontrahenci_cache.zapisz(
         conn, nip="1112223333", nazwa="Stara nazwa", adres="Stary adres", status_vat="Czynny"
     )
 
     with _atrapa_gus("1112223333") as client:
         uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
-            cfg, conn, "1112223333", kontekst=kontekst, client=client
+            cfg, conn, "1112223333", srodowisko="prod", kontekst=kontekst, client=client
         )
 
     rekord = kontrahenci_cache.pobierz(conn, "1112223333")
@@ -176,7 +186,34 @@ def test_gus_testowe_bez_sekcji_sekrety_dziala(conn, tmp_path: Path, kontekst):
         )
 
     assert wynik.znaleziony is True
-    assert kontrahenci_cache.pobierz(conn, "1112223333") is not None
+    assert wynik.srodowisko == "test"
+    assert kontrahenci_cache.pobierz(conn, "1112223333") is None, "test nie zapisuje do cache"
+
+
+def test_gus_testowe_nie_nadpisuje_istniejacego_kontrahenta(conn, cfg, kontekst):
+    """Wynik z rejestru testowego nie zastępuje nazwy i adresu z białej listy,
+    które idą na JPK_PKPiR (K_5A, K_5B)."""
+    kontrahenci_cache.zapisz(
+        conn,
+        nip="1112223333",
+        nazwa="Firma A",
+        adres="ul. Prosta 1, 00-001 Warszawa",
+        status_vat="Czynny",
+    )
+
+    with _atrapa_gus("1112223333") as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", kontekst=kontekst, client=client
+        )
+
+    assert wynik.znaleziony is True, "wynik testowy wraca do wyświetlenia"
+    rekord = kontrahenci_cache.pobierz(conn, "1112223333")
+    assert rekord is not None
+    assert (rekord.nazwa, rekord.adres, rekord.status_vat) == (
+        "Firma A",
+        "ul. Prosta 1, 00-001 Warszawa",
+        "Czynny",
+    )
 
 
 def test_gus_prod_bez_zrodla_sekretow_odmawia_przed_zapytaniem(conn, tmp_path: Path, kontekst):

@@ -54,14 +54,19 @@ def _kontrahent_gus_sprawdz(wynik: dict[str, Any]) -> list[str]:
     if wynik.get("blad"):
         # Brak odpowiedzi nie jest „nieznaleziony": rejestr nie odpowiedział,
         # więc program nie wie o tym NIP-ie nic.
-        return [f"NIP {nip}: NIE SPRAWDZONO — rejestr REGON (GUS) nie odpowiedział."]
-    if not wynik.get("znaleziony"):
-        return [f"NIP {nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."]
-    return [
-        f"NIP {nip}: {tekst(wynik.get('nazwa'))}",
-        f"REGON: {tekst(wynik.get('regon'))}",
-        f"Adres: {tekst(wynik.get('adres'))}",
-    ]
+        linie = [f"NIP {nip}: NIE SPRAWDZONO — rejestr REGON (GUS) nie odpowiedział."]
+    elif not wynik.get("znaleziony"):
+        linie = [f"NIP {nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."]
+    else:
+        linie = [
+            f"NIP {nip}: {tekst(wynik.get('nazwa'))}",
+            f"REGON: {tekst(wynik.get('regon'))}",
+            f"Adres: {tekst(wynik.get('adres'))}",
+        ]
+    # Dane testowe nie trafiają do cache; użytkownik ma to przeczytać, nie domyślać się.
+    if wynik.get("srodowisko") == "test":
+        linie.append("DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów.")
+    return linie
 
 
 def _kontrahent_vies_sprawdz(wynik: dict[str, Any]) -> list[str]:
