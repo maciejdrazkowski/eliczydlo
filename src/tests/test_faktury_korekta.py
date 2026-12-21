@@ -86,10 +86,14 @@ class _KSeFOdrzuca(_KSeF):
     odmowę: status sesji 445 i faktury z kodem `kod_faktury` zamiast numeru KSeF (domyślnie 450,
     błąd semantyki). Pozostałe wysyłki dostają kolejne numery jak w `_KSeF`."""
 
-    def __init__(self, numery: list[str], odrzucona_sesja: int, kod_faktury: int = 450) -> None:
+    def __init__(
+        self, numery: list[str], odrzucona_sesja: int, kod_faktury: int = 450,
+        extensje: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(numery)
         self.odrzucona_sesja = odrzucona_sesja
         self.kod_faktury = kod_faktury
+        self.extensje = extensje
         self.liczba_sesji = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -100,10 +104,10 @@ class _KSeFOdrzuca(_KSeF):
         if odrzucona and sciezka.endswith(f"/sessions/{integracja._SESSREF}"):
             return httpx.Response(200, json={"status": {"code": 445, "description": "Błąd weryfikacji, brak poprawnych faktur"}})
         if odrzucona and sciezka.endswith(f"/sessions/{integracja._SESSREF}/invoices"):
-            return httpx.Response(
-                200,
-                json={"invoices": [{"status": {"code": self.kod_faktury, "description": "Odmowa KSeF", "details": ["Błędne dane"]}}]},
-            )
+            status: dict[str, object] = {"code": self.kod_faktury, "description": "Odmowa KSeF", "details": ["Błędne dane"]}
+            if self.extensje is not None:
+                status["extensions"] = self.extensje
+            return httpx.Response(200, json={"invoices": [{"status": status}]})
         return super().__call__(request)
 
 @pytest.fixture
@@ -548,6 +552,34 @@ def test_odmowa_bez_tresci_ksef_zostawia_probe_otwarta(cfg, conn, kod_faktury):
             )
         assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
     assert _liczba_faktur(conn) == przed
+
+def test_440_z_originalKsefNumber_proponuje_rozstrzygniecie_tym_numerem(cfg, conn):
+    """KSeF uznał wysyłkę za duplikat (440) i podał numer faktury, która już jest w KSeF. Program nie
+    rozstrzyga próby sam: to może być cudza faktura o tym samym numerze. Podaje numer w komunikacie jako
+    propozycję ręcznego rozstrzygnięcia, a próba zostaje otwarta bez wyniku."""
+    inny = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    mock = _KSeFOdrzuca(
+        [_KSEF_FV1, _KSEF_FV2, _KSEF_FK1], odrzucona_sesja=2, kod_faktury=440,
+        extensje={"originalKsefNumber": "KSEF-ORYG-9"},
+    )
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        _wystaw_fv(cfg, conn, client, nabywca=inny, netto="100.00", dzien=date(2026, 10, 7),
+                   termin=date(2026, 10, 14), tp=False)
+        with pytest.raises(KsefError) as blad:
+            _wystaw_fv(cfg, conn, client, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                       termin=date(2026, 10, 17), tp=True)
+
+    assert blad.value.kod == "ksef.duplikat_w_ksef"
+    assert "KSEF-ORYG-9" in str(blad.value)
+    assert "rozstrzygnij-recznie --proba" in str(blad.value)
+    faktura_id, status = conn.execute(
+        "SELECT id, status FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'"
+    ).fetchone()
+    assert status != "odrzucona"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL",
+        (faktura_id,),
+    ).fetchone()[0] == 1
 
 def test_odmowa_drugiej_korekty_i_korekty_korekty(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
