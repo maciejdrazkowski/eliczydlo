@@ -16,6 +16,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
 from tests.conftest import XSD_DIR
@@ -67,6 +68,53 @@ def test_dra_ryczaltu_niesie_przychod_w_xi_p13_i_podstawe_w_p16(tmp_path):
 def test_dra_ryczaltu_bez_przychodu_odmawia():
     with pytest.raises(NieprawidloweDaneError):
         kedu.buduj_xml(_dane_dra(okres="2026-03", forma="ryczalt"), katalog_xsd=XSD_DIR)
+
+
+def test_dra_ryczaltu_odejmuje_skladki_spoleczne_od_przychodu_do_progu(tmp_path):
+    # Art. 81 ust. 2g: przychód 65 000 zł minus składki społeczne 10 000 zł zapłacone do czerwca to próg 55 000 zł.
+    # Składka z 60 % przeciętnego wynagrodzenia: 5 537,18 zł × 9 % = 498,35 zł. DRA niesie w p13 właśnie 55 000 zł.
+    _cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(2026, 6, 20),
+            okres="2026-01",
+            kwota=Decimal("10000"),
+        )
+        wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
+            conn, "2026-06", Decimal("3499.50"), _cfg.data_rozpoczecia
+        )
+    finally:
+        conn.close()
+    assert przychod == Decimal("55000")
+    assert podstawa == Decimal("5537.18")
+    assert wynik.skladka == Decimal("498.35")
+
+
+def test_dra_ryczaltu_przy_skladkach_wyzszych_od_przychodu_niesie_zero(tmp_path):
+    # Przychód stycznia 1 000 zł, składki społeczne za styczeń 1 926 zł: wynik minus 926 zł. Ujemnej kwoty KEDU nie
+    # przyjmuje, więc p13 to 0 zł (jak przy stracie w bloku XI). Próg 60 % daje podstawę 5 537,18 zł i składkę
+    # 498,35 zł, jak przy zerowym przychodzie.
+    _cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(2026, 1, 25),
+            okres="2026-01",
+            kwota=Decimal("1926"),
+        )
+        wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
+            conn, "2026-01", Decimal("3499.50"), _cfg.data_rozpoczecia
+        )
+    finally:
+        conn.close()
+    assert przychod == Decimal("0")
+    assert podstawa == Decimal("5537.18")
+    assert wynik.skladka == Decimal("498.35")
 
 
 def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zero(tmp_path):

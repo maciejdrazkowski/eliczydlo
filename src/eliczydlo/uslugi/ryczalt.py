@@ -1062,8 +1062,9 @@ def przychod_do_progu(conn: sqlite3.Connection, *, do_miesiaca: str) -> Decimal:
     """Podstawa progu składki zdrowotnej ryczałtu narastająco do `do_miesiaca` (RRRR-MM) włącznie:
     przychody z działalności roku, bez najmu prywatnego (art. 6 ust. 1a), pomniejszone o składki
     społeczne właściciela zapłacone do końca tego miesiąca za okresy na ryczałcie (art. 81 ust. 2g
-    ustawy o świadczeniach). To jedyna funkcja, która tu liczy: składkę miesięczną, roczną i DRA
-    biorą tę samą kwotę."""
+    ustawy o świadczeniach). Składki wyższe od przychodu nie dają ujemnej podstawy: wynik poniżej zera
+    to 0 zł, bo DRA (blok XI p13) i KEDU nie przyjmują kwoty ujemnej. To jedyna funkcja, która tu liczy:
+    składkę miesięczną, roczną i DRA biorą tę samą kwotę."""
     rok, nr = _rok_i_miesiac(do_miesiaca)
     wiersze = _wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr))
     dzialalnosc, _najem = _podzial_najmu(wiersze)
@@ -1074,7 +1075,7 @@ def przychod_do_progu(conn: sqlite3.Connection, *, do_miesiaca: str) -> Decimal:
         do_miesiaca=do_miesiaca,
         forma="ryczalt",
     )
-    return _suma_kwot(dzialalnosc) - skladki
+    return max(Decimal("0"), _suma_kwot(dzialalnosc) - skladki)
 
 
 def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> SkladkaZdrowotnaRyczaltu:
