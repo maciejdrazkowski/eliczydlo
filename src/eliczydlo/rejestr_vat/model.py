@@ -303,6 +303,24 @@ def zasilanie_sprzedaz(
     return nowy_id
 
 
+def jpk_wyslany_za_okres(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> tuple[str, str] | None:
+    """(okres, status) wysłanego JPK_V7M za okres wiersza rejestru tej faktury, albo `None`.
+
+    Wiersz z wysłanym JPK_V7M nie wolno zdjąć: zmieniłoby to okres, który urząd już ma."""
+    wiersz = conn.execute(
+        "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    jpk = conn.execute(
+        "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
+        "AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') LIMIT 1",
+        (wiersz[0],),
+    ).fetchone()
+    return None if jpk is None else (str(wiersz[0]), str(jpk[0]))
+
+
 def wycofaj_sprzedaz(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> int | None:
     """Usuwa wiersz rejestru VAT sprzedaży faktury, którą KSeF odrzucił po wystawieniu offline.
 

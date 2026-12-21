@@ -748,21 +748,14 @@ def _sprawdz_zastapienie_przed_numerem(conn: sqlite3.Connection, odrzucona_id: i
                 "CO ZROBIĆ: nie wystawiaj zastępczej, dopóki miesiąc jest zamknięty, albo uzgodnij z biurem sposób ujęcia.",
                 kod="faktury.zastepcza_w_zamknietym_miesiacu",
             )
-    okres = conn.execute(
-        "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (odrzucona_id,)
-    ).fetchone()
-    if okres is not None:
-        jpk = conn.execute(
-            "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
-            "AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') LIMIT 1",
-            (okres[0],),
-        ).fetchone()
-        if jpk is not None:
-            raise FakturyError(
-                f"JPK_V7M za {okres[0]} jest już wysłany (status {jpk[0]!r}), a zdjęcie ujęcia odrzuconej "
-                "faktury zmieniłoby ten okres. Wymagałoby to korekty JPK_V7M, której program nie robi.",
-                kod="faktury.zastepcza_po_wyslanym_jpk",
-            )
+    wyslany = rv_model.jpk_wyslany_za_okres(conn, odrzucona_id)
+    if wyslany is not None:
+        okres, status = wyslany
+        raise FakturyError(
+            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
+            "faktury zmieniłoby ten okres. Wymagałoby to korekty JPK_V7M, której program nie robi.",
+            kod="faktury.zastepcza_po_wyslanym_jpk",
+        )
 
 
 def _wycofaj_ujecie_odrzuconej(cfg: Konfiguracja, conn: sqlite3.Connection, zastepcza_id: int) -> None:

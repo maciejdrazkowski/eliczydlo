@@ -1131,6 +1131,71 @@ def _zadekretuj_fakture(
     return dekret, (rozliczenie.dekret_id,)
 
 
+def _sprawdz_zdjecie_ujecia_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+    """Odmowa PRZED rezerwacją numeru zastępczej: zdjęcia ujęcia odrzuconej nie wolno odkładać
+    na czas po wysyłce do KSeF, bo wtedy odmowa nie ma czym się zakończyć. Te same warunki co
+    storno w korekcie: otwarty okres dekretu, rozrachunek nierozliczony, brak dekretu
+    pomocniczego (ZAL/ROZ, którego program nie zdejmuje) i JPK_V7M za okres wiersza rejestru
+    jeszcze niewysłany."""
+    dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=odrzucona_id)
+    glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    if glowny is not None:
+        numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)).fetchone()[0]
+        for rola in _ROLA_POMOCNICZA.values():
+            if ksiegi_dekretacja.pomocniczy_czynny(conn, faktura_id=odrzucona_id, rola=rola) is not None:
+                raise KsiegiError(
+                    f"Faktura {numer} ma czynny dekret pomocniczy (rola {rola!r}). Program zdejmuje "
+                    "tylko dekret główny, więc zastępczej nie wystawiam. Uzgodnij z biurem sposób ujęcia.",
+                    kod="ksiegi.zastepcza_z_dekretem_pomocniczym",
+                )
+        _wymagaj_nierozliczonego_rozrachunku(
+            conn,
+            numer=numer,
+            dekret_glowny_id=int(glowny["id"]),
+            dekret_pomocniczy_id=None,
+            czynnosc="zastępcza",
+            kod="ksiegi.zastepcza_rozliczona",
+        )
+        dzien = date.fromisoformat(str(glowny["data_operacji"]))
+        try:
+            ksiegi_model.wymagaj_okres_otwarty(conn, dzien)
+        except KsiegiError as zamkniety:
+            raise KsiegiError(
+                f"Faktura {numer} odrzucona przez KSeF jest ujęta w okresie zamkniętym (dzień {dzien.isoformat()}). "
+                "Zdjęcie jej ujęcia wymagałoby storna w tym okresie, a program tego nie robi. "
+                "CO ZROBIĆ: uzgodnij z biurem sposób ujęcia, zanim wystawisz zastępczą.",
+                kod="ksiegi.zastepcza_w_zamknietym_okresie",
+            ) from zamkniety
+    wyslany = rv_model.jpk_wyslany_za_okres(conn, odrzucona_id)
+    if wyslany is not None:
+        okres, status = wyslany
+        raise KsiegiError(
+            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
+            "faktury zmieniłoby ten okres. Program nie koryguje wysłanego JPK_V7M.",
+            kod="ksiegi.zastepcza_po_wyslanym_jpk",
+        )
+
+
+def _zdejmij_ujecie_odrzuconej(
+    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str
+) -> None:
+    """Storno czerwone dekretu odrzuconej (w okresie jej operacji, z domknięciem rozrachunku)
+    i usunięcie jej wiersza rejestru VAT. Wołane w tej samej transakcji co dekret zastępczej,
+    po odmowie `_sprawdz_zdjecie_ujecia_odrzuconej`. Odrzucona online nie ma dekretu ani wiersza:
+    wtedy nic się nie dzieje."""
+    dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=odrzucona_id)
+    glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    if glowny is not None:
+        numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)).fetchone()[0]
+        ksiegi_dekretacja.stornuj_dokument(
+            conn,
+            dokument_id=dokument_id,
+            data_zaksiegowania=date.fromisoformat(str(glowny["data_zaksiegowania"])),
+            opis=f"Storno {numer} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
+        )
+    rv_model.wycofaj_sprzedaz(conn, odrzucona_id)
+
+
 def wystaw_zadekretuj_i_zasil_rejestr(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1191,6 +1256,8 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     with operacja(conn, kontekst):
+        if zastepuje_fakture_id is not None:
+            _sprawdz_zdjecie_ujecia_odrzuconej(conn, zastepuje_fakture_id)
         wynik = faktury_wystaw.wystaw(
             cfg,
             conn,
@@ -1245,6 +1312,10 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             dokument_id = _dowod_faktury(
                 conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
             )
+            if zastepuje_fakture_id is not None:
+                _zdejmij_ujecie_odrzuconej(
+                    conn, zastepuje_fakture_id, numer_zastepczej=wynik.numer
+                )
             dekret, dekrety_dodatkowe = _zadekretuj_fakture(
                 conn,
                 seria=seria,
@@ -1550,10 +1621,13 @@ def _wymagaj_nierozliczonego_rozrachunku(
     numer: str,
     dekret_glowny_id: int,
     dekret_pomocniczy_id: int | None,
+    czynnosc: str = "korekta",
+    kod: str = "ksiegi.korekta_rozliczona",
 ) -> None:
-    """Korekta FV i ROZ zamienia rozrachunek na nowy. Rozrachunek już rozliczony wpłatą nie ma
-    gdzie wrócić: program nie przenosi wpłat i nie zgaduje alokacji. Rozliczenie samego ROZ
-    (dekret pomocniczy) jest częścią rozrachunku, nie wpłatą, więc go nie liczy."""
+    """Korekta FV i ROZ zamienia rozrachunek na nowy, a zastępcza za odrzuconą zdejmuje go storno.
+    Rozrachunek już rozliczony wpłatą nie ma gdzie wrócić: program nie przenosi wpłat i nie
+    zgaduje alokacji. Rozliczenie samego ROZ (dekret pomocniczy) jest częścią rozrachunku, nie
+    wpłatą, więc go nie liczy."""
     liczba = conn.execute(
         """
         SELECT COUNT(*)
@@ -1567,10 +1641,10 @@ def _wymagaj_nierozliczonego_rozrachunku(
     ).fetchone()[0]
     if liczba:
         raise KsiegiError(
-            f"Rozrachunek faktury {numer} jest już rozliczony wpłatą albo zapłatą, więc korekta "
+            f"Rozrachunek faktury {numer} jest już rozliczony wpłatą albo zapłatą, więc {czynnosc} "
             "nie ma jak przenieść go na nowy dekret. Program nie zgaduje alokacji wpłat. "
-            "Korektę wykonuje się po zdjęciu rozliczenia.",
-            kod="ksiegi.korekta_rozliczona",
+            "Zdejmij rozliczenie przed tą operacją.",
+            kod=kod,
         )
 
 
