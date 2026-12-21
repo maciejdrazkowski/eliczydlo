@@ -19,6 +19,7 @@ ewidencji, plan odpisów i informacja, które odpisy trafiły już do księgi.
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
@@ -596,7 +597,7 @@ class WyposazenieDialog(QDialog):
             uwagi=w["uwagi"] or None,
         )
 
-    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+    def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_WYPOSAZENIE_LISTA:

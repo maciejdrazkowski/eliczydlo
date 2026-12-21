@@ -804,7 +804,7 @@ class KartotekaPozycjiDialog(QDialog):
             opis=f"Zmiana stanu pozycji kartoteki nr {pozycja.id}.",
         )
 
-    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+    def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_KARTOTEKA_LISTA:
@@ -1008,7 +1008,7 @@ class SzablonyCykliczneDialog(QDialog):
             opis=f"Wznowienie szablonu cyklicznego nr {szablon.id}.",
         )
 
-    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+    def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_SZABLONY_LISTA:
