@@ -2183,12 +2183,12 @@ def _pozycja_ift_bez_rezydencji(
     kwota, _pit = _kwoty_wyplat(wyplaty)
     wspolnicy = [w for w in wyplaty if w.rodzaj not in uslugi_ift.RODZAJE_CYWILNE]
     z_umow = [w for w in wyplaty if w.rodzaj in uslugi_ift.RODZAJE_CYWILNE]
-    czesci = []
+    czesci: list[str] = []
     if wspolnicy:
         czesci.append(f"{len(wspolnicy)} wypłat wspólników")
     if z_umow:
         czesci.append(f"{len(z_umow)} wypłat z umów zlecenia albo dzieła")
-    wskazowki = []
+    wskazowki: list[str] = []
     if wspolnicy:
         wskazowki.append("Wspólnika wpisz nazwą i krajem (`place rezydencja ustaw`).")
     if z_umow:
