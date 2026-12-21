@@ -95,6 +95,15 @@ def watek_z_umowa(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
+@pytest.fixture
+def zamknij_watek():
+    watki: list[WatekBazy] = []
+    yield watki
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _czekaj_na_odczyt(qtbot, ekran: EkranKartotekaPlacowa) -> None:
     qtbot.waitUntil(lambda: not ekran._oczekiwane, timeout=5000)
 
@@ -615,12 +624,13 @@ def test_podstawa_z_etatu_nakladajaca_sie_z_okna_to_odmowa_bez_zapisu(
     assert _podstawy_i_dziennik(sciezka_bazy) == ([(osoba, "2026-07", "2026-12", "4806.00")], 1)
 
 
-def _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, forma: str):
+def _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, zamknij_watek, forma: str):
     """Kartoteka z jedną umową pracownika na podanej formie prawnej; zwraca konfigurację, wątek i ścieżkę bazy."""
     cfg = _cfg(tmp_path, forma)
     sciezka_bazy = tmp_path / "test.db"
     _zasiej_umowe_pracownika(cfg, sciezka_bazy)
     watek = WatekBazy(cfg, sciezka_bazy)
+    zamknij_watek.append(watek)
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
@@ -628,10 +638,12 @@ def _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, forma: str):
 
 
 @pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
-def test_tabela_podstaw_pokazuje_okno_zapisane_z_ekranu(qtbot, tmp_path, pomost_zadan, monkeypatch, forma):
+def test_tabela_podstaw_pokazuje_okno_zapisane_z_ekranu(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch, forma
+):
     """Podstawa z etatu idzie z okna do usługi, a tabela „Podstawa z etatu wybranej osoby” pokazuje zapisane okno.
     Przed zapisem osoba bez okien dostaje werdykt, nie stare dane. Obie formy: spółka zapisuje bez odczytu."""
-    cfg, watek, _sciezka_bazy = _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, forma)
+    cfg, watek, _sciezka_bazy = _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, zamknij_watek, forma)
     ekran = EkranKartotekaPlacowa(cfg, watek)
     qtbot.addWidget(ekran)
     _czekaj_na_odczyt(qtbot, ekran)
@@ -649,10 +661,10 @@ def test_tabela_podstaw_pokazuje_okno_zapisane_z_ekranu(qtbot, tmp_path, pomost_
 
 
 def test_tabela_podstaw_wraca_do_osoby_po_zapisie_i_znika_po_zmianie_podmiotu(
-    qtbot, tmp_path, pomost_zadan, monkeypatch
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):
     """Zapis przeładowuje umowy, a tabela czyta okna tej samej osoby; po zmianie podmiotu tabela znika."""
-    cfg, watek, _sciezka_bazy = _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, "sp_zoo")
+    cfg, watek, _sciezka_bazy = _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, zamknij_watek, "sp_zoo")
     ekran = EkranKartotekaPlacowa(cfg, watek)
     qtbot.addWidget(ekran)
     _czekaj_na_odczyt(qtbot, ekran)
