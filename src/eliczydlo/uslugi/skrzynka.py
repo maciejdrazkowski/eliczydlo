@@ -793,10 +793,26 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
     )
 
 
+#: Początki opisów terminów zgłoszeń ZUS: ZUA z umowy (`uslugi.zus.terminy_zgloszen_zus`) i ZWUA właściciela
+#: (`_terminy_zakonczenia`). Zgłoszenie składa się z kartoteki płacowej, więc Skrzynka wiąże je z „Osoby i umowy”,
+#: a nie z deklaracjami podatkowymi.
+_PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZWUA ")
+
+
 def _pozycja_terminu(termin: terminarz_model.Termin, dzisiaj: date) -> PozycjaSkrzynki:
     dni = (termin.data - dzisiaj).days
     brak_generatora = _DOPISEK_BRAK_GENERATORA in termin.opis
+    zgloszenie_zus = termin.opis.startswith(_PREFIKSY_TERMINOW_ZUS)
     tytul, _, dopisek = termin.opis.partition("\n")
+    if brak_generatora:
+        naprawa = (
+            "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj "
+            f"'{tytul}' --zlozono <data z potwierdzenia>"
+        )
+    elif zgloszenie_zus:
+        naprawa = "Sprawdź termin w panelu Zgłoszenia ZUS na ekranie Osoby i umowy."
+    else:
+        naprawa = "Sprawdź kwotę i termin na ekranie Podatki i deklaracje."
     return PozycjaSkrzynki(
         identyfikator=(
             f"termin:{termin.data_ustawowa.isoformat()}:{_skrot(termin.opis)}"
@@ -819,13 +835,8 @@ def _pozycja_terminu(termin: terminarz_model.Termin, dzisiaj: date) -> PozycjaSk
         termin=termin.data,
         termin_tekst=_termin_tekst(termin.data, dzisiaj),
         zrodlo="Terminarz",
-        cel_nawigacji="Podatki i deklaracje",
-        naprawa=(
-            "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj "
-            f"'{tytul}' --zlozono <data z potwierdzenia>"
-            if brak_generatora
-            else "Sprawdź kwotę i termin na ekranie Podatki i deklaracje."
-        ),
+        cel_nawigacji="Osoby i umowy" if zgloszenie_zus else "Podatki i deklaracje",
+        naprawa=naprawa,
     )
 
 

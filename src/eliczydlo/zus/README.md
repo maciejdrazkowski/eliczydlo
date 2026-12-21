@@ -145,3 +145,5 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
   z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Gdy okres
   właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu pliku
   `ZWUA-wlasciciel-RRRR-MM-DD.xml` jako złożonego.
+- Przycisk „Przejdź” przy obu terminach prowadzi do ekranu „Osoby i umowy” (panel „Zgłoszenia ZUS”), w oknie i na
+  stronie, dla JDG i spółki. Zgłoszenie składa się z kartoteki płacowej, nie z deklaracji podatkowych.
