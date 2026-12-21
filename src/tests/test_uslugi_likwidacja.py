@@ -312,6 +312,37 @@ def test_obowiazki_likwidatorow_bez_terminu_sa_na_skrzynce_bez_daty(spolka):
     }
 
 
+def _zamkniecia_przed_likwidacja(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date):
+    return [
+        p
+        for p in _pozycje_skrzynki(cfg, conn, dzisiaj)
+        if p.identyfikator.startswith("termin:zamkniecie-okresu-przed-likwidacja:")
+    ]
+
+
+def test_zamkniecie_okresu_przed_likwidacja_zostaje_na_skrzynce_do_zamkniecia(spolka):
+    """Otwarcie 30.09.2027 zostawia okres 2027 otwartym (kończy się 29.09.2027). Skrzynka ma jedną pozycję
+    z terminem 30.12.2027 i wskazaniem `ksiegi zamknij --okres` z identyfikatorem okresu. Po terminie pozycja
+    jest zaległa (10.01.2028 to 11 dni po terminie), a po zamknięciu okresu znika razem z terminem z kalendarza."""
+    cfg, conn = spolka
+    wynik = _otworz(cfg, conn)
+
+    przed_terminem = _zamkniecia_przed_likwidacja(cfg, conn, date(2027, 10, 1))
+    assert len(przed_terminem) == 1
+    assert przed_terminem[0].termin == date(2027, 12, 30)
+    assert przed_terminem[0].cel_nawigacji == "Zamknięcia"
+    assert przed_terminem[0].naprawa == f"python -m eliczydlo ksiegi zamknij --okres {wynik.okres_przed_id}"
+
+    po_terminie = _zamkniecia_przed_likwidacja(cfg, conn, date(2028, 1, 10))
+    assert len(po_terminie) == 1
+    assert po_terminie[0].waga == "Wysoki"
+    assert po_terminie[0].termin_tekst == "Po terminie od 11 dni"
+
+    ksiegi_zamkniecie.zamknij_okres(conn, okres_id=wynik.okres_przed_id)
+    assert _zamkniecia_przed_likwidacja(cfg, conn, date(2028, 1, 10)) == []
+    assert not any("Zamknięcie ksiąg na dzień" in opis for _, opis in _terminy(cfg, conn, date(2027, 10, 1)))
+
+
 def test_zamkniety_okres_innej_granicy_odmawia_bez_zmiany(spolka):
     """Okres 2027 zamknięty na 31.12.2027 nie kończy się dniem przed otwarciem 30.09.2027. Zamkniętego okresu
     program nie skraca, więc odmawia przed zapisem: granice i wiersz likwidacji zostają bez zmian."""

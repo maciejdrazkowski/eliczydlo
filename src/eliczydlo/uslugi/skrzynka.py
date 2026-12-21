@@ -503,6 +503,38 @@ def _pozycje_przeksztalcenia(
     )
 
 
+def _pozycje_zamkniecia_przed_likwidacja(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Zamknięcie okresu, który kończy się dniem przed otwarciem likwidacji, dopóki ten okres jest otwarty.
+
+    Bez tej pozycji okres zostaje otwarty po terminie bez żadnego sygnału, bo otwarcie likwidacji go
+    nie zamyka. Pozycja podaje polecenie `ksiegi zamknij --okres`, a ekran Zamknięcia to samo miejsce w oknie."""
+    zamkniecie = _termin_zamkniecia_okresu_przed(conn)
+    if zamkniecie is None:
+        return ()
+    termin, _opis, okres = zamkniecie
+    dni = (termin - dzisiaj).days
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"termin:zamkniecie-okresu-przed-likwidacja:{okres.id}",
+            kategoria="Terminy",
+            waga="Wysoki" if dni <= DNI_TERMIN_PILNY else "Niski",
+            tytul=f"Zamknięcie okresu {okres.nazwa} przed likwidacją",
+            zdanie=(
+                f"Okres {okres.nazwa} kończy się dniem przed otwarciem likwidacji i jest nadal otwarty; "
+                "zamknięcie (przeksięgowanie wyniku i pieczęć) to osobna czynność, a termin to 3 miesiące "
+                "od otwarcia (UoR art. 12 ust. 2 pkt 6)."
+            ),
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="Zamknięcia",
+            cel_nawigacji="Zamknięcia",
+            naprawa=f"python -m eliczydlo ksiegi zamknij --okres {okres.id}",
+        ),
+    )
+
+
 def _pozycje_zamkniec(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, okres_biezacy: str
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -1122,6 +1154,30 @@ def _terminy_wplat_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     ]
 
 
+def _termin_zamkniecia_okresu_przed(
+    conn: sqlite3.Connection,
+) -> tuple[date, str, ksiegi_model.OkresObrotowy] | None:
+    """`(termin, opis, okres)` zamknięcia okresu, który kończy się dniem przed otwarciem likwidacji,
+    albo `None`, gdy go nie ma.
+
+    Istnieje, dopóki ten okres ma status 'otwarty'. Otwarcie go nie zamyka, a zamknięcie (przeksięgowanie
+    wyniku, pieczęć) jest osobną czynnością. Termin to 3 miesiące od otwarcia (UoR art. 12 ust. 2 pkt 6).
+    Status rozstrzyga o istnieniu pozycji, nie zegar: po zamknięciu znika, a po terminie zostaje jako zaległa."""
+    otwarta = uslugi_likwidacja.stan(conn)
+    if otwarta is None:
+        return None
+    okres = ksiegi_model.okres_po_id(conn, otwarta.okres_przed_id)
+    if okres.status != "otwarty":
+        return None
+    termin = _o_miesiace(otwarta.data_otwarcia, 3)
+    opis = (
+        "Zamknięcie ksiąg na dzień "
+        f"{(otwarta.data_otwarcia - timedelta(days=1)).isoformat()}, najpóźniej 3 miesiące od "
+        f"{otwarta.data_otwarcia.isoformat()} (UoR art. 12 ust. 2 pkt 6)"
+    )
+    return termin, opis, okres
+
+
 def _terminy_spolki(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[list[terminarz_model.Termin], tuple[_BrakTerminu, ...]]:
@@ -1173,15 +1229,11 @@ def _terminy_spolki(
                 f"Otwarcie ksiąg likwidacji: 15 dni od {otwarta_likwidacja.data_otwarcia.isoformat()} (UoR art. 12 ust. 1 pkt 5)",
             )
         )
-        # Księgi zamyka się na dzień przed otwarciem, najpóźniej w 3 miesiące od zdarzenia (UoR art. 12 ust. 2 pkt 6).
-        nieprzesuwane.append(
-            (
-                _o_miesiace(otwarta_likwidacja.data_otwarcia, 3),
-                "Zamknięcie ksiąg na dzień "
-                f"{(otwarta_likwidacja.data_otwarcia - timedelta(days=1)).isoformat()}, najpóźniej 3 miesiące od "
-                f"{otwarta_likwidacja.data_otwarcia.isoformat()} (UoR art. 12 ust. 2 pkt 6)",
-            )
-        )
+        # Zamknięcie okresu przed otwarciem idzie z jego statusu, nie z daty: patrz `_termin_zamkniecia_okresu_przed`.
+        zamkniecie = _termin_zamkniecia_okresu_przed(conn)
+        if zamkniecie is not None:
+            termin_zamkniecia, opis_zamkniecia, _okres = zamkniecie
+            nieprzesuwane.append((termin_zamkniecia, opis_zamkniecia))
         if otwarta_likwidacja.data_ogloszenia is None:
             braki.append(_BRAK_OGLOSZENIA_LIKWIDACJI)
         else:
@@ -2066,11 +2118,16 @@ def _pozycje_terminow(
     # `terminy_podmiotu` (ogniwo 9 porównuje daty obu ekranów), więc
     # jedno źródło zostaje.
     opisy_zmian_ksef = {t.opis for t in _terminy_zmian_ksef(dzisiaj)}
+    # Zamknięcie okresu przed likwidacją ma własną pozycję z wskazaniem polecenia (`_pozycje_zamkniecia_przed_likwidacja`).
+    pominiete = set(opisy_zmian_ksef)
+    zamkniecie = _termin_zamkniecia_okresu_przed(conn)
+    if zamkniecie is not None:
+        pominiete.add(zamkniecie[1])
     return (
         tuple(
             _pozycja_terminu(t, dzisiaj)
             for t in terminy
-            if t.opis not in opisy_zmian_ksef
+            if t.opis not in pominiete
         )
         + _pozycje_towarzyszace(cfg, conn, dzisiaj)
         + _pozycja_konca_poza_ksef(dzisiaj)
@@ -4675,6 +4732,7 @@ def skrzynka_pracy(
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia(cfg, conn, okres)),
         ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, okres)),
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
+        ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
         ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
