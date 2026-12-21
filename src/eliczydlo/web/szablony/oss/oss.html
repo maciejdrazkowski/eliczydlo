@@ -110,7 +110,7 @@
     <button type="submit" name="ioss_co" value="ewidencja">Pokaż zestawienie IOSS za rok</button>
   </form>
   {% if ioss_tekst %}<pre class="kod-blok" id="oss-ioss">{{ ioss_tekst }}</pre>{% endif %}
-  <p class="podtytul">Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie wpisu. Sprzedaż do konsumenta w Polsce wpisujesz z krajem PL, a nie fakturą krajową 23 %. Kurs złotego do euro (tylko dla PLN) jest jeden za miesiąc. Miesiąc bez wpisu nie daje deklaracji zerowej, dopóki nie potwierdzisz braku sprzedaży.</p>
+  <p class="podtytul">Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie wpisu. Sprzedaż do konsumenta w Polsce wpisujesz z krajem PL, a nie fakturą krajową 23 %. Wpisuj tylko przesyłki do 150 euro każdą, bez wyrobów akcyzowych; program nie sprawdza progu z sumy. Kurs złotego do euro (tylko dla PLN) jest jeden za miesiąc. Miesiąc bez wpisu nie daje deklaracji zerowej, dopóki nie potwierdzisz braku sprzedaży.</p>
   <form method="post" action="/oss/ioss-zestawienie-dodaj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ioss_zestawienie }}">

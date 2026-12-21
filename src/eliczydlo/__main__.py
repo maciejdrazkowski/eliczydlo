@@ -18055,7 +18055,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_ioss_ewidencja_parser.add_argument("--rok", type=int, required=True)
     oss_ioss_zestawienie_dodaj_parser = oss_sub.add_parser(
         "ioss-zestawienie-dodaj",
-        help="sprzedaż IOSS w zestawieniu miesięcznym: państwo, stawka, netto w walucie, kurs (dla PLN)",
+        help="sprzedaż IOSS w zestawieniu miesięcznym: państwo, stawka, netto w walucie, kurs (dla PLN); tylko przesyłki do 150 euro każda, bez wyrobów akcyzowych",
     )
     oss_ioss_zestawienie_dodaj_parser.add_argument("--rok", type=int, required=True)
     oss_ioss_zestawienie_dodaj_parser.add_argument("--miesiac", type=int, required=True, choices=list(range(1, 13)))
