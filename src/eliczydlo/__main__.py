@@ -2948,6 +2948,7 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
     (Ordynacja podatkowa). Wpis robi człowiek, a daty końca i doręczenia liczy `podatki.ordynacja_terminy`.
     Ta sama usługa co okno i strona (`klienci.polecenia`)."""
     from eliczydlo.podatki import ordynacja as podatki_ordynacja
+    from eliczydlo.podatki import ordynacja_terminy as podatki_ordynacja_terminy
     from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
 
     cfg, conn = _otworz_baze(args)
@@ -3011,16 +3012,52 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     rozliczenie=args.rozliczenie,
                 )
                 print(f"Zapisano zmianę interpretacji nr {args.id} z dnia {args.data}.")
+            elif args.interpretacja_polecenie == "wydanie":
+                uslugi_ordynacja.zapisz_wydanie_interpretacji(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja wydanie {args.id}"),
+                    wpis_id=args.id,
+                    data_wydania=args.data,
+                )
+                print(f"Zapisano wydanie interpretacji nr {args.id} z dnia {args.data}.")
+            elif args.interpretacja_polecenie == "dni":
+                uslugi_ordynacja.zmien_dni_wylaczone(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja dni {args.id}"),
+                    wpis_id=args.id,
+                    dni_wylaczone=args.dni,
+                )
+                print(f"Zapisano {args.dni} dni wyłączonych z art. 139 § 4 dla wniosku nr {args.id}.")
+            elif args.interpretacja_polecenie == "zamknij":
+                uslugi_ordynacja.zamknij_wniosek(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja zamknij {args.id}"),
+                    wpis_id=args.id,
+                    zamkniecie=args.zamkniecie,
+                    data_zamkniecia=args.data,
+                )
+                print(f"Zamknięto wniosek nr {args.id}: {args.zamkniecie} z dnia {args.data}.")
             elif args.interpretacja_polecenie == "lista":
+                stany = {
+                    podatki_ordynacja_terminy.WYDANA_W_TERMINIE: "wydana w terminie",
+                    podatki_ordynacja_terminy.WYDANA_PO_TERMINIE: "wydana po terminie",
+                    podatki_ordynacja_terminy.BRAK_WYDANIA: "brak wpisanej daty wydania",
+                    podatki_ordynacja_terminy.NIEZNANE: "doręczona po terminie, brak daty wydania (nie wiadomo, czy w terminie)",
+                }
                 for i in podatki_ordynacja.lista_interpretacji(conn):
                     doreczona = i.data_doreczenia.isoformat() if i.data_doreczenia else "brak"
                     ochrona = f", ochrona do {i.ochrona_do.isoformat()}" if i.ochrona_do else ""
+                    milczenie = (
+                        f"interpretacja milcząca od {i.milczaca_od.isoformat()} (art. 14o)"
+                        if i.milczaca_od is not None else "bez milczenia"
+                    )
+                    zamkniecie = f", zamknięty: {i.zamkniecie} z dnia {i.data_zamkniecia.isoformat()}" if i.zamkniecie and i.data_zamkniecia else ""
                     print(
                         f"{i.id}: znak {i.znak}, złożony {i.data_zlozenia.isoformat()}, "
                         f"termin wydania {i.termin_wydania.isoformat()} "
-                        f"(wyłączenia art. 139 § 4: {i.dni_wylaczone} dni), doręczona: {doreczona}, "
-                        f"interpretacja milcząca od {i.milczaca_od.isoformat()} (art. 14o), "
-                        f"opłata 40 zł do {i.oplata_do.isoformat()}{ochrona}"
+                        f"(wyłączenia art. 139 § 4: {i.dni_wylaczone} dni), wydanie: {stany[i.stan_wydania]}, "
+                        f"doręczona: {doreczona}, {milczenie}, "
+                        f"opłata 40 zł do {i.oplata_do.isoformat()}{ochrona}{zamkniecie}"
                     )
         elif args.ordynacja_polecenie == "pismo":
             if args.pismo_polecenie == "dodaj":
@@ -3059,6 +3096,32 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     data_odebrania=args.data,
                 )
                 print(f"Zapisano odebranie pisma nr {args.id} z dnia {args.data}.")
+            elif args.pismo_polecenie == "dowod":
+                uslugi_ordynacja.dopisz_dowod_otrzymania(
+                    conn,
+                    _kontekst(cfg, f"ordynacja pismo dowod {args.id}"),
+                    wpis_id=args.id,
+                    data_dowodu=args.data,
+                )
+                print(f"Zapisano dowód otrzymania odpowiedzi nr {args.id} z dnia {args.data}.")
+            elif args.pismo_polecenie == "uniewaznij":
+                uslugi_ordynacja.uniewaznij_pismo(
+                    conn,
+                    _kontekst(cfg, f"ordynacja pismo uniewaznij {args.id}"),
+                    wpis_id=args.id,
+                    data_uniewaznienia=args.data,
+                    powod=args.powod,
+                )
+                print(f"Unieważniono wpis nr {args.id} z dnia {args.data}: {args.powod}.")
+            elif args.pismo_polecenie == "zalatw":
+                uslugi_ordynacja.zalatw_pismo(
+                    conn,
+                    _kontekst(cfg, f"ordynacja pismo zalatw {args.id}"),
+                    wpis_id=args.id,
+                    data_zalatwienia=args.data,
+                    powod=args.powod,
+                )
+                print(f"Oznaczono pismo nr {args.id} jako załatwione z dnia {args.data}: {args.powod}.")
             elif args.pismo_polecenie == "lista":
                 for w in podatki_ordynacja.lista_pism(conn):
                     if w.kierunek == "od_organu":
@@ -3091,7 +3154,7 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                 id_nowy = uslugi_ordynacja.zapisz_mdr_stosowanie(
                     conn,
                     _kontekst(cfg, "ordynacja mdr stosowanie"),
-                    rok=args.rok,
+                    koniec_okresu=args.koniec_okresu,
                     nsp=args.nsp,
                     korzysc=args.korzysc,
                 )
@@ -15658,9 +15721,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, metavar="RRRR-MM-DD",
         help="dzień doręczenia; przy e-doręczeniu dzień dowodu wysłania (art. 14d § 2)",
     )
+    ord_int_wydanie = ord_int_sub.add_parser("wydanie", help="wpisz datę wydania interpretacji (art. 14d § 1)")
+    ord_int_wydanie.add_argument("--id", required=True, type=int)
+    ord_int_wydanie.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD",
+        help="dzień wydania; przy e-doręczeniu dzień dowodu wysłania (art. 14d § 2). Od niego zależy milczenie",
+    )
+    ord_int_dni = ord_int_sub.add_parser("dni", help="wpisz albo popraw dni z art. 139 § 4 dla wniosku")
+    ord_int_dni.add_argument("--id", required=True, type=int)
+    ord_int_dni.add_argument("--dni", required=True, type=int, metavar="N", help="od 0 do 366")
+    ord_int_zamknij = ord_int_sub.add_parser(
+        "zamknij", help="zamknij wniosek bez doręczenia: bez rozpatrzenia, odmowa, wycofanie albo przyjęcie milczenia"
+    )
+    ord_int_zamknij.add_argument("--id", required=True, type=int)
+    ord_int_zamknij.add_argument(
+        "--zamkniecie", required=True,
+        choices=["bez_rozpatrzenia", "odmowa_wszczecia", "wycofany", "przyjeta_milczaca"],
+    )
+    ord_int_zamknij.add_argument("--data", required=True, metavar="RRRR-MM-DD")
     ord_int_zmiana = ord_int_sub.add_parser("zmiana", help="wpisz zmianę, wygaśnięcie albo uchylenie interpretacji")
     ord_int_zmiana.add_argument("--id", required=True, type=int)
-    ord_int_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_int_zmiana.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD",
+        help="dzień doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (art. 14m § 2)",
+    )
     ord_int_zmiana.add_argument("--rozliczenie", required=True, choices=["roczne", "kwartalne", "miesieczne"])
     ord_int_sub.add_parser("lista", help="pokaż interpretacje i ich terminy")
     ord_pis = ordynacja_sub.add_parser("pismo", help="pisma od organu i do organu z terminem (art. 12, 150, 144a)")
@@ -15681,7 +15765,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_pis_odpowiedz.add_argument("--na", required=True, type=int, metavar="ID", help="id wezwania z terminem")
     ord_pis_odpowiedz.add_argument("--organ", required=True)
     ord_pis_odpowiedz.add_argument("--znak", required=True, help="znak naszego pisma")
-    ord_pis_odpowiedz.add_argument("--sposob", required=True, choices=["placowka", "e_doreczenie"])
+    ord_pis_odpowiedz.add_argument(
+        "--sposob", required=True, choices=["placowka", "e_doreczenie", "e_us", "urzad"],
+        help="placowka: nadanie; e_doreczenie: wysłanie z dowodem; e_us: konto w systemie organu; urzad: złożenie w urzędzie",
+    )
     ord_pis_odpowiedz.add_argument("--nadanie", required=True, metavar="RRRR-MM-DD", help="dzień nadania albo wysłania")
     ord_pis_odpowiedz.add_argument(
         "--dowod", metavar="RRRR-MM-DD", help="dowód otrzymania przy wysłaniu elektronicznym (art. 12 § 6 pkt 1)"
@@ -15689,6 +15776,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_pis_odbior = ord_pis_sub.add_parser("odbior", help="wpisz podjęcie pisma przed upływem okresu")
     ord_pis_odbior.add_argument("--id", required=True, type=int)
     ord_pis_odbior.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pis_dowod = ord_pis_sub.add_parser("dowod", help="dopisz dowód otrzymania do odpowiedzi wysłanej e-doręczeniem")
+    ord_pis_dowod.add_argument("--id", required=True, type=int, help="id odpowiedzi do organu")
+    ord_pis_dowod.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pis_uniewaznij = ord_pis_sub.add_parser("uniewaznij", help="unieważnij wpis z powodem (zostaje w dzienniku)")
+    ord_pis_uniewaznij.add_argument("--id", required=True, type=int)
+    ord_pis_uniewaznij.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pis_uniewaznij.add_argument("--powod", required=True, help="dlaczego wpis jest błędny")
+    ord_pis_zalatw = ord_pis_sub.add_parser("zalatw", help="oznacz pismo załatwione bez odpowiedzi (korekta, anulowanie)")
+    ord_pis_zalatw.add_argument("--id", required=True, type=int)
+    ord_pis_zalatw.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pis_zalatw.add_argument("--powod", required=True, help="jak sprawę załatwiono")
     ord_pis_sub.add_parser("lista", help="pokaż pisma, doręczenia i terminy")
     ord_mdr = ordynacja_sub.add_parser("mdr", help="informacje o schematach podatkowych (art. 86b-86j)")
     ord_mdr_sub = ord_mdr.add_subparsers(dest="mdr_polecenie")
@@ -15700,7 +15798,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko dla korzystającego, art. 86c § 1 pkt 1-3",
     )
     ord_mdr_stosowanie = ord_mdr_sub.add_parser("stosowanie", help="MDR-3: korzystanie ze schematu za rok")
-    ord_mdr_stosowanie.add_argument("--rok", required=True, type=int)
+    ord_mdr_stosowanie.add_argument(
+        "--koniec-okresu", required=True, metavar="RRRR-MM-DD",
+        help="ostatni dzień roku podatkowego (PIT, CIT) albo kalendarzowego; od niego liczą się 4 miesiące",
+    )
     ord_mdr_stosowanie.add_argument("--nsp", required=True, help="numer schematu podatkowego")
     ord_mdr_stosowanie.add_argument("--korzysc", metavar="KWOTA", help="korzyść w zł, gdy wystąpiła")
     ord_mdr_przekaz = ord_mdr_sub.add_parser("przekaz", help="wpisz datę przekazania informacji")

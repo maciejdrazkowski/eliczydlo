@@ -10699,6 +10699,37 @@ def zapisz_zmiane_interpretacji(
     )
 
 
+def zmien_dni_wylaczone(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, dni_wylaczone: int
+) -> None:
+    """„Dni wyłączone z art. 139 § 4” (ekran, strona, CLI `ordynacja interpretacja dni`): ta sama funkcja co
+    `uslugi.ordynacja.zmien_dni_wylaczone`."""
+    uslugi_ordynacja.zmien_dni_wylaczone(conn, kontekst, wpis_id=wpis_id, dni_wylaczone=dni_wylaczone)
+
+
+def zapisz_wydanie_interpretacji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_wydania: str
+) -> None:
+    """„Wpisz wydanie interpretacji” (ekran, strona, CLI `ordynacja interpretacja wydanie`)."""
+    uslugi_ordynacja.zapisz_wydanie_interpretacji(conn, kontekst, wpis_id=wpis_id, data_wydania=data_wydania)
+
+
+def zamknij_wniosek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    zamkniecie: str,
+    data_zamkniecia: str,
+) -> None:
+    """„Zamknij wniosek” (ekran, strona, CLI `ordynacja interpretacja zamknij`): ta sama funkcja co
+    `uslugi.ordynacja.zamknij_wniosek`."""
+    uslugi_ordynacja.zamknij_wniosek(
+        conn, kontekst, wpis_id=wpis_id, zamkniecie=zamkniecie, data_zamkniecia=data_zamkniecia
+    )
+
+
 def lista_interpretacji(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[podatki_ordynacja.Interpretacja, ...]:
@@ -10747,6 +10778,42 @@ def zapisz_odbior_pisma(
     uslugi_ordynacja.zapisz_odbior_pisma(conn, kontekst, wpis_id=wpis_id, data_odebrania=data_odebrania)
 
 
+def dopisz_dowod_otrzymania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_dowodu: str
+) -> None:
+    """„Dopisz dowód otrzymania” (ekran, strona, CLI `ordynacja pismo dowod`): ta sama funkcja co
+    `uslugi.ordynacja.dopisz_dowod_otrzymania`."""
+    uslugi_ordynacja.dopisz_dowod_otrzymania(conn, kontekst, wpis_id=wpis_id, data_dowodu=data_dowodu)
+
+
+def uniewaznij_pismo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_uniewaznienia: str,
+    powod: str,
+) -> None:
+    """„Unieważnij wpis” (ekran, strona, CLI `ordynacja pismo uniewaznij`)."""
+    uslugi_ordynacja.uniewaznij_pismo(
+        conn, kontekst, wpis_id=wpis_id, data_uniewaznienia=data_uniewaznienia, powod=powod
+    )
+
+
+def zalatw_pismo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_zalatwienia: str,
+    powod: str,
+) -> None:
+    """„Oznacz pismo jako załatwione” (ekran, strona, CLI `ordynacja pismo zalatw`)."""
+    uslugi_ordynacja.zalatw_pismo(conn, kontekst, wpis_id=wpis_id, data_zalatwienia=data_zalatwienia, powod=powod)
+
+
 def lista_pism(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[podatki_ordynacja.Pismo, ...]:
@@ -10775,13 +10842,15 @@ def zapisz_mdr_stosowanie(
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
-    rok: int,
+    koniec_okresu: str,
     nsp: str,
     korzysc: str | None = None,
 ) -> int:
     """„+ Stosowanie schematu (MDR-3)” (ekran, strona, CLI `ordynacja mdr stosowanie`): ta sama funkcja co
-    `uslugi.ordynacja.zapisz_mdr_stosowanie`. Zwraca id wpisu."""
-    return uslugi_ordynacja.zapisz_mdr_stosowanie(conn, kontekst, rok=rok, nsp=nsp, korzysc=korzysc)
+    `uslugi.ordynacja.zapisz_mdr_stosowanie`. `koniec_okresu` to koniec roku podatkowego. Zwraca id wpisu."""
+    return uslugi_ordynacja.zapisz_mdr_stosowanie(
+        conn, kontekst, koniec_okresu=koniec_okresu, nsp=nsp, korzysc=korzysc
+    )
 
 
 def zapisz_przekazanie_mdr(

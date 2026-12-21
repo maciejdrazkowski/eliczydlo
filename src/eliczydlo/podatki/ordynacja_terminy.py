@@ -114,10 +114,32 @@ def termin_wydania_interpretacji(zlozenie: date, dni_wylaczone: int) -> date:
     return przesun_na_dzien_roboczy(dodaj_miesiace(zlozenie, MIESIACE_NA_INTERPRETACJE) + timedelta(days=dni_wylaczone))
 
 
-def interpretacja_milczaca_od(termin_wydania: date) -> date:
+#: Stany wydania interpretacji wobec terminu z art. 14d § 1 (zwracane przez `stan_wydania_interpretacji`).
+WYDANA_W_TERMINIE = "wydana_w_terminie"
+WYDANA_PO_TERMINIE = "wydana_po_terminie"
+BRAK_WYDANIA = "brak_wydania"
+NIEZNANE = "nieznane"
+
+
+def stan_wydania_interpretacji(termin_wydania: date, data_wydania: date | None, data_doreczenia: date | None) -> str:
+    """Art. 14o § 1 w zw. z art. 14d § 1 i § 2 Ordynacji: liczy się data wydania, a nie doręczenia.
+    Gdy wydania nie wpisano, doręczenie po terminie nie dowodzi, że wydano po terminie (papier może być
+    wydany w terminie i doręczony później), więc stan jest `NIEZNANE` i program o nim nie zgaduje."""
+    if data_wydania is not None:
+        return WYDANA_W_TERMINIE if data_wydania <= termin_wydania else WYDANA_PO_TERMINIE
+    if data_doreczenia is None:
+        return BRAK_WYDANIA
+    return WYDANA_W_TERMINIE if data_doreczenia <= termin_wydania else NIEZNANE
+
+
+def interpretacja_milczaca_od(stan: str, termin_wydania: date) -> date | None:
     """Art. 14o § 1 Ordynacji: w dniu następującym po upływie terminu uznaje się, że wydano
-    interpretację stwierdzającą prawidłowość stanowiska wnioskodawcy w pełnym zakresie."""
-    return termin_wydania + timedelta(days=1)
+    interpretację stwierdzającą prawidłowość stanowiska wnioskodawcy w pełnym zakresie. Dotyczy
+    wydania po terminie i braku wydania (zakładany do czasu wpisania daty). `None` przy wydaniu w terminie
+    i przy stanie nieznanym."""
+    if stan in (WYDANA_PO_TERMINIE, BRAK_WYDANIA):
+        return termin_wydania + timedelta(days=1)
+    return None
 
 
 def oplata_interpretacji_do(zlozenie: date) -> date:
@@ -151,7 +173,11 @@ def termin_mdr_schemat(data_zdarzenia: date) -> date:
     return dodaj_dni(data_zdarzenia, DNI_NA_MDR_SCHEMAT)
 
 
-def termin_mdr_stosowania(rok: int) -> date:
-    """MDR-3, art. 86j § 1 Ordynacji: do końca czwartego miesiąca następującego po roku
-    podatkowym albo kalendarzowym, czyli do końca kwietnia roku następnego."""
-    return przesun_na_dzien_roboczy(_koniec_miesiaca(rok + 1, 4))
+def termin_mdr_stosowania(koniec_okresu: date) -> date:
+    """MDR-3, art. 86j § 1 pkt 1 i 2 Ordynacji: do końca czwartego miesiąca następującego po końcu roku
+    podatkowego (PIT, CIT) albo kalendarzowego (pozostali). Od daty końca okresu, a nie od roku
+    kalendarzowego: np. rok podatkowy do 30.06.2027 daje 31.10.2027."""
+    numer = koniec_okresu.month + 4 - 1
+    rok = koniec_okresu.year + numer // 12
+    miesiac = numer % 12 + 1
+    return przesun_na_dzien_roboczy(_koniec_miesiaca(rok, miesiac))

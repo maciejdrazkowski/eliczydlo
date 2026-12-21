@@ -103,7 +103,24 @@ def test_dni_wylaczone_z_art_139_przedluzaja_termin_interpretacji():
 
 
 def test_interpretacja_milczaca_od_dnia_po_terminie_art_14o():
-    assert r.interpretacja_milczaca_od(date(2027, 4, 15)) == date(2027, 4, 16)
+    # Termin 15.04.2027 (czw): bez wydania milcząca od 16.04.2027 (art. 14o § 1).
+    termin = date(2027, 4, 15)
+    assert r.interpretacja_milczaca_od(r.BRAK_WYDANIA, termin) == date(2027, 4, 16)
+    assert r.interpretacja_milczaca_od(r.WYDANA_W_TERMINIE, termin) is None
+    assert r.interpretacja_milczaca_od(r.NIEZNANE, termin) is None
+
+
+def test_stan_wydania_liczy_date_wydania_a_nie_doreczenia():
+    # Termin 15.04.2027. Wydanie 10.04 na papierze, doręczenie po awizo 24.04: wydana w terminie, bez milczenia.
+    termin = date(2027, 4, 15)
+    assert r.stan_wydania_interpretacji(termin, date(2027, 4, 10), date(2027, 4, 24)) == r.WYDANA_W_TERMINIE
+    # Sama data doręczenia po terminie nie dowodzi wydania po terminie: stan nieznany, bez zgadywania.
+    assert r.stan_wydania_interpretacji(termin, None, date(2027, 4, 24)) == r.NIEZNANE
+    # Wydanie 16.04 po terminie: milcząca od 16.04 (dzień po terminie).
+    assert r.stan_wydania_interpretacji(termin, date(2027, 4, 16), None) == r.WYDANA_PO_TERMINIE
+    assert r.interpretacja_milczaca_od(r.WYDANA_PO_TERMINIE, termin) == date(2027, 4, 16)
+    # Nic nie wpisano: stan brak wydania, milczenie zakładane od 16.04.2027.
+    assert r.stan_wydania_interpretacji(termin, None, None) == r.BRAK_WYDANIA
 
 
 def test_oplata_interpretacji_7_dni_od_zlozenia_art_14f():
@@ -128,7 +145,11 @@ def test_ochrona_po_zmianie_interpretacji_art_14m(zmiana, rozliczenie, oczekiwan
 
 def test_mdr_stosowania_za_2026_do_konca_kwietnia_2027_art_86j():
     # art. 86j § 1: do końca czwartego miesiąca po zakończeniu roku, czyli 30.04.2027 (pt).
-    assert r.termin_mdr_stosowania(2026) == date(2027, 4, 30)
+    # Art. 86j § 1 pkt 1: koniec roku 31.12.2026, cztery miesiące, koniec kwietnia 2027 (pt).
+    assert r.termin_mdr_stosowania(date(2026, 12, 31)) == date(2027, 4, 30)
+    # Rok podatkowy od 1.07.2026 do 30.06.2027: koniec października 2027 to niedziela 31.10, święto 1.11 (pon),
+    # więc 2.11.2027 (wt), art. 12 § 5.
+    assert r.termin_mdr_stosowania(date(2027, 6, 30)) == date(2027, 11, 2)
 
 
 def test_mdr_schemat_art_86b_30_dni_od_zdarzenia_z_przesunieciem():

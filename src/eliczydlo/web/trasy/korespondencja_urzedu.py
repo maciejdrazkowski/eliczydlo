@@ -121,7 +121,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "zlozenie": i.data_zlozenia.isoformat(),
                 "termin": i.termin_wydania.isoformat(),
                 "doreczona": i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
-                "milczaca": i.milczaca_od.isoformat(),
+                "milczaca": i.milczaca_od.isoformat() if i.milczaca_od else "nie dotyczy",
                 "ochrona": i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
             }
             for i in interpretacje
@@ -406,19 +406,15 @@ def dodaj_mdr_schemat(
 def dodaj_mdr_stosowanie(
     request: Request,
     token_operacji: str = Form(""),
-    rok: str = Form(""),
+    koniec_okresu: str = Form(""),
     nsp: str = Form(""),
     korzysc: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"rok": rok, "NSP": nsp})
-        try:
-            rok_liczba = int(rok.strip())
-        except ValueError:
-            raise NieprawidloweDaneError(f"„{rok}” nie jest rokiem, wpisz np. 2026.", kod="ordynacja.zly_rok")
+        uzupelnij({"koniec roku podatkowego": koniec_okresu, "NSP": nsp})
         nowy_id = polecenia.zapisz_mdr_stosowanie(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: stosowanie schematu MDR-3"),
-            rok=rok_liczba, nsp=nsp, korzysc=korzysc or None,
+            koniec_okresu=koniec_okresu, nsp=nsp, korzysc=korzysc or None,
         )
         return f"Zapisano stosowanie schematu nr {nowy_id}."
 

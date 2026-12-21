@@ -16,7 +16,7 @@ from eliczydlo.podatki import ordynacja_terminy as reguly
 
 RODZAJE_PELNOMOCNICTWA: dict[str, str] = {
     "ogolne": "pełnomocnictwo ogólne (PPO-1, DU/2026/1220)",
-    "szczegolne": "pełnomocnictwo szczególne i do doręczeń (PPS-1, DU/2026/1275)",
+    "szczegolne": "pełnomocnictwo szczególne (PPS-1, DU/2026/1275); do doręczeń osobny wzór PPD-1",
     "ksef": "pełnomocnik w KSeF",
 }
 
@@ -27,9 +27,15 @@ SPOSOBY_OD_ORGANU: dict[str, str] = {
     "e_us": "konto w e-Urzędzie Skarbowym (art. 144 § 1a Ordynacji)",
 }
 
+#: Art. 168 § 1 Ordynacji: podanie na piśmie albo ustnie do protokołu, a utrwalone elektronicznie
+#: na adres do doręczeń albo przez konto w systemie organu. Termin zachowuje tylko e-doręczenie
+#: z dowodem otrzymania (art. 12 § 6 pkt 1) i nadanie w placówce (pkt 2); przy złożeniu w urzędzie
+#: i na konto e-US przepis nie wymienia wprost, więc liczy się data złożenia przed upływem terminu.
 SPOSOBY_DO_ORGANU: dict[str, str] = {
     "placowka": "nadane w placówce operatora wyznaczonego (art. 12 § 6 pkt 2)",
     "e_doreczenie": "wysłane na adres do doręczeń elektronicznych z dowodem otrzymania (art. 12 § 6 pkt 1)",
+    "e_us": "złożone przez konto w systemie organu, e-Urząd Skarbowy (art. 168 § 1)",
+    "urzad": "złożone w urzędzie na piśmie albo ustnie do protokołu (art. 168 § 1)",
 }
 
 PODSTAWY_KORZYSTAJACEGO: dict[str, str] = {
@@ -39,6 +45,9 @@ PODSTAWY_KORZYSTAJACEGO: dict[str, str] = {
 }
 
 ROZLICZENIA: tuple[str, ...] = ("roczne", "kwartalne", "miesieczne")
+
+#: Zamknięcia wniosku o interpretację bez doręczenia (art. 14g § 1 i odpowiednio art. 14b, 14o).
+ZAMKNIECIA_INTERPRETACJI: tuple[str, ...] = ("bez_rozpatrzenia", "odmowa_wszczecia", "wycofany", "przyjeta_milczaca")
 
 
 @dataclass(frozen=True)
@@ -60,13 +69,19 @@ class Interpretacja:
     zakres: str
     data_zlozenia: date
     dni_wylaczone: int
+    data_wydania: date | None
     data_doreczenia: date | None
     data_zmiany: date | None
     rozliczenie: str | None
+    zamkniecie: str | None
+    data_zamkniecia: date | None
     #: Koniec terminu z art. 14d § 1 (z wyłączeniami z art. 139 § 4 i przesunięciem z art. 12).
     termin_wydania: date
-    #: Pierwszy dzień interpretacji milczącej (art. 14o), gdy nie doręczono jej w terminie.
-    milczaca_od: date
+    #: Stan wydania wobec terminu: `reguly.WYDANA_W_TERMINIE`, `WYDANA_PO_TERMINIE`, `BRAK_WYDANIA`
+    #: albo `NIEZNANE` (doręczono po terminie, a daty wydania nie wpisano).
+    stan_wydania: str
+    #: Pierwszy dzień interpretacji milczącej (art. 14o), `None` gdy wydano w terminie albo stan nieznany.
+    milczaca_od: date | None
     #: Termin wpłaty opłaty 40 zł (art. 14f § 1).
     oplata_do: date
     #: Koniec okresu ochrony po zmianie (art. 14m § 2), `None` bez zmiany interpretacji.
@@ -90,8 +105,12 @@ class Pismo:
     doreczenie: date | None
     #: Koniec terminu do wykonania czynności. Dla pisma do organu termin z wezwania, na które odpowiada.
     termin_koniec: date | None
-    #: Czy pismo do organu zachowało termin (art. 12 § 6). `None`, gdy nie ma terminu.
+    #: Czy pismo do organu zachowało termin (art. 12 § 6, art. 168 § 1). `None`, gdy nie ma terminu.
     zachowany: bool | None
+    uniewazniono: date | None
+    powod_uniewazniania: str | None
+    zalatwione: date | None
+    powod_zalatwienia: str | None
 
 
 @dataclass(frozen=True)
@@ -102,6 +121,7 @@ class Mdr:
     podstawa: str | None
     data_zdarzenia: date | None
     rok: int | None
+    koniec_okresu: date | None
     nsp: str | None
     korzysc: str | None
     przekazano: date | None
@@ -129,22 +149,25 @@ def lista_pelnomocnictw(conn: sqlite3.Connection) -> list[Pelnomocnictwo]:
 
 def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
     wiersze = conn.execute(
-        "SELECT id, znak, zakres, data_zlozenia, dni_wylaczone, data_doreczenia, data_zmiany, rozliczenie "
-        "FROM interpretacja_indywidualna ORDER BY data_zlozenia, id"
+        "SELECT id, znak, zakres, data_zlozenia, dni_wylaczone, data_wydania, data_doreczenia, data_zmiany, "
+        "rozliczenie, zamkniecie, data_zamkniecia FROM interpretacja_indywidualna ORDER BY data_zlozenia, id"
     ).fetchall()
     wyniki: list[Interpretacja] = []
     for w in wiersze:
         zlozenie = date.fromisoformat(w[3])
         termin = reguly.termin_wydania_interpretacji(zlozenie, w[4])
-        zmiana = _d(w[6])
+        stan = reguly.stan_wydania_interpretacji(termin, _d(w[5]), _d(w[6]))
+        zmiana = _d(w[7])
         wyniki.append(
             Interpretacja(
                 id=w[0], znak=w[1], zakres=w[2], data_zlozenia=zlozenie, dni_wylaczone=w[4],
-                data_doreczenia=_d(w[5]), data_zmiany=zmiana, rozliczenie=w[7],
+                data_wydania=_d(w[5]), data_doreczenia=_d(w[6]), data_zmiany=zmiana, rozliczenie=w[8],
+                zamkniecie=w[9], data_zamkniecia=_d(w[10]),
                 termin_wydania=termin,
-                milczaca_od=reguly.interpretacja_milczaca_od(termin),
+                stan_wydania=stan,
+                milczaca_od=reguly.interpretacja_milczaca_od(stan, termin),
                 oplata_do=reguly.oplata_interpretacji_do(zlozenie),
-                ochrona_do=reguly.koniec_ochrony_interpretacji(zmiana, w[7]) if zmiana else None,
+                ochrona_do=reguly.koniec_ochrony_interpretacji(zmiana, w[8]) if zmiana else None,
             )
         )
     return wyniki
@@ -153,7 +176,8 @@ def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
 def lista_pism(conn: sqlite3.Connection) -> list[Pismo]:
     wiersze = conn.execute(
         "SELECT id, kierunek, organ, znak, sposob, data_zdarzenia, data_odebrania, dowod_otrzymania, "
-        "termin_rodzaj, termin_liczba, odpowiedz_na FROM pismo_organu ORDER BY data_zdarzenia, id"
+        "termin_rodzaj, termin_liczba, odpowiedz_na, uniewazniono, powod_uniewazniania, zalatwione, "
+        "powod_zalatwienia FROM pismo_organu ORDER BY data_zdarzenia, id"
     ).fetchall()
     # Pismo do organu bierze termin z wezwania. Wezwanie to pismo od organu z terminem.
     terminy: dict[int, date] = {}
@@ -161,13 +185,15 @@ def lista_pism(conn: sqlite3.Connection) -> list[Pismo]:
     for w in wiersze:
         if w[1] != "od_organu":
             continue
-        doreczenie = _doreczenie_pisma_od_organu(w[4], date.fromisoformat(w[5]), _d(w[6]))
+        doreczenie = doreczenie_pisma_od_organu(w[4], date.fromisoformat(w[5]), _d(w[6]))
         doreczenia[w[0]] = doreczenie
         if w[8] is not None:
             terminy[w[0]] = reguly.termin_pisma(doreczenie, w[8], w[9])
     wyniki: list[Pismo] = []
     for w in wiersze:
         zdarzenie = date.fromisoformat(w[5])
+        uniewazniono = _d(w[11])
+        zalatwione = _d(w[13])
         if w[1] == "od_organu":
             termin = terminy.get(w[0])
             wyniki.append(
@@ -175,25 +201,37 @@ def lista_pism(conn: sqlite3.Connection) -> list[Pismo]:
                     id=w[0], kierunek=w[1], organ=w[2], znak=w[3], sposob=w[4], data_zdarzenia=zdarzenie,
                     data_odebrania=_d(w[6]), dowod_otrzymania=None, termin_rodzaj=w[8], termin_liczba=w[9],
                     odpowiedz_na=None, doreczenie=doreczenia[w[0]], termin_koniec=termin, zachowany=None,
+                    uniewazniono=uniewazniono, powod_uniewazniania=w[12], zalatwione=zalatwione,
+                    powod_zalatwienia=w[14],
                 )
             )
             continue
         termin = terminy.get(w[10])
         zachowany = None
         if termin is not None:
-            dowod = _d(w[7])
-            zachowany = reguly.termin_zachowany(termin, zdarzenie) and (w[4] == "placowka" or dowod is not None)
+            zachowany = zachowany_w_terminie(w[4], termin, zdarzenie, _d(w[7]))
         wyniki.append(
             Pismo(
                 id=w[0], kierunek=w[1], organ=w[2], znak=w[3], sposob=w[4], data_zdarzenia=zdarzenie,
                 data_odebrania=None, dowod_otrzymania=_d(w[7]), termin_rodzaj=None, termin_liczba=None,
                 odpowiedz_na=w[10], doreczenie=None, termin_koniec=termin, zachowany=zachowany,
+                uniewazniono=uniewazniono, powod_uniewazniania=w[12], zalatwione=zalatwione,
+                powod_zalatwienia=w[14],
             )
         )
     return wyniki
 
 
-def _doreczenie_pisma_od_organu(sposob: str, zdarzenie: date, odebranie: date | None) -> date:
+def zachowany_w_terminie(sposob: str, termin_koniec: date, data_zlozenia: date, dowod: date | None) -> bool:
+    """Czy odpowiedź do organu zachowała termin. E-doręczenie zachowuje go tylko z dowodem otrzymania
+    (art. 12 § 6 pkt 1); pozostałe sposoby liczą się z datą nadania albo złożenia (art. 12 § 6 pkt 2)."""
+    if sposob == "e_doreczenie" and dowod is None:
+        return False
+    return reguly.termin_zachowany(termin_koniec, data_zlozenia)
+
+
+def doreczenie_pisma_od_organu(sposob: str, zdarzenie: date, odebranie: date | None) -> date:
+    """Data doręczenia pisma od organu wg sposobu doręczenia (awizo, e-US, e-doręczenia, bezpośrednio)."""
     if sposob == "awizo":
         return reguly.doreczenie_awizo(zdarzenie, odebranie)
     if sposob == "e_us":
@@ -205,7 +243,7 @@ def _doreczenie_pisma_od_organu(sposob: str, zdarzenie: date, odebranie: date | 
 
 def lista_mdr(conn: sqlite3.Connection) -> list[Mdr]:
     wiersze = conn.execute(
-        "SELECT id, rodzaj, rola, podstawa, data_zdarzenia, rok, nsp, korzysc, przekazano "
+        "SELECT id, rodzaj, rola, podstawa, data_zdarzenia, rok, koniec_okresu, nsp, korzysc, przekazano "
         "FROM mdr_informacja ORDER BY id"
     ).fetchall()
     wyniki: list[Mdr] = []
@@ -213,11 +251,11 @@ def lista_mdr(conn: sqlite3.Connection) -> list[Mdr]:
         if w[1] == "schemat":
             termin = reguly.termin_mdr_schemat(date.fromisoformat(w[4]))
         else:
-            termin = reguly.termin_mdr_stosowania(w[5])
+            termin = reguly.termin_mdr_stosowania(date.fromisoformat(w[6]))
         wyniki.append(
             Mdr(
                 id=w[0], rodzaj=w[1], rola=w[2], podstawa=w[3], data_zdarzenia=_d(w[4]), rok=w[5],
-                nsp=w[6], korzysc=w[7], przekazano=_d(w[8]), termin=termin,
+                koniec_okresu=_d(w[6]), nsp=w[7], korzysc=w[8], przekazano=_d(w[9]), termin=termin,
             )
         )
     return wyniki

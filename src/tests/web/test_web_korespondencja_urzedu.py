@@ -214,7 +214,7 @@ def test_mdr_stosowanie_zapisuje_korzysc_z_przecinkiem(klient, konto, csrf_sesji
     odp = klient.post(
         f"{EKRAN}/mdr/stosowanie",
         data={
-            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rok": "2026",
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "koniec_okresu": "2026-12-31",
             "nsp": "NSP-123", "korzysc": "1500,5",
         },
     )
@@ -226,7 +226,7 @@ def test_mdr_stosowanie_zapisuje_korzysc_z_przecinkiem(klient, konto, csrf_sesji
 def test_przekazanie_mdr_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
     klient.post(
         f"{EKRAN}/mdr/stosowanie",
-        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rok": "2026", "nsp": "NSP-1", "korzysc": ""},
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "koniec_okresu": "2026-12-31", "nsp": "NSP-1", "korzysc": ""},
     )
     odp = klient.post(
         f"{EKRAN}/mdr/przekaz",

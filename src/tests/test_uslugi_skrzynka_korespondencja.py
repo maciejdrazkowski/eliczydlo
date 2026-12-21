@@ -127,6 +127,20 @@ def test_wezwanie_z_odpowiedzia_nie_ma_pozycji(cfg, conn):
     assert not [k for k in _pozycje(cfg, conn, dzisiaj=date(2027, 3, 18)) if k.endswith(":odpowiedz")]
 
 
+def test_odpowiedz_elektroniczna_bez_dowodu_nie_zdejmuje_terminu(cfg, conn):
+    # Wezwanie doręczone 10.03.2027, 7 dni: termin 17.03.2027. Odpowiedź e-doręczeniem nadana 16.03 bez dowodu
+    # otrzymania nie zachowuje terminu (art. 12 § 6 pkt 1), więc pozycja ma zostać, z innym opisem.
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
+                                         znak="WSO.1", sposob="bezposrednio", data_zdarzenia="2027-03-10",
+                                         termin_rodzaj="dni", termin_liczba=7)
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="do_organu", organ="Urząd",
+                                         znak="nasz", sposob="e_doreczenie", data_zdarzenia="2027-03-16",
+                                         odpowiedz_na=1)
+    pozycje = _pozycje(cfg, conn, dzisiaj=date(2027, 3, 16))
+    assert "korespondencja:pismo:1:odpowiedz" not in pozycje
+    assert pozycje["korespondencja:pismo:1:odpowiedz-niezachowana"].kategoria == "Do decyzji"
+
+
 def test_pelnomocnictwo_konczace_sie_w_ciagu_30_dni_jest_w_skrzynce(cfg, conn):
     uslugi_ordynacja.zapisz_pelnomocnictwo(conn, kontekst_testowy(), rodzaj="ogolne", pelnomocnik="Anna",
                                            zakres="wszystko", data_od="2027-01-01", data_do="2027-03-20")

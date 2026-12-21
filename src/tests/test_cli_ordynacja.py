@@ -75,16 +75,59 @@ def test_interpretacja_wniosek_15_01_termin_15_04_i_milczaca_16_04(repo, capsys)
     assert "opłata 40 zł do 2027-01-22" in wyjscie
 
 
-def test_interpretacja_zmiana_bez_doreczenia_odmawia(repo, capsys):  # noqa: F811
+def test_interpretacja_zmiana_przed_milczeniem_odmawia(repo, capsys):  # noqa: F811
+    # Bez doręczenia i bez daty wydania milczenie działa od 16.04.2027 (art. 14o § 1). Zmiana 10.03.2027 jest przed nim.
     _uruchom(
         repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-2", "--zakres", "x", "--zlozenie", "2027-01-15",
     )
     capsys.readouterr()
     kod = _uruchom(
-        repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-05-10", "--rozliczenie", "kwartalne",
+        repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-03-10", "--rozliczenie", "kwartalne",
     )
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
+    assert _wiersze(repo, "SELECT data_zmiany FROM interpretacja_indywidualna") == [(None,)]
+
+
+def test_interpretacja_doreczona_w_terminie_nie_ma_milczenia(repo, capsys):  # noqa: F811
+    # Wniosek 15.01.2027, termin 15.04.2027. Doręczenie 01.03.2027 jest w terminie, więc art. 14o § 1 nie działa.
+    _uruchom(
+        repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-5", "--zakres", "x", "--zlozenie", "2027-01-15",
+    )
+    _uruchom(repo, "ordynacja", "interpretacja", "doreczenie", "--id", "1", "--data", "2027-03-01")
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "interpretacja", "lista")
+    wyjscie = capsys.readouterr().out
+    assert "bez milczenia" in wyjscie
+    assert "milcząca" not in wyjscie
+
+
+def test_interpretacja_zmiana_milczacej_bez_doreczenia_zapisuje_ochrone(repo, capsys):  # noqa: F811
+    # Art. 14o § 2 w zw. z art. 14e: zmiana milczącej 10.05.2027 (II kwartał): ochrona do 30.09.2027 (art. 14m § 2 pkt 2).
+    _uruchom(
+        repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-6", "--zakres", "x", "--zlozenie", "2027-01-15",
+    )
+    assert _uruchom(
+        repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-05-10", "--rozliczenie", "kwartalne",
+    ) == 0
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "interpretacja", "lista")
+    assert "ochrona do 2027-09-30" in capsys.readouterr().out
+
+
+def test_dni_wylaczone_poprawione_po_dodaniu_przesuwaja_termin(repo, capsys):  # noqa: F811
+    # Wniosek 15.01.2027 bez dni (termin 15.04.2027). Po wezwaniu o uzupełnienie dopisano 21 dni z art. 139 § 4:
+    # 15.04.2027 + 21 dni = 06.05.2027 (czw), a milcząca od 07.05.2027.
+    _uruchom(
+        repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-7", "--zakres", "x", "--zlozenie", "2027-01-15",
+    )
+    assert _uruchom(repo, "ordynacja", "interpretacja", "dni", "--id", "1", "--dni", "21") == 0
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "interpretacja", "lista")
+    wyjscie = capsys.readouterr().out
+    assert "termin wydania 2027-05-06" in wyjscie
+    assert "milcząca od 2027-05-07" in wyjscie
+    assert _wiersze(repo, "SELECT dni_wylaczone FROM interpretacja_indywidualna") == [(21,)]
 
 
 def test_interpretacja_zmiana_kwartalna_ochrona_do_30_09_2027(repo, capsys):  # noqa: F811
@@ -223,7 +266,8 @@ def test_mdr_korzystajacy_bez_podstawy_odmawia(repo, capsys):  # noqa: F811
 def test_mdr_stosowanie_2026_termin_30_04_2027_i_przekazanie(repo, capsys):  # noqa: F811
     # art. 86j § 1: do końca czwartego miesiąca po roku 2026, czyli 30.04.2027 (pt).
     assert _uruchom(
-        repo, "ordynacja", "mdr", "stosowanie", "--rok", "2026", "--nsp", "NSP-123", "--korzysc", "1500,5",
+        repo, "ordynacja", "mdr", "stosowanie", "--koniec-okresu", "2026-12-31", "--nsp", "NSP-123",
+        "--korzysc", "1500,5",
     ) == 0
     capsys.readouterr()
     _uruchom(repo, "ordynacja", "mdr", "lista")
@@ -232,3 +276,65 @@ def test_mdr_stosowanie_2026_termin_30_04_2027_i_przekazanie(repo, capsys):  # n
     assert _wiersze(repo, "SELECT rok, nsp, korzysc, przekazano FROM mdr_informacja") == [
         (2026, "NSP-123", "1500.50", "2027-04-20")
     ]
+
+
+def test_mdr_stosowanie_roku_podatkowego_do_30_06_2027_termin_2_11_2027(repo, capsys):  # noqa: F811
+    # art. 86j § 1 pkt 1: cztery miesiące po 30.06.2027 to koniec października 2027, czyli 31.10.2027 (niedziela).
+    # 1.11.2027 to święto (pon), więc termin przechodzi na 2.11.2027 (wt), art. 12 § 5.
+    assert _uruchom(
+        repo, "ordynacja", "mdr", "stosowanie", "--koniec-okresu", "2027-06-30", "--nsp", "NSP-9",
+    ) == 0
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "mdr", "lista")
+    assert "termin 2027-11-02" in capsys.readouterr().out
+
+
+def test_odpowiedz_przez_e_us_i_w_urzedzie_zachowuje_termin_datą_zlozenia(repo, capsys):  # noqa: F811
+    # Wezwanie doręczone 10.03.2027, 7 dni: termin 17.03.2027 (śr). Złożenie 16.03 na konto e-US zachowuje termin,
+    # złożenie 18.03 w urzędzie już nie (art. 168 § 1 i art. 12 § 1).
+    _uruchom(
+        repo, "ordynacja", "pismo", "dodaj", "--organ", "Urząd testowy", "--znak", "WSO.10",
+        "--sposob", "bezposrednio", "--zdarzenie", "2027-03-10", "--termin-dni", "7",
+    )
+    assert _uruchom(
+        repo, "ordynacja", "pismo", "odpowiedz", "--na", "1", "--organ", "Urząd testowy", "--znak", "nasz 5",
+        "--sposob", "e_us", "--nadanie", "2027-03-16",
+    ) == 0
+    assert _uruchom(
+        repo, "ordynacja", "pismo", "odpowiedz", "--na", "1", "--organ", "Urząd testowy", "--znak", "nasz 6",
+        "--sposob", "urzad", "--nadanie", "2027-03-18",
+    ) == 0
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "pismo", "lista")
+    wyjscie = capsys.readouterr().out
+    assert "na wezwanie 1, zachowany" in wyjscie
+    assert "na wezwanie 1, nie zachowany" in wyjscie
+
+
+def test_pismo_termin_zapisany_jako_data_odmawia_bez_wiersza(repo, capsys):  # noqa: F811
+    # 20270324 wpisane w pole liczby dni: zapis musi odmówić, zanim trafi do bazy (inaczej odczyt rejestru pada).
+    kod = _uruchom(
+        repo, "ordynacja", "pismo", "dodaj", "--organ", "Urząd testowy", "--znak", "WSO.9",
+        "--sposob", "bezposrednio", "--zdarzenie", "2027-03-10", "--termin-dni", "20270324",
+    )
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _wiersze(repo, "SELECT COUNT(*) FROM pismo_organu") == [(0,)]
+
+
+def test_dowod_dopisany_do_odpowiedzi_e_doreczenie_zachowuje_termin(repo, capsys):  # noqa: F811
+    _uruchom(
+        repo, "ordynacja", "pismo", "dodaj", "--organ", "Urząd testowy", "--znak", "WSO.11",
+        "--sposob", "bezposrednio", "--zdarzenie", "2027-03-10", "--termin-dni", "7",
+    )
+    _uruchom(
+        repo, "ordynacja", "pismo", "odpowiedz", "--na", "1", "--organ", "Urząd testowy", "--znak", "nasz 7",
+        "--sposob", "e_doreczenie", "--nadanie", "2027-03-16",
+    )
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "pismo", "lista")
+    assert "na wezwanie 1, nie zachowany" in capsys.readouterr().out
+    assert _uruchom(repo, "ordynacja", "pismo", "dowod", "--id", "2", "--data", "2027-03-16") == 0
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "pismo", "lista")
+    assert "na wezwanie 1, zachowany" in capsys.readouterr().out

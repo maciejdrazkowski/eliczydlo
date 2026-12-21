@@ -86,7 +86,7 @@
     {{ wybor("podstawa", "Podstawa korzystającego (art. 86c § 1), tylko korzystający", podstawy_korzystajacego, pusta="nie dotyczy", radio_do=0, wymagane=False) }}
   {% endcall %}
   {% call formularz("/korespondencja-urzedu/mdr/stosowanie", "wynik-mdr-stosowanie", token_mdr_stosowanie, "Zapisz stosowanie (MDR-3)") %}
-    {{ pole("rok", "Rok podatkowy albo kalendarzowy", "", typ="number") }}
+    {{ pole("koniec_okresu", "Koniec roku podatkowego albo kalendarzowego (RRRR-MM-DD)", "", typ="date") }}
     {{ pole("nsp", "Numer schematu podatkowego (NSP)") }}
     {{ pole("korzysc", "Korzyść w zł, gdy wystąpiła", "", wymagane=False) }}
   {% endcall %}

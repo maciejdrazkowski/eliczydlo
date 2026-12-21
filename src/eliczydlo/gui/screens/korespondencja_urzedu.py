@@ -60,10 +60,11 @@ _ZAPISY = (
 _RODZAJE = tuple(podatki_ordynacja.RODZAJE_PELNOMOCNICTWA.items())
 _SPOSOBY_OD = tuple(podatki_ordynacja.SPOSOBY_OD_ORGANU.items())
 _SPOSOBY_DO = tuple(podatki_ordynacja.SPOSOBY_DO_ORGANU.items())
-_PODSTAWY = tuple(podatki_ordynacja.PODSTAWY_KORZYSTAJACEGO.items())
+# Pusta pozycja zamiast pierwszej podstawy: program nie zgaduje, a promotor nie wpisuje podstawy.
+_PODSTAWY = ("", "nie dotyczy"), *tuple(podatki_ordynacja.PODSTAWY_KORZYSTAJACEGO.items())
 _ROLE = (("promotor", "Promotor"), ("korzystajacy", "Korzystający"))
 _ROZLICZENIA = (("roczne", "Roczne"), ("kwartalne", "Kwartalne"), ("miesieczne", "Miesięczne"))
-_TERMINY = (("dni", "Dni"), ("miesiace", "Miesiące"))
+_TERMINY = (("", "bez terminu"), ("dni", "Dni"), ("miesiace", "Miesiące"))
 
 
 class _FormularzDialog(QDialog):
@@ -259,7 +260,8 @@ class EkranKorespondencjiUrzedu(QWidget):
         return [
             str(i.id), i.znak, i.data_zlozenia.isoformat(), i.termin_wydania.isoformat(),
             i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
-            i.milczaca_od.isoformat(), i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
+            i.milczaca_od.isoformat() if i.milczaca_od else "nie dotyczy",
+            i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
         ]
 
     @staticmethod
@@ -367,7 +369,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Zmiana interpretacji", [
             ("wpis_id", "Interpretacja", opcje, ""),
-            ("data_zmiany", "Data zmiany, wygaśnięcia albo uchylenia (RRRR-MM-DD)", None, date.today().isoformat()),
+            ("data_zmiany", "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (RRRR-MM-DD)", None, date.today().isoformat()),
             ("rozliczenie", "Rozliczenie podatku", _ROZLICZENIA, ""),
         ], self))
         if w is None:
@@ -456,7 +458,7 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     def _dodaj_stosowanie(self) -> None:
         w = self._potwierdz(_FormularzDialog("Stosowanie schematu (MDR-3)", [
-            ("rok", "Rok podatkowy albo kalendarzowy", None, str(date.today().year - 1)),
+            ("koniec_okresu", "Koniec roku podatkowego albo kalendarzowego (RRRR-MM-DD)", None, f"{date.today().year - 1}-12-31"),
             ("nsp", "Numer schematu podatkowego (NSP)", None, ""),
             ("korzysc", "Korzyść w zł, gdy wystąpiła", None, ""),
         ], self))
@@ -464,7 +466,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         self._wyslij(
             _POL_MDR_STOSOWANIE, polecenia.zapisz_mdr_stosowanie, "Stosowanie schematu.",
-            rok=int(w["rok"]), nsp=w["nsp"], korzysc=w["korzysc"] or None,
+            koniec_okresu=w["koniec_okresu"], nsp=w["nsp"], korzysc=w["korzysc"] or None,
         )
 
     def _przekaz_mdr(self) -> None:

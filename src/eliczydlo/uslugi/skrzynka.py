@@ -4568,7 +4568,30 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
             )
         )
     for i in podatki_ordynacja.lista_interpretacji(conn):
-        if i.data_doreczenia is not None:
+        if i.zamkniecie is not None:
+            continue
+        if i.stan_wydania == podatki_ordynacja_terminy.NIEZNANE:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:interpretacja:{i.id}:wydanie-nieznane",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Brak daty wydania interpretacji",
+                    zdanie=(
+                        f"Wniosek {i.znak}: doręczono po terminie {i.termin_wydania.isoformat()}, a daty wydania nie "
+                        "wpisano. Bez niej nie wiadomo, czy interpretację wydano w terminie (art. 14d § 1 i art. 14o "
+                        "§ 1 Ordynacji), więc program o milczeniu nie orzeka."
+                    ),
+                    termin=i.termin_wydania,
+                    termin_tekst=_termin_tekst(i.termin_wydania, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa="Wpisz datę wydania (`... interpretacja wydanie --id N --data RRRR-MM-DD`).",
+                )
+            )
+            continue
+        milczaca = i.milczaca_od
+        if i.data_doreczenia is not None or milczaca is None:
             continue
         if dzisiaj <= i.termin_wydania:
             pozycje.append(
@@ -4596,19 +4619,25 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
                     waga="Wysoki",
                     tytul="Interpretacja milcząca (art. 14o)",
                     zdanie=(
-                        f"Wniosek {i.znak}: termin wydania {i.termin_wydania.isoformat()} minął bez doręczenia. "
-                        f"Od {i.milczaca_od.isoformat()} obowiązuje interpretacja stwierdzająca prawidłowość "
+                        f"Wniosek {i.znak}: termin wydania {i.termin_wydania.isoformat()} minął bez wydania. "
+                        f"Od {milczaca.isoformat()} obowiązuje interpretacja stwierdzająca prawidłowość "
                         "stanowiska wnioskodawcy w pełnym zakresie (art. 14o § 1 Ordynacji)."
                     ),
-                    termin=i.milczaca_od,
-                    termin_tekst=_termin_tekst(i.milczaca_od, dzisiaj),
+                    termin=milczaca,
+                    termin_tekst=_termin_tekst(milczaca, dzisiaj),
                     zrodlo="Korespondencja",
                     cel_nawigacji="Korespondencja z urzędem",
-                    naprawa="Gdy organ odpowie później, wpisz datę doręczenia (`... interpretacja doreczenie`).",
+                    naprawa=(
+                        "Gdy organ wydał interpretację, wpisz datę wydania i doręczenia (`... interpretacja wydanie`, "
+                        "`... interpretacja doreczenie`). Gdy przyjmujesz milczenie, zamknij wniosek "
+                        "(`... interpretacja zamknij --zamkniecie przyjeta_milczaca`)."
+                    ),
                 )
             )
     pisma = podatki_ordynacja.lista_pism(conn)
     for w in pisma:
+        if w.uniewazniono is not None or w.zalatwione is not None:
+            continue
         if w.kierunek == "od_organu" and w.sposob in ("awizo", "e_doreczenie", "e_us") and w.data_odebrania is None:
             if w.doreczenie is not None and dzisiaj <= w.doreczenie:
                 pozycje.append(
@@ -4630,8 +4659,34 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
                 )
         if w.kierunek != "od_organu" or w.termin_koniec is None:
             continue
-        odpowiedzi = [o for o in pisma if o.odpowiedz_na == w.id]
-        if odpowiedzi:
+        odpowiedzi = [o for o in pisma if o.odpowiedz_na == w.id and o.uniewazniono is None]
+        # Zdejmuje pozycję tylko odpowiedź, która zachowała termin (art. 12 § 6). Odpowiedź bez dowodu
+        # otrzymania albo spóźniona nie załatwia wezwania, więc pozycja zostaje z innym opisem.
+        if any(o.zachowany is True for o in odpowiedzi):
+            continue
+        niezachowana = any(o.zachowany is False for o in odpowiedzi)
+        if niezachowana:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:pismo:{w.id}:odpowiedz-niezachowana",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Odpowiedź nie zachowała terminu",
+                    zdanie=(
+                        f"Na pismo {w.znak} od {w.organ} wysłano odpowiedź, ale termin do "
+                        f"{w.termin_koniec.isoformat()} nie jest zachowany: brak dowodu otrzymania albo nadanie po terminie."
+                    ),
+                    termin=w.termin_koniec,
+                    termin_tekst=_termin_tekst(w.termin_koniec, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa=(
+                        f"Dopisz dowód otrzymania (`python -m eliczydlo ordynacja pismo dowod --id N --data RRRR-MM-DD`) "
+                        f"albo wyślij odpowiedź ponownie; gdy sprawa jest załatwiona inaczej, oznacz pismo "
+                        f"(`... pismo zalatw --id {w.id}`)."
+                    ),
+                )
+            )
             continue
         pozycje.append(
             PozycjaSkrzynki(
@@ -4649,7 +4704,8 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
                 cel_nawigacji="Korespondencja z urzędem",
                 naprawa=(
                     f"Wyślij odpowiedź i wpisz ją (`python -m eliczydlo ordynacja pismo odpowiedz --na {w.id} ...`); "
-                    "termin zachowuje nadanie w placówce albo wysłanie elektroniczne z dowodem otrzymania."
+                    "termin zachowuje nadanie w placówce, złożenie w urzędzie, konto e-US albo wysłanie elektroniczne "
+                    "z dowodem otrzymania. Gdy sprawa załatwiona bez odpowiedzi, oznacz pismo (`... pismo zalatw`)."
                 ),
             )
         )
