@@ -1203,7 +1203,10 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 f"dolna granica {dolna_granica} zł (60% prognozowanego "
                 f"przeciętnego wynagrodzenia {prognoza} zł, "
                 f"{poczatek.isoformat()}, art. 18 ust. 8 u.s.u.s.). "
-                "Zwiększ podstawę w kartotece.", kod="podatki.zakres_skladek_nieobslugiwany"
+                f"Zwiększ podstawę (dolna granica obowiązuje od 1 stycznia {poczatek.year}). Gdy okres ma już "
+                "rozliczony miesiąc, nie poprawiaj jej wstecz: zamknij okres na ostatnim dniu rozliczonego miesiąca "
+                "i dodaj nowy okres z nową podstawą.",
+                kod="podatki.zakres_skladek_nieobslugiwany"
             )
         podstawa = _podstawa_za_miesiac_startu(
             dni_podlegania=dni_podlegania,

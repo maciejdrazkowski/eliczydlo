@@ -10,10 +10,14 @@ usunięcie odmowy dla pustej daty końca (zwrot `None` zamiast ValueError)
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.podatki import wplaty
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
@@ -47,6 +51,21 @@ def _id_osoby(ustawienia) -> int:
 
 def _id_okresu(ustawienia) -> int:
     return int(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")[0][0])
+
+
+def _wplata_skladki(ustawienia, okres: str) -> None:
+    """Wpłata składki właściciela za `okres` (RRRR-MM), tak jak zapisuje ją `podatki wplata dodaj`."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(2026, 2, 10),
+            okres=okres,
+            kwota=Decimal("1000.00"),
+        )
+    finally:
+        conn.close()
 
 
 @pokrywa_mutacje("zapisz_profil_ubezpieczonego")
@@ -350,6 +369,23 @@ def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji,
 
 
 @pokrywa_mutacje("popraw_podstawe_okresu")
+def test_popraw_podstawy_odmawia_na_stronie_gdy_okres_ma_oplacony_miesiac(klient, konto, csrf_sesji, ustawienia):
+    """F04-1 / F04-2: okres z wpłatą za styczeń nie przyjmuje poprawy wstecz. Strona pokazuje tę samą odmowę
+    co CLI i okno: zamknij okres na 31.01.2026 i nowy okres od 1.02.2026 z nową podstawą. Podstawa zostaje 5652.00."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="5652.00")
+    okres_id = _id_okresu(ustawienia)
+    _wplata_skladki(ustawienia, "2026-01")
+    odp = klient.post(
+        f"{URL}/okres-podstawa",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pr", "okres_id": str(okres_id), "podstawa_deklarowana": "6019.80"},
+    )
+    assert "komunikat-blad" in odp.text and "zamknij okres na 2026-01-31" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("5652.00",)]
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_podstawa") == 0
+
+
+@pokrywa_mutacje("popraw_podstawe_okresu")
 def test_popraw_podstawe_okresu_zapisuje_kwote_i_odmawia_dla_mzp(klient, konto, csrf_sesji, ustawienia):
     """C067#1: podstawa okresu da się poprawić; dla Małego ZUS Plus odmowa, bo jest na rok."""
     _osoba(klient, csrf_sesji)
@@ -363,10 +399,12 @@ def test_popraw_podstawe_okresu_zapisuje_kwote_i_odmawia_dla_mzp(klient, konto, 
     assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("6019.80",)]
     assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_podstawa") == 1
 
-    mzp = klient.post(
-        f"{URL}/okres-zamknij", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "okres_id": str(okres_id), "obowiazuje_do": ""}
+    # Pierwszy okres trwa bez końca, więc zamyka się go przed okresem Małego ZUS Plus od 2027 (inaczej nakładanie).
+    zamkniecie = klient.post(
+        f"{URL}/okres-zamknij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "okres_id": str(okres_id), "obowiazuje_do": "2026-12-31"},
     )
-    assert mzp.status_code == 200
+    assert "Zamknięto okres ubezpieczenia" in zamkniecie.text, zamkniecie.text
     _okres(klient, csrf_sesji, _id_osoby(ustawienia), token=TOKEN + "o2", kod_tytulu="05 90 00", obowiazuje_od="2027-01-01", bez_konca="1", obowiazuje_do="")
     okres_mzp = wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia WHERE kod_tytulu = '059000'")
     assert okres_mzp, "okres Małego ZUS Plus nie zapisany"

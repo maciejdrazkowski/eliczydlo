@@ -29,6 +29,8 @@ from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
+from eliczydlo.podatki import wplaty
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import oznacz_profil_vat
 from tests.test_pit36l_xml import _config
 
@@ -66,9 +68,11 @@ def _okres(
     podstawa: str | None = None,
     zakres: tuple[str, ...] = ZAKRES_PELNY,
     podstawa_er_z_etatu: str | None = None,
+    mzp_rok: int | None = None,
 ) -> int:
     """Okres ubezpieczenia; podstawa z etatu idzie do kartoteki podstaw za miesiące
-    okresu, jak w kartotece osoby (nie w okresie)."""
+    okresu, jak w kartotece osoby (nie w okresie). Podstawa MZP idzie na `mzp_rok`,
+    a gdy go nie ma, na rok początku okresu; test liczyący miesiące innego roku podaje go jawnie."""
     mzp = kod_tytulu.replace(" ", "")[:4] in podatki_ubezpieczenie.KODY_MZP
     okres_id = podatki_ubezpieczenie.zapisz_okres(
         conn,
@@ -83,7 +87,7 @@ def _okres(
     if mzp and podstawa is not None:
         # Podstawa MZP jest na rok kalendarzowy (migracja 0251), nie w okresie.
         podatki_ubezpieczenie.zapisz_podstawe_mzp(
-            conn, ubezpieczony_id=uid, rok=od.year, kwota=Decimal(podstawa)
+            conn, ubezpieczony_id=uid, rok=mzp_rok or od.year, kwota=Decimal(podstawa)
         )
     if podstawa_er_z_etatu is not None:
         podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -281,7 +285,7 @@ def test_mzp_fp_od_podstawy_ponizej_minimum_zero(tmp_path: Path):
     minimalnego wynagrodzenia, więc FP nie powstaje (art. 259 ust. 2) —
     składki społeczne są, FP nie."""
     conn, uid = _baza(tmp_path)
-    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="2465.76")
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="2465.76", mzp_rok=2026)
     _ulga(conn, okres, "maly_zus_plus")
 
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
@@ -296,7 +300,7 @@ def test_mzp_fp_od_podstawy_co_najmniej_minimum(tmp_path: Path):
     podstawa ≥ minimalnego wynagrodzenie, więc FP powstaje — 2,45% ×
     4 806 = 117,747 → 117,75 zł."""
     conn, uid = _baza(tmp_path)
-    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="4806.00")
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="4806.00", mzp_rok=2026)
     _ulga(conn, okres, "maly_zus_plus")
 
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
@@ -764,7 +768,7 @@ def test_mzp_podstawa_ponad_gorna_granica_przyjeta_jako_granica(tmp_path: Path):
     (5 652,00 zł w 2026 r.) nie wchodzi w należności. Program przyjmuje granicę
     5 652,00 zł, a Mały ZUS Plus nadal przysługuje."""
     conn, uid = _baza(tmp_path)
-    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="5652.01")
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="5652.01", mzp_rok=2026)
     _ulga(conn, okres, "maly_zus_plus")
 
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
@@ -823,7 +827,7 @@ def test_mzp_od_lipca_podstawa_nizsza_od_dolnej_liczona_z_minimum_ze_stycznia(
     kwoty ze stycznia: 1 441,80 zł. Ręcznie: 19,52% × 1 441,80 zł = 281,44 zł (emerytalne)."""
     _rok_2026_z_dwiema_kwotami_minimalnego(monkeypatch)
     conn, uid = _baza(tmp_path)
-    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="1000.00")
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="1000.00", mzp_rok=2026)
     _ulga(conn, okres, "maly_zus_plus")
 
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
@@ -887,7 +891,7 @@ def test_wakacje_maly_zus_plus_podstawa_z_art_18c(tmp_path: Path):
     (w widełkach 1 441,80–5 652,00). Emerytalna 4 000 × 19,52% = 780,80 zł idzie
     do budżetu, ubezpieczony 0,00 zł."""
     conn, uid = _baza(tmp_path)
-    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="4000.00")
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="4000.00", mzp_rok=2026)
     _ulga(conn, okres, "maly_zus_plus")
     _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
@@ -1395,7 +1399,8 @@ def _zawieszenie(conn: sqlite3.Connection, od: date, do: date | None) -> None:
 
 def test_zawieszenie_od_2_marca_tnie_podstawe_pelnego_zus_do_jednego_dnia(tmp_path: Path):
     """C064#1: pełny ZUS, podstawa 5 652,00 zł, zawieszenie od 2.03.2026. Marzec liczy się za 1 dzień z 31:
-    5652 x 1/31 = 182,32 zł (art. 18 ust. 9 i art. 36a ust. 2 u.s.u.s.), emerytalna 182,32 x 19,52 % = 35,58 zł."""
+    5652 x 1/31 = 182,32 zł (art. 18 ust. 9 i art. 36a ust. 2 u.s.u.s.), emerytalna 182,32 x 19,52 % = 35,59 zł
+    (182,32 x 0,1952 = 35,588864, zaokrąglone do grosza: 35,59)."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), podstawa="5652.00")
     _zawieszenie(conn, date(2026, 3, 2), None)
@@ -1403,7 +1408,7 @@ def test_zawieszenie_od_2_marca_tnie_podstawe_pelnego_zus_do_jednego_dnia(tmp_pa
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
     conn.close()
     assert wynik.podstawa == Decimal("182.32")
-    assert wynik.emerytalne == Decimal("35.58")
+    assert wynik.emerytalne == Decimal("35.59")
 
 
 def test_wznowienie_w_polowie_marca_liczy_szesnascie_dni(tmp_path: Path):
@@ -1481,6 +1486,102 @@ def test_okres_zamkniety_i_nowy_z_podstawa_2027_daje_dra_z_nowej_podstawy(tmp_pa
     conn.close()
     assert wynik.emerytalne == Decimal("1175.06")
     assert wynik.rentowe == Decimal("481.58")
+
+
+def test_poprawa_podstawy_odmawia_gdy_okres_ma_oplacony_miesiac(tmp_path: Path):
+    """F04-1 (podstawa wstecz): okres od 1.01.2026 z podstawą 5 652,00 zł, za styczeń wpłacona składka.
+    Poprawa na 6 019,80 zł zmieniłaby styczeń po cichu (emerytalna 1 103,27 zł na 1 175,06 zł), więc program
+    odmawia, wskazuje zamknięcie na 31.01.2026 i nowy okres od 1.02.2026. Podstawa w bazie zostaje 5652.00.
+    Ręcznie: 5 652,00 x 19,52 % = 1 103,27 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknij okres na 2026-01-31") as blad:
+        podatki_ubezpieczenie.popraw_podstawe_okresu(conn, okres_id=okres, podstawa_deklarowana="6019.80")
+    assert blad.value.kod == "podatki.okres_rozliczony"
+    podstawa = conn.execute(
+        "SELECT podstawa_deklarowana FROM okres_ubezpieczenia WHERE id = ?", (okres,)
+    ).fetchone()[0]
+    conn.close()
+    assert podstawa == "5652.00"
+
+
+def test_poprawa_podstawy_po_zamknieciu_zmienia_tylko_miesiace_od_nowego_okresu(tmp_path: Path):
+    """F04-1: zamknięcie okresu na 31.01.2026 i nowy okres od 1.02.2026 z podstawą 6 019,80 zł.
+    Styczeń zostaje przy 5 652,00 zł: 5 652,00 x 19,52 % = 1 103,27 zł. Luty z 6 019,80 zł:
+    6 019,80 x 19,52 % = 1 175,06 zł (1 175,064960 zaokrąglone)."""
+    conn, uid = _baza(tmp_path)
+    stary = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+    podatki_ubezpieczenie.zamknij_okres(conn, okres_id=stary, obowiazuje_do=date(2026, 1, 31))
+    _okres(conn, uid, "05 10 00", od=date(2026, 2, 1), podstawa="6019.80")
+
+    stycznia = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-01")
+    lutego = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-02")
+    conn.close()
+    assert stycznia.podstawa == Decimal("5652.00")
+    assert stycznia.emerytalne == Decimal("1103.27")
+    assert lutego.podstawa == Decimal("6019.80")
+    assert lutego.emerytalne == Decimal("1175.06")
+
+
+def test_poprawa_podstawy_odmawia_gdy_dra_za_miesiac_zlozona(tmp_path: Path):
+    """F04-1: DRA za marzec 2026 złożona (rejestr złożeń, nieodrzucona) zamyka marzec dla poprawy wstecz.
+    Okres od 1.01.2026 z podstawą 5 652,00 zł: ostatni rozliczony miesiąc to 03.2026, więc zamknięcie na 31.03.2026."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    zlozenia_model.zapisz(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-03", zlozono="2026-04-20 10:00"
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknij okres na 2026-03-31"):
+        podatki_ubezpieczenie.popraw_podstawe_okresu(conn, okres_id=okres, podstawa_deklarowana="6019.80")
+    conn.close()
+
+
+def test_poprawa_podstawy_odmawia_w_zamknietym_okresie_z_rozliczonym_miesiacem(tmp_path: Path):
+    """F04-1: okres zamknięty na 31.12.2026 z wpłatą za lipiec obejmuje rozliczony miesiąc, więc poprawa odmawia
+    i wskazuje nowy okres od 1.01.2027, bo zamkniętego okresu nie wydłuży się ani nie przesunie."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="od 2027-01-01"):
+        podatki_ubezpieczenie.popraw_podstawe_okresu(conn, okres_id=okres, podstawa_deklarowana="6019.80")
+    conn.close()
+
+
+def test_poprawa_podstawy_dziala_gdy_okres_nie_ma_rozliczonego_miesiaca(tmp_path: Path):
+    """Okres bez wpłaty i bez złożonej DRA: poprawa literówki w podstawie przechodzi, a dziennik nie jest potrzebny do
+    odczytu. Ustawa: podstawa obowiązuje od 1 stycznia roku, ale przed pierwszą wpłatą nic nie zmienia się wstecz."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+
+    przed, po = podatki_ubezpieczenie.popraw_podstawe_okresu(
+        conn, okres_id=okres, podstawa_deklarowana="6019.80"
+    )
+    conn.close()
+    assert przed.podstawa_deklarowana == "5652.00"
+    assert po.podstawa_deklarowana == "6019.80"
 
 
 def test_miesiace_w_calosci_zawieszone_nie_wchodza_do_podlegania(tmp_path: Path):

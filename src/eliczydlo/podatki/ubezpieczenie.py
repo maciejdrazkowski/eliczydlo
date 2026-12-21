@@ -55,8 +55,9 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki.kody_tytulu import sformatuj_do_czytania, znormalizuj
+from eliczydlo.zlozenia import model as zlozenia_model
 
 ROLE: tuple[str, ...] = ("wlasciciel", "osoba_wspolpracujaca", "pracownik")
 PODSTAWY_ZDROWOTNEJ: tuple[str, ...] = ("dochod", "przychod", "ryczalt")
@@ -411,11 +412,58 @@ def zamknij_okres(
     return przed, okres_o_id(conn, okres_id)
 
 
+#: Wpłaty za miesiąc okresu: składka społeczna właściciela i zdrowotna. Obie są płacone za miesiąc, więc
+#: wpłata którejkolwiek oznacza rozliczony miesiąc.
+_RODZAJE_WPLAT_SKLADEK: tuple[str, ...] = (
+    wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+    wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+)
+
+
+def miesiace_rozliczone(conn: sqlite3.Connection, *, okres: OkresUbezpieczenia) -> tuple[str, ...]:
+    """Miesiące okresu (`RRRR-MM`), za które jest już wpłata składek albo złożona DRA (rejestr złożeń,
+    bez odrzuconych). Okres otwarty obejmuje każdy miesiąc od swojego początku w górę, więc
+    sprawdza się wszystkie wpłaty i złożenia od tego miesiąca."""
+    od = okres.obowiazuje_od.strftime("%Y-%m")
+    do = okres.obowiazuje_do.strftime("%Y-%m") if okres.obowiazuje_do else None
+    zaplacone = wplaty.okresy_z_wplata(conn, rodzaje=_RODZAJE_WPLAT_SKLADEK, od=od, do=do)
+    zlozone = zlozenia_model.okresy_zlozone_warunkiem(
+        conn, zlozenia_model.WARUNEK_DRA, od=od, do=do
+    )
+    return tuple(sorted(zaplacone | zlozone))
+
+
+def _odmowa_poprawy_rozliczonego(okres: OkresUbezpieczenia, rozliczone: tuple[str, ...]) -> NieprawidloweDaneError:
+    """Odmowa poprawy podstawy okresu, który obejmuje miesiące rozliczone. Podpowiada, jak zamknąć
+    okres i otworzyć nowy z nową podstawą, bo poprawa wstecz zmieniłaby miesiące zapłacone albo zgłoszone."""
+    lista = ", ".join(rozliczone)
+    if okres.obowiazuje_do is None:
+        ostatni = rozliczone[-1]
+        rok, miesiac = int(ostatni[:4]), int(ostatni[5:7])
+        koniec = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+        return NieprawidloweDaneError(
+            f"Okres ubezpieczenia nr {okres.id} obejmuje miesiące już rozliczone: {lista} "
+            "(wpłacona składka albo złożona DRA). Nowa podstawa zmieniłaby je po cichu, więc nie jest zapisana. "
+            f"CO ZROBIĆ: zamknij okres na {koniec.isoformat()} (`podatki okres-zamknij --okres {okres.id} "
+            f"--do {koniec.isoformat()}`), a nową podstawę wpisz w nowym okresie od "
+            f"{(koniec + timedelta(days=1)).isoformat()} (`podatki okres-ubezpieczenia`).",
+            kod="podatki.okres_rozliczony",
+        )
+    nowy_od = okres.obowiazuje_do + timedelta(days=1)
+    return NieprawidloweDaneError(
+        f"Okres ubezpieczenia nr {okres.id} jest zamknięty na {okres.obowiazuje_do.isoformat()} "
+        f"i obejmuje miesiące już rozliczone: {lista}. Podstawy tego okresu nie zmienia się wstecz. "
+        f"CO ZROBIĆ: nową podstawę wpisz w nowym okresie od {nowy_od.isoformat()} (`podatki okres-ubezpieczenia`).",
+        kod="podatki.okres_rozliczony",
+    )
+
+
 def popraw_podstawe_okresu(
     conn: sqlite3.Connection, *, okres_id: int, podstawa_deklarowana: str | None
 ) -> tuple[OkresUbezpieczenia, OkresUbezpieczenia]:
     """Poprawia zadeklarowaną podstawę okresu (art. 18 ust. 8, 18a u.s.u.s.). Dla Małego ZUS Plus
-    podstawa jest na rok, więc tu odmowa. Zwraca (przed, po)."""
+    podstawa jest na rok, więc tu odmowa. Okres obejmujący miesiące rozliczone (wpłata albo złożona
+    DRA) też odmawia: poprawa wstecz zmieniłaby je po cichu. Zwraca (przed, po)."""
     przed = okres_o_id(conn, okres_id)
     if przed.kod_tytulu[:4] in KODY_MZP:
         raise NieprawidloweDaneError(
@@ -423,6 +471,9 @@ def popraw_podstawe_okresu(
             "`podatki mzp-zapisz --ubezpieczony ID --rok RRRR --kwota KWOTA`.",
             kod="podatki.podstawa_mzp",
         )
+    rozliczone = miesiace_rozliczone(conn, okres=przed)
+    if rozliczone:
+        raise _odmowa_poprawy_rozliczonego(przed, rozliczone)
     podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
     with transakcja(conn):
         conn.execute(
