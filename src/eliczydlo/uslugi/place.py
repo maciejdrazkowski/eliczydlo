@@ -1972,6 +1972,7 @@ def _licz_pozycje(
     if umowa.wniosek_31c and not ryczalt:
         przed = lista_plac.suma_roku_wyplaty_osoby(
             conn, umowa.ubezpieczony_id, rok=data_wyplaty.year, kolumna="podstawa_pit"
+            art_41=umowa.rodzaj != "umowa_o_prace",
         )
         if przed + wynik.podstawa_pit <= stawki.wniosek_31c_prog_dochodu:
             wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=True)

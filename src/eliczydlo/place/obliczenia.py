@@ -355,6 +355,7 @@ def wylicz(
     fep_aktywny: bool = False,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
+    art_41: bool = False,
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
 
     `zakres` to składki z kartoteki umowy (0073). Podstawa społeczna
@@ -381,6 +382,9 @@ def wylicz(
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
 
     `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
+    `art_41` to zlecenie, dzieło albo powołanie (art. 41 ust. 1 ustawy o PIT): cała podstawa idzie najniższą
+    stawką skali (12%), bez progu z art. 32 ust. 2 i bez `dochod_narastajaco_przed`. Art. 32 dotyczy tylko
+    umów o pracę.
     i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
     `limit_kup_autorski` to pozostały roczny limit tego KUP z art. 22 ust. 9a. `pit2_platnikow`
     (1-3) wybiera dzielnik pomniejszenia z art. 31b. `bez_zaliczki` to wniosek z art. 31c.
@@ -536,7 +540,12 @@ def wylicz(
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
         # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także
         # w miesiącu przekroczenia progu i po nim.
-        w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed))
+        if art_41:
+            w_pierwszym_przedziale = max(ZERO, podstawa_pit)
+        else:
+            w_pierwszym_przedziale = max(
+                ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed)
+            )
         nadwyzka_ponad_prog = podstawa_pit - w_pierwszym_przedziale
         pomniejszenie = stawki.pomniejszenie_miesieczne(pit2_platnikow) if pit2 else ZERO
         zaliczka = max(

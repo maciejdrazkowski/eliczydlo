@@ -355,10 +355,20 @@ def suma_roku_wyplaty_osoby(
 
 
 def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
-    """Dochod PIT (podstawa zaliczki po KUP i składkach) osoby z POZYCJI LIST ZATWIERDZONYCH,
-    narastająco w roku wypłaty. Od niego zależy, która część zaliczki wchodzi w 32 %
-    (art. 32 ust. 2 ustawy o PIT). Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
-    return suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="podstawa_pit")
+    """Dochod PIT (podstawa zaliczki po KUP i składkach) osoby z POZYCJI LIST ZATWIERDZONYCH, narastająco
+    w roku wypłaty, tylko z umów o pracę. Od niego zależy, która część zaliczki wchodzi w 32 % (art. 32 ust. 2
+    ustawy o PIT). Zlecenie, dzieło i powołanie idą art. 41 ust. 1 po 12 % bez tego progu, więc do sumy nie wchodzą.
+    Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
+    wiersze = conn.execute(
+        "SELECT p.podstawa_pit "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
+        "AND u.rodzaj = 'umowa_o_prace' AND u.ubezpieczony_id = ?",
+        (str(rok), ubezpieczony_id),
+    ).fetchall()
+    # Suma w Pythonie z Decimal, jak w `suma_roku_wyplaty_osoby`: SUM() w SQLite gubi grosze.
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
 
 
 def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
