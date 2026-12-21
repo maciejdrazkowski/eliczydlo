@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Import wyciągu MT940 w oknie Bank (przycisk „Importuj wyciąg MT940…”): ta sama usługa co `bank import-mt940` i strona. Rachunek jest w nagłówku pliku, więc okno o niego nie pyta. Okno zdalne wysyła plik bajtami, a serwer zapisuje oryginał w `20_BIEZACE/bank/wyciagi/`, tak jak przy stronie.
+- Faktury VAT RR w oknie Faktury zakupu i na stronie: tabela faktur za rok z wydrukiem PDF zaznaczonej faktury (ta sama usługa co `rr lista` i `rr pdf`). Rolnik przy wystawieniu faktury RR wybierany jest z listy rolników, w oknie i na stronie. Nowe polecenie `rr rolnik lista` pokazuje numery rolników w wierszu poleceń.
+- Terminy VAT-26 pojazdów w panelu korekt VAT okna i na stronie VAT i JPK, tą samą usługą co `korekty-vat vat26`.
+- Straty CIT z lat ubiegłych w oknie CIT-8, z tabelą odczytu, tą samą usługą co `cit cit8 straty` i strona.
+- Odczyt zapisanego kursu euro małego podatnika i wpisanej podstawy zaliczek uproszczonych na ekranie Profile podatkowe w oknie i na stronie. Odczyt nie łączy się z siecią i nie zapisuje nic; brak wpisu jest podany jako brak, a nie jako zero.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
 - Procedura OSS w oknie i na stronie (art. 130a-130d ustawy o VAT): ekran „OSS” z progiem 10 000 euro i stanem sprzedaży, zgłoszeniem do OSS, kursem EBC, wydrukiem deklaracji VIU-DO za kwartał z kwotami w euro i odnotowaniem złożenia (strona `/oss`). Pozycja faktury w kreatorze okna i na stronie ma rodzaj sprzedaży (WSTO, TBE, poza OSS), stawkę państwa i źródło stawki, bez wartości domyślnych; brak stawki albo źródła przy sprzedaży po progu odmawia przed wysyłką do KSeF. Pozycja WSTO idzie w K_11 JPK_V7M (dostawa poza terytorium kraju).
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
