@@ -252,6 +252,26 @@ def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
     assert koszt == []
 
 
+def test_zaplata_z_rachunku_w_innej_walucie_niz_faktura_nie_podaje_kwoty(conn, cfg, tmp_path):
+    """Faktura w PLN, rachunek w EUR: zapłata i brutto są w dwóch walutach, więc proporcja 12300/24600
+    liczyłaby się z kwot różnych walut. Kursu płatności program nie zna, więc kwoty korekty nie podaje."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE iban = 'PL0'")
+    conn.commit()
+    faktura = _zakup(conn, tmp_path, numer="FZ-WAL", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert koszt[0].tytul.endswith("koszt do zmniejszenia")
+    assert "walucie rachunku (EUR)" in koszt[0].zdanie
+    assert "nie podaje kwoty" in koszt[0].zdanie
+    assert not _kwota_w_tekscie(koszt[0].tytul, "10000,00")
+    assert not _kwota_w_tekscie(koszt[0].zdanie, "10000,00")
+
+
 def test_koszt_bez_wpisu_w_kpir_daje_pozycje_bez_kwoty(conn, tmp_path):
     """Faktura nieksięgowana w KPiR: program nie zna kosztu, więc pozycja jest bez kwoty."""
     faktura = _zakup(conn, tmp_path, numer="FZ-8", data="2026-12-20")

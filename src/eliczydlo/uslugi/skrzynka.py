@@ -91,6 +91,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import obowiazek_mpp
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
@@ -2482,6 +2483,21 @@ def _koszt_zaksiegowany_z_faktury(conn: sqlite3.Connection, faktura_zakupu_id: i
     return sum((Decimal(kwota or "0") for wiersz in wiersze for kwota in wiersz), Decimal("0"))
 
 
+def _kwota_z_waluty(kwota: Decimal, waluta: str) -> str:
+    """Kwota w walucie faktury. Złotówki oznacza się „zł”, obce waluty kodem ISO."""
+    return f"{formatuj_kwote(kwota)} {'zł' if waluta == 'PLN' else waluta}"
+
+
+def _powod_braku_kwoty_waluty(waluta_rachunku: str | None, waluta_faktury: str) -> str | None:
+    """Proporcja zapłaty do brutto ma sens tylko, gdy płatność i brutto są w tej samej walucie. Kursu
+    płatności program nie zna, więc przy różnych walutach nie przelicza i nie podaje kwoty. `None` = waluty zgodne."""
+    if waluta_rachunku is None:
+        return "waluta rachunku nie jest znana w kartotece, więc nie wiadomo, w jakiej walucie jest zapłata"
+    if waluta_rachunku != waluta_faktury:
+        return f"zapłata jest w walucie rachunku ({waluta_rachunku}), a faktura w {waluta_faktury}"
+    return None
+
+
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
@@ -2492,7 +2508,8 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     pozycje: list[PozycjaSkrzynki] = []
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
-        "f.brutto, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja FROM wyciag_pozycja AS p "
+        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
+        "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
         "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
     ).fetchall()
@@ -2568,20 +2585,36 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     "Program tej korekty nie księguje sam."
                 )
             else:
-                czesc = koszt_zaksiegowany * min(zaplata, brutto) / brutto
-                tytul_koszt = (
-                    f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia o {formatuj_kwote(czesc)} zł"
+                powod_braku_kwoty = _powod_braku_kwoty_waluty(
+                    waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
                 )
-                opis_kwoty = (
-                    f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
-                    f"a zapłata poza MPP to {formatuj_kwote(min(zaplata, brutto))} zł z "
-                    f"{formatuj_kwote(brutto)} zł brutto, więc wyłączona część kosztu to "
-                    f"{formatuj_kwote(czesc)} zł."
-                )
-                naprawa_koszt = (
-                    f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(czesc)} zł w miesiącu {miesiac}. "
-                    "Program tej korekty nie księguje sam."
-                )
+                if powod_braku_kwoty is not None:
+                    tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
+                    opis_kwoty = (
+                        f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, ale "
+                        f"{powod_braku_kwoty}. Program nie przelicza płatności na walutę faktury, więc nie podaje "
+                        "kwoty korekty."
+                    )
+                    naprawa_koszt = (
+                        f"Zmniejsz koszt zaksięgowany z tej faktury o część zapłaconą poza MPP w miesiącu {miesiac}. "
+                        "Program tej korekty nie księguje sam."
+                    )
+                else:
+                    waluta = wiersz["waluta"]
+                    czesc = koszt_zaksiegowany * min(zaplata, brutto) / brutto
+                    tytul_koszt = (
+                        f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia o {formatuj_kwote(czesc)} zł"
+                    )
+                    opis_kwoty = (
+                        f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
+                        f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata, brutto), waluta)} z "
+                        f"{_kwota_z_waluty(brutto, waluta)} brutto, więc wyłączona część kosztu to "
+                        f"{formatuj_kwote(czesc)} zł."
+                    )
+                    naprawa_koszt = (
+                        f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(czesc)} zł w miesiącu {miesiac}. "
+                        "Program tej korekty nie księguje sam."
+                    )
             zdanie_koszt = (
                 f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów część kosztu "
                 "zaksięgowanego z tej faktury (art. 22p ust. 1 pkt 3 ustawy o PIT albo art. 15d ust. 1 pkt 3 "
