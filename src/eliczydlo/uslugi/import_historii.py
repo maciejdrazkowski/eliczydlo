@@ -136,6 +136,25 @@ def _wiersz_rejestru(id_wiersza: int, faktura: FakturaZImportu, sciezka_xml: Pat
     )
 
 
+def _klucz(nip: str | None, identyfikator: str | None, nazwa: str) -> str:
+    """Nabywca jako jeden napis: NIP, a bez NIP-u identyfikator i nazwa. Ten klucz rozstrzyga
+    duplikat numeru tak jak w bazie: UNIQUE (numer, nabywca_nip) i indeks
+    `ux_faktura_import_bez_nip` (migracja 0278), bo NULL w UNIQUE nie dedupuje."""
+    if nip is not None:
+        return nip
+    return f"{identyfikator}, {nazwa}"
+
+
+def _klucze_rejestru(conn: sqlite3.Connection) -> dict[str, set[str]]:
+    """Numer -> klucze nabywców już obecnych w `faktura_import`."""
+    klucze: dict[str, set[str]] = {}
+    for numer, nip, identyfikator, nazwa in conn.execute(
+        "SELECT numer, nabywca_nip, nabywca_identyfikator, nabywca_nazwa FROM faktura_import"
+    ).fetchall():
+        klucze.setdefault(str(numer), set()).add(_klucz(nip, identyfikator, str(nazwa)))
+    return klucze
+
+
 def _przygotuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, pliki: Sequence[tuple[str, bytes]]
 ) -> tuple[PodgladImportu, dict[str, FakturaZImportu]]:
@@ -152,10 +171,8 @@ def _przygotuj(
             "zatwierdzenie nie jest możliwe.",
             kod="import_historii.powtorzona_nazwa",
         )
-    w_bazie: dict[str, set[str | None]] = {}
-    for numer, nip in conn.execute("SELECT numer, nabywca_nip FROM faktura_import").fetchall():
-        w_bazie.setdefault(str(numer), set()).add(nip)
-    w_partii: dict[str, set[str | None]] = {}
+    w_bazie = _klucze_rejestru(conn)
+    w_partii: dict[str, set[str]] = {}
     sciezka_xsd = _sciezka_xsd(cfg)
     sparsowane: dict[str, FakturaZImportu] = {}
     wiersze: list[WierszPodgladu] = []
@@ -165,17 +182,30 @@ def _przygotuj(
         except NieprawidloweDaneError as blad:
             wiersze.append(WierszPodgladu(nazwa_pliku=nazwa, stan=STAN_ODMOWA, powod=str(blad)))
             continue
+        if faktura.sprzedawca_nip != cfg.firma_nip:
+            wiersze.append(
+                WierszPodgladu(
+                    nazwa_pliku=nazwa,
+                    stan=STAN_ODMOWA,
+                    powod=(
+                        f"sprzedawca z NIP {faktura.sprzedawca_nip} to nie ta firma "
+                        f"(NIP {cfg.firma_nip}): plik nie jest fakturą sprzedaży tej firmy."
+                    ),
+                )
+            )
+            continue
         sparsowane[nazwa] = faktura
+        klucz = _klucz(faktura.nabywca_nip, faktura.nabywca_identyfikator, faktura.nabywca_nazwa)
         znane = w_bazie.get(faktura.numer, set()) | w_partii.get(faktura.numer, set())
-        if faktura.nabywca_nip in znane:
+        if klucz in znane:
             stan, uwaga = STAN_DUPLIKAT, None
         else:
             stan = STAN_NOWA
             uwaga = None
-            inne = sorted(str(nip) for nip in znane if nip is not None)
+            inne = sorted(znane)
             if inne:
-                uwaga = f"numer już w rejestrze dla nabywcy z NIP {', '.join(inne)}"
-        w_partii.setdefault(faktura.numer, set()).add(faktura.nabywca_nip)
+                uwaga = f"numer już w rejestrze dla nabywcy {', '.join(inne)}"
+        w_partii.setdefault(faktura.numer, set()).add(klucz)
         wiersze.append(
             WierszPodgladu(
                 nazwa_pliku=nazwa,
@@ -225,20 +255,19 @@ def zatwierdz_faktury_fa3(
     # rejestrze, więc ślepe wstawienie drugiego wiersza (na które pozwala
     # UNIQUE (numer, nabywca_nip)) zaciążyłoby historię. Sprawdzenie idzie
     # po świeżym odczycie bazy i po partii, nie po uwagach podglądu.
-    w_rejestrze: dict[str, set[str | None]] = {}
-    for numer, nip in conn.execute("SELECT numer, nabywca_nip FROM faktura_import").fetchall():
-        w_rejestrze.setdefault(str(numer), set()).add(nip)
+    w_rejestrze = _klucze_rejestru(conn)
     konflikty: list[str] = []
-    w_partii: dict[str, set[str | None]] = {}
+    w_partii: dict[str, set[str]] = {}
     for wiersz in podglad.wiersze:
         if wiersz.stan != STAN_NOWA:
             continue
         faktura = sparsowane[wiersz.nazwa_pliku]
+        klucz = _klucz(faktura.nabywca_nip, faktura.nabywca_identyfikator, faktura.nabywca_nazwa)
         znane = w_rejestrze.get(faktura.numer, set()) | w_partii.get(faktura.numer, set())
-        inne = sorted(str(nip) for nip in znane if nip is not None and nip != faktura.nabywca_nip)
+        inne = sorted(k for k in znane if k != klucz)
         if inne:
-            konflikty.append(f"{faktura.numer}: rejestr ma ten numer dla NIP {', '.join(inne)}")
-        w_partii.setdefault(faktura.numer, set()).add(faktura.nabywca_nip)
+            konflikty.append(f"{faktura.numer}: rejestr ma ten numer dla nabywcy {', '.join(inne)}")
+        w_partii.setdefault(faktura.numer, set()).add(klucz)
     if konflikty:
         raise NieprawidloweDaneError(
             "Zatwierdzenie odmówione, numer już w rejestrze dla innego nabywcy "
@@ -259,16 +288,17 @@ def zatwierdz_faktury_fa3(
                 cur = conn.execute(
                     """
                     INSERT INTO faktura_import (
-                        numer, nabywca_nip, rok, data_wystawienia, data_sprzedazy,
-                        sprzedawca_nip, nabywca_nazwa, nabywca_adres,
+                        numer, nabywca_nip, nabywca_identyfikator, rok, data_wystawienia,
+                        data_sprzedazy, sprzedawca_nip, nabywca_nazwa, nabywca_adres,
                         netto, vat, brutto, waluta, termin_platnosci,
                         sciezka_xml, plik_sha256
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         faktura.numer,
                         faktura.nabywca_nip,
+                        faktura.nabywca_identyfikator,
                         faktura.data_wystawienia.year,
                         faktura.data_wystawienia.isoformat(),
                         None
