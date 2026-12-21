@@ -145,6 +145,24 @@ def _odrzuc_odliczenie_nieczynnego(odliczenie: str | None) -> None:
         )
 
 
+def _wymagaj_zapisu_nieczynnego(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
+    """Nieczynny nie odlicza VAT z importu, więc zapisane prawo ma być „brak”. Import zapisany, gdy podatnik
+    był czynny, ma wiersz rejestru z K_43 i prawo „pelne”. Program go nie usuwa ani nie wycofuje z JPK,
+    więc nie udaje, że prawo zmieniono: odmowa mówi, co z wierszem zrobić. Prawo „brak” już zapisane to
+    stan zgodny, nie ma czego zmieniać."""
+    zapisane = conn.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    if zapisane == "brak":
+        return
+    raise NieprawidloweDaneError(
+        f"Podatnik jest nieczynny w VAT na dzień obowiązku, a faktura ma zapisane prawo do odliczenia "
+        f"„{zapisane or 'nie wybrane'}”. Prawo nie zmienia się po cichu: wiersz rejestru VAT tej faktury "
+        "trzeba wycofać albo skorygować ręcznie, zanim prawo zostanie ustawione na „brak”.",
+        kod="rejestr_vat.import_uslug_odliczenie",
+    )
+
+
 def _prawo_importu(
     conn: sqlite3.Connection,
     odliczenie: str | None,
@@ -280,9 +298,10 @@ def ustaw_odliczenie(
         if wiersz is not None and wiersz[0] is not None:
             dzien = date.fromisoformat(wiersz[0])
             rok = dzien.year
-            # Status VAT na dzień obowiązku: nieczynny nie ma wiersza rejestru ani prawa do zmiany.
+            # Status VAT na dzień obowiązku: nieczynny nie odlicza, więc zapisane prawo musi być „brak”.
             if _nieczynny_na(conn, dzien):
                 _odrzuc_odliczenie_nieczynnego(odliczenie)
+                _wymagaj_zapisu_nieczynnego(conn, faktura_zakupu_id)
                 return
         elif okres_wiersza is not None:
             rok = int(okres_wiersza[0][:4])

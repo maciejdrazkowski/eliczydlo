@@ -89,3 +89,48 @@ def test_zmiana_prawa_po_zaksiegowaniu_wpisuje_korekte_kosztu(cfg, conn):
         (wynik.faktura_zakupu_id,),
     ).fetchone()
     assert prawo == ("brak",)
+
+
+def test_nieczynny_z_zapisanym_pelnym_odliczeniem_odmawia_bez_zmiany(cfg, conn):
+    """Import zapisany, gdy JDG była czynna (pełne odliczenie, wiersz rejestru z K_43 = 230 zł), a potem profil
+    pokazuje zwolnienie. Zmiana na „brak” nie może udać się po cichu: prawo i wiersz zostają jak były."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie="pelne")
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'zwolniony'")
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="nieczynny") as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+        )
+
+    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone() == ("pelne",)
+    prawo, k_43 = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (wynik.faktura_zakupu_id,),
+    ).fetchone()
+    assert (prawo, Decimal(k_43)) == ("pelne", Decimal("230.00"))
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+
+
+def test_nieczynny_z_zapisanym_brakiem_jest_zgodny_a_pelne_odmawia(cfg, conn):
+    """Nieczynny już z prawem „brak” (zapis w tej gałęzi): ponowne „brak” nie zmienia nic, a „pelne” to odmowa."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie="brak")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT SUM(CAST(kol16_razem_wydatki AS REAL)) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+    ).fetchone()[0] == 1230.0
+    with pytest.raises(NieprawidloweDaneError, match="nie odlicza") as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        )
+    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
