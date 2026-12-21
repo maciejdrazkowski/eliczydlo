@@ -433,6 +433,48 @@ def test_rezydencja_wpisana_po_policzeniu_pozycji_blokuje_zatwierdzenie(spolka):
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] != "zatwierdzona"
 
 
+def test_rezydencja_zmieniona_na_pl_po_policzeniu_ryczaltu_blokuje_zatwierdzenie(spolka):
+    """Pozycja policzona ryczałtem 20 % (600 zł), a potem rezydencja zmieniona na PL. Kwota z listy nadal jest
+    ryczałtem, więc sprawdza ją tylko zapisana podstawa: zatwierdzenie odmawia i pokazuje obie podstawy."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista", nip=NIP_TESTOWY_SPOLKA),
+        miesiac_tekst="2026-06",
+        data_wyplaty_tekst="2026-06-10",
+        numer_tekst="6/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja", nip=NIP_TESTOWY_SPOLKA),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst="3000.00",
+    )
+    zapisana = conn.execute(
+        "SELECT zaliczka, podstawa_zaliczki FROM pozycja_listy_plac WHERE umowa_placowa_id = ?", (umowa_id,)
+    ).fetchone()
+    assert (Decimal(str(zapisana[0])), zapisana[1]) == (Decimal("600"), "ryczalt_20")
+
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=osoba)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zatwierdzenie", nip=NIP_TESTOWY_SPOLKA),
+            lista_id=lista_id,
+            dzisiaj=date(2026, 6, 10),
+        )
+    assert blad.value.kod == "place.ryczalt_nierezydenta"
+    assert "ryczałtu 20 %" in str(blad.value) and "skali zaliczki jak dla rezydenta" in str(blad.value)
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] != "zatwierdzona"
+
+
 def test_zlecenie_nierezydenta_nie_idzie_do_pit11_ani_pit8ar(spolka):
     """Podatek nierezydenta z listy to ryczałt wykazywany w IFT. PIT-11 i PIT-8AR go nie zawierają;
     po wpisaniu rezydencji PL ta sama pozycja wraca do PIT-11."""

@@ -1850,9 +1850,7 @@ def _licz_pozycje(
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie albo dzieło nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
     # rezydenta. Ten sam wpis rezydencji czyta zestawienie IFT, więc lista i IFT nie rozjadą się.
-    nierezydent = umowa.rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and (
-        uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id)
-    )
+    nierezydent = _ryczalt_nierezydenta(conn, umowa)
     ryczalt = not nierezydent and obliczenia.czy_ryczalt_zlecenia(umowa.rodzaj, przychod, stawki.ryczalt_zlecenia_prog)
     if (ryczalt or nierezydent) and zasilek_platnika:
         raise NieprawidloweDaneError(
@@ -2190,6 +2188,7 @@ def dodaj_pozycje_listy_plac(
         ppk_przychod=ppk_przychod,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
+    podstawa = _podstawa_zaliczki(conn, umowa)
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -2200,6 +2199,7 @@ def dodaj_pozycje_listy_plac(
                 data_rachunku=data_rachunku,
                 godziny=godziny,
                 dni_przepracowane=dni_przepracowane,
+                podstawa_zaliczki=podstawa,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -2215,6 +2215,7 @@ def dodaj_pozycje_listy_plac(
                 "lista_plac_id": lista_id,
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
+                "podstawa_zaliczki": podstawa,
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
                 "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
                 "godziny": None if godziny is None else str(godziny),
@@ -3525,22 +3526,50 @@ def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
     return umowa.rodzaj == "umowa_o_dzielo"
 
 
+_OPIS_PODSTAWY_ZALICZKI = {
+    "rezydent": "skali zaliczki jak dla rezydenta",
+    "ryczalt_20": "ryczałtu 20 % nierezydenta (art. 29 ust. 1 pkt 1 PIT)",
+}
+
+
+def _ryczalt_nierezydenta(conn: sqlite3.Connection, umowa: UmowaPlacowa) -> bool:
+    """Zlecenie albo dzieło osoby z rezydencją innego kraju niż PL idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1
+    PIT), a nie zaliczką jak dla rezydenta. Ten jeden predykat czyta lista, zapis podstawy i zatwierdzenie."""
+    return umowa.rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and (
+        uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id)
+    )
+
+
+def _podstawa_zaliczki(conn: sqlite3.Connection, umowa: UmowaPlacowa) -> str:
+    """Podstawa, na jakiej pozycja liczy zaliczkę. Zapisuje ją pozycja w chwili policzenia."""
+    return "ryczalt_20" if _ryczalt_nierezydenta(conn, umowa) else "rezydent"
+
+
 def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
 ) -> None:
-    """Zaliczka pozycji liczy się w dniu dodania, a rezydencję można wpisać później. Pozycja zlecenia
-    albo dzieła nierezydenta musi mieć ryczałt 20 % od podstawy; inna zaliczka to stara rezydencja, więc odmowa."""
+    """Zaliczka pozycji liczy się w dniu dodania na podstawie, którą pozycja zapisuje. Gdy rezydencja osoby
+    zmieniła się potem (PL na nierezydenta albo odwrotnie), zaliczka z dawnej podstawy nie pasuje do wpisu: odmowa.
+    Zlecenie albo dzieło nierezydenta ma też ryczałt 20 % od podstawy."""
     stawki = obliczenia.Stawki.z_rejestru(kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0])
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None or umowa.rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
             continue
-        if not uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id):
-            continue
-        if pozycja.zaliczka != obliczenia.zaliczka_ryczaltu_nierezydenta(pozycja.podstawa_pit, stawki):
+        biezaca = _podstawa_zaliczki(conn, umowa)
+        if pozycja.podstawa_zaliczki != biezaca:
+            policzona = _OPIS_PODSTAWY_ZALICZKI.get(pozycja.podstawa_zaliczki or "", "brak zapisanej podstawy")
             raise NieprawidloweDaneError(
-                f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) policzyła zaliczkę zanim wpisano rezydencję "
-                "nierezydenta, a ryczałt 20 % z art. 29 jest inny. Usuń pozycję i dodaj ją ponownie.",
+                f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) policzona na podstawie: {policzona}, a rezydencja "
+                f"osoby daje teraz: {_OPIS_PODSTAWY_ZALICZKI[biezaca]}. Usuń pozycję i dodaj ją ponownie.",
+                kod="place.ryczalt_nierezydenta",
+            )
+        if biezaca == "ryczalt_20" and pozycja.zaliczka != obliczenia.zaliczka_ryczaltu_nierezydenta(
+            pozycja.podstawa_pit, stawki
+        ):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zaliczkę inną niż ryczałt 20 % od "
+                "podstawy. Usuń pozycję i dodaj ją ponownie.",
                 kod="place.ryczalt_nierezydenta",
             )
 

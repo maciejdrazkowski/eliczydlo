@@ -44,3 +44,10 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
+
+-- Podstawa zaliczki pozycji listy płac: 'rezydent' (skala jak dla rezydenta) albo 'ryczalt_20' (zlecenie
+-- i dzieło nierezydenta, art. 29 ust. 1 pkt 1 PIT). Zapisuje ją pozycja w chwili policzenia, a zatwierdzenie
+-- odmawia, gdy bieżąca rezydencja osoby daje inną podstawę. Pozycja bez podstawy (NULL) to stara pozycja:
+-- nie ma z czego ocenić zaliczki, więc zatwierdzenie jej nie przepuszcza.
+ALTER TABLE pozycja_listy_plac ADD COLUMN podstawa_zaliczki TEXT
+    CHECK (podstawa_zaliczki IS NULL OR podstawa_zaliczki IN ('rezydent', 'ryczalt_20'));
