@@ -130,7 +130,7 @@ def zarejestruj_ioss(
     data_zgloszenia: date,
     posrednik_numer_im: str | None,
 ) -> None:
-    """Zgłoszenie IOSS (art. 138e ustawy o VAT): numer IM i dzień zgłoszenia, pośrednik opcjonalnie.
+    """Zgłoszenie IOSS (art. 138e ustawy o VAT): numer IM i dzień zgłoszenia. Pośrednik odmawia przed zapisem.
     Jedno zgłoszenie na podmiot: drugie to odmowa, zmiana numeru nie wchodzi w tej wersji."""
     numer = numer_im.strip().upper()
     if not czy_numer_im(numer):
@@ -139,6 +139,15 @@ def zarejestruj_ioss(
             kod="ioss.numer_im",
         )
     posrednik = (posrednik_numer_im or "").strip().upper() or None
+    if posrednik is not None:
+        # Przy pośredniku deklarację IOSS składa pośrednik (art. 138g ust. 1 ustawy o VAT). Program nie
+        # prowadzi pośrednika (art. 138c-138d), więc zgłoszenie z pośrednikiem zapisywałoby deklarację
+        # dla podatnika, który jej nie składa. Odmowa przed zapisem.
+        raise OssError(
+            "Zgłoszenie IOSS z pośrednikiem nie jest obsługiwane: deklarację VIOSS-DO składa pośrednik "
+            "(art. 138g ust. 1 ustawy o VAT), a program go nie prowadzi. Rozlicz tę sprzedaż poza programem.",
+            kod="ioss.posrednik",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         if sprzedaz.zgloszenie_ioss(conn) is not None:
             raise OssError(

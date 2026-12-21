@@ -162,7 +162,7 @@ class EkranOss(QWidget):
         self._dzien_zgloszenia_ioss = QLineEdit()
         self._dzien_zgloszenia_ioss.setPlaceholderText("RRRR-MM-DD")
         self._posrednik_ioss = QLineEdit()
-        self._posrednik_ioss.setPlaceholderText("numer pośrednika (nieobowiązkowy)")
+        self._posrednik_ioss.setPlaceholderText("pośrednik: nieobsługiwany, zostaw puste")
         self._przycisk_ioss_zgloszenie = QPushButton("Zgłoś IOSS")
         self._przycisk_ioss_zgloszenie.clicked.connect(self.zarejestruj_ioss)
         pasek_ioss_zgloszenie = QHBoxLayout()

@@ -170,6 +170,22 @@ def test_zgloszenie_jedno_na_podmiot_numer_zapisany_wielkimi_literami(cfg_i_baza
     assert blad.value.kod == "ioss.numer_im"
 
 
+def test_zgloszenie_z_posrednikiem_odmowa_bez_zapisu(cfg_i_baza):
+    # Art. 138g ust. 1: deklarację składa pośrednik, a program go nie prowadzi. Zgłoszenie nie może
+    # zapisać deklaracji dla podatnika, więc odmowa przed zapisem i bez wiersza w rejestracji.
+    cfg, conn = cfg_i_baza
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zarejestruj_ioss(
+            conn,
+            kontekst=_kontekst(),
+            numer_im="IM123456789K",
+            data_zgloszenia=date(2026, 12, 1),
+            posrednik_numer_im="IM987654321K",
+        )
+    assert blad.value.kod == "ioss.posrednik"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+
+
 def test_rodzaj_ioss_przechodzi_w_bazie_a_obcy_rodzaj_odrzuca_baza(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _ioss_eur(conn, 1, data="2027-03-10", netto="120.00")

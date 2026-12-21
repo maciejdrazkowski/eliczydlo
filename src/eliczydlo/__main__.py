@@ -17986,7 +17986,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_ioss_zgloszenie_parser.add_argument("--numer-im", required=True, metavar="IMxxxyyyyyyz")
     oss_ioss_zgloszenie_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD")
     oss_ioss_zgloszenie_parser.add_argument(
-        "--posrednik", default=None, metavar="NUMER", help="numer identyfikacyjny pośrednika, jeśli jest (art. 138b ust. 1 pkt 2)"
+        "--posrednik", default=None, metavar="NUMER", help="pośrednik nieobsługiwany: podanie numeru odmawia (art. 138g ust. 1 ustawy o VAT)"
     )
     oss_ioss_deklaracja_parser = oss_sub.add_parser(
         "ioss-deklaracja", help="kwoty IOSS za miesiąc do przepisania do VIOSS-DO (art. 138g)"
