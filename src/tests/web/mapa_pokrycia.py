@@ -402,6 +402,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
     # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
     "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
+    "zapisz_status_roku_estonski": Wpis("estonski", "5e"),
     "zloz_zawiadomienie_estonski": Wpis("estonski", "5e"),
     "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
     "zaplac_podstawe_estonski": Wpis("estonski", "5e"),

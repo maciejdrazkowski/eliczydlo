@@ -144,6 +144,36 @@ def test_zawiadomienie_po_terminie_odmawia_bez_wiersza(klient, csrf_sesji, ustaw
 
 
 @SPOLKA
+@pokrywa_mutacje("zapisz_status_roku_estonski")
+def test_status_roku_z_formularza_zapisuje_stawke_i_przepuszcza_pozycje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/status",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "st", "rok": "2027", "stawka": "pozostaly"},
+    )
+
+    assert "Status stawki za 2027 rok zapisany" in odp.text
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM estonski_status_roku WHERE rok = 2027 AND status_stawki = 'pozostaly'"
+    ) == 1
+    # 500 zł przy stawce 20 % (art. 28o ust. 1 pkt 2) to 100 zł ryczałtu.
+    odp_pozycji = klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz", "rodzaj": "ukryte_zyski",
+            "data": "2027-03-15", "kwota": "500", "rok_zysku": "", "opis": "Wypłata po potwierdzeniu",
+        },
+    )
+    assert "Pozycja nr 1: ryczałt 100,00 zł" in odp_pozycji.text
+    assert liczba(baza_ksiegowa, "SELECT ryczalt_grosze FROM estonski_podstawa WHERE id = 1") == 10000
+
+
+@SPOLKA
 @pokrywa_mutacje("dodaj_podstawe_estonski")
 def test_pozycja_podstawy_liczy_ryczalt_i_zostaje_w_bazie(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna

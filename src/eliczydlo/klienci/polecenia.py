@@ -6015,6 +6015,22 @@ def oswiadczenia_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_
     return uslugi_estonski.oswiadczenia(conn, okres_od=okres_od)
 
 
+def zapisz_status_roku_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    status_stawki: str,
+) -> uslugi_estonski.StatusRoku:
+    """Potwierdzenie stawki ryczałtu za rok („estonski status”): ta sama usługa co CLI i co formularz na
+    oknie i stronie. Data rozpoczęcia idzie z konfiguracji, żeby „rozpoczynający” sprawdzał się tu, a nie w kliencie."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.zapisz_status_roku(
+        conn, kontekst=kontekst, rok=rok, status_stawki=status_stawki, data_rozpoczecia=cfg.data_rozpoczecia
+    )
+
+
 def zloz_zawiadomienie_estonski(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

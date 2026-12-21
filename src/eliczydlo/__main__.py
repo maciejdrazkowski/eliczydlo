@@ -10904,6 +10904,7 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
     tę samą usługę co okno i strona. Grupa za bramą CIT: podmiot płacący PIT nie wchodzi."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import cit as uslugi_cit
     from eliczydlo.uslugi import estonski as uslugi_estonski
 
@@ -10941,12 +10942,12 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
             )
             return 0
         if args.estonski_polecenie == "status":
-            potwierdzony = uslugi_estonski.zapisz_status_roku(
+            potwierdzony = polecenia.zapisz_status_roku_estonski(
+                cfg,
                 conn,
                 kontekst=_kontekst(cfg, f"estonski: status stawki za {args.rok}"),
                 rok=args.rok,
                 status_stawki=args.stawka,
-                data_rozpoczecia=cfg.data_rozpoczecia,
             )
             print(f"Status stawki za {potwierdzony.rok} rok zapisany: „{potwierdzony.status_stawki}”.")
             return 0
