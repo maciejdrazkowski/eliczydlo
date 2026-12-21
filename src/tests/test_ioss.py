@@ -123,13 +123,17 @@ def test_numer_im_ma_dwanascie_znakow_wielkie_litery():
     assert not oss_model.czy_numer_im("XX123456789K")
 
 
-def test_termin_ioss_koniec_nastepnego_miesiaca_z_przesunieciem():
-    # Marzec 2027: koniec kwietnia 2027 to piątek, bez przesunięcia (art. 138g ust. 2).
+def test_termin_ioss_koniec_nastepnego_miesiaca_bez_przesuniecia():
+    # Marzec 2027: koniec kwietnia 2027 to piątek (art. 138g ust. 2).
     assert terminarz_model.termin_ioss(2027, 3).data == date(2027, 4, 30)
-    # Grudzień 2026: 31.01.2027 to niedziela, więc art. 138g ust. 3 daje poniedziałek 1.02.2027.
+    # Grudzień 2026: 31.01.2027 to niedziela. Art. 138g ust. 3 mówi, że termin upływa również
+    # wtedy, więc data nie przesuwa się na poniedziałek 1.02.2027.
     termin = terminarz_model.termin_ioss(2026, 12)
     assert termin.data_ustawowa == date(2027, 1, 31)
-    assert termin.data == date(2027, 2, 1)
+    assert termin.data == date(2027, 1, 31)
+    # Styczeń 2027: 28.02.2027 to niedziela, więc termin to 28.02, a nie 1.03 (poniedziałek).
+    termin = terminarz_model.termin_ioss(2027, 1)
+    assert termin.data == date(2027, 2, 28)
     assert oss_model.koniec_miesiaca(2028, 2) == date(2028, 2, 29)
 
 
