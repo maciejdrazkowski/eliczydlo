@@ -488,6 +488,37 @@ def termin_platnosci_zakupu_z_xml(
     )
 
 
+def nr_ksef_korygowanej_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+    """Numer KSeF faktury, którą koryguje korekta zakupu (`DaneFaKorygowanej/NrKSeFFaKorygowanej`
+    w XML FA(3)). `None`, gdy dokument nie wskazuje faktury korygowanej. Brak wiersza, pustej ścieżki,
+    pliku albo poprawnego XML to `ValueError` z powodem: bez dokumentu program nie wie, którą fakturę
+    koryguje, i jej nie zgaduje."""
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if not wiersz[0]:
+        raise ValueError(
+            f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML (sciezka_xml jest pusta)."
+        )
+    sciezka = Path(wiersz[0])
+    if not sciezka.is_file():
+        raise ValueError(f"Plik XML faktury zakupu #{faktura_zakupu_id} ({sciezka}) nie istnieje.")
+    try:
+        root = etree.fromstring(sciezka.read_bytes())
+    except etree.XMLSyntaxError as blad:
+        raise ValueError(
+            f"Plik XML faktury zakupu #{faktura_zakupu_id} ({sciezka}) nie jest poprawnym XML: {blad}"
+        ) from blad
+    fa = root.find("f:Fa", _NS)
+    if fa is None:
+        raise ValueError(
+            f"Plik XML faktury zakupu #{faktura_zakupu_id} ({sciezka}) nie ma elementu Fa."
+        )
+    return _tekst_opcjonalny(fa, "f:DaneFaKorygowanej/f:NrKSeFFaKorygowanej")
+
+
 def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
     """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3)."""
     if not sciezka.is_file():
