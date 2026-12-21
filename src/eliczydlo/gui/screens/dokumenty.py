@@ -977,11 +977,12 @@ class EkranDokumenty(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wartosci = dialog.wartosci()
-        plik: Path | PlikZLaptopa | None = dialog.plik()
+        plik = dialog.plik()
         # Zdalnie skan idzie bajtami (`PlikZLaptopa`, wątek zamienia go na `dodaj_umowe_z_bajtow`).
         # Wątek lokalny dostaje zwykłą ścieżkę. Brak skanu to `None`, bez żadnego pliku.
+        plik_do_wyslania: Path | PlikZLaptopa | None = plik
         if plik is not None and self._watek.tryb_zdalny:
-            plik = PlikZLaptopa(plik)
+            plik_do_wyslania = PlikZLaptopa(plik)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -995,7 +996,7 @@ class EkranDokumenty(QWidget):
             kontrahent=wartosci["kontrahent"] or None,
             numer=wartosci["numer"] or None,
             uwagi=wartosci["uwagi"] or None,
-            plik=plik,
+            plik=plik_do_wyslania,
         )
 
     def _zamknij_umowe(self) -> None:
