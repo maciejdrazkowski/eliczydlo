@@ -9553,6 +9553,7 @@ def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.core import kontekst as core_kontekst
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
     try:
@@ -9566,7 +9567,7 @@ def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
 
     try:
         nip = inicjacja.normalizuj_nip(args.nip)
-        wynik = inicjacja.zaloz_podmiot(
+        wynik = klienci_polecenia.zaloz_podmiot(
             Path(args.katalog),
             kontekst=core_kontekst.Kontekst.nowy(
                 entity_id=nip, source="cli", reason="podmiot zaloz"
