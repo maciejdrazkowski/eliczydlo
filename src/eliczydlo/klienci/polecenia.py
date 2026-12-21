@@ -3970,9 +3970,14 @@ def generuj_jpk_v7k(
     okres: str,
     *,
     kontekst: Kontekst,
+    zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> WynikGeneracjiV7K:
-    return uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst, uzasadnienie=uzasadnienie)
+    """JPK_V7K za `okres`. `zwrot_termin` jak przy JPK_V7M, ale dotyczy deklaracji kwartalnej,
+    więc działa tylko dla miesiąca będącego ostatnim miesiącem kwartału (inaczej odmowa)."""
+    return uslugi_jpk.generuj_v7k(
+        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+    )
 
 
 def generuj_jpk_pkpir(

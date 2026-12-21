@@ -4485,6 +4485,7 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             conn,
             args.okres,
             kontekst=_kontekst(cfg, "jpk v7k generuj"),
+            zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
         )
     except KonfiguracjaError as e:
@@ -17067,6 +17068,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     jpk_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7k_parser.add_argument(
+        "--zwrot",
+        choices=["rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
+        default=None,
+        help=(
+            "zwrot nadwyżki z P_53 zamiast przeniesienia (P_62), tylko dla miesiąca będącego ostatnim "
+            "miesiącem kwartału: rozliczeniowy-25 (P_56), vat-25 (P_55), rozliczeniowy-180 (P_58)"
+        ),
+    )
     jpk_v7k_parser.add_argument(
         "--uzasadnienie",
         default=None,

@@ -717,10 +717,14 @@ def generuj_v7k(
     request: Request,
     token_operacji: str = Form(""),
     okres: str = Form(""),
+    zwrot_termin: str = Form(""),
     uzasadnienie: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
+    zwrot = zwrot_termin.strip() or None
+    if zwrot is not None and zwrot not in _KODY_ZWROTU:
+        raise HTTPException(status_code=400, detail="Wybierz zwrot nadwyżki z listy.")
     with otworz(request, EKRAN) as kon:
         return _wynik_albo_blad(
             request,
@@ -732,6 +736,7 @@ def generuj_v7k(
                 kon.conn,
                 napis,
                 kontekst=kon.kontekst(f"strona: JPK_V7K za {napis}"),
+                zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
             lambda wynik: wynik.dane.kwartal_dane.odmowy_pozycji,

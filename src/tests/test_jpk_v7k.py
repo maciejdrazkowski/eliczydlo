@@ -203,6 +203,38 @@ def test_ostatni_miesiac_kwartalu_niesie_deklaracje_kwartalu(conn, cfg, walidato
     assert Decimal(wiersz["p_51_do_zaplaty"]) == Decimal("2300")
 
 
+def test_zwrot_nadwyzki_w_kwartalniku_idzie_do_p_54_i_p_56(conn, cfg, walidator):
+    """Kwartał 4: VAT należny 230,00 (sprzedaż 1000,00 netto przy 23 %), naliczony 1150,00 (zakup 5000,00
+    netto, pełne odliczenie). Nadwyżka 920,00 (1150 - 230) zwracana na rachunek rozliczeniowy w 25 dni:
+    P_53 = 920, P_54 = 920, P_56 = 1 i bez P_62. Wybrany zwrot ma dotrzeć do pliku, a nie zostać w P_62."""
+    f1 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f1)
+    fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10")
+    rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
+
+    wynik = v7k.generuj(
+        conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, zwrot_termin="rozliczeniowy-25"
+    )
+
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    root = etree.fromstring(wynik.xml_bytes)
+    pozycje = _dziecko(_dziecko(root, "Deklaracja"), "PozycjeSzczegolowe")
+    assert pozycje.findtext(f"{_NS}P_53") == "920"
+    assert pozycje.findtext(f"{_NS}P_54") == "920"
+    assert pozycje.findtext(f"{_NS}P_56") == "1"
+    assert pozycje.findtext(f"{_NS}P_62") is None
+
+
+def test_zwrot_dla_miesiaca_przed_ostatnim_kwartalu_to_odmowa(conn, cfg):
+    """Plik za październik nie niesie deklaracji kwartalnej, więc zwrot wybrany dla niego zostaje odrzucony,
+    a nie zapisany bez wpływu na P_54 i P_56."""
+    with pytest.raises(VatJpkError, match="ostatnim miesiącem kwartału"):
+        v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE, zwrot_termin="rozliczeniowy-25")
+    assert _wiersz(conn, "2026-10") is None
+
+
 def test_kwoty_kwartalu_nie_sa_suma_zaokraglonych_miesiecy(conn, cfg, walidator):
     """Zaokrąglenie kwot deklaracji dzieje się RAZ na kwartale, nie per
     miesiąc (ten sam wzór co V7M): październik 1000.50 netto@23 (VAT
