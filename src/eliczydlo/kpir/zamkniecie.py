@@ -39,6 +39,7 @@ def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
     Wołanie tej funkcji wprost omija bramkę — i tylko dlatego jest
     dozwolone w `uslugi/`, że tam bramka stoi linijkę wyżej, w tej samej
     transakcji."""
+    kpir_model.wymagaj_format_miesiaca(okres)
     # Sprawdzenie „czy już zamknięty" i odczyt wpisów do sumy kontrolnej
     # muszą być w tej samej transakcji co zapis zamknięcia: poza nią
     # równoległy pisarz mógłby dopisać wpis do miesiąca po policzeniu sumy,
