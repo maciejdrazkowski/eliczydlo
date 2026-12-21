@@ -73,6 +73,26 @@ def _zloz(conn, rodzaj: str, okres: str) -> None:
 # --- PIT-36L -----------------------------------------------------------------
 
 
+def test_cli_jpk_v7k_zwrot_wypisuje_p_54(tmp_path, capsys):
+    """`jpk v7k --zwrot` wypisuje P_54 obok P_53 i P_62: kwota z P_53 idzie do zwrotu, a nie do przeniesienia.
+    Kwoty: zakup 5000,00 netto i VAT 1150,00 (pełne odliczenie), bez sprzedaży, więc P_53 = P_54 = 1150."""
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10")
+    rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
+    conn.close()
+
+    kod = main(
+        ["--config", str(plik), "jpk", "v7k", "--okres", "2026-12", "--zwrot", "rozliczeniowy-25"]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "P_54 (zwrot na rachunek): 1150" in wyjscie
+    assert "P_62 (do przeniesienia): 0" in wyjscie
+
+
 def test_cli_pit36l_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys, monkeypatch):
     plik, cfg = _konfiguracja(tmp_path)
     conn = _baza(cfg)
