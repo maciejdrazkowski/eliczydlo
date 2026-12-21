@@ -84,6 +84,7 @@ def _baza(
         uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
             conn, imie="Jan", nazwisko="Testowy", pesel=pesel, rola="wlasciciel"
         )
+        mzp = kod_tytulu.replace(" ", "")[:4] in podatki_ubezpieczenie.KODY_MZP
         podatki_ubezpieczenie.zapisz_okres(
             conn,
             ubezpieczony_id=uid,
@@ -92,8 +93,15 @@ def _baza(
             obowiazuje_do=None,
             podstawa_zdrowotnej="dochod",
             zakres_skladek=zakres,
-            podstawa_deklarowana=podstawa_deklarowana,
+            podstawa_deklarowana=None if mzp else podstawa_deklarowana,
         )
+        if mzp and podstawa_deklarowana is not None:
+            # Podstawa Małego ZUS Plus idzie na rok (migracja 0251). Testy liczą DRA za 2027,
+            # więc wpis jest na rok okresu i na 2027.
+            for rok in sorted({od.year, 2027}):
+                podatki_ubezpieczenie.zapisz_podstawe_mzp(
+                    conn, ubezpieczony_id=uid, rok=rok, kwota=Decimal(podstawa_deklarowana)
+                )
         if podstawa_er_z_etatu is not None:
             podatki_ubezpieczenie.zapisz_podstawe_etatu(
                 conn,

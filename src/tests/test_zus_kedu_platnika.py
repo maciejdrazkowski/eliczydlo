@@ -1799,8 +1799,13 @@ def _wlasciciel_mzp(conn: sqlite3.Connection) -> None:
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=ZAKRES_MZP,
-        podstawa_deklarowana=PODSTAWA_MZP_RCA,
+        podstawa_deklarowana=None,
     )
+    # Podstawa Małego ZUS Plus idzie na rok (migracja 0251). Testy liczą składki za 2026 i 2027.
+    for rok in (2026, 2027):
+        podatki_ubezpieczenie.zapisz_podstawe_mzp(
+            conn, ubezpieczony_id=uid, rok=rok, kwota=Decimal(PODSTAWA_MZP_RCA)
+        )
     okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
     podatki_ubezpieczenie.zapisz_ulge(
         conn,

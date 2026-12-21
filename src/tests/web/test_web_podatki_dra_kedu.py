@@ -83,9 +83,11 @@ def _platnik_mzp(conn) -> None:
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
     )
-    podatki_ubezpieczenie.zapisz_podstawe_mzp(
-        conn, ubezpieczony_id=uid, rok=2026, kwota=Decimal("2465.76")
-    )
+    # Podstawa Małego ZUS Plus jest na rok: DRA za styczeń 2027 czyta podstawę z 2027.
+    for rok in (2026, 2027):
+        podatki_ubezpieczenie.zapisz_podstawe_mzp(
+            conn, ubezpieczony_id=uid, rok=rok, kwota=Decimal("2465.76")
+        )
     podatki_ubezpieczenie.zapisz_ulge(
         conn,
         okres_ubezpieczenia_id=okres_id,
