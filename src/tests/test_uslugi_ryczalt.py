@@ -822,6 +822,7 @@ def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
         przychod_wg_stawki={Decimal("12"): Decimal("10000")},
         przychod_pkt_4=Decimal("0"),
         zaliczki_miesieczne=(Decimal("1170.10"),) + (Decimal("0"),) * 11,
+        wplacone_zaliczki_miesieczne=(Decimal("0"),) * 12,
     )
     tekst = uslugi_ryczalt.tekst_pit28(wynik)
     assert "suma 12 miesięcy: 1170,10 zł" in tekst
@@ -932,16 +933,17 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
 
 
 def test_poz_236_to_wplaty_ryczaltu_a_nie_wyliczone_zaliczki(baza):
-    # Przychód 100 000 zł na 12 %, bez odliczeń: bez wpłat P_232 = 12 000, P_236 = 0, P_237 = 12 000 zł.
-    # Po wpłacie 10 000 zł za marzec P_236 = 10 000 zł, P_237 = 2 000 zł (C072#2, C203#1, C204#1).
+    # Przychód 100 000 zł na 12 %, składki społeczne z kartoteki 12 × 1 788,29 zł = 21 459,48 zł odejmowane od
+    # przychodu: podstawa 78 540,52 zł, P_232 = 9 425 zł. Bez wpłat P_236 = 0, P_237 = 9 425 zł.
+    # Po wpłacie 10 000 zł za marzec P_236 = 10 000 zł, nadpłata 575 zł (C072#2, C203#1, C204#1).
     _cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026)
     _dodaj(conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
     obl = _obliczenie_xml(uslugi_ryczalt.pit28_roczny(conn, rok=2026))
     assert (obl.poz["P_232"], obl.poz["P_236"], obl.poz["P_237"]) == (
-        Decimal("12000"),
+        Decimal("9425"),
         Decimal("0"),
-        Decimal("12000"),
+        Decimal("9425"),
     )
     wplaty.zapisz(
         conn,
@@ -951,7 +953,9 @@ def test_poz_236_to_wplaty_ryczaltu_a_nie_wyliczone_zaliczki(baza):
         kwota=Decimal("10000"),
     )
     obl = _obliczenie_xml(uslugi_ryczalt.pit28_roczny(conn, rok=2026))
-    assert (obl.poz["P_236"], obl.poz["P_237"]) == (Decimal("10000"), Decimal("2000"))
+    assert obl.poz["P_236"] == Decimal("10000")
+    assert obl.nadplata == Decimal("575")
+    assert "P_237" not in obl.poz
 
 
 def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
