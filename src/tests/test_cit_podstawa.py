@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -400,6 +400,58 @@ def test_zaliczki_roku_obrotowego_nie_licza_wplat_poprzedniego_roku(spolka_rok_o
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     assert ewidencja.zaliczki_zaplacone == Decimal("4000")
     assert ewidencja.do_zaplaty == Decimal("5000")
+
+
+@pytest.fixture
+def spolka_likwidacja(tmp_path: Path):
+    """Okres do 29.09.2027 i okres od 30.09.2027: granica wypada w połowie września."""
+    cfg, conn, ids = _zaloz(
+        tmp_path,
+        start=_START_2027,
+        okresy=(
+            ("przed likwidacją", _START_2027, date(2027, 9, 29)),
+            ("likwidacja", date(2027, 9, 30), _KONIEC_2027),
+        ),
+    )
+    yield cfg, conn, ids
+    conn.close()
+
+
+def test_wplata_za_miesiac_granicy_okresow_odmawia_zamiast_liczyc_dwa_razy(
+    spolka_likwidacja,
+) -> None:
+    """Zaliczka 10 000 zł za wrzesień 2027 leży w miesiącu, który dzieli okres do 29.09
+    i okres od 30.09. Wpłata ma tylko miesiąc, więc program nie wie, który okres ją
+    rozlicza, i odmawia zamiast liczyć ją w obu. Bez wpłaty za wrzesień zaliczki działają."""
+    cfg, conn, ids = spolka_likwidacja
+    przed, likwidacja = ids["przed likwidacją"], ids["likwidacja"]
+    _sprzedaz(conn, date(2027, 2, 10), Decimal("100000"))
+    assert (
+        uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja, miesiac="2027-10").zaplacono
+        == Decimal("0")
+    )
+
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 9, 20),
+        okres="2027-09",
+        kwota=Decimal("10000"),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja, miesiac="2027-10")
+    assert blad.value.kod == "podatki.cit_wplata_na_granicy_okresow"
+    assert "2027-09" in str(blad.value)
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=przed)
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=likwidacja)
+
+    # Zaliczka starego okresu za sierpień nie obejmuje września, więc odmowy nie ma.
+    assert (
+        uslugi_cit.zaliczka(cfg, conn, okres_id=przed, miesiac="2027-08").zaplacono
+        == Decimal("0")
+    )
 
 
 def test_podatek_na_870_nie_obniza_dochodu_roku_obrotowego(spolka_rok_obrotowy) -> None:

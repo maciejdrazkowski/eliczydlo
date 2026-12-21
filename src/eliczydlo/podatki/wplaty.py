@@ -503,3 +503,16 @@ def suma_zaplacona_za_okresy_do(
         parametry.append(do_dnia.isoformat())
     rows = conn.execute(zapytanie, parametry).fetchall()
     return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+
+
+def czy_zaplacono_za_miesiac(conn: sqlite3.Connection, *, rodzaj: str, miesiac: str) -> bool:
+    """Czy jest choć jedna wpłata tego rodzaju z okresem `miesiac` (RRRR-MM)."""
+    _sprawdz_rodzaj(rodzaj)
+    sprawdz_okres(miesiac)
+    return (
+        conn.execute(
+            "SELECT 1 FROM wplata WHERE rodzaj = ? AND okres = ? LIMIT 1",
+            (rodzaj, miesiac),
+        ).fetchone()
+        is not None
+    )
