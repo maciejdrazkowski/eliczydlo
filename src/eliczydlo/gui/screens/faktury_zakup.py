@@ -327,6 +327,7 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_REGULA_DODAJ, self._blad)
         router.zarejestruj(_POL_REGULA_USUN, self._blad)
         router.zarejestruj(_POL_PROPOZYCJA_ODRZUC, self._blad)
+        router.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
 
     def _buduj_panel_regul(self) -> QWidget:
         """Panel reguł księgowania zakupu (migracja 0061): tabela reguł
@@ -662,6 +663,8 @@ class EkranFakturyZakupu(QWidget):
                 "Zapłata na metodzie kasowej",
                 "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń.",
             )
+            # Lista musi pokazać stan po zapisie, a nie sprzed niego.
+            self.odswiez()
         elif id_polecenia == _POL_WEWNETRZNY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
@@ -724,6 +727,7 @@ class EkranFakturyZakupu(QWidget):
             _POL_PROPOZYCJA_ODRZUC,
             _POL_KURS,
             _POL_PODPOWIEDZ_REGULY,
+            _POL_ZAPLATA_KASOWA,
         ):
             self._ustaw_zajety(False)
         if id_polecenia in (_POL_PULL, _POL_ZAKSIEGUJ, _POL_ZADEKRETUJ, _POL_ZAGRANICZNY):
