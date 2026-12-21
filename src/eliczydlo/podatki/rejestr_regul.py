@@ -444,6 +444,13 @@ VAT_KWARTALNY_RYCZALT_SPOLKI_EURO = "vat_kwartalny_ryczalt_spolki_euro"
 #: i pozycja skrzynki (`uslugi.skrzynka`), więc zakres INFORMACYJNY:
 #: żadna kwota podatkowa i żaden stempel nie zależą od tej reguły.
 LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
+#: Próg procedury OSS dla sprzedaży na odległość do konsumentów w innych państwach UE
+#: (art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT), w euro. Próg liczy się w
+#: roku bieżącym i poprzednim osobno; kwota w euro jest tu do opisu, liczy się równowartość w złotych.
+OSS_PROG_SPRZEDAZY_EUR = "oss_prog_sprzedazy_eur"
+#: Ten sam próg w złotych dla podatnika z siedzibą w kraju (art. 22a ust. 1 pkt 3, art. 28k ust. 2 pkt 3).
+#: Kwota z USTAWY; program porównuje z nią sumę netto w złotych (faktury w euro po kursie NBP z faktury).
+OSS_PROG_SPRZEDAZY_PLN = "oss_prog_sprzedazy_pln"
 #: Stawki VAT z art. 146ef ust. 1 pkt 1 i 2 ustawy o VAT: 23 % i 8 % w okresie
 #: warunku obronnego. Dwa klucze, bo to dwa punkty tego ustępu. Koniec okresu
 #: ustala obwieszczenie z ust. 2, które w rejestrze nie jest zapisane, więc
@@ -2845,6 +2852,71 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2004/535", "art. 113 ust. 1"),
             Podstawa("DU/2004/535", "art. 113 ust. 1a"),
+        ),
+    ),
+    Regula(
+        klucz=OSS_PROG_SPRZEDAZY_EUR,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (tekst jednolity "
+            "Dz.U. 2026 poz. 1263): suma dostaw towarów wysyłanych do innego państwa UE "
+            "i usług telekomunikacyjnych, nadawczych i elektronicznych na rzecz konsumentów "
+            "w roku bieżącym i poprzednim nie przekracza 10 000 euro."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 22a ust. 1 pkt 3"),
+            Podstawa("DU/2004/535", "art. 28k ust. 2 pkt 3"),
+        ),
+    ),
+    Regula(
+        klucz=OSS_PROG_SPRZEDAZY_EUR,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT w brzmieniu z "
+            "1.01.2027 (Dz.U. 2026 poz. 1509): próg bez zmiany kwoty, 10 000 euro w roku "
+            "bieżącym i poprzednim."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 22a ust. 1 pkt 3"),
+            Podstawa("DU/2004/535", "art. 28k ust. 2 pkt 3"),
+        ),
+    ),
+    Regula(
+        klucz=OSS_PROG_SPRZEDAZY_PLN,
+        wartosc=Decimal("42000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (tekst jednolity "
+            "Dz.U. 2026 poz. 1263): dla podatnika z siedzibą w kraju równowartość 10 000 euro "
+            "to 42 000 zł."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 22a ust. 1 pkt 3"),
+            Podstawa("DU/2004/535", "art. 28k ust. 2 pkt 3"),
+        ),
+    ),
+    Regula(
+        klucz=OSS_PROG_SPRZEDAZY_PLN,
+        wartosc=Decimal("42000"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT w brzmieniu z "
+            "1.01.2027 (Dz.U. 2026 poz. 1509): dla podatnika z siedzibą w kraju 42 000 zł "
+            "równowartości 10 000 euro."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 22a ust. 1 pkt 3"),
+            Podstawa("DU/2004/535", "art. 28k ust. 2 pkt 3"),
         ),
     ),
     # Stawki 23 % i 8 % przed 2024 r. Okna przylegają bez przerwy: 2011-2018 z art. 146a,
@@ -5427,6 +5499,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     KASY_LIMIT_SPRZEDAZY_KONSUMENTOM: "§ 3 ust. 1 pkt 1 rozporządzenia DU/2024/1902 (20 000 zł sprzedaży konsumentom w roku)",
+    OSS_PROG_SPRZEDAZY_EUR: "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (10 000 euro)",
+    OSS_PROG_SPRZEDAZY_PLN: "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (42 000 zł dla podatnika z siedzibą w kraju)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"

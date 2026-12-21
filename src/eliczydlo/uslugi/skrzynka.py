@@ -137,6 +137,9 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
+from eliczydlo.oss import model as oss_model
+from eliczydlo.oss import sprzedaz as oss_sprzedaz
+from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
@@ -3019,6 +3022,8 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.OSS_PROG_SPRZEDAZY_EUR,
+        rejestr_regul.OSS_PROG_SPRZEDAZY_PLN,
         rejestr_regul.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
         # Dni terminów wspólne obu formom: płatnik zaliczek PIT-4, PPK, deklaracje i JPK VAT, VAT-UE oraz
         # zawiadomienie o kwartalnych deklaracjach.
@@ -4031,6 +4036,56 @@ def _pozycje_vat_ue(
     )
 
 
+def _pozycje_oss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """VIU-DO za zakończone kwartały od zgłoszenia OSS, których złożenia nie odnotowano. Deklaracja
+    zerowa też się składa (art. 130c ust. 1), więc brak sprzedaży nie zdejmuje pozycji. Bez
+    zgłoszenia nie ma obowiązku VIU-DO, więc nie ma pozycji (art. 130b ust. 1: zgłoszenie jest
+    dobrowolne)."""
+    stan = uslugi_oss.stan(conn, dzisiaj)
+    if stan.rejestracja is None:
+        return ()
+    pozycje: list[PozycjaSkrzynki] = []
+    for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj):
+        if uslugi_zlozenia.czy_zlozono(
+            conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
+        ):
+            continue
+        termin = terminarz_model.termin_viu_do(rok, kwartal).data
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"viu-do:{rok}-K{kwartal}",
+                kategoria="Do zatwierdzenia",
+                waga="Wysoki",
+                tytul=f"VIU-DO za {kwartal}. kwartał {rok} nie złożony",
+                zdanie=(
+                    f"Deklaracja VIU-DO za {kwartal}. kwartał {rok} nie jest odnotowana jako złożona "
+                    "(art. 130c ust. 2 ustawy o VAT)."
+                ),
+                termin=termin,
+                termin_tekst=_termin_tekst(termin, dzisiaj),
+                zrodlo="OSS",
+                cel_nawigacji="VAT i JPK",
+                naprawa=(
+                    f"python -m eliczydlo oss deklaracja --rok {rok} --kwartal {kwartal}; "
+                    f"po złożeniu: python -m eliczydlo oss zloz --rok {rok} --kwartal {kwartal} "
+                    "--zlozono RRRR-MM-DD"
+                ),
+            )
+        )
+    return tuple(pozycje)
+
+
+def _zakonczone_kwartaly_od(od: date, dzisiaj: date) -> list[tuple[int, int]]:
+    """Kwartały, które się skończyły przed `dzisiaj` i których koniec nie jest przed `od`."""
+    wynik: list[tuple[int, int]] = []
+    for rok in range(od.year, dzisiaj.year + 1):
+        for kwartal in (1, 2, 3, 4):
+            koniec = oss_model.koniec_kwartalu(rok, kwartal)
+            if od <= koniec < dzisiaj:
+                wynik.append((rok, kwartal))
+    return wynik
+
+
 def _pozycje_korekt_nabywcy(
     conn: sqlite3.Connection, okres: str, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -4729,6 +4784,7 @@ def skrzynka_pracy(
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
+        ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),

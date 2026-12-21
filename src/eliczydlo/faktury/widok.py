@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from eliczydlo.faktury import numeracja
+from eliczydlo.oss.model import OssPozycja
 
 #: status w `faktura_sprzedazy` -> opis dla użytkownika („robocza /
 #: przerwana — do dokończenia / wysłana / przyjęta / offline”). Jedyne
@@ -89,6 +90,17 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
     )
 
 
+def _oss_z_wiersza(rodzaj: str | None, stawka: str | None, zrodlo: str | None) -> OssPozycja | None:
+    """Oznaczenie OSS odtworzone z kolumn zapisu; brak rodzaju to pozycja poza OSS, bez zgadywania."""
+    if rodzaj is None:
+        return None
+    return OssPozycja(
+        rodzaj=rodzaj,
+        stawka_panstwa=None if stawka is None else Decimal(stawka),
+        zrodlo=zrodlo,
+    )
+
+
 @dataclass(frozen=True)
 class PozycjaSzkicu:
     lp: int
@@ -98,6 +110,8 @@ class PozycjaSzkicu:
     cena_netto: Decimal
     stawka_vat: str
     zalacznik_15: bool
+    #: Oznaczenie OSS z zapisu (rodzaj i stawka państwa z zapisem wprost); None to pozycja poza OSS.
+    oss: OssPozycja | None
 
 
 @dataclass(frozen=True)
@@ -145,7 +159,8 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         adres_l2 = czesci[1] if len(czesci) > 1 else ""
 
     wiersze_pozycji = conn.execute(
-        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15 "
+        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, "
+        "oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki "
         "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
         (szkic.id,),
     ).fetchall()
@@ -158,6 +173,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
             cena_netto=Decimal(p["cena_netto"]),
             stawka_vat=p["stawka_vat"],
             zalacznik_15=bool(p["zalacznik_15"]),
+            oss=_oss_z_wiersza(p["oss_rodzaj"], p["oss_stawka_panstwa"], p["oss_zrodlo_stawki"]),
         )
         for p in wiersze_pozycji
     )
