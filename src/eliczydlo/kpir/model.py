@@ -1071,9 +1071,10 @@ def ustaw_wynagrodzenie_natura(conn: sqlite3.Connection, wpis_id: int, kwota: De
                 kod="kpir.natura_bez_wynagrodzenia",
             )
         kwota_grosze = kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if kwota_grosze <= 0:
+        if kwota_grosze < 0:
             raise KpirError(
-                "Kwota wynagrodzenia w naturze musi być dodatnia.", kod="kpir.natura_kwota"
+                "Kwota wynagrodzenia w naturze nie może być ujemna (0 usuwa wpis).",
+                kod="kpir.natura_kwota",
             )
         if kwota_grosze > kol14:
             raise KpirError(
@@ -1084,17 +1085,23 @@ def ustaw_wynagrodzenie_natura(conn: sqlite3.Connection, wpis_id: int, kwota: De
         przed = conn.execute(
             "SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis_id,)
         ).fetchone()
-        conn.execute(
-            "INSERT INTO wynagrodzenie_natura (kpir_wpis_id, kwota) VALUES (?, ?) "
-            "ON CONFLICT (kpir_wpis_id) DO UPDATE SET kwota = excluded.kwota",
-            (wpis_id, str(kwota_grosze)),
-        )
+        # Zero zdejmuje wpis: CHECK tabeli wymaga kwoty dodatniej, a pomyłkowe ustawienie musi dać się cofnąć.
+        if kwota_grosze == 0:
+            conn.execute("DELETE FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis_id,))
+            po: str | None = None
+        else:
+            conn.execute(
+                "INSERT INTO wynagrodzenie_natura (kpir_wpis_id, kwota) VALUES (?, ?) "
+                "ON CONFLICT (kpir_wpis_id) DO UPDATE SET kwota = excluded.kwota",
+                (wpis_id, str(kwota_grosze)),
+            )
+            po = str(kwota_grosze)
         dziennik.zapisz(
             conn,
             operacja="ustawienie_wynagrodzenia_natury",
             encja="kpir_wpis",
             dane_przed={"id": wpis_id, "wynagrodzenie_natura": przed[0] if przed else None},
-            dane_po={"id": wpis_id, "wynagrodzenie_natura": str(kwota_grosze)},
+            dane_po={"id": wpis_id, "wynagrodzenie_natura": po},
         )
 
 
