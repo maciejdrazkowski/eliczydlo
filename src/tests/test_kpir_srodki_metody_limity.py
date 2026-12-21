@@ -106,6 +106,21 @@ def test_kiosk_103_bez_stawki_odmawia_a_stawka_grupy_daje_odpis_1250(conn: sqlit
     assert srodki_trwale.odpis_miesieczny(Decimal("600000"), Decimal("0.025")) == Decimal("1250")
 
 
+@pytest.mark.parametrize("kst", ["802", "669", "211", "291", "548", "2", "325", "561", "644"])
+def test_wiersz_wezszy_albo_niepewny_nie_daje_stawki_calemu_rodzajowi(kst):
+    # Werdykt G-F11-1 (KST-1, KST-2): wiersz węższy oraz wiersz z pewnością „niepewne” nie mogą
+    # dać stawki całemu rodzajowi. Przyjęcie bez stawki pyta użytkownika.
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu(kst, DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+@pytest.mark.parametrize(("kst", "stawka"), [("101", "0.025"), ("121", "0.025"), ("741", "0.20")])
+def test_wiersz_pelny_przypisuje_stawke_bez_pytania(kst, stawka):
+    # Symbol bez wiersza węższego ma jedną stawkę w Wykazie: program przypisuje ją sam.
+    assert kst_slownik.stawka_z_wykazu(kst, DZIEN) == Decimal(stawka)
+
+
 def test_symbol_z_dwiema_stawkami_jest_odmowa():
     # 745: trolejbusy i ciężarówki elektryczne 14 %, pozostałe elektryczne 18 %.
     with pytest.raises(KpirError) as blad:

@@ -252,7 +252,9 @@ bierze przyjęcie, gdy nie podano stawki. Symbol KŚT szuka się najdłuższym p
 prefiksem; symbol 491 (KŚT 2010) przekodowuje się na 487. Symbol z dwiema stawkami w różnych
 pozycjach (np. 745), wiersz węższy niż rodzaj (kioski w 103, podziemne garaże w 102) i symbol bez
 stawki to odmowa: stawkę podaje użytkownik. Stawka wiersza węższego nie obejmuje całego rodzaju,
-więc program nie podaje jej symbolowi, tylko zwraca obie stawki z nazwami.
+więc program nie podaje jej symbolowi, tylko zwraca obie stawki z nazwami. Wiersz, co do
+którego przegląd z nazwami KŚT 2016 nie dał pewności (np. 325, 561), traktuje się jak węższy.
+
 
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
 potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
