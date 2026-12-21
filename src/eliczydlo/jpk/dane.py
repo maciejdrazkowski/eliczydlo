@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bank.przelew_mpp import kwota_vat_w_opisie
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -74,20 +75,22 @@ def pole_deklaracji(kwota: Decimal) -> Decimal:
 
 @dataclass(frozen=True)
 class ZaplataMpp:
-    """Faktura zakupu zapłacona (choćby częściowo) w mechanizmie podzielonej płatności: suma kwot
-    przelanych w MPP z wyciągu i VAT tej faktury. Udział to część VAT zapłacona w MPP, nie cała faktura
-    (art. 108c ust. 2 ustawy o VAT: „faktur, które zostały zapłacone z zastosowaniem mechanizmu”)."""
+    """Faktura zakupu zapłacona (choćby częściowo) w mechanizmie podzielonej płatności. `vat_mpp` to suma
+    kwot VAT z podpola `/VAT/` opisów wyciągu tej faktury, a nie kwota przelewu: przelew w MPP idzie brutto,
+    a przy zapłacie częściowej kwota przelewu nie mówi, ile z niej to VAT. Komunikat przelewu wskazuje
+    kwotę podatku, całość albo część (art. 108a ust. 3 ustawy o VAT). Udział to część VAT zapłacona w MPP,
+    nie cała faktura (art. 108c ust. 2 ustawy o VAT: „faktur, które zostały zapłacone z zastosowaniem mechanizmu”)."""
 
     faktura_zakupu_id: int
-    kwota_mpp: Decimal
+    vat_mpp: Decimal
     vat_faktury: Decimal
 
     def czesc_vat(self, vat_wiersza: Decimal) -> Decimal:
-        """Część K_41/K_43 wiersza zakupu zapłacona w MPP: `vat_wiersza` x (kwota MPP, ale nie więcej niż VAT
+        """Część K_41/K_43 wiersza zakupu zapłacona w MPP: `vat_wiersza` x (VAT z MPP, ale nie więcej niż VAT
         faktury) / VAT faktury. Mnożenie przed dzieleniem, żeby 230 zł z 2 300 zł dawało dokładnie 10 %."""
         if self.vat_faktury <= _ZERO:
             return _ZERO
-        return vat_wiersza * min(self.kwota_mpp, self.vat_faktury) / self.vat_faktury
+        return vat_wiersza * min(self.vat_mpp, self.vat_faktury) / self.vat_faktury
 
 
 @dataclass(frozen=True)
@@ -148,10 +151,13 @@ class DaneOkresuJPK:
     #: Pole P_33 („Wysokość podatku należnego od towarów objętych spisem”).
     p_33_spis_zaprzestania: Decimal = Decimal("0")
     #: Faktury zakupu z zapłatą w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`),
-    #: z kwotą przelaną w MPP. Z nich liczy się udział w podatku naliczonym (art. 108c ust. 2 ustawy o VAT).
+    #: z VAT przelanym w MPP (podpole `/VAT/` opisu wyciągu). Z nich liczy się udział w podatku naliczonym
+    #: (art. 108c ust. 2 ustawy o VAT).
     zaplacone_mpp: tuple[ZaplataMpp, ...] = ()
-    #: Faktury zakupu, których zapłata z wyciągu nie ma jeszcze oznaczenia MPP (`zaplata_mpp IS NULL`).
-    #: Dopóki takie są w okresie, program nie orzeka o progu 95 % (żadnej odpowiedzi nie zgaduje).
+    #: Faktury zakupu, których zapłata nie rozstrzyga progu: bez oznaczenia MPP (`zaplata_mpp IS NULL`) albo
+    #: oznaczona MPP bez podpola `/VAT/`, więc nie wiadomo, ile VAT poszło w MPP. Dolna granica ich nie liczy,
+    #: górna liczy cały VAT. Dopóki takie są w okresie, program nie orzeka o progu 95 %, chyba że wynik
+    #: i tak jest jednoznaczny (żadnej odpowiedzi nie zgaduje).
     zakupy_bez_znacznika_mpp: tuple[int, ...] = ()
     #: Zapłata podatku z rachunku VAT przed terminem za ten okres (art. 108d): pole P_67 deklaracji.
     obnizenie_108d: bool = False
@@ -830,27 +836,38 @@ _MIESIACE_DEKLARACJI = (3, 6, 9, 12)
 
 
 def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
-    """Faktury zakupu z wyciągiem oznaczonym `zaplata_mpp = 1`, z sumą przelanych w MPP."""
-    kwoty: dict[int, Decimal] = {}
-    vat: dict[int, Decimal] = {}
-    for fid, kwota, vat_faktury in conn.execute(
-        "SELECT w.faktura_zakupu_id, w.kwota, f.vat FROM wyciag_pozycja w "
+    """Faktury zakupu z wyciągiem oznaczonym `zaplata_mpp = 1`, z VAT przelanym w MPP: suma podpól `/VAT/`
+    opisów tych linii. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto), więc się jej nie bierze.
+    Linia bez `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`."""
+    vat_mpp: dict[int, Decimal] = {}
+    vat_faktury: dict[int, Decimal] = {}
+    for fid, opis, vat in conn.execute(
+        "SELECT w.faktura_zakupu_id, w.opis, f.vat FROM wyciag_pozycja w "
         "JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id WHERE w.zaplata_mpp = 1"
     ).fetchall():
-        # Wyciąg zapisuje wydatek ujemnie.
-        kwoty[fid] = kwoty.get(fid, _ZERO) + abs(Decimal(kwota))
-        vat[fid] = _dec(vat_faktury)
-    return tuple(ZaplataMpp(fid, kwoty[fid], vat[fid]) for fid in sorted(kwoty))
+        vat_faktury[fid] = _dec(vat)
+        kwota_vat = kwota_vat_w_opisie(opis or "")
+        if kwota_vat is not None:
+            vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + kwota_vat
+    return tuple(ZaplataMpp(fid, vat_mpp[fid], vat_faktury[fid]) for fid in sorted(vat_mpp))
 
 
 def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
-    return tuple(
+    """Faktury zakupu, których zapłata nie rozstrzyga progu: bez znacznika (`zaplata_mpp IS NULL`) albo oznaczona
+    MPP bez podpola `/VAT/` w opisie wyciągu."""
+    bez: set[int] = {
         fid
         for (fid,) in conn.execute(
             "SELECT DISTINCT faktura_zakupu_id FROM wyciag_pozycja "
-            "WHERE zaplata_mpp IS NULL AND faktura_zakupu_id IS NOT NULL ORDER BY faktura_zakupu_id"
+            "WHERE zaplata_mpp IS NULL AND faktura_zakupu_id IS NOT NULL"
         ).fetchall()
-    )
+    }
+    for fid, opis in conn.execute(
+        "SELECT faktura_zakupu_id, opis FROM wyciag_pozycja WHERE zaplata_mpp = 1 AND faktura_zakupu_id IS NOT NULL"
+    ).fetchall():
+        if kwota_vat_w_opisie(opis or "") is None:
+            bez.add(fid)
+    return tuple(sorted(bez))
 
 
 def _ma_obnizenie(conn: sqlite3.Connection, klucz: str) -> bool:
