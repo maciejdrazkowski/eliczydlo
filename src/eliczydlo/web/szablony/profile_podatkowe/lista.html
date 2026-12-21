@@ -147,7 +147,7 @@
       {{ pole("rok", "Rok podatkowy (odczyt zapisanego kursu)", na_dzien[:4], typ="number", prefiks="kurs-odczyt-") }}
       <button type="submit">Pokaż zapisany kurs</button>
     </form>
-    <div id="wynik-kurs-odczyt" aria-live="polite"></div>
+    <div id="wynik-kurs-odczyt" aria-live="polite" data-pokaz-odmowe></div>
   </details>
   <details class="sekcja">
     <summary>Podstawa zaliczek uproszczonych</summary>
@@ -161,7 +161,7 @@
       {{ pole("rok", "Rok podatkowy (odczyt wpisanej podstawy)", na_dzien[:4], typ="number", prefiks="podstawa-odczyt-") }}
       <button type="submit">Pokaż wpisaną podstawę</button>
     </form>
-    <div id="wynik-podstawa-odczyt" aria-live="polite"></div>
+    <div id="wynik-podstawa-odczyt" aria-live="polite" data-pokaz-odmowe></div>
   </details>
 </section>
 {% endblock %}

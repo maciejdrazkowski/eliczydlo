@@ -342,6 +342,15 @@ def test_odczyt_kursu_i_podstawy_z_nieczytelnym_rokiem_to_400(klient, konto, csr
     assert klient.get("/profile-podatkowe/podstawa-odczyt", params={"rok": "dwa"}).status_code == 400
 
 
+def test_strona_profili_ma_cele_odmowy_dla_odczytow_kursu_i_podstawy(klient, konto, csrf_sesji):
+    """Pusty albo zły rok daje 400 z fragmentem powodu. Cel bez `data-pokaz-odmowe` go nie pokazuje,
+    bo htmx domyślnie nie podmienia odpowiedzi 4xx."""
+    tekst = klient.get("/profile-podatkowe").text
+
+    assert 'id="wynik-kurs-odczyt" aria-live="polite" data-pokaz-odmowe' in tekst
+    assert 'id="wynik-podstawa-odczyt" aria-live="polite" data-pokaz-odmowe' in tekst
+
+
 @pokrywa_mutacje("zapisz_podstawe_zaliczek_uproszczonych")
 def test_podstawa_uproszczona_zapisuje_dochod_i_odmawia_nieczytelnej_kwoty(
     klient, konto, csrf_sesji, ustawienia

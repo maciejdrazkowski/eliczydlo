@@ -302,7 +302,8 @@
   {% else %}
   <p class="przytlumiony">Brak rolników ryczałtowych. Najpierw dodaj rolnika poniżej.</p>
   {% endif %}
-  <div id="wynik-rr-wystaw" aria-live="polite"></div>
+  {# data-pokaz-odmowe: ui.js wstawia odmowę 400 (zły termin, brak stawki, zły PESEL), bo htmx domyślnie jej nie podmienia. #}
+  <div id="wynik-rr-wystaw" aria-live="polite" data-pokaz-odmowe></div>
 
   <h3>Dodaj rolnika ryczałtowego</h3>
   <form method="post" action="/faktury-zakup/rr/rolnik" hx-post="/faktury-zakup/rr/rolnik" hx-target="#wynik-rr-rolnik">
@@ -328,7 +329,7 @@
     </select>
     <button type="submit">Zapisz rolnika</button>
   </form>
-  <div id="wynik-rr-rolnik" aria-live="polite"></div>
+  <div id="wynik-rr-rolnik" aria-live="polite" data-pokaz-odmowe></div>
 </section>
 {% endif %}
 {% endblock %}

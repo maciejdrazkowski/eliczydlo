@@ -647,6 +647,13 @@ def _odliczenie(napis: str) -> str:
     return wartosc
 
 
+def _odmowa_formularza(request: Request, tytul: str, powod: str) -> Response:
+    """Zły zapis pola RR odrzuca się przed `operacje.jednorazowo`, więc token zostaje wolny i poprawka
+    z tej samej strony się uda. Powód idzie fragmentem ze statusem 400, bo cel formularza pokazuje
+    odmowy (`data-pokaz-odmowe`), a surowy JSON z `detail` by tam nie był czytelny."""
+    return odpowiedz_operacji(request, tytul, {"blad": powod}, "wykonano")
+
+
 def _tak_nie(napis: str, pole: str) -> bool:
     wartosc = napis.strip()
     if wartosc not in ("tak", "nie"):
@@ -808,7 +815,11 @@ def rr_dodaj_rolnika(
     wskazany_w_ksef: str = Form(""),
 ) -> Response:
     """Rolnik ryczałtowy do faktur VAT RR (art. 116 ustawy o VAT). Ta sama usługa co CLI `rr rolnik dodaj`."""
-    data = _data_formularza(data_oswiadczenia, "Data oświadczenia rolnika")
+    try:
+        data = _data_formularza(data_oswiadczenia, "Data oświadczenia rolnika")
+        wskazany = _tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Rolnik VAT RR", str(blad.detail))
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
 
@@ -823,11 +834,13 @@ def rr_dodaj_rolnika(
                 nip=nip or None,
                 rachunek=rachunek or None,
                 data_oswiadczenia=data,
-                wskazany_w_ksef=_tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF"),
+                wskazany_w_ksef=wskazany,
             )
             return {"wynik": f"Zapisano rolnika {rolnik_id}: {nazwa}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rr_rolnik", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_rolnik", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Rolnik VAT RR", wynik, stan)
 
 
@@ -845,12 +858,16 @@ def rr_wystaw(
     zwiazane_z_dostawa: str = Form(""),
 ) -> Response:
     """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
-    nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
-    wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
+    try:
+        nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
+        wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
+        zwiazane = _tak_nie(zwiazane_z_dostawa, "nabycie związane z dostawą")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Wystawienie faktury VAT RR", str(blad.detail))
     try:
         rolnik = int(rolnik_id)
-    except ValueError as blad:
-        raise HTTPException(status_code=400, detail="Podaj numer rolnika z listy.") from blad
+    except ValueError:
+        return _odmowa_formularza(request, "Wystawienie faktury VAT RR", "Podaj numer rolnika z listy.")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
 
@@ -866,11 +883,13 @@ def rr_wystaw(
                 jednostka=jednostka,
                 ilosc=ilosc,
                 cena=cena,
-                zwiazane_z_dostawa=_tak_nie(zwiazane_z_dostawa, "nabycie związane z dostawą"),
+                zwiazane_z_dostawa=zwiazane,
             )
             return {"wynik": f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rr_wystaw", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_wystaw", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Wystawienie faktury VAT RR", wynik, stan)
 
 
@@ -886,11 +905,14 @@ def rr_zaplac(
 ) -> Response:
     """Zapłata faktury VAT RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
     Ta sama usługa co CLI `rr zaplac`."""
-    dzien = _data_formularza(data_zaplaty, "Dzień zapłaty")
+    try:
+        dzien = _data_formularza(data_zaplaty, "Dzień zapłaty")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Zapłata faktury VAT RR", str(blad.detail))
     try:
         numer_rr = int(faktura_rr_id)
-    except ValueError as blad:
-        raise HTTPException(status_code=400, detail="Podaj numer faktury VAT RR.") from blad
+    except ValueError:
+        return _odmowa_formularza(request, "Zapłata faktury VAT RR", "Podaj numer faktury VAT RR.")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Zapłata faktury VAT RR")
 
@@ -910,7 +932,9 @@ def rr_zaplac(
             )
             return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rr_zaplac", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zapłata faktury VAT RR", wynik, stan)
 
 
