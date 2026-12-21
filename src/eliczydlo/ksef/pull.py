@@ -605,9 +605,16 @@ def pull(
                     break
                 page += 1
 
-            nowy_punkt = (
-                datetime.fromisoformat(hwm_okna) if hwm_okna else okno_do
-            )
+            # HWM z KSeF opisuje stan całego systemu, nie ten jeden przedział. Punkt
+            # ciągłości nie może wybiegać poza okno, którego faktury naprawdę przeszły:
+            # gdy kolejne okno padnie, następny pull startuje od tego punktu i nie może
+            # pominąć faktur z przerwy.
+            nowy_punkt = okno_do
+            if hwm_okna:
+                hwm = datetime.fromisoformat(hwm_okna)
+                if hwm.tzinfo is None:
+                    hwm = hwm.replace(tzinfo=timezone.utc)
+                nowy_punkt = min(hwm, okno_do)
             _zapisz_stan(conn, srodowisko, nowy_punkt)
 
         sesja, zbiorcze = ksef_zbiorcze.uzupelnij(

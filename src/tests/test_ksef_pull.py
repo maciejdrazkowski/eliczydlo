@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.bledy import KsefError
 from eliczydlo.core import config, db
 from eliczydlo.ksef import pull as ksef_pull
 
@@ -517,6 +518,40 @@ def test_pull_zapisuje_i_wznawia_od_punktu_ciaglosci(cfg):
     assert okna_od[0].startswith("2026-07-14")  # data_rozpoczecia z configu
     assert okna_od[1].startswith("2026-08-10")  # HWM zapisany po pierwszym pull-u
 
+
+def test_punkt_ciaglosci_nie_wybiega_poza_okno_gdy_kolejne_okno_padnie(cfg):
+    """HWM z KSeF opisuje stan całego systemu i jest późniejszy niż okno. Gdy drugie okno
+    się nie uda, zapisany punkt ma być końcem PIERWSZEGO okna, nie HWM: inaczej następny pull
+    zacząłby po fakturach z przerwy i ich był nie pobrał."""
+    zakresy: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            import json
+
+            zakresy.append(json.loads(request.content)["dateRange"])
+            if len(zakresy) == 1:
+                return httpx.Response(
+                    200,
+                    json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2099-01-01T00:00:00+00:00", "invoices": []},
+                )
+            return httpx.Response(500, json={"status": {"code": 500, "description": "awaria"}})
+        raise AssertionError(request.url)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(KsefError):
+        _pull(cfg, srodowisko="test", client=client)
+    assert len(zakresy) == 2, "test wymaga co najmniej dwóch okien (start 2026-07-14, limit 85 dni)"
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        punkt = ksef_pull._pobierz_stan(conn, "test")
+    finally:
+        conn.close()
+    assert punkt == datetime.fromisoformat(zakresy[0]["to"])
 
 def test_pull_scala_faktury_z_wielu_stron_odpowiedzi(cfg):
     """`hasMore` przy zapytaniu o metadane: KSeF potrafi zwrócić więcej
