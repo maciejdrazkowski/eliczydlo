@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Pytanie P_5B w e-Sprawozdaniu (SFJMAZ i SFJMIZ) pyta, czy NIE istnieją okoliczności zagrożenia: brak okoliczności wpisuje się jako 1, a ich wystąpienie jako 2. Dotąd kody były odwrotne. Opis zagrożenia w P_5C bez zmian.
 - Sprawozdanie finansowe na koniec okresu bez okresu poprzedniego w księgach: gdy spółka istniała przed początkiem okresu (wpis do KRS albo data rozpoczęcia w configu), sprawozdanie, wydruk, e-Sprawozdanie i progi jednostki odmawiają i wskazują, czego brakuje. Program nie wpisuje zer w kolumnę roku poprzedniego i nie ustala obowiązku badania (P_8) bez tego roku (art. 46 ust. 1 i art. 47 ust. 1 ustawy o rachunkowości). Spółka powstała w tym okresie ma rok poprzedni 0,00 i sprawozdanie powstaje. Gdy data powstania nie jest znana, odmowa z prośbą o wpis do KRS albo datę rozpoczęcia.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
