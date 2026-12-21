@@ -105,6 +105,40 @@ def test_bledna_data_z_configu_bez_krs_radzi_poprawe_configu(tmp_path: Path) -> 
     conn.close()
 
 
+def test_config_przed_krs_przed_okresem_nie_radzi_poprawki_configu(tmp_path: Path) -> None:
+    # Config 2025-11-10 jest wcześniejszy niż wpis KRS 2025-12-15, a oba są przed okresem 2027. Zmiana configu
+    # na dowolną datę nie usunie odmowy, więc komunikat nie może radzić jej poprawki.
+    conn, _kontekst, okres_2027, cfg = _zaloz(
+        tmp_path, data_rozpoczecia=date(2025, 11, 10), krs=date(2025, 12, 15)
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
+
+    assert blad.value.kod == "ksiegi.brak_okresu_poprzedniego"
+    tresc = str(blad.value)
+    assert "2025-11-10" in tresc
+    assert "wpis KRS z 2025-12-15 też jest przed okresem" in tresc
+    assert "popraw data_rozpoczecia" not in tresc
+    conn.close()
+
+
+def test_config_przed_krs_w_okresie_radzi_poprawke_configu(tmp_path: Path) -> None:
+    # Config 2026-01-01 przed okresem, wpis KRS 2027-03-01 w okresie: poprawka configu do daty w okresie
+    # usuwa odmowę, więc rada zostaje.
+    conn, _kontekst, okres_2027, cfg = _zaloz(
+        tmp_path, data_rozpoczecia=date(2026, 1, 1), krs=date(2027, 3, 1)
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
+
+    tresc = str(blad.value)
+    assert "popraw data_rozpoczecia w configu" in tresc
+    assert "wpis KRS z" not in tresc
+    conn.close()
+
+
 def test_spolka_z_krs_2020_bez_roku_poprzedniego_odmawia_sprawozdania(tmp_path: Path) -> None:
     # Config mówi 2027, ale wpis do KRS z 2020 r. czyni spółkę istniejącą przed okresem.
     conn, _kontekst, okres_2027, cfg = _zaloz(
@@ -170,8 +204,12 @@ def test_brak_daty_powstania_bez_roku_poprzedniego_odmawia(tmp_path: Path) -> No
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=ksiegi_model.okres_po_id(conn, okres_2027))
 
     with pytest.raises(KsiegiError) as blad:
-        ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(spr, poczatek_spolki=None, data_z_configu=False)
+        ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(
+            spr, poczatek_spolki=None, data_z_configu=False, data_krs=None
+        )
     assert blad.value.kod == "ksiegi.brak_daty_powstania"
 
-    ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(spr, poczatek_spolki=_START_2027, data_z_configu=True)
+    ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(
+        spr, poczatek_spolki=_START_2027, data_z_configu=True, data_krs=None
+    )
     conn.close()

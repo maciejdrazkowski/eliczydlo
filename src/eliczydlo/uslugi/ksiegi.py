@@ -1099,6 +1099,7 @@ def _wymagaj_roku_poprzedniego(cfg: Konfiguracja, conn: sqlite3.Connection, spr:
         spr,
         poczatek_spolki=None if poczatek is None else poczatek.data,
         data_z_configu=poczatek is not None and poczatek.z_configu,
+        data_krs=None if poczatek is None else poczatek.krs,
     )
 
 

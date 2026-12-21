@@ -787,14 +787,15 @@ def sporzadz(
 
 
 def wymagaj_roku_poprzedniego(
-    spr: Sprawozdanie, *, poczatek_spolki: date | None, data_z_configu: bool
+    spr: Sprawozdanie, *, poczatek_spolki: date | None, data_z_configu: bool, data_krs: date | None
 ) -> None:
     """Bilans i RZiS na koniec okresu mają kolumnę roku poprzedniego (art. 46 ust. 1 i art. 47 ust. 1
     ustawy o rachunkowości). Gdy okresu poprzedniego nie ma w księgach, kolumna jest pusta.
     Pusta kolumna jest zerem tylko w spółce, która powstała w tym okresie. Gdy data powstania
     nie jest znana albo spółka istniała przed początkiem okresu, program odmawia i nie wpisuje zer.
-    `data_z_configu` mówi, że ta data pochodzi z `data_rozpoczecia` w configu, a nie z KRS: tylko wtedy
-    odmowa radzi jej poprawkę, bo wpis KRS poprawki w configu nie usuwa."""
+    `data_z_configu` mówi, że ta data pochodzi z `data_rozpoczecia` w configu, a nie z KRS. `data_krs` to
+    najwcześniejszy wpis KRS (`None`, gdy go nie ma). Odmowa radzi poprawkę configu tylko wtedy, gdy zmiana
+    configu może usunąć odmowę: nie ma wpisu KRS albo wpis KRS jest w okresie lub po nim."""
     okres = spr.okres
     if spr.okres_poprzedni is not None or spr.na_dzien != okres.data_do:
         return
@@ -806,12 +807,19 @@ def wymagaj_roku_poprzedniego(
             kod="ksiegi.brak_daty_powstania",
         )
     if poczatek_spolki < okres.data_od:
-        zrodlo = (
-            "Data pochodzi z data_rozpoczecia w [dzialalnosc] configu. Jeśli jest błędna, popraw "
-            "data_rozpoczecia w configu i sprawdź sprawozdanie ponownie."
-            if data_z_configu
-            else "Data pochodzi z wpisu KRS, więc zmiana data_rozpoczecia w [dzialalnosc] configu jej nie usuwa."
-        )
+        if not data_z_configu:
+            zrodlo = "Data pochodzi z wpisu KRS, więc zmiana data_rozpoczecia w [dzialalnosc] configu jej nie usuwa."
+        elif data_krs is not None and data_krs < okres.data_od:
+            zrodlo = (
+                "Data pochodzi z data_rozpoczecia w [dzialalnosc] configu, ale wpis KRS z "
+                f"{data_krs.isoformat()} też jest przed okresem, więc zmiana data_rozpoczecia jej nie usunie: "
+                "wpis KRS z tej daty utrzymuje odmowę."
+            )
+        else:
+            zrodlo = (
+                "Data pochodzi z data_rozpoczecia w [dzialalnosc] configu. Jeśli jest błędna, popraw "
+                "data_rozpoczecia w configu i sprawdź sprawozdanie ponownie."
+            )
         raise KsiegiError(
             f"Spółka istnieje od {poczatek_spolki.isoformat()}, a w księgach nie ma okresu poprzedniego "
             f"przed „{okres.nazwa}” ({okres.data_od.isoformat()}). Kolumna roku poprzedniego "
