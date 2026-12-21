@@ -1216,6 +1216,29 @@ def test_platnik_powyzej_20_zasilek_v02_v05_i_ix02_w_dra(tmp_path, conn, konteks
         (umowy[0],),
     ).fetchone() == ("345.16",)
 
+
+def test_zasilek_chorobowy_za_caly_grudzien_zapisuje_31_dni(tmp_path, conn, kontekst):
+    # Ręcznie. Grudzień 2026 ma 31 dni, a zasiłek chorobowy liczy się za każdy dzień niezdolności,
+    # także wolny od pracy (art. 11 ust. 4 ustawy zasiłkowej). Podstawa 4314,50 zł jak w teście wyżej
+    # (12 list po 5000,00 zł brutto, od grudnia 2025 do listopada 2026).
+    # Kwota: 4314,50 × 31 × 0,8 / 30 = 3566,6533 → 3566,65 zł.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-31",
+        ),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "3566.65")
+
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     xml = etree.fromstring(wynik.xml)
