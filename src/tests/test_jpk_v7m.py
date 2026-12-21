@@ -27,7 +27,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
-from tests.conftest import REPO_ROOT, kontekst_testowy
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
@@ -763,7 +763,8 @@ def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, wa
 
 def _ulga_na_fakture_sprzedazy(conn, monkeypatch):
     # FV 1000 + 230 (brutto 1230), termin 2.02.2026, nabywca czynny. Ulga od 3.05.2026, zastosowana 10.05,
-    # więc okres ulgi to 2026-05 (art. 89a ust. 1 i 1a).
+    # więc okres ulgi to 2026-05 (art. 89a ust. 1 i 1a). Ulga wymaga zapisanego właściciela bazy (`operacja`).
+    oznacz_podmiot(conn)
     faktura = _dodaj_fakture_sprzedazy(conn, data="2026-01-29")
     rv.zasilanie_sprzedaz(conn, faktura)
     conn.execute(
