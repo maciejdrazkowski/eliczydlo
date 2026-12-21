@@ -392,6 +392,7 @@ class EkranSkrzynka(QWidget):
         self._ogloszenie = self._zbuduj_ogloszenie()
         self._przeksztalcenie = SekcjaPrzeksztalcenia(self._kontekst, self._watek, parent=self, miejsce="skrzynka")
         self._przeksztalcenie.setVisible(prowadzi_ksiegi_handlowe(self._cfg))
+        self._przeksztalcenie.zapisano.connect(self.odswiez)
         self._zawieszenie = self._zbuduj_zawieszenie()
 
         self._zbuduj_uklad()
@@ -502,8 +503,6 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.addWidget(self._zdarzenia)
         kolumna_lewa.addWidget(self._likwidacja)
         kolumna_lewa.addWidget(self._ogloszenie)
-        kolumna_lewa.addWidget(self._przeksztalcenie)
-        kolumna_lewa.addWidget(self._zawieszenie)
 
         self._prawa = QScrollArea()
         self._prawa.setWidget(self._szczegoly)
@@ -552,6 +551,13 @@ class EkranSkrzynka(QWidget):
         uklad.addWidget(self._pas_zrodel)
         uklad.addWidget(self._pusty_stan)
         uklad.addLayout(srodek, 1)
+        # Sekcje czynności poza `_lewa`: ta chowa się przy pustej skrzynce, a zapis przekształcenia
+        # i usunięcie błędnego zawieszenia nie zależą od tego, czy coś czeka na decyzję.
+        czynnosci = QHBoxLayout()
+        czynnosci.setSpacing(styl.ODSTEP_L)
+        czynnosci.addWidget(self._przeksztalcenie, 1)
+        czynnosci.addWidget(self._zawieszenie, 1)
+        uklad.addLayout(czynnosci)
 
     def _pokazano_wyniki(self, pokazano: bool) -> None:
         self._pusty_stan.setVisible(not pokazano)

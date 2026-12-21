@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDateEdit,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.srodki_trwale import WierszWykazu
@@ -285,6 +286,10 @@ class SekcjaPrzeksztalcenia(QGroupBox):
     Stan (data wpisu do KRS z bazy i skutki) czyta się przy każdym odświeżeniu. Wykaz i spis są
     tylko w bazie JDG, bo tam je liczy usługa. `miejsce` odróżnia zlecenia obu ekranów."""
 
+    #: Wpis zapisany w bazie. Ekran, w którym siedzi sekcja, przelicza wtedy swoje dane, bo sekcja
+    #: nie wie, co jeszcze pokazuje ten ekran.
+    zapisano = Signal()
+
     def __init__(
         self, kontekst, watek: WatekBazy, parent: QWidget | None = None, *, miejsce: str
     ) -> None:
@@ -295,6 +300,11 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._stan: StanPrzeksztalcenia | None = None
 
         uklad = QVBoxLayout(self)
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad oknem, potem odśwież ten ekran.",
+            parent=self,
+        )
+        uklad.addWidget(self._banner_polaczenia)
         self._opis = QLabel("Wczytywanie stanu przekształcenia…")
         self._opis.setWordWrap(True)
         uklad.addWidget(self._opis)
@@ -344,6 +354,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
 
     def _pokaz_stan(self, stan: StanPrzeksztalcenia) -> None:
         self._stan = stan
+        self._banner_polaczenia.hide()
         if stan.data_wpisu is None:
             self._opis.setText(
                 "Brak wpisu przekształcenia w bazie. Zapis daty wpisuje ją do dziennika zdarzeń; "
@@ -436,6 +447,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
                 f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku zdarzeń.\n\n"
                 + "\n".join(wynik.konsekwencje),
             )
+            self.zapisano.emit()
         elif id_polecenia == self._id(_POL_PRZ_SPIS):
             assert isinstance(wynik, WynikSpisu)
             QMessageBox.information(
@@ -452,6 +464,13 @@ class SekcjaPrzeksztalcenia(QGroupBox):
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        # Odczyt stanu bez połączenia nie jest czynnością użytkownika: stan jest na serwerze, więc
+        # sekcja mówi o tym sama, bez okna błędu przy każdym odświeżeniu ekranu.
+        if id_polecenia == self._id(_POL_PRZ_STAN) and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            self._stan = None
+            self._opis.setText("Stan przekształcenia jest na serwerze, a okno pracuje bez połączenia.")
+            self._ustaw_przyciski(zajety=False)
             return
         self._ustaw_przyciski(zajety=False)
         pokaz_blad_domenowy(self, wyjatek)
