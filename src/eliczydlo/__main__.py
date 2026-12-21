@@ -10937,8 +10937,18 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
             )
             print(
                 f"Zawiadomienie ZAW-RD zapisane (nr {zaw.id}): ryczałt od {zaw.okres_od.isoformat()}, "
-                f"stawka dla „{zaw.status_stawki}”, kartoteka CIT: ryczałt."
+                f"stawka za {zaw.okres_od.year} rok „{args.stawka}”, kartoteka CIT: ryczałt."
             )
+            return 0
+        if args.estonski_polecenie == "status":
+            potwierdzony = uslugi_estonski.zapisz_status_roku(
+                conn,
+                kontekst=_kontekst(cfg, f"estonski: status stawki za {args.rok}"),
+                rok=args.rok,
+                status_stawki=args.stawka,
+                data_rozpoczecia=cfg.data_rozpoczecia,
+            )
+            print(f"Status stawki za {potwierdzony.rok} rok zapisany: „{potwierdzony.status_stawki}”.")
             return 0
         if args.estonski_polecenie == "podstawa":
             if args.estonski_podstawa_polecenie == "dodaj":
@@ -10976,12 +10986,13 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
         if args.estonski_polecenie == "zestawienie":
             zestawienie = uslugi_estonski.zestawienie(conn, rok=args.rok)
             for zaw in zestawienie.zawiadomienia:
-                print(
-                    f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}, "
-                    f"stawka dla „{zaw.status_stawki}”."
-                )
+                print(f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}.")
             if not zestawienie.zawiadomienia:
                 print(f"Brak zawiadomienia ZAW-RD za {args.rok} rok.")
+            if zestawienie.status_stawki is None:
+                print(f"Brak statusu stawki za {args.rok} rok: potwierdź go (`estonski status`).")
+            else:
+                print(f"Status stawki za {args.rok} rok: „{zestawienie.status_stawki}”.")
             for poz in zestawienie.podstawy:
                 rok_zysku = "" if poz.rok_zysku is None else f", rok zysku {poz.rok_zysku}"
                 print(
@@ -19288,6 +19299,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_zaplac = est_podstawa_sub.add_parser("zaplac", help="wpłata ryczałtu od pozycji, w pełnych złotych")
     est_zaplac.add_argument("--id", required=True, type=int)
     est_zaplac.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
+    est_status = estonski_sub.add_parser(
+        "status", help="stawka ryczałtu za rok: potwierdzenie na każdy rok (art. 28o ust. 1 ustawy o CIT)"
+    )
+    est_status.add_argument("--rok", required=True, type=int)
+    est_status.add_argument(
+        "--stawka", required=True, choices=podatki_estonski.STATUSY_STAWKI,
+        help="maly i rozpoczynajacy: 10 %%, pozostaly: 20 %% (art. 28o ust. 1)",
+    )
     est_zestawienie = estonski_sub.add_parser("zestawienie", help="zawiadomienia, oświadczenia i pozycje roku")
     est_zestawienie.add_argument("--rok", required=True, type=int)
     est_cit8e = estonski_sub.add_parser("cit8e", help="deklaracja CIT-8E za rok, walidowana schematem MF")

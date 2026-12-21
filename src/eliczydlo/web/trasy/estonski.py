@@ -62,13 +62,14 @@ def estonski(request: Request, rok: str = "") -> Response:
             "statusy": list(podatki_estonski.ETYKIETY_STATUSU.items()),
             "rodzaje": list(podatki_estonski.ETYKIETY_RODZAJU.items()),
             "zawiadomienia": [
-                {
-                    "od": z.okres_od.isoformat(),
-                    "zlozenie": z.data_zlozenia.isoformat(),
-                    "stawka": podatki_estonski.ETYKIETY_STATUSU[z.status_stawki],
-                }
+                {"od": z.okres_od.isoformat(), "zlozenie": z.data_zlozenia.isoformat()}
                 for z in zestawienie.zawiadomienia
             ],
+            "stawka_roku": (
+                "brak potwierdzenia, program nie przenosi stawki z poprzedniego roku"
+                if zestawienie.status_stawki is None
+                else podatki_estonski.ETYKIETY_STATUSU[zestawienie.status_stawki]
+            ),
             "podstawy": [
                 {
                     "id": p.id,

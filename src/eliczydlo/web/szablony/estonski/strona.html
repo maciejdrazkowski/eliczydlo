@@ -19,8 +19,9 @@
 <section aria-labelledby="naglowek-zawiadomienie">
   <div class="karta-naglowek"><h2 id="naglowek-zawiadomienie">2. Zawiadomienie ZAW-RD</h2></div>
   {% for z in zawiadomienia %}
-  <p>Od {{ z.od }}: złożone {{ z.zlozenie }}, stawka: {{ z.stawka }}.</p>
+  <p>Od {{ z.od }}: złożone {{ z.zlozenie }}.</p>
   {% endfor %}
+  <p>Stawka za {{ rok }} rok: {{ stawka_roku }}.</p>
   {% call formularz("/estonski/zawiadomienie", "wynik-estonski-zawiadomienie", tokeny.zawiadomienie, "Złóż zawiadomienie") %}
     {{ pole("od", "Początek roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01") }}
     {{ pole("data_zlozenia", "Data złożenia ZAW-RD (RRRR-MM-DD)", "", podpowiedz="do końca pierwszego miesiąca roku") }}

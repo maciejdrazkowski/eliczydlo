@@ -281,11 +281,17 @@ class EkranEstonski(QWidget):
         linie: list[str] = []
         if not zestawienie.zawiadomienia:
             linie.append(f"Za {zestawienie.rok} r. nie ma zawiadomienia ZAW-RD.")
-        for z in zestawienie.zawiadomienia:
+        if zestawienie.status_stawki is None:
             linie.append(
-                f"ZAW-RD od {z.okres_od.isoformat()}: złożone {z.data_zlozenia.isoformat()}, "
-                f"stawka: {podatki_estonski.ETYKIETY_STATUSU[z.status_stawki]}."
+                f"Za {zestawienie.rok} r. nie ma statusu stawki: program nie przenosi stawki z poprzedniego roku, "
+                "potwierdź go w wierszu poleceń `estonski status`."
             )
+        else:
+            linie.append(
+                f"Stawka za {zestawienie.rok} r.: {podatki_estonski.ETYKIETY_STATUSU[zestawienie.status_stawki]}."
+            )
+        for z in zestawienie.zawiadomienia:
+            linie.append(f"ZAW-RD od {z.okres_od.isoformat()}: złożone {z.data_zlozenia.isoformat()}.")
             odpowiedzi = zestawienie.oswiadczenia.get(z.okres_od.isoformat(), {})
             for kod, spelnia in sorted(odpowiedzi.items()):
                 linie.append(f"  {kod}: {'tak' if spelnia else 'nie'}")

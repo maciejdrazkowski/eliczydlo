@@ -1814,7 +1814,7 @@ _DYSPOZYTORY_GRUP: dict[str, str] = {
     "_polecenie_estonski": (
         "grupa `estonski` — `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: "
         "porównania `args.estonski_polecenie` i `args.estonski_podstawa_polecenie` "
-        "stoją w niej (oswiadczenia, zawiadomienie, podstawa, zestawienie, cit8e), "
+        "stoją w niej (oswiadczenia, zawiadomienie, status, podstawa, zestawienie, cit8e), "
         "tak jak w `_polecenie_vat_ue`."
     ),
 }

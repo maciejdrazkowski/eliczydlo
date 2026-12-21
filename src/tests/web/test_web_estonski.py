@@ -12,6 +12,7 @@ import pytest
 
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import estonski as uslugi_estonski
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -40,6 +41,13 @@ def _kartoteka_przed_ryczaltem(ustawienia, conn) -> None:
         status_podatnika="pozostaly",
         czestotliwosc_zaliczek="miesieczna",
         podstawa="Testowa podstawa statusu: spółka z ograniczoną odpowiedzialnością",
+    )
+
+
+def _status_2027(ustawienia, conn) -> None:
+    """Stawka za 2027 potwierdzona osobno: ZAW-RD obowiązuje tylko za rok złożenia."""
+    uslugi_estonski.zapisz_status_roku(
+        conn, kontekst=_kontekst(ustawienia), rok=2027, status_stawki="maly", data_rozpoczecia=date(2026, 1, 1),
     )
 
 
@@ -117,7 +125,7 @@ def test_zawiadomienie_ustawia_ryczalt_w_kartotece(klient, csrf_sesji, ustawieni
 
     assert odp.status_code == 200
     assert "Zawiadomienie ZAW-RD zapisane: ryczałt od 2026-01-01." in odp.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie WHERE status_stawki = 'maly'") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_status_roku WHERE rok = 2026 AND status_stawki = 'maly'") == 1
     assert liczba(
         baza_ksiegowa,
         "SELECT count(*) FROM profil_cit WHERE status_podatnika = 'ryczalt' AND obowiazuje_od = '2026-01-01'",
@@ -143,6 +151,7 @@ def test_pozycja_podstawy_liczy_ryczalt_i_zostaje_w_bazie(
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
     _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
 
     odp = klient.post(
         "/estonski/podstawa",
@@ -165,6 +174,7 @@ def test_wplata_zapisuje_zaplacone_i_odmawia_nadplaty(klient, csrf_sesji, ustawi
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
     _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
     klient.post(
         "/estonski/podstawa",
         data={
@@ -194,6 +204,7 @@ def test_cit8e_zapisuje_plik_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, 
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
     _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
 
     odp = klient.post(
         "/estonski/cit8e",
@@ -217,6 +228,7 @@ def test_cit8e_za_2026_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, baza_ks
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
     _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
 
     odp = klient.post(
         "/estonski/cit8e",

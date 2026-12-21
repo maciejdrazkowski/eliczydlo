@@ -152,6 +152,13 @@ def _przygotuj(wynik, *, zawiadomienie: bool = False, podstawa: bool = False) ->
                 data_rozpoczecia=date(2026, 1, 1),
                 dzisiaj=date(2026, 1, 25),
             )
+            uslugi_estonski.zapisz_status_roku(
+                conn,
+                kontekst=kontekst_testowy("status 2027", nip=nip),
+                rok=2027,
+                status_stawki="maly",
+                data_rozpoczecia=date(2026, 1, 1),
+            )
         if not podstawa:
             return None
         pozycja = uslugi_estonski.dodaj_podstawe(
@@ -183,12 +190,14 @@ def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(qtbot, dwa_podmiot
         conn = db.polacz(dwa.spolka.sciezka_bazy)
         try:
             zawiadomienia = conn.execute(
-                "SELECT okres_od, data_zlozenia, status_stawki FROM estonski_zawiadomienie"
+                "SELECT okres_od, data_zlozenia FROM estonski_zawiadomienie"
             ).fetchall()
+            statusy = conn.execute("SELECT rok, status_stawki FROM estonski_status_roku").fetchall()
             profil = uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1))
         finally:
             conn.close()
-        assert [tuple(z) for z in zawiadomienia] == [("2026-01-01", "2026-01-20", "maly")]
+        assert [tuple(z) for z in zawiadomienia] == [("2026-01-01", "2026-01-20")]
+        assert [tuple(s) for s in statusy] == [(2026, "maly")]
         assert profil.status_podatnika == "ryczalt"
     finally:
         watek.zatrzymaj()

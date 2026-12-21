@@ -24,6 +24,10 @@ def _argv(plik: Path, *reszta: str) -> list[str]:
     return ["--config", str(plik), "estonski", *reszta]
 
 
+def _status_roku(plik: Path, rok: int, stawka: str = "maly") -> int:
+    return main(_argv(plik, "status", "--rok", str(rok), "--stawka", stawka))
+
+
 def _przygotuj(tmp_path: Path) -> Path:
     plik = plik_konfiguracji(tmp_path)
     conn = otworz_baze(tmp_path)
@@ -80,6 +84,7 @@ def test_podstawa_podzialu_i_zestawienie(tmp_path: Path, capsys) -> None:
     plik = _przygotuj(tmp_path)
     main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
     main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    assert _status_roku(plik, 2027) == 0
     capsys.readouterr()
 
     kod = main(_argv(plik, "podstawa", "dodaj", "--rodzaj", "podzielony_zysk", "--data", "2027-06-30",
@@ -92,13 +97,14 @@ def test_podstawa_podzialu_i_zestawienie(tmp_path: Path, capsys) -> None:
 
     kod = main(_argv(plik, "zestawienie", "--rok", "2026"))
     assert kod == 0
-    assert "stawka dla „maly”" in capsys.readouterr().out
+    assert "Status stawki za 2026 rok: „maly”" in capsys.readouterr().out
 
 
 def test_wplata_nadplaty_odmawia(tmp_path: Path, capsys) -> None:
     plik = _przygotuj(tmp_path)
     main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
     main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    assert _status_roku(plik, 2027) == 0
     main(_argv(plik, "podstawa", "dodaj", "--rodzaj", "ukryte_zyski", "--data", "2027-03-15",
                "--kwota", "5000", "--opis", "wypłata"))
     capsys.readouterr()
@@ -126,6 +132,7 @@ def test_dywidenda_z_podzialem_pokazuje_pomniejszenie(tmp_path: Path, capsys) ->
     plik = _przygotuj(tmp_path)
     main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
     main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    assert _status_roku(plik, 2027) == 0
     main(_argv(plik, "podstawa", "dodaj", "--rodzaj", "podzielony_zysk", "--data", "2027-06-30",
                "--kwota", "100000", "--rok-zysku", "2026", "--opis", "Uchwała nr 1/2027"))
     capsys.readouterr()
@@ -139,3 +146,17 @@ def test_dywidenda_z_podzialem_pokazuje_pomniejszenie(tmp_path: Path, capsys) ->
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
     assert "podatek 19 % 19000 zł, pomniejszony o 9000 zł (art. 30a ust. 19 PIT) do 10000 zł" in wyjscie
+
+
+def test_podstawa_w_roku_bez_statusu_odmawia(tmp_path: Path, capsys) -> None:
+    plik = _przygotuj(tmp_path)
+    main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
+    main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    capsys.readouterr()
+
+    kod = main(_argv(plik, "podstawa", "dodaj", "--rodzaj", "ukryte_zyski", "--data", "2027-03-15",
+                     "--kwota", "5000", "--opis", "wypłata"))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert wyjscie.startswith("ODMOWA: Nie ma statusu stawki ryczałtu za 2027 rok")

@@ -109,6 +109,13 @@ def ryczalt_z_podzialem_2027(conn: sqlite3.Connection) -> int:
         data_rozpoczecia=date(2026, 1, 1),
         dzisiaj=date(2026, 1, 25),
     )
+    uslugi_estonski.zapisz_status_roku(
+        conn,
+        kontekst=kontekst_testowy("status 2027"),
+        rok=2027,
+        status_stawki="maly",
+        data_rozpoczecia=date(2026, 1, 1),
+    )
     wynik = uslugi_estonski.dodaj_podstawe(
         conn,
         kontekst=kontekst_testowy("podział"),
