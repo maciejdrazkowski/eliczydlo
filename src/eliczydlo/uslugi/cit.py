@@ -440,6 +440,43 @@ def _kwota_kosztowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, poz
     return (pozostalo * koszt / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
+def _kwota_przychodowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, pozostalo: Decimal) -> Decimal:
+    """Część niezapłaconego salda brutto należności, która jest przychodem (art. 18f ust. 1 pkt 1 CIT).
+
+    VAT należny nie jest przychodem, więc przychodem jest netto faktury sprzedaży. Proporcja netto do
+    brutto z faktury stosuje się do salda. Bez faktury sprzedaży z dekretem odmowa: program nie zgaduje."""
+    wiersz = conn.execute(
+        """
+        SELECT f.netto, f.brutto
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d
+            ON d.id = z.dekret_id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status = 'zatwierdzony'
+          JOIN dokument AS dok ON dok.id = d.dokument_id AND dok.encja_typ = 'faktura_sprzedazy'
+          JOIN faktura_sprzedazy AS f ON f.id = dok.encja_id
+         WHERE r.id = ?
+         ORDER BY d.id DESC
+         LIMIT 1
+        """,
+        (rozrachunek_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None or wiersz[1] is None:
+        raise NieprawidloweDaneError(
+            f"Nie da się ustalić przychodu z należności rozrachunku {rozrachunek_id}: brak faktury sprzedaży "
+            "z dekretem. Zadekretuj fakturę sprzedaży, a potem wpisz ulgę.",
+            kod="cit.zly_dlug_przychod_brak",
+        )
+    netto, brutto = Decimal(wiersz[0]), Decimal(wiersz[1])
+    if brutto <= 0:
+        raise NieprawidloweDaneError(
+            f"Faktura sprzedaży rozrachunku {rozrachunek_id} ma kwotę brutto {brutto}; nie ma od czego liczyć proporcji.",
+            kod="cit.zly_dlug_koszt_brutto",
+        )
+    return (pozostalo * netto / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
 def _data_zaplaty(conn: sqlite3.Connection, rozrachunek_id: int) -> date | None:
     """Dzień ostatniej zapłaty rozrachunku: data operacji dekretu zapisu, który go zdjął."""
     wiersz = conn.execute(
@@ -503,8 +540,8 @@ def ujmij_zly_dlug(
 ) -> int:
     """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
 
-    Pierwszy wpis ujmuje zwiększenie (dłużnik) albo zmniejszenie (wierzyciel) na 90. dzień od
-    terminu, o kwotę niezapłaconą. Drugi, po zapłacie, ujmuje korektę odwrotną w dniu zapłaty.
+    Pierwszy wpis ujmuje zwiększenie (dłużnik, część kosztową zobowiązania) albo zmniejszenie
+    (wierzyciel, netto faktury sprzedaży) na 90. dzień od terminu, o część niezapłaconą. Drugi, po zapłacie, ujmuje korektę odwrotną w dniu zapłaty.
     Program ustala etap sam, a człowiek potwierdza warunki, których sam nie sprawdzi.
 
     Odmowa bez zapisu: warunki niepotwierdzone, minęły 2 lata, 90 dni jeszcze nie minęło,
@@ -543,7 +580,10 @@ def ujmij_zly_dlug(
                 )
             etap = "dzien_90"
             data_ujecia = _dzien_90(r)
-            kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
+            if r.rodzaj == "naleznosc":
+                kwota = _kwota_przychodowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
+            else:
+                kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
         elif "rozliczenie" not in ujete:
             if not r.rozliczony:
                 raise NieprawidloweDaneError(

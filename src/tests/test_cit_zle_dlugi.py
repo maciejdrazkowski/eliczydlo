@@ -107,6 +107,68 @@ def _zadekretuj(cfg: Konfiguracja, conn: sqlite3.Connection) -> int:
     return wynik.rozrachunek_id
 
 
+def _zadekretuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, int]:
+    """Faktura sprzedaży 1000,00 netto i 230,00 VAT (brutto 1230,00 zł), zadekretowana z terminem.
+
+    Zwraca (id faktury, id rozrachunku należności). Należność to wierzytelność wierzyciela."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES ('FV/2027/18F', 2027, 18, ?, ?, ?, '1111111111', 'Kontrahent sp. j.', 'vat',
+                  '1000.00', '230.00', '1230.00', 'przyjeta', 'online', 'sprzedaz.xml')
+        """,
+        (_WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(), NIP_TESTOWY),
+    )
+    faktura_id = int(cur.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', '1000.00', '1000.00', '23', '230.00', '1230.00')
+        """,
+        (faktura_id,),
+    )
+    conn.execute(
+        """
+        INSERT INTO dokument (
+            rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+            kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
+        ) VALUES ('faktura_sprzedazy', 'FV/2027/18F', '1111111111', ?, '1230.00',
+                  'sprzedaz.xml', 'wystawienie', 'faktura_sprzedazy', ?)
+        """,
+        (_WYSTAWIENIE.isoformat(), faktura_id),
+    )
+    conn.commit()
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy("dekret sprzedaży"), faktura_id=faktura_id, termin=_TERMIN
+    )
+    assert wynik.rozrachunek_id is not None
+    return faktura_id, wynik.rozrachunek_id
+
+
+def _zaplac_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Wpływ z wyciągu 1230,00 zł dopasowany do faktury sprzedaży, domknięty przez księgi."""
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+            hash_pozycji, faktura_sprzedazy_id, pewnosc_dopasowania
+        ) VALUES ('PL61109010140000071219812874', ?, '1230.00', 'Wpłata FV 2027/18F',
+                  'wyciag.mt940', 'mt940', 'hash-18f-wplata', ?, 'pewne')
+        """,
+        (_ZAPLATA.isoformat(), faktura_id),
+    )
+    conn.commit()
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie sprzedaży")
+    )
+    assert len(wynik.domkniete) == 1
+
+
 def _zaplac(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
     """Pozycja wyciągu z zapłatą 1230,00 zł dopasowana do faktury, domknięta przez księgi."""
     conn.execute(
@@ -263,4 +325,78 @@ def test_kandydaci_pokazuja_rozrachunek_dopiero_po_90_dniach(spolka) -> None:
         (rozrachunek_id, "zobowiazanie", "dzien_90", _DZIEN_90)
     ]
     assert kandydaci[0].pozostalo == Decimal("1230.00")
+
+
+# --- Strona wierzyciela: należność z faktury sprzedaży, przychód netto ---
+
+
+def test_wierzyciel_dzien_90_zmniejsza_przychod_o_netto(spolka) -> None:
+    """VAT należny nie jest przychodem, więc 90. dnia zmniejsza się o netto 1000,00 zł, a nie o brutto 1230,00 zł."""
+    cfg, conn, okres_id = spolka
+    _faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
+
+    kandydaci = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date(2027, 6, 29))
+    assert [(k.rodzaj, k.etap, k.pozostalo) for k in kandydaci] == [
+        ("naleznosc", "dzien_90", Decimal("1230.00"))
+    ]
+
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga wierzyciela"),
+        rozrachunek_id=rozrachunek_id,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+    )
+
+    korekty = _roznice(conn)
+    assert [(k[0], k[1], k[2]) for k in korekty] == [("przychod_niepodatkowy", "2027-06-29", 100000)]
+    assert "art. 18f ust. 1 pkt 1" in korekty[0][3]
+    dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=date(2027, 6, 29))
+    assert dochod.suma_korekt == Decimal("-1000.00")
+
+
+def test_wierzyciel_zaplata_odwraca_przychod_w_dniu_zaplaty(spolka) -> None:
+    cfg, conn, okres_id = spolka
+    faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga wierzyciela"),
+        rozrachunek_id=rozrachunek_id,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+    )
+
+    _zaplac_sprzedaz(cfg, conn, faktura_id)
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga wierzyciela po zapłacie"),
+        rozrachunek_id=rozrachunek_id,
+        na_dzien=_ZAPLATA,
+        potwierdzam_warunki=True,
+    )
+
+    korekty = _roznice(conn)
+    assert [(k[0], k[1], k[2]) for k in korekty] == [
+        ("przychod_niepodatkowy", "2027-06-29", 100000),
+        ("przychod_podatkowy_spoza_ksiag", "2027-07-05", 100000),
+    ]
+    assert "art. 18f ust. 7" in korekty[1][3]
+    # Zapłata w tym samym roku zdejmuje korektę: roczny suma korekt wraca do zera.
+    roczny = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    assert roczny.suma_korekt == Decimal("0")
+
+
+def test_wierzyciel_czesc_salda_liczy_netto_proporcjonalnie(spolka) -> None:
+    # Saldo 615,00 zł brutto z faktury 1000,00 netto i 1230,00 brutto: 500,00 zł przychodu netto.
+    cfg, conn, _okres_id = spolka
+    _faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
+    assert uslugi_cit._kwota_przychodowa_zle_dlugu(conn, rozrachunek_id, Decimal("615.00")) == Decimal("500.00")
+    assert uslugi_cit._kwota_przychodowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00")) == Decimal("1000.00")
+
+
+def test_wierzyciel_bez_faktury_sprzedazy_odmowa(spolka) -> None:
+    cfg, conn, _okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit._kwota_przychodowa_zle_dlugu(conn, 999, Decimal("615.00"))
+    assert blad.value.kod == "cit.zly_dlug_przychod_brak"
 

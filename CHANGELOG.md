@@ -148,7 +148,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Strata CIT z lat ubiegłych: odliczenie za 2024 i 2025 r. liczy się z limitów roku powstania straty (art. 7 ust. 5), a nie z roku odliczenia, więc nie odmawia się już wpisu odliczeń z tamtych lat. Straty powstałe przed 1.01.2019 r. program odmawia, bo ich brzmienia nie ma w rejestrze (art. 38 ust. 2 DU/2018/2244).
 - Eksport CIT-8 zapisuje stratę roku dopiero po końcu okresu obrotowego, aktualizuje ją przy ponownym eksporcie i usuwa, gdy wynik jest zyskiem. Zmiana po odliczeniach odmawia.
-- Ulga na złe długi (art. 18f CIT): nkup to część salda netto, bez VAT naliczonego odliczonego; wcześniej brano brutto. Bez faktury zakupu z dekretem i wpisu w rejestrze VAT program odmawia.
+- Ulga na złe długi (art. 18f CIT), strona dłużnika: nkup to część salda netto, bez VAT naliczonego odliczonego; wcześniej brano brutto. Bez faktury zakupu z dekretem i wpisu w rejestrze VAT program odmawia.
+- Ulga na złe długi (art. 18f CIT), strona wierzyciela: zmniejszenie przychodu to netto faktury sprzedaży, proporcjonalnie do salda; VAT należny nie jest przychodem. Wcześniej program nie przyjmował należności (odmowa „zadekretuj fakturę zakupu”). Bez faktury sprzedaży z dekretem odmawia.
 
 
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
