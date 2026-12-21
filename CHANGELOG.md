@@ -5,7 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
-- Potwierdzenie stawki ryczałtu za rok w wierszu poleceń (`estonski status`): okno i strona pokazują stawkę roku w zestawieniu estońskiego CIT, a formularza statusu jeszcze w nich nie ma.
+- Potwierdzenie stawki ryczałtu za rok w oknie i na stronie estońskiego CIT: pole „Status stawki za rok” obok roku, ta sama usługa co `estonski status`. Od drugiego roku ryczałtu stawkę potwierdza się tu, bez wiersza poleceń.
+- Usunięcie ręcznego wpisu PIT-8AR za wiersz i miesiąc: `place pit8ar usun`, przycisk „Usuń wpis PIT-8AR” w oknie i formularz na stronie. Kasuje tylko wpis ręczny, zapis odsetek albo dywidendy zostaje. Odmowa „podwójnego źródła” wskazuje to polecenie.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
 - Procedura OSS w oknie i na stronie (art. 130a-130d ustawy o VAT): ekran „OSS” z progiem 10 000 euro i stanem sprzedaży, zgłoszeniem do OSS, kursem EBC, wydrukiem deklaracji VIU-DO za kwartał z kwotami w euro i odnotowaniem złożenia (strona `/oss`). Pozycja faktury w kreatorze okna i na stronie ma rodzaj sprzedaży (WSTO, TBE, poza OSS), stawkę państwa i źródło stawki, bez wartości domyślnych; brak stawki albo źródła przy sprzedaży po progu odmawia przed wysyłką do KSeF. Pozycja WSTO idzie w K_11 JPK_V7M (dostawa poza terytorium kraju).
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
@@ -149,6 +150,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 
 - Stawka ryczałtu od dochodów spółek (art. 28o ust. 1 ustawy o CIT) jest potwierdzana na każdy rok podatkowy, migracja 0254. Status z ZAW-RD obowiązuje tylko za rok złożenia; dalsze lata wymagają własnego potwierdzenia (`estonski status --rok RRRR --stawka maly|rozpoczynajacy|pozostaly`). Brak statusu za rok to odmowa pozycji ryczałtu, dywidendy i CIT-8E, a nie przeniesiona stawka. „Rozpoczynający” przysługuje tylko w roku rozpoczęcia działalności. CIT-8E (P_22, P_23) czyta status swojego roku.
+- Status stawki za rok nie przenosi się na pozycje ryczałtu policzone wcześniej inną stawką: zapis statusu odmawia i wymienia pozycje, zamiast zostawić niezgodność.
 - Pomniejszenie PIT z art. 30a ust. 19 od podziału zysku ryczałtowanego: łączne pomniejszenie wspólnika z jednego podziału nie przekracza tego, co należy się od całego podziału, a udziały wspólników w podziale nie sumują się ponad 100 % (odmowa wpisu). Dywidenda 100 000 zł z ryczałtu 10 000 zł, wypłacona w dwóch ratach po 50 000 zł, daje łącznie 10 000 zł PIT, a nie 1 000 zł.
 - Odsetki od pożyczki wspólnika i wiersze 14–16 PIT-8AR zaokrąglane są w górę do grosza (art. 63 § 1a Ordynacji podatkowej), a nie do złotego: odsetki 1 234,56 zł dają 234,57 zł. Pola XSD dziesiętne tam, gdzie schemat tego wymaga.
 - PIT-8AR w wierszach 14 i 17 bierze odsetki i dywidendy z zapisów według miesiąca wypłaty, z podatkiem po pomniejszeniu z art. 30a ust. 19. Ręczny wpis tych wierszy za miesiąc z zapisem odmawia, bo byłby drugim źródłem.
