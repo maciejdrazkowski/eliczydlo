@@ -8,15 +8,17 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy
 
 PESEL_PRACOWNIK = "90010100009"
 
 
-def test_skrzynka_pokazuje_zua_umowy_z_terminem_7_dni(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+def _zapisz_umowe_zua(ustawienia, baza_ksiegowa) -> int:
     start = date.today() + timedelta(days=2)
-    umowa_id = uslugi_place.zapisz_umowe_placowa(
+    return uslugi_place.zapisz_umowe_placowa(
         ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy("umowa do skrzynki"),
@@ -35,8 +37,27 @@ def test_skrzynka_pokazuje_zua_umowy_z_terminem_7_dni(klient, csrf_sesji, ustawi
         wymiar_etatu="1/1",
     )
 
+
+def test_skrzynka_pokazuje_zua_umowy_z_terminem_7_dni(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    start = date.today() + timedelta(days=2)
+    umowa_id = _zapisz_umowe_zua(ustawienia, baza_ksiegowa)
+
     strona = klient.get("/skrzynka")
 
     assert strona.status_code == 200
     assert f"ZUS ZUA, umowa nr {umowa_id} (od {start.isoformat()})" in strona.text
     assert f"python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa_id}" in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_przycisk_zua_z_umowy_wiedzie_do_osoby_i_umowy_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Przycisk „Przejdź” przy ZUA odsyła na stronę „Osoby i umowy” (panel zgłoszeń), nie na „Podatki”, w obu formach."""
+    umowa_id = _zapisz_umowe_zua(ustawienia, baza_ksiegowa)
+
+    strona = klient.get("/skrzynka")
+
+    assert strona.status_code == 200
+    assert f"ZUS ZUA, umowa nr {umowa_id}" in strona.text
+    assert 'href="/kartoteka-placowa">Przejdź do ekranu: Osoby i umowy' in strona.text

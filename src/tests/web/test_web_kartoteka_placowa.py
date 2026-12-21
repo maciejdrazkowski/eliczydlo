@@ -8,11 +8,15 @@ na początku) -> czerwony `test_korekta_okresu_w_dra_to_odmowa`. Po cofnięciu z
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tabele
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
 PESEL = "90010100009"
@@ -574,7 +578,15 @@ def test_podstawa_z_etatu_ze_strony_zapisuje_okno_i_dziennik(klient, konto, csrf
         ustawienia, "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
     ) == [(osoba, "2027-01", None, "4950.00")]
     assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 1
-    assert "Zapisz podstawę z etatu" in klient.get(URL).text
+    strona = klient.get(URL).text
+    assert "Zapisz podstawę z etatu" in strona
+    # Kwota ma stać w komórce wiersza tej osoby w tabeli „Podstawa z etatu”. Sama obecność napisu nie wystarcza:
+    # ta sama kwota jest w podpowiedzi formularza (placeholder), więc asercja na całej stronie przechodzi bez tabeli.
+    naglowek = ["Osoba", "Miesiąc od", "Miesiąc do", "Kwota za miesiąc (zł)"]
+    tabele_podstaw = [t for t in tabele(strona) if t and t[0] == naglowek]
+    assert len(tabele_podstaw) == 1, "tabela „Podstawa z etatu” z nagłówkiem nie istnieje"
+    wiersze_tabeli = tabele_podstaw[0][1:]
+    assert len(wiersze_tabeli) == 1 and wiersze_tabeli[0][1:] == ["2027-01", "nadal", formatuj_kwote(Decimal("4950.00"))]
 
 
 @pokrywa_mutacje("zapisz_podstawe_etatu")

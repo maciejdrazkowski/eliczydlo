@@ -7489,6 +7489,7 @@ def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
             organ="",
             data_skladek_tekst="",
             dzis=date.today(),
+            kontekst=_kontekst(cfg, f"zus zgloszenie {args.rodzaj}"),
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -7519,6 +7520,7 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
             organ="",
             data_skladek_tekst="",
             dzis=date.today(),
+            kontekst=_kontekst(cfg, "zus wyrejestrowanie"),
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -7549,6 +7551,7 @@ def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
             organ="",
             data_skladek_tekst="",
             dzis=date.today(),
+            kontekst=_kontekst(cfg, f"zus zgloszenie-wspolnika {args.rodzaj}"),
             wspolnik=True,
         )
     except (ValueError, RuntimeError) as e:
@@ -7580,6 +7583,7 @@ def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
             organ=args.organ,
             data_skladek_tekst=args.data_skladek,
             dzis=date.today(),
+            kontekst=_kontekst(cfg, "zus zgloszenie-platnika"),
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -10187,7 +10191,10 @@ def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
     try:
         if args.lista:
             okna = polecenia.lista_podstaw_etatu(
-                cfg, conn, ubezpieczony_id=args.ubezpieczony
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"podatki podstawa-etatu --lista {args.ubezpieczony}"),
+                ubezpieczony_id=args.ubezpieczony,
             )
             if not okna:
                 print("Brak okien podstawy z etatu tej osoby.")

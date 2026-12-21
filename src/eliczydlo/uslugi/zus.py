@@ -19,8 +19,11 @@ from pathlib import Path
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo import __version__
+from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
@@ -36,6 +39,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import DaneDRA
@@ -1694,7 +1698,7 @@ def zgloszenie_platnika_zpa(
 ) -> PlikZgloszeniaKedu:
     """Plik ZPA spółki wpisanej do KRS. Nazwa, NIP i KRS idą z configu (`[firma]`, `[spolka]`), data wpisu, organ
     rejestrowy i data powstania obowiązku składek wpisuje człowiek. Nie dotyczy JDG (tam nie ma wpisu do KRS)."""
-    if cfg.forma_prawna != "sp_zoo":
+    if not zpa_dostepne(cfg):
         raise NieprawidloweDaneError(
             "ZPA zgłasza płatnika wpisanego do KRS: w configu [firma] forma_prawna musi być sp_zoo.",
             kod="zus.zgloszenie_brak_wzoru",
@@ -1719,6 +1723,12 @@ def zgloszenie_platnika_zpa(
         termin=None,
         dzis=dzis,
     )
+
+
+def zpa_dostepne(cfg: Konfiguracja) -> bool:
+    """Jedyny warunek ZPA: spółka wpisana do KRS, czyli `[firma] forma_prawna = "sp_zoo"`. Usługa odmawia bez niego,
+    a okno i strona pokazują ZPA tylko wtedy, gdy ten sam warunek jest spełniony."""
+    return cfg.forma_prawna == "sp_zoo"
 
 
 def data_z_tekstu(tekst: str, pole: str) -> date:
@@ -1780,11 +1790,57 @@ def zgloszenie_zus(
     organ: str,
     data_skladek_tekst: str,
     dzis: date,
+    kontekst: Kontekst,
     wspolnik: bool = False,
 ) -> PlikZgloszeniaKedu:
     """Jedno wejście dla CLI (`zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-platnika`), okna i strony:
     rodzaj wybiera właściwą funkcję zgłoszenia. Daty przychodzą tekstem RRRR-MM-DD. Pola, których rodzaj nie używa,
-    są puste. `wspolnik=True` zgłasza wspólnika z kartoteki okresów wspólnika (bez `umowa_id`)."""
+    są puste. `wspolnik=True` zgłasza wspólnika z kartoteki okresów wspólnika (bez `umowa_id`).
+
+    Zapisany plik trafia do `dziennik_zdarzen` (rodzaj, nazwa pliku, SHA-256). Odmowa nie zostawia wpisu, bo
+    transakcja wycofuje się razem z wyjątkiem."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wynik = _plik_zgloszenia(
+            cfg,
+            conn,
+            rodzaj=rodzaj,
+            umowa_id=umowa_id,
+            kod_przyczyny=kod_przyczyny,
+            data_wpisu_tekst=data_wpisu_tekst,
+            organ=organ,
+            data_skladek_tekst=data_skladek_tekst,
+            dzis=dzis,
+            wspolnik=wspolnik,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zgloszenie_zus_zapisane",
+            encja="zgloszenie_zus",
+            dane_po={
+                "rodzaj": wynik.rodzaj,
+                "plik": wynik.sciezka.name,
+                "sha256": wynik.sha256,
+                "kod_tytulu": wynik.kod_tytulu,
+                "data": wynik.data.isoformat(),
+                "termin": wynik.termin.isoformat() if wynik.termin is not None else None,
+            },
+        )
+    return wynik
+
+
+def _plik_zgloszenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    umowa_id: int | None,
+    kod_przyczyny: str,
+    data_wpisu_tekst: str,
+    organ: str,
+    data_skladek_tekst: str,
+    dzis: date,
+    wspolnik: bool,
+) -> PlikZgloszeniaKedu:
     if wspolnik:
         if umowa_id is not None:
             raise NieprawidloweDaneError(

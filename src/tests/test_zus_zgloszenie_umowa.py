@@ -73,7 +73,7 @@ def _zgloszenie_z_umowy(cfg, conn, kontekst, obowiazuje_od: str, dzis: date):
     umowa_id = _umowa(cfg, conn, kontekst, obowiazuje_od)
     wynik = uslugi_zus.zgloszenie_zus(
         cfg,
-        conn,
+        conn, kontekst=kontekst,
         rodzaj="ZUA",
         umowa_id=umowa_id,
         kod_przyczyny="",
@@ -203,16 +203,32 @@ def test_zwua_z_podanym_kodem_i_ostatnim_dniem_bez_kartoteki(tmp_path, conn):
     _zxsd_ok(cfg, wynik.sciezka)
 
 
-def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zlej_daty_zpa(tmp_path, conn):
+def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zlej_daty_zpa(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
 
     with pytest.raises(NieprawidloweDaneError, match="RUD"):
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, rodzaj="RUD", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="",
+            cfg, conn, kontekst=kontekst, rodzaj="RUD", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="",
             organ="", data_skladek_tekst="", dzis=date(2027, 1, 4),
         )
     with pytest.raises(NieprawidloweDaneError, match="Data wpisu do KRS"):
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-13-01",
+            cfg, conn, kontekst=kontekst, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-13-01",
             organ="Sąd Rejonowy", data_skladek_tekst="2027-03-01", dzis=date(2027, 1, 4),
         )
+
+
+def test_zpa_w_jdg_odmawia_przed_plikiem_i_wpisem_w_dzienniku(tmp_path, conn, kontekst):
+    """ZPA zgłasza płatnika z KRS: w JDG (`forma_prawna = jdg`) usługa odmawia, zanim powstanie plik i wpis."""
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError, match="sp_zoo"):
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, kontekst=kontekst, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-03-01",
+            organ="Sąd Rejonowy", data_skladek_tekst="2027-03-01", dzis=date(2027, 1, 4),
+        )
+
+    assert not any(cfg.sciezka("eksport").glob("ZPA-*"))
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zgloszenie_zus_zapisane'"
+    ).fetchone()[0] == 0

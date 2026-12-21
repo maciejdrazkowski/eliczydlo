@@ -1,9 +1,9 @@
-"""Panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie Podatki, pod panelem DRA.
+"""Panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy” (tor OBA: JDG i spółka).
 
 Wybór: rodzaj (ZUA, ZZA, ZWUA albo ZPA), osoba (właściciel albo umowa z kartoteki płacowej),
 przy ZWUA kod przyczyny wyrejestrowania, przy ZPA data wpisu, organ i data powstania składek.
 Przycisk woła `polecenia.zapisz_zgloszenie_zus` na wątku roboczym, czyli usługę `zgloszenie_zus`,
-którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie` i `zus zgloszenie-platnika`. Okno niczego
+którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika` i `zus zgloszenie-platnika`. Okno niczego
 nie liczy i nie składa XML: pokazuje ścieżkę pliku, SHA-256 i wydruk kontrolny bez PESEL-u
 i nazwiska. Odmowa wraca wyjątkiem domenowym: router błędów pokazuje okno, a panel zostawia ten sam
 komunikat pod przyciskiem.
@@ -12,6 +12,8 @@ ZPA pojawia się tylko w spółce (`[firma] forma_prawna = "sp_zoo"`). Zgłoszen
 wysyłkę i wpis w rejestrze robi człowiek w ePłatniku."""
 
 from __future__ import annotations
+
+from collections.abc import Iterable
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -31,10 +33,10 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.place import UmowaPlacowa
 from eliczydlo.uslugi.zus import PlikZgloszeniaKedu
 
 _POL_ZGLOSZENIE = "zgloszenie_zus"
-_POL_UMOWY = "zgloszenie_zus_umowy"
 
 _OSOBA_WLASCICIEL = "wlasciciel"
 #: Wspólnik jednoosobowej spółki z o.o.: kartoteka okresów wspólnika, bez umowy (ZUA albo ZWUA).
@@ -53,7 +55,7 @@ class PanelZgloszeniaZus(QGroupBox):
         super().__init__("Zgłoszenia ZUS (KEDU 5.7) do ePłatnika", parent)
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
-        self._spolka = cfg.forma_prawna == "sp_zoo"
+        self._spolka = polecenia.zpa_dostepne(cfg)
         self.ostatni_plik: PlikZgloszeniaKedu | None = None
 
         self._wybor_rodzaju = QComboBox()
@@ -144,8 +146,7 @@ class PanelZgloszeniaZus(QGroupBox):
         self._przycisk.clicked.connect(self._zapisz)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_ZGLOSZENIE, self._blad)
-        self._watek.router_bledow.zarejestruj(_POL_UMOWY, self._blad_umow)
-        self._odswiez_osoby()
+        self.ustaw_osoby(())
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu, też po przełączeniu podmiotu."""
@@ -156,7 +157,7 @@ class PanelZgloszeniaZus(QGroupBox):
         self._wydruk.clear()
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(True)
-        self._odswiez_osoby()
+        self.ustaw_osoby(())
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
         self._sciezka.setVisible(widoczny)
@@ -173,14 +174,6 @@ class PanelZgloszeniaZus(QGroupBox):
         self._wybor_osoby.setEnabled(rodzaj != "ZPA")
         self._wybor_przyczyny.setVisible(rodzaj == "ZWUA")
         self._pasek_zpa.setVisible(rodzaj == "ZPA")
-
-    def _odswiez_osoby(self) -> None:
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_UMOWY,
-            polecenia.lista_umow_placowych,
-            opis="Lista osób z kartoteki płacowej do zgłoszenia ZUS",
-        )
 
     def _zapisz(self) -> None:
         rodzaj = self._rodzaj()
@@ -203,9 +196,6 @@ class PanelZgloszeniaZus(QGroupBox):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia == _POL_UMOWY:
-            self._wypelnij_osoby(wynik)
-            return
         if id_polecenia != _POL_ZGLOSZENIE or not self._kontekst.przyjmij(id_polecenia):
             return
         assert isinstance(wynik, PlikZgloszeniaKedu)
@@ -219,13 +209,16 @@ class PanelZgloszeniaZus(QGroupBox):
         self._wydruk.setPlainText(polecenia.wydruk_kontrolny_zgloszenia_zus(wynik))
         self._pokaz_wynik(True)
 
-    def _wypelnij_osoby(self, wynik: object) -> None:
-        """Lista osób: właściciel i wspólnik zawsze, potem umowy z kodem tytułu (nieodpłatne powołanie go nie ma)."""
+    def ustaw_osoby(self, umowy: Iterable[UmowaPlacowa]) -> None:
+        """Lista osób: właściciel i wspólnik zawsze, potem umowy z kodem tytułu (nieodpłatne powołanie go nie ma).
+
+        Ekran „Osoby i umowy” woła to po każdym wczytaniu umów, także po dodaniu i korekcie na tym samym ekranie,
+        więc panel nie ma własnego odczytu i nie może rozjechać się z listą ekranu."""
         biezacy = self._wybor_osoby.currentData()
         self._wybor_osoby.clear()
         self._wybor_osoby.addItem("Właściciel", _OSOBA_WLASCICIEL)
         self._wybor_osoby.addItem("Wspólnik jednoosobowej spółki z o.o. (kod 05 43 00)", _OSOBA_WSPOLNIK)
-        for umowa in wynik if isinstance(wynik, list) else []:
+        for umowa in umowy:
             if umowa.kod_tytulu is None:
                 continue
             opis = f"{umowa.imie} {umowa.nazwisko}, umowa nr {umowa.id}, kod {umowa.kod_tytulu}"
@@ -246,7 +239,3 @@ class PanelZgloszeniaZus(QGroupBox):
         self._pokaz_wynik(False)
         pokaz_blad_domenowy(self, wyjatek)
 
-    def _blad_umow(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        if not self._kontekst.przyjmij(id_polecenia):
-            return
-        self._komunikat.setText(f"Lista osób nie wczytana. {wyjatek}")

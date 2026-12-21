@@ -106,7 +106,7 @@ def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
         data_skladek_tekst="", dzis=date(2027, 1, 4),
     )
     assert _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 4)), umowa_id)
@@ -122,7 +122,7 @@ def test_zlozenie_innego_pliku_nie_zdejmuje_pozycji(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
     uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
         data_skladek_tekst="", dzis=date(2027, 1, 4),
     )
     uslugi_zlozenia.odnotuj(
@@ -180,3 +180,25 @@ def test_zlozony_zwua_zdejmuje_pozycje_likwidacji(tmp_path, conn, kontekst):
     )
 
     assert _zwua(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 10, 2))) == []
+
+
+@pytest.mark.parametrize("forma", ["sp_zoo", "jdg"])
+def test_termin_zua_z_umowy_wiedzie_do_osoby_i_umowy_a_nie_do_podatkow(tmp_path, conn, kontekst, forma):
+    """„Przejdź” przy ZUA z umowy prowadzi do „Osoby i umowy” w obu formach: zgłoszenie składa się z kartoteki."""
+    cfg = _cfg(tmp_path, forma=forma)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 4)).pozycje
+    zua = [p for p in pozycje if p.tytul.startswith(f"ZUS ZUA, umowa nr {umowa_id} ")]
+
+    assert zua and all(p.cel_nawigacji == "Osoby i umowy" for p in zua)
+    assert zua[0].naprawa == "Sprawdź termin w panelu Zgłoszenia ZUS na ekranie Osoby i umowy."
+
+
+def test_termin_zwua_wlasciciela_wiedzie_do_osoby_i_umowy(tmp_path, conn):
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 30))
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 9, 30)).pozycje
+    zwua = [p for p in pozycje if p.tytul.startswith("ZUS ZWUA")]
+
+    assert zwua and all(p.cel_nawigacji == "Osoby i umowy" for p in zwua)

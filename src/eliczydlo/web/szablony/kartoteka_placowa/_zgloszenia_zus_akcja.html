@@ -1,9 +1,9 @@
-{#- : formularz „Zgłoszenia ZUS (KEDU 5.7)” na karcie „Składka zdrowotna” ekranu Podatki.
+{#- : formularz zgłoszenia ZUS (KEDU 5.7) w sekcji „Zgłoszenia ZUS” ekranu „Osoby i umowy”.
     Zapis pliku to POST (token operacji), wynik na osobnej stronie. Osoba i kod tytułu biorą się
     z kartoteki, więc formularz podaje tylko wybór. -#}
 <div class="zgloszenia-zus">
-  <h3>Zgłoszenia ZUS (KEDU 5.7)</h3>
-  <form method="post" action="/podatki/zgloszenie-zus">
+  <h3>Zapis pliku zgłoszenia</h3>
+  <form method="post" action="/kartoteka-placowa/zgloszenie-zus">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zgloszenia }}">
     <label>Rodzaj

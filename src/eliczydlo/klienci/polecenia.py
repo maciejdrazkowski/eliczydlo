@@ -3436,9 +3436,10 @@ def zapisz_podstawe_etatu(
 
 
 def lista_podstaw_etatu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, ubezpieczony_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, ubezpieczony_id: int
 ) -> tuple[uslugi_podatki.PodstawaEtatu, ...]:
     """Okna podstawy z etatu osoby, od najnowszego (CLI `podatki podstawa-etatu --lista`)."""
+    del kontekst
     return uslugi_podatki.lista_podstaw_etatu(cfg, conn, ubezpieczony_id=ubezpieczony_id)
 
 
@@ -9694,6 +9695,13 @@ def odnotuj_zlozenie_dra_kedu(
 
 #: Rodzaje zgłoszeń, które okno i strona pokazują jako wybór (ZPA tylko dla spółki).
 RODZAJE_ZGLOSZEN_ZUS = uslugi_zus.RODZAJE_ZGLOSZEN_ZUS
+
+
+def zpa_dostepne(cfg: Konfiguracja) -> bool:
+    """Czy okno i strona pokazują ZPA: ten sam warunek co odmowa usługi `zgloszenie_zus` (spółka z KRS)."""
+    return uslugi_zus.zpa_dostepne(cfg)
+
+
 #: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie.
 KODY_PRZYCZYN_WYREJESTROWANIA = uslugi_zus.KODY_PRZYCZYN_WYREJESTROWANIA
 
@@ -9725,6 +9733,7 @@ def zapisz_zgloszenie_zus(
         organ=organ,
         data_skladek_tekst=data_skladek_tekst,
         dzis=date.today(),
+        kontekst=kontekst,
         wspolnik=wspolnik,
     )
 

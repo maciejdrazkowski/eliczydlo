@@ -495,6 +495,12 @@ def test_cele_skrzynki_prowadza_do_istniejacych_ekranow_dla_obu_form(forma, rodz
 
 
 @pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
+def test_terminy_zus_wiedza_do_osoby_i_umowy_dla_obu_form(forma, rodzaj):
+    """ZUA z umowy i ZWUA właściciela idą na ekran „Osoby i umowy” (tor OBA): przycisk działa w JDG i w spółce."""
+    assert cele_skrzynki(rodzaj, forma)["Osoby i umowy"] == "kartoteka_placowa"
+
+
+@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
 def test_menu_pod_awatarem_prowadzi_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
     klucze = set(
         klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))

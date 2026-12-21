@@ -140,7 +140,7 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
 
     odp = _post(
-        klient, csrf_sesji, "/podatki/zgloszenie-zus", token=TOKEN_2,
+        klient, csrf_sesji, "/kartoteka-placowa/zgloszenie-zus", token=TOKEN_2,
         rodzaj="ZUA", osoba="wspolnik", kod_przyczyny="", data_wpisu="", organ="", data_skladek="",
     )
 
@@ -157,7 +157,7 @@ def test_zwua_wspolnika_przy_trwajacym_okresie_to_odmowa(klient, csrf_sesji, ust
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
 
     odp = _post(
-        klient, csrf_sesji, "/podatki/zgloszenie-zus", token=TOKEN_2,
+        klient, csrf_sesji, "/kartoteka-placowa/zgloszenie-zus", token=TOKEN_2,
         rodzaj="ZWUA", osoba="wspolnik", kod_przyczyny="100", data_wpisu="", organ="", data_skladek="",
     )
 
