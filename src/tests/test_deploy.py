@@ -29,6 +29,7 @@ import pytest
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import sekrety
+from eliczydlo.edeklaracje import bramka
 from eliczydlo.klienci import sesja
 from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.proxy.serwer import wczytaj_liste_domen
@@ -387,6 +388,7 @@ def test_lista_domen_obejmuje_hosty_z_kodu_i_configow(cfg_serwera):
     hosty |= {urlsplit(bialalista._BASE_URL).hostname, urlsplit(bialalista._BASE_URL_RACHUNEK).hostname}
     hosty |= {urlsplit(adres).hostname for adres in gus._ADRESY.values()}
     hosty |= {urlsplit(vies._BASE_URL).hostname}
+    hosty |= {urlsplit(adres).hostname for adres in bramka.ADRESY.values() if adres}
     assert hosty <= set(domeny.dokladne), hosty - set(domeny.dokladne)
 
 
