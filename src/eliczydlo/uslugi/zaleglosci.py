@@ -248,6 +248,7 @@ def _pozycja(
     dzisiaj: date,
     naprawa: str,
     brakuje: Decimal | None = None,
+    dopisek: str = "",
 ) -> Zaleglosc:
     dni = (dzisiaj - termin.data).days
     if brakuje is None:
@@ -261,6 +262,8 @@ def _pozycja(
             f"{formatuj_kwote(brakuje)} zł, termin "
             f"{termin.data.strftime('%d.%m.%Y')} minął {dni} dni temu."
         )
+    if dopisek:
+        zdanie = f"{zdanie} {dopisek}"
     return Zaleglosc(
         obowiazek=obowiazek,
         czego_brak=czego_brak,
@@ -805,6 +808,7 @@ def zaleglosci(
                 dzisiaj,
                 _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT8AR, okres),
                 brakuje=brakuje,
+                dopisek=uslugi_podatki.uwaga_nadplaty_pit4_przy_pit8ar(conn, okres),
             )
         )
 

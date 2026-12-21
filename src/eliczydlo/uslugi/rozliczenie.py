@@ -2444,6 +2444,8 @@ class ZobowiazanieDoZaplaty:
     #: `nazwa` pozycji, bez prefiksu nazwy, żeby komunikat kodu QR mógł go zacytować
     #: bez powtórzenia nazwy zobowiązania.
     powod_braku_kwoty: str = ""
+    #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
+    uwaga: str = ""
 
 
 @dataclass(frozen=True)
@@ -3140,9 +3142,11 @@ def _zobowiazanie_pit8ar(
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT8AR, rok=rok
     ).get(okres, Decimal("0"))
+    uwaga = uslugi_podatki.uwaga_nadplaty_pit4_przy_pit8ar(conn, okres) if zaplacono < nalezne else ""
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT8AR,
         nazwa="Zryczałtowany podatek z zleceń 12 % (PIT-8AR)",
+        uwaga=uwaga,
         kwota_tekst=f"{formatuj_kwote(nalezne)} zł",
         termin=terminarz_model.termin_pit8ar_zlecen(okres).data.isoformat(),
         odbiorca=uslugi_podatki.odbiorca_urzedu_skarbowego(

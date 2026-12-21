@@ -1078,6 +1078,10 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     "podatek_ryczaltu_zlecen_po_miesiacu": lambda cfg, conn: uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(
         conn
     ),
+    # Tekst o nadpłacie PIT-4 przy zaległości PIT-8AR: czyta ewidencję i listy, niczego nie zapisuje.
+    "uwaga_nadplaty_pit4_przy_pit8ar": lambda cfg, conn: uslugi_podatki.uwaga_nadplaty_pit4_przy_pit8ar(
+        conn, "2027-03"
+    ),
     "zapisz_wplate": lambda cfg, conn: uslugi_podatki.zapisz_wplate(
         cfg,
         conn,

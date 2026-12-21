@@ -1311,6 +1311,29 @@ def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, D
     return place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
 
 
+def uwaga_nadplaty_pit4_przy_pit8ar(conn: sqlite3.Connection, okres: str) -> str:
+    """Dopisek do PIT-8AR za `okres`, gdy na PIT-4 tego okresu wpłacono więcej niż zaliczki z zatwierdzonych
+    list. Wpłata sprzed poprawki mogła zawierać zryczałtowany podatek z zleceń, którego PIT-4 nie wykazuje,
+    a ta sama kwota stoi w PIT-8AR jako nieopłacona. Program niczego nie przeksięgowuje, tylko mówi, jak
+    poprawić wpisy. Pusty napis, gdy nadpłaty na PIT-4 nie ma."""
+    nalezne_pit4 = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres, Decimal("0"))
+    wplacono_pit4 = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    nadplata = wplacono_pit4 - nalezne_pit4
+    if nadplata <= 0:
+        return ""
+    return (
+        f"Na PIT-4 za {okres} wpłacono {formatuj_kwote(wplacono_pit4)} zł, a zaliczka z list to "
+        f"{formatuj_kwote(nalezne_pit4)} zł, więc nadpłata {formatuj_kwote(nadplata)} zł. Jeśli ta wpłata "
+        "zawierała zryczałtowany podatek z zleceń zapisany przed poprawką, program jej nie przeksięgowuje "
+        "i PIT-8AR jest nieopłacony. Popraw wpisy: usuń wpłatę (`podatki wplata usun --id <numer z ewidencji>`), "
+        f"zapisz PIT-4 na {formatuj_kwote(nalezne_pit4)} zł (`podatki wplata dodaj --rodzaj zaliczka_pit4`) "
+        "i PIT-8AR na kwotę z tej pozycji (`podatki wplata dodaj --rodzaj zaliczka_pit8ar`). "
+        "Wpłata pod symbolem PIT-4 nie zamyka PIT-8AR."
+    )
+
+
 def odbiorca_urzedu_skarbowego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

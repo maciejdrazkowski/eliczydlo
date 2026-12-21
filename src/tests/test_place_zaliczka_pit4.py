@@ -636,6 +636,72 @@ def test_zaleglosc_pit8ar_po_terminie_i_wplata_ja_zmniejsza(spolka):
     assert _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 22)) == []
 
 
+def _lista_z_pracownikiem_i_ryczaltem(cfg, conn) -> None:
+    # PIT-4 pracownika 6000 zł to 291 zł; zlecenie 200 zł to ryczałt 24 zł, który nie wchodzi do PIT-4.
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(
+        cfg,
+        conn,
+        kontekst,
+        umowy,
+        miesiac="2026-11",
+        wyplata="2026-12-10",
+        pozycje=(("pracownik", "6000,00"), ("zlecenie", "200,00")),
+    )
+
+
+def test_nadplata_pit4_przy_zaleglosci_pit8ar_wyjasnia_wplate_sprzed_poprawki(spolka):
+    # Przed poprawką ryczzałt był w zaliczce PIT-4: wpłacono 315 zł (291 + 24). Teraz PIT-4 to 291 zł,
+    # nadpłata 24 zł, a PIT-8AR 24 zł jest nieopłacony. Program mówi o tym, a nie przeksięgowuje wpłaty.
+    cfg, conn = spolka
+    _lista_z_pracownikiem_i_ryczaltem(cfg, conn)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2027, 1, 15),
+        okres="2026-12",
+        kwota=Decimal("315"),
+    )
+    zal = _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 21))
+    assert len(zal) == 1
+    assert zal[0].brakuje == _RYCZALT_PODATEK
+    assert "Na PIT-4 za 2026-12 wpłacono" in zal[0].zdanie
+    assert "nadpłata" in zal[0].zdanie
+    assert "nie zamyka PIT-8AR" in zal[0].zdanie
+    assert [p for p in uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21)).pozycje
+            if p.obowiazek == "Zaliczka PIT-4"] == []
+    pit8ar = _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 21)), podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR)
+    assert pit8ar.uwaga.startswith("Na PIT-4 za 2026-12 wpłacono")
+    assert pit8ar.status == "nieoplacone"
+
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        data_wplaty=date(2027, 1, 21),
+        okres="2026-12",
+        kwota=_RYCZALT_PODATEK,
+    )
+    assert _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 21)) == []
+    assert _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 21)), podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR).uwaga == ""
+
+
+def test_bez_nadplaty_pit4_zaleglosc_pit8ar_nie_ma_wyjasnienia(spolka):
+    cfg, conn = spolka
+    _lista_z_pracownikiem_i_ryczaltem(cfg, conn)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2027, 1, 15),
+        okres="2026-12",
+        kwota=Decimal("291"),
+    )
+    zal = _pit8ar_zaleglosci(cfg, conn, date(2027, 1, 21))
+    assert zal[0].brakuje == _RYCZALT_PODATEK
+    assert "Na PIT-4" not in zal[0].zdanie
+    assert _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 21)), podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR).uwaga == ""
+
+
 def test_qr_pit8ar_niesie_24_zl_na_mikrorachunek_z_symbolem_pit8ar(spolka):
     # Kwota 24,00 zł → "|2400|"; odbiorca mikrorachunek z NIP; symbol PIT-8AR z wykazu MF, okres 26M12.
     cfg, conn = spolka

@@ -582,6 +582,8 @@ def _zdanie_zobowiazania(pozycja: ZobowiazanieDoZaplaty) -> str:
         zdanie += f" Zapłacono: {pozycja.zaplacono_tekst} — wpłaty pokrywają część."
     else:
         zdanie += f" Zapłacono: {pozycja.zaplacono_tekst}."
+    if pozycja.uwaga:
+        zdanie += f" {pozycja.uwaga}"
     if not pozycja.rachunek and pozycja.rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
         zdanie += (
             " Rachunek składkowy przydziela ZUS indywidualnie, więc program nie "
