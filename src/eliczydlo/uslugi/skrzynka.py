@@ -2619,7 +2619,9 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów część kosztu "
                 "zaksięgowanego z tej faktury (art. 22p ust. 1 pkt 3 ustawy o PIT albo art. 15d ust. 1 pkt 3 "
                 "ustawy o CIT), w tej części, w jakiej płatność została dokonana z pominięciem MPP. "
-                f"{opis_kwoty} Korekta idzie w miesiącu zapłaty {miesiac}."
+                f"{opis_kwoty} Korekta idzie w miesiącu zapłaty {miesiac}. "
+                "Wyłączenie dotyczy tylko kosztu pozycji z załącznika nr 15 do ustawy o VAT (art. 108a ust. 1a): "
+                "gdy faktura ma też pozycje spoza niego, program ich kosztu nie rozdziela."
             )
             pozycje.append(
                 PozycjaSkrzynki(

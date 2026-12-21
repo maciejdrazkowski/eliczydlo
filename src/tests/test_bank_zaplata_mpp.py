@@ -234,6 +234,7 @@ def test_srodek_trwaly_powyzej_progu_daje_pozycje_bez_kwoty(conn, cfg, tmp_path)
     assert "odpis" in koszt[0].tytul
     assert "nie podaje kwoty" in koszt[0].zdanie
     assert "art. 22p ust. 3 pkt 1" in koszt[0].zdanie
+    assert "pozycji z załącznika nr 15" in koszt[0].zdanie
     assert "01.2027" in koszt[0].zdanie
 
 
@@ -267,6 +268,7 @@ def test_zaplata_z_rachunku_w_innej_walucie_niz_faktura_nie_podaje_kwoty(conn, c
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert koszt[0].tytul.endswith("koszt do zmniejszenia")
     assert "walucie rachunku (EUR)" in koszt[0].zdanie
+    assert "pozycji z załącznika nr 15" in koszt[0].zdanie
     assert "nie podaje kwoty" in koszt[0].zdanie
     assert not _kwota_w_tekscie(koszt[0].tytul, "10000,00")
     assert not _kwota_w_tekscie(koszt[0].zdanie, "10000,00")
