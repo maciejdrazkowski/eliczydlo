@@ -25,7 +25,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from eliczydlo.uslugi.kpir import wymagaj_kpir
+from eliczydlo.uslugi.kpir import wymagaj_kpir, wymagaj_ksiege_podatkowej
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus.kedu import termin_wyrejestrowania
 
@@ -238,7 +238,9 @@ def zapisz_spis_na_dzien(
     `uslugi.kpir.zapisz_remanent_koncowy_i_eksportuj`, więc obowiązują tam te same odmowy i ten
     sam eksport co przy spisie na 31.12. Spis bez towarów (wartość zero) wymaga jawnego
     `spis_pusty=True`; brak pozycji bez tej zgody to pomyłka formularza, nie spis, więc odmowa."""
-    wymagaj_kpir(cfg)
+    # Spis z natury na dzień zakończenia ma każdy podmiot prowadzący KPiR (także spółka cywilna, art. 14 ust. 5
+    # ustawy o VAT), a PIT od niego płaci JDG albo wspólnicy. Dlatego brama księgi, nie bramka JDG.
+    wymagaj_ksiege_podatkowej(cfg)
     if bool(wiersze) == spis_pusty:
         raise NieprawidloweDaneError(
             "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "

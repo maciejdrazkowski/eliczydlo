@@ -48,7 +48,7 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, zakonczenie: date | None = None) -> Konfiguracja:
+def _cfg(tmp_path, *, zakonczenie: date | None = None, forma: str = "jdg") -> Konfiguracja:
     dzialalnosc: dict = {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"}
     if zakonczenie is not None:
         dzialalnosc["data_zakonczenia"] = zakonczenie
@@ -57,7 +57,7 @@ def _cfg(tmp_path, *, zakonczenie: date | None = None) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": forma},
             "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
@@ -571,6 +571,30 @@ def test_roczny_remanent_na_31_12_przy_zakonczeniu_w_roku_odmawia_i_nie_blokuje_
     )
     assert wynik.dzien == KONIEC
     assert wynik.podatek_vat == Decimal("920")
+
+
+def test_spolka_cywilna_zapisuje_spis_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):
+    """Spółka cywilna rozwiązana 30.09.2027 sporządza spis z natury na ten dzień (VAT art. 14 ust. 5, zbiory
+    według § 20 ust. 1 rozporządzenia DU/2025/1299). Odmowa „sp_cywilna nie płaci podatku dochodowego”
+    blokowała tę drogę. Ręcznie: towar 1 000 zł przy 23 % (oba) daje VAT 230 zł; narzędzie 300 zł bez VAT
+    (remanent) wchodzi do remanentu, nie do podatku. Remanent 1 000 + 300 = 1 300 zł."""
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC, forma="sp_cywilna")
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+
+    wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg,
+        conn,
+        ("Towar:1:szt:1000:23:oba", "Narzedzie:1:szt:300:-:remanent"),
+        kontekst=kontekst,
+        spis_pusty=False,
+    )
+
+    assert wynik.wartosc == Decimal("1300")
+    assert wynik.podatek_vat == Decimal("230")
+    wiersz = conn.execute("SELECT wartosc, data FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()
+    assert Decimal(wiersz[0]) == Decimal("1300")
+    assert wiersz[1] == "2027-09-30"
 
 
 def test_spis_zakonczenia_na_31_12_zapisuje_remanent_i_vat(tmp_path, conn: sqlite3.Connection, kontekst):
