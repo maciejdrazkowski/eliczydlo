@@ -54,7 +54,7 @@ karty kontrahenta. Obie idą WYŁĄCZNIE na polecenie (przycisk), przez
 GUS działa domyślnie w środowisku testowym; wybór środowiska
 produkcyjnego jest na ekranie, bo wymaga sekretu (`klucz-gus.txt`), ale
 nigdy nie jest zapamiętywany. Podmiot znaleziony w GUS z adresem trafia
-do `kontrahenci_cache`, czyli na tę samą listę co wyniki białej listy,
+do `kontrahenci_cache` tylko dla `prod` (dane z GUS testowego się tam nie zapisują), czyli na tę samą listę co wyniki białej listy,
 więc po jego wyniku ekran odświeża listę; VIES zostawia dowód sprawdzenia
 w dzienniku zdarzeń i niczego na ekranie nie zmienia.
 
