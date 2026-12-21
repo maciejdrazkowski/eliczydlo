@@ -216,6 +216,10 @@ class DaneDraRca:
     #: DRA V.02: wynagrodzenie płatnika od tych zasiłków (`place.zasilki`); 0 bez zasiłków.
     wynagrodzenie_od_zasilkow: Decimal
     #: DRA V.03: zasiłki wypadkowe (314) wypłacone przez płatnika; 0 bez zasiłków wypadkowych.
+    #: VIII.03: składka na FEP za okres (suma z zatwierdzonych pozycji); wchodzi do IX.02. Zero bez pracowników z FEP.
+    fep: Decimal
+    #: VIII.01: liczba pracowników (osob), za których płatnik opłaca składkę na FEP.
+    liczba_pracownikow_fep: int
     zasilki_wypadkowe: Decimal = Decimal("0")
     #: Nieobecności z zatwierdzonych list za okres; pusta krotka = brak ZUSRSA w pliku.
     nieobecnosci: tuple[NieobecnoscRsa, ...] = ()
@@ -249,6 +253,7 @@ def _kontrola_sum(root: etree._Element) -> None:
     vi_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p2")
     vi_07 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p7")
     vii_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VII/k:p3")
+    viii_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VIII/k:p3")
     ix_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")
     v_01 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p1")
     v_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p2")
@@ -267,7 +272,7 @@ def _kontrola_sum(root: etree._Element) -> None:
         or rca_zdr != vi_02
         or vi_07 != vi_02
         or v_05 != v_01 + v_02 + v_03
-        or ix_02 != iv_37 + vi_07 + vii_03 - v_05
+        or ix_02 != iv_37 + vi_07 + vii_03 + viii_03 - v_05
     ):
         raise NieprawidloweDaneError(
             f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł, "
@@ -294,7 +299,7 @@ def zdrowotna_do_przekazania(dane: DaneDraRca) -> Decimal:
 
 def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
     """Kwota należna z DRA płatnika, pole IX.02: składki społeczne (ubezpieczonego
-    i płatnika), zdrowotna i FP+FS+FGŚP, pomniejszone o V.05 (art. 46 ust. 2 u.s.u.s.).
+    i płatnika), zdrowotna, FP+FS+FGŚP i FEP, pomniejszone o V.05 (art. 46 ust. 2 u.s.u.s.).
     Ta sama suma, którą wpisuje `buduj_xml`, więc zaległość wpłaty i plik nie rozjadą się.
     Ujemny wynik to zasiłki większe niż składki: zwrot z ZUS (IX.01) nie jest obsługiwany, więc odmowa."""
     spoleczne = _suma(
@@ -308,11 +313,11 @@ def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
         for o in dane.osoby
     )
     zdrowotna = zdrowotna_do_przekazania(dane)
-    wynik = spoleczne + zdrowotna + dane.fp_fs + dane.fgsp - suma_v05(dane)
+    wynik = spoleczne + zdrowotna + dane.fp_fs + dane.fgsp + dane.fep - suma_v05(dane)
     if wynik < 0:
         raise NieprawidloweDaneError(
             f"Zasiłki wypłacone przez płatnika ({suma_v05(dane)} zł w V.05) przewyższają należne składki "
-            f"({spoleczne + zdrowotna + dane.fp_fs + dane.fgsp} zł). Zwrot z ZUS (IX.01) nie jest "
+            f"({spoleczne + zdrowotna + dane.fp_fs + dane.fgsp + dane.fep} zł). Zwrot z ZUS (IX.01) nie jest "
             "obsługiwany: plik nie powstał.",
             kod="zus.dra_rca_zasilki_nadwyzka",
         )
@@ -365,6 +370,11 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             kod="zus.dra_rca_cz2_bez_rca",
         )
 
+    if (dane.fep > _ZERO) != (dane.liczba_pracownikow_fep > 0):
+        raise NieprawidloweDaneError(
+            "Składka FEP i liczba pracowników z FEP idą razem: albo jest składka bez osób, albo osoby bez składki.",
+            kod="zus.dra_rca_fep",
+        )
     sprawdz_termin_przesylania(dane.termin_przesylania)
     ub_em = _suma(o.emerytalne_ub for o in dane.osoby)
     ub_re = _suma(o.rentowe_ub for o in dane.osoby)
@@ -477,10 +487,14 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     el(blok_vii, "p2", _kwota("VII.02", dane.fgsp))
     el(blok_vii, "p3", _kwota("VII.03", fp_fgsp))
 
+    # VIII (poradnik ZUS DRA, VIII): p1 liczba pracowników z FEP, p2 liczba stanowisk w szczególnych warunkach,
+    # p3 suma składek (do IX.02). Program nie zna liczby stanowisk, więc p2 zostaje puste (schemat: minOccurs=0);
+    # zero wpisuje się tylko wtedy, gdy nie ma pracowników z FEP.
     blok_viii = el(dra, "VIII")
-    el(blok_viii, "p1", "0")
-    el(blok_viii, "p2", "0")
-    el(blok_viii, "p3", _kwota("VIII.03", _ZERO))
+    el(blok_viii, "p1", str(dane.liczba_pracownikow_fep))
+    if dane.liczba_pracownikow_fep == 0:
+        el(blok_viii, "p2", "0")
+    el(blok_viii, "p3", _kwota("VIII.03", dane.fep))
 
     blok_ix = el(dra, "IX")
     el(blok_ix, "p1", _kwota("IX.01", _ZERO))

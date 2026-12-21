@@ -2,7 +2,7 @@
 
 Wartości z przepisu (art. 36 ust. 1 i 4 ustawy o emeryturach pomostowych, t.j. Dz.U. 2024 poz. 1696):
 8000 zł × 1,5 % = 120,00 zł, koszt płatnika. Schemat DRA nie ma pola na FEP, więc kwota idzie
-do przepisania osobno (`PlikDraRcaKedu.fep_do_przepisania`), a nie do IX.02.
+do DRA: VIII.03 to suma FEP, VIII.01 to liczba pracowników, a suma wchodzi do IX.02.
 """
 
 from __future__ import annotations
@@ -11,6 +11,9 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from lxml import etree
+
+from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.uslugi import place as uslugi_place
@@ -50,9 +53,35 @@ def test_fep_od_8000_zl_jest_120_zl_na_liscie_i_do_przepisania_do_dra(tmp_path, 
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
-    assert wynik.fep_do_przepisania == Decimal("120.00")
-    assert "FEP do przepisania do DRA" in uslugi_zus.opis_wyniku_platnika(wynik)
+    xml = etree.fromstring(wynik.xml)
+    assert wynik.fep == Decimal("120.00")
+    assert wynik.liczba_pracownikow_fep == 1
+    assert _tekst(xml, "k:ZUSDRA/k:VIII/k:p1") == "1"
+    assert _tekst(xml, "k:ZUSDRA/k:VIII/k:p3") == "120.00"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:VIII/k:p2", namespaces=NS) == []  # stanowisk program nie zna
+    # IX.02 = IV.37 + VI.07 + VII.03 + VIII.03 - V.05 z zapisanego pliku: to samo, co kwota do zapłaty z DRA.
+    ix_02 = Decimal(_tekst(xml, "k:ZUSDRA/k:IX/k:p2"))
+    skladki = (
+        Decimal(_tekst(xml, "k:ZUSDRA/k:IV/k:p37"))
+        + Decimal(_tekst(xml, "k:ZUSDRA/k:VI/k:p7"))
+        + Decimal(_tekst(xml, "k:ZUSDRA/k:VII/k:p3"))
+        + Decimal(_tekst(xml, "k:ZUSDRA/k:VIII/k:p3"))
+        - Decimal(_tekst(xml, "k:ZUSDRA/k:V/k:p5"))
+    )
+    assert ix_02 == skladki
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == ix_02
+    assert "FEP (VIII.01" in uslugi_zus.opis_wyniku_platnika(wynik)
     assert "120.00 zł" in uslugi_zus.opis_wyniku_platnika(wynik)
+
+
+NS = {"k": PRZESTRZEN_NAZW}
+
+
+def _tekst(xml, sciezka: str) -> str:
+    """Tekst jedynego elementu `sciezka` (względem KEDU) w zapisanym pliku."""
+    znalezione = xml.xpath(f"/k:KEDU/{sciezka}", namespaces=NS)
+    assert len(znalezione) == 1, sciezka
+    return znalezione[0].text
 
 
 def test_pracownik_bez_znacznika_nie_ma_fep_ani_na_liscie_ani_w_dra(tmp_path, conn, kontekst):
@@ -66,7 +95,10 @@ def test_pracownik_bez_znacznika_nie_ma_fep_ani_na_liscie_ani_w_dra(tmp_path, co
     assert _fep_pozycji(conn, pozycja_id) == "0.00"
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
-    assert uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).fep_do_przepisania == Decimal("0")
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert wynik.fep == Decimal("0")
+    assert wynik.liczba_pracownikow_fep == 0
+    assert _tekst(etree.fromstring(wynik.xml), "k:ZUSDRA/k:VIII/k:p1") == "0"
 
 
 def test_znacznik_od_dnia_po_liscie_nie_liczy_fep_w_tym_miesiacu(tmp_path, conn, kontekst):

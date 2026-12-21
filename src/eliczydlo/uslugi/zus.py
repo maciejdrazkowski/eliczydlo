@@ -791,9 +791,11 @@ class PlikDraRcaKedu:
     zdrowotna: Decimal
     #: VII.03: FP i FS łącznie z FGŚP.
     fp_fs_fgsp: Decimal
-    #: Składka na FEP z zatwierdzonych list za wypłaty w okresie. Schemat DRA nie ma pola na FEP, więc kwota nie
-    #: wchodzi do IX.02 i trzeba ją przepisać do deklaracji ręcznie (art. 36 ust. 4 ustawy o emeryturach pomostowych).
-    fep_do_przepisania: Decimal
+    #: VIII.03: składka na FEP z zatwierdzonych list za wypłaty w okresie (art. 36 ust. 1 ustawy o emeryturach
+    #: pomostowych); wchodzi do IX.02.
+    fep: Decimal
+    #: VIII.01: liczba pracowników, za których płatnik opłaca składkę na FEP.
+    liczba_pracownikow_fep: int
     #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
     zasilki_do_potracenia: Decimal
     #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
@@ -1301,6 +1303,7 @@ def _dane_platnika(
         (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "314"),
         Decimal("0"),
     )
+    fep_suma, fep_liczba = _fep_zatwierdzonych(conn, okres)
     return kedu_platnika.DaneDraRca(
         okres=okres,
         nip=cfg.firma_nip,
@@ -1316,6 +1319,8 @@ def _dane_platnika(
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         termin_przesylania=termin_przesylania(cfg),
+        fep=fep_suma,
+        liczba_pracownikow_fep=fep_liczba,
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
@@ -1368,7 +1373,8 @@ def dra_rca_kedu_platnika(
         okres=okres,
         sciezka=sciezka,
         sha256=skrot,
-        fep_do_przepisania=_fep_zatwierdzonych(conn, okres),
+        fep=dane.fep,
+        liczba_pracownikow_fep=dane.liczba_pracownikow_fep,
         xml=xml,
         liczba_osob=len({o.pesel for o in dane.osoby}),
         skladki_spoleczne=skladki,
@@ -1398,7 +1404,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"Nadpłata z rocznego rozliczenia (III.F p20): {wynik.zwrot_roczny:.2f} zł, nie pomniejsza VI.07 ani IX.02 "
             "(ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
-            f"FEP do przepisania do DRA (schemat nie ma pola, poza IX.02): {wynik.fep_do_przepisania:.2f} zł",
+            f"FEP (VIII.01: {wynik.liczba_pracownikow_fep} pracowników, VIII.03, w IX.02): {wynik.fep:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
@@ -1409,17 +1415,26 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
     )
 
 
-def _fep_zatwierdzonych(conn: sqlite3.Connection, okres: str) -> Decimal:
-    """Suma FEP z pozycji zatwierdzonych list z wypłatą w `okres`. Liczy się po zatwierdzeniu, tak jak sumy DRA."""
-    return sum(
-        (
-            pozycja.fep
-            for lista in place_lista.lista_list(conn)
-            if lista.data_wyplaty.strftime("%Y-%m") == okres and lista.status == place_lista.STATUS_ZATWIERDZONA
-            for pozycja in place_lista.pozycje_listy(conn, lista.id)
-        ),
-        Decimal("0"),
-    )
+def _fep_zatwierdzonych(conn: sqlite3.Connection, okres: str) -> tuple[Decimal, int]:
+    """Suma FEP (VIII.03) i liczba pracowników z FEP (VIII.01) z pozycji zatwierdzonych list z wypłatą w `okres`.
+    Liczy się po zatwierdzeniu, tak jak sumy DRA. Pracownik to PESEL z kartoteki, nie pozycja listy: osoba z dwiema
+    pozycjami liczy się raz."""
+    suma = Decimal("0")
+    pesele: set[str] = set()
+    for lista in place_lista.lista_list(conn):
+        if lista.data_wyplaty.strftime("%Y-%m") != okres or lista.status != place_lista.STATUS_ZATWIERDZONA:
+            continue
+        for pozycja in place_lista.pozycje_listy(conn, lista.id):
+            if pozycja.fep == Decimal("0"):
+                continue
+            umowa = place_kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+            if umowa is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja {pozycja.id} wskazuje nieistniejącą umowę.", kod="zus.dra_rca_brak_umowy"
+                )
+            suma += pozycja.fep
+            pesele.add(place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id))
+    return suma, len(pesele)
 
 
 def _sprawdz_nie_zmienia_zlozonej(

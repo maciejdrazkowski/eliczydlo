@@ -1371,6 +1371,8 @@ def test_v05_obejmuje_zasilki_wypadkowe_v03():
         symbol="TEST",
         wersja="0",
         termin_przesylania="6",
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
         zasilki_z_ubezpieczenia_chorobowego=Decimal("345.16"),
         wynagrodzenie_od_zasilkow=Decimal("0.00"),
         zasilki_wypadkowe=Decimal("431.45"),
@@ -1395,6 +1397,8 @@ def test_zasilki_wieksze_niz_skladki_odmawiaja_bez_zwrotu_z_zus():
         symbol="TEST",
         wersja="0",
         termin_przesylania="6",
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
         zasilki_z_ubezpieczenia_chorobowego=Decimal("100.00"),
         wynagrodzenie_od_zasilkow=Decimal("0.10"),
     )
@@ -1446,6 +1450,8 @@ def _dane_jdg_kwiecien(roczna: kedu_platnika.RocznaSkladkaWlasciciela | None) ->
         symbol="TEST",
         wersja="0",
         termin_przesylania="6",
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
         zasilki_z_ubezpieczenia_chorobowego=Decimal("0.00"),
         wynagrodzenie_od_zasilkow=Decimal("0.00"),
     )
