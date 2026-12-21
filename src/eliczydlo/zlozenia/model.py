@@ -54,6 +54,9 @@ STATUSY: tuple[str, ...] = ("wyslane", "przyjete", "odrzucone")
 ZRODLA: tuple[str, ...] = ("program", "recznie")
 
 _OKRES_MIESIAC = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+#: Data złożenia: dzień, a opcjonalnie godzina i minuta. Ta sama postać, co w
+#: potwierdzeniach urzędów; resztę odmawiamy, a daty nieistniejącej nie przepuszczamy.
+_ZLOZONO = re.compile(r"\d{4}-\d{2}-\d{2}( ([01]\d|2[0-3]):[0-5]\d)?")
 _OKRES_ROK = re.compile(r"\d{4}")
 #: Ten sam warunek co CHECK kolumny `zlozenie.sha256_pliku` (migracja 0049).
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -132,12 +135,18 @@ def _sprawdz_zlozono(zlozono: str) -> None:
     Minimum to 'YYYY-MM-DD'; dłuższy zapis (np. '2026-03-02 11:03')
     zostaje w takiej postaci, w jakiej wystawił go urząd — obcinanie
     godziny gubiłoby część dowodu."""
-    if len(zlozono) < 10 or not re.match(r"^\d{4}-\d{2}-\d{2}", zlozono):
-        raise NieprawidloweDaneError(
-            f"Data złożenia {zlozono!r} musi zaczynać się od 'YYYY-MM-DD'.\n"
-            "CO ZROBIĆ: przepisz datę z potwierdzenia urzędu, np. "
-            "'2026-09-01' albo '2026-09-01 11:03'.", kod="zlozenia.zle_dane"
-        )
+    odmowa = NieprawidloweDaneError(
+        f"Data złożenia {zlozono!r} musi mieć postać 'RRRR-MM-DD' albo 'RRRR-MM-DD GG:MM', "
+        "z istniejącą datą.\n"
+        "CO ZROBIĆ: przepisz datę z potwierdzenia urzędu, np. "
+        "'2026-09-01' albo '2026-09-01 11:03'.", kod="zlozenia.zle_dane"
+    )
+    if not _ZLOZONO.fullmatch(zlozono):
+        raise odmowa
+    try:
+        date.fromisoformat(zlozono[:10])
+    except ValueError as blad:
+        raise odmowa from blad
 
 
 def zapisz(
@@ -163,6 +172,12 @@ def zapisz(
     _sprawdz_okres(okres)
     _sprawdz_okres_roczny(rodzaj, okres)
     _sprawdz_zlozono(zlozono)
+    if kanal == "zus_dra" and klucz_rodzaju(rodzaj) != "ZUSDRA":
+        raise NieprawidloweDaneError(
+            f"Kanał „zus_dra” przyjmuje wyłącznie rodzaj „ZUS DRA”, podano {rodzaj!r}.\n"
+            "CO ZROBIĆ: odnotuj ten dokument w kanale „inny”, a DRA z rodzajem „ZUS DRA”.",
+            kod="zlozenia.zle_dane",
+        )
     if not rodzaj.strip():
         raise NieprawidloweDaneError(
             "Pole „rodzaj” jest puste.\nCO ZROBIĆ: podaj nazwę dokumentu "
@@ -203,6 +218,20 @@ def zapisz(
     id_wiersza = kursor.lastrowid
     assert id_wiersza is not None
     return id_wiersza
+
+
+def zmien_status(conn: sqlite3.Connection, *, id_wpisu: int, status: str) -> None:
+    """Zmienia stan wpisu rejestru, np. `odrzucone`, gdy urząd odrzucił dokument.
+
+    Wiersz zostaje w rejestrze (ślad w dzienniku), a predykaty złożenia pomijają
+    `odrzucone`, więc wpis przestaje zamykać obowiązek. Usunięcia wpisu nie ma:
+    pomyłkę w okresie i błędny stan koryguje się tą samą drogą."""
+    _sprawdz_ze_zbioru("status", status, STATUSY)
+    kursor = conn.execute("UPDATE zlozenie SET status = ? WHERE id = ?", (status, id_wpisu))
+    if kursor.rowcount != 1:
+        raise NieprawidloweDaneError(
+            f"Nie ma wpisu złożenia o numerze {id_wpisu}.", kod="zlozenia.zle_dane"
+        )
 
 
 def _z_wiersza(r: sqlite3.Row | tuple) -> Zlozenie:
@@ -308,20 +337,32 @@ def zestawienie(
 #: Warunki SQL na widoku `v_zlozenie`: „złożono ten obowiązek”. Są w jednym
 #: miejscu, żeby zaległości (`uslugi.zaleglosci`) i bramka wpłat
 #: (`uslugi.podatki._zeznanie_obejmujace_wplate`) liczyły złożenie tak samo.
-WARUNEK_DRA = "kanal = 'zus_dra'"
-WARUNEK_JPK = "kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M'"
+#: Rodzaj w postaci porównywalnej: bez spacji, myślników i podkreśleń, wielkimi
+#: literami. `ZUS DRA`, `zus-dra` i `ZUS_DRA` to ten sam dokument, więc każdy
+#: predykat złożenia (SQL i Python) porównuje rodzaj tą samą miarą.
+_KLUCZ_RODZAJU = "upper(replace(replace(replace(rodzaj, ' ', ''), '-', ''), '_', ''))"
+
+
+def klucz_rodzaju(rodzaj: str) -> str:
+    return re.sub(r"[ _-]", "", rodzaj).upper()
+
+
+#: Złożenie DRA: kanał ZUS i rodzaj DRA. Sam kanał nie wystarcza, bo okno i strona
+#: zapisują pod nim także inne dokumenty (VAT-R, ZUS RCA), a te nie zamykają DRA.
+WARUNEK_DRA = f"kanal = 'zus_dra' AND {_KLUCZ_RODZAJU} = 'ZUSDRA'"
+WARUNEK_JPK = f"kanal = 'jpk_v7m' OR {_KLUCZ_RODZAJU} = 'JPKV7M'"
 #: Kwartalny JPK_V7K: gałąź widoku z migracji 0057 (wysyłki produkcyjne
 #: `jpk_v7k_wysylka`) albo złożenie odnotowane ręcznie o rodzaju JPK_V7K.
-WARUNEK_JPK_V7K = "kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K'"
+WARUNEK_JPK_V7K = f"kanal = 'jpk_v7k' OR {_KLUCZ_RODZAJU} = 'JPKV7K'"
 #: Zeznanie liniowe PIT-36L: obowiązek zaległości i zeznanie, do którego wchodzi
 #: odliczona składka zdrowotna oraz zaliczki PIT.
-WARUNEK_PIT36L = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT36L'"
+WARUNEK_PIT36L = f"{_KLUCZ_RODZAJU} = 'PIT36L'"
 #: Zeznanie skalowe PIT-36: do niego wchodzą zaliczki PIT.
-WARUNEK_PIT36 = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT36'"
+WARUNEK_PIT36 = f"{_KLUCZ_RODZAJU} = 'PIT36'"
 #: Zeznanie ryczałtowe PIT-28: do niego wchodzą zaliczki PIT.
-WARUNEK_PIT28 = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT28'"
+WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 #: Zeznanie roczne CIT-8: do ewidencji CIT wchodzą zaliczki CIT.
-WARUNEK_CIT8 = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'CIT8'"
+WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
 
 
 def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:
@@ -345,9 +386,9 @@ def czy_zlozono(
     _sprawdz_ze_zbioru("kanal", kanal, KANALY)
     _sprawdz_okres(okres)
     wiersz = conn.execute(
-        "SELECT 1 FROM zlozenie WHERE kanal = ? AND rodzaj = ? "
+        f"SELECT 1 FROM zlozenie WHERE kanal = ? AND {_KLUCZ_RODZAJU} = ? "
         "AND okres = ? AND status <> 'odrzucone' LIMIT 1",
-        (kanal, rodzaj.strip(), okres),
+        (kanal, klucz_rodzaju(rodzaj), okres),
     ).fetchone()
     return wiersz is not None
 
@@ -359,9 +400,8 @@ def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: dat
     to ten sam dokument. Kanał nie wchodzi do warunku, bo VAT-Z i wniosek do CEIDG mogą
     być odnotowane różnie (`inny`, `ceidg`)."""
     wiersz = conn.execute(
-        "SELECT 1 FROM zlozenie WHERE okres IS NULL "
-        "AND upper(replace(replace(rodzaj, ' ', ''), '-', '')) = upper(replace(replace(?, ' ', ''), '-', '')) "
+        f"SELECT 1 FROM zlozenie WHERE okres IS NULL AND {_KLUCZ_RODZAJU} = ? "
         "AND zlozono >= ? AND status <> 'odrzucone' LIMIT 1",
-        (rodzaj, od.isoformat()),
+        (klucz_rodzaju(rodzaj), od.isoformat()),
     ).fetchone()
     return wiersz is not None

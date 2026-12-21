@@ -35,6 +35,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.zlozenia.model import klucz_rodzaju
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.zus import kedu
 from eliczydlo.zus import kedu_platnika
@@ -370,7 +371,7 @@ def _numery_zlozone(conn: sqlite3.Connection, okres: str) -> tuple[int, ...]:
     return tuple(
         z.numer_dokumentu or 1
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_ZLOZENIA, okres=okres)
-        if z.rodzaj == RODZAJ_ZLOZENIA and z.status != "odrzucone"
+        if klucz_rodzaju(z.rodzaj) == klucz_rodzaju(RODZAJ_ZLOZENIA) and z.status != "odrzucone"
     )
 
 
@@ -713,7 +714,7 @@ def sprawdz_reczne_zlozenie(
 ) -> None:
     """`zlozenia dodaj --rodzaj 'ZUS DRA'` i ten sam wpis z okna i strony: odmowa według
     `sprawdz_dra_wlasciciela`. Zły okres przepuszczamy, bo rejestr złożeń odrzuca go sam."""
-    if kanal != KANAL_ZLOZENIA or rodzaj != RODZAJ_ZLOZENIA or okres is None:
+    if kanal != KANAL_ZLOZENIA or klucz_rodzaju(rodzaj) != klucz_rodzaju(RODZAJ_ZLOZENIA) or okres is None:
         return
     try:
         kedu.sprawdz_format_okresu(okres)
