@@ -330,6 +330,19 @@ def pobierz_wiersze_ksiegi(
     return wiersze_roku(conn, rok)
 
 
+def pobierz_zrodla_wyliczen(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> tuple[WierszKpir, ...]:
+    """Wpisy księgi, z których ekran Wyliczeń (strona i okno) bierze „źródła” kroku 4.
+
+    Spółka z księgami handlowymi nie ma KPiR, więc nie ma też źródeł: pusta krotka, bez odmowy.
+    Ekran Wyliczeń nie może dostać odmowy KPiR, bo wyliczenie kwot się już udało. Odmowa dla
+    odczytu wierszy zostaje w `pobierz_wiersze_ksiegi` (MCP i okno księgi)."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    return wiersze_roku(conn, rok)
+
+
 def eksportuj_ksiege(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> Path:

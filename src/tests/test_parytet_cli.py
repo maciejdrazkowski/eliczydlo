@@ -77,6 +77,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
         "bo ta funkcja woła ten sam predykat."
     ),
+    ("eliczydlo.uslugi.kpir", "wymagaj_ksiege_podatkowej"): (
+        "brama tylko do odczytu: `pobierz_wiersze_ksiegi` odmawia spółce, zamiast dać pustą listę, "
+        "dla MCP `kpir_wiersze` i okna księgi. CLI odmawia tą samą bramą w podpoleceniach KPiR "
+        "(`_brama_ksiege_kpir`), a nie przez ten adapter."
+    ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
         "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."

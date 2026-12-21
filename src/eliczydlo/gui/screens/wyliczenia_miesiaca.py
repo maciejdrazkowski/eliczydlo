@@ -383,7 +383,7 @@ class EkranWyliczeniaMiesiaca(QWidget):
             return
         rok = int(self._stan.okres[:4])
         self._ustaw_zajety(True)
-        self._kontekst.wyslij(self._watek, _POL_ZRODLA, polecenia.pobierz_wiersze_ksiegi, rok)
+        self._kontekst.wyslij(self._watek, _POL_ZRODLA, polecenia.pobierz_zrodla_wyliczen, rok)
 
     def _pokaz_zrodla_wynik(self, wiersze: tuple[WierszKpir, ...]) -> None:
         self._wiersze_roku = wiersze
