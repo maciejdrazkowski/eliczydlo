@@ -61,7 +61,10 @@ _NAZWA_W_TERMINIE: dict[str, str] = {
     pcc.ZAKUP_RUCHOMOSCI: "zakupu rzeczy ruchomych",
     pcc.POZYCZKA_ZACIAGNIETA: "pożyczki zaciągniętej",
 }
-_NAZWA_POZYCZKI_WSPOLNIKA = "pożyczki od wspólnika (zmiana umowy spółki)"
+#: Nazwa w mianowniku dla listy, komunikatu i CLI, jak pozostałe nazwy z `RODZAJE`.
+_NAZWA_POZYCZKI_WSPOLNIKA = "pożyczka od wspólnika (zmiana umowy spółki)"
+#: Ta sama nazwa w dopełniaczu, bo w terminie czyta się ją po „zapłata”: „PCC-3 i zapłata: …”.
+_NAZWA_POZYCZKI_WSPOLNIKA_W_TERMINIE = "pożyczki od wspólnika (zmiana umowy spółki)"
 
 
 @dataclass(frozen=True)
@@ -200,7 +203,7 @@ def _wymagaj_kpir(cfg: Konfiguracja) -> None:
 
 def _nazwa_w_terminie(czynnosc: Czynnosc) -> str:
     if czynnosc.pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK:
-        return _NAZWA_POZYCZKI_WSPOLNIKA
+        return _NAZWA_POZYCZKI_WSPOLNIKA_W_TERMINIE
     return _NAZWA_W_TERMINIE[czynnosc.rodzaj]
 
 
