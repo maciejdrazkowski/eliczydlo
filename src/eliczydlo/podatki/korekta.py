@@ -38,7 +38,8 @@ def sprawdz(
     jego podanie jest błędem, a nie cichym pominięciem. `cel_zlozenia` 2 to
     korekta: powyżej progu z rejestru (`KOREKTA_PROG_UZASADNIENIA`) bez
     niepustego uzasadnienia odmowa. Równy próg przechodzi, bo przepis mówi
-    „większej niż”."""
+    „większej niż”. Na dzień przed wejściem w życie przepisu (1.10.2026) reguły
+    nie ma i korekta bez uzasadnienia przechodzi, bo żaden przepis go wtedy nie wymaga."""
     tekst = uzasadnienie.strip() if uzasadnienie else ""
     if cel_zlozenia == 1:
         if tekst:
@@ -50,6 +51,8 @@ def sprawdz(
         return None
     if cel_zlozenia != 2:
         raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez korektę")
+    if not rejestr_regul.obowiazuje_klucz(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien):
+        return tekst or None
     prog = rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien)
     if nadplata > prog and not tekst:
         raise PodatkiError(

@@ -535,3 +535,27 @@ def test_samochod_kat_b_i_c_maja_opis_po_nowelizacji_bez_zmiany_kwot():
     assert lit_c.wartosc == Decimal("100000")
     assert "1585" in lit_b.zrodlo and "dowodów" in lit_b.zrodlo
     assert "innego niż określony w lit. a i b" in lit_c.zrodlo
+
+
+@pytest.mark.parametrize("klucz", [rejestr_regul.KOREKTA_PROG_UZASADNIENIA, rejestr_regul.ZWROT_NADPLATY_MIESIECY_KOREKTA])
+def test_opis_zrodla_korekty_wskazuje_poz_846_a_nie_tekst_622(klucz: str) -> None:
+    """Przepisy o korekcie weszły ustawą Dz.U. 2026 poz. 846; t.j. poz. 622 ich nie zawiera."""
+    opis = rejestr_regul.gdzie_szukac(klucz)
+    assert "Dz.U. 2026 poz. 846" in opis
+    assert "poz. 622" not in opis
+
+
+def test_opis_zrodla_zwrotu_rozdziela_622_od_846() -> None:
+    """Termin 3 miesiące od dnia skorygowania jest w t.j. poz. 622, dolna granica od deklaracji w poz. 846."""
+    opis = rejestr_regul.gdzie_szukac(rejestr_regul.ZWROT_NADPLATY_MIESIECY_ZLOZENIA)
+    assert "§ 2 pkt 3" in opis and "poz. 622" in opis
+    assert "Dz.U. 2026 poz. 846" in opis
+
+
+def test_brak_reguly_progu_korekty_przed_1_pazdziernika_podaje_poz_846() -> None:
+    """Odmowa z datą 30.09.2026 mówi, skąd wziąć próg, i wskazuje akt, który wprowadził § 2b."""
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, date(2026, 9, 30))
+    komunikat = str(blad.value)
+    assert "Dz.U. 2026 poz. 846" in komunikat
+    assert "poz. 622" not in komunikat

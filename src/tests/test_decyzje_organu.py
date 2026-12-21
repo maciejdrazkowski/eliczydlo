@@ -235,20 +235,29 @@ def _zloz_jpk(conn, okres: str, dzien: str) -> None:
     )
 
 
-def _nadplata_vat(conn, *, korekta: str, pierwotna: str, wplacono: str, nalezne: str) -> None:
-    _zloz_jpk(conn, "2026-12", pierwotna)
-    _zloz_jpk(conn, "2026-12", korekta)
+def _nadplata_vat(
+    conn,
+    *,
+    korekta: str,
+    pierwotna: str,
+    wplacono: str,
+    nalezne: str,
+    okres: str = "2026-12",
+    data_wplaty: date = date(2027, 1, 20),
+) -> None:
+    _zloz_jpk(conn, okres, pierwotna)
+    _zloz_jpk(conn, okres, korekta)
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
         "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
-        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', ?, '0', '0')",
-        (nalezne,),
+        "VALUES (?, 'v7m.xml', '0', '0', '0', ?, '0', '0')",
+        (okres, nalezne),
     )
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_VAT,
-        data_wplaty=date(2027, 1, 20),
-        okres="2026-12",
+        data_wplaty=data_wplaty,
+        okres=okres,
         kwota=Decimal(wplacono),
         uwagi=None,
         dokument_id=None,
@@ -271,6 +280,49 @@ def test_nadplata_z_korekty_przed_terminem_ma_3_miesiace_od_korekty(conn):
     _nadplata_vat(conn, pierwotna="2027-01-15", korekta="2027-01-20", wplacono="2000", nalezne="800")
     (pozycja,) = nadplaty.pozycje(conn)
     assert pozycja.termin == date(2027, 4, 20)
+
+
+def test_korekta_przed_1_pazdziernika_2026_po_terminie_ma_3_miesiace_od_korekty(conn):
+    # Okres 2026-03: termin 25.04.2026 (sobota) przesuwa się na 27.04.2026. Pierwotna 24.04.2026 jest przed
+    # terminem, korekta 12.05.2026 po nim. Przed 1.10.2026 obowiązują dotychczasowe przepisy (art. 22 ustawy
+    # Dz.U. 2026 poz. 846): art. 77 § 2 pkt 3 OP, 3 miesiące od korekty, bez dolnej granicy od pierwotnej.
+    _nadplata_vat(
+        conn,
+        okres="2026-03",
+        pierwotna="2026-04-24",
+        korekta="2026-05-12",
+        wplacono="2000",
+        nalezne="800",
+        data_wplaty=date(2026, 4, 20),
+    )
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2026, 8, 12)
+    assert "art. 77 § 2 pkt 3 OP" in pozycja.opis
+    assert "pkt 6 lit. a" not in pozycja.opis
+
+
+@pytest.mark.parametrize(
+    ("korekta", "termin"),
+    [
+        # 30.09.2026 przed 1.10: 3 miesiące od korekty.
+        ("2026-09-30", date(2026, 12, 30)),
+        # 1.10.2026 od 1.10: 2 miesiące od korekty (1.12), nie wcześniej niż 3 miesiące od pierwotnej (10.12).
+        ("2026-10-01", date(2026, 12, 10)),
+    ],
+)
+def test_korekta_po_terminie_na_granicy_1_pazdziernika_2026(conn, korekta, termin):
+    # Okres 2026-08: termin 25.09.2026, pierwotna 10.09.2026 przed terminem.
+    _nadplata_vat(
+        conn,
+        okres="2026-08",
+        pierwotna="2026-09-10",
+        korekta=korekta,
+        wplacono="2000",
+        nalezne="800",
+    )
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.termin == termin
 
 
 def test_brak_deklaracji_po_korekcie_to_pozycja_bez_kwoty(conn):

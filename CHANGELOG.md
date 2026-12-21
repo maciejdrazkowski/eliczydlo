@@ -218,6 +218,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Cytaty przepisów w komunikatach i opisach zgodne z tekstem ustaw: próg skali zaliczek płatnika (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT), opis grupy składek 05 11 wg załącznika nr 24 pkt I.1 rozporządzenia DU/2026/518, a stanowisko o Funduszu Pracy bez zgadywanego terminu ustawy budżetowej (art. 219 ust. 4 Konstytucji RP).
 
 - Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
+- Korekta deklaracji z nadpłatą ponad 10 000 zł wymaga pisemnego uzasadnienia dopiero od 1.10.2026 (art. 81 § 2b Ordynacji, ustawa z 29.05.2026, Dz.U. 2026 poz. 846, art. 35). Wcześniej program wymagał uzasadnienia już od 1.01.2026, a dla wcześniejszych dat odmawiał za brak reguły. Teraz przed 1.10.2026 korekta przechodzi bez uzasadnienia, a od 1.10.2026 wymaga go. Termin zwrotu nadpłaty z korekty z 2026 r. złożonej po terminie na deklarację przed 1.10.2026 to 3 miesiące od korekty (art. 77 § 2 pkt 3 OP, art. 22 tej ustawy), a nie 3 miesiące od deklaracji pierwotnej. Na przykład korekta z 12.05.2026 przy deklaracji z 24.04.2026 daje zwrot do 12.08.2026, a nie 24.07.2026. Bez migracji.
 
 ### Zmieniono
 
