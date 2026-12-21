@@ -1173,9 +1173,9 @@ class DanePlatnosci:
     okres: str
     do_zaplaty_razem: str
     po_terminie_razem: str
-    #: 'niedostępne' dopóki `wplata` nie ma wiązania z `wyciag_pozycja` —
-    #: `bank.dopasowanie` dopasowuje pozycje wyciągu do FAKTUR, nie do
-    #: wpłat podatkowych.
+    #: Ile wpłat za okres ma wiązanie z pozycją wyciągu (`wplata.wyciag_pozycja_id`), np. '1 z 2',
+    #: albo 'brak wpłat za okres' (`_uzgodnione_w_banku`). `bank.dopasowanie` dopasowuje pozycje
+    #: wyciągu do FAKTUR, nie do wpłat podatkowych.
     liczba_uzgodnionych_w_banku: str
     zobowiazania: tuple[Zobowiazanie, ...]
     #: `do_zaplaty_razem` i `po_terminie_razem` jako `Decimal`.

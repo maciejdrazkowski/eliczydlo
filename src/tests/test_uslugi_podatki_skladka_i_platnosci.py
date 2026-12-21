@@ -288,7 +288,7 @@ def test_dane_platnosci_trzy_zobowiazania_w_kolejnosci_pit_skladka_vat(tmp_path,
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
     assert [z.nazwa for z in dane.zobowiazania] == ["PIT-36L", "Składka zdrowotna", "VAT"]
-    assert dane.liczba_uzgodnionych_w_banku == "niedostępne"
+    assert dane.liczba_uzgodnionych_w_banku == "brak wpłat za okres"
 
 
 def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):

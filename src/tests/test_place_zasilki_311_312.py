@@ -666,10 +666,17 @@ def test_pytanie_o_zasilek_dla_bezrobotnych_tylko_przy_macierzynskim(tmp_path, c
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
 
 
+def _bez_migracji_od_0101(_katalog, nazwy):
+    # 0274 przebudowuje tabelę z kolumną `data_porodu`, którą dodaje dopiero 0101, więc kopia "sprzed 0101"
+    # nie może zawierać też migracji późniejszych.
+    return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= 101]
+
+
 def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
-    # Baza w stanie sprzed 0101: kopia katalogu migracji bez 0101. Wiersz ze starym rodzajem przechodzi na pkt 2b.
+    # Baza w stanie sprzed 0101: kopia katalogu migracji bez 0101 i późniejszych. Wiersz ze starym rodzajem
+    # przechodzi na pkt 2b, gdy 0101 i kolejne migracje zostaną zastosowane.
     katalog = tmp_path / "migracje"
-    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=shutil.ignore_patterns("0101_*"))
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_bez_migracji_od_0101)
     polaczenie = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(polaczenie, katalog)
@@ -799,7 +806,11 @@ def test_313_za_pelny_miesiac_31_dni_zapisuje_sie_do_bazy(tmp_path, conn, kontek
         conn,
         kontekst=kontekst,
         **_zasilek(
-            umowy[0], przyczyna_100="ciaza", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
+            umowy[0],
+            miesiac_naleznosci="2026-12",
+            przyczyna_100="ciaza",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-31",
         ),
     )
     assert conn.execute("SELECT liczba_dni, kwota, przyczyna_100 FROM nieobecnosc_zus_rsa").fetchone() == (

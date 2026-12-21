@@ -103,7 +103,7 @@ def test_wystaw_bez_klasy_lub_jakosci_odmawia_przed_numerem(cfg, conn):
     rolnik_id = _rolnik(conn)
     with pytest.raises(NieprawidloweDaneError, match="klasa lub jakość produktu"):
         _wystaw(cfg, conn, rolnik_id, klasa_jakosc="   ")
-    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone() == (0,)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
 
 
 def test_wydruk_rr_niesie_klase_zapisana_przy_wystawieniu(cfg, conn, monkeypatch):
