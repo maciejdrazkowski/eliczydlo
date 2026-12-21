@@ -3148,6 +3148,7 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.PIT_EST_POMNIEJSZENIE_POZOSTALY,
         rejestr_regul.DYWIDENDA_PIT_STAWKA,
         rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA,
+        rejestr_regul.ART29_RYCZALT_NIEREZYDENT_STAWKA,
         rejestr_regul.UOR_MIKRO_AKTYWA_ZL,
         rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL,
         rejestr_regul.UOR_MIKRO_ZATRUDNIENIE,
