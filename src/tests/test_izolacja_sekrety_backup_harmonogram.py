@@ -34,12 +34,12 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import BazaError
+from eliczydlo.bledy import BazaError, SekretyError
 from eliczydlo.core import backup, config, db, podmiot as core_podmiot, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.uslugi import backup as uslugi_backup
-from eliczydlo.uslugi import harmonogram, inicjacja
+from eliczydlo.uslugi import diagnostyka, harmonogram, inicjacja
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import rejestr_podmiotow
 from tests.conftest import oznacz_podmiot
@@ -197,6 +197,84 @@ def test_plaski_material_sprzed_podzialu_nie_jest_czytany(
     assert sekrety.wczytaj_certyfikat_ksef(spolka, "test") is None
     assert sekrety.sciezka_sekretu(jdg, "ksef-test.p12") == jdg.sekrety_katalog / "ksef-test.p12"
     assert plaski.is_file()
+
+
+def test_plaski_certyfikat_ma_komunikat_skad_dokad_bez_czytania_pliku(
+    tmp_path: Path, wspolny_katalog_sekretow: Path
+) -> None:
+    """Po aktualizacji program nie czyta płaskiego pliku, więc mówi wprost, co
+    przenieść i dokąd: pełna stara ścieżka, pełna nowa i katalog do utworzenia.
+    Treść pliku nie trafia do komunikatu, bo nie jest otwierana."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
+        nip=NIP_A,
+        nazwa="JDG",
+        sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
+    )
+    plaski = wspolny_katalog_sekretow / "ksef-test.p12"
+    plaski.write_bytes(b"TAJNA-TRESC-PLIKU")
+
+    komunikat = sekrety.komunikat_ukladu_plaskiego(jdg, "ksef-test.p12")
+
+    assert komunikat is not None
+    assert str(plaski) in komunikat
+    assert str(jdg.sekrety_katalog / "ksef-test.p12") in komunikat
+    assert "TAJNA-TRESC-PLIKU" not in komunikat
+    assert sekrety.wczytaj_certyfikat_ksef(jdg, "test") is None
+
+    jdg.sekrety_katalog.mkdir(parents=True)
+    plaski.rename(jdg.sekrety_katalog / "ksef-test.p12")
+    assert sekrety.komunikat_ukladu_plaskiego(jdg, "ksef-test.p12") is None
+
+
+def test_plaski_klucz_gus_i_haslo_smtp_odmawiaja_ze_sciezka(
+    tmp_path: Path, wspolny_katalog_sekretow: Path
+) -> None:
+    """Sekrety, które program czyta wprost (klucz GUS, hasło SMTP), w starym
+    układzie płaskim dają odmowę z pełną ścieżką, a nie zwykłe `None`, bo
+    `None` wyglądałoby jak brak konfiguracji."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
+        nip=NIP_A,
+        nazwa="JDG",
+        sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
+    )
+    (wspolny_katalog_sekretow / "klucz-gus.txt").write_text("TAJNY-KLUCZ-GUS", encoding="utf-8")
+    (wspolny_katalog_sekretow / "secrets.toml").write_text(
+        '[mail]\nhaslo_smtp_dpapi = "TAJNE"\n', encoding="utf-8"
+    )
+
+    with pytest.raises(SekretyError) as gus:
+        sekrety.wczytaj_klucz_gus(jdg)
+    with pytest.raises(SekretyError) as smtp:
+        sekrety.wczytaj_haslo_smtp(jdg)
+
+    assert str(wspolny_katalog_sekretow / "klucz-gus.txt") in str(gus.value)
+    assert str(jdg.sekrety_katalog / "klucz-gus.txt") in str(gus.value)
+    assert "TAJNY-KLUCZ-GUS" not in str(gus.value)
+    assert str(wspolny_katalog_sekretow / "secrets.toml") in str(smtp.value)
+    assert str(jdg.sekrety_katalog / "secrets.toml") in str(smtp.value)
+
+
+def test_diagnostyka_pokazuje_plik_do_przeniesienia(
+    tmp_path: Path, wspolny_katalog_sekretow: Path
+) -> None:
+    """Ekran diagnostyki (Certyfikat) ma mówić o pliku do przeniesienia, a nie
+    tylko o braku certyfikatu."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
+        nip=NIP_A,
+        nazwa="JDG",
+        sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
+    )
+    plaski = wspolny_katalog_sekretow / "ksef-test.p12"
+    plaski.write_bytes(b"TAJNA-TRESC-PLIKU")
+
+    stan = diagnostyka.stan_sekretow(jdg, "test")
+
+    assert stan.certyfikat_obecny is False
+    assert stan.przeniesienie_z_ukladu is not None
+    assert str(plaski) in stan.przeniesienie_z_ukladu
 
 
 # --------------------------------------------------------------------------

@@ -292,13 +292,13 @@ Przykładowa konfiguracja z danymi fikcyjnymi leży w `config.toml` w korzeniu r
 | `[podatnik]` | dane osoby fizycznej prowadzącej działalność |
 | `[dzialalnosc]` | data rozpoczęcia, data zakończenia (dopisywana ręcznie po `dzialalnosc zakonczenie`), model sprzedaży, status VAT |
 | `[sciezki]` | baza, eksporty, katalog dokumentów bieżących |
-| `[sekrety]` | katalog z certyfikatem KSeF i tokenami (poza repozytorium) |
+| `[sekrety]` | katalog wspólny z certyfikatem KSeF i tokenami (poza repozytorium); sekrety podmiotu leżą w jego podkatalogu `{katalog}/{NIP}/` |
 | `[ksef]` | środowisko domyślne (`test` albo `prod`) i adresy API |
 | `[backup]` | zrzuty lokalne, rclone, cele kopii |
 | `[jpk]` | kod urzędu skarbowego (lista z oficjalnego wykazu MF; kod spoza wykazu odmawia przy zapisie ustawień), dane autoryzujące bramkę |
 | `[zdalny]` | tylko w oknie z księgą na serwerze: `ssh`, `host`, `polecenie`, `katalog_kopii` |
 
-Program nie podstawia wartości domyślnych dla pól wymaganych: brak wartości kończy się komunikatem, co uzupełnić. Plik wskazujesz opcją `--config` albo zmienną środowiskową `ELICZYDLO_CONFIG`. Sekretów (certyfikaty `.p12`, hasła, tokeny) nie wpisuje się do `config.toml`, tylko do katalogu z sekcji `[sekrety]`.
+Program nie podstawia wartości domyślnych dla pól wymaganych: brak wartości kończy się komunikatem, co uzupełnić. Plik wskazujesz opcją `--config` albo zmienną środowiskową `ELICZYDLO_CONFIG`. Sekretów (certyfikaty `.p12`, hasła, tokeny) nie wpisuje się do `config.toml`, tylko do podkatalogu podmiotu `{katalog}/{NIP}/` w katalogu z sekcji `[sekrety]`. Po aktualizacji z wersji, która trzymała sekrety wprost w katalogu `[sekrety]`, przenieś pliki (`ksef-prod.p12`, `ksef-offline-prod.p12`, `secrets.toml`, `klucz-gus.txt`, `*.wniosek.pem`) do `{katalog}/{NIP}/`. Program nie czyta starego układu: przy brakującym pliku podaje ścieżkę źródłową i docelową.
 
 Wersja dla serwera (`deploy/config-serwer.toml`) różni się ścieżkami, źródłem sekretów i harmonogramem.
 

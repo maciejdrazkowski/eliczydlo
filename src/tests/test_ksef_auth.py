@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
+from eliczydlo.bledy import SekretyError
 from eliczydlo.core import config
 from eliczydlo.ksef import auth
 
@@ -104,9 +105,10 @@ def cfg_z_jawnym_haslem_p12(tmp_path):
     łatwo psuje test po cichu; `Path.as_posix` nie ma tego problemu, bo TOML
     i tak czyta zwykły ukośnik na Windows."""
     sekrety_dir = tmp_path / "sekrety"
-    sekrety_dir.mkdir()
-    (sekrety_dir / "ksef-test.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
-    (sekrety_dir / "secrets.toml").write_text(
+    podmiot = sekrety_dir / "1122003017"
+    podmiot.mkdir(parents=True)
+    (podmiot / "ksef-test.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (podmiot / "secrets.toml").write_text(
         '[ksef]\nhaslo_p12_test = "tajne-haslo"\n', encoding="utf-8"
     )
     toml = f"""
@@ -216,6 +218,27 @@ def test_uwierzytelnij_z_jawnym_haslem_p12_niesie_ostrzezenie_w_sesji(
     # Samo hasło nigdy nie trafia do komunikatu ani na stdout.
     assert "tajne-haslo" not in ostrzezenie
     assert capsys.readouterr().out == ""
+
+
+def test_uwierzytelnij_plaski_certyfikat_odmawia_zamiast_self_signed(cfg_z_jawnym_haslem_p12):
+    """Certyfikat w starym, płaskim układzie katalogu sekretów nie jest brakiem
+    certyfikatu: na środowisku testowym fallback self-signed zmilczałby prawdziwy plik.
+    Odmowa podaje, gdzie plik przenieść, a łącze nie idzie do sieci."""
+    cfg = cfg_z_jawnym_haslem_p12
+    for plik in cfg.sekrety_katalog.iterdir():
+        plik.rename(cfg.sekrety_katalog_wspolny / plik.name)
+    client = httpx.Client(transport=httpx.MockTransport(_bez_sieci))
+
+    with pytest.raises(SekretyError) as blad:
+        auth.uwierzytelnij(cfg, srodowisko="test", client=client)
+
+    assert str(cfg.sekrety_katalog_wspolny / "ksef-test.p12") in str(blad.value)
+    assert str(cfg.sekrety_katalog / "ksef-test.p12") in str(blad.value)
+
+
+def _bez_sieci(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"nie powinno dojść do sieci: {request.url}")
+
 
 def test_uwierzytelnij_xades_signature_odrzucone_rzuca(cfg):
     def handler(request: httpx.Request) -> httpx.Response:

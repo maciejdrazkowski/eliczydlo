@@ -186,6 +186,38 @@ def sciezka_sekretu(cfg: Konfiguracja, nazwa: str) -> Path:
     return cfg.sekrety_katalog / nazwa
 
 
+def komunikat_ukladu_plaskiego(cfg: Konfiguracja, nazwa: str) -> str | None:
+    """Komunikat o pliku `nazwa`, który leży w starym, płaskim układzie
+    (wprost w `[sekrety] katalog`), a nie w katalogu podmiotu. `None`, gdy
+    plik jest w katalogu podmiotu albo nigdzie nie leży.
+
+    Plik NIE jest czytany, tylko sprawdzany pod kątem istnienia: program nie
+    wie, czyj jest, więc nie przyjmuje jego treści. Komunikat podaje pełną
+    ścieżkę źródłową i docelową, żeby właściciel przeniósł plik bez zgadywania.
+    Przy źródle `systemd-credentials` układu płaskiego nie ma, więc `None`."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        return None
+    stary = cfg.sekrety_katalog_wspolny / nazwa
+    if sciezka_sekretu(cfg, nazwa).is_file() or not stary.is_file():
+        return None
+    nowy = sciezka_sekretu(cfg, nazwa)
+    return (
+        f"Plik {stary} leży w starym, wspólnym katalogu sekretów. Program czyta "
+        f"sekrety podmiotu NIP {cfg.firma_nip} tylko z jego katalogu, więc go "
+        f"nie użyje. Przenieś plik do {nowy} (utwórz katalog {nowy.parent}, "
+        "jeśli go nie ma). Sprawdź przy tym, czy plik należy do tego podmiotu."
+    )
+
+
+def _odmow_przy_ukladzie_plaskim(cfg: Konfiguracja, nazwa: str) -> None:
+    """Odmowa, gdy `nazwa` brakuje w katalogu podmiotu, a leży w starym układzie.
+    Bez tego wołający dostałby `None` i wziąłby brak sekretu za brak konfiguracji
+    (produkcja: „brak certyfikatu”, test: po cichu self-signed)."""
+    komunikat = komunikat_ukladu_plaskiego(cfg, nazwa)
+    if komunikat is not None:
+        raise SekretyError(komunikat, kod="sekrety.uklad_plaski")
+
+
 def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | None]:
     """Hasło do pliku .p12 z `secrets.toml` obok niego w katalogu
     sekretów, razem z ostrzeżeniem o jego stanie. Hasło jest `None`,
@@ -337,7 +369,9 @@ def _haslo_smtp_z_poswiadczenia(cfg: Konfiguracja) -> str | None:
 
 def wczytaj_haslo_smtp(cfg: Konfiguracja) -> str | None:
     """Hasło konta SMTP (`[mail] uzytkownik`) podmiotu z `cfg`. Zwraca
-    `None`, gdy sekretu nie ma — to NIE jest błąd tego modułu: wołający
+    `None`, gdy sekretu nie ma w katalogu podmiotu — to NIE jest błąd tego
+    modułu (chyba że `secrets.toml` leży w starym układzie płaskim, wtedy
+    odmowa z komunikatem o przeniesieniu). Wołający
     (`uslugi.mail`) decyduje, czy brak hasła ma zatrzymać wysyłkę z
     czytelnym `KonfiguracjaError` (tak, wysyłka bez hasła jest
     odmawiana, nie ponawiana).
@@ -358,6 +392,7 @@ def wczytaj_haslo_smtp(cfg: Konfiguracja) -> str | None:
         return _haslo_smtp_z_poswiadczenia(cfg)
     plik = sciezka_sekretu(cfg, "secrets.toml")
     if not plik.is_file():
+        _odmow_przy_ukladzie_plaskim(cfg, "secrets.toml")
         return None
     with plik.open("rb") as f:
         dane = tomllib.load(f)
@@ -375,10 +410,12 @@ def wczytaj_haslo_smtp(cfg: Konfiguracja) -> str | None:
 def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSeF | None:
     """Wczytuje `ksef-{srodowisko}.p12` z katalogu sekretów.
 
-    Zwraca `None`, jeśli pliku nie ma — to NIE jest błąd tego modułu:
-    wołający (`ksef.auth`) decyduje, czy brak certyfikatu produkcyjnego
-    ma zatrzymać program (środowisko prod) czy sięgnąć po fallback
-    (środowisko test).
+    Zwraca `None`, jeśli pliku nie ma w katalogu podmiotu — to NIE jest
+    błąd tego modułu: wołający (`ksef.auth`) decyduje, czy brak certyfikatu
+    produkcyjnego ma zatrzymać program (środowisko prod) czy sięgnąć po
+    fallback (środowisko test). Wyjątek: plik leży w starym układzie płaskim,
+    wtedy odmawia z komunikatem, dokąd go przenieść, bo fallback zmilczałby
+    prawdziwą przyczynę (`_odmow_przy_ukladzie_plaskim`).
     """
     nazwa_p12 = f"ksef-{srodowisko}.p12"
     plik = sciezka_sekretu(cfg, nazwa_p12)
@@ -397,6 +434,9 @@ def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSe
     try:
         klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(dane, haslo)
     except Exception as exc:  # cryptography rzuca różne typy zależnie od wady pliku
+        if haslo is None:
+            # Zaszyfrowany plik bez hasła: najczęściej hasło zostało w starym `secrets.toml`.
+            _odmow_przy_ukladzie_plaskim(cfg, "secrets.toml")
         raise SekretyError(f"Nie udało się odczytać {plik}: {exc}", kod="sekrety.certyfikat_ksef_nieczytelny") from exc
 
     if klucz is None or cert is None:
@@ -424,6 +464,7 @@ def wczytaj_certyfikat_offline_ksef(cfg: Konfiguracja, srodowisko: str) -> Certy
     nazwa_p12 = f"ksef-offline-{srodowisko}.p12"
     plik = sciezka_sekretu(cfg, nazwa_p12)
     if not plik.is_file():
+        _odmow_przy_ukladzie_plaskim(cfg, nazwa_p12)
         return None
     try:
         klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(plik.read_bytes(), None)
@@ -458,6 +499,7 @@ def wczytaj_klucz_gus(cfg: Konfiguracja) -> str | None:
     idzie do środowiska testowego z kluczem publicznym."""
     plik = sciezka_sekretu(cfg, "klucz-gus.txt")
     if not plik.is_file():
+        _odmow_przy_ukladzie_plaskim(cfg, "klucz-gus.txt")
         return None
     klucz = plik.read_text(encoding="utf-8").strip()
     return klucz or None
