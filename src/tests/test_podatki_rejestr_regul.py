@@ -548,3 +548,19 @@ def test_liczby_z_przepisow_czytane_z_rejestru_maja_wartosci_z_tekstu_aktu():
     assert rejestr_regul.wartosc(rejestr_regul.KOREKTA_119G_TERMIN_DNI, na_dzien) == Decimal("14")
     assert rejestr_regul.wartosc(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, na_dzien) == Decimal("2")
     assert rejestr_regul.wartosc(rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY, na_dzien) == Decimal("12")
+
+
+def test_termin_pcc_czyta_dni_z_rejestru(monkeypatch: pytest.MonkeyPatch):
+    """Termin zgłoszenia PCC (art. 10 ust. 1 ustawy o PCC) idzie z rejestru: 14 dni od 10.03.2027 to 24.03.2027,
+    a po zmianie wpisu na 7 dni — 17.03.2027."""
+    from dataclasses import replace
+
+    from eliczydlo.podatki import pcc
+
+    assert pcc.termin_zaplaty(date(2027, 3, 10)) == date(2027, 3, 24)
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("7")) if r.klucz == rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    assert pcc.termin_zaplaty(date(2027, 3, 10)) == date(2027, 3, 17)
