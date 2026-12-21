@@ -855,8 +855,9 @@ def test_straz_upo_odmawia_gdy_plik_wskazany_przez_inne_srodowisko(tmp_path, con
     Wysyłka produkcyjna nie może go nadpisać: straż odmawia przed siecią, bez wiersza próby."""
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    # Deklarację generator zapisał już w tym katalogu, więc mkdir ma tolerować jego istnienie.
     katalog = cfg.sciezka("biezace") / "2026" / "jpk"
-    katalog.mkdir(parents=True)
+    katalog.mkdir(parents=True, exist_ok=True)
     plik_stary = katalog / "JPK_V7M_2026-08-UPO.xml"
     plik_stary.write_bytes(b"<UPO>testowe</UPO>")
     conn.execute(
