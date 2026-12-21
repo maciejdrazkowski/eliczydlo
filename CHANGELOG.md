@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Środowisko KSeF faktury offline sprzed migracji 0277 (bez zapisanego środowiska) ustawiane w CLI (`ksef srodowisko-offline --faktura-id ID --srodowisko test|prod`), w oknie (Faktury sprzedaży, „Środowisko offline…”) i na stronie (szczegóły faktury). Program nie zgaduje środowiska, a zapisanego nie zmienia. Zapis idzie do dziennika.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
 - Procedura OSS w oknie i na stronie (art. 130a-130d ustawy o VAT): ekran „OSS” z progiem 10 000 euro i stanem sprzedaży, zgłoszeniem do OSS, kursem EBC, wydrukiem deklaracji VIU-DO za kwartał z kwotami w euro i odnotowaniem złożenia (strona `/oss`). Pozycja faktury w kreatorze okna i na stronie ma rodzaj sprzedaży (WSTO, TBE, poza OSS), stawkę państwa i źródło stawki, bez wartości domyślnych; brak stawki albo źródła przy sprzedaży po progu odmawia przed wysyłką do KSeF. Pozycja WSTO idzie w K_11 JPK_V7M (dostawa poza terytorium kraju).
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
@@ -147,9 +148,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- KSeF: faktura zastępcza za zastępczą odrzuconą (F3 za F2, F2 za F1) zdejmuje ujęcie całego łańcucha, a nie tylko bezpośredniego poprzednika. Odrzucona online nie jest księgowana, więc dotąd ujęcie pierwszej faktury zostawało w KPiR i rejestrze VAT i sprzedaż wchodziła dwa razy. Dotyczy programu i spółki.
+- KSeF: zastępcza księguje sprzedaż w okresie sprzedaży faktury odrzuconej. Gdy data sprzedaży zastępczej się różni (np. wystawiona w następnym miesiącu bez podania daty), program odmawia przed numerem i podaje datę do wpisania (CLI `--data-sprzedazy`).
+- KSeF: po kodzie 440 (duplikat) komunikat podaje numer `originalKsefNumber` faktury, która już jest w KSeF, i gotowe polecenie `ksef rozstrzygnij-recznie --doszla --nr-ksef`. Program nie rozstrzyga próby sam, bo ten sam numer może należeć do cudzej faktury; próba zostaje otwarta.
 - KSeF: odmowa KSeF blokuje ponowną wysyłkę tylko przy kodach, w których KSeF mówi wprost „nie” (410, 415, 430, 450). Duplikat (440), błąd po stronie KSeF (500, 550) i inne zostawiają próbę otwartą, więc nie powstaje druga faktura za tę samą sprzedaż.
 - KSeF: faktura zastępcza za fakturę offline odrzuconą przez dosyłkę zdejmuje najpierw jej ujęcie w KPiR i rejestrze VAT, więc sprzedaż nie wchodzi do ksiąg dwa razy. Przy zamkniętym miesiącu KPiR albo wysłanym JPK_V7M zastępcza jest odmawiana przed numerem.
-- KSeF: dosyłka offline wysyła fakturę tylko do środowiska, w którym ją wystawiono (migracja 0277). Faktury offline sprzed tej zmiany bez zapisanego środowiska dosyłka odmawia do decyzji właściciela.
+- KSeF: dosyłka offline wysyła fakturę tylko do środowiska, w którym ją wystawiono (migracja 0277). Faktura bez zapisanego środowiska albo z innym niż wybrane nie wchodzi do partii: jest pomijana z powodem, a reszta partii idzie dalej. Dotąd jedna taka faktura zatrzymywała wszystkie.
 - KSeF: punkt ciągłości pobierania nie wybiega poza okno, którego faktury przeszły; po nieudanym oknie następny pobór nie pomija faktur z przerwy.
 - KSeF, spółka: faktura zastępcza za fakturę offline odrzuconą przez dosyłkę zdejmuje jej dekret storno czerwonym i wiersz rejestru VAT, więc sprzedaż nie wchodzi do ksiąg dwa razy. Odmowa przed numerem przy zamkniętym okresie, rozliczonym rozrachunku, dekrecie pomocniczym ZAL/ROZ albo wysłanym JPK_V7M.
 - KSeF: dosyłka zapisuje kolumnę 3 KPiR, eksport i PDF każdej przyjętej faktury od razu po niej. Błąd przy kolejnej fakturze partii nie gubi uzupełnień poprzednich.
