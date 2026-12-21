@@ -567,9 +567,17 @@ def zaksieguj_zakup_i_eksportuj(
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if wiersz_faktury is not None:
+        # Faktura spoza KSeF ma VAT importu, którego ten tor nie zna: jego zapis idzie przez
+        # import usług, który wpisuje też stronę zakupową rejestru.
+        if wiersz_faktury[1] == "poza_ksef":
+            raise NieprawidloweDaneError(
+                "Faktura spoza KSeF księguje się poleceniem `kpir zaksięguj zakup-zagraniczny`, "
+                "które zapisuje VAT importu w rejestrze. Ten tor nie zna tego VAT.",
+                kod="kpir.zakup_spoza_ksef_inna_droga",
+            )
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     with operacja(conn, kontekst):
         with transakcja(conn):

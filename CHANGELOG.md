@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Zakup spoza KSeF z importem usług: VAT importu, którego nie odliczasz (cały przy `brak`, część przy częściowym prawie), wchodzi do kosztu KPiR, a przy środku trwałym do wartości początkowej. Dotychczas koszt był bez tego VAT. Zakup spoza KSeF księguje się tylko poleceniem `kpir zaksięguj zakup-zagraniczny`; zwykły tor KPiR odmawia takiej faktury. Bez migracji.
 - Faktura sprzedaży wystawiona offline, której KSeF nadał numer dosyłką, idzie do JPK_V7M z numerem KSeF (NrKSeF), a nie z oznaczeniem OFF, także gdy wiersz rejestru powstał przed dosyłką. Dotyczy zwykłej ewidencji, metody kasowej i wywozu (WDT, eksport). Bez migracji.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).

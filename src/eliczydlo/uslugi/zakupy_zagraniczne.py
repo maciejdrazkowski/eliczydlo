@@ -242,6 +242,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
                 miesiac=okres,
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
+                vat_nieodliczony=zakup.vat_nieodliczony_pln,
             )
             if ksiegowanie is None:
                 raise RuntimeError(

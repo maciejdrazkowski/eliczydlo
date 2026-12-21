@@ -260,23 +260,40 @@ def test_vat_nieodliczony_odmawia_zlej_proporcji(odliczenie, proporcja):
         rv_model.vat_nieodliczony(Decimal("230"), odliczenie, proporcja)
 
 
-def test_zakup_spoza_ksef_nie_przyjmuje_vat_nieodliczonego(conn):
+def test_zakup_spoza_ksef_bez_importu_nie_ma_vat_nieodliczonego(conn):
     f = _faktura(conn, nr="POZA-KSEF/X/1", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
-    with pytest.raises(KpirError, match="vat_obcy_do_kosztow") as blad:
+    with pytest.raises(KpirError, match="nie ma importu VAT") as blad:
         kpir_model.zaksieguj_fakture_zakupu(
             conn, f, miesiac="2026-08", kolumna_kosztu="13", vat_nieodliczony=Decimal("230.00")
         )
-    assert blad.value.kod == "kpir.vat_obcy_do_kosztow"
+    assert blad.value.kod == "kpir.brak_importu_vat"
 
 
-def test_zakup_spoza_ksef_przez_usluge_nie_bierze_vat_nieodliczonego(conn, cfg):
+def test_zakup_spoza_ksef_z_importem_wlicza_nieodliczony_vat_do_kosztu(conn):
+    # 10 000 zł netto i VAT importu 2 300 zł nieodliczony (`brak`): koszt 12 300 zł.
+    f = _faktura(conn, nr="POZA-KSEF/X/5", netto="10000.00", vat="2300.00", zrodlo="poza_ksef")
+    conn.execute(
+        "UPDATE faktura_zakupu SET netto_pln = '10000.00', podatek_import_pln = '2300.00' WHERE id = ?", (f,)
+    )
+    conn.commit()
+    wynik = kpir_model.zaksieguj_fakture_zakupu(
+        conn, f, miesiac="2026-08", kolumna_kosztu="13", vat_nieodliczony=Decimal("2300.00")
+    )
+    assert wynik.koszt_w_kpir == Decimal("12300.00")
+
+
+def test_zakup_spoza_ksef_zwykly_tor_odmawia(conn, cfg):
+    # Import usług ma swój tor (zakup-zagraniczny), który zapisuje stronę zakupową rejestru.
+    # Zwykły tor zapisałby tu VAT w walucie faktury jako zakup KSeF, więc odmawia.
     f = _faktura(conn, nr="POZA-KSEF/X/2", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
     conn.execute("UPDATE faktura_zakupu SET netto_pln = '1000.00' WHERE id = ?", (f,))
     conn.commit()
-    wynik = _ksieguj(conn, cfg, f, odliczenie="brak")
-    assert wynik.wpis_id is not None
-    assert _kol13(conn, f) == Decimal("1000.00")
-    assert wynik.informacja is None
+    with pytest.raises(NieprawidloweDaneError, match="zakup-zagraniczny") as blad:
+        _ksieguj(conn, cfg, f, odliczenie="brak")
+    assert blad.value.kod == "kpir.zakup_spoza_ksef_inna_droga"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (f,)
+    ).fetchone()[0] == 0
 
 
 def test_zakup_spoza_ksef_przyjmuje_wpis_w_pozniejszym_miesiacu_tego_samego_roku(conn):

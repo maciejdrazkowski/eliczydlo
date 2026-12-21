@@ -210,13 +210,25 @@ class ZakupPozaKSeF:
         return self.usluga_zwolniona is not True
 
     @property
+    def vat_nieodliczony_pln(self) -> Decimal:
+        """VAT importu, którego nie odliczasz: cały, gdy `brak`, część przy częściowym prawie.
+        Idzie do kosztu KPiR albo wartości początkowej środka (art. 23 ust. 1 pkt 43 lit. a
+        ustawy o PIT). Bez importu VAT nie ma nic do wliczenia."""
+        if self.podatek_import_pln is None:
+            return Decimal("0")
+        if self.vat_do_odliczenia_pln is None:
+            return self.podatek_import_pln
+        return self.podatek_import_pln - self.vat_do_odliczenia_pln
+
+    @property
     def koszt_pln(self) -> Decimal:
-        """Koszt w KPiR w złotych: netto po kursie, a polski VAT sprzedawcy
-        tylko wtedy, gdy użytkownik wprost tak wybrał (art. 23 ust. 1 pkt 43
-        lit. a tiret drugie ustawy o PIT)."""
+        """Koszt w złotych przed progiem środka: netto po kursie, polski VAT sprzedawcy
+        tylko wtedy, gdy użytkownik wprost tak wybrał (art. 23 ust. 1 pkt 43 lit. a tiret
+        drugie ustawy o PIT), plus VAT importu, którego nie odliczasz."""
+        koszt = self.netto_pln + self.vat_nieodliczony_pln
         if self.vat_obcy_do_kosztow:
-            return self.netto_pln + self.vat_obcy_pln
-        return self.netto_pln
+            koszt += self.vat_obcy_pln
+        return koszt
 
     @property
     def nr_ksef_techniczny(self) -> str:
