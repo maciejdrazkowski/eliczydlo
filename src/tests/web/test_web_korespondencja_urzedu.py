@@ -329,6 +329,10 @@ def test_zamkniecie_bez_rozpatrzenia_pokazuje_sie_w_tabeli_zamiast_milczenia(kli
             "zamkniecie": "bez_rozpatrzenia", "data_zamkniecia": "2027-02-01",
         },
     )
+    # Skutek w bazie: zamknięcie zapisane w wierszu, a nie tylko w tabeli na stronie.
+    assert wiersze(ustawienia, "SELECT zamkniecie, data_zamkniecia FROM interpretacja_indywidualna") == [
+        ("bez_rozpatrzenia", "2027-02-01")
+    ]
     # Po zamknięciu tabela pokazuje stan zamknięcia, a milcząca od nie dotyczy (zamknięcie jest ostateczne).
     po = klient.get(EKRAN).text
     assert "zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01" in po
