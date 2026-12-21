@@ -756,6 +756,7 @@ class KreatorFakturyDialog(QDialog):
                 nabywca_rozlicza_podatek=self._combo_rozlicza_podatek.currentText(),
                 vat_ue_posrednik=self._combo_posrednik.currentText(),
                 vat_ue_ostatni=self._pole_vat_ue_ostatni.text(),
+                faktura_do_paragonu=self._checkbox_fp.isChecked(),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=self._cfg.data_rozpoczecia.year,

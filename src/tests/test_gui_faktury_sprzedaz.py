@@ -31,9 +31,12 @@ from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wezwanie as faktury_wezwanie
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, Sumy
 from eliczydlo.faktury.odtworz import buduj_fa3
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi.mail import WynikWysylkiMaila
 from eliczydlo.uslugi.wezwania import PropozycjaWezwania
 from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
@@ -42,7 +45,7 @@ from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "GUI-MOCK-SESSION-1"
 _AUTHREF = "GUI-MOCK-AUTH-1"
@@ -1663,3 +1666,54 @@ def test_kreator_np_i_przekazuje_wskazanie_kto_rozlicza_podatek(
 
     assert len(zebrane) == 1
     assert zebrane[0].nabywca_rozlicza_podatek is oczekiwane
+
+
+def test_okno_zapisuje_fp_w_rejestrze_i_nie_podwaja_sumy_jpk(
+    qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
+):
+    """Raport RO z kasy (1230,00 brutto przy 23 %: netto 1000,00, VAT 230,00) i faktura do
+    paragonu wystawiona z okna na tę samą sprzedaż (1000,00 netto + 230,00 VAT). Oznaczenie FP
+    z pola wyboru musi dojść do faktury i do rejestru VAT, inaczej JPK_V7M liczy sprzedaż
+    dwa razy: K_19 = 2000,00 i K_20 = 460,00. Oczekiwane ręcznie: K_19 = 1000,00, K_20 = 230,00."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(kreator_modul.QMessageBox, "information", lambda *a, **k: None)
+
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    oznacz_podmiot(conn, nip=cfg.firma_nip)
+    uslugi_rejestr_vat.zapisz_raport_kasy(
+        conn,
+        kontekst=Kontekst.nowy(entity_id=cfg.firma_nip, source="cli", reason="test: raport RO przed FP"),
+        data_raportu="2026-12-10",
+        brutto="1230,00",
+        stawka="23",
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(
+            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+        )
+        qtbot.addWidget(dialog)
+    _wypelnij_kreator(dialog)
+    dialog._combo_tryb_vat.setCurrentText("vat")
+    dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_STAWKA).setCurrentText("23")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 10))
+    dialog._data_sprzedazy.setDate(QDate(2026, 12, 10))
+    dialog._checkbox_fp.setChecked(True)
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
+        dialog._przycisk_wystaw.click()
+
+    fp = conn.execute(
+        "SELECT faktura_do_paragonu FROM faktura_sprzedazy WHERE nabywca_nip = ?", (_NABYWCA_NIP,)
+    ).fetchone()
+    assert fp["faktura_do_paragonu"] == 1
+    typy = [r[0] for r in conn.execute("SELECT typ_dokumentu FROM rejestr_vat_sprzedaz")]
+    assert typy == ["FP"]
+    okres = jpk_dane.zbierz(conn, "2026-12")
+    assert okres.k_19 == Decimal("1000.00")
+    assert okres.k_20 == Decimal("230.00")
