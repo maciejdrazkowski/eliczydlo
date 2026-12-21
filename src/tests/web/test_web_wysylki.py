@@ -164,7 +164,7 @@ def test_odnotowanie_pit36l_z_okresem_miesiaca_wraca_jako_odmowa_bez_wiersza(kli
 def test_zmiana_statusu_zostawia_wiersz_zapisuje_dziennik_i_jest_jednorazowa(klient, csrf_sesji, baza_ksiegowa):
     assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
     [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
-    assert f"#{zlozenie_id}: ZUS DRA" in tekst_strony(klient.get(f"/wysylki?okres={OKRES}"))
+    assert f'<option value="{zlozenie_id}">#{zlozenie_id}: ZUS DRA' in klient.get(f"/wysylki?okres={OKRES}").text
 
     przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
     dane = _dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id))
