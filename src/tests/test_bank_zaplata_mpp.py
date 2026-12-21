@@ -113,7 +113,9 @@ def _rozstrzygnij(conn, pozycja_id: int, faktura_id: int, zaplata_mpp: bool | No
     )
 
 
-def _ksieguj(conn: sqlite3.Connection, cfg: Konfiguracja, faktura_id: int, *, odliczenie: str) -> None:
+def _ksieguj(
+    conn: sqlite3.Connection, cfg: Konfiguracja, faktura_id: int, *, odliczenie: str, srodek_trwaly: bool = False
+) -> None:
     """Księguje zakup w KPiR za grudzień 2026 (ta sama ścieżka co `kpir zaksieguj`)."""
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
@@ -123,6 +125,7 @@ def _ksieguj(conn: sqlite3.Connection, cfg: Konfiguracja, faktura_id: int, *, od
         miesiac="2026-12",
         kolumna_kosztu="13",
         odliczenie=odliczenie,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -214,6 +217,39 @@ def test_nieczynny_bez_odliczenia_koszt_to_caly_brutto(conn, cfg, tmp_path):
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert "24600,00" in koszt[0].tytul
     assert "24600,00" in koszt[0].zdanie
+
+
+def test_srodek_trwaly_powyzej_progu_daje_pozycje_bez_kwoty(conn, cfg, tmp_path):
+    """Środek trwały powyżej progu: KPiR ma w kolumnach 12-15 zero, bo koszt idzie przez odpisy. Zerowy
+    koszt nie może kasować pozycji po cichu, bo płatność poza MPP wyłącza też część odpisów. Program
+    odpisów nie liczy, więc pozycja nie podaje kwoty."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-SR", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "odpis" in koszt[0].tytul
+    assert "nie podaje kwoty" in koszt[0].zdanie
+    assert "art. 22p ust. 3 pkt 1" in koszt[0].zdanie
+    assert "01.2027" in koszt[0].zdanie
+
+
+def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
+    """Reprezentacja nie jest kosztem uzyskania przychodów (art. 23 ust. 1 pkt 23 ustawy o PIT), więc
+    płatność poza MPP nie ma czego wyłączać: brak pozycji kosztu, także bez wpisu w KPiR."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-REP", data="2026-12-20")
+    conn.execute("UPDATE faktura_zakupu SET reprezentacja = 1 WHERE id = ?", (faktura,))
+    conn.commit()
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert koszt == []
 
 
 def test_koszt_bez_wpisu_w_kpir_daje_pozycje_bez_kwoty(conn, tmp_path):

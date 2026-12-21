@@ -2492,7 +2492,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     pozycje: list[PozycjaSkrzynki] = []
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
-        "f.brutto, f.sciezka_xml, f.id AS faktura_id FROM wyciag_pozycja AS p "
+        "f.brutto, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
         "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
     ).fetchall()
@@ -2536,12 +2536,28 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             rejestr_regul.obowiazuje_klucz(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia)
             and rejestr_regul.wartosc(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia) == 1
         ):
-            koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
-            if koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0:
+            if wiersz["reprezentacja"]:
+                # Reprezentacja nie jest kosztem uzyskania przychodów (art. 23 ust. 1 pkt 23 ustawy o PIT),
+                # więc płatność poza MPP nie ma czego wyłączać.
                 continue
+            koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
             miesiac = f"{platnosc.month:02d}.{platnosc.year}"
             brutto = Decimal(wiersz["brutto"])
-            if koszt_zaksiegowany is None:
+            if koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0:
+                # KPiR zeruje koszt zakupu tylko dla środka trwałego albo WNiP powyżej progu (kpir/model.py),
+                # bo reprezentację odrzucono wyżej. Koszt idzie wtedy przez odpisy, których program nie liczy.
+                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: część odpisów do wyłączenia"
+                opis_kwoty = (
+                    "Faktura jest w KPiR jako środek trwały albo WNiP powyżej progu, więc jej koszt idzie przez "
+                    "odpisy amortyzacyjne, a nie przez kolumny 12–15. Program nie liczy odpisów, więc nie podaje kwoty. "
+                    "Przepisy stosuje się odpowiednio do środka trwałego albo WNiP (art. 22p ust. 3 pkt 1 ustawy o PIT, "
+                    "art. 15d ust. 3 pkt 1 ustawy o CIT)."
+                )
+                naprawa_koszt = (
+                    f"Zmniejsz odpisy od tej faktury o część przypadającą na płatność poza MPP, w miesiącu {miesiac}. "
+                    "Program tej korekty nie księguje sam."
+                )
+            elif koszt_zaksiegowany is None:
                 tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
                 opis_kwoty = (
                     "Program nie zna kosztu zaksięgowanego z tej faktury (brak wpisu w KPiR), "
