@@ -421,7 +421,7 @@ class EkranRemanenty(QWidget):
         uklad.addLayout(podzial)
         self._zakonczenie = SekcjaZakonczenia(self._kontekst, watek, parent=self)
         uklad.addWidget(self._zakonczenie)
-        self._przeksztalcenie = SekcjaPrzeksztalcenia(self._kontekst, watek, parent=self)
+        self._przeksztalcenie = SekcjaPrzeksztalcenia(self._kontekst, watek, parent=self, miejsce="remanenty")
         uklad.addWidget(self._przeksztalcenie)
 
         self._wyczysc_widok()
