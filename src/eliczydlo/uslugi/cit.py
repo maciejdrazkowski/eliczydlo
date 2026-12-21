@@ -44,7 +44,7 @@ import csv
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import httpx
@@ -388,6 +388,58 @@ def _etapy_ujete(conn: sqlite3.Connection, rozrachunek_id: int) -> dict[str, int
     }
 
 
+_GROSZ = Decimal("0.01")
+
+
+def _kwota_kosztowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, pozostalo: Decimal) -> Decimal:
+    """Część niezapłaconego salda brutto, która jest kosztem zobowiązania (art. 18f ust. 1 CIT).
+
+    Zobowiązanie wchodzi do kosztów bez VAT naliczonego, który podatnik odliczył (art. 12 ust. 4 pkt 9
+    wyłącza go z przychodów i kosztów). Gdy VAT był kosztem, wchodzi brutto. Proporcja bierze się z faktury
+    zakupu i rejestru VAT i stosuje się do salda. Faktura spoza zakupów albo brak wpisu w rejestrze to
+    odmowa: program nie zgaduje, jaka część była kosztem."""
+    wiersz = conn.execute(
+        """
+        SELECT f.netto, f.vat, f.brutto, rv.prawo_do_odliczenia, rv.proporcja_odliczenia
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d
+            ON d.id = z.dekret_id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status = 'zatwierdzony'
+          JOIN dokument AS dok ON dok.id = d.dokument_id AND dok.encja_typ = 'faktura_zakupu'
+          JOIN faktura_zakupu AS f ON f.id = dok.encja_id
+          LEFT JOIN rejestr_vat_zakup AS rv ON rv.faktura_zakupu_id = f.id
+         WHERE r.id = ?
+         ORDER BY d.id DESC
+         LIMIT 1
+        """,
+        (rozrachunek_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[3] is None:
+        raise NieprawidloweDaneError(
+            f"Nie da się ustalić, która część zobowiązania rozrachunku {rozrachunek_id} jest kosztem: "
+            "brak faktury zakupu z dekretem i wpisu w rejestrze VAT. Zadekretuj fakturę zakupu, a potem "
+            "wpisz ulgę.",
+            kod="cit.zly_dlug_koszt_brak",
+        )
+    netto, vat, brutto = Decimal(wiersz[0]), Decimal(wiersz[1]), Decimal(wiersz[2])
+    if brutto <= 0:
+        raise NieprawidloweDaneError(
+            f"Faktura rozrachunku {rozrachunek_id} ma kwotę brutto {brutto}; nie ma od czego liczyć proporcji.",
+            kod="cit.zly_dlug_koszt_brutto",
+        )
+    prawo = str(wiersz[3])
+    if prawo == "pelne":
+        vat_odliczony = vat
+    elif prawo == "czesciowe":
+        vat_odliczony = vat * Decimal(str(wiersz[4]))
+    else:
+        vat_odliczony = Decimal(0)
+    koszt = brutto - vat_odliczony
+    return (pozostalo * koszt / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
 def _data_zaplaty(conn: sqlite3.Connection, rozrachunek_id: int) -> date | None:
     """Dzień ostatniej zapłaty rozrachunku: data operacji dekretu zapisu, który go zdjął."""
     wiersz = conn.execute(
@@ -491,7 +543,7 @@ def ujmij_zly_dlug(
                 )
             etap = "dzien_90"
             data_ujecia = _dzien_90(r)
-            kwota = r.pozostalo
+            kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
         elif "rozliczenie" not in ujete:
             if not r.rozliczony:
                 raise NieprawidloweDaneError(

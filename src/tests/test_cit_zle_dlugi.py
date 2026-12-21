@@ -4,8 +4,10 @@ Wartości liczone ręcznie z przepisu:
 * faktura zakupu netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł, termin 31.03.2027;
 * 90 dni liczy się od pierwszego dnia po terminie (art. 18f ust. 11), więc 90. dzień to
   1.04 + 89 dni = 29.06.2027 (kwiecień 30, maj 31, czerwiec 29 dni: 30 + 31 + 29 = 90);
-* dłużnik zwiększa podstawę o 1230,00 zł w zeznaniu za rok, w którym upłynęło 90 dni
-  (ust. 1 pkt 2 i ust. 6), a po zapłacie zmniejsza ją w roku zapłaty (ust. 8).
+* dłużnik zwiększa podstawę o 1000,00 zł w zeznaniu za rok, w którym upłynęło 90 dni
+  (ust. 1 pkt 2 i ust. 6), a po zapłacie zmniejsza ją w roku zapłaty (ust. 8). Kwota to netto:
+  VAT naliczony odliczony nie jest kosztem (art. 12 ust. 4 pkt 9), więc 230,00 zł zostaje poza korektą.
+* saldo 615,00 zł brutto po częściowej zapłacie to 500,00 zł netto (615 × 1000 / 1230).
 """
 
 from __future__ import annotations
@@ -146,8 +148,9 @@ def test_dzien_90_zwieksza_nkup_o_zobowiazanie_w_zeznaniu_za_rok(spolka) -> None
         potwierdzam_warunki=True,
     )
 
-    # Zobowiązanie 1230,00 zł: nkup, data ujęcia to 90. dzień, a podstawa cytuje ust. 1 pkt 2.
-    assert _roznice(conn) == [("nkup", "2027-06-29", 123000, _roznice(conn)[0][3])]
+    # Zobowiązanie brutto 1230,00 zł, koszt netto 1000,00 zł: nkup, data ujęcia to 90. dzień,
+    # a podstawa cytuje ust. 1 pkt 2.
+    assert _roznice(conn) == [("nkup", "2027-06-29", 100000, _roznice(conn)[0][3])]
     assert "art. 18f ust. 1 pkt 2" in _roznice(conn)[0][3]
     zlany = conn.execute(
         "SELECT etap, roznica_id FROM zly_dlug_cit WHERE rozrachunek_id = ?", (rozrachunek_id,)
@@ -170,7 +173,7 @@ def test_zwiekszenie_dziala_na_zaliczke_dopiero_od_90_dnia(spolka) -> None:
     przed = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=date(2027, 6, 28))
     po = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=date(2027, 6, 29))
     assert przed.suma_korekt == Decimal("0")
-    assert po.suma_korekt == Decimal("1230.00")
+    assert po.suma_korekt == Decimal("1000.00")
 
 
 def test_zaplata_po_wpisie_odwraca_korekte_w_dniu_zaplaty(spolka) -> None:
@@ -196,13 +199,28 @@ def test_zaplata_po_wpisie_odwraca_korekte_w_dniu_zaplaty(spolka) -> None:
 
     korekty = _roznice(conn)
     assert [(k[0], k[1], k[2]) for k in korekty] == [
-        ("nkup", "2027-06-29", 123000),
-        ("koszt_podatkowy_spoza_ksiag", "2027-07-05", 123000),
+        ("nkup", "2027-06-29", 100000),
+        ("koszt_podatkowy_spoza_ksiag", "2027-07-05", 100000),
     ]
     assert "art. 18f ust. 8" in korekty[1][3]
     # Po odwróceniu roczny dochód z korekt wraca do zera: zapłata w tym samym roku.
     roczny = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
     assert roczny.suma_korekt == Decimal("0")
+
+
+def test_czesc_salda_po_zaplacie_liczy_netto_proporcjonalnie(spolka) -> None:
+    # Saldo 615,00 zł brutto (po częściowej zapłacie) z faktury 1000,00 netto i 1230,00 brutto: 500,00 zł kosztu.
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("615.00")) == Decimal("500.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00")) == Decimal("1000.00")
+
+
+def test_brak_faktury_zakupu_odmowa_zamiast_zgadywania(spolka) -> None:
+    cfg, conn, _okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit._kwota_kosztowa_zle_dlugu(conn, 999, Decimal("615.00"))
+    assert blad.value.kod == "cit.zly_dlug_koszt_brak"
 
 
 def test_przed_90_dniem_odmowa_bez_zapisu(spolka) -> None:
