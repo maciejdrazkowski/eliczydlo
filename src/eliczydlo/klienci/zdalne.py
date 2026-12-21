@@ -261,6 +261,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_wspolnika_spolki",
     "cit8e_estonski",
     "dodaj_podstawe_estonski",
+    "usun_podstawe_estonski",
     "zapisz_dywidende",
     "zapisz_odsetki_wspolnika",
     "zapisz_pozyczke_wspolnika",
