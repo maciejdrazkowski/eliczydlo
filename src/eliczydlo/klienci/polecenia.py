@@ -3401,6 +3401,49 @@ def zapisz_okres_ubezpieczenia(
     )
 
 
+def zamknij_okres_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    obowiazuje_do_tekst: str,
+) -> int:
+    """Zamknięcie okresu ubezpieczenia, który trwa (CLI `podatki okres-zamknij`, okno, strona)."""
+    return uslugi_podatki.zamknij_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, obowiazuje_do_tekst=obowiazuje_do_tekst
+    )
+
+
+def popraw_podstawe_okresu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    podstawa_tekst: str,
+) -> int:
+    """Poprawa zadeklarowanej podstawy okresu (CLI `podatki okres-podstawa`, okno, strona)."""
+    return uslugi_podatki.popraw_podstawe_okresu(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, podstawa_tekst=podstawa_tekst
+    )
+
+
+def zapisz_podstawe_mzp(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    rok: int,
+    kwota_tekst: str,
+) -> int:
+    """Podstawa Małego ZUS Plus na rok (CLI `podatki mzp-zapisz`, okno, strona)."""
+    return uslugi_podatki.zapisz_podstawe_mzp(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=ubezpieczony_id, rok=rok, kwota_tekst=kwota_tekst
+    )
+
+
 def zapisz_podstawe_etatu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

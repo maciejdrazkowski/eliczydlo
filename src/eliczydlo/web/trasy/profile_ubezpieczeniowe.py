@@ -168,6 +168,9 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_ulga": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
+            "token_zamknij": operacje.nowy_token(),
+            "token_okres_podstawa": operacje.nowy_token(),
+            "token_mzp": operacje.nowy_token(),
         },
     )
 
@@ -328,6 +331,100 @@ def dodaj_ulge(
         EKRAN,
         operacja="ulga_skladkowa_dodaj",
         tytul="Dodanie ulgi składkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/okres-zamknij")
+def zamknij_okres(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: int = Form(...),
+    obowiazuje_do: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"obowiązuje do": obowiazuje_do})
+        if not obowiazuje_do.strip():
+            raise ValueError("Podaj ostatni dzień okresu.")
+        polecenia.zamknij_okres_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zamknięcie okresu ubezpieczenia nr {okres_id}"),
+            okres_id=okres_id,
+            obowiazuje_do_tekst=obowiazuje_do.strip(),
+        )
+        return f"Zamknięto okres ubezpieczenia nr {okres_id} na dzień {obowiazuje_do.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="okres_ubezpieczenia_zamknij",
+        tytul="Zamknięcie okresu ubezpieczenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/okres-podstawa")
+def popraw_podstawe_okresu(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: int = Form(...),
+    podstawa_deklarowana: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.popraw_podstawe_okresu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawa podstawy okresu nr {okres_id}"),
+            okres_id=okres_id,
+            podstawa_tekst=podstawa_deklarowana,
+        )
+        return f"Poprawiono podstawę okresu ubezpieczenia nr {okres_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="okres_ubezpieczenia_podstawa",
+        tytul="Poprawa podstawy okresu ubezpieczenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/mzp")
+def zapisz_podstawe_mzp(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    rok: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"rok": rok, "podstawa na rok": kwota})
+        try:
+            rok_liczba = int(rok.strip())
+        except ValueError:
+            raise ValueError("Rok podstawy ma być liczbą, np. 2027.") from None
+        wpis_id = polecenia.zapisz_podstawe_mzp(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: podstawa Małego ZUS Plus osoby nr {ubezpieczony_id} na {rok_liczba}"),
+            ubezpieczony_id=ubezpieczony_id,
+            rok=rok_liczba,
+            kwota_tekst=kwota.strip(),
+        )
+        return f"Zapisano podstawę Małego ZUS Plus na {rok_liczba} rok (wpis nr {wpis_id})."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_mzp_zapisz",
+        tytul="Podstawa Małego ZUS Plus na rok",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

@@ -34,6 +34,7 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     EkranProfileUbezpieczeniowe,
     _OkresUbezpieczeniaDialog,
     _ProfilUbezpieczonegoDialog,
+    _PodstawaMzpDialog,
     _UlgaDialog,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -619,7 +620,6 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
         obowiazuje_od=date(2026, 7, 13),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
-        podstawa_deklarowana="2465.76",
         zakres_skladek=("emerytalne", "zdrowotne"),
     )
     podatki_ubezpieczenie.zapisz_ulge(
@@ -632,6 +632,10 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
         byly_pracodawca=None,
     )
 
+    # Podstawa Małego ZUS Plus jest na rok (migracja 0251), więc idzie osobną czynnością.
+    polecenia.zapisz_podstawe_mzp(
+        cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby, rok=2026, kwota_tekst="2465,76",
+    )
     id_wpisu = polecenia.zapisz_skladke_reczna(
         cfg, conn, kontekst=kontekst_testowy(), miesiac="2026-07", kwota_tekst="1234,56",
     )
@@ -739,4 +743,40 @@ def test_przycisk_podstawa_z_etatu_zapisuje_wiersz_i_dziennik(qtbot, watek_gotow
     )
     assert wiersze(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'podstawa_etatu_zapisana'"
+    ) == [(1,)]
+
+
+def test_przycisk_podstawa_mzp_zapisuje_wiersz_i_dziennik(qtbot, watek_gotowy, monkeypatch):
+    """„+ Podstawa Małego ZUS Plus na rok…” przy zaznaczonej osobie: po zatwierdzeniu dialogu powstaje
+    wiersz `podstawa_mzp_roku` i wpis dziennika `podstawa_mzp_zapisana` (C064#2 / C065#2)."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_osobe_wprost(conn)
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_mzp.isEnabled(), timeout=5000)
+
+    _monkeypatch_dialog(
+        monkeypatch, _PodstawaMzpDialog,
+        wynik=QDialog.DialogCode.Accepted, rok=2027, kwota="4000,00",
+    )
+    ekran._przycisk_mzp.click()
+
+    def wiersze(sql: str) -> list[tuple]:
+        c = db.polacz(sciezka_bazy)
+        try:
+            return [tuple(w) for w in c.execute(sql).fetchall()]
+        finally:
+            c.close()
+
+    qtbot.waitUntil(
+        lambda: wiersze("SELECT rok, kwota FROM podstawa_mzp_roku") == [(2027, "4000.00")],
+        timeout=5000,
+    )
+    assert wiersze(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'podstawa_mzp_zapisana'"
     ) == [(1,)]

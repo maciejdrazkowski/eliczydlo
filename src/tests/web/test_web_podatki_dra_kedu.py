@@ -82,7 +82,9 @@ def _platnik_mzp(conn) -> None:
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
-        podstawa_deklarowana="2465.76",
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_mzp(
+        conn, ubezpieczony_id=uid, rok=2026, kwota=Decimal("2465.76")
     )
     podatki_ubezpieczenie.zapisz_ulge(
         conn,

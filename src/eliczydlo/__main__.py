@@ -10067,6 +10067,76 @@ def _polecenie_podatki_okres_ubezpieczenia(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_okres_zamknij(args: argparse.Namespace) -> int:
+    """`podatki okres-zamknij` — zamknięcie okresu, który trwa (ustanie obowiązku od dnia po
+    ostatnim dniu okresu). Okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        okres_id = uslugi_podatki.zamknij_okres_ubezpieczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki okres-zamknij nr {args.okres} do {args.do}"),
+            okres_id=args.okres,
+            obowiazuje_do_tekst=args.do,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zamknięto okres ubezpieczenia nr {okres_id} na dzień {args.do}.")
+    return 0
+
+
+def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
+    """`podatki okres-podstawa` — poprawa zadeklarowanej podstawy okresu. Bez `--kwota` to brak
+    deklaracji, a tryb składek wtedy odmawia."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        okres_id = uslugi_podatki.popraw_podstawe_okresu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki okres-podstawa nr {args.okres}"),
+            okres_id=args.okres,
+            podstawa_tekst=args.kwota or "",
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Poprawiono podstawę okresu ubezpieczenia nr {okres_id}.")
+    return 0
+
+
+def _polecenie_podatki_mzp_zapisz(args: argparse.Namespace) -> int:
+    """`podatki mzp-zapisz` — podstawa Małego ZUS Plus na rok kalendarzowy, zatwierdzona przez
+    właściciela (art. 18c ust. 3 u.s.u.s.). Okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_wpisu = uslugi_podatki.zapisz_podstawe_mzp(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki mzp-zapisz rok {args.rok}"),
+            ubezpieczony_id=args.ubezpieczony,
+            rok=args.rok,
+            kwota_tekst=args.kwota,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano podstawę Małego ZUS Plus na {args.rok} rok: {args.kwota} zł (wpis nr {id_wpisu}).")
+    return 0
+
+
 def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
     """`podatki ulga-skladkowa` — ulga w składkach dla okresu
     ubezpieczenia (ekran 22, „+ Dodaj ulgę”)."""
@@ -10099,8 +10169,8 @@ def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
 def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
     """`podatki mzp-podstawa` — wyliczenie podstawy Małego ZUS Plus na
     `--rok` z danych za rok poprzedni (wzór art. 18c ust. 3–4 u.s.u.s.).
-    Kwota WYŁĄCZNIE do zatwierdzenia: zapis w kartotece robi właściciel
-    przez `podatki okres-ubezpieczenia --podstawa-deklarowana`."""
+    Kwota WYŁĄCZNIE do zatwierdzenia: zapis robi właściciel przez
+    `podatki mzp-zapisz`."""
     from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
     from decimal import Decimal, InvalidOperation
 
@@ -10145,8 +10215,8 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
     print("Podstawą z art. 18c ust. 8 może być kwota wyższa, nie niższa niż "
           "wynik wzoru; program tego nie pilnuje przy zapisie z ręki — "
           "o wysokości podstawy decyduje wyłącznie właściciel.")
-    print("Zatwierdzenie: `podatki okres-ubezpieczenia --podstawa-deklarowana "
-          f"{wynik.podstawa}` w okresie z kodem 05 90/05 92.")
+    print("Zapis na rok: `podatki mzp-zapisz --ubezpieczony ID --rok "
+          f"{args.rok} --kwota {wynik.podstawa}` (ID osoby z kartoteki).")
     return 0
 
 
@@ -18259,6 +18329,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wyliczenie wzoru art. 18c); pusta = brak deklaracji i odmowa trybu",
     )
 
+    okres_zamknij_parser = podatki_sub.add_parser(
+        "okres-zamknij", help="zamknij okres ubezpieczenia, który trwa (ustanie obowiązku od dnia po ostatnim dniu)"
+    )
+    okres_zamknij_parser.add_argument("--okres", type=int, required=True, metavar="ID")
+    okres_zamknij_parser.add_argument("--do", required=True, metavar="RRRR-MM-DD", help="ostatni dzień okresu, włącznie")
+    okres_podstawa_parser = podatki_sub.add_parser(
+        "okres-podstawa", help="popraw zadeklarowaną podstawę okresu (nie Małego ZUS Plus, tam jest mzp-zapisz)"
+    )
+    okres_podstawa_parser.add_argument("--okres", type=int, required=True, metavar="ID")
+    okres_podstawa_parser.add_argument(
+        "--kwota", default=None, metavar="KWOTA", help="podstawa w zł; pominięta = brak deklaracji"
+    )
+    mzp_zapisz_parser = podatki_sub.add_parser(
+        "mzp-zapisz", help="zapisz podstawę Małego ZUS Plus na rok kalendarzowy (art. 18c ust. 3 u.s.u.s.)"
+    )
+    mzp_zapisz_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
+    mzp_zapisz_parser.add_argument("--rok", type=int, required=True, metavar="RRRR")
+    mzp_zapisz_parser.add_argument("--kwota", required=True, metavar="KWOTA", help="podstawa na rok w zł, np. 4000.00")
+
     wspolnik_okres_parser = podatki_sub.add_parser(
         "wspolnik-okres",
         help="wpis spółki do KRS jedynego wspólnika w kartotece właściciela (okres z kodem 05 43 00)",
@@ -20373,6 +20462,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_profil_ubezpieczonego(args)
         if args.podatki_polecenie == "okres-ubezpieczenia":
             return _polecenie_podatki_okres_ubezpieczenia(args)
+        if args.podatki_polecenie == "okres-zamknij":
+            return _polecenie_podatki_okres_zamknij(args)
+        if args.podatki_polecenie == "okres-podstawa":
+            return _polecenie_podatki_okres_podstawa(args)
+        if args.podatki_polecenie == "mzp-zapisz":
+            return _polecenie_podatki_mzp_zapisz(args)
         if args.podatki_polecenie == "wspolnik-okres":
             return _polecenie_podatki_wspolnik_okres(args)
         if args.podatki_polecenie == "wspolnik-zamknij":

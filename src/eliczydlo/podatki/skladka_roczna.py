@@ -651,10 +651,15 @@ def wylicz(
     )
     skladka_roczna = max(skladka_od_dochodu, skladka_od_minimum)
 
+    # Miesiące objęte zawieszeniem w całości nie podlegają ubezpieczeniu (art. 36a ust. 2), więc
+    # nie wchodzą do minimum ani w wariancie ZUS roku składkowego.
+    liczba_miesiecy_podlegania = sum(
+        1 for m in miesiace if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m.miesiac)
+    )
     # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO.
     skladka_wariant_zus = max(
         skladka_od_dochodu,
-        (podstawa_minimalna_miesieczna * len(miesiace) * stawka_ogolna).quantize(
+        (podstawa_minimalna_miesieczna * liczba_miesiecy_podlegania * stawka_ogolna).quantize(
             _GROSZE, rounding=ROUND_HALF_UP
         ),
     )
@@ -680,7 +685,7 @@ def wylicz(
         skladka_od_minimum=skladka_od_minimum,
         skladka_roczna=skladka_roczna,
         roznica=suma_naleznych - skladka_roczna,
-        miesiecy_podlegania_w_roku_skladkowym=len(miesiace),
+        miesiecy_podlegania_w_roku_skladkowym=liczba_miesiecy_podlegania,
         skladka_roczna_wariant_zus=skladka_wariant_zus,
         wersja_regul=rejestr_regul.wersja_regul(okres_od),
     )

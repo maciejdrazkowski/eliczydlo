@@ -76,6 +76,10 @@ _ULGI_Z_ODPOWIEDZIA_O_PRACODAWCE: tuple[str, ...] = ("ulga_na_start", "preferenc
 #: faktyczny, nie kod; program rozpoznaje go po zakresie składek okresu.
 KOD_ZBIEGU_TYTULOW = "0510"
 
+#: Kody Małego ZUS Plus (art. 18c u.s.u.s.). Podstawa dla nich jest na ROK kalendarzowy
+#: (tabela `podstawa_mzp_roku`, migracja 0251), nie na okres, więc okres jej nie niesie.
+KODY_MZP: tuple[str, ...] = ("0590", "0592")
+
 #: Zakres programu w składkach ZUS, jednym zdaniem dla użytkownika. Ten sam
 #: tekst stoi w odmowie zaliczki i DRA, w oknie, na stronie i w konsoli.
 ZAKRES_SKLADEK = (
@@ -95,6 +99,7 @@ CO_UZUPELNIC = (
 )
 
 _PODPIS_NAKLADANIE_OKRES = "nachodzi na istniejący okres tej osoby"
+_PODPIS_NAKLADANIE_ZMIANA = "nachodzi na inny okres tej osoby"
 _PODPIS_PESEL = "UNIQUE constraint failed: ubezpieczony.pesel"
 
 
@@ -305,6 +310,12 @@ def zapisz_okres(
     stanęły dwa zapisy tej samej kwoty. Podstawy z etatu okres nie niesie:
     jest w kartotece podstaw (`zapisz_podstawe_etatu`), bo zmienia się co rok."""
     kod_kanoniczny = znormalizuj(kod_tytulu)
+    if kod_kanoniczny[:4] in KODY_MZP and podstawa_deklarowana is not None:
+        raise NieprawidloweDaneError(
+            "Podstawę Małego ZUS Plus wpisuje się na rok kalendarzowy, nie w okresie: "
+            "`podatki mzp-zapisz --ubezpieczony ID --rok RRRR --kwota KWOTA`.",
+            kod="podatki.podstawa_mzp",
+        )
     if podstawa_zdrowotnej not in PODSTAWY_ZDROWOTNEJ:
         raise NieprawidloweDaneError(
             f"Podstawa składki zdrowotnej „{podstawa_zdrowotnej}” jest nieznana. "
@@ -356,6 +367,111 @@ def zapisz_okres(
                 (okres_id, skladka),
             )
         return okres_id
+
+
+def okres_o_id(conn: sqlite3.Connection, okres_id: int) -> OkresUbezpieczenia:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM okres_ubezpieczenia WHERE id = ?", (okres_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma okresu ubezpieczenia nr {okres_id}.", kod="podatki.okres_ubezpieczenia"
+        )
+    return _z_wiersza_okresu(conn, wiersz)
+
+
+def zamknij_okres(
+    conn: sqlite3.Connection, *, okres_id: int, obowiazuje_do: date
+) -> tuple[OkresUbezpieczenia, OkresUbezpieczenia]:
+    """Zamyka okres, który trwa (art. 36a ust. 2 u.s.u.s.: ustanie obowiązku od dnia zawieszenia
+    albo wykreślenia). Zwraca (przed, po). Nakładanie na następny okres pilnuje baza."""
+    przed = okres_o_id(conn, okres_id)
+    if przed.obowiazuje_do is not None:
+        raise NieprawidloweDaneError(
+            f"Okres ubezpieczenia nr {okres_id} ma już datę końca "
+            f"{przed.obowiazuje_do.isoformat()}. Tę datę poprawia się, a nie zamyka.",
+            kod="podatki.okres_ubezpieczenia",
+        )
+    if obowiazuje_do < przed.obowiazuje_od:
+        raise NieprawidloweDaneError(
+            f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
+            f"początku {przed.obowiazuje_od.isoformat()}.", kod="podatki.okres_ubezpieczenia"
+        )
+    with transakcja(conn):
+        try:
+            conn.execute(
+                "UPDATE okres_ubezpieczenia SET obowiazuje_do = ? WHERE id = ?",
+                (obowiazuje_do.isoformat(), okres_id),
+            )
+        except sqlite3.IntegrityError as kolizja:
+            if _PODPIS_NAKLADANIE_ZMIANA not in str(kolizja):
+                raise
+            raise PodatkiError(str(kolizja), kod="podatki.nakladanie_okresow_ubezpieczenia") from kolizja
+    return przed, okres_o_id(conn, okres_id)
+
+
+def popraw_podstawe_okresu(
+    conn: sqlite3.Connection, *, okres_id: int, podstawa_deklarowana: str | None
+) -> tuple[OkresUbezpieczenia, OkresUbezpieczenia]:
+    """Poprawia zadeklarowaną podstawę okresu (art. 18 ust. 8, 18a u.s.u.s.). Dla Małego ZUS Plus
+    podstawa jest na rok, więc tu odmowa. Zwraca (przed, po)."""
+    przed = okres_o_id(conn, okres_id)
+    if przed.kod_tytulu[:4] in KODY_MZP:
+        raise NieprawidloweDaneError(
+            "Podstawę Małego ZUS Plus poprawia się na rok kalendarzowy: "
+            "`podatki mzp-zapisz --ubezpieczony ID --rok RRRR --kwota KWOTA`.",
+            kod="podatki.podstawa_mzp",
+        )
+    podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE okres_ubezpieczenia SET podstawa_deklarowana = ? WHERE id = ?",
+            (podstawa_baza, okres_id),
+        )
+    return przed, okres_o_id(conn, okres_id)
+
+
+def podstawa_mzp_roku(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, rok: int
+) -> Decimal | None:
+    """Podstawa Małego ZUS Plus osoby na rok `rok` albo `None`, gdy nie wpisano. Brak wpisu nie
+    jest zerem ani podstawą z roku poprzedniego: tryb składek odmawia."""
+    wiersz = conn.execute(
+        "SELECT kwota FROM podstawa_mzp_roku WHERE ubezpieczony_id = ? AND rok = ?",
+        (ubezpieczony_id, rok),
+    ).fetchone()
+    return None if wiersz is None else Decimal(wiersz[0])
+
+
+def zapisz_podstawe_mzp(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, rok: int, kwota: Decimal
+) -> tuple[int, Decimal | None]:
+    """Zapisuje albo poprawia podstawę Małego ZUS Plus na rok `rok`. Zwraca (id wpisu,
+    poprzednia kwota albo None). Widełki art. 18c ust. 2 pilnuje tryb składek, nie zapis."""
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
+        raise NieprawidloweDaneError(
+            f"Podstawa Małego ZUS Plus {kwota} zł musi być kwotą dodatnią do grosza.",
+            kod="podatki.podstawa_mzp",
+        )
+    if not 2000 <= rok <= 2100:
+        raise NieprawidloweDaneError(f"Rok {rok} nie jest rokiem podstawy.", kod="podatki.podstawa_mzp")
+    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma osoby o numerze {ubezpieczony_id} w kartotece.", kod="podatki.podstawa_mzp"
+        )
+    poprzednia = podstawa_mzp_roku(conn, ubezpieczony_id=ubezpieczony_id, rok=rok)
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO podstawa_mzp_roku (ubezpieczony_id, rok, kwota) VALUES (?, ?, ?) "
+            "ON CONFLICT (ubezpieczony_id, rok) DO UPDATE SET kwota = excluded.kwota",
+            (ubezpieczony_id, rok, f"{kwota:.2f}"),
+        )
+        wiersz = conn.execute(
+            "SELECT id FROM podstawa_mzp_roku WHERE ubezpieczony_id = ? AND rok = ?",
+            (ubezpieczony_id, rok),
+        ).fetchone()
+    return int(wiersz[0]), poprzednia
 
 
 def okresy_osoby(

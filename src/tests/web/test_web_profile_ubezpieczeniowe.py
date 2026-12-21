@@ -272,9 +272,21 @@ def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
     osoba = _id_osoby(ustawienia)
     okres = _okres(
         klient, csrf_sesji, osoba, kod_tytulu="05 90 00",
-        podstawa_deklarowana="2465.76", obowiazuje_od="2026-07-14",
+        obowiazuje_od="2026-07-14",
     )
     assert "Zapisano okres ubezpieczenia" in okres.text, okres.text
+    # Podstawę Małego ZUS Plus wpisuje się na rok, nie w okresie (migracja 0251).
+    mzp = klient.post(
+        f"{URL}/mzp",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "z",
+            "ubezpieczony_id": str(_id_osoby(ustawienia)),
+            "rok": "2026",
+            "kwota": "2465.76",
+        },
+    )
+    assert "Zapisano podstawę Małego ZUS Plus na 2026 rok" in mzp.text, mzp.text
     # Mały ZUS Plus od połowy miesiąca to jedyna odmowa, za którą wpisuje się kwotę ręcznie.
     ulga = klient.post(
         f"{URL}/ulga",
@@ -319,3 +331,62 @@ def test_pracownik_ma_etykiete_osoby_zglaszanej_przez_platnika(klient, konto, cs
     assert "440514••••• · Osoba zgłaszana przez płatnika · aktywny" in odp.text
     assert "<span>Osoba zgłaszana przez płatnika</span>" in odp.text
     assert "<span>Pracownik</span>" not in odp.text
+
+
+@pokrywa_mutacje("zamknij_okres_ubezpieczenia")
+def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """C067#1: okres, który trwa, da się zamknąć (ustanie obowiązku), a drugie zamknięcie to odmowa."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres_id = _id_okresu(ustawienia)
+    dane = {"csrf": csrf_sesji, "okres_id": str(okres_id), "obowiazuje_do": "2026-06-30"}
+    odp = klient.post(f"{URL}/okres-zamknij", data={**dane, "token_operacji": TOKEN + "z"})
+    assert "Zamknięto okres ubezpieczenia" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [("2026-06-30",)]
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_zamkniety") == 1
+    drugi = klient.post(f"{URL}/okres-zamknij", data={**dane, "token_operacji": TOKEN + "z2"})
+    assert "komunikat-blad" in drugi.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [("2026-06-30",)]
+
+
+@pokrywa_mutacje("popraw_podstawe_okresu")
+def test_popraw_podstawe_okresu_zapisuje_kwote_i_odmawia_dla_mzp(klient, konto, csrf_sesji, ustawienia):
+    """C067#1: podstawa okresu da się poprawić; dla Małego ZUS Plus odmowa, bo jest na rok."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="5652.00")
+    okres_id = _id_okresu(ustawienia)
+    odp = klient.post(
+        f"{URL}/okres-podstawa",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "p", "okres_id": str(okres_id), "podstawa_deklarowana": "6019.80"},
+    )
+    assert "Poprawiono podstawę okresu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("6019.80",)]
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_podstawa") == 1
+
+    mzp = klient.post(
+        f"{URL}/okres-zamknij", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "okres_id": str(okres_id), "obowiazuje_do": ""}
+    )
+    assert mzp.status_code == 200
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), token=TOKEN + "o2", kod_tytulu="05 90 00", obowiazuje_od="2027-01-01", bez_konca="1", obowiazuje_do="")
+    okres_mzp = wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia WHERE kod_tytulu = '059000'")
+    assert okres_mzp, "okres Małego ZUS Plus nie zapisany"
+    odmowa = klient.post(
+        f"{URL}/okres-podstawa",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "p2", "okres_id": str(okres_mzp[0][0]), "podstawa_deklarowana": "4000.00"},
+    )
+    assert "komunikat-blad" in odmowa.text and "mzp-zapisz" in odmowa.text
+
+
+@pokrywa_mutacje("zapisz_podstawe_mzp")
+def test_podstawa_mzp_na_rok_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """C064#2 / C065#2: podstawa Małego ZUS Plus jest na rok i ma wpis w bazie, a ponowny zapis poprawia kwotę."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    dane = {"csrf": csrf_sesji, "ubezpieczony_id": str(osoba), "rok": "2027", "kwota": "4000.00"}
+    odp = klient.post(f"{URL}/mzp", data={**dane, "token_operacji": TOKEN + "m"})
+    assert "Zapisano podstawę Małego ZUS Plus na 2027 rok" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT ubezpieczony_id, rok, kwota FROM podstawa_mzp_roku") == [(osoba, 2027, "4000.00")]
+    assert liczba_dziennika(ustawienia, "podstawa_mzp_zapisana") == 1
+    poprawka = klient.post(f"{URL}/mzp", data={**dane, "kwota": "4100.00", "token_operacji": TOKEN + "m2"})
+    assert "Zapisano podstawę" in poprawka.text
+    assert wiersze(ustawienia, "SELECT kwota FROM podstawa_mzp_roku") == [("4100.00",)]

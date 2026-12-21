@@ -86,6 +86,35 @@
   {% endif %}
   {% if okresy_do_ulg %}
   <details class="sekcja">
+    <summary>Zamknij okres ubezpieczenia</summary>
+    <p class="przytlumiony">Okres, który trwa, dostaje ostatni dzień. Ustanie obowiązku liczy się od dnia po nim, np. przed zawieszeniem działalności.</p>
+    {% call formularz("/profile-ubezpieczeniowe/okres-zamknij", "wynik-okres-zamknij", token_zamknij, "Zamknij okres") %}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="zamknij-") }}
+      {{ pole("obowiazuje_do", "Ostatni dzień okresu", typ="date", prefiks="zamknij-") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Popraw podstawę okresu</summary>
+    <p class="przytlumiony">Zadeklarowana podstawa składek społecznych tego okresu. Puste pole to brak deklaracji. Podstawę Małego ZUS Plus poprawia się na rok, w sekcji niżej.</p>
+    {% call formularz("/profile-ubezpieczeniowe/okres-podstawa", "wynik-okres-podstawa", token_okres_podstawa, "Popraw podstawę") %}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="podstawa-okresu-") }}
+      {{ pole("podstawa_deklarowana", "Podstawa deklarowana (zł)", wymagane=False, podpowiedz="np. 5652,00; puste = brak deklaracji") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
+    <summary>Podstawa Małego ZUS Plus na rok</summary>
+    <p class="przytlumiony">Podstawę ustala się na rok kalendarzowy z dochodu roku poprzedniego (art. 18c ust. 3 u.s.u.s.). Bez wpisu na dany rok program odmawia zaliczki i DRA za jego miesiące. Wyliczenie: `podatki mzp-podstawa`.</p>
+    {% call formularz("/profile-ubezpieczeniowe/mzp", "wynik-mzp", token_mzp, "Zapisz podstawę na rok") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="mzp-") }}
+      {{ pole("rok", "Rok", podpowiedz="RRRR, np. 2027", prefiks="mzp-") }}
+      {{ pole("kwota", "Podstawa na rok (zł)", podpowiedz="np. 4000,00") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if okresy_do_ulg %}
+  <details class="sekcja">
     <summary>Dodaj ulgę</summary>
     <p class="przytlumiony">Ulga dotyczy istniejącego okresu ubezpieczenia.</p>
     {% call formularz("/profile-ubezpieczeniowe/ulga", "wynik-ulga", token_ulga, "Dodaj ulgę") %}

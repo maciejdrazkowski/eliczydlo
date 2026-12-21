@@ -229,6 +229,36 @@ def _wlasciciel(conn: sqlite3.Connection):
     return wlasciciele[0] if len(wlasciciele) == 1 else None
 
 
+def _zawieszenia_nachodzace(
+    conn: sqlite3.Connection, poczatek: date, koniec: date
+) -> list[tuple[date, date]]:
+    """Zawieszenia działalności nachodzące na `poczatek`–`koniec` (tabela `okres_zawieszenia`;
+    puste `do` to 9999-12-31)."""
+    wiersze = conn.execute(
+        "SELECT od, COALESCE(do, '9999-12-31') FROM okres_zawieszenia "
+        "WHERE od <= ? AND COALESCE(do, '9999-12-31') >= ? ORDER BY od",
+        (koniec.isoformat(), poczatek.isoformat()),
+    ).fetchall()
+    return [(date.fromisoformat(od), date.fromisoformat(do)) for od, do in wiersze]
+
+
+def _dni_podlegania_w_miesiacu(
+    conn: sqlite3.Connection,
+    okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...],
+    poczatek: date,
+    koniec: date,
+) -> int:
+    """Dni miesiąca, w których właściciel podlega składkom: od początku miesiąca albo od startu
+    pierwszego okresu (co późniejsze) do końca miesiąca, bez dni zawieszenia (art. 36a ust. 2
+    i art. 18 ust. 9 u.s.u.s.). Przerwa między okresami pokryta zawieszeniem nie jest brakiem tytułu."""
+    start = max(poczatek, okresy[0].obowiazuje_od)
+    zawieszone = sum(
+        (min(do, koniec) - max(od, start)).days + 1
+        for od, do in _zawieszenia_nachodzace(conn, start, koniec)
+    )
+    return (koniec - start).days + 1 - zawieszone
+
+
 def _okresy_w_miesiacu(
     conn: sqlite3.Connection, ubezpieczony_id: int, poczatek: date, koniec: date
 ) -> tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...]:
@@ -243,15 +273,18 @@ def _okresy_w_miesiacu(
         and (o.obowiazuje_do is None or o.obowiazuje_do >= poczatek)
     ]
     okresy.sort(key=lambda o: o.obowiazuje_od)
+    # Zawieszenie zamyka dni jak okres: okres kończy się dniem przed zawieszeniem (art. 36a ust. 2),
+    # więc przerwa pokryta zawieszeniem nie jest brakiem tytułu.
+    pokrycie = [(o.obowiazuje_od, o.obowiazuje_do or date.max) for o in okresy]
+    pokrycie += _zawieszenia_nachodzace(conn, poczatek, koniec)
+    pokrycie.sort()
     pokryte_do: date | None = None
-    for o in okresy:
-        if pokryte_do is not None and o.obowiazuje_od > pokryte_do + timedelta(days=1):
+    for od, do in pokrycie:
+        if pokryte_do is not None and od > pokryte_do + timedelta(days=1):
             break
-        granica = koniec if o.obowiazuje_do is None else min(o.obowiazuje_do, koniec)
-        pokryte_do = (
-            granica if pokryte_do is None else max(pokryte_do, granica)
-        )
-    if pokryte_do is None or pokryte_do < koniec:
+        granica = min(do, koniec)
+        pokryte_do = granica if pokryte_do is None else max(pokryte_do, granica)
+    if not okresy or pokryte_do is None or pokryte_do < koniec:
         raise PodatkiError(
             f"Okresy ubezpieczenia właściciela nie obejmują całego miesiąca "
             f"{poczatek.isoformat()} – {koniec.isoformat()}, więc program nie "
@@ -276,17 +309,22 @@ class OdmowaPierwszegoMiesiaca(PodatkiError):
 
 
 def _odmowa_niepelnego_miesiaca(
-    okres: podatki_ubezpieczenie.OkresUbezpieczenia, poczatek: date, miesiac: str
+    okres: podatki_ubezpieczenie.OkresUbezpieczenia,
+    poczatek: date,
+    miesiac: str,
+    dni_podlegania: int,
+    dni_miesiaca: int,
 ) -> None:
     """Mały ZUS Plus, którego okres zaczyna się w trakcie miesiąca. Pełny ZUS i składki
     preferencyjne mają najniższą podstawę, którą `_podstawa_za_miesiac_startu` dzieli
     przez dni miesiąca i mnoży przez dni podlegania. Podstawę MZP wyznacza dochód za
     rok poprzedni (art. 18c ust. 3–4), a program nie ustala jej części za miesiąc,
     więc odmowa. Pełna podstawa za cały miesiąc byłaby zgadywaniem."""
-    if okres.obowiazuje_od > poczatek:
+    if dni_podlegania < dni_miesiaca:
         raise OdmowaPierwszegoMiesiaca(
-            f"Okres Małego ZUS Plus od {okres.obowiazuje_od.isoformat()} zaczyna "
-            f"się w trakcie miesiąca {miesiac}. Podstawę MZP program wyznacza "
+            f"Składki Małego ZUS Plus za {miesiac} liczą się za {dni_podlegania} z {dni_miesiaca} dni: "
+            "okres zaczyna się w trakcie miesiąca albo w nim jest zawieszenie. "
+            "Podstawę MZP program wyznacza "
             "z dochodu za rok poprzedni (art. 18c ust. 3–4 u.s.u.s.) i nie ma "
             "reguły, jak ją zmniejszyć za część miesiąca. Składkę za ten "
             "miesiąc rozlicz w e-Płatniku albo w PUE ZUS. Ta odmowa blokuje "
@@ -304,10 +342,9 @@ def _odmowa_niepelnego_miesiaca(
 
 
 def _podstawa_za_miesiac_startu(
-    okres: podatki_ubezpieczenie.OkresUbezpieczenia,
-    poczatek: date,
-    koniec: date,
     *,
+    dni_podlegania: int,
+    dni_miesiaca: int,
     zadeklarowana: Decimal,
     najnizsza: Decimal,
     miesiac: str,
@@ -319,19 +356,18 @@ def _podstawa_za_miesiac_startu(
 
     Zadeklarowana podstawa wyższa niż najniższa za część miesiąca to odmowa: ustęp 8a
     i ustęp 9 nie dają tu jednego wyniku, a program nie zgaduje, którego użyć."""
-    if okres.obowiazuje_od <= poczatek:
+    if dni_podlegania == dni_miesiaca:
         return zadeklarowana
     if zadeklarowana != najnizsza:
         raise PodatkiError(
-            f"Okres ubezpieczenia od {okres.obowiazuje_od.isoformat()} zaczyna się w trakcie "
-            f"miesiąca {miesiac} z podstawą {zadeklarowana} zł, wyższą niż najniższa "
+            f"W miesiącu {miesiac} składki liczą się za {dni_podlegania} z {dni_miesiaca} dni "
+            f"(start okresu albo zawieszenie w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
+            f"wyższą niż najniższa "
             f"{najnizsza} zł. Program nie ma reguły dla pierwszego miesiąca z taką podstawą "
             "(art. 18 ust. 8a i 9 u.s.u.s.), więc składkę za ten miesiąc rozlicz w e-Płatniku "
             "albo w PUE ZUS.",
             kod="podatki.zakres_skladek_nieobslugiwany",
         )
-    dni_miesiaca = (koniec - poczatek).days + 1
-    dni_podlegania = (koniec - okres.obowiazuje_od).days + 1
     return _grosz(najnizsza * Decimal(dni_podlegania) / Decimal(dni_miesiaca))
 
 
@@ -823,6 +859,15 @@ def dni_dzialalnosci_w_roku(conn: sqlite3.Connection, rok: int) -> int:
     return dni_dzialalnosci_wlasciciela(conn, _id_wlasciciela(conn), rok)
 
 
+def miesiac_zawieszony_caly(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy zawieszenie obejmuje cały `miesiac` ('RRRR-MM'). Taki miesiąc nie podlega ubezpieczeniu
+    (art. 36a ust. 2 u.s.u.s.), więc nie liczy się do miesięcy podlegania (art. 81 ust. 2b ustawy
+    o świadczeniach) ani do minimalnej składki roku."""
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    ostatni = date(rok, mies, calendar.monthrange(rok, mies)[1])
+    return podatki_profil.zawieszony_caly_okres(conn, date(rok, mies, 1), ostatni)
+
+
 def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
     """Miesiące kalendarzowe `rok`, w których JEDYNY aktywny właściciel podlega
     ubezpieczeniu wg kartoteki okresów. Miesiąc liczy się, gdy okres nachodzi
@@ -838,7 +883,9 @@ def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
         if koniec < poczatek:
             continue
         miesiace.update((rok, m) for m in range(poczatek.month, koniec.month + 1))
-    return len(miesiace)
+    return sum(
+        1 for r, m in miesiace if not miesiac_zawieszony_caly(conn, f"{r:04d}-{m:02d}")
+    )
 
 def _warunki_mzp_ust11(
     conn: sqlite3.Connection, wlasciciel: int, rok_poprzedni: int, poczatek: date
@@ -1076,6 +1123,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     tryb = tryby.pop()
     okres = okresy[0]
     wakacje = _wakacje_w_miesiacu(conn, okresy, poczatek, koniec)
+    dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec)
+    dni_miesiaca = (koniec - poczatek).days + 1
     if wakacje and tryb not in KOD_STANDARADOWE and tryb not in KOD_MALY_ZUS_PLUS:
         raise PodatkiError(
             f"W miesiącu {miesiac} jest zwolnienie z art. 17a (wakacje składkowe), "
@@ -1157,9 +1206,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "Zwiększ podstawę w kartotece.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
         podstawa = _podstawa_za_miesiac_startu(
-            okres,
-            poczatek,
-            koniec,
+            dni_podlegania=dni_podlegania,
+            dni_miesiaca=dni_miesiaca,
             zadeklarowana=podstawa_zadeklarowana,
             najnizsza=dolna_granica,
             miesiac=miesiac,
@@ -1238,7 +1286,9 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
-        wynik = _kwoty_preferencyjne(conn, okres, poczatek, koniec, miesiac)
+        wynik = _kwoty_preferencyjne(
+            conn, okres, poczatek, dni_podlegania, dni_miesiaca, miesiac
+        )
         return replace(
             wynik,
             fp_fs=_skladka_fp_fs(
@@ -1261,28 +1311,26 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                     "ulga-skladkowa`), bo kod tytułu bez zapisu ulgi to "
                     "twierdzenie bez pokrycia.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
-        podstawy = {o.podstawa_deklarowana for o in okresy}
-        if len(podstawy) > 1:
+        # Podstawa MZP jest na rok kalendarzowy (art. 18c ust. 3 u.s.u.s.), wpisana osobno,
+        # nie w okresie. Brak wpisu na ten rok to odmowa, bez podstawy z roku poprzedniego.
+        podstawa_roku = podatki_ubezpieczenie.podstawa_mzp_roku(
+            conn, ubezpieczony_id=wlasciciel, rok=poczatek.year
+        )
+        if podstawa_roku is None:
             raise PodatkiError(
-                f"W miesiącu {miesiac} okresy Małego ZUS Plus mają różne "
-                "zadeklarowane podstawy — DRA potrzebuje jednej podstawy na "
-                "miesiąc.", kod="podatki.zakres_skladek_nieobslugiwany"
-            )
-        if okres.podstawa_deklarowana is None:
-            raise PodatkiError(
-                "Okres Małego ZUS Plus nie ma zapisanej podstawy — wylicz ją "
-                "wzorem art. 18c ust. 3–4 (CLI: `podatki mzp-podstawa`) i "
-                "zapisz w kartotece (CLI: `podatki okres-ubezpieczenia "
-                "--podstawa-deklarowana`). Program nie zgadnie dochodu za "
-                "poprzedni rok.", kod="podatki.zakres_skladek_nieobslugiwany"
+                f"Okres Małego ZUS Plus nie ma podstawy na {poczatek.year} rok. Podstawę ustala "
+                "się na rok kalendarzowy z dochodu roku poprzedniego (art. 18c ust. 3 u.s.u.s.), "
+                "a program nie zgaduje jej z innego roku. Wpisz ją poleceniem `podatki mzp-zapisz "
+                f"--ubezpieczony ID --rok {poczatek.year} --kwota KWOTA` (wyliczenie: `podatki "
+                "mzp-podstawa`).", kod="podatki.podstawa_mzp_brak"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
-        _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
+        _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac, dni_podlegania, dni_miesiaca)
         # Widełki art. 18c ust. 2 wiążą podstawę zadeklarowaną: poniżej 30% minimalnego
         # z 1 stycznia roku przyjmuje się 30%, powyżej 60% prognozy 60%. To granice
         # przepisu, nie wpis właściciela, więc program nie odmawia, tylko ich pilnuje.
         dolna, gorna = granice_mzp(poczatek)
-        podstawa = min(max(Decimal(str(okres.podstawa_deklarowana)), dolna), gorna)
+        podstawa = min(max(podstawa_roku, dolna), gorna)
         _warunki_mzp_ust11(conn, wlasciciel, poczatek.year - 1, poczatek)
         _limit_mzp_36_z_60(conn, wlasciciel, poczatek)
         chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
@@ -1394,7 +1442,8 @@ def _kwoty_preferencyjne(
     conn: sqlite3.Connection,
     okres: podatki_ubezpieczenie.OkresUbezpieczenia,
     poczatek: date,
-    koniec: date,
+    dni_podlegania: int,
+    dni_miesiaca: int,
     miesiac: str,
 ) -> SkladkiSpoleczne:
     """Kwoty składek od ZADEKLAROWANEJ podstawy preferencyjnej (art. 18a u.s.u.s.),
@@ -1424,9 +1473,8 @@ def _kwoty_preferencyjne(
             "zmianę podstawy.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
     podstawa_miesiaca = _podstawa_za_miesiac_startu(
-        okres,
-        poczatek,
-        koniec,
+        dni_podlegania=dni_podlegania,
+        dni_miesiaca=dni_miesiaca,
         zadeklarowana=podstawa,
         najnizsza=dolna_granica,
         miesiac=miesiac,
