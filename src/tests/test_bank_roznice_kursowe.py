@@ -550,3 +550,51 @@ def test_kwota_waluty_przy_fakturze_w_zlotych_odmowa(conn):
     assert blad.value.kod == "bank.roznica_kwota_waluty_zbedna"
     assert _przypisanie(conn, pozycja_id) == (None, None)
     assert _roznice(conn) == []
+
+
+def _przypisz_jak_automat(conn: sqlite3.Connection, pozycja_id: int, faktura_id: int) -> None:
+    """Zapis, jaki `dopasuj_wszystkie` robi dla pary `pewne`: samo FK, bez wiersza różnicy."""
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    conn.commit()
+
+
+def test_automat_bez_wiersza_roznicy_blokuje_zaplate_w_zlotych_za_ta_sama_fakture(conn):
+    """Automat przypisał parę z rachunku w euro za całe 180,00 EUR, ale bez wiersza różnicy, więc program
+    nie zna tej kwoty. Ręczny przelew 391,50 zł za 90,00 EUR na tę samą fakturę liczyłby koszt 3,60 zł
+    od faktury już zapłaconej. Musi być odmowa, a przypisanie i KPiR zostają bez zmian."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    automat = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1", opis="Zaplata DA-0001")
+    _przypisz_jak_automat(conn, automat, faktura_id)
+    reczna = _pozycja(conn, kwota="-391.50", data="2026-10-13")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, reczna, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("90.00")
+        )
+
+    assert blad.value.kod == "bank.roznica_inna_pozycja_bez_wiersza"
+    assert _przypisanie(conn, reczna) == (None, None)
+    assert _przypisanie(conn, automat) == (faktura_id, None)
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_automat_bez_wiersza_roznicy_blokuje_zaplate_z_rachunku_w_walucie_faktury(conn):
+    """Ta sama sytuacja z rachunku w euro: drugi przelew 180,00 EUR z kursem jest odmową, bo
+    pierwsza para nie ma wiersza, z którego program wie, co pokryła."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    automat = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1", opis="Zaplata DA-0001")
+    _przypisz_jak_automat(conn, automat, faktura_id)
+    reczna = _pozycja(conn, kwota="-180.00", data="2026-10-13", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, reczna, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.2500")
+        )
+
+    assert blad.value.kod == "bank.roznica_inna_pozycja_bez_wiersza"
+    assert _przypisanie(conn, reczna) == (None, None)
+    assert _roznice(conn) == []

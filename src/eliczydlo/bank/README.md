@@ -171,7 +171,7 @@ korekta w walucie, zapłata częściowa z rachunku w walucie faktury, taka zapł
 po zapłatach w złotych (`bank.roznica_czesci_juz_zaplacone`), kwota z rachunku w złotych
 ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), faktura bez
 kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
-zapłata w walucie faktury niepokrywająca całej faktury. Faktura w złotych nie ma
+zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; automat zapisuje taką parę bez wiersza). Faktura w złotych nie ma
 różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
 dopasowana automatycznie nie dostaje wpisu, a różnicę trzeba przypisać ręcznie.
 

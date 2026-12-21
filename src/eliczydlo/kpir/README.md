@@ -193,7 +193,10 @@ Część netto po kursie NBP to różnica między częścią pokrytą łącznie 
 więc po pełnym pokryciu suma części równa się netto_pln co do grosza. Zapłata, której różnica
 wyszła zero, nie daje wpisu w KPiR, ale wiersz zostaje, bo zajmuje część faktury.
 
-Automat `bank dopasuj` różnic nie liczy.
+Automat `bank dopasuj` różnic nie liczy, a zapisuje parę bez wiersza `roznica_kursowa`, więc jej kwota
+w walucie nie jest znana. Przypisanie kolejnej zapłaty tej faktury, gdy inna pozycja tej faktury nie ma
+wiersza, jest odmową (`bank.roznica_inna_pozycja_bez_wiersza`). Tak samo przy parze sprzed tej zmiany,
+której różnica wyszła zero.
 
 ## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
 

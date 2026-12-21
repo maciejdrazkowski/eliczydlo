@@ -97,6 +97,21 @@ def _rozliczone(conn: sqlite3.Connection, typ: str, faktura_id: int) -> tuple[De
     return pokryte, nbp
 
 
+def _inna_pozycja_bez_wiersza(conn: sqlite3.Connection, typ: str, faktura_id: int, pozycja_id: int) -> int | None:
+    """Inna pozycja wyciągu tej samej faktury bez wiersza `roznica_kursowa`. Tak zostaje przypisana
+    para z automatu (`dopasuj_wszystkie` zapisuje tylko przypisanie) albo zapłata sprzed tej zmiany,
+    która wyszła z zerową różnicą. Nie wiadomo wtedy, ile ta pozycja pokryła, więc nie wolno liczyć
+    kolejnej zapłaty tej faktury."""
+    kolumna = "faktura_zakupu_id" if typ == "zakup" else "faktura_sprzedazy_id"
+    wiersz = conn.execute(
+        f"SELECT w.id FROM wyciag_pozycja w WHERE w.{kolumna} = ? AND w.id <> ? "
+        "AND NOT EXISTS (SELECT 1 FROM roznica_kursowa r WHERE r.pozycja_id = w.id) "
+        "ORDER BY w.id LIMIT 1",
+        (faktura_id, pozycja_id),
+    ).fetchone()
+    return None if wiersz is None else wiersz[0]
+
+
 def zaksieguj_pare(
     conn: sqlite3.Connection,
     *,
@@ -174,6 +189,15 @@ def zaksieguj_pare(
             "Ustaw walutę poleceniem `bank rachunek ustaw-walute`. Program nie zgaduje złotych. "
             "Przypisanie nie zostało zapisane.",
             kod="bank.roznica_brak_waluty_rachunku",
+        )
+
+    inna = _inna_pozycja_bez_wiersza(conn, typ, faktura_id, pozycja_id)
+    if inna is not None:
+        raise BankError(
+            f"Faktura {faktura.numer} ma już przypisaną pozycję wyciągu id={inna} bez wpisu różnicy "
+            "kursowej, więc nie wiadomo, ile ona pokryła. Program nie zgaduje tej kwoty. "
+            "Przypisanie nie zostało zapisane.",
+            kod="bank.roznica_inna_pozycja_bez_wiersza",
         )
 
     pokryte, nbp_wczesniej = _rozliczone(conn, typ, faktura_id)
