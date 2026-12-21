@@ -316,6 +316,29 @@ def test_spolka_bez_okresu_obrotowego_za_rok_jest_odmowa(conn, cfg_spolka):
     assert blad.value.kod == "podatki.zmiana_stawki_brak_okresu"
 
 
+# --- symbol węższy niż rodzaj: punkt odniesienia to stawka składnika (obie stawki Wykazu) ---
+
+
+@pytest.mark.parametrize(
+    ("kst", "stawka_skladnika"),
+    [("103", "0.10"), ("103", "0.025"), ("101", "0.025")],
+)
+def test_obnizenie_na_2027_wezszy_i_pelny_symbol(conn, cfg_jdg, kst, stawka_skladnika):
+    # 103 (kiosk, 10 %) i 103 z 2,5 % to dwa punkty odniesienia tego samego symbolu; 101 jest
+    # pełnym symbolem i startuje z Wykazu. Obniżenie do 2 % daje 100 000 × 2 % = 2 000,00 zł.
+    srodek_id = _maszyna(conn, stawka=stawka_skladnika, kst=kst)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("2000.00")
+
+
+def test_zmiana_na_rok_wezszego_ze_stawka_spoza_wykazu_odmawia(conn, cfg_jdg):
+    srodek_id = _maszyna(conn, stawka="0.20", kst="103")
+    with pytest.raises(KpirError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_stawka_roku").fetchone()[0] == 0
+
+
 # --- reguły zmiany bez bazy (plan liniowy i walidator) ---
 
 

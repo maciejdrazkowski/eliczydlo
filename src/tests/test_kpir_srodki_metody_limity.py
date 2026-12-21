@@ -121,6 +121,28 @@ def test_wiersz_pelny_przypisuje_stawke_bez_pytania(kst, stawka):
     assert kst_slownik.stawka_z_wykazu(kst, DZIEN) == Decimal(stawka)
 
 
+@pytest.mark.parametrize(
+    ("kst", "stawka_skladnika"),
+    [("103", "0.10"), ("103", "0.025"), ("802", "0.25"), ("802", "0.20")],
+)
+def test_zmiana_na_rok_dla_wezszego_liczy_od_stawki_skladnika(kst, stawka_skladnika):
+    # Punkt odniesienia zmiany na rok to stawka zapisana przy składniku, jeśli jest jedną z dwóch
+    # stawek Wykazu dla symbolu: wąskiej albo ogólnej.
+    punkt = kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal(stawka_skladnika), DZIEN)
+    assert punkt == Decimal(stawka_skladnika)
+
+
+def test_zmiana_na_rok_dla_wezszego_odmawia_stawki_spoza_wykazu():
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_do_zmiany_na_rok("103", Decimal("0.20"), DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+def test_zmiana_na_rok_dla_pelnego_symbolu_bierze_stawke_z_wykazu():
+    # Pełny symbol nie ma wiersza węższego: punktem jest stawka z Wykazu, nie stawka składnika.
+    assert kst_slownik.stawka_do_zmiany_na_rok("101", Decimal("0.20"), DZIEN) == Decimal("0.025")
+
+
 def test_symbol_z_dwiema_stawkami_jest_odmowa():
     # 745: trolejbusy i ciężarówki elektryczne 14 %, pozostałe elektryczne 18 %.
     with pytest.raises(KpirError) as blad:

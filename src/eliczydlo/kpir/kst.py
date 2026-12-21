@@ -102,15 +102,9 @@ def jest_samochod_osobowy(kst: str) -> bool:
     return symbol_wykazu(kst).startswith(SYMBOL_SAMOCHOD_OSOBOWY)
 
 
-def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
-    """Roczna stawka amortyzacyjna z Wykazu dla symbolu KŚT na dany dzień.
-
-    Bierze najdłuższy symbol Wykazu, który jest początkiem symbolu KŚT.
-    Gdy ten najdłuższy symbol występuje w dwóch pozycjach z różnymi
-    stawkami (np. 745: 14 % i 18 %), program nie wybiera: odmawia, a
-    stawkę podaje wołający wprost. Wiersz węższy niż rodzaj (`wezszy_niz_rodzaj`,
-    np. kioski w 103) też jest odmową: jego stawka nie należy do całego rodzaju.
-    Brak symbolu w Wykazie to odmowa, nigdy stawka domyślna."""
+def _pasujace_wiersze(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWykazu]:
+    """Wiersze Wykazu, których symbol jest początkiem symbolu KŚT. Odmowa, gdy Wykaz nie
+    obowiązuje na dzień albo gdy symbolu nie ma w Wykazie."""
     if na_dzien < rejestr_regul.WYKAZ_STAWEK_OBOWIAZUJE_OD:
         raise KpirError(
             f"Wykaz stawek amortyzacyjnych nie obowiązuje na dzień {na_dzien.isoformat()}, "
@@ -127,6 +121,19 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
             "Podaj stawkę wprost.",
             kod="kpir.kst_bez_stawki",
         )
+    return pasujace
+
+
+def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
+    """Roczna stawka amortyzacyjna z Wykazu dla symbolu KŚT na dany dzień.
+
+    Bierze najdłuższy symbol Wykazu, który jest początkiem symbolu KŚT.
+    Gdy ten najdłuższy symbol występuje w dwóch pozycjach z różnymi
+    stawkami (np. 745: 14 % i 18 %), program nie wybiera: odmawia, a
+    stawkę podaje wołający wprost. Wiersz węższy niż rodzaj (`wezszy_niz_rodzaj`,
+    np. kioski w 103) też jest odmową: jego stawka nie należy do całego rodzaju.
+    Brak symbolu w Wykazie to odmowa, nigdy stawka domyślna."""
+    pasujace = _pasujace_wiersze(kst, na_dzien)
     najdluzszy = max(len(w.symbol_kst) for w in pasujace)
     najlepsze = [w for w in pasujace if len(w.symbol_kst) == najdluzszy]
     wezsze = [w for w in najlepsze if w.wezszy_niz_rodzaj]
@@ -144,6 +151,38 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
             kod="kpir.kst_niejednoznaczny",
         )
     return kandydaci.pop()
+
+
+def stawka_do_zmiany_na_rok(kst: str, stawka_skladnika: Decimal, na_dzien: date) -> Decimal:
+    """Stawka Wykazu, od której liczy się zmiana stawki na rok (art. 22i ust. 9 PIT).
+
+    Dla symbolu bez wiersza węższego to `stawka_z_wykazu`. Dla wiersza węższego niż rodzaj
+    (kioski w 103) stawki wiersza nie wolno podać całemu rodzajowi, ale składnik ma stawkę
+    zapisaną przy wprowadzeniu: zmiana liczy się od niej, o ile jest jedną z dwóch stawek
+    Wykazu dla tego symbolu (wąskiej albo ogólnej). Inna stawka to odmowa; program nie
+    zamienia jej na żadną z tych dwóch."""
+    pasujace = _pasujace_wiersze(kst, na_dzien)
+    najdluzszy = max(len(w.symbol_kst) for w in pasujace)
+    wezsze = [
+        w for w in pasujace if len(w.symbol_kst) == najdluzszy and w.wezszy_niz_rodzaj
+    ]
+    if not wezsze:
+        return stawka_z_wykazu(kst, na_dzien)
+    dopuszczalne = {w.stawka for w in wezsze}
+    ogolne = [w for w in pasujace if not w.wezszy_niz_rodzaj]
+    if ogolne:
+        najdluzszy_ogolny = max(len(w.symbol_kst) for w in ogolne)
+        dopuszczalne |= {w.stawka for w in ogolne if len(w.symbol_kst) == najdluzszy_ogolny}
+    if stawka_skladnika not in dopuszczalne:
+        opcje = ", ".join(_procent(s) for s in sorted(dopuszczalne))
+        raise KpirError(
+            f"Symbol KŚT {kst!r} ma w Wykazie wiersz węższy niż rodzaj. Stawka składnika "
+            f"({_procent(stawka_skladnika)}) nie jest żadną ze stawek Wykazu dla tego symbolu "
+            f"({opcje}), więc zmiana na rok nie ma punktu odniesienia. Program nie wybiera "
+            "punktu za podatnika.",
+            kod="kpir.kst_wezszy_wyjatek",
+        )
+    return stawka_skladnika
 
 
 def _procent(stawka: Decimal) -> str:

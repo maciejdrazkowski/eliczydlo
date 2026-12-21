@@ -1150,13 +1150,14 @@ def zmien_stawke_roku(
                 )
 
         kst = srodek["kst"]
-        stawka_wykazu = kst_slownik.stawka_z_wykazu(kst, date(rok, 1, 1))
+        stawka_skladnika = Decimal(srodek["stawka_amortyzacji_roczna"])
+        stawka_wykazu = kst_slownik.stawka_do_zmiany_na_rok(kst, stawka_skladnika, date(rok, 1, 1))
         amortyzacja_stawki.sprawdz_zmiane(
             rok=rok,
             stawka=stawka,
             podstawa=podstawa,
             stawka_wykazu=stawka_wykazu,
-            stawka_skladnika=Decimal(srodek["stawka_amortyzacji_roczna"]),
+            stawka_skladnika=stawka_skladnika,
             grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
         )
 
