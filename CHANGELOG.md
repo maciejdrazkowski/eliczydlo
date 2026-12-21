@@ -210,8 +210,17 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Cytaty przepisów w komunikatach i opisach zgodne z tekstem ustaw: próg skali zaliczek płatnika (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT), opis grupy składek 05 11 wg załącznika nr 24 pkt I.1 rozporządzenia DU/2026/518, a stanowisko o Funduszu Pracy bez zgadywanego terminu ustawy budżetowej (art. 219 ust. 4 Konstytucji RP).
 
 - Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
+- Okno zakupów po odmowie faktury VAT RR (zapłata przed wystawieniem, zły rolnik, data wystawienia po 7. dniu) odblokowuje ekran od razu, zamiast zostawiać go zajęty. Odmowa zapłaty RR i wydruk PDF tak samo.
+- Import wyciągu MT940 i CSV w oknie Bank przy łączu zdalnym wysyła plik bajtami do serwera, zamiast wskazywać ścieżkę na laptopie, której serwer nie widzi. Serwer zapisuje oryginał w `20_BIEZACE/bank/wyciagi/`.
+- Wydruk PDF faktury VAT RR w oknie zdalnym pobiera plik od nowa, więc po zapłacie nie otwiera się kopia sprzed zapłaty.
+- Odmowy na stronie zakupów (faktury RR) i w odczytach kursu euro i podstawy zaliczek są widoczne pod formularzem: zły termin, brak stawki albo zły PESEL pokazują powód, a poprawka z tej samej strony się udaje.
+- Terminy VAT-26 dla pojazdów (art. 86a ust. 12) są tylko dla pojazdu wykorzystywanego wyłącznie do działalności, z ewidencją przebiegu (udział 100 %). Pojazd z udziałem 50 % albo z przewozem 10 osób bez ewidencji nie ma terminu; wcześniej program pokazywał termin każdemu wpisanemu pojazdowi.
 
 ### Zmieniono
+
+- Faktura VAT RR: rolnik nie jest wybierany za użytkownika. Okno wystawienia pokazuje listę bez zaznaczonej pozycji, a OK włącza się po wyborze rolnika.
+- Zapłata faktury VAT RR idzie z zaznaczonej faktury w tabeli, a nie z pola id wpisywanego ręcznie. Tytuł przelewu z numerem i datą faktury jest podpowiedzią, którą można poprawić; przycisk zapłaty działa tylko dla nieopłaconej faktury.
+- Strona zakupów: przy nieopłaconej fakturze RR jest formularz zapłaty (dzień, forma, rachunek, tytuł przelewu z podpowiedzią), a w tabeli kolumna „Odliczenie” pokazuje tak albo nie z powodem.
 
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.
 - Faktura VAT RR wchodzi do KPiR w miesiącu wystawienia, także gdy zapłata jest w następnym roku (art. 22 ust. 6b ustawy o PIT). Zapłata w innym roku nie jest odmową: odliczenie zwrotu idzie do rejestru VAT zakupu w miesiącu zapłaty, a zwrot bez odliczenia (brak tytułu, zapłata gotówką) idzie w koszt KPiR w miesiącu wystawienia (art. 23 ust. 1 pkt 43 lit. a ustawy o PIT). Wystawienie i zapłata odmawiają, gdy miesiąc KPiR, do którego trafia koszt, jest zamknięty.
