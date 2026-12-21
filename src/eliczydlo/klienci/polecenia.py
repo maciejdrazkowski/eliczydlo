@@ -3205,6 +3205,16 @@ def wpisz_ogloszenie_likwidacji(
     `ksiegi likwidacja ogloszenie`, `uslugi.likwidacja.wpisz_ogloszenie`. Odmowa przychodzi jako wyjątek
     z komunikatem dla użytkownika, bez zapisu."""
     return uslugi_likwidacja.wpisz_ogloszenie(cfg, conn, kontekst, data_tekst=data_tekst)
+
+
+def lista_zawieszen(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_zawieszenie.Zawieszenie, ...]:
+    """Wpisane okresy zawieszenia z CEIDG i KRS, od najwcześniejszego: ta sama lista co CLI
+    `podatki zawieszenie lista`, okno Skrzynka i strona. Czysty odczyt."""
+    return tuple(uslugi_zawieszenie.lista(conn))
+
+
 def ustaw_przychody_kasowe_zawieszenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
