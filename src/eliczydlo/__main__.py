@@ -2774,7 +2774,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 print("Brak wniosków o przekazanie środków z rachunku VAT.")
                 return 0
             for w in wnioski:
-                if w.wynik is None:
+                if w.data_postanowienia is None:
                     stan = f"bez postanowienia, termin {w.termin.isoformat()}"
                 elif w.wynik == "zgoda":
                     stan = (

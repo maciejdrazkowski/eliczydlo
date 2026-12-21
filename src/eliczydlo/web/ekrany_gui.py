@@ -214,6 +214,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "w3",
     ),
     ElementGui(
+        "dialogi_rachunek_vat",
+        "dialogi",
+        "gui/dialogi_rachunek_vat.py",
+        "Rachunek VAT: wnioski o przekazanie środków (art. 108b), postanowienia i zapłaty z rachunku VAT przed terminem",
+        "w3",
+    ),
+    ElementGui(
         "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
     ),
     ElementGui(
