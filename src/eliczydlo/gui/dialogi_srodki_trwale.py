@@ -351,9 +351,9 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
     `kpir.srodki_trwale.zbadz_skladnik` nie zna cofania
     (`KpirError` z kodem `kpir.zbycie_niemozliwe`, gdy `srodek['data_zbycia']` już jest
     ustawione). Sprzedaż udokumentowaną fakturą z programu wskazuje się wpisem KPiR
-    z listy (`przychod_z_kpir_wpisu_id`): przychód bierze się z tego wpisu. Pole
-    `Przychód` jest dla sprzedaży bez faktury z programu; odpłatne zbycie bez wpisu i bez
-    kwoty `kpir.zbycie_bez_przychodu` odmawia.
+    z listy (`przychod_z_kpir_wpisu_id`): przychód bierze się z tego wpisu. Przy wpisie z listy
+    pole `Przychód` to część wpisu przypadająca na ten składnik, a 0,00 to cały wpis. Bez wpisu
+    to przychód ze zbycia; odpłatne zbycie bez wpisu i bez kwoty `kpir.zbycie_bez_przychodu` odmawia.
 
     Podklasa `dialogi.OknoPotwierdzenia` — to JEDYNE miejsce czerwonego
     przycisku w programie (`test_gui_komponenty
@@ -409,6 +409,12 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         formularz.addRow("Dokument:", self._pole_dokument)
         formularz.addRow("Faktura z KPiR:", self._wpis_faktury)
         formularz.addRow("Przychód ze zbycia:", self._pole_przychod)
+        podpowiedz = QLabel(
+            "Przy fakturze z listy: 0,00 znaczy cały wpis, a wpisana kwota znaczy część "
+            "przypadającą na ten składnik. Bez faktury z listy: przychód ze zbycia."
+        )
+        podpowiedz.setWordWrap(True)
+        formularz.addRow(podpowiedz)
         # `OknoPotwierdzenia.__init__` układa: nagłówek(0), podtytuł(1),
         # banner(2), rozpychacz(3), przyciski(4) — formularz wchodzi
         # MIĘDZY banner a rozpychacz.

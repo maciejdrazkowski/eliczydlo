@@ -19,7 +19,7 @@ from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtWidgets import QDialog, QLabel, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -571,6 +571,38 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
     assert zbycie == "2026-08-20"
     przychod, wpis = wylaczenie
     assert (Decimal(przychod), wpis) == (Decimal("3000"), wpis_faktury)
+
+
+def test_zbadz_dialog_mowi_co_znaczy_zero_i_kwota_czesci_i_skad_jest_wpis(qtbot):
+    """Okno mówi to samo co strona: przy wpisie z listy 0,00 to cały wpis, a kwota to część.
+    Pozycja ręczna na liście ma napis o pochodzeniu, żeby nie wyglądała jak faktura z programu."""
+    wiersz = WierszSrodkaTrwalego(
+        id=1,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia="2026-09-15",
+        wartosc_poczatkowa=Decimal("40000.00"),
+        metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        odpis_miesieczny=Decimal("666.67"),
+        dotychczasowe_odpisy=Decimal("0"),
+        wartosc_netto=Decimal("40000.00"),
+    )
+    reczny = srodki_trwale.WpisFakturyDoZbycia(
+        id=5,
+        miesiac="2026-09",
+        dowod="Dowód 3/2026",
+        opis="Sprzedaż prasy na umowę",
+        przychod=Decimal("20000"),
+        dostepny=Decimal("20000"),
+        reczny=True,
+    )
+    dialog = dialogi_modul.ZbadzSkladnikDialog(wiersz, (reczny,))
+    qtbot.addWidget(dialog)
+
+    napisy = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert any("0,00 znaczy cały wpis" in napis and "część" in napis for napis in napisy)
+    assert "wpis ręczny" in dialog._wpis_faktury.itemText(1)
 
 
 def test_bramka_zbadz_wylaczona_dla_juz_zbytego(qtbot, watek_gotowy):
