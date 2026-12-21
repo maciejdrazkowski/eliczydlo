@@ -229,7 +229,8 @@ def test_terminy_vat26_na_stronie_bez_pojazdow_mowia_brak_terminow(klient, csrf_
     odp = klient.get("/vat-jpk/korekty/terminy-vat26")
 
     assert odp.status_code == 200
-    assert "Brak wpisanych pojazdów: nie ma terminów VAT-26." in odp.text
+    assert "Nie ma terminów VAT-26." in odp.text
+    assert "Brak wpisanych pojazdów" not in odp.text
 
 
 def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf_sesji, baza_ksiegowa):
@@ -266,11 +267,15 @@ def test_terminy_vat26_na_stronie_nie_pokazuja_pojazdu_z_udzialem_50_procent(kli
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
     )
     assert odp_zapisu.status_code == 200
+    # Sam status 200 nie dowodzi zapisu: odmowa trasy też daje 200. Skutek to wiersz pojazdu z udziałem 50 %.
+    wiersze = baza_ksiegowa.execute("SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (faktura,))
+    assert [tuple(w) for w in wiersze.fetchall()] == [("0.5",)]
 
     odp = klient.get("/vat-jpk/korekty/terminy-vat26")
 
     assert odp.status_code == 200
     assert "VAT-26 za zakup" not in odp.text
+    assert "Nie ma terminów VAT-26." in odp.text
 
 
 def test_harmonogram_k44_na_stronie_po_zmianie_przeznaczenia(klient, csrf_sesji, baza_ksiegowa):

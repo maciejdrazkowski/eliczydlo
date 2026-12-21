@@ -361,7 +361,7 @@ def test_terminy_vat26_bez_pojazdow_mowi_brak_terminow(qtbot, tmp_path, pomost_z
     panel._przycisk_terminy.click()
 
     qtbot.waitUntil(lambda: panel._wynik.text() != "", timeout=5000)
-    assert panel._wynik.text() == "Brak wpisanych pojazdów: nie ma terminów VAT-26."
+    assert panel._wynik.text().startswith("Nie ma terminów VAT-26. Termin ma tylko pojazd")
     assert panel._przycisk_terminy.isEnabled()
 
 

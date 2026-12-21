@@ -2310,7 +2310,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 cfg, conn, kontekst=_kontekst(cfg, "korekty-vat: terminy VAT-26")
             )
             if not terminy:
-                print("Brak wpisanych pojazdów: nie ma terminów VAT-26.")
+                print(uslugi_korekty_vat.ZDANIE_BRAKU_TERMINOW_VAT26)
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
         else:

@@ -30,7 +30,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
-from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, zdanie_terminu_vat26
+from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, ZDANIE_BRAKU_TERMINOW_VAT26, zdanie_terminu_vat26
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -519,7 +519,7 @@ def korekty_terminy_vat26(request: Request) -> Response:
     return _fragment_odczytu(
         request,
         "Terminy VAT-26 pojazdów",
-        zdania or ("Brak wpisanych pojazdów: nie ma terminów VAT-26.",),
+        zdania or (ZDANIE_BRAKU_TERMINOW_VAT26,),
     )
 
 

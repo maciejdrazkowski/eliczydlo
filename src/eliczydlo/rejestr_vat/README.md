@@ -97,7 +97,8 @@ wołający:
   wymaga przewozu co najmniej 10 osób łącznie z kierowcą albo wyłącznego użycia
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
   Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
-  (migracja 0164) przechowuje udział. Informację VAT-26 liczy `termin_vat26`:
+  (migracja 0164) przechowuje udział. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
+  z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`:
   do 25. dnia miesiąca po pierwszym wydatku, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
