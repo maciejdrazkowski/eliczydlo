@@ -631,6 +631,28 @@ def zapisz_ulge(
                 "dotyczą jednego pełnego miesiąca kalendarzowego: podaj pierwszy i ostatni "
                 "dzień tego samego miesiąca. Każdy miesiąc zgłasza się osobno.", kod="podatki.ulga"
             )
+        # Zwolnienie przysługuje za jeden miesiąc kalendarzowy w danym roku kalendarzowym, więc drugi
+        # wpis tej osoby w tym roku odmawia, zanim trafi do ulga_skladkowa i do DRA.
+        ubezpieczony = conn.execute(
+            "SELECT ubezpieczony_id FROM okres_ubezpieczenia WHERE id = ?", (okres_ubezpieczenia_id,)
+        ).fetchone()
+        if ubezpieczony is None:
+            raise NieprawidloweDaneError(
+                f"Okres ubezpieczenia nr {okres_ubezpieczenia_id} nie istnieje.", kod="podatki.ulga"
+            )
+        inny = conn.execute(
+            "SELECT u.obowiazuje_od FROM ulga_skladkowa u "
+            "JOIN okres_ubezpieczenia o ON o.id = u.okres_ubezpieczenia_id "
+            "WHERE o.ubezpieczony_id = ? AND u.rodzaj = 'wakacje_skladkowe' AND substr(u.obowiazuje_od, 1, 4) = ? "
+            "ORDER BY u.obowiazuje_od LIMIT 1",
+            (ubezpieczony[0], f"{obowiazuje_od.year:04d}"),
+        ).fetchone()
+        if inny is not None:
+            raise NieprawidloweDaneError(
+                f"Wakacje składkowe są już zapisane za {str(inny[0])[:7]}. Zwolnienie przysługuje za jeden "
+                f"miesiąc kalendarzowy w roku {obowiazuje_od.year}, więc drugiego miesiąca program nie zapisze.",
+                kod="podatki.ulga_wakacje_drugi_miesiac",
+            )
 
     if rodzaj == "ulga_na_start":
         # Brak reguły na `obowiazuje_od` (np. ulga zgłoszona przed
