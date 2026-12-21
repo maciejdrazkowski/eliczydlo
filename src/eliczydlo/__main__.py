@@ -8501,6 +8501,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             kontekst=_kontekst(cfg, f"rejestr-vat import-uslug-odliczenie {args.faktura}"),
             faktura_zakupu_id=args.faktura,
             odliczenie=args.odliczenie,
+            rodzaj_zmiany=args.rodzaj.replace("-", "_") if args.rodzaj else None,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.")
     finally:
@@ -17684,6 +17685,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy zakup-zagraniczny)",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--rodzaj",
+        choices=["poprawa-bledu", "zmiana-przeznaczenia"],
+        default=None,
+        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr i KPiR w miesiącu "
+        "importu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
     )
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",

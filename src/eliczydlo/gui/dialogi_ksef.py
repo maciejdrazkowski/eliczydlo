@@ -609,15 +609,20 @@ class UzupelnijKursZakupuDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Uzupełnij kurs")
         uklad = QVBoxLayout(self)
-        uklad.addWidget(
-            QLabel(
-                f"Faktura {wiersz.numer_faktury} jest w walucie {wiersz.waluta} i nie ma kursu NBP.\n"
+        if wiersz.kurs_nbp is None:
+            opis = f"Faktura {wiersz.numer_faktury} jest w walucie {wiersz.waluta} i nie ma kursu NBP.\n" \
                 "Bez kursu faktura nie wejdzie do KPiR."
+        else:
+            opis = (
+                f"Faktura {wiersz.numer_faktury} w walucie {wiersz.waluta} ma kurs NBP, ale brakuje kursu VAT z "
+                "innego dnia (art. 31a ustawy o VAT). Pobierz go z NBP; kursu PIT program nie nadpisuje."
             )
-        )
+        uklad.addWidget(QLabel(opis))
         self._nbp = QRadioButton("Pobierz kurs z NBP (ostatni dzień roboczy przed wystawieniem)")
         self._reczny = QRadioButton("Wpisz kurs i tabelę z tabeli NBP")
         self._nbp.setChecked(True)
+        # Ręczny wpis zapisuje kurs PIT, a ten jest już w fakturze, więc gdy brakuje tylko kursu VAT, zostaje NBP.
+        self._reczny.setEnabled(wiersz.kurs_nbp is None)
         uklad.addWidget(self._nbp)
         uklad.addWidget(self._reczny)
 
@@ -1164,6 +1169,13 @@ class OdliczenieImportuDialog(QDialog):
         formularz = QFormLayout()
         self._odliczenie = _combo_odliczenia_importu()
         formularz.addRow("Prawo do odliczenia VAT:", self._odliczenie)
+        # Rodzaj zmiany jest potrzebny tylko, gdy zmiana wypada w innym miesiącu niż import. Pusty wybór to brak
+        # odpowiedzi, a usługa wtedy pyta odmową.
+        self._rodzaj = QComboBox()
+        self._rodzaj.addItem("nie dotyczy (ten sam miesiąc)", None)
+        self._rodzaj.addItem("poprawa błędu (rejestr i KPiR w miesiącu importu)", "poprawa_bledu")
+        self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
+        formularz.addRow("Rodzaj zmiany:", self._rodzaj)
         uklad.addLayout(formularz)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -1174,6 +1186,9 @@ class OdliczenieImportuDialog(QDialog):
 
     def odliczenie(self) -> str | None:
         return self._odliczenie.currentData()
+
+    def rodzaj_zmiany(self) -> str | None:
+        return self._rodzaj.currentData()
 
 class ZadekretujFaktureZakupuDialog(QDialog):
     """Zbiera parametry dekretacji (konto kosztu, prawo do odliczenia

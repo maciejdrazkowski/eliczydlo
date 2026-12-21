@@ -2187,11 +2187,18 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     odliczenie: str | None,
     *,
     kontekst: Kontekst,
+    rodzaj_zmiany: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
-    albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona."""
+    albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona.
+    `rodzaj_zmiany` (`poprawa_bledu` albo `zmiana_przeznaczenia`) wybiera użytkownik, gdy zmiana jest
+    w innym miesiącu niż import; bez niego usługa pyta odmową."""
     uslugi_zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=kontekst, faktura_zakupu_id=faktura_zakupu_id, odliczenie=odliczenie
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        odliczenie=odliczenie,
+        rodzaj_zmiany=rodzaj_zmiany,
     )
 
 

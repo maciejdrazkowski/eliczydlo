@@ -820,10 +820,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zadekretuj.setEnabled(
             wolny and wiersz is not None and wiersz.mozna_zaksiegowac
         )
-        # Kurs potrzebny tylko w walucie obcej, a zapisany kurs nie jest nadpisywany.
-        self._przycisk_kurs.setEnabled(
-            wolny and wiersz is not None and wiersz.waluta != "PLN" and wiersz.kurs_nbp is None
-        )
+        # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT z innego dnia (ta sama
+        # reguła co usługa). Zapisany kurs nie jest nadpisywany.
+        self._przycisk_kurs.setEnabled(wolny and wiersz is not None and wiersz.potrzebuje_kursu)
         # Pominąć wolno tylko fakturę NIEZAKSIĘGOWANĄ (zaksięgowana jest
         # elementem KPiR — wypisanie jej stamtąd to storno, osobna
         # decyzja). Cofnąć wolno zawsze, gdy pominięcie istnieje. Ta sama
@@ -881,7 +880,7 @@ class EkranFakturyZakupu(QWidget):
         `kurs uzupelnij` i stronę (`polecenia.uzupelnij_kurs_zakupu`); odmowy (kurs już
         jest, faktura w PLN, brak kursu z NBP) wpadają w `_blad`."""
         wiersz = self._zaznaczony_wiersz()
-        if wiersz is None or wiersz.waluta == "PLN" or wiersz.kurs_nbp is not None:
+        if wiersz is None or not wiersz.potrzebuje_kursu:
             return
         dialog = UzupelnijKursZakupuDialog(wiersz, parent=self)
         if dialog.exec() != UzupelnijKursZakupuDialog.DialogCode.Accepted:
@@ -974,6 +973,7 @@ class EkranFakturyZakupu(QWidget):
                 polecenia.ustaw_odliczenie_zakupu_zagranicznego,
                 faktura_zakupu_id=wiersz.id,
                 odliczenie=dialog.odliczenie(),
+                rodzaj_zmiany=dialog.rodzaj_zmiany(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )

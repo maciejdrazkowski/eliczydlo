@@ -23,6 +23,14 @@ from tests.conftest import oznacz_profil_vat
 from tests.test_zakupy_zagraniczne import _DOSTAWCA_A, _dodaj, _kontekst, cfg, conn  # noqa: F401 (fixtury)
 
 _REKLAMA = ("2026-09-08", "DA-NCZ-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1230.00", "230.00")
+# Ta sama reklama wystawiona dziś: zmiana prawa dziś to zmiana w miesiącu importu (bez pytania o rodzaj).
+_REKLAMA_BIEZACA = (date.today().isoformat(),) + _REKLAMA[1:]
+
+
+def _krotki(conn) -> None:
+    """Odczyt surowych krotek: usługi zostawiają w połączeniu `sqlite3.Row` (wyciek `row_factory`),
+    a asercje porównują wartości, nie typ wiersza."""
+    conn.row_factory = None
 
 
 @pytest.mark.parametrize("status", ["zwolniony", "niezarejestrowany"])
@@ -75,7 +83,7 @@ def test_zmiana_prawa_po_zaksiegowaniu_wpisuje_korekte_kosztu(cfg, conn):
     """Decyzja właściciela: pełne → brak zwiększa koszt o 230,00 zł jawnym wpisem KPiR w miesiącu
     zmiany (ten sam mechanizm co korekta po utracie zwolnienia), bez cichego przeliczenia."""
     oznacz_profil_vat(conn, status_vat="czynny")
-    wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie="pelne")
+    wynik = _dodaj(cfg, conn, _REKLAMA_BIEZACA, odliczenie="pelne")
     dzis = date.today()
     if dzis.year != 2026:
         kpir_model.zapisz_remanent_poczatkowy(
@@ -86,6 +94,7 @@ def test_zmiana_prawa_po_zaksiegowaniu_wpisuje_korekte_kosztu(cfg, conn):
         conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
     )
 
+    _krotki(conn)
     korekty = conn.execute(
         "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis "
         "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND kol8_opis LIKE 'Korekta kosztu o VAT importu%'"
@@ -112,6 +121,7 @@ def test_nieczynny_z_zapisanym_pelnym_odliczeniem_odmawia_bez_zmiany(cfg, conn):
         )
 
     assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    _krotki(conn)
     assert conn.execute(
         "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
     ).fetchone() == ("pelne",)
@@ -141,3 +151,75 @@ def test_nieczynny_z_zapisanym_brakiem_jest_zgodny_a_pelne_odmawia(cfg, conn):
             conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
         )
     assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+
+
+def test_zmiana_prawa_w_innym_okresie_bez_rodzaju_pyta_i_nic_nie_zapisuje(cfg, conn):
+    """Import z 09.2026, zmiana dziś: program nie zgaduje, czym to jest. Bez rodzaju odmowa z pytaniem,
+    prawo i koszt zostają jak były."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie="pelne")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+        )
+
+    assert blad.value.kod == "rejestr_vat.rodzaj_zmiany_wymagany"
+    _krotki(conn)
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone() == ("pelne",)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+
+
+def test_zmiana_przeznaczenia_w_innym_okresie_jest_odmawiana(cfg, conn):
+    """Art. 91 ust. 7c-7d: zmiany przeznaczenia program nie obsługuje, więc odmawia i nic nie zapisuje."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie="pelne")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="brak",
+            rodzaj_zmiany="zmiana_przeznaczenia",
+        )
+
+    assert blad.value.kod == "rejestr_vat.zmiana_przeznaczenia_nieobslugiwana"
+    _krotki(conn)
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone() == ("pelne",)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+
+
+def test_poprawa_bledu_w_innym_okresie_wpisuje_korekte_w_miesiacu_importu(cfg, conn):
+    """Poprawa błędnego wyboru: import 1000 zł netto, VAT 230 zł (ręcznie). Pełne → koszt 1000 zł bez VAT.
+    Brak → VAT 230 zł wchodzi do kosztu, więc korekta +230,00 zł idzie do miesiąca importu 2026-09,
+    a nie do miesiąca zmiany."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie="pelne")
+    dzis = date.today()
+    if dzis.year != 2026:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=dzis.year, data_spisu=date(dzis.year, 1, 1), wartosc=Decimal("0")
+        )
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+
+    _krotki(conn)
+    korekty = conn.execute(
+        "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND kol8_opis LIKE 'Korekta kosztu o VAT importu%'"
+    ).fetchall()
+    assert korekty == [("2026-09", "230.00")]
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone() == ("brak",)

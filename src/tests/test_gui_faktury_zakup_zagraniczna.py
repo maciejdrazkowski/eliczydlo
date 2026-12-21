@@ -31,7 +31,7 @@ from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import oznacz_podmiot
+from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 
 _NUMER = "DA-0001"
@@ -118,10 +118,20 @@ def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bo
     return ekran, otwarte
 
 
+def _zapisz_profil_vat_czynny(sciezka_bazy) -> None:
+    """Import usług wymaga statusu VAT na dzień obowiązku (art. 88 ust. 4); okno nie zgaduje go."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        oznacz_profil_vat(conn, status_vat="czynny")
+    finally:
+        conn.close()
+
+
 def test_dodaj_fakture_zagraniczna_ksieguje_kpir_i_oba_rejestry_vat(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
     cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
     ekran, otwarte = _ekran_z_oknem(
         qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True
     )
@@ -182,6 +192,7 @@ def test_dodaj_fakture_zagraniczna_bez_kursu_pokazuje_odmowe_i_nic_nie_zapisuje(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
     cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
     ekran, otwarte = _ekran_z_oknem(
         qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=False
     )
@@ -250,7 +261,7 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
     assert len(wyslane) == 1
     pole, funkcja = wyslane[0]
     assert pole == ekran_modul._POL_ODLICZENIE_IMPORTU
-    assert funkcja.keywords == {"faktura_zakupu_id": 7, "odliczenie": "brak"}
+    assert funkcja.keywords == {"faktura_zakupu_id": 7, "odliczenie": "brak", "rodzaj_zmiany": None}
 
 
 def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_gotowy):

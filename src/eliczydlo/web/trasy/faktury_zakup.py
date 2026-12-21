@@ -455,12 +455,18 @@ def odliczenie_importu(
     token_operacji: str = Form(""),
     faktura_id: str = Form(""),
     odliczenie: str = Form(""),
+    rodzaj: str = Form(""),
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
-    Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno."""
+    Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
+    w innym miesiącu niż import (poprawa błędu albo zmiana przeznaczenia)."""
     if not faktura_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z komunikatu odmowy JPK.")
     odliczenie_napis = _odliczenie_importu(odliczenie)
+    rodzaj_napis = rodzaj.strip()
+    if rodzaj_napis and rodzaj_napis not in ("poprawa-bledu", "zmiana-przeznaczenia"):
+        raise HTTPException(status_code=400, detail="Wybierz rodzaj zmiany z listy.")
+    rodzaj_zmiany = rodzaj_napis.replace("-", "_") or None
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Import usług")
 
@@ -471,6 +477,7 @@ def odliczenie_importu(
                 int(faktura_id),
                 odliczenie_napis,
                 kontekst=kon.kontekst(f"strona: prawo do odliczenia importu {faktura_id.strip()}"),
+                rodzaj_zmiany=rodzaj_zmiany,
             )
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 
@@ -555,8 +562,10 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             ),
             "miesiac": w.data_wystawienia[:7],
             "waluta": w.waluta,
-            # Kurs potrzebny tylko w walucie obcej; brak kursu to pole do uzupełnienia.
-            "bez_kursu": w.waluta != "PLN" and w.kurs_nbp is None,
+            # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT (ta sama reguła co okno).
+            "bez_kursu": w.potrzebuje_kursu,
+            # Ręczny wpis zapisuje kurs PIT; gdy ten jest, zostaje tylko pobranie z NBP.
+            "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)

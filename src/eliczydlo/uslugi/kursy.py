@@ -147,9 +147,7 @@ def uzupelnij_kurs_zakupu(
         date.fromisoformat(wiersz["data_zaplaty"]) if wiersz["data_zaplaty"] else None,
     )
     pit_potrzebny = not pit_zapisany
-    vat_potrzebny = dni.dzien_tabeli_vat != dni.dzien_tabeli_pit and not (
-        wiersz["kurs_vat"] is not None and wiersz["data_obowiazku"] == dni.obowiazek.isoformat()
-    )
+    vat_potrzebny = rv_model.kurs_vat_brakuje(wiersz)
     if z_nbp and not pit_potrzebny and not vat_potrzebny:
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} ma już kurs NBP i kurs VAT, jeśli jest potrzebny; "

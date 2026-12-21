@@ -12,6 +12,8 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
+from eliczydlo.rejestr_vat import model as rv_model
+
 #: (status_walidacji_xsd, status_ksiegowania) -> opis dla użytkownika.
 #: Kwarantanna (błąd XSD) ma pierwszeństwo w opisie — faktura zapisana z
 #: `status_walidacji_xsd='blad'` wymaga uwagi niezależnie od stanu
@@ -92,6 +94,17 @@ class WierszFakturyZakupu:
     waluta: str = "PLN"
     #: Kurs NBP z kolumny `kurs_nbp` (migracja 0050), `None` gdy brak. Dla PLN zawsze `None`.
     kurs_nbp: str | None = None
+    #: Czy faktura w walucie czeka na kurs z NBP: kurs PIT (`kurs_nbp`) albo kurs VAT z innego dnia
+    #: (art. 31a ustawy o VAT). Ekran i strona pokazują uzupełnienie tylko wtedy; ta sama reguła co usługa
+    #: `uslugi.kursy.uzupelnij_kurs_zakupu`.
+    potrzebuje_kursu: bool = False
+
+
+def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
+    """Faktura w walucie obcej bez kursu PIT albo z brakującym kursem VAT (dzień tabeli VAT inny niż PIT)."""
+    if w["waluta"] == "PLN":
+        return False
+    return w["kurs_nbp"] is None or rv_model.kurs_vat_brakuje(w)
 
 
 def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFakturyZakupu, ...]:
@@ -116,7 +129,8 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                f.sprzedawca_nazwa, f.data_wystawienia, f.data_trwalego_zapisu,
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
-               f.zrodlo, f.waluta, f.kurs_nbp, p.powod AS powod_pominiecia
+               f.zrodlo, f.waluta, f.kurs_nbp, f.kurs_vat, f.data_wykonania, f.data_zaplaty,
+               f.data_obowiazku, p.powod AS powod_pominiecia
           FROM faktura_zakupu AS f
           LEFT JOIN pominiecie_faktury_zakupu AS p
                  ON p.faktura_zakupu_id = f.id
@@ -156,6 +170,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             zrodlo=w["zrodlo"],
             waluta=w["waluta"],
             kurs_nbp=w["kurs_nbp"],
+            potrzebuje_kursu=_potrzebuje_kursu(w),
         )
         for w in wiersze
     )
