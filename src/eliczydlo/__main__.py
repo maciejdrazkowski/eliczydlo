@@ -11188,6 +11188,8 @@ def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
     """`ryczalt przychod najem-ustaw --id --najem tak|nie`: cecha najmu prywatnego wpisu punktu 4,
     której program nie zna (wpis sprzed migracji 0252). Ta sama usługa co okno i strona
     (`uslugi.ryczalt.ustaw_najem_prywatny`)."""
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_ryczalt.ustaw_najem_prywatny(
