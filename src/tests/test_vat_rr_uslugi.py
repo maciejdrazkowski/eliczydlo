@@ -20,7 +20,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.jpk import v7m
+from eliczydlo.jpk import pkpir, v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import vat_rr
@@ -193,6 +193,33 @@ def test_przypadek_2_zaplata_gotowka_zwrot_idzie_w_koszt_kpir_w_miesiacu_wystawi
     assert Decimal(kwota[0]) == Decimal("10700.00")
     wiersze = _wiersze_rr(_jpk(conn, cfg, "2027-04"))
     assert all("K_42" not in w and "K_43" not in w for w in wiersze)
+
+
+def _wiersze_pkpir_rr(conn: sqlite3.Connection, cfg) -> list[pkpir.WierszPKPIR]:
+    """Wiersze KPiR z faktury RR tak, jak trafiają do JPK_PKPiR (K_4A/B z kol. 5, K_5A/B, opis)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute("SELECT * FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' ORDER BY lp").fetchall()
+    return [pkpir._wiersz_pkpir(conn, cfg, w) for w in wiersze]
+
+
+@pytest.mark.parametrize("nip", [None, NIP_ROLNIKA], ids=["bez_nip", "z_nip"])
+def test_zwrot_rr_w_jpk_pkpir_ma_dane_rolnika_a_nie_firmy_i_nie_import_uslug(cfg, conn, nip):
+    """Netto z wystawienia i zwrot bez odliczenia to dwa wiersze KPiR z jednej faktury. Oba mają w JPK
+    K_5A i K_5B rolnika (z NIP-em i bez), a opis nie może mówić o imporcie usług."""
+    rolnik_id = _rolnik(conn, nip=nip)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+
+    wiersze = _wiersze_pkpir_rr(conn, cfg)
+
+    assert len(wiersze) == 2
+    for wiersz in wiersze:
+        assert wiersz.kol6_nazwa == "Jan Kowalski"
+        assert wiersz.kol7_adres == "Wieś 1, 00-001 Wieś"
+        assert wiersz.kol5_id_podatkowy_kraj == (f"PL{nip}" if nip else None)
+        assert "Import usług" not in wiersz.kol8_opis
+    assert wiersze[0].kol8_opis.startswith("Zakup od rolnika")
+    assert wiersze[1].kol8_opis.startswith("Zwrot zryczałtowany")
 
 
 def test_przypadek_3_zaplata_po_dluzszym_czasie_z_tytulem_nadal_daje_odliczenie(cfg, conn):

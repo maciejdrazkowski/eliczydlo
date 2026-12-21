@@ -515,6 +515,7 @@ def zaksieguj_fakture_zakupu(
     srodek_trwaly: bool = False,
     vat_nieodliczony: Decimal = Decimal("0"),
     ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
+    opis_poza_ksef: str = "Import usług — ",
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
@@ -523,6 +524,9 @@ def zaksieguj_fakture_zakupu(
     (art. 23 ust. 1 pkt 47a). Dostaje koszt po VAT nieodliczonym i zwraca koszt po ograniczeniu.
     Liczy je warstwa usług, bo to ona zna dane samochodu; ta funkcja nie zna przepisów.
     Korekta zakupu nie ma ograniczenia w programie, więc z ograniczeniem odmawia.
+
+    `opis_poza_ksef`: prefiks opisu wpisu spoza KSeF. Import usług zostaje domyślny; faktura VAT RR
+    (rolnik ryczałtowy, nie import) podaje swój, bo opis z importem usług to nieprawda w księdze.
 
     `srodek_trwaly` i `vat_nieodliczony`: gdy faktura dotyczy środka trwałego,
     którego wartość początkowa (netto + `vat_nieodliczony`, art. 22g ust. 3
@@ -712,7 +716,7 @@ def zaksieguj_fakture_zakupu(
                     f"(tabela {row['tabela_nbp']})"
                 )
             opis_zdarzenia = _opis_zakupu(
-                "Import usług — ",
+                opis_poza_ksef,
                 _nazwa_sprzedawcy(row),
                 f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}",
             )
@@ -803,6 +807,7 @@ def zaksieguj_zwrot_rr_w_koszcie(
     data_zdarzenia: date,
     numer: str,
     nazwa_rolnika: str,
+    nip_rolnika: str | None,
     kwota: Decimal,
 ) -> int:
     """Zwrot zryczałtowany z faktury VAT RR, którego nabywca nie odlicza, idzie w koszt (art. 23 ust. 1
@@ -814,6 +819,9 @@ def zaksieguj_zwrot_rr_w_koszcie(
     if kwota <= Decimal("0"):
         raise ValueError(f"Zwrot w koszcie musi być dodatni: {kwota}")
     zero = Decimal("0")
+    # Ten sam identyfikator co w wpisie netto z tej faktury (kol. 5 z NIP rolnika), bez NIP-u kol. 5 pusta.
+    kol5 = f"PL{nip_rolnika}" if nip_rolnika else None
+    kolumny.waliduj_regule_5_do_7(kol5, None, None)
     opis = _opis_zakupu(
         "Zwrot zryczałtowany: ", nazwa_rolnika, f", faktura VAT RR {numer} (art. 23 ust. 1 pkt 43 lit. a PIT)"
     )
@@ -824,13 +832,13 @@ def zaksieguj_zwrot_rr_w_koszcie(
         cur = conn.execute(
             """
             INSERT INTO kpir_wpis (
-                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol8_opis,
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol8_opis,
                 kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
                 kol11_razem_przychod, kol12_zakup_towarow,
                 kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
                 kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
                 zrodlo_typ, zrodlo_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
             """,
             (
                 rok,
@@ -838,6 +846,7 @@ def zaksieguj_zwrot_rr_w_koszcie(
                 miesiac,
                 data_zdarzenia.isoformat(),
                 numer,
+                kol5,
                 opis,
                 _fmt(zero),
                 _fmt(zero),
