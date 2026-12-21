@@ -462,10 +462,10 @@ def test_pfron_dwie_kolejne_umowy_tej_samej_osoby_nie_dubluja_etatu(tmp_path, co
     """20 etatów przez grudzień; jedna osoba ma umowę 1.12–15.12 i kolejną 16.12–31.12 (ta sama osoba, bez nakładania).
     Dni się nie nakładają, więc przeciętnie 20 + 15/31 + 16/31 = 21 etatów. Dotąd suma dawała 22."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
-    for nr in range(1, 20):
+    for nr in range(1, 21):
         _pracownik(cfg, conn, kontekst, nr)
-    _umowa_w_okresie(cfg, conn, kontekst, 20, od="2026-12-01", do="2026-12-15")
-    _umowa_w_okresie(cfg, conn, kontekst, 20, od="2026-12-16", do=None)
+    _umowa_w_okresie(cfg, conn, kontekst, 21, od="2026-12-01", do="2026-12-15")
+    _umowa_w_okresie(cfg, conn, kontekst, 21, od="2026-12-16", do=None)
     assert place_kartoteka.etaty_w_okresie(conn, date(2026, 12, 1), date(2026, 12, 31)) == Decimal(21)
 
 
