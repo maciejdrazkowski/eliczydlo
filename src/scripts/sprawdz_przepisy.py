@@ -275,7 +275,7 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "odsetek ustawowych za opóźnienie w transakcjach handlowych",
         "obwieszczenie MF o wysokości odsetek handlowych na półrocze (klucz `odsetki_handlowe_stopa`)",
         # Obwieszczenie na półrocze 2024, na które wskazuje rejestr reguł (odsetki za 1.01 do 30.06.2024).
-        frozenset({"MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546", "MP/2023/1465"}),
+        frozenset({"MP/2026/1231", "MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546", "MP/2023/1465"}),
     ),
     FrazaTytulow(
         "przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw",

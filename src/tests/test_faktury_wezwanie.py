@@ -51,6 +51,32 @@ def test_odsetki_przez_granice_polrocznego_okresu_obwieszczenia():
     assert odsetki.suma == Decimal("15.20")
 
 
+def test_odsetki_przez_granice_roku_2026_2027_stawka_z_m_p_2026_1231():
+    """Termin 29.12.2026, wymagalność 30.12.2026, naliczenie 02.01.2027. Dwa dni
+    w 2026 (30 i 31.12) i dwa dni w 2027 (01 i 02.01) po 13,75% (M.P. 2026 poz. 1231,
+    pkt 2, od 1.01.2027 do 30.06.2027); ta sama stawka po obu stronach granicy.
+    Ręcznie: 36500 x 0,1375 x 2 / 365 = 27,50 zł na okres, razem 55,00 zł."""
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("36500.00"), date(2026, 12, 29), date(2027, 1, 2)
+    )
+
+    assert [(o.od, o.do, o.dni, o.stopa, o.kwota) for o in odsetki.okresy] == [
+        (date(2026, 12, 30), date(2026, 12, 31), 2, Decimal("0.1375"), Decimal("27.50")),
+        (date(2027, 1, 1), date(2027, 1, 2), 2, Decimal("0.1375"), Decimal("27.50")),
+    ]
+    assert odsetki.dni == 4
+    assert odsetki.suma == Decimal("55.00")
+
+
+def test_odsetki_po_30_06_2027_odmawiaja_bez_nastepnego_obwieszczenia():
+    """Obwieszczenie M.P. 2026 poz. 1231 kończy się 30.06.2027. Naliczenie na
+    1.07.2027 nie ma stawki w rejestrze, więc wezwanie dostaje odmowę z tą datą."""
+    with pytest.raises(PodatkiError, match="2027-07-01"):
+        wezwanie.odsetki_handlowe(
+            Decimal("36500.00"), date(2027, 6, 28), date(2027, 7, 1)
+        )
+
+
 def test_odsetki_sa_wlacznosciowe_z_obu_stron():
     """Art. 7 ust. 1 mówi „od dnia wymagalności do dnia zapłaty". Wymagalność
     to dzień po terminie płatności (termin 10.07, pierwszy dzień odsetek
