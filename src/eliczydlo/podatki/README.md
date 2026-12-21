@@ -15,8 +15,8 @@ Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT:
 | spalinowy, emisja od 50 g/km               | 100 000 zł | pkt 4 lit. c               |
 
 Samochód wprowadzony do ewidencji przed 1.01.2026 (art. 30 ustawy z 2.12.2021, Dz.U. 2021 poz. 2269)
-ma w lit. c dotychczasowe 150 000 zł. Liczy się data wprowadzenia, nie miesiąc odpisu. Leasing (pkt 49a)
-tego wyboru nie robi: program nie zna daty wprowadzenia przy opłacie leasingu.
+ma w lit. c dotychczasowe 150 000 zł. Liczy się data wprowadzenia, nie miesiąc odpisu. Leasing operacyjny
+i najem (pkt 49a) tego wyboru nie robi: taki samochód nie jest w ewidencji podatnika, a art. 30 go nie obejmuje.
 
 Odpis ponad limit nie jest kosztem; nadwyżka idzie do nkup poleceniem
 `cit samochod nkup` (`--rodzaj leasing` albo `uzywanie`):

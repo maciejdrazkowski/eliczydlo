@@ -252,9 +252,9 @@ bierze przyjęcie, gdy nie podano stawki. Symbol KŚT szuka się najdłuższym p
 prefiksem; symbol 491 (KŚT 2010) przekodowuje się na 487. Symbol z dwiema stawkami w różnych
 pozycjach (np. 745) i symbol bez stawki to odmowa: stawkę podaje użytkownik.
 
-Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
-potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
-początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
+Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w każdym roku stawka razy 2,0 od wartości
+pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości początkowej, odpisy są
+liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
 środków z odpisem jednorazowym w roku przyjęcia nie przekracza 50 000 euro przeliczonych kursem NBP
 z art. 22k ust. 12 (średni kurs z pierwszego dnia roboczego października roku poprzedniego, zaokrąglony
 do 1000 zł). Kurs program pobiera przy przyjęciu; bez kursu odmowa (`kpir.limit_euro_brak_kursu`),
