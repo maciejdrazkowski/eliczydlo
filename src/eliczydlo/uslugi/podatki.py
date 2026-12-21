@@ -386,9 +386,15 @@ def dane_ewidencji_wplat(
         podsumowanie=f"Razem w {rok} r. — " + " · ".join(czesci),
         # Formularz wpłaty przyjmuje też dopłatę z zeznania. Ma okres roczny, więc nie
         # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
+        # Podatek z zleceń (PIT-8AR) płaci się przy wypłacie listy z ryczałtem, więc jest w formularzu,
+        # a nie w podsumowaniu roku, tak jak PIT-4. Okno i strona biorą tę samą listę z tej funkcji.
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
-            for kod in (*rodzaje_do_podsumowania, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
+            for kod in (
+                *rodzaje_do_podsumowania,
+                *((wplaty.RODZAJ_ZALICZKA_PIT8AR,) if rodzaj is None else ()),
+                wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
+            )
         ),
     )
 

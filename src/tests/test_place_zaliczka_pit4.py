@@ -702,6 +702,19 @@ def test_bez_nadplaty_pit4_zaleglosc_pit8ar_nie_ma_wyjasnienia(spolka):
     assert _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 21)), podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR).uwaga == ""
 
 
+def test_formularz_wplaty_oferuje_pit8ar_poza_podsumowaniem_roku(spolka):
+    # Okno i strona biorą listę wyboru z `dane_ewidencji_wplat`. PIT-8AR jest na niej, a w podsumowaniu roku
+    # nie ma go, tak jak PIT-4 (ewidencja roku liczy zaliczki miesięczne z toru PIT).
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    dane = uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2026)
+    assert dict(dane.rodzaje)[podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR] == podatki_wplaty.NAZWY_RODZAJOW[
+        podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR
+    ]
+    assert podatki_wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA in dict(dane.rodzaje)
+    assert podatki_wplaty.NAZWY_RODZAJOW[podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR] not in dane.podsumowanie
+
+
 def test_qr_pit8ar_niesie_24_zl_na_mikrorachunek_z_symbolem_pit8ar(spolka):
     # Kwota 24,00 zł → "|2400|"; odbiorca mikrorachunek z NIP; symbol PIT-8AR z wykazu MF, okres 26M12.
     cfg, conn = spolka
