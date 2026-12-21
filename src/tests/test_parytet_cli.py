@@ -72,6 +72,11 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (
+        "odczyt powodu odmowy wysyłki plików dla strony (zamiast formularza); tylko odczyt. "
+        "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
+        "bo ta funkcja woła ten sam predykat."
+    ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
         "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."
@@ -557,6 +562,11 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 #: przy spółce).
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
+        (_MODUL_ADAPTERA, "zarejestruj_oss"),
+        (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
+        (_MODUL_ADAPTERA, "zloz_viu_do"),
+        (_MODUL_ADAPTERA, "wydruk_viu_do"),
+        (_MODUL_ADAPTERA, "stan_oss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
