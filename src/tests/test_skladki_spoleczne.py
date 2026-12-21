@@ -1412,10 +1412,12 @@ def test_zawieszenie_od_2_marca_tnie_podstawe_pelnego_zus_do_jednego_dnia(tmp_pa
 
 
 def test_wznowienie_w_polowie_marca_liczy_szesnascie_dni(tmp_path: Path):
-    """C064#1 (wznowienie): zawieszenie 1.03-15.03.2026, podstawa 5 652,00 zł: za 16 dni z 31, czyli 2 917,16 zł."""
+    """C064#1 (wznowienie w połowie marca): zawieszenie 1.02-15.03.2026, podstawa 5 652,00 zł: w marcu za 16 dni
+    z 31, czyli 2 917,16 zł (5 652,00 x 16 / 31). Zawieszenie zaczyna się 1.02, bo CEIDG przyjmuje tylko okres
+    co najmniej 30 dni (art. 23 ust. 1 Prawo przedsiębiorców, CHECK z migracji 0185); 1.03-15.03 to 15 dni."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), podstawa="5652.00")
-    _zawieszenie(conn, date(2026, 3, 1), date(2026, 3, 15))
+    _zawieszenie(conn, date(2026, 2, 1), date(2026, 3, 15))
 
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
     conn.close()
@@ -1470,19 +1472,21 @@ def test_mzp_podstawa_jest_na_rok_i_bez_wpisu_na_rok_odmawia(tmp_path: Path):
     assert wynik_2027.emerytalne == Decimal("780.80")
 
 
-def test_okres_zamkniety_i_nowy_z_podstawa_2027_daje_dra_z_nowej_podstawy(tmp_path: Path):
-    """C067#1: otwarty okres blokuje następny; po zamknięciu 31.12.2026 nowy okres od 1.01.2027 z podstawą
-    6 019,80 zł daje za 01.2027 emerytalną 1 175,06 zł i rentową 481,58 zł. Nie zostaje stara podstawa."""
+def test_okres_zamkniety_i_nowy_z_nowa_podstawa_liczy_z_nowej(tmp_path: Path):
+    """C067#1: otwarty okres blokuje następny; po zamknięciu 31.12.2025 nowy okres od 1.01.2026 z podstawą
+    6 019,80 zł daje za 01.2026 emerytalną 1 175,06 zł i rentową 481,58 zł. Nie zostaje stara podstawa.
+    Test stoi na 2026, bo dla 2027 program nie ma stawki Funduszu Pracy (art. 25 ustawy budżetowej) i odmawia;
+    stawki 2025 i 2026 są w rejestrze. Dolna granica pełnego ZUS: 5 203,80 zł w 2025, 5 652,00 zł w 2026."""
     conn, uid = _baza(tmp_path)
-    stary = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    stary = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), podstawa="5652.00")
     with pytest.raises(PodatkiError, match="nachodzi"):
-        _okres(conn, uid, "05 10 00", od=date(2027, 1, 1), podstawa="6019.80")
+        _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="6019.80")
 
-    przed, po = podatki_ubezpieczenie.zamknij_okres(conn, okres_id=stary, obowiazuje_do=date(2026, 12, 31))
-    assert przed.obowiazuje_do is None and po.obowiazuje_do == date(2026, 12, 31)
-    _okres(conn, uid, "05 10 00", od=date(2027, 1, 1), podstawa="6019.80")
+    przed, po = podatki_ubezpieczenie.zamknij_okres(conn, okres_id=stary, obowiazuje_do=date(2025, 12, 31))
+    assert przed.obowiazuje_do is None and po.obowiazuje_do == date(2025, 12, 31)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="6019.80")
 
-    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-01")
     conn.close()
     assert wynik.emerytalne == Decimal("1175.06")
     assert wynik.rentowe == Decimal("481.58")
