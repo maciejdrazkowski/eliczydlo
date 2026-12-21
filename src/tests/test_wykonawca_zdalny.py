@@ -488,8 +488,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
     assert z_http <= zdalne.WYMAGAJA_POTWIERDZENIA
     assert zdalne.WYMAGAJA_POTWIERDZENIA <= set(zdalne.ZAPISY)
     # wysyłka JPK, zamknięcia, ręczne rozstrzygnięcie próby, list do
-    # kontrahenta, usunięcie straty albo odliczenia, zasianie planu kont i
-    # storno dekretu nie mają klienta HTTP, a wymagają potwierdzenia
+    # kontrahenta, usunięcie straty albo odliczenia, zasianie planu kont,
+    # storno dekretu i anulowanie WEW nie mają klienta HTTP, a wymagają potwierdzenia
     assert zdalne.WYMAGAJA_POTWIERDZENIA == z_http | {
         "wyslij_jpk_v7m",
         "wyslij_fakture_email",
@@ -504,6 +504,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "usun_strate",
         "zasiej_plan_kont",
         "stornuj_dekret",
+        "anuluj_dokument_wewnetrzny",
     }
 
 
