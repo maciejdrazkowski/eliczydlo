@@ -94,11 +94,27 @@ def zapisz(conn: sqlite3.Connection, raport: RaportKasy) -> tuple[int, str]:
     Zwraca (id wiersza, numer dokumentu)."""
     rok = raport.data_raportu.year
     with transakcja(conn):
-        nastepny = conn.execute(
-            "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy LIKE ?",
-            (f"RO/{rok:04d}/%",),
-        ).fetchone()[0] + 1
-        dowod = f"RO/{rok:04d}/{nastepny:04d}"
+        # Ten sam dzień, stawka i kwota to ten sam raport wpisany drugi raz: JPK_V7M podwoiłby sprzedaż.
+        # Inna kwota tego samego dnia to druga kasa i przechodzi.
+        for dowod_istniejacy, brutto_istniejacy in conn.execute(
+            "SELECT dowod_sprzedazy, brutto FROM rejestr_vat_raport_kasy WHERE data_raportu = ? AND stawka = ?",
+            (raport.data_raportu.isoformat(), raport.stawka),
+        ).fetchall():
+            if Decimal(brutto_istniejacy) == raport.brutto:
+                raise _odmowa(
+                    f"Raport z {raport.data_raportu.isoformat()} na stawkę {raport.stawka} % z kwotą "
+                    f"{raport.brutto} zł już jest w rejestrze ({dowod_istniejacy}). Drugi zapis tego samego "
+                    "raportu podwoiłby sprzedaż w JPK_V7M."
+                )
+        # Numer z maksimum, a nie z liczby wierszy: po usunięciu raportu liczba wierszy da numer zajęty.
+        numery = [
+            int(dowod.rsplit("/", 1)[1])
+            for (dowod,) in conn.execute(
+                "SELECT dowod_sprzedazy FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy LIKE ?",
+                (f"RO/{rok:04d}/%",),
+            ).fetchall()
+        ]
+        dowod = f"RO/{rok:04d}/{max(numery, default=0) + 1:04d}"
         kolumny_k = {k: str(v) for k, v in raport.kwoty.items()}
         cur = conn.execute(
             """
