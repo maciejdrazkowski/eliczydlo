@@ -252,7 +252,7 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "odsetek za zwłokę",
         "rozporządzenie MF o naliczaniu odsetek za zwłokę, jego nowelizacje i teksty jednolite "
         "(stawka odsetek na wydruku zaliczki)",
-        frozenset({"DU/2015/2233", "DU/2020/728", "DU/2020/916", "DU/2021/703", "DU/2026/1228"}),
+        frozenset({"DU/2015/2233", "DU/2020/728", "DU/2020/916", "DU/2021/703", "DU/2026/1228", "DU/2026/1706"}),
     ),
     FrazaTytulow(
         "budżetowa na rok",
@@ -275,7 +275,7 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "odsetek ustawowych za opóźnienie w transakcjach handlowych",
         "obwieszczenie MF o wysokości odsetek handlowych na półrocze (klucz `odsetki_handlowe_stopa`)",
         # Obwieszczenie na półrocze 2024, na które wskazuje rejestr reguł (odsetki za 1.01 do 30.06.2024).
-        frozenset({"MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546", "MP/2023/1465"}),
+        frozenset({"MP/2026/1231", "MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546", "MP/2023/1465"}),
     ),
     FrazaTytulow(
         "przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw",

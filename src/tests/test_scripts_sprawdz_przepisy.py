@@ -1327,3 +1327,16 @@ def test_plik_odnosnikow_w_repo_ma_stan_kazdego_aktu_bazowego() -> None:
     """Plik zapisany `--zapisz-odnosniki`: bez wpisu aktu czujka ostrzega przy każdym biegu."""
     plik = Path(sprawdz_przepisy.__file__).resolve().parent / "przepisy_odnosniki.json"
     assert set(sprawdz_przepisy.wczytaj_odnosniki(plik)) == set(sprawdz_przepisy.AKTY_BAZOWE)
+
+
+def test_zmiana_ustawy_o_rynku_pracy_z_1728_nie_zglasza_ponownie_w_repo() -> None:
+    """DU/2026/1728 zmienia ustawę o rynku pracy (DU/2025/620). Odnośnik zapisany w repo,
+    więc bieg czujki nie zakłada zgłoszenia od nowa."""
+    plik = Path(sprawdz_przepisy.__file__).resolve().parent / "przepisy_odnosniki.json"
+    zapamietane = sprawdz_przepisy.wczytaj_odnosniki(plik)
+    assert "DU/2026/1728" in zapamietane["DU/2025/620"].odnosniki
+    referencje = {"Akty zmienione": [{"id": "DU/2025/620", "date": "2028-01-01"}]}
+    dotkniete = sprawdz_przepisy.dotkniete_akty(
+        referencje, sprawdz_przepisy.AKTY_BAZOWE, "2026-12-18T00:00:00", zapamietane, "DU/2026/1728"
+    )
+    assert dotkniete == []

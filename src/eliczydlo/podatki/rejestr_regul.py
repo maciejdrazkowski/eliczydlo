@@ -3820,15 +3820,35 @@ REGULY: tuple[Regula, ...] = (
             "transakcjach handlowych (M.P. 2026 poz. 642), pkt 2: 13,75% "
             "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
             "jest podmiot publiczny będący podmiotem leczniczym. Okno kończy "
-            "się 31.12.2026: obwieszczenia na 1.01.2027 nie ma jeszcze w rejestrze "
-            "(wpis trzeba dopisać po ogłoszeniu w M.P.), a rejestr nie zgaduje "
-            "stawki na okres bez obwieszczenia. Tekst obwieszczenia z API ELI "
-            "(api.sejm.gov.pl/eli/acts/MP/2026/642)"
+            "się 31.12.2026. Obwieszczenie na 1.01.2027 (M.P. 2026 poz. 1231) jest "
+            "w następnej regule; rejestr nie zgaduje stawki na okres bez obwieszczenia. "
+            "Tekst obwieszczenia z API ELI (api.sejm.gov.pl/eli/acts/MP/2026/642)"
         ),
         zakres=ZAKRES_WEZWANIA,
         podstawy=(
             Podstawa("DU/2013/403", "art. 11c"),
             Podstawa("MP/2026/642", "pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETEKI_HANDLOWE_STOPA,
+        wartosc=Decimal("0.1375"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 6, 30),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów i Gospodarki z 14.12.2026 r. "
+            "w sprawie wysokości odsetek ustawowych za opóźnienie w "
+            "transakcjach handlowych (M.P. 2026 poz. 1231), pkt 2: 13,75% "
+            "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
+            "jest podmiot publiczny będący podmiotem leczniczym. Pkt 1 (11,75%, "
+            "dłużnik publiczny podmiot leczniczy) nie ma wpisu: założenie wezwania "
+            "wyklucza ten przypadek. Tekst obwieszczenia z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2026/1231)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/2013/403", "art. 11c"),
+            Podstawa("MP/2026/1231", "pkt 2"),
         ),
     ),
     # Stawki wpłat PPK są w ustawie, nie w ogłoszeniu, więc okno bezterminowe. Ustawa wchodzi

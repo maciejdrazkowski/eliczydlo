@@ -33,6 +33,7 @@
    "GET /sessions/{referenceNumber}/invoices/{invoiceReferenceNumber}/upo": "8f4922886145d5cb",
    "GET /sessions/{referenceNumber}/upo/{upoReferenceNumber}": "e6870cd1256caf51",
    "GET /tokens": "c16ca27b67dd00ab",
+   "GET /tokens/limits": "c15b245e806b0018",
    "GET /tokens/rev2": "f5d607dc0fa891f1",
    "GET /tokens/rev2/{referenceNumber}": "bcb88775a346ad44",
    "GET /tokens/{referenceNumber}": "f2514082577c825c",
@@ -48,6 +49,9 @@
    "POST /collective-identifiers": "4b4eddbb1c7b8d86",
    "POST /collective-identifiers/invoices": "3360bdc193b06848",
    "POST /collective-identifiers/query": "06502db32ba1c911",
+   "POST /internal-ids": "1fac74342cd904bd",
+   "POST /internal-ids/query": "47ea21ff3682a66e",
+   "POST /internal-ids/{internalId}": "a0aa83c5499b1c5d",
    "POST /invoices/exports": "1c55670a6916794a",
    "POST /invoices/query/metadata": "09c1632f0a65c7ee",
    "POST /permissions/authorizations/grants": "bc843638a268d8a3",
@@ -129,6 +133,7 @@
    "CollectiveIdentifiersQueryResponseItem": "f0d4713cf5f9481f",
    "CommonSessionStatus": "5175c2b1d68010aa",
    "CompressionType": "aae63da73b2eb64a",
+   "CreateInternalIdRequest": "7614281cd80c4d4b",
    "CurrencyCode": "6c47a7d30e7e4fab",
    "EffectiveApiRateLimitValues": "ed98e33602c31d6f",
    "EffectiveApiRateLimits": "9f206f395c197c75",
@@ -199,7 +204,7 @@
    "GenerateTokenRequest": "4a3901dba247cd91",
    "GenerateTokenRequestRev2": "3f91a79f0b2134ab",
    "GenerateTokenResponse": "20b022f3a1d20fc5",
-   "GenerateTokenResponseRev2": "20b022f3a1d20fc5",
+   "GenerateTokenResponseRev2": "510012818d772977",
    "GoneProblemDetails": "fb419931a727f80e",
    "IdDocument": "3a96d6da377cfdd7",
    "IndirectPermissionType": "37283e4ca1db4c45",
@@ -209,7 +214,7 @@
    "IndirectPermissionsTargetIdentifier": "7f8c83af94adb49f",
    "IndirectPermissionsTargetIdentifierType": "e1175dbbcb9db9af",
    "InitTokenAuthenticationRequest": "1b45d25383f8d073",
-   "InternalId": "803ae608e2995a51",
+   "InternalId": "ac525bbcfc460d89",
    "InvoiceExportRequest": "c9b5c746bcaa1654",
    "InvoiceExportStatusResponse": "76e6096eec0b335e",
    "InvoiceMetadata": "fcd356ce59ae7488",
@@ -299,6 +304,8 @@
    "QueryEntityPermissionsResponse": "11f845672d77a277",
    "QueryEntityRolesResponse": "b2de37c6c7cac876",
    "QueryEuEntityPermissionsResponse": "ea26f17bfda21e0d",
+   "QueryInternalIdsRequest": "f03482789f43a165",
+   "QueryInternalIdsResponse": "952e2782a3728107",
    "QueryInvoicesMetadataResponse": "394784309a369a40",
    "QueryPeppolProvidersResponse": "a414fb0ee440ecda",
    "QueryPersonPermissionsResponse": "3bb28dba5b33966a",
@@ -360,6 +367,7 @@
    "TokenContextIdentifierTypeIdentifier": "546ff4017e740079",
    "TokenFailureRev2": "e0240ec754ea36a5",
    "TokenInfo": "4e827a407c215beb",
+   "TokenLimitsResponse": "647af3d442ae1b9f",
    "TokenPermissionCodeRev2": "d7d591bb45ee7182",
    "TokenPermissionRev2": "a60f3508285d158e",
    "TokenPermissionType": "5fe579fd08c14386",
@@ -372,10 +380,11 @@
    "TooManyRequestsProblemDetails": "fb419931a727f80e",
    "TooManyRequestsResponse": "0b4dfe1b553b5527",
    "UnauthorizedProblemDetails": "f970ee9ebe66065c",
+   "UpdateInternalIdRequest": "5ee77f5c56e85e30",
    "UpoPageResponse": "7c901bdc9f23f4a9",
    "UpoResponse": "1c8d5375d1651158"
   },
-  "skrot": "d8ec7ec0f7e012a6270f6c39e4b31f1c74487eff2a0a1753b6bb291181b472f0"
+  "skrot": "b6ccddcdc9ac31dc2eaab6e242441fb41d941b7a0dfa5554a45d40a52e749a45"
  },
  "test": {
   "operacje": {
@@ -612,7 +621,7 @@
    "GenerateTokenRequest": "4a3901dba247cd91",
    "GenerateTokenRequestRev2": "3f91a79f0b2134ab",
    "GenerateTokenResponse": "20b022f3a1d20fc5",
-   "GenerateTokenResponseRev2": "20b022f3a1d20fc5",
+   "GenerateTokenResponseRev2": "510012818d772977",
    "GoneProblemDetails": "fb419931a727f80e",
    "IdDocument": "3a96d6da377cfdd7",
    "IndirectPermissionType": "37283e4ca1db4c45",
@@ -815,6 +824,6 @@
    "UpoPageResponse": "7c901bdc9f23f4a9",
    "UpoResponse": "1c8d5375d1651158"
   },
-  "skrot": "87883d9310f909abb3ab7428809811f1111f91f4a2591c95fca9441d9dd63136"
+  "skrot": "1729fcd950c24edd0f4709ef9f2094e82b8706e2207865f8e0847ce02a2e7b47"
  }
 }
