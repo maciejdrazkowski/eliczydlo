@@ -16,13 +16,16 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
+import httpx
 import pytest
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
+from eliczydlo.kursy import nbp
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -282,6 +285,27 @@ def test_zamkniecie_nie_zawyza_przychodu_kosztami_zespolu_7(spolka_2027) -> None
     assert ewidencja.podatek_nalezny == Decimal("630000")
 
 
+def _zapisz_kurs_roku(conn, okres_id: int) -> None:
+    """Kurs EUR NBP z ostatniego dnia roboczego roku okresu 2027 (art. 38ae ust. 4 pkt 3) z atrapy
+    tabeli. Program wymaga go, gdy przychód roku poprzedniego jest dodatni, i bez niego odmawia."""
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        dzien = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+        tresc = (
+            '[{"table":"A","no":"250/A/NBP/2027","effectiveDate":"%s",'
+            '"rates":[{"currency":"euro","code":"EUR","mid":4.2000}]}]' % dzien
+        )
+        return httpx.Response(200, text=tresc)
+
+    with mock.patch.object(nbp, "_dzis", lambda: date.max):
+        uslugi_cit.zapisz_kurs_roku_art38ae(
+            conn,
+            kontekst=kontekst_testowy("kurs NBP do progu art. 38ae"),
+            okres_id=okres_id,
+            client=httpx.Client(transport=httpx.MockTransport(odpowiedz)),
+        )
+
+
 @pytest.mark.parametrize("wynik_starego_okresu", ["strata", "zysk"])
 def test_zaliczka_likwidacji_nie_bierze_wyniku_okresu_otwartego_przed_otwarciem(
     spolka_2027, wynik_starego_okresu: str
@@ -315,6 +339,9 @@ def test_zaliczka_likwidacji_nie_bierze_wyniku_okresu_otwartego_przed_otwarciem(
     likwidacja_id = uslugi_likwidacja.stan(conn).okres_id
     _sprzedaz(conn, date(2027, 10, 5), Decimal("20000"))
     potwierdz_stawke_cit_testowo(conn, okres_id=likwidacja_id)
+    # Zysk 100 000 zł z okresu 2027 jest dodatni, więc program chce kursu progu art. 38ae z 29.09.2027.
+    # Próg 8/12 × 50 000 000 euro × 4,2 to ok. 140 mln zł, więc 100 000 zł go nie przekracza.
+    _zapisz_kurs_roku(conn, okres_id)
 
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja_id, miesiac="2027-10")
     assert zaliczka.dochod.dochod == Decimal("20000")
