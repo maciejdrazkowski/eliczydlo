@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QPushButton
 
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
@@ -132,13 +132,23 @@ def watek_z_profilem(qtbot, tmp_path, pomost_zadan):
     yield from _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, z_profilem=True)
 
 
-def _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, *, z_profilem: bool):
+@pytest.fixture
+def watek_kwartalny(qtbot, tmp_path, pomost_zadan):
+    """Jak `watek_z_profilem`, ale profil kwartalny: JPK_V7K za ostatni miesiąc kwartału niesie deklarację."""
+    yield from _zbuduj_watek_gotowy(
+        qtbot, tmp_path, pomost_zadan, z_profilem=True, czestotliwosc_jpk="kwartalna"
+    )
+
+
+def _zbuduj_watek_gotowy(
+    qtbot, tmp_path, pomost_zadan, *, z_profilem: bool, czestotliwosc_jpk: str = "miesieczna"
+):
     cfg = _cfg(tmp_path)
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
     if z_profilem:
-        oznacz_profil_vat(conn_setup)
+        oznacz_profil_vat(conn_setup, czestotliwosc_jpk=czestotliwosc_jpk)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -944,6 +954,59 @@ def test_korekta_jpk_v7m_przekazuje_uzasadnienie_z_pola_do_adaptera(
 
     assert przyjete == [("2026-10", "Zawyżony podatek naliczony")]
 
+
+
+def test_zwrot_wybrany_w_oknie_idzie_do_v7k_i_do_potwierdzenia(
+    qtbot, watek_kwartalny, pomost_zadan, monkeypatch
+):
+    """Zwrot wybrany w oknie (`rozliczeniowy-25`) dociera do generatora JPK_V7K i do potwierdzenia wysyłki.
+    Kwartał 4: sprzedaż 1000,00 netto + VAT 230,00 (październik), zakup 5000,00 + VAT 1150,00 (grudzień).
+    Nadwyżka 1150 - 230 = 920,00 idzie w P_54 na rachunek, P_62 = 0. Potwierdzenie pokazuje wiersz
+    „Zwrot nadwyżki na rachunek (P_54): 920,00 zł” i nie pokazuje przeniesienia (P_62). Potwierdzenie
+    nie wysyła nic: użytkownik je odrzuca, więc bramka e-Dokumenty nie jest wołana.
+
+    MUTACJA-DOWOD: usunięcie `zwrot_termin=` przy `polecenia.generuj_jpk_v7k` w oknie — P_54 znika,
+    a 920,00 wraca do P_62 i do potwierdzenia.
+    """
+    cfg, watek = watek_kwartalny
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="5000.00", vat="1150.00", data="2026-12-10")
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    _pokaz_okres(qtbot, ekran, "2026-12")
+    ekran._wybor_zwrotu.setCurrentIndex(ekran._wybor_zwrotu.findData("rozliczeniowy-25"))
+
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+        ekran._przycisk_generuj_v7m.click()
+
+    assert ekran._ostatni_wynik_v7k is not None
+    kwoty = ekran._ostatni_wynik_v7k.dane.kwartal_dane
+    assert kwoty.p_54_zwrot == Decimal("920")
+    assert kwoty.p_62_do_przeniesienia == Decimal("0")
+
+    pokazane: list[PotwierdzenieWysylkiJPKDialog] = []
+    monkeypatch.setattr(
+        PotwierdzenieWysylkiJPKDialog,
+        "exec",
+        lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+    )
+    ekran._przycisk_wyslij.click()
+
+    assert len(pokazane) == 1
+    tresc = "\n".join(etykieta.text() for etykieta in pokazane[0].findChildren(QLabel))
+    assert "Zwrot nadwyżki na rachunek (P_54): 920,00 zł" in tresc
+    assert "(P_62)" not in tresc
 
 
 def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monkeypatch):
