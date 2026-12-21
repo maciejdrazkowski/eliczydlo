@@ -93,8 +93,8 @@ ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 #: Reguła historyczna: kwota z przepisu sprzed kilku lat, z którego program czyta tylko jedną funkcję
 #: (art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT w brzmieniu z 31.12.2021). Poza stemplami
-#: miesiąca i roku oraz poza inwentarzem gotowości roku: przepis się nie zmienia, a brak wartości dla
-#: 2026 nie jest brakiem przepisu na 2026.
+#: miesiąca i roku. Inwentarz gotowości roku ją wymienia, ale nie liczy jako braku: przepis się nie
+#: zmienia, a brak wartości dla 2026 nie jest brakiem przepisu na 2026 (`StanKlucza.historyczna`).
 ZAKRES_HISTORYCZNY = "historyczny"
 ZAKRES_CIT = "cit"
 #: Estoński CIT (ryczałt od dochodów spółek): osobny zakres, bo jego stawki nie wchodzą do stempla CIT.
@@ -2066,7 +2066,7 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "Pierwszy przedział skali PIT z 2021 r.: 17 % podstawy do 85 528 zł (art. 27 ust. 1 w obwieszczeniu "
             "Marszałka Sejmu z 15.06.2021 r., Dz.U. 2021 poz. 1128). Stawka dla zaliczek od zlecenia z art. 41 ust. 1 "
-            "(najniższa stawka skali)."
+            "(najniższa stawka skali). Sprawdzone 22.12.2026 w tekście obwieszczenia z 15.06.2021 r."
         ),
         podstawy=(
             Podstawa("DU/1991/350", "art. 27 ust. 1"),
@@ -2081,7 +2081,7 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "Drugi przedział skali PIT z 2021 r.: 32 % nadwyżki ponad 85 528 zł (art. 27 ust. 1, ten sam "
             "obwieszczenie, Dz.U. 2021 poz. 1128). Zaliczka pracownika w miesiącu przekroczenia progu i po nim "
-            "(art. 32 ust. 1 pkt 2 i 3)."
+            "(art. 32 ust. 1 pkt 2 i 3). Sprawdzone 22.12.2026 w tekście obwieszczenia z 15.06.2021 r."
         ),
         podstawy=(
             Podstawa("DU/1991/350", "art. 27 ust. 1"),
@@ -2096,7 +2096,8 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=date(2021, 12, 31),
         zrodlo=(
             "Górna granica pierwszego przedziału skali PIT z 2021 r. (art. 27 ust. 1, Dz.U. 2021 poz. 1128). "
-            "Próg dochodu narastająco w roku, po którym zaliczka idzie 32 % (art. 32 ust. 1 pkt 2)."
+            "Próg dochodu narastająco w roku, po którym zaliczka idzie 32 % (art. 32 ust. 1 pkt 2). "
+            "Sprawdzone 22.12.2026 w tekście obwieszczenia z 15.06.2021 r."
         ),
         podstawy=(
             Podstawa("DU/1991/350", "art. 27 ust. 1"),
@@ -2112,7 +2113,8 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "Kwota zmniejszająca podatek w zaliczkach z 2021 r.: 525 zł 12 gr rocznie (art. 27 ust. 1b pkt 1). "
             "Pracownik z oświadczeniem PIT-2 ma zaliczkę pomniejszaną o 1/12 tej kwoty w miesiącach, w których "
-            "zaliczka idzie z pkt 1 i 2 art. 32 ust. 1 (art. 32 ust. 3). Zlecenie (art. 41) jej nie ma."
+            "zaliczka idzie z pkt 1 i 2 art. 32 ust. 1 (art. 32 ust. 3). Zlecenie (art. 41) jej nie ma. "
+            "Sprawdzone 22.12.2026 w tekście obwieszczenia z 15.06.2021 r."
         ),
         podstawy=(
             Podstawa("DU/1991/350", "art. 27 ust. 1b pkt 1"),
@@ -5850,6 +5852,9 @@ class StanKlucza:
     #: Reguła o NAJWCZEŚNIEJSZYM początku. Wyznacza dolny brzeg rejestru —
     #: dzień wcześniejszy leży poza tym, po co ten klucz w ogóle powstał.
     pierwsza_zakodowana: Regula
+    #: Wszystkie reguły klucza są historyczne. Brak wartości na późniejszy dzień nie jest wtedy brakiem:
+    #: przepis już nie obowiązuje, więc nie ma czego zdobywać.
+    historyczna: bool
 
     @property
     def znana(self) -> bool:
@@ -5900,7 +5905,7 @@ class StanKlucza:
         Dzień w DZIURZE między regułami traktowany jest jak niewiedza,
         i to celowo surowo: rejestr twierdzi, że sięga po obu stronach, a
         środka nie zna. Nikt takiej dziury nie planuje."""
-        if self.znana:
+        if self.znana or self.historyczna:
             return False
         return na_dzien >= self.pierwsza_zakodowana.obowiazuje_od
 
@@ -5913,7 +5918,7 @@ def _klucze_gotowosci() -> tuple[str, ...]:
     return tuple(
         k
         for k in klucze_regul()
-        if any(r.zakres not in (ZAKRES_WEZWANIA, ZAKRES_HISTORYCZNY) for r in REGULY if r.klucz == k)
+        if any(r.zakres != ZAKRES_WEZWANIA for r in REGULY if r.klucz == k)
     )
 
 
@@ -5939,6 +5944,7 @@ def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
                 obowiazujaca_na_dzien=biezaca,
                 ostatnia_zakodowana=max(wszystkie, key=lambda r: r.obowiazuje_od),
                 pierwsza_zakodowana=min(wszystkie, key=lambda r: r.obowiazuje_od),
+                historyczna=all(r.zakres == ZAKRES_HISTORYCZNY for r in wszystkie),
             )
         )
     return tuple(wynik)
@@ -5954,7 +5960,7 @@ def brakujace(na_dzien: date) -> tuple[str, ...]:
     return tuple(
         s.klucz
         for s in inwentarz(na_dzien)
-        if not s.znana and not s.przed_poczatkiem(na_dzien)
+        if not s.znana and not s.przed_poczatkiem(na_dzien) and not s.historyczna
     )
 
 
@@ -5985,7 +5991,8 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
     tym brakiem zrobić, i chce się go dać przetestować bez odpalania
     całego CLI."""
     stany = inwentarz(na_dzien)
-    braki = [s for s in stany if not s.znana]
+    braki = [s for s in stany if not s.znana and not s.historyczna]
+    historyczne = [s for s in stany if not s.znana and s.historyczna]
     # Klucz, którego pierwsza reguła zaczyna się później (np. punkt 1 lit. b od 2027 r.), nie jest
     # brakiem na dzień wcześniejszy: program go wtedy nie potrzebuje. Odmowa wyliczenia dotyczy tylko
     # kluczy, dla których przepis na ten okres jeszcze nie jest zakodowany.
@@ -5999,10 +6006,11 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
             f"BRAKUJE {len(do_zdobycia)} z {len(stany)} kluczy — na ten dzień program "
             "ODMÓWI wyliczenia zamiast policzyć starą stawką."
         )
-    elif braki:
+    elif braki or historyczne:
         wiersze.append(
             "Wszystkie kluczy obowiązujące na ten dzień mają wartość; "
-            f"{len(braki)} z {len(stany)} zaczyna się później i na ten dzień nie jest potrzebne."
+            f"{len(braki) + len(historyczne)} z {len(stany)} nie jest na ten dzień potrzebne "
+            "(zaczyna się później albo jest historyczne)."
         )
     else:
         wiersze.append(
@@ -6014,6 +6022,17 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
         if biezaca is not None:
             wiersze.append(f"\n  ZNANA  {stan.klucz} = {biezaca.wartosc}")
             wiersze.append(f"         okres: {biezaca.opis_okresu}")
+        elif stan.historyczna:
+            # Reguła sprzed lat nie wchodzi w życie ponownie: brak wartości na późniejszy dzień jest zamierzony.
+            wiersze.append(f"\n  HISTORYCZNA {stan.klucz}")
+            wiersze.append(
+                "         przyczyna: przepis sprzed lat, czytany tylko przez art. 83 ust. 2b; na ten dzień nie dotyczy"
+            )
+            wiersze.append(
+                "         ostatnia znana wartość: "
+                f"{stan.ostatnia_zakodowana.wartosc} "
+                f"({stan.ostatnia_zakodowana.opis_okresu})"
+            )
         elif stan.przed_poczatkiem(na_dzien):
             # Przepis jeszcze nie obowiązuje, więc brak wartości nie jest brakiem ani zadaniem.
             wiersze.append(f"\n  PRZED  {stan.klucz}")
