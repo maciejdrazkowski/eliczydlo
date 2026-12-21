@@ -24,6 +24,7 @@ from decimal import Decimal
 
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
+from eliczydlo.zlozenia.model import WARUNEK_JPK
 
 __all__ = ["Nadplata", "pozycje"]
 
@@ -92,8 +93,8 @@ def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
     odrzuconych. Pozycja istnieje tylko wtedy, gdy wpłacono więcej niż wynosi deklaracja
     po korekcie. Gdy nadpłaty nie ma, nie ma pozycji, a gdy jest bez kwoty, pozycja mówi dlaczego."""
     wiersze = conn.execute(
-        "SELECT okres, zlozono FROM v_zlozenie "
-        "WHERE rodzaj = 'JPK_V7M' AND status != 'odrzucone' ORDER BY okres, zlozono"
+        f"SELECT okres, zlozono FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
+        "AND status != 'odrzucone' ORDER BY okres, zlozono"
     ).fetchall()
     po_okresie: dict[str, list[date]] = {}
     for okres, zlozono in wiersze:
