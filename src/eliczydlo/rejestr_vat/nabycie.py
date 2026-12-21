@@ -653,6 +653,12 @@ class BrakWywozu:
     naprawa: str
 
 
+def _zdanie_vat_ue(okres: str) -> str:
+    """Naprawa WDT w informacji VAT-UE za miesiąc powstania obowiązku: złożenie, gdy jej nie było,
+    korekta VAT-UEK, gdy już została złożona. Program nie wie, co wysłano, więc pokazuje oba przypadki."""
+    return f"złóż VAT-UE za {okres}, a jeśli była już złożona, korektę VAT-UEK za {okres}"
+
+
 def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywozu, ...]:
     """Brak dowodu wywozu z terminem, dowód po terminie (korekta) i brak stawki krajowej."""
     pozycje: list[BrakWywozu] = []
@@ -695,7 +701,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     f"Wywóz jest w ewidencji za {okres} ze stawką 0 %, więc jeśli plik za {okres} już poszedł "
                     "bez niego, trzeba go skorygować.",
                     (
-                        f"złóż korektę JPK za {okres} (jeśli plik już poszedł) i VAT-UEK za {okres} (jeśli VAT-UE już złożono)"
+                        f"złóż korektę JPK za {okres} (jeśli plik już poszedł); {_zdanie_vat_ue(okres)}"
                         if rodzaj == "WDT"
                         else f"złóż korektę JPK za {okres}, jeśli plik już poszedł"
                     ),
@@ -709,7 +715,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     None,
                     f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
                     f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
-                    f"złóż korektę JPK za {okres} i VAT-UEK za {okres} (jeśli VAT-UE już złożono)",
+                    f"złóż korektę JPK za {okres}; {_zdanie_vat_ue(okres)}",
                 )
             )
             okres_nastepny = _okres_nastepny(rodzaj, okres_terminu, kwartalny=kwartalny)

@@ -24,6 +24,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.vat_ue import dane as vat_dane
@@ -285,13 +286,29 @@ def test_wdt_50000_styczen_2027_dowod_po_marcu_korekta_stycznia_i_marca(cfg_i_ba
     assert jpk_dane.zbierz(conn, "2027-03").k_20 == Decimal("0")
     assert jpk_dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
     korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 5, 10)) if p.rodzaj_pozycji == "korekta"]
-    # Styczeń to miesiąc powstania WDT: VAT-UEK za niego, jeśli VAT-UE już poszła. Marzec tylko JPK.
+    # Styczeń to miesiąc powstania WDT: VAT-UE za niego, a jeśli już była złożona, korekta VAT-UEK. Marzec tylko JPK.
     assert [p.naprawa for p in korekty] == [
-        "złóż korektę JPK za 2027-01 i VAT-UEK za 2027-01 (jeśli VAT-UE już złożono)",
+        "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
         "złóż korektę JPK za 2027-03",
     ]
     assert "za 2027-03" not in korekty[0].komunikat
     assert "za 2027-01" in korekty[0].komunikat
+
+
+def test_skrzynka_dowod_wdt_po_terminie_wskazuje_vat_ue_nie_tylko_korekte(cfg_i_baza):
+    # WDT 50 000 zł z 15.01.2027, miesięcznie, dowód 10.05.2027. Zakładamy, że VAT-UE za styczeń nie została złożona:
+    # bez dowodu WDT nie weszła do informacji. Skrzynka ma więc wskazać złożenie VAT-UE za styczeń, a nie tylko
+    # korektę VAT-UEK, która wymaga złożonej informacji. Marzec dostaje tylko korektę JPK.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027"
+    )
+    naprawy = [p.naprawa for p in uslugi_skrzynka._pozycje_wywozu(conn, date(2027, 5, 10))]
+    assert naprawy == [
+        "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
+        "złóż korektę JPK za 2027-03",
+    ]
 
 
 def test_vat_ue_nie_odmawia_wierszem_bez_prawa_do_odliczenia(cfg_i_baza):
@@ -323,7 +340,9 @@ def test_wdt_dowod_po_terminie_okresu_powstania_korekta_we_wrzesniu(cfg_i_baza):
     assert len(korekty) == 1
     assert "za 2026-09" in korekty[0].komunikat
     assert "za 2026-11" not in korekty[0].komunikat
-    assert "VAT-UEK za 2026-09" in korekty[0].naprawa
+    assert korekty[0].naprawa == (
+        "złóż korektę JPK za 2026-09; złóż VAT-UE za 2026-09, a jeśli była już złożona, korektę VAT-UEK za 2026-09"
+    )
 
 
 def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
@@ -847,5 +866,8 @@ def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
     assert len(korekty) == 1
     assert "za 2026-01" in korekty[0].komunikat
     assert "za 2026-03" in korekty[0].komunikat
-    assert "VAT-UEK za 2026-01" in korekty[0].naprawa
+    assert korekty[0].naprawa == (
+        "złóż korektę JPK za 2026-01 (jeśli plik już poszedł); "
+        "złóż VAT-UE za 2026-01, a jeśli była już złożona, korektę VAT-UEK za 2026-01"
+    )
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}

@@ -236,7 +236,7 @@ WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 us
   26.04.2027). Marzec przed dowodem ma K_19 50 000 zł i K_20 11 500 zł; po dowodzie korekta
   stycznia z P_21 = 50 000 zł, a JPK za marzec nie zawiera tej dostawy.
 
-Dowód po terminie pliku miesiąca powstania, ale przed terminem kwartału (podatnik kwartalny): korekta tego pliku; dla WDT także VAT-UEK za ten miesiąc, jeśli VAT-UE już złożono. Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
+Dowód po terminie pliku miesiąca powstania, ale przed terminem kwartału (podatnik kwartalny): korekta tego pliku; dla WDT także VAT-UE za ten miesiąc, a jeśli była już złożona, korekta VAT-UEK. Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
 a korektę 0 % wskazuje skrzynka za miesiąc otrzymania dowodu (art. 41 ust. 9). Program korekty nie
 generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT w okresie, w którym
 wykazano ją ze stawką 0 %.
