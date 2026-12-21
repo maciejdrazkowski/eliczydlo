@@ -45,8 +45,10 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from eliczydlo.uslugi.ksiegi import PozycjaDekretu
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.pomocnicze_ile_odlozyc import (
     START_SPOLKI,
     faktura_z_vatem,
@@ -697,3 +699,101 @@ def test_cit_miesiac_bez_okresu_obrotowego_to_nieznana_z_powodem(tmp_path, spolk
     cit = dane.wiersze[3]
     assert cit.nalezne.status == "nieznana"
     assert "okresu obrotowego" in cit.nalezne.powod
+
+
+def _sprzedaz_netto(conn, data: date, kwota: str) -> None:
+    """Sprzedaż bez VAT: należność 200 (Wn) i przychód 700 (Ma)."""
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż testowa"),
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Sprzedaż testowa",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal(kwota)),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal(kwota)),
+        ],
+    )
+
+
+def test_cit_roku_obrotowego_spolki_nie_wlicza_zaliczki_z_poprzedniego_okresu(tmp_path):
+    """Okres spółki 01.07.2026–30.06.2027, zestawienie roku 2026 na 21.12.2026.
+
+    Liczby policzone ręcznie: sprzedaż 10 000 zł netto 10.08.2026 w okresie; dochód
+    narastająco do 31.12.2026 = 10 000 zł, podatek 9 % = 900,00 zł (należne). Sprzedaż
+    z `zbuduj_spolke` z 10.03.2027 leży po 31.12.2026 i nie wchodzi. Zaliczka 500 zł za
+    maj 2026 należy do okresu 2025/2026, więc nie wlicza się. Zaliczka 300 zł za lipiec
+    2026 się wlicza: wpłacone 300,00 zł, brakuje 600,00 zł. Gdyby rok kalendarzowy
+    sumował wpłaty od stycznia, wpłacone wyniosłyby 800,00 zł, a brakowałoby 100,00 zł.
+    Uwaga podaje daty okresu obrotowego, a nie roku kalendarzowego."""
+    cfg = _cfg_spolki(tmp_path / "spolka", start=date(2026, 7, 1))
+    conn = zbuduj_spolke(
+        tmp_path / "spolka",
+        od=date(2026, 7, 1),
+        do=date(2027, 6, 30),
+        nazwa_okresu="2026/2027",
+    )
+    try:
+        ustal_kartoteke_cit(conn, od=date(2026, 7, 1))
+        _sprzedaz_netto(conn, date(2026, 8, 10), "10000.00")
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2026, 6, 20),
+            okres="2026-05",
+            kwota=Decimal("500.00"),
+        )
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2026, 8, 20),
+            okres="2026-07",
+            kwota=Decimal("300.00"),
+        )
+
+        dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 12, 21))
+
+        assert dane.do_miesiaca == "2026-12"
+        cit = dane.wiersze[3]
+        assert cit.nalezne.status == "kwota" and cit.nalezne.kwota == Decimal("900.00")
+        assert cit.wplacone == Decimal("300.00")
+        assert cit.roznica_tekst == "brakuje 600,00 zł"
+        assert any("01.07.2026–30.06.2027" in uwaga for uwaga in dane.uwagi)
+    finally:
+        conn.close()
+
+
+def test_cit_roku_kalendarzowego_spolki_bez_zmiany_wyniku(tmp_path):
+    """Okres spółki = rok kalendarzowy 2027 (domyślny `zbuduj_spolke`), zestawienie
+    na 25.03.2027. Sprzedaż 10 000 zł z 10.03.2027: podatek 900,00 zł. Zaliczki 100 zł
+    za styczeń i 200 zł za marzec 2027: wpłacone 300,00 zł, brakuje 600,00 zł, ten sam
+    wynik co przed poprawką roku obrotowego. Uwaga podaje daty roku kalendarzowego."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    conn = zbuduj_spolke(tmp_path / "spolka")
+    try:
+        ustal_kartoteke_cit(conn)
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2027, 2, 20),
+            okres="2027-01",
+            kwota=Decimal("100.00"),
+        )
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2027, 3, 20),
+            okres="2027-03",
+            kwota=Decimal("200.00"),
+        )
+
+        dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2027, dzisiaj=date(2027, 3, 25))
+
+        assert dane.do_miesiaca == "2027-03"
+        cit = dane.wiersze[3]
+        assert cit.nalezne.kwota == Decimal("900.00")
+        assert cit.wplacone == Decimal("300.00")
+        assert cit.roznica_tekst == "brakuje 600,00 zł"
+        assert any("01.01.2027–31.12.2027" in uwaga for uwaga in dane.uwagi)
+    finally:
+        conn.close()
