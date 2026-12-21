@@ -395,7 +395,7 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
             self.odswiez()
         elif id_polecenia == _POL_LISTA_WPISOW_ZBYCIA:
-            self._pokaz_dialog_zbycia(wynik)  # type: ignore[arg-type]
+            self._pokaz_dialog_zbycia(wynik)
         elif id_polecenia == _POL_ZBADZ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_zbycia(wynik)  # type: ignore[arg-type]
