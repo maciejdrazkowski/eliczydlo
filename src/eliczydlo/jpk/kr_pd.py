@@ -575,8 +575,10 @@ def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int]
 
 
 def stan_rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> dict[str, int]:
-    """Pola RPD w groszach z ewidencji i amortyzacji, bez odmów zbierania.
-    Potwierdzenie zer czyta tylko to, więc nie wymaga pełnej konfiguracji."""
+    """Pola RPD w groszach z ewidencji i amortyzacji.
+
+    Odmawia tylko wtedy, gdy składnik bez stawki bilansowej ma koszt podatkowy w okresie, tak jak
+    zaliczka CIT. Potwierdzenie zer nie wymaga pełnej konfiguracji, ale tej stawki wymaga."""
     return _rpd(conn, okres)[0]
 
 

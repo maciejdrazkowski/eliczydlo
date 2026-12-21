@@ -708,18 +708,20 @@ def korekty_amortyzacji(
 
     Zbierane po SKŁADNIKU, nie po miesiącu: jedna korekta na środek
     trwały za cały odcinek, bo zestawienie dwunastu wierszy po kilka
-    groszy jest nieczytelne, a suma i tak jest tą samą liczbą."""
+    groszy jest nieczytelne, a suma i tak jest tą samą liczbą.
+
+    Składnik bez stawki bilansowej z kosztem podatkowym w okresie zatrzymuje wyliczenie
+    (`podatki.cit_stawka_bilansowa_nieustalona`): bez stawki program nie wie, co jest w
+    księgach, więc nie zakłada zera i nie wypuszcza liczby bez tego składnika."""
     _wymagaj_dzien_w_okresie(okres, na_dzien)
     conn.row_factory = sqlite3.Row
     granica = f"{na_dzien.year:04d}-{na_dzien.month:02d}"
     od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
-    # Składnik bez stawki bilansowej nie ma planu bilansowego i nie da się go zaksięgować,
-    # więc nie ma czego porównywać z podatkowym. Wchodzi każdy inny, także bez dekretu.
     skladniki = conn.execute(
         """
-        SELECT id, nazwa, kst, wartosc_poczatkowa, naped_samochodu, emisja_co2
+        SELECT id, nazwa, kst, wartosc_poczatkowa, naped_samochodu, emisja_co2,
+               stawka_amortyzacji_bilansowa
           FROM srodek_trwaly
-         WHERE stawka_amortyzacji_bilansowa IS NOT NULL
          ORDER BY id
         """
     ).fetchall()
@@ -727,9 +729,26 @@ def korekty_amortyzacji(
     korekty: list[KorektaDochodu] = []
     for skladnik in skladniki:
         roznica_groszy = 0
-        for rata in ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"])):
-            if not od <= rata.miesiac <= granica:
-                continue
+        raty = [
+            rata
+            for rata in ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik["id"]))
+            if od <= rata.miesiac <= granica
+        ]
+        if skladnik["stawka_amortyzacji_bilansowa"] is None:
+            if any(rata.kwota_podatkowa != 0 for rata in raty):
+                numer = int(skladnik["id"])
+                raise PodatkiError(
+                    f"Składnik {numer} („{skladnik['nazwa']}”) nie ma ustalonej stawki amortyzacji "
+                    "bilansowej, a w tym okresie ma koszt podatkowy. Bez stawki program nie wie, "
+                    "jaki odpis jest w księgach, więc nie zakłada zera i nie podstawia stawki "
+                    "podatkowej. "
+                    f"CO ZROBIĆ: wpisz stawkę poleceniem `ksiegi amortyzacja stawka --srodek {numer} "
+                    "--stawka STAWKA`, a odpisy zaksięguj poleceniem `ksiegi amortyzacja ksieguj "
+                    f"--srodek {numer} --miesiac RRRR-MM`.",
+                    kod="podatki.cit_stawka_bilansowa_nieustalona",
+                )
+            continue
+        for rata in raty:
             if rata.zaksiegowany:
                 roznica_groszy += na_grosze(rata.roznica)
             elif not rata.kwota_bilansowa:

@@ -864,3 +864,66 @@ def test_samochod_po_koncu_planu_bilansowego_odejmuje_koszt_po_limicie(spolka) -
     assert len(korekty) == 1
     assert korekty[0].kwota == Decimal("12000.00")
     assert korekty[0].kierunek == "zmniejsza"
+
+
+def test_jednorazowy_bez_stawki_z_kosztem_w_okresie_zatrzymuje_korekte(spolka) -> None:
+    """Jednorazowy odpis przyjęcia w grudniu 2027 bez stawki bilansowej.
+
+    Odpis podatkowy 50 000 zł przypada w grudniu 2027, więc składnik ma koszt podatkowy za 2027.
+    Bez stawki program nie wie, co jest w księgach, i nie zakłada zera: korekta zatrzymuje się
+    z nazwą składnika i kodem, zamiast po cichu pominąć 50 000 zł kosztu.
+    """
+    conn, okres_id = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(2027, 12, 15),
+        wartosc=Decimal("50000"),
+        metoda="jednorazowa",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.korekty_amortyzacji(
+            conn,
+            okres=uslugi_cit.okres_po_id(conn, okres_id),
+            na_dzien=date(2027, 12, 31),
+        )
+
+    assert blad.value.kod == "podatki.cit_stawka_bilansowa_nieustalona"
+    assert f"Składnik {srodek_id} („Serwer”)" in str(blad.value)
+    assert "ksiegi amortyzacja stawka --srodek" in str(blad.value)
+
+
+def test_liniowy_bez_stawki_z_kosztem_w_okresie_zatrzymuje_korekte(spolka) -> None:
+    """Odmowa nie dotyczy tylko metody jednorazowej: liniowy składnik bez stawki ma koszt w każdym
+    miesiącu 2027 i zatrzymuje korektę tak samo."""
+    conn, okres_id = spolka
+    _przyjmij_skladnik(conn)
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.korekty_amortyzacji(
+            conn,
+            okres=uslugi_cit.okres_po_id(conn, okres_id),
+            na_dzien=_KONIEC,
+        )
+
+    assert blad.value.kod == "podatki.cit_stawka_bilansowa_nieustalona"
+
+
+def test_bez_stawki_bez_kosztu_w_okresie_nie_zatrzymuje_korekty(spolka) -> None:
+    """Jednorazowy odpis z czerwca 2025 r. nie ma kosztu w 2027 r., więc składnik bez stawki nie
+    blokuje korekty za 2027 r. Odmowa dotyczy tylko okresu, w którym koszt jest."""
+    conn, okres_id = spolka
+    _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(2025, 6, 10),
+        wartosc=Decimal("50000"),
+        metoda="jednorazowa",
+    )
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_id),
+        na_dzien=_KONIEC,
+    )
+
+    assert korekty == ()
