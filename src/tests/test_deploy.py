@@ -607,6 +607,30 @@ def test_test_instalacji_na_czystym_ubuntu_po_kazdej_zmianie_wdrozenia():
         assert f"      - {sciezka}\n" in tekst, sciezka
 
 
+SCIEZKA_CONFIGU_SERWERA = "/var/lib/eliczydlo/config.toml"
+
+
+def test_przejscie_na_prod_zmienia_tylko_srodowisko_ksef(tmp_path):
+    """Polecenie `sed` z instrukcji przejścia na produkcję, wykonane na kopii configu serwera, zmienia dokładnie
+    jedną linię: `[ksef] srodowisko_domyslne`. `[jpk] srodowisko_domyslne` (bramka JPK) zostaje na `test`."""
+    import tomllib
+
+    polecenia = [linia for blok in _bloki_bash(INSTRUKCJA.read_bytes().decode("utf-8")) for linia in blok]
+    (sed,) = [linia for linia in polecenia if linia.startswith("sed ") and "srodowisko_domyslne" in linia]
+    wzor = DEPLOY / "config-serwer.toml"
+    kopia = tmp_path / "config.toml"
+    kopia.write_bytes(wzor.read_bytes())
+    subprocess.run(shlex.split(sed.replace(SCIEZKA_CONFIGU_SERWERA, str(kopia))), check=True)
+    przed = wzor.read_text(encoding="utf-8").splitlines()
+    po = kopia.read_text(encoding="utf-8").splitlines()
+    assert len(przed) == len(po)
+    zmienione = [(a, b) for a, b in zip(przed, po) if a != b]
+    assert zmienione == [('srodowisko_domyslne = "test"', 'srodowisko_domyslne = "prod"')]
+    konfig = tomllib.loads(kopia.read_text(encoding="utf-8"))
+    assert konfig["ksef"]["srodowisko_domyslne"] == "prod"
+    assert konfig["jpk"]["srodowisko_domyslne"] == "test"
+
+
 # --- dostęp okna z laptopa przez ssh: `eliczydlo zdalnie` ---
 
 SLICE_ZDALNE = "eliczydlo-zdalne.slice"
