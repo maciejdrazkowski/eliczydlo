@@ -30,6 +30,7 @@ from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import oss as uslugi_oss
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
@@ -416,6 +417,41 @@ def test_zloz_ioss_odnotowuje_viou_do_w_rejestrze_zlozen(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         uslugi_oss.zloz_deklaracje_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=13, zlozono=date(2027, 4, 20))
     assert blad.value.kod == "ioss.miesiac"
+
+
+def _pozycje_ioss_w_skrzynce(cfg, conn, dzisiaj: date) -> list:
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert not [blad for blad in skrzynka.bledy_zrodel if blad[0] == "IOSS"]
+    return [p for p in skrzynka.pozycje if p.identyfikator.startswith("ioss:")]
+
+
+def test_skrzynka_ioss_bez_zgloszenia_nie_ma_pozycji(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    assert _pozycje_ioss_w_skrzynce(cfg, conn, date(2027, 2, 10)) == []
+
+
+def test_skrzynka_ioss_przez_przelom_roku_i_zdjecie_po_zlozeniu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    # Zgłoszenie w połowie grudnia. Zakończone miesiące do 10.02.2027: grudzień 2026 i styczeń 2027.
+    # Luty kończy się 28.02, więc jeszcze nie jest zaległy.
+    _zgloszenie(conn, data=date(2026, 12, 15))
+    dzisiaj = date(2027, 2, 10)
+    pozycje = _pozycje_ioss_w_skrzynce(cfg, conn, dzisiaj)
+    assert [p.identyfikator for p in pozycje] == ["ioss:2026-12", "ioss:2027-01"]
+    # Terminy liczone ręcznie: 31.01.2027 (niedziela) i 28.02.2027 (niedziela), bez przesunięcia (art. 138g ust. 3).
+    assert [p.termin for p in pozycje] == [date(2027, 1, 31), date(2027, 2, 28)]
+    uslugi_oss.zloz_deklaracje_ioss(
+        conn, kontekst=_kontekst(), rok=2026, miesiac=12, zlozono=date(2027, 1, 20)
+    )
+    assert [p.identyfikator for p in _pozycje_ioss_w_skrzynce(cfg, conn, dzisiaj)] == ["ioss:2027-01"]
+
+
+def test_skrzynka_ioss_zero_sprzedazy_nie_zdejmuje_pozycji(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    # Brak jakiejkolwiek sprzedaży IOSS: deklaracja zerowa też się składa (art. 138g ust. 1).
+    _zgloszenie(conn, data=date(2027, 1, 15))
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_faktury_sprzedazy").fetchone()[0] == 0
+    assert [p.identyfikator for p in _pozycje_ioss_w_skrzynce(cfg, conn, date(2027, 2, 10))] == ["ioss:2027-01"]
 
 
 def test_zestawienie_ioss_nie_udaje_ewidencji_z_art_138h(cfg_i_baza):
