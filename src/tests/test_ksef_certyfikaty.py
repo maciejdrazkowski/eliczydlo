@@ -543,6 +543,33 @@ def test_zloz_i_zapisz_odmawia_gdy_plik_juz_jest(cfg):
     assert wyjatek.value.kod == "ksef.certyfikat_plik_istnieje"
 
 
+def test_zloz_i_zapisz_odmawia_na_zrodle_systemd_przed_siecia(tmp_path):
+    """Serwer (sekrety w systemd-credentials) nie składa wniosku: odmowa pada przed uwierzytelnieniem.
+
+    MUTACJA-DOWOD: bez warunku na początku `zloz_i_zapisz` atrapa sieci zgłasza AssertionError."""
+    cfg_serwer = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nip": "1122003017"},
+            "sekrety": {"zrodlo": "systemd-credentials", "katalog": str(tmp_path / "s")},
+            "ksef": {"srodowisko_domyslne": "test", "srodowiska": {}},
+            "harmonogram": {"system": "systemd"},
+            "sciezki": {"biezace": "biezace"},
+            "baza": {"migracja_przy_starcie": True},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="systemd-credentials") as wyjatek:
+            certyfikaty.zloz_i_zapisz(cfg_serwer, "test", "authentication", "licencja-test-1", client=client)
+    assert wyjatek.value.kod == "ksef.certyfikat_sekrety_systemd"
+
+
 def test_zloz_i_zapisz_odmawia_produkcji(cfg):
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")

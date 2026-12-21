@@ -527,6 +527,16 @@ def zloz_i_zapisz(
             "Produkcja wymaga osobnej decyzji o pierwszej autoryzacji.",
             kod="ksef.certyfikat_srodowisko_niedozwolone",
         )
+    if sekrety.zrodlo_sekretow(cfg) == sekrety.ZRODLO_SYSTEMD:
+        # Przed siecią: klucz oczekujący i .p12 trafiają do katalogu, który systemd montuje
+        # tylko do odczytu. Wniosek złożony tu zużyłby limit, a certyfikatu nie dałoby się zapisać.
+        raise KsefError(
+            "Wniosek o certyfikat KSeF nie może się udać na tym serwerze: sekrety są w "
+            f'systemd-credentials ("{sekrety.ZRODLO_SYSTEMD}"), tylko do odczytu. Wniosek składa się '
+            "na stanowisku z zapisywalnym katalogiem sekretów, a certyfikat instaluje się na serwerze "
+            "jak inne poświadczenie.",
+            kod="ksef.certyfikat_sekrety_systemd",
+        )
     _wartosc_api(typ)
     plik_p12 = sekrety.sciezka_sekretu(cfg, nazwa_pliku_p12(srodowisko, typ))
     sciezka_klucza = _sciezka_klucza_oczekujacego(cfg, srodowisko, typ)
