@@ -655,3 +655,28 @@ def test_migracja_0214_przebudowa_zachowuje_wiersze_i_dopuszcza_brak_nieruchomos
         conn.execute(
             "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, miesiac_oddania) VALUES (9, 13)"
         )
+
+
+def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(tmp_path):
+    """0254 przenosi `status_stawki` z ZAW-RD do `estonski_status_roku` za rok z `okres_od`. Ręcznie:
+    ZAW-RD od 2026-01-01 ze statusem `rozpoczynajacy` daje wiersz (2026, 'rozpoczynajacy'). Kolumna znika."""
+    katalog = tmp_path / "przed0254"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0254_estonski_status_roku":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0254.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia, status_stawki) "
+        "VALUES ('2026-01-01', '2026-01-20', 'rozpoczynajacy')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT rok, status_stawki FROM estonski_status_roku").fetchall() == [
+        (2026, "rozpoczynajacy")
+    ]
+    kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
+    assert "status_stawki" not in kolumny
