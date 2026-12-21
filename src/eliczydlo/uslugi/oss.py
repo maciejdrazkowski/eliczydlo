@@ -386,16 +386,33 @@ def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wp
 
 
 def potwierdz_brak_sprzedazy_ioss(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, miesiac: int, potwierdzono: date
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    miesiac: int,
+    potwierdzono: date,
+    dzisiaj: date,
 ) -> None:
     """Potwierdza, że w miesiącu nie było sprzedaży IOSS. Dopiero po końcu miesiąca i tylko bez wpisów
-    zestawienia. Tylko wtedy program składa deklarację zerową."""
+    zestawienia. Tylko wtedy program składa deklarację zerową.
+
+    `dzisiaj` to dzień z zegara programu, a nie data wpisana w formularzu: sprzedaż w ostatnim dniu miesiąca
+    nadal należy do tego miesiąca (art. 138f ustawy o VAT), więc potwierdzenie może pochodzić dopiero z dnia
+    następnego. Data potwierdzenia nie może być z przyszłości."""
     _sprawdz_miesiac(rok, miesiac)
     koniec = koniec_miesiaca(rok, miesiac)
-    if potwierdzono < koniec:
+    if dzisiaj <= koniec:
         raise OssError(
-            f"Brak sprzedaży można potwierdzić dopiero po końcu miesiąca ({koniec.isoformat()}).",
+            f"Brak sprzedaży można potwierdzić dopiero po końcu miesiąca ({koniec.isoformat()}), "
+            f"a dziś jest {dzisiaj.isoformat()}.",
             kod="ioss.za_wczesnie",
+        )
+    if not koniec < potwierdzono <= dzisiaj:
+        raise OssError(
+            f"Data potwierdzenia to dzień po końcu miesiąca ({koniec.isoformat()}) i nie później niż dziś "
+            f"({dzisiaj.isoformat()}), a podano {potwierdzono.isoformat()}.",
+            kod="ioss.data_potwierdzenia",
         )
     with operacja(conn, kontekst), transakcja(conn):
         _sprawdz_okres_zapisu(conn, rok, miesiac)

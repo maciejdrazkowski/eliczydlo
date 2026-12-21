@@ -376,6 +376,7 @@ def ioss_brak_sprzedazy(
             miesiac=miesiac_nr,
             potwierdzono=potwierdzono,
             kontekst=kon.kontekst("oss: potwierdzenie braku sprzedaży IOSS"),
+            dzisiaj=kon.teraz.date(),
         )
         return [
             f"Brak sprzedaży IOSS za {miesiac_nr:02d}.{rok_nr} potwierdzony {potwierdzono.strip()}."

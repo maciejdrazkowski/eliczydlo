@@ -13,7 +13,7 @@ Wartości oczekiwane policzono ręcznie z przepisów, nie z kodu:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -599,11 +599,13 @@ def test_brak_sprzedazy_potwierdzony_po_koncu_miesiaca_daje_deklaracje_zerowa(cf
     _zgloszenie(conn)
     with pytest.raises(OssError) as blad:
         uslugi_oss.potwierdz_brak_sprzedazy_ioss(
-            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 3, 30)
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 3, 30),
+            dzisiaj=date(2027, 3, 30),
         )
     assert blad.value.kod == "ioss.za_wczesnie"
     uslugi_oss.potwierdz_brak_sprzedazy_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2),
+        dzisiaj=date(2027, 4, 2),
     )
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert dekl.wiersze == ()
@@ -612,6 +614,32 @@ def test_brak_sprzedazy_potwierdzony_po_koncu_miesiaca_daje_deklaracje_zerowa(cf
         dekl, NIP_SPRZEDAWCY, terminarz_model.termin_ioss(2027, 3).data
     )
     assert "potwierdzony przez podatnika: deklaracja zerowa." in tekst
+
+
+def test_brak_sprzedazy_liczy_dzisiaj_z_zegaru_a_nie_z_formularza(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    # Zegar w połowie marca: wpisane 31.03 nie wystarcza, bo sprzedaż z ostatniego dnia należy do marca.
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 3, 31),
+            dzisiaj=date(2027, 3, 5),
+        )
+    assert blad.value.kod == "ioss.za_wczesnie"
+    # Dzień potwierdzenia nie może być z przyszłości ani być ostatnim dniem miesiąca.
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 3),
+            dzisiaj=date(2027, 4, 2),
+        )
+    assert blad.value.kod == "ioss.data_potwierdzenia"
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 3, 31),
+            dzisiaj=date(2027, 4, 2),
+        )
+    assert blad.value.kod == "ioss.data_potwierdzenia"
+    assert uslugi_oss.brak_sprzedazy_ioss(conn, 2027, 3) is None
 
 
 def test_deklaracja_ioss_sumuje_zestawienie_z_faktura(cfg_i_baza):
@@ -745,11 +773,13 @@ def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):
     _zestawienie(conn)
     with pytest.raises(OssError) as blad:
         uslugi_oss.potwierdz_brak_sprzedazy_ioss(
-            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2)
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2),
+            dzisiaj=date(2027, 4, 2),
         )
     assert blad.value.kod == "ioss.sa_wpisy"
     uslugi_oss.potwierdz_brak_sprzedazy_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=4, potwierdzono=date(2027, 5, 2)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=4, potwierdzono=date(2027, 5, 2),
+        dzisiaj=date(2027, 5, 2),
     )
     with pytest.raises(OssError) as blad:
         _zestawienie(conn, miesiac=4)
@@ -762,7 +792,8 @@ def test_brak_sprzedazy_nie_da_sie_potwierdzic_gdy_sa_faktury_ioss(cfg_i_baza):
     _ioss_eur(conn, 1, data="2027-03-10", netto="120.00")
     with pytest.raises(OssError) as blad:
         uslugi_oss.potwierdz_brak_sprzedazy_ioss(
-            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2)
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2),
+            dzisiaj=date(2027, 4, 2),
         )
     assert blad.value.kod == "ioss.sa_wpisy"
     assert uslugi_oss.brak_sprzedazy_ioss(conn, 2027, 3) is None
@@ -779,7 +810,19 @@ def test_skrzynka_ioss_mowi_czego_brakuje_w_miesiacu(cfg_i_baza):
     assert "ioss-brak-sprzedazy" in pozycje["ioss:2027-01"].naprawa
 
 
-def test_cli_ioss_zestawienie_lista_usun_i_brak_sprzedazy(plik_config: Path, capsys):
+def test_cli_ioss_brak_sprzedazy_pyta_zegar_programu(plik_config: Path, capsys, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 5, 10, 0, tzinfo=timezone.utc))
+    assert _oss(plik_config, "ioss-zgloszenie", "--numer-im", "IM123456789K", "--data", "2026-12-01") == 0
+    capsys.readouterr()
+    assert _oss(
+        plik_config, "ioss-brak-sprzedazy", "--rok", "2027", "--miesiac", "3", "--potwierdzono", "2027-03-31",
+    ) == 1
+    assert "dopiero po końcu miesiąca" in capsys.readouterr().out
+
+
+def test_cli_ioss_zestawienie_lista_usun_i_brak_sprzedazy(plik_config: Path, capsys, monkeypatch):
+    # Zegar programu w dniu po końcu marca: potwierdzenie 02.04.2027 jest z przeszłości dopiero w kwietniu.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 2, 10, 0, tzinfo=timezone.utc))
     assert _oss(plik_config, "ioss-zgloszenie", "--numer-im", "IM123456789K", "--data", "2026-12-01") == 0
     capsys.readouterr()
     assert _oss(plik_config, "ioss-deklaracja", "--rok", "2027", "--miesiac", "3") == 1

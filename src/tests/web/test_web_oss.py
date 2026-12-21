@@ -11,6 +11,8 @@ czerwony `test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje`.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from eliczydlo.core import db
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -304,6 +306,8 @@ def test_zestawienie_ioss_usuwa_wpis_po_numerze(klient, konto, zegar, ustawienia
 
 @pokrywa_mutacje("potwierdz_brak_sprzedazy_ioss")
 def test_brak_sprzedazy_ioss_potwierdza_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony 2.04.2027: potwierdzenie za marzec jest z dnia po końcu miesiąca i nie z przyszłości.
+    zegar.teraz = datetime(2027, 4, 2, 10, 0, 0, tzinfo=UTC)
     csrf = zaloguj(klient, zegar)
     _zgloszenie_ioss_w_bazie(baza_ksiegowa)
     odp = klient.post(
@@ -316,10 +320,32 @@ def test_brak_sprzedazy_ioss_potwierdza_miesiac(klient, konto, zegar, ustawienia
             "potwierdzono": "2027-04-02",
         },
     )
-    assert "Brak sprzeda\u017cy IOSS za 03.2027 potwierdzony 2027-04-02." in odp.text
+    assert "Brak sprzedaży IOSS za 03.2027 potwierdzony 2027-04-02." in odp.text
     assert baza_ksiegowa.execute("SELECT rok, miesiac, potwierdzono FROM ioss_brak_sprzedazy").fetchall() == [
         (2027, 3, "2027-04-02")
     ]
+
+
+@pokrywa_mutacje("potwierdz_brak_sprzedazy_ioss")
+def test_brak_sprzedazy_ioss_odmawia_gdy_zegar_strony_przed_koncem_miesiaca(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Zegar strony 5.03.2027: data 31.03 z formularza nie wystarcza, a zapis nie wchodzi do bazy.
+    zegar.teraz = datetime(2027, 3, 5, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-brak-sprzedazy",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "rok": "2027",
+            "miesiac": "3",
+            "potwierdzono": "2027-03-31",
+        },
+    )
+    assert "dopiero po końcu miesiąca" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_brak_sprzedazy").fetchone()[0] == 0
 
 
 def test_zestawienie_ioss_na_stronie_pokazuje_wpisy_miesiaca(klient, konto, zegar, ustawienia, baza_ksiegowa):

@@ -94,6 +94,7 @@ from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, liczba_dziesietna, parsuj_kwote, parsuj_procent
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
@@ -10170,14 +10171,17 @@ def potwierdz_brak_sprzedazy_ioss(
     miesiac: int,
     potwierdzono: str,
     kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> None:
-    """Potwierdzenie, że w miesiącu nie było sprzedaży IOSS. Ta sama funkcja co `oss ioss-brak-sprzedazy`."""
+    """Potwierdzenie, że w miesiącu nie było sprzedaży IOSS. Ta sama funkcja co `oss ioss-brak-sprzedazy`.
+    `dzisiaj` podaje strona ze swojego zegara; bez niego dzień z zegara programu."""
     uslugi_oss.potwierdz_brak_sprzedazy_ioss(
         conn,
         kontekst=kontekst,
         rok=rok,
         miesiac=miesiac,
         potwierdzono=_data_oss(potwierdzono, "potwierdzono"),
+        dzisiaj=zegar.teraz().date() if dzisiaj is None else dzisiaj,
     )
 
 

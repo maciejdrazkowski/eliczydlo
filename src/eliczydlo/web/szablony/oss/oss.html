@@ -151,7 +151,7 @@
     <select id="ioss-brak-miesiac" name="miesiac">
       {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
     </select>
-    <label for="ioss-brak-dzien">Potwierdzono (RRRR-MM-DD, od końca miesiąca)</label>
+    <label for="ioss-brak-dzien">Potwierdzono (RRRR-MM-DD, po końcu miesiąca, nie później niż dziś)</label>
     <input type="text" id="ioss-brak-dzien" name="potwierdzono" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
     <button type="submit">Potwierdź brak sprzedaży w miesiącu</button>
   </form>

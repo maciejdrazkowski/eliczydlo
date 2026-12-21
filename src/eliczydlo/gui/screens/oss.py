@@ -273,7 +273,7 @@ class EkranOss(QWidget):
         pasek_ioss_usun.addStretch()
 
         self._dzien_braku_ioss = QLineEdit()
-        self._dzien_braku_ioss.setPlaceholderText("RRRR-MM-DD, od końca miesiąca")
+        self._dzien_braku_ioss.setPlaceholderText("RRRR-MM-DD, po końcu miesiąca, nie później niż dziś")
         self._przycisk_ioss_brak = QPushButton("Potwierdź brak sprzedaży")
         self._przycisk_ioss_brak.clicked.connect(self.potwierdz_ioss_brak_sprzedazy)
         pasek_ioss_brak = QHBoxLayout()
