@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-DZIEWIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
+DZIESIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek").
 
@@ -30,6 +30,9 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
    więc okno, strona i CLI idą tą samą drogą.
 9. `koryguj_fakture` — korekta FV, ZAL albo ROZ: tor wybiera `prowadzi_ksiegi_handlowe`
    (KPiR wpisem, spółka storno dekretów i nowym dekretem). Okno, strona i CLI idą tą samą drogą.
+10. `pobierz_zrodla_wyliczen` — źródła kroku 4 Wyliczeń (okno i strona): spółka z księgami
+   handlowymi dostaje pustą krotkę, JDG wpisy KPiR. Wyliczenie kwot się udało, więc ekran nie
+   może tu dostać odmowy KPiR, której spółka i tak nie ma; odmowa zostaje w `pobierz_wiersze_ksiegi`.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -37,7 +40,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi siedmioma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi dziesięcioma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 

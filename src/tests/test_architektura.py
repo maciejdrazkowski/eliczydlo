@@ -2063,10 +2063,8 @@ def test_regula_10_wyjatki_gui_naprawde_pytaja_o_rodzaj_ksiegi():
 # ---------------------------------------------------------------------
 
 #: Adaptery `klienci/polecenia.py`, którym WOLNO wybrać tor księgowy —
-#: nagłówek tamtego modułu wymienia dokładnie te pięć, z numerami.
-# zmierzyła, że nagłówek mówił „DWA", gdy
-#: rozgałęzień było cztery, a dwie funkcje nazywały się „DRUGI wyjątek";
-#: ta asercja pilnuje, żeby lista i kod nie rozjechały się po cichu.
+#: nagłówek tamtego modułu wymienia dokładnie te dziesięć, z numerami.
+#: Ta asercja pilnuje, żeby lista i kod nie rozjechały się po cichu.
 _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
     {
         "pobierz_faktury_sprzedazy",
@@ -2078,6 +2076,7 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wystaw_zaliczke_lub_rozliczenie",
         "koryguj_fakture",
+        "pobierz_zrodla_wyliczen",
     }
 )
 
@@ -2112,7 +2111,7 @@ def test_lista_rozgalezien_w_poleceniach_okna_jest_zupelna():
     """Zupełność w OBIE strony: żaden adapter nie wybiera toru poza
     listą, i żaden wpis listy nie jest martwy.
 
-    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z pięcioma
+    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z dziesięcioma
     nazwanymi wyjątkami. Bez tej asercji szósty wyjątek wchodził do
     pliku wraz z jego docstringiem i nikt się o tym nie dowiadywał —
     dokładnie tak powstał rozjazd zmierzony w.
