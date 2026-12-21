@@ -786,6 +786,25 @@ def test_eksport_kwartalny_dowod_po_terminie_pliku_miesiaca_wymaga_korekty(cfg_i
     assert korekty[0].naprawa == "złóż korektę JPK za 2026-07, jeśli plik już poszedł"
 
 
+def test_usluga_np_ii_z_wdt_bez_dowodu_zostaje_w_vat_ue(cfg_i_baza):
+    # Faktura PLN: WDT 1000 zł i usługa np II 500 zł dla nabywcy z numerem VAT UE z Niemiec, z 10.01.2026.
+    # Bez dowodu wywozu WDT nie wchodzi do informacji za styczeń (art. 42 ust. 1 pkt 2), ale usługa np II
+    # (art. 100 ust. 1 pkt 4) zostaje. Dowód 10.02.2026, przed terminem za styczeń (25.02), dodaje WDT obok niej.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn, 1, data="2026-01-10", nabywca_nip="123456789", kod="DE",
+        pozycje=(("0 WDT", "1000.00"), ("np II", "500.00")),
+    )
+    assert vat_dane.zbierz(conn, "2026-01").pozycje == {("USL", "DE", "123456789", 0): 500}
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 2, 10), dokument="CMR 1/2026"
+    )
+    assert vat_dane.zbierz(conn, "2026-01").pozycje == {
+        ("WDT", "DE", "123456789", 1): 1000,
+        ("USL", "DE", "123456789", 0): 500,
+    }
+
+
 def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):
     # Zlecenie: WDT z dowodami w terminie, lipiec 10 000 zł, sierpień 20 000 zł, wrzesień 30 000 zł.
     # Dowody 10.08, 10.09 i 10.10 są przed terminem pliku za dany miesiąc (25.08 i 25.09, a za wrzesień 26.10,

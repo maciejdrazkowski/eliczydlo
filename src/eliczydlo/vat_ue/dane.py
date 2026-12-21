@@ -88,8 +88,13 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     for (faktura_id, okres_wiersza, dowod, k_21, k_12, nip, kod_kraju, rodzaj_id,
          posrednik, koryguje) in conn.execute(_SQL_REJESTR).fetchall():
         if k_21 is not None and koryguje is None:
-            okres_pozycji = okres if faktura_id in wdt_zerowe else None
-            k_21 = k_21 if faktura_id in wdt_zerowe else None
+            if faktura_id in wdt_zerowe:
+                okres_pozycji = okres
+            else:
+                # WDT bez dowodu za ten okres nie wchodzi do informacji, ale usługa np II z tej samej faktury
+                # (k_12) należy do miesiąca wiersza i zostaje (art. 100 ust. 1 pkt 4 ustawy o VAT).
+                k_21 = None
+                okres_pozycji = okres_wiersza
         else:
             okres_pozycji = okres_wiersza if koryguje is None else _okres_korzenia(conn, faktura_id)
         if okres_pozycji != okres:
