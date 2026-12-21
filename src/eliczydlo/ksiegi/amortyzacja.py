@@ -216,27 +216,42 @@ def miesiac_pierwszej_raty(data_przyjecia: date) -> str:
     return f"{rok:04d}-{miesiac:02d}"
 
 
-def _harmonogram(
+def _plan_bilansowy(
     wartosc_poczatkowa: Decimal,
     stawka_roczna: Decimal | None,
     pierwszy: str,
-    stawki_lat: Mapping[int, Decimal],
+    zaksiegowane: Mapping[str, Decimal],
 ) -> dict[str, Decimal]:
-    """Miesiąc → rata, do zrównania sumy z wartością początkową.
+    """Miesiąc → rata bilansowa: raty już zaksięgowane z kwotą z ksiąg, a reszta
+    wartości rozbłożona stawką bilansową na miesiące bez odpisu.
 
-    Ostatnia rata jest RESZTĄ, nie pełną ratą: suma odpisów nie może
-    przekroczyć wartości początkowej, bo składnik zamortyzowany ponad
-    swoją wartość jest kosztem wziętym z niczego. Stawka `None` (brak
-    polityki bilansowej) daje harmonogram PUSTY — nie zerowy, tylko
-    pusty: nie ma czego rozpisać, a rata zero udawałaby wyliczenie."""
+    Zmiana stawki nie przelicza tego, co już stoi w księgach: nowa stawka dzieli tylko
+    resztę `wartość − suma zaksięgowanych`. Rata liczy się od wartości początkowej, bo tak
+    stanowi stawka. Ostatnia rata jest RESZTĄ, nie pełną ratą: suma odpisów nie może
+    przekroczyć wartości początkowej, bo składnik zamortyzowany ponad swoją wartość jest
+    kosztem wziętym z niczego. Stawka `None` (brak polityki bilansowej) nie daje nowych rat,
+    ale zaksięgowane odpisy zostają w planie: stoją w księgach niezależnie od stawki."""
+    wynik = dict(zaksiegowane)
     if stawka_roczna is None:
-        return {}
+        return wynik
+    pozostalo = wartosc_poczatkowa - sum(zaksiegowane.values(), _ZERO)
+    if pozostalo <= _ZERO:
+        return wynik
     rok, miesiac = int(pierwszy[:4]), int(pierwszy[5:7])
-    return dict(
-        amortyzacja_stawki.rozklad_liniowy(
-            wartosc_poczatkowa, stawka_roczna, stawki_lat, rok, miesiac
+    kwoty = [
+        kwota
+        for _, kwota in amortyzacja_stawki.rozklad_liniowy(
+            wartosc_poczatkowa, stawka_roczna, {}, rok, miesiac, do_rozlozenia=pozostalo
         )
-    )
+    ]
+    # Kwoty idą na kolejne miesiące bez odpisu: zaksięgowany miesiąc nie zjada raty.
+    r, m = rok, miesiac
+    for kwota in kwoty:
+        while f"{r:04d}-{m:02d}" in zaksiegowane:
+            r, m = _nastepny_miesiac(r, m)
+        wynik[f"{r:04d}-{m:02d}"] = kwota
+        r, m = _nastepny_miesiac(r, m)
+    return wynik
 
 
 @dataclass(frozen=True)
@@ -287,10 +302,10 @@ def plan_amortyzacji(
     zestawieniu, z oznaczeniem, które raty są już w księgach.
 
     Plan jest LICZONY, nie przechowywany. Tabeli planu nie ma i to jest
-    decyzja: plan wynika w całości z wartości początkowej,
-    dwóch stawek, daty przyjęcia i daty zbycia. Zapisany obok nich byłby
-    drugim źródłem prawdy, które rozjeżdża się przy pierwszej zmianie
-    stawki — a zmiana stawki bilansowej jest dozwolona (patrz
+    decyzja: plan wynika z wartości początkowej, dwóch stawek, metody, daty przyjęcia i
+    daty zbycia oraz z kwot już zaksięgowanych odpisów (raty zaksięgowane biorą kwotę z
+    ksiąg, nie z planu). Zapisany obok nich byłby drugim źródłem prawdy, które rozjeżdża
+    się przy pierwszej zmianie stawki — a zmiana stawki bilansowej jest dozwolona (patrz
     `ustal_stawke_bilansowa`).
 
     Zbycie ucina plan na miesiącu zbycia WŁĄCZNIE — ta sama granica, co
@@ -309,9 +324,22 @@ def plan_amortyzacji(
         f"{data_przyjecia.year:04d}-{data_przyjecia.month:02d}" if metoda == "jednorazowa" else pierwszy
     )
 
+    zaksiegowane = {
+        str(w["miesiac"]): w
+        for w in conn.execute(
+            "SELECT miesiac, kwota, dekret_id FROM odpis_amortyzacyjny "
+            "WHERE srodek_trwaly_id = ?",
+            (srodek_trwaly_id,),
+        ).fetchall()
+    }
+    plan_bilansowy = _plan_bilansowy(
+        wartosc,
+        bilansowa,
+        pierwszy,
+        {m: Decimal(str(w["kwota"])) for m, w in zaksiegowane.items()},
+    )
     # Zmiana stawki na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) dotyczy wyłącznie
     # podatkowej; bilansowa stawka roku nie ma wyjątków.
-    plan_bilansowy = _harmonogram(wartosc, bilansowa, pierwszy, {})
     plan_podatkowy = dict(
         amortyzacja_stawki.rozklad_metody(
             metoda,
@@ -322,15 +350,6 @@ def plan_amortyzacji(
             int(pierwszy_podatkowy[5:7]),
         )
     )
-
-    zaksiegowane = {
-        str(w["miesiac"]): w
-        for w in conn.execute(
-            "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny "
-            "WHERE srodek_trwaly_id = ?",
-            (srodek_trwaly_id,),
-        ).fetchall()
-    }
 
     miesiace = sorted(set(plan_bilansowy) | set(plan_podatkowy))
     if wiersz["data_zbycia"]:

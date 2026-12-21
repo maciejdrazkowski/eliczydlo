@@ -218,11 +218,11 @@ def test_ostatnia_rata_jest_reszta(spolka) -> None:
     bilansowej zera — kwoty prawdziwe, bo raty tam już nie ma.
 
     MUTACJA-DOWOD (zastosowana i zmierzona): celem jest wyrażenie
-    `kwota = rata if pozostalo > rata else pozostalo` w
-    `ksiegi.amortyzacja._harmonogram`. Po sprowadzeniu go do samego
-    `rata` czerwienieje DOKŁADNIE ten test i tylko on — pozostałe
-    stawki tego pliku (20% i 10%) dzielą 12 000 zł bez reszty, więc
-    mutacja jest dla nich niewidoczna. Zmierzone: 1 failed, 28 passed."""
+    `kwota = min(kwota, pozostalo)` w `podatki.amortyzacja_stawki.rozklad_liniowy`.
+    Po sprowadzeniu do samego `rata` czerwienieje ten test i tylko on — pozostałe
+    stawki tego pliku (20% i 10%) dzielą 12 000 zł bez reszty, więc mutacja jest dla
+    nich niewidoczna. Pomiar 1 failed, 28 passed dotyczy kodu sprzed przeniesienia
+    arytmetyki do `podatki`; do powtórzenia."""
     conn, _ = spolka
     srodek_id = _przyjmij_skladnik(conn)
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
@@ -576,3 +576,51 @@ def test_plan_podatkowy_jednorazowy_to_jedna_kwota_w_miesiacu_wprowadzenia(spolk
     podatkowe = [(r.miesiac, r.kwota_podatkowa) for r in plan if r.kwota_podatkowa > Decimal("0")]
 
     assert podatkowe == [("2027-01", Decimal("12000"))]
+
+
+def test_zmiana_stawki_po_odpisach_rozklada_tylko_reszte(spolka) -> None:
+    """Zmiana stawki bilansowej po zaksięgowanych odpisach rozkłada tylko resztę.
+
+    12 000 zł, bilansowa 50% (500 zł miesięcznie), dwanście odpisów za 2027 to 6 000 zł.
+    Zmiana na 20% dzieli resztę 6 000 zł ratami po 200 zł: 30 rat od stycznia 2028, suma
+    12 000 zł. Zaksięgowane raty zostają po 500 zł. Przed poprawką plan liczył cały
+    składnik od nowa, a zaksięgowane raty pokazywał po 200 zł.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.10"),
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 50%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.50"),
+    )
+    for numer in range(1, 13):
+        miesiac = f"2027-{numer:02d}"
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy(f"odpis {miesiac}"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=miesiac,
+        )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 20%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.20"),
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    zaksiegowane = [r for r in plan if r.zaksiegowany]
+    nowe = [r for r in plan if not r.zaksiegowany and r.kwota_bilansowa > Decimal("0")]
+
+    assert len(zaksiegowane) == 12
+    assert all(r.kwota_bilansowa == Decimal("500.00") for r in zaksiegowane)
+    assert len(nowe) == 30
+    assert nowe[0].miesiac == "2028-01"
+    assert all(r.kwota_bilansowa == Decimal("200.00") for r in nowe)
+    assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == Decimal("12000.00")
