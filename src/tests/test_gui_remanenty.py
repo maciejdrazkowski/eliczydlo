@@ -84,8 +84,8 @@ def _wstaw_pozycje(
     conn.execute(
         """
         INSERT INTO pozycja_remanentu
-            (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc)
-        VALUES (?, ?, ?, '1.00', 'szt.', '10.00', '10.00')
+            (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, zbior)
+        VALUES (?, ?, ?, '1.00', 'szt.', '10.00', '10.00', 'remanent')
         """,
         (remanent_id, lp, nazwa),
     )

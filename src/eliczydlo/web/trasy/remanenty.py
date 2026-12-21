@@ -31,6 +31,7 @@ from eliczydlo.klienci.formularze_remanentu import (
     SpisRemanentu,
     zbierz_spis,
 )
+from eliczydlo.kpir.model import opis_zbioru
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -62,6 +63,7 @@ _KOLUMNY_POZYCJI = (
     Kolumna("jm", "J.m."),
     Kolumna("cena", "Cena", liczba=True),
     Kolumna("wartosc", "Wartość", liczba=True),
+    Kolumna("zbior", "Zbiór"),
 )
 _KOLUMNY_WYKAZU = (
     Kolumna("lp", "Lp", liczba=True),
@@ -185,6 +187,7 @@ def _widok(
                 "jm": p.jm,
                 "cena": f"{p.cena_jednostkowa_tekst} zł",
                 "wartosc": f"{p.wartosc_tekst} zł",
+                "zbior": p.zbior_tekst,
             }
             for p in polecenia.pobierz_pozycje_remanentu(kon.cfg, kon.conn, int(remanent_id), kontekst=kontekst)
         ]
@@ -345,6 +348,7 @@ def podglad(
                 "jm": p.jm,
                 "cena": kwota(p.cena_jednostkowa),
                 "wartosc": kwota(p.wartosc),
+                "zbior": opis_zbioru(p.zbior),
             }
             for nr, p in enumerate(spis.pozycje, start=1)
         ]

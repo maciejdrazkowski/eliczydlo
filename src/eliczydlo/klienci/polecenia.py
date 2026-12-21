@@ -7071,6 +7071,7 @@ class PozycjaRemanentuWidok:
     jm: str
     cena_jednostkowa_tekst: str
     wartosc_tekst: str
+    zbior_tekst: str
 
 
 @dataclass(frozen=True)
@@ -7189,6 +7190,7 @@ def pobierz_pozycje_remanentu(
             jm=p.jm,
             cena_jednostkowa_tekst=formatuj_kwote(p.cena_jednostkowa),
             wartosc_tekst=formatuj_kwote(p.wartosc),
+            zbior_tekst=kpir_model.opis_zbioru(p.zbior),
         )
         for p in kpir_widok.pozycje_remanentu(conn, remanent_id)
     ]

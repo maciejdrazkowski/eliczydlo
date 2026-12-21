@@ -80,14 +80,15 @@ def _wstaw_pozycje(
     jm: str = "szt.",
     cena: str = "10.00",
     wartosc: str = "10.00",
+    zbior: str = "remanent",
 ) -> None:
     conn.execute(
         """
         INSERT INTO pozycja_remanentu
-            (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+            (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, zbior)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (remanent_id, lp, nazwa, ilosc, jm, cena, wartosc),
+        (remanent_id, lp, nazwa, ilosc, jm, cena, wartosc, zbior),
     )
     conn.commit()
 
@@ -217,6 +218,18 @@ def test_pozycje_remanentu_w_kolejnosci_lp_i_kwoty_jako_decimal(conn):
     assert pozycje[0].cena_jednostkowa == Decimal("12.00")
     assert pozycje[0].wartosc == Decimal("120.00")
     assert pozycje[1].wartosc == Decimal("1200.00")
+
+
+def test_pozycje_remanentu_niosa_zbior_skladnika(conn):
+    """Towar z remanentu i wyposażenie tylko w spisie VAT mają różne zbiory. Panel ma to pokazać, bo suma
+    pozycji nie jest wtedy remanentem. Przykład: towar 1 000 zł (oba) i laptop 4 000 zł (spis_vat)."""
+    id_spisu = _wstaw_remanent(conn, typ="koncowy", data=f"{ROK}-09-30", wartosc="1000.00")
+    _wstaw_pozycje(conn, id_spisu, lp=1, nazwa="Towar", cena="1000.00", wartosc="1000.00", zbior="oba")
+    _wstaw_pozycje(conn, id_spisu, lp=2, nazwa="Laptop", cena="4000.00", wartosc="4000.00", zbior="spis_vat")
+
+    pozycje = widok.pozycje_remanentu(conn, id_spisu)
+
+    assert [(p.nazwa, p.zbior) for p in pozycje] == [("Towar", "oba"), ("Laptop", "spis_vat")]
 
 
 def test_pozycje_remanentu_pustego_spisu_zwraca_pusta_krotke(conn):

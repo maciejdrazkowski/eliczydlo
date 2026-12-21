@@ -181,6 +181,9 @@ class WierszPozycjiRemanentu:
     jm: str
     cena_jednostkowa: Decimal
     wartosc: Decimal
+    #: Zbiór pozycji (`kpir.model.ZBIORY_SPISU`): bez niego lista nie pokazuje, czemu suma pozycji
+    #: jest większa niż remanent (składnik spisu VAT nie wchodzi do remanentu KPiR).
+    zbior: str
 
 
 def remanenty_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszRemanentu, ...]:
@@ -242,7 +245,7 @@ def pozycje_remanentu(
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc
+        SELECT lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, zbior
           FROM pozycja_remanentu
          WHERE remanent_id = ?
          ORDER BY lp
@@ -258,6 +261,7 @@ def pozycje_remanentu(
             jm=w["jm"],
             cena_jednostkowa=Decimal(w["cena_jednostkowa"]),
             wartosc=Decimal(w["wartosc"]),
+            zbior=w["zbior"],
         )
         for w in wiersze
     )

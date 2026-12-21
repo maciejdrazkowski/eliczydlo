@@ -162,6 +162,7 @@ _KOLUMNY_POZYCJI = (
     "J.m.",
     "Cena",
     "Wart.",
+    "Zbiór",
 )
 
 #: Stan 3: kafel bez remanentu pokazuje TEN znak, nigdy „0,00 zł".
@@ -383,6 +384,7 @@ class EkranRemanenty(QWidget):
         naglowek_pozycji.resizeSection(3, 82)  # J.m.
         naglowek_pozycji.resizeSection(4, 82)  # Cena
         naglowek_pozycji.resizeSection(5, 95)  # Wart.
+        naglowek_pozycji.resizeSection(6, 95)  # Zbiór
 
         # zamiast surowego `<b>...</b>` (nie dostaje
         # koloru ani rozmiaru z arkusza, tylko domyślne pogrubienie Qt) —
@@ -588,6 +590,7 @@ class EkranRemanenty(QWidget):
             self._tabela_pozycji.setItem(
                 nr, 5, QTableWidgetItem(f"{pozycja.wartosc_tekst} zł")
             )
+            self._tabela_pozycji.setItem(nr, 6, QTableWidgetItem(pozycja.zbior_tekst))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         # Zapadka `przyjmij` również w `_blad` — błąd zaległego
