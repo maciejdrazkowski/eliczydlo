@@ -28,12 +28,10 @@ CREATE TABLE rejestr_vat_call_off (
     data_wprowadzenia TEXT NOT NULL,              -- 'YYYY-MM-DD': start 12 miesięcy (art. 13i)
     termin_przejecia TEXT NOT NULL,               -- ostatni dzień 12 miesięcy od wprowadzenia
     wartosc TEXT NOT NULL,                        -- Decimal: cena nabycia albo koszt wytworzenia
-    data_przejecia TEXT,                          -- przeniesienie prawa do rozporządzania (art. 13i)
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     entity_id TEXT NOT NULL DEFAULT '',
     CHECK (data_wysylki <= data_wprowadzenia),
-    CHECK (data_wprowadzenia < termin_przejecia),
-    CHECK (data_przejecia IS NULL OR (data_przejecia >= data_wprowadzenia AND data_przejecia <= termin_przejecia))
+    CHECK (data_wprowadzenia < termin_przejecia)
 );
 
 CREATE TRIGGER trg_rejestr_vat_call_off_entity_id
@@ -45,9 +43,31 @@ BEGIN
      WHERE rowid = NEW.rowid;
 END;
 
+-- Zdarzenia wysyłki przed konwersją: przejęcie (art. 13i, częściowe, wartość w `wartosc`) i powrót
+-- towaru (art. 13l ust. 2, zamyka pozostałą wartość). Ustanie warunków (art. 13k) i rozliczenie po
+-- terminie (art. 13l ust. 1) to przemieszczenie WDT z `call_off_id`, nie zdarzenie.
+CREATE TABLE rejestr_vat_call_off_zdarzenie (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    call_off_id INTEGER NOT NULL REFERENCES rejestr_vat_call_off (id),
+    rodzaj TEXT NOT NULL CHECK (rodzaj IN ('przejecie', 'powrot')),
+    data TEXT NOT NULL,                           -- 'YYYY-MM-DD' dzień zdarzenia w terminie 12 miesięcy
+    wartosc TEXT NOT NULL,                        -- Decimal: część wartości wysyłki (powrot: pozostała wartość)
+    utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TRIGGER trg_rejestr_vat_call_off_zdarzenie_entity_id
+AFTER INSERT ON rejestr_vat_call_off_zdarzenie
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE rejestr_vat_call_off_zdarzenie
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
 CREATE TABLE rejestr_vat_przemieszczenie (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    okres TEXT NOT NULL,                          -- 'YYYY-MM', dzień obowiązku (dzień przemieszczenia)
+    okres TEXT NOT NULL,                          -- 'YYYY-MM': wdt/wnt, 15. dzień nast. miesiąca (art. 20); wylaczenie, miesiąc ruchu
     dowod_sprzedazy TEXT NOT NULL UNIQUE,         -- 'WEW/RRRR/NNNN', wspólna numeracja z rejestr_vat_wewnetrzny
     data_przemieszczenia TEXT NOT NULL,           -- 'YYYY-MM-DD'
     rodzaj TEXT NOT NULL CHECK (rodzaj IN ('wdt', 'wnt', 'wylaczenie')),

@@ -8476,14 +8476,18 @@ def _polecenie_rejestr_vat_call_off_przejecie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_rejestr_vat.przejecie_call_off(
-            conn, kontekst=_kontekst(cfg, "rejestr-vat call-off przejecie"), call_off_id=args.id, data=args.data
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off przejecie"),
+            call_off_id=args.id,
+            data=args.data,
+            wartosc=args.wartosc,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
-    print(f"Zapisano przejęcie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1).")
+    print(f"Zapisano przejecie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1).")
     conn.close()
     return 0
 
@@ -8514,6 +8518,67 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
         f"Rozliczono wysyłkę call-off id={args.id}: WDT z art. 13 ust. 3 dnia {dzien} jako {dowod} "
         f"(rejestr_vat_przemieszczenie id={id_przem})."
     )
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off powrot`: towar wrócił do Polski i jest w ewidencji (art. 13l ust. 2)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_rejestr_vat.powrot_call_off(
+            conn, kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"), call_off_id=args.id, data=args.data
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2).")
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off ustanie`: warunki przestały być spełnione przed terminem, WDT dnia zdarzenia (art. 13k)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off ustanie"),
+            call_off_id=args.id,
+            data=args.data,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapisano ustanie warunków wysyłki call-off id={args.id} z dnia {args.data}: WDT z art. 13 ust. 3 jako {dowod}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_lista(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off lista`: wysyłki otwarte z pozostałą wartością i terminą."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    otwarte = polecenia.otwarte_call_off(cfg, conn)
+    if not otwarte:
+        print("Brak otwartych wysyłek call-off.")
+    for w in otwarte:
+        print(
+            f"id={w.id} nabywca={w.nazwa_nabywcy} {w.nr_vat_nabywcy} wartosc={w.wartosc} "
+            f"pozostalo={w.pozostalo} termin={w.termin.isoformat()} konwersja={w.konwersja.isoformat()}"
+        )
     conn.close()
     return 0
 
@@ -17813,10 +17878,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     call_off_dodaj.add_argument("--wartosc", required=True, metavar="KWOTA", help="cena nabycia albo koszt wytworzenia")
     call_off_przejecie = call_off_sub.add_parser(
-        "przejecie", help="nabywca przejął towar z magazynu (WDT z art. 13 ust. 1 wykazuje się fakturą)"
+        "przejecie",
+        help="nabywca przejął towar z magazynu, całość albo część (WDT z art. 13 ust. 1 wykazuje się fakturą)",
     )
     call_off_przejecie.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
     call_off_przejecie.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień przejęcia")
+    call_off_przejecie.add_argument(
+        "--wartosc", default="", metavar="KWOTA", help="część przejęta; pusta to cała pozostała wartość"
+    )
+    call_off_powrot = call_off_sub.add_parser(
+        "powrot", help="towar wrócił do Polski i jest w ewidencji: wysyłka zamknięta bez WDT (art. 13l ust. 2)"
+    )
+    call_off_powrot.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_powrot.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień powrotu do Polski")
+    call_off_ustanie = call_off_sub.add_parser(
+        "ustanie", help="warunki przestały być spełnione przed terminem: WDT dnia zdarzenia (art. 13k)"
+    )
+    call_off_ustanie.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_ustanie.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zdarzenia")
+    call_off_ustanie.add_argument(
+        "--powod",
+        required=True,
+        choices=["zbycie", "dalsza-wysylka", "utrata"],
+        help="zbycie innemu podmiotowi (art. 13k ust. 2), dalsza wysyłka (ust. 3), utrata, kradzież, zniszczenie (ust. 4)",
+    )
     call_off_rozlicz = call_off_sub.add_parser(
         "rozlicz", help="po terminie bez przejęcia: WDT z art. 13 ust. 3 dnia następnego po terminie (art. 13l)"
     )
@@ -17824,6 +17909,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     call_off_rozlicz.add_argument(
         "--na-dzien", default=None, metavar="YYYY-MM-DD", help="dzień rozliczenia; domyślnie dziś"
     )
+    call_off_sub.add_parser("lista", help="wysyłki otwarte: bez zamknięcia, z pozostałą wartością i numerami zdarzeń")
 
     nabycie_wnt_parser = rejestr_vat_sub.add_parser(
         "nabycie-wnt",
@@ -20577,6 +20663,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_rejestr_vat_call_off_przejecie(args)
             if args.call_off_polecenie == "rozlicz":
                 return _polecenie_rejestr_vat_call_off_rozlicz(args)
+            if args.call_off_polecenie == "powrot":
+                return _polecenie_rejestr_vat_call_off_powrot(args)
+            if args.call_off_polecenie == "ustanie":
+                return _polecenie_rejestr_vat_call_off_ustanie(args)
+            if args.call_off_polecenie == "lista":
+                return _polecenie_rejestr_vat_call_off_lista(args)
         if args.rejestr_vat_polecenie == "nabycie-wnt":
             return _polecenie_rejestr_vat_nabycie_wnt(args)
         if args.rejestr_vat_polecenie == "nabycie-import":

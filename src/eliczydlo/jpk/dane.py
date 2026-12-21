@@ -735,11 +735,12 @@ def zbierz(
                 f"--faktura {fid} --odliczenie pelne|pojazd-50|proporcja-art90|brak.",
                 kod="rejestr_vat.import_uslug_bez_odliczenia",
             )
-    for lp, w in enumerate(wiersze_zakup, start=1):
+    # Numer LpZakupu ciągły z wierszami WNT przemieszczenia wyżej, a nie od nowa (JPK_V7M: unikalny LpZakupu).
+    for w in wiersze_zakup:
         kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ZAKUP_K if w[k] is not None}
         zakup.append(
             WierszZakupu(
-                lp=lp,
+                lp=len(zakup) + 1,
                 nr_dostawcy=w["nr_dostawcy"],
                 nazwa_dostawcy=w["nazwa_dostawcy"],
                 dowod_zakupu=w["dowod_zakupu"],

@@ -177,6 +177,7 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -9937,12 +9938,16 @@ def wydruk_kontrolny_vat_ue(wynik: uslugi_vat_ue.WynikInformacji) -> str:
     ]
     if wynik.rodzaj == "VAT-UE":
         for (grupa, kraj, nr, flaga), kwota in wynik.stan:
-            linie.append(f"  {_opis_pozycji_vat_ue(grupa, kraj, nr, flaga)}: {kwota} zł")
+            opis = _opis_pozycji_vat_ue(grupa, kraj, nr, flaga)
+            # Wysyłka call-off (grupa 4) nie ma kwoty w VAT-UE: opis bez "zł", inaczej wygląda na usługę za 1 zł.
+            linie.append(f"  {opis}" if grupa == "CO" else f"  {opis}: {kwota} zł")
     else:
         for (grupa, kraj, nr, flaga), byl, jest in wynik.zmiany:
-            linie.append(
-                f"  {_opis_pozycji_vat_ue(grupa, kraj, nr, flaga)}: BYŁO {byl} zł, JEST {jest} zł"
-            )
+            opis = _opis_pozycji_vat_ue(grupa, kraj, nr, flaga)
+            if grupa == "CO":
+                linie.append(f"  {opis}: BYŁO {byl} szt., JEST {jest} szt.")
+            else:
+                linie.append(f"  {opis}: BYŁO {byl} zł, JEST {jest} zł")
     linie.extend(f"UWAGA: {o}" for o in wynik.ostrzezenia)
     linie.append(
         "Składanie: e-formularz VAT-UE/VAT-UEK w e-Urzędzie Skarbowym albo e-formularzach MF. "
@@ -9958,6 +9963,8 @@ def _opis_pozycji_vat_ue(grupa: str, kraj: str, nr: str, flaga: int) -> str:
         return f"WDT {kraj} {nr} (flaga {flaga})"
     if grupa == "WNT":
         return f"WNT {kraj} {nr}"
+    if grupa == "CO":
+        return f"Wysyłka call-off (grupa 4) {kraj} {nr}"
     return f"USL {kraj} {nr}"
 
 
@@ -10065,10 +10072,47 @@ def zapisz_call_off(
 
 
 def przejecie_call_off(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    data: str,
+    wartosc: str = "",
+) -> None:
+    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`."""
+    uslugi_rejestr_vat.przejecie_call_off(
+        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
+    )
+
+
+def powrot_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str
 ) -> None:
-    """Przejęcie towaru z magazynu call-off: ta sama funkcja co `rejestr-vat call-off przejecie`."""
-    uslugi_rejestr_vat.przejecie_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, data=data)
+    """Towar z magazynu wrócił do Polski: ta sama funkcja co `rejestr-vat call-off powrot` i strona."""
+    uslugi_rejestr_vat.powrot_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, data=data)
+
+
+def ustanie_call_off(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    data: str,
+    powod: str,
+) -> tuple[int, str]:
+    """Warunki call-off ustały przed terminem (art. 13k): ta sama funkcja co `rejestr-vat call-off ustanie`."""
+    return uslugi_rejestr_vat.ustanie_call_off(
+        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod
+    )
+
+
+def otwarte_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[rv_przemieszczenia.WierszCallOff, ...]:
+    """Wysyłki, którym można jeszcze przypisać przejęcie, powrót albo ustanie: lista dla okna i strony."""
+    return rv_przemieszczenia.otwarte(conn)
 
 
 def rozlicz_call_off(

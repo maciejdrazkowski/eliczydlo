@@ -226,16 +226,28 @@ def przygotuj(
     )
 
 
+def nastepny_dowod_wew(conn: sqlite3.Connection, rok: int) -> str:
+    """Następny numer `WEW/RRRR/NNNN` w roku: wspólny dla dokumentu wewnętrznego i przemieszczenia
+    (obie tabele mają osobne UNIQUE, więc tylko ta funkcja pilnuje, żeby numer się nie powtórzył).
+    Liczy od najwyższego numeru, nie od liczby wierszy: wycofany wpis nie zostawia dziury,
+    która przy liczeniu wierszy dałaby numer już zajęty."""
+    wzor = f"WEW/{rok:04d}/%"
+    najwyzszy = 0
+    for tabela in ("rejestr_vat_wewnetrzny", "rejestr_vat_przemieszczenie"):
+        wynik = conn.execute(
+            f"SELECT MAX(CAST(substr(dowod_sprzedazy, 10) AS INTEGER)) FROM {tabela} WHERE dowod_sprzedazy LIKE ?",
+            (wzor,),
+        ).fetchone()[0]
+        najwyzszy = max(najwyzszy, wynik or 0)
+    return f"WEW/{rok:04d}/{najwyzszy + 1:04d}"
+
+
 def zapisz(conn: sqlite3.Connection, dokument: DokumentWewnetrzny) -> tuple[int, str]:
     """Zapisuje dokument i nadaje mu numer `WEW/RRRR/NNNN` w roku zdarzenia.
     Zwraca (id wiersza, numer dokumentu)."""
     rok = dokument.data_zdarzenia.year
     with transakcja(conn):
-        nastepny = conn.execute(
-            "SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy LIKE ?",
-            (f"WEW/{rok:04d}/%",),
-        ).fetchone()[0] + 1
-        dowod = f"WEW/{rok:04d}/{nastepny:04d}"
+        dowod = nastepny_dowod_wew(conn, rok)
         kolumny_k = {k: str(v) for k, v in dokument.kwoty.items()}
         cur = conn.execute(
             """

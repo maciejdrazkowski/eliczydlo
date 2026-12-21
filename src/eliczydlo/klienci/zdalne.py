@@ -298,6 +298,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_przemieszczenie",
     "zapisz_call_off",
     "przejecie_call_off",
+    "powrot_call_off",
+    "ustanie_call_off",
     "rozlicz_call_off",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",

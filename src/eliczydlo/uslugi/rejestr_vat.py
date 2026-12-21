@@ -300,6 +300,7 @@ def _data_przemieszczenia(tekst: str, pole: str) -> date:
         ) from None
 
 
+
 def zapisz_przemieszczenie(
     conn: sqlite3.Connection,
     *,
@@ -387,12 +388,35 @@ def zapisz_call_off(
             return rv_przemieszczenia.zapisz_call_off(conn, wysylka)
 
 
-def przejecie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str) -> None:
-    """Nabywca przejął towar z magazynu call-off (art. 13i): wpis zamyka zaległość konwersji."""
+def przejecie_call_off(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, wartosc: str = ""
+) -> None:
+    """Nabywca przejął towar z magazynu call-off (art. 13i), całość albo część: pusta wartość to pozostała
+    cała. Przejęcie zmniejsza pozostałą wartość wysyłki; gdy przejęto wszystko, wysyłka jest zamknięta."""
     dzien = _data_przemieszczenia(data, "Data przejęcia")
+    kwota = None if not (wartosc or "").strip() else parsuj_kwote(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien)
+            rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
+
+
+def powrot_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str) -> None:
+    """Towar z magazynu call-off wrócił do Polski i jest w ewidencji (art. 13l ust. 2): wysyłka zamknięta bez WDT."""
+    dzien = _data_przemieszczenia(data, "Data powrotu")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.powrot(conn, call_off_id=call_off_id, data=dzien)
+
+
+def ustanie_call_off(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, powod: str
+) -> tuple[int, str]:
+    """Warunki call-off przestały być spełnione przed terminem (art. 13k): WDT dnia zdarzenia za pozostałą
+    wartość. Zwraca (id przemieszczenia, numer WEW)."""
+    dzien = _data_przemieszczenia(data, "Data zdarzenia")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            return rv_przemieszczenia.ustanie_warunkow(conn, call_off_id=call_off_id, data=dzien, powod=powod)
 
 
 def rozlicz_call_off(
