@@ -1301,10 +1301,22 @@ def _dane_platnika(
 
 
 def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
-    """IX.02 DRA za `okres` z tych samych danych, co plik KEDU. Odmowa, gdy list nie da
-    się zestawić (`NieprawidloweDaneError`): zaległość wtedy nie jest policzona, a nie
-    zero."""
-    return kedu_platnika.kwota_do_zaplaty(_dane_platnika(cfg, conn, okres, dzis))
+    """Kwota DRA płatnika do wpłaty za `okres`: IX.02 z tych samych danych co plik KEDU, bez składki
+    zdrowotnej właściciela JDG. Ta składka ma własną pozycję w płatnościach i własną wpłatę, więc
+    w sumie należności stoi raz. Plik KEDU niesie pełne IX.02 (`dra_rca_kedu_platnika`). Odmowa, gdy
+    list nie da się zestawić (`NieprawidloweDaneError`): zaległość wtedy nie jest policzona, a nie zero."""
+    dane = _dane_platnika(cfg, conn, okres, dzis)
+    return kedu_platnika.kwota_do_zaplaty(dane) - _zdrowotna_wlasciciela_w_dra(dane)
+
+
+def _zdrowotna_wlasciciela_w_dra(dane: kedu_platnika.DaneDraRca) -> Decimal:
+    """Miesięczna składka zdrowotna właściciela JDG w DRA płatnika (VI.02 bez dopłaty rocznej). Dopłata
+    roczna z kwietnia zostaje w DRA, bo ZUS ją wpisuje do IX.02. Bez płatnika osoby fizycznej zero."""
+    if dane.platnik_osoba is None:
+        return _ZERO
+    return sum(
+        (o.zdrowotna for o in dane.osoby if o.pesel == dane.platnik_osoba.pesel), _ZERO
+    )
 
 
 def dra_rca_kedu_platnika(
