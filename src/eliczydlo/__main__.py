@@ -8571,7 +8571,7 @@ def _polecenie_rejestr_vat_call_off_lista(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    otwarte = polecenia.otwarte_call_off(cfg, conn)
+    otwarte = polecenia.otwarte_call_off(cfg, conn, kontekst=_kontekst(cfg, "rejestr-vat call-off lista"))
     if not otwarte:
         print("Brak otwartych wysyłek call-off.")
     for w in otwarte:

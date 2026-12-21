@@ -532,6 +532,27 @@ def test_cli_call_off_dodaj_i_wdt_po_terminie(repo):
         conn.close()
 
 
+def test_cli_call_off_lista_pokazuje_otwarta_wysylke_i_pusta_po_rozliczeniu(repo, capsys):
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+    capsys.readouterr()
+
+    # Lista czyta wysyłki otwarte: wysyłka z 10.01.2027 ma termin 12 miesięcy (10.01.2028), WDT dnia następnego.
+    assert main(argumenty + ["lista"]) == 0
+    wydruk = capsys.readouterr().out
+    assert wydruk == (
+        "id=1 nabywca=Muster GmbH DE987654321 wartosc=15000.00 pozostalo=15000.00 "
+        "termin=2028-01-10 konwersja=2028-01-11\n"
+    )
+
+    assert main(argumenty + ["rozlicz", "--id", "1", "--na-dzien", "2028-01-11"]) == 0
+    capsys.readouterr()
+    assert main(argumenty + ["lista"]) == 0
+    assert capsys.readouterr().out == "Brak otwartych wysyłek call-off.\n"
+
+
 def test_cli_przemieszczenie_wdt_zapisuje_wiersz(repo):
     assert main(
         [

@@ -113,6 +113,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_call_off": Wpis("faktury_zakup", "2"),
     "przejecie_call_off": Wpis("faktury_zakup", "2"),
     "rozlicz_call_off": Wpis("faktury_zakup", "2"),
+    "powrot_call_off": Wpis("faktury_zakup", "2"),
+    "ustanie_call_off": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Zapłata spoza wyciągu za fakturę sprzedaży na metodzie kasowej: okno, strona i CLI wołają tę samą funkcję.
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),

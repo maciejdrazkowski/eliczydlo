@@ -640,6 +640,86 @@ def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(klient, csrf_sesji, 
     )
 
 
+def _zapisz_call_off_na_stronie(klient, csrf_sesji, token: str):
+    return klient.post(
+        "/faktury-zakup/call-off",
+        data={
+            **_podstawa(csrf_sesji, token),
+            "nazwa_nabywcy": "Muster GmbH",
+            "nr_vat_nabywcy": "DE987654321",
+            "nr_vat_wlasny": "DE123456789",
+            "data_wysylki": "2027-01-10",
+            "data_wprowadzenia": "2027-01-10",
+            "wartosc": "15000,00",
+        },
+    )
+
+
+@pokrywa_mutacje("powrot_call_off")
+@JDG
+def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot").status_code == 200
+
+    # Powrót po terminie (11.01.2028 > 10.01.2028) to odmowa, a zdarzenie nie zostaje zapisane.
+    po_terminie = klient.post(
+        "/faktury-zakup/call-off/powrot",
+        data={**_podstawa(csrf_sesji, "token-call-off-powrot-po"), "call_off_id": "1", "data": "2028-01-11"},
+    )
+    assert po_terminie.status_code == 400, po_terminie.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off_zdarzenie") == 0
+
+    # Numer wysyłki z literą jest odmową przed operacją, nie błędem programu.
+    zly_numer = klient.post(
+        "/faktury-zakup/call-off/powrot",
+        data={**_podstawa(csrf_sesji, "token-call-off-powrot-numer"), "call_off_id": "1.", "data": "2027-08-15"},
+    )
+    assert zly_numer.status_code == 400 and "liczbę" in zly_numer.text, zly_numer.text
+
+    powrot = klient.post(
+        "/faktury-zakup/call-off/powrot",
+        data={**_podstawa(csrf_sesji, "token-call-off-powrot-0123"), "call_off_id": "1", "data": "2027-08-15"},
+    )
+    assert powrot.status_code == 200, powrot.text
+    assert wiersz(ustawienia, "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie") == ("powrot", "2027-08-15")
+    # Powrót towaru to ewidencja, nie WDT: nic nie trafia do rejestru przemieszczeń.
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+
+@pokrywa_mutacje("ustanie_call_off")
+@JDG
+def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie").status_code == 200
+
+    nieznany = klient.post(
+        "/faktury-zakup/call-off/ustanie",
+        data={
+            **_podstawa(csrf_sesji, "token-call-off-ustanie-zle"),
+            "call_off_id": "1", "data": "2027-09-01", "powod": "inny",
+        },
+    )
+    assert nieznany.status_code == 400, nieznany.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+    ustanie = klient.post(
+        "/faktury-zakup/call-off/ustanie",
+        data={
+            **_podstawa(csrf_sesji, "token-call-off-ustanie-0123"),
+            "call_off_id": "1", "data": "2027-09-01", "powod": "utrata",
+        },
+    )
+    assert ustanie.status_code == 200, ustanie.text
+    assert "WEW/2027/0001" in ustanie.text
+    assert wiersz(ustawienia, "SELECT rodzaj, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie") == (
+        "wdt",
+        "2027-09-01",
+        "15000.00",
+    )
+
+
 # --- dekretacja (księgi handlowe) ---------------------------------------
 
 

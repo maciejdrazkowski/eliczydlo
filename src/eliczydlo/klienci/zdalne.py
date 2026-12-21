@@ -101,6 +101,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "zdania_proporcji_vat",
         "pobierz_informacje_vat_ue",
         "wydruk_kontrolny_vat_ue",
+        # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
+        "otwarte_call_off",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
         "stan_oss",
         "wydruk_viu_do",
