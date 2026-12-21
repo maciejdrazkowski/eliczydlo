@@ -17,6 +17,7 @@ handlowe (KPiR: 404).
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
@@ -268,7 +269,7 @@ def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> R
 
     def wykonaj(kon: KontekstEkranu) -> Path:
         dzien = polecenia.dzien_dokumentacji_polityki(kon.conn)
-        if dzien is None:
+        if not dzien:
             raise KsiegiError(
                 "Brak okresu obrotowego, więc nie ma dnia, na który opisać politykę.",
                 kod="ksiegi.okres_brak",
@@ -277,7 +278,7 @@ def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> R
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst("strona: dokumentacja polityki"),
-            na_dzien=dzien,
+            na_dzien=date.fromisoformat(dzien),
         )
 
     return plik_po_operacji(

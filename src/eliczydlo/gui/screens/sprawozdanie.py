@@ -415,9 +415,9 @@ class EkranSprawozdanie(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_DZIEN_DOKUMENTACJI:
-            assert wynik is None or isinstance(wynik, date)
-            self._dzien_dokumentacji = wynik
-            self._ustaw_dokumentacje(wynik is not None)
+            assert isinstance(wynik, str)
+            self._dzien_dokumentacji = date.fromisoformat(wynik) if wynik else None
+            self._ustaw_dokumentacje(self._dzien_dokumentacji is not None)
             return
         if id_polecenia == _POL_SPRAWOZDANIE:
             self._przycisk_odswiez.setEnabled(True)
