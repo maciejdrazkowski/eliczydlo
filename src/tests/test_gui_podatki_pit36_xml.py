@@ -57,7 +57,10 @@ def test_dialog_ulgi_oddaje_pola_rodzaju_pod_nazwami_adaptera_bez_wartosci_domys
     assert dialog.wartosci() == {}
 
     for rodzaj, oczekiwane in (
-        ("dziecko", {"imie", "nazwisko", "data_urodzenia", "pesel", "miesiace", "odlicza"}),
+        (
+            "dziecko",
+            {"imie", "nazwisko", "data_urodzenia", "pesel", "miesiace", "odlicza", "samotnie_wychowuje", "ma_orzeczenie"},
+        ),
         ("ikze", {"data_wplaty", "kwota"}),
         ("darowizna", {"rodzaj_darowizny", "nazwa", "identyfikator", "kraj", "kwota"}),
         ("internet", {"wydatki", "rok_pierwszego"}),

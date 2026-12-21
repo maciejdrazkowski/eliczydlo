@@ -257,6 +257,8 @@ def _dziecko(
     data_urodzenia: date = date(2015, 5, 1),
     miesiace: int = 12,
     odlicza: str = pit36_ulgi.ODLICZA_PODATNIK,
+    samotnie_wychowuje: bool | None = None,
+    ma_orzeczenie: bool | None = None,
 ) -> pit36_ulgi.Dziecko:
     return pit36_ulgi.Dziecko(
         id=id,
@@ -266,6 +268,8 @@ def _dziecko(
         pesel=None,
         miesiace=miesiace,
         odlicza=odlicza,
+        samotnie_wychowuje=samotnie_wychowuje,
+        ma_orzeczenie=ma_orzeczenie,
     )
 
 
@@ -305,13 +309,34 @@ def test_jedno_dziecko_caly_rok_daje_1112_04_i_odlicza_sie_od_podatku(conn: sqli
 
 
 def test_ulga_na_dzieci_powyzej_progu_56000_nie_jest_wpisywana(conn: sqlite3.Connection):
-    # Dochód 60 000 zł przekracza 56 000 zł przy braku małżonka: ulgi nie ma, więc nie ma PIT/O.
+    # Dochód 60 000 zł przekracza 56 000 zł przy braku małżonka, a podatnik nie wychowuje dziecka
+    # samotnie: ulgi nie ma, więc nie ma PIT/O.
     _rok_z_przychodem(conn, "60000.00")
 
-    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(),)))
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(samotnie_wychowuje=False),)))
 
     assert not etree.fromstring(xml).findall(f".//{NS_PIT_O}Zalacznik_PIT_O")
     assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_302")
+
+
+def test_jedno_dziecko_powyzej_56000_bez_wpisu_samotnosci_odmawia(conn: sqlite3.Connection):
+    # Bez wpisu, czy podatnik samotnie wychowuje dziecko, program nie wie, czy próg to 56 000 czy 112 000 zł.
+    _rok_z_przychodem(conn, "60000.00")
+
+    with pytest.raises(PodatkiError, match="usun --rok") as blad:
+        _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(),)))
+    assert blad.value.kod == "podatki.ulga_dziecko_brak_samotnosci"
+
+
+def test_samotnie_wychowujacy_dostaje_ulge_do_112000(conn: sqlite3.Connection):
+    # Dochód 60 000 zł bez małżonka, ale podatnik samotnie wychowuje dziecko (art. 27f ust. 2 pkt 1 lit. b
+    # w zw. z art. 6 ust. 4c): próg 112 000 zł, więc ulga 1 112,04 zł. Podatek 60 000 × 12 % − 3 600 = 3 600 zł.
+    _rok_z_przychodem(conn, "60000.00")
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(samotnie_wychowuje=True),)))
+
+    assert _pozycja(xml, "P_302") == "1112.04"
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
 
 
 def test_wspolne_rozliczenie_dziecko_u_malzonka_daje_ulge_w_poz_303(conn: sqlite3.Connection):
@@ -411,7 +436,7 @@ def test_ulga_dzieci_kolejnosc_stawek_i_suma_dla_czterech_dzieci():
 def test_ulga_dzieci_powyzej_progu_malzenskiego_wylacza_cala_ulge():
     # Łącznie 112 000,01 zł ponad progiem 112 000 zł: nie ma ulgi nawet dla jednego dziecka.
     ulga = pit36_ulgi.ulga_na_dzieci(
-        (_dziecko(),),
+        (_dziecko(ma_orzeczenie=False),),
         rok=ROK,
         malzonek_wpisany=True,
         dochod_podatnika=Decimal("100000.01"),
@@ -420,6 +445,79 @@ def test_ulga_dzieci_powyzej_progu_malzenskiego_wylacza_cala_ulge():
 
     assert ulga.przysluguje_podatnik == Decimal("0")
     assert ulga.dzieci == ()
+
+
+def test_jedno_dziecko_powyzej_progu_bez_orzeczenia_odmawia():
+    # Dochód 112 000,01 zł łącznie: bez wpisu orzeczenia (art. 27f ust. 2e) nie wiadomo, czy próg w ogóle jest.
+    with pytest.raises(PodatkiError, match="--ma-orzeczenie") as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(),),
+            rok=ROK,
+            malzonek_wpisany=True,
+            dochod_podatnika=Decimal("100000.01"),
+            dochod_malzonka=Decimal("12000"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_brak_orzeczenia"
+
+
+def test_dziecko_z_orzeczeniem_nie_ma_progu_dochodu():
+    # Art. 27f ust. 2e: przy orzeczeniu z art. 26 ust. 7d limit nie dotyczy podatnika ani małżonka.
+    # 150 000 zł łącznie, jedno dziecko po 12 miesięcy: 1 112,04 zł.
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(ma_orzeczenie=True),),
+        rok=ROK,
+        malzonek_wpisany=True,
+        dochod_podatnika=Decimal("100000"),
+        dochod_malzonka=Decimal("50000"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("1112.04")
+
+
+def test_dwoje_dzieci_bez_progu_dochodu_150000_daje_2224_08():
+    # Dwoje dzieci po 12 miesięcy, 92,67 zł × 12 × 2 = 2 224,08 zł. Art. 27f ust. 2 pkt 2 nie ma progu,
+    # więc 150 000 zł bez małżonka nie wyłącza ulgi (dziś byłoby 0).
+    dzieci = (_dziecko(id=1, data_urodzenia=date(2015, 5, 1)), _dziecko(id=2, data_urodzenia=date(2017, 5, 1)))
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        dzieci,
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("150000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("2224.08")
+
+
+def test_dwoje_dzieci_we_wspolnym_rozliczeniu_200000_daje_2224_08_w_poz_302(conn: sqlite3.Connection):
+    # Łącznie 200 000 zł (150 000 + 50 000): dwoje dzieci bez progu, 2 224,08 zł. Podatek wspólny
+    # 2 × (0,12 × 100 000 − 3 600) = 16 800 zł, więc ulga mieści się w podatku.
+    _rok_z_przychodem(conn, "150000.00")
+    dzieci = (
+        _dziecko(id=1, data_urodzenia=date(2015, 5, 1)),
+        _dziecko(id=2, data_urodzenia=date(2017, 5, 1)),
+    )
+
+    xml = _xml_z_ulgami(conn, _malzonek(przychod="50000.00"), _ulgi(dzieci=dzieci))
+
+    assert _pozycja(xml, "P_302") == "2224.08"
+    assert _pit_o_pozycja(xml, "P_50") == "2224.08"
+
+
+def test_troje_dzieci_bez_progu_daje_4224_12():
+    # 92,67 × 12 × 2 + 166,67 × 12 = 2 224,08 + 2 000,04 = 4 224,12 zł (art. 27f ust. 2 pkt 3 lit. a i b).
+    dzieci = tuple(
+        _dziecko(id=i, data_urodzenia=date(2015 + i, 5, 1)) for i in range(3)
+    )
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        dzieci,
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("150000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("4224.12")
 
 
 def test_internet_tylko_w_roku_pierwszym_i_kolejnym_do_760_zl():

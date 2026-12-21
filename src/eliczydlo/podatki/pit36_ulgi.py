@@ -11,7 +11,10 @@ Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
 * wpłaty na IKZE: suma powyżej limitu z rejestru reguł to odmowa (art. 13a ust. 1a
   ustawy o IKE i IKZE);
 * ulga na dzieci: liczba miesięcy nie może przekraczać miesięcy, w których dziecko było
-  małoletnie (art. 27f ust. 1 i 2), a dochody liczy się po składkach (ust. 2a).
+  małoletnie (art. 27f ust. 1 i 2), a dochody liczy się po składkach (ust. 2a). Próg dochodu
+  dotyczy tylko jednego dziecka (ust. 2 pkt 1); przy dwojgu i więcej progu nie ma (pkt 2 i 3).
+  Samotne wychowywanie i orzeczenie przy dziecku są potrzebne tylko wtedy, gdy od nich zależy
+  próg; ich brak przy takim dochodzie to odmowa, a nie wartość domyślna.
 
 Dochód małżonka do progu to przychód minus koszty z PIT-11 wpisane w `podatki pit36-dane`.
 Składek małżonka program nie zna, więc przy progu jego dochód jest tylko tym, co wpisano.
@@ -55,6 +58,10 @@ class Dziecko:
     pesel: str | None
     miesiace: int
     odlicza: str
+    #: Podatnik samotnie wychowuje dziecko (art. 6 ust. 4c i 4g); `None` = nie wpisano.
+    samotnie_wychowuje: bool | None = None
+    #: Dziecko ma orzeczenie z art. 26 ust. 7d (art. 27f ust. 2e); `None` = nie wpisano.
+    ma_orzeczenie: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -125,9 +132,12 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> UlgiZeznania:
             pesel=w[4],
             miesiace=w[5],
             odlicza=w[6],
+            samotnie_wychowuje=None if w[7] is None else bool(w[7]),
+            ma_orzeczenie=None if w[8] is None else bool(w[8]),
         )
         for w in conn.execute(
-            "SELECT id, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza "
+            "SELECT id, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza, "
+            "samotnie_wychowuje, ma_orzeczenie "
             "FROM zeznanie_pit36_dziecko WHERE rok = ? ORDER BY data_urodzenia, id",
             (rok,),
         )
@@ -193,6 +203,19 @@ def _sprawdz_date(tekst: str, nazwa: str) -> date:
         ) from None
 
 
+def flaga_z_tekstu(tekst: str | None, nazwa: str) -> bool | None:
+    """`tak` albo `nie` z formularza lub wiersza poleceń. Pusty tekst to brak danej (`None`),
+    a nie „nie”: program nie zgaduje, czy dziecko ma orzeczenie albo czy wychowuje je samotnie."""
+    if tekst is None or tekst.strip() == "":
+        return None
+    wartosc = tekst.strip().lower()
+    if wartosc == "tak":
+        return True
+    if wartosc == "nie":
+        return False
+    raise PodatkiError(f"{nazwa}: wpisz tak albo nie.", kod="podatki.pit36_ulgi_dane")
+
+
 def dodaj_dziecko(
     conn: sqlite3.Connection,
     rok: int,
@@ -203,6 +226,8 @@ def dodaj_dziecko(
     pesel: str | None,
     miesiace: int,
     odlicza: str,
+    samotnie_wychowuje: bool | None = None,
+    ma_orzeczenie: bool | None = None,
 ) -> None:
     if odlicza not in (ODLICZA_PODATNIK, ODLICZA_MALZONEK):
         raise PodatkiError(
@@ -216,8 +241,8 @@ def dodaj_dziecko(
     if pesel is not None and (len(pesel) != 11 or not pesel.isdigit()):
         raise PodatkiError("PESEL dziecka: 11 cyfr.", kod="podatki.pit36_ulgi_dane")
     conn.execute(
-        "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza, "
+        "samotnie_wychowuje, ma_orzeczenie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             rok,
             _sprawdz_tekst(imie, "imię dziecka"),
@@ -226,6 +251,8 @@ def dodaj_dziecko(
             pesel,
             miesiace,
             odlicza,
+            None if samotnie_wychowuje is None else int(samotnie_wychowuje),
+            None if ma_orzeczenie is None else int(ma_orzeczenie),
         ),
     )
 
@@ -338,6 +365,48 @@ def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
     return sum(1 for m in range(1, 13) if date(rok, m, 1) < dzien_18)
 
 
+def _prog_dochodu_jednego_dziecka(
+    dziecko: Dziecko, *, rok: int, malzonek_wpisany: bool, dochod_rodzicow: Decimal
+) -> Decimal | None:
+    """Próg dochodu ulgi na jedno dziecko (art. 27f ust. 2 pkt 1), `None` gdy progu nie ma.
+
+    Lit. a: 112 000 zł łącznie dla małżonków pozostających w związku przez cały rok. Lit. b: 56 000 zł
+    dla podatnika bez małżonka, a 112 000 zł dla samotnie wychowującego (art. 6 ust. 4c i 4g).
+    Ust. 2e: przy dziecku z orzeczeniem z art. 26 ust. 7d progu nie ma. Program nie zgaduje: samotne
+    wychowywanie wpływa na próg tylko przy dochodzie powyżej 56 000 zł, a orzeczenie tylko
+    przy dochodzie powyżej progu, więc brak tych danych w takim przypadku to odmowa.
+    """
+    prog_malzenski = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_PROG_MALZENSKI, date(rok, 12, 1))
+    # Klucz PIT_ULGA_DZIECKO_PROG_SAMOTNY to próg z lit. b (bez małżonka), nie dla samotnie wychowującego.
+    prog_bez_malzonka = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_PROG_SAMOTNY, date(rok, 12, 1))
+    if dziecko.ma_orzeczenie is True:
+        return None
+    if malzonek_wpisany:
+        prog = prog_malzenski
+    elif dochod_rodzicow <= prog_bez_malzonka:
+        prog = prog_bez_malzonka
+    elif dziecko.samotnie_wychowuje is None:
+        raise PodatkiError(
+            f"Dochód podatnika bez małżonka przekracza {prog_bez_malzonka} zł. Ulga na dziecko zależy od "
+            "tego, czy podatnik samotnie wychowuje dziecko (art. 27f ust. 2 pkt 1 lit. b w związku z art. 6 "
+            "ust. 4c ustawy o PIT). Program nie zgaduje: usuń wpis dziecka "
+            f"(`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko --id {dziecko.id}`) i dodaj go ponownie "
+            "z `--samotnie-wychowuje tak` albo `nie`.",
+            kod="podatki.ulga_dziecko_brak_samotnosci",
+        )
+    else:
+        prog = prog_malzenski if dziecko.samotnie_wychowuje else prog_bez_malzonka
+    if dochod_rodzicow > prog and dziecko.ma_orzeczenie is None:
+        raise PodatkiError(
+            f"Dochód {dochod_rodzicow} zł przekracza próg {prog} zł. Ulga na dziecko z orzeczeniem "
+            "(art. 27f ust. 2e w związku z art. 26 ust. 7d ustawy o PIT) nie ma progu. Program nie zgaduje: "
+            f"usuń wpis dziecka (`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko --id {dziecko.id}`) "
+            "i dodaj go ponownie z `--ma-orzeczenie tak` albo `nie`.",
+            kod="podatki.ulga_dziecko_brak_orzeczenia",
+        )
+    return prog
+
+
 def ulga_na_dzieci(
     dzieci: Sequence[Dziecko],
     *,
@@ -349,9 +418,9 @@ def ulga_na_dzieci(
     """Ulga na dzieci za `rok` (art. 27f ustawy o PIT).
 
     Kwota miesięczna zależy od kolejności dziecka w rodzinie (od najstarszego): pierwsze
-    i drugie 92,67 zł, trzecie 166,67 zł, czwarte i kolejne 225 zł. Próg dochodu: 112 000 zł
-    łącznie dla małżonków, 56 000 zł dla podatnika bez małżonka w zeznaniu; przekroczenie
-    progu wyłącza ulgę w całości. Ulgę odlicza ten rodzic, który jest wpisany jako
+    i drugie 92,67 zł, trzecie 166,67 zł, czwarte i kolejne 225 zł. Próg dochodu dotyczy tylko
+    jednego dziecka (ust. 2 pkt 1): przekroczenie progu wyłącza ulgę w całości. Przy dwóch i więcej
+    dzieciach ulga jest bez progu (ust. 2 pkt 2 i 3). Ulgę odlicza ten rodzic, który jest wpisany jako
     `odlicza` (program nie dzieli kwoty między rodziców).
     """
     uprawnione = sorted((d for d in dzieci if d.miesiace > 0), key=lambda d: (d.data_urodzenia, d.id))
@@ -366,15 +435,17 @@ def ulga_na_dzieci(
             )
 
     if malzonek_wpisany:
-        prog = rejestr_regul.wartosc(
-            rejestr_regul.PIT_ULGA_DZIECKO_PROG_MALZENSKI, date(rok, 12, 1)
-        )
         dochod_rodzicow = dochod_podatnika + dochod_malzonka
     else:
-        prog = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_PROG_SAMOTNY, date(rok, 12, 1))
         dochod_rodzicow = dochod_podatnika
-    if dochod_rodzicow > prog or not uprawnione:
+    if not uprawnione:
         return UlgaNaDzieci(dzieci=(), przysluguje_podatnik=_ZERO, przysluguje_malzonek=_ZERO)
+    if len(uprawnione) == 1:
+        prog = _prog_dochodu_jednego_dziecka(
+            uprawnione[0], rok=rok, malzonek_wpisany=malzonek_wpisany, dochod_rodzicow=dochod_rodzicow
+        )
+        if prog is not None and dochod_rodzicow > prog:
+            return UlgaNaDzieci(dzieci=(), przysluguje_podatnik=_ZERO, przysluguje_malzonek=_ZERO)
 
     stawka_1_2 = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_1_2, date(rok, 12, 1))
     stawka_3 = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_3, date(rok, 12, 1))

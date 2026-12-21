@@ -7279,6 +7279,7 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
     program nie zna z księgi (migracja 0218): dzieci do ulgi na dzieci, wpłaty na IKZE,
     darowizny i wydatki na internet. Ta sama funkcja co w oknie i na stronie."""
     from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.podatki import pit36_ulgi
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -7308,6 +7309,8 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
                 "pesel": args.pesel,
                 "miesiace": args.miesiace,
                 "odlicza": args.odlicza,
+                "samotnie_wychowuje": pit36_ulgi.flaga_z_tekstu(args.samotnie_wychowuje, "samotne wychowywanie dziecka"),
+                "ma_orzeczenie": pit36_ulgi.flaga_z_tekstu(args.ma_orzeczenie, "orzeczenie dziecka"),
             }
         elif args.rodzaj == "ikze":
             dane = {"data_wplaty": args.data, "kwota": parsuj_kwote(args.kwota)}
@@ -15974,6 +15977,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--pesel", default=None, help="gdy dziecko ma PESEL")
     pit36_ulgi_parser.add_argument("--miesiace", type=int, default=None, help="miesiące ulgi w roku, 1-12")
     pit36_ulgi_parser.add_argument("--odlicza", choices=["podatnik", "malzonek"], default="podatnik")
+    pit36_ulgi_parser.add_argument(
+        "--samotnie-wychowuje", choices=["tak", "nie"], default=None,
+        help="dziecko: podatnik samotnie wychowuje dziecko (art. 6 ust. 4c); bez wpisu program nie zgaduje",
+    )
+    pit36_ulgi_parser.add_argument(
+        "--ma-orzeczenie", choices=["tak", "nie"], default=None,
+        help="dziecko: orzeczenie z art. 26 ust. 7d (art. 27f ust. 2e); bez wpisu program nie zgaduje",
+    )
     pit36_ulgi_parser.add_argument("--data", default=None, help="wpłaty na IKZE, RRRR-MM-DD")
     pit36_ulgi_parser.add_argument("--kwota", default=None, help="kwota w zł z groszami")
     pit36_ulgi_parser.add_argument("--rodzaj-darowizny", choices=["pozytku", "kultu", "krwiodawstwa", "ksztalcenia", "odbudowy", "odrebna"], default=None)

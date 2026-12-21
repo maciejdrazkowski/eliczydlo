@@ -206,6 +206,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
 
+- Ulga na dzieci (art. 27f ust. 2 ustawy o PIT): próg dochodu 112 000 zł (małżonkowie) albo 56 000 zł (bez małżonka) stosuje się tylko przy jednym dziecku. Przy dwóch i więcej dzieciach ulga nie ma progu, więc dochody powyżej progu jej już nie wyłączają. Przy jednym dziecku program pyta o samotne wychowywanie (art. 6 ust. 4c, opcja `--samotnie-wychowuje`) i o orzeczenie (art. 26 ust. 7d, opcja `--ma-orzeczenie`) tylko wtedy, gdy od nich zależy próg, i bez tych danych odmawia zeznania z komunikatem, co wpisać.
+
 ### Zmieniono
 
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.
