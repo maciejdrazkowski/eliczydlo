@@ -3989,6 +3989,54 @@ def _pozycje_oss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzyn
     return tuple(pozycje)
 
 
+def _pozycje_ioss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """VIOSS-DO za zakończone miesiące od zgłoszenia IOSS, których złożenia nie odnotowano. Deklaracja
+    zerowa też się składa (art. 138g ust. 1), więc brak sprzedaży nie zdejmuje pozycji. Bez zgłoszenia
+    nie ma obowiązku deklaracji IOSS."""
+    zgloszenie = oss_sprzedaz.zgloszenie_ioss(conn)
+    if zgloszenie is None:
+        return ()
+    pozycje: list[PozycjaSkrzynki] = []
+    for rok, miesiac in _zakonczone_miesiace_od(zgloszenie.data_zgloszenia, dzisiaj):
+        okres = f"{rok:04d}-{miesiac:02d}"
+        if uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres=okres):
+            continue
+        termin = terminarz_model.termin_ioss(rok, miesiac).data
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"ioss:{okres}",
+                kategoria="Do zatwierdzenia",
+                waga="Wysoki",
+                tytul=f"IOSS za {miesiac:02d}.{rok} nie złożony",
+                zdanie=(
+                    f"Deklaracja IOSS za {miesiac:02d}.{rok} nie jest odnotowana jako złożona "
+                    "(art. 138g ust. 2 ustawy o VAT)."
+                ),
+                termin=termin,
+                termin_tekst=_termin_tekst(termin, dzisiaj),
+                zrodlo="OSS",
+                cel_nawigacji="VAT i JPK",
+                naprawa=(
+                    f"python -m eliczydlo oss ioss-deklaracja --rok {rok} --miesiac {miesiac}; "
+                    f"po złożeniu: python -m eliczydlo oss ioss-zloz --rok {rok} --miesiac {miesiac} "
+                    "--zlozono RRRR-MM-DD"
+                ),
+            )
+        )
+    return tuple(pozycje)
+
+
+def _zakonczone_miesiace_od(od: date, dzisiaj: date) -> list[tuple[int, int]]:
+    """Miesiące, które się skończyły przed `dzisiaj`, a ich koniec nie jest przed `od`."""
+    wynik: list[tuple[int, int]] = []
+    for rok in range(od.year, dzisiaj.year + 1):
+        for miesiac in range(1, 13):
+            koniec = oss_model.koniec_miesiaca(rok, miesiac)
+            if od <= koniec < dzisiaj:
+                wynik.append((rok, miesiac))
+    return wynik
+
+
 def _zakonczone_kwartaly_od(od: date, dzisiaj: date) -> list[tuple[int, int]]:
     """Kwartały, które się skończyły przed `dzisiaj` i których koniec nie jest przed `od`."""
     wynik: list[tuple[int, int]] = []
@@ -4698,6 +4746,7 @@ def skrzynka_pracy(
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
+        ("IOSS", lambda: _pozycje_ioss(conn, dzisiaj)),
         ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),

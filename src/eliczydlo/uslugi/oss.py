@@ -17,11 +17,12 @@ from eliczydlo.bledy import NieprawidloweDaneError, OssError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.oss import sprzedaz
-from eliczydlo.oss.model import zaokr
+from eliczydlo.oss.model import czy_numer_im, zaokr
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
 RODZAJ_ZLOZENIA = "VIU-DO"
+RODZAJ_ZLOZENIA_IOSS = "VIOSS-DO"
 
 
 def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracji: date) -> None:
@@ -118,4 +119,120 @@ def wydruk_deklaracji(dekl: sprzedaz.Deklaracja, nip: str, termin: date) -> str:
         )
     linie.append(f"Kwota podatku należnego ogółem: {zaokr(dekl.vat_ogolem)} EUR.")
     linie.append("Program niczego nie wysyła. Składa podatnik w e-Urzędzie Skarbowym.")
+    return "\n".join(linie)
+
+
+def zarejestruj_ioss(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer_im: str,
+    data_zgloszenia: date,
+    posrednik_numer_im: str | None,
+) -> None:
+    """Zgłoszenie IOSS (art. 138e ustawy o VAT): numer IM i dzień zgłoszenia, pośrednik opcjonalnie.
+    Jedno zgłoszenie na podmiot: drugie to odmowa, zmiana numeru nie wchodzi w tej wersji."""
+    numer = numer_im.strip().upper()
+    if not czy_numer_im(numer):
+        raise OssError(
+            "Numer IM ma postać IM, trzech cyfr, sześciu cyfr i znaku kontrolnego (12 znaków).",
+            kod="ioss.numer_im",
+        )
+    posrednik = (posrednik_numer_im or "").strip().upper() or None
+    with operacja(conn, kontekst), transakcja(conn):
+        if sprzedaz.zgloszenie_ioss(conn) is not None:
+            raise OssError(
+                "Podatnik jest już zgłoszony do IOSS. Zmiana numeru IM nie wchodzi w tej wersji programu.",
+                kod="ioss.juz_zgloszony",
+            )
+        conn.execute(
+            "INSERT INTO ioss_rejestracja (id, numer_im, data_zgloszenia, posrednik_numer_im) "
+            "VALUES (1, ?, ?, ?)",
+            (numer, data_zgloszenia.isoformat(), posrednik),
+        )
+
+
+def zloz_deklaracje_ioss(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    miesiac: int,
+    zlozono: date,
+    identyfikator: str | None = None,
+) -> int:
+    """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu."""
+    if not 1 <= miesiac <= 12:
+        raise OssError(f"Miesiąc to 1-12, nie {miesiac}.", kod="ioss.miesiac")
+    okres = f"{rok:04d}-{miesiac:02d}"
+    with operacja(conn, kontekst), transakcja(conn):
+        return uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst,
+            kanal="inny",
+            rodzaj=RODZAJ_ZLOZENIA_IOSS,
+            zlozono=zlozono.isoformat(),
+            status="wyslane",
+            zrodlo="recznie",
+            okres=okres,
+            identyfikator=identyfikator,
+        )
+
+
+def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> sprzedaz.DeklaracjaIoss:
+    if not 1 <= miesiac <= 12:
+        raise OssError(f"Miesiąc to 1-12, nie {miesiac}.", kod="ioss.miesiac")
+    return sprzedaz.deklaracja_ioss(conn, rok, miesiac)
+
+
+def wydruk_deklaracji_ioss(dekl: sprzedaz.DeklaracjaIoss, nip: str, termin: date) -> str:
+    """Kwoty IOSS za miesiąc do przepisania do e-formularza VIOSS-DO, tekstem (art. 138g ust. 4)."""
+    linie = [
+        f"Deklaracja IOSS (VIOSS-DO) za {dekl.miesiac:02d}.{dekl.rok} (NIP {nip}), kwoty w euro.",
+        f"Termin złożenia: {termin.isoformat()} (koniec miesiąca następującego po miesiącu, "
+        "art. 138g ust. 2 ustawy o VAT).",
+    ]
+    if dekl.kurs_ebc_pln is not None:
+        linie.append(
+            f"Kurs EBC z {dekl.koniec.isoformat()}: {dekl.kurs_ebc_pln} zł za euro (art. 138g ust. 7)."
+        )
+    if not dekl.wiersze:
+        linie.append("Brak sprzedaży w procedurze importu IOSS w tym miesiącu: deklaracja zerowa.")
+    for wiersz in dekl.wiersze:
+        linie.append(
+            f"  {wiersz.kraj}, stawka {wiersz.stawka}%: netto {wiersz.netto_eur} EUR, "
+            f"VAT {wiersz.vat_eur} EUR"
+        )
+    linie.append(f"Kwota podatku należnego ogółem: {zaokr(dekl.vat_ogolem)} EUR.")
+    linie.append("Program niczego nie wysyła. Składa podatnik w e-Urzędzie Skarbowym.")
+    return "\n".join(linie)
+
+
+def stan_ioss(conn: sqlite3.Connection, na_dzien: date) -> tuple[sprzedaz.ZgloszenieIoss | None, Decimal | None]:
+    """Zgłoszenie IOSS i próg przesyłki na rok dnia. Brak kursu EBC z pazdziernika daje `None`, a nie błąd:
+    to odczyt, który ma pokazać brakujący kurs, a nie przerywać ekran."""
+    zgloszenie = sprzedaz.zgloszenie_ioss(conn)
+    try:
+        prog = sprzedaz.prog_ioss(conn, na_dzien.year)
+    except OssError as blad:
+        if blad.kod != "ioss.brak_kursu_progu":
+            raise
+        prog = None
+    return zgloszenie, prog
+
+
+def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[sprzedaz.WpisEwidencjiIoss, ...]:
+    return sprzedaz.ewidencja_ioss(conn, rok)
+
+
+def wydruk_ewidencji_ioss(wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...], rok: int) -> str:
+    """Ewidencja IOSS za rok, tekstem: jedna linia na transakcję (art. 138h ust. 1 ustawy o VAT)."""
+    linie = [f"Ewidencja IOSS za {rok} (kwoty w walucie faktury, netto)."]
+    if not wpisy:
+        linie.append("Brak transakcji IOSS w tym roku.")
+    for wpis in wpisy:
+        linie.append(
+            f"{wpis.data_sprzedazy.isoformat()} {wpis.numer_faktury} {wpis.kraj}, "
+            f"stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}"
+        )
     return "\n".join(linie)

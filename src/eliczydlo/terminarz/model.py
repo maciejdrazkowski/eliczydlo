@@ -213,6 +213,19 @@ def termin_viu_do(rok: int, kwartal: int) -> Termin:
     )
 
 
+def termin_ioss(rok: int, miesiac: int) -> Termin:
+    """Termin złożenia deklaracji IOSS za miesiąc `miesiac` roku `rok` (art. 138g ust. 2 ustawy o VAT):
+    koniec miesiąca następującego po miesiącu. Gdy ostatni dzień przypada na sobotę albo dzień ustawowo
+    wolny, termin upływa w dniu roboczym po nim (art. 138g ust. 3)."""
+    rok_t, miesiac_t = (rok, miesiac + 1) if miesiac < 12 else (rok + 1, 1)
+    ustawowa = date(rok_t, miesiac_t, calendar.monthrange(rok_t, miesiac_t)[1])
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis="deklaracja IOSS za miesiąc (art. 138g ust. 2 ustawy o VAT)",
+        data_ustawowa=ustawowa,
+    )
+
+
 def termin_pit4(okres: str) -> Termin:
     """Termin wpłaty zaliczek PIT płatnika pobranych w miesiącu `okres` ('RRRR-MM',
     miesiąc wypłaty z zatwierdzonej listy)."""
