@@ -31,7 +31,9 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 - Zakup (`TDowoduZakupu`): `MK`, `VAT_RR`, `WEW`.
 - Procedury sprzedaży w schemie: `WSTO_EE`, `IED`, `TP`, `TT_WNT`, `TT_D`,
   `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`.
-  Poza zakresem tej wersji (bez marży, bonów i OSS) jest tylko `TP` (powiązania,
+  Sprzedaż OSS (WSTO, TBE) w kraju konsumenta wpada do K_11 jak `np I` (dostawa poza
+  terytorium kraju); deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`.
+  Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
   z `tp=1`). Znacznik

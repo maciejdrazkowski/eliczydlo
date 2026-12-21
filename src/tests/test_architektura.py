@@ -1802,6 +1802,10 @@ _DYSPOZYTORY_GRUP: dict[str, str] = {
         "(generuj, zloz, lista, posrednik), dokładnie jak w "
         "`_dyspozytor_srodkow_trwalych`."
     ),
+    "_polecenie_oss": (
+        "grupa `oss`: `main` oddaje jej rozgałęzienie całej tej funkcji: porównania "
+        "`args.oss_polecenie` stoją w niej (stan, zarejestruj, kurs-ebc, deklaracja, zloz)."
+    ),
     "_polecenie_cit8": (
         "grupa `cit cit8`: `_uruchom` oddaje jej rozgałęzienie całej tej "
         "funkcji: porównania `args.cit8_polecenie` i `args.cit8_strata_polecenie` "
@@ -2926,6 +2930,7 @@ _DZIEDZINY = frozenset(
         "KsefError",
         "VatJpkError",
         "VatUeError",
+        "OssError",
         "DeklaracjeError",
         "PodatkiError",
         "BankError",

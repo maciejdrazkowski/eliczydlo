@@ -69,10 +69,18 @@ def test_brak_id_z_nip_to_odmowa():
         Podmiot(nip="1111111111", nazwa="Anna", adres_l1="ul. X 1", adres_l2="00-000 X", rodzaj_id="brak_id")
 
 
-def test_brak_id_dla_nabywcy_spoza_polski_to_odmowa():
-    with pytest.raises(ValueError, match="dotyczy nabywcy krajowego"):
+def test_brak_id_dla_konsumenta_z_ue_przechodzi():
+    """Konsument z państwa UE nie ma numeru VAT UE; OSS (art. 22a, 28k) wymaga BrakID."""
+    nabywca = Podmiot(
+        nip="", nazwa="Hans", adres_l1="Str. 1", adres_l2="10115 Berlin", kod_kraju="DE", rodzaj_id="brak_id"
+    )
+    assert nabywca.rodzaj_id == "brak_id"
+
+
+def test_brak_id_dla_nabywcy_spoza_ue_to_odmowa():
+    with pytest.raises(ValueError, match="spoza UE"):
         Podmiot(
-            nip="", nazwa="Hans", adres_l1="Str. 1", adres_l2="10115 Berlin", kod_kraju="DE", rodzaj_id="brak_id"
+            nip="", nazwa="Jan", adres_l1="Main St 1", adres_l2="Boston", kod_kraju="US", rodzaj_id="brak_id"
         )
 
 

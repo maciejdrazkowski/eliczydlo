@@ -7701,6 +7701,68 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_oss(args: argparse.Namespace) -> int:
+    """`oss stan|zarejestruj|kurs-ebc|deklaracja|zloz`: procedura OSS (art. 130a-130d ustawy o VAT).
+    Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program niczego nie wysyła."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.oss_polecenie == "stan":
+            na_dzien = args.na_dzien or date.today().isoformat()
+            print(polecenia.stan_oss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss stan {na_dzien}")))
+        elif args.oss_polecenie == "zarejestruj":
+            polecenia.zarejestruj_oss(
+                cfg,
+                conn,
+                data_rejestracji=args.data,
+                kontekst=_kontekst(cfg, f"oss zarejestruj {args.data}"),
+            )
+            print(f"OSS: rejestracja od {args.data} zapisana.")
+        elif args.oss_polecenie == "kurs-ebc":
+            polecenia.ustaw_kurs_ebc_oss(
+                cfg,
+                conn,
+                dzien=args.dzien,
+                kurs=args.kurs,
+                zrodlo=args.zrodlo,
+                kontekst=_kontekst(cfg, f"oss kurs-ebc {args.dzien}"),
+            )
+            print(f"OSS: kurs EBC z {args.dzien} zapisany.")
+        elif args.oss_polecenie == "deklaracja":
+            print(
+                polecenia.wydruk_viu_do(
+                    cfg,
+                    conn,
+                    rok=args.rok,
+                    kwartal=args.kwartal,
+                    kontekst=_kontekst(cfg, f"oss deklaracja {args.rok}-K{args.kwartal}"),
+                )
+            )
+        elif args.oss_polecenie == "zloz":
+            id_wpisu = polecenia.zloz_viu_do(
+                cfg,
+                conn,
+                rok=args.rok,
+                kwartal=args.kwartal,
+                zlozono=args.zlozono,
+                identyfikator=args.identyfikator,
+                kontekst=_kontekst(cfg, f"oss zloz {args.rok}-K{args.kwartal}"),
+            )
+            print(f"Złożenie VIU-DO odnotowane: wpis rejestru złożeń id={id_wpisu}.")
+        else:
+            print("BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, deklaracja albo zloz.")
+            return 2
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        return 1
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_podatki_pit36(args: argparse.Namespace) -> int:
     """PIT-36 (skala) — odpowiednik `_polecenie_podatki_pit36l` dla
     skali podatkowej: ten sam adapter co okno i strona."""
@@ -18059,6 +18121,40 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_ue_posrednik_parser.add_argument("--faktura", required=True, type=int, metavar="ID")
     vat_ue_posrednik_parser.add_argument("--stan", required=True, choices=["tak", "nie"])
 
+    # --- OSS: sprzedaż na odległość do konsumentów w UE (handler: _polecenie_oss) ---
+    oss_parser = subparsers.add_parser(
+        "oss",
+        help="procedura OSS: rejestracja, próg sprzedaży na odległość i deklaracja VIU-DO; "
+        "program nie wysyła",
+    )
+    oss_sub = oss_parser.add_subparsers(dest="oss_polecenie")
+    oss_stan_parser = oss_sub.add_parser(
+        "stan", help="rejestracja, próg i sumy WSTO/TBE na dzień"
+    )
+    oss_stan_parser.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD", help="domyślnie dziś")
+    oss_zarejestruj_parser = oss_sub.add_parser(
+        "zarejestruj", help="rejestracja w OSS od dnia (art. 130b ustawy o VAT)"
+    )
+    oss_zarejestruj_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    oss_kurs_parser = oss_sub.add_parser(
+        "kurs-ebc", help="kurs EUR z EBC z ostatniego dnia kwartału (art. 130c ust. 7)"
+    )
+    oss_kurs_parser.add_argument("--dzien", required=True, metavar="RRRR-MM-DD")
+    oss_kurs_parser.add_argument("--kurs", required=True, metavar="K", help="złote za jedno euro")
+    oss_kurs_parser.add_argument("--zrodlo", required=True, help="skąd kurs, np. adres publikacji EBC")
+    oss_deklaracja_parser = oss_sub.add_parser(
+        "deklaracja", help="kwoty VIU-DO za kwartał do przepisania do e-formularza"
+    )
+    oss_deklaracja_parser.add_argument("--rok", type=int, required=True)
+    oss_deklaracja_parser.add_argument("--kwartal", type=int, required=True, choices=[1, 2, 3, 4])
+    oss_zloz_parser = oss_sub.add_parser(
+        "zloz", help="odnotuj złożenie VIU-DO za kwartał (wpis w rejestrze złożeń)"
+    )
+    oss_zloz_parser.add_argument("--rok", type=int, required=True)
+    oss_zloz_parser.add_argument("--kwartal", type=int, required=True, choices=[1, 2, 3, 4])
+    oss_zloz_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
+    oss_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
+
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",
         help="rejestr złożeń dokumentów do urzędów (ZUS, e-Deklaracje, CEIDG)",
@@ -20254,6 +20350,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "vat-ue":
         return _polecenie_vat_ue(args)
+
+    if args.polecenie == "oss":
+        return _polecenie_oss(args)
 
     if args.polecenie == "zlozenia":
         if getattr(args, "zlozenia_polecenie", None) == "dodaj":
