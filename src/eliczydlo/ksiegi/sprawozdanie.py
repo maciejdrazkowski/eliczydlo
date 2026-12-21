@@ -786,11 +786,15 @@ def sporzadz(
     )
 
 
-def wymagaj_roku_poprzedniego(spr: Sprawozdanie, *, poczatek_spolki: date | None) -> None:
+def wymagaj_roku_poprzedniego(
+    spr: Sprawozdanie, *, poczatek_spolki: date | None, data_z_configu: bool
+) -> None:
     """Bilans i RZiS na koniec okresu mają kolumnę roku poprzedniego (art. 46 ust. 1 i art. 47 ust. 1
     ustawy o rachunkowości). Gdy okresu poprzedniego nie ma w księgach, kolumna jest pusta.
     Pusta kolumna jest zerem tylko w spółce, która powstała w tym okresie. Gdy data powstania
-    nie jest znana albo spółka istniała przed początkiem okresu, program odmawia i nie wpisuje zer."""
+    nie jest znana albo spółka istniała przed początkiem okresu, program odmawia i nie wpisuje zer.
+    `data_z_configu` mówi, że ta data pochodzi z `data_rozpoczecia` w configu, a nie z KRS: tylko wtedy
+    odmowa radzi jej poprawkę, bo wpis KRS poprawki w configu nie usuwa."""
     okres = spr.okres
     if spr.okres_poprzedni is not None or spr.na_dzien != okres.data_do:
         return
@@ -802,6 +806,12 @@ def wymagaj_roku_poprzedniego(spr: Sprawozdanie, *, poczatek_spolki: date | None
             kod="ksiegi.brak_daty_powstania",
         )
     if poczatek_spolki < okres.data_od:
+        zrodlo = (
+            "Data pochodzi z data_rozpoczecia w [dzialalnosc] configu. Jeśli jest błędna, popraw "
+            "data_rozpoczecia w configu i sprawdź sprawozdanie ponownie."
+            if data_z_configu
+            else "Data pochodzi z wpisu KRS, więc zmiana data_rozpoczecia w [dzialalnosc] configu jej nie usuwa."
+        )
         raise KsiegiError(
             f"Spółka istnieje od {poczatek_spolki.isoformat()}, a w księgach nie ma okresu poprzedniego "
             f"przed „{okres.nazwa}” ({okres.data_od.isoformat()}). Kolumna roku poprzedniego "
@@ -811,8 +821,7 @@ def wymagaj_roku_poprzedniego(spr: Sprawozdanie, *, poczatek_spolki: date | None
             "okresu nie da się w programie usunąć, a kolejne sprawozdania mogą wyjść z zerami albo z błędnym bilansem. "
             "Sprawozdanie za ten rok sporządź poza programem, z roku poprzedniego, według zatwierdzonego "
             "sprawozdania za rok poprzedni. Dane bieżące są w `ksiegi obroty --okres N --csv`. "
-            "Data z KRS jest brana, gdy jest wcześniejsza niż data_rozpoczecia w [dzialalnosc] configu, "
-            "więc zmiana configu jej nie usuwa.",
+            + zrodlo,
             kod="ksiegi.brak_okresu_poprzedniego",
         )
 

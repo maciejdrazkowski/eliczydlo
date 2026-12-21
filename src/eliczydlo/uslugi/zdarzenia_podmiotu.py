@@ -255,14 +255,32 @@ def pkd_potwierdzony(cfg: Konfiguracja, conn: sqlite3.Connection) -> bool:
     )
 
 
-def poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+@dataclass(frozen=True)
+class PoczatekSpolki:
+    """Najwcześniejszy ślad istnienia spółki. `z_configu` znaczy, że o dacie decyduje
+    `data_rozpoczecia` z `[dzialalnosc]` configu, a nie wpis KRS. Przy równej dacie wygrywa KRS."""
+
+    data: date
+    z_configu: bool
+
+
+def poczatek_spolki_zrodlo(cfg: Konfiguracja, conn: sqlite3.Connection) -> PoczatekSpolki | None:
     """Najwcześniejszy dzień, od którego spółka istnieje: wpis do KRS ze zdarzeń podmiotu albo
-    data rozpoczęcia z `[dzialalnosc]` configu. `None`, gdy nie ma żadnej z nich.
+    data rozpoczęcia z `[dzialalnosc]` configu, z podaniem, które z nich wygrało. `None`, gdy nie
+    ma żadnej z nich.
 
     Najwcześniejszy ślad, bo o tym, czy był rok poprzedni, decyduje samo istnienie spółki: spółka
     wpisana do KRS wcześniej niż zaczęła działać już wtedy istniała."""
     dane = cfg.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
-    daty = [zdarzenie.data for zdarzenie in odczytaj(conn, "wpis_krs")]
-    if isinstance(dane, date):
-        daty.append(dane)
-    return min(daty, default=None)
+    krs = min((zdarzenie.data for zdarzenie in odczytaj(conn, "wpis_krs")), default=None)
+    if isinstance(dane, date) and (krs is None or dane < krs):
+        return PoczatekSpolki(data=dane, z_configu=True)
+    if krs is None:
+        return None
+    return PoczatekSpolki(data=krs, z_configu=False)
+
+
+def poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Sama data z `poczatek_spolki_zrodlo`, bez źródła."""
+    zrodlo = poczatek_spolki_zrodlo(cfg, conn)
+    return None if zrodlo is None else zrodlo.data

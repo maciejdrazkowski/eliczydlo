@@ -90,6 +90,21 @@ def _zaloz(tmp_path: Path, *, data_rozpoczecia: date, krs: date | None):
     return conn, kontekst, okres_2027, cfg
 
 
+def test_bledna_data_z_configu_bez_krs_radzi_poprawe_configu(tmp_path: Path) -> None:
+    # Brak wpisu KRS: data powstania pochodzi z configu, więc jej poprawka w configu jest właściwa.
+    conn, _kontekst, okres_2027, cfg = _zaloz(tmp_path, data_rozpoczecia=date(2026, 1, 1), krs=None)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
+
+    assert blad.value.kod == "ksiegi.brak_okresu_poprzedniego"
+    tresc = str(blad.value)
+    assert "2026-01-01" in tresc
+    assert "Data pochodzi z data_rozpoczecia w [dzialalnosc] configu" in tresc
+    assert "popraw data_rozpoczecia w configu" in tresc
+    conn.close()
+
+
 def test_spolka_z_krs_2020_bez_roku_poprzedniego_odmawia_sprawozdania(tmp_path: Path) -> None:
     # Config mówi 2027, ale wpis do KRS z 2020 r. czyni spółkę istniejącą przed okresem.
     conn, _kontekst, okres_2027, cfg = _zaloz(
@@ -105,6 +120,7 @@ def test_spolka_z_krs_2020_bez_roku_poprzedniego_odmawia_sprawozdania(tmp_path: 
     # Komunikat nie radzi zaksięgowania okresu z przeszłości ani poprawki configu, które niczego nie zmieniają.
     assert "Zaksięguj" not in tresc
     assert "popraw data_rozpoczecia" not in tresc
+    assert "Data pochodzi z wpisu KRS" in tresc
     assert "Nie otwieraj okresu wcześniejszego niż polityka" in tresc
     assert "ksiegi obroty --okres N --csv" in tresc
     conn.close()
@@ -154,8 +170,8 @@ def test_brak_daty_powstania_bez_roku_poprzedniego_odmawia(tmp_path: Path) -> No
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=ksiegi_model.okres_po_id(conn, okres_2027))
 
     with pytest.raises(KsiegiError) as blad:
-        ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(spr, poczatek_spolki=None)
+        ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(spr, poczatek_spolki=None, data_z_configu=False)
     assert blad.value.kod == "ksiegi.brak_daty_powstania"
 
-    ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(spr, poczatek_spolki=_START_2027)
+    ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(spr, poczatek_spolki=_START_2027, data_z_configu=True)
     conn.close()
