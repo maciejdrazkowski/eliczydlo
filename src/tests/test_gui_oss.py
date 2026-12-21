@@ -160,3 +160,52 @@ def test_deklaracja_pokazuje_kwoty_w_euro(qtbot, watek_oss, pomost_zadan):
     tekst = ekran._wynik.toPlainText()
     assert "VIU-DO za 1. kwartał 2027" in tekst
     assert "DE, stawka 19%: netto 2000.00 EUR, VAT 380.00 EUR" in tekst
+
+
+def _ioss_w_bazie(sciezka_bazy) -> None:
+    """Faktura IOSS do DE w EUR, 120,00 EUR netto 10.03.2027, stawka państwa 19 % ze źródłem."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+                tryb_vat, netto, vat, brutto, status, nr_ksef,
+                nabywca_kod_kraju, nabywca_rodzaj_id, waluta, kurs_nbp
+            ) VALUES ('FV/2027/1', 2027, 1, '2027-03-10', '2027-03-10', '1122003017', '', 'Klient',
+                      'Berlin 1', 'vat', '0', '0', '0', 'przyjeta', 'KSEF-IOSS-1', 'DE', 'brak_id', 'EUR', '4.25')
+            """
+        )
+        faktura_id = db.wymagany_lastrowid(cur)
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
+            ) VALUES (?, 1, 'Towar', '1', 'szt', '120.00', '120.00', 'np I', '0', '120.00',
+                      'ioss', '19', 'DE: 19 %')
+            """,
+            (faktura_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_deklaracja_ioss_w_oknie_pokazuje_kwoty_za_marzec(qtbot, watek_oss, pomost_zadan):
+    from eliczydlo.gui.screens.oss import _POL_IOSS_DEKLARACJA
+
+    cfg, watek, sciezka_bazy = watek_oss
+    _ioss_w_bazie(sciezka_bazy)
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_ioss.setText("2027")
+    ekran._miesiac_ioss.setCurrentIndex(2)  # marzec: "3" w liście miesięcy
+    with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_DEKLARACJA, timeout=5000):
+        ekran.pokaz_ioss_deklaracje()
+
+    tekst = ekran._wynik.toPlainText()
+    assert "Termin złożenia: 2027-04-30" in tekst
+    assert "DE, stawka 19%: netto 120.00 EUR, VAT 22.80 EUR" in tekst
