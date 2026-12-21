@@ -80,16 +80,16 @@ CREATE TABLE umowa_placowa_nowa (
         CHECK (wymiar_etatu IS NULL
                OR (rodzaj = 'umowa_o_prace' AND wymiar_etatu GLOB '[1-9]*/[1-9]*')),
 
-    -- Deklaracja rezygnacji z PPK (art. 23 ust. 2 ustawy o PPK), tak jak w 0156.
-    ppk_rezygnacja TEXT
-        CHECK (ppk_rezygnacja IS NULL
-               OR (ppk = 'nie_uczestniczy' AND date(ppk_rezygnacja) IS ppk_rezygnacja)),
-
     -- Wpłata przy kilku płatnikach i wniosek o niepobieranie zaliczek, tak jak w 0150.
     pit2_platnikow INTEGER NOT NULL DEFAULT 1
         CHECK (pit2_platnikow IN (1, 2, 3)),
     wniosek_31c INTEGER NOT NULL DEFAULT 0
         CHECK (wniosek_31c IN (0, 1)),
+
+    -- Deklaracja rezygnacji z PPK (art. 23 ust. 2 ustawy o PPK), tak jak w 0156.
+    ppk_rezygnacja TEXT
+        CHECK (ppk_rezygnacja IS NULL
+               OR (ppk = 'nie_uczestniczy' AND date(ppk_rezygnacja) IS ppk_rezygnacja)),
 
     -- Dzieło na rzecz własnego pracodawcy (art. 8 ust. 2a), tak jak w 0219.
     dzielo_na_rzecz_pracodawcy INTEGER
@@ -104,7 +104,7 @@ CREATE TABLE umowa_placowa_nowa (
     -- a CHECK z NULL przechodzi, czyli umowa o pracę bez kodu by weszła.
     CHECK (
         (rodzaj = 'umowa_o_prace' AND kod_tytulu IS '011000')
-     OR (rodzaj = 'umowa_zlecenia' AND kod_tytulu IS '041100')
+     OR (rodzaj = 'umowa_zlecenia' AND oswiadczenie_innego_tytulu IS NOT 'student_do_26' AND kod_tytulu IS '041100')
      OR (rodzaj = 'umowa_zlecenia' AND oswiadczenie_innego_tytulu = 'student_do_26' AND kod_tytulu IS NULL)
      OR (rodzaj = 'powolanie' AND wynagradzany = 1 AND kod_tytulu IS '225000')
      OR (rodzaj = 'powolanie' AND wynagradzany = 0 AND kod_tytulu IS NULL)
@@ -116,13 +116,15 @@ CREATE TABLE umowa_placowa_nowa (
 INSERT INTO umowa_placowa_nowa (
     id, ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, wynagradzany, kod_tytulu,
     kup, pit2, ppk, oswiadczenie_innego_tytulu, oswiadczenie_data, utworzono_ts, entity_id,
-    zarzad_inny_platnik, wymiar_etatu, ppk_rezygnacja, pit2_platnikow, wniosek_31c,
+    zarzad_inny_platnik, wymiar_etatu, pit2_platnikow, wniosek_31c, ppk_rezygnacja,
     dzielo_na_rzecz_pracodawcy
 )
 SELECT
-    id, ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, wynagradzany, kod_tytulu,
+    id, ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, wynagradzany,
+    CASE WHEN rodzaj = 'umowa_zlecenia' AND oswiadczenie_innego_tytulu = 'student_do_26' THEN NULL
+         ELSE kod_tytulu END,
     kup, pit2, ppk, oswiadczenie_innego_tytulu, oswiadczenie_data, utworzono_ts, entity_id,
-    zarzad_inny_platnik, wymiar_etatu, ppk_rezygnacja, pit2_platnikow, wniosek_31c,
+    zarzad_inny_platnik, wymiar_etatu, pit2_platnikow, wniosek_31c, ppk_rezygnacja,
     dzielo_na_rzecz_pracodawcy
 FROM umowa_placowa;
 
@@ -172,11 +174,7 @@ BEGIN
      WHERE rowid = NEW.rowid;
 END;
 
--- Dane sprzed migracji: student do 26 lat na zleceniu nie ma kodu tytułu ani zakresu składek.
-UPDATE umowa_placowa
-   SET kod_tytulu = NULL
- WHERE rodzaj = 'umowa_zlecenia' AND oswiadczenie_innego_tytulu = 'student_do_26';
-
+-- Dane sprzed migracji: zakres składek studenta do 26 lat na zleceniu znika (kod tytułu jest już pusty w kopii).
 DELETE FROM zakres_skladek_umowy
  WHERE umowa_placowa_id IN (
     SELECT id FROM umowa_placowa
