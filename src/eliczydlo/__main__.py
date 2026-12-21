@@ -5107,14 +5107,24 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     kurs = str(wynik.kurs).replace(".", ",")
-    if wynik.zrodlo == "nbp":
-        # Kurs z NBP zawsze niesie dzień tabeli, wpis ręczny go nie ma.
-        assert wynik.data_publikacji is not None
-        zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+    if wynik.zrodlo == "zapisany":
+        print(f"Faktura {wynik.numer_faktury}: kurs PIT był już zapisany ({kurs}, tabela {wynik.tabela}).")
     else:
-        zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
-    print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
+        if wynik.zrodlo == "nbp":
+            # Kurs z NBP zawsze niesie dzień tabeli, wpis ręczny go nie ma.
+            assert wynik.data_publikacji is not None
+            zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+        else:
+            zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
+        print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
     print(f"  netto w złotych dla KPiR: {wynik.netto_pln} zł")
+    if wynik.kurs_vat is not None:
+        # Kurs VAT (art. 31a ustawy o VAT) zapisuje się tylko z NBP, gdy dzień tabeli VAT różni się od dnia PIT.
+        assert wynik.data_publikacji_vat is not None
+        print(
+            f"  kurs VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} "
+            f"(z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()})."
+        )
     return 0
 
 

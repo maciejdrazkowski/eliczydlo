@@ -493,8 +493,11 @@ def _vat_nieodliczony_z_faktury(
     ).fetchone()
     if wiersz is None:
         return Decimal("0")
+    # Faktura KSeF w walucie: VAT w złotych po kursie VAT (art. 31a ustawy o VAT), ten sam
+    # co w rejestrze VAT. Brak kursu odmawia tu, przed zapisem wpisu KPiR.
+    vat_pln = rv_model.kwoty_zakupu_pln(conn, faktura_zakupu_id)[1] if wiersz[0] == "ksef" else Decimal(wiersz[2])
     try:
-        nieodliczony = rv_model.vat_nieodliczony(Decimal(wiersz[2]), odliczenie, proporcja)
+        nieodliczony = rv_model.vat_nieodliczony(vat_pln, odliczenie, proporcja)
     except ValueError as e:
         raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
     if wiersz[0] != "ksef":

@@ -16,6 +16,7 @@ from __future__ import annotations
 from eliczydlo.bledy import VatJpkError
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
@@ -27,6 +28,7 @@ from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 
 DokumentZakupu = Literal["MK", "VAT_RR", "WEW"]
 PrawoDoOdliczenia = Literal["pelne", "czesciowe", "brak"]
@@ -402,6 +404,102 @@ def _miesiace_miedzy(poczatek: date, koniec: date) -> int:
     return (koniec.year - poczatek.year) * 12 + koniec.month - poczatek.month
 
 
+@dataclass(frozen=True)
+class DniKursuVatZakupu:
+    """Dni, z których bierze się kursy zakupu w walucie (art. 31a ust. 1 i 2 ustawy o VAT
+    oraz art. 11a ust. 2 ustawy o PIT)."""
+
+    #: Dzień powstania obowiązku podatkowego (art. 19a ustawy o VAT) z dat faktury.
+    obowiazek: date
+    #: Dzień, przed którym liczy się kurs VAT: wcześniejszy z obowiązku i wystawienia.
+    dzien_powstania: date
+    #: Dzień tabeli NBP kursu VAT: ostatni dzień roboczy przed `dzien_powstania`.
+    dzien_tabeli_vat: date
+    #: Dzień tabeli NBP kursu PIT: ostatni dzień roboczy przed wystawieniem.
+    dzien_tabeli_pit: date
+
+
+def dni_kursu_vat_zakupu(wystawienie: date, wykonanie: date, zaplata: date | None) -> DniKursuVatZakupu:
+    """Liczy dni kursów zakupu z dat faktury. Zakup nie jest budowlany, więc obowiązek
+    to wcześniejsza z dat wykonania i zapłaty (`data_obowiazku_vat`)."""
+    obowiazek = data_obowiazku_vat(
+        wykonanie, wystawienie, usluga_budowlana=False, data_zaplaty=zaplata
+    )
+    dzien_powstania = min(obowiazek, wystawienie)
+    return DniKursuVatZakupu(
+        obowiazek=obowiazek,
+        dzien_powstania=dzien_powstania,
+        dzien_tabeli_vat=ostatni_dzien_roboczy_przed(dzien_powstania),
+        dzien_tabeli_pit=ostatni_dzien_roboczy_przed(wystawienie),
+    )
+
+
+#: Kolumny `faktura_zakupu`, z których liczy się kurs VAT zakupu w walucie.
+_KOLUMNY_KURSU_VAT = (
+    "id", "numer_faktury", "waluta", "netto", "vat", "data_wystawienia", "data_wykonania",
+    "data_zaplaty", "kurs_nbp", "kurs_vat", "data_obowiazku",
+)
+
+
+def _kurs_z_tekstu(tekst: str) -> Decimal:
+    """Kurs zapisany w bazie z przecinkiem (`4,3100`) jako liczba."""
+    return Decimal(tekst.replace(",", "."))
+
+
+def kurs_vat_zakupu(faktura: dict[str, str | None]) -> Decimal:
+    """Kurs, którym przelicza się netto i VAT faktury zakupu w walucie na złote dla rejestru VAT.
+
+    Art. 31a ustawy o VAT: kurs ostatniego dnia roboczego przed dniem powstania obowiązku
+    (albo wystawienia, gdy wcześniej). Gdy ten dzień tabeli to dzień kursu PIT, bierze się
+    kurs PIT z `kurs_nbp`. Gdy różni się, potrzebny jest kurs VAT zapisany w `kurs_vat`, a
+    jego dzień obowiązku (`data_obowiazku`) musi być ten, który wyliczają daty faktury, bo
+    zapłata mogła go przesunąć. Brak takiego kursu to odmowa; program nie zgaduje kursu."""
+    wystawienie = date.fromisoformat(str(faktura["data_wystawienia"]))
+    wykonanie = date.fromisoformat(str(faktura["data_wykonania"] or faktura["data_wystawienia"]))
+    zaplata = date.fromisoformat(str(faktura["data_zaplaty"])) if faktura["data_zaplaty"] else None
+    dni = dni_kursu_vat_zakupu(wystawienie, wykonanie, zaplata)
+    if dni.dzien_tabeli_vat == dni.dzien_tabeli_pit:
+        if faktura["kurs_nbp"] is None:
+            raise VatJpkError(
+                f"Faktura zakupu {faktura['numer_faktury']} w walucie {faktura['waluta']} nie ma kursu NBP "
+                f"z dnia {dni.dzien_tabeli_pit.isoformat()}, a z niego liczy się także VAT (art. 31a ustawy "
+                "o VAT). Program nie zgaduje kursu: uzupełnij go poleceniem "
+                f"`kurs uzupelnij --faktura {faktura['id']} --z-nbp`.",
+                kod="rejestr_vat.kurs_vat_brak",
+            )
+        return _kurs_z_tekstu(str(faktura["kurs_nbp"]))
+    if faktura["kurs_vat"] is None or faktura["data_obowiazku"] != dni.obowiazek.isoformat():
+        raise VatJpkError(
+            f"Faktura zakupu {faktura['numer_faktury']} w walucie {faktura['waluta']} ma dzień obowiązku "
+            f"{dni.obowiazek.isoformat()}, a jej kurs VAT (art. 31a ustawy o VAT) z tabeli z dnia "
+            f"{dni.dzien_tabeli_vat.isoformat()} nie jest zapisany, a kurs PIT jest z innego dnia. "
+            "Rejestr VAT nie przyjmie zakupu w złotych po innym kursie. Uzupełnij kurs poleceniem "
+            f"`kurs uzupelnij --faktura {faktura['id']} --z-nbp`.",
+            kod="rejestr_vat.kurs_vat_brak",
+        )
+    return _kurs_z_tekstu(str(faktura["kurs_vat"]))
+
+
+def kwoty_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
+    """(netto, VAT) faktury zakupu w złotych dla rejestru VAT i dla VAT nieodliczonego w KPiR.
+
+    PLN bez przeliczenia. Waluta obca: oba kwoty po kursie VAT (`kurs_vat_zakupu`), także
+    netto, bo art. 31a dotyczy podstawy i podatku. Brak kursu to odmowa przed każdym zapisem."""
+    kursor = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_KURSU_VAT)} FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    )
+    wiersz = kursor.fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    faktura = dict(zip(_KOLUMNY_KURSU_VAT, wiersz))
+    netto, vat = Decimal(str(faktura["netto"])), Decimal(str(faktura["vat"]))
+    if faktura["waluta"] == "PLN":
+        return netto, vat
+    kurs = kurs_vat_zakupu(faktura)
+    return przelicz_na_pln(netto, kurs), przelicz_na_pln(vat, kurs)
+
+
 def zasilanie_zakup(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -428,9 +526,9 @@ def zasilanie_zakup(
       w ewidencji zakupu — bez prawa do odliczenia nie ma podstawy do
       wykazania żadnej kwoty K_40-K_43.
 
-    `kwoty_pln` — (netto, VAT) w złotych dla faktury w walucie obcej, przeliczone
-    przez wołającego kursem jego dekretu. Bez nich rejestr bierze kwoty wprost z
-    faktury, czyli w złotych tylko dla faktury w PLN.
+    `kwoty_pln` — (netto, VAT) w złotych, już przeliczone przez wołającego (dekret
+    księgi handlowej). Bez nich rejestr sam przelicza faktury w walucie kursem VAT
+    (`kwoty_zakupu_pln`, art. 31a) i bez kursu odmawia, zanim cokolwiek zapisze.
 
     Zwraca `None` (bez zapisu), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` (syntetyczna faktura testowa z
@@ -468,8 +566,9 @@ def zasilanie_zakup(
         # do kolumn K_xx tego modułu. Zaokrąglenie do grosza zostaje jako
         # zabezpieczenie granicy modułu, nie jako obejście typu kolumny.
         if kwoty_pln is None:
-            netto = _zaokr(_dec(faktura["netto"]))
-            vat = _zaokr(_dec(faktura["vat"]))
+            netto_pln, vat_pln = kwoty_zakupu_pln(conn, faktura_zakupu_id)
+            netto = _zaokr(netto_pln)
+            vat = _zaokr(vat_pln)
         else:
             netto = _zaokr(kwoty_pln[0])
             vat = _zaokr(kwoty_pln[1])

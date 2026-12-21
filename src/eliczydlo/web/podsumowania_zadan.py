@@ -191,15 +191,27 @@ def _edeklaracje_status_test(wynik: dict[str, Any]) -> list[str]:
 
 
 def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
-    zrodlo = (
-        f"z NBP, tabela {tekst(wynik.get('tabela'))} z dnia {tekst(wynik.get('data_publikacji'))}"
-        if wynik.get("zrodlo") == "nbp"
-        else f"wpisany ręcznie, tabela {tekst(wynik.get('tabela'))}"
-    )
-    return [
-        f"Uzupełniono kurs faktury {tekst(wynik.get('numer_faktury'))}: {tekst(wynik.get('kurs'))} ({zrodlo}).",
-        f"Netto w złotych dla KPiR: {tekst(wynik.get('netto_pln'))} zł.",
-    ]
+    if wynik.get("zrodlo") == "zapisany":
+        linie = [
+            f"Faktura {tekst(wynik.get('numer_faktury'))}: kurs PIT był już zapisany "
+            f"({tekst(wynik.get('kurs'))}, tabela {tekst(wynik.get('tabela'))})."
+        ]
+    else:
+        zrodlo = (
+            f"z NBP, tabela {tekst(wynik.get('tabela'))} z dnia {tekst(wynik.get('data_publikacji'))}"
+            if wynik.get("zrodlo") == "nbp"
+            else f"wpisany ręcznie, tabela {tekst(wynik.get('tabela'))}"
+        )
+        linie = [
+            f"Uzupełniono kurs faktury {tekst(wynik.get('numer_faktury'))}: {tekst(wynik.get('kurs'))} ({zrodlo})."
+        ]
+    linie.append(f"Netto w złotych dla KPiR: {tekst(wynik.get('netto_pln'))} zł.")
+    if wynik.get("kurs_vat") is not None:
+        linie.append(
+            f"Kurs VAT (art. 31a ustawy o VAT): {tekst(wynik.get('kurs_vat'))} "
+            f"(z NBP, tabela {tekst(wynik.get('tabela_vat'))} z dnia {tekst(wynik.get('data_publikacji_vat'))})."
+        )
+    return linie
 
 
 def _maly_podatnik_kurs(wynik: dict[str, Any]) -> list[str]:
