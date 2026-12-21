@@ -433,7 +433,7 @@ def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, kontekst):
     assert wpis["kol3_nr_ksef"] == _KSEF_NUMBER
     assert "FV/2026/1" in wpis["kol8_opis"]
 
-def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
+def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch, zbuduj=_zbuduj_dane, rok=2026) -> int:
     """Odtwarza tryb awarii nr 2 przez PRAWDZIWĄ awarię, nie przez
     ręczne kasowanie wierszy.
 
@@ -453,8 +453,8 @@ def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
             uslugi_faktury.wystaw_i_zaksieguj(
                 cfg,
                 conn,
-                _zbuduj_dane,
-                rok=2026,
+                zbuduj,
+                rok=rok,
                 nabywca_nip="1111111111",
                 tryb="online",
                 srodowisko="test",
@@ -502,6 +502,37 @@ def test_dokonczenie_ksiegowania_domyka_oba_braki(conn, cfg, monkeypatch, kontek
     assert wpis["kol3_nr_ksef"] == _KSEF_NUMBER
     assert wpis["kol11_razem_przychod"] == "1234.56"
     assert wpis["zrodlo_id"] == faktura_id
+
+def _zbuduj_na_przelomie_roku(numer: str) -> DaneFaktury:
+    """Sprzedaż 31.12.2026, faktura 5.01.2027. Przychód należy do 2026 (art. 14 ust. 1c PIT)."""
+    return replace(_zbuduj_dane(numer), data_sprzedazy=date(2026, 12, 31), data_wystawienia=date(2027, 1, 5))
+
+
+def test_dokonczenie_sprzedazy_z_grudnia_wystawionej_w_styczniu_ksieguje_rok_przychodu(
+    conn, cfg, monkeypatch, kontekst
+):
+    """Numer faktury jest z 2027 (`--rok 2027`), ale przychód i wpis KPiR są z 2026.
+
+    Domknięcie podawało rok numeracji, więc odmawiało z `kpir.miesiac_inny_rok`
+    i zostawiało brak i w KPiR, i w rejestrze VAT. Oczekiwane wartości liczone ręcznie:
+    netto 1234,56 zł, miesiąc przychodu 2026-12 (dzień przychodu 31.12.2026).
+    """
+    faktura_id = _wystaw_z_awaria_po_wysylce(
+        conn, cfg, monkeypatch, zbuduj=_zbuduj_na_przelomie_roku, rok=2027
+    )
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.kpir_wpis_id is not None
+    assert wynik.rejestr_vat_id is not None
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()
+    assert (wpis["rok"], wpis["miesiac"]) == (2026, "2026-12")
+    assert Decimal(wpis["kol9_wartosc_sprzedanych_towarow"]) == Decimal("1234.56")
+    assert wpis["zrodlo_id"] == faktura_id
+
 
 def test_dokonczenie_nie_dubluje_tego_co_juz_jest(conn, cfg, monkeypatch, kontekst):
     """Gdy brakuje tylko jednej strony, druga ma zostać nietknięta."""

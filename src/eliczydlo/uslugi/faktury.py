@@ -449,7 +449,7 @@ def dokoncz_ksiegowanie(
                         _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
                         kpir_wpis_id = kpir_model.zaksieguj_przychod(
                             conn,
-                            rok=faktura.rok,
+                            rok=dzien_przychodu.year,
                             miesiac=miesiac,
                             data_zdarzenia=dzien_przychodu,
                             kraj_kontrahenta=faktura.nabywca_kod_kraju,
