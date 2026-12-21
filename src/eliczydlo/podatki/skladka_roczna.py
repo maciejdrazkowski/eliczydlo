@@ -174,6 +174,8 @@ class RozliczenieRoczneSkladki:
     miesiecy_podlegania_w_roku_skladkowym: int
     skladka_roczna_wariant_zus: Decimal
     wersja_regul: str
+    #: Forma opodatkowania całego roku: 'skala' albo 'liniowy' (ryczałt i zmiana formy odmawiają wyżej).
+    forma_roku: str
 
     @property
     def rozbieznosc_interpretacyjna(self) -> bool:
@@ -683,6 +685,7 @@ def wylicz(
         miesiecy_podlegania_w_roku_skladkowym=len(miesiace),
         skladka_roczna_wariant_zus=skladka_wariant_zus,
         wersja_regul=rejestr_regul.wersja_regul(okres_od),
+        forma_roku=forma_roku,
     )
 
 

@@ -1007,6 +1007,7 @@ def _roczne_rozliczenie_wlasciciela(
         skladka_roczna=rozliczenie.skladka_roczna,
         suma_miesiecznych=rozliczenie.suma_skladek_naleznych,
         zbycie_wliczone=rozliczenie.zbycie_wliczone,
+        forma=rozliczenie.forma_roku,
     )
 
 

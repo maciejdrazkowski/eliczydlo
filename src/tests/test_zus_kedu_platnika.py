@@ -1414,6 +1414,7 @@ def test_kwiecien_jdg_iii_f_przechodzi_xsd_i_sumy_policzone_recznie():
         skladka_roczna=Decimal("2940.00"),
         suma_miesiecznych=Decimal("2000.00"),
         zbycie_wliczone=False,
+        forma="liniowy",
     )
     dane = _dane_jdg_kwiecien(roczna)
     xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
@@ -1438,6 +1439,37 @@ def test_kwiecien_jdg_iii_f_przechodzi_xsd_i_sumy_policzone_recznie():
     assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") == "432.54"  # składka za miesiąc, bez dopłaty
 
 
+def test_skala_kwiecien_iii_f_z_doplata_skali_i_vi_02_powiekszony():
+    # Forma skali (werdykt C086#1): roczna podstawa 120 000,00, składka 9 % = 10 800,00, suma miesięcznych
+    # 10 000,00, dopłata 800,00. III.F: p4 forma skali, p5 dochód, p8 podstawa, p9 składka, p10 suma, p11 dopłata,
+    # p28 łączna dopłata; bez p13 (pole liniowego). VI.02 = 432,54 + 800,00 = 1232,54;
+    # IX.02 = 1788,29 + 1232,54 + 138,47 = 3159,30.
+    roczna = kedu_platnika.RocznaSkladkaWlasciciela(
+        rok=2025,
+        dochod=Decimal("120000.00"),
+        podstawa=Decimal("120000.00"),
+        skladka_roczna=Decimal("10800.00"),
+        suma_miesiecznych=Decimal("10000.00"),
+        zbycie_wliczone=False,
+        forma="skala",
+    )
+    dane = _dane_jdg_kwiecien(roczna)
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p4") == "true"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p5") == "120000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p8") == "120000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p9") == "10800.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p10") == "10000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p11") == "800.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p28") == "800.00"
+    for pole in ("p13", "p14", "p17", "p18", "p19", "p20", "p29"):
+        assert xml.xpath(f"/k:KEDU/k:ZUSRCA/k:III/k:F/k:{pole}", namespaces=NS) == [], pole
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") == "432.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "1232.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "3159.30"
+
+
 def test_zwrot_rocznego_rozliczenia_idzie_do_iii_f_p20_p29():
     # Suma miesięcznych 5190,00 > składka roczna 2940,00: nadpłata 2250,00 w bloku III.F (p20, p29), bez p19 i p28.
     # Poradnik ZUS DRA (przypis 18): jedna kwota, do zwrotu (p. 29). Przypis 8: ZUS zalicza nadpłatę z urzędu, więc
@@ -1449,6 +1481,7 @@ def test_zwrot_rocznego_rozliczenia_idzie_do_iii_f_p20_p29():
         skladka_roczna=Decimal("2940.00"),
         suma_miesiecznych=Decimal("5190.00"),
         zbycie_wliczone=False,
+        forma="liniowy",
     )
     dane = _dane_jdg_kwiecien(roczna)
     xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
@@ -1566,6 +1599,7 @@ def _rozliczenie_2025_doplata() -> skladka_roczna.RozliczenieRoczneSkladki:
         miesiecy_podlegania_w_roku_skladkowym=12,
         skladka_roczna_wariant_zus=Decimal("3779.46"),
         wersja_regul="test",
+        forma_roku="liniowy",
     )
 
 

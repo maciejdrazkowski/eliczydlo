@@ -238,9 +238,12 @@ def _kontrola_sum(root: etree._Element) -> None:
     v_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p3")
     v_05 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p5")
     rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
-    # VI.02 = składka zdrowotna z III.C p4 plus dopłata z rocznego rozliczenia (III.F p19).
-    rca_zdr = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") + _suma_wezlow(
-        root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p19"
+    # VI.02 = składka zdrowotna z III.C p4 plus dopłata z rocznego rozliczenia: III.F p19 przy liniowym,
+    # p11 przy skali (w bloku jest jedna forma, więc jedna z tych pól).
+    rca_zdr = (
+        _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4")
+        + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p19")
+        + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p11")
     )
     if (
         rca_29 != iv_37
