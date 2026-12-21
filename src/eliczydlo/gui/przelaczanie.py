@@ -44,12 +44,12 @@ zamiast dopisania mu drugiego trybu daje trzy rzeczy za darmo:
 
 ## Czego ten moduł NIE robi
 
-Nie zakłada podmiotów (to `uslugi.inicjacja.zaloz_podmiot`, wołane z
-wiersza poleceń — patrz `screens/centrum_podmioty.py`, decyzja) i nie
-wymyśla, gdzie stoją ich katalogi: listę bierze z rejestru
-(`klienci.polecenia.pobierz_podmioty_rejestru`), a ścieżki z wpisów rejestru. Decyzja 
-macierzy („gdzie stoją katalogi podmiotów") zostaje otwarta i ten moduł
-jej nie przesądza.
+Nie zakłada podmiotów (to adapter `klienci.polecenia.zaloz_podmiot`, wołany z okna
+startu i z wiersza poleceń — patrz `screens/centrum_podmioty.py`) i nie wymyśla, gdzie
+stoją ich katalogi: listę czyta z rejestru tego komputera (`uslugi.rejestr_podmiotow`), a
+ścieżki z wpisów rejestru. Lista rejestru serwera (`pobierz_podmioty_rejestru`) to odczyt
+serwera (`ODCZYTY_SERWERA`) i okno jej nie woła. Decyzja macierzy („gdzie stoją katalogi
+podmiotów”) zostaje otwarta i ten moduł jej nie przesądza.
 """
 
 from __future__ import annotations
@@ -137,13 +137,13 @@ def pozycje_podmiotow(
     prawdą jest „nie umiem odczytać, ile masz" — to jest różnica między
     odpowiedzią a przemilczeniem."""
     try:
-        podmioty = klienci_polecenia.pobierz_podmioty_rejestru(cfg, rejestr=rejestr)
+        wpisy = rejestr_podmiotow.wczytaj(rejestr)
     except RejestrError as e:
         return (_pozycja_otwartej(cfg, sam_jeden=True),), (
             f"Nie udało się odczytać rejestru podmiotów — lista w nagłówku "
             f"pokazuje tylko otwartą firmę. {e}"
         )
-    return _pozycje(cfg, ((p.entity_id, p.nazwa) for p in podmioty)), ""
+    return _pozycje(cfg, ((w.entity_id, w.nazwa) for w in wpisy)), ""
 
 
 def pozycje_podmiotow_serwera(

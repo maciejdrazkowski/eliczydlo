@@ -494,29 +494,23 @@ def test_podatki_lokalne_i_pcc_sa_w_oknie_spolki_cywilnej(qtbot, dwie_formy, pom
         watek_zoo.wait()
 
 
-def test_lista_podmiotow_przelacznika_idzie_przez_adapter_z_tym_samym_rejestrem(
-    dwie_formy, monkeypatch
+def test_lista_podmiotow_przelacznika_jest_ta_sama_co_adapter_serwera_dla_tego_rejestru(
+    dwie_formy,
 ):
-    """Przełącznik bierze listę podmiotów z adaptera `klienci.polecenia.pobierz_podmioty_rejestru`,
-    ten sam co strona, i przekazuje mu spis rejestru, który okno otworzyło."""
+    """Przełącznik czyta swój rejestr (ten, który okno otworzył), a adapter serwera
+    `pobierz_podmioty_rejestru` (`ODCZYTY_SERWERA`) ma dać tę samą listę dla tego samego spisu.
+    Okno adaptera serwera nie woła (`test_zdalne_listy`), więc równość wyników to jedyne, co wolno sprawdzić."""
     from eliczydlo.gui import przelaczanie
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     jdg, _spolka, rejestr = dwie_formy
-    wolane: list[Path | None] = []
-    oryginal = klienci_polecenia.pobierz_podmioty_rejestru
-
-    def z_zapisem(cfg, *, rejestr=None):
-        wolane.append(rejestr)
-        return oryginal(cfg, rejestr=rejestr)
-
-    monkeypatch.setattr(klienci_polecenia, "pobierz_podmioty_rejestru", z_zapisem)
     cfg = core_config.wczytaj(sciezka_config=jdg.plik_config)
 
     pozycje, ostrzezenie = przelaczanie.pozycje_podmiotow(cfg, rejestr=rejestr)
+    serwer = klienci_polecenia.pobierz_podmioty_rejestru(cfg, rejestr=rejestr)
 
     assert ostrzezenie == ""
-    assert wolane == [rejestr]
+    assert [entity_id for entity_id, _nazwa in pozycje] == [p.entity_id for p in serwer]
     assert len(pozycje) == 2, "firma otwarta i drugi podmiot z rejestru"
 
 

@@ -9543,8 +9543,8 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
 def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
     """`eliczydlo podmiot zaloz` — procedura startu nowego podmiotu.
 
-    Cienki formater, jak każde inne polecenie: całą pracę robi
-    `uslugi.inicjacja.zaloz_podmiot`, tutaj zostaje wypisanie tego, co
+    Cienki formater, jak każde inne polecenie: całą pracę robi adapter
+    `klienci.polecenia.zaloz_podmiot` (czyli `uslugi.inicjacja.zaloz_podmiot`), tutaj zostaje wypisanie tego, co
     powstało, i tego, co zostało człowiekowi. Lista czynności właściciela
     jest DRUKOWANA, nie wykonywana — wniosek o certyfikat KSeF, VAT-R i
     rejestracja zadania w Harmonogramie są czynnościami wobec urzędów i
@@ -9553,6 +9553,7 @@ def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.core import kontekst as core_kontekst
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
     try:
@@ -9566,7 +9567,7 @@ def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
 
     try:
         nip = inicjacja.normalizuj_nip(args.nip)
-        wynik = inicjacja.zaloz_podmiot(
+        wynik = klienci_polecenia.zaloz_podmiot(
             Path(args.katalog),
             kontekst=core_kontekst.Kontekst.nowy(
                 entity_id=nip, source="cli", reason="podmiot zaloz"

@@ -41,9 +41,13 @@ BAJTY_PRZEZ_ZAPIS: Final = "bajty_przez_zapis"
 SCIEZKA_SERWERA: Final = "sciezka_serwera"
 #: Okno argumentu nie wysyła: ścieżkę wybiera serwer, tak samo jak wiersz poleceń.
 WYBIERA_SERWER: Final = "wybiera_serwer"
+#: Ścieżka, która wskazuje miejsce na maszynie okna (np. pusty katalog nowego podmiotu):
+#: zdalnie nie ma jak jej przesłać ani wybrać, więc wywołanie przez łącze to odmowa, a nic
+#: nie idzie na serwer.
+LOKALNY_TYLKO: Final = "lokalny_tylko"
 
 RodzajArgumentuPlikowego = Literal[
-    "bajty_zastepuja_wywolanie", "bajty_przez_zapis", "sciezka_serwera", "wybiera_serwer"
+    "bajty_zastepuja_wywolanie", "bajty_przez_zapis", "sciezka_serwera", "wybiera_serwer", "lokalny_tylko"
 ]
 
 
@@ -76,6 +80,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_obowiazku_importu",
         "lista_stop_wypadkowych",
+        "pobierz_plik_configu_podmiotu",
         "lista_umow_placowych",
         "stan_stop_wypadkowych",
         "pobierz_wykaz_zakonczenia",
@@ -576,6 +581,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     ),
     # Metoda kasowa VAT: zapłata spoza wyciągu za fakturę sprzedaży (art. 21 ust. 1 ustawy o VAT); same parametry, bez plików.
     "zaplac_fakture_kasowo": OpisZapisu(),
+    "zaloz_podmiot": OpisZapisu(pliki=(ArgumentPlikowy("katalog", LOKALNY_TYLKO),)),
     # Ta sama metoda kasowa po stronie zakupu (art. 86 ust. 10e): zapłata spoza wyciągu za zakup.
     "zaplac_zakup_kasowo": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.

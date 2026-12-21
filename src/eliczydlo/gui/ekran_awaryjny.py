@@ -47,6 +47,7 @@ from eliczydlo.core import kontekst as core_kontekst
 from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG
 from eliczydlo.gui import powloka
 from eliczydlo.gui.logowanie import LOGGER_NAZWA
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
 _KROKI_ODTWORZENIA = """Baza (dane/eliczydlo.db) jest źródłem prawdy OPERACYJNEJ, ale nie
@@ -159,7 +160,7 @@ def _opis_wyniku_zalozenia(wynik: inicjacja.WynikZalozenia) -> str:
 
 
 class DialogNowegoPodmiotu(QDialog):
-    """Formularz do `uslugi.inicjacja.zaloz_podmiot`, tej samej usługi co
+    """Formularz do adaptera `klienci.polecenia.zaloz_podmiot` (usługa `uslugi.inicjacja`), tej samej co
     `eliczydlo podmiot zaloz` (reguła 4: okno niczego nie liczy). Pola jak
     opcje polecenia i bez wartości domyślnych (reguła 5): forma prawna,
     NIP, nazwa i data rozpoczęcia są do wpisania, katalog jest wskazany
@@ -218,7 +219,7 @@ class DialogNowegoPodmiotu(QDialog):
             return
         try:
             nip = inicjacja.normalizuj_nip(self.nip.text())
-            wynik = inicjacja.zaloz_podmiot(
+            wynik = klienci_polecenia.zaloz_podmiot(
                 self.katalog,
                 kontekst=core_kontekst.Kontekst.nowy(
                     entity_id=nip, source="gui", reason="podmiot zaloz"

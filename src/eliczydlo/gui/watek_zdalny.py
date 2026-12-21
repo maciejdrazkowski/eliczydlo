@@ -577,6 +577,11 @@ class WatekZdalny(WatekBazy):
         wiazanie = inspect.signature(wywolanie.funkcja).bind_partial(None, None, *wywolanie.args, **wywolanie.kwargs)
         for plik in opis.pliki:
             wartosc = wiazanie.arguments.get(plik.parametr)
+            if plik.rodzaj == zdalne.LOKALNY_TYLKO:
+                raise OknoError(
+                    f"Zapis „{wywolanie.nazwa}” zakłada coś na tym komputerze i nie idzie przez łącze. "
+                    "Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
+                )
             if plik.rodzaj == zdalne.BAJTY_ZASTEPUJA_WYWOLANIE:
                 if not isinstance(wartosc, PlikZLaptopa):
                     raise OknoError(
