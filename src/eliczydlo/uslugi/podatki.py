@@ -1543,12 +1543,23 @@ def dane_platnosci(
         okres=okres,
         do_zaplaty_razem=f"{formatuj_kwote(do_zaplaty_razem)} zł",
         po_terminie_razem=f"{formatuj_kwote(po_terminie_razem)} zł",
-        liczba_uzgodnionych_w_banku="niedostępne",
+        liczba_uzgodnionych_w_banku=_uzgodnione_w_banku(conn, okres),
         zobowiazania=zobowiazania,
         do_zaplaty_razem_dec=do_zaplaty_razem,
         po_terminie_razem_dec=po_terminie_razem,
         informacje=uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres) if sp_cywilna else (),
     )
+
+
+def _uzgodnione_w_banku(conn: sqlite3.Connection, okres: str) -> str:
+    """Ile wpłat za `okres` ma pozycję wyciągu, z całej liczby wpłat za ten okres. Wpłata bez wyciągu
+    (wpisana ręcznie) nie jest uzgodniona, więc liczy się do mianownika, a nie do licznika."""
+    uzgodnione, wszystkie = conn.execute(
+        "SELECT COUNT(wyciag_pozycja_id), COUNT(*) FROM wplata WHERE okres = ?", (okres,)
+    ).fetchone()
+    if wszystkie == 0:
+        return "brak wpłat za okres"
+    return f"{uzgodnione} z {wszystkie}"
 
 
 # --- Kartoteka "Profile podatkowe" ---
