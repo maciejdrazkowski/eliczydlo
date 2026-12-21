@@ -247,6 +247,7 @@ def test_ioss_dla_nabywcy_z_polski_odmowa_z_wlasnym_komunikatem(cfg_i_baza):
             conn, _dane_ioss(cena="100", kod_nabywcy="PL", stawka_vat="23", waluta="PLN", kurs=None)
         )
     assert blad.value.kod == "ioss.konsument_pl"
+    assert "zestawieniu IOSS" in str(blad.value)
 
 
 def test_faktura_np_i_dla_nabywcy_z_polski_odrzucona_przez_model(cfg_i_baza):

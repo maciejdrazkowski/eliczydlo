@@ -163,10 +163,11 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
     elif oznaczone:
         if nabywca.kod_kraju == "PL" and any(p.oss is not None and p.oss.rodzaj in RODZAJE_IOSS for p in oznaczone):
             # Procedura importu obejmuje też konsumenta w Polsce (art. 22 ust. 1 pkt 1c, art. 138b ust. 2
-            # ustawy o VAT), ale program jej nie liczy: odmowa z własnym komunikatem, nie zgadywanie.
+            # ustawy o VAT). Faktury IOSS program nie wystawia, więc odmowa wskazuje drogę: wpis w zestawieniu.
             raise OssError(
-                "Procedura importu IOSS dla nabywcy z Polski nie jest obsługiwana: program nie liczy tej "
-                "sprzedaży towarów importowanych. Rozlicz ją poza programem.",
+                "Faktura IOSS dla nabywcy z Polski nie wychodzi z programu. Sprzedaż importowaną do konsumenta "
+                "w Polsce wpisz w zestawieniu IOSS (`oss ioss-zestawienie-dodaj`, kraj PL), a nie na fakturze "
+                "krajowej 23 %.",
                 kod="ioss.konsument_pl",
             )
         raise OssError(

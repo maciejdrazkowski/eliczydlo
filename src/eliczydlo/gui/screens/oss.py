@@ -287,7 +287,8 @@ class EkranOss(QWidget):
         pasek_ioss_brak.addStretch()
 
         self._karta_ioss.dodaj(QLabel(
-            "Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie. Kurs złotego "
+            "Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie. Sprzedaż do "
+            "konsumenta w Polsce wpisujesz z krajem PL, a nie fakturą krajową 23 %. Kurs złotego "
             "do euro jest jeden za miesiąc. Miesiąc bez wpisu nie daje deklaracji zerowej, dopóki nie "
             "potwierdzisz braku sprzedaży."
         ))
