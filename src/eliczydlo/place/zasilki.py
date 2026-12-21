@@ -482,24 +482,36 @@ def kwota_macierzynskiego(
 ) -> Decimal:
     """Kwota zasiłku macierzyńskiego za `dni` dni przed podwyższeniem z art. 31 ust. 3a (ono idzie osobno).
 
-    Suma części z `czesci_macierzynskiego`, plus wyrównanie do 100 % za urlop macierzyński (ust. 4): różnica
-    między 100 % a 81,5 % za te same dni, gdy wpisano wniosek o wyrównanie. Potem zmniejszenie z ust. 4a: zasiłek
-    pomniejsza się o ułamek etatu, w którym pracownik łączy urlop z pracą. Każda część zaokrąglana osobno do grosza."""
+    Suma części z `czesci_macierzynskiego`. Wyrównanie do 100 % (ust. 4) tu nie wchodzi: jest osobną kwotą
+    (`kwota_wyrownania_macierzynskiego`). Potem zmniejszenie z ust. 4a: zasiłek pomniejsza się o ułamek etatu,
+    w którym pracownik łączy urlop z pracą. Każda część zaokrąglana osobno do grosza."""
     sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni, pola)
     kwota = sum(
         (kwota_zasilku(podstawa, d, s, na_dzien=na_dzien) for d, s in czesci_macierzynskiego(
             kod_swiadczenia, wariant_wniosku, dni, pola, na_dzien=na_dzien)),
         Decimal("0"),
     )
-    if kod_swiadczenia == "311" and pola.wyrownanie_do_100:
-        roznica = (
-            rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, na_dzien)
-            - rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, na_dzien)
-        )
-        kwota += kwota_zasilku(podstawa, dni, roznica, na_dzien=na_dzien)
     if kod_swiadczenia == "319" and pola.wymiar_pracy:
         kwota = _grosz(kwota * (Decimal("1") - pola.wymiar_pracy))
     return _grosz(kwota)
+
+
+def kwota_wyrownania_macierzynskiego(podstawa: Decimal, dni: int, *, na_dzien: date) -> Decimal:
+    """Jednorazowe wyrównanie do 100 % za urlop macierzyński (art. 31 ust. 4): różnica między 100 % a 81,5 % za te same
+    dni. Płaci się je osobno, po pierwszym roku życia dziecka, i nie wchodzi do kwoty miesięcznej."""
+    roznica = (
+        rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, na_dzien)
+        - rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, na_dzien)
+    )
+    return kwota_zasilku(podstawa, dni, roznica, na_dzien=na_dzien)
+
+
+def koniec_pierwszego_roku_zycia(data_porodu: date) -> date:
+    """Pierwsza rocznica porodu, od której wyrównanie z art. 31 ust. 4 może się należeć. 29 lutego przechodzi na 1 marca."""
+    try:
+        return data_porodu.replace(year=data_porodu.year + 1)
+    except ValueError:
+        return date(data_porodu.year + 1, 3, 1)
 
 
 def stopa_srednia_macierzynskiego(

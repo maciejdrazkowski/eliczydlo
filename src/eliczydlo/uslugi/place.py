@@ -2571,6 +2571,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     )
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
     place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
+    if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
+        _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
@@ -2578,6 +2580,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     liczba_dni: int | None = None
     kwota: Decimal | None = None
     podwyzszenie_art_31: Decimal | None = None
+    wyrownanie_kwota: Decimal | None = None
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(
             okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
@@ -2589,6 +2592,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             )
         else:
             kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa, na_dzien=okres_od)
+        if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
+            wyrownanie_kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, liczba_dni, na_dzien=okres_od)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             # Art. 31 ust. 3a i 3c: miesięczna kwota zasiłku poniżej świadczenia rodzicielskiego podwyższana do tej kwoty,
             # za część miesiąca proporcjonalnie. Kwota zasiłku, która idzie do DRA, zawiera podwyższenie (RSA: kod 311).
@@ -2665,6 +2670,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             wymiar_pracy=pola_macierzynskiego.wymiar_pracy,
             nie_wykorzystano_urlopu_rodzicielskiego=pola_macierzynskiego.nie_wykorzystano_urlopu_rodzicielskiego,
             wyrownanie_do_100=pola_macierzynskiego.wyrownanie_do_100,
+            wyrownanie_macierzynskiego=wyrownanie_kwota,
         )
         dziennik.zapisz(
             conn,
@@ -2867,6 +2873,33 @@ def _kwota_zasilku_bezrobotnego(pobiera: bool | None, wpisana: str) -> Decimal |
             kod="place.nieobecnosci",
         )
     return place_zasilki.zasilek_bezrobotny_po_zaliczce(parsuj_kwote(wpisana))
+
+
+def _sprawdz_wyrownanie_macierzynskiego(
+    conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date
+) -> None:
+    """Art. 31 ust. 4: wyrównanie do 100 % płaci się na wniosek po pierwszym roku życia dziecka, gdy w tym roku nie
+    wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia, nie wypłaca z góry."""
+    if data_porodu is None:
+        raise NieprawidloweDaneError("Wyrównanie do 100 % wymaga daty porodu.", kod="place.nieobecnosci")
+    koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(data_porodu)
+    if okres_od < koniec_roku:
+        raise NieprawidloweDaneError(
+            f"Wyrównanie do 100 % (art. 31 ust. 4) płaci się po pierwszym roku życia dziecka, czyli od "
+            f"{koniec_roku.isoformat()}. Wcześniej program odmawia.",
+            kod="place.nieobecnosci",
+        )
+    wziete = conn.execute(
+        "SELECT COUNT(*) FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ? AND kod_swiadczenia = '319' "
+        "AND okres_od >= ? AND okres_od < ?",
+        (umowa_id, data_porodu.isoformat(), koniec_roku.isoformat()),
+    ).fetchone()[0]
+    if wziete:
+        raise NieprawidloweDaneError(
+            "W pierwszym roku życia dziecka wykorzystano zasiłek za urlop rodzicielski (319): wyrównanie do 100 % "
+            "nie przysługuje (art. 31 ust. 4).",
+            kod="place.nieobecnosci",
+        )
 
 
 def _sprawdz_wniosek_30a(

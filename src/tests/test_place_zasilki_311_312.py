@@ -796,6 +796,86 @@ def test_314_grudzien_31_dni_zapisuje_sie_art_7_ustawy_wypadkowej(tmp_path, conn
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "4458.32")
 
 
+def test_311_wyrownanie_po_pierwszym_roku_zycia_osobno_nie_w_kwocie_miesiecznej(tmp_path, conn, kontekst):
+    # Poród 20.10.2025: pierwszy rok życia kończy się 20.10.2026. Listopad 2026, 30 dni, art. 30a: 81,5 % z podstawy
+    # 4314,50 to 4314,50 × 30 × 0,815 / 30 = 3516,3175 → 3516,32. Wyrównanie do 100 % (art. 31 ust. 4) to 18,5 %:
+    # 4314,50 × 0,185 = 798,1825 → 798,18, zapisane w osobnej kolumnie, nie w kwocie.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-10-20",
+            wniosek_30a_data_tekst="2025-10-25",
+            wyrownanie_do_100=True,
+        ),
+    )
+    assert conn.execute("SELECT kwota, wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa").fetchone() == (
+        "3516.32",
+        "798.18",
+    )
+
+
+def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # Poród 1.06.2026: pierwszy rok kończy się 1.06.2027, a zasiłek jest w listopadzie 2026. Wyrównanie wcześniej odmawia.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="po pierwszym roku życia dziecka"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0],
+                kod_swiadczenia="311",
+                wariant_wniosku="art_30a",
+                okres_od_tekst="2026-11-01",
+                okres_do_tekst="2026-11-30",
+                data_porodu_tekst="2026-06-01",
+                wniosek_30a_data_tekst="2026-06-10",
+                wyrownanie_do_100=True,
+            ),
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_311_wyrownanie_odmawia_gdy_w_pierwszym_roku_bylo_319(tmp_path, conn, kontekst):
+    # Art. 31 ust. 4: wyrównanie wymaga, by w pierwszym roku życia nie wykorzystano ani jednego dnia zasiłku za urlop
+    # rodzicielski (319). Wiersz 319 z marca 2026 (poród 20.10.2025) to wykorzystanie, więc wyrównania nie ma.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
+        "VALUES (?, '2026-03', '319', '2026-03-01', '2026-03-10')",
+        (umowy[0],),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="wykorzystano zasiłek za urlop rodzicielski"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0],
+                kod_swiadczenia="311",
+                wariant_wniosku="art_30a",
+                okres_od_tekst="2026-11-01",
+                okres_do_tekst="2026-11-30",
+                data_porodu_tekst="2025-10-20",
+                wniosek_30a_data_tekst="2025-10-25",
+                wyrownanie_do_100=True,
+            ),
+        )
+    # Jedyny wiersz to ręcznie wpisane 319; odmowa nie dodała zasiłku 311.
+    assert _liczba_zasilkow(conn) == 1
+
+
 def test_313_przyczyna_brak_80_procent(tmp_path, conn, kontekst):
     # 4314,50 × 10 × 0,80 / 30 = 1150,5333 → 1150,53.
     cfg = _cfg(tmp_path)
