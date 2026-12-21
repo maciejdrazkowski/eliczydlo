@@ -480,7 +480,7 @@ def _okres_pierwszy(okres: str, *, kwartalny: bool) -> str:
 
 @dataclass(frozen=True)
 class Wykazanie:
-    """Okres deklaracji, w którym dostawa z dowodem wywozu trafia do JPK, i jej stawka."""
+    """Okres ewidencji, w którym dostawa z dowodem wywozu trafia do JPK i VAT-UE, i jej stawka."""
 
     okres: str
     #: True: stawka 0 %, bo dowód przyszedł przed terminem tego okresu. False: stawka krajowa.
@@ -511,12 +511,17 @@ def wykazania(
     deklaracji usuwa ją (`brakujace_wywozu` to wskazuje). Eksport bez dowodu idzie do okresu
     następnego (art. 41 ust. 7), dowód po terminie zostaje tam ze stawką krajową.
     Stawki krajowej program nie zna: podaje ją człowiek, a bez niej pozycja nie wchodzi do JPK.
+
+    Termin dowodu liczy się od deklaracji za okres (przy kwartale od końca kwartału), ale WDT i eksport
+    wykazują się w miesiącu powstania obowiązku, także przy kwartalnym rozliczeniu: ewidencja JPK ujmuje
+    faktury i dokumenty wg daty powstania obowiązku (objaśnienia do JPK, cz. II pkt 13). Suma kwartału
+    w deklaracji się nie zmienia.
     """
     okres0 = _okres_pierwszy(okres_obowiazku, kwartalny=kwartalny)
     if dowod is not None and dowod <= termin_deklaracji(okres0):
-        return (Wykazanie(okres=okres0, zerowa=True),)
+        return (Wykazanie(okres=okres_obowiazku, zerowa=True),)
     if rodzaj == "WDT" and dowod is not None:
-        return (Wykazanie(okres=okres0, zerowa=True, korekta=True),)
+        return (Wykazanie(okres=okres_obowiazku, zerowa=True, korekta=True),)
     okres_nastepny = _okres_nastepny(rodzaj, okres0, kwartalny=kwartalny)
     zerowa = dowod is not None and dowod <= termin_deklaracji(okres_nastepny)
     return (Wykazanie(okres=okres_nastepny, zerowa=zerowa),)
@@ -528,7 +533,9 @@ def okres_korekty(rodzaj: str, okres_obowiazku: str, *, kwartalny: bool, dowod: 
     WDT wraca do okresu powstania obowiązku (art. 42 ust. 12a ustawy o VAT), eksport do
     okresu otrzymania dowodu (art. 41 ust. 9).
     """
-    okres = okres_obowiazku if rodzaj == "WDT" else dowod.isoformat()[:7]
+    if rodzaj == "WDT":
+        return okres_obowiazku
+    okres = dowod.isoformat()[:7]
     return _koniec_kwartalu(okres) if kwartalny else okres
 #: Kolumny K stawki krajowej po stawce: (podstawa, podatek), jak w `SprzedazWiersz`.
 _KOLUMNY_KRAJOWE: dict[str, tuple[str, str]] = {
@@ -571,6 +578,24 @@ def _dowod_z_wiersza(w: sqlite3.Row, rodzaj: str) -> date | None:
     return date.fromisoformat(w["data_otrzymania"])
 
 
+#: Kolumny K zwykłej sprzedaży, które może nieść wiersz dostawy albo eksportu tej samej faktury
+#: (np. usługa 23 % na fakturze z eksportem). Należą do miesiąca powstania obowiązku.
+_KOLUMNY_ZWYKLEJ_SPRZEDAZY = ("k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
+
+
+def _zwykla_sprzedaz(w: sqlite3.Row) -> dict[str, Decimal]:
+    return {k: Decimal(w[k]) for k in _KOLUMNY_ZWYKLEJ_SPRZEDAZY if w[k] is not None}
+
+
+def _scal(*czesci: dict[str, Decimal]) -> dict[str, Decimal]:
+    """Sumuje kwoty K jednego wiersza, gdy zwykła sprzedaż i wywóz trafiają do tej samej kolumny."""
+    wynik: dict[str, Decimal] = {}
+    for czesc in czesci:
+        for klucz, kwota in czesc.items():
+            wynik[klucz] = wynik.get(klucz, Decimal("0")) + kwota
+    return wynik
+
+
 def wywoz_do_okresu(
     conn: sqlite3.Connection, okres: str, *, kwartalny: bool
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
@@ -578,6 +603,12 @@ def wywoz_do_okresu(
 
     Pozycja, która wypada ze stawką krajową, a nie ma wpisanej stawki, nie wchodzi do JPK.
     Odmowa dotyczy tylko tej pozycji; komunikat mówi, jak ją uzupełnić.
+
+    Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
+    `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
+    wiersz tylko przez tę funkcję, bo zwykłe odczytanie pomija wiersze z k_21 albo k_22. Gdy oba
+    wypadają w `okres`, idą jednym wierszem ewidencji; gdy część wywozowa idzie gdzie indziej,
+    zwykła sprzedaż zostaje w miesiącu powstania obowiązku osobno.
     """
     wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
     odmowy: list[str] = []
@@ -585,11 +616,12 @@ def wywoz_do_okresu(
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
         netto = Decimal(w[kolumna])
+        czesc_wywozu: dict[str, Decimal] | None = None
         for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
             if wyk.okres != okres:
                 continue
             if wyk.zerowa:
-                wiersze.append((w, {kolumna: netto}))
+                czesc_wywozu = {kolumna: netto}
                 continue
             stawka = w["stawka_krajowa"]
             if stawka is None:
@@ -600,7 +632,11 @@ def wywoz_do_okresu(
                 )
                 continue
             kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
-            wiersze.append((w, {kol_podstawa: netto, kol_podatek: _zaokr(netto * Decimal(stawka) / _STO)}))
+            czesc_wywozu = {kol_podstawa: netto, kol_podatek: _zaokr(netto * Decimal(stawka) / _STO)}
+        # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
+        zwykla = _zwykla_sprzedaz(w) if w["okres"] == okres and w["kasowa"] == 0 else {}
+        if czesc_wywozu is not None or zwykla:
+            wiersze.append((w, _scal(zwykla, czesc_wywozu or {})))
     return tuple(wiersze), tuple(odmowy)
 
 
@@ -617,6 +653,12 @@ class BrakWywozu:
     naprawa: str
 
 
+def _zdanie_vat_ue(okres: str) -> str:
+    """Naprawa WDT w informacji VAT-UE za miesiąc powstania obowiązku: złożenie, gdy jej nie było,
+    korekta VAT-UEK, gdy już została złożona. Program nie wie, co wysłano, więc pokazuje oba przypadki."""
+    return f"złóż VAT-UE za {okres}, a jeśli była już złożona, korektę VAT-UEK za {okres}"
+
+
 def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywozu, ...]:
     """Brak dowodu wywozu z terminem, dowód po terminie (korekta) i brak stawki krajowej."""
     pozycje: list[BrakWywozu] = []
@@ -626,6 +668,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
         fid = w["faktura_sprzedazy_id"]
         numer = w["dowod_sprzedazy"]
         kwartalny = okres_kwartalny(conn, okres)
+        okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
         dowod = _dowod_z_wiersza(w, rodzaj)
         wykazania_pozycji = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
         if dowod is None:
@@ -644,19 +687,38 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         "--dokument NUMER",
                     )
                 )
-        elif rodzaj == "WDT" and any(wyk.korekta for wyk in wykazania_pozycji):
-            okres_powstania = _okres_pierwszy(okres, kwartalny=kwartalny)
+        elif dowod > termin_deklaracji(okres) and dowod <= termin_deklaracji(okres_terminu):
+            # Ewidencja za miesiąc powstania obowiązku idzie przed końcem kwartału (art. 109 ust. 3c), więc
+            # dowód po jej terminie wymaga korekty tego pliku, także gdy deklaracja kwartalna jeszcze trwa.
+            # Dotyczy WDT i eksportu: oba wykazuje się w ewidencji za miesiąc powstania obowiązku.
             pozycje.append(
                 BrakWywozu(
                     fid,
                     "korekta",
                     None,
-                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_powstania}, więc JPK za "
-                    f"{okres_powstania} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
-                    f"złóż korektę JPK za {okres_powstania}",
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie pliku za {okres} "
+                    f"({termin_deklaracji(okres):%d.%m.%Y}), a przed terminem deklaracji za {okres_terminu}. "
+                    f"Wywóz jest w ewidencji za {okres} ze stawką 0 %, więc jeśli plik za {okres} już poszedł "
+                    "bez niego, trzeba go skorygować.",
+                    (
+                        f"złóż korektę JPK za {okres} (jeśli plik już poszedł); {_zdanie_vat_ue(okres)}"
+                        if rodzaj == "WDT"
+                        else f"złóż korektę JPK za {okres}, jeśli plik już poszedł"
+                    ),
                 )
             )
-            okres_nastepny = _okres_nastepny(rodzaj, okres_powstania, kwartalny=kwartalny)
+        elif rodzaj == "WDT" and dowod > termin_deklaracji(okres_terminu):
+            pozycje.append(
+                BrakWywozu(
+                    fid,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
+                    f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
+                    f"złóż korektę JPK za {okres}; {_zdanie_vat_ue(okres)}",
+                )
+            )
+            okres_nastepny = _okres_nastepny(rodzaj, okres_terminu, kwartalny=kwartalny)
             if dowod > termin_deklaracji(okres_nastepny):
                 pozycje.append(
                     BrakWywozu(
@@ -664,7 +726,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         "korekta",
                         None,
                         f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_nastepny}, więc tam dostawa "
-                        f"była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres_powstania} ze stawką "
+                        f"była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres} ze stawką "
                         f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
                         f"złóż korektę JPK za {okres_nastepny}",
                     )

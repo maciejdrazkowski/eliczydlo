@@ -24,11 +24,12 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
-from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd"
@@ -65,6 +66,16 @@ def _wnt(conn, *, dowod: str = "DE-FV/2026/9", nr_vat: str = "DE123456789", kwot
     )
 
 
+_PROCENT_VAT_KRAJOWY = {"23": Decimal("0.23"), "8": Decimal("0.08"), "5": Decimal("0.05")}
+
+
+def _vat_pozycji(stawka: str, netto: Decimal) -> Decimal:
+    """Kwota VAT pozycji: stawka krajowa z netto, 0 dla stawek bez podatku (0 WDT, 0 EX, np I, np II)."""
+    if stawka not in _PROCENT_VAT_KRAJOWY:
+        return Decimal("0.00")
+    return (netto * _PROCENT_VAT_KRAJOWY[stawka]).quantize(Decimal("0.01"))
+
+
 def _faktura(
     conn,
     nr: int,
@@ -94,14 +105,16 @@ def _faktura(
     )
     faktura_id = cur.lastrowid
     for lp, (stawka, netto) in enumerate(pozycje, start=1):
+        # Rejestr czyta kwotę VAT z pozycji, więc 23 % z 1000 zł musi być zapisane jako 230 zł.
+        vat = _vat_pozycji(stawka, Decimal(netto))
         conn.execute(
             """
             INSERT INTO pozycja_faktury_sprzedazy (
                 faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
                 stawka_vat, kwota_vat, wartosc_brutto
-            ) VALUES (?, ?, 'Dostawa', '1', 'szt', ?, ?, ?, '0', ?)
+            ) VALUES (?, ?, 'Dostawa', '1', 'szt', ?, ?, ?, ?, ?)
             """,
-            (faktura_id, lp, netto, netto, stawka, netto),
+            (faktura_id, lp, netto, netto, stawka, str(vat), str(Decimal(netto) + vat)),
         )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
@@ -273,9 +286,29 @@ def test_wdt_50000_styczen_2027_dowod_po_marcu_korekta_stycznia_i_marca(cfg_i_ba
     assert jpk_dane.zbierz(conn, "2027-03").k_20 == Decimal("0")
     assert jpk_dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
     korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 5, 10)) if p.rodzaj_pozycji == "korekta"]
-    assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-01", "złóż korektę JPK za 2027-03"]
+    # Styczeń to miesiąc powstania WDT: VAT-UE za niego, a jeśli już była złożona, korekta VAT-UEK. Marzec tylko JPK.
+    assert [p.naprawa for p in korekty] == [
+        "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
+        "złóż korektę JPK za 2027-03",
+    ]
     assert "za 2027-03" not in korekty[0].komunikat
     assert "za 2027-01" in korekty[0].komunikat
+
+
+def test_skrzynka_dowod_wdt_po_terminie_wskazuje_vat_ue_nie_tylko_korekte(cfg_i_baza):
+    # WDT 50 000 zł z 15.01.2027, miesięcznie, dowód 10.05.2027. Zakładamy, że VAT-UE za styczeń nie została złożona:
+    # bez dowodu WDT nie weszła do informacji. Skrzynka ma więc wskazać złożenie VAT-UE za styczeń, a nie tylko
+    # korektę VAT-UEK, która wymaga złożonej informacji. Marzec dostaje tylko korektę JPK.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027"
+    )
+    naprawy = [p.naprawa for p in uslugi_skrzynka._pozycje_wywozu(conn, date(2027, 5, 10))]
+    assert naprawy == [
+        "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
+        "złóż korektę JPK za 2027-03",
+    ]
 
 
 def test_vat_ue_nie_odmawia_wierszem_bez_prawa_do_odliczenia(cfg_i_baza):
@@ -307,6 +340,9 @@ def test_wdt_dowod_po_terminie_okresu_powstania_korekta_we_wrzesniu(cfg_i_baza):
     assert len(korekty) == 1
     assert "za 2026-09" in korekty[0].komunikat
     assert "za 2026-11" not in korekty[0].komunikat
+    assert korekty[0].naprawa == (
+        "złóż korektę JPK za 2026-09; złóż VAT-UE za 2026-09, a jeśli była już złożona, korektę VAT-UEK za 2026-09"
+    )
 
 
 def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
@@ -419,9 +455,14 @@ def test_stawka_krajowa_spoza_23_8_5_odmawia(cfg_i_baza):
         ("WDT", "2026-09", False, date(2027, 1, 12), (("2026-09", True, True),)),
         ("EKS", "2026-09", False, date(2026, 11, 20), (("2026-10", True, False),)),
         ("EKS", "2026-09", False, None, (("2026-10", False, False),)),
-        ("WDT", "2026-01", True, date(2026, 4, 10), (("2026-03", True, False),)),
+        # Kwartalny WDT wykazuje się w miesiącu powstania obowiązku (objaśnienia do JPK, cz. II pkt 13),
+        # a termin dowodu zostaje kwartalny. Bez dowodu w terminie idzie do następnego kwartału.
+        ("WDT", "2026-01", True, date(2026, 4, 10), (("2026-01", True, False),)),
         ("WDT", "2026-01", True, None, (("2026-06", False, False),)),
-        ("WDT", "2026-01", True, date(2026, 7, 10), (("2026-03", True, True),)),
+        ("WDT", "2026-01", True, date(2026, 7, 10), (("2026-01", True, True),)),
+        # Kwartalny eksport też wykazuje się w miesiącu powstania obowiązku (objaśnienia cz. II pkt 13).
+        ("EKS", "2026-07", True, date(2026, 8, 10), (("2026-07", True, False),)),
+        ("EKS", "2026-07", True, date(2026, 9, 10), (("2026-07", True, False),)),
     ],
 )
 def test_wykazania_wedlug_art_42_ust_12_i_12a_oraz_41_ust_7(rodzaj, okres, kwartalny, dowod, oczekiwane):
@@ -650,3 +691,183 @@ def test_wiersz_sprzed_wyboru_prawa_odmawia_jpk_tylko_za_swoj_okres(cfg_i_baza):
     dane = jpk_dane.zbierz(conn, _OKRES)
     assert dane.k_43 == Decimal("989.00")
     assert v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO).xml_bytes
+
+
+def _mieszana_eksport_i_usluga(conn) -> int:
+    """Faktura PLN z 15.09.2026: eksport 0 EX 10 000,00 zł i usługa 23 % 1000,00 zł na jednym wierszu rejestru."""
+    return _faktura(
+        conn, 5, data="2026-09-15", nabywca_nip="123456789", kod="US",
+        pozycje=(("0 EX", "10000.00"), ("23", "1000.00")),
+    )
+
+
+def test_eksport_z_dowodem_w_terminie_nie_jest_brakiem_skrzynki(cfg_i_baza):
+    # Eksport 2000 zł z 15.09.2026, dowód 10.10.2026: przed terminem deklaracji za wrzesień (26.10.2026),
+    # więc 0 % za wrzesień i nic do zgłoszenia w skrzynce. Ta ścieżka wcześniej rzucała NameError,
+    # a skrzynka połyka wyjątek, więc całe źródło „Wywóz towarów UE” znikało.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 10, 10), dokument="CMR 3/2026"
+    )
+    assert nabycie.brakujace_wywozu(conn, date(2026, 10, 15)) == ()
+    assert jpk_dane.zbierz(conn, _OKRES).k_22 == Decimal("2000.00")
+
+
+def test_mieszana_faktura_eksport_i_usluga_23_idzie_jednym_wierszem_jpk(cfg_i_baza):
+    # Dowód wywozu 10.10.2026 przed terminem deklaracji za wrzesień (26.10.2026): eksport wykazany za
+    # wrzesień ze stawką 0 % (K_22 10 000,00). Usługa 23 % należy do września: K_19 1000,00, K_20 230,00.
+    # Wiersz z k_21/k_22 nie wpada do zwykłego odczytu JPK, więc tę część niesie tylko wywóz: obie kwoty
+    # muszą wyjść w jednym wierszu ewidencji.
+    _cfg, conn = cfg_i_baza
+    faktura = _mieszana_eksport_i_usluga(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 10, 10), dokument="CMR 9/2026"
+    )
+    dane = jpk_dane.zbierz(conn, _OKRES)
+    wiersze = [w for w in dane.sprzedaz if w.kwoty.keys() & {"k_19", "k_20", "k_22"}]
+    assert len(wiersze) == 1
+    assert wiersze[0].kwoty == {"k_22": Decimal("10000.00"), "k_19": Decimal("1000.00"), "k_20": Decimal("230.00")}
+    assert dane.k_22 == Decimal("10000.00")
+    assert dane.k_19 == Decimal("1000.00")
+    assert dane.k_20 == Decimal("230.00")
+
+
+def test_mieszana_faktura_wywoz_w_innym_okresie_rozdziela_czesci(cfg_i_baza):
+    # Dowód eksportu 20.11.2026: po terminie za wrzesień (26.10.2026), przed terminem za październik
+    # (25.11.2026). Eksport idzie za październik (art. 41 ust. 7). Usługa 23 % zostaje we wrześniu i nie
+    # może zniknąć z JPK ani przejść do października.
+    _cfg, conn = cfg_i_baza
+    faktura = _mieszana_eksport_i_usluga(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 11, 20), dokument="CMR 9/2026"
+    )
+    wrzesien = jpk_dane.zbierz(conn, _OKRES)
+    assert wrzesien.k_19 == Decimal("1000.00")
+    assert wrzesien.k_20 == Decimal("230.00")
+    assert wrzesien.k_22 == Decimal("0")
+    pazdziernik = jpk_dane.zbierz(conn, "2026-10")
+    assert pazdziernik.k_22 == Decimal("10000.00")
+    assert pazdziernik.k_19 == Decimal("0")
+
+
+def test_wdt_kwartalny_dowod_w_terminie_idzie_do_miesiaca_powstania(cfg_i_baza):
+    # WDT 1000 zł z 10.01.2026, podatnik kwartalny, dowód 10.02.2026: przed terminem pliku za styczeń (25.02)
+    # i przed terminem deklaracji za I kwartał (27.04). Ewidencja i VAT-UE są za styczeń, deklaracja kwartalna
+    # (suma trzech miesięcy) wykazuje 1000 zł raz.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 1, data="2026-01-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 2, 10), dokument="CMR 1/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-01").k_21 == Decimal("1000.00")
+    assert jpk_dane.zbierz(conn, "2026-03").k_21 == Decimal("0")
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2026-03")
+    assert kwartal.miesiac.k_21 == Decimal("0")
+    assert kwartal.kwartal_dane.k_21 == Decimal("1000.00")
+    assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}
+    assert vat_dane.zbierz(conn, "2026-03").pozycje == {}
+
+
+def test_eksport_kwartalny_z_dowodem_w_terminie_idzie_do_miesiaca_powstania(cfg_i_baza):
+    # Eksport 10 000 zł z 10.07.2026, podatnik kwartalny, dowód 10.08.2026: przed terminem pliku za lipiec (25.08)
+    # i przed terminem deklaracji za III kwartał (26.10). Ewidencja ujmuje eksport za lipiec (objaśnienia do JPK,
+    # cz. II pkt 13), a suma kwartału w deklaracji zostaje ta sama.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 1, data="2026-07-10", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "10000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 8, 10), dokument="CMR 1/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-07").k_22 == Decimal("10000.00")
+    assert jpk_dane.zbierz(conn, "2026-09").k_22 == Decimal("0")
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2026-09")
+    assert kwartal.miesiac.k_22 == Decimal("0")
+    assert kwartal.kwartal_dane.k_22 == Decimal("10000.00")
+    assert nabycie.brakujace_wywozu(conn, date(2026, 8, 15)) == ()
+
+
+def test_eksport_kwartalny_dowod_po_terminie_pliku_miesiaca_wymaga_korekty(cfg_i_baza):
+    # Eksport 10 000 zł z 10.07.2026, dowód 10.09.2026: po terminie pliku za lipiec (25.08), przed terminem
+    # deklaracji za III kwartał (26.10). Eksport jest w ewidencji za lipiec ze stawką 0 %, więc plik za lipiec
+    # złożony bez niego wymaga korekty, a skrzynka to wskazuje.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 1, data="2026-07-10", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "10000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 9, 10), dokument="CMR 1/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-07").k_22 == Decimal("10000.00")
+    korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 9, 15)) if p.rodzaj_pozycji == "korekta"]
+    assert len(korekty) == 1
+    assert "za 2026-07" in korekty[0].komunikat
+    assert korekty[0].naprawa == "złóż korektę JPK za 2026-07, jeśli plik już poszedł"
+
+
+def test_usluga_np_ii_z_wdt_bez_dowodu_zostaje_w_vat_ue(cfg_i_baza):
+    # Faktura PLN: WDT 1000 zł i usługa np II 500 zł dla nabywcy z numerem VAT UE z Niemiec, z 10.01.2026.
+    # Bez dowodu wywozu WDT nie wchodzi do informacji za styczeń (art. 42 ust. 1 pkt 2), ale usługa np II
+    # (art. 100 ust. 1 pkt 4) zostaje. Dowód 10.02.2026, przed terminem za styczeń (25.02), dodaje WDT obok niej.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn, 1, data="2026-01-10", nabywca_nip="123456789", kod="DE",
+        pozycje=(("0 WDT", "1000.00"), ("np II", "500.00")),
+    )
+    assert vat_dane.zbierz(conn, "2026-01").pozycje == {("USL", "DE", "123456789", 0): 500}
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 2, 10), dokument="CMR 1/2026"
+    )
+    assert vat_dane.zbierz(conn, "2026-01").pozycje == {
+        ("WDT", "DE", "123456789", 1): 1000,
+        ("USL", "DE", "123456789", 0): 500,
+    }
+
+
+def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):
+    # Zlecenie: WDT z dowodami w terminie, lipiec 10 000 zł, sierpień 20 000 zł, wrzesień 30 000 zł.
+    # Dowody 10.08, 10.09 i 10.10 są przed terminem pliku za dany miesiąc (25.08 i 25.09, a za wrzesień 26.10,
+    # bo 25.10 to niedziela) i przed terminem deklaracji za III kwartał. VAT-UE idzie za miesiąc powstania
+    # obowiązku. Deklaracja kwartalna, czyli suma trzech miesięcy, nadal wykazuje 60 000 zł.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    for nr, data, dowod in (
+        (1, "2026-07-10", date(2026, 8, 10)),
+        (2, "2026-08-10", date(2026, 9, 10)),
+        (3, "2026-09-10", date(2026, 10, 10)),
+    ):
+        faktura = _faktura(
+            conn, nr, data=data, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", f"{nr}0000.00"),)
+        )
+        nabycie.zapisz_dowod(
+            conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=dowod, dokument=f"CMR {nr}/2026"
+        )
+    assert vat_dane.zbierz(conn, "2026-07").pozycje == {("WDT", "DE", "123456789", 1): 10000}
+    assert vat_dane.zbierz(conn, "2026-08").pozycje == {("WDT", "DE", "123456789", 1): 20000}
+    assert vat_dane.zbierz(conn, "2026-09").pozycje == {("WDT", "DE", "123456789", 1): 30000}
+    assert jpk_dane.zbierz(conn, "2026-07").k_21 == Decimal("10000.00")
+    assert jpk_dane.zbierz(conn, "2026-08").k_21 == Decimal("20000.00")
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2026-09")
+    assert kwartal.miesiac.k_21 == Decimal("30000.00")
+    assert kwartal.kwartal_dane.k_21 == Decimal("60000.00")
+
+
+def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
+    # WDT 1000 zł z 10.01.2026, dowód 10.03.2026: po terminie pliku za styczeń (25.02), przed terminem deklaracji
+    # za I kwartał (27.04). Dostawa jest już w ewidencji za styczeń ze stawką 0 %, więc plik za styczeń złożony
+    # bez niej wymaga korekty. Program to wskazuje, a VAT-UE za styczeń już ma tę pozycję.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 1, data="2026-01-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 3, 10), dokument="CMR 1/2026"
+    )
+    korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 4, 1)) if p.rodzaj_pozycji == "korekta"]
+    assert len(korekty) == 1
+    assert "za 2026-01" in korekty[0].komunikat
+    assert "za 2026-03" in korekty[0].komunikat
+    assert korekty[0].naprawa == (
+        "złóż korektę JPK za 2026-01 (jeśli plik już poszedł); "
+        "złóż VAT-UE za 2026-01, a jeśli była już złożona, korektę VAT-UEK za 2026-01"
+    )
+    assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}

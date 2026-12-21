@@ -214,7 +214,7 @@ do NBP); bez nich dla waluty innej niż PLN odmowa.
 Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_wywozu`, migracja
 0146). Dostawa WDT albo eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
-25. dzień następnego miesiąca, przesunięty na dzień roboczy). Bez takiego dowodu dostawa
+25. dzień następnego miesiąca, przesunięty na dzień roboczy). WDT i eksport wykazują się w miesiącu powstania obowiązku także przy kwartalnym rozliczeniu (objaśnienia do JPK, część II pkt 13), a termin dowodu zostaje terminem deklaracji za kwartał. Bez takiego dowodu dostawa
 idzie do okresu następnego: WDT przy okresie miesięcznym do kolejnego po następnym (art. 42
 ust. 12 pkt 2 ustawy o VAT), WDT przy okresie kwartalnym i eksport do następnego (art. 42 ust.
 12 pkt 1, art. 41 ust. 7). Tam dowód przed terminem tego okresu daje 0 %, a brak dowodu
@@ -236,9 +236,9 @@ WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 us
   26.04.2027). Marzec przed dowodem ma K_19 50 000 zł i K_20 11 500 zł; po dowodzie korekta
   stycznia z P_21 = 50 000 zł, a JPK za marzec nie zawiera tej dostawy.
 
-Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
+Dowód po terminie pliku miesiąca powstania, ale przed terminem kwartału (podatnik kwartalny): korekta tego pliku; dla WDT także VAT-UE za ten miesiąc, a jeśli była już złożona, korekta VAT-UEK. Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
 a korektę 0 % wskazuje skrzynka za miesiąc otrzymania dowodu (art. 41 ust. 9). Program korekty nie
-generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Informacja VAT-UE liczy WDT w okresie, w którym
+generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT w okresie, w którym
 wykazano ją ze stawką 0 %.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
