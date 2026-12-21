@@ -1,5 +1,5 @@
-"""Okno zapłaty faktury VAT RR: faktura idzie z zaznaczenia w tabeli, a tytuł przelewu z numerem i datą faktury
-jest podpowiedzią, którą użytkownik może poprawić (art. 116 ust. 6 pkt 3 ustawy o VAT)."""
+"""Okno zapłaty faktury VAT RR: faktura idzie z zaznaczenia w tabeli. Tytuł przelewu zostaje pusty, a numer i data
+faktury są podpowiedzią do przepisania z wyciągu (art. 116 ust. 6 pkt 3 ustawy o VAT). Gotówka nie wysyła rachunku ani tytułu."""
 
 from __future__ import annotations
 
@@ -30,16 +30,40 @@ def _faktura(podpowiedz: str | None) -> WierszRR:
     )
 
 
-def test_zaplata_rr_przekazuje_id_z_zaznaczenia_i_podpowiada_tytul(qtbot):
+def test_zaplata_rr_przekazuje_id_z_zaznaczenia_i_zostawia_tytul_pusty(qtbot):
     okno = ZaplataRRDialog(_faktura("Zapłata faktury VAT RR/2027/0001 z 15.04.2027"))
     qtbot.addWidget(okno)
 
     assert okno.parametry()["faktura_rr_id"] == 7
-    assert okno.parametry()["tytul_przelewu"] == "Zapłata faktury VAT RR/2027/0001 z 15.04.2027"
+    # Tytuł zapisuje fakt zapłaty, więc program go nie wpisuje: numer i data są tylko podpowiedzią obok.
+    assert okno._tytul.text() == ""
+    assert okno.parametry()["tytul_przelewu"] is None
+    assert "Zapłata faktury VAT RR/2027/0001 z 15.04.2027" in okno._podpowiedz.text()
 
     okno._tytul.setText("Zapłata faktury VAT RR/2027/0001 z 15.04.2027 nr 3")
 
     assert okno.parametry()["tytul_przelewu"] == "Zapłata faktury VAT RR/2027/0001 z 15.04.2027 nr 3"
+
+
+def test_zaplata_rr_gotowka_nie_wysyla_rachunku_ani_tytulu(qtbot):
+    okno = ZaplataRRDialog(_faktura("Zapłata faktury VAT RR/2027/0001 z 15.04.2027"))
+    qtbot.addWidget(okno)
+    okno._rachunek.setText("10203040506070809010111213")
+    okno._tytul.setText("Zapłata faktury VAT RR/2027/0001 z 15.04.2027")
+
+    okno._forma.setCurrentIndex(1)  # gotówka
+
+    assert okno.parametry()["forma"] == "gotowka"
+    assert okno.parametry()["rachunek"] is None
+    assert okno.parametry()["tytul_przelewu"] is None
+    assert not okno._tytul.isEnabled()
+    assert not okno._rachunek.isEnabled()
+
+    okno._forma.setCurrentIndex(0)  # przelew
+
+    assert okno._tytul.isEnabled()
+    assert okno.parametry()["rachunek"] == "10203040506070809010111213"
+    assert okno.parametry()["tytul_przelewu"] == "Zapłata faktury VAT RR/2027/0001 z 15.04.2027"
 
 
 def test_zaplata_rr_bez_podpowiedzi_zostawia_tytul_pusty(qtbot):

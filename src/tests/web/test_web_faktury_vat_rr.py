@@ -5,7 +5,6 @@ więc tu sprawdzam tylko granicę HTTP: odmowę bez tokena, zły numer, zapis ro
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from decimal import Decimal
 
@@ -187,15 +186,60 @@ def _wystaw_rr_2027(klient, csrf_sesji, ustawienia) -> None:
 def test_pdf_faktury_rr_z_tabeli_zapisuje_plik_i_oddaje_go(klient, csrf_sesji, ustawienia):
     _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
 
-    odpowiedz = klient.post(
-        "/faktury-zakup/rr/pdf",
-        data={**_podstawa(csrf_sesji, TOKEN + "p"), "faktura_rr_id": "1"},
-    )
+    odpowiedz = klient.post("/faktury-zakup/rr/pdf", data={"csrf": csrf_sesji, "faktura_rr_id": "1"})
 
     assert odpowiedz.status_code == 200
     assert odpowiedz.headers["content-type"].startswith("application/pdf")
     wydruk = (ustawienia.cfg.sciezka("biezace") / "2027" / "vat-rr" / "RR_2027_0001.pdf").read_bytes()
     assert wydruk.startswith(b"%PDF")
+
+
+def test_drugi_wydruk_po_zaplacie_nie_oddaje_pliku_sprzed_zaplaty(klient, csrf_sesji, ustawienia):
+    """Wydruk przed zapłatą i po niej: drugi wydruk zapisuje plik od nowa. Dawniej powtórka z tym samym tokenem
+    oddawała wynik pierwszego wydruku, czyli plik bez zapłaty ("jeszcze nie dokonano")."""
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+    sciezka = ustawienia.cfg.sciezka("biezace") / "2027" / "vat-rr" / "RR_2027_0001.pdf"
+    przed = klient.post("/faktury-zakup/rr/pdf", data={"csrf": csrf_sesji, "faktura_rr_id": "1"})
+    assert przed.status_code == 200
+    wydruk_przed = sciezka.read_bytes()
+    zaplata = klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "z"),
+            "faktura_rr_id": "1",
+            "data_zaplaty": "2027-04-20",
+            "forma": "przelew",
+            "rachunek": "10203040506070809010111213",
+            "tytul_przelewu": "Zapłata faktury VAT RR/2027/0001 z 15.04.2027",
+        },
+    )
+    assert zaplata.status_code == 200
+
+    po = klient.post("/faktury-zakup/rr/pdf", data={"csrf": csrf_sesji, "faktura_rr_id": "1"})
+
+    assert po.status_code == 200
+    assert sciezka.read_bytes() != wydruk_przed
+
+
+def test_zaplata_rr_gotowka_bez_tytulu_idzie_bez_odliczenia(klient, csrf_sesji, ustawienia):
+    """Gotówka nie wymaga tytułu: formularz bez tytułu i rachunku daje zapłatę bez odliczenia (art. 116 ust. 6 pkt 2)."""
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "g"),
+            "faktura_rr_id": "1",
+            "data_zaplaty": "2027-04-20",
+            "forma": "gotowka",
+            "rachunek": "",
+            "tytul_przelewu": "",
+        },
+    )
+
+    assert odpowiedz.status_code == 200
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE dokument_zakupu = 'VAT_RR' AND prawo_do_odliczenia = 'brak'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE dokument_zakupu = 'VAT_RR' AND prawo_do_odliczenia = 'pelne'") == 0
 
 
 def test_pdf_faktury_rr_z_zlym_numerem_to_400(klient, csrf_sesji, ustawienia):
@@ -285,11 +329,13 @@ def test_strona_pokazuje_zaplate_nieoplaconej_faktury_z_tytulem_z_podpowiedzia(k
     tekst = klient.get("/faktury-zakup?rok=2027").text
 
     assert 'action="/faktury-zakup/rr/zaplac"' in tekst
-    assert 'name="data_zaplaty"' in tekst
-    assert 'name="forma"' in tekst
-    assert 'name="rachunek"' in tekst
-    podpowiedz = re.search(r'name="tytul_przelewu" value="([^"]*)"', tekst)
-    assert podpowiedz is not None and "RR/2027/0001" in podpowiedz.group(1)
+    assert 'id="zap-1-dzien" name="data_zaplaty"' in tekst
+    assert 'id="zap-1-forma" name="forma"' in tekst
+    assert 'id="zap-1-rachunek" name="rachunek"' in tekst
+    # Tytuł przelewu zostaje pusty (bez value), a numer i data faktury są podpowiedzią obok do przepisania.
+    assert 'id="zap-1-tytul" name="tytul_przelewu">' in tekst
+    assert "Do przepisania z wyciągu: Zapłata faktury VAT RR/2027/0001 z 15.04.2027" in tekst
+    assert "Zapłać fakturę RR/2027/0001" in tekst
     assert 'id="wynik-rr-zaplac" aria-live="polite" data-pokaz-odmowe' in tekst
 
 

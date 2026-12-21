@@ -89,3 +89,15 @@ def jednorazowo(
     with baza_kont(ust) as web:
         magazyn.zakoncz_token(web, klucz, wynik)
     return wynik, "wykonano"
+
+
+def wykonaj_bez_tokenu(operacja: str, wykonaj: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Operacja, której ponowne wywołanie ma dać nowy skutek (wydruk z bieżącego stanu), bez tokenu.
+    Odmowa domeny to `blad` z jej treścią, inny wyjątek to "Błąd programu" z śladem w logu, jak w `jednorazowo`."""
+    try:
+        return wykonaj()
+    except ODMOWY_DOMENOWE as blad:
+        return {"blad": opis_odmowy(blad)}
+    except Exception:  # noqa: BLE001 — błąd programu nie ma treści na ekranie, ślad idzie do logu
+        log.exception("Operacja %s: błąd programu", operacja)
+        return {"blad": BLAD_PROGRAMU}

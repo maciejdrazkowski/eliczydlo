@@ -125,8 +125,9 @@ class WystawRRDialog(QDialog):
 
 
 class ZaplataRRDialog(QDialog):
-    """Zapłata wybranej, nieopłaconej faktury VAT RR: dzień, forma, rachunek i tytuł przelewu. Tytuł
-    podpowiada się z numeru i daty faktury (art. 116 ust. 6 pkt 3 ustawy o VAT), a użytkownik może go poprawić."""
+    """Zapłata wybranej, nieopłaconej faktury VAT RR: dzień, forma, rachunek i tytuł przelewu. Tytuł zostaje
+    pusty: numer i data faktury są podpowiedzią do przepisania z wyciągu (art. 116 ust. 6 pkt 3 ustawy o VAT).
+    Przy gotówce rachunek i tytuł są wyłączone."""
 
     def __init__(self, faktura: WierszRR, parent=None) -> None:
         super().__init__(parent)
@@ -139,7 +140,11 @@ class ZaplataRRDialog(QDialog):
         self._forma.addItem("gotówka", "gotowka")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("26 cyfr NRB, tylko przy przelewie")
-        self._tytul = QLineEdit(faktura.tytul_przelewu_podpowiedz or "")
+        #: Tytuł zapisuje fakt zapłaty, więc pole zostaje puste. Numer i datę faktury pokazuje podpowiedź obok do przepisania.
+        self._tytul = QLineEdit()
+        podpowiedz = faktura.tytul_przelewu_podpowiedz
+        self._podpowiedz = QLabel(f"Do przepisania z wyciągu: {podpowiedz}" if podpowiedz else "")
+        self._forma.currentIndexChanged.connect(self._odswiez_pola_formy)
         self._ostrzezenie = QLabel(
             "Gotówka nie spełnia art. 116 ust. 6 pkt 2: zwrot nie wejdzie do odliczenia, a zwrot pójdzie w koszt KPiR "
             "w miesiącu wystawienia. Przelew bez tytułu z numerem i datą faktury (pkt 3) też nie daje odliczenia."
@@ -149,6 +154,7 @@ class ZaplataRRDialog(QDialog):
         formularz.addRow("Dzień zapłaty:", self._data_zaplaty)
         formularz.addRow("Forma zapłaty:", self._forma)
         formularz.addRow("Rachunek, na który zapłacono:", self._rachunek)
+        formularz.addRow("Podpowiedź tytułu:", self._podpowiedz)
         formularz.addRow("Tytuł przelewu (numer i data faktury RR):", self._tytul)
         formularz.addRow("", self._ostrzezenie)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -158,13 +164,19 @@ class ZaplataRRDialog(QDialog):
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
 
+    def _odswiez_pola_formy(self) -> None:
+        """Gotówka nie ma rachunku ani tytułu przelewu: pola są wyłączone i nie idą do usługi."""
+        przelew = str(self._forma.currentData()) == "przelew"
+        self._rachunek.setEnabled(przelew)
+        self._tytul.setEnabled(przelew)
+
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.zaplac_fakture_rr` bez kontekstu."""
-        forma = str(self._forma.currentData())
+        przelew = str(self._forma.currentData()) == "przelew"
         return {
             "faktura_rr_id": self._faktura_id,
             "data_zaplaty": self._data_zaplaty.wartosc,
-            "forma": forma,
-            "rachunek": self._rachunek.text() or None,
-            "tytul_przelewu": self._tytul.text() or None,
+            "forma": str(self._forma.currentData()),
+            "rachunek": (self._rachunek.text() or None) if przelew else None,
+            "tytul_przelewu": (self._tytul.text() or None) if przelew else None,
         }

@@ -257,7 +257,6 @@
         <td>
           <form method="post" action="/faktury-zakup/rr/pdf">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="token_operacji" value="{{ f.token_pdf }}">
             <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
             <button type="submit">Pobierz PDF</button>
           </form>
@@ -267,7 +266,7 @@
       <tr>
         <td colspan="9">
           <details class="sekcja">
-            <summary>Zapłać fakturu {{ f.numer }}</summary>
+            <summary>Zapłać fakturę {{ f.numer }}</summary>
             <form method="post" action="/faktury-zakup/rr/zaplac" hx-post="/faktury-zakup/rr/zaplac" hx-target="#wynik-rr-zaplac">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ f.token_zaplac }}">
@@ -283,8 +282,8 @@
               <label for="zap-{{ f.id }}-rachunek">Rachunek, na który zapłacono (przy przelewie)</label>
               <input type="text" id="zap-{{ f.id }}-rachunek" name="rachunek">
               <label for="zap-{{ f.id }}-tytul">Tytuł przelewu (numer i data faktury)</label>
-              <input type="text" id="zap-{{ f.id }}-tytul" name="tytul_przelewu" value="{{ f.tytul_przelewu_podpowiedz or '' }}">
-              <p class="przytlumiony">Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR.</p>
+              <input type="text" id="zap-{{ f.id }}-tytul" name="tytul_przelewu">
+              <p class="przytlumiony">Do przepisania z wyciągu: {{ f.tytul_przelewu_podpowiedz }}. Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR, a tytułu nie wpisuj.</p>
               <button type="submit">Zapłać fakturę</button>
             </form>
           </details>

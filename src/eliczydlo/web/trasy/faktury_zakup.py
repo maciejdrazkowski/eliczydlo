@@ -753,8 +753,8 @@ def zaksieguj(
 
 
 def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
-    """Faktury VAT RR roku do tabeli. Każdy wiersz ma swój token, bo PDF i zapłata to osobne operacje: wspólny
-    token da na drugiej zapłacie odpowiedź z pierwszej. Tytuł przelewu i odliczenie idzą z usługi, jak w CLI `rr lista`."""
+    """Faktury VAT RR roku do tabeli. Każdy wiersz ma token zapłaty, a wydruk PDF tokenu nie ma: liczy się z bieżącego
+    stanu, więc po zapłacie pokazuje zapłatę. Tytuł przelewu i odliczenie idą z usługi, jak w CLI `rr lista`."""
     faktury = polecenia.lista_faktur_rr(
         kon.cfg, kon.conn, kontekst=kon.kontekst("strona: faktury VAT RR"), rok=rok
     )
@@ -771,7 +771,6 @@ def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "ma_prawo_odliczenia": faktura.ma_prawo_odliczenia,
             "powod_odliczenia": faktura.powod_odliczenia,
             "tytul_przelewu_podpowiedz": faktura.tytul_przelewu_podpowiedz,
-            "token_pdf": operacje.nowy_token(),
             "token_zaplac": operacje.nowy_token(),
         }
         for faktura in faktury
@@ -785,8 +784,10 @@ def _rr_rolnicy(kon: KontekstEkranu) -> list[dict[str, Any]]:
 
 
 @router.post("/faktury-zakup/rr/pdf")
-def rr_pdf(request: Request, token_operacji: str = Form(""), faktura_rr_id: str = Form("")) -> Response:
-    """Wydruk faktury VAT RR do `20_BIEZACE/<rok>/vat-rr/` i pobranie pliku. Ta sama usluga co CLI `rr pdf`."""
+def rr_pdf(request: Request, faktura_rr_id: str = Form("")) -> Response:
+    """Wydruk faktury VAT RR do `20_BIEZACE/<rok>/vat-rr/` i pobranie pliku. Ta sama usluga co CLI `rr pdf`.
+    Bez tokenu operacji: powtórka z zapisanym wynikiem oddawałaby plik sprzed zapłaty. Wydruk jest odczytem,
+    który nadpisuje ten sam plik, więc ponowne wygenerowanie nie zmienia skutku w bazie."""
     try:
         numer_rr = int(faktura_rr_id)
     except ValueError as blad:
@@ -803,8 +804,8 @@ def rr_pdf(request: Request, token_operacji: str = Form(""), faktura_rr_id: str 
             )
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rr_pdf", token_operacji, wykonaj)
-    return odpowiedz_wyniku_pliku(request, wynik, stan, "Wydruk faktury VAT RR", dozwolone_korzenie(kon.cfg))
+        wynik = operacje.wykonaj_bez_tokenu("rr_pdf", wykonaj)
+    return odpowiedz_wyniku_pliku(request, wynik, "wykonano", "Wydruk faktury VAT RR", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/faktury-zakup/rr/rolnik")
