@@ -15,6 +15,9 @@ Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
   dotyczy tylko jednego dziecka (ust. 2 pkt 1); przy dwojgu i więcej progu nie ma (pkt 2 i 3).
   Samotne wychowywanie i orzeczenie przy dziecku są potrzebne tylko wtedy, gdy od nich zależy
   próg; ich brak przy takim dochodzie to odmowa, a nie wartość domyślna.
+* jedno dziecko może mieć kilka wpisów (np. miesiące podzielone między rodziców). Liczy się je
+  jako jedno dziecko: próg, kolejność i liczbę dzieci ustala dziecko, a suma miesięcy jego wpisów
+  nie może przekroczyć miesięcy małoletniości.
 
 Dochód małżonka do progu to przychód minus koszty z PIT-11 minus składki na ubezpieczenia społeczne,
 wpisane w `podatki pit36-dane` (art. 27f ust. 2a).
@@ -24,7 +27,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -121,9 +124,9 @@ def _kwota_z_groszy(grosze: int) -> Decimal:
     return (Decimal(grosze) / 100).quantize(_GROSZ)
 
 
-def wczytaj(conn: sqlite3.Connection, rok: int) -> UlgiZeznania:
-    """Wpisane ulgi za `rok`. Brak wierszy to brak ulg, nie błąd."""
-    dzieci = tuple(
+def _wczytaj_dzieci(conn: sqlite3.Connection, rok: int) -> tuple[Dziecko, ...]:
+    """Wpisy dzieci za `rok`, od daty urodzenia i id."""
+    return tuple(
         Dziecko(
             id=w[0],
             imie=w[1],
@@ -142,6 +145,11 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> UlgiZeznania:
             (rok,),
         )
     )
+
+
+def wczytaj(conn: sqlite3.Connection, rok: int) -> UlgiZeznania:
+    """Wpisane ulgi za `rok`. Brak wierszy to brak ulg, nie błąd."""
+    dzieci = _wczytaj_dzieci(conn, rok)
     ikze = tuple(
         WplataIkze(id=w[0], data_wplaty=date.fromisoformat(w[1]), kwota=_kwota_z_groszy(w[2]))
         for w in conn.execute(
@@ -240,14 +248,30 @@ def dodaj_dziecko(
         )
     if pesel is not None and (len(pesel) != 11 or not pesel.isdigit()):
         raise PodatkiError("PESEL dziecka: 11 cyfr.", kod="podatki.pit36_ulgi_dane")
+    imie_tekst = _sprawdz_tekst(imie, "imię dziecka")
+    nazwisko_tekst = _sprawdz_tekst(nazwisko, "nazwisko dziecka")
+    data_tekst = _sprawdz_date(data_urodzenia, "data urodzenia dziecka")
+    # Nowy wpis sprawdza się razem z wpisami tego dziecka, zanim trafi do bazy. Id 0 to wpis jeszcze nie zapisany.
+    nowy = Dziecko(
+        id=0,
+        imie=imie_tekst,
+        nazwisko=nazwisko_tekst,
+        data_urodzenia=data_tekst,
+        pesel=pesel,
+        miesiace=miesiace,
+        odlicza=odlicza,
+        samotnie_wychowuje=samotnie_wychowuje,
+        ma_orzeczenie=ma_orzeczenie,
+    )
+    _grupy_dzieci([*_wczytaj_dzieci(conn, rok), nowy], rok)
     conn.execute(
         "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza, "
         "samotnie_wychowuje, ma_orzeczenie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             rok,
-            _sprawdz_tekst(imie, "imię dziecka"),
-            _sprawdz_tekst(nazwisko, "nazwisko dziecka"),
-            _sprawdz_date(data_urodzenia, "data urodzenia dziecka").isoformat(),
+            imie_tekst,
+            nazwisko_tekst,
+            data_tekst.isoformat(),
             pesel,
             miesiace,
             odlicza,
@@ -365,6 +389,71 @@ def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
     return sum(1 for m in range(1, 13) if date(rok, m, 1) < dzien_18)
 
 
+def _ten_sam_czlowiek(a: Dziecko, b: Dziecko) -> bool:
+    """Czy dwa wpisy to to samo dziecko: ten sam PESEL, a gdy któregoś brakuje, to samo imię,
+    nazwisko i data urodzenia."""
+    if a.pesel and b.pesel:
+        return a.pesel == b.pesel
+    return (a.imie.casefold(), a.nazwisko.casefold(), a.data_urodzenia) == (
+        b.imie.casefold(),
+        b.nazwisko.casefold(),
+        b.data_urodzenia,
+    )
+
+
+def _grupy_dzieci(dzieci: Sequence[Dziecko], rok: int) -> list[list[Dziecko]]:
+    """Wpisy pogrupowane po dziecku, od najstarszego. Wpisy jednego dziecka mogą się dzielić
+    miesiącami między rodziców, ale liczą się jako jedno dziecko (próg, kolejność, liczba dzieci).
+    Sprzeczne wpisy to odmowa, a nie wybór: program nie zgaduje, który jest prawdziwy."""
+    grupy: list[list[Dziecko]] = []
+    for dziecko in sorted(dzieci, key=lambda d: (d.data_urodzenia, d.id)):
+        for grupa in grupy:
+            if _ten_sam_czlowiek(grupa[0], dziecko):
+                grupa.append(dziecko)
+                break
+        else:
+            grupy.append([dziecko])
+    for grupa in grupy:
+        _sprawdz_grupe(grupa, rok)
+    return grupy
+
+
+def _sprawdz_grupe(grupa: list[Dziecko], rok: int) -> None:
+    ids = ", ".join(str(d.id) for d in grupa if d.id)
+    if len({d.data_urodzenia for d in grupa}) > 1:
+        raise PodatkiError(
+            f"Wpisy tego samego dziecka (id {ids}) mają różne daty urodzenia. Program nie zgaduje, "
+            "która jest prawdziwa: usuń jeden z wpisów (`podatki pit36-ulgi usun --rok "
+            f"{rok} --rodzaj dziecko --id N`, N z listy) i dodaj go ponownie.",
+            kod="podatki.ulga_dziecko_wpisy_sprzeczne",
+        )
+    miesiace_razem = sum(d.miesiace for d in grupa)
+    maks = _miesiace_maloletnosci(grupa[0].data_urodzenia, rok)
+    if miesiace_razem > maks:
+        raise PodatkiError(
+            f"Wpisy tego samego dziecka (id {ids}) dają razem {miesiace_razem} miesięcy ulgi w {rok}, "
+            f"a dziecko było małoletnie {maks} miesięcy. Ulga liczy się od dziecka, nie od wpisu "
+            "(art. 27f ust. 1 i 2): popraw miesiące, usuwając jeden z wpisów poleceniem "
+            f"`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko --id N` (N z listy) i dodając go ponownie.",
+            kod="podatki.ulga_dziecko_miesiace",
+        )
+    if len({d.samotnie_wychowuje for d in grupa} - {None}) > 1 or len({d.ma_orzeczenie for d in grupa} - {None}) > 1:
+        raise PodatkiError(
+            f"Wpisy tego samego dziecka (id {ids}) mają sprzeczne odpowiedzi o samotne wychowywanie "
+            "albo o orzeczenie. Program nie zgaduje, która jest prawdziwa: usuń jeden z wpisów "
+            f"(`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko --id N`, N z listy) i dodaj go "
+            "ponownie z właściwą odpowiedzią.",
+            kod="podatki.ulga_dziecko_wpisy_sprzeczne",
+        )
+
+
+def _polacz_flagi(grupa: Sequence[Dziecko]) -> tuple[bool | None, bool | None]:
+    """Odpowiedzi o samotne wychowywanie i orzeczenie dla całego dziecka; sprzeczności odrzuca `_sprawdz_grupe`."""
+    samotnie = {d.samotnie_wychowuje for d in grupa} - {None}
+    orzeczenie = {d.ma_orzeczenie for d in grupa} - {None}
+    return (samotnie.pop() if samotnie else None, orzeczenie.pop() if orzeczenie else None)
+
+
 def _prog_dochodu_jednego_dziecka(
     dziecko: Dziecko, *, rok: int, malzonek_wpisany: bool, dochod_rodzicow: Decimal
 ) -> Decimal | None:
@@ -385,6 +474,10 @@ def _prog_dochodu_jednego_dziecka(
         prog = prog_malzenski
     elif dochod_rodzicow <= prog_bez_malzonka:
         prog = prog_bez_malzonka
+    elif dochod_rodzicow > prog_malzenski:
+        # Powyżej 112 000 zł próg jest przekroczony także dla samotnie wychowującego, więc jego odpowiedź
+        # nie zmienia wyniku i program o nią nie pyta. Pytanie zostaje tylko o orzeczenie.
+        prog = prog_malzenski
     elif dziecko.samotnie_wychowuje is None:
         raise PodatkiError(
             f"Dochód podatnika bez małżonka przekracza {prog_bez_malzonka} zł. Ulga na dziecko zależy od "
@@ -421,7 +514,8 @@ def ulga_na_dzieci(
     i drugie 92,67 zł, trzecie 166,67 zł, czwarte i kolejne 225 zł. Próg dochodu dotyczy tylko
     jednego dziecka (ust. 2 pkt 1): przekroczenie progu wyłącza ulgę w całości. Przy dwóch i więcej
     dzieciach ulga jest bez progu (ust. 2 pkt 2 i 3). Ulgę odlicza ten rodzic, który jest wpisany jako
-    `odlicza` (program nie dzieli kwoty między rodziców).
+    `odlicza` (program nie dzieli kwoty między rodziców). Wpisy tego samego dziecka liczy się jako
+    jedno dziecko: próg, kolejność i liczbę dzieci ustala dziecko.
     """
     uprawnione = sorted((d for d in dzieci if d.miesiace > 0), key=lambda d: (d.data_urodzenia, d.id))
     for lp, dziecko in enumerate(uprawnione, start=1):
@@ -438,11 +532,16 @@ def ulga_na_dzieci(
         dochod_rodzicow = dochod_podatnika + dochod_malzonka
     else:
         dochod_rodzicow = dochod_podatnika
-    if not uprawnione:
+    grupy = _grupy_dzieci(uprawnione, rok)
+    if not grupy:
         return UlgaNaDzieci(dzieci=(), przysluguje_podatnik=_ZERO, przysluguje_malzonek=_ZERO)
-    if len(uprawnione) == 1:
+    if len(grupy) == 1:
+        samotnie, orzeczenie = _polacz_flagi(grupy[0])
         prog = _prog_dochodu_jednego_dziecka(
-            uprawnione[0], rok=rok, malzonek_wpisany=malzonek_wpisany, dochod_rodzicow=dochod_rodzicow
+            replace(grupy[0][0], samotnie_wychowuje=samotnie, ma_orzeczenie=orzeczenie),
+            rok=rok,
+            malzonek_wpisany=malzonek_wpisany,
+            dochod_rodzicow=dochod_rodzicow,
         )
         if prog is not None and dochod_rodzicow > prog:
             return UlgaNaDzieci(dzieci=(), przysluguje_podatnik=_ZERO, przysluguje_malzonek=_ZERO)
@@ -452,21 +551,22 @@ def ulga_na_dzieci(
     stawka_4 = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_4, date(rok, 12, 1))
 
     obliczone: list[DzieckoObliczone] = []
-    for kolejnosc, dziecko in enumerate(uprawnione, start=1):
+    for kolejnosc, grupa in enumerate(grupy, start=1):
         if kolejnosc <= 2:
             miesieczna = stawka_1_2
         elif kolejnosc == 3:
             miesieczna = stawka_3
         else:
             miesieczna = stawka_4
-        obliczone.append(
-            DzieckoObliczone(
-                dziecko=dziecko,
-                kolejnosc=kolejnosc,
-                kwota_miesieczna=miesieczna,
-                kwota_roczna=(miesieczna * dziecko.miesiace).quantize(_GROSZ),
+        for dziecko in grupa:
+            obliczone.append(
+                DzieckoObliczone(
+                    dziecko=dziecko,
+                    kolejnosc=kolejnosc,
+                    kwota_miesieczna=miesieczna,
+                    kwota_roczna=(miesieczna * dziecko.miesiace).quantize(_GROSZ),
+                )
             )
-        )
     podatnik = sum(
         (o.kwota_roczna for o in obliczone if o.dziecko.odlicza == ODLICZA_PODATNIK), _ZERO
     )

@@ -477,6 +477,92 @@ def test_dziecko_z_orzeczeniem_nie_ma_progu_dochodu():
     assert ulga.przysluguje_podatnik == Decimal("1112.04")
 
 
+def test_powyzej_112000_bez_wpisu_samotnosci_pyta_tylko_o_orzeczenie():
+    # 150 000 zł bez małżonka: powyżej 112 000 zł ulgi nie ma ani dla samotnie wychowującego, ani dla
+    # pozostałych, więc brak wpisu o samotności nie jest odmową. Orzeczenie „nie” daje ulgę 0.
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(ma_orzeczenie=False),),
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("150000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("0")
+    assert ulga.dzieci == ()
+
+
+def test_jedno_dziecko_rozdzielone_miesiacami_liczy_prog_raz():
+    # 60 000 zł bez małżonka, jedno dziecko w dwóch wpisach po 6 miesięcy. Próg 56 000 zł dotyczy dziecka,
+    # a nie wpisu, więc bez wpisu samotności program odmawia. Dwa wpisy nie mogą obejść progu.
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(id=1, miesiace=6), _dziecko(id=2, miesiace=6)),
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("60000"),
+            dochod_malzonka=Decimal("0"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_brak_samotnosci"
+
+
+def test_ten_sam_wpis_dwa_razy_na_pelny_rok_odmawia_zamiast_podwajac_ulge():
+    # To samo dziecko dwa razy po 12 miesięcy: 24 miesiące przy 12 miesiącach małoletności. Ulga 2 224,08 zł
+    # byłaby podwójna, więc program odmawia i nie wybiera wpisu.
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(id=1, ma_orzeczenie=False), _dziecko(id=2, ma_orzeczenie=False)),
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("150000"),
+            dochod_malzonka=Decimal("0"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_miesiace"
+
+
+def test_sprzeczne_wpisy_tego_samego_dziecka_o_orzeczenie_odmawiaja():
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(id=1, miesiace=6, ma_orzeczenie=True), _dziecko(id=2, miesiace=6, ma_orzeczenie=False)),
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("50000"),
+            dochod_malzonka=Decimal("0"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_wpisy_sprzeczne"
+
+
+def test_drugi_wpis_tego_samego_dziecka_na_pelny_rok_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    # Dodanie tego samego dziecka drugi raz na 12 miesięcy: odmowa przed zapisem, w bazie zostaje jeden wiersz.
+    dane = dict(
+        imie="Jan",
+        nazwisko="Testowy",
+        data_urodzenia="2015-05-01",
+        pesel=None,
+        miesiace=12,
+        odlicza=pit36_ulgi.ODLICZA_PODATNIK,
+        ma_orzeczenie=False,
+    )
+    pit36_ulgi.dodaj_dziecko(conn, ROK, **dane)
+
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.dodaj_dziecko(conn, ROK, **dane)
+
+    assert blad.value.kod == "podatki.ulga_dziecko_miesiace"
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_dziecko WHERE rok = ?", (ROK,)).fetchone()[0] == 1
+
+
+def test_dziecko_rozdzielone_miesiacami_to_jedno_dziecko_w_p48(conn: sqlite3.Connection):
+    # Jedno dziecko w dwóch wpisach po 6 miesięcy u podatnika: P_48 to liczba dzieci (1), a P_50 to 1 112,04 zł
+    # (92,67 × 12). Dochód 50 000 zł: próg nie wchodzi w grę.
+    _rok_z_przychodem(conn, "50000.00")
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(id=1, miesiace=6), _dziecko(id=2, miesiace=6))))
+
+    assert _pit_o_pozycja(xml, "P_48") == "1"
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+
+
 def test_dwoje_dzieci_bez_progu_dochodu_150000_daje_2224_08():
     # Dwoje dzieci po 12 miesięcy, 92,67 zł × 12 × 2 = 2 224,08 zł. Art. 27f ust. 2 pkt 2 nie ma progu,
     # więc 150 000 zł bez małżonka nie wyłącza ulgi (dziś byłoby 0).

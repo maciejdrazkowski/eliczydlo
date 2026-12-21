@@ -438,7 +438,8 @@ def _zalacznik_pit_o(
     if odliczenia_od_dochodu != _ZERO:
         poz["P_42"] = odliczenia_od_dochodu
     if dzieci.dzieci:
-        poz["P_48"] = Decimal(len(dzieci.dzieci))
+        # Liczba dzieci, nie wpisów: dziecko rozdzielone między rodziców ma dwa wpisy, a jedno dziecko.
+        poz["P_48"] = Decimal(len({o.kolejnosc for o in dzieci.dzieci}))
         if dzieci.przysluguje_podatnik != _ZERO:
             poz["P_48A"] = dzieci.przysluguje_podatnik
             poz["P_50"] = ulga_p
