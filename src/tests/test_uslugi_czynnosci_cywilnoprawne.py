@@ -5,6 +5,8 @@ Wartości oczekiwane liczę ręcznie z ustawy o PCC, w komentarzach przy testach
   art. 9 pkt 6, DU/2026/1354 art. 3), przed tą datą 1000 zł,
 - pożyczka zaciągnięta: 0,5 %, zwolnienie do 1000 zł od osoby spoza I grupy (art. 7 ust. 1 pkt 4,
   art. 9 pkt 10 lit. d),
+- pożyczka wspólnika spółki cywilnej: zmiana umowy spółki, 0,5 % od całej kwoty bez progu i bez
+  zwolnienia z I grupy (art. 1 ust. 3 pkt 1, art. 6 ust. 1 pkt 8 lit. d, art. 7 ust. 1 pkt 9 ustawy o PCC),
 - termin: 14 dni od czynności, przesuwany na dzień roboczy (art. 10 ust. 1 PCC, art. 12 OP).
 """
 
@@ -228,28 +230,42 @@ def test_pozyczkodawca_przy_zakupie_to_odmowa(jdg):
     assert _liczba(conn) == 0
 
 
-@pytest.mark.parametrize("wartosc", ["1000", "50000"])
-def test_pozyczka_wspolnika_spolki_cywilnej_to_odmowa_bez_wpisu(spolka_cywilna, wartosc):
-    # Zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC): 0,5 % od całej kwoty, bez progu 1000 zł.
-    # Program tej czynności nie wpisuje, więc nie może zapisać 0 zł bez terminu i pozycji.
+@pytest.mark.parametrize(
+    ("wartosc", "podatek"),
+    [
+        # 0,5 % z 1000 zł = 5 zł. Próg 1000 zł z art. 9 pkt 10 lit. d tej czynności nie dotyczy.
+        ("1000", 5),
+        # 0,5 % z 50 000 zł = 250 zł.
+        ("50000", 250),
+        # 0,5 % z 1100 zł = 5,50 zł, połówka w górę (Ordynacja podatkowa, art. 63 § 1): 6 zł.
+        ("1100", 6),
+        # 0,5 % z 1099,99 zł = 5,499995 zł, poniżej połówki: 5 zł.
+        ("1099,99", 5),
+    ],
+)
+def test_pozyczka_wspolnika_spolki_cywilnej_liczy_pol_procent_bez_progu(spolka_cywilna, wartosc, podatek):
+    # Zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC): 0,5 % od całej kwoty, bez progu i bez
+    # zwolnienia z I grupy. Termin 14 dni od czynności (10.03.2027 + 14 = 24.03.2027).
     cfg, conn = spolka_cywilna
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _zapisz(
-            cfg,
-            conn,
-            rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
-            data=date(2027, 3, 10),
-            wartosc=wartosc,
-            pozyczkodawca="wspolnik",
-        )
-    assert blad.value.kod == "czynnosc.pozyczka_wspolnika"
-    assert "0,5 %" in str(blad.value)
-    assert "art. 9 pkt 10 lit. i" in str(blad.value)
-    assert _liczba(conn) == 0
-    assert uslugi_czynnosci.czynnosci(conn) == ()
+    czynnosc = _zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+        data=date(2027, 3, 10),
+        wartosc=wartosc,
+        pozyczkodawca="wspolnik",
+    )
+    assert czynnosc.podatek_zl == podatek
+    assert czynnosc.termin == date(2027, 3, 24)
+    assert _liczba(conn) == 1
+    assert [(c.pozyczkodawca, c.podatek_zl) for c in uslugi_czynnosci.czynnosci(conn)] == [("wspolnik", podatek)]
+    terminy = uslugi_czynnosci.terminy(conn)
+    assert [dzien for dzien, _opis in terminy] == [date(2027, 3, 24)]
+    assert "pożyczki od wspólnika (zmiana umowy spółki) z 10.03.2027" in terminy[0][1]
 
 
 def test_pozyczka_wspolnika_w_jdg_to_odmowa(jdg):
+    # JDG nie ma wspólników, więc taka pożyczka nie istnieje w tym podmiocie.
     cfg, conn = jdg
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(
@@ -260,8 +276,13 @@ def test_pozyczka_wspolnika_w_jdg_to_odmowa(jdg):
             wartosc="1000",
             pozyczkodawca="wspolnik",
         )
-    assert blad.value.kod == "czynnosc.pozyczka_wspolnika"
+    assert blad.value.kod == "czynnosc.wspolnik_nie_dotyczy"
     assert _liczba(conn) == 0
+
+
+def test_pozyczkodawcy_dla_podmiotu_maja_wspolnika_tylko_w_spolce_cywilnej(jdg, spolka_cywilna):
+    assert tuple(uslugi_czynnosci.pozyczkodawcy_dla(jdg[0])) == ("inny", "i_grupa")
+    assert tuple(uslugi_czynnosci.pozyczkodawcy_dla(spolka_cywilna[0])) == ("inny", "i_grupa", "wspolnik")
 
 
 @pytest.mark.parametrize("wartosc", ["0", "-5", "12,345", "tekst", ""])

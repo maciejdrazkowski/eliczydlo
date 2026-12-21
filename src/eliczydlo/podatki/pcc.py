@@ -96,14 +96,33 @@ POZYCZKA_ZACIAGNIETA = "pozyczka_zaciagnieta"
 POZYCZKA_UDZIELONA = "pozyczka_udzielona"
 
 
-def podatek_od_czynnosci(rodzaj: str, wartosc_grosze: int, na_dzien: date) -> int:
+#: Pożyczka zaciągnięta od wspólnika spółki cywilnej (art. 1 ust. 3 pkt 1 ustawy o PCC). To zmiana
+#: umowy spółki, a nie umowa pożyczki: nie ma progu z art. 9 pkt 10 lit. d ani zwolnienia z I grupy.
+#: Różni się od `POZYCZKA_OD_WSPOLNIKA` (zwolnionej, spółka kapitałowa) i od pożyczki spoza spółki.
+POZYCZKODAWCA_WSPOLNIK = "wspolnik"
+
+
+def podatek_od_pozyczki_wspolnika(wartosc_grosze: int, na_dzien: date) -> int:
+    """Podatek w pełnych złotych od pożyczki wspólnika spółki cywilnej: 0,5 % od całej kwoty
+    (art. 6 ust. 1 pkt 8 lit. d i art. 7 ust. 1 pkt 9 ustawy o PCC), bez progu i bez zwolnienia.
+    Płacą go wspólnicy solidarnie (art. 4 pkt 9 i art. 5 ust. 2)."""
+    stawka = rejestr_regul.wartosc(rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA, na_dzien)
+    kwota_zl = Decimal(wartosc_grosze) / Decimal(100)
+    return int((kwota_zl * stawka).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def podatek_od_czynnosci(
+    rodzaj: str, wartosc_grosze: int, na_dzien: date, pozyczkodawca: str | None = None
+) -> int:
     """Podatek w pełnych złotych od czynności zawartej `na_dzien`. Zero znaczy
     zwolnienie albo brak obowiązku: wołający nie tworzy wtedy pozycji.
 
     Zwolnienie liczy się od podstawy NIE PRZEKRACZAJĄCEJ kwoty z rejestru, czyli
-    kwota równa progowi jest jeszcze zwolniona."""
+    kwota równa progowi jest jeszcze zwolniona. Pożyczka od wspólnika nie ma progu."""
     if rodzaj == POZYCZKA_UDZIELONA:
         return 0
+    if rodzaj == POZYCZKA_ZACIAGNIETA and pozyczkodawca == POZYCZKODAWCA_WSPOLNIK:
+        return podatek_od_pozyczki_wspolnika(wartosc_grosze, na_dzien)
     if rodzaj == ZAKUP_RUCHOMOSCI:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_RUCHOMOSCI_PROG_ZWOLNIENIA, na_dzien)
         stawka = rejestr_regul.wartosc(rejestr_regul.PCC_RUCHOMOSCI_STAWKA, na_dzien)

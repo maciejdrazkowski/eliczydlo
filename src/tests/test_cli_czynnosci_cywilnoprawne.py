@@ -37,13 +37,17 @@ def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
 
 
-def _ustaw_forme_spolki_cywilnej(repo: Path) -> None:
+def _ustaw_forme(repo: Path, forma: str) -> None:
     konfig = repo / "config.toml"
     tekst = konfig.read_text(encoding="utf-8")
     konfig.write_text(
-        tekst.replace('nazwa = "Testowa"\n', 'nazwa = "Testowa"\nforma_prawna = "sp_cywilna"\n', 1),
+        tekst.replace('nazwa = "Testowa"\n', f'nazwa = "Testowa"\nforma_prawna = "{forma}"\n', 1),
         encoding="utf-8",
     )
+
+
+def _ustaw_forme_spolki_cywilnej(repo: Path) -> None:
+    _ustaw_forme(repo, "sp_cywilna")
 
 
 def _liczba_wpisow(repo: Path) -> int:
@@ -132,7 +136,8 @@ def test_pozyczka_od_osoby_z_i_grupy_konczy_sie_jedynka_bez_wpisu(repo, capsys):
     assert _liczba_wpisow(repo) == 0
 
 
-def test_pozyczka_wspolnika_konczy_sie_jedynka_bez_wpisu(repo, capsys):
+def test_pozyczka_wspolnika_w_jdg_konczy_sie_jedynka_bez_wpisu(repo, capsys):
+    _ustaw_forme(repo, "jdg")
     kod = _uruchom(
         repo,
         "czynnosci-cywilnoprawne", "zapisz",
@@ -145,6 +150,22 @@ def test_pozyczka_wspolnika_konczy_sie_jedynka_bez_wpisu(repo, capsys):
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
     assert _liczba_wpisow(repo) == 0
+
+
+def test_pozyczka_wspolnika_w_spolce_cywilnej_wypisuje_pcc_5_zl(repo, capsys):
+    _ustaw_forme_spolki_cywilnej(repo)
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "1000",
+        "--pozyczkodawca", "wspolnik",
+    )
+
+    assert kod == 0
+    assert "PCC: 5 zł, zapłata do 24.03.2027" in capsys.readouterr().out
+    assert _liczba_wpisow(repo) == 1
 
 
 def test_lista_pokazuje_wpisane_czynnosci(repo, capsys):

@@ -16,7 +16,8 @@ wydaje odmowę z tym powodem.
 
 Pożyczka wspólnika spółki cywilnej nie jest umową pożyczki, tylko zmianą umowy spółki (art. 1 ust. 3 pkt 1
 ustawy o PCC): 0,5 % od całej kwoty, bez progu 1000 zł i bez zwolnienia z I grupy (zwolnienie z art. 9 pkt 10
-lit. i dotyczy tylko spółki kapitałowej). Program tej czynności nie wpisuje, więc odmawia z tym przepisem.
+lit. i dotyczy tylko spółki kapitałowej). Program liczy ją tą drogą (`pcc.podatek_od_pozyczki_wspolnika`).
+Wspólnik jest w wyborze tylko przy spółce cywilnej, bo JDG nie ma wspólników.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 OPERACJA = "czynnosc_cywilnoprawna.zapisz"
@@ -47,18 +49,19 @@ RODZAJE: dict[str, str] = {
 }
 
 #: Kto pożycza, tylko przy pożyczce zaciągniętej. `i_grupa` jest w wyborze, żeby odmowa
-#: mówiła wprost, dlaczego program takiej pożyczki nie liczy. `wspolnik` jest w wyborze, bo
-#: pożyczka wspólnika spółki cywilnej to zmiana umowy spółki: odmowa mówi, że program jej nie wpisuje.
+#: mówiła wprost, dlaczego program takiej pożyczki nie liczy. `wspolnik` jest tylko przy spółce
+#: cywilnej: wybór dla JDG daje `pozyczkodawcy_dla`, a usługa odmawia, gdyby wpisano go mimo to.
 POZYCZKODAWCY: dict[str, str] = {
     "inny": "osoba niebędąca wspólnikiem, spoza I grupy podatkowej",
     "i_grupa": "osoba niebędąca wspólnikiem, z I grupy podatkowej",
-    "wspolnik": "wspólnik spółki cywilnej (pożyczka zmienia umowę spółki)",
+    pcc.POZYCZKODAWCA_WSPOLNIK: "wspólnik spółki cywilnej (zmiana umowy spółki, 0,5 % od całej kwoty)",
 }
 
 _NAZWA_W_TERMINIE: dict[str, str] = {
     pcc.ZAKUP_RUCHOMOSCI: "zakupu rzeczy ruchomych",
     pcc.POZYCZKA_ZACIAGNIETA: "pożyczki zaciągniętej",
 }
+_NAZWA_POZYCZKI_WSPOLNIKA = "pożyczki od wspólnika (zmiana umowy spółki)"
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,14 @@ def _czynnosc(
     )
 
 
+def pozyczkodawcy_dla(cfg: Konfiguracja) -> dict[str, str]:
+    """Wybór „kto pożycza” dla tego podmiotu. Wspólnik jest tylko w spółce cywilnej, bo JDG nie ma
+    wspólników: okno i strona nie pokazują opcji, której w tym podmiocie nie ma."""
+    if uslugi_spolka.jest_spolka_cywilna(cfg):
+        return dict(POZYCZKODAWCY)
+    return {kod: opis for kod, opis in POZYCZKODAWCY.items() if kod != pcc.POZYCZKODAWCA_WSPOLNIK}
+
+
 def zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -120,8 +131,9 @@ def zapisz(
             kod="czynnosc.nieprawidlowa_wartosc",
         )
     _wymagaj_pozyczkodawcy(rodzaj, pozyczkodawca)
+    _wymagaj_spolki_dla_wspolnika(cfg, pozyczkodawca)
     wartosc_grosze = int(kwota * 100)
-    podatek = pcc.podatek_od_czynnosci(rodzaj, wartosc_grosze, data)
+    podatek = pcc.podatek_od_czynnosci(rodzaj, wartosc_grosze, data, pozyczkodawca)
 
     with transakcja(conn):
         kursor = conn.execute(
@@ -155,7 +167,7 @@ def czynnosci(conn: sqlite3.Connection) -> tuple[Czynnosc, ...]:
     wynik: list[Czynnosc] = []
     for czynnosc_id, rodzaj, dzien, grosze, pozyczkodawca in wiersze:
         data = date.fromisoformat(dzien)
-        podatek = pcc.podatek_od_czynnosci(rodzaj, grosze, data)
+        podatek = pcc.podatek_od_czynnosci(rodzaj, grosze, data, pozyczkodawca)
         wynik.append(_czynnosc(czynnosc_id, rodzaj, data, Decimal(grosze) / 100, pozyczkodawca, podatek))
     return tuple(wynik)
 
@@ -170,7 +182,7 @@ def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
         wynik.append(
             (
                 czynnosc.termin,
-                f"PCC-3 i zapłata: {_NAZWA_W_TERMINIE[czynnosc.rodzaj]} z "
+                f"PCC-3 i zapłata: {_nazwa_w_terminie(czynnosc)} z "
                 f"{czynnosc.data:%d.%m.%Y}, {formatuj_kwote(Decimal(czynnosc.podatek_zl))} zł",
             )
         )
@@ -186,22 +198,27 @@ def _wymagaj_kpir(cfg: Konfiguracja) -> None:
         )
 
 
+def _nazwa_w_terminie(czynnosc: Czynnosc) -> str:
+    if czynnosc.pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK:
+        return _NAZWA_POZYCZKI_WSPOLNIKA
+    return _NAZWA_W_TERMINIE[czynnosc.rodzaj]
+
+
+def _wymagaj_spolki_dla_wspolnika(cfg: Konfiguracja, pozyczkodawca: str | None) -> None:
+    if pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK and not uslugi_spolka.jest_spolka_cywilna(cfg):
+        raise NieprawidloweDaneError(
+            "Wspólnik pożycza tylko spółce cywilnej: JDG nie ma wspólników. Wybierz osobę niebędącą wspólnikiem.",
+            kod="czynnosc.wspolnik_nie_dotyczy",
+        )
+
+
 def _wymagaj_pozyczkodawcy(rodzaj: str, pozyczkodawca: str | None) -> None:
     if rodzaj == pcc.POZYCZKA_ZACIAGNIETA:
         if pozyczkodawca is None:
             raise NieprawidloweDaneError(
-                "Pożyczka zaciągnięta wymaga wskazania, kto pożycza: wspólnik albo osoba niebędąca wspólnikiem "
-                "(spoza albo z I grupy podatkowej). Brak tej danej to odmowa, program nie zakłada wartości.",
+                "Pożyczka zaciągnięta wymaga wskazania, kto pożycza: osoba niebędąca wspólnikiem (spoza albo z I grupy "
+                "podatkowej) albo, w spółce cywilnej, wspólnik. Brak tej danej to odmowa, program nie zakłada wartości.",
                 kod="czynnosc.brak_pozyczkodawcy",
-            )
-        if pozyczkodawca == "wspolnik":
-            raise NieprawidloweDaneError(
-                "Pożyczka od wspólnika spółki cywilnej to zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC), "
-                "nie umowa pożyczki: 0,5 % od całej kwoty, bez progu 1000 zł i bez zwolnienia dla I grupy "
-                "(zwolnienie z art. 9 pkt 10 lit. i dotyczy tylko spółki kapitałowej). Płacą ją wspólnicy solidarnie, "
-                "PCC-3 w 14 dni. Program tej czynności jeszcze nie wpisuje, więc nie tworzy terminu ani pozycji; "
-                "podatek ustala doradca albo urząd. JDG nie ma wspólników.",
-                kod="czynnosc.pozyczka_wspolnika",
             )
         if pozyczkodawca == "i_grupa":
             raise NieprawidloweDaneError(
