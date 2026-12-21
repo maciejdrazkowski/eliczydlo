@@ -331,3 +331,36 @@ def test_zamkniecie_bez_rozpatrzenia_zapisuje_powod_i_date(klient, konto, csrf_s
     assert wiersze(
         ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'interpretacja_zamknieta'"
     ) == [(1,)]
+
+
+@pokrywa_mutacje("zapisz_wydanie_interpretacji")
+def test_wydanie_w_terminie_zdejmuje_milczenie_ze_strony(klient, konto, csrf_sesji, ustawienia):
+    # Termin wydania 15.04.2027 (czw). Interpretacja wydana 10.04.2027 mieści się w terminie, więc po
+    # doręczeniu z opóźnieniem nie staje się milcząca (art. 14d § 1, art. 14o § 1). Milczenie od 16.04 znika.
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/wydanie",
+        data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1", "data_wydania": "2027-04-10"},
+    )
+    assert odp.status_code == 200 and "Zapisano wydanie interpretacji nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT data_wydania FROM interpretacja_indywidualna") == [("2027-04-10",)]
+    assert "2027-04-16" not in klient.get(EKRAN).text
+
+
+@pokrywa_mutacje("zapisz_zmiane_interpretacji")
+def test_zmiana_milczacej_bez_doreczenia_zapisuje_ochrone_na_stronie(klient, konto, csrf_sesji, ustawienia):
+    # Interpretacja milcząca od 16.04.2027 (termin 15.04.2027). Zmiana 10.05.2027 przy rozliczeniu kwartalnym:
+    # ochrona do końca kwartału zmiany (30.06.2027) i kwartału następnego, czyli do 30.09.2027 (art. 14m § 2 pkt 2).
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/zmiana",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_zmiany": "2027-05-10", "rozliczenie": "kwartalne",
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano zmianę interpretacji nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT data_zmiany, rozliczenie FROM interpretacja_indywidualna") == [
+        ("2027-05-10", "kwartalne")
+    ]
+    assert "2027-09-30" in klient.get(EKRAN).text

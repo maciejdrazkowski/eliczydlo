@@ -199,6 +199,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "token_doreczenie_interpretacji": operacje.nowy_token(),
                 "token_zmiana_interpretacji": operacje.nowy_token(),
                 "token_dni_wylaczone": operacje.nowy_token(),
+                "token_wydanie": operacje.nowy_token(),
                 "token_zamkniecie": operacje.nowy_token(),
                 "token_pismo": operacje.nowy_token(),
                 "token_odpowiedz": operacje.nowy_token(),
@@ -318,6 +319,24 @@ def zmiana_interpretacji(
         return f"Zapisano zmianę interpretacji nr {wpis_id}."
 
     return _uruchom_zapis(request, token_operacji, "interpretacja_zmiana", "Zmiana interpretacji", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/interpretacja/wydanie")
+def wydanie_interpretacji(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_wydania: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data wydania": data_wydania})
+        polecenia.zapisz_wydanie_interpretacji(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: wydanie interpretacji {wpis_id}"),
+            wpis_id=wpis_id, data_wydania=data_wydania,
+        )
+        return f"Zapisano wydanie interpretacji nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "interpretacja_wydanie", "Wydanie interpretacji", wykonaj)
 
 
 @router.post(f"{EKRAN.sciezka}/interpretacja/dni")

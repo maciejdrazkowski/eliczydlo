@@ -51,12 +51,14 @@ _POL_MDR_STOSOWANIE = "korespondencja_mdr_stosowanie"
 _POL_MDR_PRZEKAZ = "korespondencja_mdr_przekaz"
 _POL_DNI_WYLACZONE = "korespondencja_dni_wylaczone"
 _POL_ZAMKNIECIE_WNIOSKU = "korespondencja_zamkniecie_wniosku"
+_POL_WYDANIE_INTERPRETACJI = "korespondencja_wydanie_interpretacji"
 
 _ODCZYTY = (_POL_PELNOMOCNICTWA, _POL_INTERPRETACJE, _POL_PISMA, _POL_MDR)
 _ZAPISY = (
     _POL_PELNOMOCNICTWO, _POL_ODWOLAJ_PELNOMOCNICTWO, _POL_INTERPRETACJA, _POL_DORECZENIE_INTERPRETACJI,
     _POL_ZMIANA_INTERPRETACJI, _POL_PISMO, _POL_ODPOWIEDZ, _POL_ODBIOR, _POL_MDR_SCHEMAT,
     _POL_MDR_STOSOWANIE, _POL_MDR_PRZEKAZ, _POL_DNI_WYLACZONE, _POL_ZAMKNIECIE_WNIOSKU,
+    _POL_WYDANIE_INTERPRETACJI,
 )
 
 _RODZAJE = tuple(podatki_ordynacja.RODZAJE_PELNOMOCNICTWA.items())
@@ -167,6 +169,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             [
                 ("+ Wniosek", self._dodaj_interpretacje),
                 ("Wpisz doręczenie…", self._doreczenie_interpretacji),
+                ("Wpisz wydanie…", self._wydanie_interpretacji),
                 ("Wpisz zmianę…", self._zmiana_interpretacji),
                 ("Dni wyłączone…", self._dni_wylaczone_interpretacji),
                 ("Zamknij wniosek…", self._zamknij_wniosek),
@@ -382,6 +385,22 @@ class EkranKorespondencjiUrzedu(QWidget):
         self._wyslij(
             _POL_ZMIANA_INTERPRETACJI, polecenia.zapisz_zmiane_interpretacji, "Zmiana interpretacji.",
             wpis_id=int(w["wpis_id"]), data_zmiany=w["data_zmiany"], rozliczenie=w["rozliczenie"],
+        )
+
+    def _wydanie_interpretacji(self) -> None:
+        opcje = _opcje([(i.id, f"{i.id}: {i.znak}") for i in self._interpretacje])
+        if not opcje:
+            self._brak("Nie ma wniosków o interpretację.")
+            return
+        w = self._potwierdz(_FormularzDialog("Wydanie interpretacji", [
+            ("wpis_id", "Wniosek", opcje, ""),
+            ("data_wydania", "Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)", None, date.today().isoformat()),
+        ], self))
+        if w is None:
+            return
+        self._wyslij(
+            _POL_WYDANIE_INTERPRETACJI, polecenia.zapisz_wydanie_interpretacji, "Wydanie interpretacji.",
+            wpis_id=int(w["wpis_id"]), data_wydania=w["data_wydania"],
         )
 
     def _dni_wylaczone_interpretacji(self) -> None:

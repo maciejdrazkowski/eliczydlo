@@ -39,6 +39,10 @@
     {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
     {{ pole("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", dzisiaj, typ="date") }}
   {% endcall %}
+  {% call formularz("/korespondencja-urzedu/interpretacja/wydanie", "wynik-wydanie-interpretacji", token_wydanie, "Wpisz wydanie interpretacji") %}
+    {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_wydania", "Data wydania (przy e-doręczeniu dzień dowodu wysłania, RRRR-MM-DD)", dzisiaj, typ="date") }}
+  {% endcall %}
   {% call formularz("/korespondencja-urzedu/interpretacja/zmiana", "wynik-zmiana-interpretacji", token_zmiana_interpretacji, "Wpisz zmianę interpretacji") %}
     {{ wybor("wpis_id", "Interpretacja", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
     {{ pole("data_zmiany", "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (RRRR-MM-DD)", dzisiaj, typ="date") }}
