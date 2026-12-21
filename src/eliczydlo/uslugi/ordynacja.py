@@ -383,12 +383,10 @@ def zamknij_wniosek(
                 f"Zamknięcie {data_zamk.isoformat()} jest przed złożeniem wniosku {zlozenie_s}.",
                 kod="ordynacja.zamkniecie_przed_zlozeniem",
             )
-        if zamkniecie == "przyjeta_milczaca":
+        if zamkniecie == reguly.ZAMKNIECIE_PRZYJETA_MILCZACA:
             termin = reguly.termin_wydania_interpretacji(zlozenie, dni_row[0])
-            milczaca = reguly.interpretacja_milczaca_od(
-                reguly.stan_wydania_interpretacji(termin, None, None), termin
-            )
-            assert milczaca is not None  # brak wydania i doręczenia: milczenie od dnia po terminie
+            milczaca = reguly.interpretacja_milczaca_od(reguly.BRAK_WYDANIA, termin, zamkniecie)
+            assert milczaca is not None  # przyjęcie milczenia: od dnia po terminie
             if data_zamk < milczaca:
                 raise NieprawidloweDaneError(
                     f"Interpretacja milcząca obowiązuje od {milczaca.isoformat()} (art. 14o § 1), "
@@ -454,11 +452,12 @@ def zapisz_zmiane_interpretacji(
                     kod="ordynacja.zmiana_przed_doreczeniem",
                 )
         else:
-            milczaca = reguly.interpretacja_milczaca_od(stan, termin)
+            milczaca = reguly.interpretacja_milczaca_od(stan, termin, zamkniecie_s)
             if milczaca is None:
                 raise NieprawidloweDaneError(
-                    f"Interpretacja nr {wpis_id} nie ma doręczenia i nie wydano jej po terminie, nie ma czego zmieniać. "
-                    "Najpierw wpisz doręczenie albo datę wydania.",
+                    f"Interpretacja nr {wpis_id} nie ma doręczenia, a nie wiadomo, że obowiązuje milczenie. "
+                    "Najpierw wpisz doręczenie albo datę wydania po terminie, albo zamknij wniosek jako przyjęty "
+                    f"milczący (`interpretacja zamknij --zamkniecie {reguly.ZAMKNIECIE_PRZYJETA_MILCZACA}`).",
                     kod="ordynacja.zmiana_bez_doreczenia",
                 )
             if zmiana < milczaca:

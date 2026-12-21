@@ -60,8 +60,8 @@ def test_odwolanie_po_koncu_pelnomocnictwa_odmawia(repo, capsys):  # noqa: F811
     assert _wiersze(repo, "SELECT data_odwolania FROM pelnomocnictwo") == [(None,)]
 
 
-def test_interpretacja_wniosek_15_01_termin_15_04_i_milczaca_16_04(repo, capsys):  # noqa: F811
-    # Art. 14d § 1: 15.01.2027 + 3 miesiące = 15.04.2027 (czw). Art. 14o § 1: milcząca od 16.04.2027.
+def test_interpretacja_wniosek_15_01_termin_15_04_bez_daty_nie_zaklada_milczenia(repo, capsys):  # noqa: F811
+    # Art. 14d § 1: 15.01.2027 + 3 miesiące = 15.04.2027 (czw). Bez wydania i doręczenia program nie zakłada milczenia.
     # Opłata 40 zł (art. 14f § 1): 15.01 + 7 dni = 22.01.2027 (pt).
     assert _uruchom(
         repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-1", "--zakres", "VAT na usługi",
@@ -71,7 +71,9 @@ def test_interpretacja_wniosek_15_01_termin_15_04_i_milczaca_16_04(repo, capsys)
     assert _uruchom(repo, "ordynacja", "interpretacja", "lista") == 0
     wyjscie = capsys.readouterr().out
     assert "termin wydania 2027-04-15" in wyjscie
-    assert "milcząca od 2027-04-16" in wyjscie
+    assert "stan: brak daty wydania i doręczenia, nie wiadomo, czy wydano" in wyjscie
+    assert "milczenie nie ustalono" in wyjscie
+    assert "milcząca od" not in wyjscie
     assert "opłata 40 zł do 2027-01-22" in wyjscie
 
 
@@ -104,9 +106,14 @@ def test_interpretacja_doreczona_w_terminie_nie_ma_milczenia(repo, capsys):  # n
 
 def test_interpretacja_zmiana_milczacej_bez_doreczenia_zapisuje_ochrone(repo, capsys):  # noqa: F811
     # Art. 14o § 2 w zw. z art. 14e: zmiana milczącej 10.05.2027 (II kwartał): ochrona do 30.09.2027 (art. 14m § 2 pkt 2).
+    # Milczenie trzeba najpierw przyjąć w rejestrze (zamknięcie od 16.04.2027), zanim zmiana bez doręczenia je wykorzysta.
     _uruchom(
         repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-6", "--zakres", "x", "--zlozenie", "2027-01-15",
     )
+    assert _uruchom(
+        repo, "ordynacja", "interpretacja", "zamknij", "--id", "1", "--zamkniecie", "przyjeta_milczaca",
+        "--data", "2027-04-16",
+    ) == 0
     assert _uruchom(
         repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-05-10", "--rozliczenie", "kwartalne",
     ) == 0
@@ -122,12 +129,35 @@ def test_dni_wylaczone_poprawione_po_dodaniu_przesuwaja_termin(repo, capsys):  #
         repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-7", "--zakres", "x", "--zlozenie", "2027-01-15",
     )
     assert _uruchom(repo, "ordynacja", "interpretacja", "dni", "--id", "1", "--dni", "21") == 0
+    # Milczenie przyjmuje człowiek, a program liczy od niego datę po przesunięciu terminu.
+    assert _uruchom(
+        repo, "ordynacja", "interpretacja", "zamknij", "--id", "1", "--zamkniecie", "przyjeta_milczaca",
+        "--data", "2027-05-07",
+    ) == 0
     capsys.readouterr()
     _uruchom(repo, "ordynacja", "interpretacja", "lista")
     wyjscie = capsys.readouterr().out
     assert "termin wydania 2027-05-06" in wyjscie
     assert "milcząca od 2027-05-07" in wyjscie
     assert _wiersze(repo, "SELECT dni_wylaczone FROM interpretacja_indywidualna") == [(21,)]
+
+
+def test_zamkniety_wniosek_w_liscie_pokazuje_zamkniecie_a_nie_milczenie(repo, capsys):  # noqa: F811
+    # Wniosek 15.01.2027 zamknięty 01.02.2027 jako bez rozpatrzenia (art. 14g § 1): lista ma pokazać zamknięcie,
+    # a nie milczącą datę 16.04.2027, która by po zamknięciu nic nie znaczyła.
+    _uruchom(
+        repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-8", "--zakres", "x", "--zlozenie", "2027-01-15",
+    )
+    assert _uruchom(
+        repo, "ordynacja", "interpretacja", "zamknij", "--id", "1", "--zamkniecie", "bez_rozpatrzenia",
+        "--data", "2027-02-01",
+    ) == 0
+    capsys.readouterr()
+    _uruchom(repo, "ordynacja", "interpretacja", "lista")
+    wyjscie = capsys.readouterr().out
+    assert "stan: zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01" in wyjscie
+    assert "bez milczenia" in wyjscie
+    assert "milcząca od" not in wyjscie
 
 
 def test_interpretacja_zmiana_kwartalna_ochrona_do_30_09_2027(repo, capsys):  # noqa: F811

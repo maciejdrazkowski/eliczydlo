@@ -56,6 +56,14 @@ ZAMKNIECIA_OPIS: dict[str, str] = {
 }
 ZAMKNIECIA_INTERPRETACJI: tuple[str, ...] = tuple(ZAMKNIECIA_OPIS)
 
+#: Opis stanu wydania interpretacji. Okno, strona i CLI biorą go stąd, bez własnych kopii.
+OPIS_STANU_WYDANIA: dict[str, str] = {
+    reguly.WYDANA_W_TERMINIE: "wydana w terminie",
+    reguly.WYDANA_PO_TERMINIE: "wydana po terminie",
+    reguly.BRAK_WYDANIA: "brak daty wydania i doręczenia, nie wiadomo, czy wydano",
+    reguly.NIEZNANE: "doręczona po terminie, brak daty wydania (nie wiadomo, czy w terminie)",
+}
+
 
 @dataclass(frozen=True)
 class Pelnomocnictwo:
@@ -87,7 +95,7 @@ class Interpretacja:
     #: Stan wydania wobec terminu: `reguly.WYDANA_W_TERMINIE`, `WYDANA_PO_TERMINIE`, `BRAK_WYDANIA`
     #: albo `NIEZNANE` (doręczono po terminie, a daty wydania nie wpisano).
     stan_wydania: str
-    #: Pierwszy dzień interpretacji milczącej (art. 14o), `None` gdy wydano w terminie albo stan nieznany.
+    #: Pierwszy dzień interpretacji milczącej (art. 14o), `None` gdy milczenia nie ma albo nie wiadomo.
     milczaca_od: date | None
     #: Termin wpłaty opłaty 40 zł (art. 14f § 1).
     oplata_do: date
@@ -172,12 +180,32 @@ def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
                 zamkniecie=w[9], data_zamkniecia=_d(w[10]),
                 termin_wydania=termin,
                 stan_wydania=stan,
-                milczaca_od=reguly.interpretacja_milczaca_od(stan, termin),
+                milczaca_od=reguly.interpretacja_milczaca_od(stan, termin, w[9]),
                 oplata_do=reguly.oplata_interpretacji_do(zlozenie),
                 ochrona_do=reguly.koniec_ochrony_interpretacji(zmiana, w[8]) if zmiana else None,
             )
         )
     return wyniki
+
+
+def opis_stanu_interpretacji(i: Interpretacja) -> str:
+    """Stan wniosku do pokazania w tabeli: zamknięcie, gdy jest, inaczej stan wydania wobec terminu."""
+    if i.zamkniecie is not None:
+        data = f" z dnia {i.data_zamkniecia.isoformat()}" if i.data_zamkniecia else ""
+        return f"zamknięty: {ZAMKNIECIA_OPIS[i.zamkniecie]}{data}"
+    return OPIS_STANU_WYDANIA[i.stan_wydania]
+
+
+def milczenie_nieustalone(i: Interpretacja) -> bool:
+    """Brak wydania albo doręczenia po terminie i brak zamknięcia: program nie wie, czy milczenie obowiązuje."""
+    return i.milczaca_od is None and i.zamkniecie is None and i.stan_wydania in (reguly.BRAK_WYDANIA, reguly.NIEZNANE)
+
+
+def opis_milczenia(i: Interpretacja) -> str:
+    """Kolumna „milcząca od”: data, „nie ustalono” przy braku wiedzy, inaczej „nie dotyczy”."""
+    if i.milczaca_od is not None:
+        return i.milczaca_od.isoformat()
+    return "nie ustalono" if milczenie_nieustalone(i) else "nie dotyczy"
 
 
 def lista_pism(conn: sqlite3.Connection) -> list[Pismo]:

@@ -73,14 +73,42 @@ def test_interpretacja_bez_wydania_w_terminie_pokazuje_termin_wydania(cfg, conn)
     assert pozycja.kategoria == "Terminy"
 
 
-def test_interpretacja_po_terminie_jest_milczaca_od_dnia_nastepnego(cfg, conn):
-    # Termin 15.04.2027 minął 16.04: art. 14o § 1 -> milcząca od 16.04.2027 (następny dzień).
+def test_interpretacja_bez_daty_po_terminie_pyta_zamiast_zakladac_milczenie(cfg, conn):
+    # Termin 15.04.2027 minął, a nie wpisano ani wydania, ani doręczenia: program pyta, nie orzeka o milczeniu.
     uslugi_ordynacja.zapisz_interpretacje(conn, kontekst_testowy(), znak="DKIS-1", zakres="x",
                                           data_zlozenia="2027-01-15")
+    pozycje = _pozycje(cfg, conn, dzisiaj=date(2027, 4, 20))
+    pozycja = pozycje["korespondencja:interpretacja:1:wydanie-brak"]
+    assert pozycja.termin == date(2027, 4, 15)
+    assert pozycja.kategoria == "Do decyzji"
+    assert pozycja.waga == "Wysoki"
+    assert "Program nie zakłada ani wydania, ani milczenia" in pozycja.zdanie
+    assert "obowiązuje" not in pozycja.zdanie
+    assert "korespondencja:interpretacja:1:milczaca" not in pozycje
+
+
+def test_interpretacja_wydana_po_terminie_jest_milczaca_od_dnia_nastepnego(cfg, conn):
+    # Termin 15.04.2027. Wydanie 16.04.2027, czyli po terminie: art. 14o § 1 -> milcząca od 16.04.2027.
+    uslugi_ordynacja.zapisz_interpretacje(conn, kontekst_testowy(), znak="DKIS-1", zakres="x",
+                                          data_zlozenia="2027-01-15")
+    uslugi_ordynacja.zapisz_wydanie_interpretacji(conn, kontekst_testowy(), wpis_id=1, data_wydania="2027-04-16")
     pozycja = _pozycje(cfg, conn, dzisiaj=date(2027, 4, 20))["korespondencja:interpretacja:1:milczaca"]
     assert pozycja.termin == date(2027, 4, 16)
     assert pozycja.kategoria == "Do decyzji"
     assert pozycja.waga == "Wysoki"
+    assert "wydano 2027-04-16 po terminie 2027-04-15" in pozycja.zdanie
+    # Wydanie jest już w rejestrze, więc podpowiedź nie proponuje zamknięcia jako przyjętego milczenia.
+    assert "przyjeta_milczaca" not in pozycja.naprawa
+
+
+def test_zamkniety_wniosek_nie_ma_pozycji_terminowych(cfg, conn):
+    # Przyjęcie milczenia 16.04.2027 zamyka wniosek: po terminie nie ma już ani pytania, ani milczenia.
+    uslugi_ordynacja.zapisz_interpretacje(conn, kontekst_testowy(), znak="DKIS-1", zakres="x",
+                                          data_zlozenia="2027-01-15")
+    uslugi_ordynacja.zamknij_wniosek(conn, kontekst_testowy(), wpis_id=1,
+                                     zamkniecie="przyjeta_milczaca", data_zamkniecia="2027-04-16")
+    pozycje = _pozycje(cfg, conn, dzisiaj=date(2027, 4, 20))
+    assert not [klucz for klucz in pozycje if klucz.startswith("korespondencja:interpretacja:1:")]
 
 
 def test_doreczona_interpretacja_nie_ma_pozycji(cfg, conn):

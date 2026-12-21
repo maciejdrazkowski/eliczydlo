@@ -119,6 +119,8 @@ WYDANA_W_TERMINIE = "wydana_w_terminie"
 WYDANA_PO_TERMINIE = "wydana_po_terminie"
 BRAK_WYDANIA = "brak_wydania"
 NIEZNANE = "nieznane"
+#: Zamknięcie wniosku, w którym człowiek przyjmuje interpretację milczącą (art. 14o).
+ZAMKNIECIE_PRZYJETA_MILCZACA = "przyjeta_milczaca"
 
 
 def stan_wydania_interpretacji(termin_wydania: date, data_wydania: date | None, data_doreczenia: date | None) -> str:
@@ -132,12 +134,15 @@ def stan_wydania_interpretacji(termin_wydania: date, data_wydania: date | None, 
     return WYDANA_W_TERMINIE if data_doreczenia <= termin_wydania else NIEZNANE
 
 
-def interpretacja_milczaca_od(stan: str, termin_wydania: date) -> date | None:
+def interpretacja_milczaca_od(stan: str, termin_wydania: date, zamkniecie: str | None = None) -> date | None:
     """Art. 14o § 1 Ordynacji: w dniu następującym po upływie terminu uznaje się, że wydano
-    interpretację stwierdzającą prawidłowość stanowiska wnioskodawcy w pełnym zakresie. Dotyczy
-    wydania po terminie i braku wydania (zakładany do czasu wpisania daty). `None` przy wydaniu w terminie
-    i przy stanie nieznanym."""
-    if stan in (WYDANA_PO_TERMINIE, BRAK_WYDANIA):
+    interpretację stwierdzającą prawidłowość stanowiska wnioskodawcy w pełnym zakresie. Milczenie
+    obowiązuje od wydania po terminie albo gdy człowiek zamknął wniosek jako przyjęty milczący.
+    Brak wydania i brak doręczenia to nie jest milczenie: program o nim nie orzeka, tylko pyta.
+    Zamknięcie innego rodzaju wyłącza milczenie. `None`, gdy milczenia nie ma albo nie wiadomo."""
+    if zamkniecie is not None:
+        return termin_wydania + timedelta(days=1) if zamkniecie == ZAMKNIECIE_PRZYJETA_MILCZACA else None
+    if stan == WYDANA_PO_TERMINIE:
         return termin_wydania + timedelta(days=1)
     return None
 

@@ -4590,10 +4590,34 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
                 )
             )
             continue
-        milczaca = i.milczaca_od
-        if i.data_doreczenia is not None or milczaca is None:
+        if i.data_doreczenia is not None or i.stan_wydania == podatki_ordynacja_terminy.WYDANA_W_TERMINIE:
             continue
-        if dzisiaj <= i.termin_wydania:
+        if i.stan_wydania == podatki_ordynacja_terminy.BRAK_WYDANIA and dzisiaj > i.termin_wydania:
+            # Nie wpisano ani wydania, ani doręczenia: program nie wie, czy organ wydał, więc pyta zamiast zakładać milczenie.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:interpretacja:{i.id}:wydanie-brak",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Czy interpretację wydano?",
+                    zdanie=(
+                        f"Wniosek {i.znak}: termin wydania {i.termin_wydania.isoformat()} minął, a nie wpisano ani daty "
+                        "wydania, ani doręczenia. Program nie zakłada ani wydania, ani milczenia. Gdy organ nie wydał "
+                        "interpretacji, od dnia następnego po terminie działa milczenie (art. 14o § 1 Ordynacji)."
+                    ),
+                    termin=i.termin_wydania,
+                    termin_tekst=_termin_tekst(i.termin_wydania, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa=(
+                        "Gdy organ wydał interpretację, wpisz datę wydania (`... interpretacja wydanie --id N --data RRRR-MM-DD`). "
+                        "Gdy nie wydał i przyjmujesz milczenie, zamknij wniosek (`... interpretacja zamknij --id N "
+                        "--zamkniecie przyjeta_milczaca --data RRRR-MM-DD`)."
+                    ),
+                )
+            )
+            continue
+        if i.stan_wydania == podatki_ordynacja_terminy.BRAK_WYDANIA:
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"korespondencja:interpretacja:{i.id}:wydanie",
@@ -4612,25 +4636,27 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
                 )
             )
         else:
+            milczaca = i.milczaca_od
+            # Wydanie po terminie zawsze ma datę wydania i milczenie od dnia następnego.
+            assert milczaca is not None and i.data_wydania is not None
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"korespondencja:interpretacja:{i.id}:milczaca",
                     kategoria="Do decyzji",
                     waga="Wysoki",
-                    tytul="Interpretacja milcząca (art. 14o)",
+                    tytul="Interpretacja wydana po terminie (art. 14o)",
                     zdanie=(
-                        f"Wniosek {i.znak}: termin wydania {i.termin_wydania.isoformat()} minął bez wydania. "
-                        f"Od {milczaca.isoformat()} obowiązuje interpretacja stwierdzająca prawidłowość "
-                        "stanowiska wnioskodawcy w pełnym zakresie (art. 14o § 1 Ordynacji)."
+                        f"Wniosek {i.znak}: interpretację wydano {i.data_wydania.isoformat()} "
+                        f"po terminie {i.termin_wydania.isoformat()}. Od {milczaca.isoformat()} obowiązuje "
+                        "interpretacja stwierdzająca prawidłowość stanowiska wnioskodawcy w pełnym zakresie "
+                        "(art. 14o § 1 Ordynacji)."
                     ),
                     termin=milczaca,
                     termin_tekst=_termin_tekst(milczaca, dzisiaj),
                     zrodlo="Korespondencja",
                     cel_nawigacji="Korespondencja z urzędem",
                     naprawa=(
-                        "Gdy organ wydał interpretację, wpisz datę wydania i doręczenia (`... interpretacja wydanie`, "
-                        "`... interpretacja doreczenie`). Gdy przyjmujesz milczenie, zamknij wniosek "
-                        "(`... interpretacja zamknij --zamkniecie przyjeta_milczaca`)."
+                        "Gdy interpretację doręczono, wpisz doręczenie (`... interpretacja doreczenie --id N --data RRRR-MM-DD`)."
                     ),
                 )
             )

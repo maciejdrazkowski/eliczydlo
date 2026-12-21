@@ -103,11 +103,22 @@ def test_dni_wylaczone_z_art_139_przedluzaja_termin_interpretacji():
 
 
 def test_interpretacja_milczaca_od_dnia_po_terminie_art_14o():
-    # Termin 15.04.2027 (czw): bez wydania milcząca od 16.04.2027 (art. 14o § 1).
+    # Termin 15.04.2027 (czw): milcząca od 16.04.2027 (art. 14o § 1) po wydaniu po terminie.
     termin = date(2027, 4, 15)
-    assert r.interpretacja_milczaca_od(r.BRAK_WYDANIA, termin) == date(2027, 4, 16)
+    assert r.interpretacja_milczaca_od(r.WYDANA_PO_TERMINIE, termin) == date(2027, 4, 16)
     assert r.interpretacja_milczaca_od(r.WYDANA_W_TERMINIE, termin) is None
     assert r.interpretacja_milczaca_od(r.NIEZNANE, termin) is None
+    # Brak wydania i doręczenia to nie jest milczenie: program nie zakłada, że organ nie wydał.
+    assert r.interpretacja_milczaca_od(r.BRAK_WYDANIA, termin) is None
+
+
+def test_zamkniecie_przyjete_milczaco_daje_milczenie_inne_zamkniecia_nie():
+    # Przyjęcie milczenia przez człowieka liczy milczenie od dnia po terminie, nawet bez daty wydania.
+    termin = date(2027, 4, 15)
+    assert r.interpretacja_milczaca_od(r.BRAK_WYDANIA, termin, r.ZAMKNIECIE_PRZYJETA_MILCZACA) == date(2027, 4, 16)
+    # Pozostałe zamknięcia wyłączają milczenie, nawet po wydaniu po terminie.
+    assert r.interpretacja_milczaca_od(r.BRAK_WYDANIA, termin, "bez_rozpatrzenia") is None
+    assert r.interpretacja_milczaca_od(r.WYDANA_PO_TERMINIE, termin, "wycofany") is None
 
 
 def test_stan_wydania_liczy_date_wydania_a_nie_doreczenia():
@@ -119,7 +130,7 @@ def test_stan_wydania_liczy_date_wydania_a_nie_doreczenia():
     # Wydanie 16.04 po terminie: milcząca od 16.04 (dzień po terminie).
     assert r.stan_wydania_interpretacji(termin, date(2027, 4, 16), None) == r.WYDANA_PO_TERMINIE
     assert r.interpretacja_milczaca_od(r.WYDANA_PO_TERMINIE, termin) == date(2027, 4, 16)
-    # Nic nie wpisano: stan brak wydania, milczenie zakładane od 16.04.2027.
+    # Nic nie wpisano: stan brak wydania (pytanie w Skrzynce), milczenia nie zakłada się.
     assert r.stan_wydania_interpretacji(termin, None, None) == r.BRAK_WYDANIA
 
 

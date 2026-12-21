@@ -2948,7 +2948,6 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
     (Ordynacja podatkowa). Wpis robi człowiek, a daty końca i doręczenia liczy `podatki.ordynacja_terminy`.
     Ta sama usługa co okno i strona (`klienci.polecenia`)."""
     from eliczydlo.podatki import ordynacja as podatki_ordynacja
-    from eliczydlo.podatki import ordynacja_terminy as podatki_ordynacja_terminy
     from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
 
     cfg, conn = _otworz_baze(args)
@@ -3038,26 +3037,21 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                 )
                 print(f"Zamknięto wniosek nr {args.id}: {args.zamkniecie} z dnia {args.data}.")
             elif args.interpretacja_polecenie == "lista":
-                stany = {
-                    podatki_ordynacja_terminy.WYDANA_W_TERMINIE: "wydana w terminie",
-                    podatki_ordynacja_terminy.WYDANA_PO_TERMINIE: "wydana po terminie",
-                    podatki_ordynacja_terminy.BRAK_WYDANIA: "brak wpisanej daty wydania",
-                    podatki_ordynacja_terminy.NIEZNANE: "doręczona po terminie, brak daty wydania (nie wiadomo, czy w terminie)",
-                }
                 for i in podatki_ordynacja.lista_interpretacji(conn):
                     doreczona = i.data_doreczenia.isoformat() if i.data_doreczenia else "brak"
                     ochrona = f", ochrona do {i.ochrona_do.isoformat()}" if i.ochrona_do else ""
-                    milczenie = (
-                        f"interpretacja milcząca od {i.milczaca_od.isoformat()} (art. 14o)"
-                        if i.milczaca_od is not None else "bez milczenia"
-                    )
-                    zamkniecie = f", zamknięty: {i.zamkniecie} z dnia {i.data_zamkniecia.isoformat()}" if i.zamkniecie and i.data_zamkniecia else ""
+                    if i.milczaca_od is not None:
+                        milczenie = f"interpretacja milcząca od {i.milczaca_od.isoformat()} (art. 14o)"
+                    elif podatki_ordynacja.milczenie_nieustalone(i):
+                        milczenie = "milczenie nie ustalono, brak daty wydania i doręczenia"
+                    else:
+                        milczenie = "bez milczenia"
                     print(
                         f"{i.id}: znak {i.znak}, złożony {i.data_zlozenia.isoformat()}, "
                         f"termin wydania {i.termin_wydania.isoformat()} "
-                        f"(wyłączenia art. 139 § 4: {i.dni_wylaczone} dni), wydanie: {stany[i.stan_wydania]}, "
+                        f"(wyłączenia art. 139 § 4: {i.dni_wylaczone} dni), stan: {podatki_ordynacja.opis_stanu_interpretacji(i)}, "
                         f"doręczona: {doreczona}, {milczenie}, "
-                        f"opłata 40 zł do {i.oplata_do.isoformat()}{ochrona}{zamkniecie}"
+                        f"opłata 40 zł do {i.oplata_do.isoformat()}{ochrona}"
                     )
         elif args.ordynacja_polecenie == "pismo":
             if args.pismo_polecenie == "dodaj":
