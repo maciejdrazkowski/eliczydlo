@@ -246,9 +246,25 @@ def test_degresywna_plan_sumuje_sie_do_wartosci_poczatkowej(conn: sqlite3.Connec
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("100000.00")
-    # Po pierwszym roku odpisy są liniowe od wartości początkowej: 14 000 zł rocznie.
-    rok_2028 = [p for p in plan if p.miesiac.startswith("2028-")]
-    assert sum((p.kwota for p in rok_2028), Decimal("0")) == Decimal("14000.00")
+    # Ręcznie, każdy rok od wartości pozostałej razy 14 % × 2,0, aż degresywna kwota spadnie
+    # poniżej liniowej 100 000 × 14 % = 14 000 zł:
+    #   2027: 100 000 × 0,28 = 28 000,00
+    #   2028: 72 000 × 0,28 = 20 160,00 (nadal powyżej 14 000)
+    #   2029: 51 840 × 0,28 = 14 515,20 (nadal powyżej 14 000)
+    #   2030: 37 324,80 × 0,28 = 10 450,94 < 14 000, więc liniowo 14 000,00
+    #   2031: 14 000,00
+    #   2032: reszta 100 000 − 28 000 − 20 160 − 14 515,20 − 14 000 − 14 000 = 9 324,80
+    oczekiwane = {
+        "2027": Decimal("28000.00"),
+        "2028": Decimal("20160.00"),
+        "2029": Decimal("14515.20"),
+        "2030": Decimal("14000.00"),
+        "2031": Decimal("14000.00"),
+        "2032": Decimal("9324.80"),
+    }
+    for rok, kwota in oczekiwane.items():
+        roczne = [p for p in plan if p.miesiac.startswith(f"{rok}-")]
+        assert sum((p.kwota for p in roczne), Decimal("0")) == kwota, rok
 
 
 def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):

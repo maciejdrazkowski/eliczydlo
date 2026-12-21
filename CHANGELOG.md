@@ -208,6 +208,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Limit odpisu samochodu osobowego z lit. c (emisja od 50 g/km) zależy od daty wprowadzenia do ewidencji, nie od miesiąca odpisu: samochód wprowadzony przed 1.01.2026 ma dotychczasowe 150 000 zł (art. 30 ustawy z 2.12.2021, Dz.U. 2021 poz. 2269), a nie 100 000 zł. Dotyczy KPiR (PIT) i odpisu w księgach spółki (CIT). Przykład: spalinowy samochód 140 000 zł z emisją 120 g/km, przyjęty w 2025: odpis 28 000 zł rocznie idzie do kosztów w całości; dotychczas 20 000 zł i 8 000 zł nadwyżki (nkup). Leasing (pkt 47a PIT, pkt 49a CIT) nadal liczy lit. c z limitem 100 000 zł, bo program nie zna daty wprowadzenia samochodu przy opłacie leasingu.
 
+- Odpis degresywny od drugiego roku podatkowego liczy się z współczynnikiem 2,0 od wartości pozostałej, a nie bez niego. Dotąd od drugiego roku odpisy od razu przechodziły na liniowe, więc plan zaniżał odpis i wydłużał okres. Przykład: 100 000 zł, stawka 14 %, przyjęcie w grudniu 2026: 2027 = 28 000 zł, 2028 = 20 160 zł (było 14 000 zł), 2029 = 14 515,20 zł, dalej liniowo. Odpisy już zaksięgowane w KPiR zostają bez zmian; program nie przelicza ich sam.
+
 ### Zmieniono
 
 - Liczby z przepisów w oknach (stawki 23, 8 i 5 % VAT na dokumentach i zakupach, udział 50 % pojazdu w odliczeniu VAT, próg 15 000 zł korekt VAT, limity samochodu na liście płac, KUP 20 % i 50 % w kartotece płacowej, stopa 81,5 % przy wniosku z art. 30a, 12 miesięcy podstawy zasiłku, próg 15 000 zł przy kontrahentach) idą z rejestru reguł na dzień, a nie z tekstu. Wartości na dziś się nie zmieniają; zmiana przepisu w rejestrze zmienia też napis w oknie. Bez migracji.
