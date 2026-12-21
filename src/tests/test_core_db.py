@@ -699,9 +699,8 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
 
     assert db.migruj(conn) == ["0280_roznica_kursowa_zaplaty_czesciowe"]
 
-    assert conn.execute("SELECT pozycja_id, kwota_waluty, kpir_wpis_id FROM roznica_kursowa").fetchall() == [
-        (pozycja_id, "180.00", wpis_id)
-    ]
+    zapisane = conn.execute("SELECT pozycja_id, kwota_waluty, kpir_wpis_id FROM roznica_kursowa").fetchall()
+    assert [tuple(w) for w in zapisane] == [(pozycja_id, "180.00", wpis_id)]
     druga_pozycja = _pozycja(conn, kwota="-391.50", data="2026-10-13")
     conn.execute(
         "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
