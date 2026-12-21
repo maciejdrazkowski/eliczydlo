@@ -180,9 +180,15 @@ def kategoria_limitu_samochodu(naped: str | None, emisja_co2: int | None) -> str
     return "c"
 
 
-def klucz_limitu_samochodu(naped: str | None, emisja_co2: int | None) -> str:
-    """Klucz rejestru reguł limitu CIT dla samochodu osobowego (patrz `kategoria_limitu_samochodu`)."""
-    return KLUCZE_LIMITU_CIT[kategoria_limitu_samochodu(naped, emisja_co2)]
+def klucz_limitu_samochodu(naped: str | None, emisja_co2: int | None, data_przyjecia: date) -> str:
+    """Klucz rejestru reguł limitu CIT dla samochodu osobowego (patrz `kategoria_limitu_samochodu`).
+
+    Lit. c wprowadzona do ewidencji przed 1.01.2026 ma dotychczasowe 150 000 zł (art. 30 ustawy
+    z 2.12.2021), więc o kluczu decyduje data wprowadzenia, a nie miesiąc odpisu."""
+    kategoria = kategoria_limitu_samochodu(naped, emisja_co2)
+    if kategoria == "c" and data_przyjecia < rejestr_regul.NOWE_LIMITY_SAMOCHODU_OD:
+        return rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C_PRZED_2026
+    return KLUCZE_LIMITU_CIT[kategoria]
 
 
 @dataclass(frozen=True)

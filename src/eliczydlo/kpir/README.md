@@ -234,11 +234,15 @@ a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
 
 ## Samochód osobowy (KŚT 741)
 
-Samochód osobowy o wartości początkowej powyżej 100 000 zł wymaga kategorii z art. 23 ust. 1
-pkt 4 lit. a–c (`kategoria_samochodu`). Bez kategorii odpis miesięczny jest odmawiany
+Samochód osobowy o wartości początkowej powyżej najniższego limitu z art. 23 ust. 1 pkt 4 wymaga
+kategorii lit. a–c (`kategoria_samochodu`). Najniższy limit to 100 000 zł, a dla samochodu wprowadzonego
+do ewidencji przed 1.01.2026 — 150 000 zł (lit. c sprzed 2026). Bez kategorii odpis miesięczny jest odmawiany
 (`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
 limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
 (225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
+Samochód wprowadzony do ewidencji przed 1.01.2026 ma w lit. c dotychczasowe 150 000 zł (art. 30 ustawy
+z 2.12.2021, Dz.U. 2021 poz. 2269): klucz wybiera `srodki_trwale.klucz_limitu_kategorii` po dacie
+przyjęcia z ewidencji, nie po miesiącu odpisu.
 
 Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
 
@@ -258,9 +262,9 @@ bierze przyjęcie, gdy nie podano stawki. Symbol KŚT szuka się najdłuższym p
 prefiksem; symbol 491 (KŚT 2010) przekodowuje się na 487. Symbol z dwiema stawkami w różnych
 pozycjach (np. 745) i symbol bez stawki to odmowa: stawkę podaje użytkownik.
 
-Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
-potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
-początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
+Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w każdym roku stawka razy 2,0 od wartości
+pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości początkowej, odpisy są
+liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
 środków z odpisem jednorazowym w roku przyjęcia nie przekracza 50 000 euro przeliczonych kursem NBP
 z art. 22k ust. 12 (średni kurs z pierwszego dnia roboczego października roku poprzedniego, zaokrąglony
 do 1000 zł). Kurs program pobiera przy przyjęciu; bez kursu odmowa (`kpir.limit_euro_brak_kursu`),

@@ -97,6 +97,36 @@ def test_samochod_200_000_bez_kategorii_nie_dostaje_odpisu(conn: sqlite3.Connect
     assert blad.value.kod == "kpir.samochod_bez_kategorii"
 
 
+@pytest.mark.parametrize(
+    ("data_przyjecia", "wartosc", "prog_w_odmowie"),
+    [
+        # Przed 1.01.2026 najniższy limit to lit. c 150 000 zł (art. 30 ustawy z 2.12.2021).
+        # 120 000 zł mieści się w limicie bez kategorii: odpis 120 000 × 20 % / 12 = 2 000,00 zł idzie w całości.
+        (date(2025, 6, 1), Decimal("120000"), None),
+        # 160 000 zł przekracza 150 000 zł, więc odpis wymaga kategorii.
+        (date(2025, 6, 1), Decimal("160000"), "150000"),
+        # Od 1.01.2026 najniższy limit to 100 000 zł: 120 000 zł już wymaga kategorii.
+        (date(2026, 1, 1), Decimal("120000"), "100000"),
+    ],
+)
+def test_samochod_bez_kategorii_prog_zalezy_od_daty_przyjecia(
+    conn: sqlite3.Connection, data_przyjecia: date, wartosc: Decimal, prog_w_odmowie: str | None
+):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód", "741", data_przyjecia, wartosc, Decimal("0.20")
+    )
+    if prog_w_odmowie is None:
+        wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+        conn.row_factory = sqlite3.Row
+        wpis = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+        assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("2000.00")
+        return
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert blad.value.kod == "kpir.samochod_bez_kategorii"
+    assert f"ponad {prog_w_odmowie} zł" in str(blad.value)
+
+
 def test_samochod_kategoria_c_ksiegowany_z_limitem(conn: sqlite3.Connection):
     # Ręcznie: odpis miesięczny 200 000 × 20 % / 12 = 3 333,33 zł. Limit lit. c 100 000 zł:
     # udział 100 000 / 200 000 = 0,5; koszt w KPiR 3 333,33 × 0,5 = 1 666,665 → 1 666,67 zł.
@@ -118,6 +148,35 @@ def test_samochod_kategoria_c_ksiegowany_z_limitem(conn: sqlite3.Connection):
         "SELECT kwota FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
     ).fetchone()
     assert Decimal(odpis["kwota"]) == Decimal("3333.33")
+
+
+@pytest.mark.parametrize(
+    ("data_przyjecia", "koszt_w_kpir"),
+    [
+        # Przyjęty przed 1.01.2026: lit. c ma dotychczasowe 150 000 zł (art. 30 ustawy z 2.12.2021).
+        # Odpis sierpniowy 200 000 × 20 % / 12 = 3 333,33 zł, udział 150 000 / 200 000 = 0,75,
+        # koszt 3 333,33 × 0,75 = 2 499,9975 → 2 500,00 zł.
+        (date(2025, 12, 31), Decimal("2500.00")),
+        # Przyjęty 1.01.2026: 100 000 zł, udział 0,5, koszt 3 333,33 × 0,5 = 1 666,665 → 1 666,67 zł.
+        (date(2026, 1, 1), Decimal("1666.67")),
+    ],
+)
+def test_limit_lit_c_zalezy_od_daty_przyjecia_do_ewidencji(
+    conn: sqlite3.Connection, data_przyjecia: date, koszt_w_kpir: Decimal
+):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Samochód",
+        "741",
+        data_przyjecia,
+        Decimal("200000"),
+        Decimal("0.20"),
+        kategoria_samochodu="c",
+    )
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == koszt_w_kpir
 
 
 def test_samochod_kategoria_tylko_dla_samochodu(conn: sqlite3.Connection):
@@ -217,9 +276,25 @@ def test_degresywna_plan_sumuje_sie_do_wartosci_poczatkowej(conn: sqlite3.Connec
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("100000.00")
-    # Po pierwszym roku odpisy są liniowe od wartości początkowej: 14 000 zł rocznie.
-    rok_2028 = [p for p in plan if p.miesiac.startswith("2028-")]
-    assert sum((p.kwota for p in rok_2028), Decimal("0")) == Decimal("14000.00")
+    # Ręcznie, każdy rok od wartości pozostałej razy 14 % × 2,0, aż degresywna kwota spadnie
+    # poniżej liniowej 100 000 × 14 % = 14 000 zł:
+    #   2027: 100 000 × 0,28 = 28 000,00
+    #   2028: 72 000 × 0,28 = 20 160,00 (nadal powyżej 14 000)
+    #   2029: 51 840 × 0,28 = 14 515,20 (nadal powyżej 14 000)
+    #   2030: 37 324,80 × 0,28 = 10 450,94 < 14 000, więc liniowo 14 000,00
+    #   2031: 14 000,00
+    #   2032: reszta 100 000 − 28 000 − 20 160 − 14 515,20 − 14 000 − 14 000 = 9 324,80
+    oczekiwane = {
+        "2027": Decimal("28000.00"),
+        "2028": Decimal("20160.00"),
+        "2029": Decimal("14515.20"),
+        "2030": Decimal("14000.00"),
+        "2031": Decimal("14000.00"),
+        "2032": Decimal("9324.80"),
+    }
+    for rok, kwota in oczekiwane.items():
+        roczne = [p for p in plan if p.miesiac.startswith(f"{rok}-")]
+        assert sum((p.kwota for p in roczne), Decimal("0")) == kwota, rok
 
 
 def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):

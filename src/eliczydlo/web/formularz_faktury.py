@@ -78,17 +78,27 @@ OPISY_KATEGORII_SAMOCHODU = {
 }
 
 
-def limity_samochodu_wybor(na_dzien: date, ksiegi_handlowe: bool) -> list[tuple[str, str]]:
+def limity_samochodu_wybor(
+    na_dzien: date, ksiegi_handlowe: bool, dopisek_przed_2026: bool
+) -> list[tuple[str, str]]:
     """Kategorie samochodu z limitem z rejestru na dzień, jako pary (kategoria, etykieta).
-    Spółka liczy według limitu CIT, JDG według PIT: te same mapy kategorii co w domenie."""
+    Spółka liczy według limitu CIT, JDG według PIT: te same mapy kategorii co w domenie.
+    `dopisek_przed_2026` dokleja lit. c z limitem dla samochodu wprowadzonego do ewidencji przed 1.01.2026.
+    Tylko ekran środków trwałych wybiera samochód z ewidencji. Leasing i najem (pkt 47a) liczą lit. c
+    zawsze z limitem 100 000 zł, więc dopisek w ich formularzu obiecywałby co innego niż liczy program."""
     klucze = KLUCZE_LIMITU_CIT if ksiegi_handlowe else KATEGORIE_SAMOCHODU
-    return [
-        (
-            kategoria,
-            f"{kategoria}: {rejestr_regul.liczba_tekst(klucz, na_dzien)} zł ({OPISY_KATEGORII_SAMOCHODU[kategoria]})",
-        )
-        for kategoria, klucz in klucze.items()
-    ]
+    wybor: list[tuple[str, str]] = []
+    for kategoria, klucz in klucze.items():
+        etykieta = f"{kategoria}: {rejestr_regul.liczba_tekst(klucz, na_dzien)} zł ({OPISY_KATEGORII_SAMOCHODU[kategoria]})"
+        if kategoria == "c" and dopisek_przed_2026:
+            klucz_przed_2026 = (
+                rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C_PRZED_2026
+                if ksiegi_handlowe
+                else rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026
+            )
+            etykieta += f"; wprowadzony przed 1.01.2026: {rejestr_regul.liczba_tekst(klucz_przed_2026, na_dzien)} zł"
+        wybor.append((kategoria, etykieta))
+    return wybor
 
 
 def stawki_vat_do_wyboru(na_dzien: date) -> list[dict[str, str]]:

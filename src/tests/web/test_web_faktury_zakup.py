@@ -1018,3 +1018,16 @@ def test_formularz_reguly_pokazuje_trzy_kody_i_nic_nie_zaznacza(
     assert 'name="odliczenie" value="brak" required>' in tekst
     assert 'name="odliczenie" value="" required>' not in tekst
     assert not re.search(r'name="odliczenie" value="[^"]*" checked', tekst)
+
+
+@JDG
+def test_formularz_leasingu_na_fakturze_zakupu_nie_podaje_limitu_sprzed_2026(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Leasing i najem (pkt 47a) liczą lit. c z limitem 100 000 zł: samochodu nie ma w ewidencji podatnika,
+    # więc art. 30 ustawy z 2.12.2021 go nie obejmuje. Dopisek o 150 000 zł obiecywałby kwotę inną niż ta, którą liczy program.
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert 'name="leasing_kategoria"' in html
+    assert "(emisja CO2 od 50 g/km)" in html
+    assert "wprowadzony przed 1.01.2026" not in html

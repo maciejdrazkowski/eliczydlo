@@ -64,7 +64,9 @@ def test_kategoria_samochodu_srodka_trwalego_z_rejestru(qtbot, monkeypatch):
     _podmien_wartosc(monkeypatch, rejestr_regul.SAMOCHOD_LIMIT_KAT_C, Decimal("120000"))
     okno = PrzyjmijSrodekDialog()
     qtbot.addWidget(okno)
-    assert okno._kategoria.itemText(3) == "lit. c: CO2 od 50 g/km, 120 000 zł"
+    assert okno._kategoria.itemText(3) == (
+        "lit. c: CO2 od 50 g/km, 120 000 zł (wprowadzony przed 1.01.2026: 150 000 zł)"
+    )
 
 
 def _etykiety(combo) -> dict:

@@ -61,7 +61,9 @@ def spolka(tmp_path: Path):
     conn.close()
 
 
-def _przyjmij(conn: sqlite3.Connection, *, kst: str, wartosc: str, stawka: str) -> int:
+def _przyjmij(
+    conn: sqlite3.Connection, *, kst: str, wartosc: str, stawka: str, data_przyjecia: date = _PRZYJECIE
+) -> int:
     """Składnik wstawiony wprost (jak w `test_ksiegi_amortyzacja`), ze stawką bilansową równą
     podatkowej: ta równość jest tu danymi testu, nie założeniem programu."""
     cur = conn.execute(
@@ -71,7 +73,7 @@ def _przyjmij(conn: sqlite3.Connection, *, kst: str, wartosc: str, stawka: str) 
             stawka_amortyzacji_roczna, rodzaj_skladnika
         ) VALUES (?, ?, ?, ?, ?, 'srodek_trwaly')
         """,
-        ("Składnik testowy", kst, _PRZYJECIE.isoformat(), wartosc, stawka),
+        ("Składnik testowy", kst, data_przyjecia.isoformat(), wartosc, stawka),
     )
     conn.commit()
     srodek_id = int(cur.lastrowid or 0)
@@ -82,8 +84,18 @@ def _przyjmij(conn: sqlite3.Connection, *, kst: str, wartosc: str, stawka: str) 
     return srodek_id
 
 
-def _samochod(conn: sqlite3.Connection, *, wartosc: str, stawka: str, naped: str, co2: int | None) -> int:
-    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc=wartosc, stawka=stawka)
+def _samochod(
+    conn: sqlite3.Connection,
+    *,
+    wartosc: str,
+    stawka: str,
+    naped: str,
+    co2: int | None,
+    data_przyjecia: date = _PRZYJECIE,
+) -> int:
+    srodek_id = _przyjmij(
+        conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc=wartosc, stawka=stawka, data_przyjecia=data_przyjecia
+    )
     uslugi_ksiegi.ustaw_dane_samochodu(
         conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek_id,
         emisja_co2=co2, naped=naped,
@@ -174,6 +186,32 @@ def test_odpis_spalinowy_wpisuje_nkup_z_podstawa(spolka) -> None:
     assert nkupy[0].data_ujecia == _DZIEN_ODPISU
     assert "pkt 4" in nkupy[0].podstawa_prawna
     assert nkupy[0].dekret_id is not None
+
+
+@pytest.mark.parametrize(
+    ("data_przyjecia", "nkup"),
+    [
+        # Przed 1.01.2026 lit. c ma 150 000 zł: 140 000 zł mieści się w limicie, nkup zero.
+        (date(2025, 12, 31), None),
+        # Od 1.01.2026 lit. c ma 100 000 zł. Rata 140 000 × 0,20 / 12 = 2 333,33 zł,
+        # udział 100 000 / 140 000, koszt 2 333,33 × 100 000 / 140 000 = 1 666,66 zł,
+        # nkup 2 333,33 − 1 666,66 = 666,67 zł.
+        (date(2026, 1, 1), Decimal("666.67")),
+    ],
+)
+def test_limit_odpisu_lit_c_zalezy_od_daty_wprowadzenia(spolka, data_przyjecia: date, nkup: Decimal | None) -> None:
+    conn, okres_id = spolka
+    srodek_id = _samochod(
+        conn, wartosc="140000", stawka="0.20", naped="spalinowy", co2=120, data_przyjecia=data_przyjecia
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    nkupy = _nkupy(conn, okres_id)
+    if nkup is None:
+        assert nkupy == []
+    else:
+        assert [n.kwota for n in nkupy] == [nkup]
 
 
 def test_odpis_elektryczny_300k_nkup_z_limitu_225k(spolka) -> None:

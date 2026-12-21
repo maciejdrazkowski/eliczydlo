@@ -48,6 +48,17 @@ KATEGORIE_SAMOCHODU = {
     "c": rejestr_regul.SAMOCHOD_LIMIT_KAT_C,
 }
 
+
+def klucz_limitu_kategorii(kategoria: str, data_przyjecia: date) -> str:
+    """Klucz limitu z art. 23 ust. 1 pkt 4 dla kategorii i daty wprowadzenia samochodu do ewidencji.
+
+    Art. 30 ustawy z 2.12.2021 zostawia przepisy dotychczasowe dla pojazdów wprowadzonych przed
+    1.01.2026, więc lit. c ma tam 150 000 zł, a nie 100 000 zł. Limit idzie za datą wprowadzenia,
+    a nie za miesiącem odpisu, bo ta data o przepisie decyduje na cały czas amortyzacji."""
+    if kategoria == "c" and data_przyjecia < rejestr_regul.NOWE_LIMITY_SAMOCHODU_OD:
+        return rejestr_regul.SAMOCHOD_LIMIT_KAT_C_PRZED_2026
+    return KATEGORIE_SAMOCHODU[kategoria]
+
 #: Grupy KŚT, dla których działają metody przyspieszone (art. 22k ust. 1 i 7): grupy 3–6 i 8
 #: oraz środki transportu (grupa 7), z wyłączeniem samochodów osobowych.
 _GRUPY_PRZYSPIESZONE = ("3", "4", "5", "6", "7", "8")
@@ -481,8 +492,11 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
     wartosc = Decimal(srodek["wartosc_poczatkowa"])
     kategoria = srodek["kategoria_samochodu"]
     na_dzien = date.fromisoformat(f"{miesiac}-01")
+    data_przyjecia = date.fromisoformat(srodek["data_przyjecia"])
     if kategoria is None:
-        najnizszy = rejestr_regul.wartosc(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, na_dzien)
+        # Najniższy limit zależy od daty wprowadzenia: przed 1.01.2026 lit. c ma 150 000 zł, więc
+        # najniższy to 150 000 zł, a nie 100 000 zł.
+        najnizszy = rejestr_regul.wartosc(klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
         if wartosc > najnizszy:
             raise KpirError(
                 f"Samochód {srodek['nazwa']!r} kosztuje {wartosc} zł, ponad {najnizszy} zł. "
@@ -491,7 +505,8 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
                 kod="kpir.samochod_bez_kategorii",
             )
         return kwota
-    return koszt_samochodu(kwota, wartosc, KATEGORIE_SAMOCHODU[kategoria], na_dzien)
+    klucz = klucz_limitu_kategorii(kategoria, data_przyjecia)
+    return koszt_samochodu(kwota, wartosc, klucz, na_dzien)
 
 
 # --- rozkłady odpisów (art. 22h, 22i, 22k) ---
@@ -507,34 +522,31 @@ def _podziel_rok(total: Decimal, miesiace: int) -> list[Decimal]:
 def _rozklad_degresywny(
     wartosc: Decimal, stawka: Decimal, rok: int, miesiac: int
 ) -> list[tuple[str, Decimal]]:
-    """Odpisy degresywne (art. 22k ust. 1). Pierwszy rok podatkowy: stawka z Wykazu razy
-    współczynnik z rejestru (2,0). Kolejne lata: stawka od wartości pozostałej. Od roku,
-    w którym ta kwota jest niższa od liniowej z art. 22i ust. 1 (wartość początkowa razy
-    stawka, ta sama definicja co `odpis_miesieczny`), odpisy są liniowe do zrównania.
-    Przy tej definicji liniowa kwota jest stała, więc od drugiego roku odpisy idą liniowo.
-    Liniowa kwota liczona od wartości pozostałej przez pozostałe lata dawałaby inny przebieg;
-    program jej nie stosuje, bo nie jest to definicja z ustawy o PIT."""
+    """Odpisy degresywne (art. 22k ust. 1). Każdy rok podatkowy: stawka z Wykazu razy
+    współczynnik z rejestru (2,0), liczona od wartości pozostałej (w pierwszym roku to wartość
+    początkowa, w kolejnych wartość początkowa pomniejszona o dotychczasowe odpisy). Gdy ta
+    kwota spadnie poniżej liniowej z art. 22i ust. 1 (wartość początkowa razy stawka, ta sama
+    definicja co `odpis_miesieczny`), odpisy są liniowe do zrównania. Liniowa kwota jest stała,
+    więc po przejściu na liniowe zostaje na tym poziomie do końca."""
     wspolczynnik = rejestr_regul.wartosc(rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK, date(rok, 1, 1))
     liniowa_roczna = wartosc * stawka
     wynik: list[tuple[str, Decimal]] = []
     pozostalo = wartosc
-    pierwszy_rok = True
     liniowo = False
     while pozostalo > 0:
         miesiace = list(range(miesiac, 13))
         n = len(miesiace)
-        if pierwszy_rok:
-            roczna = wartosc * stawka * wspolczynnik
-        elif liniowo or pozostalo * stawka < liniowa_roczna:
+        degresywna_roczna = pozostalo * stawka * wspolczynnik
+        if liniowo or degresywna_roczna < liniowa_roczna:
             liniowo = True
             roczna = liniowa_roczna
         else:
-            roczna = pozostalo * stawka
+            roczna = degresywna_roczna
         total = min(pozostalo, (roczna * n / 12).quantize(_GROSZ, rounding=ROUND_HALF_UP))
         for m, kwota in zip(miesiace, _podziel_rok(total, n)):
             wynik.append((f"{rok:04d}-{m:02d}", kwota))
         pozostalo -= total
-        rok, miesiac, pierwszy_rok = rok + 1, 1, False
+        rok, miesiac = rok + 1, 1
         if len(wynik) > _MAKS_MIESIECY_PLANU:
             raise KpirError("Plan odpisów nie zbiega się w rozsądnym okresie.", kod="kpir.plan_niezbiezny")
     return wynik

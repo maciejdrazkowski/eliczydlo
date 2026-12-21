@@ -787,6 +787,13 @@ WNIP_OKRES_POZOSTALE = "wnip_okres_pozostale"
 SAMOCHOD_LIMIT_KAT_A = "samochod_limit_kat_a"
 SAMOCHOD_LIMIT_KAT_B = "samochod_limit_kat_b"
 SAMOCHOD_LIMIT_KAT_C = "samochod_limit_kat_c"
+#: Lit. c dla samochodu wprowadzonego do ewidencji przed `NOWE_LIMITY_SAMOCHODU_OD`: dotychczasowe
+#: 150 000 zł (art. 30 ustawy z 2.12.2021, Dz.U. 2021 poz. 2269). Klucz wybiera się po dacie
+#: wprowadzenia do ewidencji, nie po miesiącu odpisu: `kpir.srodki_trwale.klucz_limitu_kategorii`.
+SAMOCHOD_LIMIT_KAT_C_PRZED_2026 = "samochod_limit_kat_c_przed_2026"
+#: Data, od której obowiązują nowe limity z art. 23 ust. 1 pkt 4 lit. b i c oraz pkt 47a (art. 41 pkt 4
+#: ustawy z 2.12.2021). Samochód wprowadzony wcześniej zachowuje dotychczasowe przepisy.
+NOWE_LIMITY_SAMOCHODU_OD = date(2026, 1, 1)
 #: Zmiana stawki amortyzacyjnej na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT): pierwszy rok
 #: podatkowy, w którym wolno ją zmienić, i współczynniki podwyższenia z ust. 2 pkt 1–3.
 AMORT_ZMIANA_STAWKI_OD_ROKU = "amort_zmiana_stawki_od_roku"
@@ -802,6 +809,8 @@ SAMOCHOD_UDZIAL_POZA_MAJATKIEM = "samochod_udzial_poza_majatkiem"
 CIT_SAMOCHOD_LIMIT_KAT_A = "cit_samochod_limit_kat_a"
 CIT_SAMOCHOD_LIMIT_KAT_B = "cit_samochod_limit_kat_b"
 CIT_SAMOCHOD_LIMIT_KAT_C = "cit_samochod_limit_kat_c"
+#: Odpowiednik `SAMOCHOD_LIMIT_KAT_C_PRZED_2026` dla art. 16 ust. 1 pkt 4 lit. c CIT (art. 30 ustawy z 2.12.2021).
+CIT_SAMOCHOD_LIMIT_KAT_C_PRZED_2026 = "cit_samochod_limit_kat_c_przed_2026"
 CIT_SAMOCHOD_UDZIAL_WYLACZONY_51 = "cit_samochod_udzial_wylaczony_51"
 #: Ulga na złe długi (art. 18f CIT): liczba dni od terminu płatności i okres, w którym wierzytelność można odnieść do ulgi.
 CIT_ZLE_DLUGI_DNI = "cit_zle_dlugi_dni"
@@ -4033,6 +4042,21 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. c"),),
     ),
     Regula(
+        klucz=SAMOCHOD_LIMIT_KAT_C_PRZED_2026,
+        wartosc=Decimal("150000"),
+        obowiazuje_od=NOWE_LIMITY_SAMOCHODU_OD,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT w brzmieniu sprzed nowelizacji Dz.U. 2021 poz. 2269: "
+            "150 000 zł dla samochodu osobowego spalinowego wprowadzonego do ewidencji przed 1.01.2026. "
+            "Art. 30 tej ustawy: do pojazdów wprowadzonych do ewidencji przed wejściem w życie nowego art. 23 "
+            "ust. 1 pkt 4 i 47a stosuje się przepisy dotychczasowe; zmiany od 1.01.2026 (art. 41 pkt 4). "
+            "Stosuje się do odpisów samochodu wprowadzonego do ewidencji przed 1.01.2026; wybór po dacie wprowadzenia, nie po miesiącu odpisu. "
+            "Leasing operacyjny i najem (pkt 47a) tego klucza nie wybierają: ich samochód nie jest w ewidencji podatnika, a art. 30 obejmuje tylko pojazdy wprowadzone do ewidencji."
+        ),
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. c"),),
+    ),
+    Regula(
         klucz=SAMOCHOD_LIMIT_UBEZPIECZENIE,
         wartosc=Decimal("150000"),
         obowiazuje_od=date(2026, 1, 1),
@@ -4088,6 +4112,19 @@ REGULY: tuple[Regula, ...] = (
         ),
         zakres=ZAKRES_CIT,
         podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. c"), Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49a")),
+    ),
+    Regula(
+        klucz=CIT_SAMOCHOD_LIMIT_KAT_C_PRZED_2026,
+        wartosc=Decimal("150000"),
+        obowiazuje_od=NOWE_LIMITY_SAMOCHODU_OD,
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT w brzmieniu sprzed nowelizacji Dz.U. 2021 poz. 2269: "
+            "150 000 zł dla samochodu osobowego spalinowego wprowadzonego do ewidencji przed 1.01.2026 "
+            "(art. 30 tej ustawy, zmiany od 1.01.2026 wg art. 41 pkt 4). Stosuje się do odpisów samochodu wprowadzonego do ewidencji przed 1.01.2026; leasing i najem (pkt 49a) tego klucza nie wybierają, bo ich samochód nie jest w ewidencji podatnika."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4 lit. c"),),
     ),
     Regula(
         klucz=CIT_SAMOCHOD_UDZIAL_WYLACZONY_51,
@@ -5565,6 +5602,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     SAMOCHOD_LIMIT_KAT_A: "art. 23 ust. 1 pkt 4 lit. a ustawy o PIT (samochód elektryczny lub wodorowy)",
     SAMOCHOD_LIMIT_KAT_B: "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (samochód o emisji CO2 poniżej 50 g/km z dowodem z tej litery, Dz.U. 2026 poz. 1585)",
     SAMOCHOD_LIMIT_KAT_C: "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (samochód osobowy inny niż z lit. a i b, Dz.U. 2026 poz. 1585)",
+    SAMOCHOD_LIMIT_KAT_C_PRZED_2026: "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)",
     JPK_ST_PIT_ZWOLNIENIE: "rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695) § 1 pkt 2 dla ksiąg i Dz.U. 2026 poz. 1697 § 1 dla ryczałtu (zwolnienie za lata 2026–2028), art. 24a ust. 1e ustawy o PIT",
     KSIEGI_ST_CIT_ZWOLNIENIE: "rozporządzenie MFiG z 29.10.2026 (Dz.U. 2026 poz. 1444) § 1 pkt 1 i 2 (zwolnienie za lata 2026–2028), art. 9 ust. 1c ustawy o CIT",
     SAMOCHOD_LIMIT_UBEZPIECZENIE: "art. 23 ust. 1 pkt 47 ustawy o PIT (limit składek na ubezpieczenie samochodu)",
@@ -5573,6 +5611,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     CIT_SAMOCHOD_LIMIT_KAT_A: "art. 16 ust. 1 pkt 4 lit. a ustawy o CIT (samochód elektryczny lub wodorowy)",
     CIT_SAMOCHOD_LIMIT_KAT_B: "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (samochód o emisji CO2 poniżej 50 g/km)",
     CIT_SAMOCHOD_LIMIT_KAT_C: "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (samochód o emisji CO2 od 50 g/km)",
+    CIT_SAMOCHOD_LIMIT_KAT_C_PRZED_2026: "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT w brzmieniu sprzed Dz.U. 2021 poz. 2269, art. 30 tej ustawy (samochód wprowadzony do ewidencji przed 1.01.2026)",
     CIT_SAMOCHOD_UDZIAL_WYLACZONY_51: "art. 16 ust. 1 pkt 51 ustawy o CIT (udział wyłączony z kosztu w użytku mieszanym)",
     CIT_ZLE_DLUGI_DNI: "art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (90 dni od terminu płatności)",
     CIT_ZLE_DLUGI_LAT_OD_FAKTURY: "art. 18f ust. 10 pkt 2 ustawy o CIT (2 lata od końca roku wystawienia faktury)",

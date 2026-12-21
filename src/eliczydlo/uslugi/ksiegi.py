@@ -803,7 +803,9 @@ def zaksieguj_odpis_amortyzacyjny(
         okres: OkresObrotowy | None = None
         if samochod is not None:
             klucz = podatki_cit.klucz_limitu_samochodu(
-                samochod["naped_samochodu"], samochod["emisja_co2"]
+                samochod["naped_samochodu"],
+                samochod["emisja_co2"],
+                date.fromisoformat(samochod["data_przyjecia"]),
             )
             rok, numer = int(miesiac[:4]), int(miesiac[5:7])
             dzien = date(rok, numer, calendar.monthrange(rok, numer)[1])
@@ -931,8 +933,9 @@ def ustaw_dane_samochodu(
             kod="ksiegi.emisja_co2",
         )
     # Spalinowy bez emisji odmawia w samej regule limitu; wołamy ją tu, żeby odmowa padła
-    # przy wpisie danych, a nie dopiero przy odpisie.
-    podatki_cit.klucz_limitu_samochodu(naped, emisja_co2)
+    # przy wpisie danych, a nie dopiero przy odpisie. Klucz zależy też od daty przyjęcia, ale
+    # ta odmowa dotyczy tylko napędu i emisji, więc sprawdza samą kategorię.
+    podatki_cit.kategoria_limitu_samochodu(naped, emisja_co2)
     with operacja(conn, kontekst):
         ksiegi_amortyzacja.ustaw_dane_samochodu(
             conn,
