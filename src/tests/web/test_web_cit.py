@@ -173,15 +173,15 @@ def _dane_roznicy(okres_id: int, **zmiany) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("dra", "komunikat"),
     [
-        ("", "Nkup wymaga okresu DRA"),
         ("2026-12", "Brak zatwierdzonej listy z wypłatą w 2026-12"),
     ],
 )
 def test_nkup_reczny_na_stronie_odmawia_409_bez_wiersza(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, dra, komunikat
 ):
-    """POST korekty z rodzajem nkup odmawia bez DRA i przy DRA bez zatwierdzonej listy płatnika.
-    Odmowa idzie 409 z komunikatem pod formularzem, a skutek to zero wierszy nkup i zero wiązań DRA."""
+    """POST korekty z rodzajem nkup i DRA bez zatwierdzonej listy płatnika odmawia 409 z komunikatem pod
+    formularzem, a skutek to zero wierszy nkup i zero wiązań DRA. Nkup bez DRA nie odmawia: patrz
+    `test_nkup_bez_dra_na_stronie_zapisuje_zwykla_korekte`."""
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     odp = klient.post(
         "/cit/roznica/dodaj",
@@ -190,6 +190,27 @@ def test_nkup_reczny_na_stronie_odmawia_409_bez_wiersza(
     assert odp.status_code == 409
     assert komunikat in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM nkup_dra") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+def test_nkup_bez_dra_na_stronie_zapisuje_zwykla_korekte(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Nkup bez DRA (np. mandat w kosztach) to zwykła korekta: strona zapisuje wiersz z datą w okresie,
+    bez wiązania z DRA."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(okres_id, csrf=csrf_sesji, dra=""),
+    )
+    assert odp.status_code == 200
+    assert "Ujęto nkup" in html.unescape(odp.text)
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup' AND kwota_grosze = 176970",
+    ) == 1
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM nkup_dra") == 0
 
 

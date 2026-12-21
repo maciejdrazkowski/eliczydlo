@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
@@ -150,16 +151,15 @@ def test_profil_pokaz_wypisuje_stawke_i_jej_zrodlo(spolka: Path, capsys) -> None
 
 
 @pytest.mark.parametrize("dodatkowe, komunikat", [
-    ([], "Nkup wymaga okresu DRA"),
     (["--dra", "2026-12"], "Brak zatwierdzonej listy z wypłatą w 2026-12"),
     (["--dra", "2026-13"], "ma postać RRRR-MM"),
 ])
 def test_nkup_reczny_odmawia_bez_wiersza_gdy_dra_nieprawidlowa(
     spolka: Path, capsys, dodatkowe: list[str], komunikat: str
 ) -> None:
-    """Nkup bez okresu DRA, z okresem bez zatwierdzonej listy płatnika albo z
-    błędnym okresem nie ma z czym się związać: program odmawia, a ewidencja
-    zostaje pusta (pusta lista to twierdzenie, że nic nie ujęto)."""
+    """Nkup składek płatnika z okresem bez zatwierdzonej listy albo z błędnym okresem nie ma z czym
+    się związać: program odmawia, a ewidencja zostaje pusta (pusta lista to twierdzenie, że nic nie
+    ujęto). Nkup bez DRA to zwykła korekta, patrz `test_nkup_bez_dra_to_zwykla_korekta_z_data_w_okresie`."""
     kod = main([
         "--config", str(spolka), "cit", "roznica", "dodaj",
         "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
@@ -175,6 +175,48 @@ def test_nkup_reczny_odmawia_bez_wiersza_gdy_dra_nieprawidlowa(
 
     assert main(["--config", str(spolka), "cit", "roznica", "lista", "--okres", "1"]) == 0
     assert "dochód podatkowy równa się wynikowi rachunkowemu" in capsys.readouterr().out
+
+
+def _zapytaj_baze(plik: Path, sql: str) -> list[tuple]:
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return [tuple(w) for w in conn.execute(sql).fetchall()]
+    finally:
+        conn.close()
+
+
+def test_nkup_bez_dra_to_zwykla_korekta_z_data_w_okresie(spolka: Path, capsys) -> None:
+    """Mandat zaksięgowany w kosztach to nkup spółki bez składek płatnika: program go ujmuje, nie wiąże
+    z żadną DRA (brak wiersza `nkup_dra`), a wiersz ma datę ujęcia i kwotę z polecenia."""
+    kod = main([
+        "--config", str(spolka), "cit", "roznica", "dodaj",
+        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
+        "--kwota", "5000,00", "--opis", "Mandat zaksięgowany w kosztach",
+        "--podstawa-prawna", "art. 16 ust. 1 pkt 18 ustawy o CIT",
+    ])
+
+    assert kod == 0
+    assert _zapytaj_baze(
+        spolka, "SELECT rodzaj, kwota_grosze, data_ujecia FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+    ) == [("nkup", 500000, "2027-05-12")]
+    assert _zapytaj_baze(spolka, "SELECT COUNT(*) FROM nkup_dra") == [(0,)]
+
+
+def test_nkup_bez_dra_z_data_spoza_okresu_odmawia_bez_wiersza(spolka: Path, capsys) -> None:
+    kod = main([
+        "--config", str(spolka), "cit", "roznica", "dodaj",
+        "--okres", "1", "--data", "2028-01-15", "--rodzaj", "nkup",
+        "--kwota", "5000,00", "--opis", "Mandat z innego roku",
+        "--podstawa-prawna", "art. 16 ust. 1 pkt 18 ustawy o CIT",
+    ])
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie and "nie leży w okresie obrotowym" in wyjscie
+    assert _zapytaj_baze(
+        spolka, "SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+    ) == [(0,)]
 
 
 def test_dra_przy_rodzaju_innym_niz_nkup_odmawia(spolka: Path, capsys) -> None:

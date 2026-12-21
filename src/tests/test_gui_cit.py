@@ -531,8 +531,8 @@ def _wypelnij_nkup(ekran, *, data: str, dra: str) -> None:
 
 
 def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
-    """Przycisk „Ujmij nkup” działa dopiero przy okresie z ewidencji i wszystkich polach.
-    Pusta data, kwota czy DRA nie dostaje wartości domyślnej (reguła 5 AGENTS.md)."""
+    """Przycisk „Ujmij nkup” działa dopiero przy okresie z ewidencji i wszystkich polach daty, kwoty
+    i opisu. Puste DRA nie blokuje: to nkup bez DRA, a nie brak danych (reguła 5 AGENTS.md)."""
     dwa = dwa_podmioty_jdg_i_spolka
     _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
@@ -553,7 +553,7 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
         ekran._pole_roznica_kwota.setText("1769,70")
         assert ekran._przycisk_dodaj_roznice.isEnabled()
         ekran._pole_dra.clear()
-        assert not ekran._przycisk_dodaj_roznice.isEnabled()
+        assert ekran._przycisk_dodaj_roznice.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -604,6 +604,45 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
         assert "nr 42" in ekran._etykieta_roznica_stan.text()
         assert ekran._pole_roznica_data.text() == ""
         assert not ekran._przycisk_dodaj_roznice.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przycisk_nkupu_bez_dra_przekazuje_pusty_dra_i_zwykly_komunikat(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Nkup bez DRA (np. mandat w kosztach) idzie tym samym adapterem z pustym `dra`, a po zapisie
+    formularz nie wspomina DRA, bo wiersz nie jest z nim związany."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+
+        wolania: list[dict] = []
+
+        def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+            wolania.append(kwargs)
+            return 43
+
+        monkeypatch.setattr(polecenia, "dodaj_roznice_cit", _spy_adapter)
+
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="")
+        assert ekran._przycisk_dodaj_roznice.isEnabled()
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_ROZNICA_DODAJ, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran._przycisk_dodaj_roznice.click()
+
+        assert len(wolania) == 1
+        assert wolania[0]["rodzaj"] == "nkup"
+        assert wolania[0]["dra"] == ""
+        assert "nr 43" in ekran._etykieta_roznica_stan.text()
+        assert "DRA" not in ekran._etykieta_roznica_stan.text()
     finally:
         watek.zatrzymaj()
         watek.wait()

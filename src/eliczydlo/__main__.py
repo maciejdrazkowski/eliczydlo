@@ -15132,7 +15132,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--dra",
         metavar="RRRR-MM",
         default=None,
-        help="okres DRA płatnika, za który ujmujesz nkup (wymagany dla --rodzaj nkup)",
+        help="okres DRA płatnika, gdy ujmujesz nkup składek płatnika; bez niego nkup jest zwykłą korektą z datą w okresie obrotowym",
     )
     cit_roznica_dodaj.add_argument("--kwota", required=True, help="zawsze DODATNIA")
     cit_roznica_dodaj.add_argument("--opis", required=True)
