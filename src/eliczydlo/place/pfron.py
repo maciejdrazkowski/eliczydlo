@@ -33,6 +33,14 @@ class WplataPfron:
     stawka: Decimal | None
     kwota: Decimal
     powod_braku: str
+    #: Etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5), podane przez człowieka; zero, gdy nie było.
+    wylaczone_etaty: Decimal = Decimal("0")
+
+
+def wymaga_wylaczen(etaty_zatrudnienia: Decimal, dzien: date) -> bool:
+    """Stan bez wyłączeń sięga progu obowiązku. Wtedy wpłaty nie wolno policzyć bez liczby etatów osób
+    wyłączonych, bo wyłączenia mogą obniżyć stan poniżej progu albo zmienić wpłatę."""
+    return etaty_zatrudnienia >= rejestr_regul.wartosc(rejestr_regul.PFRON_PROG_ZATRUDNIENIA, dzien)
 
 
 def oblicz(
@@ -41,26 +49,33 @@ def oblicz(
     etaty_zatrudnienia: Decimal,
     etaty_niepelnosprawnych: Decimal,
     dzien: date,
+    wylaczone_etaty: Decimal = Decimal("0"),
 ) -> WplataPfron:
     """Wpłata za `okres` (RRRR-MM). `dzien` wybiera wartości z rejestru: pierwszy dzień miesiąca,
     bo kwartalny komunikat GUS wchodzi od pierwszego dnia miesiąca. Brak wartości z rejestru
-    (np. kwartał jeszcze nieogłoszony) podnosi `PodatkiError` z opisem, czego brakuje."""
+    (np. kwartał jeszcze nieogłoszony) podnosi `PodatkiError` z opisem, czego brakuje.
+
+    Próg i wskaźnik liczą się od stanu pomniejszonego o `wylaczone_etaty` (art. 21 ust. 5 ustawy o rehabilitacji).
+    Etatów osób niepełnosprawnych wyłączenie nie zmienia: nie ma ich w danych kartoteki."""
     prog = rejestr_regul.wartosc(rejestr_regul.PFRON_PROG_ZATRUDNIENIA, dzien)
-    if etaty_zatrudnienia < prog:
+    do_wskaznika = etaty_zatrudnienia - wylaczone_etaty
+    if do_wskaznika < prog:
         return _bez_obowiazku(
             okres,
             etaty_zatrudnienia,
             etaty_niepelnosprawnych,
-            f"zatrudnienie {etaty_zatrudnienia} etatu, a obowiązek od {prog} (art. 21 ust. 1)",
+            f"zatrudnienie {do_wskaznika} etatu po wyłączeniach z art. 21 ust. 5, a obowiązek od {prog} (art. 21 ust. 1)",
+            wylaczone_etaty=wylaczone_etaty,
         )
     wskaznik = rejestr_regul.wartosc(rejestr_regul.PFRON_WSKAZNIK_ZATRUDNIENIA, dzien)
-    wymagane = etaty_zatrudnienia * wskaznik
+    wymagane = do_wskaznika * wskaznik
     if etaty_niepelnosprawnych >= wymagane:
         return _bez_obowiazku(
             okres,
             etaty_zatrudnienia,
             etaty_niepelnosprawnych,
             f"wskaźnik zatrudnienia osób niepełnosprawnych co najmniej {wskaznik * 100:.0f} % (art. 21 ust. 2)",
+            wylaczone_etaty=wylaczone_etaty,
         )
     brakujace = wymagane - etaty_niepelnosprawnych
     przecietne = rejestr_regul.wartosc(rejestr_regul.PRZECIETNE_KWARTALNE_PFRON, dzien)
@@ -76,11 +91,17 @@ def oblicz(
         stawka=stawka,
         kwota=kwota,
         powod_braku="",
+        wylaczone_etaty=wylaczone_etaty,
     )
 
 
 def _bez_obowiazku(
-    okres: str, zatrudnienie: Decimal, niepelnosprawni: Decimal, powod: str
+    okres: str,
+    zatrudnienie: Decimal,
+    niepelnosprawni: Decimal,
+    powod: str,
+    *,
+    wylaczone_etaty: Decimal,
 ) -> WplataPfron:
     return WplataPfron(
         okres=okres,
@@ -92,4 +113,5 @@ def _bez_obowiazku(
         stawka=None,
         kwota=Decimal("0.00"),
         powod_braku=powod,
+        wylaczone_etaty=wylaczone_etaty,
     )

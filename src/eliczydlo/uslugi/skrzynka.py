@@ -2228,7 +2228,7 @@ def _pozycje_pfron(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrz
     okres = _okres_z_daty(termin.data_ustawowa.replace(day=1) - timedelta(days=1))
     identyfikator = f"placowe:pfron:{okres}"
     try:
-        wplata = uslugi_place.zestawienie_pfron(conn, okres)
+        wplata = uslugi_place.zestawienie_pfron(conn, okres, etaty_wylaczone=None)
     except (PodatkiError, NieprawidloweDaneError) as blad:
         return (
             PozycjaSkrzynki(
@@ -2241,7 +2241,7 @@ def _pozycje_pfron(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrz
                 termin_tekst=_termin_tekst(termin.data, dzisiaj),
                 zrodlo="Płace",
                 cel_nawigacji="Kartoteka płacowa",
-                naprawa=f"python -m eliczydlo place pfron zestawienie --okres {okres}",
+                naprawa=f"python -m eliczydlo place pfron zestawienie --okres {okres} --wylaczone-etaty N",
             ),
         )
     if not wplata.obowiazek:

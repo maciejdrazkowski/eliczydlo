@@ -604,6 +604,34 @@ def test_zestawienie_zfss_z_okna_pokazuje_odpis(qtbot, watek_z_umowa, monkeypatc
     ekran._zestawienie_zfss()
 
     qtbot.waitUntil(lambda: any("2943.23 zł" in k for k in komunikaty), timeout=5000)
+
+
+def test_zestawienie_pfron_z_okna_przekazuje_wylaczone_etaty(qtbot, watek_z_umowa, monkeypatch):
+    """Okno PFRON ma dwa pola: miesiąc i etaty osób wyłączonych (art. 21 ust. 5). Jedna osoba to brak obowiązku
+    (art. 21 ust. 1), pisany przez tę samą usługę co w CLI i na stronie."""
+    cfg, watek, _sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    def wypelnij_i_zatwierdz(self):
+        self._okres.setText("2026-12")
+        self._wylaczone.setText("0")
+        return QDialog.DialogCode.Accepted
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(modul_ekranu._PfronZestawienieDialog, "exec", wypelnij_i_zatwierdz)
+    monkeypatch.setattr(
+        modul_ekranu.QMessageBox,
+        "information",
+        lambda _rodzic, _tytul, tekst: komunikaty.append(tekst),
+    )
+
+    ekran._zestawienie_pfron()
+
+    qtbot.waitUntil(lambda: any("Brak obowiązku wpłaty" in k for k in komunikaty), timeout=5000)
+
+
 def _podstawa_w_oknie(monkeypatch, *, miesiac_od: str, kwota: str, miesiac_do: str = "") -> None:
     """Dialog „Podstawa z etatu” z wpisanymi polami i „Ok”: `exec` zastępuje klik, a `miesiac_od()`,
     `miesiac_do()` i `kwota()` zostają prawdziwe, więc test idzie przez to, co dialog faktycznie zbiera."""

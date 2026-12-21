@@ -174,7 +174,7 @@ def test_zestawienie_pfron_30_etatow_z_kartoteki(tmp_path, conn, kontekst):
         podstawa="orzeczenie testowe nr 1",
     )
 
-    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12")
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0")
 
     assert wynik.etaty_zatrudnienia == Decimal("30")
     assert wynik.etaty_niepelnosprawnych == Decimal("1")
@@ -185,8 +185,46 @@ def test_zestawienie_pfron_24_etaty_bez_obowiazku(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="sp_zoo")
     for nr in range(1, 25):
         _pracownik(cfg, conn, kontekst, nr)
-    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12")
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0")
     assert wynik.obowiazek is False
+
+
+def test_pfron_od_progu_bez_liczby_wylaczen_pyta_zamiast_liczyc(tmp_path, conn, kontekst):
+    """30 etatów to stan od progu 25. Bez liczby etatów osób wyłączonych (art. 21 ust. 5) program nie liczy wpłaty:
+    odmawia z pytaniem. Pusta wartość z okna to brak danej, nie zero."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 30)
+    for brak in (None, "", "   "):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone=brak)
+        assert blad.value.kod == "place.pfron_wylaczenia"
+        assert "art. 21 ust. 5" in str(blad.value)
+
+
+def test_pfron_wylaczone_etaty_obnizaja_stan_pod_prog(tmp_path, conn, kontekst):
+    """26 etatów, z tego 2 wyłączone za grudzień (urlop bezpłatny): do wskaźnika 26 − 2 = 24, poniżej progu 25,
+    więc obowiązku nie ma. Bez wyłączenia 26 etatów daje obowiązek: brakuje 6 % z 26 = 1,56 etatu, bez
+    niepełnosprawnych. Przecinek w liczbie jest dozwolony."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 26)
+
+    po_wylaczeniu = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="2")
+    assert po_wylaczeniu.etaty_zatrudnienia == Decimal("26")
+    assert po_wylaczeniu.wylaczone_etaty == Decimal("2")
+    assert po_wylaczeniu.obowiazek is False
+
+    bez_wylaczen = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0,0")
+    assert bez_wylaczen.obowiazek is True
+    assert bez_wylaczen.brakujace_etaty == Decimal("1.56")
+
+
+def test_pfron_wylaczone_etaty_poza_zakresem_to_odmowa(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 26)
+    for zle in ("-1", "27", "dwa", "NaN"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone=zle)
+        assert blad.value.kod == "place.pfron_wylaczenia"
 
 
 def test_zestawienie_zfss_50_etatow_2026(tmp_path, conn, kontekst):
@@ -289,9 +327,10 @@ def test_znacznik_zapisuje_wpis_do_dziennika(tmp_path, conn, kontekst):
 # --- skrzynka: pozycje wpłat z kwotą albo z odmową -------------------------
 
 
-def test_skrzynka_pfron_za_listopad_z_kwota(tmp_path, conn, kontekst):
-    """Termin 20.12.2026 wypada w niedzielę, więc wpłata za listopad przypada na 21.12.2026.
-    Listopad obejmuje komunikat za II kwartał 2026 r. (9233,13 zł). 9233,13 x 0,4065 x 0,8 = 3002,61 zł."""
+def test_skrzynka_pfron_od_progu_pyta_o_wylaczenia_zamiast_kwoty(tmp_path, conn, kontekst):
+    """Termin 20.12.2026 wypada w niedzielę, więc wpłata za listopad przypada na 21.12.2026. Stan 30 etatów sięga
+    progu, a bez liczby etatów wyłączonych (art. 21 ust. 5) Skrzynka nie podaje kwoty: pozycja zablokowana z pytaniem.
+    Dotąd kwota 3002,61 zł liczyła się bez wyłączeń, więc nie było w niej pytania."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _zatrudnij(cfg, conn, kontekst, 30)
     uslugi_place.zapisz_znacznik_niepelnosprawnosci(
@@ -311,7 +350,9 @@ def test_skrzynka_pfron_za_listopad_z_kwota(tmp_path, conn, kontekst):
     assert len(pfron) == 1
     assert pfron[0].identyfikator == "placowe:pfron:2026-11"
     assert pfron[0].termin == date(2026, 12, 21)
-    assert "3002.61" in pfron[0].tytul
+    assert pfron[0].kategoria == "Zablokowane"
+    assert "art. 21 ust. 5" in pfron[0].zdanie
+    assert "3002" not in pfron[0].tytul + pfron[0].zdanie
 
 
 def test_skrzynka_brak_pozycji_pfron_przy_24_etatach(tmp_path, conn, kontekst):
@@ -452,7 +493,7 @@ def test_pfron_umowa_od_31_grudnia_liczy_sie_jeden_dzien(tmp_path, conn, konteks
         _pracownik(cfg, conn, kontekst, nr)
     _umowa_w_okresie(cfg, conn, kontekst, 25, od="2026-12-31", do=None)
 
-    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12")
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0")
 
     assert wynik.etaty_zatrudnienia == Decimal(745) / Decimal(31)  # 24 x 31 dni + 1 dzień, przez 31 dni
     assert wynik.obowiazek is False

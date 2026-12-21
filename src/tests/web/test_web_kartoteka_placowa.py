@@ -617,6 +617,23 @@ def test_zestawienie_pfron_ze_strony_bez_obowiazku_pisze_powod(klient, konto, cs
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zestaw-pfron", "okres": "2026-12"},
     )
     assert "Brak obowiązku wpłaty" in odp.text, odp.text
+
+
+def test_zestawienie_pfron_ze_strony_przekazuje_etaty_wylaczone(klient, konto, csrf_sesji, ustawienia):
+    """Pole „Etaty osób wyłączonych” idzie do tej samej usługi co w CLI: zła liczba to odmowa, nie zignorowanie."""
+    _umowa(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/zestawienie-pfron",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zestaw-pfron-zle",
+            "okres": "2026-12",
+            "wylaczone_etaty": "dwa",
+        },
+    )
+    assert "nie jest liczbą" in odp.text, odp.text
+
+
 def _id_osoby(ustawienia) -> int:
     return int(wiersze(ustawienia, "SELECT ubezpieczony_id FROM umowa_placowa")[0][0])
 

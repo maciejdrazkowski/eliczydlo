@@ -602,6 +602,42 @@ class _OkresDialog(QDialog):
         return self._pole.text().strip()
 
 
+class _PfronZestawienieDialog(QDialog):
+    """Miesiąc i etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5). Puste pole wyłączeń nie jest zerem:
+    przy stanie od progu usługa odmawia i pyta, zamiast liczyć wpłatę."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Wpłata PFRON")
+        self._okres = QLineEdit()
+        self._okres.setPlaceholderText("RRRR-MM")
+        self._wylaczone = QLineEdit()
+        self._wylaczone.setPlaceholderText("0, gdy nikogo nie wyłączono")
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QFormLayout(self)
+        uklad.addRow("Miesiąc:", self._okres)
+        uklad.addRow("Etaty osób wyłączonych za miesiąc (art. 21 ust. 5):", self._wylaczone)
+        uklad.addRow(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._okres.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc.")
+            return
+        self.accept()
+
+    def okres(self) -> str:
+        return self._okres.text().strip()
+
+    def wylaczone(self) -> str:
+        return self._wylaczone.text().strip()
+
+
 def _opis_pfron(wplata: WplataPfron) -> str:
     """Zestawienie PFRON do przepisania do DEK-I-0. Tekst z wyniku usługi, bez liczenia."""
     if not wplata.obowiazek:
@@ -1241,7 +1277,7 @@ class EkranKartotekaPlacowa(QWidget):
         )
 
     def _zestawienie_pfron(self) -> None:
-        dialog = _OkresDialog("Wpłata PFRON", "Miesiąc:", "RRRR-MM", parent=self)
+        dialog = _PfronZestawienieDialog(parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -1249,7 +1285,8 @@ class EkranKartotekaPlacowa(QWidget):
             self._watek,
             _POL_ZESTAWIENIE_PFRON,
             polecenia.zestawienie_pfron,
-            dialog.tekst(),
+            dialog.okres(),
+            etaty_wylaczone=dialog.wylaczone(),
             opis="Zestawienie wpłaty na PFRON.",
         )
 

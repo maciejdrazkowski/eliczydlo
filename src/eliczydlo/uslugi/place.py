@@ -5620,16 +5620,51 @@ def ustaw_zfss_dobrowolny(
         )
 
 
-def zestawienie_pfron(conn: sqlite3.Connection, okres: str) -> place_pfron.WplataPfron:
+def zestawienie_pfron(
+    conn: sqlite3.Connection, okres: str, *, etaty_wylaczone: str | None
+) -> place_pfron.WplataPfron:
     """Wpłata na PFRON za `okres` (RRRR-MM) z etatów kartoteki. Tylko odczyt: zestawienie do przepisania
-    do DEK-I-0, bez pliku, bo program nie ma schematu tej deklaracji."""
+    do DEK-I-0, bez pliku, bo program nie ma schematu tej deklaracji.
+
+    Etaty osób wyłączonych ze stanu (art. 21 ust. 5 ustawy o rehabilitacji: urlopy bezpłatne, wychowawcze,
+    rodzicielskie i inne z listy) kartoteka nie zna, więc podaje je człowiek za miesiąc, np. „2” albo „0,5”.
+    Gdy stan bez wyłączeń sięga progu, a liczby nie ma, odmowa z pytaniem: program nie liczy wpłaty na zgadywanie."""
     pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
+    zatrudnienie = kartoteka.etaty_w_okresie(conn, pierwszy, ostatni)
     return place_pfron.oblicz(
         okres=okres,
-        etaty_zatrudnienia=kartoteka.etaty_w_okresie(conn, pierwszy, ostatni),
+        etaty_zatrudnienia=zatrudnienie,
         etaty_niepelnosprawnych=kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni),
         dzien=pierwszy,
+        wylaczone_etaty=_etaty_wylaczone(okres, etaty_wylaczone, zatrudnienie, pierwszy),
     )
+
+
+def _etaty_wylaczone(okres: str, tekst: str | None, zatrudnienie: Decimal, dzien: date) -> Decimal:
+    """Liczba etatów osób wyłączonych za `okres`. Brak liczby przy stanie od progu to odmowa z pytaniem."""
+    if tekst is None or not tekst.strip():
+        if place_pfron.wymaga_wylaczen(zatrudnienie, dzien):
+            raise NieprawidloweDaneError(
+                f"Za {okres} stan etatów bez wyłączeń to {zatrudnienie}, a to sięga progu wpłaty na PFRON. "
+                "Program nie wie, ile etatów osób wyłączono ze stanu (art. 21 ust. 5 ustawy o rehabilitacji), "
+                "więc nie policzy wpłaty. Podaj liczbę etatów tych osób za miesiąc; gdy takich nie było, podaj 0.",
+                kod="place.pfron_wylaczenia",
+            )
+        return Decimal("0")
+    try:
+        wartosc = Decimal(tekst.strip().replace(",", "."))
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(
+            f"Liczba etatów osób wyłączonych {tekst.strip()!r} nie jest liczbą: podaj np. 0, 2 albo 0,5.",
+            kod="place.pfron_wylaczenia",
+        ) from blad
+    if not wartosc.is_finite() or wartosc < 0 or wartosc > zatrudnienie:
+        raise NieprawidloweDaneError(
+            f"Etatów osób wyłączonych nie może być mniej niż 0 ani więcej niż stan {zatrudnienie} "
+            f"(podano {tekst.strip()}).",
+            kod="place.pfron_wylaczenia",
+        )
+    return wartosc
 
 
 @dataclass(frozen=True)

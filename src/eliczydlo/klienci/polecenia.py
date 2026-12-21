@@ -5291,10 +5291,16 @@ def ustaw_zfss_dobrowolny(
 
 
 def zestawienie_pfron(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    etaty_wylaczone: str | None,
 ) -> uslugi_place.WplataPfron:
-    """Wpłata na PFRON za miesiąc do przepisania do DEK-I-0: tylko odczyt."""
-    return uslugi_place.zestawienie_pfron(conn, okres)
+    """Wpłata na PFRON za miesiąc do przepisania do DEK-I-0: tylko odczyt. `etaty_wylaczone` to liczba etatów
+    osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5), tekst z pola okna, strony albo CLI."""
+    return uslugi_place.zestawienie_pfron(conn, okres, etaty_wylaczone=etaty_wylaczone)
 
 
 def zestawienie_zfss(

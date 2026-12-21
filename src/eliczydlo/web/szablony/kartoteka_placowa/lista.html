@@ -183,6 +183,7 @@
     {% endcall %}
     {% call formularz("/kartoteka-placowa/zestawienie-pfron", "wynik-zestawienie-pfron", token_zestawienie_pfron, "Pokaż wpłatę") %}
       {{ pole("okres", "Miesiąc", podpowiedz="RRRR-MM", prefiks="pfron-") }}
+      {{ pole("wylaczone_etaty", "Etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5)", wymagane=False, podpowiedz="0, gdy nikogo nie wyłączono; przy stanie od progu wymagane", prefiks="pfron-") }}
     {% endcall %}
     {% call formularz("/kartoteka-placowa/zestawienie-zfss", "wynik-zestawienie-zfss", token_zestawienie_zfss, "Pokaż odpis") %}
       {{ pole("rok", "Rok", podpowiedz="RRRR", prefiks="zfss-rok-") }}

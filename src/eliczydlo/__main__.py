@@ -13256,12 +13256,18 @@ def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
 
     _cfg, conn = _otworz_baze(args)
     try:
-        wplata = uslugi_place.zestawienie_pfron(conn, args.okres)
+        wplata = uslugi_place.zestawienie_pfron(conn, args.okres, etaty_wylaczone=args.wylaczone_etaty)
+    except NieprawidloweDaneError as blad:
+        print(f"ODMOWA: {blad}")
+        return 1
     except PodatkiError as blad:
         print(f"Brak wpłaty na PFRON za {args.okres}: {blad}", file=sys.stderr)
         return 2
+    finally:
+        conn.close()
     print(f"Wpłata na PFRON za {wplata.okres}")
-    print(f"Etaty zatrudnienia: {wplata.etaty_zatrudnienia}")
+    print(f"Etaty zatrudnienia (stan przed wyłączeniami): {wplata.etaty_zatrudnienia}")
+    print(f"Etaty osób wyłączonych ze stanu (art. 21 ust. 5): {wplata.wylaczone_etaty}")
     print(f"Etaty osób niepełnosprawnych: {wplata.etaty_niepelnosprawnych}")
     if not wplata.obowiazek:
         print(f"Brak obowiązku wpłaty: {wplata.powod_braku}")
@@ -18941,6 +18947,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pfron_sub = place_pfron_parser.add_subparsers(dest="place_pfron_polecenie")
     place_pfron_zestawienie = place_pfron_sub.add_parser("zestawienie", help="wpłata za miesiąc z etatów kartoteki")
     place_pfron_zestawienie.add_argument("--okres", required=True, metavar="RRRR-MM")
+    place_pfron_zestawienie.add_argument(
+        "--wylaczone-etaty",
+        metavar="ETATY",
+        help=(
+            "etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5 ustawy o rehabilitacji), np. 0 albo 1,5; "
+            "przy stanie od progu wymagane"
+        ),
+    )
     place_ift1r_parser = place_sub.add_parser(
         "ift1r", help="IFT-1R: wypłaty dywidend i odsetek wspólników w roku, kwoty do przepisania (art. 42 ust. 2 pkt 2 PIT)"
     )
