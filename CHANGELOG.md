@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Strona kontroli i postępowań podatkowych podaje termin korekty po zawiadomieniu z art. 200 § 3 z rejestru reguł, a lista płac liczbę miesięcy podstawy zasiłku przy odpowiedziach o czas pracy z rejestru. Dotychczas te liczby (14 dni i 12 miesięcy) były wpisane na sztywno w szablonach; po zmianie wpisu w rejestrze tekst strony idzie za nim. Wartości na dziś się nie zmieniają.
 - Ekwiwalent za urlop na liście płac (okno, strona i `place lista ekwiwalent`) przyjmuje sumę miesięcznych wynagrodzeń z § 15-17 rozporządzenia urlopowego, jak wymaga § 18 ust. 1 pkt 1, a nie sumę z 12 miesięcy. Dotychczasowy tekst i przykład 72000,00 zachęcały do wpisania sumy z 12 miesięcy, co zawyżało ekwiwalent 12-krotnie: 12 miesięcy z § 17 służy tylko do uśrednienia składników za okresy dłuższe niż miesiąc. Przy 6000 zł miesięcznie i 5 dniach ekwiwalent wynosi 1422,92 zł. Ekwiwalenty już zapisane z sumą 12-miesięczną trzeba sprawdzić na listach roboczych.
 - Strona „Ustawienia firmy” pokazuje w zdaniu o zmianie danych w CEIDG i NIP-8 liczbę dni z rejestru reguł (7 dni), a nie dosłowny znacznik `{{ termin_dni }}`.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.

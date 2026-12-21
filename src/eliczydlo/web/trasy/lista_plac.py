@@ -177,6 +177,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             ),
             "choroba_dni": rejestr_regul.liczba_tekst(rejestr_regul.CHOROBOWE_LIMIT_DNI, kon.teraz.date()),
             "choroba_dni_po_50": rejestr_regul.liczba_tekst(rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50, kon.teraz.date()),
+            "miesiecy_podstawy": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, kon.teraz.date()),
         },
     )
 

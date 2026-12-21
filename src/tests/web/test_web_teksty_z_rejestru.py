@@ -173,3 +173,23 @@ def test_lista_plac_pokazuje_limity_samochodu_i_choroby_z_rejestru(
     assert "do 60 kW (300 zł miesięcznie)" in odp.text
     assert "(30 dni, a 14 dni po 50. roku życia)" in odp.text
     assert "(33 dni, a 14" not in odp.text
+
+
+def test_lista_plac_pokazuje_miesiace_podstawy_z_rejestru(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    # Art. 38 ust. 2 ustawy zasiłkowej: odpowiedzi za liczbę miesięcy podstawy z rejestru, nie wpisaną na sztywno 12.
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, Decimal("6"))
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.get(f"/lista-plac?lista={lista_id}")
+    assert odp.status_code == 200
+    assert "RRRR-MM:tak:KWOTA;RRRR-MM:nie, 6 miesięcy przed należnością" in odp.text
+    assert "12 miesięcy przed należnością" not in odp.text
+
+
+def test_profil_kontroli_pokazuje_termin_korekty_119g_z_rejestru(klient, konto, zegar, ustawienia, monkeypatch):
+    # Art. 81b § 1a Ordynacji: korektę po zawiadomieniu z art. 200 § 3 przyjmuje się przez liczbę dni z rejestru.
+    _podmien(monkeypatch, rejestr_regul.KOREKTA_119G_TERMIN_DNI, Decimal("7"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/profile-podatkowe")
+    assert odp.status_code == 200
+    assert "korektę przyjmuje się przez 7 dni od doręczenia zawiadomienia z art. 200 § 3" in odp.text
+    assert "przez 14 dni od doręczenia" not in odp.text
